@@ -1990,6 +1990,13 @@ export class FletVirtualMachine {
     /// a frame without cells. The new stack pointer, or -1 when the slow loop must run the instruction.
     fun fastSimpleOp(op: Int, operand: Int, operand2: Int, sp: Int, base: Int, localCount: Int): Int {
         this.stackPointer = sp;
+        if (op == 69) {
+            // GetEnumPayload, a match arm's first step.
+            if (this.fastEnumPayload(operand, sp)) {
+                return sp;
+            }
+            return -1;
+        }
         if (op == 10) {
             if (this.fastLoadReference(sp)) {
                 return sp;
@@ -2045,8 +2052,6 @@ export class FletVirtualMachine {
         var done = false;
         if (op == 68) {
             done = this.fastIsEnumVariant(operand, operand2, sp);
-        } else if (op == 69) {
-            done = this.fastEnumPayload(operand, sp);
         } else if (op == 72) {
             done = this.fastRecordField(operand, operand2, sp);
         }
@@ -3154,13 +3159,7 @@ export class FletVirtualMachine {
     /// an instruction back: the ip the slow loop continues at, with the stack pointer set as the stack machine has it
     /// there. Entered only where executeFast would be: no instruction budget, a frame without cells.
     fun executeTyped(startIp: Int, tp: TypedProgram, constKinds: List<Int>, constInts: List<Int>, constFloats: List<Float>, constRefs: List<Any?>, constMemberKind: List<Int>, stackKinds: List<Int>, stackInts: List<Int>, stackFloats: List<Float>, stackRefs: List<Any?>, frameReturnIps: List<Int>, frameBases: List<Int>, frameLocalCounts: List<Int>, frameFuncIds: List<Int>, frameHasCells: List<Int>, funcEntries: List<Int>, funcLocalCounts: List<Int>, funcReturnKind: List<Int>, funcFastFlags: List<Int>, funcParamCounts: List<Int>, funcParamKind0: List<Int>, funcParamKind1: List<Int>): Int {
-        List<Int> tOp = tp.op;
-        List<Int> tA = tp.a;
-        List<Int> tB = tp.b;
-        List<Int> tC = tp.c;
-        List<Int> tD = tp.d;
-        List<Int> tResumeIp = tp.resumeIp;
-        List<Int> tResumeDepth = tp.resumeDepth;
+        List<Int> code = tp.code;
         List<Int> tEntry = tp.entry;
         List<Int> tDepth = tp.depth;
         List<Int> tOwner = tp.owner;
@@ -3195,15 +3194,98 @@ export class FletVirtualMachine {
         var resultKind = 0;
         var retIp = 0;
         var called = false;
+        var q = 0;
         Any? rv = null;
+        // Negative literals, once: natively each is a negation checked for overflow wherever it appears.
+        Int minusOne = 0 - 1;
+        Int minusTwo = 0 - 2;
+        Int addLow = 0 - 4000000000000000000;
+        Int mulLow = 0 - 3000000000;
+        Int exactLow = 0 - 9007199254740992;
+        Int intMin = minusOne - 9223372036854775807;
 
         while (pc >= 0) {
-            op = tOp[pc];
+            q = pc * 8;
+            op = code[q];
+            if (op >= 30) {
+                // The ops of two Ints (30, 31 BINARY, 32, 33 BRANCH_COMPARE): any other kind, an overflow or a
+                // compare past 2^53 runs the general op.
+                sIdx = base + code[q + 1];
+                ok = false;
+                if (stackKinds[sIdx] == 2) {
+                    ia = stackInts[sIdx];
+                    if (op == 30 || op == 32) {
+                        sIdx = base + code[q + 2];
+                        if (stackKinds[sIdx] == 2) {
+                            ib = stackInts[sIdx];
+                            ok = true;
+                        }
+                    } else {
+                        ib = code[q + 7];
+                        ok = true;
+                    }
+                }
+                if (ok) {
+                    bop = code[q + 4];
+                    resultKind = 1;
+                    if (bop == 17 || bop == 18) {
+                        resultKind = 2;
+                        ok = ia > addLow && ia < 4000000000000000000 && ib > addLow && ib < 4000000000000000000;
+                        if (ok) {
+                            if (bop == 17) { ia = ia + ib; } else { ia = ia - ib; }
+                        }
+                    } else if (bop >= 26) {
+                        ok = ia > exactLow && ia < 9007199254740992 && ib > exactLow && ib < 9007199254740992;
+                        k = 0;
+                        if (bop == 26) { if (ia < ib) { k = 1; } }
+                        else if (bop == 27) { if (ia <= ib) { k = 1; } }
+                        else if (bop == 28) { if (ia > ib) { k = 1; } }
+                        else { if (ia >= ib) { k = 1; } }
+                        ia = k;
+                    } else if (bop == 24) {
+                        if (ia == ib) { ia = 1; } else { ia = 0; }
+                    } else if (bop == 25) {
+                        if (ia != ib) { ia = 1; } else { ia = 0; }
+                    } else if (bop == 19) {
+                        resultKind = 2;
+                        ok = ia > mulLow && ia < 3000000000 && ib > mulLow && ib < 3000000000;
+                        if (ok) { ia = ia * ib; }
+                    } else {
+                        resultKind = 2;
+                        ok = ib != 0 && !(ia == intMin && ib == minusOne);
+                        if (ok) {
+                            if (bop == 20) { ia = ia / ib; } else { ia = ia % ib; }
+                        }
+                    }
+                }
+                if (ok) {
+                    if (op <= 31) {
+                        dst = base + code[q + 3];
+                        if (stackKinds[dst] >= 4) { stackRefs[dst] = null; }
+                        stackKinds[dst] = resultKind;
+                        stackInts[dst] = ia;
+                        pc += 1;
+                    } else if (ia != 0) {
+                        pc += 1;
+                    } else {
+                        x = code[q + 3];
+                        if (x >= 0) {
+                            pc = x;
+                        } else {
+                            ip = minusOne - x;
+                            sp = base + lc + tDepth[ip];
+                            pc = minusOne;
+                        }
+                    }
+                    continue;
+                }
+                if (op <= 31) { op = 2; } else { op = 3; }
+            }
             if (op <= 3) {
                 if (op == 1) {
                     // MOVE
-                    dst = base + tA[pc];
-                    x = tB[pc];
+                    dst = base + code[q + 1];
+                    x = code[q + 2];
                     if (x >= 0) {
                         sIdx = base + x;
                         lk = stackKinds[sIdx];
@@ -3217,14 +3299,14 @@ export class FletVirtualMachine {
                             stackRefs[dst] = stackRefs[sIdx];
                             if (lk > 4) { stackInts[dst] = stackInts[sIdx]; }
                         }
-                        x = tC[pc];
+                        x = code[q + 3];
                         if (x >= 0) {
                             sIdx = base + x;
                             if (stackKinds[sIdx] >= 4) { stackRefs[sIdx] = null; }
                             stackKinds[sIdx] = 0;
                         }
                     } else {
-                        k = -1 - x;
+                        k = minusOne - x;
                         lk = constKinds[k];
                         if (stackKinds[dst] >= 4 && lk < 4) { stackRefs[dst] = null; }
                         stackKinds[dst] = lk;
@@ -3239,52 +3321,52 @@ export class FletVirtualMachine {
                     pc += 1;
                 } else {
                     // BINARY (2) and BRANCH_COMPARE (3): the slow loop's fast paths, a value of another kind leaves.
-                    x = tA[pc];
+                    x = code[q + 1];
                     if (x >= 0) {
                         sIdx = base + x;
                         lk = stackKinds[sIdx];
                         ia = stackInts[sIdx];
                         fa = stackFloats[sIdx];
                     } else {
-                        k = -1 - x;
+                        k = minusOne - x;
                         lk = constKinds[k];
                         ia = constInts[k];
                         fa = constFloats[k];
                     }
-                    x = tB[pc];
+                    x = code[q + 2];
                     if (x >= 0) {
                         sIdx = base + x;
                         rk = stackKinds[sIdx];
                         ib = stackInts[sIdx];
                         fb = stackFloats[sIdx];
                     } else {
-                        k = -1 - x;
+                        k = minusOne - x;
                         rk = constKinds[k];
                         ib = constInts[k];
                         fb = constFloats[k];
                     }
-                    bop = tD[pc];
+                    bop = code[q + 4];
                     ok = false;
                     resultKind = 1;
                     if (lk == 2 && rk == 2) {
                         if (bop <= 21) {
                             resultKind = 2;
                             if (bop == 17) {
-                                if (ia > -4000000000000000000 && ia < 4000000000000000000 && ib > -4000000000000000000 && ib < 4000000000000000000) {
+                                if (ia > addLow && ia < 4000000000000000000 && ib > addLow && ib < 4000000000000000000) {
                                     ia = ia + ib;
                                     ok = true;
                                 }
                             } else if (bop == 18) {
-                                if (ia > -4000000000000000000 && ia < 4000000000000000000 && ib > -4000000000000000000 && ib < 4000000000000000000) {
+                                if (ia > addLow && ia < 4000000000000000000 && ib > addLow && ib < 4000000000000000000) {
                                     ia = ia - ib;
                                     ok = true;
                                 }
                             } else if (bop == 19) {
-                                if (ia > -3000000000 && ia < 3000000000 && ib > -3000000000 && ib < 3000000000) {
+                                if (ia > mulLow && ia < 3000000000 && ib > mulLow && ib < 3000000000) {
                                     ia = ia * ib;
                                     ok = true;
                                 }
-                            } else if (ib != 0 && !(ia == (-9223372036854775807 - 1) && ib == -1)) {
+                            } else if (ib != 0 && !(ia == intMin && ib == minusOne)) {
                                 if (bop == 20) { ia = ia / ib; } else { ia = ia % ib; }
                                 ok = true;
                             }
@@ -3294,7 +3376,7 @@ export class FletVirtualMachine {
                         } else if (bop == 25) {
                             if (ia != ib) { ia = 1; } else { ia = 0; }
                             ok = true;
-                        } else if (ia > -9007199254740992 && ia < 9007199254740992 && ib > -9007199254740992 && ib < 9007199254740992) {
+                        } else if (ia > exactLow && ia < 9007199254740992 && ib > exactLow && ib < 9007199254740992) {
                             k = 0;
                             if (bop == 26) { if (ia < ib) { k = 1; } }
                             else if (bop == 27) { if (ia <= ib) { k = 1; } }
@@ -3331,9 +3413,9 @@ export class FletVirtualMachine {
                         ok = true;
                     } else if (bop == 17 && op == 2 && lk == 4 && rk == 4) {
                         // String + String, as the slow loop's fast path.
-                        rv = this.typedOperandValue(tA[pc], base);
+                        rv = this.typedOperandValue(code[q + 1], base);
                         if (rv is String ls) {
-                            Any? right = this.typedOperandValue(tB[pc], base);
+                            Any? right = this.typedOperandValue(code[q + 2], base);
                             if (right is String rs) {
                                 rv = ls + rs;
                                 resultKind = 4;
@@ -3343,17 +3425,17 @@ export class FletVirtualMachine {
                         if (!ok) { rv = null; }
                     } else if ((bop == 24 || bop == 25) && lk <= 4 && rk <= 4) {
                         // Equality of any other plain values: valuesEqual, as the slow loop asks it.
-                        if (this.valuesEqual(this.typedOperandValue(tA[pc], base), this.typedOperandValue(tB[pc], base))) { k = 1; } else { k = 0; }
+                        if (this.valuesEqual(this.typedOperandValue(code[q + 1], base), this.typedOperandValue(code[q + 2], base))) { k = 1; } else { k = 0; }
                         if (bop == 25) { k = 1 - k; }
                         ia = k;
                         ok = this.abortError == null;
                     }
                     if (!ok) {
-                        ip = tResumeIp[pc];
-                        sp = base + lc + tResumeDepth[pc];
-                        pc = -1;
+                        ip = code[q + 5];
+                        sp = base + lc + code[q + 6];
+                        pc = minusOne;
                     } else if (op == 2) {
-                        dst = base + tC[pc];
+                        dst = base + code[q + 3];
                         if (resultKind == 4) {
                             stackRefs[dst] = rv;
                             rv = null;
@@ -3366,36 +3448,36 @@ export class FletVirtualMachine {
                     } else if (ia != 0) {
                         pc += 1;
                     } else {
-                        x = tC[pc];
+                        x = code[q + 3];
                         if (x >= 0) {
                             pc = x;
                         } else {
-                            ip = -1 - x;
+                            ip = minusOne - x;
                             sp = base + lc + tDepth[ip];
-                            pc = -1;
+                            pc = minusOne;
                         }
                     }
                 }
             } else if (op <= 6) {
                 if (op == 4) {
                     // JUMP
-                    x = tA[pc];
+                    x = code[q + 1];
                     if (x >= 0) {
                         pc = x;
                     } else {
-                        ip = -1 - x;
+                        ip = minusOne - x;
                         sp = base + lc + tDepth[ip];
-                        pc = -1;
+                        pc = minusOne;
                     }
                 } else if (op == 5) {
                     // BRANCH: JumpIfFalse on a Bool or an Int.
-                    x = tA[pc];
+                    x = code[q + 1];
                     if (x >= 0) {
                         sIdx = base + x;
                         lk = stackKinds[sIdx];
                         ia = stackInts[sIdx];
                     } else {
-                        k = -1 - x;
+                        k = minusOne - x;
                         lk = constKinds[k];
                         ia = constInts[k];
                     }
@@ -3403,39 +3485,39 @@ export class FletVirtualMachine {
                         if (ia != 0) {
                             pc += 1;
                         } else {
-                            x = tB[pc];
+                            x = code[q + 2];
                             if (x >= 0) {
                                 pc = x;
                             } else {
-                                ip = -1 - x;
+                                ip = minusOne - x;
                                 sp = base + lc + tDepth[ip];
-                                pc = -1;
+                                pc = minusOne;
                             }
                         }
                     } else {
-                        ip = tResumeIp[pc];
-                        sp = base + lc + tResumeDepth[pc];
-                        pc = -1;
+                        ip = code[q + 5];
+                        sp = base + lc + code[q + 6];
+                        pc = minusOne;
                     }
                 } else {
                     // UNARY: Negate, Not, ToBoolean.
-                    x = tB[pc];
+                    x = code[q + 2];
                     if (x >= 0) {
                         sIdx = base + x;
                         lk = stackKinds[sIdx];
                         ia = stackInts[sIdx];
                         fa = stackFloats[sIdx];
                     } else {
-                        k = -1 - x;
+                        k = minusOne - x;
                         lk = constKinds[k];
                         ia = constInts[k];
                         fa = constFloats[k];
                     }
-                    bop = tD[pc];
+                    bop = code[q + 4];
                     ok = false;
                     resultKind = 1;
                     if (bop == 22) {
-                        if (lk == 2 && ia != (-9223372036854775807 - 1)) {
+                        if (lk == 2 && ia != intMin) {
                             ia = -ia;
                             resultKind = 2;
                             ok = true;
@@ -3451,23 +3533,23 @@ export class FletVirtualMachine {
                         ok = true;
                     }
                     if (ok) {
-                        dst = base + tA[pc];
+                        dst = base + code[q + 1];
                         if (stackKinds[dst] >= 4) { stackRefs[dst] = null; }
                         stackKinds[dst] = resultKind;
                         if (resultKind == 3) { stackFloats[dst] = fa; } else { stackInts[dst] = ia; }
                         pc += 1;
                     } else {
-                        ip = tResumeIp[pc];
-                        sp = base + lc + tResumeDepth[pc];
-                        pc = -1;
+                        ip = code[q + 5];
+                        sp = base + lc + code[q + 6];
+                        pc = minusOne;
                     }
                 }
             } else if (op <= 10) {
                 if (op == 7) {
                     // CHECK: CheckType of Bool, Int, Float, Any or Any?.
-                    x = tA[pc];
-                    if (x >= 0) { lk = stackKinds[base + x]; } else { lk = constKinds[-1 - x]; }
-                    k = tB[pc];
+                    x = code[q + 1];
+                    if (x >= 0) { lk = stackKinds[base + x]; } else { lk = constKinds[minusOne - x]; }
+                    k = code[q + 2];
                     if (k <= 3) {
                         ok = lk == k;
                     } else if (k == 98) {
@@ -3478,20 +3560,20 @@ export class FletVirtualMachine {
                     if (ok) {
                         pc += 1;
                     } else {
-                        ip = tResumeIp[pc];
-                        sp = base + lc + tResumeDepth[pc];
-                        pc = -1;
+                        ip = code[q + 5];
+                        sp = base + lc + code[q + 6];
+                        pc = minusOne;
                     }
                 } else if (op == 8) {
                     // POP
-                    sIdx = base + tA[pc];
+                    sIdx = base + code[q + 1];
                     if (stackKinds[sIdx] >= 4) { stackRefs[sIdx] = null; }
                     pc += 1;
                 } else if (op == 9) {
                     // CALL: CallFlet as the slow loop opens it (acceptedCallBase, pushPlainFrame), the common case inline.
-                    sp = base + lc + tResumeDepth[pc];
-                    x = tA[pc];
-                    k = tB[pc];
+                    sp = base + lc + code[q + 6];
+                    x = code[q + 1];
+                    k = code[q + 2];
                     sIdx = sp - k;
                     ok = funcFastFlags[x] == 1 && k == funcParamCounts[x];
                     if (ok && k >= 1) {
@@ -3499,7 +3581,7 @@ export class FletVirtualMachine {
                         rk = stackKinds[sIdx];
                         if (lk == 98) {
                             if (rk == 0 || rk == 4) { ok = false; }
-                        } else if (lk == -2) {
+                        } else if (lk == minusTwo) {
                             if (rk != 4 || !(stackRefs[sIdx] is FletObject)) { ok = false; }
                         } else if (rk != lk) {
                             ok = false;
@@ -3520,19 +3602,19 @@ export class FletVirtualMachine {
                     }
                     if (!ok) {
                         // enterFunction in place: the slow loop's CallFlet when the arguments need its checks.
-                        k = this.typedSlowStep(tResumeIp[pc], sp);
+                        k = this.typedSlowStep(code[q + 5], sp);
                         if (k == 1) {
                             called = true;
                         } else {
-                            ip = tResumeIp[pc];
+                            ip = code[q + 5];
                             if (k < 0) {
                                 sp = this.stackPointer;
                             }
-                            pc = -1;
+                            pc = minusOne;
                         }
                     } else {
                         lc = funcLocalCounts[x];
-                        dst = sIdx + lc + tMaxDepth[x] + 1;
+                        dst = sIdx + code[q + 4];
                         if (dst > stackKinds.length) {
                             this.stackPointer = sp;
                             this.ensureStackLength(dst + 256);
@@ -3547,7 +3629,7 @@ export class FletVirtualMachine {
                         if (fc >= frameReturnIps.length) {
                             this.ensureFrameCapacity(fc + 256);
                         }
-                        frameReturnIps[fc] = tC[pc];
+                        frameReturnIps[fc] = code[q + 3];
                         frameBases[fc] = sIdx;
                         frameLocalCounts[fc] = lc;
                         frameFuncIds[fc] = x;
@@ -3556,21 +3638,23 @@ export class FletVirtualMachine {
                         base = sIdx;
                         fid = x;
                         sp = base + lc;
-                        ip = funcEntries[x];
-                        pc = tEntry[ip];
+                        pc = code[q + 7];
+                        if (pc < 0) {
+                            ip = funcEntries[x];
+                        }
                     }
                 } else {
                     // RETURN, as the slow loop's fast Return.
                     fc = this.frameCount - 1;
                     retIp = frameReturnIps[fc];
                     fid = frameFuncIds[fc];
-                    x = tA[pc];
+                    x = code[q + 1];
                     if (x >= 0) {
                         sIdx = base + x;
                         lk = stackKinds[sIdx];
                     } else {
-                        sIdx = -1;
-                        k = -1 - x;
+                        sIdx = minusOne;
+                        k = minusOne - x;
                         lk = constKinds[k];
                     }
                     rk = funcReturnKind[fid];
@@ -3585,12 +3669,19 @@ export class FletVirtualMachine {
                         } else if (lk <= 4 && sIdx >= 0) {
                             dst = this.funcReturnSlots[fid];
                             ok = dst < 0 || this.stackAccepts(sIdx, dst);
+                            // stackAccepts stores an Int under a floating-point type as its Float, in the slot.
+                            lk = stackKinds[sIdx];
+                        } else if (lk <= 4) {
+                            // A constant, such as the null of an optional: the value returnFromFunction checks; an
+                            // Int it would store as a Float takes its path.
+                            dst = this.funcReturnSlots[fid];
+                            ok = dst < 0 || ((lk != 2 || !this.typePlanWidens[dst]) && this.typeAccepts(this.module.constants[k], dst));
                         }
                     }
                     if (!ok) {
-                        ip = tResumeIp[pc];
-                        sp = base + lc + tResumeDepth[pc];
-                        pc = -1;
+                        ip = code[q + 5];
+                        sp = base + lc + code[q + 6];
+                        pc = minusOne;
                     } else {
                         if (sIdx >= 0) {
                             ia = stackInts[sIdx];
@@ -3605,8 +3696,9 @@ export class FletVirtualMachine {
                             this.removeHandlersForCurrentFrame();
                         }
                         if (this.frameUpvalues[fc] != null) { this.frameUpvalues[fc] = null; }
+                        if (frameHasCells[fc] != 0) { this.frameLocalCells[fc] = null; }
                         this.frameCount = fc;
-                        sp = base + lc + tB[pc];
+                        sp = base + lc + code[q + 2];
                         if (lk == 4) {
                             stackRefs[base] = rv;
                             rv = null;
@@ -3628,8 +3720,8 @@ export class FletVirtualMachine {
                         sp = base + 1;
                         ip = retIp + 1;
                         fc -= 1;
-                        pc = -1;
-                        if (fc >= 0 && frameHasCells[fc] == 0) {
+                        pc = minusOne;
+                        if (fc >= 0) {
                             base = frameBases[fc];
                             lc = frameLocalCounts[fc];
                             fid = frameFuncIds[fc];
@@ -3639,60 +3731,85 @@ export class FletVirtualMachine {
                         }
                     }
                 }
+            } else if (op == 24) {
+                // BRANCH_VARIANT: the subject stays in its slot; a field or index ref leaves for the slow loop.
+                k = this.typedVariantTest(base + code[q + 1], code[q + 3], code[q + 4]);
+                if (k == 1) {
+                    pc += 1;
+                } else if (k == 0) {
+                    x = code[q + 2];
+                    if (x >= 0) {
+                        pc = x;
+                    } else {
+                        ip = minusOne - x;
+                        sp = base + lc + tDepth[ip];
+                        pc = minusOne;
+                    }
+                } else {
+                    ip = code[q + 5];
+                    sp = base + lc + code[q + 6];
+                    pc = minusOne;
+                }
             } else {
                 // The machine's helpers, on the stack as the stack machine has it before the instruction: its fast
                 // path, else (d = 1) its slow loop handler in place, else (EXIT) the slow loop.
-                sp = base + lc + tResumeDepth[pc];
+                sp = base + lc + code[q + 6];
                 this.stackPointer = sp;
                 ok = false;
-                if (op == 11) {
-                    x = this.pushCachedMethodFrame(tC[pc], tB[pc], sp);
+                if (op == 23) {
+                    ok = this.typedCheckType(q + 3, code[q + 1], code, sp);
+                } else if (op == 22) {
+                    ok = this.fastMakeEnum(code[q + 1], code[q + 2], sp);
+                } else if (op >= 25 && op <= 27) {
+                    ok = this.typedCellOp(op, code[q + 1], sp);
+                } else if (op == 11) {
+                    x = this.pushCachedMethodFrame(code[q + 3], code[q + 2], sp);
                     if (x >= 0) {
                         this.stackPointer = x;
                         this.entryPoint = funcEntries[frameFuncIds[this.frameCount - 1]];
                         called = true;
                     }
                 } else if (op == 12) {
-                    ok = this.fastSimpleOp(tA[pc], tB[pc], tC[pc], sp, base, lc) >= 0;
+                    ok = this.fastSimpleOp(code[q + 1], code[q + 2], code[q + 3], sp, base, lc) >= 0;
                 } else if (op == 13) {
-                    ok = this.tryFastGetObjectField(tA[pc], tB[pc], sp);
+                    ok = this.tryFastGetObjectField(code[q + 1], code[q + 2], sp);
                 } else if (op == 14) {
-                    ok = this.tryFastSetObjectField(tC[pc], tA[pc], tB[pc], sp) >= 0;
+                    ok = this.tryFastSetObjectField(code[q + 3], code[q + 1], code[q + 2], sp) >= 0;
                 } else if (op == 15) {
-                    ok = this.tryFastListOp(tA[pc], sp) >= 0;
+                    ok = this.tryFastListOp(code[q + 1], sp) >= 0;
                 } else if (op == 16) {
-                    k = tB[pc];
-                    ok = this.tryFastNativeMethod(constMemberKind[tA[pc]], sp - k - 1, k) >= 0;
+                    k = code[q + 2];
+                    ok = this.tryFastNativeMethod(constMemberKind[code[q + 1]], sp - k - 1, k) >= 0;
                 } else if (op == 17) {
                     ok = this.tryFastNativeLength(sp);
                 } else if (op == 18) {
-                    x = this.tryFastCallValue(tB[pc], tC[pc], sp);
+                    x = this.tryFastCallValue(code[q + 2], code[q + 3], sp);
                     if (x >= 0) {
                         this.stackPointer = x;
                         called = true;
                     }
                 } else if (op == 19) {
-                    ok = this.tryFastLoadUpvalue(tA[pc], sp) >= 0;
+                    ok = this.tryFastLoadUpvalue(code[q + 1], sp) >= 0;
                 } else if (op == 21) {
                     ok = this.tryFastCreateIndexRef(sp) >= 0;
                 }
-                if (!ok && !called && tD[pc] != 0) {
-                    k = this.typedSlowStep(tResumeIp[pc], sp);
+                if (!ok && !called && code[q + 4] != 0) {
+                    k = this.typedSlowStep(code[q + 5], sp);
                     if (k == 0) {
                         ok = true;
                     } else if (k == 1) {
                         called = true;
                     } else if (k < 0) {
-                        ip = tResumeIp[pc];
+                        ip = code[q + 5];
                         sp = this.stackPointer;
-                        pc = -2;
+                        pc = minusTwo;
                     }
                 }
                 if (ok) {
                     pc += 1;
                 } else if (!called && pc >= 0) {
-                    ip = tResumeIp[pc];
-                    pc = -1;
+                    ip = code[q + 5];
+                    pc = minusOne;
                 }
             }
             if (called) {
@@ -3704,8 +3821,8 @@ export class FletVirtualMachine {
                 lc = frameLocalCounts[fc];
                 fid = frameFuncIds[fc];
                 ip = this.entryPoint;
-                pc = -1;
-                if (frameHasCells[fc] == 0 && ip >= 0 && ip < tOwner.length && tOwner[ip] == fid) {
+                pc = minusOne;
+                if (ip >= 0 && ip < tOwner.length && tOwner[ip] == fid) {
                     pc = tEntry[ip];
                 }
                 if (pc >= 0 && base + lc + tMaxDepth[fid] + 1 > stackKinds.length) {
@@ -3849,6 +3966,57 @@ export class FletVirtualMachine {
         return result;
     }
 
+    /// The cell ops of executeTyped, on the stack as the stack machine has it: CELL_LOAD (25) pushes captured local
+    /// `slot` of the current frame, CELL_STORE (26) and UPVALUE_STORE (27) pop the value at the top into the local's
+    /// cell or the upvalue. False, with nothing changed, when there is no such cell or the value is a field or index
+    /// ref: the slow loop's handler runs the instruction.
+    fun typedCellOp(op: Int, slot: Int, sp: Int): Bool {
+        Int fc = this.frameCount - 1;
+        var cell: FletReferenceCell? = null;
+        if (op == 27) {
+            List<FletReferenceCell>? upvalues = this.frameUpvalues[fc];
+            if (upvalues != null && slot >= 0 && slot < upvalues.length) {
+                cell = upvalues[slot];
+            }
+        } else {
+            List<FletReferenceCell?>? localCells = this.frameLocalCells[fc];
+            if (localCells != null && slot >= 0 && slot < localCells.length) {
+                cell = localCells[slot];
+            }
+        }
+        if (cell == null) {
+            return false;
+        }
+        if (op == 25) {
+            this.writeSlot(sp, cell.value);
+            return true;
+        }
+        Int top = sp - 1;
+        if (top < 0 || this.stackKinds[top] > 4) {
+            return false;
+        }
+        cell.value = this.readSlot(top);
+        if (this.stackKinds[top] == 4) {
+            this.stackRefs[top] = null;
+        }
+        this.stackKinds[top] = 0;
+        return true;
+    }
+
+    /// CHECK_TYPE: executeTypeCheck's test on the plain value at the top of the stack, the type slot resolved once and
+    /// kept in the op (code[at]); a refused value goes to the slow loop, which reports it.
+    fun typedCheckType(at: Int, typeConstant: Int, code: List<Int>, sp: Int): Bool {
+        var slot = code[at];
+        if (slot < 0) {
+            if (!this.isConstantString(typeConstant)) {
+                return false;
+            }
+            slot = this.constantTypeSlot(typeConstant);
+            code[at] = slot;
+        }
+        return sp >= 1 && this.stackKinds[sp - 1] <= 4 && this.stackAccepts(sp - 1, slot);
+    }
+
     /// An operand of executeTyped as a value: frame slot `operand` from `base`, or constant -1 - operand.
     fun typedOperandValue(operand: Int, base: Int): Any? {
         if (operand >= 0) {
@@ -3977,7 +4145,7 @@ export class FletVirtualMachine {
         // executeFast is entered once per loop turn instead of once for each instruction it does not run.
         var tryFast = true;
         while (ip < count) {
-            if (tryFast && budget < 0 && hasCells == 0 && this.frameCount > 0) {
+            if (tryFast && budget < 0 && this.frameCount > 0) {
                 this.stackPointer = sp;
                 Int fastStart = ip;
                 if (typedOn && typedEntry[ip] >= 0) {
@@ -6102,6 +6270,10 @@ export class FletVirtualMachine {
                 }
                 checked = this.stackInts[bp + index];
                 if (checked < 0 || checked >= bp + count || this.stackKinds[checked] >= 5) {
+                    return false;
+                }
+                // stackAccepts would store an Int target as its Float; a ref's target keeps its type.
+                if (slot >= 0 && this.stackKinds[checked] == 2 && this.typePlanWidens[slot]) {
                     return false;
                 }
             } else if (k >= 5) {
@@ -8504,6 +8676,69 @@ export class FletVirtualMachine {
         built.variantIndex = variantIndex;
         this.push(built);
         return null;
+    }
+
+    /// executeMakeEnum in place, when every payload value meets its type plan (stackAccepts stores an Int under a
+    /// floating-point type as its Float, as storedAs does): false otherwise, for the slow loop's handler to report it.
+    /// The translation checked the ids.
+    fun fastMakeEnum(enumId: Int, variantIndex: Int, sp: Int): Bool {
+        FletEnumDefinition definition = this.module.enums[enumId];
+        FletEnumVariantDefinition variant = definition.variants[variantIndex];
+        Int payloadCount = variant.payloadTypes.length;
+        Int start = sp - payloadCount;
+        if (start < 0) {
+            return false;
+        }
+        List<Int> kinds = this.stackKinds;
+        Int slotStart = this.variantPayloadStarts[this.enumVariantStarts[enumId] + variantIndex];
+        for (k in 0..payloadCount) {
+            // A field or index ref takes the handler's path.
+            if (kinds[start + k] > 4 || !this.stackAccepts(start + k, this.payloadSlots[slotStart + k])) {
+                return false;
+            }
+        }
+        List<Any?> payload = [];
+        for (k in 0..payloadCount) {
+            payload.add(this.readSlot(start + k));
+        }
+        FletEnumValue built = FletEnumValue(definition.name, variant.name, payload, this.takeSerial());
+        built.enumId = enumId;
+        built.variantIndex = variantIndex;
+        List<Any?> refs = this.stackRefs;
+        for (k in 1..payloadCount) {
+            if (kinds[start + k] >= 4) {
+                refs[start + k] = null;
+            }
+            kinds[start + k] = 0;
+        }
+        kinds[start] = 4;
+        refs[start] = built;
+        return true;
+    }
+
+    /// IsEnumVariant of the value in stack slot `slot`, left there: 1 when it is that variant, 0 when not, -1 for a
+    /// field or index ref, which the slow loop reads.
+    fun typedVariantTest(slot: Int, enumId: Int, variantIndex: Int): Int {
+        Int k = this.stackKinds[slot];
+        if (k < 4) {
+            return 0;
+        }
+        if (k > 4) {
+            return -1;
+        }
+        if (this.stackRefs[slot] is FletEnumValue enumValue) {
+            if (enumValue.enumId == enumId) {
+                if (enumValue.variantIndex == variantIndex) {
+                    return 1;
+                }
+                return 0;
+            }
+            FletEnumDefinition definition = this.module.enums[enumId];
+            if (enumValue.enumName == definition.name && enumValue.variantName == definition.variants[variantIndex].name) {
+                return 1;
+            }
+        }
+        return 0;
     }
 
     /// executeIsEnumVariant on the value at the top of stack slot sp - 1, without popping it: false, with nothing

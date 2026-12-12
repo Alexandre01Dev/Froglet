@@ -38,6 +38,21 @@ import Bytecode.FletEnum.{FletEnumDefinition, FletEnumVariantDefinition};
 // 19 UPVALUE       a = upvalue slot
 // 20 EXIT          the instruction at the resume ip, by typedSlowStep in place (d = 1) or by the slow loop
 // 21 INDEX_REFERENCE CreateIndexReference (tryFastCreateIndexRef)
+// 22 MAKE_ENUM     a = enum id, b = variant index (fastMakeEnum)
+// 23 CHECK_TYPE    a = type name constant, c = its type slot once known, else -1 (CheckType of any other type)
+// 24 BRANCH_VARIANT a = subject slot, b = target when not the variant, c = enum id, d = variant index: a match arm's
+//                  Duplicate, IsEnumVariant and JumpIfFalse, which leave the subject where it is
+// 25 CELL_LOAD     a = local slot: LoadLocal of a local a closure captures, from its cell
+// 26 CELL_STORE    a = local slot: StoreLocal of such a local, into its cell
+// 27 UPVALUE_STORE a = upvalue slot (StoreUpvalue)
+// The ops of two Ints, chosen once the code is built (quicken): BINARY or BRANCH_COMPARE whose left operand is a slot
+// and whose right one a slot or an Int constant, their value in e. A value of another kind runs the general op.
+// 30 INT_BINARY    right operand a slot     31 INT_BINARY_CONSTANT
+// 32 INT_BRANCH    right operand a slot     33 INT_BRANCH_CONSTANT
+//
+// executeTyped reads the ops from `code`, eight Ints an op: op, a, b, c, d, resumeIp, resumeDepth, e. Fields one
+// list holds cost one list header where seven lists cost seven. CALL keeps in d the stack its callee's frame needs
+// (locals, deepest stack and one) and in e the callee's entry pc, or -1.
 
 export class TypedProgram {
     var op: List<Int> = [];
@@ -61,6 +76,47 @@ export class TypedProgram {
     /// Per function: the deepest stack above its locals.
     var maxDepth: List<Int> = [];
     var translatedFunctions: Int = 0;
+    /// The ops as executeTyped runs them, eight Ints an op (see above).
+    var code: List<Int> = [];
+}
+
+/// Fills program.code from the op lists, with the Int ops of quicken and the callee facts of CALL.
+fun packTypedProgram(program: TypedProgram, module: BytecodeModule, constKinds: List<Int>) {
+    List<Int> code = program.code;
+    for (pc in 0..program.op.length) {
+        var op = program.op[pc];
+        Int a = program.a[pc];
+        Int b = program.b[pc];
+        var d = program.d[pc];
+        var e = 0;
+        if ((op == 2 || op == 3) && a >= 0 && ((d >= 17 && d <= 21) || (d >= 24 && d <= 29))) {
+            if (b >= 0) {
+                op = op * 2 + 26;
+            } else if (-1 - b < constKinds.length && constKinds[-1 - b] == 2) {
+                Any? constant = module.constants[-1 - b];
+                if (constant is Int value) {
+                    op = op * 2 + 27;
+                    e = value;
+                }
+            }
+        } else if (op == 9) {
+            FletFunction callee = module.functions[a];
+            d = callee.localCount + program.maxDepth[a] + 1;
+            e = -1;
+            Int entryIp = callee.entryPoint;
+            if (entryIp >= 0 && entryIp < program.entry.length && program.owner[entryIp] == a) {
+                e = program.entry[entryIp];
+            }
+        }
+        code.add(op);
+        code.add(a);
+        code.add(b);
+        code.add(program.c[pc]);
+        code.add(d);
+        code.add(program.resumeIp[pc]);
+        code.add(program.resumeDepth[pc]);
+        code.add(e);
+    }
 }
 
 /// How many values the instruction takes from the stack (FletBytecodeVerifier's table); -1 when the translation does
@@ -243,13 +299,40 @@ fun runsInPlace(op: Int): Bool {
     if (op == 1 || op == 2 || (op >= 5 && op <= 15 && op != 8) || (op >= 33 && op <= 52) || op == 54 || op == 55 || (op >= 59 && op <= 64)) {
         return true;
     }
-    return (op >= 67 && op <= 73) || op == 75 || op == 80 || op == 81;
+    return op == 65 || (op >= 67 && op <= 73) || op == 75 || op == 80 || op == 81;
 }
 
 /// Whether the instruction at `ip` may be fused into the op of the instruction before it: same function, not a block
 /// start.
 fun fusable(owner: List<Int>, blockStart: List<Int>, ip: Int, fid: Int): Bool {
     return ip < owner.length && owner[ip] == fid && blockStart[ip] == 0;
+}
+
+/// Fills `cells` with one entry a local of `f`, 1 for a local a closure captures; whether there is one.
+fun markCells(cells: List<Int>, f: FletFunction): Bool {
+    cells.clear();
+    for (k in 0..f.localCount) {
+        cells.add(0);
+    }
+    var any = false;
+    for (slot in f.capturedLocals) {
+        if (slot >= 0 && slot < f.localCount) {
+            cells[slot] = 1;
+            any = true;
+        }
+    }
+    return any;
+}
+
+/// Whether the Duplicate at `ip` starts a match arm's test: IsEnumVariant of a valid variant, then JumpIfFalse, all
+/// three in one block.
+fun isVariantTest(module: BytecodeModule, ops: List<Int>, operands: List<Int>, operands2: List<Int>, owner: List<Int>, blockStart: List<Int>, ip: Int, fid: Int): Bool {
+    if (!fusable(owner, blockStart, ip + 1, fid) || !fusable(owner, blockStart, ip + 2, fid) || ops[ip + 1] != 68 || ops[ip + 2] != 32) {
+        return false;
+    }
+    Int enumId = operands[ip + 1];
+    Int variant = operands2[ip + 1];
+    return enumId >= 0 && enumId < module.enums.length && variant >= 0 && variant < module.enums[enumId].variants.length;
 }
 
 /// A superinstruction of FastProgram that runs a whole loop or a sequence of native calls: executeFast runs it better
@@ -265,8 +348,9 @@ fun keepsFunctionFast(fop: Int): Bool {
     return fop == 10 || fop == 34 || (fop >= 36 && fop <= 38) || fop == 40;
 }
 
-/// Translates every function whose code it can follow (reachable code with one stack depth per instruction, no captured
-/// locals, no CallExtern) into register code; the others keep running in the slow loop.
+/// Translates every function whose code it can follow (reachable code with one stack depth per instruction, no
+/// CallExtern) into register code; the others keep running in the slow loop. A local a closure captures is read and
+/// written through its cell (CELL_LOAD, CELL_STORE), never as an operand.
 export fun compileTypedProgram(module: BytecodeModule, constKinds: List<Int>, constSimpleType: List<Int>, constMemberKind: List<Int>, fastOps: List<Int>, leaveFastFunctions: Bool): TypedProgram {
     TypedProgram program = TypedProgram();
     List<Int> ops = module.ops;
@@ -295,7 +379,7 @@ export fun compileTypedProgram(module: BytecodeModule, constKinds: List<Int>, co
     for (fid in 0..functionCount) {
         FletFunction f = module.functions[fid];
         Int e = f.entryPoint;
-        if (e < 0 || e >= codeLen || f.capturedLocals.length > 0) {
+        if (e < 0 || e >= codeLen) {
             refused[fid] = 1;
             continue;
         }
@@ -393,6 +477,9 @@ export fun compileTypedProgram(module: BytecodeModule, constKinds: List<Int>, co
     var current = -1;
     var expectNext = -1;
     var skipUntil = 0;
+    // Per local of the current function: 1 when a closure captures it (its value lives in a cell).
+    List<Int> cells = [];
+    var functionHasCells = false;
     for (ip in 0..codeLen) {
         if (ip < skipUntil) {
             continue;
@@ -408,6 +495,9 @@ export fun compileTypedProgram(module: BytecodeModule, constKinds: List<Int>, co
             }
             if (fid != current) {
                 program.translatedFunctions += 1;
+            }
+            if (fid != current) {
+                functionHasCells = markCells(cells, module.functions[fid]);
             }
             current = fid;
             builder.reset(depth[ip], module.functions[fid].localCount);
@@ -434,10 +524,10 @@ export fun compileTypedProgram(module: BytecodeModule, constKinds: List<Int>, co
                 scalar = 1;
             }
             builder.push(2, o, ip, scalar);
-        } else if (op == 3 && o >= 0 && o < lc) {
-            // LoadLocal
+        } else if (op == 3 && o >= 0 && o < lc && cells[o] == 0) {
+            // LoadLocal (a captured local is read from its cell, CELL_LOAD)
             builder.push(1, o, ip, 0);
-        } else if (op == 4 && o >= 0 && o < lc) {
+        } else if (op == 4 && o >= 0 && o < lc && cells[o] == 0) {
             // StoreLocal
             builder.flushBelow(top);
             if (builder.kinds[top] != 0) {
@@ -446,6 +536,12 @@ export fun compileTypedProgram(module: BytecodeModule, constKinds: List<Int>, co
                 builder.put(1, o, lc + top, lc + top, 0, ip);
             }
             builder.count -= 1;
+        } else if (op == 16 && isVariantTest(module, ops, operands, operands2, owner, blockStart, ip, fid)) {
+            // Duplicate, IsEnumVariant, JumpIfFalse: tests the subject in its slot, where both ways find it.
+            builder.flushAll();
+            builder.put(24, lc + top, operands[ip + 2], operands[ip + 1], operands2[ip + 1], ip);
+            builder.target(2);
+            next = ip + 3;
         } else if (op == 16) {
             // Duplicate
             if (builder.kinds[top] != 0) {
@@ -466,7 +562,7 @@ export fun compileTypedProgram(module: BytecodeModule, constKinds: List<Int>, co
             if (fusable(owner, blockStart, storeAt, fid) && ops[storeAt] == 15) {
                 storeAt += 1;
             }
-            if (fusable(owner, blockStart, storeAt, fid) && ops[storeAt] == 4 && operands[storeAt] >= 0 && operands[storeAt] < lc) {
+            if (fusable(owner, blockStart, storeAt, fid) && ops[storeAt] == 4 && operands[storeAt] >= 0 && operands[storeAt] < lc && cells[operands[storeAt]] == 0) {
                 // The operation, then StoreLocal (a CopyValue between them leaves an Int or a Float as it is).
                 builder.flushBelow(left);
                 builder.put(2, builder.operand(left), builder.operand(top), operands[storeAt], op, ip);
@@ -540,7 +636,23 @@ export fun compileTypedProgram(module: BytecodeModule, constKinds: List<Int>, co
                 ta = o;
                 tb = o2;
                 tc = ip;
-            } else if (op == 5 || op == 7 || op == 10 || op == 11 || op == 12 || op == 13 || op == 15 || op == 68 || op == 69 || op == 72) {
+            } else if (op == 67) {
+                typedOp = 22;
+                ta = o;
+                tb = o2;
+            } else if (op == 13) {
+                typedOp = 23;
+                ta = o;
+                tc = -1;
+            } else if ((op == 3 || op == 4) && o >= 0 && o < lc) {
+                // A captured local, in its cell.
+                typedOp = 22 + op;
+                ta = o;
+            } else if (op == 62) {
+                typedOp = 27;
+                ta = o;
+            } else if ((op == 5 && !functionHasCells) || op == 7 || op == 10 || op == 11 || op == 12 || op == 15 || op == 68 || op == 69 || op == 72) {
+                // (A local ref in a frame with cells is the slow loop's: fastSimpleOp makes a stack slot ref.)
                 typedOp = 12;
                 ta = op;
                 tb = o;
@@ -615,5 +727,6 @@ export fun compileTypedProgram(module: BytecodeModule, constKinds: List<Int>, co
             program.c[at] = resolved;
         }
     }
+    packTypedProgram(program, module, constKinds);
     return program;
 }
