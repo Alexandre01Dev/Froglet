@@ -46,6 +46,6 @@ EOF
   rustc +nightly -Zcodegen-backend=cranelift -O -C overflow-checks=on --edition 2021 -A warnings "$work/$name.rs" -o "$work/$name-cl" 2> "$work/$name-cl.log" || { echo "$name: cranelift build failed" >&2; continue; }
   llvm=$("$work/$name-llvm" | grep '^#time' | tail -n +3 | cut -d' ' -f2 | median)
   cl=$("$work/$name-cl" | grep '^#time' | tail -n +3 | cut -d' ' -f2 | median)
-  sum=$("$work/$name-llvm" | grep -m1 '^#checksum' | cut -d' ' -f2)
+  sum=$("$work/$name-llvm" | awk '/^#checksum/ && s == "" {s = $2} END {print s}')
   printf "%s\t%s\t%s\t%s\n" "$name" "$llvm" "$cl" "$sum" >> "$out"
 done

@@ -28,6 +28,9 @@
  * pointer the entry trampoline returns to on a bail. A call costs the machine stack 16 bytes (return address, saved
  * frame register), and every frame is at least 64 bytes, so the machine stack needs at most 256 KiB.
  */
+#if defined(_WIN32) && !defined(_CRT_SECURE_NO_WARNINGS)
+#define _CRT_SECURE_NO_WARNINGS /* getenv */
+#endif
 #if !defined(_WIN32) && !defined(_XOPEN_SOURCE)
 #define _XOPEN_SOURCE 700
 #endif
@@ -141,7 +144,7 @@ typedef struct Opnd {
 enum {
     IR_MOV, IR_ADD, IR_SUB, IR_MUL, IR_DIV, IR_REM, IR_NEG, IR_NOT, IR_BOOL,
     IR_FADD, IR_FSUB, IR_FMUL, IR_FDIV, IR_FNEG, IR_I2F,
-    IR_CMP, IR_JMP, IR_BR, IR_BRZ, IR_CHECKNZ, IR_CALL, IR_RET, IR_BAIL
+    IR_CMP, IR_JMP, IR_BR, IR_BRZ, IR_CHECKNZ, IR_CALL, IR_RET, IR_BAIL, IR_NOP
 };
 /* Comparison codes, and how the operands compare: two Ints as doubles, two Ints exactly (equality), two Floats, two
  * Ints exactly in order (narrow_compares proved it gives the same answer as doubles). */
@@ -624,6 +627,49 @@ static Function *find_function(Unit *unit, int64_t id) {
     return &unit->functions[unit->index_of_id[id]];
 }
 
+/* The successors of every block, from its last instructions (NOPs skipped): a block ends in a jump, a return, a bail, a
+ * conditional branch (then it falls through too), a conditional branch then a jump (jump threading makes those), or
+ * falls into the next block. */
+static void compute_succ(Function *fn) {
+    int block_count = fn->blocks.count;
+    for (int b = 0; b < block_count; b++) {
+        Block *block = &fn->blocks.items[b];
+        block->succ_count = 0;
+        int falls = 1;
+        int last = -1, before = -1;
+        for (int i = block->end_ir - 1; i >= block->first_ir; i--) {
+            if (fn->ir.items[i].op == IR_NOP)
+                continue;
+            if (last < 0) {
+                last = i;
+            } else {
+                before = i;
+                break;
+            }
+        }
+        if (last >= 0) {
+            Ir *ir = &fn->ir.items[last];
+            if (ir->op == IR_JMP) {
+                Ir *br = before >= 0 ? &fn->ir.items[before] : NULL;
+                if (br != NULL && (br->op == IR_BR || br->op == IR_BRZ))
+                    block->succ[block->succ_count++] = br->target;
+                if (block->succ_count == 0 || block->succ[0] != ir->target)
+                    block->succ[block->succ_count++] = ir->target;
+                falls = 0;
+            } else if (ir->op == IR_BR || ir->op == IR_BRZ) {
+                block->succ[block->succ_count++] = ir->target;
+            } else if (ir->op == IR_RET || ir->op == IR_BAIL) {
+                falls = 0;
+            }
+        }
+        if (falls && b + 1 < block_count && (block->succ_count == 0 || block->succ[0] != b + 1))
+            block->succ[block->succ_count++] = b + 1;
+        for (int k = 0; k < block->succ_count; k++)
+            if (block->succ[k] < 0 || block->succ[k] >= block_count)
+                fn->failed = 1;
+    }
+}
+
 static void lower_function(Unit *unit, Function *fn) {
     JitFunctionInput *in = &fn->in;
     int n = in->record_count;
@@ -954,28 +1000,8 @@ static void lower_function(Unit *unit, Function *fn) {
         block = &fn->blocks.items[b];
         block->end_ir = fn->ir.count;
     }
-    /* Successors. */
-    for (int b = 0; b < block_count && !fn->failed; b++) {
-        Block *block = &fn->blocks.items[b];
-        block->succ_count = 0;
-        int falls = 1;
-        if (block->end_ir > block->first_ir) {
-            Ir *last = &fn->ir.items[block->end_ir - 1];
-            if (last->op == IR_JMP) {
-                block->succ[block->succ_count++] = last->target;
-                falls = 0;
-            } else if (last->op == IR_BR || last->op == IR_BRZ) {
-                block->succ[block->succ_count++] = last->target;
-            } else if (last->op == IR_RET || last->op == IR_BAIL) {
-                falls = 0;
-            }
-        }
-        if (falls && b + 1 < block_count)
-            block->succ[block->succ_count++] = b + 1;
-        for (int s = 0; s < block->succ_count; s++)
-            if (block->succ[s] < 0 || block->succ[s] >= block_count)
-                fn->failed = 1;
-    }
+    if (!fn->failed)
+        compute_succ(fn);
     free(first_record);
     free(lw.block_of_ip);
 }
@@ -1007,6 +1033,288 @@ static int bit_has(const uint64_t *set, int k) {
                     int v = (fn)->args.items[(ir)->arg_start + u_].vreg; BODY; \
                 } \
     } while (0)
+
+/* ------------------------------------------------------------------------------------------------------------------
+ * Simplification: constant and copy propagation, folding, jump threading, dead code
+ * ---------------------------------------------------------------------------------------------------------------- */
+
+static void block_liveness(Function *fn);
+static void free_block_sets(Function *fn);
+
+static int pure_op(int op) {
+    return op == IR_MOV || op == IR_CMP || op == IR_NOT || op == IR_BOOL || op == IR_I2F || op == IR_FADD ||
+           op == IR_FSUB || op == IR_FMUL || op == IR_FNEG;
+}
+
+static void make_nop(Ir *ir) {
+    ir->op = IR_NOP;
+    ir->dst = -1;
+    ir->a = null_opnd();
+    ir->b = null_opnd();
+}
+
+static void make_mov_int(Ir *ir, int64_t value) {
+    ir->op = IR_MOV;
+    ir->a = int_opnd(value);
+    ir->b = null_opnd();
+}
+
+static int int_truth(int cmp, int cc, int64_t x, int64_t y) {
+    if (cmp == CMP_II)
+        return cc == CC_EQ ? x == y : x != y;
+    return compare_doubles(cc, (double)x, (double)y);
+}
+
+/* Folds an instruction whose operands are Int constants: 1 when it changed. */
+static int fold_ir(Ir *ir) {
+    Opnd a = ir->a, b = ir->b;
+    int64_t out;
+    switch (ir->op) {
+    case IR_ADD: case IR_SUB: case IR_MUL: case IR_DIV: case IR_REM:
+        if (a.kind == O_INT && b.kind == O_INT && fold_int(ir->op, a.i, b.i, &out)) {
+            make_mov_int(ir, out);
+            return 1;
+        }
+        return 0;
+    case IR_NEG:
+        if (a.kind == O_INT && a.i != INT64_MIN) {
+            make_mov_int(ir, -a.i);
+            return 1;
+        }
+        return 0;
+    case IR_NOT: case IR_BOOL:
+        if (a.kind == O_INT) {
+            make_mov_int(ir, ir->op == IR_NOT ? a.i == 0 : a.i != 0);
+            return 1;
+        }
+        return 0;
+    case IR_CMP:
+        if (ir->cmp != CMP_FF && a.kind == O_INT && b.kind == O_INT) {
+            make_mov_int(ir, int_truth(ir->cmp, ir->cc, a.i, b.i));
+            return 1;
+        }
+        return 0;
+    case IR_BR:
+        if (ir->cmp != CMP_FF && a.kind == O_INT && b.kind == O_INT) {
+            /* Jumps when the condition is false. */
+            if (int_truth(ir->cmp, ir->cc, a.i, b.i))
+                make_nop(ir);
+            else
+                ir->op = IR_JMP;
+            return 1;
+        }
+        return 0;
+    case IR_BRZ:
+        if (a.kind == O_INT) {
+            if (a.i == 0)
+                ir->op = IR_JMP;
+            else
+                make_nop(ir);
+            return 1;
+        }
+        return 0;
+    case IR_CHECKNZ:
+        if (a.kind == O_INT && a.i != 0) {
+            make_nop(ir);
+            return 1;
+        }
+        return 0;
+    default:
+        return 0;
+    }
+}
+
+/* The only non-NOP instruction of block `b`, or -1. */
+static int sole_ir(Function *fn, int b) {
+    Block *block = &fn->blocks.items[b];
+    int found = -1;
+    for (int i = block->first_ir; i < block->end_ir; i++) {
+        if (fn->ir.items[i].op == IR_NOP)
+            continue;
+        if (found >= 0)
+            return -1;
+        found = i;
+    }
+    return found;
+}
+
+/* A range `for` and an `if` both leave a Bool for a block that holds a lone `brz`: B ends `v = cmp ...; s = v; jmp C`
+ * and C is `brz s -> T`, falling into C+1. When s is not live into T nor C+1, B branches itself: `br cmp -> T; jmp C+1`.
+ * Needs the block sets of block_liveness. */
+static int thread_jumps(Function *fn) {
+    int changed = 0;
+    for (int b = 0; b < fn->blocks.count; b++) {
+        Block *block = &fn->blocks.items[b];
+        int jmp = -1, mov = -1;
+        for (int i = block->end_ir - 1; i >= block->first_ir; i--) {
+            if (fn->ir.items[i].op == IR_NOP)
+                continue;
+            if (jmp < 0) {
+                jmp = i;
+            } else {
+                mov = i;
+                break;
+            }
+        }
+        if (jmp < 0 || mov < 0 || fn->ir.items[jmp].op != IR_JMP || fn->ir.items[mov].op != IR_MOV)
+            continue;
+        int c = fn->ir.items[jmp].target;
+        if (c <= 0 || c + 1 >= fn->blocks.count)
+            continue;
+        int brz = sole_ir(fn, c);
+        if (brz < 0 || fn->ir.items[brz].op != IR_BRZ)
+            continue;
+        Ir *m = &fn->ir.items[mov];
+        Ir *z = &fn->ir.items[brz];
+        if (z->a.kind != O_VREG || z->a.vreg != m->dst || m->a.kind != O_VREG)
+            continue;
+        int s = m->dst, t = z->target;
+        if (bit_has(fn->blocks.items[t].live_in, s) || bit_has(fn->blocks.items[c + 1].live_in, s))
+            continue;
+        /* The comparison that made the value, in B, with its operands unchanged since. */
+        int cmp = -1;
+        for (int i = mov - 1; i >= block->first_ir; i--) {
+            if (fn->ir.items[i].dst == m->a.vreg) {
+                cmp = i;
+                break;
+            }
+        }
+        if (cmp < 0 || fn->ir.items[cmp].op != IR_CMP)
+            continue;
+        Ir *k = &fn->ir.items[cmp];
+        int clobbered = 0;
+        for (int i = cmp + 1; i < mov; i++) {
+            int d = fn->ir.items[i].dst;
+            if (d >= 0 && ((k->a.kind == O_VREG && k->a.vreg == d) || (k->b.kind == O_VREG && k->b.vreg == d)))
+                clobbered = 1;
+        }
+        if (clobbered)
+            continue;
+        Ir br = *k;
+        br.op = IR_BR;
+        br.dst = -1;
+        br.target = t;
+        *m = br;
+        fn->ir.items[jmp].target = c + 1;
+        changed = 1;
+    }
+    return changed;
+}
+
+/* Runs after lowering, before liveness: the machine's code keeps constants in locals (a range's step and end), so
+ * propagating them lets the branches on them fold away. */
+static void simplify(Function *fn) {
+    int n = fn->vreg_count;
+    if (n == 0 || fn->blocks.count == 0)
+        return;
+    int *defs = (int *)malloc(sizeof(int) * (size_t)n);
+    int *def_at = (int *)malloc(sizeof(int) * (size_t)n);
+    int *uses = (int *)malloc(sizeof(int) * (size_t)n);
+    Opnd *repl = (Opnd *)malloc(sizeof(Opnd) * (size_t)n);
+    uint8_t *reach = (uint8_t *)malloc((size_t)fn->blocks.count);
+    int *work = (int *)malloc(sizeof(int) * (size_t)fn->blocks.count);
+    for (int round = 0; round < 8 && !fn->failed; round++) {
+        int changed = 0;
+        memset(defs, 0, sizeof(int) * (size_t)n);
+        for (int i = 0; i < fn->ir.count; i++) {
+            Ir *ir = &fn->ir.items[i];
+            if (ir->dst >= 0) {
+                defs[ir->dst]++;
+                def_at[ir->dst] = i;
+            }
+        }
+        block_liveness(fn);
+        const uint64_t *entry = fn->blocks.items[0].live_in;
+        /* A vreg defined once and not live on entry: that definition reaches every use. */
+        for (int v = 0; v < n; v++) {
+            repl[v].kind = O_NULL;
+            if (defs[v] != 1 || bit_has(entry, v) || fn->vclass.items[v] != C_INT)
+                continue;
+            Ir *d = &fn->ir.items[def_at[v]];
+            if (d->op != IR_MOV)
+                continue;
+            if (d->a.kind == O_INT)
+                repl[v] = d->a;
+            else if (d->a.kind == O_VREG && d->a.vreg >= 0 && d->a.vreg != v && defs[d->a.vreg] == 0)
+                repl[v] = d->a; /* a copy of a parameter that is never assigned */
+        }
+        for (int i = 0; i < fn->ir.count; i++) {
+            Ir *ir = &fn->ir.items[i];
+            if (ir->a.kind == O_VREG && ir->a.vreg >= 0 && repl[ir->a.vreg].kind != O_NULL) {
+                ir->a = repl[ir->a.vreg];
+                changed = 1;
+            }
+            if (ir->b.kind == O_VREG && ir->b.vreg >= 0 && repl[ir->b.vreg].kind != O_NULL) {
+                ir->b = repl[ir->b.vreg];
+                changed = 1;
+            }
+        }
+        changed |= thread_jumps(fn);
+        free_block_sets(fn);
+        for (int i = 0; i < fn->ir.count; i++) {
+            Ir *ir = &fn->ir.items[i];
+            changed |= fold_ir(ir);
+            /* A constant on the left of a comparison goes right. */
+            if ((ir->op == IR_CMP || ir->op == IR_BR) && ir->a.kind == O_INT && ir->b.kind == O_VREG) {
+                Opnd t = ir->a;
+                ir->a = ir->b;
+                ir->b = t;
+                ir->cc = (uint8_t)swap_cc(ir->cc);
+            }
+        }
+        /* Blocks no longer reached lose their code. */
+        compute_succ(fn);
+        memset(reach, 0, (size_t)fn->blocks.count);
+        int top = 0;
+        work[top++] = 0;
+        reach[0] = 1;
+        while (top > 0) {
+            Block *block = &fn->blocks.items[work[--top]];
+            for (int k = 0; k < block->succ_count; k++)
+                if (!reach[block->succ[k]]) {
+                    reach[block->succ[k]] = 1;
+                    work[top++] = block->succ[k];
+                }
+        }
+        for (int b = 0; b < fn->blocks.count; b++) {
+            if (reach[b])
+                continue;
+            Block *block = &fn->blocks.items[b];
+            for (int i = block->first_ir; i < block->end_ir; i++)
+                if (fn->ir.items[i].op != IR_NOP) {
+                    make_nop(&fn->ir.items[i]);
+                    changed = 1;
+                }
+        }
+        /* Pure definitions nobody reads. */
+        int removed = 1;
+        while (removed) {
+            removed = 0;
+            memset(uses, 0, sizeof(int) * (size_t)n);
+            for (int i = 0; i < fn->ir.count; i++) {
+                Ir *ir = &fn->ir.items[i];
+                FOR_USES(fn, ir, v, if (v >= 0) uses[v]++);
+            }
+            for (int i = 0; i < fn->ir.count; i++) {
+                Ir *ir = &fn->ir.items[i];
+                if (ir->dst >= 0 && uses[ir->dst] == 0 && pure_op(ir->op)) {
+                    make_nop(ir);
+                    removed = 1;
+                    changed = 1;
+                }
+            }
+        }
+        if (!changed)
+            break;
+    }
+    compute_succ(fn);
+    free(defs);
+    free(def_at);
+    free(uses);
+    free(repl);
+    free(reach);
+    free(work);
+}
 
 /* Two Ints compare as doubles on the machine. When one of them stays below 2^53 in magnitude its double is exact, and
  * the rounding of the other cannot change the order (rounding is monotone, and a value at or past 2^53 rounds to a
@@ -1065,7 +1373,19 @@ static void narrow_compares(Function *fn) {
     free(small);
 }
 
-static void liveness(Function *fn) {
+static void free_block_sets(Function *fn) {
+    for (int b = 0; b < fn->blocks.count; b++) {
+        Block *block = &fn->blocks.items[b];
+        free(block->live_in);
+        free(block->live_out);
+        free(block->use);
+        free(block->def);
+        block->live_in = block->live_out = block->use = block->def = NULL;
+    }
+}
+
+/* Live-in and live-out sets of every block (a backward fixpoint). */
+static void block_liveness(Function *fn) {
     int nw = words(fn->vreg_count);
     int nb = fn->blocks.count;
     for (int b = 0; b < nb; b++) {
@@ -1100,6 +1420,12 @@ static void liveness(Function *fn) {
             }
         }
     }
+}
+
+static void liveness(Function *fn) {
+    int nb = fn->blocks.count;
+    int nw = words(fn->vreg_count);
+    block_liveness(fn);
     /* Intervals, and what is live after each call. */
     fn->start = (int *)malloc(sizeof(int) * (size_t)fn->vreg_count);
     fn->end = (int *)malloc(sizeof(int) * (size_t)fn->vreg_count);
@@ -1935,6 +2261,8 @@ static void select_function(Unit *unit, Function *fn) {
             case IR_CALL:
                 select_call(unit, fn, ir);
                 break;
+            case IR_NOP:
+                break;
             case IR_RET:
                 if (fn->in.return_kind == K_NULL)
                     put(fn, JIT_RET_V);
@@ -2254,7 +2582,7 @@ static int stitch(Unit *unit) {
 #include <stdio.h>
 
 static const char *const IR_NAMES[] = {"mov", "add", "sub", "mul", "div", "rem", "neg", "not", "bool", "fadd", "fsub",
-    "fmul", "fdiv", "fneg", "i2f", "cmp", "jmp", "br", "brz", "checknz", "call", "ret", "bail"};
+    "fmul", "fdiv", "fneg", "i2f", "cmp", "jmp", "br", "brz", "checknz", "call", "ret", "bail", "nop"};
 static const char *const CC_NAMES[] = {"lt", "le", "gt", "ge", "eq", "ne"};
 
 static void dump_opnd(Function *fn, Opnd o) {
@@ -2283,6 +2611,8 @@ static void dump_function(Function *fn) {
         fprintf(stderr, "  block %d (ip %d):\n", b, block->ip);
         for (int i = block->first_ir; i < block->end_ir; i++) {
             Ir *ir = &fn->ir.items[i];
+            if (ir->op == IR_NOP)
+                continue;
             fprintf(stderr, "    %3d %s", i, IR_NAMES[ir->op]);
             if (ir->op == IR_CMP || ir->op == IR_BR)
                 fprintf(stderr, ".%s%s", CC_NAMES[ir->cc], ir->cmp == CMP_FF ? "f" : ir->cmp == CMP_II_D ? "d" : ir->cmp == CMP_II_X ? "x" : "");
@@ -2460,6 +2790,9 @@ FLETVM_JIT_API void *fletvm_jit_compile(const int64_t *program, int64_t length, 
             continue;
         lower_function(unit, fn);
         fn->vreg_count = fn->vclass.count;
+        if (fn->failed)
+            continue;
+        simplify(fn);
         if (fn->failed)
             continue;
         liveness(fn);
