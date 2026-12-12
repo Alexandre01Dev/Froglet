@@ -7,7 +7,8 @@ namespace Froglet.Parsing;
 /// <c>(x: Int) =&gt; e</c>. It is the anonymous function <c>fun(x) =&gt; e</c> written without <c>fun</c>, and parses
 /// into the same node, with a <c>fun</c> keyword and parentheses of no width where the source has none. An expression
 /// never starts with a name or a parenthesised list followed by <c>=&gt;</c> otherwise: match and <c>when platform</c>
-/// arms read their patterns without parsing an expression, so their <c>=&gt;</c> is never seen here.
+/// arms read their patterns without parsing an expression, so their <c>=&gt;</c> is never seen here, and an activated
+/// package syntax that starts with a name is tried first.
 /// </summary>
 internal sealed partial class Parser
 {
