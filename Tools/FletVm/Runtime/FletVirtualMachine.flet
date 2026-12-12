@@ -2319,11 +2319,14 @@ export class FletVirtualMachine {
             48 => { return this.executeGetIterationItem(); }
             49 => { return this.executeCheckRangeStep(); }
             50 => {
-                if (operand2 < 0 || operand2 >= this.module.constants.length || !(this.module.constants[operand2] is String)) {
-                    return this.error("FLET9024", "ENTER_TRY contains an invalid catch type.");
+                if (operand2 >= 0 && operand2 < this.module.constants.length) {
+                    Any? catchType = this.module.constants[operand2];
+                    if (catchType is String typeName) {
+                        this.exceptionHandlers.add(ExceptionHandler(operand, typeName, this.frameCount, this.stackPointer));
+                        return null;
+                    }
                 }
-                this.exceptionHandlers.add(ExceptionHandler(operand, this.constantText(operand2), this.frameCount, this.stackPointer));
-                return null;
+                return this.error("FLET9024", "ENTER_TRY contains an invalid catch type.");
             }
             54 => { return this.executeNativeMember(operand, true, 0); }
             55 => { return this.executeNativeMember(operand, false, operand2); }
@@ -5705,6 +5708,9 @@ export class FletVirtualMachine {
         if (argumentCount > this.stackPointer) {
             return this.error("FLET9007", "Native call requires more arguments than the stack contains.");
         }
+        if (nativeIndex == this.strNativeIndex && argumentCount == 1 && this.activeDisplay == null && this.fastStr(this.stackPointer - 1)) {
+            return null;
+        }
         Int id = this.nativeFunctionIds[nativeIndex];
         Int start = this.stackPointer - argumentCount;
         List<Any?> arguments = [];
@@ -5722,6 +5728,39 @@ export class FletVirtualMachine {
         return null;
     }
 
+    /// str(value) in place for a null, a Bool, an Int, a Float or a String, as toDisplayString writes it in a display
+    /// of its own: false, with nothing changed, for any other value or a String over the display's 16370 characters.
+    fun fastStr(slot: Int): Bool {
+        Int k = this.stackKinds[slot];
+        if (k == 4) {
+            Any? value = this.stackRefs[slot];
+            if (value is String) {
+                if (value is String text) {
+                    return text.length <= 16370;
+                }
+            }
+            return false;
+        }
+        if (k == 2) {
+            this.stackRefs[slot] = "${this.stackInts[slot]}";
+        } else if (k == 1) {
+            if (this.stackInts[slot] != 0) {
+                this.stackRefs[slot] = "true";
+            } else {
+                this.stackRefs[slot] = "false";
+            }
+        } else if (k == 3) {
+            Float f = this.stackFloats[slot];
+            this.stackRefs[slot] = "${f}";
+        } else if (k == 0) {
+            this.stackRefs[slot] = "null";
+        } else {
+            return false;
+        }
+        this.stackKinds[slot] = 4;
+        return true;
+    }
+
     /// ExecuteNativeMember: a property (`isProperty`) or a method of a built-in type, the receiver under the
     /// arguments on the stack.
     fun executeNativeMember(nameConstant: Int, isProperty: Bool, argumentCount: Int): FletRuntimeError? {
@@ -5737,7 +5776,6 @@ export class FletVirtualMachine {
         }
         Int receiverIndex = this.stackPointer - valueCount;
         Any? receiver = this.readSlot(receiverIndex);
-        String receiverType = typeNameOf(receiver);
         if (isProperty && argumentCount == 0) {
             if (receiver is FletLength length) {
                 String memberName = this.constantText(nameConstant);
@@ -5764,6 +5802,7 @@ export class FletVirtualMachine {
                 }
             }
         }
+        String receiverType = typeNameOf(receiver);
         Int cacheSlot = nameConstant * 2;
         if (isProperty) {
             cacheSlot += 1;
