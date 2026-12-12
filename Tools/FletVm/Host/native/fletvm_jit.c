@@ -80,6 +80,7 @@ enum { R_64 = 1, R_PC32 = 2, R_PLT32 = 4, R_32 = 10, R_32S = 11, R_8 = 14 };
 #define RET_F 0
 /* A vreg nothing reads has no location. */
 #define LOC_NONE (-1000000)
+#define TARGET_NONE_IR (-2)
 
 /* ------------------------------------------------------------------------------------------------------------------
  * Small growable arrays
@@ -2138,6 +2139,88 @@ static int stitch(Unit *unit) {
     return 1;
 }
 
+
+/* ------------------------------------------------------------------------------------------------------------------
+ * FLETVM_JIT_DUMP=1: the three-address code, the registers and the stencils of every function, on the standard error.
+ * ---------------------------------------------------------------------------------------------------------------- */
+
+#include <stdio.h>
+
+static const char *const IR_NAMES[] = {"mov", "add", "sub", "mul", "div", "rem", "neg", "not", "bool", "fadd", "fsub",
+    "fmul", "fdiv", "fneg", "i2f", "cmp", "jmp", "br", "brz", "checknz", "call", "ret", "bail"};
+static const char *const CC_NAMES[] = {"lt", "le", "gt", "ge", "eq", "ne"};
+
+static void dump_opnd(Function *fn, Opnd o) {
+    if (o.kind == O_VREG) {
+        int l = fn->loc != NULL ? fn->loc[o.vreg] : LOC_NONE;
+        if (l >= 0)
+            fprintf(stderr, " v%d(%s%d)", o.vreg, fn->vclass.items[o.vreg] == C_FLOAT ? "x" : "i", l);
+        else if (l == LOC_NONE)
+            fprintf(stderr, " v%d(-)", o.vreg);
+        else
+            fprintf(stderr, " v%d([%d])", o.vreg, (-1 - l) * 8);
+    } else if (o.kind == O_INT) {
+        fprintf(stderr, " #%lld", (long long)o.i);
+    } else if (o.kind == O_FLOAT) {
+        fprintf(stderr, " #%g", o.f);
+    } else {
+        fprintf(stderr, " null");
+    }
+}
+
+static void dump_function(Function *fn) {
+    fprintf(stderr, "#fletvm-jit function %d: %d vregs, frame %d%s\n", fn->in.id, fn->vreg_count, fn->frame_size,
+        fn->failed ? " FAILED" : "");
+    for (int b = 0; b < fn->blocks.count; b++) {
+        Block *block = &fn->blocks.items[b];
+        fprintf(stderr, "  block %d (ip %d):\n", b, block->ip);
+        for (int i = block->first_ir; i < block->end_ir; i++) {
+            Ir *ir = &fn->ir.items[i];
+            fprintf(stderr, "    %3d %s", i, IR_NAMES[ir->op]);
+            if (ir->op == IR_CMP || ir->op == IR_BR)
+                fprintf(stderr, ".%s%s", CC_NAMES[ir->cc], ir->cmp == CMP_FF ? "f" : ir->cmp == CMP_II_D ? "d" : "");
+            if (ir->dst >= 0) {
+                dump_opnd(fn, vreg_opnd(ir->dst));
+                fprintf(stderr, " <-");
+            }
+            if (ir->op == IR_CALL) {
+                fprintf(stderr, " f%d(", ir->callee);
+                for (int k = 0; k < ir->arg_count; k++)
+                    dump_opnd(fn, fn->args.items[ir->arg_start + k]);
+                fprintf(stderr, " )");
+            } else {
+                if (ir->a.kind != O_NULL || ir->op == IR_RET)
+                    dump_opnd(fn, ir->a);
+                if (ir->b.kind != O_NULL)
+                    dump_opnd(fn, ir->b);
+            }
+            if (ir->target != TARGET_NONE_IR)
+                fprintf(stderr, " -> block %d", ir->target);
+            fprintf(stderr, "\n");
+        }
+    }
+    for (int k = 0; k < fn->insts.count; k++) {
+        Inst *inst = &fn->insts.items[k];
+        int family = 0;
+        for (int f = 0; f < JIT_FAMILY_COUNT; f++)
+            if (jit_family_bases[f] <= inst->stencil)
+                family = f;
+        for (int b = 0; b < fn->blocks.count; b++)
+            if (fn->block_inst != NULL && fn->block_inst[b] == k)
+                fprintf(stderr, "  L%d:\n", b);
+        fprintf(stderr, "    %s+%d", jit_family_names[family], inst->stencil - jit_family_bases[family]);
+        if (inst->imm != 0)
+            fprintf(stderr, " imm=%lld", inst->imm == IMM_FRAME ? (long long)fn->frame_size : (long long)inst->imm);
+        if (inst->pool_kind)
+            fprintf(stderr, " pool=%llx", (unsigned long long)inst->pool_bits);
+        if (inst->target != TARGET_NONE)
+            fprintf(stderr, " -> L%d", inst->target);
+        if (inst->callee >= 0)
+            fprintf(stderr, " call f%d", inst->callee);
+        fprintf(stderr, " (%d bytes)\n", inst_size(inst));
+    }
+}
+
 /* ------------------------------------------------------------------------------------------------------------------
  * The host's interface (Host/JitTier.flet)
  * ---------------------------------------------------------------------------------------------------------------- */
@@ -2273,6 +2356,10 @@ FLETVM_JIT_API void *fletvm_jit_compile(const int64_t *program, int64_t length) 
         allocate(fn);
         select_function(unit, fn);
     }
+    const char *dump = getenv("FLETVM_JIT_DUMP");
+    if (dump != NULL && dump[0] == '1')
+        for (int f = 0; f < unit->function_count; f++)
+            dump_function(&unit->functions[f]);
     /* A function that calls one that failed fails too, until nothing changes. */
     int changed = 1;
     while (changed) {

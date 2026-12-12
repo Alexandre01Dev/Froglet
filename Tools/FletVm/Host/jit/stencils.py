@@ -402,6 +402,18 @@ def write_header(stencils):
         out.append("#define JIT_%s %d /* %s */" % (name.upper(), position, dims or "-"))
         position += count
     out.append("#define JIT_STENCIL_COUNT %d" % position)
+    out.append("#define JIT_FAMILY_COUNT %d" % len(order))
+    out.append("static const char *const jit_family_names[%d] = {%s};" % (
+        len(order), ", ".join('"%s"' % name for name, _ in order)))
+    bases = []
+    position = 0
+    for name, dims in order:
+        bases.append(position)
+        count = 1
+        for d in dims:
+            count *= INT_SLOTS if d == "R" else FLOAT_SLOTS
+        position += count
+    out.append("static const unsigned short jit_family_bases[%d] = {%s};" % (len(order), ", ".join(map(str, bases))))
     out.append("static const unsigned char jit_code[%d] = {" % max(1, len(code)))
     for k in range(0, len(code), 24):
         out.append("    " + "".join("%d," % b for b in code[k:k + 24]))
