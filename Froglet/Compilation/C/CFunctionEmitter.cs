@@ -143,6 +143,18 @@ internal sealed partial class CFunctionEmitter(
     /// </summary>
     private record IndexReference(string List, string Index, CValueModel.ListElement Element, int? LoanRoot);
 
+    /// <summary>
+    /// An index reference into a receiver only known at run time (a global the top-level code sets after a call,
+    /// which functions read as Any): the receiver and the index held as dynamic values, read and written through
+    /// the runtime as the virtual machine's TryReadIndex and TryWriteIndex do.
+    /// </summary>
+    private sealed record DynamicIndexReference(string List, string Index)
+        : IndexReference(List, Index, DynamicReferenceElement, null);
+
+    /// <summary>What a dynamic index reference reports as its element to the list code, which never reads it.</summary>
+    private static readonly CValueModel.ListElement DynamicReferenceElement =
+        new("void", -1, string.Empty, IlValueType.Void);
+
     private readonly Dictionary<int, IndexReference> _virtualReferences = [];
     private readonly Dictionary<string, CValueModel.ListElement> _usedLists = new(StringComparer.Ordinal);
 
@@ -489,6 +501,10 @@ internal sealed partial class CFunctionEmitter(
             builder.Append("    ").Append(fieldVariable ? "FROGLET_MAYBE_UNUSED " : string.Empty)
                 .Append(cType).Append(' ').Append(name)
                 .AppendLine(cType == "FrogletValue" ? " = froglet_null();" :
+                    // A string buffer is written whole by the operation that builds a string in it
+                    // (froglet_text_allocate_in), and nothing reads it before: zeroing its 112 bytes on every
+                    // call showed in the profile of FletVm's executeNativeMember, which declares several.
+                    cType == "froglet_text_buffer_value" ? ";" :
                     IsStructType(cType) || cType.EndsWith("_entry", StringComparison.Ordinal) ? " = {0};" : " = 0;");
         }
 
@@ -1740,6 +1756,59 @@ internal sealed partial class CFunctionEmitter(
     }
 
     /// <summary>
+    /// <c>receiver[index] = value</c> on a receiver only known at run time: the runtime writes it as the virtual
+    /// machine's TryWriteIndex does and hands back the stored value, owned, which SetIndex leaves on the stack.
+    /// </summary>
+    private bool TryEmitDynamicSetIndex(int index, FlowState state, int depth, out FletCFallbackReason? reason)
+    {
+        if (!TryStandardArgument(state, depth - 3, IlValueType.Dynamic, out string? receiver, out reason) ||
+            !TryStandardArgument(state, depth - 2, IlValueType.Dynamic, out string? position, out reason) ||
+            !TryStandardArgument(state, depth - 1, IlValueType.Dynamic, out string? value, out reason))
+            return false;
+        return TryStoreOwnedCall(index, depth - 3,
+            $"froglet_dynamic_set_index({receiver}, {position}, {value}, status)", out reason);
+    }
+
+    /// <summary>
+    /// An index reference into a receiver only known at run time: the receiver is checked now, as the virtual
+    /// machine's ExecuteCreateIndexReference checks it before the value is computed, and it and the index are
+    /// held, counted, until the load or store that consumes the reference.
+    /// </summary>
+    private bool TryEmitDynamicIndexReference(int index, FlowState state, int depth, out FletCFallbackReason? reason)
+    {
+        if (!TryStandardArgument(state, depth - 2, IlValueType.Dynamic, out string? receiver, out reason) ||
+            !TryStandardArgument(state, depth - 1, IlValueType.Dynamic, out string? position, out reason))
+            return false;
+        _body.Append("    if (!froglet_dynamic_index_target(").Append(receiver).Append(", status)) goto ")
+            .Append(EpilogueLabel).AppendLine(";");
+        string listVariable = $"x{index}_list";
+        string indexVariable = $"x{index}_index";
+        Declare(listVariable, "FrogletValue", owned: true);
+        Declare(indexVariable, "FrogletValue", owned: true);
+        _body.Append("    froglet_assign(&").Append(listVariable).Append(", ").Append(receiver).AppendLine(");");
+        _body.Append("    froglet_assign(&").Append(indexVariable).Append(", ").Append(position).AppendLine(");");
+        ForgetSlot(depth - 2);
+        _virtualReferences[depth - 2] = new DynamicIndexReference(listVariable, indexVariable);
+        return true;
+    }
+
+    /// <summary>A store through a dynamic index reference; StoreReference keeps the stored value on the stack.</summary>
+    private bool TryEmitDynamicStoreReference(int index, Instruction instruction, FlowState state, int depth,
+        IndexReference reference, out FletCFallbackReason? reason)
+    {
+        if (!TryStandardArgument(state, depth - 1, IlValueType.Dynamic, out string? value, out reason))
+            return false;
+        _virtualReferences.Remove(depth - 2);
+        string arguments = $"{reference.List}, {reference.Index}, {value}, status";
+        if (instruction.OpCode == OpCode.StoreReference)
+            return TryStoreOwnedCall(index, depth - 2, $"froglet_dynamic_set_index({arguments})", out reason);
+        _body.Append("    froglet_dynamic_store_index(").Append(arguments).AppendLine(");");
+        EmitStatusCheck();
+        ForgetSlot(depth - 2);
+        return true;
+    }
+
+    /// <summary>
     /// A <c>List&lt;T&gt;?</c> whose <c>List&lt;T&gt;</c> the backend holds by type. After a null test
     /// (<c>if (xs == null) return …; xs[i]</c>) the bytecode keeps the declared type, and the value is the same
     /// FrogletValue as a <c>List&lt;T&gt;</c>'s, so it is indexed as one once a null check has run.
@@ -1779,8 +1848,14 @@ internal sealed partial class CFunctionEmitter(
         reason = null;
         bool nullable = false;
         CValueModel.ListElement? element = null;
-        if (!TryGetListAt(state, depth - 3, out element) && !(nullable = TryGetNullableListAt(state, depth - 3, out element)) ||
-            CValueModel.TryGetCType(module, Effective(state, depth - 2)) != "int64_t")
+        if (!TryGetListAt(state, depth - 3, out element) && !(nullable = TryGetNullableListAt(state, depth - 3, out element)))
+        {
+            if (IsDynamicReceiver(state, depth - 3))
+                return TryEmitDynamicSetIndex(index, state, depth, out reason);
+            reason = UnsupportedList($"an indexed assignment into '{Effective(state, depth - 3).DisplayName}'");
+            return false;
+        }
+        if (CValueModel.TryGetCType(module, Effective(state, depth - 2)) != "int64_t")
         {
             reason = UnsupportedList("this indexed assignment");
             return false;
@@ -1807,8 +1882,14 @@ internal sealed partial class CFunctionEmitter(
         reason = null;
         bool nullable = false;
         CValueModel.ListElement? element = null;
-        if (!TryGetListAt(state, depth - 2, out element) && !(nullable = TryGetNullableListAt(state, depth - 2, out element)) ||
-            CValueModel.TryGetCType(module, Effective(state, depth - 1)) != "int64_t")
+        if (!TryGetListAt(state, depth - 2, out element) && !(nullable = TryGetNullableListAt(state, depth - 2, out element)))
+        {
+            if (IsDynamicReceiver(state, depth - 2))
+                return TryEmitDynamicIndexReference(index, state, depth, out reason);
+            reason = UnsupportedList($"an indexed assignment into '{Effective(state, depth - 2).DisplayName}'");
+            return false;
+        }
+        if (CValueModel.TryGetCType(module, Effective(state, depth - 1)) != "int64_t")
         {
             reason = UnsupportedList($"an indexed assignment into '{Effective(state, depth - 2).DisplayName}'");
             return false;
@@ -1854,6 +1935,12 @@ internal sealed partial class CFunctionEmitter(
             reason = FletCFallbackReason.UnsupportedOpCode(OpCode.LoadReference);
             return false;
         }
+        if (reference is DynamicIndexReference)
+        {
+            _virtualReferences.Remove(depth - 1);
+            return TryStoreOwnedCall(index, depth - 1,
+                $"froglet_dynamic_get_index({reference.List}, {reference.Index}, status)", out reason);
+        }
         string slot = EmitListSlot(index, reference.List, reference.Index, "FROGLET_LIST_INDEX",
             "List index must be an Int within bounds.", reference.LoanRoot, IndexRootOf(reference.Index));
         _virtualReferences.Remove(depth - 1);
@@ -1869,6 +1956,8 @@ internal sealed partial class CFunctionEmitter(
             reason = FletCFallbackReason.UnsupportedOpCode(instruction.OpCode);
             return false;
         }
+        if (reference is DynamicIndexReference)
+            return TryEmitDynamicStoreReference(index, instruction, state, depth, reference, out reason);
         if (!TryElementValue(state, depth - 1, reference.Element, out string? value, out reason))
             return false;
 
@@ -3728,6 +3817,11 @@ internal sealed partial class CFunctionEmitter(
             return;
         }
 
+        // The same for a counted slot: `froglet_assign(&s0, s0)` took a count and gave it back, and giving it
+        // back made the cell a cycle candidate, after every value checked against a contract in place. An owned
+        // slot name is never a borrowed one (CTypeNames.StackName), so the slot already holds its count.
+        if (!owned && string.Equals(slot, expression, StringComparison.Ordinal))
+            return;
         _body.Append("    froglet_").Append(owned ? "move" : "assign").Append("(&").Append(slot)
             .Append(", ").Append(expression).AppendLine(");");
         _ = movedFrom;

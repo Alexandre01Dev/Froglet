@@ -18,14 +18,8 @@
 
 #include "froglet-rt.h"
 
-/* How a call ended; the public header names the same values <LIB>_OK, <LIB>_ERR, <LIB>_FAILED, <LIB>_MISUSE. */
-#define FROGLET_LIB_OK 0
-/* The function returned Result.Err: the error is the Err payload. */
-#define FROGLET_LIB_ERR 1
-/* The Froglet code failed: a `throw`, or a runtime error such as an overflow or running out of memory. */
-#define FROGLET_LIB_FAILED 2
-/* The caller broke the contract: a null pointer, a wrong or released handle, bytes that are not UTF-8. */
-#define FROGLET_LIB_MISUSE 3
+/* How a call ended (FROGLET_LIB_OK ... FROGLET_LIB_MISUSE): froglet-rt-text.h, beside the UTF-8 crossings that
+ * answer with them. */
 
 /* The code of every FROGLET_LIB_MISUSE (FLETC1517 in the diagnostic catalog). */
 #define FROGLET_LIB_MISUSE_CODE "FLETC1517"
@@ -160,157 +154,8 @@ static inline void froglet_lib_leave(void) {
 
 /* ---- strings ------------------------------------------------------------------------------------------- */
 
-/*
- * A String from `length` bytes of UTF-8, which need not end in a NUL and may contain one. Strict: an overlong form,
- * a surrogate, a code point above U+10FFFF or a truncated sequence is not UTF-8, and the call is refused rather
- * than given replacement characters the caller never wrote. The String is canonical, one byte a unit while every
- * unit fits, as every String the runtime builds is.
- *
- * Returns FROGLET_LIB_OK with `*out` owned, FROGLET_LIB_MISUSE for bytes that are not UTF-8 (or NULL with a length),
- * FROGLET_LIB_FAILED with `status` set when the String cannot be allocated.
- */
-static inline int32_t froglet_lib_text_from_utf8(const char *utf8, size_t length, FrogletValue *out,
-        FrogletStatus *status) {
-    *out = froglet_null();
-    if (length == 0) {
-        *out = froglet_text_empty();
-        return FROGLET_LIB_OK;
-    }
-    if (utf8 == NULL)
-        return FROGLET_LIB_MISUSE;
-    const uint8_t *bytes = (const uint8_t *)utf8;
-    int64_t units = 0;
-    int wide = 0;
-    for (int pass = 0; pass < 2; pass++) {
-        FrogletString *text = NULL;
-        if (pass == 1) {
-            text = froglet_text_allocate(units, wide, status);
-            if (text == NULL)
-                return FROGLET_LIB_FAILED;
-        }
-        int64_t unit = 0;
-        size_t index = 0;
-        while (index < length) {
-            uint32_t lead = bytes[index];
-            uint32_t point;
-            size_t size;
-            if (lead < 0x80u) {
-                point = lead;
-                size = 1;
-            } else if (lead >= 0xC2u && lead <= 0xDFu) {
-                point = lead & 0x1Fu;
-                size = 2;
-            } else if (lead >= 0xE0u && lead <= 0xEFu) {
-                point = lead & 0x0Fu;
-                size = 3;
-            } else if (lead >= 0xF0u && lead <= 0xF4u) {
-                point = lead & 0x07u;
-                size = 4;
-            } else {
-                return FROGLET_LIB_MISUSE;
-            }
-            if (size > length - index)
-                return FROGLET_LIB_MISUSE;
-            for (size_t next = 1; next < size; next++) {
-                uint32_t continuation = bytes[index + next];
-                if ((continuation & 0xC0u) != 0x80u)
-                    return FROGLET_LIB_MISUSE;
-                point = (point << 6) | (continuation & 0x3Fu);
-            }
-            /* Overlong forms, surrogates and points past Unicode's end are not UTF-8. */
-            if ((size == 3 && point < 0x800u) || (size == 4 && (point < 0x10000u || point > 0x10FFFFu)) ||
-                    (point >= 0xD800u && point <= 0xDFFFu))
-                return FROGLET_LIB_MISUSE;
-            index += size;
-            if (pass == 0) {
-                units += point >= 0x10000u ? 2 : 1;
-                if (point > 0xFFu)
-                    wide = 1;
-                if (units > FROGLET_TEXT_MAX_LENGTH) {
-                    froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A Froglet string would exceed the longest string.");
-                    return FROGLET_LIB_FAILED;
-                }
-                continue;
-            }
-            if (point >= 0x10000u) {
-                point -= 0x10000u;
-                froglet_text_wide_units(text)[unit++] = (uint16_t)(0xD800u + (point >> 10));
-                froglet_text_wide_units(text)[unit++] = (uint16_t)(0xDC00u + (point & 0x3FFu));
-            } else if (wide) {
-                froglet_text_wide_units(text)[unit++] = (uint16_t)point;
-            } else {
-                froglet_text_bytes(text)[unit++] = (uint8_t)point;
-            }
-        }
-        if (pass == 1) {
-            text->length = units;
-            *out = froglet_from_text(text);
-        }
-    }
-    return FROGLET_LIB_OK;
-}
-
-/*
- * A String as `malloc`ed UTF-8 with a NUL after its `*length` bytes, encoded as .NET encodes one and as `print`
- * writes it: a lone surrogate becomes U+FFFD. Returns NULL when out of memory.
- */
-static inline char *froglet_lib_text_to_utf8(FrogletValue value, size_t *length) {
-    const FrogletString *text = froglet_as_text(value);
-    size_t bytes = 0;
-    for (int pass = 0; pass < 2; pass++) {
-        uint8_t *out = NULL;
-        if (pass == 1) {
-            out = (uint8_t *)malloc(bytes + 1);
-            if (out == NULL)
-                return NULL;
-        }
-        size_t at = 0;
-        for (int64_t index = 0; index < text->length; index++) {
-            uint32_t point = froglet_text_unit(text, index);
-            if (point >= 0xD800u && point <= 0xDBFFu && index + 1 < text->length) {
-                uint32_t low = froglet_text_unit(text, index + 1);
-                if (low >= 0xDC00u && low <= 0xDFFFu) {
-                    point = 0x10000u + ((point - 0xD800u) << 10) + (low - 0xDC00u);
-                    index++;
-                }
-            }
-            if (point >= 0xD800u && point <= 0xDFFFu)
-                point = 0xFFFDu;
-            uint8_t encoded[4];
-            size_t size;
-            if (point < 0x80u) {
-                encoded[0] = (uint8_t)point;
-                size = 1;
-            } else if (point < 0x800u) {
-                encoded[0] = (uint8_t)(0xC0u | (point >> 6));
-                encoded[1] = (uint8_t)(0x80u | (point & 0x3Fu));
-                size = 2;
-            } else if (point < 0x10000u) {
-                encoded[0] = (uint8_t)(0xE0u | (point >> 12));
-                encoded[1] = (uint8_t)(0x80u | ((point >> 6) & 0x3Fu));
-                encoded[2] = (uint8_t)(0x80u | (point & 0x3Fu));
-                size = 3;
-            } else {
-                encoded[0] = (uint8_t)(0xF0u | (point >> 18));
-                encoded[1] = (uint8_t)(0x80u | ((point >> 12) & 0x3Fu));
-                encoded[2] = (uint8_t)(0x80u | ((point >> 6) & 0x3Fu));
-                encoded[3] = (uint8_t)(0x80u | (point & 0x3Fu));
-                size = 4;
-            }
-            if (pass == 1)
-                memcpy(out + at, encoded, size);
-            at += size;
-        }
-        if (pass == 0) {
-            bytes = at;
-            continue;
-        }
-        out[at] = '\0';
-        *length = at;
-        return (char *)out;
-    }
-    return NULL;
-}
+/* froglet_lib_text_from_utf8 and froglet_lib_text_to_utf8 are the runtime's (froglet-rt-text.h): a native program
+ * that is not a library reaches them too, through std.json and std.dom. */
 
 /*
  * The text of an Err payload or a thrown value, as `str` gives it — a String's own text, an Error's message — copied

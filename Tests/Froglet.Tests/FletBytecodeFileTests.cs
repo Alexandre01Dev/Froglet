@@ -51,6 +51,32 @@ public sealed class FletBytecodeFileTests
         }
     }
 
+    /// <summary>
+    /// The code an async function is lowered to keeps its spans within its source, even when the function closes the
+    /// source: the corpus program streams-pipeline failed to read back on Linux (FLET6001) because std.streams, with
+    /// LF line endings, ends three characters after the brace closing a catch, where a lowered `return` was anchored.
+    /// </summary>
+    [Fact]
+    public void AnAsyncFunctionThatEndsItsSourceKeepsItsSpansWithinItAndReadsBack()
+    {
+        const string source = "main().detach();\nfun main() {\n    try {\n        await Future.resolved(1);\n" +
+            "        print(\"done\");\n    } catch (error) {\n        print(error);\n    }\n}\n";
+        FletHost writer = Host(TextWriter.Null);
+        BytecodeModule module = Compile(source, "ends.flet", writer);
+        foreach (Instruction instruction in module.Instructions)
+        {
+            Assert.True(instruction.Span.End <= module.Sources[instruction.SourceIndex].Length,
+                $"{instruction.OpCode} at ({instruction.Span.Start}, {instruction.Span.Length}) past the end of source " +
+                $"{instruction.SourceIndex}.");
+        }
+
+        StringWriter output = new();
+        FletHost reader = Host(output, reordered: true);
+        using FletVirtualMachine vm = new(FletBytecodeFile.Read(FletBytecodeFile.Write(module, writer), reader), reader);
+        Assert.True(vm.Execute().IsSuccess);
+        Assert.Equal("done\n", output.ToString().ReplaceLineEndings("\n"));
+    }
+
     [Fact]
     public void AFileReadBackKeepsWhatTheRuntimeChecksAndTheDebuggerShows()
     {

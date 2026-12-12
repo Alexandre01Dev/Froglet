@@ -495,7 +495,7 @@ internal sealed class AsyncLowerer
                     null,
                     null),
                 Assign(state, IntLiteral(0, span), span),
-                new ReturnStatementSyntax(Token(SyntaxKind.ReturnKeyword, "return", span), null)
+                new ReturnStatementSyntax(ReturnKeyword(span), null)
             ], span));
         return
         [
@@ -1441,7 +1441,12 @@ internal sealed class AsyncLowerer
 
     private StatementSyntax Exit(Context context, TextSpan span) => context.Segment == Segment.Root
         ? new LoweredRootReturnStatementSyntax(_futureName, span)
-        : new ReturnStatementSyntax(Token(SyntaxKind.ReturnKeyword, "return", span), null);
+        : new ReturnStatementSyntax(ReturnKeyword(span), null);
+
+    // The `return` an exit adds is no text of the source: it takes none, so its span stays within the construct it
+    // stands for. Six characters at a closing brace ran past the end of the source when the brace was nearly its last
+    // character (std.streams with LF line endings), and the bytecode file then refused the span (FLET6001).
+    private static SyntaxToken ReturnKeyword(TextSpan span) => Token(SyntaxKind.ReturnKeyword, string.Empty, span);
 
     // try { statements } catch ($x) { send $x where this segment's errors go }
     private TryStatementSyntax Wrap(IReadOnlyList<StatementSyntax> statements, Context context, TextSpan span)
