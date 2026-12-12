@@ -305,6 +305,12 @@ public sealed class FletHostBuilder
             !registrations.Any(registration =>
                 registration.Module.Info.Name == StandardLibrary.Projects.ProjectApi.NativeHostModule))
             registrations.Add(new ModuleRegistration(new StandardLibrary.Projects.NativeProjectModule(), false));
+        // std.unbound's natives (StandardUnboundModule.cs), refusing until a host installs its runner.
+        if (_buildTarget == FletBuildTarget.Native &&
+            registrations.Any(registration => registration.Module.Info.Name == "std") &&
+            !registrations.Any(registration =>
+                registration.Module.Info.Name == StandardLibrary.Unbound.UnboundApi.NativeHostModule))
+            registrations.Add(new ModuleRegistration(new StandardLibrary.Unbound.NativeUnboundModule(), false));
         // std.math's natives (StandardMathModule.cs), on every target: the web build and the C backend give them
         // their own implementation.
         if (registrations.Any(registration => registration.Module.Info.Name == "std") &&
@@ -490,6 +496,9 @@ public sealed class FletHostBuilder
                 generatedModules.TryAdd(
                     StandardLibrary.Projects.StandardProjectModule.Name,
                     new StandardLibrary.Projects.StandardProjectModule(_buildTarget));
+            generatedModules.TryAdd(
+                StandardLibrary.Unbound.StandardUnboundModule.Name,
+                new StandardLibrary.Unbound.StandardUnboundModule(_buildTarget));
             generatedModules.TryAdd(
                 StandardLibrary.Mathematics.StandardMathModule.Name,
                 new StandardLibrary.Mathematics.StandardMathModule());

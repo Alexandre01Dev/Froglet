@@ -232,22 +232,24 @@ function	227	nativesystem	ask	nativesystem.ask	2	2	0	1	\N	0	None	1	String	0	0	2	
 function	228	nativesystem	available	nativesystem.available	0	0	0	0	\N	0	None	1	Bool	0	0	0
 function	229	nativeproject	ask	nativeproject.ask	2	2	0	1	\N	0	None	1	String	0	0	2	verb	String	0	0	argument	String	0	0
 function	230	nativeproject	available	nativeproject.available	0	0	0	0	\N	0	None	1	Bool	0	0	0
-function	231	nativemath	sqrt	nativemath.sqrt	1	1	1	0	\N	0	None	1	Float	0	0	1	x	Float	0	0
-function	232	nativemath	sin	nativemath.sin	1	1	1	0	\N	0	None	1	Float	0	0	1	x	Float	0	0
-function	233	nativemath	cos	nativemath.cos	1	1	1	0	\N	0	None	1	Float	0	0	1	x	Float	0	0
-function	234	nativemath	tan	nativemath.tan	1	1	1	0	\N	0	None	1	Float	0	0	1	x	Float	0	0
-function	235	nativemath	atan2	nativemath.atan2	2	2	1	0	\N	0	None	1	Float	0	0	2	y	Float	0	0	x	Float	0	0
-function	236	nativemath	exp	nativemath.exp	1	1	1	0	\N	0	None	1	Float	0	0	1	x	Float	0	0
-function	237	nativemath	log	nativemath.log	1	1	1	0	\N	0	None	1	Float	0	0	1	x	Float	0	0
-function	238	nativemath	log10	nativemath.log10	1	1	1	0	\N	0	None	1	Float	0	0	1	x	Float	0	0
-function	239	nativemath	pow	nativemath.pow	2	2	1	0	\N	0	None	1	Float	0	0	2	x	Float	0	0	y	Float	0	0
-function	240	nativemath	hypot	nativemath.hypot	2	2	1	0	\N	0	None	1	Float	0	0	2	x	Float	0	0	y	Float	0	0
-function	241	nativemath	abs	nativemath.abs	1	1	1	0	\N	0	None	1	Float	0	0	1	x	Float	0	0
-function	242	nativemath	floor	nativemath.floor	1	1	1	0	\N	0	None	1	Float	0	0	1	x	Float	0	0
-function	243	nativemath	ceil	nativemath.ceil	1	1	1	0	\N	0	None	1	Float	0	0	1	x	Float	0	0
-function	244	nativemath	round	nativemath.round	1	1	1	0	\N	0	None	1	Float	0	0	1	x	Float	0	0
-function	245	nativemath	isNaN	nativemath.isNaN	1	1	1	0	\N	0	None	1	Bool	0	0	1	x	Float	0	0
-function	246	nativemath	isFinite	nativemath.isFinite	1	1	1	0	\N	0	None	1	Bool	0	0	1	x	Float	0	0
+function	231	nativeunbound	ask	nativeunbound.ask	2	2	0	1	\N	0	None	1	String	0	0	2	verb	String	0	0	argument	String	0	0
+function	232	nativeunbound	available	nativeunbound.available	0	0	0	0	\N	0	None	1	Bool	0	0	0
+function	233	nativemath	sqrt	nativemath.sqrt	1	1	1	0	\N	0	None	1	Float	0	0	1	x	Float	0	0
+function	234	nativemath	sin	nativemath.sin	1	1	1	0	\N	0	None	1	Float	0	0	1	x	Float	0	0
+function	235	nativemath	cos	nativemath.cos	1	1	1	0	\N	0	None	1	Float	0	0	1	x	Float	0	0
+function	236	nativemath	tan	nativemath.tan	1	1	1	0	\N	0	None	1	Float	0	0	1	x	Float	0	0
+function	237	nativemath	atan2	nativemath.atan2	2	2	1	0	\N	0	None	1	Float	0	0	2	y	Float	0	0	x	Float	0	0
+function	238	nativemath	exp	nativemath.exp	1	1	1	0	\N	0	None	1	Float	0	0	1	x	Float	0	0
+function	239	nativemath	log	nativemath.log	1	1	1	0	\N	0	None	1	Float	0	0	1	x	Float	0	0
+function	240	nativemath	log10	nativemath.log10	1	1	1	0	\N	0	None	1	Float	0	0	1	x	Float	0	0
+function	241	nativemath	pow	nativemath.pow	2	2	1	0	\N	0	None	1	Float	0	0	2	x	Float	0	0	y	Float	0	0
+function	242	nativemath	hypot	nativemath.hypot	2	2	1	0	\N	0	None	1	Float	0	0	2	x	Float	0	0	y	Float	0	0
+function	243	nativemath	abs	nativemath.abs	1	1	1	0	\N	0	None	1	Float	0	0	1	x	Float	0	0
+function	244	nativemath	floor	nativemath.floor	1	1	1	0	\N	0	None	1	Float	0	0	1	x	Float	0	0
+function	245	nativemath	ceil	nativemath.ceil	1	1	1	0	\N	0	None	1	Float	0	0	1	x	Float	0	0
+function	246	nativemath	round	nativemath.round	1	1	1	0	\N	0	None	1	Float	0	0	1	x	Float	0	0
+function	247	nativemath	isNaN	nativemath.isNaN	1	1	1	0	\N	0	None	1	Bool	0	0	1	x	Float	0	0
+function	248	nativemath	isFinite	nativemath.isFinite	1	1	1	0	\N	0	None	1	Bool	0	0	1	x	Float	0	0
 functionName	std.print	0
 functionName	print	0
 functionName	std.str	1
@@ -499,22 +501,24 @@ functionName	nativesystem.ask	227
 functionName	nativesystem.available	228
 functionName	nativeproject.ask	229
 functionName	nativeproject.available	230
-functionName	nativemath.sqrt	231
-functionName	nativemath.sin	232
-functionName	nativemath.cos	233
-functionName	nativemath.tan	234
-functionName	nativemath.atan2	235
-functionName	nativemath.exp	236
-functionName	nativemath.log	237
-functionName	nativemath.log10	238
-functionName	nativemath.pow	239
-functionName	nativemath.hypot	240
-functionName	nativemath.abs	241
-functionName	nativemath.floor	242
-functionName	nativemath.ceil	243
-functionName	nativemath.round	244
-functionName	nativemath.isNaN	245
-functionName	nativemath.isFinite	246
+functionName	nativeunbound.ask	231
+functionName	nativeunbound.available	232
+functionName	nativemath.sqrt	233
+functionName	nativemath.sin	234
+functionName	nativemath.cos	235
+functionName	nativemath.tan	236
+functionName	nativemath.atan2	237
+functionName	nativemath.exp	238
+functionName	nativemath.log	239
+functionName	nativemath.log10	240
+functionName	nativemath.pow	241
+functionName	nativemath.hypot	242
+functionName	nativemath.abs	243
+functionName	nativemath.floor	244
+functionName	nativemath.ceil	245
+functionName	nativemath.round	246
+functionName	nativemath.isNaN	247
+functionName	nativemath.isFinite	248
 functionName	http.HttpServer	20
 functionName	http.escapeHtml	21
 member	0	String	length	std	String	length	Property	0	0	1	0	0	1	Int	0	0
@@ -1038,10 +1042,11 @@ module	nativeplatform	nativeplatform	\N	\N	63
 module	nativememory	nativememory	\N	\N	63
 module	nativesystem	nativesystem	system	\N	63
 module	nativeproject	nativeproject	process	\N	63
+module	nativeunbound	nativeunbound	process	\N	63
 module	nativemath	nativemath	\N	\N	63
 moduleAlias	http	std.http
 sourceModuleProviders	0
-generatedModuleProviders	10
+generatedModuleProviders	11
 generatedModule	std.actors
 generatedModule	std.math
 generatedModule	std.memory
@@ -1051,6 +1056,7 @@ generatedModule	std.project
 generatedModule	std.streams
 generatedModule	std.sync
 generatedModule	std.system
+generatedModule	std.unbound
 generatedModule	std.workers
 bundledModule	codec	std.codec	0
 bundledModule	fory	std.fory	0
@@ -1060,6 +1066,7 @@ bundledModule	nativememory	std.memory	0
 bundledModule	nativeplatform	std.platform	0
 bundledModule	nativeproject	std.project	0
 bundledModule	nativesystem	std.system	0
+bundledModule	nativeunbound	std.unbound	0
 bundledModule	std	std.core	0
 bundledModule	std.actors	std.actors	0
 bundledModule	std.cli	std.cli	3	windows	macos	linux
@@ -1080,5 +1087,6 @@ bundledModule	std.streams	std.streams	0
 bundledModule	std.sync	std.sync	0
 bundledModule	std.system	std.system	0
 bundledModule	std.trace	std.trace	0
+bundledModule	std.unbound	std.unbound	0
 bundledModule	std.workers	std.workers	0
 bundledModule	webplatform	std.platform	0
