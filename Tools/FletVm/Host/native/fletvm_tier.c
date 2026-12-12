@@ -7,8 +7,19 @@
  * The library's exports are FletModuleTier.cs's (ABI 2): flet_tier_abi, flet_tier_count, flet_tier_entries and
  * flet_tier_release. An entry reads argument k from ints[k] (Int, Bool) or floats[k] (Float) and writes its result
  * to ints[0] or floats[0]; it returns 0, or 1 when the function failed (the machine then runs the call itself).
+ *
+ * A build is stopped with everything it started (fletvm_tier_stop, fletvm_tier_retire): on Windows it runs in a job
+ * object of its own, elsewhere in a process group of its own. A build nobody stops outlives the machine that started
+ * it, and fills the cache for the next run. The builds of the process are listed here, so that a page runner stops
+ * the build of a page it replaced even when that page's machine went with its world (FrogLight opens each version of
+ * a page in a new one), and so that a number is checked before it is used.
  */
+#if !defined(_WIN32) && !defined(_XOPEN_SOURCE)
+/* POSIX and XSI under -std=c11: kill, clock_gettime, setpriority. */
+#define _XOPEN_SOURCE 700
+#endif
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -20,11 +31,13 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <signal.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 #define FLETVM_TIER_API __attribute__((visibility("default")))
 #endif
@@ -41,6 +54,130 @@ typedef struct FletVmTierLibrary {
 /* The version of this shim's functions; FletVm checks it before it uses any other. */
 FLETVM_TIER_API int64_t fletvm_tier_version(void) {
     return 1;
+}
+
+/* Milliseconds from a fixed point (the boot), which only moves forward: when to look at a build, how long it took. */
+FLETVM_TIER_API int64_t fletvm_tier_millis(void) {
+#if defined(_WIN32)
+    return (int64_t)GetTickCount64();
+#else
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0)
+        return 0;
+    return (int64_t)now.tv_sec * 1000 + (int64_t)(now.tv_nsec / 1000000);
+#endif
+}
+
+/*
+ * Writes one line of FLETVM_TIER_VERBOSE's to the standard error at once: in a library (a page runner) the standard
+ * output is buffered when the host's is a pipe, and its lines would only come when the host ends.
+ */
+FLETVM_TIER_API void fletvm_tier_say(const char *line) {
+    if (line == NULL)
+        return;
+    fputs(line, stderr);
+    fputc('\n', stderr);
+    fflush(stderr);
+}
+
+/* A build this process started; `number` to the machines (its address), until it is polled to its end or stopped. */
+typedef struct FletVmTierBuild {
+    struct FletVmTierBuild *next;
+    /* <folder>/tier.log: whose build it is. */
+    char *log_path;
+    /* fletvm_tier_millis() when it started. */
+    int64_t started;
+    /* Its exit code once seen (ended), kept: a POSIX child is reaped once. */
+    int ended;
+    int64_t code;
+#if defined(_WIN32)
+    HANDLE process;
+    /* The job holding it and what it starts; NULL when it could not be put in one (stopping it stops it alone). */
+    HANDLE job;
+#else
+    pid_t pid;
+#endif
+} FletVmTierBuild;
+
+static FletVmTierBuild *builds = NULL;
+#if defined(_WIN32)
+static SRWLOCK builds_lock = SRWLOCK_INIT;
+#define LOCK_BUILDS() AcquireSRWLockExclusive(&builds_lock)
+#define UNLOCK_BUILDS() ReleaseSRWLockExclusive(&builds_lock)
+#else
+static pthread_mutex_t builds_lock = PTHREAD_MUTEX_INITIALIZER;
+#define LOCK_BUILDS() pthread_mutex_lock(&builds_lock)
+#define UNLOCK_BUILDS() pthread_mutex_unlock(&builds_lock)
+#endif
+
+/* The build behind `number`, or NULL for a number that is spent or never was one. The lock is held. */
+static FletVmTierBuild *find_build(int64_t number) {
+    for (FletVmTierBuild *build = builds; build != NULL; build = build->next)
+        if ((int64_t)(intptr_t)build == number)
+            return build;
+    return NULL;
+}
+
+/* Takes `build` off the list and frees it. The lock is held. */
+static void forget_build(FletVmTierBuild *build) {
+    for (FletVmTierBuild **link = &builds; *link != NULL; link = &(*link)->next) {
+        if (*link == build) {
+            *link = build->next;
+            break;
+        }
+    }
+#if defined(_WIN32)
+    CloseHandle(build->process);
+    if (build->job != NULL)
+        CloseHandle(build->job);
+#endif
+    free(build->log_path);
+    free(build);
+}
+
+/* -1 while `build` runs, else its exit code; `block` waits for it. The lock is held. */
+static int64_t exit_code(FletVmTierBuild *build, int block) {
+    if (build->ended)
+        return build->code;
+#if defined(_WIN32)
+    if (WaitForSingleObject(build->process, block ? INFINITE : 0) == WAIT_TIMEOUT)
+        return -1;
+    DWORD code = 1;
+    GetExitCodeProcess(build->process, &code);
+    build->code = (int64_t)code;
+#else
+    int status = 0;
+    pid_t done;
+    do {
+        done = waitpid(build->pid, &status, block ? 0 : WNOHANG);
+    } while (done < 0 && errno == EINTR);
+    if (done == 0)
+        return -1;
+    build->code = done > 0 && WIFEXITED(status) ? WEXITSTATUS(status) : 1;
+#endif
+    build->ended = 1;
+    return build->code;
+}
+
+/* Stops `build` and what it started (a POSIX build is reaped too). The lock is held. */
+static void kill_build(FletVmTierBuild *build) {
+    if (build->ended)
+        return;
+#if defined(_WIN32)
+    /* Not waited for: on a loaded machine the end of the processes held a page's reload 20 to 700 ms, and nothing reads
+     * the folder of a build stopped before its library was written. */
+    if (build->job != NULL)
+        TerminateJobObject(build->job, 1);
+    else
+        TerminateProcess(build->process, 1);
+#else
+    kill(-build->pid, SIGKILL);
+    int status = 0;
+    while (waitpid(build->pid, &status, 0) < 0 && errno == EINTR) {
+    }
+#endif
+    build->ended = 1;
+    build->code = 1;
 }
 
 static void *open_library(const char *path) {
@@ -162,17 +299,33 @@ FLETVM_TIER_API int64_t fletvm_tier_make_folder(const char *path) {
 
 /*
  * Starts `command` (a command line: on Windows as CreateProcess reads it, elsewhere run by /bin/sh -c) in the
- * background at a lower priority, its output and errors written to `log_path`. A number to ask fletvm_tier_poll
- * about, or 0 when it did not start.
+ * background at a lower priority, its output and errors written to `log_path` (<folder>/tier.log). A number to ask
+ * fletvm_tier_poll about, or 0 when it did not start.
  */
 FLETVM_TIER_API int64_t fletvm_tier_start(const char *command, const char *log_path) {
     if (command == NULL || log_path == NULL)
         return 0;
+    FletVmTierBuild *build = (FletVmTierBuild *)calloc(1, sizeof(FletVmTierBuild));
+    size_t log_length = strlen(log_path);
+    char *log_copy = (char *)malloc(log_length + 1);
+    if (build == NULL || log_copy == NULL) {
+        free(build);
+        free(log_copy);
+        return 0;
+    }
+    memcpy(log_copy, log_path, log_length + 1);
+    build->log_path = log_copy;
+    build->started = fletvm_tier_millis();
 #if defined(_WIN32)
     SECURITY_ATTRIBUTES inherit = {sizeof inherit, NULL, TRUE};
-    HANDLE log = CreateFileA(log_path, GENERIC_WRITE, FILE_SHARE_READ, &inherit, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (log == INVALID_HANDLE_VALUE)
+    /* Shared for writing too: a build stopped a moment ago for the same folder may still be ending, its log open. */
+    HANDLE log = CreateFileA(log_path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, &inherit,
+        CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (log == INVALID_HANDLE_VALUE) {
+        free(log_copy);
+        free(build);
         return 0;
+    }
     STARTUPINFOA startup;
     memset(&startup, 0, sizeof startup);
     startup.cb = sizeof startup;
@@ -186,22 +339,39 @@ FLETVM_TIER_API int64_t fletvm_tier_start(const char *command, const char *log_p
     char *line = (char *)malloc(length + 1);
     if (line == NULL) {
         CloseHandle(log);
+        free(log_copy);
+        free(build);
         return 0;
     }
     memcpy(line, command, length + 1);
-    BOOL started = CreateProcessA(NULL, line, NULL, NULL, TRUE, CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS, NULL,
-        NULL, &startup, &process);
+    /* Suspended until it is in its job, so that nothing it starts escapes the job. */
+    BOOL started = CreateProcessA(NULL, line, NULL, NULL, TRUE,
+        CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS | CREATE_SUSPENDED, NULL, NULL, &startup, &process);
     free(line);
     CloseHandle(log);
-    if (!started)
+    if (!started) {
+        free(log_copy);
+        free(build);
         return 0;
+    }
+    build->process = process.hProcess;
+    build->job = CreateJobObjectA(NULL, NULL);
+    if (build->job != NULL && !AssignProcessToJobObject(build->job, process.hProcess)) {
+        CloseHandle(build->job);
+        build->job = NULL;
+    }
+    ResumeThread(process.hThread);
     CloseHandle(process.hThread);
-    return (int64_t)(intptr_t)process.hProcess;
 #else
     pid_t child = fork();
-    if (child < 0)
+    if (child < 0) {
+        free(log_copy);
+        free(build);
         return 0;
+    }
     if (child == 0) {
+        /* A group of its own: a stop ends the compiler it starts with it. */
+        setpgid(0, 0);
         int log = open(log_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
         if (log >= 0) {
             dup2(log, 1);
@@ -212,50 +382,96 @@ FLETVM_TIER_API int64_t fletvm_tier_start(const char *command, const char *log_p
         execl("/bin/sh", "sh", "-c", command, (char *)NULL);
         _exit(127);
     }
-    return (int64_t)child;
+    /* Also from this side: a stop that comes before the child ran setpgid still finds its group. */
+    setpgid(child, child);
+    build->pid = child;
 #endif
+    LOCK_BUILDS();
+    build->next = builds;
+    builds = build;
+    UNLOCK_BUILDS();
+    return (int64_t)(intptr_t)build;
 }
 
-/* -1 while the process started by fletvm_tier_start runs, else its exit code (asked once: the number is then spent). */
+/* -1 while the build runs, else its exit code (1 for a spent number); once it answered the code, the number is spent. */
 FLETVM_TIER_API int64_t fletvm_tier_poll(int64_t process) {
-    if (process == 0)
-        return 1;
-#if defined(_WIN32)
-    HANDLE handle = (HANDLE)(intptr_t)process;
-    if (WaitForSingleObject(handle, 0) == WAIT_TIMEOUT)
-        return -1;
-    DWORD code = 1;
-    GetExitCodeProcess(handle, &code);
-    CloseHandle(handle);
-    return (int64_t)code;
-#else
-    int status = 0;
-    pid_t done = waitpid((pid_t)process, &status, WNOHANG);
-    if (done == 0)
-        return -1;
-    if (done < 0)
-        return 1;
-    return WIFEXITED(status) ? WEXITSTATUS(status) : 1;
-#endif
+    LOCK_BUILDS();
+    FletVmTierBuild *build = find_build(process);
+    int64_t code = build == NULL ? 1 : exit_code(build, 0);
+    if (build != NULL && code >= 0)
+        forget_build(build);
+    UNLOCK_BUILDS();
+    return code;
 }
 
-/* Waits for the process started by fletvm_tier_start: its exit code. */
+/* Waits for the build: its exit code (1 for a spent number). The number is then spent. */
 FLETVM_TIER_API int64_t fletvm_tier_wait(int64_t process) {
-    if (process == 0)
-        return 1;
-#if defined(_WIN32)
-    HANDLE handle = (HANDLE)(intptr_t)process;
-    WaitForSingleObject(handle, INFINITE);
-    DWORD code = 1;
-    GetExitCodeProcess(handle, &code);
-    CloseHandle(handle);
-    return (int64_t)code;
-#else
-    int status = 0;
-    while (waitpid((pid_t)process, &status, 0) < 0) {
-        if (errno != EINTR)
-            return 1;
+    LOCK_BUILDS();
+    FletVmTierBuild *build = find_build(process);
+    int64_t code = 1;
+    if (build != NULL) {
+        code = exit_code(build, 1);
+        forget_build(build);
     }
-    return WIFEXITED(status) ? WEXITSTATUS(status) : 1;
-#endif
+    UNLOCK_BUILDS();
+    return code;
+}
+
+/* Stops the build and what it started (the C compiler): 0, or 1 for a spent number. */
+FLETVM_TIER_API int64_t fletvm_tier_stop(int64_t process) {
+    LOCK_BUILDS();
+    FletVmTierBuild *build = find_build(process);
+    if (build != NULL) {
+        kill_build(build);
+        forget_build(build);
+    }
+    UNLOCK_BUILDS();
+    return build == NULL ? 1 : 0;
+}
+
+/* When the build started (fletvm_tier_millis), or 0 for a spent number. */
+FLETVM_TIER_API int64_t fletvm_tier_started(int64_t process) {
+    LOCK_BUILDS();
+    FletVmTierBuild *build = find_build(process);
+    int64_t started = build == NULL ? 0 : build->started;
+    UNLOCK_BUILDS();
+    return started;
+}
+
+/*
+ * For a page runner opening a page whose library goes to `folder` ("" when it has none): stops every build of this
+ * process for another folder (pages it replaced), and answers the build for `folder`, running or ended and not yet
+ * polled, which the new page's machine takes over; else 0. With `verbose`, a #fletvm-tier line for each build stopped.
+ */
+FLETVM_TIER_API int64_t fletvm_tier_retire(const char *folder, int64_t verbose) {
+    static const char log_name[] = "/tier.log";
+    size_t folder_length = folder == NULL ? 0 : strlen(folder);
+    int64_t kept = 0;
+    LOCK_BUILDS();
+    FletVmTierBuild *build = builds;
+    while (build != NULL) {
+        FletVmTierBuild *next = build->next;
+        size_t log_length = strlen(build->log_path);
+        int same = folder_length > 0 && log_length == folder_length + sizeof log_name - 1 &&
+            memcmp(build->log_path, folder, folder_length) == 0 &&
+            strcmp(build->log_path + folder_length, log_name) == 0;
+        if (same && kept == 0) {
+            kept = (int64_t)(intptr_t)build;
+        } else if (!same) {
+            if (exit_code(build, 0) < 0) {
+                kill_build(build);
+                if (verbose) {
+                    char line[1024];
+                    int stem = log_length >= sizeof log_name - 1 ? (int)(log_length - (sizeof log_name - 1)) : (int)log_length;
+                    snprintf(line, sizeof line, "#fletvm-tier stale build stopped after %lld ms (%.*s)",
+                        (long long)(fletvm_tier_millis() - build->started), stem, build->log_path);
+                    fletvm_tier_say(line);
+                }
+            }
+            forget_build(build);
+        }
+        build = next;
+    }
+    UNLOCK_BUILDS();
+    return kept;
 }

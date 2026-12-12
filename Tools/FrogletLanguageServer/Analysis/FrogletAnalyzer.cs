@@ -109,6 +109,7 @@ public interface IFrogletTargetSupport
 public sealed class FrogletAnalyzer
 {
     private readonly Lock _hostGate = new();
+    private readonly Lock _libraryGate = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, FletHost> _hostsByProject =
         new(StringComparer.Ordinal);
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Language.StandardLibraryIndex>
@@ -212,6 +213,81 @@ public sealed class FrogletAnalyzer
             : _hostsByTarget.GetOrAdd(target, _ => Configure(NewBuilder(target)).Build());
 
     /// <summary>
+    /// Runs one unpublished analysis so the first real one of the session does not pay for the cold start.
+    /// </summary>
+    /// <remarks>
+    /// The first analysis of a process discovers the contracts of its folder, builds their host and jits the parser
+    /// and every compiler phase: about 190 ms for <c>Examples/Froglet/hello.flet</c> on an idle Linux machine (up to
+    /// 1.2 s under load), against 7 to 9 ms once warm. The document is analysed in <paramref name="workspacePath"/>
+    /// so the host it builds is the one the root's files share; it is never stored, written or published. Failing to
+    /// warm up only costs time.
+    /// </remarks>
+    public void WarmUp(string? workspacePath)
+    {
+        try
+        {
+            long start = Stopwatch.GetTimestamp();
+            string directory = string.IsNullOrWhiteSpace(workspacePath) ? AppContext.BaseDirectory : workspacePath;
+            string path = Path.Combine(directory, "__froglet_warmup__.flet");
+            TextDocumentState document = new(path, path, "froglet", 0, WarmUpSource, PositionEncoding.Utf16);
+            _ = Analyze(document, CancellationToken.None);
+            ServerLog.Debug($"warm-up took {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F1} ms");
+        }
+        catch (Exception exception)
+        {
+            ServerLog.Warning($"warm-up failed: {exception.GetType().Name}: {exception.Message}");
+        }
+    }
+
+    /// <summary>
+    /// The source <see cref="WarmUp"/> analyses: a little of what an ordinary file has, and nothing wrong with it.
+    /// </summary>
+    /// <remarks>
+    /// The compiler is jitted one construct at a time, and only a file that compiles goes through every phase:
+    /// warming up on <c>print("")</c> built the host but still left the first real file 56 to 175 ms of jitting
+    /// (on a loaded machine).
+    /// </remarks>
+    private const string WarmUpSource = """
+        class WarmUpCounter {
+            var value: Int = 0;
+
+            init(start: Int) {
+                this.value = start;
+            }
+
+            fun add(amount: Int): Int {
+                this.value = this.value + amount;
+                return this.value;
+            }
+        }
+
+        fun scale(ref value: Int, factor: Int): Bool {
+            value = value * factor;
+            return value > 0 && factor != 0;
+        }
+
+        var label = "warm-up";
+        Int total = 0;
+        List<Int> values = [1, 2, 3];
+        Map scores = { frog: 1 };
+        for (index in 0..values.length - 1) {
+            total = total + values[index];
+        }
+        for (item in values) {
+            if (item % 2 == 0) {
+                print("even ${item}");
+            } else {
+                print("odd", item);
+            }
+        }
+        while (total > 10) {
+            total = total - 1;
+        }
+        WarmUpCounter counter = WarmUpCounter(total);
+        print(label, counter.add(values[-1]), scale(ref total, 2), scores["frog"]);
+        """;
+
+    /// <summary>
     /// The host's native surface, indexed once for completion and hover.
     /// </summary>
     /// <remarks>
@@ -219,11 +295,26 @@ public sealed class FrogletAnalyzer
     /// the editor offers is what the compiler will accept — with no generation step in between
     /// that could be out of date.
     /// </remarks>
-    public Language.StandardLibraryIndex Library =>
-        _library ??= Language.StandardLibraryIndex.Build(Host);
+    public Language.StandardLibraryIndex Library
+    {
+        get
+        {
+            // Locked: the warm-up reaches it while the protocol layer's handlers are being built.
+            lock (_libraryGate)
+                return _library ??= Language.StandardLibraryIndex.Build(Host);
+        }
+    }
 
     /// <summary>Knowledge of the Studio project a file belongs to.</summary>
-    public Engine.EngineAwareness Engine => _engine ??= new Engine.EngineAwareness(Library);
+    public Engine.EngineAwareness Engine
+    {
+        get
+        {
+            Language.StandardLibraryIndex library = Library;
+            lock (_libraryGate)
+                return _engine ??= new Engine.EngineAwareness(library);
+        }
+    }
 
     /// <summary>
     /// The host to analyse a given file with: the standard library, plus whatever native

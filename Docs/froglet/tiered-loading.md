@@ -219,10 +219,20 @@ changed nothing the program sees.
 - **When it builds.** The library is cached by the module's bytes, under `FLETVM_TIER_CACHE`, else
   `$FROG_HOME/cache/native-tier`, else `~/.frog/cache/native-tier`, one folder per module (`fletvm-2-<length>-<hash>`).
   `FLETVM_TIER` picks the mode. `auto`, the default, uses a cached library at once; on a miss it starts the build in
-  the background and routes the candidates through `enterFunction` meanwhile, looking at the build every 64 calls
-  and at every call from the top level.
+  the background and routes the candidates through `enterFunction` meanwhile, looking at the build every 20 ms at
+  most (a clock read per call, a system call per look) and at every call from the top level.
   `eager` builds before the program starts. `off` moves nothing. `FLETVM_FROG` is the command that starts frog
-  (`frog` by default), and `FLETVM_TIER_VERBOSE=1` prints `#fletvm-tier` lines.
+  (`frog` by default), and `FLETVM_TIER_VERBOSE=1` writes `#fletvm-tier` lines to the standard error, flushed.
+- **Pages reloaded in development.** FletVm's page runners (`PageLogic.flet`, `PageDom.flet`, which FrogLight's
+  `--watch` loads once and gives each new `.fletbc`) set up the tier of every page they open with
+  `prepareNativeTierForPage`. FrogLight opens each version of a page in a new world, so the handover lives in the
+  shim, which lists the builds of the whole process: `fletvm_tier_retire` stops the builds of the pages replaced
+  (with the compiler they started: a job object on Windows, a process group elsewhere), whose library is then never
+  loaded, and hands the build of the same bytes, when one runs, to the new page's machine. A page runs interpreted at once, and its pure functions move to
+  native code at their first call after the build, without a restart; `#fletvm-tier N function(s) native from
+  <folder>, <ms> ms after the build started` says when. The library of a replaced page stays loaded, for a listener
+  of the old page that might still run. The runners import `fletvm_tier`, which `frog build --lib` copies beside
+  them. Measured on a std.dom page (2026-12-12, PC): see LilyFrame's docs/froglight.md, "Hot reload".
 - **Limits.** Only a call with no instruction budget leaves the machine; the budget's fuel is not counted natively.
   There is no on-stack replacement: a function already running when its library arrives finishes on the machine,
   and its next call is native. The C backend that builds the library is still C# (`frog`). FletVm on the C# machine or

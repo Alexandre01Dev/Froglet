@@ -72,6 +72,10 @@ FrogletAnalyzer analyzer = new(builder => WorkbenchDocumentAnalyzer.Configure(bu
     TargetSupport = new WebTargetSupport(),
 };
 languages = new LanguageAnalyzers(analyzer);
+// The cold start (contracts discovered from the workspace, their host, the parser and compiler JIT) runs while the
+// protocol layer is built, and initialize answers only once it is done: the client opens nothing before that answer,
+// so the first analysis of the session is a warm one.
+Task warmUp = Task.Run(() => analyzer.WarmUp(initialRoots.Count > 0 ? initialRoots[0] : null));
 AnalysisStatistics statistics = new();
 RequestContext requestContext = new(documents, analyzer, languages);
 WorkspaceIndex workspaceIndex = new(documents);
@@ -125,7 +129,7 @@ try
         .OnRequest<LanguagesParams, LanguagesResult>(
             LanguagesEndpoint.Method,
             _ => Task.FromResult(LanguagesEndpoint.Describe(ServedLanguages.Registry, SemanticTokensRequestHandler.Legend())))
-        .OnInitialize((_, request, _) =>
+        .OnInitialize(async (_, request, cancellationToken) =>
         {
             ServerLog.Information(
                 $"initialize from client '{request.ClientInfo?.Name ?? "<unknown>"}' " +
@@ -161,7 +165,7 @@ try
 
             workspaceIndex.WorkspaceRoots = roots;
             // The workspace's language packages were loaded from this same message before the server was built.
-            return Task.CompletedTask;
+            await warmUp.WaitAsync(cancellationToken);
         })
         .OnInitialized((_, _, response, _) =>
         {

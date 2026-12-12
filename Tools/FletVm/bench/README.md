@@ -42,7 +42,7 @@ measures with the cache warm.
 | `FLETVM_TIER` | the native tier (Docs/froglet/tiered-loading.md): `auto` (default) builds it in the background and switches when it is ready, `eager` waits for it before running, `off` runs everything on the machine |
 | `FLETVM_FROG` | the command that runs frog for `frog tier` (default `frog`; on the agents machine `dotnet <path>/frog.dll`) |
 | `FLETVM_TIER_CACHE` | where built tiers are kept, one folder a module (default `~/.frog/cache/native-tier`) |
-| `FLETVM_TIER_VERBOSE=1` | prints `#fletvm-tier ...`: what was built, what was refused and why, when the switch happened |
+| `FLETVM_TIER_VERBOSE=1` | writes `#fletvm-tier ...` to the standard error: what was built, what was refused and why, when the switch happened and how long the build took, a stale build stopped |
 
 ## Profiling
 

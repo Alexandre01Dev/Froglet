@@ -802,6 +802,94 @@ public sealed class FrogToolTests : IDisposable
         Assert.Equal(["say"], hit.Commands);
     }
 
+    [Fact(Timeout = Timeout)]
+    public async Task AShortNameStandsForTheOnePackageOfTheRegistryWithThatName()
+    {
+        FrogFolderRegistry registry = Registry();
+        await Publish(registry, Tool("frogengine.hyla", "0.1.0", Echo, commands: "hyla = main"));
+        // A command of the same name, or a name that only starts the same, is not the package.
+        await Publish(registry, Tool("mallory.lint", "1.0.0", Echo, commands: "hyla = main"));
+        await Publish(registry, Tool("alice.hylax", "1.0.0", Echo, commands: "hylax = main"));
+
+        FrogToolNameMatch one = FrogToolNames.FromRegistry("hyla", await registry.SearchAsync("hyla"));
+        Assert.Equal("frogengine.hyla", one.Package);
+        Assert.Null(one.Refusal);
+
+        FrogToolNameMatch none = FrogToolNames.FromRegistry("pond", await registry.SearchAsync("pond"));
+        Assert.Null(none.Package);
+        Assert.Contains("<owner>.pond", none.Refusal);
+
+        // Two owners: a short name never picks; both are named.
+        await Publish(registry, Tool("carol.hyla", "1.0.0", Echo, commands: "chyla = main"));
+        FrogToolNameMatch two = FrogToolNames.FromRegistry("hyla", await registry.SearchAsync("hyla"));
+        Assert.Null(two.Package);
+        Assert.Equal(["carol.hyla", "frogengine.hyla"], two.Candidates);
+        Assert.Contains("carol.hyla, frogengine.hyla", two.Refusal);
+    }
+
+    [Fact]
+    public void AShortNameIsNeverAnOwnerNorACommandAndAFullSearchStandsForNone()
+    {
+        static FrogSearchHit Hit(string name, params string[] commands) => new(name, "1.0.0", null, null, 1, Commands: commands);
+
+        // The search may answer a package by its owner, its command or an old name: only owner.<short> counts.
+        FrogToolNameMatch one = FrogToolNames.FromRegistry("hyla",
+            [Hit("hyla.tools", "hyla"), Hit("mallory.lint", "hyla"), Hit("hyla"), Hit("frogengine.hyla", "hyla")]);
+        Assert.Equal("frogengine.hyla", one.Package);
+
+        // A full answer may have left the real one out: fifty names that start with hyla push it past the cut.
+        List<FrogSearchHit> crowd = [.. Enumerable.Range(0, FrogToolNames.SearchLimit - 1).Select(i => Hit($"m{i}.hylax"))];
+        crowd.Add(Hit("aa.hyla"));
+        FrogToolNameMatch full = FrogToolNames.FromRegistry("hyla", crowd);
+        Assert.Null(full.Package);
+        Assert.Contains("<owner>.hyla", full.Refusal);
+    }
+
+    [Theory(Timeout = Timeout)]
+    [InlineData("hyla", true, true)]
+    [InlineData("hyla@^0.1", true, true)]
+    [InlineData("frogengine.hyla", false, false)]
+    [InlineData("frogengine.hyla@^0.1", false, false)]
+    [InlineData("Hyla", true, false)]
+    [InlineData("hyla-x", true, false)]
+    [InlineData("2hyla", true, false)]
+    [InlineData("_hyla", true, false)]
+    [InlineData("../hyla", false, false)]
+    public Task ShortNamesAreOnlyAPackageNamesOwnPart(string spec, bool isShort, bool valid) => Run(() =>
+    {
+        Assert.Equal(isShort, FrogToolNames.IsShort(spec));
+        string name = spec.Split('@')[0];
+        Assert.Equal(valid, FrogToolNames.IsShort(spec) && FrogToolNames.IsValidShort(name));
+    });
+
+    [Fact(Timeout = Timeout)]
+    public async Task AnInstalledToolIsFoundByItsShortNameThenByItsCommand()
+    {
+        FrogFolderRegistry registry = Registry();
+        await Publish(registry, Tool("frogengine.pond", "0.1.0", Echo, commands: "pond = main\n        pond-view = main"));
+        await Publish(registry, Tool("alice.fmt", "1.0.0", Echo, commands: "afmt = main"));
+        FrogToolPaths paths = Paths();
+        RecordingLaunchers launchers = new();
+        FrogToolInstaller.Commit(await FrogToolInstaller.PrepareAsync(Request(paths, registry, "frogengine.pond", "^0.1.0")), launchers);
+        FrogToolInstaller.Commit(await FrogToolInstaller.PrepareAsync(Request(paths, registry, "alice.fmt", "^1.0.0")), launchers);
+        FrogToolReceipt[] installed = FrogToolInstaller.Installed(paths).ToArray();
+
+        Assert.Equal("frogengine.pond", FrogToolNames.Installed("pond", installed).Package);
+        Assert.Equal("alice.fmt", FrogToolNames.Installed("fmt", installed).Package);
+        Assert.Equal("alice.fmt", FrogToolNames.Installed("afmt", installed).Package);
+        Assert.Equal("frogengine.pond", FrogToolNames.Installed("pond-view", installed).Package);
+        Assert.Null(FrogToolNames.Installed("hyla", installed).Package);
+        // An old name without owner, installed as it is, is named by itself before any owner's package.
+        FrogToolReceipt old = installed.Single(receipt => receipt.Package == "alice.fmt") with { Package = "fmt" };
+        Assert.Equal("fmt", FrogToolNames.Installed("fmt", [.. installed, old]).Package);
+
+        // frog x: the tools with that command, and the command itself.
+        FrogToolReceipt pond = FrogToolNames.WithCommand("pond-view", installed).Single();
+        Assert.Equal("frogengine.pond", pond.Package);
+        Assert.Equal("pond-view", FrogToolNames.CommandOf(pond, "pond-view")!.Command);
+        Assert.Empty(FrogToolNames.WithCommand("hyla", installed));
+    }
+
     [Fact]
     public void AToolDeclaresTheEnvelopeOfItsJsonErrors()
     {
