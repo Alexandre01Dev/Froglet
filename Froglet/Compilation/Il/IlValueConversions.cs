@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Froglet.Runtime;
 
 namespace Froglet.Compilation.Il;
@@ -90,4 +91,73 @@ internal static class IlValueConversions
         : throw new OverflowException("UInt64 native arguments currently require values within Int64 range.");
 
     private static FletValue ResultString(string? value) => value is null ? FletValue.Null : FletValue.FromString(value);
+
+    // A nullable scalar (IlNullableScalarType) and its dynamic form. The acceptance tests answer only the values the
+    // contract surely accepts, so anything else still meets the general check and its error; the unboxing is then
+    // the scalar's own, failing as a dynamic value meeting a typed slot fails. A default FletValue is null, built
+    // in place so that the JIT sees a null reference slot.
+
+    internal static MethodInfo NullableMethod(string name) =>
+        typeof(IlValueConversions).GetMethod(name, BindingFlags.Public | BindingFlags.Static)!;
+
+    internal static MethodInfo NullableGenericMethod(string name, Type scalar) =>
+        NullableMethod(name).MakeGenericMethod(scalar);
+
+    /// <summary>Whether a nullable scalar holds a value: a comparison with the null literal, in one call.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool HasValue<T>(T? value) where T : struct => value.HasValue;
+
+    /// <summary>The null literal as a nullable scalar.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static T? NoValue<T>() where T : struct => null;
+
+    /// <summary>
+    /// A nullable scalar read as its scalar where the scalar's contract is checked: null meets the general check,
+    /// which refuses it with its own error.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static T Narrow<T>(T? value, string expectedType, int contextId) where T : struct =>
+        value.HasValue ? value.GetValueOrDefault() : NarrowNull<T>(expectedType, contextId);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static T NarrowNull<T>(string expectedType, int contextId) where T : struct
+    {
+        IlDynamicOperations.CheckType(FletValue.Null, expectedType, contextId);
+        return default;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static FletValue BoxNullableInt64(long? value) =>
+        value.HasValue ? FletValue.FromInteger(value.GetValueOrDefault()) : default;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static FletValue BoxNullableFloat64(double? value) =>
+        value.HasValue ? FletValue.FromFloat(value.GetValueOrDefault()) : default;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static FletValue BoxNullableBoolean(bool? value) =>
+        value.HasValue ? FletValue.BooleanOf(value.GetValueOrDefault()) : default;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool IsNullableInt64(FletValue value) =>
+        value.Kind is FletValueKind.Null or FletValueKind.Integer;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool IsNullableFloat64(FletValue value) =>
+        value.Kind is FletValueKind.Null or FletValueKind.Integer or FletValueKind.Float;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool IsNullableBoolean(FletValue value) => value.Kind is FletValueKind.Null or FletValueKind.Bool;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static long? UnboxNullableInt64(FletValue value) =>
+        value.Kind == FletValueKind.Null ? null : IlDynamicOperations.UnboxInt64(value);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static double? UnboxNullableFloat64(FletValue value) =>
+        value.Kind == FletValueKind.Null ? null : IlDynamicOperations.UnboxFloat64(value);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool? UnboxNullableBoolean(FletValue value) =>
+        value.Kind == FletValueKind.Null ? null : IlDynamicOperations.UnboxBoolean(value);
 }

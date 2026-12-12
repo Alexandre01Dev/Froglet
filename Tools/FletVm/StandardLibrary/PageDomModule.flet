@@ -1,0 +1,656 @@
+// GENERATED from Froglet/StandardLibrary/Dom/DomApi.cs by Tests/Froglet.Tests/FletVm/PageDomModuleSource.cs: do not
+// edit. FletVmPageDomTests.TheModuleFollowsDomApi fails when this file is stale; run it with FLETVM_WRITE_PAGE_DOM=1
+// to write it again.
+//
+// std.dom for a page script's bytecode run by FletVm inside its std.dom runner (PageDom.flet, built with frog build
+// --lib as fletvm_dom): each native the bytecode names, "std.dom." + a DomApi member's flat name (the receiver
+// first, then the arguments), calls the same member of the runner's own std.dom, which the host attached as it
+// attaches a native page script's (c-abi.md). A page's functions given to the page (listeners, timers, onMessage)
+// are wrapped in functions of the runner that call them on the page's machine; a listener's wrapper is kept by the
+// closure's serial, so that removeEventListener names the function addEventListener added. A failure of the page
+// call (the host's FLET3304, FLET3305, a value of the wrong type) is the page's, with its code.
+include std.dom;
+import Runtime.FletVirtualMachine.{FletVirtualMachine, FletExecutionResult, IFletHostModule};
+import Runtime.Values.{FletList, FletClosure, FletRuntimeError};
+import StandardLibrary.StandardFletModule.{StandardFletModule};
+
+/// The id of a std.dom native: 1000 plus its DomApi member's index; -2 for one the runner cannot call.
+fun domFunctionId(qualifiedName: String): Int {
+    match (qualifiedName) {
+        "std.dom.document" => { return 1000; }
+        "std.dom.window" => { return 1001; }
+        "std.dom.console" => { return 1002; }
+        "std.dom.history" => { return 1003; }
+        "std.dom.location" => { return 1004; }
+        "std.dom.setTimeout" => { return 1005; }
+        "std.dom.setInterval" => { return 1006; }
+        "std.dom.clearTimeout" => { return 1007; }
+        "std.dom.clearInterval" => { return 1008; }
+        "std.dom.send" => { return 1009; }
+        "std.dom.onMessage" => { return 1010; }
+        "std.dom.bind" => { return -2; }
+        "std.dom.list" => { return -2; }
+        "std.dom.__bindJson" => { return 1013; }
+        "std.dom.__nodeKey" => { return 1014; }
+        "std.dom.$Document.getElementById" => { return 1015; }
+        "std.dom.$Document.querySelector" => { return 1016; }
+        "std.dom.$Document.querySelectorAll" => { return 1017; }
+        "std.dom.$Document.createElement" => { return 1018; }
+        "std.dom.$Document.createTextNode" => { return 1019; }
+        "std.dom.$Document.createDocumentFragment" => { return 1020; }
+        "std.dom.$Document.body" => { return 1021; }
+        "std.dom.$Document.documentElement" => { return 1022; }
+        "std.dom.$Document.title" => { return 1023; }
+        "std.dom.$Document.title=" => { return 1024; }
+        "std.dom.$Document.activeElement" => { return 1025; }
+        "std.dom.$Document.addEventListener" => { return 1026; }
+        "std.dom.$Document.removeEventListener" => { return 1027; }
+        "std.dom.$Element.textContent" => { return 1028; }
+        "std.dom.$Element.textContent=" => { return 1029; }
+        "std.dom.$Element.id" => { return 1030; }
+        "std.dom.$Element.id=" => { return 1031; }
+        "std.dom.$Element.className" => { return 1032; }
+        "std.dom.$Element.className=" => { return 1033; }
+        "std.dom.$Element.tagName" => { return 1034; }
+        "std.dom.$Element.getAttribute" => { return 1035; }
+        "std.dom.$Element.setAttribute" => { return 1036; }
+        "std.dom.$Element.removeAttribute" => { return 1037; }
+        "std.dom.$Element.hasAttribute" => { return 1038; }
+        "std.dom.$Element.toggleAttribute" => { return 1039; }
+        "std.dom.$Element.classList" => { return 1040; }
+        "std.dom.$Element.style" => { return 1041; }
+        "std.dom.$Element.append" => { return 1042; }
+        "std.dom.$Element.appendChild" => { return 1043; }
+        "std.dom.$Element.prepend" => { return 1044; }
+        "std.dom.$Element.remove" => { return 1045; }
+        "std.dom.$Element.replaceChildren" => { return 1046; }
+        "std.dom.$Element.insertBefore" => { return 1047; }
+        "std.dom.$Element.replaceWith" => { return 1048; }
+        "std.dom.$Element.before" => { return 1049; }
+        "std.dom.$Element.after" => { return 1050; }
+        "std.dom.$Element.querySelector" => { return 1051; }
+        "std.dom.$Element.querySelectorAll" => { return 1052; }
+        "std.dom.$Element.closest" => { return 1053; }
+        "std.dom.$Element.matches" => { return 1054; }
+        "std.dom.$Element.parentElement" => { return 1055; }
+        "std.dom.$Element.children" => { return 1056; }
+        "std.dom.$Element.firstElementChild" => { return 1057; }
+        "std.dom.$Element.lastElementChild" => { return 1058; }
+        "std.dom.$Element.nextElementSibling" => { return 1059; }
+        "std.dom.$Element.previousElementSibling" => { return 1060; }
+        "std.dom.$Element.childElementCount" => { return 1061; }
+        "std.dom.$Element.cloneNode" => { return 1062; }
+        "std.dom.$Element.content" => { return 1063; }
+        "std.dom.$Element.dataset" => { return 1064; }
+        "std.dom.$Element.value" => { return 1065; }
+        "std.dom.$Element.value=" => { return 1066; }
+        "std.dom.$Element.checked" => { return 1067; }
+        "std.dom.$Element.checked=" => { return 1068; }
+        "std.dom.$Element.disabled" => { return 1069; }
+        "std.dom.$Element.disabled=" => { return 1070; }
+        "std.dom.$Element.hidden" => { return 1071; }
+        "std.dom.$Element.hidden=" => { return 1072; }
+        "std.dom.$Element.focus" => { return 1073; }
+        "std.dom.$Element.blur" => { return 1074; }
+        "std.dom.$Element.scrollIntoView" => { return 1075; }
+        "std.dom.$Element.scrollTop" => { return 1076; }
+        "std.dom.$Element.scrollTop=" => { return 1077; }
+        "std.dom.$Element.scrollLeft" => { return 1078; }
+        "std.dom.$Element.scrollLeft=" => { return 1079; }
+        "std.dom.$Element.clientWidth" => { return 1080; }
+        "std.dom.$Element.clientHeight" => { return 1081; }
+        "std.dom.$Element.offsetLeft" => { return 1082; }
+        "std.dom.$Element.offsetTop" => { return 1083; }
+        "std.dom.$Element.offsetWidth" => { return 1084; }
+        "std.dom.$Element.offsetHeight" => { return 1085; }
+        "std.dom.$Element.getBoundingClientRect" => { return 1086; }
+        "std.dom.$DOMRect.left" => { return 1087; }
+        "std.dom.$DOMRect.x" => { return 1088; }
+        "std.dom.$DOMRect.top" => { return 1089; }
+        "std.dom.$DOMRect.y" => { return 1090; }
+        "std.dom.$DOMRect.width" => { return 1091; }
+        "std.dom.$DOMRect.height" => { return 1092; }
+        "std.dom.$DOMRect.right" => { return 1093; }
+        "std.dom.$DOMRect.bottom" => { return 1094; }
+        "std.dom.$Element.addEventListener" => { return 1095; }
+        "std.dom.$Element.removeEventListener" => { return 1096; }
+        "std.dom.$DOMTokenList.add" => { return 1097; }
+        "std.dom.$DOMTokenList.remove" => { return 1098; }
+        "std.dom.$DOMTokenList.toggle" => { return 1099; }
+        "std.dom.$DOMTokenList.contains" => { return 1100; }
+        "std.dom.$DOMTokenList.replace" => { return 1101; }
+        "std.dom.$DOMStringMap.get" => { return 1102; }
+        "std.dom.$DOMStringMap.set" => { return 1103; }
+        "std.dom.$DOMStringMap.delete" => { return 1104; }
+        "std.dom.$DOMStringMap.has" => { return 1105; }
+        "std.dom.$Text.data" => { return 1106; }
+        "std.dom.$Text.data=" => { return 1107; }
+        "std.dom.$Text.textContent" => { return 1108; }
+        "std.dom.$Text.textContent=" => { return 1109; }
+        "std.dom.$Text.remove" => { return 1110; }
+        "std.dom.$Text.parentElement" => { return 1111; }
+        "std.dom.$Node.remove" => { return 1112; }
+        "std.dom.$DocumentFragment.textContent" => { return 1113; }
+        "std.dom.$DocumentFragment.append" => { return 1114; }
+        "std.dom.$DocumentFragment.prepend" => { return 1115; }
+        "std.dom.$DocumentFragment.replaceChildren" => { return 1116; }
+        "std.dom.$DocumentFragment.querySelector" => { return 1117; }
+        "std.dom.$DocumentFragment.querySelectorAll" => { return 1118; }
+        "std.dom.$DocumentFragment.children" => { return 1119; }
+        "std.dom.$DocumentFragment.firstElementChild" => { return 1120; }
+        "std.dom.$DocumentFragment.lastElementChild" => { return 1121; }
+        "std.dom.$DocumentFragment.childElementCount" => { return 1122; }
+        "std.dom.$DocumentFragment.cloneNode" => { return 1123; }
+        "std.dom.$CSSStyleDeclaration.setProperty" => { return 1124; }
+        "std.dom.$CSSStyleDeclaration.removeProperty" => { return 1125; }
+        "std.dom.$CSSStyleDeclaration.getPropertyValue" => { return 1126; }
+        "std.dom.$Event.type" => { return 1127; }
+        "std.dom.$Event.target" => { return 1128; }
+        "std.dom.$Event.currentTarget" => { return 1129; }
+        "std.dom.$Event.key" => { return 1130; }
+        "std.dom.$Event.code" => { return 1131; }
+        "std.dom.$Event.shiftKey" => { return 1132; }
+        "std.dom.$Event.ctrlKey" => { return 1133; }
+        "std.dom.$Event.altKey" => { return 1134; }
+        "std.dom.$Event.metaKey" => { return 1135; }
+        "std.dom.$Event.clientX" => { return 1136; }
+        "std.dom.$Event.clientY" => { return 1137; }
+        "std.dom.$Event.button" => { return 1138; }
+        "std.dom.$Event.deltaY" => { return 1139; }
+        "std.dom.$Event.preventDefault" => { return 1140; }
+        "std.dom.$Event.stopPropagation" => { return 1141; }
+        "std.dom.$Event.data" => { return 1142; }
+        "std.dom.$Event.detail" => { return 1143; }
+        "std.dom.$Event.repeat" => { return 1144; }
+        "std.dom.$Event.deltaX" => { return 1145; }
+        "std.dom.$Window.innerWidth" => { return 1146; }
+        "std.dom.$Window.innerHeight" => { return 1147; }
+        "std.dom.$Window.addEventListener" => { return 1148; }
+        "std.dom.$Window.removeEventListener" => { return 1149; }
+        "std.dom.$History.pushState" => { return 1150; }
+        "std.dom.$History.replaceState" => { return 1151; }
+        "std.dom.$History.back" => { return 1152; }
+        "std.dom.$History.length" => { return 1153; }
+        "std.dom.$History.state" => { return 1154; }
+        "std.dom.$Location.pathname" => { return 1155; }
+        "std.dom.$Location.search" => { return 1156; }
+        "std.dom.$Location.hash" => { return 1157; }
+        "std.dom.$Location.href" => { return 1158; }
+        "std.dom.$Event.state" => { return 1159; }
+        "std.dom.$Console.log" => { return 1160; }
+        "std.dom.$Console.error" => { return 1161; }
+        _ => { return -1; }
+    }
+}
+
+/// What a page's machine answers for a call of the page: fails with the page's error, so that the host sees the
+/// call fail (a listener's error on its console, start's as the page's failure).
+fun callPage(vm: FletVirtualMachine, closure: FletClosure, arguments: List<Any?>) {
+    FletExecutionResult result = vm.invokeClosure(closure, arguments);
+    if (!result.isSuccess) {
+        FletRuntimeError? error = result.error;
+        if (error != null) {
+            throw Error(error.code, error.message);
+        }
+        throw Error("FLETVM05", "the page's function failed");
+    }
+}
+
+/// A page's function the runner calls on a timer: fun().
+fun timerCallback(vm: FletVirtualMachine, value: Any?): Any {
+    FletClosure closure = value as FletClosure;
+    Any callback = fun() {
+        List<Any?> arguments = [];
+        callPage(vm, closure, arguments);
+    };
+    return callback;
+}
+
+/// A page's onMessage listener: fun(channel: String, payload: String).
+fun messageListener(vm: FletVirtualMachine, value: Any?): Any {
+    FletClosure closure = value as FletClosure;
+    Any listener = fun(channel: String, payload: String) {
+        List<Any?> arguments = [channel, payload];
+        callPage(vm, closure, arguments);
+    };
+    return listener;
+}
+
+export class PageDomModule : IFletHostModule {
+    var standard: StandardFletModule;
+    /// Where the runner's listener for each page listener added is in `listeners`, by the page closure's serial
+    /// (a native field holds scalars in a map, any value in a list).
+    var listenerSlots: Map<Int, Int> = {};
+    /// The runner's listeners; null where one was removed.
+    var listeners: List<Any?> = [];
+
+    init(standard: StandardFletModule) {
+        this.standard = standard;
+    }
+
+    fun resolveFunction(qualifiedName: String): Int {
+        Int id = domFunctionId(qualifiedName);
+        if (id != -1) {
+            return id;
+        }
+        return this.standard.resolveFunction(qualifiedName);
+    }
+
+    fun resolveMember(typeName: String, name: String, isProperty: Bool): Int {
+        return this.standard.resolveMember(typeName, name, isProperty);
+    }
+
+    fun memberMinimumArguments(id: Int): Int {
+        return this.standard.memberMinimumArguments(id);
+    }
+
+    fun memberMaximumArguments(id: Int): Int {
+        return this.standard.memberMaximumArguments(id);
+    }
+
+    fun memberQualifiedName(id: Int): String {
+        return this.standard.memberQualifiedName(id);
+    }
+
+    fun callMember(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? {
+        return this.standard.callMember(vm, id, arguments);
+    }
+
+    fun callFunction(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? {
+        if (id < 1000) {
+            return this.standard.callFunction(vm, id, arguments);
+        }
+        try {
+            return this.callDom(vm, id, arguments);
+        } catch (error: Error) {
+            return vm.fail(error.code, error.message);
+        }
+    }
+
+    /// The runner's listener for a page's listener: the one added before for the same closure, else a new one.
+    fun eventListener(vm: FletVirtualMachine, value: Any?): Any {
+        FletClosure closure = value as FletClosure;
+        if (this.listenerSlots.containsKey(closure.serial)) {
+            return this.listeners[this.listenerSlots[closure.serial]] as Any;
+        }
+        Any listener = fun(e: Event) {
+            List<Any?> arguments = [e];
+            callPage(vm, closure, arguments);
+        };
+        this.listenerSlots[closure.serial] = this.listeners.length;
+        this.listeners.add(listener);
+        return listener;
+    }
+
+    /// A List<Element> of the runner's as a list of the page's machine.
+    fun elements(vm: FletVirtualMachine, items: List<Element>): FletList {
+        List<Any?> values = [];
+        for (item in items) {
+            values.add(item);
+        }
+        return vm.newList(values);
+    }
+
+    fun unsupported(vm: FletVirtualMachine, id: Int): Any? {
+        return vm.fail("FLETVM02", "std.dom's native ${id} is not supported by this virtual machine.");
+    }
+
+    fun callDom(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? {
+        if (id < 1015) { return this.callGlobal(vm, id, arguments); }
+        if (id < 1028) { return this.callDocument(vm, id, arguments); }
+        if (id < 1087) { return this.callElement(vm, id, arguments); }
+        if (id < 1095) { return this.callDOMRect(vm, id, arguments); }
+        if (id < 1097) { return this.callElement(vm, id, arguments); }
+        if (id < 1102) { return this.callDOMTokenList(vm, id, arguments); }
+        if (id < 1106) { return this.callDOMStringMap(vm, id, arguments); }
+        if (id < 1112) { return this.callText(vm, id, arguments); }
+        if (id < 1113) { return this.callNode(vm, id, arguments); }
+        if (id < 1124) { return this.callDocumentFragment(vm, id, arguments); }
+        if (id < 1127) { return this.callCSSStyleDeclaration(vm, id, arguments); }
+        if (id < 1146) { return this.callEvent(vm, id, arguments); }
+        if (id < 1150) { return this.callWindow(vm, id, arguments); }
+        if (id < 1155) { return this.callHistory(vm, id, arguments); }
+        if (id < 1159) { return this.callLocation(vm, id, arguments); }
+        if (id < 1160) { return this.callEvent(vm, id, arguments); }
+        if (id < 1162) { return this.callConsole(vm, id, arguments); }
+        return this.unsupported(vm, id);
+    }
+
+    fun callGlobal(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? {
+        match (id) {
+            1000 => { return document; }
+            1001 => { return window; }
+            1002 => { return console; }
+            1003 => { return history; }
+            1004 => { return location; }
+            1005 => { return setTimeout(timerCallback(vm, arguments[0]), arguments[1] as Int); }
+            1006 => { return setInterval(timerCallback(vm, arguments[0]), arguments[1] as Int); }
+            1007 => { clearTimeout(arguments[0] as Int); return null; }
+            1008 => { clearInterval(arguments[0] as Int); return null; }
+            1009 => { send(arguments[0] as String, arguments[1] as String); return null; }
+            1010 => { onMessage(messageListener(vm, arguments[0])); return null; }
+            1013 => { __bindJson(arguments[0] as Element, arguments[1] as String); return null; }
+            1014 => { return __nodeKey(arguments[0] as Element); }
+            _ => { return this.unsupported(vm, id); }
+        }
+    }
+
+    fun callDocument(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? {
+        match (id) {
+            1015 => { return (arguments[0] as Document).getElementById(arguments[1] as String); }
+            1016 => { return (arguments[0] as Document).querySelector(arguments[1] as String); }
+            1017 => { return this.elements(vm, (arguments[0] as Document).querySelectorAll(arguments[1] as String)); }
+            1018 => { return (arguments[0] as Document).createElement(arguments[1] as String); }
+            1019 => { return (arguments[0] as Document).createTextNode(arguments[1] as String); }
+            1020 => { return (arguments[0] as Document).createDocumentFragment(); }
+            1021 => { return (arguments[0] as Document).body; }
+            1022 => { return (arguments[0] as Document).documentElement; }
+            1023 => { return (arguments[0] as Document).title; }
+            1024 => {
+                (arguments[0] as Document).title = arguments[1] as String;
+                return null;
+            }
+            1025 => { return (arguments[0] as Document).activeElement; }
+            1026 => {
+                (arguments[0] as Document).addEventListener(arguments[1] as String, this.eventListener(vm, arguments[2]));
+                return null;
+            }
+            1027 => {
+                Any? removed = arguments[2];
+                if (removed is FletClosure closure) {
+                    if (this.listenerSlots.containsKey(closure.serial)) {
+                        Int slot = this.listenerSlots[closure.serial];
+                        (arguments[0] as Document).removeEventListener(arguments[1] as String, this.listeners[slot] as Any);
+                        this.listenerSlots.remove(closure.serial);
+                        this.listeners[slot] = null;
+                    }
+                }
+                return null;
+            }
+            _ => { return this.unsupported(vm, id); }
+        }
+    }
+
+    fun callElement(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? {
+        match (id) {
+            1028 => { return (arguments[0] as Element).textContent; }
+            1029 => {
+                (arguments[0] as Element).textContent = arguments[1] as String;
+                return null;
+            }
+            1030 => { return (arguments[0] as Element).id; }
+            1031 => {
+                (arguments[0] as Element).id = arguments[1] as String;
+                return null;
+            }
+            1032 => { return (arguments[0] as Element).className; }
+            1033 => {
+                (arguments[0] as Element).className = arguments[1] as String;
+                return null;
+            }
+            1034 => { return (arguments[0] as Element).tagName; }
+            1035 => { return (arguments[0] as Element).getAttribute(arguments[1] as String); }
+            1036 => { (arguments[0] as Element).setAttribute(arguments[1] as String, arguments[2] as String); return null; }
+            1037 => { (arguments[0] as Element).removeAttribute(arguments[1] as String); return null; }
+            1038 => { return (arguments[0] as Element).hasAttribute(arguments[1] as String); }
+            1039 => {
+                if (arguments.length > 2) {
+                    return (arguments[0] as Element).toggleAttribute(arguments[1] as String, arguments[2] as Bool);
+                }
+                return (arguments[0] as Element).toggleAttribute(arguments[1] as String);
+            }
+            1040 => { return (arguments[0] as Element).classList; }
+            1041 => { return (arguments[0] as Element).style; }
+            1042 => { (arguments[0] as Element).append(arguments[1] as Any); return null; }
+            1043 => { return (arguments[0] as Element).appendChild(arguments[1] as Node); }
+            1044 => { (arguments[0] as Element).prepend(arguments[1] as Any); return null; }
+            1045 => { (arguments[0] as Element).remove(); return null; }
+            1046 => { (arguments[0] as Element).replaceChildren(); return null; }
+            1047 => { return (arguments[0] as Element).insertBefore(arguments[1] as Node, arguments[2] as Node?); }
+            1048 => { (arguments[0] as Element).replaceWith(arguments[1] as Node); return null; }
+            1049 => { (arguments[0] as Element).before(arguments[1] as Node); return null; }
+            1050 => { (arguments[0] as Element).after(arguments[1] as Node); return null; }
+            1051 => { return (arguments[0] as Element).querySelector(arguments[1] as String); }
+            1052 => { return this.elements(vm, (arguments[0] as Element).querySelectorAll(arguments[1] as String)); }
+            1053 => { return (arguments[0] as Element).closest(arguments[1] as String); }
+            1054 => { return (arguments[0] as Element).matches(arguments[1] as String); }
+            1055 => { return (arguments[0] as Element).parentElement; }
+            1056 => { return this.elements(vm, (arguments[0] as Element).children); }
+            1057 => { return (arguments[0] as Element).firstElementChild; }
+            1058 => { return (arguments[0] as Element).lastElementChild; }
+            1059 => { return (arguments[0] as Element).nextElementSibling; }
+            1060 => { return (arguments[0] as Element).previousElementSibling; }
+            1061 => { return (arguments[0] as Element).childElementCount; }
+            1062 => { return (arguments[0] as Element).cloneNode(arguments[1] as Bool); }
+            1063 => { return (arguments[0] as Element).content; }
+            1064 => { return (arguments[0] as Element).dataset; }
+            1065 => { return (arguments[0] as Element).value; }
+            1066 => {
+                (arguments[0] as Element).value = arguments[1] as String;
+                return null;
+            }
+            1067 => { return (arguments[0] as Element).checked; }
+            1068 => {
+                (arguments[0] as Element).checked = arguments[1] as Bool;
+                return null;
+            }
+            1069 => { return (arguments[0] as Element).disabled; }
+            1070 => {
+                (arguments[0] as Element).disabled = arguments[1] as Bool;
+                return null;
+            }
+            1071 => { return (arguments[0] as Element).hidden; }
+            1072 => {
+                (arguments[0] as Element).hidden = arguments[1] as Bool;
+                return null;
+            }
+            1073 => { (arguments[0] as Element).focus(); return null; }
+            1074 => { (arguments[0] as Element).blur(); return null; }
+            1075 => { (arguments[0] as Element).scrollIntoView(); return null; }
+            1076 => { return (arguments[0] as Element).scrollTop; }
+            1077 => {
+                (arguments[0] as Element).scrollTop = arguments[1] as Int;
+                return null;
+            }
+            1078 => { return (arguments[0] as Element).scrollLeft; }
+            1079 => {
+                (arguments[0] as Element).scrollLeft = arguments[1] as Int;
+                return null;
+            }
+            1080 => { return (arguments[0] as Element).clientWidth; }
+            1081 => { return (arguments[0] as Element).clientHeight; }
+            1082 => { return (arguments[0] as Element).offsetLeft; }
+            1083 => { return (arguments[0] as Element).offsetTop; }
+            1084 => { return (arguments[0] as Element).offsetWidth; }
+            1085 => { return (arguments[0] as Element).offsetHeight; }
+            1086 => { return (arguments[0] as Element).getBoundingClientRect(); }
+            1095 => {
+                (arguments[0] as Element).addEventListener(arguments[1] as String, this.eventListener(vm, arguments[2]));
+                return null;
+            }
+            1096 => {
+                Any? removed = arguments[2];
+                if (removed is FletClosure closure) {
+                    if (this.listenerSlots.containsKey(closure.serial)) {
+                        Int slot = this.listenerSlots[closure.serial];
+                        (arguments[0] as Element).removeEventListener(arguments[1] as String, this.listeners[slot] as Any);
+                        this.listenerSlots.remove(closure.serial);
+                        this.listeners[slot] = null;
+                    }
+                }
+                return null;
+            }
+            _ => { return this.unsupported(vm, id); }
+        }
+    }
+
+    fun callDOMRect(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? {
+        match (id) {
+            1087 => { return (arguments[0] as DOMRect).left; }
+            1088 => { return (arguments[0] as DOMRect).x; }
+            1089 => { return (arguments[0] as DOMRect).top; }
+            1090 => { return (arguments[0] as DOMRect).y; }
+            1091 => { return (arguments[0] as DOMRect).width; }
+            1092 => { return (arguments[0] as DOMRect).height; }
+            1093 => { return (arguments[0] as DOMRect).right; }
+            1094 => { return (arguments[0] as DOMRect).bottom; }
+            _ => { return this.unsupported(vm, id); }
+        }
+    }
+
+    fun callDOMTokenList(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? {
+        match (id) {
+            1097 => { (arguments[0] as DOMTokenList).add(arguments[1] as String); return null; }
+            1098 => { (arguments[0] as DOMTokenList).remove(arguments[1] as String); return null; }
+            1099 => {
+                if (arguments.length > 2) {
+                    return (arguments[0] as DOMTokenList).toggle(arguments[1] as String, arguments[2] as Bool);
+                }
+                return (arguments[0] as DOMTokenList).toggle(arguments[1] as String);
+            }
+            1100 => { return (arguments[0] as DOMTokenList).contains(arguments[1] as String); }
+            1101 => { return (arguments[0] as DOMTokenList).replace(arguments[1] as String, arguments[2] as String); }
+            _ => { return this.unsupported(vm, id); }
+        }
+    }
+
+    fun callDOMStringMap(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? {
+        match (id) {
+            1102 => { return (arguments[0] as DOMStringMap).get(arguments[1] as String); }
+            1103 => { (arguments[0] as DOMStringMap).set(arguments[1] as String, arguments[2] as String); return null; }
+            1104 => { (arguments[0] as DOMStringMap).delete(arguments[1] as String); return null; }
+            1105 => { return (arguments[0] as DOMStringMap).has(arguments[1] as String); }
+            _ => { return this.unsupported(vm, id); }
+        }
+    }
+
+    fun callText(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? {
+        match (id) {
+            1106 => { return (arguments[0] as Text).data; }
+            1107 => {
+                (arguments[0] as Text).data = arguments[1] as String;
+                return null;
+            }
+            1108 => { return (arguments[0] as Text).textContent; }
+            1109 => {
+                (arguments[0] as Text).textContent = arguments[1] as String;
+                return null;
+            }
+            1110 => { (arguments[0] as Text).remove(); return null; }
+            1111 => { return (arguments[0] as Text).parentElement; }
+            _ => { return this.unsupported(vm, id); }
+        }
+    }
+
+    fun callNode(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? {
+        match (id) {
+            1112 => { (arguments[0] as Node).remove(); return null; }
+            _ => { return this.unsupported(vm, id); }
+        }
+    }
+
+    fun callDocumentFragment(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? {
+        match (id) {
+            1113 => { return (arguments[0] as DocumentFragment).textContent; }
+            1114 => { (arguments[0] as DocumentFragment).append(arguments[1] as Any); return null; }
+            1115 => { (arguments[0] as DocumentFragment).prepend(arguments[1] as Any); return null; }
+            1116 => { (arguments[0] as DocumentFragment).replaceChildren(); return null; }
+            1117 => { return (arguments[0] as DocumentFragment).querySelector(arguments[1] as String); }
+            1118 => { return this.elements(vm, (arguments[0] as DocumentFragment).querySelectorAll(arguments[1] as String)); }
+            1119 => { return this.elements(vm, (arguments[0] as DocumentFragment).children); }
+            1120 => { return (arguments[0] as DocumentFragment).firstElementChild; }
+            1121 => { return (arguments[0] as DocumentFragment).lastElementChild; }
+            1122 => { return (arguments[0] as DocumentFragment).childElementCount; }
+            1123 => { return (arguments[0] as DocumentFragment).cloneNode(arguments[1] as Bool); }
+            _ => { return this.unsupported(vm, id); }
+        }
+    }
+
+    fun callCSSStyleDeclaration(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? {
+        match (id) {
+            1124 => { (arguments[0] as CSSStyleDeclaration).setProperty(arguments[1] as String, arguments[2] as String); return null; }
+            1125 => { return (arguments[0] as CSSStyleDeclaration).removeProperty(arguments[1] as String); }
+            1126 => { return (arguments[0] as CSSStyleDeclaration).getPropertyValue(arguments[1] as String); }
+            _ => { return this.unsupported(vm, id); }
+        }
+    }
+
+    fun callEvent(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? {
+        match (id) {
+            1127 => { return (arguments[0] as Event).type; }
+            1128 => { return (arguments[0] as Event).target; }
+            1129 => { return (arguments[0] as Event).currentTarget; }
+            1130 => { return (arguments[0] as Event).key; }
+            1131 => { return (arguments[0] as Event).code; }
+            1132 => { return (arguments[0] as Event).shiftKey; }
+            1133 => { return (arguments[0] as Event).ctrlKey; }
+            1134 => { return (arguments[0] as Event).altKey; }
+            1135 => { return (arguments[0] as Event).metaKey; }
+            1136 => { return (arguments[0] as Event).clientX; }
+            1137 => { return (arguments[0] as Event).clientY; }
+            1138 => { return (arguments[0] as Event).button; }
+            1139 => { return (arguments[0] as Event).deltaY; }
+            1140 => { (arguments[0] as Event).preventDefault(); return null; }
+            1141 => { (arguments[0] as Event).stopPropagation(); return null; }
+            1142 => { return (arguments[0] as Event).data; }
+            1143 => { return (arguments[0] as Event).detail; }
+            1144 => { return (arguments[0] as Event).repeat; }
+            1145 => { return (arguments[0] as Event).deltaX; }
+            1159 => { return (arguments[0] as Event).state; }
+            _ => { return this.unsupported(vm, id); }
+        }
+    }
+
+    fun callWindow(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? {
+        match (id) {
+            1146 => { return (arguments[0] as Window).innerWidth; }
+            1147 => { return (arguments[0] as Window).innerHeight; }
+            1148 => {
+                (arguments[0] as Window).addEventListener(arguments[1] as String, this.eventListener(vm, arguments[2]));
+                return null;
+            }
+            1149 => {
+                Any? removed = arguments[2];
+                if (removed is FletClosure closure) {
+                    if (this.listenerSlots.containsKey(closure.serial)) {
+                        Int slot = this.listenerSlots[closure.serial];
+                        (arguments[0] as Window).removeEventListener(arguments[1] as String, this.listeners[slot] as Any);
+                        this.listenerSlots.remove(closure.serial);
+                        this.listeners[slot] = null;
+                    }
+                }
+                return null;
+            }
+            _ => { return this.unsupported(vm, id); }
+        }
+    }
+
+    fun callHistory(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? {
+        match (id) {
+            1150 => { (arguments[0] as History).pushState(arguments[1] as String, arguments[2] as String); return null; }
+            1151 => { (arguments[0] as History).replaceState(arguments[1] as String, arguments[2] as String); return null; }
+            1152 => { (arguments[0] as History).back(); return null; }
+            1153 => { return (arguments[0] as History).length; }
+            1154 => { return (arguments[0] as History).state; }
+            _ => { return this.unsupported(vm, id); }
+        }
+    }
+
+    fun callLocation(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? {
+        match (id) {
+            1155 => { return (arguments[0] as Location).pathname; }
+            1156 => { return (arguments[0] as Location).search; }
+            1157 => { return (arguments[0] as Location).hash; }
+            1158 => { return (arguments[0] as Location).href; }
+            _ => { return this.unsupported(vm, id); }
+        }
+    }
+
+    fun callConsole(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? {
+        match (id) {
+            1160 => { (arguments[0] as Console).log(vm.toDisplayString(arguments[1])); return null; }
+            1161 => { (arguments[0] as Console).error(vm.toDisplayString(arguments[1])); return null; }
+            _ => { return this.unsupported(vm, id); }
+        }
+    }
+}

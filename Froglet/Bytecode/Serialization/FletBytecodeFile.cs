@@ -30,8 +30,12 @@ public static class FletBytecodeFile
 
     public const int FormatMajor = 1;
 
-    /// <summary>1: <see cref="OpCode.GetIterationValue"/> (for (key, value in map)).</summary>
-    public const int FormatMinor = 1;
+    /// <summary>
+    /// 1: <see cref="OpCode.GetIterationValue"/> (for (key, value in map)). 2: the optional section <c>0x83</c>, each
+    /// function's declared local types (<see cref="FletFunction.LocalTypeNames"/>), which a reader of an earlier minor
+    /// version skips.
+    /// </summary>
+    public const int FormatMinor = 2;
 
     /// <summary>The usual extension of a bytecode file.</summary>
     public const string Extension = ".fletbc";
@@ -92,6 +96,15 @@ public static class FletBytecodeFile
 
     /// <summary>The exports of a precompiled package (<see cref="FletPackageExports"/>); optional.</summary>
     internal const byte SectionPackage = 0x80 | 2;
+
+    /// <summary>
+    /// The type each function's local slots are declared with (<see cref="FletFunction.LocalTypeNames"/>); optional,
+    /// kept by a stripped file: it is part of the code's types, not of its debug information.
+    /// </summary>
+    internal const byte SectionLocalTypes = 0x80 | 3;
+
+    /// <summary>The layout of <see cref="SectionLocalTypes"/>, its first number.</summary>
+    internal const int LocalTypesLayout = 1;
 
     /// <summary>A section whose tag has this bit may be skipped by a reader that does not know it.</summary>
     internal const byte OptionalSectionBit = 0x80;

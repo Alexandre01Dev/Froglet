@@ -1630,6 +1630,13 @@ public sealed class IlCompilationTests
             print(floats[1:], floats[::-2], floats[3:0:-1]);
             List<String> words = ["a", "b", "c", "d", "e"];
             print(words[1:4:2], words[-2:], words[:0]);
+            Int lo = -3;
+            Int hi = 100;
+            Int a = 7;
+            Int b = 2;
+            List<Int> tail = ints[lo:hi];
+            tail[0] = 0;
+            print(tail, ints[lo:hi], ints[a:b], ints[b:a], words[b - 1:a], floats[lo + 1:hi]);
             """;
 
         StringWriter vmOutput = new();

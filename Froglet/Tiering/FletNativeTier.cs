@@ -45,8 +45,12 @@ internal static class FletNativeTier
     internal const string ReleaseSymbol = "flet_tier_release";
 
     /// <summary>The C compiler: the given one, then FROGLET_CC, CC, and the first of clang, gcc, cc that runs.</summary>
-    internal static string? FindCompiler(string? preferred)
+    internal static string? FindCompiler(string? preferred) => FindCompiler(preferred, out _);
+
+    /// <summary>The C compiler, as <see cref="FindCompiler(string?)"/> finds it, with what its <c>--version</c> printed.</summary>
+    internal static string? FindCompiler(string? preferred, out string version)
     {
+        version = "";
         IEnumerable<string?> candidates = preferred is not null
             ? [preferred]
             : [Environment.GetEnvironmentVariable("FROGLET_CC"), Environment.GetEnvironmentVariable("CC"), "clang", "gcc", "cc"];
@@ -56,8 +60,12 @@ internal static class FletNativeTier
                 continue;
             try
             {
-                if (Run(candidate, ["--version"], Path.GetTempPath()).ExitCode == 0)
+                (int exitCode, string output, string error) = Run(candidate, ["--version"], Path.GetTempPath());
+                if (exitCode == 0)
+                {
+                    version = output + error;
                     return candidate;
+                }
             }
             catch (Exception exception) when (exception is System.ComponentModel.Win32Exception
                                                   or InvalidOperationException or FileNotFoundException)
@@ -277,7 +285,7 @@ internal static class FletNativeTier
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key.ToString())))[..32].ToLowerInvariant();
     }
 
-    private static bool IsMinGw(string compiler)
+    internal static bool IsMinGw(string compiler)
     {
         try
         {
@@ -292,7 +300,7 @@ internal static class FletNativeTier
         }
     }
 
-    private static void TryDelete(string path)
+    internal static void TryDelete(string path)
     {
         try
         {
@@ -304,7 +312,7 @@ internal static class FletNativeTier
         }
     }
 
-    private static (int ExitCode, string Output, string Error) Run(string file, string[] arguments, string directory)
+    internal static (int ExitCode, string Output, string Error) Run(string file, string[] arguments, string directory)
     {
         FletMsvcEnvironment.Ensure();
         ProcessStartInfo info = new(file)

@@ -1,0 +1,868 @@
+// FletVm's own C for its native tier (Host/NativeTier.flet, FLETVM_TIER_EMIT): the scalar functions of a module
+// written as C by the machine itself, so that a library needs a C compiler and nothing else (no frog, no .NET, no
+// Froglet runtime header). Not a port of a C# file.
+//
+// A function is written when every instruction reachable from its entry has a static kind at every point: Int, Float,
+// Bool, or the null a Void function returns. The kinds come from the parameters and the constants and flow through the
+// locals and the stack (an abstract run of the stack code); a local that holds two kinds where paths meet is refused
+// when it is read. Calls go to other functions written here. Anything else (a global, an object, a string, a native
+// call, a closure, a try) refuses the function, and the functions that call it.
+//
+// The C does what the machine does (FletVirtualMachine.executeBinary, executeComparison, valuesEqual): Int arithmetic
+// is checked, a division or a remainder by zero (Int or Float) fails, Ints compare as doubles, Float equality holds
+// for two NaNs. A failure returns 1 and the machine runs the call again, which reports the error. The library has the
+// ABI and the manifest of `frog tier` (FletModuleTier.cs, ABI 2), so loading it is the same.
+import Bytecode.BytecodeModule.{BytecodeModule};
+import Bytecode.FletFunction.{FletFunction, FletParameterInfo};
+import Host.Floats.{isNaN, isFiniteFloat};
+import Bytecode.OpCode.{opCodeName};
+
+/// What emitTierUnit wrote: the C, the manifest (tier.txt), and how many functions it took and refused.
+export class TierUnit {
+    var source: String = "";
+    var manifest: String = "";
+    var entryCount: Int = 0;
+    var refusedCount: Int = 0;
+}
+
+/// The kinds of the abstract run: 0 not set, 1 Bool, 2 Int, 3 Float, 4 the null of a Void return, -1 two kinds met.
+fun kindOfTypeName(name: String?): Int {
+    if (name == "Bool") { return 1; }
+    if (name == "Int") { return 2; }
+    if (name == "Float") { return 3; }
+    if (name == "Void") { return 4; }
+    return 0;
+}
+
+fun kindLetter(kind: Int): String {
+    if (kind == 1) { return "B"; }
+    if (kind == 2) { return "I"; }
+    if (kind == 3) { return "F"; }
+    return "V";
+}
+
+/// The C type of a kind's value: Bool and Int live in int64 variables, Float in double ones.
+fun cTypeOf(kind: Int): String {
+    if (kind == 3) { return "double"; }
+    return "flet_i64";
+}
+
+/// Whether function `id` may leave the machine: a top-level function with Int, Float or Bool parameters (no ref) and
+/// an Int, Float, Bool or Void result, capturing nothing (NativeTier.couldLeave, the same test).
+fun scalarCandidate(module: BytecodeModule, id: Int): Bool {
+    FletFunction function = module.functions[id];
+    if (function.captures.length != 0 || function.entryPoint < 0) {
+        return false;
+    }
+    for (code in toUtf8(function.name)) {
+        if (code == 36 || code == 46) {
+            return false;
+        }
+    }
+    for (k in 0..function.parameters.length) {
+        FletParameterInfo parameter = function.parameters[k];
+        Int kind = kindOfTypeName(parameter.typeName);
+        if (parameter.isReference || kind < 1 || kind > 3) {
+            return false;
+        }
+    }
+    Int result = kindOfTypeName(function.returnTypeName);
+    return result >= 1 && result <= 4;
+}
+
+/// The abstract run of one function: per instruction, the stack and the locals' kinds on entry.
+class TierFlow {
+    var module: BytecodeModule;
+    var id: Int;
+    var localCount: Int;
+    /// Per ip of the module: [depth, kinds of the stack from the bottom, kinds of the locals], or [] when not reached.
+    var states: List<List<Int>>;
+    var visited: List<Int> = [];
+    var work: List<Int> = [];
+    var reason: String = "";
+    var maxDepth: Int = 0;
+    /// Per ip: 1 when a jump goes there (it needs a label).
+    var targets: List<Int>;
+
+    init(module: BytecodeModule, id: Int, states: List<List<Int>>, targets: List<Int>) {
+        this.module = module;
+        this.id = id;
+        this.localCount = module.functions[id].localCount;
+        this.states = states;
+        this.targets = targets;
+    }
+
+    /// Clears what this run left in the shared per-ip lists.
+    fun reset() {
+        for (ip in this.visited) {
+            this.states[ip] = noKinds();
+            this.targets[ip] = 0;
+        }
+    }
+
+    /// Joins `state` into what instruction `ip` has; false (with a reason) when the stacks differ.
+    fun reach(ip: Int, state: List<Int>): Bool {
+        if (ip < 0 || ip >= this.module.ops.length) {
+            this.reason = "a jump leaves the code";
+            return false;
+        }
+        List<Int> known = this.states[ip];
+        if (known.length == 0) {
+            List<Int> copy = [];
+            for (value in state) {
+                copy.add(value);
+            }
+            this.states[ip] = copy;
+            this.visited.add(ip);
+            this.work.add(ip);
+            return true;
+        }
+        if (known[0] != state[0]) {
+            this.reason = "the stack has two depths at instruction ${ip}";
+            return false;
+        }
+        Int depth = state[0];
+        for (k in 1..(depth + 1)) {
+            if (known[k] != state[k]) {
+                this.reason = "the stack has two kinds at instruction ${ip}";
+                return false;
+            }
+        }
+        var changed = false;
+        for (k in (depth + 1)..known.length) {
+            if (known[k] != state[k] && known[k] != -1) {
+                known[k] = -1;
+                changed = true;
+            }
+        }
+        if (changed) {
+            this.work.add(ip);
+        }
+        return true;
+    }
+
+    fun refuse(text: String): Bool {
+        this.reason = text;
+        return false;
+    }
+
+    /// Runs the function abstractly; false with a reason when it cannot be written. `writable` says which functions
+    /// a call may go to.
+    fun run(writable: List<Bool>): Bool {
+        FletFunction function = this.module.functions[this.id];
+        if (function.capturedLocals.length != 0) {
+            return this.refuse("a local a closure captures");
+        }
+        List<Int> entry = [0];
+        for (k in 0..this.localCount) {
+            if (k < function.parameters.length) {
+                entry.add(kindOfTypeName(function.parameters[k].typeName));
+            } else {
+                entry.add(0);
+            }
+        }
+        if (!this.reach(function.entryPoint, entry)) {
+            return false;
+        }
+        Int returnKind = kindOfTypeName(function.returnTypeName);
+        while (this.work.length > 0) {
+            Int ip = this.work[this.work.length - 1];
+            this.work.removeAt(this.work.length - 1);
+            if (!this.step(ip, returnKind, writable)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// The effect of instruction `ip` on its entry state, given to its successors.
+    fun step(ip: Int, returnKind: Int, writable: List<Bool>): Bool {
+        BytecodeModule module = this.module;
+        Int op = module.ops[ip];
+        Int operand = module.operands[ip];
+        Int operand2 = module.operands2[ip];
+        List<Int> state = [];
+        for (value in this.states[ip]) {
+            state.add(value);
+        }
+        Int depth = state[0];
+        Int top = 0;
+        if (depth > 0) {
+            top = state[depth];
+        }
+        // The kinds of the stack sit at 1..depth, the locals' after them.
+        Int locals = depth + 1;
+        if (op == 0) {
+            if (operand < 0 || operand >= module.constants.length) {
+                return this.refuse("a constant outside the pool");
+            }
+            Any? constant = module.constants[operand];
+            var kind = 0;
+            if (constant == null) {
+                kind = 4;
+            } else if (constant is Bool) {
+                kind = 1;
+            } else if (constant is Int) {
+                kind = 2;
+            } else if (constant is Float) {
+                kind = 3;
+            } else {
+                return this.refuse("a constant that is not an Int, a Float or a Bool");
+            }
+            return this.next(ip + 1, this.push(state, kind));
+        }
+        if (op == 3) {
+            if (operand < 0 || operand >= this.localCount) {
+                return this.refuse("a local outside the frame");
+            }
+            Int kind = state[locals + operand];
+            if (kind == 0) {
+                return this.refuse("a local read before it is set");
+            }
+            if (kind == -1) {
+                return this.refuse("a local that holds two kinds");
+            }
+            return this.next(ip + 1, this.push(state, kind));
+        }
+        if (op == 4) {
+            if (operand < 0 || operand >= this.localCount || depth < 1) {
+                return this.refuse("a store outside the frame");
+            }
+            if (top == 4) {
+                return this.refuse("a null stored in a local");
+            }
+            List<Int> after = this.pop(state, 1);
+            after[after[0] + 1 + operand] = top;
+            return this.next(ip + 1, after);
+        }
+        if (op == 16) {
+            if (depth < 1) {
+                return this.refuse("an empty stack");
+            }
+            return this.next(ip + 1, this.push(state, top));
+        }
+        if (op == 15) {
+            // CopyValue: a scalar is its own copy.
+            if (depth < 1 || top < 1 || top > 3) {
+                return this.refuse("a copy of a value that is not an Int, a Float or a Bool");
+            }
+            return this.next(ip + 1, state);
+        }
+        if (op == 57) {
+            if (depth < 1) {
+                return this.refuse("an empty stack");
+            }
+            return this.next(ip + 1, this.pop(state, 1));
+        }
+        if (op == 13 || op == 80) {
+            // CheckType, CastType: a check the kind already passes.
+            if (depth < 1 || operand < 0 || operand >= module.constants.length) {
+                return this.refuse("a type check without a value");
+            }
+            Any? name = module.constants[operand];
+            if (name is String text) {
+                if (text == "Any" || text == "Any?") {
+                    return this.next(ip + 1, state);
+                }
+                Int kind = kindOfTypeName(text);
+                // A Float check passes an Int, which stays an Int (FletVirtualMachine.typeAccepts: Float contains
+                // every Int), so `Float y = i` leaves y an Int.
+                if (kind >= 1 && kind <= 3 && (kind == top || (kind == 3 && top == 2))) {
+                    return this.next(ip + 1, state);
+                }
+                return this.refuse("a check of a ${kindLetter(top)} against ${text}");
+            }
+            return this.refuse("a type check without a type name");
+        }
+        if (op == 49) {
+            if (depth < 1 || top != 2) {
+                return this.refuse("a range step that is not an Int");
+            }
+            return this.next(ip + 1, state);
+        }
+        if (op >= 17 && op <= 21) {
+            if (depth < 2) {
+                return this.refuse("an empty stack");
+            }
+            Int left = state[depth - 1];
+            if (!isNumberKind(left) || !isNumberKind(top)) {
+                return this.refuse("arithmetic on a value that is not a number");
+            }
+            var kind = 3;
+            if (left == 2 && top == 2) {
+                kind = 2;
+            }
+            if (op == 21 && kind == 3) {
+                return this.refuse("a Float remainder");
+            }
+            return this.next(ip + 1, this.push(this.pop(state, 2), kind));
+        }
+        if (op == 22) {
+            if (depth < 1 || !isNumberKind(top)) {
+                return this.refuse("a negation of a value that is not a number");
+            }
+            return this.next(ip + 1, state);
+        }
+        if (op == 23 || op == 30) {
+            if (depth < 1 || (top != 1 && top != 2)) {
+                return this.refuse("a truth test of a value that is not a Bool or an Int");
+            }
+            return this.next(ip + 1, this.push(this.pop(state, 1), 1));
+        }
+        if (op == 24 || op == 25) {
+            if (depth < 2) {
+                return this.refuse("an empty stack");
+            }
+            Int left = state[depth - 1];
+            if (left < 1 || left > 3 || top < 1 || top > 3) {
+                return this.refuse("an equality of a value that is not an Int, a Float or a Bool");
+            }
+            return this.next(ip + 1, this.push(this.pop(state, 2), 1));
+        }
+        if (op >= 26 && op <= 29) {
+            if (depth < 2) {
+                return this.refuse("an empty stack");
+            }
+            Int left = state[depth - 1];
+            if (!isNumberKind(left) || !isNumberKind(top)) {
+                return this.refuse("a comparison of a value that is not a number");
+            }
+            return this.next(ip + 1, this.push(this.pop(state, 2), 1));
+        }
+        if (op == 31) {
+            if (operand >= 0 && operand < this.targets.length) {
+                this.targets[operand] = 1;
+            }
+            return this.next(operand, state);
+        }
+        if (op == 32) {
+            if (depth < 1 || (top != 1 && top != 2)) {
+                return this.refuse("a branch on a value that is not a Bool or an Int");
+            }
+            List<Int> after = this.pop(state, 1);
+            if (operand >= 0 && operand < this.targets.length) {
+                this.targets[operand] = 1;
+            }
+            if (!this.next(operand, after)) {
+                return false;
+            }
+            return this.next(ip + 1, after);
+        }
+        if (op == 33) {
+            if (operand < 0 || operand >= module.functions.length || !writable[operand]) {
+                return this.refuse("a call to a function written elsewhere");
+            }
+            FletFunction callee = module.functions[operand];
+            if (operand2 != callee.parameters.length || depth < operand2) {
+                return this.refuse("a call with another number of arguments");
+            }
+            for (k in 0..operand2) {
+                if (state[depth - operand2 + 1 + k] != kindOfTypeName(callee.parameters[k].typeName)) {
+                    return this.refuse("a call whose argument ${k} is not of its parameter's kind");
+                }
+            }
+            return this.next(ip + 1, this.push(this.pop(state, operand2), kindOfTypeName(callee.returnTypeName)));
+        }
+        if (op == 56) {
+            if (depth < 1 || top != returnKind) {
+                return this.refuse("a return of another kind than the function's");
+            }
+            return true;
+        }
+        if (op == 35 && operand >= 0 && operand < module.nativeNames.length) {
+            return this.refuse("a call to the native ${module.nativeNames[operand]}");
+        }
+        return this.refuse("instruction ${opCodeName(op)}");
+    }
+
+    fun next(ip: Int, state: List<Int>): Bool {
+        if (state[0] > this.maxDepth) {
+            this.maxDepth = state[0];
+        }
+        return this.reach(ip, state);
+    }
+
+    fun push(state: List<Int>, kind: Int): List<Int> {
+        Int depth = state[0];
+        List<Int> after = [depth + 1];
+        for (k in 1..(depth + 1)) {
+            after.add(state[k]);
+        }
+        after.add(kind);
+        for (k in (depth + 1)..state.length) {
+            after.add(state[k]);
+        }
+        return after;
+    }
+
+    fun pop(state: List<Int>, count: Int): List<Int> {
+        Int depth = state[0];
+        List<Int> after = [depth - count];
+        for (k in 1..(depth - count + 1)) {
+            after.add(state[k]);
+        }
+        for (k in (depth + 1)..state.length) {
+            after.add(state[k]);
+        }
+        return after;
+    }
+}
+
+fun isNumberKind(kind: Int): Bool {
+    return kind == 2 || kind == 3;
+}
+
+/// Writes the C of every scalar function of `module` that FletVm can write, with its manifest.
+export fun emitTierUnit(module: BytecodeModule): TierUnit {
+    Int functionCount = module.functions.length;
+    List<Bool> writable = [];
+    List<Bool> candidate = [];
+    for (id in 0..functionCount) {
+        Bool could = scalarCandidate(module, id);
+        writable.add(could);
+        candidate.add(could);
+    }
+    List<String> reasons = [];
+    for (id in 0..functionCount) {
+        reasons.add("");
+    }
+    List<List<Int>> states = [];
+    List<Int> targets = [];
+    for (ip in 0..module.ops.length) {
+        states.add(noKinds());
+        targets.add(0);
+    }
+    // A refused function refuses its callers: run again until nothing changes.
+    var changed = true;
+    while (changed) {
+        changed = false;
+        for (id in 0..functionCount) {
+            if (!writable[id]) {
+                continue;
+            }
+            TierFlow flow = TierFlow(module, id, states, targets);
+            Bool ok = flow.run(writable);
+            flow.reset();
+            if (!ok) {
+                writable[id] = false;
+                reasons[id] = flow.reason;
+                changed = true;
+            }
+        }
+    }
+    List<String> c = [];
+    c.add("/* FletVm's native tier for one module, written by FletVm itself (Tools/FletVm/Host/TierEmitter.flet). */\n");
+    c.add("typedef long long flet_i64;\n");
+    c.add("typedef int flet_i32;\n");
+    c.add("#if defined(_WIN32)\n#define FLET_TIER_EXPORT __declspec(dllexport)\n#else\n#define FLET_TIER_EXPORT __attribute__((visibility(\"default\")))\n#endif\n");
+    c.add("#if defined(_MSC_VER)\nint _fltused = 0;\n#endif\n");
+    c.add("#define FLET_I64_MIN (-9223372036854775807LL - 1)\n");
+    c.add("/* The stack guard: a function entered below the floor fails, and FletVm runs the call on its own stack. */\n");
+    c.add("static char *flet_tier_floor;\n");
+    c.add("/* valuesEqual: two NaNs are equal, as .NET's double.Equals has it. */\n");
+    c.add("static int flet_feq(double x, double y) { return x == y || (x != x && y != y); }\n");
+    for (id in 0..functionCount) {
+        if (writable[id]) {
+            c.add(prototypeOf(module, id));
+            c.add(";\n");
+        }
+    }
+    for (id in 0..functionCount) {
+        if (writable[id]) {
+            TierFlow flow = TierFlow(module, id, states, targets);
+            flow.run(writable);
+            c.add(functionText(flow));
+            flow.reset();
+        }
+    }
+    List<String> manifest = ["fletvm-tier 2\n"];
+    var index = 0;
+    for (id in 0..functionCount) {
+        if (!writable[id]) {
+            continue;
+        }
+        c.add(entryText(module, id, index));
+        manifest.add("entry ${index} ${id} ${kindsOf(module, id)} ${module.functions[id].name}\n");
+        index += 1;
+    }
+    TierUnit unit = TierUnit();
+    for (id in 0..functionCount) {
+        if (candidate[id] && !writable[id]) {
+            manifest.add("refused ${id} ${module.functions[id].name}: ${reasons[id]}\n");
+            unit.refusedCount += 1;
+        }
+    }
+    c.add("typedef flet_i32 (*FletTierEntry)(const flet_i64 *ints, const double *floats, flet_i64 *int_result, double *float_result);\n");
+    c.add("static const FletTierEntry flet_tier_table[] = {\n");
+    for (k in 0..index) {
+        c.add("    flet_tier_entry_${k},\n");
+    }
+    if (index == 0) {
+        c.add("    0\n");
+    }
+    c.add("};\n");
+    c.add("FLET_TIER_EXPORT flet_i32 flet_tier_abi(void) { return 2; }\n");
+    c.add("FLET_TIER_EXPORT flet_i32 flet_tier_count(void) { return ${index}; }\n");
+    c.add("FLET_TIER_EXPORT const FletTierEntry *flet_tier_entries(void) { return flet_tier_table; }\n");
+    c.add("FLET_TIER_EXPORT void flet_tier_release(void) {}\n");
+    unit.source = c.join("");
+    unit.manifest = manifest.join("");
+    unit.entryCount = index;
+    return unit;
+}
+
+/// II>I: the parameters' letters, then the result's (FletModuleTier's manifest).
+fun kindsOf(module: BytecodeModule, id: Int): String {
+    FletFunction function = module.functions[id];
+    List<String> letters = [];
+    for (parameter in function.parameters) {
+        letters.add(kindLetter(kindOfTypeName(parameter.typeName)));
+    }
+    letters.add(">");
+    letters.add(kindLetter(kindOfTypeName(function.returnTypeName)));
+    return letters.join("");
+}
+
+fun prototypeOf(module: BytecodeModule, id: Int): String {
+    FletFunction function = module.functions[id];
+    List<String> parts = [];
+    for (k in 0..function.parameters.length) {
+        parts.add("${cTypeOf(kindOfTypeName(function.parameters[k].typeName))} a${k}");
+    }
+    Int result = kindOfTypeName(function.returnTypeName);
+    if (result != 4) {
+        parts.add("${cTypeOf(result)} *flet_out");
+    }
+    if (parts.length == 0) {
+        parts.add("void");
+    }
+    return "static int flet_f${id}(${parts.join(", ")})";
+}
+
+/// The C of one function, from its abstract run: a variable per local and per stack depth and kind, a label per jump
+/// target, a statement or two per instruction.
+fun functionText(flow: TierFlow): String {
+    BytecodeModule module = flow.module;
+    FletFunction function = module.functions[flow.id];
+    List<String> c = [prototypeOf(module, flow.id), " {\n"];
+    for (k in 0..flow.localCount) {
+        var intStart = "0";
+        var floatStart = "0.0";
+        if (k < function.parameters.length) {
+            if (kindOfTypeName(function.parameters[k].typeName) == 3) {
+                floatStart = "a${k}";
+            } else {
+                intStart = "a${k}";
+            }
+        }
+        c.add("    flet_i64 li${k} = ${intStart}; double lf${k} = ${floatStart};\n");
+    }
+    for (d in 0..flow.maxDepth) {
+        c.add("    flet_i64 si${d} = 0; double sf${d} = 0.0;\n");
+    }
+    c.add("    if ((char *)__builtin_frame_address(0) < flet_tier_floor) return 1;\n");
+    List<Int> ips = sortedCopy(flow.visited);
+    for (ip in ips) {
+        if (flow.targets[ip] == 1) {
+            c.add("L${ip}:;\n");
+        }
+        c.add(instructionText(flow, ip));
+    }
+    c.add("flet_fail:\n    return 1;\n}\n");
+    return c.join("");
+}
+
+fun sortedCopy(values: List<Int>): List<Int> {
+    List<Int> sorted = [];
+    for (value in values) {
+        sorted.add(value);
+    }
+    sorted.sort();
+    return sorted;
+}
+
+/// The variable of stack depth `d` for a value of `kind`.
+fun slot(d: Int, kind: Int): String {
+    if (kind == 3) {
+        return "sf${d}";
+    }
+    return "si${d}";
+}
+
+/// The value at depth `d` as a double.
+fun asDouble(d: Int, kind: Int): String {
+    if (kind == 3) {
+        return "sf${d}";
+    }
+    return "(double)si${d}";
+}
+
+fun instructionText(flow: TierFlow, ip: Int): String {
+    BytecodeModule module = flow.module;
+    Int op = module.ops[ip];
+    Int operand = module.operands[ip];
+    Int operand2 = module.operands2[ip];
+    List<Int> state = flow.states[ip];
+    Int depth = state[0];
+    Int locals = depth + 1;
+    Int t = depth - 1;
+    Int top = 0;
+    if (depth > 0) {
+        top = state[depth];
+    }
+    Int left = 0;
+    if (depth > 1) {
+        left = state[depth - 1];
+    }
+    if (op == 0) {
+        Any? constant = module.constants[operand];
+        if (constant is Bool b) {
+            if (b) {
+                return "    si${depth} = 1;\n";
+            }
+            return "    si${depth} = 0;\n";
+        }
+        if (constant is Int i) {
+            return "    si${depth} = ${intLiteral(i)};\n";
+        }
+        if (constant is Float f) {
+            return "    sf${depth} = ${floatLiteral(f)};\n";
+        }
+        return "";
+    }
+    if (op == 3) {
+        Int kind = state[locals + operand];
+        if (kind == 3) {
+            return "    sf${depth} = lf${operand};\n";
+        }
+        return "    si${depth} = li${operand};\n";
+    }
+    if (op == 4) {
+        if (top == 3) {
+            return "    lf${operand} = sf${t};\n";
+        }
+        return "    li${operand} = si${t};\n";
+    }
+    if (op == 16) {
+        return "    ${slot(depth, top)} = ${slot(t, top)};\n";
+    }
+    if (op == 49) {
+        return "    if (si${t} == 0) goto flet_fail;\n";
+    }
+    if (op >= 17 && op <= 21) {
+        Int a = depth - 2;
+        if (left == 2 && top == 2) {
+            if (op == 17) {
+                return "    if (__builtin_add_overflow(si${a}, si${t}, &si${a})) goto flet_fail;\n";
+            }
+            if (op == 18) {
+                return "    if (__builtin_sub_overflow(si${a}, si${t}, &si${a})) goto flet_fail;\n";
+            }
+            if (op == 19) {
+                return "    if (__builtin_mul_overflow(si${a}, si${t}, &si${a})) goto flet_fail;\n";
+            }
+            String check = "    if (si${t} == 0 || (si${a} == FLET_I64_MIN && si${t} == -1)) goto flet_fail;\n";
+            if (op == 20) {
+                return "${check}    si${a} = si${a} / si${t};\n";
+            }
+            return "${check}    si${a} = si${a} % si${t};\n";
+        }
+        String x = asDouble(a, left);
+        String y = asDouble(t, top);
+        if (op == 17) {
+            return "    sf${a} = ${x} + ${y};\n";
+        }
+        if (op == 18) {
+            return "    sf${a} = ${x} - ${y};\n";
+        }
+        if (op == 19) {
+            return "    sf${a} = ${x} * ${y};\n";
+        }
+        return "    if (${y} == 0.0) goto flet_fail;\n    sf${a} = ${x} / ${y};\n";
+    }
+    if (op == 22) {
+        if (top == 3) {
+            return "    sf${t} = -sf${t};\n";
+        }
+        return "    if (si${t} == FLET_I64_MIN) goto flet_fail;\n    si${t} = -si${t};\n";
+    }
+    if (op == 23) {
+        return "    si${t} = si${t} == 0;\n";
+    }
+    if (op == 30) {
+        return "    si${t} = si${t} != 0;\n";
+    }
+    if (op == 24 || op == 25) {
+        Int a = depth - 2;
+        var test = "0";
+        if (left == 3 || top == 3) {
+            if (left != 1 && top != 1) {
+                test = "flet_feq(${asDouble(a, left)}, ${asDouble(t, top)})";
+            }
+        } else if (left == top) {
+            test = "si${a} == si${t}";
+        }
+        if (op == 25) {
+            return "    si${a} = !(${test});\n";
+        }
+        return "    si${a} = ${test};\n";
+    }
+    if (op >= 26 && op <= 29) {
+        Int a = depth - 2;
+        var symbol = "<";
+        if (op == 27) {
+            symbol = "<=";
+        } else if (op == 28) {
+            symbol = ">";
+        } else if (op == 29) {
+            symbol = ">=";
+        }
+        return "    si${a} = ${asDouble(a, left)} ${symbol} ${asDouble(t, top)};\n";
+    }
+    if (op == 31) {
+        return "    goto L${operand};\n";
+    }
+    if (op == 32) {
+        return "    if (si${t} == 0) goto L${operand};\n";
+    }
+    if (op == 33) {
+        FletFunction callee = module.functions[operand];
+        Int first = depth - operand2;
+        List<String> arguments = [];
+        for (k in 0..operand2) {
+            arguments.add(slot(first + k, state[first + 1 + k]));
+        }
+        Int result = kindOfTypeName(callee.returnTypeName);
+        if (result != 4) {
+            arguments.add("&${slot(first, result)}");
+        }
+        return "    if (flet_f${operand}(${arguments.join(", ")})) goto flet_fail;\n";
+    }
+    if (op == 56) {
+        if (top == 4) {
+            return "    return 0;\n";
+        }
+        return "    *flet_out = ${slot(t, top)};\n    return 0;\n";
+    }
+    // Pop, CheckType, CastType: nothing to do in C.
+    return "";
+}
+
+/// The library entry of function `id`: its arguments from the ints and floats of the call, its result back.
+fun entryText(module: BytecodeModule, id: Int, index: Int): String {
+    FletFunction function = module.functions[id];
+    List<String> arguments = [];
+    for (k in 0..function.parameters.length) {
+        Int kind = kindOfTypeName(function.parameters[k].typeName);
+        if (kind == 3) {
+            arguments.add("floats[${k}]");
+        } else if (kind == 1) {
+            arguments.add("(flet_i64)(ints[${k}] != 0)");
+        } else {
+            arguments.add("ints[${k}]");
+        }
+    }
+    Int result = kindOfTypeName(function.returnTypeName);
+    List<String> c = [];
+    c.add("static flet_i32 flet_tier_entry_${index}(const flet_i64 *ints, const double *floats, flet_i64 *int_result, double *float_result) {\n");
+    c.add("    (void)ints; (void)floats; (void)int_result; (void)float_result;\n");
+    c.add("    flet_tier_floor = (char *)__builtin_frame_address(0) - 262144;\n");
+    if (result == 3) {
+        arguments.add("&value");
+        c.add("    double value = 0.0;\n");
+    } else if (result != 4) {
+        arguments.add("&value");
+        c.add("    flet_i64 value = 0;\n");
+    }
+    c.add("    if (flet_f${id}(${arguments.join(", ")})) return 1;\n");
+    if (result == 3) {
+        c.add("    *float_result = value;\n");
+    } else if (result == 1) {
+        c.add("    *int_result = value != 0 ? 1 : 0;\n");
+    } else if (result == 2) {
+        c.add("    *int_result = value;\n");
+    } else {
+        c.add("    *int_result = 0;\n");
+    }
+    c.add("    return 0;\n}\n");
+    return c.join("");
+}
+
+/// An Int as a C literal of type long long (the smallest has no literal of its own).
+fun intLiteral(value: Int): String {
+    if (value == -9223372036854775807 - 1) {
+        return "FLET_I64_MIN";
+    }
+    return "${value}LL";
+}
+
+/// A Float as an exact C literal: a hexadecimal mantissa and a power of two (0x1Fp-3), found by halving or doubling,
+/// each step exact; infinities and NaN through the compiler's builtins.
+fun floatLiteral(value: Float): String {
+    if (isNaN(value)) {
+        return "__builtin_nan(\"\")";
+    }
+    if (!isFiniteFloat(value)) {
+        if (value > 0.0) {
+            return "__builtin_inf()";
+        }
+        return "(-__builtin_inf())";
+    }
+    if (value == 0.0) {
+        // Text keeps the sign of a zero that arithmetic cannot see (1.0 / -0.0 fails, FLET2002).
+        if (startsWithMinus("${value}")) {
+            return "(-0.0)";
+        }
+        return "0.0";
+    }
+    var sign = "";
+    var x = value;
+    if (x < 0.0) {
+        sign = "-";
+        x = -x;
+    }
+    Float low = 4503599627370496.0;
+    Float high = 9007199254740992.0;
+    var exponent = 0;
+    while (x >= high) {
+        x = x * 0.5;
+        exponent += 1;
+    }
+    while (x < low && exponent > -1074) {
+        x = x * 2.0;
+        exponent -= 1;
+    }
+    return "${sign}0x${hexDigits(Int(x))}p${exponent}";
+}
+
+fun startsWithMinus(text: String): Bool {
+    List<UInt8> bytes = toUtf8(text);
+    return bytes.length > 0 && Int(bytes[0]) == 45;
+}
+
+/// A positive Int in lowercase hexadecimal.
+fun hexDigits(value: Int): String {
+    List<UInt8> letters = toUtf8("0123456789abcdef");
+    List<UInt8> reversed = [];
+    var rest = value;
+    while (rest > 0) {
+        reversed.add(letters[rest % 16]);
+        rest = rest / 16;
+    }
+    if (reversed.length == 0) {
+        reversed.add(letters[0]);
+    }
+    List<UInt8> out = [];
+    var index = reversed.length - 1;
+    while (index >= 0) {
+        out.add(reversed[index]);
+        index -= 1;
+    }
+    return fromUtf8(out);
+}
+
+/// An empty list of kinds: an instruction not reached.
+fun noKinds(): List<Int> {
+    List<Int> none = [];
+    return none;
+}

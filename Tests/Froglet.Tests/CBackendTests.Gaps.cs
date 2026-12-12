@@ -605,6 +605,49 @@ public sealed partial class CBackendTests
         print(s.boxes.length, s.order.length);
         """);
 
+    // ───────────── a new map stored into a typed field: built in the field's layout ─────────────
+
+    [Fact]
+    public void ANewMapStoredIntoATypedFieldIsBuiltInTheFieldsLayout() => AssertTiersAgree("""
+        class Slots {
+            var counts: Map<Int, Int>;
+            var names: Map<String, Int>;
+            var scores: Map<Int, Float>;
+            init() {
+                this.counts = Map<Int, Int>();
+                this.names = Map<String, Int>();
+                this.scores = Map<Int, Float>();
+            }
+            fun reset() { this.counts = Map<Int, Int>(); }
+        }
+        var s = Slots();
+        s.counts[3] = 4;
+        s.names["a"] = 1;
+        s.scores[2] = 0.5;
+        print(s.counts, s.names, s.scores);
+        s.reset();
+        s.counts[5] = 6;
+        s.names = {"b": 2, "c": 3};
+        print(s.counts, s.counts.length, s.names);
+        """);
+
+    [Fact]
+    public void ANewMapPassedToATypedParameterIsBuiltInItsLayout() => AssertTiersAgree("""
+        record Tally { counts: Map<Int, Int> }
+        fun total(counts: Map<Int, Int>): Int {
+            var sum = 0;
+            for (key in counts) { sum = sum + key + counts[key]; }
+            return sum;
+        }
+        fun fresh(): Map<Int, Int> { return Map<Int, Int>(); }
+        fun named(): Map<String, Int> { return {"a": 1, "b": 2}; }
+        var t = Tally(counts: Map<Int, Int>());
+        t.counts[1] = 2;
+        var f = fresh();
+        f[3] = 4;
+        print(total(Map<Int, Int>()), total(t.counts), total(f), total({5: 6}), named());
+        """);
+
     // ───────────── an enum parameter a closure captures: boxed into its cell ─────────────
 
     [Fact]

@@ -15,7 +15,7 @@ namespace Froglet.Compilation.Il;
 /// The class is internal, and its hot operations are public within it: the JIT does not inline a member that
 /// generated code reaches only through its access-check exemption, and these are meant to be inlined.
 /// </remarks>
-internal static class IlCollectionOperations
+internal static partial class IlCollectionOperations
 {
     internal static MethodInfo Method(string name) =>
         typeof(IlCollectionOperations).GetMethod(name, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static) ??
@@ -103,6 +103,22 @@ internal static class IlCollectionOperations
             if (list.HoldsIntegers && (ulong)index < (ulong)list.Count)
                 return list.GetIntegerUnchecked((int)index);
         }
+        return GetInt64Slow(receiver, index);
+    }
+
+    // The slow ends of the Int forms stay out of line: inlined, the general path they take grew every List<Int>
+    // index of generated code tenfold, and its FletValue temporaries were zeroed on every entry to the function.
+    // A Map with an Int key is what reaches the slow ends most: an element reference (map[key] = value) knows no
+    // receiver type, so it comes here, and is answered without a dynamic value in between.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static long GetInt64Slow(FletValue receiver, long index)
+    {
+        if (receiver.Kind == FletValueKind.Map &&
+            FletValueAccess.Map(receiver).TryGetIntegerValue(index, out FletValue value) &&
+            value.Kind == FletValueKind.Integer)
+        {
+            return value.RawBits;
+        }
         return IlDynamicOperations.UnboxInt64(GetIndex(receiver, index));
     }
 
@@ -118,6 +134,17 @@ internal static class IlCollectionOperations
                 return value;
             }
         }
+        return SetInt64Slow(receiver, index, value);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static long SetInt64Slow(FletValue receiver, long index, long value)
+    {
+        if (receiver.Kind == FletValueKind.Map)
+        {
+            FletValueAccess.Map(receiver).SetInteger(index, FletValue.FromInteger(value));
+            return value;
+        }
         return IlDynamicOperations.UnboxInt64(SetIndex(receiver, index, FletValue.FromInteger(value)));
     }
 
@@ -130,8 +157,12 @@ internal static class IlCollectionOperations
             if (list.HoldsIntegers && list.Version == expectedVersion && (ulong)index < (ulong)list.Count)
                 return list.GetIntegerUnchecked((int)index);
         }
-        return IlDynamicOperations.UnboxInt64(GetIterationItem(collection, index, expectedVersion));
+        return GetIterationInt64Slow(collection, index, expectedVersion);
     }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static long GetIterationInt64Slow(FletValue collection, long index, long expectedVersion) =>
+        IlDynamicOperations.UnboxInt64(GetIterationItem(collection, index, expectedVersion));
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool TryListAddInt64(FletValue receiver, long value)
@@ -146,7 +177,13 @@ internal static class IlCollectionOperations
     public static long StoreElementInt64(IlElementReference reference, long value)
     {
         if (reference.Index.Kind == FletValueKind.Integer)
-            return SetInt64(reference.Receiver, FletValueAccess.Integer(reference.Index), value);
+        {
+            // map[key] = value is a statement, so it is an element reference too: a Map stores in place.
+            if (reference.Receiver.Kind != FletValueKind.Map)
+                return SetInt64(reference.Receiver, FletValueAccess.Integer(reference.Index), value);
+            FletValueAccess.Map(reference.Receiver).SetInteger(reference.Index.RawBits, FletValue.FromInteger(value));
+            return value;
+        }
         return IlDynamicOperations.UnboxInt64(
             IlDynamicOperations.SetIndex(reference.Receiver, reference.Index, FletValue.FromInteger(value)));
     }

@@ -38,7 +38,20 @@ public sealed record FletTierCandidate(
     FletTierValueKind Return,
     bool AllowsIl,
     bool AllowsNative,
-    string? Reason);
+    string? Reason)
+{
+    /// <summary>
+    /// Whether the function's call graph is recursive: the reason the native tier refuses it under a .NET host, and
+    /// what a native tier with a stack guard (FletVm's, <see cref="FletModuleTier"/>) accepts.
+    /// </summary>
+    public bool IsRecursive { get; init; }
+
+    /// <summary>
+    /// Whether a native tier that guards the C stack may run the function: it is pure and scalar, uses no String,
+    /// and may be recursive (<see cref="FletModuleTier"/>).
+    /// </summary>
+    public bool AllowsGuardedNative { get; init; }
+}
 
 /// <summary>
 /// Which functions tiered loading may swap (Docs/froglet/tiered-loading.md, "What blocks the swap"). Version 1 swaps
@@ -138,18 +151,20 @@ public static class FletTierEligibility
         }
 
         string? nativeRefusal = null;
-        if (parameters.Contains(FletTierValueKind.String) || returns == FletTierValueKind.String ||
-            reachable.Any(callee => usesString[callee]))
+        bool recursive = HasCycle(reachable, callees);
+        bool strings = parameters.Contains(FletTierValueKind.String) || returns == FletTierValueKind.String ||
+            reachable.Any(callee => usesString[callee]);
+        if (strings)
         {
             nativeRefusal = "Strings do not cross the native tier's ABI in version 1.";
         }
-        else if (HasCycle(reachable, callees))
+        else if (recursive)
         {
             nativeRefusal = "The call graph is recursive, and native frames live on the C stack.";
         }
 
         return new FletTierCandidate(id, function.Name, parameters, returns.Value, true, nativeRefusal is null,
-            nativeRefusal);
+            nativeRefusal) { IsRecursive = recursive, AllowsGuardedNative = !strings };
     }
 
     /// <summary>Why one body is not pure, or null; also its callees and whether it touches a String.</summary>
@@ -190,6 +205,105 @@ public static class FletTierEligibility
         }
         return null;
     }
+
+    /// <summary>
+    /// The instructions that reach what the virtual machine shares with the rest of the program, which a native tier
+    /// owning its heap (<see cref="FletModuleTier"/>) refuses: globals, the display, externs, futures, the end of the
+    /// program. The host's functions are judged one by one (<see cref="PureNativeModules"/>).
+    /// </summary>
+    private static readonly HashSet<OpCode> SharedStateOpCodes =
+    [
+        OpCode.LoadGlobal, OpCode.StoreGlobal, OpCode.CreateGlobalReference, OpCode.FreshGlobalCell,
+        OpCode.AppendChildren, OpCode.CallExtern, OpCode.Halt,
+        OpCode.CreateFuture, OpCode.CompleteFuture, OpCode.CompletedFuture, OpCode.FutureThen
+    ];
+
+    /// <summary>
+    /// The host modules whose functions give the same answer for the same arguments and change nothing else: what a
+    /// native tier may call in place of the host, since the C backend has its own.
+    /// </summary>
+    private static readonly string[] PureNativeModules = ["std.math."];
+
+    /// <summary>
+    /// The standard library's pure globals (StandardFletModule.cs): conversions, bounds, ranges, UTF-8, type names and
+    /// the failures (assert, panic) that the machine reports again. Not print, the clock or the processor count.
+    /// </summary>
+    private static readonly HashSet<string> PureNativeFunctions = new(StringComparer.Ordinal)
+    {
+        "std.Float", "std.Int", "std.String", "std.str", "std.assert", "std.panic", "std.clamp", "std.min", "std.max",
+        "std.len", "std.range", "std.toUtf8", "std.fromUtf8", "std.typeOf"
+    };
+
+    /// <summary>
+    /// How a function's arguments and result cross a native tier that takes scalars only: Int, Float or Bool each
+    /// (Void too for the result); null when a parameter is a ref or another type, or the function captures from
+    /// outside. Locals its own closures capture stay inside the call.
+    /// </summary>
+    public static (IReadOnlyList<FletTierValueKind> Parameters, FletTierValueKind Return)? ScalarSignature(
+        FletFunction function)
+    {
+        ArgumentNullException.ThrowIfNull(function);
+        if (function.Captures.Count != 0)
+            return null;
+        List<FletTierValueKind> parameters = [];
+        foreach (FletParameterInfo parameter in function.Parameters)
+        {
+            if (parameter.IsReference ||
+                ToKind(parameter.TypeName, parameter.RuntimeTypeName) is not { } kind ||
+                kind is FletTierValueKind.Void or FletTierValueKind.String)
+            {
+                return null;
+            }
+            parameters.Add(kind);
+        }
+        if (function.ReturnTypeName is null ||
+            ToKind(function.ReturnTypeName, function.RuntimeReturnTypeName) is not { } returns ||
+            returns == FletTierValueKind.String)
+        {
+            return null;
+        }
+        return (parameters, returns);
+    }
+
+    /// <summary>
+    /// Why a native tier that owns its heap may not run the bodies <paramref name="functions"/> (a root and all it
+    /// reaches), or null when it may: they read and write no global, call no host function but the pure ones
+    /// (<paramref name="nativeName"/> names a native function id "module.name"), start no future and draw nothing.
+    /// Objects, collections, strings, closures and errors made inside are the tier's own: with scalar arguments and a
+    /// scalar result, nothing they hold is seen by the machine, and a run that fails is run again by the machine.
+    /// </summary>
+    public static string? SharedStateUse(BytecodeModule module, IEnumerable<int> functions, Func<int, string?> nativeName)
+    {
+        ArgumentNullException.ThrowIfNull(module);
+        ArgumentNullException.ThrowIfNull(functions);
+        ArgumentNullException.ThrowIfNull(nativeName);
+        FletLoweredModule lowered = FletLoweredModule.Create(module);
+        foreach (int id in functions)
+        {
+            if ((uint)id >= (uint)module.Functions.Count)
+                return "It reaches an unknown function.";
+            FletLoweredFunction extent = lowered.Functions[id];
+            string name = module.Functions[id].Name;
+            if (extent.EntryPoint < 0 || extent.EndPoint > module.Instructions.Count || extent.EntryPoint >= extent.EndPoint)
+                return $"The instructions of '{name}' could not be located.";
+            for (int index = extent.EntryPoint; index < extent.EndPoint; index++)
+            {
+                Instruction instruction = module.Instructions[index];
+                if (SharedStateOpCodes.Contains(instruction.OpCode))
+                    return $"'{name}' uses {instruction.OpCode}, which reaches state the machine shares.";
+                if (instruction.OpCode == OpCode.CallNative && nativeName(instruction.Operand) is var native &&
+                    !IsPureNative(native))
+                {
+                    return $"'{name}' calls the host's '{native ?? "?"}', which is not known to be pure.";
+                }
+            }
+        }
+        return null;
+    }
+
+    private static bool IsPureNative(string? qualifiedName) =>
+        qualifiedName is not null && (PureNativeFunctions.Contains(qualifiedName) ||
+            PureNativeModules.Any(prefix => qualifiedName.StartsWith(prefix, StringComparison.Ordinal)));
 
     private static bool HasCycle(HashSet<int> nodes, List<int>[] callees)
     {

@@ -56,6 +56,8 @@ export class FletFunction {
     var cellTypeNames: Map<Int, String>? = null;
     /// The same declared type for each capture of this function (by capture index), or null where unknown.
     var captureTypeNames: List<String?>? = null;
+    /// The declared type of every local slot that has one (null in C# when no slot has one).
+    var localTypeNames: Map<Int, String>? = null;
 
     init(name: String, entryPoint: Int, parameters: List<FletParameterInfo>, localCount: Int, returnTypeName: String?) {
         this.name = name;

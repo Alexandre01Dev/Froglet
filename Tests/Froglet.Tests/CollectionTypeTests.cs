@@ -533,15 +533,16 @@ public sealed partial class CollectionTypeTests
     public void NativeCBackend_EmitsTheTypedCollectionsAndRefusesTheirBareForms()
     {
         // The typed collections are native now: CBackendTests.Collections compares them with the virtual
-        // machine. The bare gradual forms hold elements of any kind, which a native collection, stored by its
-        // element type, has no layout for, so they are refused with a reason.
+        // machine. A bare gradual Deque is a deque of dynamic values, compared there too; a bare Set holds
+        // elements of any kind, which a native set, stored by its element type, has no layout for, so it is
+        // refused with a reason.
         (string Kernel, bool Native)[] kernels =
         [
             ("fun kernel(n: Int): Int { Set<Int> s = Set<Int>(); s.add(n); return s.length; }", true),
             ("fun kernel(n: Int): Int { Deque<Int> d = Deque<Int>(); d.pushBack(n); return d.popFront(); }", true),
             ("fun kernel(n: Int): Int { PriorityQueue<Int> q = PriorityQueue<Int>(); q.push(n, n); return q.pop(); }", true),
             ("fun kernel(n: Int): Int { var s = Set(); s.add(n); return s.length; }", false),
-            ("fun kernel(n: Int): Int { var d = Deque(); d.pushBack(n); return d.length; }", false)
+            ("fun kernel(n: Int): Int { var d = Deque(); d.pushBack(n); return d.length; }", true)
         ];
         foreach ((string kernel, bool native) in kernels)
         {

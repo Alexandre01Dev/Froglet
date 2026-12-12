@@ -180,6 +180,10 @@ public sealed class FrogNativeBuilder(FrogNativeBuildOptions options) : IFrogNat
         CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(staging);
+        // A compiler that targets MSVC finds no header outside a Developer Command Prompt: frog sets the variables
+        // vcvars64.bat gives, as it does before compiling a program (nothing elsewhere or when they are set).
+        if (request.Source.Kind != FletNativeSourceKind.Cargo)
+            Froglet.Tiering.FletMsvcEnvironment.Ensure();
         return request.Source.Kind == FletNativeSourceKind.Cargo
             ? await BuildCargoAsync(request, plan, staging, cancellationToken).ConfigureAwait(false)
             : await BuildCompiledAsync(request, plan, staging, cancellationToken).ConfigureAwait(false);
@@ -285,6 +289,12 @@ public sealed class FrogNativeBuilder(FrogNativeBuildOptions options) : IFrogNat
         string staged = Path.Combine(staging, Path.GetFileName(request.OutputPath));
         if (!File.Exists(staged))
             throw new FrogPackageException($"{plan.Tool.Name} reported success but wrote no '{Path.GetFileName(staged)}'.");
+        // clang for MSVC names a DLL's import library after its stem (fletvm_tier.lib). The build cache keeps the one
+        // named as cargo names it (fletvm_tier.dll.lib, FrogNativeInstaller): without it, a library taken from the cache
+        // reaches the linker as the DLL itself, which lld-link refuses.
+        string importLibrary = Path.ChangeExtension(staged, ".lib");
+        if (OperatingSystem.IsWindows() && File.Exists(importLibrary) && !File.Exists(staged + ".lib"))
+            File.Copy(importLibrary, staged + ".lib");
         DeleteQuietly(Path.Combine(staging, "obj"));
         int cppFiles = plan.Inputs.Count(IsCpp);
         string what = cppFiles == 0 ? FrogFormat.Count(plan.Inputs.Count, "C file", "C files")

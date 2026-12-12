@@ -644,6 +644,50 @@ internal sealed partial class DynamicMethodEmitter
     }
 
     /// <summary>
+    /// <c>error.code</c> and <c>error.message</c> of an Error value, read where they lie when the host's members are
+    /// the standard library's; any other receiver (an object of a class extending Error) goes through the host.
+    /// </summary>
+    private bool TryEmitErrorProperty(
+        ILGenerator il,
+        Instruction instruction,
+        IlValueType result,
+        FieldBuilder contextField)
+    {
+        string name = module.Constants[instruction.Operand].AsString();
+        string? helper = name switch
+        {
+            "code" => nameof(IlStandardOperations.ErrorCode),
+            "message" => nameof(IlStandardOperations.ErrorMessage),
+            _ => null
+        };
+        if (helper is null || !IlCollectionOperations.IsStandardMember(host, FletTypeFacts.Error, name, helper))
+            return false;
+        LocalBuilder receiver = il.DeclareLocal(typeof(FletValue));
+        LocalBuilder text = il.DeclareLocal(typeof(string));
+        LocalBuilder outcome = il.DeclareLocal(ToSystemType(result));
+        Label slow = il.DefineLabel();
+        Label done = il.DefineLabel();
+        il.Emit(OpCodes.Stloc, receiver);
+        il.Emit(OpCodes.Ldloc, receiver);
+        il.Emit(OpCodes.Call, StandardOperation(helper));
+        il.Emit(OpCodes.Dup);
+        il.Emit(OpCodes.Stloc, text);
+        il.Emit(OpCodes.Brfalse, slow);
+        il.Emit(OpCodes.Ldloc, text);
+        EmitConversion(il, IlValueType.String, result);
+        il.Emit(OpCodes.Stloc, outcome);
+        il.Emit(OpCodes.Br, done);
+        il.MarkLabel(slow);
+        il.Emit(OpCodes.Ldloc, receiver);
+        EmitNativeProperty(il, instruction, contextField);
+        EmitConversion(il, IlValueType.Dynamic, result);
+        il.Emit(OpCodes.Stloc, outcome);
+        il.MarkLabel(done);
+        il.Emit(OpCodes.Ldloc, outcome);
+        return true;
+    }
+
+    /// <summary>
     /// <c>list.add(value)</c> and <c>map.containsKey(key)</c> answered inline when the host's member is the
     /// standard library's; any other receiver takes the native call with the same operands.
     /// </summary>
@@ -656,6 +700,8 @@ internal sealed partial class DynamicMethodEmitter
     {
         string name = module.Constants[instruction.Operand].AsString();
         if (TryEmitStringMember(il, instruction, state, result, contextField))
+            return true;
+        if (TryEmitCollectionMethod(il, instruction, state, result, contextField))
             return true;
         if (instruction.Operand2 != 1 || state.Stack.Count < 2)
             return false;
@@ -724,9 +770,15 @@ internal sealed partial class DynamicMethodEmitter
 
     /// <summary>
     /// Builds an enum value as its variant's generated class — the one shared instance for a variant without a
-    /// payload. Each payload meets its contract in order, checked only when its IL type does not prove it.
+    /// payload. Each payload meets its contract in order, checked only when its IL type does not prove it. The
+    /// object is left as it is when the lowering holds the value as its enum object, wrapped otherwise.
     /// </summary>
-    private bool TryEmitTypedMakeEnum(ILGenerator il, Instruction instruction, FlowState state, FieldBuilder contextField)
+    private bool TryEmitTypedMakeEnum(
+        ILGenerator il,
+        Instruction instruction,
+        FlowState state,
+        FieldBuilder contextField,
+        bool asEnumObject)
     {
         if (types?.GetEnum(instruction.Operand) is not { } layout ||
             (uint)instruction.Operand2 >= (uint)layout.Variants.Length)
@@ -734,10 +786,16 @@ internal sealed partial class DynamicMethodEmitter
             return false;
         }
         IlEnumVariantLayout variant = layout.Variants[instruction.Operand2];
+        if (variant.PayloadFields.Length == 1 && IsProvenPayloadContract(variant, 0) &&
+            layout.FindSpecialization(variant.Index, state.Stack[^1]) is { } specialized)
+        {
+            variant = specialized;
+        }
         if (variant.SingletonField is not null)
         {
             il.Emit(OpCodes.Ldsfld, variant.SingletonField);
-            il.Emit(OpCodes.Call, FromEnumValueMethod);
+            if (!asEnumObject)
+                il.Emit(OpCodes.Call, FromEnumValueMethod);
             return true;
         }
 
@@ -756,7 +814,7 @@ internal sealed partial class DynamicMethodEmitter
             il.Emit(OpCodes.Ldloc, parked[index]);
             string contract = variant.Definition.RuntimePayloadTypes?[index] ?? variant.Definition.PayloadTypes[index];
             bool proven = (source == target && !source.IsString && !source.IsDynamic) ||
-                module.GetRuntimeTypeCheck(contract) is { Shape: FletRuntimeTypeCheck.Kind.Any, Nullable: true };
+                IsProvenPayloadContract(variant, index);
             if (!proven)
             {
                 EmitConversion(il, source, source.Widen());
@@ -775,9 +833,15 @@ internal sealed partial class DynamicMethodEmitter
             EmitConversion(il, source, target);
         }
         il.Emit(OpCodes.Newobj, variant.Constructor);
-        il.Emit(OpCodes.Call, FromEnumValueMethod);
+        if (!asEnumObject)
+            il.Emit(OpCodes.Call, FromEnumValueMethod);
         return true;
     }
+
+    /// <summary>Whether a payload's contract accepts every value, null included: <c>Any?</c>, as Ok and Err have.</summary>
+    private bool IsProvenPayloadContract(IlEnumVariantLayout variant, int index) =>
+        module.GetRuntimeTypeCheck(variant.Definition.RuntimePayloadTypes?[index] ?? variant.Definition.PayloadTypes[index])
+            is { Shape: FletRuntimeTypeCheck.Kind.Any, Nullable: true };
 
     private static readonly System.Reflection.MethodInfo FromEnumValueMethod =
         typeof(FletValue).GetMethod(nameof(FletValue.FromEnumValue),
@@ -803,29 +867,26 @@ internal sealed partial class DynamicMethodEmitter
     /// <c>IsEnumVariant</c> as type tests: a value of the variant's class is the variant, a value of another
     /// variant of the same enum is not, and anything else asks the general helper, which compares names.
     /// </summary>
-    private bool TryEmitTypedEnumTest(ILGenerator il, Instruction instruction, FieldBuilder contextField)
+    private bool TryEmitTypedEnumTest(ILGenerator il, Instruction instruction, FlowState state, FieldBuilder contextField)
     {
         if (types?.GetEnum(instruction.Operand) is not { } layout ||
             (uint)instruction.Operand2 >= (uint)layout.Variants.Length)
         {
             return false;
         }
-        LocalBuilder value = il.DeclareLocal(typeof(FletValue));
-        LocalBuilder reference = il.DeclareLocal(typeof(object));
         Label yes = il.DefineLabel();
         Label no = il.DefineLabel();
         Label done = il.DefineLabel();
-        il.Emit(OpCodes.Stloc, value);
-        il.Emit(OpCodes.Ldloca, value);
-        il.Emit(OpCodes.Ldfld, IlTypedOperations.FletValueReferenceField);
-        il.Emit(OpCodes.Stloc, reference);
-        il.Emit(OpCodes.Ldloc, reference);
-        il.Emit(OpCodes.Isinst, layout.Variants[instruction.Operand2].Type);
-        il.Emit(OpCodes.Brtrue, yes);
-        il.Emit(OpCodes.Ldloc, reference);
-        il.Emit(OpCodes.Isinst, layout.BaseType);
+        LocalBuilder reference = EmitEnumSubjectReference(il, state.Stack[^1], out LocalBuilder? value);
+        foreach (IlEnumVariantLayout variant in layout.ClassesOf(instruction.Operand2))
+        {
+            il.Emit(OpCodes.Ldloc, reference);
+            il.Emit(OpCodes.Isinst, variant.Type);
+            il.Emit(OpCodes.Brtrue, yes);
+        }
+        EmitIsEnumLayout(il, reference, layout, instruction.Operand2);
         il.Emit(OpCodes.Brtrue, no);
-        il.Emit(OpCodes.Ldloc, value);
+        EmitEnumSubjectValue(il, reference, value);
         il.Emit(OpCodes.Ldsfld, contextField);
         il.Emit(OpCodes.Ldc_I4, instruction.Operand);
         il.Emit(OpCodes.Ldc_I4, instruction.Operand2);
@@ -844,29 +905,32 @@ internal sealed partial class DynamicMethodEmitter
     /// <c>GetEnumPayload</c> read from the variant classes that have that payload, the dynamic value on top of
     /// the stack replaced by the payload, boxed; any other value takes the general helper and its error.
     /// </summary>
-    private bool TryEmitTypedEnumPayload(ILGenerator il, Instruction instruction)
+    private bool TryEmitTypedEnumPayload(ILGenerator il, Instruction instruction, FlowState state)
     {
         if (types is null)
             return false;
         int payload = instruction.Operand;
         List<IlEnumVariantLayout> candidates = [];
-        for (int enumId = 0; enumId < module.Enums.Count; enumId++)
+        // An enum object of a known enum can only be one of that enum's classes, or a value built elsewhere.
+        if (state.Stack[^1].Nominal is IlEnumType { } subjectType && TypedBytecodeLowerer.IsEnumValue(state.Stack[^1]))
         {
-            if (types.GetEnum(enumId) is not { } layout)
-                continue;
-            candidates.AddRange(layout.Variants.Where(variant => variant.PayloadFields.Length > payload));
+            candidates.AddRange(subjectType.Layout.Classes.Where(variant => variant.PayloadFields.Length > payload));
+        }
+        else
+        {
+            for (int enumId = 0; enumId < module.Enums.Count; enumId++)
+            {
+                if (types.GetEnum(enumId) is not { } layout)
+                    continue;
+                candidates.AddRange(layout.Classes.Where(variant => variant.PayloadFields.Length > payload));
+            }
         }
         if (candidates.Count == 0 || candidates.Count > MaximumDispatchTargets)
             return false;
 
-        LocalBuilder value = il.DeclareLocal(typeof(FletValue));
-        LocalBuilder reference = il.DeclareLocal(typeof(object));
         LocalBuilder outcome = il.DeclareLocal(typeof(FletValue));
         Label done = il.DefineLabel();
-        il.Emit(OpCodes.Stloc, value);
-        il.Emit(OpCodes.Ldloca, value);
-        il.Emit(OpCodes.Ldfld, IlTypedOperations.FletValueReferenceField);
-        il.Emit(OpCodes.Stloc, reference);
+        LocalBuilder reference = EmitEnumSubjectReference(il, state.Stack[^1], out LocalBuilder? value);
         foreach (IlEnumVariantLayout variant in candidates)
         {
             Label next = il.DefineLabel();
@@ -881,7 +945,7 @@ internal sealed partial class DynamicMethodEmitter
             il.MarkLabel(next);
             il.Emit(OpCodes.Pop);
         }
-        il.Emit(OpCodes.Ldloc, value);
+        EmitEnumSubjectValue(il, reference, value);
         il.Emit(OpCodes.Ldc_I4, payload);
         il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.GetEnumPayload)));
         il.Emit(OpCodes.Stloc, outcome);
@@ -891,11 +955,93 @@ internal sealed partial class DynamicMethodEmitter
     }
 
     /// <summary>
+    /// A payload read the lowering typed as the scalar the next instruction checks it against (a pattern binding):
+    /// read straight from a class that holds the payload as that scalar; any other value takes the general read,
+    /// then the check of <paramref name="check"/>, which throws the virtual machine's error on a wrong payload.
+    /// </summary>
+    private void EmitCheckedEnumPayload(
+        ILGenerator il,
+        Instruction instruction,
+        FlowState state,
+        IlValueType payloadType,
+        Instruction check,
+        FieldBuilder contextField)
+    {
+        int payload = instruction.Operand;
+        IlEnumLayout layout = ((IlEnumType)state.Stack[^1].Nominal!).Layout;
+        LocalBuilder outcome = il.DeclareLocal(ToSystemType(payloadType));
+        Label general = il.DefineLabel();
+        Label done = il.DefineLabel();
+        LocalBuilder reference = EmitEnumSubjectReference(il, state.Stack[^1], out LocalBuilder? value);
+        foreach (IlEnumVariantLayout variant in layout.Classes)
+        {
+            if (variant.PayloadFields.Length <= payload || variant.PayloadTypes[payload] != payloadType)
+                continue;
+            Label next = il.DefineLabel();
+            il.Emit(OpCodes.Ldloc, reference);
+            il.Emit(OpCodes.Isinst, variant.Type);
+            il.Emit(OpCodes.Dup);
+            il.Emit(OpCodes.Brfalse, next);
+            il.Emit(OpCodes.Ldfld, variant.PayloadFields[payload]);
+            if (payloadType.IsString)
+            {
+                // A String slot may hold null, which the String contract refuses: the general path says so.
+                Label present = il.DefineLabel();
+                il.Emit(OpCodes.Dup);
+                il.Emit(OpCodes.Brtrue, present);
+                il.Emit(OpCodes.Pop);
+                il.Emit(OpCodes.Br, general);
+                il.MarkLabel(present);
+            }
+            il.Emit(OpCodes.Stloc, outcome);
+            il.Emit(OpCodes.Br, done);
+            il.MarkLabel(next);
+            il.Emit(OpCodes.Pop);
+        }
+        il.MarkLabel(general);
+        EmitEnumSubjectValue(il, reference, value);
+        il.Emit(OpCodes.Ldc_I4, payload);
+        il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.GetEnumPayload)));
+        FlowState read = state.Clone();
+        read.Stack[^1] = IlValueType.Dynamic;
+        EmitTypeCheckConversion(il, check, read, contextField);
+        il.Emit(OpCodes.Stloc, outcome);
+        il.MarkLabel(done);
+        il.Emit(OpCodes.Ldloc, outcome);
+    }
+
+    /// <summary>
     /// <c>Result&lt;A, B&gt;</c> with kind-test contracts for A and B, answered inline on the generated Ok and
     /// Err classes; pushes the answer above the value, as <see cref="TryEmitInlineContract"/> does.
     /// </summary>
     private bool TryEmitInlineResultContract(ILGenerator il, string typeName)
     {
+        if (!TryGetResultContract(typeName, out ResultContract contract))
+            return false;
+        LocalBuilder value = il.DeclareLocal(typeof(FletValue));
+        LocalBuilder reference = il.DeclareLocal(typeof(object));
+        il.Emit(OpCodes.Dup);
+        il.Emit(OpCodes.Stloc, value);
+        il.Emit(OpCodes.Ldloca, value);
+        il.Emit(OpCodes.Ldfld, IlTypedOperations.FletValueReferenceField);
+        il.Emit(OpCodes.Stloc, reference);
+        EmitResultAccepts(il, reference, contract);
+        return true;
+    }
+
+    /// <summary>The generated Result layout, its Ok and Err variants, and the kind tests a Result contract reduces to.</summary>
+    private readonly record struct ResultContract(
+        IlEnumLayout Layout,
+        IlEnumVariantLayout Ok,
+        IlEnumVariantLayout Err,
+        int OkCode,
+        bool OkNullable,
+        int ErrCode,
+        bool ErrNullable);
+
+    private bool TryGetResultContract(string typeName, out ResultContract contract)
+    {
+        contract = default;
         if (types is null || typeName.EndsWith('?') ||
             !FletTypeFacts.TryGetResultTypes(typeName, out string successType, out string errorType) ||
             !IlTypedOperations.TryGetContractCode(module.GetRuntimeTypeCheck(successType), out int okCode) ||
@@ -915,45 +1061,154 @@ internal sealed partial class DynamicMethodEmitter
         {
             return false;
         }
-        bool okNullable = module.GetRuntimeTypeCheck(successType).Nullable;
-        bool errNullable = module.GetRuntimeTypeCheck(errorType).Nullable;
-        LocalBuilder value = il.DeclareLocal(typeof(FletValue));
-        LocalBuilder reference = il.DeclareLocal(typeof(object));
-        Label tryError = il.DefineLabel();
-        Label refuse = il.DefineLabel();
+        contract = new ResultContract(layout, ok, err, okCode, module.GetRuntimeTypeCheck(successType).Nullable,
+            errCode, module.GetRuntimeTypeCheck(errorType).Nullable);
+        return true;
+    }
+
+    /// <summary>
+    /// Pushes whether the object in <paramref name="reference"/> is a generated Ok or Err meeting the contract. A
+    /// payload held as a scalar other than a String is answered at compile time, its kind being fixed.
+    /// </summary>
+    private static void EmitResultAccepts(ILGenerator il, LocalBuilder reference, ResultContract contract)
+    {
         Label done = il.DefineLabel();
+        foreach (IlEnumVariantLayout variant in contract.Layout.ClassesOf(contract.Ok.Index))
+            EmitResultClassAccepts(il, reference, variant, contract.OkCode, contract.OkNullable, done);
+        foreach (IlEnumVariantLayout variant in contract.Layout.ClassesOf(contract.Err.Index))
+            EmitResultClassAccepts(il, reference, variant, contract.ErrCode, contract.ErrNullable, done);
+        il.Emit(OpCodes.Ldc_I4_0);
+        il.MarkLabel(done);
+    }
+
+    private static void EmitResultClassAccepts(
+        ILGenerator il,
+        LocalBuilder reference,
+        IlEnumVariantLayout variant,
+        int code,
+        bool nullable,
+        Label done)
+    {
+        Label next = il.DefineLabel();
+        IlValueType held = variant.PayloadTypes[0];
+        il.Emit(OpCodes.Ldloc, reference);
+        il.Emit(OpCodes.Isinst, variant.Type);
         il.Emit(OpCodes.Dup);
+        il.Emit(OpCodes.Brfalse, next);
+        if (held.IsDynamic || held.IsString)
+        {
+            il.Emit(OpCodes.Ldfld, variant.PayloadFields[0]);
+            EmitConversion(il, held, IlValueType.Dynamic);
+            il.Emit(OpCodes.Ldc_I4, code);
+            il.Emit(nullable ? OpCodes.Ldc_I4_1 : OpCodes.Ldc_I4_0);
+            il.Emit(OpCodes.Call, IlTypedOperations.Method(nameof(IlTypedOperations.AcceptsCoded)));
+        }
+        else
+        {
+            il.Emit(OpCodes.Pop);
+            il.Emit(IlTypedOperations.CodeAcceptsKind(code, held.IsBoolean
+                ? FletValueKind.Bool
+                : held.NumericType!.CanonicalName == FletTypeFacts.Int64 ? FletValueKind.Integer : FletValueKind.Float)
+                ? OpCodes.Ldc_I4_1
+                : OpCodes.Ldc_I4_0);
+        }
+        il.Emit(OpCodes.Br, done);
+        il.MarkLabel(next);
+        il.Emit(OpCodes.Pop);
+    }
+
+    /// <summary>
+    /// Converts the value on top of the stack to an enum type where the virtual machine checks the contract. A
+    /// value already proven to meet it passes as it is; a generated object the inline test accepts passes after
+    /// that test; anything else goes through <paramref name="emitContractCheck"/>, which receives it as a dynamic
+    /// value, consumes it, and throws the virtual machine's error or accepts it.
+    /// </summary>
+    private void EmitCheckedToEnum(
+        ILGenerator il,
+        IlValueType source,
+        IlEnumType target,
+        Action<ILGenerator> emitContractCheck)
+    {
+        IlValueType targetType = IlValueType.FromNominal(target);
+        if ((source.IsNominal && ReferenceEquals(source.Nominal, target)) ||
+            TypedBytecodeLowerer.IsEnumWidening(source, targetType))
+        {
+            return;
+        }
+        if (!TypedBytecodeLowerer.IsEnumValue(source))
+        {
+            EmitConversion(il, source, source.Widen());
+            EmitConversion(il, source.Widen(), IlValueType.Dynamic);
+        }
+        LocalBuilder reference = EmitEnumSubjectReference(il, TypedBytecodeLowerer.IsEnumValue(source)
+            ? source
+            : IlValueType.Dynamic, out LocalBuilder? value);
+        Label accepted = il.DefineLabel();
+        if (EmitEnumAccepts(il, reference, target))
+            il.Emit(OpCodes.Brtrue, accepted);
+        EmitEnumSubjectValue(il, reference, value);
+        emitContractCheck(il);
+        il.MarkLabel(accepted);
+        if (value is null)
+        {
+            il.Emit(OpCodes.Ldloc, reference);
+        }
+        else
+        {
+            il.Emit(OpCodes.Ldloc, value);
+            il.Emit(OpCodes.Call, IlTypedOperations.Method(nameof(IlTypedOperations.UnboxEnum)));
+        }
+    }
+
+    /// <summary>
+    /// Pushes whether the object in <paramref name="reference"/> is a generated one that meets the enum type's
+    /// contract with no general check; emits nothing and answers false when the contract has no such test.
+    /// </summary>
+    private bool EmitEnumAccepts(ILGenerator il, LocalBuilder reference, IlEnumType target)
+    {
+        if (target.IsWholeEnum)
+        {
+            EmitIsEnumLayout(il, reference, target.Layout, -1);
+            return true;
+        }
+        if (!TryGetResultContract(target.Name, out ResultContract contract))
+            return false;
+        EmitResultAccepts(il, reference, contract);
+        return true;
+    }
+
+    /// <summary>
+    /// Parks the subject of an enum operation, an enum object or a dynamic value, and returns the local holding
+    /// its object; <paramref name="value"/> is the dynamic value, or null for an enum object.
+    /// </summary>
+    private static LocalBuilder EmitEnumSubjectReference(ILGenerator il, IlValueType subject, out LocalBuilder? value)
+    {
+        if (TypedBytecodeLowerer.IsEnumValue(subject))
+        {
+            value = null;
+            LocalBuilder enumObject = il.DeclareLocal(typeof(FletEnumValue));
+            il.Emit(OpCodes.Stloc, enumObject);
+            return enumObject;
+        }
+        value = il.DeclareLocal(typeof(FletValue));
+        LocalBuilder reference = il.DeclareLocal(typeof(object));
         il.Emit(OpCodes.Stloc, value);
         il.Emit(OpCodes.Ldloca, value);
         il.Emit(OpCodes.Ldfld, IlTypedOperations.FletValueReferenceField);
         il.Emit(OpCodes.Stloc, reference);
+        return reference;
+    }
+
+    /// <summary>Pushes the subject parked by <see cref="EmitEnumSubjectReference"/> as a dynamic value.</summary>
+    private static void EmitEnumSubjectValue(ILGenerator il, LocalBuilder reference, LocalBuilder? value)
+    {
+        if (value is not null)
+        {
+            il.Emit(OpCodes.Ldloc, value);
+            return;
+        }
         il.Emit(OpCodes.Ldloc, reference);
-        il.Emit(OpCodes.Isinst, ok.Type);
-        il.Emit(OpCodes.Dup);
-        il.Emit(OpCodes.Brfalse, tryError);
-        il.Emit(OpCodes.Ldfld, ok.PayloadFields[0]);
-        EmitConversion(il, ok.PayloadTypes[0], IlValueType.Dynamic);
-        il.Emit(OpCodes.Ldc_I4, okCode);
-        il.Emit(okNullable ? OpCodes.Ldc_I4_1 : OpCodes.Ldc_I4_0);
-        il.Emit(OpCodes.Call, IlTypedOperations.Method(nameof(IlTypedOperations.AcceptsCoded)));
-        il.Emit(OpCodes.Br, done);
-        il.MarkLabel(tryError);
-        il.Emit(OpCodes.Pop);
-        il.Emit(OpCodes.Ldloc, reference);
-        il.Emit(OpCodes.Isinst, err.Type);
-        il.Emit(OpCodes.Dup);
-        il.Emit(OpCodes.Brfalse, refuse);
-        il.Emit(OpCodes.Ldfld, err.PayloadFields[0]);
-        EmitConversion(il, err.PayloadTypes[0], IlValueType.Dynamic);
-        il.Emit(OpCodes.Ldc_I4, errCode);
-        il.Emit(errNullable ? OpCodes.Ldc_I4_1 : OpCodes.Ldc_I4_0);
-        il.Emit(OpCodes.Call, IlTypedOperations.Method(nameof(IlTypedOperations.AcceptsCoded)));
-        il.Emit(OpCodes.Br, done);
-        il.MarkLabel(refuse);
-        il.Emit(OpCodes.Pop);
-        il.Emit(OpCodes.Ldc_I4_0);
-        il.MarkLabel(done);
-        return true;
+        il.Emit(OpCodes.Call, FromEnumValueMethod);
     }
 
     /// <summary>
@@ -980,14 +1235,48 @@ internal sealed partial class DynamicMethodEmitter
             return false;
         }
         LocalBuilder value = il.DeclareLocal(typeof(FletValue));
+        LocalBuilder reference = il.DeclareLocal(typeof(object));
         il.Emit(OpCodes.Dup);
         il.Emit(OpCodes.Stloc, value);
         il.Emit(OpCodes.Ldloca, value);
         il.Emit(OpCodes.Ldfld, IlTypedOperations.FletValueReferenceField);
-        il.Emit(OpCodes.Isinst, layout.BaseType);
-        il.Emit(OpCodes.Ldnull);
-        il.Emit(OpCodes.Cgt_Un);
+        il.Emit(OpCodes.Stloc, reference);
+        EmitIsEnumLayout(il, reference, layout, -1);
         return true;
+    }
+
+    private const int MaximumInlineVariantTests = 8;
+
+    /// <summary>
+    /// Pushes whether <paramref name="reference"/> is a value of one of the enum's generated classes, the variant
+    /// <paramref name="skippedVariant"/> aside (the caller tested it already). The variant classes are sealed, so
+    /// each test is one method table comparison, where a test against their abstract base is a helper call.
+    /// </summary>
+    private static void EmitIsEnumLayout(ILGenerator il, LocalBuilder reference, IlEnumLayout layout, int skippedVariant)
+    {
+        if (layout.Variants.Length + layout.Specializations.Count > MaximumInlineVariantTests)
+        {
+            il.Emit(OpCodes.Ldloc, reference);
+            il.Emit(OpCodes.Isinst, layout.BaseType);
+            il.Emit(OpCodes.Ldnull);
+            il.Emit(OpCodes.Cgt_Un);
+            return;
+        }
+        Label found = il.DefineLabel();
+        Label done = il.DefineLabel();
+        foreach (IlEnumVariantLayout variant in layout.Classes)
+        {
+            if (variant.Index == skippedVariant)
+                continue;
+            il.Emit(OpCodes.Ldloc, reference);
+            il.Emit(OpCodes.Isinst, variant.Type);
+            il.Emit(OpCodes.Brtrue, found);
+        }
+        il.Emit(OpCodes.Ldc_I4_0);
+        il.Emit(OpCodes.Br, done);
+        il.MarkLabel(found);
+        il.Emit(OpCodes.Ldc_I4_1);
+        il.MarkLabel(done);
     }
 
     private readonly Dictionary<NativeMemberDescriptor, FieldBuilder> _memberFields = [];
@@ -1020,6 +1309,8 @@ internal sealed partial class DynamicMethodEmitter
         int count = instruction.Operand2;
         if (host is null || _hostFieldForMembers is null || count > 2 || state.Stack.Count < count + 1)
             return false;
+        if (TryEmitTypedStringMember(il, instruction, state, result, contextField))
+            return true;
         IlValueType receiverType = state.Stack[state.Stack.Count - count - 1];
         if (!(receiverType.IsString || (receiverType.IsDynamic && receiverType.DynamicTypeName == FletTypeFacts.String)))
             return false;
@@ -1070,6 +1361,160 @@ internal sealed partial class DynamicMethodEmitter
         for (int index = dynamicOperands.Stack.Count - count - 1; index < dynamicOperands.Stack.Count; index++)
             dynamicOperands.Stack[index] = IlValueType.Dynamic;
         EmitNativeMethod(il, instruction, dynamicOperands, contextField);
+        EmitConversion(il, IlValueType.Dynamic, result);
+        il.Emit(OpCodes.Stloc, outcome);
+        il.MarkLabel(done);
+        il.Emit(OpCodes.Ldloc, outcome);
+        return true;
+    }
+
+    /// <summary>
+    /// A standard String member on a typed String receiver with typed arguments, as the call the member makes
+    /// (IlStandardOperations): <c>value</c>, <c>search</c> and the like are Strings, <c>start</c> and <c>length</c>
+    /// are Ints. The implementation names the member's method in StandardFletModule, so a host that registers its
+    /// own member of the same name keeps it.
+    /// </summary>
+    private static readonly Dictionary<(string Name, int Count), (string Implementation, string Helper, bool[] Strings)>
+        TypedStringMembers = new()
+        {
+            [("contains", 1)] = ("StringContains", nameof(IlStandardOperations.StringContains), [true]),
+            [("startsWith", 1)] = ("StringStartsWith", nameof(IlStandardOperations.StringStartsWith), [true]),
+            [("endsWith", 1)] = ("StringEndsWith", nameof(IlStandardOperations.StringEndsWith), [true]),
+            [("indexOf", 1)] = ("StringIndexOf", nameof(IlStandardOperations.StringIndexOf), [true]),
+            [("substring", 1)] = ("StringSubstring", nameof(IlStandardOperations.StringSubstringFrom), [false]),
+            [("substring", 2)] = ("StringSubstring", nameof(IlStandardOperations.StringSubstring), [false, false]),
+            [("replace", 2)] = ("StringReplace", nameof(IlStandardOperations.StringReplace), [true, true]),
+            [("trim", 0)] = ("StringTrim", nameof(IlStandardOperations.StringTrim), []),
+            [("toUpper", 0)] = ("StringToUpper", nameof(IlStandardOperations.StringToUpper), []),
+            [("toLower", 0)] = ("StringToLower", nameof(IlStandardOperations.StringToLower), []),
+        };
+
+    /// <summary>
+    /// The member answered by its BCL call when the receiver and every String argument are not null; a null, or
+    /// a bound or search the member refuses (the helper's null), takes the general path and its error.
+    /// </summary>
+    private bool TryEmitTypedStringMember(
+        ILGenerator il,
+        Instruction instruction,
+        FlowState state,
+        IlValueType result,
+        FieldBuilder contextField)
+    {
+        int count = instruction.Operand2;
+        string name = module.Constants[instruction.Operand].AsString();
+        int start = state.Stack.Count - count;
+        if (!TypedStringMembers.TryGetValue((name, count), out var form) || !state.Stack[start - 1].IsString ||
+            !IlCollectionOperations.IsStandardMember(host, FletTypeFacts.String, name, form.Implementation))
+        {
+            return false;
+        }
+        for (int index = 0; index < count; index++)
+        {
+            if (form.Strings[index] ? !state.Stack[start + index].IsString : !IsInt64(state.Stack[start + index]))
+                return false;
+        }
+
+        System.Reflection.MethodInfo helper = StandardOperation(form.Helper);
+        LocalBuilder[] arguments = new LocalBuilder[count];
+        for (int index = count - 1; index >= 0; index--)
+        {
+            arguments[index] = il.DeclareLocal(state.Stack[start + index].ClrType);
+            il.Emit(OpCodes.Stloc, arguments[index]);
+        }
+        LocalBuilder receiver = il.DeclareLocal(typeof(string));
+        il.Emit(OpCodes.Stloc, receiver);
+        LocalBuilder outcome = il.DeclareLocal(ToSystemType(result));
+        Label slow = il.DefineLabel();
+        Label done = il.DefineLabel();
+        il.Emit(OpCodes.Ldloc, receiver);
+        il.Emit(OpCodes.Brfalse, slow);
+        for (int index = 0; index < count; index++)
+        {
+            if (!form.Strings[index])
+                continue;
+            il.Emit(OpCodes.Ldloc, arguments[index]);
+            il.Emit(OpCodes.Brfalse, slow);
+        }
+        il.Emit(OpCodes.Ldloc, receiver);
+        foreach (LocalBuilder argument in arguments)
+            il.Emit(OpCodes.Ldloc, argument);
+        il.Emit(OpCodes.Call, helper);
+        IlValueType answer = helper.ReturnType == typeof(long) ? IntType() : FromSystemType(helper.ReturnType);
+        if (answer.IsString && name is "substring" or "replace")
+        {
+            LocalBuilder text = il.DeclareLocal(typeof(string));
+            il.Emit(OpCodes.Stloc, text);
+            il.Emit(OpCodes.Ldloc, text);
+            il.Emit(OpCodes.Brfalse, slow);
+            il.Emit(OpCodes.Ldloc, text);
+        }
+        EmitConversion(il, answer, result);
+        il.Emit(OpCodes.Stloc, outcome);
+        il.Emit(OpCodes.Br, done);
+        il.MarkLabel(slow);
+        il.Emit(OpCodes.Ldloc, receiver);
+        EmitConversion(il, IlValueType.String, IlValueType.Dynamic);
+        for (int index = 0; index < count; index++)
+        {
+            il.Emit(OpCodes.Ldloc, arguments[index]);
+            EmitConversion(il, state.Stack[start + index], IlValueType.Dynamic);
+        }
+        FlowState dynamicOperands = state.Clone();
+        for (int index = start - 1; index < dynamicOperands.Stack.Count; index++)
+            dynamicOperands.Stack[index] = IlValueType.Dynamic;
+        EmitNativeMethod(il, instruction, dynamicOperands, contextField);
+        EmitConversion(il, IlValueType.Dynamic, result);
+        il.Emit(OpCodes.Stloc, outcome);
+        il.MarkLabel(done);
+        il.Emit(OpCodes.Ldloc, outcome);
+        return true;
+    }
+
+    /// <summary>
+    /// <c>.length</c> and <c>.isEmpty</c> of a typed String read in place when the host's member is the standard
+    /// library's; a null receiver takes the general path and its error. Leaves the receiver untouched otherwise.
+    /// </summary>
+    private bool TryEmitTypedStringProperty(
+        ILGenerator il,
+        Instruction instruction,
+        IlValueType receiverType,
+        IlValueType result,
+        FieldBuilder contextField)
+    {
+        string name = module.Constants[instruction.Operand].AsString();
+        bool length = name == "length";
+        if (!receiverType.IsString || !(length || name == "isEmpty") ||
+            !IlCollectionOperations.IsStandardMember(host, FletTypeFacts.String, name,
+                length ? "StringLength" : "StringIsEmpty"))
+        {
+            return false;
+        }
+        LocalBuilder receiver = il.DeclareLocal(typeof(string));
+        LocalBuilder outcome = il.DeclareLocal(ToSystemType(result));
+        Label slow = il.DefineLabel();
+        Label done = il.DefineLabel();
+        il.Emit(OpCodes.Stloc, receiver);
+        il.Emit(OpCodes.Ldloc, receiver);
+        il.Emit(OpCodes.Brfalse, slow);
+        il.Emit(OpCodes.Ldloc, receiver);
+        il.Emit(OpCodes.Callvirt, typeof(string).GetProperty(nameof(string.Length))!.GetMethod!);
+        if (length)
+        {
+            il.Emit(OpCodes.Conv_I8);
+            EmitConversion(il, IntType(), result);
+        }
+        else
+        {
+            il.Emit(OpCodes.Ldc_I4_0);
+            il.Emit(OpCodes.Ceq);
+            EmitConversion(il, IlValueType.Boolean, result);
+        }
+        il.Emit(OpCodes.Stloc, outcome);
+        il.Emit(OpCodes.Br, done);
+        il.MarkLabel(slow);
+        il.Emit(OpCodes.Ldloc, receiver);
+        EmitConversion(il, IlValueType.String, IlValueType.Dynamic);
+        EmitNativeProperty(il, instruction, contextField);
         EmitConversion(il, IlValueType.Dynamic, result);
         il.Emit(OpCodes.Stloc, outcome);
         il.MarkLabel(done);

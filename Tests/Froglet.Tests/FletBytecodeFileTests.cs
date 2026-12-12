@@ -51,6 +51,32 @@ public sealed class FletBytecodeFileTests
         }
     }
 
+    /// <summary>
+    /// The code an async function is lowered to keeps its spans within its source, even when the function closes the
+    /// source: the corpus program streams-pipeline failed to read back on Linux (FLET6001) because std.streams, with
+    /// LF line endings, ends three characters after the brace closing a catch, where a lowered `return` was anchored.
+    /// </summary>
+    [Fact]
+    public void AnAsyncFunctionThatEndsItsSourceKeepsItsSpansWithinItAndReadsBack()
+    {
+        const string source = "main().detach();\nfun main() {\n    try {\n        await Future.resolved(1);\n" +
+            "        print(\"done\");\n    } catch (error) {\n        print(error);\n    }\n}\n";
+        FletHost writer = Host(TextWriter.Null);
+        BytecodeModule module = Compile(source, "ends.flet", writer);
+        foreach (Instruction instruction in module.Instructions)
+        {
+            Assert.True(instruction.Span.End <= module.Sources[instruction.SourceIndex].Length,
+                $"{instruction.OpCode} at ({instruction.Span.Start}, {instruction.Span.Length}) past the end of source " +
+                $"{instruction.SourceIndex}.");
+        }
+
+        StringWriter output = new();
+        FletHost reader = Host(output, reordered: true);
+        using FletVirtualMachine vm = new(FletBytecodeFile.Read(FletBytecodeFile.Write(module, writer), reader), reader);
+        Assert.True(vm.Execute().IsSuccess);
+        Assert.Equal("done\n", output.ToString().ReplaceLineEndings("\n"));
+    }
+
     [Fact]
     public void AFileReadBackKeepsWhatTheRuntimeChecksAndTheDebuggerShows()
     {
@@ -113,6 +139,8 @@ public sealed class FletBytecodeFileTests
             Assert.Equal(module.Functions[function].CellTypeNames?.OrderBy(cell => cell.Key),
                 read.Functions[function].CellTypeNames?.OrderBy(cell => cell.Key));
             Assert.Equal(module.Functions[function].CaptureTypeNames, read.Functions[function].CaptureTypeNames);
+            Assert.Equal(module.Functions[function].LocalTypeNames?.OrderBy(local => local.Key),
+                read.Functions[function].LocalTypeNames?.OrderBy(local => local.Key));
             Assert.Equal(module.DebugInfo.GetLocals(function), read.DebugInfo.GetLocals(function));
         }
         Assert.Equal(module.DebugInfo.SequencePoints, read.DebugInfo.SequencePoints);
@@ -134,17 +162,115 @@ public sealed class FletBytecodeFileTests
         Assert.Equal(OpCode.CastType, FletBytecodeFile.OpCodeByTag[80]);
     }
 
+    /// <summary>
+    /// Every shorter file is refused, except one cut just before an optional section (the declared local types after
+    /// the debug information): that is the file an earlier minor version wrote, and it reads.
+    /// </summary>
     [Fact]
     public void EveryShorterFileIsRefusedAsMalformed()
     {
         FletHost host = Host(TextWriter.Null);
         byte[] bytes = FletBytecodeFile.Write(Compile(Sample, "main.flet", host), host);
+        int localTypes = OffsetOfSection(bytes, FletBytecodeFile.SectionLocalTypes);
+        Assert.True(localTypes > 0);
         for (int length = 0; length < bytes.Length; length++)
         {
+            if (length == localTypes)
+            {
+                Assert.All(FletBytecodeFile.Read(bytes.AsSpan(0, length), host).Functions,
+                    function => Assert.Null(function.LocalTypeNames));
+                continue;
+            }
             FletBytecodeFormatException refused = Assert.Throws<FletBytecodeFormatException>(
                 () => FletBytecodeFile.Read(bytes.AsSpan(0, length), host));
             Assert.Equal("FLET6001", refused.Code);
         }
+    }
+
+    /// <summary>
+    /// The declared type of each local slot (a typed parameter, `this`, a typed variable, a const) travels in the
+    /// optional section 0x83 of format 1.2, kept by a stripped file. A file without it, as format 1.1 wrote, reads
+    /// without them and runs the same: a reader skips what it does not know, so files and readers of either minor
+    /// version mix (FrogLight's --watch hands FletVm a new file while the old one runs).
+    /// </summary>
+    [Fact]
+    public void TheDeclaredTypesOfLocalsTravelEvenInAStrippedFile()
+    {
+        const string source = """
+            class Box {
+                var size: Int = 2;
+                fun scaled(by: Float): Float { Float result = this.size; result = result * by; return result; }
+            }
+            fun total(count: Int, ref sum: Int): Int {
+                const label = "n";
+                var untyped = 1;
+                Int typed = count + untyped;
+                sum = sum + typed;
+                return typed + label.length;
+            }
+            var sum = 0;
+            print(str(total(3, ref sum)), str(sum), str(Box().scaled(1.5)));
+            """;
+        FletHost host = Host(TextWriter.Null);
+        BytecodeModule module = Compile(source, "main.flet", host);
+        FletFunction total = module.Functions.Single(function => function.Name == "total");
+        // count, then `ref sum` (no type: a ref slot holds a reference), label, untyped, typed.
+        Assert.Equal([(0, "Int"), (2, "String"), (4, "Int")],
+            total.LocalTypeNames!.OrderBy(local => local.Key).Select(local => (local.Key, local.Value)));
+        FletFunction scaled = module.Functions.Single(function => function.Name.EndsWith("scaled", StringComparison.Ordinal));
+        Assert.Equal([(0, "Box"), (1, "Float"), (2, "Float")],
+            scaled.LocalTypeNames!.OrderBy(local => local.Key).Select(local => (local.Key, local.Value)));
+
+        byte[] bytes = FletBytecodeFile.Write(module, host, new FletBytecodeWriteOptions { Strip = true });
+        Assert.Equal(2, BitConverter.ToUInt16(bytes, 6));
+        BytecodeModule read = FletBytecodeFile.Read(bytes, host);
+        for (int function = 0; function < module.Functions.Count; function++)
+        {
+            Assert.Equal(module.Functions[function].LocalTypeNames?.OrderBy(local => local.Key),
+                read.Functions[function].LocalTypeNames?.OrderBy(local => local.Key));
+        }
+
+        int localTypes = OffsetOfSection(bytes, FletBytecodeFile.SectionLocalTypes);
+        byte[] earlier = bytes[..localTypes];
+        earlier[6] = 1;
+        BytecodeModule old = FletBytecodeFile.Read(earlier, host);
+        Assert.All(old.Functions, function => Assert.Null(function.LocalTypeNames));
+        Assert.Equal(Run(source, bytes: null), Run(source, earlier));
+        Assert.Equal(Run(source, bytes: null), Run(source, bytes));
+    }
+
+    /// <summary>What a program prints, compiled from source or read from <paramref name="bytes"/>.</summary>
+    private static string Run(string source, byte[]? bytes)
+    {
+        StringWriter output = new();
+        FletHost host = Host(output);
+        BytecodeModule module = bytes is null ? Compile(source, "main.flet", host) : FletBytecodeFile.Read(bytes, host);
+        using FletVirtualMachine vm = new(module, host);
+        Assert.Null(vm.Execute().Error);
+        return output.ToString().ReplaceLineEndings("\n");
+    }
+
+    /// <summary>Where the section tagged <paramref name="tag"/> starts in a file, or -1.</summary>
+    private static int OffsetOfSection(byte[] bytes, byte tag)
+    {
+        int position = 12;
+        while (position < bytes.Length)
+        {
+            int start = position;
+            byte found = bytes[position++];
+            int length = 0;
+            for (int shift = 0; ; shift += 7)
+            {
+                byte part = bytes[position++];
+                length |= (part & 0x7F) << shift;
+                if (part < 0x80)
+                    break;
+            }
+            if (found == tag)
+                return start;
+            position += length;
+        }
+        return -1;
     }
 
     /// <summary>

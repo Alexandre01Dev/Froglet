@@ -141,7 +141,10 @@ public sealed class FrogSupplyChainCliTests : IDisposable
         string aliceToken = Token(alice.Output);
         Assert.DoesNotContain(aliceToken, File.ReadAllText(Path.Combine(root, "tokens.json")));
         string bobToken = Token((await Frog(null, "registry", "token", "add", "bob", "--root", root)).Output);
-        Assert.Equal("alice\n  bob", (await Frog(null, "registry", "token", "list", "--root", root)).Output.Trim());
+        string[] rows = (await Frog(null, "registry", "token", "list", "--root", root)).Output
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        Assert.Equal(["alice publish every package", "bob publish every package"],
+            rows.Select(row => string.Join(' ', row.Split(' ', StringSplitOptions.RemoveEmptyEntries))));
 
         await using FrogRegistryServer server = new(new FrogFolderRegistry(root));
         server.Start();

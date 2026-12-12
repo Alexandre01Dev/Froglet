@@ -96,27 +96,118 @@ internal sealed class IlGeneratedTypes
             body.Emit(OpCodes.Ret);
         });
 
-        IlEnumLayout layout = new(definition, baseType, enumName);
+        MethodBuilder isBoxed = baseType.DefineMethod(
+            "IsBoxed",
+            MethodAttributes.Public | MethodAttributes.Static | MethodAttributes.HideBySig,
+            typeof(bool),
+            [typeof(FletValue)]);
+        ILGenerator test = isBoxed.GetILGenerator();
+        test.Emit(OpCodes.Ldarga_S, (byte)0);
+        test.Emit(OpCodes.Ldfld, IlTypedOperations.FletValueReferenceField);
+        test.Emit(OpCodes.Isinst, baseType);
+        test.Emit(OpCodes.Ldnull);
+        test.Emit(OpCodes.Cgt_Un);
+        test.Emit(OpCodes.Ret);
+
+        IlEnumLayout layout = new(definition, baseType, enumName)
+        {
+            IsBoxedMethod = isBoxed,
+            BaseConstructor = baseConstructor
+        };
         layout.Variants = definition.Variants
-            .Select((variant, index) => DefineVariant(layout, baseConstructor, variant, index))
+            .Select((variant, index) => DefineVariant(layout, variant, index, null))
             .ToArray();
         return layout;
     }
 
+    /// <summary>
+    /// A second class for a variant whose one payload is dynamic — <c>Ok</c>, <c>Err</c>, a generic payload — that
+    /// holds a payload of a scalar IL type as that scalar: an <c>Ok(Int)</c> is then one object with a long, where
+    /// the general class wraps a <see cref="FletValue"/>. It is the same variant to everything that reads it through
+    /// <see cref="FletEnumValue"/>. Only the lowering asks for one, before any code is emitted, so every test the
+    /// emitter writes knows every class a variant has.
+    /// </summary>
+    public IlEnumVariantLayout? GetSpecializedVariant(int enumId, int variantIndex, IlValueType payloadType)
+    {
+        if (GetEnum(enumId) is not { } layout || (uint)variantIndex >= (uint)layout.Variants.Length)
+            return null;
+        IlEnumVariantLayout general = layout.Variants[variantIndex];
+        if (general.PayloadTypes is not [{ IsDynamic: true }] ||
+            !IlEnumLayout.TryGetSpecializedPayload(payloadType, out IlValueType held))
+        {
+            return null;
+        }
+        if (layout.FindSpecialization(variantIndex, held) is { } existing)
+            return existing;
+        if (_created)
+            return null;
+        IlEnumVariantLayout specialized = DefineVariant(layout, general.Definition, variantIndex, held);
+        layout.Specializations.Add(specialized);
+        return specialized;
+    }
+
+    private readonly Dictionary<string, IlEnumType> _enumTypes = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The nominal type of a value of an enum proven to meet the contract <paramref name="typeName"/>: the enum's
+    /// own name, or an instantiation of <c>Result</c>. One instance per name, so reference equality is type identity.
+    /// </summary>
+    public IlEnumType? GetEnumType(int enumId, string typeName)
+    {
+        if (_enumTypes.TryGetValue(typeName, out IlEnumType? existing))
+            return existing;
+        if (GetEnum(enumId) is not { } layout)
+            return null;
+        IlEnumType created = new(layout, typeName);
+        _enumTypes.Add(typeName, created);
+        return created;
+    }
+
+    /// <summary>
+    /// An enum's name, or an instantiation of <c>Result</c>, when that enum is the only type of the module with the
+    /// name: the runtime matches an enum value by its name alone, so a name two types share proves nothing.
+    /// </summary>
+    private bool TryResolveEnum(string typeName, out IlValueType type)
+    {
+        type = default;
+        string enumName = FletTypeFacts.TryGetResultTypes(typeName, out _, out _) ? FletTypeFacts.Result : typeName;
+        int match = -1;
+        for (int index = 0; index < _module.Enums.Count; index++)
+        {
+            if (!string.Equals(_module.Enums[index].Name, enumName, StringComparison.Ordinal))
+                continue;
+            if (match >= 0)
+                return false;
+            match = index;
+        }
+        if (match < 0 ||
+            _module.Records.Any(record => string.Equals(record.Name, enumName, StringComparison.Ordinal)) ||
+            _module.Classes.Any(candidate => string.Equals(candidate.Name, enumName, StringComparison.Ordinal)) ||
+            GetEnumType(match, typeName) is not { } enumType)
+        {
+            return false;
+        }
+        type = IlValueType.FromNominal(enumType);
+        return true;
+    }
+
     private IlEnumVariantLayout DefineVariant(
         IlEnumLayout layout,
-        ConstructorBuilder baseConstructor,
         FletEnumVariantDefinition variant,
-        int index)
+        int index,
+        IlValueType? specializedPayload)
     {
         TypeBuilder type = Module.DefineType(
             $"FrogletEnum_{layout.Definition.Id}_{DynamicMethodEmitter.SanitizeName(layout.Definition.Name)}_" +
-            $"{index}_{DynamicMethodEmitter.SanitizeName(variant.Name)}",
+            $"{index}_{DynamicMethodEmitter.SanitizeName(variant.Name)}" +
+            (specializedPayload is { } held ? "_" + DynamicMethodEmitter.SanitizeName(held.DisplayName) : ""),
             TypeAttributes.Public | TypeAttributes.Sealed | TypeAttributes.Class | TypeAttributes.BeforeFieldInit,
             layout.BaseType);
-        IlValueType[] payloadTypes = variant.PayloadTypes
-            .Select((declared, payload) => MapPayloadType(variant.RuntimePayloadTypes?[payload] ?? declared))
-            .ToArray();
+        IlValueType[] payloadTypes = specializedPayload is { } payloadOverride
+            ? [payloadOverride]
+            : variant.PayloadTypes
+                .Select((declared, payload) => MapPayloadType(variant.RuntimePayloadTypes?[payload] ?? declared))
+                .ToArray();
         FieldBuilder[] fields = payloadTypes
             .Select((payloadType, payload) => type.DefineField($"P{payload}", payloadType.ClrType, FieldAttributes.Public))
             .ToArray();
@@ -133,7 +224,7 @@ internal sealed class IlGeneratedTypes
             payloadTypes.Select(payloadType => payloadType.ClrType).ToArray());
         ILGenerator il = constructor.GetILGenerator();
         il.Emit(OpCodes.Ldarg_0);
-        il.Emit(OpCodes.Call, baseConstructor);
+        il.Emit(OpCodes.Call, layout.BaseConstructor);
         for (int payload = 0; payload < fields.Length; payload++)
         {
             il.Emit(OpCodes.Ldarg_0);
@@ -254,8 +345,8 @@ internal sealed class IlGeneratedTypes
 
     /// <summary>
     /// Resolves a written type name to the nominal type the generated code carries it in. Only a name that
-    /// denotes exactly one record — its runtime key, or a display name no other record shares — resolves; a
-    /// nullable name never does, since a struct cannot hold null.
+    /// denotes exactly one record — its runtime key, or a display name no other record shares — resolves, then a
+    /// class, then an enum; a nullable name never does, since a struct cannot hold null.
     /// </summary>
     public bool TryResolve(string? typeName, out IlValueType type)
     {
@@ -302,11 +393,10 @@ internal sealed class IlGeneratedTypes
                 return false;
             match = index;
         }
-        if (match < 0 || _module.Classes.Any(candidate =>
-                string.Equals(candidate.Name, typeName, StringComparison.Ordinal)))
-        {
+        if (match < 0)
+            return TryResolveEnum(typeName, out type);
+        if (_module.Classes.Any(candidate => string.Equals(candidate.Name, typeName, StringComparison.Ordinal)))
             return false;
-        }
         return TryRecordType(match, out type);
     }
 
@@ -355,7 +445,7 @@ internal sealed class IlGeneratedTypes
             Type createdBase = layout.BaseType.CreateType()!;
             createdBase.GetField("EnumNameValue", BindingFlags.Public | BindingFlags.Static)!
                 .SetValue(null, layout.Definition.Name);
-            foreach (IlEnumVariantLayout variant in layout.Variants)
+            foreach (IlEnumVariantLayout variant in layout.Classes)
             {
                 Type created = variant.Type.CreateType()!;
                 created.GetField("VariantNameValue", BindingFlags.Public | BindingFlags.Static)!
@@ -1274,6 +1364,63 @@ internal sealed class IlEnumLayout(FletEnumDefinition definition, TypeBuilder ba
     public FieldBuilder EnumNameField { get; } = enumNameField;
 
     public IlEnumVariantLayout[] Variants { get; set; } = [];
+
+    /// <summary><c>static bool IsBoxed(FletValue)</c>: whether the value is one of this enum's generated classes.</summary>
+    public MethodBuilder IsBoxedMethod { get; init; } = null!;
+
+    public ConstructorBuilder BaseConstructor { get; init; } = null!;
+
+    /// <summary>The second classes of variants holding a scalar payload as that scalar; see <c>GetSpecializedVariant</c>.</summary>
+    public List<IlEnumVariantLayout> Specializations { get; } = [];
+
+    /// <summary>
+    /// Every generated class of the enum, the specialized ones first: typed code builds those whenever it can, so
+    /// they are the likelier answer to a type test.
+    /// </summary>
+    public IEnumerable<IlEnumVariantLayout> Classes => Specializations.Concat(Variants);
+
+    /// <summary>The classes of one variant, its specialized ones first.</summary>
+    public IEnumerable<IlEnumVariantLayout> ClassesOf(int variantIndex) =>
+        Classes.Where(variant => variant.Index == variantIndex);
+
+    public IlEnumVariantLayout? FindSpecialization(int variantIndex, IlValueType payloadType) =>
+        TryGetSpecializedPayload(payloadType, out IlValueType held)
+            ? Specializations.FirstOrDefault(variant => variant.Index == variantIndex && variant.PayloadTypes[0] == held)
+            : null;
+
+    /// <summary>
+    /// The scalar a specialized payload holds for a value of <paramref name="type"/>: exactly Int, Float, Bool or
+    /// String, whose box is always one kind.
+    /// </summary>
+    public static bool TryGetSpecializedPayload(IlValueType type, out IlValueType held)
+    {
+        held = type switch
+        {
+            { IsBoolean: true } => IlValueType.Boolean,
+            { IsString: true } => IlValueType.String,
+            { IsNumeric: true, NumericType.CanonicalName: FletTypeFacts.Int64 or FletTypeFacts.Float64 } =>
+                IlValueType.FromNumeric(type.NumericType!),
+            _ => default
+        };
+        return held.ClrType is not null;
+    }
+}
+
+/// <summary>
+/// An enum value in the refined lowering: the runtime's enum object itself, a <see cref="FletEnumValue"/>
+/// reference where the uniform lowering holds a <see cref="FletValue"/>. Any enum object fits the slot — one the
+/// virtual machine, a host or another module built included — so entering it converts nothing; what the type adds
+/// is the proof that the value meets the contract it is named after: the enum's own name, which every value of
+/// the enum meets, or an instantiation of <c>Result</c>, whose payload contract was checked.
+/// </summary>
+internal sealed class IlEnumType(IlEnumLayout layout, string name) : IlNominalType(name)
+{
+    public IlEnumLayout Layout { get; } = layout;
+
+    public override Type SlotType => typeof(FletEnumValue);
+
+    /// <summary>Whether the contract is the enum's own name rather than a narrower instantiation.</summary>
+    public bool IsWholeEnum => string.Equals(Name, Layout.Definition.Name, StringComparison.Ordinal);
 }
 
 /// <summary>One variant: a sealed class with a typed field per payload, or one shared instance when it has none.</summary>

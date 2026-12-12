@@ -1,11 +1,20 @@
 // The entry point of FletVm: runs the bytecode file named by FLETVM_FILE (Froglet gives a program no arguments,
-// GAPS.md §2) with Driver.flet's runFile.
+// GAPS.md §2) with Driver.flet's runFile, and FletVm's native tier (Host/NativeTier.flet, FLETVM_TIER).
 //
 // The top level calls `start` rather than declaring a `main`: `frog run --native` takes a parameterless `main` of the
 // entry file as the program's entry function and runs it after the top level, printing its result, where the
 // virtual machine and IL tiers run the top level only.
 import Host.Files.{environmentVariable};
-import Driver.{runFile, runFileTimed};
+import Driver.{runFileWithSetup, runFileTimedWithSetup, FletVmSetup};
+import Host.NativeTier.{prepareNativeTier};
+import Runtime.FletVirtualMachine.{FletVirtualMachine};
+
+/// Gives each machine its native tier.
+class NativeTierSetup : FletVmSetup {
+    fun prepare(vm: FletVirtualMachine, bytes: List<UInt8>) {
+        prepareNativeTier(vm, bytes);
+    }
+}
 
 fun start(): Int {
     String? path = environmentVariable("FLETVM_FILE");
@@ -15,9 +24,9 @@ fun start(): Int {
     }
     String? repeat = environmentVariable("FLETVM_REPEAT");
     if (repeat != null && repeat.length > 0) {
-        return runFileTimed(path, digitsValue(repeat));
+        return runFileTimedWithSetup(path, digitsValue(repeat), NativeTierSetup());
     }
-    return runFile(path);
+    return runFileWithSetup(path, -1, NativeTierSetup());
 }
 
 /// The value of a run of decimal digits; what follows the first non-digit is ignored.

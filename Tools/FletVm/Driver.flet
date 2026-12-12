@@ -5,6 +5,7 @@ import Bytecode.Serialization.FletBytecodeReader.{readBytecode};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.OpCode.{opCodeName};
 import Runtime.FletVirtualMachine.{FletVirtualMachine, FletExecutionResult, IFletHostModule};
+import Runtime.TypedProgram.{TypedProgram, compileTypedProgram};
 import Runtime.Values.{FletRuntimeError};
 import StandardLibrary.StandardFletModule.{StandardFletModule};
 import StandardLibrary.GrantedFilesModule.{GrantedFilesModule};
@@ -18,6 +19,17 @@ export fun runFile(path: String): Int {
 
 /// Like runFile, but stops with FLET5001 if execution exceeds `budget` instructions (-1 for unlimited).
 export fun runFileWithBudget(path: String, budget: Int): Int {
+    return runFileWithSetup(path, budget, null);
+}
+
+/// What a runner does to a machine after it loads a module and before it runs it: main.flet gives the machine its
+/// native tier (Host/NativeTier.flet), which the parity test's driver, on the C# machine and the IL tier, leaves out.
+export interface FletVmSetup {
+    fun prepare(vm: FletVirtualMachine, bytes: List<UInt8>)
+}
+
+/// runFileWithBudget, with `setup` (when not null) given the machine before it runs.
+export fun runFileWithSetup(path: String, budget: Int, setup: FletVmSetup?): Int {
     List<UInt8>? bytes = readAllBytes(path);
     if (bytes == null) {
         print("Cannot read ${path}.");
@@ -34,6 +46,10 @@ export fun runFileWithBudget(path: String, budget: Int): Int {
         return 1;
     }
     FletVirtualMachine vm = FletVirtualMachine(module, hostModule());
+    applyTypedSetting(vm);
+    if (setup != null) {
+        setup.prepare(vm, bytes);
+    }
     FletExecutionResult result = vm.executeWithBudget(budget);
     FletRuntimeError? failure = result.error;
     if (!result.isSuccess && failure != null) {
@@ -47,6 +63,11 @@ export fun runFileWithBudget(path: String, budget: Int): Int {
 /// machine and prints `#fletvm-time <milliseconds>` after each execution, timing the execution alone as
 /// FletVmSpeedBenchTests times the C# machine. What the program prints is printed too.
 export fun runFileTimed(path: String, repeat: Int): Int {
+    return runFileTimedWithSetup(path, repeat, null);
+}
+
+/// runFileTimed, with `setup` (when not null) given the machine before its first execution.
+export fun runFileTimedWithSetup(path: String, repeat: Int, setup: FletVmSetup?): Int {
     List<UInt8>? bytes = readAllBytes(path);
     if (bytes == null) {
         print("Cannot read ${path}.");
@@ -54,6 +75,10 @@ export fun runFileTimed(path: String, repeat: Int): Int {
     }
     BytecodeModule module = readBytecode(bytes);
     FletVirtualMachine vm = FletVirtualMachine(module, hostModule());
+    applyTypedSetting(vm);
+    if (setup != null) {
+        setup.prepare(vm, bytes);
+    }
     String? stats = environmentVariable("FLETVM_OPSTATS");
     Bool countOps = stats != null && stats.length > 0;
     if (countOps) {
@@ -74,6 +99,7 @@ export fun runFileTimed(path: String, repeat: Int): Int {
     }
     if (countOps) {
         print("#fletvm-opstats fast-entries ${vm.fastEntries}");
+        print("#fletvm-opstats typed-entries ${vm.typedEntries} typed-functions ${vm.typedProgram.translatedFunctions} typed-ops ${vm.typedProgram.op.length}");
         for (op in 0..vm.slowOpCounts.length) {
             if (vm.slowOpCounts[op] > 0) {
                 print("#fletvm-opstats ${opCodeName(op)} ${vm.slowOpCounts[op]}");
@@ -81,6 +107,18 @@ export fun runFileTimed(path: String, repeat: Int): Int {
         }
     }
     return 0;
+}
+
+/// FLETVM_TYPED=0 keeps the machine out of its register code (Runtime/TypedProgram.flet), FLETVM_TYPED=2 translates
+/// even the functions left to executeFast: the bench's comparisons.
+fun applyTypedSetting(vm: FletVirtualMachine) {
+    String? typed = environmentVariable("FLETVM_TYPED");
+    if (typed != null && typed == "0") {
+        vm.typedEnabled = false;
+    }
+    if (typed != null && typed == "2") {
+        vm.typedProgram = compileTypedProgram(vm.module, vm.constKinds, vm.constSimpleType, vm.constMemberKind, vm.fastOp, false);
+    }
 }
 
 fun clockSeconds(): Float {

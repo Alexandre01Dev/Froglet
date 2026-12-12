@@ -112,7 +112,8 @@ internal sealed class FletBytecodeReader
             onEnums: source => enums = ReadEnums(source),
             onRecords: source => records = ReadRecords(source),
             onEvents: source => events = ReadEvents(source),
-            onDebug: source => debug = source);
+            onDebug: source => debug = source,
+            onLocalTypes: source => ReadLocalTypes(source, functions));
 
         FletDebugInfo? debugInfo = debug is null ? null : ReadDebug(debug, instructions.Length, functions.Length, globalNames.Length);
         return new BytecodeModule(
@@ -132,7 +133,8 @@ internal sealed class FletBytecodeReader
         Action<ByteSource>? onRecords = null,
         Action<ByteSource>? onEvents = null,
         Action<ByteSource>? onDebug = null,
-        Action<ByteSource>? onPackage = null)
+        Action<ByteSource>? onPackage = null,
+        Action<ByteSource>? onLocalTypes = null)
     {
         ByteSource file = new(_data, 0, _data.Length);
         if (_data.Length < 12 || !_data.AsSpan(0, 4).SequenceEqual(FletBytecodeFile.Magic))
@@ -164,6 +166,7 @@ internal sealed class FletBytecodeReader
         int next = 0;
         bool sawDebug = false;
         bool sawPackage = false;
+        bool sawLocalTypes = false;
         while (!file.AtEnd)
         {
             long tagOffset = file.Offset;
@@ -207,8 +210,18 @@ internal sealed class FletBytecodeReader
                     section.ExpectEnd();
                 }
             }
+            else if (tag == FletBytecodeFile.SectionLocalTypes && next == required.Length && !sawLocalTypes)
+            {
+                sawLocalTypes = true;
+                if (onLocalTypes is not null)
+                {
+                    onLocalTypes(section);
+                    section.ExpectEnd();
+                }
+            }
             else if ((tag & FletBytecodeFile.OptionalSectionBit) != 0 && tag != FletBytecodeFile.SectionDebug &&
-                     tag != FletBytecodeFile.SectionPackage && next == required.Length)
+                     tag != FletBytecodeFile.SectionPackage && tag != FletBytecodeFile.SectionLocalTypes &&
+                     next == required.Length)
             {
                 // An optional section of a later minor version: skipped.
             }
@@ -485,6 +498,43 @@ internal sealed class FletBytecodeReader
             };
         }
         return functions;
+    }
+
+    /// <summary>Gives each function the declared local types section 0x83 holds for it (FletFunction.LocalTypeNames).</summary>
+    private void ReadLocalTypes(ByteSource source, FletFunction[] functions)
+    {
+        long offset = source.Offset;
+        int layout = source.Index();
+        if (layout != FletBytecodeFile.LocalTypesLayout)
+            throw new FletBytecodeFormatException(Malformed, $"local types of layout {layout}; this Froglet reads layout {FletBytecodeFile.LocalTypesLayout}.", offset);
+        offset = source.Offset;
+        int count = source.Count();
+        if (count != functions.Length)
+            throw new FletBytecodeFormatException(Malformed, $"local types for {count} functions of {functions.Length}.", offset);
+        for (int index = 0; index < count; index++)
+        {
+            int typed = source.CountPlusOne();
+            if (typed < 0)
+                continue;
+            FletFunction function = functions[index];
+            Dictionary<int, string> types = new(typed);
+            int previous = -1;
+            for (int local = 0; local < typed; local++)
+            {
+                offset = source.Offset;
+                int slot = source.Index();
+                if (slot <= previous || slot >= function.LocalCount)
+                {
+                    throw new FletBytecodeFormatException(
+                        Malformed,
+                        $"function {index} types local {slot} of {function.LocalCount} after local {previous}.",
+                        offset);
+                }
+                previous = slot;
+                types.Add(slot, Str(source));
+            }
+            functions[index] = function with { LocalTypeNames = types };
+        }
     }
 
     private string[] Strings(ByteSource source)

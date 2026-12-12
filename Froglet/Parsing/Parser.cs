@@ -1886,9 +1886,6 @@ internal sealed partial class Parser
         if (IsMatchStart())
             return ParseMatchExpression();
 
-        if (IsShortLambdaStart())
-            return ParseShortLambda();
-
         if (Current.Kind == SyntaxKind.FunKeyword)
             return ParseAnonymousFunction();
 
@@ -1902,6 +1899,11 @@ internal sealed partial class Parser
 
         if (TryParseExtensionExpression(out ExpressionSyntax? extensionExpression))
             return extensionExpression!;
+
+        // After the package syntaxes: a feature brought in with `use` whose rule starts with a name and `=>`
+        // (`_ => 21`) keeps that meaning rather than becoming a short lambda.
+        if (IsShortLambdaStart())
+            return ParseShortLambda();
 
         // `name<T>(…)`, and the qualified `module.name<T>(…)` a reified native call such as fory.decode needs.
         int genericTypeLength = Current.Kind == SyntaxKind.IdentifierToken && IsGenericNameAhead()

@@ -38,6 +38,9 @@ internal sealed class FletBytecodeWriter(BytecodeModule module, FletHost host, F
         byte[] events = Section(WriteEvents);
         byte[]? debug = options.Strip ? null : Section(WriteDebug);
         byte[]? package = options.Package is null ? null : Section(WritePackage);
+        byte[]? localTypes = module.Functions.Any(function => function.LocalTypeNames is { Count: > 0 })
+            ? Section(WriteLocalTypes)
+            : null;
         byte[] strings = Section(WriteStrings);
 
         ByteSink file = new();
@@ -61,6 +64,8 @@ internal sealed class FletBytecodeWriter(BytecodeModule module, FletHost host, F
             file.Section(FletBytecodeFile.SectionDebug, debug);
         if (package is not null)
             file.Section(FletBytecodeFile.SectionPackage, package);
+        if (localTypes is not null)
+            file.Section(FletBytecodeFile.SectionLocalTypes, localTypes);
         return file.ToArray();
     }
 
@@ -84,6 +89,32 @@ internal sealed class FletBytecodeWriter(BytecodeModule module, FletHost host, F
         sink.UInt(exports.Types.Count);
         foreach (string type in exports.Types)
             Str(sink, type);
+    }
+
+    /// <summary>
+    /// The layout, then for each function its count of typed slots plus one (0: none known), then each slot in
+    /// ascending order with its type.
+    /// </summary>
+    private void WriteLocalTypes(ByteSink sink)
+    {
+        sink.UInt(FletBytecodeFile.LocalTypesLayout);
+        sink.UInt(module.Functions.Count);
+        foreach (FletFunction function in module.Functions)
+        {
+            if (function.LocalTypeNames is null)
+            {
+                sink.UInt(0);
+                continue;
+            }
+            sink.UInt(function.LocalTypeNames.Count + 1);
+            foreach (KeyValuePair<int, string> local in function.LocalTypeNames.OrderBy(pair => pair.Key))
+            {
+                if ((uint)local.Key >= (uint)function.LocalCount)
+                    throw new InvalidOperationException($"Function '{function.Name}' types local {local.Key} of {function.LocalCount}.");
+                sink.UInt(local.Key);
+                Str(sink, local.Value);
+            }
+        }
     }
 
     private static byte[] Section(Action<ByteSink> write)

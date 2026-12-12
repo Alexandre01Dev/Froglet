@@ -4573,7 +4573,9 @@ and a minor format version, flags, then tagged sections (strings, sources, nativ
 functions, classes, enums, records, events; debug information as an optional section). Opcodes, value kinds, length
 units and other enumerations are written with frozen tags, independent of the compiler's enum order. A tag with bit
 `0x80` is optional: a reader skips one it does not know and refuses an unknown required one. A reader refuses a major
-version it does not read (`FLET6002`) and reads a later minor one.
+version it does not read (`FLET6002`) and reads a later minor one. Format 1.2 adds the optional section `0x83`, each
+function's declared local types (`FletFunction.LocalTypeNames`: a typed parameter, `this`, a typed variable, a
+const), which a stripped file keeps and FletVm's reader reads; a file of format 1.1 reads without them.
 
 Natives are written by qualified name and bound to the reading host's functions when read (`FLET6003` for a name the
 host lacks or of another kind), so a file does not depend on module registration order. A reader checks every count

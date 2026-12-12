@@ -20,7 +20,7 @@ export fun formatMajor(): Int {
 }
 
 export fun formatMinor(): Int {
-    return 1;
+    return 2;
 }
 
 // The section tags.
@@ -37,6 +37,8 @@ fun sectionRecords(): Int { return 10; }
 fun sectionEvents(): Int { return 11; }
 /// 0x80 | 1: optional, a reader may skip it.
 fun sectionDebug(): Int { return 129; }
+/// 0x80 | 3: the declared local types (FletFunction.LocalTypeNames), optional.
+fun sectionLocalTypes(): Int { return 131; }
 
 /// FletBytecodeFile.OpCodeByTag, by name: the tag on disk is the position in this list, whatever the enum's order.
 fun opCodeNames(): List<String> {
@@ -156,6 +158,17 @@ export class BytecodeWriter {
         this.writeEvents(events);
         ByteSink debug = ByteSink();
         this.writeDebug(debug);
+        var hasLocalTypes = false;
+        for (function in this.module.functions) {
+            Map<Int, String>? typed = function.localTypeNames;
+            if (typed != null && (typed as Map<Int, String>).length > 0) {
+                hasLocalTypes = true;
+            }
+        }
+        ByteSink localTypes = ByteSink();
+        if (hasLocalTypes) {
+            this.writeLocalTypes(localTypes);
+        }
         ByteSink stringSection = ByteSink();
         this.writeStrings(stringSection);
 
@@ -181,7 +194,35 @@ export class BytecodeWriter {
         file.section(sectionRecords(), records);
         file.section(sectionEvents(), events);
         file.section(sectionDebug(), debug);
+        if (hasLocalTypes) {
+            file.section(sectionLocalTypes(), localTypes);
+        }
         return file.bytes;
+    }
+
+    /// FletBytecodeWriter.WriteLocalTypes: the layout (1), then per function its typed slots plus one (0: none),
+    /// each slot ascending with its type.
+    fun writeLocalTypes(sink: ByteSink) {
+        sink.uint(1);
+        sink.uint(this.module.functions.length);
+        for (function in this.module.functions) {
+            Map<Int, String>? typed = function.localTypeNames;
+            if (typed == null) {
+                sink.uint(0);
+            } else {
+                Map<Int, String> localMap = typed as Map<Int, String>;
+                sink.uint(localMap.length + 1);
+                List<Int> slots = [];
+                for (slot in localMap) {
+                    slots.add(slot);
+                }
+                slots.sort();
+                for (slot in slots) {
+                    sink.uint(slot);
+                    this.putString(sink, localMap.get(slot) as String);
+                }
+            }
+        }
     }
 
     fun stringId(value: String): Int {

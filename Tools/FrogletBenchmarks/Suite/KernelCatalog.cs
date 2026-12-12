@@ -53,7 +53,10 @@ internal static class KernelCatalog
             RuntimeComparisonBenchmark.NativeKernel,
             "A `for` loop over `long`.",
             [new("C by hand", CStyle.Idiomatic, HandWrittenCKernels.Integer, "The same loop with the runtime's checked helpers.")],
-            SuiteIterations: 1_000_000),
+            SuiteIterations: 1_000_000)
+        {
+            Rust = TryReadResource("integer.rs")
+        },
         Kernel(
             "control", ScalarsAspect,
             "`for` over an integer range with `continue`, an inner `for … step 3` with `break`, a literal `match` and an `if` expression.",
@@ -113,7 +116,10 @@ internal static class KernelCatalog
                 new("C by hand, heap records", CStyle.RuntimeShaped, HandWrittenCKernels.Record, "Typed fields in reference-counted cells from a pool."),
                 new("C by hand, optimised", CStyle.Optimised, HandWrittenCKernels.RecordOptimised, "The records replaced by their fields, since they never escape.")
             ],
-            SuiteIterations: 300_000),
+            SuiteIterations: 300_000)
+        {
+            Rust = TryReadResource("record.rs")
+        },
         new(
             "state", RecordsAspect,
             "A record updated with `with` around a loop with branches: alive across the back edge and every join.",
@@ -121,7 +127,10 @@ internal static class KernelCatalog
             RuntimeComparisonBenchmark.StateNativeKernel,
             "A `sealed record` updated with `with`.",
             [new("C by hand, optimised", CStyle.Optimised, HandWrittenCKernels.State, "Three locals.")],
-            SuiteIterations: 300_000),
+            SuiteIterations: 300_000)
+        {
+            Rust = TryReadResource("state.rs")
+        },
         new(
             "step", RecordsAspect,
             "`state = step(state)`: the same update done by a function, so the record crosses a call both ways every iteration.",
@@ -129,7 +138,10 @@ internal static class KernelCatalog
             RuntimeComparisonBenchmark.StepNativeKernel,
             "A `sealed record` passed to and returned from a static method.",
             [new("C by hand, optimised", CStyle.Optimised, HandWrittenCKernels.Step, "A struct passed and returned by value.")],
-            SuiteIterations: 300_000),
+            SuiteIterations: 300_000)
+        {
+            Rust = TryReadResource("step.rs")
+        },
         Kernel(
             "nested", RecordsAspect,
             "A record holding two records, advanced by a function and bounced off four walls with `with` updates of the inner records.",
@@ -143,7 +155,10 @@ internal static class KernelCatalog
             RuntimeComparisonBenchmark.AllocationNativeKernel,
             "A `sealed record`, its `with` copy and a `long[]` per iteration.",
             [new("C by hand, optimised", CStyle.Optimised, HandWrittenCKernels.Allocation, "No records, and the list of three on the stack.")],
-            SuiteIterations: 300_000),
+            SuiteIterations: 300_000)
+        {
+            Rust = TryReadResource("allocation.rs")
+        },
 
         // Collections.
         new(
@@ -153,7 +168,10 @@ internal static class KernelCatalog
             RuntimeComparisonBenchmark.ListNativeKernel,
             "A `List<long>`.",
             [new("C by hand", CStyle.Idiomatic, HandWrittenCKernels.List, "A growable `int64_t` array, doubled as it fills.")],
-            SuiteIterations: 300_000),
+            SuiteIterations: 300_000)
+        {
+            Rust = TryReadResource("list.rs")
+        },
         new(
             "particles", CollectionsAspect,
             "1 000 records in a list, each replaced through its index by a `with` copy on every pass.",
@@ -161,7 +179,10 @@ internal static class KernelCatalog
             RuntimeComparisonBenchmark.ParticlesNativeKernel,
             "A `List` of `sealed record`s, so every update allocates.",
             [new("C by hand, struct array", CStyle.Idiomatic, HandWrittenCKernels.Particles, "An array of structs updated in place.")],
-            SuiteIterations: 300_000),
+            SuiteIterations: 300_000)
+        {
+            Rust = TryReadResource("particles.rs")
+        },
         Kernel(
             "record-list", CollectionsAspect,
             "A fresh list of 256 three-field records per pass, then scanned for a weighted total and a maximum.",

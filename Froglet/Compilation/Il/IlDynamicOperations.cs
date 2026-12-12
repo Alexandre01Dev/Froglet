@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Froglet.Bytecode;
 using Froglet.Hosting;
 using Froglet.Runtime;
@@ -151,49 +152,62 @@ public static partial class IlDynamicOperations
 
     // A dynamic value meeting a typed slot of another kind is the contract failure the virtual machine and native
     // C report as FLET2005; without the code it surfaced as FLET4000, an uncaught value, on this tier alone.
+    // The kind is tested once, inline; the payload is then read raw rather than through an accessor that tests it
+    // again behind a call the JIT will not inline.
     public static bool UnboxBoolean(FletValue value) =>
-        RequireKind(value, FletValueKind.Bool, FletTypeFacts.Bool).AsBoolean();
+        RequireKind(value, FletValueKind.Bool, FletTypeFacts.Bool).RawBits != 0;
 
-    public static sbyte UnboxInt8(FletValue value) => checked((sbyte)RequireInteger(value).AsInteger());
+    public static sbyte UnboxInt8(FletValue value) => checked((sbyte)RequireInteger(value).RawBits);
 
-    public static short UnboxInt16(FletValue value) => checked((short)RequireInteger(value).AsInteger());
+    public static short UnboxInt16(FletValue value) => checked((short)RequireInteger(value).RawBits);
 
-    public static int UnboxInt32(FletValue value) => checked((int)RequireInteger(value).AsInteger());
+    public static int UnboxInt32(FletValue value) => checked((int)RequireInteger(value).RawBits);
 
-    public static long UnboxInt64(FletValue value) => RequireInteger(value).AsInteger();
+    public static long UnboxInt64(FletValue value) => RequireInteger(value).RawBits;
 
-    public static byte UnboxUInt8(FletValue value) => checked((byte)RequireInteger(value).AsInteger());
+    public static byte UnboxUInt8(FletValue value) => checked((byte)RequireInteger(value).RawBits);
 
-    public static ushort UnboxUInt16(FletValue value) => checked((ushort)RequireInteger(value).AsInteger());
+    public static ushort UnboxUInt16(FletValue value) => checked((ushort)RequireInteger(value).RawBits);
 
-    public static uint UnboxUInt32(FletValue value) => checked((uint)RequireInteger(value).AsInteger());
+    public static uint UnboxUInt32(FletValue value) => checked((uint)RequireInteger(value).RawBits);
 
-    public static ulong UnboxUInt64(FletValue value) => checked((ulong)RequireInteger(value).AsInteger());
+    public static ulong UnboxUInt64(FletValue value) => checked((ulong)RequireInteger(value).RawBits);
 
     public static float UnboxFloat32(FletValue value) =>
-        IlNumericConversions.ToFloat32Checked(RequireNumber(value).AsFloat());
+        IlNumericConversions.ToFloat32Checked(UnboxFloat64(value));
 
-    public static double UnboxFloat64(FletValue value) => RequireNumber(value).AsFloat();
+    public static double UnboxFloat64(FletValue value) => value.Kind switch
+    {
+        FletValueKind.Float => value.RawFloat,
+        FletValueKind.Integer => value.RawBits,
+        _ => ThrowKindMismatch<double>(value, FletTypeFacts.Float)
+    };
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     private static FletValue RequireKind(FletValue value, FletValueKind kind, string typeName) =>
-        value.Kind == kind
-            ? value
-            : throw new InvalidOperationException(
-                $"FLET2005: Expected a value of type '{typeName}', but received '{FletTypeFacts.GetTypeName(value)}'.");
+        value.Kind == kind ? value : ThrowKindMismatch<FletValue>(value, typeName);
 
+    [DoesNotReturn]
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static T ThrowKindMismatch<T>(FletValue value, string typeName) =>
+        throw new InvalidOperationException(
+            $"FLET2005: Expected a value of type '{typeName}', but received '{FletTypeFacts.GetTypeName(value)}'.");
+
+    /// <summary>A returned value of a kind its scalar return type cannot read: the return contract's failure.</summary>
+    [DoesNotReturn]
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public static void FailReturnType(FletValue value, string functionName, string declaredType) =>
+        throw new InvalidOperationException(
+            $"FLET2006: Function '{functionName}' expects return type '{declaredType}', " +
+            $"but returned '{FletTypeFacts.GetTypeName(value)}'.");
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     private static FletValue RequireInteger(FletValue value) =>
         RequireKind(value, FletValueKind.Integer, FletTypeFacts.Int);
 
-    private static FletValue RequireNumber(FletValue value) =>
-        value.Kind is FletValueKind.Integer or FletValueKind.Float
-            ? value
-            : throw new InvalidOperationException(
-                $"FLET2005: Expected a value of type '{FletTypeFacts.Float}', but received " +
-                $"'{FletTypeFacts.GetTypeName(value)}'.");
-
     public static string? UnboxString(FletValue value) => value.Kind == FletValueKind.Null
         ? null
-        : RequireKind(value, FletValueKind.String, FletTypeFacts.String).AsString();
+        : (string)RequireKind(value, FletValueKind.String, FletTypeFacts.String).RawReference!;
 
     public static object? UnboxNull(FletValue value) => value.Kind == FletValueKind.Null
         ? null
@@ -366,6 +380,13 @@ public static partial class IlDynamicOperations
             $"FLET2005: Expected a value of type '{FletTypeFacts.DisplayRuntimeTypeName(expectedType)}', " +
             $"found '{FletTypeFacts.GetTypeName(value)}'{nominalRecordNote}.");
     }
+
+    /// <summary>
+    /// <see cref="CheckType"/> with the contract's checker at hand, as a generated module holds it in a static
+    /// field: no lookup of the name on the way to the answer.
+    /// </summary>
+    internal static FletValue CheckTypeWith(FletValue value, FletTypeChecker checker, int contextId) =>
+        checker.Accepts(value) ? value : CheckType(value, checker.Name, contextId);
 
     /// <summary>The guard of <c>value as T</c>: the value when it is a <c>T</c>, otherwise FLET2012.</summary>
     public static FletValue CastType(FletValue value, string targetType, int contextId)
@@ -558,6 +579,41 @@ public static partial class IlDynamicOperations
     public static FletValue MakeFunctionValue(int contextId, int functionId, FletReferenceCell[] cells) =>
         Contexts[contextId].MakeFunctionValue(functionId, cells);
 
+    /// <summary>
+    /// The id of a function value typed IL built from one of <paramref name="functions"/> (its module's functions),
+    /// which <see cref="IlExecutionContext.CallFunctionValue"/> would call through that id's method; -1 for any
+    /// other value, which takes the general path.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static int OwnFunctionId(FletValue value, FletFunction[] functions)
+    {
+        if (value.Kind != FletValueKind.Function)
+            return -1;
+        // Only FletValue.FromClosure makes a Function: the kind tested, the reference is a closure.
+        FletClosure closure = Unsafe.As<FletClosure>(value.RawReference)!;
+        int functionId = closure.FunctionId;
+        return closure.Owner is null && (uint)functionId < (uint)functions.Length &&
+            ReferenceEquals(functions[functionId], closure.Function)
+                ? functionId
+                : -1;
+    }
+
+    /// <summary>
+    /// The function value of a closure typed IL just built: FletValue.FromClosure without its null test, whose throw
+    /// kept the JIT from inlining it, so building a closure paid a call.
+    /// </summary>
+    /// <remarks>Typed as object only because FletClosure is internal: generated code passes the closure it built.</remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static FletValue NewClosureValue(object closure) =>
+        NewFletValue(FletValueKind.Function, 0, closure, 0);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Constructor)]
+    private static extern FletValue NewFletValue(FletValueKind kind, long bits, object? reference, byte auxiliary);
+
+    /// <summary>The captured cells of a function value <see cref="OwnFunctionId"/> accepted.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static FletReferenceCell[] ClosureCells(FletValue value) => Unsafe.As<FletClosure>(value.RawReference)!.Cells;
+
     /// <summary>A ref to a shared cell, the value the VM pushes for a captured local, global or upvalue.</summary>
     public static FletValue MakeCellReference(FletReferenceCell cell) => FletValue.FromReferenceCell(cell);
 
@@ -645,6 +701,9 @@ public static partial class IlDynamicOperations
 
     public static FletValue GetIndex(FletValue receiver, FletValue index)
     {
+        // A Map first: typed IL answers a list in range inline, so a map is what reaches here most.
+        if (receiver.Kind == FletValueKind.Map && receiver.AsMap().TryGetValue(index, out FletValue value))
+            return value;
         if (receiver.Kind == FletValueKind.List)
             return receiver.AsList()[GetListIndex(index, receiver.AsList().Count)];
         if (receiver.Kind == FletValueKind.Deque)
@@ -675,14 +734,22 @@ public static partial class IlDynamicOperations
                 : throw new InvalidOperationException(
                     $"FLET2502: SortedMap does not contain key '{index.ToDisplayString()}'.");
         }
-        if (receiver.Kind == FletValueKind.Map && receiver.AsMap().TryGetValue(index, out FletValue value))
-            return value;
         if (receiver.Kind == FletValueKind.Map)
             throw new InvalidOperationException($"FLET2502: Map does not contain key '{index.ToDisplayString()}'.");
         throw NotIndexable(receiver, "indexing");
     }
 
+    // A Map inline: typed IL stores into a list in range itself, so a map is what reaches here most.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static FletValue SetIndex(FletValue receiver, FletValue index, FletValue value)
+    {
+        if (receiver.Kind != FletValueKind.Map)
+            return SetIndexSlowly(receiver, index, value);
+        FletValueAccess.Map(receiver).Set(index, value);
+        return value;
+    }
+
+    private static FletValue SetIndexSlowly(FletValue receiver, FletValue index, FletValue value)
     {
         if (receiver.Kind == FletValueKind.List)
         {
@@ -694,11 +761,6 @@ public static partial class IlDynamicOperations
         {
             FletDeque deque = receiver.AsDeque();
             deque[GetDequeIndex(index, deque.Count)] = value;
-            return value;
-        }
-        if (receiver.Kind == FletValueKind.Map)
-        {
-            receiver.AsMap().Set(index, value);
             return value;
         }
         if (receiver.Kind == FletValueKind.SlotMap)
@@ -762,6 +824,23 @@ public static partial class IlDynamicOperations
             : NormalizeReverse(rawEnd, source.Count, -1);
         // One exact array, in the source's form (FletList.Slice, shared with the virtual machine).
         return Contexts[contextId].CreateSlice(source, start, end, step);
+    }
+
+    /// <summary>
+    /// <see cref="SliceList"/> for <c>list[start:end]</c> with both bounds typed Int and no step: the same checks in
+    /// the same order, without boxing the bounds.
+    /// </summary>
+    public static FletValue SliceListRange(FletValue receiver, long start, long end, int contextId)
+    {
+        if (receiver.Kind != FletValueKind.List)
+            throw NotIndexable(receiver, "slicing");
+        FletList source = (FletList)receiver.RawReference!;
+        long from = NormalizeForward(start, source.Count, 0);
+        long to = NormalizeForward(end, source.Count, source.Count);
+        // A run of Ints is one typed copy, where the general slice copies through an untyped Array.
+        if (from < to && source.HoldsIntegers && source.Storage is long[] integers)
+            return Contexts[contextId].CreateIntegerList(integers.AsSpan((int)from, (int)(to - from)).ToArray());
+        return Contexts[contextId].CreateSlice(source, from, to, 1);
     }
 
     public static long GetIterationVersion(FletValue collection)
@@ -1158,38 +1237,27 @@ public static partial class IlDynamicOperations
             return result;
         }
 
-        // Contract (by reference) to the enum name or class an earlier check accepted for it. The virtual machine's
-        // rule answers an enum value from its enum name alone (Result aside, whose payload is checked), and an object
-        // from its class alone, but an enum or class name is a contract it does not resolve once: each check unwraps
-        // the name, hashes it, scans the records and compares type names. A token kept once a check has said yes
-        // skips all of that: the self-hosted compiler's lexer stores a SyntaxKind into a typed field per token.
-        // Contract strings come from the module's definitions, so they are few; the cap guards against built ones.
-        private const int MaximumAcceptedContracts = 4096;
-        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, object> _acceptedByContract =
+        // The checker of each contract string, by reference: contract strings come from the module's definitions
+        // and the emitted code, so a reference lookup finds the checker without hashing the name. The cap guards
+        // against built names, which go to the module's cache by content instead.
+        private const int MaximumCheckersByReference = 4096;
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, FletTypeChecker> _checkers =
             new(ReferenceEqualityComparer.Instance);
 
-        /// <summary>The virtual machine's own assignability rule, applied to this module's definitions.</summary>
-        public bool IsRuntimeValueAssignableTo(FletValue value, string expectedTypeName)
+        /// <summary>The checker of a contract, the same one for every check of the same string.</summary>
+        public FletTypeChecker GetTypeChecker(string expectedTypeName)
         {
-            object? token = value.Kind switch
-            {
-                FletValueKind.Enum when value.AsEnum().EnumName is var enumName && enumName != FletTypeFacts.Result =>
-                    enumName,
-                FletValueKind.Object => value.AsObject().ClassDefinition,
-                _ => null
-            };
-            if (token is null)
-                return FletVirtualMachine.IsRuntimeValueAssignableTo(module, value, expectedTypeName);
-            if (_acceptedByContract.TryGetValue(expectedTypeName, out object? accepted) &&
-                ReferenceEquals(accepted, token))
-            {
-                return true;
-            }
-            bool assignable = FletVirtualMachine.IsRuntimeValueAssignableTo(module, value, expectedTypeName);
-            if (assignable && _acceptedByContract.Count < MaximumAcceptedContracts)
-                _acceptedByContract[expectedTypeName] = token;
-            return assignable;
+            if (_checkers.TryGetValue(expectedTypeName, out FletTypeChecker? checker))
+                return checker;
+            checker = module.GetTypeChecker(expectedTypeName);
+            if (_checkers.Count < MaximumCheckersByReference)
+                _checkers[expectedTypeName] = checker;
+            return checker;
         }
+
+        /// <summary>The virtual machine's own assignability rule, applied to this module's definitions.</summary>
+        public bool IsRuntimeValueAssignableTo(FletValue value, string expectedTypeName) =>
+            GetTypeChecker(expectedTypeName).Accepts(value);
 
         public void EnsureFieldAssignable(FletValue value, FletField field)
         {

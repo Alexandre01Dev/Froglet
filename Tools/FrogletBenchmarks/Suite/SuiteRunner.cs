@@ -22,12 +22,17 @@ namespace FrogletBenchmarks.Suite;
 /// <param name="Compiler">The C compiler, or null to look for one.</param>
 /// <param name="Rustc">The rustc for the Rust columns, or null to look for one.</param>
 /// <param name="CppCompiler">The C++ compiler for the C++ column, or null to look for one.</param>
+/// <param name="Columns">
+/// The columns to run beside C# (<c>vm</c>, <c>il</c>, <c>c</c>, <c>hand</c>, <c>rust</c>, <c>cpp</c>), or null for all.
+/// </param>
 internal sealed record SuiteSettings(
     int Runs, int Warmups, int Repeats, double Scale, int? IterationsOverride, string? Compiler,
-    string? Rustc = null, string? CppCompiler = null)
+    string? Rustc = null, string? CppCompiler = null, IReadOnlySet<string>? Columns = null)
 {
     public int IterationsFor(SuiteKernel kernel) =>
         IterationsOverride ?? Math.Max(1, (int)Math.Round(kernel.SuiteIterations * Scale));
+
+    public bool Includes(string column) => Columns is null || Columns.Contains(column);
 }
 
 /// <summary>
@@ -103,17 +108,21 @@ internal sealed class SuiteRunner(SuiteSettings settings, TextWriter log)
         {
             contenders.Add(Contender.InProcess(
                 new BackendMeasurement("C#", BackendKind.CSharp), () => kernel.CSharp(iterations)));
-            contenders.Add(PrepareVm(kernel, module, host));
-            contenders.Add(PrepareIl(kernel, module, host, iterations));
-            contenders.Add(PrepareNativeC(kernel, module, host));
-            contenders.AddRange(kernel.HandWritten.Select(counterpart => PrepareHandWritten(kernel, counterpart)));
-            if (kernel.Rust is { } rust)
+            if (settings.Includes("vm"))
+                contenders.Add(PrepareVm(kernel, module, host));
+            if (settings.Includes("il"))
+                contenders.Add(PrepareIl(kernel, module, host, iterations));
+            if (settings.Includes("c"))
+                contenders.Add(PrepareNativeC(kernel, module, host));
+            if (settings.Includes("hand"))
+                contenders.AddRange(kernel.HandWritten.Select(counterpart => PrepareHandWritten(kernel, counterpart)));
+            if (kernel.Rust is { } rust && settings.Includes("rust"))
             {
                 contenders.Add(PrepareForeign(kernel, _rust.Value, rust, BackendKind.RustChecked, overflowChecks: true));
                 contenders.Add(PrepareForeign(kernel, _rust.Value, rust, BackendKind.RustUnchecked, overflowChecks: false));
             }
 
-            if (kernel.Cpp is { } cpp)
+            if (kernel.Cpp is { } cpp && settings.Includes("cpp"))
                 contenders.Add(PrepareForeign(kernel, _cpp.Value, cpp, BackendKind.CppStl, overflowChecks: true));
 
             for (int run = 0; run < settings.Runs; run++)

@@ -109,14 +109,14 @@ public sealed class JsCompilerTests
     public async Task StringsAndNames_CannotInjectOrCollideWithJavaScript()
     {
         const string source = """
-        fun await(eval) {
+        fun yield(eval) {
             var let = eval
             var __proto__ = "\"); process.exit(99); // </script> ` \${oops} \\"
             var hé = "𐐷"
             return let + __proto__ + hé
         }
         var arguments = "test: "
-        var createRuntime = await(arguments)
+        var createRuntime = yield(arguments)
         """ + "\nprint(createRuntime, \"A\u2028B\u2029C\")";
         await AssertMatchesVm(source,
             "test: \"); process.exit(99); // </script> ` ${oops} \\𐐷 A\u2028B\u2029C\n");

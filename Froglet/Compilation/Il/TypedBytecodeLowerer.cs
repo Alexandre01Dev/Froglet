@@ -317,7 +317,8 @@ internal sealed partial class TypedBytecodeLowerer(
     {
         successors = [];
         failureReason = null;
-        if (Refined && !IsNominalAware(instruction))
+        if (Refined && !IsNominalAware(instruction) && !IsNullableScalarAware(_module, instruction, state.Stack) &&
+            !IsEnumAware(instruction, state.Stack))
             WidenNominalOperands(state, GetOperandCount(instruction));
         else if (Refined && !IsElementReferenceAware(instruction))
             WidenElementReferences(state, GetOperandCount(instruction));
@@ -488,6 +489,19 @@ internal sealed partial class TypedBytecodeLowerer(
                 {
                     state.Stack.Add(IlValueType.FromDynamicReference(IlValueType.Dynamic));
                     break;
+                }
+                // No reference path knows a .NET Nullable: a referenced nullable scalar local is kept uniform, by
+                // the retry a conflicting local starts.
+                if (Refined && IlNullableScalarType.Is(referencedLocal, out _))
+                {
+                    _conflictingLocal = instruction.Operand;
+                    failureReason = Fallback(
+                        FletIlFallbackCode.LocalTypeConflict,
+                        $"Local slot {instruction.Operand} holds a nullable scalar and is referenced inside " +
+                        $"'{function.Name}'.",
+                        function,
+                        instruction);
+                    return false;
                 }
                 state.Stack.Add(referencedLocal.IsReference
                     ? referencedLocal
@@ -863,12 +877,17 @@ internal sealed partial class TypedBytecodeLowerer(
                         function, instruction);
                     return false;
                 }
+                if (Refined && payloadCount == 1 && IsAnyPayload(enumDefinition.Variants[instruction.Operand2]))
+                    types!.GetSpecializedVariant(instruction.Operand, instruction.Operand2, state.Stack[^1]);
                 for (int index = 0; index < payloadCount; index++)
                 {
                     if (!TryPop(function, instruction, state, out _, out failureReason))
                         return false;
                 }
-                state.Stack.Add(IlValueType.FromDynamic(enumDefinition.Name));
+                // Built here, so a value of the enum: refined, it stays the enum object it is built as.
+                state.Stack.Add(Refined && types!.GetEnumType(instruction.Operand, enumDefinition.Name) is { } built
+                    ? IlValueType.FromNominal(built)
+                    : IlValueType.FromDynamic(enumDefinition.Name));
                 break;
             case OpCode.IsEnumVariant:
                 if ((uint)instruction.Operand >= (uint)_module.Enums.Count ||
@@ -880,16 +899,21 @@ internal sealed partial class TypedBytecodeLowerer(
                 }
                 // Matching only compares the enum and variant names, exactly as the VM does, so a payload
                 // changes nothing here.
-                if (!TryPopDynamic(function, instruction, state, out _, out failureReason))
+                if (!TryPopEnumSubject(function, instruction, state, out failureReason))
                     return false;
                 state.Stack.Add(IlValueType.Boolean);
                 break;
             case OpCode.GetEnumPayload:
-                if (!TryPopDynamic(function, instruction, state, out _, out failureReason))
+                bool enumSubject = state.Stack.Count > 0 && IsEnumValue(state.Stack[^1]);
+                if (!TryPopEnumSubject(function, instruction, state, out failureReason))
                     return false;
                 // The opcode carries only the payload index, as in the VM, so the extracted value stays
-                // dynamic rather than claiming the declared payload type of a variant it does not name.
-                state.Stack.Add(IlValueType.FromDynamic(FletTypeFacts.Any));
+                // dynamic rather than claiming the declared payload type of a variant it does not name — unless
+                // the check that follows says what it must be (TryGetCheckedPayloadType).
+                state.Stack.Add(Refined && enumSubject &&
+                                TryGetCheckedPayloadType(function, instructionIndex, endPoint, out IlValueType checkedPayload)
+                    ? checkedPayload
+                    : IlValueType.FromDynamic(FletTypeFacts.Any));
                 break;
             case OpCode.MakeRecord:
             case OpCode.CopyRecord:
@@ -2315,8 +2339,8 @@ internal sealed partial class TypedBytecodeLowerer(
     /// What indexing a receiver gives: a typed list's element, or a dynamic value. With <c>typedMaps</c> — the
     /// C backend asks for it — a typed map's value too, which is as safe to trust as the list's element: both
     /// are the declared type of a collection only typed code writes, and the VM's own indexing hands back
-    /// exactly what was stored. The IL tier does not ask: it stores into a map through a dynamic reference,
-    /// so a typed read there is one more conversion and measured slower (map-int 28x to 48x C#).
+    /// exactly what was stored. The IL tier gets a map's value through <see cref="TryGetCollectionIndexedType"/>,
+    /// only for the types whose values have one kind.
     /// </summary>
     private IlValueType GetIndexedType(IlValueType receiverType)
     {
@@ -2541,6 +2565,14 @@ internal sealed partial class TypedBytecodeLowerer(
     {
         if (source == target)
             return true;
+        // A scalar or null is a value of its nullable scalar. Where a contract is checked, a nullable scalar
+        // meets a scalar's as the dynamic value it stands for, null refused.
+        if (IlNullableScalarType.Is(target, out IlNullableScalarType? nullableTarget) &&
+            (source.IsNull ||
+             ((source.IsNumeric || source.IsBoolean) && CanConvert(source, nullableTarget.Underlying, isChecked))))
+            return true;
+        if (isChecked && IlNullableScalarType.Is(source, out _) && (target.IsNumeric || target.IsBoolean))
+            return CanConvert(IlValueType.Dynamic, target, isChecked);
         if (source.IsNominalReference || target.IsNominalReference)
         {
             // A struct's address and its value convert into each other: a load, or a spill to a temporary
@@ -2553,9 +2585,11 @@ internal sealed partial class TypedBytecodeLowerer(
         {
             if (source.IsNominal && target.IsNominal)
                 return ReferenceEquals(source.Nominal, target.Nominal) || IsClassUpcast(source, target) ||
+                    IsEnumWidening(source, target) ||
                     // Down to a derived class only where the virtual machine checks the contract (an argument, a
-                    // return), as a smart cast or an `is` binding leaves it: the emitter checks it there too.
-                    (isChecked && IsClassUpcast(target, source));
+                    // return), as a smart cast or an `is` binding leaves it: the emitter checks it there too. An
+                    // enum value meets another contract of its enum the same way.
+                    (isChecked && (IsClassUpcast(target, source) || IsSameEnum(source, target)));
             if (source.IsNominal)
                 return target.IsDynamic;
             return isChecked && source.IsDynamic;

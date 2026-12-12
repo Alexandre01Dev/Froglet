@@ -79,6 +79,22 @@ public sealed class FrogBuildBytecodeCliTests : IDisposable
         Assert.Contains("Compilation failed", broken.Output + broken.Error);
     }
 
+    [Fact(Timeout = Timeout)]
+    public async Task AWebBuildTakesItsMossClassNamingOnTheCommandLine()
+    {
+        // lily dev sets FROGLET_MOSS_CLASSES; the option says the same on the command line (frog help build).
+        _folder.Write("web/app.fletx", """
+            include std.dom;
+            export fun App(): Node { return <p class="hello">Hello</p>; }
+            """);
+        FrogRun stable = await Frog("web", "build", "--target", "web", "app.fletx", "--moss-classes", "stable", "-o", "out");
+        ExpectExit(0, stable);
+        Assert.True(File.Exists(_folder.Full("web/out/app.js")));
+        FrogRun unknown = await Frog("web", "build", "--target", "web", "app.fletx", "--moss-classes", "pretty", "-o", "out");
+        Assert.NotEqual(0, unknown.ExitCode);
+        Assert.Contains("atomic (the default) or stable", unknown.Output + unknown.Error);
+    }
+
     private static void ExpectExit(int expected, FrogRun run) =>
         Assert.True(run.ExitCode == expected,
             $"frog {run.Arguments} exited with {run.ExitCode}, expected {expected}.\n" +

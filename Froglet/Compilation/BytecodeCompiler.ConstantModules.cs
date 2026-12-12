@@ -124,6 +124,10 @@ internal sealed partial class BytecodeCompiler
         }
     }
 
+    /// <summary>Whether a member access names a constant module member, or a member such a module lacks.</summary>
+    private bool IsConstantModuleMember(MemberAccessExpressionSyntax memberAccess) =>
+        ResolveConstantPath(memberAccess).Kind != ConstantPathKind.NotConstant;
+
     /// <summary>Rejects calling or assigning a constant module member; true when the target was one.</summary>
     private bool ReportConstantMemberMisuse(MemberAccessExpressionSyntax target, string action)
     {

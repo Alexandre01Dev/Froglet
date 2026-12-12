@@ -39,6 +39,15 @@ internal sealed partial class DynamicMethodEmitter(
     /// <summary>The module's host field, which direct native member calls hand to the member.</summary>
     private FieldBuilder? _hostFieldForMembers;
 
+    /// <summary>The execution context the module being emitted registered.</summary>
+    private int _contextId;
+
+    /// <summary>String constants loaded from a static field of the module rather than by ldstr (StringConstantField).</summary>
+    private readonly Dictionary<string, FieldBuilder> _stringConstantFields = new(StringComparer.Ordinal);
+
+    /// <summary>The instructions of the function being emitted that lie in a basic block ending in a throw.</summary>
+    private HashSet<int> _throwBlockInstructions = [];
+
     public FletIlCompiledFunction Emit(
         IReadOnlyDictionary<int, TypedFunction> functions,
         int rootFunctionId)
@@ -61,7 +70,7 @@ internal sealed partial class DynamicMethodEmitter(
             throw new ArgumentException("The generated module has no initializer function.", nameof(functions));
 
         IlDynamicOperations.IlContextLease contextLease = IlDynamicOperations.Register(module, host);
-        int contextId = contextLease.ContextId;
+        int contextId = _contextId = contextLease.ContextId;
         int assemblyId;
         ModuleBuilder dynamicModule;
         if (types is not null)
@@ -154,8 +163,10 @@ internal sealed partial class DynamicMethodEmitter(
         }
 
         foreach ((int functionId, TypedFunction function) in functions.OrderBy(pair => pair.Key))
+        {
+            ILGenerator body = methods[functionId].GetILGenerator();
             EmitFunction(
-                methods[functionId].GetILGenerator(),
+                body,
                 function,
                 functions,
                 methods,
@@ -164,6 +175,11 @@ internal sealed partial class DynamicMethodEmitter(
                 budgetField,
                 globalFields,
                 _sourceOffsets[methods[functionId].Name] = []);
+            // The slow paths of contracts and helpers make a small function's IL look large to the JIT, which then
+            // keeps a call where C# would inline the same body.
+            if (body.ILOffset <= MaximumInlinedFunctionIlBytes)
+                methods[functionId].SetImplementationFlags(MethodImplAttributes.AggressiveInlining);
+        }
 
         HashSet<int> entryFunctionIds = [initializerFunctionId];
         entryFunctionIds.UnionWith(eventFunctionIds.Values.SelectMany(functionIds => functionIds));
@@ -201,8 +217,23 @@ internal sealed partial class DynamicMethodEmitter(
             generatedType.GetField(definitionField.Name, BindingFlags.NonPublic | BindingFlags.Static)!
                 .SetValue(null, enumLayout.Definition);
         }
+        foreach ((string typeName, FieldBuilder checkerField) in _typeCheckerFields)
+        {
+            generatedType.GetField(checkerField.Name, BindingFlags.NonPublic | BindingFlags.Static)!
+                .SetValue(null, module.GetTypeChecker(typeName));
+        }
+        foreach ((string text, FieldBuilder stringField) in _stringConstantFields)
+        {
+            generatedType.GetField(stringField.Name, BindingFlags.NonPublic | BindingFlags.Static)!
+                .SetValue(null, text);
+        }
         generatedType.GetField("ContextLease", BindingFlags.NonPublic | BindingFlags.Static)!
             .SetValue(null, contextLease);
+        if (_functionsField is not null)
+        {
+            generatedType.GetField(_functionsField.Name, BindingFlags.NonPublic | BindingFlags.Static)!
+                .SetValue(null, module.Functions.ToArray());
+        }
         foreach (FieldBuilder? globalField in globalFields)
         {
             if (globalField is null || globalField.FieldType != typeof(FletReferenceCell))
@@ -277,6 +308,7 @@ internal sealed partial class DynamicMethodEmitter(
 
     /// <summary>The most IL one generated function may hold: a frame of 45 KB or so, inside the guard's 128 KB.</summary>
     internal const int MaximumFunctionIlBytes = 32 * 1024;
+    private const int MaximumInlinedFunctionIlBytes = 400;
 
     private void EmitFunction(
         ILGenerator il,
@@ -310,6 +342,7 @@ internal sealed partial class DynamicMethodEmitter(
             EmitBudgetConsumption(il, budgetField!, 1);
 
         ExceptionRegion[] exceptionRegions = FindExceptionRegions(function);
+        _throwBlockInstructions = FindThrowBlockInstructions(function);
         // Each region's caught exception, set aside by its handler (the function's own locals: never shared).
         _caughtExceptions = exceptionRegions.ToDictionary(region => region, _ => il.DeclareLocal(typeof(Exception)));
         LocalBuilder? protectedReturn = exceptionRegions.Length > 0 && !function.ReturnType.IsVoid
@@ -461,6 +494,11 @@ internal sealed partial class DynamicMethodEmitter(
         state = BoxNominalOperands(il, instruction, state);
         switch (instruction.OpCode)
         {
+            case FletOpCode.LoadConstant
+                when module.Constants[instruction.Operand].Kind == FletValueKind.String &&
+                     _throwBlockInstructions.Contains(instructionIndex):
+                il.Emit(OpCodes.Ldsfld, StringConstantField(module.Constants[instruction.Operand].AsString()));
+                break;
             case FletOpCode.LoadConstant:
                 EmitConstant(il, module.Constants[instruction.Operand]);
                 break;
@@ -512,8 +550,21 @@ internal sealed partial class DynamicMethodEmitter(
                 il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.MakeCellReference)));
                 break;
             case FletOpCode.FreshLocalCell:
-                il.Emit(OpCodes.Ldloc, locals[instruction.Operand]!);
-                EmitFreshCell(il);
+                if (IsOverwrittenAtOnce(function, instructionIndex))
+                {
+                    // The store right after replaces the value the fresh cell would copy, and cannot fail: the cell
+                    // starts empty, which saves reading the old cell and a write barrier on every loop pass.
+                    LocalBuilder empty = il.DeclareLocal(typeof(FletValue));
+                    il.Emit(OpCodes.Ldloca, empty);
+                    il.Emit(OpCodes.Initobj, typeof(FletValue));
+                    il.Emit(OpCodes.Ldloc, empty);
+                    il.Emit(OpCodes.Newobj, CellConstructor);
+                }
+                else
+                {
+                    il.Emit(OpCodes.Ldloc, locals[instruction.Operand]!);
+                    EmitFreshCell(il);
+                }
                 il.Emit(OpCodes.Stloc, locals[instruction.Operand]!);
                 break;
             case FletOpCode.FreshGlobalCell:
@@ -648,7 +699,7 @@ internal sealed partial class DynamicMethodEmitter(
                 il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.IsType)));
                 break;
             case FletOpCode.CopyValue:
-                if (state.Stack[^1].Nominal is IlRecordLayout)
+                if (state.Stack[^1].Nominal is IlRecordLayout or IlNullableScalarType)
                     break;
                 if (state.Stack[^1].Nominal is IlStructLayout copiedStruct)
                 {
@@ -662,6 +713,14 @@ internal sealed partial class DynamicMethodEmitter(
                 EmitSwapTwo(il, typeof(FletValue), typeof(int));
                 il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CopyValue)));
                 EmitConversion(il, IlValueType.Dynamic, state.Stack[^1]);
+                break;
+            // Error("CODE", "message") of typed Strings: one call rather than an array built in place, which keeps the
+            // throw block of the function small.
+            case FletOpCode.CreateError when instruction.Operand == 2 && state.Stack[^2].IsString && state.Stack[^1].IsString:
+                il.Emit(OpCodes.Call, StandardOperation(nameof(IlStandardOperations.CreateStringError)));
+                break;
+            case FletOpCode.CreateError when instruction.Operand == 1 && state.Stack[^1].IsString:
+                il.Emit(OpCodes.Call, StandardOperation(nameof(IlStandardOperations.CreateMessageError)));
                 break;
             case FletOpCode.CreateError:
                 EmitDynamicArray(il, state, instruction.Operand);
@@ -765,11 +824,11 @@ internal sealed partial class DynamicMethodEmitter(
                 EmitConversion(il, IlValueType.Dynamic, GetNextStackType(function, instructionIndex));
                 break;
             case FletOpCode.MakeClosure:
-                EmitMakeClosure(il, instruction, function, locals, globalFields, contextField);
+                EmitMakeClosure(il, instruction, function, locals, globalFields);
                 break;
             case FletOpCode.CallValue:
-                EmitFunctionValueCall(il, instruction, state, contextField);
-                EmitConversion(il, IlValueType.Dynamic, GetNextStackType(function, instructionIndex));
+                EmitFunctionValueCall(
+                    il, instruction, state, GetNextStackType(function, instructionIndex), functions, methods, contextField);
                 break;
             case FletOpCode.CallObjectMethod:
                 if (TryEmitTypedMethodCall(il, instruction, state, GetNextStackType(function, instructionIndex),
@@ -808,23 +867,31 @@ internal sealed partial class DynamicMethodEmitter(
                 il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CreateObject)));
                 break;
             case FletOpCode.MakeEnum:
-                if (TryEmitTypedMakeEnum(il, instruction, state, contextField))
+                if (TryEmitTypedMakeEnum(il, instruction, state, contextField,
+                        TypedBytecodeLowerer.IsEnumValue(GetNextStackType(function, instructionIndex))))
                     break;
                 EmitMakeEnum(il, instruction, state, contextField, module);
+                EmitConversion(il, IlValueType.Dynamic, GetNextStackType(function, instructionIndex));
                 break;
-            case FletOpCode.GetEnumPayload when TryEmitTypedEnumPayload(il, instruction):
+            case FletOpCode.GetEnumPayload when !GetNextStackType(function, instructionIndex).IsDynamic:
+                EmitCheckedEnumPayload(il, instruction, state, GetNextStackType(function, instructionIndex),
+                    module.Instructions[instructionIndex + 1], contextField);
+                break;
+            case FletOpCode.GetEnumPayload when TryEmitTypedEnumPayload(il, instruction, state):
                 EmitConversion(il, IlValueType.Dynamic, GetNextStackType(function, instructionIndex));
                 break;
             case FletOpCode.GetEnumPayload:
                 // The subject is already on the stack, so the index goes on top of it and the argument
                 // order matches the helper: no stack swap, and nothing to get backwards.
+                EmitConversion(il, state.Stack[^1], state.Stack[^1].Widen());
                 il.Emit(OpCodes.Ldc_I4, instruction.Operand);
                 il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.GetEnumPayload)));
                 EmitConversion(il, IlValueType.Dynamic, GetNextStackType(function, instructionIndex));
                 break;
-            case FletOpCode.IsEnumVariant when TryEmitTypedEnumTest(il, instruction, contextField):
+            case FletOpCode.IsEnumVariant when TryEmitTypedEnumTest(il, instruction, state, contextField):
                 break;
             case FletOpCode.IsEnumVariant:
+                EmitConversion(il, state.Stack[^1], state.Stack[^1].Widen());
                 il.Emit(OpCodes.Ldsfld, contextField);
                 il.Emit(OpCodes.Ldc_I4, instruction.Operand);
                 il.Emit(OpCodes.Ldc_I4, instruction.Operand2);
@@ -910,6 +977,8 @@ internal sealed partial class DynamicMethodEmitter(
                 il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CreateCollection)));
                 break;
             case FletOpCode.GetIndex:
+                if (TryEmitCollectionGetIndex(il, state, GetNextStackType(function, instructionIndex)))
+                    break;
                 if (IsInt64(state.Stack[^1]) && IsInt64(GetNextStackType(function, instructionIndex)))
                 {
                     il.Emit(OpCodes.Call, IlCollectionOperations.Method(nameof(IlCollectionOperations.GetInt64)));
@@ -989,10 +1058,20 @@ internal sealed partial class DynamicMethodEmitter(
                 }
                 break;
             case FletOpCode.GetNativeProperty:
+                if (TryEmitCollectionProperty(il, instruction, state, GetNextStackType(function, instructionIndex), contextField))
+                    break;
+                if (TryEmitTypedStringProperty(il, instruction, state.Stack[^1],
+                        GetNextStackType(function, instructionIndex), contextField))
+                {
+                    break;
+                }
                 // A typed String, Bool or number receiver is boxed into the Froglet value the member takes.
                 EmitConversion(il, state.Stack[^1], IlValueType.Dynamic);
-                if (TryEmitIntrinsicProperty(il, instruction, GetNextStackType(function, instructionIndex), contextField))
+                if (TryEmitIntrinsicProperty(il, instruction, GetNextStackType(function, instructionIndex), contextField) ||
+                    TryEmitErrorProperty(il, instruction, GetNextStackType(function, instructionIndex), contextField))
+                {
                     break;
+                }
                 EmitNativeProperty(il, instruction, contextField);
                 EmitConversion(il, IlValueType.Dynamic, GetNextStackType(function, instructionIndex));
                 break;
@@ -1072,6 +1151,57 @@ internal sealed partial class DynamicMethodEmitter(
             regions.Add(new ExceptionRegion(index, catchStart, end, catchStart - 1));
         }
         return regions.ToArray();
+    }
+
+    /// <summary>
+    /// The instructions that share a straight-line run with a later throw: no jump leaves the run and none lands
+    /// inside it. The JIT compiles an ldstr in a block that ends in a throw to a helper that resolves the literal on
+    /// every pass (CORINFO_HELP_STRCNS, most of the time of a script that throws often), so the string constants of
+    /// these instructions are read from static fields instead (StringConstantField).
+    /// </summary>
+    private HashSet<int> FindThrowBlockInstructions(TypedFunction function)
+    {
+        int start = function.Function.EntryPoint;
+        int end = function.EndPoint;
+        HashSet<int> targets = [];
+        for (int index = start; index < end; index++)
+        {
+            Instruction instruction = module.Instructions[index];
+            if (instruction.OpCode is FletOpCode.Jump or FletOpCode.JumpIfFalse or FletOpCode.EnterTry)
+                targets.Add(instruction.Operand);
+        }
+        HashSet<int> found = [];
+        for (int index = start; index < end; index++)
+        {
+            if (module.Instructions[index].OpCode != FletOpCode.Throw)
+                continue;
+            for (int previous = index; previous >= start; previous--)
+            {
+                found.Add(previous);
+                if (targets.Contains(previous) || previous == start ||
+                    module.Instructions[previous - 1].OpCode is FletOpCode.Jump or FletOpCode.JumpIfFalse or
+                        FletOpCode.Return or FletOpCode.Halt or FletOpCode.Throw or FletOpCode.EnterTry or
+                        FletOpCode.LeaveTry or FletOpCode.LeaveCatch)
+                {
+                    break;
+                }
+            }
+        }
+        return found;
+    }
+
+    /// <summary>A static field of the module holding a string constant, set once the module type exists.</summary>
+    private FieldBuilder StringConstantField(string text)
+    {
+        if (!_stringConstantFields.TryGetValue(text, out FieldBuilder? field))
+        {
+            field = _moduleTypeBuilder!.DefineField(
+                $"String_{_stringConstantFields.Count}",
+                typeof(string),
+                FieldAttributes.Private | FieldAttributes.Static);
+            _stringConstantFields.Add(text, field);
+        }
+        return field;
     }
 
     private static bool IsProtected(int instructionIndex, IReadOnlyList<ExceptionRegion> regions) =>
@@ -1276,6 +1406,8 @@ internal sealed partial class DynamicMethodEmitter(
     /// </summary>
     private static void EmitSetIndex(ILGenerator il, FlowState state, IlValueType resultType)
     {
+        if (TryEmitCollectionSetIndex(il, state, resultType))
+            return;
         if (IsInt64(state.Stack[^1]) && IsInt64(state.Stack[^2]) && IsInt64(resultType))
         {
             il.Emit(OpCodes.Call, IlCollectionOperations.Method(nameof(IlCollectionOperations.SetInt64)));
@@ -1303,6 +1435,13 @@ internal sealed partial class DynamicMethodEmitter(
 
     private static void EmitSlice(ILGenerator il, FlowState state, FieldBuilder contextField)
     {
+        if (IsInt64(state.Stack[^3]) && IsInt64(state.Stack[^2]) && state.Stack[^1].IsNull)
+        {
+            il.Emit(OpCodes.Pop);
+            il.Emit(OpCodes.Ldsfld, contextField);
+            il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.SliceListRange)));
+            return;
+        }
         LocalBuilder[] parts = new LocalBuilder[3];
         for (int index = 2; index >= 0; index--)
         {
@@ -1601,25 +1740,186 @@ internal sealed partial class DynamicMethodEmitter(
     }
 
     /// <summary>
-    /// Calls a function value. The target and the arguments are dynamic, so the whole call goes through the
-    /// runtime helper, which refuses a value that does not belong to this module.
+    /// Calls a function value and converts its result to <paramref name="resultType"/>. A value this module built
+    /// from a function whose parameters take the arguments as they are is called directly, by its id: the method
+    /// <see cref="IlDynamicOperations.IlExecutionContext.CallFunctionValue"/> would reach, with the arguments and the
+    /// result converted as it converts them. Anything else goes through that helper, which refuses a value that
+    /// does not belong to this module.
     /// </summary>
-    private static void EmitFunctionValueCall(
+    private void EmitFunctionValueCall(
         ILGenerator il,
         Instruction instruction,
         FlowState state,
+        IlValueType resultType,
+        IReadOnlyDictionary<int, TypedFunction> functions,
+        IReadOnlyDictionary<int, MethodBuilder> methods,
         FieldBuilder contextField)
     {
-        EmitDynamicArray(il, state, instruction.Operand2);
-        LocalBuilder arguments = il.DeclareLocal(typeof(FletValue[]));
-        LocalBuilder target = il.DeclareLocal(typeof(FletValue));
-        il.Emit(OpCodes.Stloc, arguments);
-        il.Emit(OpCodes.Stloc, target);
+        int count = instruction.Operand2;
+        int start = state.Stack.Count - count;
+        IlValueType[] argumentTypes = state.Stack.Skip(start).Take(count).ToArray();
+        List<int> candidates = ClosureTargets(functions, methods)
+            .Where(functionId => TakesArgumentsDirectly(functions[functionId], argumentTypes))
+            .Take(MaximumDirectValueCalls)
+            .ToList();
+        if (candidates.Count == 0)
+        {
+            EmitDynamicArray(il, state, count);
+            LocalBuilder arguments = il.DeclareLocal(typeof(FletValue[]));
+            LocalBuilder target = il.DeclareLocal(typeof(FletValue));
+            il.Emit(OpCodes.Stloc, arguments);
+            il.Emit(OpCodes.Stloc, target);
+            EmitGeneralValueCall(il, target, arguments, contextField);
+            EmitConversion(il, IlValueType.Dynamic, resultType);
+            return;
+        }
+
+        LocalBuilder[] typedArguments = new LocalBuilder[count];
+        for (int index = count - 1; index >= 0; index--)
+        {
+            typedArguments[index] = il.DeclareLocal(ToSystemType(argumentTypes[index]));
+            il.Emit(OpCodes.Stloc, typedArguments[index]);
+        }
+        LocalBuilder callee = il.DeclareLocal(typeof(FletValue));
+        il.Emit(OpCodes.Stloc, callee);
+        LocalBuilder functionId = il.DeclareLocal(typeof(int));
+        il.Emit(OpCodes.Ldloc, callee);
+        il.Emit(OpCodes.Ldsfld, FunctionsField());
+        il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.OwnFunctionId)));
+        il.Emit(OpCodes.Stloc, functionId);
+        Label general = il.DefineLabel();
+        Label done = il.DefineLabel();
+        Label[] cases = candidates.Select(_ => il.DefineLabel()).ToArray();
+        for (int index = 0; index < candidates.Count; index++)
+        {
+            il.Emit(OpCodes.Ldloc, functionId);
+            il.Emit(OpCodes.Ldc_I4, candidates[index]);
+            il.Emit(OpCodes.Beq, cases[index]);
+        }
+        il.Emit(OpCodes.Br, general);
+        for (int index = 0; index < candidates.Count; index++)
+        {
+            il.MarkLabel(cases[index]);
+            TypedFunction candidate = functions[candidates[index]];
+            for (int argument = 0; argument < count; argument++)
+            {
+                il.Emit(OpCodes.Ldloc, typedArguments[argument]);
+                if (candidate.ParameterTypes[argument].IsDynamic)
+                    EmitConversion(il, argumentTypes[argument], IlValueType.Dynamic);
+            }
+            if (candidate.Function.Captures.Count != 0)
+            {
+                il.Emit(OpCodes.Ldloc, callee);
+                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.ClosureCells)));
+            }
+            il.Emit(OpCodes.Call, methods[candidates[index]]);
+            // The result as CallFunctionValue hands it back (a FletValue), then as the call site wants it; a result
+            // of the very type wanted is the same value either way.
+            if (candidate.ReturnType.IsVoid)
+                il.Emit(OpCodes.Call, typeof(FletValue).GetProperty(nameof(FletValue.Null))!.GetMethod!);
+            else if (candidate.ReturnType != resultType)
+                EmitConversion(il, candidate.ReturnType, IlValueType.Dynamic);
+            if (candidate.ReturnType != resultType)
+                EmitConversion(il, IlValueType.Dynamic, resultType);
+            il.Emit(OpCodes.Br, done);
+        }
+
+        il.MarkLabel(general);
+        il.Emit(OpCodes.Ldc_I4, count);
+        il.Emit(OpCodes.Newarr, typeof(FletValue));
+        for (int index = 0; index < count; index++)
+        {
+            il.Emit(OpCodes.Dup);
+            il.Emit(OpCodes.Ldc_I4, index);
+            il.Emit(OpCodes.Ldloc, typedArguments[index]);
+            EmitConversion(il, argumentTypes[index], IlValueType.Dynamic);
+            il.Emit(OpCodes.Stelem, typeof(FletValue));
+        }
+        LocalBuilder argumentArray = il.DeclareLocal(typeof(FletValue[]));
+        il.Emit(OpCodes.Stloc, argumentArray);
+        EmitGeneralValueCall(il, callee, argumentArray, contextField);
+        EmitConversion(il, IlValueType.Dynamic, resultType);
+        il.MarkLabel(done);
+    }
+
+    private static void EmitGeneralValueCall(
+        ILGenerator il,
+        LocalBuilder target,
+        LocalBuilder arguments,
+        FieldBuilder contextField)
+    {
         il.Emit(OpCodes.Ldsfld, contextField);
         il.Emit(OpCodes.Ldloc, target);
         il.Emit(OpCodes.Ldloc, arguments);
         il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CallFunctionValue)));
     }
+
+    /// <summary>The most functions one call site of a function value tests for before the general path.</summary>
+    private const int MaximumDirectValueCalls = 8;
+
+    private List<int>? _closureTargets;
+
+    /// <summary>
+    /// The functions this module builds function values of (MakeClosure) that a call site may call by id: emitted
+    /// here, with a uniform signature (no generated type, no reference parameter) and a parameter per argument, as
+    /// <see cref="IlDynamicOperations.IlExecutionContext.CallFunctionValue"/> requires to call one without reflection.
+    /// </summary>
+    private List<int> ClosureTargets(
+        IReadOnlyDictionary<int, TypedFunction> functions,
+        IReadOnlyDictionary<int, MethodBuilder> methods) =>
+        _closureTargets ??= module.Instructions
+            .Where(instruction => instruction.OpCode == FletOpCode.MakeClosure)
+            .Select(instruction => instruction.Operand)
+            .Distinct()
+            .Where(functionId => functions.TryGetValue(functionId, out TypedFunction? target) &&
+                methods.ContainsKey(functionId) &&
+                !HasNominalSignature(target) &&
+                target.ParameterTypes.Length == target.Function.ParameterCount &&
+                target.ParameterTypes.All(type => !type.IsReference) &&
+                IsDirectValueType(target.ReturnType, allowVoid: true))
+            .Order()
+            .ToList();
+
+    /// <summary>
+    /// Whether each argument reaches <paramref name="target"/>'s parameter as CallFunctionValue would hand it over
+    /// without a conversion that could fail: as a FletValue to a dynamic parameter, or as the very type of a
+    /// parameter whose round trip through a FletValue gives the argument back.
+    /// </summary>
+    private static bool TakesArgumentsDirectly(TypedFunction target, IlValueType[] argumentTypes)
+    {
+        if (target.ParameterTypes.Length != argumentTypes.Length)
+            return false;
+        for (int index = 0; index < argumentTypes.Length; index++)
+        {
+            IlValueType parameter = target.ParameterTypes[index];
+            IlValueType argument = argumentTypes[index];
+            if (argument.IsReference || !IsDirectValueType(parameter, allowVoid: false))
+                return false;
+            if (parameter.IsDynamic)
+                continue;
+            bool same = argument.IsNumeric
+                ? parameter.IsNumeric && parameter.NumericType == argument.NumericType
+                : argument.ClrType == parameter.ClrType && (argument.IsBoolean || argument.IsString);
+            if (!same)
+                return false;
+        }
+        return true;
+    }
+
+    /// <summary>A parameter or result type a direct call passes as CallFunctionValue converts it, failures included.</summary>
+    private static bool IsDirectValueType(IlValueType type, bool allowVoid) =>
+        (allowVoid && type.IsVoid) ||
+        type.IsBoolean ||
+        type.IsString ||
+        (type.IsDynamic && type.Nominal is null) ||
+        (type.IsNumeric && type.ClrType != typeof(ulong));
+
+    private FieldBuilder? _functionsField;
+
+    /// <summary>The module's functions by id, the table OwnFunctionId compares a function value with.</summary>
+    private FieldBuilder FunctionsField() =>
+        _functionsField ??= _moduleTypeBuilder!.DefineField(
+            "Functions", typeof(FletFunction[]), FieldAttributes.Private | FieldAttributes.Static);
 
     private void EmitObjectMethodCall(
         ILGenerator il,
@@ -1851,6 +2151,8 @@ internal sealed partial class DynamicMethodEmitter(
         {
             return;
         }
+        if (TryEmitTypedStringify(il, instruction, state, descriptor))
+            return;
         if (descriptor.Parameters.Any(parameter => parameter.IsReference))
         {
             EmitNativeCallWithReferences(il, instruction, state, hostField, contextField, descriptor);
@@ -2139,6 +2441,24 @@ internal sealed partial class DynamicMethodEmitter(
             });
             return;
         }
+        if (types is not null && (IlNullableScalarType.TryResolve(expectedName, out IlValueType nullableType) ||
+                                  IlNullableScalarType.Is(state.Stack[^1], out _)))
+        {
+            void EmitGeneralCheck(ILGenerator generator)
+            {
+                generator.Emit(OpCodes.Ldstr, expectedName);
+                generator.Emit(OpCodes.Ldsfld, contextField);
+                generator.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CheckType)));
+                generator.Emit(OpCodes.Pop);
+            }
+            // Either into a nullable scalar, or (the lowerer kept the operand unboxed) out of one into its scalar.
+            if (IlNullableScalarType.Is(state.Stack[^1], out IlNullableScalarType? narrowed) &&
+                !IlNullableScalarType.Is(nullableType, out _))
+                EmitNullableScalarToUnderlying(il, narrowed, expectedName, contextField);
+            else
+                EmitCheckedToNominal(il, state.Stack[^1], nullableType, EmitGeneralCheck);
+            return;
+        }
         if (!TypedBytecodeLowerer.TryMapType(expectedName, out IlValueType expectedType))
             throw new InvalidOperationException($"Typed IL accepted unsupported type check '{expectedName}'.");
         if (expectedType.IsVoid)
@@ -2152,14 +2472,43 @@ internal sealed partial class DynamicMethodEmitter(
             Label accepted = il.DefineLabel();
             if (TryEmitInlineContract(il, expectedName))
                 il.Emit(OpCodes.Brtrue, accepted);
-            il.Emit(OpCodes.Ldstr, expectedName);
-            il.Emit(OpCodes.Ldsfld, contextField);
-            il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CheckType)));
+            if (_moduleTypeBuilder is null)
+            {
+                il.Emit(OpCodes.Ldstr, expectedName);
+                il.Emit(OpCodes.Ldsfld, contextField);
+                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CheckType)));
+            }
+            else
+            {
+                // As many IL bytes as the name would take: a frame near the bound must not grow past it.
+                il.Emit(OpCodes.Ldsfld, TypeCheckerField(expectedName));
+                il.Emit(OpCodes.Ldsfld, contextField);
+                il.Emit(OpCodes.Call, CheckTypeWithMethod);
+            }
             il.MarkLabel(accepted);
             EmitConversion(il, IlValueType.Dynamic, expectedType);
             return;
         }
         EmitConversion(il, state.Stack[^1], expectedType);
+    }
+
+    private readonly Dictionary<string, FieldBuilder> _typeCheckerFields = new(StringComparer.Ordinal);
+
+    private static readonly MethodInfo CheckTypeWithMethod = typeof(IlDynamicOperations).GetMethod(
+        nameof(IlDynamicOperations.CheckTypeWith), BindingFlags.NonPublic | BindingFlags.Static)!;
+
+    /// <summary>A static field of the module holding the checker of a contract, set once the module is built.</summary>
+    private FieldBuilder TypeCheckerField(string typeName)
+    {
+        if (!_typeCheckerFields.TryGetValue(typeName, out FieldBuilder? field))
+        {
+            field = _moduleTypeBuilder!.DefineField(
+                $"TypeChecker_{_typeCheckerFields.Count}",
+                typeof(FletTypeChecker),
+                FieldAttributes.Private | FieldAttributes.Static);
+            _typeCheckerFields.Add(typeName, field);
+        }
+        return field;
     }
 
     /// <summary>
@@ -2275,6 +2624,27 @@ internal sealed partial class DynamicMethodEmitter(
     {
         IlValueType left = state.Stack[^2];
         IlValueType right = state.Stack[^1];
+        // A nullable scalar compared with the null literal is a presence test.
+        if ((right.IsNull && IlNullableScalarType.Is(left, out IlNullableScalarType? nullable)) ||
+            (left.IsNull && IlNullableScalarType.Is(right, out nullable)))
+        {
+            if (right.IsNull)
+            {
+                il.Emit(OpCodes.Pop);
+            }
+            else
+            {
+                LocalBuilder present = il.DeclareLocal(nullable.SlotType);
+                il.Emit(OpCodes.Stloc, present);
+                il.Emit(OpCodes.Pop);
+                il.Emit(OpCodes.Ldloc, present);
+            }
+            il.Emit(OpCodes.Call, IlValueConversions.NullableGenericMethod(
+                nameof(IlValueConversions.HasValue), nullable.Underlying.ClrType));
+            if (opCode == FletOpCode.Equal)
+                EmitBooleanNot(il);
+            return;
+        }
         // A comparison with the null literal is a kind test.
         if ((left.IsDynamic && right.IsNull) || (left.IsNull && right.IsDynamic))
         {
@@ -2430,6 +2800,14 @@ internal sealed partial class DynamicMethodEmitter(
     {
         if (source == target)
             return;
+        // Into a scalar, a nullable scalar meets the scalar's contract as the dynamic value it stands for.
+        if (IlNullableScalarType.Is(source, out IlNullableScalarType? nullable) && !target.IsNominal &&
+            !target.IsDynamic)
+        {
+            EmitBox(il, nullable);
+            EmitConversion(il, IlValueType.Dynamic, target, narrowing);
+            return;
+        }
         if (source.IsNominal || target.IsNominal || source.IsNominalReference || source.IsElementReference)
         {
             EmitNominalConversion(il, source, target);
@@ -2477,6 +2855,8 @@ internal sealed partial class DynamicMethodEmitter(
                 EmitConversion(il, held, target, narrowing);
                 return;
             }
+            if (narrowing.Returned is { } returned && narrowing.DeferredFailure is null)
+                EmitReturnKindGuard(il, target, returned.Function, returned.DeclaredType);
             string unboxMethod = target switch
             {
                 { IsBoolean: true } => nameof(IlDynamicOperations.UnboxBoolean),
@@ -2608,6 +2988,41 @@ internal sealed partial class DynamicMethodEmitter(
         il.MarkLabel(fits);
     }
 
+    /// <summary>
+    /// A returned dynamic value of a kind the scalar return type cannot read fails the return's contract (FLET2006),
+    /// as the virtual machine checks it, rather than the unboxing's type contract. The value stays on the stack.
+    /// </summary>
+    private static void EmitReturnKindGuard(ILGenerator il, IlValueType target, string function, string declaredType)
+    {
+        FletValueKind[] accepted = target switch
+        {
+            { IsBoolean: true } => [FletValueKind.Bool],
+            { IsString: true } => [FletValueKind.String, FletValueKind.Null],
+            { IsNull: true } => [FletValueKind.Null],
+            { NumericType.IsFloatingPoint: true } => [FletValueKind.Float, FletValueKind.Integer],
+            { IsNumeric: true } => [FletValueKind.Integer],
+            _ => []
+        };
+        if (accepted.Length == 0)
+            return;
+        LocalBuilder value = il.DeclareLocal(typeof(FletValue));
+        Label fits = il.DefineLabel();
+        il.Emit(OpCodes.Stloc, value);
+        foreach (FletValueKind kind in accepted)
+        {
+            il.Emit(OpCodes.Ldloca, value);
+            il.Emit(OpCodes.Call, FletValueKindGetter);
+            il.Emit(OpCodes.Ldc_I4, (int)kind);
+            il.Emit(OpCodes.Beq, fits);
+        }
+        il.Emit(OpCodes.Ldloc, value);
+        il.Emit(OpCodes.Ldstr, function);
+        il.Emit(OpCodes.Ldstr, declaredType);
+        il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.FailReturnType)));
+        il.MarkLabel(fits);
+        il.Emit(OpCodes.Ldloc, value);
+    }
+
     /// <summary>Whether every value of <paramref name="source"/> is a value of <paramref name="target"/>.</summary>
     private static bool IsLosslessInteger(FletNumericType source, FletNumericType target) =>
         source.IsSigned == target.IsSigned
@@ -2640,11 +3055,18 @@ internal sealed partial class DynamicMethodEmitter(
     {
         private readonly Func<string, string, string>? _describe;
 
-        private Narrowing(Func<string, string, string>? describe, LocalBuilder? deferredFailure)
+        private Narrowing(
+            Func<string, string, string>? describe,
+            LocalBuilder? deferredFailure,
+            (string Function, string DeclaredType)? returned = null)
         {
             _describe = describe;
             DeferredFailure = deferredFailure;
+            Returned = returned;
         }
+
+        /// <summary>The function and declared type of a return's contract; null for any other narrowing.</summary>
+        public (string Function, string DeclaredType)? Returned { get; }
 
         /// <summary>An arithmetic result outside its own type: overflow, as <c>checked</c> reports it.</summary>
         public static Narrowing Overflow { get; } = new(null, null);
@@ -2671,7 +3093,8 @@ internal sealed partial class DynamicMethodEmitter(
             new(
                 (_, found) => $"FLET2006: Function '{functionName}' expects return type '{declaredType}', " +
                     $"but returned '{found}'.",
-                deferredFailure);
+                deferredFailure,
+                (functionName, declaredType));
 
         public bool IsOverflow => _describe is null;
 
@@ -2756,6 +3179,27 @@ internal sealed partial class DynamicMethodEmitter(
             : [.. parameterTypes, typeof(FletReferenceCell[])];
     }
 
+    /// <summary>
+    /// Whether the fresh cell of a loop local made at <paramref name="instructionIndex"/> is filled at once by the
+    /// next instruction, a store into the same slot whose conversion to the cell's dynamic value cannot fail.
+    /// </summary>
+    private bool IsOverwrittenAtOnce(TypedFunction function, int instructionIndex)
+    {
+        int slot = module.Instructions[instructionIndex].Operand;
+        int next = instructionIndex + 1;
+        // A budget check at the store could fail between the two and leave the cell empty.
+        if (options.BudgetMode != FletIlBudgetMode.Off || next >= function.EndPoint ||
+            module.Instructions[next] is not { OpCode: FletOpCode.StoreLocal } store || store.Operand != slot ||
+            function.States[next - function.Function.EntryPoint] is not { Stack.Count: > 0 } state ||
+            function.LocalTypes[slot] is not { IsDynamic: true, Nominal: null })
+        {
+            return false;
+        }
+        IlValueType stored = state.Stack[^1];
+        return !stored.IsReference && !stored.IsManagedReference && !stored.IsNominalReference &&
+            !stored.IsElementReference;
+    }
+
     private static bool IsCapturedLocal(TypedFunction function, int slot) =>
         function.Function.CapturedLocals.Contains(slot);
 
@@ -2792,14 +3236,25 @@ internal sealed partial class DynamicMethodEmitter(
         Instruction instruction,
         TypedFunction function,
         LocalBuilder?[] locals,
-        FieldBuilder?[] globalFields,
-        FieldBuilder contextField)
+        FieldBuilder?[] globalFields)
     {
         FletFunction target = module.Functions[instruction.Operand];
-        il.Emit(OpCodes.Ldsfld, contextField);
+        // What MakeFunctionValue checks is decided here: the function and its count of cells are this instruction's
+        // own, checked when it was lowered, and every cell is storage this frame holds, never null.
+        il.Emit(OpCodes.Ldnull);
         il.Emit(OpCodes.Ldc_I4, instruction.Operand);
-        il.Emit(OpCodes.Ldc_I4, target.Captures.Count);
-        il.Emit(OpCodes.Newarr, typeof(FletReferenceCell));
+        il.Emit(OpCodes.Ldsfld, FunctionsField());
+        il.Emit(OpCodes.Ldc_I4, instruction.Operand);
+        il.Emit(OpCodes.Ldelem_Ref);
+        if (target.Captures.Count == 0)
+        {
+            il.Emit(OpCodes.Call, EmptyCells);
+        }
+        else
+        {
+            il.Emit(OpCodes.Ldc_I4, target.Captures.Count);
+            il.Emit(OpCodes.Newarr, typeof(FletReferenceCell));
+        }
         for (int index = 0; index < target.Captures.Count; index++)
         {
             FletCapture capture = target.Captures[index];
@@ -2819,8 +3274,15 @@ internal sealed partial class DynamicMethodEmitter(
             }
             il.Emit(OpCodes.Stelem_Ref);
         }
-        il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.MakeFunctionValue)));
+        il.Emit(OpCodes.Newobj, ClosureConstructor);
+        il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.NewClosureValue)));
     }
+
+    private static readonly ConstructorInfo ClosureConstructor = typeof(FletClosure).GetConstructor(
+        [typeof(FletVirtualMachine), typeof(int), typeof(FletFunction), typeof(FletReferenceCell[])])!;
+
+    private static readonly MethodInfo EmptyCells =
+        typeof(Array).GetMethod(nameof(Array.Empty))!.MakeGenericMethod(typeof(FletReferenceCell));
 
     private static void EmitFreshCell(ILGenerator il)
     {
@@ -2905,6 +3367,28 @@ internal sealed partial class DynamicMethodEmitter(
         }
         else if (parameterType.IsDynamic)
         {
+            if (FletTypeFacts.IsFunctionType(runtimeTypeName) &&
+                FunctionsAccepting(runtimeTypeName) is { Length: > 0 } accepted)
+            {
+                // A function value this module built from a function the contract accepts meets it: the answer
+                // depends on that function alone, and was asked of the same rule when this code was generated.
+                Label met = il.DefineLabel();
+                LocalBuilder functionId = il.DeclareLocal(typeof(int));
+                il.Emit(OpCodes.Ldarg, index);
+                il.Emit(OpCodes.Ldsfld, FunctionsField());
+                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.OwnFunctionId)));
+                il.Emit(OpCodes.Stloc, functionId);
+                foreach (int acceptedId in accepted)
+                {
+                    il.Emit(OpCodes.Ldloc, functionId);
+                    il.Emit(OpCodes.Ldc_I4, acceptedId);
+                    il.Emit(OpCodes.Beq, met);
+                }
+                il.Emit(OpCodes.Ldarg, index);
+                EmitParameterContractCall(il, parameter, runtimeTypeName, contextField);
+                il.MarkLabel(met);
+                return;
+            }
             il.Emit(OpCodes.Ldarg, index);
         }
         else
@@ -2912,12 +3396,38 @@ internal sealed partial class DynamicMethodEmitter(
             return;
         }
 
-        il.Emit(OpCodes.Ldstr, runtimeTypeName);
-        il.Emit(OpCodes.Ldstr, parameter.Name);
-        il.Emit(OpCodes.Ldstr, parameter.TypeName ?? runtimeTypeName);
-        il.Emit(OpCodes.Ldsfld, contextField);
-        il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.EnsureParameterType)));
+        EmitParameterContractCall(il, parameter, runtimeTypeName, contextField);
     }
+
+    private readonly Dictionary<string, int[]> _functionsAccepting = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The functions this module builds function values of (MakeClosure) whose values meet the function contract
+    /// <paramref name="contract"/>, by the rule EnsureParameterType applies: a function value of this module is
+    /// checked through the function it points at, so the answer for each is known before the code runs.
+    /// </summary>
+    private int[] FunctionsAccepting(string contract)
+    {
+        if (_functionsAccepting.TryGetValue(contract, out int[]? accepted))
+            return accepted;
+        IlDynamicOperations.IlExecutionContext context = IlDynamicOperations.GetContext(_contextId);
+        accepted = module.Instructions
+            .Where(instruction => instruction.OpCode == FletOpCode.MakeClosure)
+            .Select(instruction => instruction.Operand)
+            .Distinct()
+            .Where(functionId => (uint)functionId < (uint)module.Functions.Count &&
+                context.IsRuntimeValueAssignableTo(
+                    FletValue.FromClosure(new FletClosure(null, functionId, module.Functions[functionId], [])),
+                    contract))
+            .Order()
+            .Take(MaximumAcceptedFunctions)
+            .ToArray();
+        _functionsAccepting.Add(contract, accepted);
+        return accepted;
+    }
+
+    /// <summary>The most functions a prologue's function contract tests for before the general check.</summary>
+    private const int MaximumAcceptedFunctions = 16;
 
     /// <summary>
     /// Says whether a declared runtime type carries something no IL type can prove, so that the contract

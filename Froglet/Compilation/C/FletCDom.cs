@@ -124,6 +124,14 @@ internal static class FletCDom
         CNativeFunctions.Register(StandardLibrary.Projects.ProjectApi.NativeHostModule + ".available", 0,
             new CNativeFunctions.Native([], IlValueType.Boolean, "froglet_project_available", TakesStatus: false,
                 Definition: Runtime + ProjectRuntime));
+        // std.unbound's natives (StandardUnboundModule.cs): operation 192 of the attached page host, which answers only
+        // an app granted `unbound`.
+        CNativeFunctions.Register(StandardLibrary.Unbound.UnboundApi.NativeHostModule + ".ask", 2,
+            new CNativeFunctions.Native([text, text], IlValueType.String, "froglet_unbound_ask", TakesStatus: true,
+                Definition: Runtime + UnboundRuntime));
+        CNativeFunctions.Register(StandardLibrary.Unbound.UnboundApi.NativeHostModule + ".available", 0,
+            new CNativeFunctions.Native([], IlValueType.Boolean, "froglet_unbound_available", TakesStatus: false,
+                Definition: Runtime + UnboundRuntime));
         // std.platform's natives (StandardPlatformModule.cs): what the attached page's root says, else the build's.
         foreach (string function in (string[])["name", "form"])
             CNativeFunctions.Register(StandardPlatformModule.NativeHostModule + "." + function, 0,
@@ -362,10 +370,6 @@ internal static class FletCDom
         } FrogletDomResult;
         typedef void (*FrogletDomHostFn)(void *context, const FrogletDomCall *call, FrogletDomResult *result);
         #endif
-        /* froglet-rt-lib.h, included after the unit: a page script is built with frog build --lib. */
-        static inline int32_t froglet_lib_text_from_utf8(const char *utf8, size_t length, FrogletValue *out,
-            FrogletStatus *status);
-        static inline char *froglet_lib_text_to_utf8(FrogletValue value, size_t *length);
         FROGLET_MAYBE_UNUSED static FrogletDomHostFn froglet_dom_host;
         FROGLET_MAYBE_UNUSED static void *froglet_dom_context;
         FROGLET_MAYBE_UNUSED static FrogletValue *froglet_dom_listeners;
@@ -1035,6 +1039,19 @@ internal static class FletCDom
         .Replace("Operation 190", "Operation 191", StringComparison.Ordinal)
         .Replace("is not granted `system`, or older than std.system", "is not granted `project`, or older than std.project", StringComparison.Ordinal)
         .Replace("std.system:", "std.project:", StringComparison.Ordinal);
+
+    /// <summary>
+    /// std.unbound natively: std.system's runtime for operation 192 (<c>text</c> the verb, <c>text2</c> its argument),
+    /// with its own names, buffer and guard. A refusal — no host, a host that does not know the operation, an app not
+    /// granted <c>unbound</c> — fails with FLET3006 and the host's reason.
+    /// </summary>
+    internal static readonly string UnboundRuntime = SystemRuntime
+        .Replace("FROGLET_SYSTEM_RT", "FROGLET_UNBOUND_RT", StringComparison.Ordinal)
+        .Replace("froglet_system_", "froglet_unbound_", StringComparison.Ordinal)
+        .Replace("call.op = 190u;", "call.op = 192u;", StringComparison.Ordinal)
+        .Replace("Operation 190", "Operation 192", StringComparison.Ordinal)
+        .Replace("is not granted `system`, or older than std.system", "is not granted `unbound`, or older than std.unbound", StringComparison.Ordinal)
+        .Replace("std.system:", "std.unbound:", StringComparison.Ordinal);
 
     /// <summary>std.json natively: the reader, its store, and each member (one block, guarded).</summary>
     internal static readonly string JsonRuntime = """

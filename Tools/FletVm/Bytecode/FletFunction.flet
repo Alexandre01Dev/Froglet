@@ -41,6 +41,11 @@ export class FletFunction {
     var capturedLocals: List<Int>;
     /// Cell bindings copied from the enclosing activation when this function is created.
     var captures: List<FletCapture>;
+    /// FletFunction.LocalTypeNames as two lists, the slots ascending and their types: the type each local is declared
+    /// with, every store into it checked against it. Empty when the file has no section 131. Sparse, so that a hostile
+    /// file's local count allocates nothing. A contract, not a representation: a local declared Float may hold an Int.
+    var localTypeSlots: List<Int> = [];
+    var localTypeNames: List<String> = [];
 
     init(name: String, entryPoint: Int, parameters: List<FletParameterInfo>, localCount: Int, returnTypeName: String?, runtimeReturnTypeName: String?, capturedLocals: List<Int>, captures: List<FletCapture>) {
         this.name = name;
@@ -55,5 +60,15 @@ export class FletFunction {
 
     fun parameterCount(): Int {
         return this.parameters.length;
+    }
+
+    /// The declared type of local `slot`, or null.
+    fun declaredLocalType(slot: Int): String? {
+        for (k in 0..this.localTypeSlots.length) {
+            if (this.localTypeSlots[k] == slot) {
+                return this.localTypeNames[k];
+            }
+        }
+        return null;
     }
 }

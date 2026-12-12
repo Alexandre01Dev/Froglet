@@ -52,6 +52,13 @@ internal static class IlTypedOperations
             $"but found '{FletTypeFacts.GetTypeName(value)}'.");
     }
 
+    /// <summary>The enum object of a dynamic value whose enum contract was checked.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static FletEnumValue UnboxEnum(FletValue value) => value.AsEnum();
+
+    /// <summary>The box test of a contract no generated class proves on its own: the contract decides.</summary>
+    public static bool NeverProven(FletValue value) => false;
+
     internal static readonly MethodInfo FromObjectMethod =
         typeof(FletValue).GetMethod(nameof(FletValue.FromObject), BindingFlags.NonPublic | BindingFlags.Static)!;
 
@@ -200,6 +207,15 @@ internal static class IlTypedOperations
         };
         return code != int.MinValue;
     }
+
+    /// <summary>What <see cref="AcceptsCoded"/> answers for any value of one kind, known when the code is emitted.</summary>
+    internal static bool CodeAcceptsKind(int code, FletValueKind kind) => code switch
+    {
+        Int64Code => kind == FletValueKind.Integer,
+        NumberCode => kind is FletValueKind.Integer or FletValueKind.Float,
+        AnyCode => true,
+        _ => kind == (FletValueKind)code
+    };
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool AcceptsCoded(FletValue value, int code, bool nullable)

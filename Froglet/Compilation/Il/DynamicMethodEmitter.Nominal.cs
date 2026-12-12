@@ -56,10 +56,17 @@ internal sealed partial class DynamicMethodEmitter
                 EmitBox(il, addressed);
             return;
         }
+        if (IlNullableScalarType.Is(target, out IlNullableScalarType? nullableTarget) && !source.IsNominal &&
+            !source.IsDynamic)
+        {
+            EmitToNullableScalar(il, source, nullableTarget);
+            return;
+        }
         if (source.IsNominal && target.IsNominal)
         {
             // The same type, or a class read as its base: the reference already has the target's .NET type.
-            if (!ReferenceEquals(source.Nominal, target.Nominal) && !TypedBytecodeLowerer.IsClassUpcast(source, target))
+            if (!ReferenceEquals(source.Nominal, target.Nominal) && !TypedBytecodeLowerer.IsClassUpcast(source, target) &&
+                !TypedBytecodeLowerer.IsEnumWidening(source, target))
                 throw new InvalidOperationException(
                     $"Typed IL accepted a conversion from '{source.DisplayName}' to '{target.DisplayName}'.");
             return;
@@ -91,6 +98,12 @@ internal sealed partial class DynamicMethodEmitter
             case IlStructLayout structLayout:
                 il.Emit(OpCodes.Call, structLayout.BoxMethod);
                 return;
+            case IlNullableScalarType nullable:
+                il.Emit(OpCodes.Call, NullableScalarMethod("Box", nullable));
+                return;
+            case IlEnumType:
+                il.Emit(OpCodes.Call, FromEnumValueMethod);
+                return;
             default:
                 throw new InvalidOperationException($"No boxing for nominal type '{nominal.Name}'.");
         }
@@ -109,6 +122,12 @@ internal sealed partial class DynamicMethodEmitter
             case IlStructLayout structLayout:
                 il.Emit(OpCodes.Call, structLayout.UnboxMethod);
                 return;
+            case IlNullableScalarType nullable:
+                il.Emit(OpCodes.Call, NullableScalarMethod("Unbox", nullable));
+                return;
+            case IlEnumType:
+                il.Emit(OpCodes.Call, IlTypedOperations.Method(nameof(IlTypedOperations.UnboxEnum)));
+                return;
             default:
                 throw new InvalidOperationException($"No unboxing for nominal type '{nominal.Name}'.");
         }
@@ -119,8 +138,55 @@ internal sealed partial class DynamicMethodEmitter
         IlRecordLayout record => record.IsBoxedMethod,
         IlClassLayout layout => layout.IsBoxedMethod!,
         IlStructLayout structLayout => structLayout.IsBoxedMethod,
+        IlNullableScalarType nullable => NullableScalarMethod("Is", nullable),
+        // Only the enum's own name is proven by the class: an instantiation of Result checks its payload.
+        IlEnumType { IsWholeEnum: true } enumType => enumType.Layout.IsBoxedMethod,
+        IlEnumType => IlTypedOperations.Method(nameof(IlTypedOperations.NeverProven)),
         _ => throw new InvalidOperationException($"No box test for nominal type '{nominal.Name}'.")
     };
+
+    /// <summary>The conversion helper of a nullable scalar: <c>Box</c>, <c>Unbox</c> or the acceptance test <c>Is</c>.</summary>
+    private static MethodInfo NullableScalarMethod(string operation, IlNullableScalarType nullable) =>
+        IlValueConversions.NullableMethod(operation + "Nullable" + (
+            ReferenceEquals(nullable, IlNullableScalarType.Int) ? "Int64"
+            : ReferenceEquals(nullable, IlNullableScalarType.Float) ? "Float64"
+            : "Boolean"));
+
+    /// <summary>
+    /// A scalar or the null literal as a nullable scalar: a scalar is converted to the nullable's own as it would
+    /// be to the scalar itself, and null is the empty value. The lowerer accepts no other source.
+    /// </summary>
+    private static void EmitToNullableScalar(ILGenerator il, IlValueType source, IlNullableScalarType target)
+    {
+        if (source.IsNull)
+        {
+            il.Emit(OpCodes.Pop);
+            il.Emit(OpCodes.Call, IlValueConversions.NullableGenericMethod(
+                nameof(IlValueConversions.NoValue), target.Underlying.ClrType));
+            return;
+        }
+        if (!source.IsNumeric && !source.IsBoolean)
+            throw new InvalidOperationException(
+                $"Typed IL accepted a conversion from '{source.DisplayName}' to '{target.Name}'.");
+        EmitConversion(il, source, target.Underlying);
+        il.Emit(OpCodes.Newobj, target.SlotType.GetConstructor([target.Underlying.ClrType])!);
+    }
+
+    /// <summary>
+    /// Narrows a nullable scalar to its scalar where the virtual machine checks the scalar's contract
+    /// (<c>IlValueConversions.Narrow</c>): one call, as the dynamic check it replaces was.
+    /// </summary>
+    private static void EmitNullableScalarToUnderlying(
+        ILGenerator il,
+        IlNullableScalarType source,
+        string expectedType,
+        FieldBuilder contextField)
+    {
+        il.Emit(OpCodes.Ldstr, expectedType);
+        il.Emit(OpCodes.Ldsfld, contextField);
+        il.Emit(OpCodes.Call, IlValueConversions.NullableGenericMethod(
+            nameof(IlValueConversions.Narrow), source.Underlying.ClrType));
+    }
 
     /// <summary>
     /// Converts the value on top of the stack to a nominal type at a point where the virtual machine checks the
@@ -128,18 +194,29 @@ internal sealed partial class DynamicMethodEmitter
     /// other value goes through <paramref name="emitContractCheck"/>, which receives it as a dynamic value on
     /// the stack, must consume it, and either throws the virtual machine's own error or accepts it.
     /// </summary>
-    private static void EmitCheckedToNominal(
+    private void EmitCheckedToNominal(
         ILGenerator il,
         IlValueType source,
         IlValueType target,
         Action<ILGenerator> emitContractCheck)
     {
+        if (target.Nominal is IlEnumType enumTarget)
+        {
+            EmitCheckedToEnum(il, source, enumTarget, emitContractCheck);
+            return;
+        }
         if (source.IsNominal && (ReferenceEquals(source.Nominal, target.Nominal) ||
                                  TypedBytecodeLowerer.IsClassUpcast(source, target)))
             return;
         if (source.IsNominalReference && ReferenceEquals(source.Nominal, target.Nominal))
         {
             EmitConversion(il, source, target);
+            return;
+        }
+        if (IlNullableScalarType.Is(target, out IlNullableScalarType? nullable) &&
+            (source.IsNull || source.IsNumeric || source.IsBoolean))
+        {
+            EmitToNullableScalar(il, source, nullable);
             return;
         }
         EmitConversion(il, source, source.Widen());
@@ -169,7 +246,9 @@ internal sealed partial class DynamicMethodEmitter
             return state;
         // A nominal-aware opcode keeps its nominal operands; an element reference is kept only by the
         // opcodes that load or store through it, and becomes the runtime's reference object for any other.
-        bool nominalAware = !force && TypedBytecodeLowerer.IsNominalAware(module, types, instruction);
+        bool nominalAware = !force && (TypedBytecodeLowerer.IsNominalAware(module, types, instruction) ||
+                                       TypedBytecodeLowerer.IsNullableScalarAware(module, instruction, state.Stack) ||
+                                       TypedBytecodeLowerer.IsEnumAware(instruction, state.Stack));
         bool elementAware = !force && TypedBytecodeLowerer.IsElementReferenceAware(instruction);
         bool MustBox(IlValueType operand) =>
             (!nominalAware && (operand.IsNominal || operand.IsNominalReference)) ||
@@ -473,7 +552,7 @@ internal sealed partial class DynamicMethodEmitter
     }
 
     /// <summary>Converts a returned value to the function's return type, repeating the return contract.</summary>
-    private static void EmitReturnConversion(
+    private void EmitReturnConversion(
         ILGenerator il,
         TypedFunction function,
         IlValueType source,
