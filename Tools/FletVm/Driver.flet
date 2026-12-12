@@ -42,6 +42,39 @@ export fun runFileWithBudget(path: String, budget: Int): Int {
     return 0;
 }
 
+/// The speed bench's run (bench/README.md): reads and loads the file once, then executes it `repeat` times on the same
+/// machine and prints `#fletvm-time <milliseconds>` after each execution, timing the execution alone as
+/// FletVmSpeedBenchTests times the C# machine. What the program prints is printed too.
+export fun runFileTimed(path: String, repeat: Int): Int {
+    List<UInt8>? bytes = readAllBytes(path);
+    if (bytes == null) {
+        print("Cannot read ${path}.");
+        return 2;
+    }
+    BytecodeModule module = readBytecode(bytes);
+    FletVirtualMachine vm = FletVirtualMachine(module, hostModule());
+    for (run in 0..repeat) {
+        Float start = clockSeconds();
+        FletExecutionResult result = vm.executeWithBudget(-1);
+        Float elapsed = clockSeconds() - start;
+        FletRuntimeError? failure = result.error;
+        if (!result.isSuccess && failure != null) {
+            print("#fletvm-error ${failure.code}: ${failure.message}");
+            return 1;
+        }
+        print("#fletvm-time ${elapsed * 1000.0}");
+    }
+    return 0;
+}
+
+fun clockSeconds(): Float {
+    Any clock = now();
+    if (clock is Float seconds) {
+        return seconds;
+    }
+    return 0.0;
+}
+
 /// The standard module, wrapped in std.fs and std.env when FLETVM_FS names the one folder the program may read and
 /// write (and FLETVM_ENV the prefix of the variables it may read): what the runner of a trusted program, such as
 /// CCMEL's bootstrap, sets. Unset, as for a mod, the program gets neither module.

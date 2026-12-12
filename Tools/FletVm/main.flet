@@ -5,7 +5,7 @@
 // entry file as the program's entry function and runs it after the top level, printing its result, where the
 // virtual machine and IL tiers run the top level only.
 import Host.Files.{environmentVariable};
-import Driver.{runFile};
+import Driver.{runFile, runFileTimed};
 
 fun start(): Int {
     String? path = environmentVariable("FLETVM_FILE");
@@ -13,7 +13,23 @@ fun start(): Int {
         print("FLETVM_FILE is not set.");
         return 2;
     }
+    String? repeat = environmentVariable("FLETVM_REPEAT");
+    if (repeat != null && repeat.length > 0) {
+        return runFileTimed(path, digitsValue(repeat));
+    }
     return runFile(path);
+}
+
+/// The value of a run of decimal digits; what follows the first non-digit is ignored.
+fun digitsValue(text: String): Int {
+    Int value = 0;
+    for (code in toUtf8(text)) {
+        if (code < 48 || code > 57) {
+            return value;
+        }
+        value = value * 10 + Int(code) - 48;
+    }
+    return value;
 }
 
 start();
