@@ -163,8 +163,10 @@ internal sealed partial class DynamicMethodEmitter(
         }
 
         foreach ((int functionId, TypedFunction function) in functions.OrderBy(pair => pair.Key))
+        {
+            ILGenerator body = methods[functionId].GetILGenerator();
             EmitFunction(
-                methods[functionId].GetILGenerator(),
+                body,
                 function,
                 functions,
                 methods,
@@ -173,6 +175,11 @@ internal sealed partial class DynamicMethodEmitter(
                 budgetField,
                 globalFields,
                 _sourceOffsets[methods[functionId].Name] = []);
+            // The slow paths of contracts and helpers make a small function's IL look large to the JIT, which then
+            // keeps a call where C# would inline the same body.
+            if (body.ILOffset <= MaximumInlinedFunctionIlBytes)
+                methods[functionId].SetImplementationFlags(MethodImplAttributes.AggressiveInlining);
+        }
 
         HashSet<int> entryFunctionIds = [initializerFunctionId];
         entryFunctionIds.UnionWith(eventFunctionIds.Values.SelectMany(functionIds => functionIds));
@@ -301,6 +308,7 @@ internal sealed partial class DynamicMethodEmitter(
 
     /// <summary>The most IL one generated function may hold: a frame of 45 KB or so, inside the guard's 128 KB.</summary>
     internal const int MaximumFunctionIlBytes = 32 * 1024;
+    private const int MaximumInlinedFunctionIlBytes = 400;
 
     private void EmitFunction(
         ILGenerator il,
