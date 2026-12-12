@@ -1704,7 +1704,10 @@ static inline FrogletValue froglet_expect_map(FrogletValue value, const FrogletM
  * under another name fits, as FROGLET_CHECK_COLLECTION lets it through: a List<Node> read as the gradual
  * List<Any?> it was cast to, whose elements are the same FrogletValue references.
  */
-static inline FrogletValue froglet_expect_list(FrogletValue value, const FrogletListDef *definition,
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((noinline))
+#endif
+FROGLET_MAYBE_UNUSED static FrogletValue froglet_expect_list_other(FrogletValue value, const FrogletListDef *definition,
         FrogletStatus *status) {
     const FrogletListDef *have = value.kind == FROGLET_LIST
         ? ((const FrogletList *)value.payload.reference)->definition : NULL;
@@ -1715,6 +1718,15 @@ static inline FrogletValue froglet_expect_list(FrogletValue value, const Froglet
         return froglet_null();
     }
     return value;
+}
+
+/* The common case inline: a list of exactly the definition the slot names. Out of line, every read of a list held as
+ * a dynamic value (a class's List field) was a call. */
+static inline FROGLET_ALWAYS_INLINE FrogletValue froglet_expect_list(FrogletValue value, const FrogletListDef *definition,
+        FrogletStatus *status) {
+    if (FROGLET_LIKELY(value.kind == FROGLET_LIST && ((const FrogletList *)value.payload.reference)->definition == definition))
+        return value;
+    return froglet_expect_list_other(value, definition, status);
 }
 
 /* Moves the version on, wrapping as .NET's unchecked Version++ does. */

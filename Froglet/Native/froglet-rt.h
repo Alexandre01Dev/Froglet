@@ -792,6 +792,18 @@ static inline bool froglet_class_set_contains(const FrogletClassSet *set, const 
 /* Defined in froglet-rt.c: remembering a cell whose count dropped, collecting, and freeing a dead cell of a
  * kind the inline fast path does not handle itself. */
 FROGLET_RT_API void froglet_cycle_candidate(void *cell, uint8_t type);
+/* The cycle collector's state byte of a cell of any kind; defined once every cell layout is known, at the end of
+ * this header. */
+static inline FROGLET_ALWAYS_INLINE uint8_t *froglet_collector_state(void *cell, uint8_t type);
+/*
+ * A count that dropped without reaching zero on a cell that can be on a cycle. A cell already purple is already in
+ * the root buffer and nothing changes, which is nearly every call (FletVm on the objects kernel: 7.28 million of
+ * 7.42 million): that test is made here, inline, and only the rest goes to froglet_cycle_candidate.
+ */
+static inline FROGLET_ALWAYS_INLINE void froglet_cycle_note(void *cell, uint8_t type) {
+    if ((*froglet_collector_state(cell, type) & FROGLET_COLOR_MASK) != FROGLET_PURPLE)
+        froglet_cycle_candidate(cell, type);
+}
 FROGLET_RT_API void froglet_collect_cycles(void);
 FROGLET_RT_API void froglet_release_dead(FrogletValue value);
 FROGLET_RT_API void froglet_cell_dead(FrogletCell *cell);
@@ -1051,7 +1063,7 @@ static inline FROGLET_ALWAYS_INLINE void froglet_release(FrogletValue *slot) {
         /* native-objects: a count that dropped without reaching zero may have left a cycle behind. Only a
          * cell that can be on one is remembered, and only those carry the mark. */
         if (value.auxiliary & FROGLET_AUX_CYCLIC)
-            froglet_cycle_candidate(value.payload.reference, value.kind);
+            froglet_cycle_note(value.payload.reference, value.kind);
         return;
     }
     if (value.kind == FROGLET_LIST)
@@ -1074,7 +1086,7 @@ FROGLET_MAYBE_UNUSED static void froglet_release_child(FrogletValue child) {
         return;
     if (--*froglet_references_of(child) > 0) {
         if (child.auxiliary & FROGLET_AUX_CYCLIC)
-            froglet_cycle_candidate(child.payload.reference, child.kind);
+            froglet_cycle_note(child.payload.reference, child.kind);
         return;
     }
     /* A dying child that can hold references goes through the world's queue (froglet_release_dead), not by
@@ -1113,7 +1125,7 @@ FROGLET_MAYBE_UNUSED static void froglet_release_cell(FrogletRecord *record) {
                 }
                 if (--*froglet_references_of(field) != 0) {
                     if (field.auxiliary & FROGLET_AUX_CYCLIC)
-                        froglet_cycle_candidate(field.payload.reference, field.kind);
+                        froglet_cycle_note(field.payload.reference, field.kind);
                     continue;
                 }
                 /* The last field continues the loop; another is queued. */
@@ -2226,7 +2238,7 @@ static inline void froglet_cell_release(FrogletCell **slot) {
         return;
     if (--cell->references > 0) {
         if (cell->dynamic)
-            froglet_cycle_candidate(cell, FROGLET_CAPTURE_CELL);
+            froglet_cycle_note(cell, FROGLET_CAPTURE_CELL);
         return;
     }
     froglet_cell_dead(cell);
@@ -2869,6 +2881,48 @@ static inline bool froglet_error_equals(FrogletValue left, FrogletValue right) {
 /* Strings, maps and list slices. FletCCompiler splices this file in place of the line when it embeds the
  * header, so a generated unit still needs only froglet-rt.h beside it. */
 #include "froglet-rt-text.h"
+
+/* Where the cycle collector's state byte sits in a cell, by its kind (froglet_cycle_note, and the collector in
+ * froglet-rt.c). A capture cell, which has no value kind, is named by FROGLET_CAPTURE_CELL. Offsets rather than
+ * addresses, so that clang turns the switch into one table load and inlines it into every release. */
+static inline FROGLET_ALWAYS_INLINE size_t froglet_collector_offset(uint8_t type) {
+    switch (type) {
+        case FROGLET_RECORD:
+        case FROGLET_ENUM:
+        case FROGLET_ERROR: /* a boxed Error is a record-layout cell */
+            return offsetof(FrogletRecordHeader, collector);
+        case FROGLET_LIST:
+            return offsetof(FrogletList, collector);
+        case FROGLET_OBJECT:
+            return offsetof(FrogletObject, collector);
+        case FROGLET_FUNCTION:
+            return offsetof(FrogletClosure, collector);
+        case FROGLET_MAP:
+        case FROGLET_SET: /* a set is a map cell without values */
+            return offsetof(FrogletMap, collector);
+        case FROGLET_DEQUE:
+            return offsetof(FrogletDeque, collector);
+        case FROGLET_PRIORITY_QUEUE:
+            return offsetof(FrogletPriorityQueue, collector);
+        case FROGLET_SORTED_SET:
+        case FROGLET_SORTED_MAP:
+            return offsetof(FrogletSortedTree, collector);
+        /* Never on a cycle — the backend refuses a persistent collection whose type could be — but a cell all the
+         * same, with a colour byte of its own. */
+        case FROGLET_SLOT_MAP:
+            return offsetof(FrogletSlotMap, collector);
+        case FROGLET_PERSISTENT_LIST:
+            return offsetof(FrogletPersistentList, collector);
+        case FROGLET_PERSISTENT_MAP:
+            return offsetof(FrogletPersistentMap, collector);
+        default:
+            return offsetof(FrogletCell, collector);
+    }
+}
+
+static inline FROGLET_ALWAYS_INLINE uint8_t *froglet_collector_state(void *cell, uint8_t type) {
+    return (uint8_t *)cell + froglet_collector_offset(type);
+}
 
 /* ======================================================================================================
  * Sum types and errors, part 2: what needs the native String of froglet-rt-text.h.
