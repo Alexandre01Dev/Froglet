@@ -545,9 +545,12 @@ timeout. Calling C, C++ and Rust libraries from Froglet, the other direction, is
   `flet_map_text_any`, but the virtual machine's check looks at the kind alone, so it also takes a gradual `Map` (laid
   out `flet_map_any_any`) holding anything; a layout check would refuse what the virtual machine takes. A named
   function's parameter of the same type works. Pass the map to a named function, or hold it in a record.
-- A List or a Map literal whose type comes from its context only, not from a declaration (`fun(): Map<String, Int> =>
-  {"a": 1}`, `names([first, second])` with records), is a `Map` or a `List<Any>` natively, and reading it as the typed
-  collection is FLETC1510 or FLETC1512. Declare it first: `Map<String, Int> m = {"a": 1}; return m;`.
+- A List literal whose type comes from its context only, not from a declaration (`names([first, second])` with
+  records), is a `List<Any>` natively, and reading it as the typed collection is FLETC1510. Declare it first:
+  `List<Name> all = [first, second];`. A map, literal or `Map<K, V>()`, handed straight to a typed field
+  (`this.counts = Map<Int, Int>()`), parameter, record field or result (`return {"a": 1};`) is built in that one's
+  layout, as a checked declaration's is; held first anywhere else (an untyped `var`), or handed to a `Map<K, V>?`, it
+  is a `Map`, and reading it as the typed map is FLETC1512.
 - A `Float32` is a C `float` natively, where the VM computes it in double precision; a result can differ in its last
   bits (found by the native strings session, not specific to libraries).
 - Windows builds are untested; a library is built for the host platform only.

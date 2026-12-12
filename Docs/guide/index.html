@@ -274,7 +274,7 @@ print(rotation == 180deg);</code></pre>
         <p class="chapter-index">08 / Collections</p>
         <h2>Lists and maps</h2>
         <p><code>List&lt;T&gt;</code> is an ordered mutable list; <code>Map&lt;K, V&gt;</code> is a mutable map that keeps insertion order. Literals often infer their elements; spelling out the generic parameters makes library contracts clearer. Mutable collections are invariant: a list of integers does not become a list of arbitrary values that could be filled with text.</p>
-        <pre><code class="language-flet" data-froglet-test="collections" data-expected="key&#10;potion&#10;coin&#10;froggy 12&#10;toad 7&#10;">List&lt;String&gt; inventory = ["key", "potion"];
+        <pre><code class="language-flet" data-froglet-test="collections" data-expected="key&#10;potion&#10;coin&#10;froggy&#10;toad&#10;froggy 12&#10;toad 7&#10;">List&lt;String&gt; inventory = ["key", "potion"];
 inventory.add("coin");
 var lastItem = inventory[-1];
 

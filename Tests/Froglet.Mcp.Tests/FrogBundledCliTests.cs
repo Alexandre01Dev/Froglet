@@ -115,7 +115,7 @@ public sealed class FrogBundledCliTests : IDisposable
         Assert.Equal(["std.http"], http.GetProperty("modules").EnumerateArray().Select(module => module.GetString()));
         Assert.Equal(["http"], http.GetProperty("aliases").EnumerateArray().Select(alias => alias.GetString()));
         Assert.Equal(["net"], http.GetProperty("capabilities").EnumerateArray().Select(capability => capability.GetString()));
-        Assert.Equal(23, document.RootElement.GetProperty("packages").GetArrayLength());
+        Assert.Equal(24, document.RootElement.GetProperty("packages").GetArrayLength());
     }
 
     [Fact]

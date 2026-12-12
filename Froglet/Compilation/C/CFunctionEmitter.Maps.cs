@@ -359,8 +359,10 @@ internal sealed partial class CFunctionEmitter
     /// <summary>
     /// A map literal, and <c>Map&lt;K, V&gt;()</c>, which compiles to an empty one. It is born a bare
     /// <c>Map</c> and typed by the check that follows, so the layout is read from there and the check is
-    /// satisfied by construction. The entries are stored in order, each moving the version, as FletMap's
-    /// constructor does: a repeated key keeps its first position and its last value.
+    /// satisfied by construction. Without a check, a map handed straight to a typed field, parameter, record
+    /// field or result is built in that one's layout (<see cref="TryGetConsumerMapType"/>). The entries are
+    /// stored in order, each moving the version, as FletMap's constructor does: a repeated key keeps its first
+    /// position and its last value.
     /// </summary>
     private bool TryEmitCreateMap(int index, Instruction instruction, FlowState state, int depth,
         out FletCFallbackReason? reason)
@@ -380,6 +382,14 @@ internal sealed partial class CFunctionEmitter
         {
             layout = checkedLayout;
             fusesCheck = true;
+        }
+        IlValueType? consumedAs = null;
+        if (!fusesCheck && (layout is null || pushed.DynamicTypeName == FletTypeFacts.Map) &&
+            TryGetConsumerMapType(index, depth - entries * 2) is { } consumer &&
+            CValueModel.TryGetMapLayout(module, consumer.DynamicTypeName) is { } consumerLayout)
+        {
+            layout = consumerLayout;
+            consumedAs = consumer;
         }
         if (layout is null)
         {
@@ -406,7 +416,9 @@ internal sealed partial class CFunctionEmitter
             .AppendLine(", status));");
         EmitStatusCheck();
         // native-objects: a map that can be on a reference cycle carries the mark the collector looks for.
-        if (objects?.IsCyclicType(fusesCheck ? MemberName(module.Instructions[index + 1]) : pushed.DynamicTypeName) == true)
+        string madeAs = fusesCheck ? MemberName(module.Instructions[index + 1])
+            : consumedAs?.DynamicTypeName ?? pushed.DynamicTypeName;
+        if (objects?.IsCyclicType(madeAs) == true)
             _body.Append("    ").Append(scratch).AppendLine(".auxiliary = FROGLET_AUX_CYCLIC;");
         for (int entry = 0; entry < entries; entry++)
         {
@@ -415,11 +427,70 @@ internal sealed partial class CFunctionEmitter
         }
 
         ForgetSlot(resultDepth);
+        if (consumedAs is { } typedMap)
+        {
+            // The slot holds the map in its consumer's layout, which the bare `Map` the lowering pushed is not.
+            if (!TryStoreOwnedFromScratch(index, resultDepth, scratch, out reason))
+                return false;
+            _scalarSlots[resultDepth] = typedMap;
+            return true;
+        }
         if (!fusesCheck)
             return TryStoreOwnedFromScratch(index, resultDepth, scratch, out reason);
         _fused.Add(index + 1);
         return TryStoreOwnedFromScratch(index + 1, resultDepth, scratch, out reason);
     }
+
+    /// <summary>
+    /// The typed map a new map is handed to without a check: the field of <c>this.counts = Map&lt;Int, Int&gt;()</c>,
+    /// a parameter, a record's field, the function's result. The virtual machine checks a map there by its kind
+    /// alone, so it takes the bare <c>Map</c> the map is born as; natively a typed slot holds only its own layout,
+    /// and that bare map failed the field's check (FLET2403) or was refused (FLETC1512). Only loads may come between
+    /// the two (the arguments after it), no jump lands there, and a field store's value is dropped right after, so
+    /// nothing else holds the new map and no map is read as two layouts. Null when the consumer is anything else,
+    /// or takes the bare <c>Map</c>.
+    /// </summary>
+    private IlValueType? TryGetConsumerMapType(int index, int resultDepth)
+    {
+        int at = index + 1;
+        while (at < typed.EndPoint && !_labels.Contains(at) &&
+               module.Instructions[at].OpCode is OpCode.LoadConstant or OpCode.LoadLocal or OpCode.LoadGlobal)
+            at++;
+        if (at >= typed.EndPoint || _labels.Contains(at))
+            return null;
+        // How many values the consumer takes above the new map: the loads between the two.
+        int above = at - index - 1;
+        Instruction consumer = module.Instructions[at];
+        IlValueType? wanted = consumer.OpCode switch
+        {
+            // `this.counts = v` as a statement: a reference to the field, then the store that drops the value.
+            OpCode.StoreReferenceDiscard when above == 0 &&
+                _fieldReferences.TryGetValue(resultDepth - 1, out FieldReference? field) => field.FieldType,
+            OpCode.SetObjectField or OpCode.InitializeObjectField when above == 0 && DroppedAfter(at) &&
+                (uint)consumer.Operand2 < (uint)module.Classes.Count &&
+                (uint)consumer.Operand < (uint)module.Classes[consumer.Operand2].Fields.Count =>
+                FieldIlType(module.Classes[consumer.Operand2].Fields[consumer.Operand]),
+            OpCode.CallFlet when calleeParameters(consumer.Operand) is { } parameters && above < parameters.Length =>
+                parameters[parameters.Length - 1 - above],
+            OpCode.MakeRecord when (uint)consumer.Operand < (uint)module.Records.Count &&
+                module.Records[consumer.Operand].Fields.Count == consumer.Operand2 && above < consumer.Operand2 =>
+                RecordFieldIlType(module.Records[consumer.Operand].Fields[consumer.Operand2 - 1 - above]),
+            OpCode.Return when above == 0 && !typed.ReturnType.IsVoid => typed.ReturnType,
+            _ => null
+        };
+        // A `Map<K, V>?` slot is left as it was: only a typed map that cannot be null is built for.
+        return wanted is { DynamicTypeName: { Length: > 0 } name } type && name != FletTypeFacts.Map &&
+            !name.EndsWith('?')
+            ? type
+            : null;
+    }
+
+    /// <summary>Whether the value an instruction leaves is popped by the next one, with no jump landing between.</summary>
+    private bool DroppedAfter(int at) =>
+        at + 1 < typed.EndPoint && !_labels.Contains(at + 1) && module.Instructions[at + 1].OpCode == OpCode.Pop;
+
+    private static IlValueType RecordFieldIlType(FletRecordFieldDefinition field) =>
+        IlValueType.FromDynamic(field.RuntimeTypeName ?? field.TypeName ?? FletTypeFacts.Any);
 
     /// <summary>
     /// <c>m[k]</c> as the target of an assignment: the map and the key are captured in variables until the

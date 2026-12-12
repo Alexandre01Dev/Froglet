@@ -116,8 +116,7 @@ internal static class PageDomModuleSource
             export class PageDomModule : IFletHostModule {
                 var standard: StandardFletModule;
                 /// Where the runner's listener for each page listener added is in `listeners`, by the page closure's serial
-                /// (a native field holds scalars in a map, any value in a list; a field initializer types the map, where
-                /// `Map<Int, Int>()` makes one the native field refuses).
+                /// (a native field holds scalars in a map, any value in a list).
                 var listenerSlots: Map<Int, Int> = {};
                 /// The runner's listeners; null where one was removed.
                 var listeners: List<Any?> = [];
