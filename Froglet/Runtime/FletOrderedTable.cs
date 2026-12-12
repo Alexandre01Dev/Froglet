@@ -31,6 +31,13 @@ namespace Froglet.Runtime;
 /// not mutated during iteration (FLET2504) then reads each index in constant time. Compaction and rebuilds move
 /// entries but never change <see cref="Version"/>: the order and the contents a program can observe are unchanged.
 /// </para>
+/// <para>
+/// A table starts in an <b>Int form</b>, kept while every key stored has been an Int: the keys as longs in
+/// insertion order, the payloads beside them, a bit per dead entry, and an index of (key, entry) pairs probed
+/// linearly from a Fibonacci hash, with backward-shift deletion so the index holds no tombstones. A lookup that
+/// hits reads one slot. The first key of another kind converts the table to the general form above, in place and
+/// in the same order; it never converts back. A Float key equal to an Int finds it in either form.
+/// </para>
 /// </remarks>
 internal abstract class FletOrderedTable<TPayload>
 {
@@ -42,9 +49,25 @@ internal abstract class FletOrderedTable<TPayload>
     // A live hash is non-negative (its top bit is cleared), so -1 can only be a tombstone.
     private const int TombstoneHash = -1;
 
+    private const ulong FibonacciMultiplier = 0x9E3779B97F4A7C15;
+    private const int MinimumIntegerIndexCapacity = 16;
+
+    // Every Int up to this magnitude is a Float exactly, and no other Int converts to the same Float.
+    private const double ExactIntegerFloat = 9007199254740992.0;
+
     private Entry[] _entries = [];
     private int _used;
     private int _count;
+
+    // The Int form: entries in _keys (and _payloads, for a Map), dead ones marked in _dead, indexed by _integerSlots,
+    // a power-of-two array at most half full whose home slot for a key is the top bits of key * FibonacciMultiplier.
+    // Unused (empty) once _general is set.
+    private bool _general;
+    private long[] _keys = [];
+    private TPayload[] _payloads = [];
+    private ulong[] _dead = [];
+    private IntegerSlot[] _integerSlots = [];
+    private int _integerShift;
 
     // Both index arrays have the same power-of-two length, or are both empty before the first insertion.
     private byte[] _control = [];
@@ -53,14 +76,16 @@ internal abstract class FletOrderedTable<TPayload>
     // Empty slots that may still be filled before the index must be rebuilt: the seven-eighths load bound.
     private int _growthLeft;
 
-    // The last Int or String key found, and its entry and slot: `if (map.containsKey(k)) map[k] = map[k] + 1` looks k
-    // up once. An Int matches by value, a String by reference (the same object is the same key). Forgotten whenever
-    // an entry or a slot may move or go: a removal, a compaction, a rebuilt index.
-    private FletValueKind _lastKind;
+    // The last Int key found and the last String key found, each with its entry (-1 when there is none) and slot:
+    // `if (map.containsKey(k)) map[k] = map[k] + 1` looks k up once. An Int matches by value, a String by reference
+    // (the same object is the same key). Forgotten whenever an entry or a slot may move or go: a removal, a
+    // compaction, a rebuilt index.
     private long _lastBits;
-    private string? _lastText;
     private int _lastEntry = -1;
     private int _lastSlot;
+    private string? _lastText;
+    private int _lastTextEntry = -1;
+    private int _lastTextSlot;
 
     private protected FletOrderedTable(long identity)
     {
@@ -77,18 +102,28 @@ internal abstract class FletOrderedTable<TPayload>
     internal int UsedSlots => _used;
 
     /// <summary>The number of slots in the index; zero before the first insertion.</summary>
-    internal int IndexCapacity => _control.Length;
+    internal int IndexCapacity => _general ? _control.Length : _integerSlots.Length;
+
+    /// <summary>Whether every key stored so far has been an Int, so the table is still in its Int form.</summary>
+    internal bool HoldsIntegerKeys => !_general;
+
+    // A Set's payload is empty: its Int form keeps no payload array.
+    private static bool HasPayload => typeof(TPayload) != typeof(FletSet.NoPayload);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public bool ContainsKey(FletValue key) => Lookup(in key, out _) >= 0;
+    public bool ContainsKey(FletValue key) =>
+        key.Kind == FletValueKind.Integer ? LookupIntegerEntry(key.RawBits) >= 0 : Lookup(in key, out _) >= 0;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private protected bool ContainsIntegerKey(long key) => LookupIntegerEntry(key) >= 0;
 
     public FletValue GetKeyAt(int index)
     {
         if ((uint)index >= (uint)_count)
             throw new ArgumentOutOfRangeException(nameof(index));
         if (_used != _count)
-            CompactEntries();
-        return _entries[index].Key;
+            Compact();
+        return _general ? _entries[index].Key : FletValue.FromInteger(_keys[index]);
     }
 
     /// <summary>The payload of the entry whose key <see cref="GetKeyAt"/> gives: no lookup.</summary>
@@ -97,23 +132,40 @@ internal abstract class FletOrderedTable<TPayload>
         if ((uint)index >= (uint)_count)
             throw new ArgumentOutOfRangeException(nameof(index));
         if (_used != _count)
-            CompactEntries();
-        return _entries[index].Payload;
+            Compact();
+        return _general ? _entries[index].Payload : PayloadAt(index);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private protected bool TryGetPayload(FletValue key, out TPayload payload)
     {
-        int entry = Lookup(in key, out _);
+        int entry = key.Kind == FletValueKind.Integer ? LookupIntegerEntry(key.RawBits) : Lookup(in key, out _);
         if (entry >= 0)
         {
-            payload = _entries[entry].Payload;
+            payload = _general ? _entries[entry].Payload : PayloadAt(entry);
             return true;
         }
 
         payload = default!;
         return false;
     }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private protected bool TryGetIntegerPayload(long key, out TPayload payload)
+    {
+        int entry = LookupIntegerEntry(key);
+        if (entry >= 0)
+        {
+            payload = _general ? _entries[entry].Payload : PayloadAt(entry);
+            return true;
+        }
+
+        payload = default!;
+        return false;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private TPayload PayloadAt(int entry) => HasPayload ? _payloads[entry] : default!;
 
     /// <summary>
     /// Stores a key, appending it when it is new. Returns whether it was new; an existing key keeps its place and
@@ -125,10 +177,43 @@ internal abstract class FletOrderedTable<TPayload>
             ? StoreInteger(key.RawBits, payload, replacePayload)
             : StoreValue(key, payload, replacePayload);
 
+    /// <summary><see cref="Store"/> of an Int key; the last key found is stored without a probe.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private protected bool StoreInteger(long key, TPayload payload, bool replacePayload)
+    {
+        if (IsLastInteger(key))
+        {
+            if (replacePayload)
+            {
+                if (_general)
+                    _entries[_lastEntry].Payload = payload;
+                else if (HasPayload)
+                    _payloads[_lastEntry] = payload;
+            }
+            return false;
+        }
+        return _general
+            ? StoreGeneralInteger(key, payload, replacePayload)
+            : StoreIntegerKey(key, payload, replacePayload);
+    }
+
     private bool StoreValue(FletValue key, TPayload payload, bool replacePayload)
     {
+        if (!_general)
+        {
+            // A Float equal to an Int already present stores nothing new; any other key needs the general form.
+            int found = LookupOtherInIntegerForm(in key, out _);
+            if (found >= 0 && !_general)
+            {
+                if (replacePayload && HasPayload)
+                    _payloads[found] = payload;
+                return false;
+            }
+            if (!_general)
+                ConvertToGeneral();
+        }
         int hash = 0;
-        int existing = _lastEntry;
+        int existing = _lastTextEntry;
         if (!IsLastKey(in key))
         {
             hash = Hash(key);
@@ -144,15 +229,10 @@ internal abstract class FletOrderedTable<TPayload>
         return true;
     }
 
-    private bool StoreInteger(long key, TPayload payload, bool replacePayload)
+    private bool StoreGeneralInteger(long key, TPayload payload, bool replacePayload)
     {
-        int hash = 0;
-        int existing = _lastEntry;
-        if (!IsLastInteger(key))
-        {
-            hash = IntegerHash(key);
-            existing = FindInteger(key, hash, out _);
-        }
+        int hash = IntegerHash(key);
+        int existing = FindInteger(key, hash, out _);
         if (existing >= 0)
         {
             if (replacePayload)
@@ -160,6 +240,19 @@ internal abstract class FletOrderedTable<TPayload>
             return false;
         }
         Append(FletValue.FromInteger(key), hash, payload);
+        return true;
+    }
+
+    private bool StoreIntegerKey(long key, TPayload payload, bool replacePayload)
+    {
+        int existing = FindIntegerKey(key, out int slot);
+        if (existing >= 0)
+        {
+            if (replacePayload && HasPayload)
+                _payloads[existing] = payload;
+            return false;
+        }
+        AppendIntegerKey(key, payload, slot);
         return true;
     }
 
@@ -181,10 +274,27 @@ internal abstract class FletOrderedTable<TPayload>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private protected bool RemoveKey(FletValue key)
     {
+        // A Float key can convert the table while it is looked up, so the form is read after the lookup.
         int entry = Lookup(in key, out int slot);
         if (entry < 0)
             return false;
-        RemoveEntry(entry, slot);
+        if (_general)
+            RemoveEntry(entry, slot);
+        else
+            RemoveIntegerEntry(entry, slot);
+        return true;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private protected bool RemoveIntegerKey(long key)
+    {
+        int entry = LookupInteger(key, out int slot);
+        if (entry < 0)
+            return false;
+        if (_general)
+            RemoveEntry(entry, slot);
+        else
+            RemoveIntegerEntry(entry, slot);
         return true;
     }
 
@@ -228,6 +338,23 @@ internal abstract class FletOrderedTable<TPayload>
     private protected IEnumerable<(FletValue Key, TPayload Payload)> LiveEntries()
     {
         int version = Version;
+        if (!_general)
+        {
+            // The arrays are held here: a lookup that converts the table replaces them without changing the order.
+            long[] keys = _keys;
+            TPayload[] payloads = _payloads;
+            ulong[] dead = _dead;
+            int used = _used;
+            for (int index = 0; index < used; index++)
+            {
+                if (version != Version)
+                    throw new InvalidOperationException("The collection was modified while it was being read.");
+                if ((dead[index >> 6] & (1UL << index)) == 0)
+                    yield return (FletValue.FromInteger(keys[index]), HasPayload ? payloads[index] : default!);
+            }
+            yield break;
+        }
+
         for (int index = 0; index < _used; index++)
         {
             if (version != Version)
@@ -330,10 +457,12 @@ internal abstract class FletOrderedTable<TPayload>
     {
         if (key.Kind == FletValueKind.Integer)
             return LookupInteger(key.RawBits, out slot);
+        if (!_general)
+            return LookupOtherInIntegerForm(in key, out slot);
         if (IsLastKey(in key))
         {
-            slot = _lastSlot;
-            return _lastEntry;
+            slot = _lastTextSlot;
+            return _lastTextEntry;
         }
         return FindEntry(key, Hash(key), out slot);
     }
@@ -347,22 +476,53 @@ internal abstract class FletOrderedTable<TPayload>
             slot = _lastSlot;
             return _lastEntry;
         }
-        return FindInteger(key, IntegerHash(key), out slot);
+        return _general ? FindInteger(key, IntegerHash(key), out slot) : FindIntegerKeyOutOfLine(key, out slot);
+    }
+
+    /// <summary><see cref="LookupInteger"/> for a caller that needs no slot: nothing of the caller's is written through.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int LookupIntegerEntry(long key)
+    {
+        if (IsLastInteger(key))
+            return _lastEntry;
+        return _general ? FindInteger(key, IntegerHash(key), out _) : FindIntegerEntryOutOfLine(key);
+    }
+
+    /// <summary>
+    /// A key that is not an Int, looked up in the Int form. Only a number can equal an Int: a Float that is an Int
+    /// exactly is looked up as that Int, and one so large that several Ints round to it converts the table, whose
+    /// general form finds whichever it finds there.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private int LookupOtherInIntegerForm(in FletValue key, out int slot)
+    {
+        slot = -1;
+        if (key.Kind != FletValueKind.Float || _count == 0)
+            return -1;
+        double number = key.RawFloat;
+        if (number != Math.Floor(number))
+            return -1;
+        if (Math.Abs(number) < ExactIntegerFloat)
+            return LookupInteger((long)number, out slot);
+        if (Math.Abs(number) > -(double)long.MinValue)
+            return -1;
+        ConvertToGeneral();
+        return FindEntry(key, Hash(key), out slot);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool IsLastInteger(long key) =>
-        _lastEntry >= 0 && _lastKind == FletValueKind.Integer && _lastBits == key;
+        _lastEntry >= 0 && _lastBits == key;
 
     // The last String key; an Int takes IsLastInteger.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool IsLastKey(in FletValue key) =>
-        _lastEntry >= 0 && key.Kind == FletValueKind.String && _lastKind == FletValueKind.String &&
-        ReferenceEquals(key.RawReference, _lastText);
+        _lastTextEntry >= 0 && key.Kind == FletValueKind.String && ReferenceEquals(key.RawReference, _lastText);
 
     private void ForgetLastKey()
     {
         _lastEntry = -1;
+        _lastTextEntry = -1;
         _lastText = null;
     }
 
@@ -389,10 +549,9 @@ internal abstract class FletOrderedTable<TPayload>
                     foundSlot = slot;
                     if (key.Kind == FletValueKind.String)
                     {
-                        _lastKind = FletValueKind.String;
                         _lastText = Unsafe.As<string>(key.RawReference);
-                        _lastEntry = entry;
-                        _lastSlot = slot;
+                        _lastTextEntry = entry;
+                        _lastTextSlot = slot;
                     }
                     return entry;
                 }
@@ -433,7 +592,6 @@ internal abstract class FletOrderedTable<TPayload>
                 {
                     // The last-key shortcut stays off the GC's write barrier: an Int needs no reference kept.
                     foundSlot = slot;
-                    _lastKind = FletValueKind.Integer;
                     _lastBits = key;
                     _lastEntry = entry;
                     _lastSlot = slot;
@@ -445,6 +603,280 @@ internal abstract class FletOrderedTable<TPayload>
                 return -1;
             group = (group + probe) & groupMask;
         }
+    }
+
+    // One call for a lookup from generated code, which inlines everything above it.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private int FindIntegerKeyOutOfLine(long key, out int foundSlot) => FindIntegerKey(key, out foundSlot);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private int FindIntegerEntryOutOfLine(long key) => FindIntegerKey(key, out _);
+
+    /// <summary>
+    /// The entry of an Int key in the Int form, or -1; <paramref name="foundSlot"/> is its slot, or on a miss the
+    /// empty slot that ended the probe (-1 when the table is empty), where the key would be inserted.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int FindIntegerKey(long key, out int foundSlot)
+    {
+        if (_count == 0)
+        {
+            foundSlot = -1;
+            return -1;
+        }
+
+        IntegerSlot[] slots = _integerSlots;
+        int mask = slots.Length - 1;
+        ref IntegerSlot first = ref MemoryMarshal.GetArrayDataReference(slots);
+        // The home slot is below the length by construction, and every later one is masked.
+        int slot = IntegerHome(key);
+        while (true)
+        {
+            ref IntegerSlot candidate = ref Unsafe.Add(ref first, slot);
+            int entry = candidate.Entry - 1;
+            if (entry < 0)
+            {
+                foundSlot = slot;
+                return -1;
+            }
+            if (candidate.Key == key)
+            {
+                foundSlot = slot;
+                _lastBits = key;
+                _lastEntry = entry;
+                _lastSlot = slot;
+                return entry;
+            }
+            slot = (slot + 1) & mask;
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int IntegerHome(long key) => (int)(((ulong)key * FibonacciMultiplier) >> _integerShift);
+
+    private int FindFreeIntegerSlot(long key)
+    {
+        int mask = _integerSlots.Length - 1;
+        int slot = IntegerHome(key);
+        while (_integerSlots[slot].Entry != 0)
+            slot = (slot + 1) & mask;
+        return slot;
+    }
+
+    private void AppendIntegerKey(long key, TPayload payload, int slot)
+    {
+        if (_used == _keys.Length && MakeIntegerEntryRoom())
+            slot = -1;
+        if (_count >= _integerSlots.Length / 2)
+        {
+            GrowIntegerIndex();
+            slot = -1;
+        }
+        if (slot < 0)
+            slot = FindFreeIntegerSlot(key);
+
+        int entry = _used++;
+        _keys[entry] = key;
+        if (HasPayload)
+            _payloads[entry] = payload;
+        _integerSlots[slot] = new IntegerSlot { Key = key, Entry = entry + 1 };
+        _count++;
+        _lastBits = key;
+        _lastEntry = entry;
+        _lastSlot = slot;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool IsDead(int entry) => (_dead[entry >> 6] & (1UL << entry)) != 0;
+
+    private void RemoveIntegerEntry(int entry, int slot)
+    {
+        ForgetLastKey();
+        DeleteIntegerSlot(slot);
+        _dead[entry >> 6] |= 1UL << entry;
+        if (RuntimeHelpers.IsReferenceOrContainsReferences<TPayload>())
+            _payloads[entry] = default!;
+        _count--;
+        while (_used > 0 && IsDead(_used - 1))
+        {
+            _used--;
+            _dead[_used >> 6] &= ~(1UL << _used);
+        }
+        if (_count == 0)
+            Reset();
+        else if ((_used - _count) > _count)
+            CompactIntegerEntries();
+        Version++;
+    }
+
+    /// <summary>
+    /// Empties a slot of the Int index and moves back each later slot of its run that may fill the hole: one whose
+    /// home is not between the hole and itself. No probe then meets a hole before the key it looks for.
+    /// </summary>
+    private void DeleteIntegerSlot(int hole)
+    {
+        IntegerSlot[] slots = _integerSlots;
+        int mask = slots.Length - 1;
+        int next = hole;
+        while (true)
+        {
+            next = (next + 1) & mask;
+            if (slots[next].Entry == 0)
+                break;
+            int home = IntegerHome(slots[next].Key);
+            if (((next - home) & mask) >= ((next - hole) & mask))
+            {
+                slots[hole] = slots[next];
+                hole = next;
+            }
+        }
+        slots[hole] = default;
+    }
+
+    /// <summary>Room for one more entry: compacts in place when a quarter is dead, else grows. True when it compacted.</summary>
+    private bool MakeIntegerEntryRoom()
+    {
+        int dead = _used - _count;
+        if (dead > 0 && dead * 4 >= _used)
+        {
+            CompactIntegerEntries();
+            return true;
+        }
+
+        int capacity = _keys.Length == 0 ? 4 : _keys.Length * 2;
+        Array.Resize(ref _keys, capacity);
+        if (HasPayload)
+            Array.Resize(ref _payloads, capacity);
+        int words = (capacity + 63) >> 6;
+        if (_dead.Length < words)
+            Array.Resize(ref _dead, words);
+        return false;
+    }
+
+    /// <summary>Doubles the Int index until one more key keeps it at most half full; it never shrinks.</summary>
+    private void GrowIntegerIndex()
+    {
+        int capacity = Math.Max(_integerSlots.Length, MinimumIntegerIndexCapacity / 2) * 2;
+        while (capacity / 2 <= _count)
+            capacity *= 2;
+        _integerSlots = new IntegerSlot[capacity];
+        _integerShift = 64 - BitOperations.Log2((uint)capacity);
+        FillIntegerIndex();
+    }
+
+    /// <summary>Points the cleared Int index at every live entry.</summary>
+    private void FillIntegerIndex()
+    {
+        ForgetLastKey();
+        for (int entry = 0; entry < _used; entry++)
+        {
+            if (IsDead(entry))
+                continue;
+            long key = _keys[entry];
+            _integerSlots[FindFreeIntegerSlot(key)] = new IntegerSlot { Key = key, Entry = entry + 1 };
+        }
+    }
+
+    /// <summary>
+    /// Closes the gaps of the Int form in place, keeping insertion order. The index is not rebuilt: each slot's entry
+    /// moves down by the number of dead entries before it, counted from the dead bits a word at a time.
+    /// </summary>
+    private void CompactIntegerEntries()
+    {
+        ForgetLastKey();
+        int words = (_used + 63) >> 6;
+        Span<int> deadBefore = words <= 256 ? stackalloc int[256] : new int[words];
+        int dead = 0;
+        for (int word = 0; word < words; word++)
+        {
+            deadBefore[word] = dead;
+            dead += BitOperations.PopCount(_dead[word]);
+        }
+
+        IntegerSlot[] slots = _integerSlots;
+        for (int slot = 0; slot < slots.Length; slot++)
+        {
+            int entry = slots[slot].Entry - 1;
+            if (entry < 0)
+                continue;
+            int word = entry >> 6;
+            int before = deadBefore[word] + BitOperations.PopCount(_dead[word] & ((1UL << entry) - 1));
+            slots[slot].Entry -= before;
+        }
+
+        int write = 0;
+        for (int word = 0; word < words; word++)
+        {
+            ulong deadBits = _dead[word];
+            int start = word << 6;
+            int length = Math.Min(64, _used - start);
+            if (deadBits == 0)
+            {
+                if (write != start)
+                {
+                    Array.Copy(_keys, start, _keys, write, length);
+                    if (HasPayload)
+                        Array.Copy(_payloads, start, _payloads, write, length);
+                }
+                write += length;
+                continue;
+            }
+            for (int offset = 0; offset < length; offset++)
+            {
+                if ((deadBits & (1UL << offset)) != 0)
+                    continue;
+                _keys[write] = _keys[start + offset];
+                if (HasPayload)
+                    _payloads[write] = _payloads[start + offset];
+                write++;
+            }
+        }
+
+        if (RuntimeHelpers.IsReferenceOrContainsReferences<TPayload>())
+            Array.Clear(_payloads, write, _used - write);
+        Array.Clear(_dead, 0, words);
+        _used = write;
+    }
+
+    private void Compact()
+    {
+        if (_general)
+            CompactEntries();
+        else
+            CompactIntegerEntries();
+    }
+
+    /// <summary>
+    /// Moves the Int form into the general one, live entries in the same order, and releases its arrays. The
+    /// version does not move: nothing a program can observe changes.
+    /// </summary>
+    private void ConvertToGeneral()
+    {
+        ForgetLastKey();
+        Entry[] entries = _count == 0 ? [] : new Entry[_count];
+        int write = 0;
+        for (int read = 0; read < _used; read++)
+        {
+            if (IsDead(read))
+                continue;
+            long key = _keys[read];
+            entries[write++] = new Entry
+            {
+                Hash = IntegerHash(key),
+                Key = FletValue.FromInteger(key),
+                Payload = HasPayload ? _payloads[read] : default!
+            };
+        }
+
+        _general = true;
+        _keys = [];
+        _payloads = [];
+        _dead = [];
+        _integerSlots = [];
+        _entries = entries;
+        _used = write;
+        if (_count > 0)
+            RebuildIndex(_count);
     }
 
     private void InsertIntoIndex(int hash, int entryIndex)
@@ -537,6 +969,17 @@ internal abstract class FletOrderedTable<TPayload>
     private void Reset()
     {
         ForgetLastKey();
+        if (!_general)
+        {
+            if (RuntimeHelpers.IsReferenceOrContainsReferences<TPayload>())
+                Array.Clear(_payloads, 0, _used);
+            Array.Clear(_dead, 0, (_used + 63) >> 6);
+            Array.Clear(_integerSlots);
+            _used = 0;
+            _count = 0;
+            return;
+        }
+
         Array.Clear(_entries, 0, _used);
         _used = 0;
         _count = 0;
@@ -556,5 +999,12 @@ internal abstract class FletOrderedTable<TPayload>
         public int Hash;
         public FletValue Key;
         public TPayload Payload;
+    }
+
+    // Entry is one past the entry's index, so a cleared slot (Entry = 0) is empty.
+    private struct IntegerSlot
+    {
+        public long Key;
+        public int Entry;
     }
 }
