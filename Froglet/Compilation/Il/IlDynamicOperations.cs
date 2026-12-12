@@ -373,6 +373,13 @@ public static partial class IlDynamicOperations
             $"found '{FletTypeFacts.GetTypeName(value)}'{nominalRecordNote}.");
     }
 
+    /// <summary>
+    /// <see cref="CheckType"/> with the contract's checker at hand, as a generated module holds it in a static
+    /// field: no lookup of the name on the way to the answer.
+    /// </summary>
+    internal static FletValue CheckTypeWith(FletValue value, FletTypeChecker checker, int contextId) =>
+        checker.Accepts(value) ? value : CheckType(value, checker.Name, contextId);
+
     /// <summary>The guard of <c>value as T</c>: the value when it is a <c>T</c>, otherwise FLET2012.</summary>
     public static FletValue CastType(FletValue value, string targetType, int contextId)
     {

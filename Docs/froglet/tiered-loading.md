@@ -204,6 +204,29 @@ changed nothing the program sees.
   `tier.dylib` with the C compiler. The manifest `tier.txt` is written last: `entry <index> <function id> <kinds>
   <name>` per entry (kinds such as `II>I`), `refused <id> <name>: <reason>` for the rest. A failed build writes
   `tier.failed` instead. Without `-o` the command lists what would move.
+- **The runtime, prebuilt.** The library links in the C runtime built once per compiler, flags and runtime text
+  (`FletTierRuntime.cs`), under `$FROG_HOME/cache/tier-runtime/<key>/`: `froglet-rt.c` as an object and, with clang,
+  `froglet-rt.h` precompiled (`-include-pch`). Each build then compiles only the module's own C. On Windows (clang
+  23 for MSVC, 2026-12-12) a three-function module went from 1.05 s to 0.30 s: the runtime header is 527 KB once
+  spliced, and `froglet-rt.c` brings `windows.h`. The library still has a runtime of its own (linked statically,
+  hidden symbols), but no longer inlines the runtime's out-of-line functions, as `frog run --native` never did. A
+  precompiled header the compiler refuses is deleted and made again by the next build; a unit that cannot use the
+  prebuilt runtime is built whole, as before, and `tier.prebuilt-failed` says why. `FROGLET_TIER_PREBUILT=0` always
+  builds the unit whole.
+- **FletVm's own C.** For the functions whose every value is an Int, a Float or a Bool, FletVm writes the C itself
+  (`Host/TierEmitter.flet`), without starting frog: an abstract run of the stack code gives each local and each
+  stack slot a kind at every instruction, and each instruction becomes a statement on C variables. It covers locals,
+  constants, arithmetic, comparisons, equality, jumps, range loops and calls between such functions; anything else
+  (a global, an object, a string, a native call) leaves the function, and its callers, to frog. The C does what the
+  machine does: checked Int arithmetic, a division by zero that fails, Ints compared as doubles, two NaNs equal. It
+  includes no header and calls no function, so a C compiler builds it alone (on Windows, clang links it with lld and
+  no C library, so no MSVC environment): `FLETVM_CC`, else `FROGLET_CC`, else clang, gcc or cc on the `PATH`. The build
+  writes `tier.txt` only once the library is there, and `tier.self-failed` when the compiler fails. A ten-function
+  module (2026-12-12) is native 0.07 to 0.1 s after its build starts on Linux (clang 19) and 0.42 to 0.52 s on Windows
+  (clang 23 through `cmd`), against 2.3 s through frog on the same PC.
+  `FLETVM_TIER_EMIT` picks the writer: `auto` (the default) uses FletVm's C when it covers every function that may
+  leave, else frog's; `self` uses FletVm's C for what it covers; `frog` always asks frog. The library, its ABI and
+  its manifest are the same either way.
 - **The stack guard.** Every unit guards the C stack: each function entry compares its frame address with a floor the
   library's entry sets 256 KiB below its own frame, and below it fails as above. Recursion is therefore allowed,
   and a recursion deeper than the guard runs on the machine, whose frames live in a growing array.
@@ -275,6 +298,10 @@ question, not done here:
     for Froglet native C, 3.23x for IL and 37.5x for the C# machine; FletVm without it is near 130x. The slowest
     against C# are the ones native C is slow on too: `calls` 2.35x (native C 1.86x), `dispatch` 2.0x (1.32x).
   - The first run of a module pays its build, about 0.45 s a module (`frog tier`: the C backend, then clang).
+  - FletVm's own C (`FLETVM_TIER_EMIT`), same machine: the corpus prints the same with `self` and with `auto` (120
+    identical, the same two differ); with `auto`, 8 corpus modules and 2 bench modules get FletVm's C, the others
+    frog's, and no bench output differs. Windows (clang 23, no MSVC environment): a scalar test module prints the
+    same off and native, its errors included.
 
 ## Version 1 at a glance
 
