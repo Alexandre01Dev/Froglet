@@ -213,6 +213,8 @@ struct Unit {
     Function *functions;
     unsigned char **entry;
     unsigned char *enter_i, *enter_f;
+    const double *floats;
+    int64_t float_count;
     int64_t compile_micros;
     int64_t code_bytes;
     int refused;
@@ -701,11 +703,13 @@ static void lower_function(Unit *unit, Function *fn) {
             int top = (int)r[F_TOP], left = (int)r[F_LEFT];
             const int64_t *next = k + 1 < first_record[b + 1] ? rec + (k + 1) * RECORD : NULL;
             switch (op) {
-            case 0: /* LoadConstant: a = kind, extra = the value (an Int, a Bool, or a Float's bits) */
+            case 0: /* LoadConstant: a = kind, extra = the value (an Int, a Bool, or a Float's index in the floats) */
                 if (a == K_FLOAT) {
-                    double value;
-                    memcpy(&value, &extra, sizeof value);
-                    push(&lw, float_opnd(value));
+                    if (extra < 0 || extra >= unit->float_count) {
+                        fn->failed = 1;
+                        break;
+                    }
+                    push(&lw, float_opnd(unit->floats[extra]));
                 } else if (a == K_NULL) {
                     push(&lw, null_opnd());
                 } else {
@@ -2292,14 +2296,18 @@ static int int_params(const JitFunctionInput *in, int *floats) {
 
 /*
  * Compiles a module's program (JitTier.flet writes it: a header [1, function count, id count], then per function
- * [id, parameter count, parameter kinds..., return kind, local count, record count, records of ten Ints]). A unit,
+ * [id, parameter count, parameter kinds..., return kind, local count, record count, records of ten Ints]), whose Float
+ * constants are in `floats`. A unit,
  * or NULL when nothing could be compiled. A function that calls one that failed fails too.
  */
-FLETVM_JIT_API void *fletvm_jit_compile(const int64_t *program, int64_t length) {
+FLETVM_JIT_API void *fletvm_jit_compile(const int64_t *program, int64_t length, const double *floats,
+    int64_t float_count) {
     int64_t started = micros_now();
     if (program == NULL || length < 3 || program[0] != 1 || program[1] < 0 || program[2] < 0 || program[2] > 10000000)
         return NULL;
     Unit *unit = (Unit *)calloc(1, sizeof(Unit));
+    unit->floats = floats;
+    unit->float_count = floats == NULL ? 0 : float_count;
     unit->function_count = (int)program[1];
     unit->id_count = (int)program[2];
     unit->functions = (Function *)calloc((size_t)(unit->function_count + 1), sizeof(Function));
@@ -2410,8 +2418,19 @@ FLETVM_JIT_API void *fletvm_jit_compile(const int64_t *program, int64_t length) 
         fn->frame_size = frame;
         fn->failed = unit->entry[f] == NULL;
     }
+    unit->floats = NULL;
+    unit->float_count = 0;
     unit->compile_micros = micros_now() - started;
     return unit;
+}
+
+/* One `#fletvm-jit` line on the standard error at once (FLETVM_JIT_VERBOSE). */
+FLETVM_JIT_API void fletvm_jit_say(const char *line) {
+    if (line == NULL)
+        return;
+    fputs(line, stderr);
+    fputc('\n', stderr);
+    fflush(stderr);
 }
 
 /* 1 when function `id` has machine code in the unit. */

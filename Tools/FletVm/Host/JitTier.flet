@@ -1,0 +1,334 @@
+// FletVm's JIT (Host/native/fletvm_jit.c): the scalar functions of a module become machine code in a fraction of a
+// millisecond when the module is loaded, so that code changed by a hot reload runs compiled from its first call
+// instead of interpreted until the native tier's C compiler is done. Not a port of a C# file.
+//
+// It takes the functions the native tier's own C takes (Host/TierEmitter.flet: TierFlow's abstract run, whose kinds
+// it sends to the JIT with every reachable instruction), and sits in front of the machine as its call redirect, ahead
+// of the native tier: a call goes to the native tier's library when it holds the function (clang's code, better on
+// hot loops), else to the JIT, else to the machine. A function that fails in the JIT (an overflow, a division by
+// zero, a frame the JIT's stack cannot hold) is run again by the machine, which reports the error; after eight
+// failures it stays on the machine.
+//
+// FLETVM_JIT picks whether it runs: on (the default) or off. FLETVM_JIT_VERBOSE=1 writes a `#fletvm-jit` line with what
+// it compiled and how long it took; FLETVM_JIT_DUMP=1 (read by the C) writes every function's code.
+import Host.Files.{environmentVariable};
+import Runtime.FletVirtualMachine.{FletVirtualMachine, FletCallRedirect};
+import Bytecode.BytecodeModule.{BytecodeModule};
+import Bytecode.FletFunction.{FletFunction};
+import Host.TierEmitter.{TierFlow, scalarCandidate, kindOfTypeName};
+
+extern "fletvm_jit" fun fletvm_jit_version(): Int
+extern "fletvm_jit" fun fletvm_jit_compile(ref program: List<Int>, length: Int, ref floats: List<Float>, floatCount: Int): Pointer?
+extern "fletvm_jit" fun fletvm_jit_has(unit: Pointer, id: Int): Int
+extern "fletvm_jit" fun fletvm_jit_stat(unit: Pointer, what: Int): Int
+extern "fletvm_jit" fun fletvm_jit_call(unit: Pointer, id: Int, ref ints: List<Int>, ref floats: List<Float>): Int
+extern "fletvm_jit" fun fletvm_jit_say(line: String)
+
+/// The JIT of one machine: its compiled unit, and the redirect it was put in front of.
+export class FletJitTier : FletCallRedirect {
+    var vm: FletVirtualMachine;
+    var unit: Pointer? = null;
+    var next: FletCallRedirect? = null;
+    /// Per function id: 1 when the unit holds it.
+    var compiled: List<Int> = [];
+    var failures: List<Int> = [];
+    var paramStart: List<Int> = [];
+    var paramKinds: List<Int> = [];
+    /// The kind the result is written back as: 0 null (Void), 1 Bool, 2 Int, 3 Float.
+    var returnKind: List<Int> = [];
+    var savedFast: List<Int> = [];
+    var savedPlan: List<Int> = [];
+    var ints: List<Int> = [];
+    var floats: List<Float> = [];
+
+    init(vm: FletVirtualMachine) {
+        this.vm = vm;
+        Int count = vm.module.functions.length;
+        for (id in 0..count) {
+            this.compiled.add(0);
+            this.failures.add(0);
+            this.paramStart.add(0);
+            this.returnKind.add(0);
+            this.savedFast.add(0);
+            this.savedPlan.add(0);
+        }
+        for (k in 0..16) {
+            this.ints.add(0);
+            this.floats.add(0.0);
+        }
+    }
+
+    fun tryCall(vm: FletVirtualMachine, functionId: Int, basePointer: Int, argumentCount: Int): Bool {
+        FletCallRedirect? next = this.next;
+        if (next != null && next.tryCall(vm, functionId, basePointer, argumentCount)) {
+            return true;
+        }
+        if (functionId >= this.compiled.length || this.compiled[functionId] == 0 || vm.instructionBudget >= 0) {
+            return false;
+        }
+        Pointer? unit = this.unit;
+        if (unit == null || argumentCount > 16) {
+            return false;
+        }
+        if (argumentCount == 0) {
+            vm.ensureStackLength(basePointer + 1);
+        }
+        Int start = this.paramStart[functionId];
+        List<Int> stackKinds = vm.stackKinds;
+        List<Int> ints = this.ints;
+        List<Float> floats = this.floats;
+        for (k in 0..argumentCount) {
+            Int slot = basePointer + k;
+            Int kind = stackKinds[slot];
+            Int parameter = this.paramKinds[start + k];
+            if (kind == parameter) {
+                if (kind == 3) {
+                    floats[k] = vm.stackFloats[slot];
+                } else {
+                    ints[k] = vm.stackInts[slot];
+                }
+            } else if (kind == 2 && parameter == 3) {
+                floats[k] = Float(vm.stackInts[slot]);
+            } else {
+                return false;
+            }
+        }
+        Int status = fletvm_jit_call(unit, functionId, ref ints, ref floats);
+        if (status != 0) {
+            this.failures[functionId] += 1;
+            if (this.failures[functionId] >= 8) {
+                this.compiled[functionId] = 0;
+                this.vm.funcFastFlags[functionId] = this.savedFast[functionId];
+                this.vm.funcPlanCalls[functionId] = this.savedPlan[functionId];
+            }
+            return false;
+        }
+        Int result = this.returnKind[functionId];
+        stackKinds[basePointer] = result;
+        if (result == 3) {
+            vm.stackFloats[basePointer] = floats[0];
+        } else if (result != 0) {
+            vm.stackInts[basePointer] = ints[0];
+        }
+        // The arguments were scalars: no slot above the result holds a reference to clear.
+        var slot = basePointer + 1;
+        Int end = basePointer + argumentCount;
+        while (slot < end) {
+            stackKinds[slot] = 0;
+            slot += 1;
+        }
+        vm.stackPointer = basePointer + 1;
+        return true;
+    }
+}
+
+/// Compiles `vm`'s scalar functions and puts the JIT in front of the machine's redirect (the native tier's, when
+/// there is one): null when FLETVM_JIT is off, the host has no JIT, or nothing compiled.
+export fun prepareJitTier(vm: FletVirtualMachine): FletJitTier? {
+    String mode = environmentVariable("FLETVM_JIT") ?? "on";
+    if (mode == "off" || mode == "0") {
+        return null;
+    }
+    var version = 0;
+    try {
+        version = fletvm_jit_version();
+    } catch (error: Error) {
+        // FletVm on a host without its JIT (the C# machine, the IL tier).
+        return null;
+    }
+    if (version != 1) {
+        return null;
+    }
+    BytecodeModule module = vm.module;
+    Int functionCount = module.functions.length;
+    List<Bool> writable = [];
+    var candidates = 0;
+    for (id in 0..functionCount) {
+        Bool could = scalarCandidate(module, id);
+        writable.add(could);
+        if (could) {
+            candidates += 1;
+        }
+    }
+    if (candidates == 0) {
+        return null;
+    }
+    List<List<Int>> states = [];
+    List<Int> targets = [];
+    for (ip in 0..module.ops.length) {
+        List<Int> none = [];
+        states.add(none);
+        targets.add(0);
+    }
+    // A refused function refuses its callers: run again until nothing changes (TierEmitter.emitTierUnit's rule).
+    var changed = true;
+    while (changed) {
+        changed = false;
+        for (id in 0..functionCount) {
+            if (!writable[id]) {
+                continue;
+            }
+            TierFlow flow = TierFlow(module, id, states, targets);
+            Bool ok = flow.run(writable);
+            flow.reset();
+            if (!ok) {
+                writable[id] = false;
+                changed = true;
+            }
+        }
+    }
+    List<Int> program = [1, 0, functionCount];
+    List<Float> floatConstants = [];
+    var count = 0;
+    for (id in 0..functionCount) {
+        if (!writable[id]) {
+            continue;
+        }
+        TierFlow flow = TierFlow(module, id, states, targets);
+        flow.run(writable);
+        if (writeFunction(module, flow, program, floatConstants)) {
+            count += 1;
+        }
+        flow.reset();
+    }
+    if (count == 0) {
+        return null;
+    }
+    program[1] = count;
+    Int length = program.length;
+    Int floatCount = floatConstants.length;
+    if (floatCount == 0) {
+        floatConstants.add(0.0);
+    }
+    Pointer? unit = fletvm_jit_compile(ref program, length, ref floatConstants, floatCount);
+    Bool verbose = (environmentVariable("FLETVM_JIT_VERBOSE") ?? "") == "1";
+    if (unit == null) {
+        if (verbose) {
+            fletvm_jit_say("#fletvm-jit compiled none of ${count} function(s)");
+        }
+        return null;
+    }
+    FletJitTier tier = FletJitTier(vm);
+    tier.unit = unit;
+    for (id in 0..functionCount) {
+        if (!writable[id] || fletvm_jit_has(unit, id) == 0) {
+            continue;
+        }
+        FletFunction function = module.functions[id];
+        tier.paramStart[id] = tier.paramKinds.length;
+        for (parameter in function.parameters) {
+            tier.paramKinds.add(kindOfTypeName(parameter.typeName));
+        }
+        Int result = kindOfTypeName(function.returnTypeName);
+        if (result == 4) {
+            result = 0;
+        }
+        tier.returnKind[id] = result;
+        tier.compiled[id] = 1;
+        // The machine's fast call paths skip the redirect: they are turned off for what the JIT holds.
+        tier.savedFast[id] = vm.funcFastFlags[id];
+        tier.savedPlan[id] = vm.funcPlanCalls[id];
+        vm.funcFastFlags[id] = 0;
+        vm.funcPlanCalls[id] = 0;
+    }
+    if (verbose) {
+        fletvm_jit_say("#fletvm-jit ${fletvm_jit_stat(unit, 2)} function(s) compiled, ${fletvm_jit_stat(unit, 3)} refused, ${fletvm_jit_stat(unit, 0)} bytes in ${fletvm_jit_stat(unit, 1)} us");
+    }
+    tier.next = vm.callRedirect;
+    vm.callRedirect = tier;
+    return tier;
+}
+
+/// Appends function `flow.id`'s header and one record of ten Ints per reachable instruction to `program`
+/// (fletvm_jit.c's format): false, and nothing appended, when the JIT cannot take it.
+fun writeFunction(module: BytecodeModule, flow: TierFlow, program: List<Int>, floatConstants: List<Float>): Bool {
+    FletFunction function = module.functions[flow.id];
+    List<Int> ips = [];
+    for (ip in flow.visited) {
+        ips.add(ip);
+    }
+    ips.sort();
+    if (ips.length == 0 || ips[0] != function.entryPoint) {
+        return false;
+    }
+    List<Int> out = [flow.id, function.parameters.length];
+    for (parameter in function.parameters) {
+        out.add(kindOfTypeName(parameter.typeName));
+    }
+    out.add(kindOfTypeName(function.returnTypeName));
+    out.add(flow.localCount);
+    out.add(ips.length);
+    for (ip in ips) {
+        List<Int> state = flow.states[ip];
+        Int depth = state[0];
+        if (depth > 31) {
+            return false;
+        }
+        Int op = module.ops[ip];
+        var a = module.operands[ip];
+        Int b = module.operands2[ip];
+        var top = 0;
+        var left = 0;
+        if (depth > 0) {
+            top = state[depth];
+        }
+        if (depth > 1) {
+            left = state[depth - 1];
+        }
+        var extra = 0;
+        if (op == 0) {
+            Any? constant = module.constants[a];
+            if (constant == null) {
+                a = 4;
+            } else if (constant is Bool flag) {
+                a = 1;
+                if (flag) {
+                    extra = 1;
+                }
+            } else if (constant is Int number) {
+                a = 2;
+                extra = number;
+            } else if (constant is Float real) {
+                a = 3;
+                extra = floatConstants.length;
+                floatConstants.add(real);
+            } else {
+                return false;
+            }
+        } else if (op == 3) {
+            extra = state[depth + 1 + a];
+        } else if (op == 13) {
+            Any? name = module.constants[a];
+            if (name is String text) {
+                if (kindOfTypeName(text) == 3 && top == 2) {
+                    extra = 3;
+                }
+            }
+        }
+        var classes = 0;
+        var weight = 1;
+        for (k in 1..(depth + 1)) {
+            Int kind = state[k];
+            if (kind == 3) {
+                classes += weight;
+            } else if (kind == 4) {
+                classes += 2 * weight;
+            }
+            weight = weight * 4;
+        }
+        out.add(ip);
+        out.add(op);
+        out.add(a);
+        out.add(b);
+        out.add(depth);
+        out.add(top);
+        out.add(left);
+        out.add(extra);
+        out.add(flow.targets[ip]);
+        out.add(classes);
+    }
+    for (value in out) {
+        program.add(value);
+    }
+    return true;
+}

@@ -43,10 +43,13 @@ static void rec(int ip, int op, int64_t a, int64_t b, int depth, int top, int le
     program[count_at]++;
 }
 
+static double float_pool[16];
+static int float_pool_count;
+
+/* A Float constant: its index in the floats the compiler gets. */
 static int64_t float_bits(double value) {
-    int64_t bits;
-    memcpy(&bits, &value, 8);
-    return bits;
+    float_pool[float_pool_count] = value;
+    return float_pool_count++;
 }
 
 static void check_int(const char *name, int64_t status, int64_t got, int64_t want) {
@@ -177,7 +180,7 @@ int main(void) {
     rec(84, 56, 0, 0, 1, 3, 0, 0, 0);
 
     int64_t started = now_micros();
-    void *unit = fletvm_jit_compile(program, length);
+    void *unit = fletvm_jit_compile(program, length, float_pool, float_pool_count);
     int64_t took = now_micros() - started;
     if (unit == NULL) {
         printf("FAIL compile\n");
