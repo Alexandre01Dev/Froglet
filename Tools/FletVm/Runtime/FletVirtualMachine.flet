@@ -4643,6 +4643,7 @@ export class FletVirtualMachine {
                 if (leftPm.count() != rightPm.count()) {
                     return false;
                 }
+                leftPm.table.compact();
                 for (index in 0..leftPm.table.keys.length) {
                     Int pos = this.mapFind(rightPm.table, leftPm.table.keys[index]);
                     if (pos < 0) {
@@ -4767,7 +4768,7 @@ export class FletVirtualMachine {
             return list.items.length != 0;
         }
         if (value is FletMap map) {
-            return map.keys.length != 0;
+            return map.count() != 0;
         }
         if (value is FletSet s) {
             return s.count() != 0;
@@ -4841,6 +4842,7 @@ export class FletVirtualMachine {
             return this.formatMap(map, context, depth);
         }
         if (value is FletSet s) {
+            s.table.compact();
             return this.formatSequence("set${s.identity}", "Set{", s.table.keys, "}", context, depth);
         }
         if (value is FletDeque d) {
@@ -4862,6 +4864,7 @@ export class FletVirtualMachine {
             return this.formatSequence("pl${pl.serial}", "PersistentList[", pl.items, "]", context, depth);
         }
         if (value is FletPersistentMap pm) {
+            pm.table.compact();
             return this.formatEntries("pm${pm.serial}", "PersistentMap{", pm.table.keys, pm.table.values, context, depth);
         }
         if (value is FletRuntimeError runtimeError) {
@@ -5060,6 +5063,7 @@ export class FletVirtualMachine {
         }
         var result = context.append("{");
         var first = true;
+        value.compact();
         for (index in 0..value.keys.length) {
             if (context.isLimited) {
                 break;
@@ -5190,7 +5194,54 @@ export class FletVirtualMachine {
         if (key is String s) {
             return map.getStringSlot(s);
         }
-        List<Int> candidates = map.bucket(this.hashText(key));
+        if (key is Int i) {
+            if (i < 1000000000000000 && i > -1000000000000000) {
+                Int pos = map.getIntSlot(i);
+                if (pos >= 0 || map.floatKeys == 0) {
+                    return pos;
+                }
+            }
+        } else if (key is Float f) {
+            Int pos = this.integralFloatSlot(map, f);
+            if (pos >= 0) {
+                return pos;
+            }
+        }
+        return this.bucketFind(map, this.hashText(key), key);
+    }
+
+    /// The position of the Int key equal to the Float `value`, when `value` is a whole number under 10^15, or -1.
+    fun integralFloatSlot(map: FletMap, value: Float): Int {
+        if (map.intSlots.length == 0 || !(value < 1000000000000000.0 && value > -1000000000000000.0)) {
+            return -1;
+        }
+        Int whole = Int(value);
+        if (Float(whole) != value) {
+            return -1;
+        }
+        return map.getIntSlot(whole);
+    }
+
+    /// The hash text FletMap.appendEntry files `key` under: none for a String or an Int under 10^15, which have their
+    /// own indexes.
+    fun filingHash(key: Any?): String {
+        if (key is Int i) {
+            if (i < 1000000000000000 && i > -1000000000000000) {
+                return "";
+            }
+        }
+        if (key is String) {
+            return "";
+        }
+        return this.hashText(key);
+    }
+
+    /// The position of `key` among the keys filed under `hash`, or -1.
+    fun bucketFind(map: FletMap, hash: String, key: Any?): Int {
+        List<Int>? candidates = map.buckets.get(hash);
+        if (candidates == null) {
+            return -1;
+        }
         for (position in candidates) {
             if (this.valuesEqual(map.keys[position], key)) {
                 return position;
@@ -5212,14 +5263,34 @@ export class FletVirtualMachine {
             map.version += 1;
             return;
         }
-        String hash = this.hashText(key);
-        List<Int> candidates = map.bucket(hash);
-        for (position in candidates) {
-            if (this.valuesEqual(map.keys[position], key)) {
-                map.values[position] = value;
+        if (key is Int i) {
+            if (i < 1000000000000000 && i > -1000000000000000) {
+                Int pos = map.getIntSlot(i);
+                if (pos < 0 && map.floatKeys > 0) {
+                    pos = this.bucketFind(map, this.hashText(key), key);
+                }
+                if (pos >= 0) {
+                    map.values[pos] = value;
+                } else {
+                    map.appendIntEntry(i, value);
+                }
                 map.version += 1;
                 return;
             }
+        } else if (key is Float f) {
+            Int pos = this.integralFloatSlot(map, f);
+            if (pos >= 0) {
+                map.values[pos] = value;
+                map.version += 1;
+                return;
+            }
+        }
+        String hash = this.hashText(key);
+        Int position = this.bucketFind(map, hash, key);
+        if (position >= 0) {
+            map.values[position] = value;
+            map.version += 1;
+            return;
         }
         map.appendEntry(key, value, hash);
         map.version += 1;
@@ -5724,6 +5795,7 @@ export class FletVirtualMachine {
                     return null;
                 }
                 if (source is FletSet s) {
+                    s.table.compact();
                     for (item in s.table.keys) {
                         items.add(item);
                     }
@@ -5746,6 +5818,7 @@ export class FletVirtualMachine {
                 }
                 if (source is FletMap m) {
                     FletMap copy = FletMap(this.takeIdentity());
+                    m.compact();
                     for (i in 0..m.keys.length) {
                         copy.appendEntry(m.keys[i], m.values[i], m.hashes[i]);
                     }
@@ -5763,10 +5836,16 @@ export class FletVirtualMachine {
     }
 
     fun setAdd(set: FletSet, value: Any?): Bool {
-        if (this.mapFind(set.table, value) >= 0) {
+        FletMap table = set.table;
+        if (this.mapFind(table, value) >= 0) {
             return false;
         }
-        this.mapSet(set.table, value, null);
+        if (value is String s) {
+            table.appendStringEntry(s, null);
+        } else {
+            table.appendEntry(value, null, this.filingHash(value));
+        }
+        table.version += 1;
         return true;
     }
 
@@ -5968,7 +6047,7 @@ export class FletVirtualMachine {
             return state;
         }
         if (collection is FletMap map) {
-            List<Int> mapState = [map.keys.length, map.version];
+            List<Int> mapState = [map.count(), map.version];
             return mapState;
         }
         if (collection is FletSet s) {
@@ -6062,8 +6141,10 @@ export class FletVirtualMachine {
         if (collection is FletList list) {
             this.push(list.items[index]);
         } else if (collection is FletMap map) {
+            map.compact();
             this.push(map.keys[index]);
         } else if (collection is FletSet s) {
+            s.table.compact();
             this.push(s.table.keys[index]);
         } else if (collection is FletDeque d) {
             this.push(d.getAt(index));
@@ -6076,6 +6157,7 @@ export class FletVirtualMachine {
         } else if (collection is FletPersistentList pl) {
             this.push(pl.items[index]);
         } else if (collection is FletPersistentMap pm) {
+            pm.table.compact();
             this.push(pm.table.keys[index]);
         }
         return null;
@@ -6101,10 +6183,12 @@ export class FletVirtualMachine {
             return this.error("FLET9022", "Collection bytecode contains an invalid iteration index.");
         }
         if (collection is FletMap map) {
+            map.compact();
             this.push(map.values[index]);
         } else if (collection is FletSortedMap smap) {
             this.push(smap.values[index]);
         } else if (collection is FletPersistentMap pm) {
+            pm.table.compact();
             this.push(pm.table.values[index]);
         }
         return null;
