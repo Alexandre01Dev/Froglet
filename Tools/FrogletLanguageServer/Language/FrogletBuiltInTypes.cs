@@ -81,6 +81,9 @@ public static class FrogletBuiltInTypes
         [FletTypeFacts.ReadMap] = new("ReadMap<K, V>",
             "A read-only view of a `Map<K, V>`: `get`, `containsKey`, indexing and iteration, but no `set` or " +
             "`remove`. Covariant in `V`, exact in `K`."),
+        [FletTypeFacts.Read] = new("Read<T>",
+            "A deep read-only view of a value, such as `Read<Inventory>` or `readonly inv: Inventory`: fields, " +
+            "elements and values read through it are views too, and writes are refused. `deepClone()` gives a `T` back."),
         [FletTypeFacts.Optional] = new("Optional<T>",
             "An explicit, allocation-free view of `T?`: `hasValue`, `value` and `orElse(fallback)`."),
         [FletTypeFacts.Result] = new("Result<T, E>",
