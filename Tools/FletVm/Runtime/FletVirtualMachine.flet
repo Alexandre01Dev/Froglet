@@ -125,6 +125,29 @@ fun simpleTypeKind(typeName: String?): Int {
     return -1;
 }
 
+/// The kinds of value whose runtime type name (typeNameOf) is the same for every value of the kind, numbered for the
+/// type plans' memo; -1 for the others (a number, whose range may matter, an object, a closure, an enum, a record).
+fun typeShapeKind(value: Any?): Int {
+    if (value == null) { return 0; }
+    if (value is Bool) { return 1; }
+    if (value is String) { return 2; }
+    if (value is FletList) { return 3; }
+    if (value is FletMap) { return 4; }
+    if (value is FletSet) { return 5; }
+    if (value is FletDeque) { return 6; }
+    if (value is FletPriorityQueue) { return 7; }
+    if (value is FletSlotMap) { return 8; }
+    if (value is FletSortedSet) { return 9; }
+    if (value is FletSortedMap) { return 10; }
+    if (value is FletPersistentList) { return 11; }
+    if (value is FletPersistentMap) { return 12; }
+    if (value is FletFuture) { return 13; }
+    if (value is FletRuntimeError) { return 14; }
+    if (value is FletLength) { return 15; }
+    if (value is FletLengthUnit) { return 16; }
+    return -1;
+}
+
 export class FletVirtualMachine {
     var module: BytecodeModule;
     var host: IFletHostModule;
@@ -164,6 +187,32 @@ export class FletVirtualMachine {
     /// its arguments against a name, and reading the name again (nullable? Result<...>? a record, found by a scan of
     /// the module's records?) was most of the cost of a call with a record argument.
     var assignableKinds: Map<String, Int> = {};
+    /// Type plans (FletRuntimeTypeCheck.cs): every type name a check reads gets a slot once, by name, and its answer
+    /// for a value is a kind test where the name reduces to one, as C#'s resolved check. Where it does not, the
+    /// answers that depend on the value's shape alone (its class, its function, its kind) are learned from
+    /// isRuntimeValueAssignableTo the first time and remembered; anything else takes that path every time.
+    var typeSlots: Map<String, Int> = {};
+    var typePlanNames: List<String> = [];
+    /// 0 unresolved; 1 Any; 2 Number; 3 a numeric type (typePlanNumerics); 4 a record (typePlanRecords); 5 Bool;
+    /// 6 String; 7 Float alone (Duration, Angle); 8 Int alone (Pointer); 9 Length; 10 LengthUnit.
+    var typePlanKinds: List<Int> = [];
+    var typePlanNullable: List<Bool> = [];
+    var typePlanNumerics: List<FletNumericType?> = [];
+    var typePlanRecords: List<Int> = [];
+    /// Whether the unresolved answer depends on the value's shape alone: false for a name naming a Result (its
+    /// payload is checked) or an Optional (a numeric range may follow).
+    var typePlanByShape: List<Bool> = [];
+    /// Learned answers by shape, per slot: by class id, by function id and by kind (typeShapeKind); 0 not learned,
+    /// 1 refused, 2 accepted.
+    var typePlanClassMemo: List<List<Int>> = [];
+    var typePlanFunctionMemo: List<List<Int>> = [];
+    var typePlanKindMemo: List<List<Int>> = [];
+    /// The slot of each constant a type check names, learned on first use: -2 not yet, -1 not a String.
+    var constTypeSlots: List<Int> = [];
+    /// Per function: the slot of each parameter's contract (-1: none), from funcParamSlotStarts, and of its return.
+    var funcParamSlotStarts: List<Int> = [];
+    var funcParamSlots: List<Int> = [];
+    var funcReturnSlots: List<Int> = [];
     /// What numberHash writes after an Int's digits, when it writes the Int's own digits for every whole Float under
     /// 10^15 (checked once, intHashSuffixOf): an Int key is then hashed without formatting a Float. Null: it does not.
     var intHashSuffix: String? = null;
@@ -293,6 +342,26 @@ export class FletVirtualMachine {
             this.funcParamKind0.add(p0);
             this.funcParamKind1.add(p1);
             this.funcReturnKind.add(rk);
+            this.funcParamSlotStarts.add(this.funcParamSlots.length);
+            for (param in function.parameters) {
+                var declared = param.runtimeTypeName;
+                if (declared == null) { declared = param.typeName; }
+                if (declared == null) {
+                    this.funcParamSlots.add(-1);
+                } else {
+                    this.funcParamSlots.add(this.typeSlotOf(declared));
+                }
+            }
+            var declaredReturn = function.runtimeReturnTypeName;
+            if (declaredReturn == null) { declaredReturn = function.returnTypeName; }
+            if (declaredReturn == null) {
+                this.funcReturnSlots.add(-1);
+            } else {
+                this.funcReturnSlots.add(this.typeSlotOf(declaredReturn));
+            }
+        }
+        for (c in module.constants) {
+            this.constTypeSlots.add(-2);
         }
         // Initialize monomorphic method inline cache and SetObjectField kind cache.
         var maxClassId = -1;
@@ -3282,14 +3351,11 @@ export class FletVirtualMachine {
             } else if (argument is FletReference) {
                 return this.error("FLET2007", "Parameter '${parameter.name}' does not accept a ref argument.");
             }
-            var runtimeParameterType = parameter.runtimeTypeName;
-            if (runtimeParameterType == null) {
-                runtimeParameterType = parameter.typeName;
-            }
-            if (runtimeParameterType == null) {
+            Int parameterSlot = this.funcParamSlots[this.funcParamSlotStarts[functionId] + index];
+            if (parameterSlot < 0) {
                 continue;
             }
-            if (!this.isRuntimeValueAssignableTo(argument, runtimeParameterType)) {
+            if (!this.typeAccepts(argument, parameterSlot)) {
                 String declared = this.optionalText(parameter.typeName);
                 return this.error("FLET2005", "Parameter '${parameter.name}' expects '${declared}', but received '${typeNameOf(argument)}'.");
             }
@@ -3366,12 +3432,9 @@ export class FletVirtualMachine {
         Int retIp = this.frameReturnIps[fi];
         this.frameLocalCells[fi] = null;
         this.frameUpvalues[fi] = null;
-        FletFunction function = this.module.functions[funcId];
-        var runtimeReturnType = function.runtimeReturnTypeName;
-        if (runtimeReturnType == null) {
-            runtimeReturnType = function.returnTypeName;
-        }
-        if (runtimeReturnType != null && !this.isRuntimeValueAssignableTo(returnValue, runtimeReturnType)) {
+        Int returnSlot = this.funcReturnSlots[funcId];
+        if (returnSlot >= 0 && !this.typeAccepts(returnValue, returnSlot)) {
+            FletFunction function = this.module.functions[funcId];
             return this.error("FLET2006", "Function '${function.name}' expects return type '${this.optionalText(function.returnTypeName)}', but returned '${typeNameOf(returnValue)}'.");
         }
         this.truncateStack(basePointer);
@@ -3817,10 +3880,10 @@ export class FletVirtualMachine {
             return this.error("FLET9016", "Type-check bytecode contains an invalid type name.");
         }
         Any? value = this.peekValue();
-        String expectedType = this.constantText(typeConstant);
-        if (this.isRuntimeValueAssignableTo(value, expectedType)) {
+        if (this.typeAccepts(value, this.constantTypeSlot(typeConstant))) {
             return null;
         }
+        String expectedType = this.constantText(typeConstant);
         var nominalRecordNote = "";
         if (value is FletRecordValue) {
             nominalRecordNote = " (record type identity does not match)";
@@ -3832,7 +3895,7 @@ export class FletVirtualMachine {
         if (!this.isConstantString(typeConstant)) {
             return this.error("FLET9028", "TYPE_IS contains an invalid type name.");
         }
-        this.push(this.isRuntimeValueAssignableTo(this.pop(), this.constantText(typeConstant)));
+        this.push(this.typeAccepts(this.pop(), this.constantTypeSlot(typeConstant)));
         return null;
     }
 
@@ -3841,10 +3904,10 @@ export class FletVirtualMachine {
             return this.error("FLET9028", "CAST_TYPE contains an invalid type name.");
         }
         Any? value = this.peekValue();
-        String typeName = this.constantText(typeConstant);
-        if (this.isRuntimeValueAssignableTo(value, typeName)) {
+        if (this.typeAccepts(value, this.constantTypeSlot(typeConstant))) {
             return null;
         }
+        String typeName = this.constantText(typeConstant);
         return this.error("FLET2012", describeFailedCast(value, this.displayTypeName(typeName)));
     }
 
@@ -3917,6 +3980,163 @@ export class FletVirtualMachine {
             return expectedTypeName == "Any";
         }
         return this.isValueAssignableTo(value, expectedTypeName);
+    }
+
+    /// The type plan slot of `name`, made the first time the name is seen (FletRuntimeTypeCheck.Resolve).
+    fun typeSlotOf(name: String): Int {
+        Int? known = this.typeSlots.get(name);
+        if (known != null) {
+            return known;
+        }
+        Int slot = this.typePlanNames.length;
+        this.typeSlots.set(name, slot);
+        this.typePlanNames.add(name);
+        this.typePlanNumerics.add(null);
+        this.typePlanRecords.add(-1);
+        List<Int> byClass = [];
+        List<Int> byFunction = [];
+        List<Int> byKind = [];
+        this.typePlanClassMemo.add(byClass);
+        this.typePlanFunctionMemo.add(byFunction);
+        this.typePlanKindMemo.add(byKind);
+        this.typePlanByShape.add(!name.contains("Result<") && !name.contains("Optional<"));
+        var kind = 0;
+        var nullable = false;
+        var core = name;
+        if (!isFunctionType(name)) {
+            if (core.length > 1 && core.endsWith("?")) {
+                nullable = true;
+                core = core.substring(0, core.length - 1);
+                if (core.length == 0 || core.endsWith("?")) {
+                    core = "";
+                }
+            }
+            if (core == "Any") {
+                kind = 1;
+            } else if (core == "Number") {
+                kind = 2;
+            } else if (core == "Bool") {
+                kind = 5;
+            } else if (core == "String") {
+                kind = 6;
+            } else if (core == "Length") {
+                kind = 9;
+            } else if (core == "LengthUnit") {
+                kind = 10;
+            } else if (core == "Duration" || core == "Angle") {
+                kind = 7;
+            } else if (core == "Pointer") {
+                kind = 8;
+            } else if (core.length > 0) {
+                FletNumericType? numeric = numericType(core);
+                if (numeric != null) {
+                    kind = 3;
+                    this.typePlanNumerics[slot] = numeric;
+                } else {
+                    FletRecordDefinition? record = this.module.findRecordDefinition(core);
+                    if (record != null) {
+                        kind = 4;
+                        this.typePlanRecords[slot] = record.id;
+                    }
+                }
+            }
+        }
+        this.typePlanKinds.add(kind);
+        this.typePlanNullable.add(nullable);
+        return slot;
+    }
+
+    /// The type plan slot of the String constant `index` (a type check's operand); isConstantString was checked.
+    fun constantTypeSlot(index: Int): Int {
+        Int known = this.constTypeSlots[index];
+        if (known >= 0) {
+            return known;
+        }
+        Int slot = this.typeSlotOf(this.constantText(index));
+        this.constTypeSlots[index] = slot;
+        return slot;
+    }
+
+    /// isRuntimeValueAssignableTo(value, the slot's name), answered by the slot's plan.
+    fun typeAccepts(value: Any?, slot: Int): Bool {
+        Int kind = this.typePlanKinds[slot];
+        if (kind > 0) {
+            if (value == null) {
+                return this.typePlanNullable[slot];
+            }
+            if (kind == 1) {
+                return true;
+            }
+            if (kind == 4) {
+                if (value is FletRecordValue recordValue) {
+                    return recordValue.definition.id == this.typePlanRecords[slot];
+                }
+                return false;
+            }
+            if (kind == 3) {
+                FletNumericType? numeric = this.typePlanNumerics[slot];
+                if (numeric != null) {
+                    if (value is Int i) {
+                        return numeric.containsInteger(i);
+                    }
+                    if (value is Float f) {
+                        return numeric.containsFloat(f);
+                    }
+                }
+                return false;
+            }
+            if (kind == 2) {
+                return value is Int || value is Float;
+            }
+            if (kind == 5) {
+                return value is Bool;
+            }
+            if (kind == 6) {
+                return value is String;
+            }
+            if (kind == 7) {
+                return value is Float;
+            }
+            if (kind == 8) {
+                return value is Int;
+            }
+            if (kind == 9) {
+                return value is FletLength;
+            }
+            return value is FletLengthUnit;
+        }
+        if (!this.typePlanByShape[slot]) {
+            return this.isRuntimeValueAssignableTo(value, this.typePlanNames[slot]);
+        }
+        if (value is FletObject objectValue) {
+            return this.learnedAnswer(this.typePlanClassMemo[slot], objectValue.classDefinition.id, value, slot);
+        }
+        if (value is FletClosure closure) {
+            return this.learnedAnswer(this.typePlanFunctionMemo[slot], closure.functionId, value, slot);
+        }
+        Int shape = typeShapeKind(value);
+        if (shape >= 0) {
+            return this.learnedAnswer(this.typePlanKindMemo[slot], shape, value, slot);
+        }
+        return this.isRuntimeValueAssignableTo(value, this.typePlanNames[slot]);
+    }
+
+    /// The answer remembered at `memo[key]`, else isRuntimeValueAssignableTo's, remembered.
+    fun learnedAnswer(memo: List<Int>, key: Int, value: Any?, slot: Int): Bool {
+        if (key >= 0 && key < memo.length) {
+            Int known = memo[key];
+            if (known != 0) {
+                return known == 2;
+            }
+        }
+        Bool answer = this.isRuntimeValueAssignableTo(value, this.typePlanNames[slot]);
+        if (key >= 0 && key < 65536) {
+            while (memo.length <= key) {
+                memo.add(0);
+            }
+            if (answer) { memo[key] = 2; } else { memo[key] = 1; }
+        }
+        return answer;
     }
 
     /// What isRuntimeValueAssignableTo needs to know of `name`, which only depends on the name and the module: a
@@ -4153,7 +4373,7 @@ export class FletVirtualMachine {
             if (runtimeType == null) {
                 runtimeType = declared;
             }
-            if (!this.isRuntimeValueAssignableTo(value, runtimeType)) {
+            if (!this.typeAccepts(value, this.typeSlotOf(runtimeType))) {
                 return this.error("FLET2403", "Field '${field.name}' expects '${declared}', but received '${typeNameOf(value)}'.");
             }
         }
@@ -6039,7 +6259,7 @@ export class FletVirtualMachine {
             if (runtimeTypes != null) {
                 expectedType = runtimeTypes[index];
             }
-            if (!this.isRuntimeValueAssignableTo(payload[index], expectedType)) {
+            if (!this.typeAccepts(payload[index], this.typeSlotOf(expectedType))) {
                 return this.error("FLET2005", "Enum variant '${definition.name}.${variant.name}' expects '${variant.payloadTypes[index]}', found '${typeNameOf(payload[index])}'.");
             }
         }
@@ -6096,7 +6316,7 @@ export class FletVirtualMachine {
         }
         for (index in 0..count) {
             FletRecordFieldDefinition field = definition.fields[index];
-            if (!this.isRuntimeValueAssignableTo(fields[index], this.recordFieldType(field))) {
+            if (!this.typeAccepts(fields[index], this.typeSlotOf(this.recordFieldType(field)))) {
                 return this.error("FLET2005", "Record field '${definition.name}.${field.name}' expects '${field.typeName}', but found '${typeNameOf(fields[index])}'.");
             }
         }
@@ -6160,7 +6380,7 @@ export class FletVirtualMachine {
         if (receiver is FletRecordValue record) {
             if (record.definition.id == definition.id) {
                 FletRecordFieldDefinition field = definition.fields[fieldIndex];
-                if (!this.isRuntimeValueAssignableTo(value, this.recordFieldType(field))) {
+                if (!this.typeAccepts(value, this.typeSlotOf(this.recordFieldType(field)))) {
                     return this.error("FLET2005", "Record field '${definition.name}.${field.name}' expects '${field.typeName}', found '${typeNameOf(value)}'.");
                 }
                 List<Any?> fields = [];
