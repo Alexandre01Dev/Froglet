@@ -5,6 +5,7 @@ import Bytecode.Serialization.FletBytecodeReader.{readBytecode};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.OpCode.{opCodeName};
 import Runtime.FletVirtualMachine.{FletVirtualMachine, FletExecutionResult, IFletHostModule};
+import Runtime.TypedProgram.{TypedProgram, compileTypedProgram};
 import Runtime.Values.{FletRuntimeError};
 import StandardLibrary.StandardFletModule.{StandardFletModule};
 import StandardLibrary.GrantedFilesModule.{GrantedFilesModule};
@@ -45,6 +46,7 @@ export fun runFileWithSetup(path: String, budget: Int, setup: FletVmSetup?): Int
         return 1;
     }
     FletVirtualMachine vm = FletVirtualMachine(module, hostModule());
+    applyTypedSetting(vm);
     if (setup != null) {
         setup.prepare(vm, bytes);
     }
@@ -73,6 +75,7 @@ export fun runFileTimedWithSetup(path: String, repeat: Int, setup: FletVmSetup?)
     }
     BytecodeModule module = readBytecode(bytes);
     FletVirtualMachine vm = FletVirtualMachine(module, hostModule());
+    applyTypedSetting(vm);
     if (setup != null) {
         setup.prepare(vm, bytes);
     }
@@ -96,6 +99,7 @@ export fun runFileTimedWithSetup(path: String, repeat: Int, setup: FletVmSetup?)
     }
     if (countOps) {
         print("#fletvm-opstats fast-entries ${vm.fastEntries}");
+        print("#fletvm-opstats typed-entries ${vm.typedEntries} typed-functions ${vm.typedProgram.translatedFunctions} typed-ops ${vm.typedProgram.op.length}");
         for (op in 0..vm.slowOpCounts.length) {
             if (vm.slowOpCounts[op] > 0) {
                 print("#fletvm-opstats ${opCodeName(op)} ${vm.slowOpCounts[op]}");
@@ -103,6 +107,18 @@ export fun runFileTimedWithSetup(path: String, repeat: Int, setup: FletVmSetup?)
         }
     }
     return 0;
+}
+
+/// FLETVM_TYPED=0 keeps the machine out of its register code (Runtime/TypedProgram.flet), FLETVM_TYPED=2 translates
+/// even the functions left to executeFast: the bench's comparisons.
+fun applyTypedSetting(vm: FletVirtualMachine) {
+    String? typed = environmentVariable("FLETVM_TYPED");
+    if (typed != null && typed == "0") {
+        vm.typedEnabled = false;
+    }
+    if (typed != null && typed == "2") {
+        vm.typedProgram = compileTypedProgram(vm.module, vm.constKinds, vm.constSimpleType, vm.constMemberKind, vm.fastOp, false);
+    }
 }
 
 fun clockSeconds(): Float {

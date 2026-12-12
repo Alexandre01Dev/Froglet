@@ -16,6 +16,7 @@ import Runtime.Values.{FletList, FletMap, FletSet, FletDeque, FletPriorityQueue,
 import Runtime.Length.{FletLength, FletLengthUnit, lengthUnitText};
 import Runtime.FletTypeFacts.{typeNameOf, describeFailedCast, isFunctionType, functionTypeParts, isNullableType, nonNullableTypeName, resultTypes, numericType, FletNumericType, isTypeAssignableTo, displayRuntimeTypeName};
 import Runtime.FastProgram.{FastProgram, compileFastProgram};
+import Runtime.TypedProgram.{TypedProgram, compileTypedProgram};
 import Host.Floats.{isNaN, positiveInfinity};
 import Host.Text.{recordKeyMarker, recordDisplaySeparator};
 
@@ -307,6 +308,18 @@ export class FletVirtualMachine {
     /// many times it entered executeFast; the bench's profile of what the fast path misses.
     var slowOpCounts: List<Int> = [];
     var fastEntries: Int = 0;
+    /// The register code executeTyped runs (Runtime/TypedProgram.flet), and whether the slow loop enters it
+    /// (FLETVM_TYPED=0 in Driver.flet turns it off, for the bench's comparison).
+    var typedProgram: TypedProgram;
+    var typedEnabled: Bool = true;
+    var typedEntries: Int = 0;
+    /// Set by the slow loop when executeFast starts in translated code: executeFast then runs one superinstruction and
+    /// gives the ip back, so that the register code goes on from there.
+    var fastSingle: Bool = false;
+    /// Set by executeTyped when an instruction it ran in place failed: the slow loop reports typedError (or abortError)
+    /// as the error of the instruction it gets back.
+    var typedFailed: Bool = false;
+    var typedError: FletRuntimeError? = null;
 
     init(module: BytecodeModule, host: IFletHostModule) {
         this.module = module;
@@ -523,6 +536,7 @@ export class FletVirtualMachine {
         }
         this.intHashSuffix = intHashSuffixOf();
         FastProgram fastProg = compileFastProgram(module, this.constKinds, this.constInts, this.constMemberKind, this.constSimpleType, this.strNativeIndex);
+        this.typedProgram = compileTypedProgram(module, this.constKinds, this.constSimpleType, this.constMemberKind, fastProg.ops, true);
         this.fastOp = fastProg.ops;
         for (i in 0..fastProg.ops.length) {
             this.fastMisses.add(0);
@@ -1434,8 +1448,13 @@ export class FletVirtualMachine {
         var fid = 0;
         var lcount = 0;
         var ok = false;
+        Bool single = this.fastSingle;
 
         while (ip >= 0 && ip < count) {
+            if (single && ip != startIp) {
+                this.stackPointer = sp;
+                return ip;
+            }
             fop = fastOp[ip];
             if (fop == 0) {
                 this.stackPointer = sp;
@@ -2260,6 +2279,720 @@ export class FletVirtualMachine {
         return ip;
     }
 
+    /// The register code of Runtime/TypedProgram.flet, from instruction `startIp` of the top frame until an op gives
+    /// an instruction back: the ip the slow loop continues at, with the stack pointer set as the stack machine has it
+    /// there. Entered only where executeFast would be: no instruction budget, a frame without cells.
+    fun executeTyped(startIp: Int, tp: TypedProgram, constKinds: List<Int>, constInts: List<Int>, constFloats: List<Float>, constRefs: List<Any?>, constMemberKind: List<Int>, stackKinds: List<Int>, stackInts: List<Int>, stackFloats: List<Float>, stackRefs: List<Any?>, frameReturnIps: List<Int>, frameBases: List<Int>, frameLocalCounts: List<Int>, frameFuncIds: List<Int>, frameHasCells: List<Int>, funcEntries: List<Int>, funcLocalCounts: List<Int>, funcReturnKind: List<Int>, funcFastFlags: List<Int>, funcParamCounts: List<Int>, funcParamKind0: List<Int>, funcParamKind1: List<Int>): Int {
+        List<Int> tOp = tp.op;
+        List<Int> tA = tp.a;
+        List<Int> tB = tp.b;
+        List<Int> tC = tp.c;
+        List<Int> tD = tp.d;
+        List<Int> tResumeIp = tp.resumeIp;
+        List<Int> tResumeDepth = tp.resumeDepth;
+        List<Int> tEntry = tp.entry;
+        List<Int> tDepth = tp.depth;
+        List<Int> tOwner = tp.owner;
+        List<Int> tMaxDepth = tp.maxDepth;
+
+        var fc = this.frameCount - 1;
+        var base = frameBases[fc];
+        var lc = frameLocalCounts[fc];
+        var fid = frameFuncIds[fc];
+        var sp = this.stackPointer;
+        var ip = startIp;
+        if (tOwner[startIp] != fid || sp != base + lc + tDepth[startIp]) {
+            return startIp;
+        }
+        if (base + lc + tMaxDepth[fid] + 1 > stackKinds.length) {
+            this.ensureStackLength(base + lc + tMaxDepth[fid] + 257);
+        }
+        var pc = tEntry[startIp];
+        var op = 0;
+        var x = 0;
+        var k = 0;
+        var lk = 0;
+        var rk = 0;
+        var ia = 0;
+        var ib = 0;
+        var fa = 0.0;
+        var fb = 0.0;
+        var sIdx = 0;
+        var dst = 0;
+        var ok = false;
+        var bop = 0;
+        var resultKind = 0;
+        var retIp = 0;
+        var called = false;
+        Any? rv = null;
+
+        while (pc >= 0) {
+            op = tOp[pc];
+            if (op <= 3) {
+                if (op == 1) {
+                    // MOVE
+                    dst = base + tA[pc];
+                    x = tB[pc];
+                    if (x >= 0) {
+                        sIdx = base + x;
+                        lk = stackKinds[sIdx];
+                        if (stackKinds[dst] >= 4 && lk < 4) { stackRefs[dst] = null; }
+                        stackKinds[dst] = lk;
+                        if (lk == 2 || lk == 1) {
+                            stackInts[dst] = stackInts[sIdx];
+                        } else if (lk == 3) {
+                            stackFloats[dst] = stackFloats[sIdx];
+                        } else if (lk >= 4) {
+                            stackRefs[dst] = stackRefs[sIdx];
+                            if (lk > 4) { stackInts[dst] = stackInts[sIdx]; }
+                        }
+                        x = tC[pc];
+                        if (x >= 0) {
+                            sIdx = base + x;
+                            if (stackKinds[sIdx] >= 4) { stackRefs[sIdx] = null; }
+                            stackKinds[sIdx] = 0;
+                        }
+                    } else {
+                        k = -1 - x;
+                        lk = constKinds[k];
+                        if (stackKinds[dst] >= 4 && lk < 4) { stackRefs[dst] = null; }
+                        stackKinds[dst] = lk;
+                        if (lk == 2 || lk == 1) {
+                            stackInts[dst] = constInts[k];
+                        } else if (lk == 3) {
+                            stackFloats[dst] = constFloats[k];
+                        } else if (lk == 4) {
+                            stackRefs[dst] = constRefs[k];
+                        }
+                    }
+                    pc += 1;
+                } else {
+                    // BINARY (2) and BRANCH_COMPARE (3): the slow loop's fast paths, a value of another kind leaves.
+                    x = tA[pc];
+                    if (x >= 0) {
+                        sIdx = base + x;
+                        lk = stackKinds[sIdx];
+                        ia = stackInts[sIdx];
+                        fa = stackFloats[sIdx];
+                    } else {
+                        k = -1 - x;
+                        lk = constKinds[k];
+                        ia = constInts[k];
+                        fa = constFloats[k];
+                    }
+                    x = tB[pc];
+                    if (x >= 0) {
+                        sIdx = base + x;
+                        rk = stackKinds[sIdx];
+                        ib = stackInts[sIdx];
+                        fb = stackFloats[sIdx];
+                    } else {
+                        k = -1 - x;
+                        rk = constKinds[k];
+                        ib = constInts[k];
+                        fb = constFloats[k];
+                    }
+                    bop = tD[pc];
+                    ok = false;
+                    resultKind = 1;
+                    if (lk == 2 && rk == 2) {
+                        if (bop <= 21) {
+                            resultKind = 2;
+                            if (bop == 17) {
+                                if (ia > -4000000000000000000 && ia < 4000000000000000000 && ib > -4000000000000000000 && ib < 4000000000000000000) {
+                                    ia = ia + ib;
+                                    ok = true;
+                                }
+                            } else if (bop == 18) {
+                                if (ia > -4000000000000000000 && ia < 4000000000000000000 && ib > -4000000000000000000 && ib < 4000000000000000000) {
+                                    ia = ia - ib;
+                                    ok = true;
+                                }
+                            } else if (bop == 19) {
+                                if (ia > -3000000000 && ia < 3000000000 && ib > -3000000000 && ib < 3000000000) {
+                                    ia = ia * ib;
+                                    ok = true;
+                                }
+                            } else if (ib != 0 && !(ia == (-9223372036854775807 - 1) && ib == -1)) {
+                                if (bop == 20) { ia = ia / ib; } else { ia = ia % ib; }
+                                ok = true;
+                            }
+                        } else if (bop == 24) {
+                            if (ia == ib) { ia = 1; } else { ia = 0; }
+                            ok = true;
+                        } else if (bop == 25) {
+                            if (ia != ib) { ia = 1; } else { ia = 0; }
+                            ok = true;
+                        } else if (ia > -9007199254740992 && ia < 9007199254740992 && ib > -9007199254740992 && ib < 9007199254740992) {
+                            k = 0;
+                            if (bop == 26) { if (ia < ib) { k = 1; } }
+                            else if (bop == 27) { if (ia <= ib) { k = 1; } }
+                            else if (bop == 28) { if (ia > ib) { k = 1; } }
+                            else { if (ia >= ib) { k = 1; } }
+                            ia = k;
+                            ok = true;
+                        } else {
+                            if (compareFloats(bop, Float(ia), Float(ib))) { ia = 1; } else { ia = 0; }
+                            ok = true;
+                        }
+                    } else if ((lk == 2 || lk == 3) && (rk == 2 || rk == 3) && bop != 24 && bop != 25) {
+                        if (lk == 2) { fa = Float(ia); }
+                        if (rk == 2) { fb = Float(ib); }
+                        if (bop <= 21) {
+                            if ((bop != 20 && bop != 21) || fb != 0.0) {
+                                resultKind = 3;
+                                if (bop == 17) { fa = fa + fb; }
+                                else if (bop == 18) { fa = fa - fb; }
+                                else if (bop == 19) { fa = fa * fb; }
+                                else if (bop == 20) { fa = fa / fb; }
+                                else { fa = fa % fb; }
+                                ok = true;
+                            }
+                        } else {
+                            if (compareFloats(bop, fa, fb)) { ia = 1; } else { ia = 0; }
+                            ok = true;
+                        }
+                    } else if ((bop == 24 || bop == 25) && lk <= 2 && rk <= 2) {
+                        k = 0;
+                        if (lk == rk && (lk == 0 || ia == ib)) { k = 1; }
+                        if (bop == 25) { k = 1 - k; }
+                        ia = k;
+                        ok = true;
+                    } else if (bop == 17 && op == 2 && lk == 4 && rk == 4) {
+                        // String + String, as the slow loop's fast path.
+                        rv = this.typedOperandValue(tA[pc], base);
+                        if (rv is String ls) {
+                            Any? right = this.typedOperandValue(tB[pc], base);
+                            if (right is String rs) {
+                                rv = ls + rs;
+                                resultKind = 4;
+                                ok = true;
+                            }
+                        }
+                        if (!ok) { rv = null; }
+                    } else if ((bop == 24 || bop == 25) && lk <= 4 && rk <= 4) {
+                        // Equality of any other plain values: valuesEqual, as the slow loop asks it.
+                        if (this.valuesEqual(this.typedOperandValue(tA[pc], base), this.typedOperandValue(tB[pc], base))) { k = 1; } else { k = 0; }
+                        if (bop == 25) { k = 1 - k; }
+                        ia = k;
+                        ok = this.abortError == null;
+                    }
+                    if (!ok) {
+                        ip = tResumeIp[pc];
+                        sp = base + lc + tResumeDepth[pc];
+                        pc = -1;
+                    } else if (op == 2) {
+                        dst = base + tC[pc];
+                        if (resultKind == 4) {
+                            stackRefs[dst] = rv;
+                            rv = null;
+                        } else if (stackKinds[dst] >= 4) {
+                            stackRefs[dst] = null;
+                        }
+                        stackKinds[dst] = resultKind;
+                        if (resultKind == 3) { stackFloats[dst] = fa; } else if (resultKind <= 2) { stackInts[dst] = ia; }
+                        pc += 1;
+                    } else if (ia != 0) {
+                        pc += 1;
+                    } else {
+                        x = tC[pc];
+                        if (x >= 0) {
+                            pc = x;
+                        } else {
+                            ip = -1 - x;
+                            sp = base + lc + tDepth[ip];
+                            pc = -1;
+                        }
+                    }
+                }
+            } else if (op <= 6) {
+                if (op == 4) {
+                    // JUMP
+                    x = tA[pc];
+                    if (x >= 0) {
+                        pc = x;
+                    } else {
+                        ip = -1 - x;
+                        sp = base + lc + tDepth[ip];
+                        pc = -1;
+                    }
+                } else if (op == 5) {
+                    // BRANCH: JumpIfFalse on a Bool or an Int.
+                    x = tA[pc];
+                    if (x >= 0) {
+                        sIdx = base + x;
+                        lk = stackKinds[sIdx];
+                        ia = stackInts[sIdx];
+                    } else {
+                        k = -1 - x;
+                        lk = constKinds[k];
+                        ia = constInts[k];
+                    }
+                    if (lk == 1 || lk == 2) {
+                        if (ia != 0) {
+                            pc += 1;
+                        } else {
+                            x = tB[pc];
+                            if (x >= 0) {
+                                pc = x;
+                            } else {
+                                ip = -1 - x;
+                                sp = base + lc + tDepth[ip];
+                                pc = -1;
+                            }
+                        }
+                    } else {
+                        ip = tResumeIp[pc];
+                        sp = base + lc + tResumeDepth[pc];
+                        pc = -1;
+                    }
+                } else {
+                    // UNARY: Negate, Not, ToBoolean.
+                    x = tB[pc];
+                    if (x >= 0) {
+                        sIdx = base + x;
+                        lk = stackKinds[sIdx];
+                        ia = stackInts[sIdx];
+                        fa = stackFloats[sIdx];
+                    } else {
+                        k = -1 - x;
+                        lk = constKinds[k];
+                        ia = constInts[k];
+                        fa = constFloats[k];
+                    }
+                    bop = tD[pc];
+                    ok = false;
+                    resultKind = 1;
+                    if (bop == 22) {
+                        if (lk == 2 && ia != (-9223372036854775807 - 1)) {
+                            ia = -ia;
+                            resultKind = 2;
+                            ok = true;
+                        } else if (lk == 3) {
+                            fa = -fa;
+                            resultKind = 3;
+                            ok = true;
+                        }
+                    } else if (lk <= 2) {
+                        k = 1;
+                        if (lk == 0 || ia == 0) { k = 0; }
+                        if (bop == 23) { ia = 1 - k; } else { ia = k; }
+                        ok = true;
+                    }
+                    if (ok) {
+                        dst = base + tA[pc];
+                        if (stackKinds[dst] >= 4) { stackRefs[dst] = null; }
+                        stackKinds[dst] = resultKind;
+                        if (resultKind == 3) { stackFloats[dst] = fa; } else { stackInts[dst] = ia; }
+                        pc += 1;
+                    } else {
+                        ip = tResumeIp[pc];
+                        sp = base + lc + tResumeDepth[pc];
+                        pc = -1;
+                    }
+                }
+            } else if (op <= 10) {
+                if (op == 7) {
+                    // CHECK: CheckType of Bool, Int, Float, Any or Any?.
+                    x = tA[pc];
+                    if (x >= 0) { lk = stackKinds[base + x]; } else { lk = constKinds[-1 - x]; }
+                    k = tB[pc];
+                    if (k <= 3) {
+                        ok = lk == k;
+                    } else if (k == 98) {
+                        ok = lk >= 1 && lk <= 3;
+                    } else {
+                        ok = lk <= 3;
+                    }
+                    if (ok) {
+                        pc += 1;
+                    } else {
+                        ip = tResumeIp[pc];
+                        sp = base + lc + tResumeDepth[pc];
+                        pc = -1;
+                    }
+                } else if (op == 8) {
+                    // POP
+                    sIdx = base + tA[pc];
+                    if (stackKinds[sIdx] >= 4) { stackRefs[sIdx] = null; }
+                    pc += 1;
+                } else if (op == 9) {
+                    // CALL: CallFlet as the slow loop opens it (acceptedCallBase, pushPlainFrame), the common case inline.
+                    sp = base + lc + tResumeDepth[pc];
+                    x = tA[pc];
+                    k = tB[pc];
+                    sIdx = sp - k;
+                    ok = funcFastFlags[x] == 1 && k == funcParamCounts[x];
+                    if (ok && k >= 1) {
+                        lk = funcParamKind0[x];
+                        rk = stackKinds[sIdx];
+                        if (lk == 98) {
+                            if (rk == 0 || rk == 4) { ok = false; }
+                        } else if (lk == -2) {
+                            if (rk != 4 || !(stackRefs[sIdx] is FletObject)) { ok = false; }
+                        } else if (rk != lk) {
+                            ok = false;
+                        }
+                        if (ok && k == 2) {
+                            lk = funcParamKind1[x];
+                            rk = stackKinds[sIdx + 1];
+                            if (lk == 98) {
+                                if (rk == 0 || rk == 4) { ok = false; }
+                            } else if (lk != rk) {
+                                ok = false;
+                            }
+                        }
+                    }
+                    if (!ok) {
+                        sIdx = this.acceptedCallBase(x, k, sp);
+                        ok = sIdx >= 0;
+                    }
+                    if (!ok) {
+                        // enterFunction in place: the slow loop's CallFlet when the arguments need its checks.
+                        k = this.typedSlowStep(tResumeIp[pc], sp);
+                        if (k == 1) {
+                            called = true;
+                        } else {
+                            ip = tResumeIp[pc];
+                            if (k < 0) {
+                                sp = this.stackPointer;
+                            }
+                            pc = -1;
+                        }
+                    } else {
+                        lc = funcLocalCounts[x];
+                        dst = sIdx + lc + tMaxDepth[x] + 1;
+                        if (dst > stackKinds.length) {
+                            this.stackPointer = sp;
+                            this.ensureStackLength(dst + 256);
+                        }
+                        dst = sIdx + k;
+                        while (dst < sIdx + lc) {
+                            if (stackKinds[dst] >= 4) { stackRefs[dst] = null; }
+                            stackKinds[dst] = 0;
+                            dst += 1;
+                        }
+                        fc = this.frameCount;
+                        if (fc >= frameReturnIps.length) {
+                            this.ensureFrameCapacity(fc + 256);
+                        }
+                        frameReturnIps[fc] = tC[pc];
+                        frameBases[fc] = sIdx;
+                        frameLocalCounts[fc] = lc;
+                        frameFuncIds[fc] = x;
+                        frameHasCells[fc] = 0;
+                        this.frameCount = fc + 1;
+                        base = sIdx;
+                        fid = x;
+                        sp = base + lc;
+                        ip = funcEntries[x];
+                        pc = tEntry[ip];
+                    }
+                } else {
+                    // RETURN, as the slow loop's fast Return.
+                    fc = this.frameCount - 1;
+                    retIp = frameReturnIps[fc];
+                    fid = frameFuncIds[fc];
+                    x = tA[pc];
+                    if (x >= 0) {
+                        sIdx = base + x;
+                        lk = stackKinds[sIdx];
+                    } else {
+                        sIdx = -1;
+                        k = -1 - x;
+                        lk = constKinds[k];
+                    }
+                    rk = funcReturnKind[fid];
+                    ok = false;
+                    if (retIp >= 0) {
+                        if (rk == 1 || rk == 2 || rk == 3) {
+                            ok = lk == rk;
+                        } else if (rk == 0) {
+                            ok = lk == 0;
+                        } else if (rk == 98) {
+                            ok = lk == 1 || lk == 2 || lk == 3;
+                        } else if (lk <= 4 && sIdx >= 0) {
+                            dst = this.funcReturnSlots[fid];
+                            ok = dst < 0 || this.stackAccepts(sIdx, dst);
+                        }
+                    }
+                    if (!ok) {
+                        ip = tResumeIp[pc];
+                        sp = base + lc + tResumeDepth[pc];
+                        pc = -1;
+                    } else {
+                        if (sIdx >= 0) {
+                            ia = stackInts[sIdx];
+                            fa = stackFloats[sIdx];
+                            if (lk == 4) { rv = stackRefs[sIdx]; }
+                        } else {
+                            ia = constInts[k];
+                            fa = constFloats[k];
+                            if (lk == 4) { rv = constRefs[k]; }
+                        }
+                        if (this.exceptionHandlers.length > 0) {
+                            this.removeHandlersForCurrentFrame();
+                        }
+                        if (this.frameUpvalues[fc] != null) { this.frameUpvalues[fc] = null; }
+                        this.frameCount = fc;
+                        sp = base + lc + tB[pc];
+                        if (lk == 4) {
+                            stackRefs[base] = rv;
+                            rv = null;
+                        } else if (stackKinds[base] >= 4) {
+                            stackRefs[base] = null;
+                        }
+                        sIdx = base + 1;
+                        while (sIdx < sp) {
+                            if (stackKinds[sIdx] >= 4) { stackRefs[sIdx] = null; }
+                            stackKinds[sIdx] = 0;
+                            sIdx += 1;
+                        }
+                        stackKinds[base] = lk;
+                        if (lk == 2 || lk == 1) {
+                            stackInts[base] = ia;
+                        } else if (lk == 3) {
+                            stackFloats[base] = fa;
+                        }
+                        sp = base + 1;
+                        ip = retIp + 1;
+                        fc -= 1;
+                        pc = -1;
+                        if (fc >= 0 && frameHasCells[fc] == 0) {
+                            base = frameBases[fc];
+                            lc = frameLocalCounts[fc];
+                            fid = frameFuncIds[fc];
+                            if (ip < tOwner.length && tOwner[ip] == fid) {
+                                pc = tEntry[ip];
+                            }
+                        }
+                    }
+                }
+            } else {
+                // The machine's helpers, on the stack as the stack machine has it before the instruction: its fast
+                // path, else (d = 1) its slow loop handler in place, else (EXIT) the slow loop.
+                sp = base + lc + tResumeDepth[pc];
+                this.stackPointer = sp;
+                ok = false;
+                if (op == 11) {
+                    x = this.pushCachedMethodFrame(tC[pc], tB[pc], sp);
+                    if (x >= 0) {
+                        this.stackPointer = x;
+                        this.entryPoint = funcEntries[frameFuncIds[this.frameCount - 1]];
+                        called = true;
+                    }
+                } else if (op == 12) {
+                    ok = this.fastSimpleOp(tA[pc], tB[pc], tC[pc], sp, base, lc) >= 0;
+                } else if (op == 13) {
+                    ok = this.tryFastGetObjectField(tA[pc], tB[pc], sp);
+                } else if (op == 14) {
+                    ok = this.tryFastSetObjectField(tC[pc], tA[pc], tB[pc], sp) >= 0;
+                } else if (op == 15) {
+                    ok = this.tryFastListOp(tA[pc], sp) >= 0;
+                } else if (op == 16) {
+                    k = tB[pc];
+                    ok = this.tryFastNativeMethod(constMemberKind[tA[pc]], sp - k - 1, k) >= 0;
+                } else if (op == 17) {
+                    ok = this.tryFastNativeLength(sp);
+                } else if (op == 18) {
+                    x = this.tryFastCallValue(tB[pc], tC[pc], sp);
+                    if (x >= 0) {
+                        this.stackPointer = x;
+                        called = true;
+                    }
+                } else if (op == 19) {
+                    ok = this.tryFastLoadUpvalue(tA[pc], sp) >= 0;
+                } else if (op == 21) {
+                    ok = this.tryFastCreateIndexRef(sp) >= 0;
+                }
+                if (!ok && !called && tD[pc] != 0) {
+                    k = this.typedSlowStep(tResumeIp[pc], sp);
+                    if (k == 0) {
+                        ok = true;
+                    } else if (k == 1) {
+                        called = true;
+                    } else if (k < 0) {
+                        ip = tResumeIp[pc];
+                        sp = this.stackPointer;
+                        pc = -2;
+                    }
+                }
+                if (ok) {
+                    pc += 1;
+                } else if (!called && pc >= 0) {
+                    ip = tResumeIp[pc];
+                    pc = -1;
+                }
+            }
+            if (called) {
+                // A call ran: a frame opened (its entry), or a native method answered (the next instruction).
+                called = false;
+                sp = this.stackPointer;
+                fc = this.frameCount - 1;
+                base = frameBases[fc];
+                lc = frameLocalCounts[fc];
+                fid = frameFuncIds[fc];
+                ip = this.entryPoint;
+                pc = -1;
+                if (frameHasCells[fc] == 0 && ip >= 0 && ip < tOwner.length && tOwner[ip] == fid) {
+                    pc = tEntry[ip];
+                }
+                if (pc >= 0 && base + lc + tMaxDepth[fid] + 1 > stackKinds.length) {
+                    this.ensureStackLength(base + lc + tMaxDepth[fid] + 257);
+                }
+            }
+        }
+        this.stackPointer = sp;
+        return ip;
+    }
+
+    /// CallObjectMethod through the slow loop's monomorphic cache: the frame it opens, and the new stack pointer; -1,
+    /// with nothing changed, when the receiver or the argument is not what the cache holds.
+    fun pushCachedMethodFrame(callIp: Int, argCount: Int, sp: Int): Int {
+        if (argCount < 0 || sp < argCount + 1) {
+            return -1;
+        }
+        Int bp = sp - argCount - 1;
+        if (this.stackKinds[bp] != 4) {
+            return -1;
+        }
+        if (this.stackRefs[bp] is FletObject recv) {
+            if (recv.classDefinition.id != this.methodCacheClassId[callIp]) {
+                return -1;
+            }
+            Int fid = this.methodCacheFuncId[callIp];
+            if (fid < 0 || fid >= this.funcFastFlags.length || this.funcFastFlags[fid] != 1 || argCount + 1 != this.funcParamCounts[fid]) {
+                return -1;
+            }
+            if (argCount == 1) {
+                Int lk = this.funcParamKind1[fid];
+                Int rk = this.stackKinds[bp + 1];
+                if (lk == 98) {
+                    if (rk == 0 || rk == 4) {
+                        return -1;
+                    }
+                } else if (lk != rk) {
+                    return -1;
+                }
+            }
+            Int lcount = this.funcLocalCounts[fid];
+            if (bp + lcount > this.stackKinds.length) {
+                this.stackPointer = sp;
+                this.ensureStackLength(bp + lcount + 256);
+            }
+            var index = bp + argCount + 1;
+            Int end = bp + lcount;
+            while (index < end) {
+                if (this.stackKinds[index] >= 4) { this.stackRefs[index] = null; }
+                this.stackKinds[index] = 0;
+                index += 1;
+            }
+            Int fc = this.frameCount;
+            if (fc >= this.frameReturnIps.length) {
+                this.ensureFrameCapacity(fc + 256);
+            }
+            this.frameReturnIps[fc] = callIp;
+            this.frameBases[fc] = bp;
+            this.frameLocalCounts[fc] = lcount;
+            this.frameFuncIds[fc] = fid;
+            this.frameHasCells[fc] = 0;
+            this.frameCount = fc + 1;
+            return end;
+        }
+        return -1;
+    }
+
+    /// executeTyped entered at `start` and gave `stop` back: an entry that ran nothing counts as a miss there, past 16
+    /// in a row the slow loop stops entering at that instruction.
+    fun countTypedMiss(start: Int, stop: Int) {
+        List<Int> misses = this.typedProgram.misses;
+        if (stop == start) {
+            misses[start] = misses[start] + 1;
+        } else {
+            misses[start] = 0;
+        }
+    }
+
+    /// The instruction at `ip` through the slow loop's own handler, for executeTyped, on the stack as the stack machine
+    /// has it there: 0 when it ran, 1 when it ran a call (execution goes on at entryPoint), 2 when the slow loop must
+    /// run it (nothing changed), -1 when it failed: typedFailed and typedError hold what the slow loop reports.
+    fun typedSlowStep(ip: Int, sp: Int): Int {
+        this.stackPointer = sp;
+        this.syncSpan(ip);
+        Int op = this.module.ops[ip];
+        Int operand = this.module.operands[ip];
+        Int operand2 = this.module.operands2[ip];
+        var result = 0;
+        FletRuntimeError? error = null;
+        if (op == 35 && operand == this.strNativeIndex && operand2 == 1 && sp >= 1 && this.stackKinds[sp - 1] == 2) {
+            // str(Int), as the slow loop's fast path.
+            this.stackKinds[sp - 1] = 4;
+            this.stackRefs[sp - 1] = "${this.stackInts[sp - 1]}";
+            return 0;
+        }
+        if (op == 33) {
+            error = this.enterFunction(operand, operand2, ip, null);
+            result = 1;
+        } else if (op == 34) {
+            error = this.executeObjectMethodCall(operand, operand2, ip);
+            result = 1;
+        } else if (op == 64) {
+            error = this.executeCallValue(operand2, ip);
+            result = 1;
+        } else if (op == 1) {
+            this.push(this.loadGlobal(operand));
+        } else if (op == 2) {
+            this.storeGlobal(operand, this.pop());
+        } else if (op == 51) {
+            if (this.exceptionHandlers.length == 0) {
+                return 2;
+            }
+            this.exceptionHandlers.removeAt(this.exceptionHandlers.length - 1);
+        } else if (op == 52) {
+            if (this.caughtErrors.length == 0) {
+                return 2;
+            }
+            this.caughtErrors.removeAt(this.caughtErrors.length - 1);
+        } else {
+            error = this.executeSlowOp(op, operand, operand2);
+        }
+        if (error != null || this.abortError != null) {
+            this.typedError = error;
+            this.typedFailed = true;
+            return -1;
+        }
+        return result;
+    }
+
+    /// An operand of executeTyped as a value: frame slot `operand` from `base`, or constant -1 - operand.
+    fun typedOperandValue(operand: Int, base: Int): Any? {
+        if (operand >= 0) {
+            return this.readSlot(base + operand);
+        }
+        return this.module.constants[-1 - operand];
+    }
+
+    /// GetNativeProperty `length` of a List or a String at the top of the stack, in place, as the slow loop runs it;
+    /// false, with nothing changed, for any other value.
+    fun tryFastNativeLength(sp: Int): Bool {
+        if (sp >= 1 && this.stackKinds[sp - 1] == 4) {
+            Int index = sp - 1;
+            if (this.stackRefs[index] is FletList list) {
+                this.stackKinds[index] = 2;
+                this.stackInts[index] = list.items.length;
+                this.stackRefs[index] = null;
+                return true;
+            }
+            if (this.stackRefs[index] is String text) {
+                this.stackKinds[index] = 2;
+                this.stackInts[index] = text.length;
+                this.stackRefs[index] = null;
+                return true;
+            }
+        }
+        return false;
+    }
+
     /// The loop: what ExecuteInstructions does, instruction by instruction.
     fun executeInstructions(start: Int, stopOnRootReturn: Bool, rootCallFrameDepth: Int): FletExecutionResult {
         BytecodeModule module = this.module;
@@ -2311,6 +3044,10 @@ export class FletVirtualMachine {
         List<Int> leafConstHi = this.leafConstHi;
         List<Int> leafConstLo = this.leafConstLo;
         List<Int> leafClassId = this.leafClassId;
+        // Three locals only: the typed IL tier refuses a function whose locals times instructions pass 500 000.
+        List<Int> typedEntry = this.typedProgram.entry;
+        Bool typedOn = this.typedEnabled;
+        var typedFail = false;
 
         Int budget = this.instructionBudget;
         Int strNativeIdx = this.strNativeIndex;
@@ -2348,9 +3085,33 @@ export class FletVirtualMachine {
         // executeFast is entered once per loop turn instead of once for each instruction it does not run.
         var tryFast = true;
         while (ip < count) {
+            if (typedOn && tryFast && budget < 0 && hasCells == 0 && this.frameCount > 0 && typedEntry[ip] >= 0 && this.typedProgram.misses[ip] < 16) {
+                this.stackPointer = sp;
+                sEnd = ip;
+                if (countOps) { this.typedEntries += 1; }
+                ip = this.executeTyped(ip, this.typedProgram, constKinds, constInts, constFloats, constRefs, constMemberKind, stackKinds, stackInts, stackFloats, stackRefs, frameReturnIps, frameBases, frameLocalCounts, frameFuncIds, frameHasCells, funcEntries, funcLocalCounts, funcReturnKind, funcFastFlags, funcParamCounts, funcParamKind0, funcParamKind1);
+                sp = this.stackPointer;
+                typedFail = this.typedFailed;
+                this.typedFailed = false;
+                this.countTypedMiss(sEnd, ip);
+                if (this.frameCount > 0) {
+                    fc = this.frameCount - 1;
+                    base = frameBases[fc];
+                    curLocalCount = frameLocalCounts[fc];
+                    hasCells = frameHasCells[fc];
+                } else {
+                    base = 0;
+                    curLocalCount = 0;
+                    hasCells = 0;
+                }
+                if (ip >= count) {
+                    break;
+                }
+            }
             if (tryFast && budget < 0 && hasCells == 0 && this.frameCount > 0 && fastOp[ip] != 0 && fastMisses[ip] < 16) {
                 this.stackPointer = sp;
                 Int fastStart = ip;
+                this.fastSingle = typedOn && this.typedProgram.covered[ip] == 1;
                 if (countOps) { this.fastEntries += 1; }
                 ip = this.executeFast(ip, moduleConstants, fastOp, fastA, fastB, fastC, fastD, fastE, fastNext, constKinds, constInts, constFloats, constRefs, smallIntStrings, stackKinds, stackInts, stackFloats, stackRefs, frameReturnIps, frameBases, frameLocalCounts, frameFuncIds, frameHasCells, funcEntries, funcParamCounts, funcLocalCounts, funcFastFlags, funcParamKind0, funcParamKind1, funcReturnKind, methodCacheClassId, methodCacheFuncId, leafKind, leafSlotA, leafSlotB, leafConstHi, leafConstLo, leafClassId);
                 sp = this.stackPointer;
@@ -2372,6 +3133,10 @@ export class FletVirtualMachine {
                 if (ip >= count) {
                     break;
                 }
+                if (typedOn && ip != fastStart && hasCells == 0 && this.frameCount > 0 && typedEntry[ip] >= 0 && this.typedProgram.misses[ip] < 16) {
+                    // One superinstruction in translated code: the register code goes on after it.
+                    continue;
+                }
             }
             Int op = ops[ip];
             executed += 1;
@@ -2383,7 +3148,12 @@ export class FletVirtualMachine {
                 return this.failure(this.error("FLET5001", "Instruction budget of ${budget} was exceeded."));
             }
             var next = ip + 1;
-            if (op <= 4) {
+            if (typedFail) {
+                // The instruction executeTyped ran in place failed: its error, handled as below.
+                typedFail = false;
+                error = this.typedError;
+                this.typedError = null;
+            } else if (op <= 4) {
                 operand = operands[ip];
                 if (op == 3) {
                     // LoadLocal
@@ -3252,7 +4022,7 @@ export class FletVirtualMachine {
                 error = null;
                 errReset = false;
             }
-            tryFast = next != ip + 1;
+            tryFast = next != ip + 1 || (typedOn && next >= 0 && next < count && typedEntry[next] >= 0);
             ip = next;
         }
         this.executedInstructionCount = executed;
