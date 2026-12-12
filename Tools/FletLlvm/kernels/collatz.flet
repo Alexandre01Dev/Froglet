@@ -1,0 +1,31 @@
+// Nested loops, a global, if/else chains and Bool locals.
+Int limit = 3000;
+
+fun steps(start: Int): Int {
+    var n = start;
+    var count = 0;
+    while (n != 1) {
+        Bool even = n % 2 == 0;
+        if (even) {
+            n = n / 2;
+        } else {
+            n = 3 * n + 1;
+        }
+        count += 1;
+    }
+    return count;
+}
+
+fun main(): Int {
+    var best = 0;
+    var bestStart = 0;
+    for (i in 1..limit) {
+        Int s = steps(i);
+        if (s > best) {
+            best = s;
+            bestStart = i;
+        }
+    }
+    print(best);
+    return bestStart;
+}

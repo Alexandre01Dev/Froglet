@@ -1,0 +1,249 @@
+// The part of a .fletbc file this backend compiles: strings, natives, constants, code, globals, functions and the
+// declared local types (FROGLET_SPEC.md §15.9; the full reader is Tools/FletVm/Bytecode/Serialization). Sources,
+// classes, enums, records, events and debug information are skipped by their section length: a program that uses
+// them is refused later, by the instruction that needs them.
+import Bytecode.ByteSource.{ByteSource, formatError};
+
+// Constant kinds, the file's tags: 0 null, 1 false, 2 true, 3 Int, 4 Float, 5 String, 6 Length, 7 LengthUnit.
+export class Constant {
+    var kind: Int;
+    var intValue: Int;
+    /// A Float as LLVM writes it exactly (0x and 16 hex digits); a String's text.
+    var text: String;
+
+    init(kind: Int, intValue: Int, text: String) {
+        this.kind = kind;
+        this.intValue = intValue;
+        this.text = text;
+    }
+}
+
+export class Parameter {
+    var name: String;
+    var typeName: String?;
+    var isReference: Bool;
+
+    init(name: String, typeName: String?, isReference: Bool) {
+        this.name = name;
+        this.typeName = typeName;
+        this.isReference = isReference;
+    }
+}
+
+export class Function {
+    var name: String;
+    var entryPoint: Int;
+    var parameters: List<Parameter>;
+    var localCount: Int;
+    var returnTypeName: String?;
+    var capturedLocalCount: Int;
+    var captureCount: Int;
+    var localTypeSlots: List<Int> = [];
+    var localTypeNames: List<String> = [];
+
+    init(name: String, entryPoint: Int, parameters: List<Parameter>, localCount: Int, returnTypeName: String?, capturedLocalCount: Int, captureCount: Int) {
+        this.name = name;
+        this.entryPoint = entryPoint;
+        this.parameters = parameters;
+        this.localCount = localCount;
+        this.returnTypeName = returnTypeName;
+        this.capturedLocalCount = capturedLocalCount;
+        this.captureCount = captureCount;
+    }
+
+    /// The type the file declares for a local slot, or null.
+    fun declaredLocalType(slot: Int): String? {
+        for (k in 0..this.localTypeSlots.length) {
+            if (this.localTypeSlots[k] == slot) {
+                return this.localTypeNames[k];
+            }
+        }
+        return null;
+    }
+}
+
+export class Module {
+    var strings: List<String> = [];
+    var nativeNames: List<String> = [];
+    var constants: List<Constant> = [];
+    var ops: List<Int> = [];
+    var operands: List<Int> = [];
+    var operands2: List<Int> = [];
+    var globalNames: List<String> = [];
+    var functions: List<Function> = [];
+    var hasSourceText: Bool = false;
+    /// Sections the reader skipped but that hold something (classes, enums, records, events), by tag.
+    var skippedSections: List<Int> = [];
+}
+
+export fun readModule(bytes: List<UInt8>): Module {
+    Module module = Module();
+    ByteSource file = ByteSource(bytes, 0, bytes.length);
+    if (bytes.length < 12 || bytes[0] != 70 || bytes[1] != 76 || bytes[2] != 66 || bytes[3] != 67) {
+        throw formatError("this is not a Froglet bytecode file (no 'FLBC' header).", 0);
+    }
+    file.skip(4);
+    Int major = file.readUInt16();
+    file.readUInt16();
+    if (major != 1) {
+        throw formatError("bytecode format ${major}; this backend reads format 1.", 4);
+    }
+    Int flags = file.readUInt32();
+    module.hasSourceText = flags >= 2;
+    while (!file.atEnd()) {
+        Int tag = file.readByte();
+        Int length = file.readCount();
+        ByteSource section = file.slice(length);
+        if (tag == 1) {
+            Int count = section.readCount();
+            for (i in 0..count) {
+                module.strings.add(section.readUtf8());
+            }
+        } else if (tag == 2) {
+            // Sources: only whether spans follow each instruction matters, and the header says it.
+        } else if (tag == 3) {
+            Int count = section.readCount();
+            for (i in 0..count) {
+                module.nativeNames.add(str(module, section));
+                section.readBool();
+            }
+        } else if (tag == 4) {
+            Int count = section.readCount();
+            for (i in 0..count) {
+                module.constants.add(readConstant(module, section));
+            }
+        } else if (tag == 5) {
+            readCode(module, section);
+        } else if (tag == 6) {
+            Int count = section.readCount();
+            for (i in 0..count) {
+                module.globalNames.add(str(module, section));
+            }
+        } else if (tag == 7) {
+            readFunctions(module, section);
+        } else if (tag == 131) {
+            readLocalTypes(module, section);
+        } else if (tag >= 8 && tag <= 11) {
+            // An empty table is one count byte of 0.
+            if (length > 1) {
+                module.skippedSections.add(tag);
+            }
+        }
+    }
+    return module;
+}
+
+fun str(module: Module, source: ByteSource): String {
+    Int id = source.readIndex();
+    if (id >= module.strings.length) {
+        throw formatError("string ${id} of ${module.strings.length}.", source.position);
+    }
+    return module.strings[id];
+}
+
+fun optStr(module: Module, source: ByteSource): String? {
+    Int id = source.readIndex();
+    if (id == 0) {
+        return null;
+    }
+    return module.strings[id - 1];
+}
+
+fun readConstant(module: Module, source: ByteSource): Constant {
+    Int tag = source.readByte();
+    if (tag == 3) {
+        return Constant(3, source.readLong(), "");
+    }
+    if (tag == 4) {
+        return Constant(4, 0, source.readDoubleHex());
+    }
+    if (tag == 5) {
+        return Constant(5, 0, str(module, source));
+    }
+    if (tag == 6) {
+        source.readDoubleHex();
+        source.readIndex();
+        return Constant(6, 0, "");
+    }
+    if (tag == 7) {
+        source.readIndex();
+        return Constant(7, 0, "");
+    }
+    if (tag > 7) {
+        throw formatError("unknown constant tag ${tag}.", source.position);
+    }
+    return Constant(tag, 0, "");
+}
+
+fun readCode(module: Module, source: ByteSource) {
+    Int count = source.readCount();
+    for (i in 0..count) {
+        module.ops.add(source.readIndex());
+        module.operands.add(source.readLong());
+        module.operands2.add(source.readLong());
+        // The source index, then the span when the file carries the source text.
+        source.readIndex();
+        if (module.hasSourceText) {
+            source.readIndex();
+            source.readIndex();
+        }
+    }
+}
+
+fun readFunctions(module: Module, source: ByteSource) {
+    Int count = source.readCount();
+    for (i in 0..count) {
+        String name = str(module, source);
+        Int entry = source.readIndex();
+        List<Parameter> parameters = [];
+        Int parameterCount = source.readCount();
+        for (p in 0..parameterCount) {
+            String parameterName = str(module, source);
+            String? typeName = optStr(module, source);
+            optStr(module, source);
+            Bool isReference = source.readBool();
+            parameters.add(Parameter(parameterName, typeName, isReference));
+        }
+        Int localCount = source.readIndex();
+        String? returnType = optStr(module, source);
+        optStr(module, source);
+        Int capturedCount = source.readCount();
+        for (slot in 0..capturedCount) {
+            source.readIndex();
+        }
+        Int captureCount = source.readCount();
+        for (capture in 0..captureCount) {
+            source.readIndex();
+            source.readIndex();
+        }
+        Int cellCount = source.readCountPlusOne();
+        for (cell in 0..cellCount) {
+            source.readIndex();
+            str(module, source);
+        }
+        Int captureTypeCount = source.readCountPlusOne();
+        for (capture in 0..captureTypeCount) {
+            optStr(module, source);
+        }
+        module.functions.add(Function(name, entry, parameters, localCount, returnType, capturedCount, captureCount));
+    }
+}
+
+fun readLocalTypes(module: Module, source: ByteSource) {
+    Int layout = source.readIndex();
+    if (layout != 1) {
+        return;
+    }
+    Int count = source.readCount();
+    for (index in 0..count) {
+        Int typed = source.readCountPlusOne();
+        for (local in 0..typed) {
+            Int slot = source.readIndex();
+            String typeName = str(module, source);
+            if (index < module.functions.length) {
+                module.functions[index].localTypeSlots.add(slot);
+                module.functions[index].localTypeNames.add(typeName);
+            }
+        }
+    }
+}

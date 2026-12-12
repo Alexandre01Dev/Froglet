@@ -1,0 +1,29 @@
+Int limit = 1000;
+
+fun sumTo(n: Int): Int {
+    var total = 0;
+    for (i in 0..n) {
+        total += i;
+    }
+    return total;
+}
+
+fun mixed(x: Float, k: Int): Float {
+    var acc = 0.5;
+    var j = 0;
+    while (j < k && acc < 1000000.0) {
+        acc = acc * x + Float(j) / 3.0;
+        j += 1;
+    }
+    return acc;
+}
+
+fun isEven(n: Int): Bool {
+    return n % 2 == 0;
+}
+
+fun main(): Int {
+    print(mixed(1.5, 20));
+    print(isEven(limit));
+    return sumTo(limit) - limit;
+}
