@@ -165,18 +165,40 @@ public sealed class FletModuleTierTests
     }
 
     [Fact]
-    public void BuiltLibrary_EveryEntry_GivesTheVirtualMachinesResult()
+    public void Prepare_AlsoWritesTheUnitForThePrebuiltRuntime()
+    {
+        FletModuleTier.Plan plan = FletModuleTier.Prepare(Compile(), Host);
+
+        Assert.NotNull(plan.LinkedTranslationUnit);
+        Assert.Contains("#define FROGLET_STANDALONE 1\n", plan.LinkedTranslationUnit.ReplaceLineEndings("\n"));
+        Assert.Contains("#include \"froglet-rt.h\"", plan.LinkedTranslationUnit);
+        Assert.DoesNotContain("FROGLET_RT_PRIVATE", plan.LinkedTranslationUnit);
+        Assert.DoesNotContain("#include \"froglet-rt.c\"", plan.LinkedTranslationUnit);
+        Assert.Contains("flet_tier_stack_floor", plan.LinkedTranslationUnit);
+        Assert.Contains("FROGLET_RT_PRIVATE", plan.TranslationUnit);
+        Assert.Contains("#include \"froglet-rt.c\"", plan.TranslationUnit);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void BuiltLibrary_EveryEntry_GivesTheVirtualMachinesResult(bool prebuiltRuntime)
     {
         if (FletNativeTier.FindCompiler(null) is null)
             return;
         string directory = Directory.CreateTempSubdirectory("froglet-module-tier").FullName;
+        string? runtimeCache = prebuiltRuntime ? Directory.CreateTempSubdirectory("froglet-tier-runtime").FullName : null;
         nint handle = 0;
         try
         {
             BytecodeModule module = Compile();
             FletModuleTier.Plan plan = FletModuleTier.Prepare(module, Host);
-            Assert.True(FletModuleTier.TryBuild(plan, directory, null, out string? failure), failure);
+            Assert.True(FletModuleTier.TryBuild(plan, directory, null, runtimeCache, out string? failure), failure);
             Assert.True(File.Exists(Path.Combine(directory, FletModuleTier.ManifestFileName)));
+            // The prebuilt runtime was used, not the whole unit after it failed.
+            string note = Path.Combine(directory, FletModuleTier.PrebuiltFailureFileName);
+            Assert.False(File.Exists(note), File.Exists(note) ? File.ReadAllText(note) : "");
+            Assert.Equal(prebuiltRuntime, !File.ReadAllText(Path.Combine(directory, "tier.c")).Contains("FROGLET_RT_PRIVATE"));
 
             handle = NativeLibrary.Load(Path.Combine(directory, FletModuleTier.LibraryFileName));
             Assert.Equal(2, Export<IntResult>(handle, "flet_tier_abi")());
@@ -204,14 +226,71 @@ public sealed class FletModuleTierTests
         {
             if (handle != 0)
                 NativeLibrary.Free(handle);
-            try
+            DeleteQuietly(directory);
+            if (runtimeCache is not null)
+                DeleteQuietly(runtimeCache);
+        }
+    }
+
+    [Fact]
+    public void PrebuiltRuntime_IsBuiltOnce_AndAPrecompiledHeaderTheCompilerRefusesIsMadeAgain()
+    {
+        string? compiler = FletNativeTier.FindCompiler(null, out string version);
+        if (compiler is null)
+            return;
+        string runtimeCache = Directory.CreateTempSubdirectory("froglet-tier-runtime").FullName;
+        List<string> directories = [];
+        try
+        {
+            FletModuleTier.Plan plan = FletModuleTier.Prepare(Compile(), Host);
+            string Build()
             {
-                Directory.Delete(directory, recursive: true);
+                string directory = Directory.CreateTempSubdirectory("froglet-module-tier").FullName;
+                directories.Add(directory);
+                Assert.True(FletModuleTier.TryBuild(plan, directory, null, runtimeCache, out string? failure), failure);
+                Assert.False(File.Exists(Path.Combine(directory, FletModuleTier.PrebuiltFailureFileName)));
+                return directory;
             }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                // A leftover temporary folder is not a test failure.
-            }
+
+            Build();
+            string folder = Assert.Single(Directory.GetDirectories(runtimeCache));
+            string objectFile = Path.Combine(folder, "froglet-rt.o");
+            string header = Path.Combine(folder, "froglet-rt.pch");
+            Assert.True(File.Exists(objectFile));
+            Assert.Equal(FletTierRuntime.IsClang(version), File.Exists(header));
+            DateTime built = File.GetLastWriteTimeUtc(objectFile);
+
+            Build();
+            Assert.Equal(built, File.GetLastWriteTimeUtc(objectFile));
+            Assert.Single(Directory.GetDirectories(runtimeCache));
+            if (!File.Exists(header))
+                return;
+
+            // A header the compiler refuses: the unit builds without it, and the header goes, to be made again.
+            File.WriteAllText(header, "not a precompiled header");
+            Build();
+            Assert.False(File.Exists(header));
+            Build();
+            Assert.True(File.Exists(header));
+            Assert.NotEqual("not a precompiled header".Length, new FileInfo(header).Length);
+        }
+        finally
+        {
+            foreach (string directory in directories)
+                DeleteQuietly(directory);
+            DeleteQuietly(runtimeCache);
+        }
+    }
+
+    private static void DeleteQuietly(string directory)
+    {
+        try
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // A leftover temporary folder is not a test failure.
         }
     }
 
