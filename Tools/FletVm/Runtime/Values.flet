@@ -70,21 +70,26 @@ export class FletList {
     }
 }
 
-fun setStringSlotOn(slots: Map<String, Int>, key: String, position: Int) {
-    slots.set(key, position);
-}
-
-/// FletMap: an insertion-ordered table. C# keeps a SwissTable over entries with their hashes; this one keeps the
-/// entries in order (keys, values, and the hash text each key was filed under) and, for each hash text, the
-/// positions holding it. The machine computes the hash text (FletVirtualMachine.hashText) and compares the keys of one
-/// bucket with the language's equality, as C# compares the keys of one hash.
+/// FletMap: an insertion-ordered table, as C#'s FletOrderedTable. The entries sit in order in keys, values and hashes;
+/// a removed entry stays where it was as a tombstone (live[position] == 0) until the table compacts, when the tombstones
+/// outnumber the live entries or before anything reads the entries by their order (compact(), which C#'s GetKeyAt does
+/// too). A position that a lookup returns is always a live entry's.
+///
+/// Three indexes find a key's position: stringSlots for a String, intSlots for an Int under 10^15 (exactly a Float), and
+/// for every other key the positions filed under its hash text (FletVirtualMachine.hashText), whose keys the machine
+/// compares with the language's equality, as C# compares the keys of one hash. An Int equals the Float of the same
+/// value: floatKeys counts the Float keys filed in the buckets, and the machine looks there for an Int only when some are.
 export class FletMap {
     var identity: Int;
     var keys: List<Any?> = [];
     var values: List<Any?> = [];
     var hashes: List<String> = [];
+    var live: List<Int> = [];
+    var dead: Int = 0;
     var buckets: Map<String, List<Int>> = {};
     var stringSlots: Map<String, Int> = {};
+    var intSlots: Map<Int, Int> = {};
+    var floatKeys: Int = 0;
     var version: Int = 0;
 
     init(identity: Int) {
@@ -103,8 +108,32 @@ export class FletMap {
         this.stringSlots.set(key, position);
     }
 
+    /// The index updates take their key as a parameter of its own type: the C backend stores a map's keys by their
+    /// declared type and does not file a narrowed `Any?` there.
+    fun setIntSlot(key: Int, position: Int) {
+        this.intSlots.set(key, position);
+    }
+
+    fun dropIntSlot(key: Int) {
+        this.intSlots.remove(key);
+    }
+
+    fun dropStringSlot(key: String) {
+        this.stringSlots.remove(key);
+    }
+
+    /// The position of the Int key `key` (|key| < 10^15), or -1.
+    fun getIntSlot(key: Int): Int {
+        Int? pos = this.intSlots.get(key);
+        if (pos == null) {
+            return -1;
+        }
+        return pos;
+    }
+
+    /// The live entries.
     fun count(): Int {
-        return this.keys.length;
+        return this.keys.length - this.dead;
     }
 
     /// The positions whose key was filed under `hash`, an empty list when there is none.
@@ -117,22 +146,15 @@ export class FletMap {
         return found;
     }
 
-    /// Appends a new entry (the caller has checked the key is absent). Moves no version: Set does that.
+    /// Appends a new entry (the caller has checked the key is absent) and files it in its index. `hash` is the key's
+    /// hash text; a String or a small Int key does not need it. Moves no version: Set does that.
     fun appendEntry(key: Any?, value: Any?, hash: String) {
         Int position = this.keys.length;
         this.keys.add(key);
         this.values.add(value);
         this.hashes.add(hash);
-        if (key is String s) {
-            this.setStringSlot(s, position);
-        }
-        List<Int>? found = this.buckets.get(hash);
-        if (found == null) {
-            List<Int> positions = [position];
-            this.buckets.set(hash, positions);
-        } else {
-            found.add(position);
-        }
+        this.live.add(1);
+        this.file(key, hash, position);
     }
 
     /// Fast append for a String key (avoids hashText allocation when only stringSlots is used).
@@ -141,7 +163,42 @@ export class FletMap {
         this.keys.add(key);
         this.values.add(value);
         this.hashes.add("");
+        this.live.add(1);
         this.stringSlots.set(key, position);
+    }
+
+    /// Fast append for an Int key under 10^15.
+    fun appendIntEntry(key: Int, value: Any?) {
+        Int position = this.keys.length;
+        this.keys.add(key);
+        this.values.add(value);
+        this.hashes.add("");
+        this.live.add(1);
+        this.intSlots.set(key, position);
+    }
+
+    /// Files the key at `position` in its index.
+    fun file(key: Any?, hash: String, position: Int) {
+        if (key is String s) {
+            this.setStringSlot(s, position);
+            return;
+        }
+        if (key is Int i) {
+            if (i < 1000000000000000 && i > -1000000000000000) {
+                this.setIntSlot(i, position);
+                return;
+            }
+        }
+        if (key is Float) {
+            this.floatKeys += 1;
+        }
+        List<Int>? found = this.buckets.get(hash);
+        if (found == null) {
+            List<Int> positions = [position];
+            this.buckets.set(hash, positions);
+        } else {
+            found.add(position);
+        }
     }
 
     fun incrementSlotInt(pos: Int, cur: Int, delta: Int): Bool {
@@ -169,48 +226,112 @@ export class FletMap {
         return false;
     }
 
-    /// RemoveKey's removal of the entry at `position`: the later entries move up, keeping their order, and the
-    /// buckets are filed again from the stored hashes (no hook runs again). Moves the version.
+    /// RemoveKey's removal of the live entry at `position`: it leaves its index and becomes a tombstone, and the table
+    /// compacts once the tombstones outnumber the live entries (no hook runs again). The last entry simply goes. Moves
+    /// the version.
     fun removeEntry(position: Int) {
-        this.keys.removeAt(position);
-        this.values.removeAt(position);
-        this.hashes.removeAt(position);
-        this.refile();
+        Any? key = this.keys[position];
+        var smallInt = false;
+        if (key is Int i) {
+            if (i < 1000000000000000 && i > -1000000000000000) {
+                this.dropIntSlot(i);
+                smallInt = true;
+            }
+        }
+        if (key is String s) {
+            this.dropStringSlot(s);
+        } else if (!smallInt) {
+            if (key is Float) {
+                this.floatKeys -= 1;
+            }
+            String hash = this.hashes[position];
+            List<Int>? found = this.buckets.get(hash);
+            if (found != null) {
+                for (k in 0..found.length) {
+                    if (found[k] == position) {
+                        found.removeAt(k);
+                        break;
+                    }
+                }
+                if (found.length == 0) {
+                    this.buckets.remove(hash);
+                }
+            }
+        }
+        if (position == this.keys.length - 1) {
+            this.keys.removeAt(position);
+            this.values.removeAt(position);
+            this.hashes.removeAt(position);
+            this.live.removeAt(position);
+        } else {
+            this.keys[position] = null;
+            this.values[position] = null;
+            this.hashes[position] = "";
+            this.live[position] = 0;
+            this.dead += 1;
+            if (this.dead > this.keys.length - this.dead) {
+                this.compact();
+            }
+        }
         this.version += 1;
     }
 
     /// Clear: an empty map keeps its version.
     fun clearAll() {
-        if (this.keys.length == 0) {
+        if (this.count() == 0) {
+            if (this.keys.length != 0) {
+                this.compact();
+            }
             return;
         }
         this.keys.clear();
         this.values.clear();
         this.hashes.clear();
+        this.live.clear();
+        this.dead = 0;
         this.refile();
         this.version += 1;
     }
 
-    fun refile() {
-        Map<String, List<Int>> buckets = {};
-        Map<String, Int> sSlots = {};
-        for (position in 0..this.hashes.length) {
-            Any? k = this.keys[position];
-            if (k is String s) {
-                setStringSlotOn(sSlots, s, position);
-                continue;
-            }
-            String hash = this.hashes[position];
-            List<Int>? found = buckets.get(hash);
-            if (found == null) {
-                List<Int> positions = [position];
-                buckets.set(hash, positions);
-            } else {
-                found.add(position);
+    /// Drops the tombstones: the live entries move up, keeping their order, and the indexes are filed again from the
+    /// stored hashes. Every reader of the entries by their order calls it first. Moves no version.
+    fun compact() {
+        if (this.dead == 0) {
+            return;
+        }
+        List<Any?> keys = [];
+        List<Any?> values = [];
+        List<String> hashes = [];
+        List<Int> live = [];
+        for (position in 0..this.keys.length) {
+            if (this.live[position] != 0) {
+                keys.add(this.keys[position]);
+                values.add(this.values[position]);
+                hashes.add(this.hashes[position]);
+                live.add(1);
             }
         }
+        this.keys = keys;
+        this.values = values;
+        this.hashes = hashes;
+        this.live = live;
+        this.dead = 0;
+        this.refile();
+    }
+
+    fun refile() {
+        Map<String, List<Int>> buckets = {};
+        Map<String, Int> stringSlots = {};
+        Map<Int, Int> intSlots = {};
         this.buckets = buckets;
-        this.stringSlots = sSlots;
+        this.stringSlots = stringSlots;
+        this.intSlots = intSlots;
+        this.floatKeys = 0;
+        for (position in 0..this.keys.length) {
+            if (this.live[position] != 0) {
+                this.file(this.keys[position], this.hashes[position], position);
+            }
+        }
     }
 }
 
@@ -225,7 +346,7 @@ export class FletSet {
     }
 
     fun count(): Int {
-        return this.table.keys.length;
+        return this.table.count();
     }
 
     fun version(): Int {
@@ -1054,11 +1175,12 @@ export class FletPersistentMap {
     }
 
     fun count(): Int {
-        return this.table.keys.length;
+        return this.table.count();
     }
 
     fun cloneTable(newIdentity: Int): FletMap {
         FletMap copy = FletMap(newIdentity);
+        this.table.compact();
         for (i in 0..this.table.keys.length) {
             copy.appendEntry(this.table.keys[i], this.table.values[i], this.table.hashes[i]);
         }
@@ -1217,12 +1339,18 @@ export class FletEnumValue {
     var variantName: String;
     var payload: List<Any?>;
     var serial: Int;
+    /// Where MakeEnum built it: the enum's index in the module's enums and the variant's in it, for the machine's
+    /// integer checks; -1 for a value built elsewhere (a Result the host completes), which the names decide.
+    var enumId: Int;
+    var variantIndex: Int;
 
     init(enumName: String, variantName: String, payload: List<Any?>, serial: Int) {
         this.enumName = enumName;
         this.variantName = variantName;
         this.payload = payload;
         this.serial = serial;
+        this.enumId = -1;
+        this.variantIndex = -1;
     }
 }
 

@@ -578,9 +578,14 @@ export fun compileFastProgram(module: BytecodeModule, constKinds: List<Int>, con
             } else if (op0 == 32) {
                 fop = 26;
                 fd = o0;
-            } else if (op0 == 17 || op0 == 18 || op0 == 21 || op0 == 22 || op0 == 26 || op0 == 28) {
+            } else if ((op0 >= 17 && op0 <= 22) || (op0 >= 24 && op0 <= 29)) {
                 fop = 27;
                 fa = op0;
+            } else if (op0 == 38) {
+                // 41: FOP_GET_FIELD, GetObjectField on an object of class o02
+                fop = 41;
+                fa = o0;
+                fb = o02;
             } else if (op0 == 33) {
                 fop = 29;
                 fa = o0;
@@ -590,6 +595,12 @@ export fun compileFastProgram(module: BytecodeModule, constKinds: List<Int>, con
                 fa = o02;
             } else if (op0 == 56) {
                 fop = 32;
+            } else if (op0 == 5 || op0 == 7 || op0 == 10 || op0 == 11 || op0 == 12 || op0 == 13 || op0 == 15 || op0 == 16 || op0 == 68 || op0 == 69 || op0 == 72) {
+                // 42: FOP_SIMPLE_OP, the instruction itself through FletVirtualMachine.fastSimpleOp.
+                fop = 42;
+                fa = o0;
+                fb = o02;
+                fc = op0;
             }
         }
 

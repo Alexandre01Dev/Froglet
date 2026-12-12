@@ -3,6 +3,7 @@
 import Host.Files.{readAllBytes, environmentVariable};
 import Bytecode.Serialization.FletBytecodeReader.{readBytecode};
 import Bytecode.BytecodeModule.{BytecodeModule};
+import Bytecode.OpCode.{opCodeName};
 import Runtime.FletVirtualMachine.{FletVirtualMachine, FletExecutionResult, IFletHostModule};
 import Runtime.Values.{FletRuntimeError};
 import StandardLibrary.StandardFletModule.{StandardFletModule};
@@ -40,6 +41,54 @@ export fun runFileWithBudget(path: String, budget: Int): Int {
         return 1;
     }
     return 0;
+}
+
+/// The speed bench's run (bench/README.md): reads and loads the file once, then executes it `repeat` times on the same
+/// machine and prints `#fletvm-time <milliseconds>` after each execution, timing the execution alone as
+/// FletVmSpeedBenchTests times the C# machine. What the program prints is printed too.
+export fun runFileTimed(path: String, repeat: Int): Int {
+    List<UInt8>? bytes = readAllBytes(path);
+    if (bytes == null) {
+        print("Cannot read ${path}.");
+        return 2;
+    }
+    BytecodeModule module = readBytecode(bytes);
+    FletVirtualMachine vm = FletVirtualMachine(module, hostModule());
+    String? stats = environmentVariable("FLETVM_OPSTATS");
+    Bool countOps = stats != null && stats.length > 0;
+    if (countOps) {
+        for (op in 0..128) {
+            vm.slowOpCounts.add(0);
+        }
+    }
+    for (run in 0..repeat) {
+        Float start = clockSeconds();
+        FletExecutionResult result = vm.executeWithBudget(-1);
+        Float elapsed = clockSeconds() - start;
+        FletRuntimeError? failure = result.error;
+        if (!result.isSuccess && failure != null) {
+            print("#fletvm-error ${failure.code}: ${failure.message}");
+            return 1;
+        }
+        print("#fletvm-time ${elapsed * 1000.0}");
+    }
+    if (countOps) {
+        print("#fletvm-opstats fast-entries ${vm.fastEntries}");
+        for (op in 0..vm.slowOpCounts.length) {
+            if (vm.slowOpCounts[op] > 0) {
+                print("#fletvm-opstats ${opCodeName(op)} ${vm.slowOpCounts[op]}");
+            }
+        }
+    }
+    return 0;
+}
+
+fun clockSeconds(): Float {
+    Any clock = now();
+    if (clock is Float seconds) {
+        return seconds;
+    }
+    return 0.0;
 }
 
 /// The standard module, wrapped in std.fs and std.env when FLETVM_FS names the one folder the program may read and

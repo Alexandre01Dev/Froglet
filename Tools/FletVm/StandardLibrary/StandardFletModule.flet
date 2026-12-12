@@ -530,7 +530,7 @@ export class StandardFletModule : IFletHostModule {
             return list.items.length;
         }
         if (value is FletMap map) {
-            return map.keys.length;
+            return map.count();
         }
         if (value is FletSet s) {
             return s.count();
@@ -674,6 +674,7 @@ export class StandardFletModule : IFletHostModule {
             return this.extremeOfList(vm, list.items, name, maximum);
         }
         if (values is FletSet s) {
+            s.table.compact();
             return this.extremeOfList(vm, s.table.keys, name, maximum);
         }
         if (values is FletDeque d) {
@@ -1070,7 +1071,7 @@ export class StandardFletModule : IFletHostModule {
 
     fun mapMember(vm: FletVirtualMachine, id: Int, map: FletMap, arguments: List<Any?>): Any? {
         if (id == 300) {
-            return map.keys.length;
+            return map.count();
         }
         if (id == 301) {
             return vm.mapFind(map, arguments[1]) >= 0;
