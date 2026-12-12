@@ -29,6 +29,21 @@ public sealed record FletField(
 
     /// <summary>The form an empty list this field starts with is built in (FletList), from its declared type.</summary>
     internal FletListForm ListForm { get; } = TypeName is null ? FletListForm.General : FletListForms.ForListType(TypeName);
+
+    /// <summary>
+    /// What a new object's field starts with when <see cref="DefaultKind"/> is a value: <see cref="DefaultValue"/>,
+    /// except an Int literal under a floating-point type (<c>var size: Float = 2</c>), which is its Float, as every
+    /// typed store makes it (<see cref="FletRuntimeTypeCheck.Store"/>). A newtype over Float keeps the literal: its
+    /// name alone does not say it is one.
+    /// </summary>
+    internal FletValue StoredDefaultValue { get; } = FloatingDefault(TypeName, DefaultValue);
+
+    private static FletValue FloatingDefault(string? typeName, FletValue value) =>
+        value.Kind == FletValueKind.Integer && typeName is not null &&
+        FletTypeFacts.TryGetNumericType(FletTypeFacts.GetNonNullableTypeName(typeName), out FletNumericType? numeric) &&
+        numeric!.IsFloatingPoint
+            ? FletValue.FromFloat(value.AsInteger())
+            : value;
 }
 
 public sealed record FletMethod(

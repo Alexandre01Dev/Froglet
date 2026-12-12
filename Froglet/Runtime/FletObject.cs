@@ -69,7 +69,7 @@ internal abstract class FletObject
         FletFieldDefaultKind.EmptySortedSet => owner.CreateEmptyCollection(FletValueKind.SortedSet),
         FletFieldDefaultKind.EmptySortedMap => owner.CreateEmptyCollection(FletValueKind.SortedMap),
         FletFieldDefaultKind.EmptySlotMap => owner.CreateEmptyCollection(FletValueKind.SlotMap),
-        _ => field.DefaultValue
+        _ => field.StoredDefaultValue
     };
 }
 
