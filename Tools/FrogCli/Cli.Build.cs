@@ -162,6 +162,12 @@ internal sealed partial class Cli
             details.Add($"{FrogFormat.Count(library.Warnings.Count, "export", "exports")} left out (FLETC1518), listed above and in the header");
         if (library.NativeLibraries.Count > 0)
             details.Add("A program linking the static library also links: " + string.Join(", ", library.NativeLibraries));
+        if (wantShared && project is not null)
+        {
+            foreach (string copied in CopyProjectNativeLibraries(host, library.NativeLibraries, project.Directory, output,
+                         Path.GetDirectoryName(entry), build.Files))
+                details.Add($"{DisplayPath(copied)}  copied beside it: a native library of the project it loads");
+        }
         details.Add($"built with {Path.GetFileName(compiler)} ({(_args.Flag("dev") ? "dev, -O1" : "release, -O2")}" +
             (build.Parts is { } parts ? $", {parts.Describe()}" : "") +
             $") in {FrogFormat.Duration(clock.Elapsed)}; the C sources are in " +
@@ -556,6 +562,43 @@ internal sealed partial class Cli
         if (!text.Contains(privateRuntime, StringComparison.Ordinal) || !text.Contains(runtimeUnit, StringComparison.Ordinal))
             return null;
         return text.Replace(privateRuntime, "", StringComparison.Ordinal).Replace(runtimeUnit, "", StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Copies into <paramref name="output"/> the native libraries of the project (those frog built or installed under
+    /// its .frog/native folder) that the shared library loads: a host loading it by its path finds them beside it
+    /// (Windows looks in the DLL's own folder for what it imports, never in the project). Answers the copies.
+    /// </summary>
+    private static List<string> CopyProjectNativeLibraries(FletHost host, IReadOnlyList<string> libraries,
+        string projectDirectory, string output, string? sourceDirectory, IReadOnlyCollection<string> built)
+    {
+        List<string> copied = [];
+        if (host.NativeLibraries is not { } natives)
+            return copied;
+        string root = Path.GetFullPath(FrogNativeInstaller.NativeRoot(projectDirectory)) + Path.DirectorySeparatorChar;
+        foreach (string name in libraries.Distinct(StringComparer.Ordinal))
+        {
+            IReadOnlyList<string> candidates = natives.GetCandidates(name, sourceDirectory);
+            if (candidates.Count != 1)
+                continue;
+            string file = Path.GetFullPath(candidates[0]);
+            if (!file.StartsWith(root, StringComparison.OrdinalIgnoreCase) || !File.Exists(file))
+                continue;
+            string target = Path.Combine(output, Path.GetFileName(file));
+            // (Never over a file the build wrote: a native library named as the library itself stays where it is.)
+            if (built.Any(path => string.Equals(Path.GetFullPath(path), target, StringComparison.OrdinalIgnoreCase)))
+                continue;
+            try
+            {
+                File.Copy(file, target, overwrite: true);
+                copied.Add(target);
+            }
+            catch (IOException)
+            {
+                // A copy a running host has loaded cannot be replaced on Windows: the one there stays.
+            }
+        }
+        return copied;
     }
 
     /// <summary>

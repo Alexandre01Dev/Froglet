@@ -75,6 +75,52 @@ public sealed class FrogBuildLibTests : IDisposable
         Assert.Equal("64 Hello, frog!", Run(_folder.Full("shared-caller"), []).Trim());
     }
 
+    /// <summary>
+    /// A project's own native library (a <c>native</c> block built from C) is copied beside the shared library that
+    /// imports it, where a host loading that library by its path finds it; and a second build, which takes it from
+    /// frog's build cache, still links it (on Windows through its import library, which the cache keeps with it).
+    /// </summary>
+    [Fact]
+    public async Task TheProjectsOwnNativeLibraryIsCopiedBesideTheSharedLibraryAndLinksFromTheCacheToo()
+    {
+        _folder.Write("twice/project.pad", """
+            project twice {
+                include std
+                native twice {
+                    source = "csrc"
+                    files  = ["twice.c"]
+                }
+            }
+            """);
+        _folder.Write("twice/csrc/twice.c", """
+            #include <stdint.h>
+            #if defined(_WIN32)
+            __declspec(dllexport)
+            #else
+            __attribute__((visibility("default")))
+            #endif
+            int64_t twice_it(int64_t x) { return 2 * x; }
+            """);
+        _folder.Write("twice/twice.flet", """
+            extern "twice" fun twice_it(x: Int): Int
+            export fun doubled(x: Int): Int { return twice_it(x); }
+            """);
+        (int exitCode, string output, string error) = await RunFrogIn("twice", "build", "--lib", "twice.flet", "--name", "doubler", "--shared", "--plain");
+        if (NoCompiler(exitCode, error))
+            return;
+        Assert.True(exitCode == 0, output + error);
+        string native = OperatingSystem.IsWindows() ? "twice.dll" : OperatingSystem.IsMacOS() ? "libtwice.dylib" : "libtwice.so";
+        Assert.True(File.Exists(_folder.Full("twice/build/" + native)), output);
+        Assert.Contains("copied beside it", output);
+
+        // The project's native folder gone, the next install takes the library from the build cache.
+        Directory.Delete(_folder.Full("twice/.frog"), recursive: true);
+        File.Delete(_folder.Full("twice/build/" + native));
+        (exitCode, output, error) = await RunFrogIn("twice", "build", "--lib", "twice.flet", "--name", "doubler", "--shared", "--plain");
+        Assert.True(exitCode == 0, output + error);
+        Assert.True(File.Exists(_folder.Full("twice/build/" + native)), output);
+    }
+
     [Fact]
     public async Task TwoBuildsInTwoFoldersAreTheSameBytes()
     {
@@ -468,14 +514,18 @@ public sealed class FrogBuildLibTests : IDisposable
     private static bool NoCompiler(int exitCode, string error) =>
         exitCode != 0 && error.Contains("No C compiler", StringComparison.OrdinalIgnoreCase);
 
-    private async Task<(int ExitCode, string Output, string Error)> RunFrog(params string[] arguments)
+    private Task<(int ExitCode, string Output, string Error)> RunFrog(params string[] arguments) =>
+        RunFrogIn("", arguments);
+
+    /// <summary>frog run in <paramref name="folder"/>, relative to the test's folder ("" for the folder itself).</summary>
+    private async Task<(int ExitCode, string Output, string Error)> RunFrogIn(string folder, params string[] arguments)
     {
         ProcessStartInfo start = new("dotnet")
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
-            WorkingDirectory = _folder.Path,
+            WorkingDirectory = folder.Length == 0 ? _folder.Path : _folder.Full(folder),
         };
         start.ArgumentList.Add(RepositoryLayout.FrogAssemblyPath);
         foreach (string argument in arguments)
