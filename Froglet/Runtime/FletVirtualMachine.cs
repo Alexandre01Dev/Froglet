@@ -906,6 +906,8 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
                 $"'{FletTypeFacts.GetTypeName(value)}'.",
                 nameof(value));
         }
+        if (field.TypeName is not null)
+            value = StoreAs(value, field.RuntimeTypeName ?? field.TypeName);
         StoreGlobal(field.GlobalSlot, CopyBoundaryValue(value));
     }
 
@@ -1130,6 +1132,8 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
 
     bool IFletRuntimeHandleOwner.IsRuntimeValueAssignableTo(FletValue value, string typeName) =>
         IsRuntimeValueAssignableTo(value, typeName);
+
+    FletValue IFletRuntimeHandleOwner.StoreAs(FletValue value, string typeName) => StoreAs(value, typeName);
 
     FletValue IFletRuntimeHandleOwner.GetStaticFieldValue(FletStaticField field) => GetStaticFieldValue(field);
 
@@ -1523,7 +1527,12 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
         FletValue value = PeekValue();
         string expectedType = _module.Constants[instruction.Operand].AsString();
         if (IsRuntimeValueAssignableTo(value, expectedType))
+        {
+            // The checked value is the one the declared place receives: an Int checked as a Float becomes it.
+            if (value.Kind == FletValueKind.Integer)
+                _stack[_stackPointer - 1] = StoreAs(value, expectedType);
             return null;
+        }
 
         string actualType = FletTypeFacts.GetTypeName(value);
         string nominalRecordNote = value.Kind == FletValueKind.Record
@@ -1690,6 +1699,8 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
                 $"but received '{FletTypeFacts.GetTypeName(fieldValue)}'.",
                 instruction.Span);
         }
+        if (field.TypeName is not null)
+            fieldValue = StoreAs(fieldValue, field.RuntimeTypeName ?? field.TypeName);
 
         value!.SetField(instruction.Operand, fieldValue);
         Push(fieldValue);
@@ -2448,6 +2459,8 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
                         $"but received '{FletTypeFacts.GetTypeName(value)}'.",
                         instruction.Span);
                 }
+                if (field.TypeName is not null)
+                    value = StoreAs(value, field.RuntimeTypeName ?? field.TypeName);
                 target.SetField(fieldSlot, value);
                 if (preserveValue)
                     Push(value);
@@ -2809,6 +2822,9 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
                     $"but received '{FletTypeFacts.GetTypeName(argument)}'.",
                     instruction.Span);
             }
+            // A ref parameter's place is its target, typed as the parameter is (refs are invariant).
+            if (!parameter.IsReference && argument.Kind == FletValueKind.Integer)
+                _stack[basePointer + index] = StoreAs(argument, runtimeParameterType);
         }
 
         // Tiered loading (FletVirtualMachine.Tiering.cs): compiled code may take the call, its arguments checked.
@@ -2867,6 +2883,8 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
                 $"but returned '{FletTypeFacts.GetTypeName(returnValue)}'.",
                 instruction.Span);
         }
+        if (runtimeReturnType is not null)
+            returnValue = StoreAs(returnValue, runtimeReturnType);
 
         Array.Clear(_stack, frame.BasePointer, _stackPointer - frame.BasePointer);
         _stackPointer = frame.BasePointer;

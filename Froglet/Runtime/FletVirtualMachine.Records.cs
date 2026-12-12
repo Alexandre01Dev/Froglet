@@ -7,6 +7,17 @@ public sealed partial class FletVirtualMachine
     internal bool IsRuntimeValueAssignableTo(FletValue value, string expectedTypeName) =>
         IsRuntimeValueAssignableTo(_module, value, expectedTypeName);
 
+    /// <summary>
+    /// The value a place declared <paramref name="typeName"/> holds once it accepted <paramref name="value"/>: the
+    /// value itself, except an Int under a floating-point type, which becomes its Float
+    /// (<see cref="FletRuntimeTypeCheck.Store"/>). Every typed store goes through it: a local or global after its
+    /// CheckType, a parameter, a return, a field, a record field and an enum payload.
+    /// </summary>
+    internal static FletValue StoreAs(BytecodeModule module, FletValue value, string typeName) =>
+        value.Kind == FletValueKind.Integer ? module.GetRuntimeTypeCheck(typeName).Store(value) : value;
+
+    internal FletValue StoreAs(FletValue value, string typeName) => StoreAs(_module, value, typeName);
+
     internal static bool IsRuntimeValueAssignableTo(
         BytecodeModule module, FletValue value, string expectedTypeName)
     {
@@ -101,6 +112,11 @@ public sealed partial class FletVirtualMachine
                     $"'{FletTypeFacts.GetTypeName(fields[index])}'.",
                     instruction.Span);
             }
+            if (fields[index].Kind == FletValueKind.Integer)
+            {
+                _stack[start + index] = StoreAs(
+                    fields[index], definition.Fields[index].RuntimeTypeName ?? definition.Fields[index].TypeName);
+            }
         }
         // Copied off the stack once: into the record itself up to four fields, into its one array beyond.
         FletRecordValue record = FletInlineRecordValue.Create(definition, fields);
@@ -150,6 +166,7 @@ public sealed partial class FletVirtualMachine
             return Error("FLET2005", $"Record field '{definition.Name}.{field.Name}' expects '{field.TypeName}', " +
                 $"found '{FletTypeFacts.GetTypeName(value)}'.", instruction.Span);
         }
+        value = StoreAs(value, field.RuntimeTypeName ?? field.TypeName);
         // WithField already cloned the fields; rebuilding from them would have made a third copy.
         Push(FletValue.FromRecordValue(receiver.AsRecord().WithField(fieldIndex, value)));
         return null;

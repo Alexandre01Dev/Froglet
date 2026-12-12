@@ -222,6 +222,9 @@ export class FletVirtualMachine {
     var typePlanKinds: List<Int> = [];
     var typePlanNullable: List<Bool> = [];
     var typePlanNumerics: List<FletNumericType?> = [];
+    /// Per plan, whether an Int it accepts is stored as its Float: a floating-point numeric type
+    /// (FletRuntimeTypeCheck.WidensIntegers), so `Float y = 7; y / 2` is 3.5 as in typed IL and native C.
+    var typePlanWidens: List<Bool> = [];
     var typePlanRecords: List<Int> = [];
     /// For a Result<A, B> plan (kind 11): the plans of A and B, which the Ok and Err payloads must meet.
     /// Per plan, what it answered for the values of each enum (by index, as typePlanClassMemo); enumByName[enum] is 1
@@ -468,6 +471,22 @@ export class FletVirtualMachine {
         }
         for (cls in module.classes) {
             classesById[cls.id] = cls;
+            for (fld in cls.fields) {
+                // FletField.StoredDefaultValue: an Int literal under a floating-point type (`var size: Float = 2`)
+                // starts as its Float, as every typed store makes it.
+                if (fld.defaultKind == 0) {
+                    Any? literal = fld.defaultValue;
+                    String? fieldType = fld.typeName;
+                    if (literal is Int whole && fieldType != null) {
+                        FletNumericType? fieldNumeric = numericType(nonNullableTypeName(fieldType));
+                        if (fieldNumeric != null) {
+                            if (!fieldNumeric.isInteger) {
+                                fld.defaultValue = Float(whole);
+                            }
+                        }
+                    }
+                }
+            }
             if (cls.fieldExpectedKinds.length == 0) {
                 for (fld in cls.fields) {
                     var fk = -2;
@@ -4388,6 +4407,12 @@ export class FletVirtualMachine {
                 String declared = this.optionalText(parameter.typeName);
                 return this.error("FLET2005", "Parameter '${parameter.name}' expects '${declared}', but received '${typeNameOf(argument)}'.");
             }
+            // A ref parameter's place is its target, typed as the parameter is (refs are invariant).
+            if (!parameter.isReference && this.typePlanWidens[parameterSlot]) {
+                if (argument is Int i) {
+                    this.writeFloatSlot(basePointer + index, Float(i));
+                }
+            }
         }
         this.ensureStackLength(basePointer + function.localCount);
         var slot = argumentCount;
@@ -4467,7 +4492,11 @@ export class FletVirtualMachine {
             return this.error("FLET2006", "Function '${function.name}' expects return type '${this.optionalText(function.returnTypeName)}', but returned '${typeNameOf(returnValue)}'.");
         }
         this.truncateStack(basePointer);
-        this.push(returnValue);
+        if (returnSlot >= 0) {
+            this.push(this.storedAs(returnValue, returnSlot));
+        } else {
+            this.push(returnValue);
+        }
         this.entryPoint = retIp;
         return null;
     }
@@ -4932,7 +4961,13 @@ export class FletVirtualMachine {
             return this.error("FLET9016", "Type-check bytecode contains an invalid type name.");
         }
         Any? value = this.peekValue();
-        if (this.typeAccepts(value, this.constantTypeSlot(typeConstant))) {
+        Int slot = this.constantTypeSlot(typeConstant);
+        if (this.typeAccepts(value, slot)) {
+            if (this.typePlanWidens[slot]) {
+                if (value is Int i) {
+                    this.writeFloatSlot(this.stackPointer - 1, Float(i));
+                }
+            }
             return null;
         }
         String expectedType = this.constantText(typeConstant);
@@ -5058,6 +5093,7 @@ export class FletVirtualMachine {
         this.typePlanByShape.add(!name.contains("Result<") && !name.contains("Optional<"));
         var kind = 0;
         var nullable = false;
+        var widens = false;
         var core = name;
         if (!isFunctionType(name)) {
             if (core.length > 1 && core.endsWith("?")) {
@@ -5088,6 +5124,7 @@ export class FletVirtualMachine {
                 if (numeric != null) {
                     kind = 3;
                     this.typePlanNumerics[slot] = numeric;
+                    widens = !numeric.isInteger;
                 } else {
                     FletRecordDefinition? record = this.module.findRecordDefinition(core);
                     if (record != null) {
@@ -5099,6 +5136,7 @@ export class FletVirtualMachine {
         }
         this.typePlanKinds.add(kind);
         this.typePlanNullable.add(nullable);
+        this.typePlanWidens.add(widens);
         if (kind == 0 && core.length > 0 && !isFunctionType(name)) {
             List<String>? results = resultTypes(core);
             if (results != null) {
@@ -5241,6 +5279,13 @@ export class FletVirtualMachine {
             if (planKind == 2 || planKind == 8) {
                 return true;
             }
+            if (this.typePlanWidens[slot]) {
+                // The checked value is the one the declared place receives: an Int checked as a Float becomes it
+                // (storedAs), here in its stack slot.
+                this.stackFloats[index] = Float(this.stackInts[index]);
+                this.stackKinds[index] = 3;
+                return true;
+            }
         } else if (k == 3) {
             if (planKind == 2 || planKind == 7) {
                 return true;
@@ -5251,6 +5296,19 @@ export class FletVirtualMachine {
             }
         }
         return this.typeAccepts(this.readSlot(index), slot);
+    }
+
+    /// FletRuntimeTypeCheck.Store: what a place checked against plan `slot` holds once it accepted `value`, the
+    /// value itself except an Int under a floating-point type, which becomes its Float. Every typed store goes
+    /// through it or through stackAccepts: a local or global after its CheckType, a parameter, a return, a field, a
+    /// record field and an enum payload.
+    fun storedAs(value: Any?, slot: Int): Any? {
+        if (this.typePlanWidens[slot]) {
+            if (value is Int i) {
+                return Float(i);
+            }
+        }
+        return value;
     }
 
     fun typeAccepts(value: Any?, slot: Int): Bool {
@@ -5596,6 +5654,21 @@ export class FletVirtualMachine {
         return null;
     }
 
+    /// What a field holds once it accepted `value` (fieldAssignmentError found nothing): storedAs its declared type.
+    fun fieldStoredValue(field: FletField, value: Any?): Any? {
+        if (value is Int) {
+            String? declared = field.typeName;
+            if (declared != null) {
+                var runtimeType = field.runtimeTypeName;
+                if (runtimeType == null) {
+                    runtimeType = declared;
+                }
+                return this.storedAs(value, this.typeSlotOf(runtimeType));
+            }
+        }
+        return value;
+    }
+
     fun executeSetObjectField(fieldSlot: Int, classId: Int, allowReadOnly: Bool): FletRuntimeError? {
         Any? fieldValue = this.pop();
         Any? receiver = this.pop();
@@ -5607,8 +5680,9 @@ export class FletVirtualMachine {
         if (assignmentError != null) {
             return assignmentError;
         }
-        objectValue.setField(fieldSlot, fieldValue);
-        this.push(fieldValue);
+        Any? stored = this.fieldStoredValue(objectValue.classDefinition.fields[fieldSlot], fieldValue);
+        objectValue.setField(fieldSlot, stored);
+        this.push(stored);
         return null;
     }
 
@@ -7509,6 +7583,7 @@ export class FletVirtualMachine {
                 if (assignmentError != null) {
                     return assignmentError;
                 }
+                value = this.fieldStoredValue(target.classDefinition.fields[reference.slot], value);
                 target.setField(reference.slot, value);
             } else if (kind == referenceIndex()) {
                 FletRuntimeError? writeError = this.writeIndex(reference.receiver, reference.index, value);
@@ -7558,6 +7633,7 @@ export class FletVirtualMachine {
             if (!this.typeAccepts(payload[index], this.payloadSlots[slotStart + index])) {
                 return this.error("FLET2005", "Enum variant '${definition.name}.${variant.name}' expects '${variant.payloadTypes[index]}', found '${typeNameOf(payload[index])}'.");
             }
+            payload[index] = this.storedAs(payload[index], this.payloadSlots[slotStart + index]);
         }
         FletEnumValue built = FletEnumValue(definition.name, variant.name, payload, this.takeSerial());
         built.enumId = enumId;
@@ -7685,6 +7761,7 @@ export class FletVirtualMachine {
             if (!this.typeAccepts(fields[index], this.recordFieldSlots[slotStart + index])) {
                 return this.error("FLET2005", "Record field '${definition.name}.${field.name}' expects '${field.typeName}', but found '${typeNameOf(fields[index])}'.");
             }
+            fields[index] = this.storedAs(fields[index], this.recordFieldSlots[slotStart + index]);
         }
         this.truncateStack(start);
         this.push(FletRecordValue(definition, fields, this.takeSerial()));
@@ -7746,14 +7823,15 @@ export class FletVirtualMachine {
         if (receiver is FletRecordValue record) {
             if (record.definition.id == definition.id) {
                 FletRecordFieldDefinition field = definition.fields[fieldIndex];
-                if (!this.typeAccepts(value, this.recordFieldSlots[this.recordFieldSlotStarts[recordId] + fieldIndex])) {
+                Int fieldPlan = this.recordFieldSlots[this.recordFieldSlotStarts[recordId] + fieldIndex];
+                if (!this.typeAccepts(value, fieldPlan)) {
                     return this.error("FLET2005", "Record field '${definition.name}.${field.name}' expects '${field.typeName}', found '${typeNameOf(value)}'.");
                 }
                 List<Any?> fields = [];
                 for (existing in record.fields) {
                     fields.add(existing);
                 }
-                fields[fieldIndex] = value;
+                fields[fieldIndex] = this.storedAs(value, fieldPlan);
                 this.push(FletRecordValue(definition, fields, this.takeSerial()));
                 return null;
             }

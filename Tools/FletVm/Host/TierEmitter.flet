@@ -265,9 +265,16 @@ class TierFlow {
                     return this.next(ip + 1, state);
                 }
                 Int kind = kindOfTypeName(text);
-                // A Float check passes an Int, which stays an Int (FletVirtualMachine.typeAccepts: Float contains
-                // every Int), so `Float y = i` leaves y an Int.
-                if (kind >= 1 && kind <= 3 && (kind == top || (kind == 3 && top == 2))) {
+                if (kind >= 1 && kind <= 3 && kind == top) {
+                    return this.next(ip + 1, state);
+                }
+                if (kind == 3 && top == 2) {
+                    // A Float check passes an Int. CheckType makes it the Float the declared place holds
+                    // (FletVirtualMachine.storedAs), so `Float y = i` leaves y a Float; CastType leaves it an Int, as
+                    // the machine does, for the CheckType that follows it.
+                    if (op == 13) {
+                        state[depth] = 3;
+                    }
                     return this.next(ip + 1, state);
                 }
                 return this.refuse("a check of a ${kindLetter(top)} against ${text}");
@@ -357,14 +364,18 @@ class TierFlow {
                 return this.refuse("a call with another number of arguments");
             }
             for (k in 0..operand2) {
-                if (state[depth - operand2 + 1 + k] != kindOfTypeName(callee.parameters[k].typeName)) {
+                Int argument = state[depth - operand2 + 1 + k];
+                Int parameter = kindOfTypeName(callee.parameters[k].typeName);
+                // An Int argument of a Float parameter is its Float, as enterFunction stores it.
+                if (argument != parameter && !(argument == 2 && parameter == 3)) {
                     return this.refuse("a call whose argument ${k} is not of its parameter's kind");
                 }
             }
             return this.next(ip + 1, this.push(this.pop(state, operand2), kindOfTypeName(callee.returnTypeName)));
         }
         if (op == 56) {
-            if (depth < 1 || top != returnKind) {
+            // An Int returned as a Float is its Float, as returnFromFunction stores it.
+            if (depth < 1 || (top != returnKind && !(top == 2 && returnKind == 3))) {
                 return this.refuse("a return of another kind than the function's");
             }
             return true;
@@ -730,7 +741,11 @@ fun instructionText(flow: TierFlow, ip: Int): String {
         Int first = depth - operand2;
         List<String> arguments = [];
         for (k in 0..operand2) {
-            arguments.add(slot(first + k, state[first + 1 + k]));
+            if (kindOfTypeName(callee.parameters[k].typeName) == 3) {
+                arguments.add(asDouble(first + k, state[first + 1 + k]));
+            } else {
+                arguments.add(slot(first + k, state[first + 1 + k]));
+            }
         }
         Int result = kindOfTypeName(callee.returnTypeName);
         if (result != 4) {
@@ -742,9 +757,21 @@ fun instructionText(flow: TierFlow, ip: Int): String {
         if (top == 4) {
             return "    return 0;\n";
         }
+        if (kindOfTypeName(module.functions[flow.id].returnTypeName) == 3) {
+            return "    *flet_out = ${asDouble(t, top)};\n    return 0;\n";
+        }
         return "    *flet_out = ${slot(t, top)};\n    return 0;\n";
     }
-    // Pop, CheckType, CastType: nothing to do in C.
+    if (op == 13 && top == 2) {
+        Any? name = module.constants[operand];
+        if (name is String text) {
+            if (text == "Float") {
+                // An Int checked as a Float becomes it (the abstract run made the slot an F).
+                return "    sf${t} = (double)si${t};\n";
+            }
+        }
+    }
+    // Pop, CheckType, CastType: nothing else to do in C.
     return "";
 }
 
