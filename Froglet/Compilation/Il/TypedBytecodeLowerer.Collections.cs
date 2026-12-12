@@ -5,16 +5,19 @@ using Froglet.Runtime;
 namespace Froglet.Compilation.Il;
 
 /// <summary>
-/// With <c>typedMaps</c> — the C backend asks for it — what the collections beside List and Map give back, typed by
-/// their type arguments: a <c>Deque&lt;Int&gt;</c>'s <c>popFront()</c> is an Int, a <c>SortedMap&lt;Int, String&gt;</c>'s
-/// <c>floor</c> an <c>Int?</c>, a <c>PersistentList&lt;T&gt;</c>'s <c>add</c> another <c>PersistentList&lt;T&gt;</c>.
+/// What the collections beside List give back, typed by their type arguments: a <c>Deque&lt;Int&gt;</c>'s
+/// <c>popFront()</c> is an Int, a <c>SortedMap&lt;Int, String&gt;</c>'s <c>floor</c> an <c>Int?</c>, a
+/// <c>PersistentList&lt;T&gt;</c>'s <c>add</c> another <c>PersistentList&lt;T&gt;</c>. With <c>typedMaps</c> — the C
+/// backend asks for it — every such type; for the IL tier, which calls these members directly
+/// (DynamicMethodEmitter.Collections.cs), only an Int, a Bool or a String.
 /// </summary>
 /// <remarks>
 /// The standard library declares these members with <c>Any</c>, and the compiler specialises them on the type
 /// arguments when it checks a program (BytecodeCompiler.Collections.cs), so each answer here is the one the
 /// compiler already proved. They are as safe to trust as a typed map's value: the native collections store
-/// elements by their declared type and only typed code writes them. The IL tier does not ask, because it calls
-/// these members through the standard library and would have to convert every result.
+/// elements by their declared type and only typed code writes them. The IL tier converts the value the collection
+/// holds, so it takes only a type whose values have one kind: a <c>Deque&lt;Float&gt;</c> may hold the Int 1
+/// (<c>pushBack(1)</c> passes it as it is), which a Float result would turn into 1.0.
 /// </remarks>
 internal sealed partial class TypedBytecodeLowerer
 {
@@ -23,7 +26,7 @@ internal sealed partial class TypedBytecodeLowerer
         NativeMemberKind kind, out IlValueType type)
     {
         type = IlValueType.Dynamic;
-        if (!typedMaps || receiverType.DynamicTypeName is not { } receiver || receiver.EndsWith('?'))
+        if (!(typedMaps || forIl) || receiverType.DynamicTypeName is not { } receiver || receiver.EndsWith('?'))
             return false;
 
         string? result = null;
@@ -62,12 +65,28 @@ internal sealed partial class TypedBytecodeLowerer
                 _ => null
             };
         }
-        if (result is null || !TryMapType(result, out type))
+        if (result is null || !TryMapCollectionType(result, out type))
         {
             type = IlValueType.Dynamic;
             return false;
         }
         return true;
+    }
+
+    /// <summary>
+    /// <see cref="TryMapType"/> for a type a collection's type argument gives: any type with <c>typedMaps</c>, and for
+    /// the IL tier only a type whose values have one kind (see the remarks of this class).
+    /// </summary>
+    private bool TryMapCollectionType(string typeName, out IlValueType type)
+    {
+        if (TryMapType(typeName, out type) &&
+            (typedMaps || type.IsBoolean || type.IsString ||
+             type.IsNumeric && type.NumericType!.ClrType == typeof(long)))
+        {
+            return true;
+        }
+        type = IlValueType.Dynamic;
+        return false;
     }
 
     /// <summary>
@@ -101,14 +120,17 @@ internal sealed partial class TypedBytecodeLowerer
     private bool TryGetCollectionIndexedType(IlValueType receiverType, out IlValueType type)
     {
         type = IlValueType.Dynamic;
-        if (!typedMaps || receiverType.DynamicTypeName is not { } receiver || receiver.EndsWith('?'))
+        if (!(typedMaps || forIl) || receiverType.DynamicTypeName is not { } receiver || receiver.EndsWith('?'))
             return false;
         if (FletTypeFacts.TryGetElementCollectionType(receiver, out string collection, out string element) &&
             receiver != collection && collection is FletTypeFacts.Deque or FletTypeFacts.PersistentList or FletTypeFacts.SlotMap)
-            return TryMapType(element, out type) || Reset(out type);
+            return TryMapCollectionType(element, out type);
         if (FletTypeFacts.TryGetKeyedCollectionType(receiver, out collection, out _, out string value) &&
             receiver != collection)
-            return TryMapType(value, out type) || Reset(out type);
+            return TryMapCollectionType(value, out type);
+        // A typed Map's value, for the IL tier; with typedMaps the caller answers it (GetIndexedType).
+        if (!typedMaps && FletTypeFacts.TryGetMapTypes(receiver, out _, out value))
+            return TryMapCollectionType(value, out type);
         return false;
     }
 
@@ -116,20 +138,25 @@ internal sealed partial class TypedBytecodeLowerer
     private bool TryGetCollectionIteratedType(IlValueType receiverType, out IlValueType type)
     {
         type = IlValueType.Dynamic;
-        if (!typedMaps || receiverType.DynamicTypeName is not { } receiver || receiver.EndsWith('?'))
+        if (!(typedMaps || forIl) || receiverType.DynamicTypeName is not { } receiver || receiver.EndsWith('?'))
             return false;
         if (FletTypeFacts.TryGetElementCollectionType(receiver, out string collection, out string element) &&
             receiver != collection && collection != FletTypeFacts.PriorityQueue)
-            return TryMapType(element, out type) || Reset(out type);
+            return TryMapCollectionType(element, out type);
+        // A keyed collection binds its keys, dynamic when theirs is no type to hold: answered here either way, since
+        // the caller's fallback (GetIndexedType) would give its values' type.
         if (FletTypeFacts.TryGetKeyedCollectionType(receiver, out collection, out string key, out _) &&
             receiver != collection)
-            return TryMapType(key, out type) || Reset(out type);
-        return false;
-    }
-
-    private static bool Reset(out IlValueType type)
-    {
-        type = IlValueType.Dynamic;
+        {
+            TryMapCollectionType(key, out type);
+            return true;
+        }
+        // A typed Map's key, for the IL tier; with typedMaps the caller answers it (GetIteratedType).
+        if (!typedMaps && FletTypeFacts.TryGetMapTypes(receiver, out key, out _))
+        {
+            TryMapCollectionType(key, out type);
+            return true;
+        }
         return false;
     }
 

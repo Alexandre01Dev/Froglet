@@ -15,7 +15,7 @@ namespace Froglet.Compilation.Il;
 /// The class is internal, and its hot operations are public within it: the JIT does not inline a member that
 /// generated code reaches only through its access-check exemption, and these are meant to be inlined.
 /// </remarks>
-internal static class IlCollectionOperations
+internal static partial class IlCollectionOperations
 {
     internal static MethodInfo Method(string name) =>
         typeof(IlCollectionOperations).GetMethod(name, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static) ??

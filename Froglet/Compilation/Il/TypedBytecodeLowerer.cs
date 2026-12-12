@@ -2315,8 +2315,8 @@ internal sealed partial class TypedBytecodeLowerer(
     /// What indexing a receiver gives: a typed list's element, or a dynamic value. With <c>typedMaps</c> — the
     /// C backend asks for it — a typed map's value too, which is as safe to trust as the list's element: both
     /// are the declared type of a collection only typed code writes, and the VM's own indexing hands back
-    /// exactly what was stored. The IL tier does not ask: it stores into a map through a dynamic reference,
-    /// so a typed read there is one more conversion and measured slower (map-int 28x to 48x C#).
+    /// exactly what was stored. The IL tier gets a map's value through <see cref="TryGetCollectionIndexedType"/>,
+    /// only for the types whose values have one kind.
     /// </summary>
     private IlValueType GetIndexedType(IlValueType receiverType)
     {

@@ -53,6 +53,15 @@ internal abstract class FletOrderedTable<TPayload>
     // Empty slots that may still be filled before the index must be rebuilt: the seven-eighths load bound.
     private int _growthLeft;
 
+    // The last Int or String key found, and its entry and slot: `if (map.containsKey(k)) map[k] = map[k] + 1` looks k
+    // up once. An Int matches by value, a String by reference (the same object is the same key). Forgotten whenever
+    // an entry or a slot may move or go: a removal, a compaction, a rebuilt index.
+    private FletValueKind _lastKind;
+    private long _lastBits;
+    private string? _lastText;
+    private int _lastEntry = -1;
+    private int _lastSlot;
+
     private protected FletOrderedTable(long identity)
     {
         Identity = identity;
@@ -70,7 +79,7 @@ internal abstract class FletOrderedTable<TPayload>
     /// <summary>The number of slots in the index; zero before the first insertion.</summary>
     internal int IndexCapacity => _control.Length;
 
-    public bool ContainsKey(FletValue key) => FindEntry(key, Hash(key), out _) >= 0;
+    public bool ContainsKey(FletValue key) => Lookup(in key, out _) >= 0;
 
     public FletValue GetKeyAt(int index)
     {
@@ -93,7 +102,7 @@ internal abstract class FletOrderedTable<TPayload>
 
     private protected bool TryGetPayload(FletValue key, out TPayload payload)
     {
-        int entry = FindEntry(key, Hash(key), out _);
+        int entry = Lookup(in key, out _);
         if (entry >= 0)
         {
             payload = _entries[entry].Payload;
@@ -110,8 +119,13 @@ internal abstract class FletOrderedTable<TPayload>
     /// </summary>
     private protected bool Store(FletValue key, TPayload payload, bool replacePayload)
     {
-        int hash = Hash(key);
-        int existing = FindEntry(key, hash, out _);
+        int hash = 0;
+        int existing = _lastEntry;
+        if (!IsLastKey(in key))
+        {
+            hash = Hash(key);
+            existing = FindEntry(key, hash, out _);
+        }
         if (existing >= 0)
         {
             if (replacePayload)
@@ -135,9 +149,10 @@ internal abstract class FletOrderedTable<TPayload>
 
     private protected bool RemoveKey(FletValue key)
     {
-        int entry = FindEntry(key, Hash(key), out int slot);
+        int entry = Lookup(in key, out int slot);
         if (entry < 0)
             return false;
+        ForgetLastKey();
 
         // A group that already holds an empty slot ends every probe that reaches it, so no lookup can have passed
         // through this slot on its way elsewhere: it can become empty again instead of deleted.
@@ -231,11 +246,18 @@ internal abstract class FletOrderedTable<TPayload>
     /// <summary>
     /// A key's table hash: the value's own hash, finalised by MurmurHash3's mixer, top bit cleared. The mixing is
     /// not optional. A number hashes through its Float bits, so every small Int has zero low bits, and the low seven
-    /// bits are what a control byte keeps.
+    /// bits are what a control byte keeps. An Int or a String key hashes here as <see cref="FletValue.GetHashCode"/>
+    /// hashes it, without its kind switch: an Int as the Float of the same value, which is an equal key.
     /// </summary>
-    private static int Hash(FletValue key)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int Hash(in FletValue key)
     {
-        uint mixed = (uint)key.GetHashCode();
+        uint mixed = key.Kind switch
+        {
+            FletValueKind.Integer => (uint)((double)key.RawBits).GetHashCode(),
+            FletValueKind.String => (uint)FletHashing.String(Unsafe.As<string>(key.RawReference!)),
+            _ => (uint)key.GetHashCode()
+        };
         mixed ^= mixed >> 16;
         mixed *= 0x85EBCA6B;
         mixed ^= mixed >> 13;
@@ -244,7 +266,46 @@ internal abstract class FletOrderedTable<TPayload>
         return (int)(mixed & 0x7FFFFFFF);
     }
 
-    private int FindEntry(FletValue key, int hash, out int foundSlot)
+    /// <summary>Key equality as <see cref="FletValue.Equals(FletValue)"/> decides it, an Int or a String compared in place.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool KeysEqual(in FletValue stored, in FletValue key)
+    {
+        if (stored.Kind == key.Kind)
+        {
+            if (key.Kind == FletValueKind.Integer)
+                return stored.RawBits == key.RawBits;
+            if (key.Kind == FletValueKind.String)
+                return string.Equals(Unsafe.As<string>(stored.RawReference), Unsafe.As<string>(key.RawReference));
+        }
+        return stored.Equals(key);
+    }
+
+    /// <summary>The entry of a key, and its slot in the index; -1 when the key is absent.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int Lookup(in FletValue key, out int slot)
+    {
+        if (IsLastKey(in key))
+        {
+            slot = _lastSlot;
+            return _lastEntry;
+        }
+        return FindEntry(key, Hash(key), out slot);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool IsLastKey(in FletValue key) =>
+        _lastEntry >= 0 && key.Kind == _lastKind &&
+        (key.Kind == FletValueKind.Integer
+            ? key.RawBits == _lastBits
+            : ReferenceEquals(key.RawReference, _lastText));
+
+    private void ForgetLastKey()
+    {
+        _lastEntry = -1;
+        _lastText = null;
+    }
+
+    private int FindEntry(in FletValue key, int hash, out int foundSlot)
     {
         foundSlot = -1;
         if (_control.Length == 0)
@@ -261,9 +322,18 @@ internal abstract class FletOrderedTable<TPayload>
             {
                 int slot = start + BitOperations.TrailingZeroCount(matches);
                 int entry = _slots[slot];
-                if (_entries[entry].Hash == hash && _entries[entry].Key.Equals(key))
+                ref Entry candidate = ref _entries[entry];
+                if (candidate.Hash == hash && KeysEqual(in candidate.Key, in key))
                 {
                     foundSlot = slot;
+                    if (key.Kind is FletValueKind.Integer or FletValueKind.String)
+                    {
+                        _lastKind = key.Kind;
+                        _lastBits = key.RawBits;
+                        _lastText = key.Kind == FletValueKind.String ? Unsafe.As<string>(key.RawReference) : null;
+                        _lastEntry = entry;
+                        _lastSlot = slot;
+                    }
                     return entry;
                 }
                 matches &= matches - 1;
@@ -317,6 +387,7 @@ internal abstract class FletOrderedTable<TPayload>
 
     private void FillIndex()
     {
+        ForgetLastKey();
         if (_control.Length == 0)
             return;
         Array.Fill(_control, EmptyControl);
@@ -344,6 +415,7 @@ internal abstract class FletOrderedTable<TPayload>
     /// <summary>Closes the tombstone gaps in place, keeping insertion order, and points the index at the new places.</summary>
     private void CompactEntries()
     {
+        ForgetLastKey();
         int write = 0;
         for (int read = 0; read < _used; read++)
         {
@@ -361,6 +433,7 @@ internal abstract class FletOrderedTable<TPayload>
 
     private void Reset()
     {
+        ForgetLastKey();
         Array.Clear(_entries, 0, _used);
         _used = 0;
         _count = 0;
