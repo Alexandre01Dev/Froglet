@@ -373,6 +373,15 @@ internal static class FletCDom
         FROGLET_MAYBE_UNUSED static int64_t froglet_dom_listener_capacity;
         /* The slots holding a function: the others were let go by the host (dom_forget) and are taken again. */
         FROGLET_MAYBE_UNUSED static int64_t froglet_dom_listener_live;
+        /* No slot below it was let go: where the next function looks for a free one. */
+        FROGLET_MAYBE_UNUSED static int64_t froglet_dom_listener_free_from;
+        /* The table's slots by function (its reference), so that a function is found without walking the table:
+         * open addressing in a power of two of entries, each a slot (from 1), 0 for none, -1 for one let go since. A
+         * page that builds 6,000 rows with a listener each walked the table twice for each: 90 million steps a render. */
+        FROGLET_MAYBE_UNUSED static int64_t *froglet_dom_listener_index;
+        FROGLET_MAYBE_UNUSED static int64_t froglet_dom_listener_index_capacity;
+        /* The entries not 0: the slots held, and those let go since the index was last built. */
+        FROGLET_MAYBE_UNUSED static int64_t froglet_dom_listener_index_used;
         FROGLET_MAYBE_UNUSED static char froglet_dom_message[256];
         /* std.trace: how many measures are open, and which of the 64 innermost reached the host (bit d: depth d). */
         FROGLET_MAYBE_UNUSED static int64_t froglet_trace_depth;
@@ -452,30 +461,90 @@ internal static class FletCDom
                 && froglet_dom_listeners[listener - 1].kind != FROGLET_NULL;
         }
 
-        /* The index of a function in the table of listeners, added when asked (in a slot let go, else at the end); 0
-         * for one never added. *fresh gets the index when this call added it (the caller lets it go if the host
-         * refuses it). */
+        /* Where a function's entry starts looking in the index (`froglet_dom_listener_index`). */
+        static inline uint64_t froglet_dom_listener_hash(const void *reference) {
+            uint64_t h = (uint64_t)(uintptr_t)reference * UINT64_C(0x9E3779B97F4A7C15);
+            return h ^ (h >> 29);
+        }
+
+        /* The slot (from 1) that holds the function of this reference, or 0. */
+        FROGLET_MAYBE_UNUSED static int64_t froglet_dom_listener_find(const void *reference) {
+            if (froglet_dom_listener_index_capacity == 0)
+                return 0;
+            uint64_t mask = (uint64_t)froglet_dom_listener_index_capacity - 1;
+            for (uint64_t at = froglet_dom_listener_hash(reference) & mask;; at = (at + 1) & mask) {
+                int64_t slot = froglet_dom_listener_index[at];
+                if (slot == 0)
+                    return 0;
+                if (slot > 0 && froglet_dom_listeners[slot - 1].kind != FROGLET_NULL
+                        && froglet_dom_listeners[slot - 1].payload.reference == reference)
+                    return slot;
+            }
+        }
+
+        /* The slot (from 1) put in the index under the function it holds: room made first (`_reserve`). */
+        FROGLET_MAYBE_UNUSED static void froglet_dom_listener_index_put(int64_t slot) {
+            uint64_t mask = (uint64_t)froglet_dom_listener_index_capacity - 1;
+            uint64_t at = froglet_dom_listener_hash(froglet_dom_listeners[slot - 1].payload.reference) & mask;
+            while (froglet_dom_listener_index[at] > 0)
+                at = (at + 1) & mask;
+            if (froglet_dom_listener_index[at] == 0)
+                froglet_dom_listener_index_used++;
+            froglet_dom_listener_index[at] = slot;
+        }
+
+        /* Room in the index for one more function, at most half of its entries taken: built again from the table,
+         * without the slots let go, four times as large as the functions held when it must grow. False when it cannot
+         * be allocated. */
+        FROGLET_MAYBE_UNUSED static bool froglet_dom_listener_index_reserve(void) {
+            if ((froglet_dom_listener_index_used + 1) * 2 <= froglet_dom_listener_index_capacity)
+                return true;
+            int64_t capacity = 16;
+            while (capacity < (froglet_dom_listener_live + 1) * 4)
+                capacity *= 2;
+            int64_t *index = (int64_t *)froglet_mem_alloc((size_t)capacity * sizeof(int64_t));
+            if (index == NULL)
+                return false;
+            memset(index, 0, (size_t)capacity * sizeof(int64_t));
+            froglet_mem_free(froglet_dom_listener_index);
+            froglet_dom_listener_index = index;
+            froglet_dom_listener_index_capacity = capacity;
+            froglet_dom_listener_index_used = 0;
+            for (int64_t slot = 1; slot <= froglet_dom_listener_count; slot++)
+                if (froglet_dom_listeners[slot - 1].kind != FROGLET_NULL)
+                    froglet_dom_listener_index_put(slot);
+            return true;
+        }
+
+        /* The index of a function in the table of listeners, added when asked (in the first slot let go, else at the
+         * end); 0 for one never added. *fresh gets the index when this call added it (the caller lets it go if the
+         * host refuses it). */
         FROGLET_MAYBE_UNUSED static int64_t froglet_dom_listener(FrogletValue function, bool add, int64_t *fresh,
                 FrogletStatus *status) {
             if (function.kind != FROGLET_FUNCTION || (function.auxiliary & FROGLET_AUX_FRAME)) {
                 froglet_fail(status, "FLET2028", "A listener must be a function.");
                 return -1;
             }
-            for (int64_t index = 0; index < froglet_dom_listener_count; index++)
-                if (froglet_dom_listeners[index].kind != FROGLET_NULL
-                        && froglet_dom_listeners[index].payload.reference == function.payload.reference)
-                    return index + 1;
+            int64_t held = froglet_dom_listener_find(function.payload.reference);
+            if (held > 0)
+                return held;
             if (!add)
                 return 0;
             if (froglet_dom_listener_live >= FROGLET_DOM_MAX_LISTENERS) {
                 froglet_fail(status, "FLET3306", "A page script may hold 65536 listeners at most.");
                 return -1;
             }
+            if (!froglet_dom_listener_index_reserve()) {
+                froglet_fail(status, FROGLET_OUT_OF_MEMORY, "The index of listeners could not grow.");
+                return -1;
+            }
             if (froglet_dom_listener_live < froglet_dom_listener_count) {
-                for (int64_t index = 0; index < froglet_dom_listener_count; index++)
+                for (int64_t index = froglet_dom_listener_free_from; index < froglet_dom_listener_count; index++)
                     if (froglet_dom_listeners[index].kind == FROGLET_NULL) {
                         froglet_dom_listeners[index] = froglet_retain(function);
                         froglet_dom_listener_live++;
+                        froglet_dom_listener_free_from = index + 1;
+                        froglet_dom_listener_index_put(index + 1);
                         if (fresh != NULL)
                             *fresh = index + 1;
                         return index + 1;
@@ -493,6 +562,7 @@ internal static class FletCDom
             }
             froglet_dom_listeners[froglet_dom_listener_count++] = froglet_retain(function);
             froglet_dom_listener_live++;
+            froglet_dom_listener_index_put(froglet_dom_listener_count);
             if (fresh != NULL)
                 *fresh = froglet_dom_listener_count;
             return froglet_dom_listener_count;
@@ -502,8 +572,15 @@ internal static class FletCDom
         FROGLET_MAYBE_UNUSED static bool froglet_dom_forget_listener(int64_t listener) {
             if (!froglet_dom_listener_held(listener))
                 return false;
+            uint64_t mask = (uint64_t)froglet_dom_listener_index_capacity - 1;
+            uint64_t at = froglet_dom_listener_hash(froglet_dom_listeners[listener - 1].payload.reference) & mask;
+            while (froglet_dom_listener_index[at] != listener)
+                at = (at + 1) & mask;
+            froglet_dom_listener_index[at] = -1;
             froglet_release(&froglet_dom_listeners[listener - 1]);
             froglet_dom_listener_live--;
+            if (listener - 1 < froglet_dom_listener_free_from)
+                froglet_dom_listener_free_from = listener - 1;
             return true;
         }
 
@@ -579,6 +656,9 @@ internal static class FletCDom
             froglet_mem_free(froglet_dom_listeners);
             froglet_dom_listeners = NULL;
             froglet_dom_listener_count = froglet_dom_listener_capacity = froglet_dom_listener_live = 0;
+            froglet_mem_free(froglet_dom_listener_index);
+            froglet_dom_listener_index = NULL;
+            froglet_dom_listener_index_capacity = froglet_dom_listener_index_used = froglet_dom_listener_free_from = 0;
             froglet_trace_depth = 0;
             froglet_trace_sent = 0;
             froglet_dom_host = NULL;
