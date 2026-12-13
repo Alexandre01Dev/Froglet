@@ -2,6 +2,7 @@ using Froglet.Diagnostics;
 using Froglet.Extensions;
 using Froglet.Hosting;
 using Froglet.ProjectSystem;
+using Froglet.Parsing;
 using Froglet.Syntax;
 using Froglet.Text;
 
@@ -15,6 +16,7 @@ public sealed class FletParseResult
         IReadOnlyList<Diagnostic> diagnostics,
         IReadOnlyList<Diagnostic> projectDiagnostics,
         FletActiveSyntaxSet activeSyntax,
+        FletSyntaxSettings settings,
         FletProjectManifest? manifest,
         IReadOnlyList<FletAppliedSuppression> appliedSuppressions)
     {
@@ -22,6 +24,7 @@ public sealed class FletParseResult
         Diagnostics = diagnostics;
         ProjectDiagnostics = projectDiagnostics;
         ActiveSyntax = activeSyntax;
+        Settings = settings;
         Manifest = manifest;
         AppliedSuppressions = appliedSuppressions;
     }
@@ -45,6 +48,9 @@ public sealed class FletParseResult
 
     /// <summary>The syntax extensions that were active for this parse.</summary>
     public FletActiveSyntaxSet ActiveSyntax { get; }
+
+    /// <summary>Project syntax choices and restrictions in this buffer's header.</summary>
+    public FletSyntaxSettings Settings { get; }
 
     /// <summary>The project manifest that governed the parse, when one was found.</summary>
     public FletProjectManifest? Manifest { get; }
@@ -95,22 +101,27 @@ public static class FletSyntaxAnalysis
         DiagnosticBag projectDiagnostics = new();
 
         FletProjectManifest? manifest = TryDiscoverManifest(filePath, projectDiagnostics, source, host);
-        FletActiveSyntaxSet activeSyntax = TryBuildActiveSyntax(source, manifest, host, projectDiagnostics);
+        FletModulePolicy modules = new(manifest);
+        SourceText prepared = modules.Prepare(source, projectDiagnostics, forEditor: true);
+        FletActiveSyntaxSet activeSyntax = TryBuildActiveSyntax(prepared, manifest, modules.Settings(source), host, projectDiagnostics);
 
-        SyntaxTree tree = SyntaxTree.Parse(source, activeSyntax);
+        SyntaxTree ParseBuffer() => modules.Maps.TryGetValue(filePath, out var map)
+            ? Parser.ParseProjectBuffer(prepared, map, activeSyntax)
+            : SyntaxTree.Parse(source, activeSyntax);
+        SyntaxTree tree = ParseBuffer();
         FletAllowProcessingResult allows = FletAllowAnnotationProcessor.Collect(tree);
         FletAnalyzerRunResult analysis = FletAnalyzerRunner.Run(
             host?.Analyzers ?? Array.Empty<IFletAnalyzer>(),
             [tree],
             allows.Suppressions,
-            _ => SyntaxTree.Parse(source, activeSyntax),
+            _ => ParseBuffer(),
             isLinkedSyntax: false);
 
         Diagnostic[] project = projectDiagnostics.ToArray();
         List<Diagnostic> diagnostics =
             [.. tree.Diagnostics, .. project, .. allows.Diagnostics, .. analysis.Diagnostics];
         return new FletParseResult(
-            tree, diagnostics, project, activeSyntax, manifest, analysis.AppliedSuppressions);
+            tree, diagnostics, project, activeSyntax, modules.Settings(source), manifest, analysis.AppliedSuppressions);
     }
 
     private static FletProjectManifest? TryDiscoverManifest(
@@ -143,6 +154,7 @@ public static class FletSyntaxAnalysis
     private static FletActiveSyntaxSet TryBuildActiveSyntax(
         SourceText source,
         FletProjectManifest? manifest,
+        FletSyntaxSettings syntax,
         FletHost? host,
         DiagnosticBag diagnostics)
     {
@@ -180,7 +192,7 @@ public static class FletSyntaxAnalysis
             // at its word here, its authorization being the compilation's to check.
             FletSyntaxActivation activation = FletSyntaxPolicy.Decide(
                 packageSet,
-                manifest?.Syntax ?? ProjectSystem.FletSyntaxSettings.None,
+                syntax,
                 FletUseScanner.ScanDirectives(source),
                 _ => true,
                 diagnostics,

@@ -1,0 +1,4 @@
+project restricted {
+    include std
+    syntax.deny = [arena]
+}

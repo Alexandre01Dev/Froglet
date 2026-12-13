@@ -1,0 +1,10 @@
+{
+    "heal": {
+        "if": [
+            { "lt": ["base", 10] },
+            { "add": ["base", 5] },
+            { "multiply": 2 }
+        ]
+    },
+    "bonus": { "add": [10, { "multiply": 3 }] }
+}

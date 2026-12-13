@@ -3481,6 +3481,19 @@ matching none (a warning: a project may refuse a syntax before any library bring
 written; `FLET1760` a denied syntax asked for; `FLET1761` `with syntax` on a module no installed library brings
 syntax for; `FLET1762` a name in both lists (a warning: the deny wins).
 
+**Project grammars and providers.** A `languages { monc = "minic.fgram" }` entry maps the extension
+`.monc` to a module grammar relative to the project. A package lowering of kind `grammar` uses that same
+engine for a statement or expression with the embedded form. A private template name such as `{local.counter}`
+is fresh for each rule expansion. Public declarations retain their names and undergo ordinary type checking.
+The generated module exports Froglet types. A caller needs no syntax activation to use those exports.
+
+`rename { retourner = return }` adds project spellings. A file header such as `disable async` restricts the file.
+A project denial also applies to alternate spellings of a disabled keyword in its own source. A source module
+provider in `replace { allocator = arena }` can be selected more precisely by `use allocator pool` in the header,
+by `from` on a named import or by `with allocator(pool) { ... }` for qualified calls in a block.
+The selected implementation must supply the requested public signatures. See [Modular Froglet](Docs/MODULAR.md)
+for the scope rules, restricted scalar profile and runnable examples.
+
 A bundled package ships an extension by naming its file in its manifest (`Bundled/<owner>.<name>/project.pad`,
 `extension = "froglet-package.json"`): the extension's id is the package's name and every feature is named
 `<package>.<feature>`; any lowering kind works (declarative templates, a registered handler the package names in
@@ -3950,7 +3963,11 @@ FLET1741 package nesting too deep (JSON, pattern elements or expression template
 FLET1742 package has too many of something, or something too long
 FLET1743 package id, name or identifier outside its strict alphabet
 FLET1744 package redefines or shadows a core keyword or the built-in @allow
-FLET1745 two packages claim the same syntax keyword or annotation name
+FLET1745 two active packages claim the same syntax keyword or annotation name
+FLET1763 invalid modular setting or ambiguous source module
+FLET1764 incompatible module provider
+FLET1765 allocation forbidden by profile
+FLET1766 recursion forbidden by profile
 FLET1746 extension lowering exceeded its expansion budget, or generated text too long
 FLET1602 feature is not authorized by project.pad
 FLET1603 feature requires an ungranted permission

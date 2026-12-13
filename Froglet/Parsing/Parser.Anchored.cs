@@ -30,10 +30,16 @@ internal sealed partial class Parser
         int anchor,
         DiagnosticBag diagnostics,
         string origin,
-        FletActiveSyntaxSet? syntax = null,
-        int constructLength = 0)
+        FletFreshNames? names,
+        FletActiveSyntaxSet syntax,
+        int constructLength,
+        FletSourceMap? grammarMap)
     {
-        List<(int Start, int End, int Offset)> copied = CopiedSegments(generated, constructLength);
+        object expansion = new();
+        List<(int Start, int End, int Offset)> copied = grammarMap is null
+            ? CopiedSegments(generated, constructLength)
+            : grammarMap.Segments.Where(s => s.Verbatim)
+                .Select(s => (s.Generated.Start, s.Generated.End, s.Source.Start)).ToList();
         // Positions never go back, so that every node's span has its end after its start: a generated token after
         // copied code sits where that code ended, and copied code written out of order sits after what precedes it.
         int last = anchor;
@@ -64,7 +70,12 @@ internal sealed partial class Parser
         List<SyntaxToken> tokens = new(lexed.Count);
         foreach (SyntaxToken token in lexed)
         {
-            SyntaxToken? placed = Place(token, module.Length, PositionOf);
+            SyntaxToken generatedToken = names is not null && token.Kind == SyntaxKind.IdentifierToken &&
+                token.Text.StartsWith("__local_", StringComparison.Ordinal) &&
+                !copied.Any(s => token.Position >= s.Start && token.Position < s.End)
+                ? new SyntaxToken(token.Kind, token.Position, names.Local(expansion, token.Text))
+                : token;
+            SyntaxToken? placed = Place(generatedToken, module.Length, PositionOf);
             if (placed is null)
             {
                 diagnostics.Report(
@@ -77,7 +88,7 @@ internal sealed partial class Parser
             tokens.Add(placed);
         }
 
-        Parser parser = new(module, tokens, syntax ?? FletActiveSyntaxSet.Empty);
+        Parser parser = new(module, tokens, syntax);
         parser.InitializeStates();
         CompilationUnitSyntax unit = parser.ParseCompilationUnit();
         // The parser's errors point at the anchor: the generated text's own position goes in the message.
@@ -93,6 +104,27 @@ internal sealed partial class Parser
             diagnostics.Report(anchored[index].Code, message, module, at);
         }
         return anchored.Length > 0 ? null : unit.Statements;
+    }
+
+    // The editor keeps user-facing names. Only keyword aliases and erased directives change this token stream.
+    internal static SyntaxTree ParseProjectBuffer(SourceText prepared, FletSourceMap map, FletActiveSyntaxSet syntax)
+    {
+        SourceText original = map.Source;
+        Lexer lexer = new(prepared);
+        List<SyntaxToken> tokens = [];
+        int Anchor(int position) => map.TryMapToSource(new(position, 0), out var span) ? span.Start : original.Length;
+        foreach (var token in lexer.LexAll())
+        {
+            if (token.Kind != SyntaxKind.IdentifierToken && map.TryMapToSource(token.Span, out var span) &&
+                span.Length != token.Span.Length)
+                tokens.Add(new SyntaxToken(token.Kind, span.Start, original.GetText(span), token.Value));
+            else
+                tokens.Add(Place(token, original.Length, Anchor) ?? new SyntaxToken(token.Kind, Anchor(token.Position), ""));
+        }
+        Parser parser = new(original, tokens, syntax);
+        parser.InitializeStates();
+        CompilationUnitSyntax root = parser.ParseCompilationUnit();
+        return SyntaxTree.FromLoweredRoot(original, root, [.. lexer.Diagnostics.Select(map.Remap), .. parser.Diagnostics]);
     }
 
     private static string Locate(SourceText text, Diagnostic diagnostic, string origin)

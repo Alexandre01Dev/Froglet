@@ -1,0 +1,3 @@
+with allocator(arena) {
+    print(allocator.cost(1));
+}

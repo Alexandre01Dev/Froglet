@@ -1,0 +1,33 @@
+language styles {
+    forms = module, embedded
+    start = Sheet
+}
+tokens {
+    skip ws = /[ \t\r\n]+/
+    skip comment = /\/\/[^\n]*/ as comment
+    keywords "style" "variant" as keyword
+    token ID = /[a-z][a-zA-Z0-9]*/ as variable
+    token OPEN = "{"
+    token CLOSE = "}"
+    token PROP = /[a-z][a-z-]*:[ \t]*[a-zA-Z0-9.#%-]+([ \t]+[a-zA-Z0-9.#%-]+)*/ as string
+}
+rules {
+    Sheet = styles:Style+ EOF
+    Style = "style" name:ID OPEN props:PROP* options:Option? CLOSE
+            @node(outline: name, symbol: function, fold)
+    Option = "variant" action:Variant
+    Variant = name:ID OPEN props:PROP+ CLOSE
+}
+lower {
+    Sheet = """{each styles sep "\n"}"""
+    Style = """
+        export fun {name}({each options}): String {
+            var {local.css} = "{each props sep "; "}";
+            {each options.action}
+            return {local.css};
+        }
+    """
+    Option = "{action.name}: Bool = false"
+    Variant = """if ({name}) { return "{each Style.props sep "; "}; {each props sep "; "}"; }"""
+    PROP = "{text}"
+}

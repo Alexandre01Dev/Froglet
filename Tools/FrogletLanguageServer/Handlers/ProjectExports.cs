@@ -1,0 +1,52 @@
+using Froglet.Compilation;
+using Froglet.LanguageServer.Analysis;
+using Froglet.LanguageServer.Language;
+using Froglet.ProjectSystem;
+using Froglet.Syntax;
+using Froglet.Text;
+using Froglet.Workbench;
+
+namespace Froglet.LanguageServer.Handlers;
+
+/// <summary>Public names of a mapped path include, with the original buffer each name came from.</summary>
+internal sealed record ProjectExports(SourceText Source, IReadOnlyList<Declaration> Members, SyntaxToken Member)
+{
+    public static ProjectExports? At(FletParseResult parse, int offset, Func<string, string?> readText)
+    {
+        if (parse.Manifest is not { } project)
+            return null;
+        SyntaxTree tree = parse.SyntaxTree;
+        var access = SyntaxNavigator.NearestAncestor<MemberAccessExpressionSyntax>(SyntaxNavigator.PathTo(tree.Root, offset));
+        if (access?.Receiver is not NameExpressionSyntax receiver || offset < access.DotToken.Span.End)
+            return null;
+        var include = tree.Root.Statements.OfType<IncludeDeclarationSyntax>()
+            .FirstOrDefault(i => i.IsPathInclude && i.Alias?.Text == receiver.IdentifierToken.Text);
+        if (include?.FilePath is not { } relative)
+            return null;
+        try
+        {
+            if (FletModularity.ProjectInclude(tree.Text.FilePath, relative, project) is not { } path ||
+                FletModularity.LanguageFor(path, project) is not { } entry ||
+                new FileInfo(path).Length > 4L * WorkbenchDocumentAnalyzer.MaximumLength ||
+                readText(path) is not { Length: <= WorkbenchDocumentAnalyzer.MaximumLength } text)
+                return null;
+            var language = WorkbenchCatalog.Load(entry);
+            if (!language.Module || project.Syntax.Denied.Any(d => d.Name == language.Id || d.Name == entry.Extensions[0][1..]))
+                return null;
+            var source = SourceText.From(text, path);
+            var lowered = WorkbenchEngine.Lower(language, source);
+            if (!lowered.IsClean || lowered.Map is null)
+                return null;
+            List<Declaration> members = [];
+            foreach (var item in DeclarationIndex.Build(SyntaxTree.Parse(lowered.Froglet!).Root))
+                if (item.IsExported && lowered.Map.TryMapToSource(item.NameSpan, out var span))
+                    members.Add(item with { NameSpan = span });
+            return new(source, members, access.NameToken);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or FgramException)
+        {
+            // Diagnostics belong to the imported document. Fall back to the ordinary Froglet features.
+            return null;
+        }
+    }
+}

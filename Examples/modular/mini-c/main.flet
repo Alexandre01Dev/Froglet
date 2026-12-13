@@ -1,0 +1,2 @@
+include "math.monc" as math;
+print(math.doubleValue(math.increment(20)));

@@ -13,6 +13,9 @@ public sealed class LanguageDeclaration
 
     public required string Id { get; init; }
 
+    public bool Embedded { get; init; }
+    public bool Module { get; init; } = true;
+
     public string Version { get; init; } = "0.0.0";
 
     /// <summary>The rule a whole file must match.</summary>

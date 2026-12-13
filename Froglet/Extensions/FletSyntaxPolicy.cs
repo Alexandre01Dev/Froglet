@@ -129,7 +129,8 @@ internal static class FletSyntaxPolicy
                     source,
                     entry.Span);
             }
-            else if (entry.Deny && !known)
+            else if (entry.Deny && !known && !FletCoreKeywords.IsKeyword(entry.Name) &&
+                     entry.Name is not ("allocation" or "recursion"))
             {
                 warnings.Add(Warning(UnknownDenyCode,
                     $"'{entry.Name}' in {FletSyntaxSettings.DenyKey} names no installed syntax yet; it will refuse one " +

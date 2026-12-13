@@ -1,0 +1,8 @@
+disable async
+include "library.sum" as math;
+fonction lire(): Int {
+    retourner math.answer();
+}
+sum { extra = 1 + 1 }
+Int answer = sql { SELECT lire() + extra() - 2; };
+print(answer);

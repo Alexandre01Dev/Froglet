@@ -93,6 +93,8 @@ public sealed class FletProjectManifest
     /// </summary>
     public FletSyntaxSettings Syntax { get; internal init; } = FletSyntaxSettings.None;
 
+    public FletModularity Modularity { get; internal init; } = new();
+
     /// <summary>Every target the <c>targets</c> setting allows: the VM, .NET IL, native code (C), the web (JavaScript).</summary>
     public static IReadOnlyList<string> AllTargets { get; } = ["vm", "il", "native", "web", "jvm"];
 

@@ -29,18 +29,19 @@ public sealed class WorkbenchLanguageTests : IDisposable
         }
     }
 
-    private async Task<(LspTestClient Client, string Uri)> OpenAsync(string source)
+    private async Task<(LspTestClient Client, string Uri)> OpenAsync(string source,
+        string file = "tavern.dlg", string language = "dialogue")
     {
         LspTestClient client = LspTestClient.Start();
         await client.InitializeAsync(_workspace);
 
-        string uri = DocumentUri.FromPath(Path.Combine(_workspace, "tavern.dlg"));
+        string uri = DocumentUri.FromPath(Path.Combine(_workspace, file));
         await client.NotifyAsync("textDocument/didOpen", new JsonObject
         {
             ["textDocument"] = new JsonObject
             {
                 ["uri"] = uri,
-                ["languageId"] = "dialogue",
+                ["languageId"] = language,
                 ["version"] = 1,
                 ["text"] = source,
             },
@@ -180,6 +181,85 @@ public sealed class WorkbenchLanguageTests : IDisposable
         Assert.Contains("gold", froglet);
         Assert.Contains("name", froglet);
         Assert.DoesNotContain(froglet, label => label.StartsWith("__", StringComparison.Ordinal));
+    }
+
+    private void InstallProject(string name, string grammar)
+    {
+        string root = Path.Combine(RepositoryLayout.Root, "Examples", "modular", name);
+        foreach (string file in new[] { "project.pad", grammar })
+            File.Copy(Path.Combine(root, file), Path.Combine(_workspace, file));
+    }
+
+    [Fact]
+    public async Task ProjectJsonUsesUnsavedTextForSymbolsAndHighlighting()
+    {
+        InstallProject("interop.json", "interop.json.fgram");
+        const string text = """{"heal":{"multiply":2},"bonus":{"add":[1,2]}}""";
+        (LspTestClient client, string uri) = await OpenAsync(text, "skills.json", "json");
+        await using LspTestClient _ = client;
+        JsonElement list = await client.RequestAsync("froglet/languages", new JsonObject());
+        Assert.Contains(list.GetProperty("languages").EnumerateArray(), item =>
+            item.GetProperty("id").GetString() == "project-json" && item.GetProperty("analyzer").GetString() == "workbench");
+        JsonObject Document() => new() { ["textDocument"] = new JsonObject { ["uri"] = uri } };
+        JsonElement symbols = await client.RequestAsync("textDocument/documentSymbol", Document());
+        Assert.Equal(["heal", "bonus"], symbols.EnumerateArray().Select(s => s.GetProperty("name").GetString()!).ToArray());
+        JsonElement tokens = await client.RequestAsync("textDocument/semanticTokens/full", Document());
+        Assert.NotEmpty(tokens.GetProperty("data").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task ProjectLanguageMapsTypeErrorsToTheOriginalExpression()
+    {
+        InstallProject("mini-c", "minic.fgram");
+        const string source = "int scale(int x) {\n    return x * unknown;\n}";
+        (LspTestClient client, string uri) = await OpenAsync(source, "math.monc", "plaintext");
+        await using LspTestClient _ = client;
+        JsonElement published = await client.WaitForNotificationAsync("textDocument/publishDiagnostics",
+            p => string.Equals(p.GetProperty("uri").GetString(), uri, StringComparison.OrdinalIgnoreCase) &&
+                 p.GetProperty("diagnostics").GetArrayLength() > 0);
+        JsonElement error = published.GetProperty("diagnostics")[0];
+        Assert.Contains("unknown", error.GetProperty("message").GetString());
+        JsonElement start = error.GetProperty("range").GetProperty("start");
+        Assert.Equal(At(source, "unknown"), (start.GetProperty("line").GetInt32(), start.GetProperty("character").GetInt32()));
+    }
+
+    [Fact]
+    public async Task CompletionUsesProjectAliasesAndTheBuffersRestrictions()
+    {
+        string root = Path.Combine(RepositoryLayout.Root, "Examples", "modular", "polyglot");
+        foreach (string file in Directory.GetFiles(root))
+            File.Copy(file, Path.Combine(_workspace, Path.GetFileName(file)));
+        string manifest = Path.Combine(_workspace, "project.pad");
+        File.WriteAllText(manifest, File.ReadAllText(manifest).Replace("include std", "include std\n    syntax.deny = [for]"));
+        const string text = "disable while\nfonction lire(): Int {\n    \n}";
+        (LspTestClient client, string uri) = await OpenAsync(text, "main.flet", "froglet");
+        await using LspTestClient _ = client;
+        string[] labels = Labels(await client.RequestAsync("textDocument/completion", PositionParams(uri, (2, 4))));
+        Assert.Contains("retourner", labels);
+        Assert.Contains("sql", labels);
+        Assert.DoesNotContain("while", labels);
+        Assert.DoesNotContain("for", labels);
+    }
+
+    [Fact]
+    public async Task FrogletCallersCompleteAndNavigateToJsonExports()
+    {
+        InstallProject("interop.json", "interop.json.fgram");
+        string path = Path.Combine(_workspace, "skills.json");
+        const string functions = "{\n    \"heal\": 3,\n    \"bonus\": 7\n}";
+        File.WriteAllText(path, functions);
+        const string source = "include \"skills.json\" as skills;\nprint(skills.heal(1));";
+        File.WriteAllText(Path.Combine(_workspace, "program.flet"), source);
+        (LspTestClient client, string uri) = await OpenAsync(source, "program.flet", "froglet");
+        await using LspTestClient _ = client;
+        string[] labels = Labels(await client.RequestAsync("textDocument/completion", PositionParams(uri, At(source, "heal"))));
+        Assert.Contains("heal", labels);
+        Assert.Contains("bonus", labels);
+        var result = await client.RequestAsync("textDocument/definition", PositionParams(uri, At(source, "heal", 2)));
+        var location = result.ValueKind == JsonValueKind.Array ? Assert.Single(result.EnumerateArray()) : result;
+        Assert.Equal(DocumentUri.FromPath(path), location.GetProperty("uri").GetString(), ignoreCase: true);
+        var start = location.GetProperty("range").GetProperty("start");
+        Assert.Equal(At(functions, "heal"), (start.GetProperty("line").GetInt32(), start.GetProperty("character").GetInt32()));
     }
 
     private static string[] Labels(JsonElement completion)

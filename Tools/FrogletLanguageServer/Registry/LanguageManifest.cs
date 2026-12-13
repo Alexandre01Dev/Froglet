@@ -45,6 +45,8 @@ public sealed record LexicalRules(
 /// </remarks>
 public sealed record LanguageManifest
 {
+    internal ProjectSystem.FletProjectManifest? Project { get; init; }
+
     /// <summary>The schema version this server reads.</summary>
     public const int SchemaVersion = 1;
 

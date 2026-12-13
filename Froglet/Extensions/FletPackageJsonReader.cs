@@ -635,20 +635,21 @@ public static class FletPackageJsonReader
         string? kind = ReadString(element, "kind", errors, required: true, path: path, maxLength: FletPackageLimits.MaxIdentifierLength);
         if (kind is null)
             return null;
-        if (kind is not ("class" or "struct" or "enum" or "global" or "function" or "expressionStatement" or "passthrough" or "froglet"))
+        if (kind is not ("class" or "struct" or "enum" or "global" or "function" or "expressionStatement" or "passthrough" or "froglet" or "grammar"))
         {
             errors.Add($"{path} has unknown lowering declaration kind '{kind}'");
             return null;
         }
         // A froglet lowering: a .flet file of the package (a relative path without '.' or '..') and an exported function.
-        string? module = ReadString(element, "module", errors, required: kind == "froglet", path: path,
+        string? module = ReadString(element, "module", errors, required: kind is "froglet" or "grammar", path: path,
             maxLength: FletPackageLimits.MaxIdentifierLength * 4);
         string? function = ReadString(element, "function", errors, required: kind == "froglet", path: path,
             maxLength: FletPackageLimits.MaxIdentifierLength);
-        if (module is not null && (Path.IsPathRooted(module) || !module.EndsWith(".flet", StringComparison.Ordinal) ||
+        string suffix = kind == "grammar" ? ".fgram" : ".flet";
+        if (module is not null && (Path.IsPathRooted(module) || module.Contains(':') || !module.EndsWith(suffix, StringComparison.Ordinal) ||
             module.Split('/', '\\').Any(segment => segment is "" or "." or "..")))
         {
-            errors.Add($"{path} module '{module}' must be a .flet file of the package: a relative path without '.' or '..'");
+            errors.Add($"{path} module '{module}' must be a {suffix} file of the package: a relative path without '.' or '..'");
             module = null;
         }
         if (function is not null && !FletPackageNames.IsIdentifier(function))
@@ -656,7 +657,7 @@ public static class FletPackageJsonReader
             errors.Add(FletPackageCodes.InvalidIdentifier, $"{path} function '{function}' must be an ASCII identifier");
             function = null;
         }
-        if (kind == "froglet" && (module is null || function is null))
+        if (kind == "froglet" && (module is null || function is null) || kind == "grammar" && module is null)
             return null;
 
         List<FletHandlerReference>? handlers = ReadHandlerReferences(element, errors, path);

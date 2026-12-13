@@ -1,0 +1,2 @@
+fun first(n: Int): Int { return second(n); }
+fun second(n: Int): Int { return first(n); }

@@ -231,6 +231,8 @@ internal sealed partial class SourceModuleGraphBuilder
         _host = host;
         _projectSettings = projectSettings;
         _extensions = extensions;
+        if (extensions is not null)
+            _sourceMaps = extensions.Modules.Maps;
         _platforms = platforms;
         string entryPath = entryTree.Text.FilePath;
         // Dotted paths resolve from the manifest's sources folder when it names one (FROGLET_SPEC.md §15.1.3), so a
@@ -509,6 +511,10 @@ internal sealed partial class SourceModuleGraphBuilder
             return;
         }
 
+        if (!CheckSubstitution(module, import.PathSegments, import.ModuleQualifiedName, import.Span,
+                import.IsWildcard ? null : GetRequestedSymbols(import)))
+            return;
+
         if (TryResolveNativeImport(module, import, importedNames))
             return;
 
@@ -614,6 +620,9 @@ internal sealed partial class SourceModuleGraphBuilder
             ResolvePathInclude(module, include, alias, importedNames);
             return;
         }
+
+        if (!CheckSubstitution(module, include.PathSegments, moduleName, include.Span, null))
+            return;
 
         if (_host.TryGetModuleInfo(moduleName, out FletModuleInfo? nativeInfo))
         {
@@ -802,10 +811,20 @@ internal sealed partial class SourceModuleGraphBuilder
             return;
         }
         string extension = Path.GetExtension(fullPath);
-        if (string.Equals(extension, ".flet", StringComparison.OrdinalIgnoreCase) ||
+        // A library's private includes use its own grammar. The consuming project needs only the public API.
+        FletProjectManifest? owner = module.Package?.Manifest ?? _projectSettings.Manifest;
+        bool external = false;
+        if (module.Package is null && (_projectSettings.ProjectDirectory ?? _sourceRoot) is { } root &&
+            !IsInside(root, fullPath) && FletProjectManifest.Discover(fullPath).Manifest is { } library)
+        {
+            owner = library;
+            external = true;
+        }
+        if (owner?.Modularity.Maps(fullPath) == true ||
+            string.Equals(extension, ".flet", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(extension, ".fletx", StringComparison.OrdinalIgnoreCase))
         {
-            SourceModule? target = LoadIncludedModule(fullPath, module, include, module.Package);
+            SourceModule? target = LoadIncludedModule(fullPath, module, include, module.Package, owner, external);
             if (target is not null)
                 AddSourceModuleExports(module, include.Span, alias, target, importedNames);
             return;
@@ -1797,7 +1816,7 @@ internal sealed partial class SourceModuleGraphBuilder
             return null;
         }
 
-        SyntaxTree tree = ParseModuleTree(source, modulePath);
+        SyntaxTree tree = ParseModuleTree(source, modulePath, own: package is null);
         if (tree.Diagnostics.Count > 0)
         {
             _diagnostics.AddRange(tree.Diagnostics);
@@ -1810,11 +1829,13 @@ internal sealed partial class SourceModuleGraphBuilder
         return module;
     }
 
-    private SyntaxTree ParseModuleTree(string source, string modulePath)
+    private SyntaxTree ParseModuleTree(string source, string modulePath, bool own = false)
     {
         // The program of the platform being checked (FROGLET_SPEC.md §15.4.3): the same text, its other platforms'
         // declarations and arms blanked out, its lines the file's.
         SourceText text = SourceText.From(source, modulePath);
+        if (own && _extensions is not null)
+            text = _extensions.Modules.Prepare(text, _diagnostics);
         if (_platforms is not null)
             text = _platforms.Select(text, ParseForPlatforms);
         SyntaxTree tree = _extensions is null
@@ -1838,7 +1859,9 @@ internal sealed partial class SourceModuleGraphBuilder
         string modulePath,
         SourceModule includingModule,
         IncludeDeclarationSyntax include,
-        FletInstalledPackage? package)
+        FletInstalledPackage? package,
+        FletProjectManifest? grammarOwner = null,
+        bool external = false)
     {
         string key = CanonicalKey(modulePath);
         if (_modulesByPath.TryGetValue(key, out SourceModule? existing))
@@ -1859,7 +1882,15 @@ internal sealed partial class SourceModuleGraphBuilder
             return null;
         }
 
-        SyntaxTree tree = ParseModuleTree(source, modulePath);
+        bool mapped = grammarOwner?.Modularity.Maps(modulePath) == true;
+        if (mapped && _extensions is not null)
+        {
+            int before = _diagnostics.Count;
+            source = _extensions.Modules.LowerFile(SourceText.From(source, modulePath), _diagnostics, grammarOwner!).ToString();
+            if (_diagnostics.Count != before)
+                return null;
+        }
+        SyntaxTree tree = ParseModuleTree(source, modulePath, own: !mapped && !external && package is null);
         if (tree.Diagnostics.Count > 0)
         {
             _diagnostics.AddRange(tree.Diagnostics);
@@ -1896,6 +1927,24 @@ internal sealed partial class SourceModuleGraphBuilder
             return false;
         if (File.Exists(path))
             return true;
+        // Project mappings may supply the same API as a .flet module. Never select one by directory order.
+        if (owner is null && _projectSettings.Manifest?.Modularity is { Languages.Count: > 0 } options)
+        {
+            string stem = Path.Combine(root, Path.Combine(segments));
+            string[] matches = options.Languages.Keys.Select(ext => stem + ext).Where(File.Exists)
+                .Order(StringComparer.Ordinal).ToArray();
+            if (matches.Length > 1)
+            {
+                Report("FLET1763", $"Ambiguous module '{string.Join('.', segments)}': {string.Join(", ", matches)}.",
+                    module, span);
+                return false;
+            }
+            if (matches.Length == 1)
+            {
+                path = matches[0];
+                return true;
+            }
+        }
         // A package (or the project, when it is one) may import its own modules by its full name, owner first:
         // frogengine.paged_list's files import frogengine.paged_list.codecs from <root>/paged_list/codecs.flet.
         string? ownName = owner?.Name ?? _projectSettings.Manifest?.Package.Name;

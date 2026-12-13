@@ -1,0 +1,6 @@
+// Experimental compile-time language. Ordinary JSON data uses std.json.
+project interop.json {
+    include std
+    languages { json = "interop.json.fgram" }
+    replace { combat = balance }
+}

@@ -29,7 +29,27 @@ public static class ServedLanguages
     public static LanguageRegistry WithWorkspace(LanguageRegistry registry, IEnumerable<string> roots)
     {
         List<LanguageRegistryProblem> problems = [];
-        return registry.With(WorkspaceFolders(roots, problems)).WithProblems(problems);
+        string[] directories = roots.ToArray();
+        registry = registry.With(WorkspaceFolders(directories, problems));
+        Dictionary<string, LanguageManifest> projects = new(StringComparer.Ordinal);
+        foreach (string directory in directories.Take(LanguageRegistry.MaximumManifestsPerLoad))
+        {
+            try
+            {
+                if (LanguageRegistry.ProjectAt(directory, ancestors: false) is not { } project)
+                    continue;
+                foreach (string suffix in project.Modularity.LanguageExtensions.Take(LanguageRegistry.MaximumManifestsPerFolder))
+                {
+                    if (LanguageRegistry.ProjectEntry(project, "file" + suffix) is { } entry && registry.Find(entry.Id) is null)
+                        projects.TryAdd(entry.Id, entry);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                problems.Add(new(directory, ex.Message));
+            }
+        }
+        return registry.With(projects.Values).WithProblems(problems);
     }
 
     /// <summary>The shipped languages, the folders given on the command line, then those of <c>FROGLET_LANGUAGES</c>.</summary>

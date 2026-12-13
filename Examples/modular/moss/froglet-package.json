@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "id": "demo.moss",
+  "version": "1.0.0",
+  "features": [
+    {
+      "name": "demo.moss",
+      "syntaxes": [
+        {
+          "id": "moss",
+          "category": "topLevelDeclaration",
+          "pattern": [
+            {
+              "kind": "keyword",
+              "text": "moss"
+            },
+            {
+              "kind": "tokens",
+              "capture": "body"
+            }
+          ],
+          "lowering": {
+            "declarations": [
+              {
+                "kind": "grammar",
+                "module": "styles.fgram",
+                "passthroughCapture": "body"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

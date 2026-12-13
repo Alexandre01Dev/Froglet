@@ -5,6 +5,7 @@ using Froglet.Hosting;
 using Froglet.Packages;
 using Froglet.Text;
 using Froglet.Workbench;
+using Froglet.ProjectSystem;
 
 namespace Froglet.Cli;
 
@@ -44,7 +45,15 @@ internal sealed partial class Cli
             throw new FrogPackageException($"The file '{DisplayPath(path)}' does not exist.");
 
         WorkbenchSourceModuleProvider provider = new(WorkbenchLanguages(ProjectRootOf(path)));
-        WorkbenchLanguageEntry? entry = provider.LanguageOf(path);
+        WorkbenchLanguageEntry? entry;
+        try
+        {
+            entry = FletModularity.LanguageFor(path, FletProjectManifest.Discover(path).Manifest) ?? provider.LanguageOf(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            throw new FrogPackageException($"Cannot load the project grammar: {ex.Message}");
+        }
         if (entry is null)
         {
             string claimed = provider.Extensions.Count == 0

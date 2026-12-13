@@ -14,6 +14,7 @@ internal sealed class WorkbenchLowerer
     private readonly LanguageDeclaration _language;
     private readonly IReadOnlyList<WorkbenchToken> _tokens;
     private readonly List<WorkbenchDiagnostic> _diagnostics;
+    private readonly Extensions.FletFreshNames _names;
     private readonly string _fileName;
     private readonly string? _runtimeInclude;
     private readonly SortedSet<string> _checkedTypes = new(StringComparer.Ordinal);
@@ -23,8 +24,9 @@ internal sealed class WorkbenchLowerer
     private List<FletSourceMapSegment> _segments = [];
 
     public WorkbenchLowerer(LanguageDeclaration language, IReadOnlyList<WorkbenchToken> tokens,
-        List<WorkbenchDiagnostic> diagnostics, string fileName, string? runtimeInclude, int outputCap)
+        List<WorkbenchDiagnostic> diagnostics, string fileName, string? runtimeInclude, int outputCap, Extensions.FletFreshNames names)
     {
+        _names = names;
         _language = language;
         _tokens = tokens;
         _diagnostics = diagnostics;
@@ -179,6 +181,11 @@ internal sealed class WorkbenchLowerer
     private void RenderSplice(SplicePart splice, CstNode node, WorkbenchToken? token, TextSpan anchor)
     {
         IReadOnlyList<string> path = splice.Path;
+        if (path is ["local", var key])
+        {
+            Glue(_names.Local(node, key), anchor);
+            return;
+        }
         if (path is ["runtime"])
         {
             Glue(_runtimeInclude ?? "", anchor);

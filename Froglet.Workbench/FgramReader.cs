@@ -74,6 +74,7 @@ public static class FgramReader
         private readonly List<(int Line, string Mode)> _pushes = [];
         private string? _id;
         private string _version = "0.0.0";
+        private bool _embedded, _module;
         private string? _start;
         private string? _runtime;
         private int _position;
@@ -113,6 +114,8 @@ public static class FgramReader
                 Id = _id!,
                 Version = _version,
                 Start = _start!,
+                Embedded = _embedded,
+                Module = _module || !_embedded,
                 Folder = folder,
                 RuntimePath = _runtime is null ? null : Path.GetFullPath(Path.Combine(folder, _runtime)),
                 Extensions = extensions,
@@ -210,8 +213,10 @@ public static class FgramReader
                             int formAt = _position;
                             string form = Identifier("a form (module, embedded)");
                             if (form == "embedded")
-                                Problem(formAt, "the embedded form is not implemented by this version of the workbench");
-                            else if (form != "module")
+                                _embedded = true;
+                            else if (form == "module")
+                                _module = true;
+                            else
                                 Problem(formAt, $"unknown form '{form}' (module, embedded)");
                             SkipInlineSpace();
                         }
@@ -839,7 +844,8 @@ public static class FgramReader
                     if (splicePath is null)
                         continue;
                     string first = splicePath[0];
-                    bool known = labels.Contains(first) || _rules.ContainsKey(first) || first is "runtime" or "text" ||
+                    bool known = (splicePath is ["local", _] && part is SplicePart) ||
+                                 labels.Contains(first) || _rules.ContainsKey(first) || first is "runtime" or "text" ||
                                  (first == "file" && splicePath.Count == 2 && splicePath[1] == "name");
                     if (!known)
                         Line(line, $"lower {owner}: '{string.Join('.', splicePath)}' names no label of '{owner}', no rule, nor file.name, runtime or text");

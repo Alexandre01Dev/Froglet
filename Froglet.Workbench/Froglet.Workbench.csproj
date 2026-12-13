@@ -3,6 +3,7 @@
        parsed, bound and lowered to typed Froglet here, for frog and for the language server alike. No language
        brings code: this library interprets the declaration. -->
   <PropertyGroup>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -10,6 +11,7 @@
     <NoWarn>$(NoWarn);CS1591</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="WorkbenchEditor.cs;WorkbenchSourceModuleProvider.cs;Forwarders.cs" />
     <ProjectReference Include="../Froglet/Froglet.csproj" />
   </ItemGroup>
   <ItemGroup>

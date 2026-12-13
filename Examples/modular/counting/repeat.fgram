@@ -1,0 +1,24 @@
+language counting {
+    forms = embedded
+    start = Repeat
+}
+tokens {
+    skip ws = /[ \t\r\n]+/
+    token REPEAT = "repeat" push froglet.expression until "{"
+    token OPEN = "{" push froglet.statements until "}"
+    token CLOSE = "}"
+}
+rules {
+    Repeat = REPEAT count:froglet.expression OPEN body:froglet.statements CLOSE EOF
+}
+lower {
+    Repeat = """
+        {
+            Int {local.left} = {count};
+            while ({local.left} > 0) {
+                {local.left} = {local.left} - 1;
+                {body}
+            }
+        }
+    """
+}

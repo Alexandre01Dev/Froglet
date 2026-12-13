@@ -1,0 +1,2 @@
+import allocator.{cost} from broken;
+print(cost(1));

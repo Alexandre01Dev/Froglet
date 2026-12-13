@@ -1,0 +1,5 @@
+include std.json as json;
+include "skills.json" as skills;
+
+var input = json.parse("8");
+print(skills.heal(input.int));

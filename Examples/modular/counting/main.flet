@@ -1,0 +1,7 @@
+fun count(n: Int): Int {
+    Int __fl0 = 40;
+    repeat n { __fl0 = __fl0 + 1; }
+    repeat 1 { __fl0 = __fl0 - 1; }
+    return __fl0;
+}
+print(count(3));

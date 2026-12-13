@@ -1,0 +1,118 @@
+using Froglet.Compilation;
+using Froglet.Hosting;
+using Froglet.Runtime;
+using Froglet.StandardLibrary;
+using Froglet.Workbench;
+using Froglet.Text;
+using Xunit;
+
+namespace Froglet.Tests;
+
+public sealed class ModularTests
+{
+    private static string Root => Path.GetFullPath("../../../../../", AppContext.BaseDirectory);
+
+    private static FletCompilationResult Run(string file, out string output)
+    {
+        StringWriter writer = new();
+        FletHost host = new FletHostBuilder()
+            .AddModule(new StandardFletModule(writer), exposeGlobally: true)
+            .AddModule(new Froglet.StandardLibrary.Dom.StandardJsonModule()).Build();
+        FletCompilationResult result = FletCompilation.Create(File.ReadAllText(file), file).Compile(host);
+        if (result.IsSuccess)
+        {
+            using FletVirtualMachine vm = new(result.Module!, host);
+            Assert.True(vm.Execute().IsSuccess);
+        }
+        output = writer.ToString().ReplaceLineEndings("\n").Trim();
+        return result;
+    }
+
+    [Theory]
+    [InlineData("counting", "42")]
+    [InlineData("polyglot", "42")]
+    [InlineData("mini-c", "42")]
+    [InlineData("interop.json", "30")]
+    [InlineData("json-client", "13\n20\n22")]
+    [InlineData("shader", "")]
+    [InlineData("game", "true\nfalse\nfalse")]
+    [InlineData("moss", "display: flex; direction: column; gap: 6px; padding: 12px; radius: 8px; background: color.panel\npadding: 4px 8px; font-weight: 600")]
+    [InlineData("providers", "11\n12\n13\n11\n13\n11\n12")]
+    public void Example(string name, string expected)
+    {
+        var result = Run(Path.Combine(Root, "Examples", "modular", name, "main.flet"), out string output);
+        Assert.True(result.IsSuccess, string.Join("\n", result.Diagnostics));
+        Assert.Equal(expected, output);
+    }
+
+    [Theory]
+    [InlineData("loop", "FLET1759")]
+    [InlineData("mismatch", "FLET1764")]
+    [InlineData("denied-provider", "FLET1760")]
+    [InlineData("allocation", "FLET1765")]
+    [InlineData("recursion", "FLET1766")]
+    [InlineData("async", "FLET1759")]
+    [InlineData("await", "FLET1759")]
+    [InlineData("alias", "FLET1759")]
+    public void Refusal(string name, string expected)
+    {
+        var result = Run(Path.Combine(Root, "Tests", "Froglet.Conformance", "modular", name, "main.flet"), out _);
+        Assert.False(result.IsSuccess);
+        Assert.Contains(result.Diagnostics, d => d.Code == expected);
+    }
+
+    [Theory]
+    [InlineData("polyglot")]
+    [InlineData("providers")]
+    public void EditorKeepsOriginalNamesAndPositions(string example)
+    {
+        string path = Path.Combine(Root, "Examples", "modular", example, "main.flet");
+        string source = File.ReadAllText(path);
+        var result = FletSyntaxAnalysis.Parse(source, path);
+        Assert.Empty(result.Diagnostics);
+        Assert.Equal(source, result.SyntaxTree.Text.ToString());
+        if (example == "polyglot")
+        {
+            var function = Assert.Single(result.SyntaxTree.Root.Statements.OfType<Syntax.FunctionDeclarationSyntax>());
+            Assert.Equal("fonction", function.FunKeyword.Text);
+            Assert.Equal(source.IndexOf("lire", StringComparison.Ordinal), function.Identifier.Position);
+        }
+    }
+
+    [Fact]
+    public void ExperimentalInteropJsonCoexistsWithStandardJson()
+    {
+        var result = Run(Path.Combine(Root, "Examples", "modular", "interop.json", "coexist.flet"), out string output);
+        Assert.True(result.IsSuccess, string.Join("\n", result.Diagnostics));
+        Assert.Equal("13", output);
+    }
+
+    [Fact]
+    public void JsonProgramBranchesAndComposesExpressions()
+    {
+        var result = Run(Path.Combine(Root, "Examples", "modular", "interop.json", "program.flet"), out string output);
+        Assert.True(result.IsSuccess, string.Join("\n", result.Diagnostics));
+        Assert.Equal("13\n20\n22", output);
+    }
+
+    [Fact]
+    public void LanguageModulesExposeOrdinaryFrogletExports()
+    {
+        var result = Run(Path.Combine(Root, "Examples", "modular", "polyglot", "consumer.flet"), out string output);
+        Assert.True(result.IsSuccess, string.Join("\n", result.Diagnostics));
+        Assert.Equal("42", output);
+    }
+
+    [Fact]
+    public void TemplateLocalsAreDeterministicAndDoNotCaptureHoles()
+    {
+        string folder = Path.Combine(Root, "Examples", "modular", "counting");
+        var grammar = WorkbenchCatalog.Load(new("counting", folder, Path.Combine(folder, "repeat.fgram"), []));
+        var input = SourceText.From("repeat __fl0 { print(__fl0); }", "input.flet");
+        var first = WorkbenchEngine.Lower(grammar, input);
+        Assert.True(first.IsClean, string.Join("\n", first.Diagnostics));
+        Assert.Equal(first.Froglet, WorkbenchEngine.Lower(grammar, input).Froglet);
+        Assert.Contains("Int __fl1 = __fl0;", first.Froglet);
+        Assert.Contains("print(__fl0);", first.Froglet);
+    }
+}

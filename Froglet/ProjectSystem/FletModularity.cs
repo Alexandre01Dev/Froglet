@@ -1,0 +1,74 @@
+using Froglet.Diagnostics;
+using Froglet.Extensions;
+using Froglet.Text;
+using Froglet.Workbench;
+
+namespace Froglet.ProjectSystem;
+
+/// <summary>Project-owned spellings, module defaults and language declarations.</summary>
+public sealed class FletModularity
+{
+    internal Dictionary<string, string> Languages { get; } = new(StringComparer.OrdinalIgnoreCase);
+    internal Dictionary<string, string> Keywords { get; } = new(StringComparer.Ordinal);
+    internal Dictionary<string, string> Replacements { get; } = new(StringComparer.Ordinal);
+    internal bool Shader { get; private set; }
+
+    internal void Read(string[] parts, SourceText source, TextSpan span, DiagnosticBag diagnostics)
+    {
+        if (parts is ["profile", "shader"] && !Shader)
+        {
+            Shader = true;
+            return;
+        }
+        if (parts is [var kind, var key, var value])
+        {
+            bool valid = kind switch
+            {
+                "languages" => FletPackageNames.IsIdentifier(key) && key.ToLowerInvariant() is not ("flet" or "fletx" or "fletproj" or "fleti" or "pad") &&
+                    value.EndsWith(".fgram", StringComparison.Ordinal) && !Path.IsPathRooted(value) &&
+                    !value.Contains(':') && value.Split('/', '\\').All(p => p is not ("" or "." or "..")) &&
+                    Languages.TryAdd("." + key, value),
+                "rename" => FletPackageNames.IsIdentifier(key) && !FletCoreKeywords.IsKeyword(key) &&
+                    FletCoreKeywords.IsKeyword(value) && Keywords.TryAdd(key, value),
+                "replace" => FletPackageNames.IsModuleName(key) && FletPackageNames.IsModuleName(value) &&
+                    key != value && Replacements.TryAdd(key, value),
+                _ => false
+            };
+            if (valid)
+                return;
+        }
+        diagnostics.Report("FLET1763", $"Invalid or duplicate '{parts[0]}' setting. Use languages {{ calc = \"calc.fgram\" }}, " +
+            "rename { si = if }, replace { allocator = arena } or profile = shader.", source, span);
+    }
+
+    /// <summary>File suffixes to advertise to editors of this project.</summary>
+    public IEnumerable<string> LanguageExtensions => Languages.Keys;
+
+    /// <summary>Additional spellings and the core keywords they stand for.</summary>
+    public IEnumerable<KeyValuePair<string, string>> KeywordAliases => Keywords;
+
+    public bool Maps(string path) => Languages.ContainsKey(Path.GetExtension(path));
+
+    /// <summary>Resolve a mapped path include for tools, confined to regular files under the project.</summary>
+    public static string? ProjectInclude(string importer, string relative, FletProjectManifest project)
+    {
+        if (Path.IsPathRooted(relative) || relative.Contains(':') || !project.Modularity.Maps(relative))
+            return null;
+        string root = Path.GetDirectoryName(Path.GetFullPath(project.FilePath))!;
+        string path = Path.GetFullPath(relative, Path.GetDirectoryName(Path.GetFullPath(importer))!);
+        FletPackageResolver.EnsureNoLinks(root, path);
+        return path;
+    }
+
+    /// <summary>Resolve the project mapping without searching the process's language registry.</summary>
+    public static WorkbenchLanguageEntry? LanguageFor(string path, FletProjectManifest? manifest)
+    {
+        string extension = Path.GetExtension(path);
+        if (manifest is null || !manifest.Modularity.Languages.TryGetValue(extension, out string? grammar))
+            return null;
+        string root = Path.GetDirectoryName(Path.GetFullPath(manifest.FilePath))!;
+        string file = Path.GetFullPath(grammar, root);
+        FletPackageResolver.EnsureNoLinks(root, file);
+        return new WorkbenchLanguageEntry(Path.GetFileNameWithoutExtension(file), Path.GetDirectoryName(file)!, file, [extension]);
+    }
+}

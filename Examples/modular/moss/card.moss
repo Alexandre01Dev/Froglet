@@ -1,0 +1,8 @@
+style card {
+    display: flex
+    direction: column
+    gap: 6px
+    padding: 12px
+    radius: 8px
+    background: color.panel
+}

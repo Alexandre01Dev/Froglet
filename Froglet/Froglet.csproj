@@ -16,6 +16,12 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Froglet.InterfaceModel/Froglet.InterfaceModel.csproj" />
+    <!-- The compiler and the editor share one grammar engine, including source maps and expansion limits. -->
+    <Compile Include="../Froglet.Workbench/*.cs"
+             Exclude="../Froglet.Workbench/WorkbenchEditor.cs;../Froglet.Workbench/WorkbenchSourceModuleProvider.cs;../Froglet.Workbench/Forwarders.cs"
+             Link="Workbench/%(Filename)%(Extension)" />
+    <InternalsVisibleTo Include="Froglet.Workbench.Tests" />
+    <InternalsVisibleTo Include="Froglet.Workbench" />
   </ItemGroup>
   <ItemGroup>
     <!-- The native runtime is a real C file, compilable and reviewable on its own, and it is also embedded

@@ -66,7 +66,8 @@ internal sealed partial class Cli
             entry = Path.GetFullPath(file);
             if (!File.Exists(entry))
                 throw new FrogPackageException($"The file '{DisplayPath(entry)}' does not exist.");
-            if (!entry.EndsWith(".flet", StringComparison.OrdinalIgnoreCase))
+            if (!entry.EndsWith(".flet", StringComparison.OrdinalIgnoreCase) &&
+                FletProjectManifest.Discover(entry).Manifest?.Modularity.Maps(entry) != true)
                 throw new CliUsageException($"'{file}' is not a Froglet file (.flet).");
             // The project is the one governing the file, wherever frog is launched from — or none at all.
             string? root = FrogProject.FindRoot(Path.GetDirectoryName(entry)!);

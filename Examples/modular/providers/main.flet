@@ -1,0 +1,14 @@
+use allocator arena
+import other.projectCost;
+import allocator.{cost} from fastmap;
+print(projectCost());
+print(allocator.cost(10));
+print(cost(10));
+with allocator(pool) {
+    print(allocator.cost(10));
+    with allocator(fastmap) {
+        print(allocator.cost(10));
+    }
+    print(allocator.cost(10));
+}
+print(allocator.cost(10));
