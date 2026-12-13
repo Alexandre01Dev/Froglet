@@ -1,0 +1,12 @@
+project std.plugins {
+    bundled
+    description = "Load Froglet bytecode at run time as a plugin: typed by a shared interface, under fuel and capabilities"
+    license     = "Froglet"
+    capabilities  fs
+    modules       std.plugins
+    internal      pluginhost
+    implementation {
+        generated = "Froglet.StandardLibrary.Plugins.StandardPluginsModule"
+        module    = "Froglet.StandardLibrary.Plugins.PluginHostModule"
+    }
+}

@@ -1,6 +1,6 @@
 # Froglet from Java: runnable examples
 
-Three examples, each with the commands that run it. They need `frog` on the `PATH`, a JDK 22 or newer (`javac`,
+Five examples, each with the commands that run it. They need `frog` on the `PATH`, a JDK 22 or newer (`javac`,
 `java`) and, for the embedded engine only, clang (it builds FletVm's native library once, about a minute).
 Every command below is run from the repository's root in Git Bash (Windows) or a shell (Linux, macOS).
 On Windows the class path separator is `;` instead of `:`.
@@ -9,18 +9,21 @@ The contract behind them is `Docs/froglet/java.md`; the target axis is `FROGLET_
 
 ## Runnable jars, in one command
 
-`build-jars.sh` builds frog, FletVm's native library and the runtime, then four jars that each hold everything
+`build-jars.sh` builds frog, FletVm's native library and the runtime, then six jars that each hold everything
 (`java -jar` is enough, no class path, no flag). From PowerShell on Windows, in the repository's root:
 
 ```powershell
 & "C:\Program Files\Git\bin\bash.exe" Examples/FrogletJava/build-jars.sh C:/lf-build/frogjava-demo
 java -jar C:\lf-build\frogjava-demo\scalar-jvm.jar        # FletJvm class files: Java 17+
 java -jar C:\lf-build\frogjava-demo\scalar-embedded.jar   # FletVm through FFM: Java 22+
+java -jar C:\lf-build\frogjava-demo\classes-jvm.jar       # exported classes as class files
+java -jar C:\lf-build\frogjava-demo\classes-embedded.jar  # the same classes on FletVm
 java -jar C:\lf-build\frogjava-demo\greet-jvm.jar         # Hello Ada, from the JVM, as class files / 4
 java -jar C:\lf-build\frogjava-demo\greet-embedded.jar    # Hello Ada, from FletVm / 8
 ```
 
-Both `scalar` jars print the same nine lines (`score 460` … `sums 166167000`).
+Both `scalar` jars print the same nine lines (`score 460` … `sums 166167000`), both `classes` jars the same twenty
+(`add 7 21` … `sums 1000000`).
 
 ## 0. A Froglet program that is the Java program (`program/`)
 
@@ -92,7 +95,8 @@ and run the `frog build --java` line again; the running program picks up the new
 bash Tools/FrogJava/scripts/test-engines.sh build/engines
 ```
 
-It prints `frogjava: engine embedded prints the 9 expected lines` and the same for `jvm`. The jvm build by hand:
+It prints `frogjava: scalar on engine embedded prints the 9 expected lines`, the same for `jvm`, then the same two
+lines for `classes` (section 3). The jvm build by hand:
 
 ```bash
 bash Tools/FrogJava/scripts/build-runtime.sh build/runtime
@@ -109,7 +113,80 @@ Its own kernels against the virtual machine:
 bash Tools/FletJvm/scripts/run-kernels.sh build/fletjvm-kernels
 ```
 
-## 3. Code per target: `@target`, `when target`, `abstract fun` (`targets/`)
+## 3. Exported classes on both engines
+
+`Tools/FrogJava/sample/classes.flet` exports two classes, `Counter` and `Team`, and functions that take and return
+them. `Tools/FrogJava/sample/java/classes/Main.java` uses them as plain Java classes; the same source compiles and
+prints the same lines (`Tools/FrogJava/sample/expected-classes.txt`) on both engines.
+
+```froglet
+export class Counter {
+    readonly name: String = "";                      // getName() only
+    var total: Int = 0;                              // getTotal(), setTotal(long)
+    init(name: String) { ... }                       // new Counter("Ada")
+    init fromScore(name: String, total: Int) { ... } // Counter.fromScore("Grace", 12)
+    fun add(points: Int): Int { ... }                // ada.add(7)
+    fun add(first: Int, second: Int): Int { ... }    // ada.add(5, 9)
+    fun leader(other: Counter?): Counter { ... }     // ada.leader(null)
+    fun foul() { throw Error("JUMP_FOUL", "..."); }  // FrogletException, code() "JUMP_FOUL"
+    static fun withPoints(name: String, points: Int): Counter { ... }
+}
+
+export class Team {
+    var captain: Counter? = null;                    // getCaptain(), setCaptain(Counter)
+    ...
+}
+
+export fun better(a: Counter, b: Counter): Counter { ... }
+export fun named(name: String, a: Counter, b: Counter): Counter? { ... }
+```
+
+```java
+Counter ada = new Counter("Ada");
+System.out.println("add " + ada.add(7) + " " + ada.add(5, 9));   // add 7 21
+Counter grace = Counter.fromScore("Grace", 12);
+Team team = new Team("Frogs");
+team.setCaptain(grace);
+System.out.println(team.describe());                             // Frogs led by Grace
+```
+
+Both engines, with the check (the jvm one runs under `-Xverify:all`):
+
+```bash
+bash Tools/FrogJava/scripts/test-engines.sh build/engines
+#   frogjava: classes on engine embedded prints the 20 expected lines
+#   frogjava: classes on engine jvm prints the 20 expected lines
+```
+
+The jvm engine by hand (no native library; `Classes$Impl$Counter.class` is FletJvm's class, which the generated
+`Counter` wraps, Docs/froglet/java.md "Exported classes on the JVM engine"):
+
+```bash
+bash Tools/FrogJava/scripts/build-runtime.sh build/runtime
+frog build --java Tools/FrogJava/sample/classes.flet --java-package com.acme.classes --class Classes --engine jvm -o build/classes-jvm
+javac --release 22 -cp build/runtime/froglet-runtime.jar:build/classes-jvm/classes -d build/classes-jvm/bin \
+    $(find build/classes-jvm/src -name '*.java') Tools/FrogJava/sample/java/classes/Main.java
+java -Xverify:all -cp build/classes-jvm/bin:build/runtime/froglet-runtime.jar:build/classes-jvm/classes classes.Main
+```
+
+The embedded engine by hand, with the same `Main.java`:
+
+```bash
+bash Tools/FrogJava/scripts/build-native.sh  build/native
+bash Tools/FrogJava/scripts/build-runtime.sh build/runtime build/native
+frog build --java Tools/FrogJava/sample/classes.flet --java-package com.acme.classes --class Classes -o build/classes-embedded
+javac --release 22 -cp build/runtime/froglet-runtime.jar -d build/classes-embedded/bin \
+    $(find build/classes-embedded/src -name '*.java') Tools/FrogJava/sample/java/classes/Main.java
+cp -r build/classes-embedded/resources/. build/classes-embedded/bin/
+java --enable-native-access=ALL-UNNAMED -cp build/classes-embedded/bin:build/runtime/froglet-runtime.jar classes.Main
+```
+
+What the jvm engine still refuses: lists (of anything) and nullable scalars or Strings in an export's signature
+(FLETJ1003, before FletJvm runs), and in the module itself what FletJvm cannot compile yet, such as a store into a
+static field, interfaces, lists of objects or the text of an object (FLETJVM1001). `sample/scoring.flet`, with its
+`best(counters: List<Counter>)`, is one: it stays on the embedded engine.
+
+## 4. Code per target: `@target`, `when target`, `abstract fun` (`targets/`)
 
 `targets/project.pad` lists `targets vm native jvm`, so every compilation checks the jvm program too.
 `targets/greet.flet`:

@@ -1640,6 +1640,8 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
 
         FletObject receiver = receiverValue.AsObject();
         string methodName = _module.Constants[instruction.Operand].AsString();
+        if (receiver is FletForeignObject foreign)
+            return CallForeignMethod(foreign, methodName, receiverIndex, instruction, instructionPointer, out entryPoint);
         FletMethod? method = receiver.ClassDefinition.FindMethod(methodName);
         if (method is null)
         {

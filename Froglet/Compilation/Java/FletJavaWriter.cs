@@ -118,8 +118,11 @@ public sealed class FletJavaWriter
         }
         else
         {
-            builder.Append("    final Object impl$;\n\n");
-            builder.Append("    ").Append(name).Append("(Object impl) {\n        this.impl$ = impl;\n    }\n");
+            // The Froglet object itself, an instance of the class FletJvm compiled (<Class>$Impl$<Name>): every member
+            // calls the glue function the embedded engine invokes, a static method of <Class>$Impl, on it.
+            string impl = ImplementationOf(name);
+            builder.Append("    final ").Append(impl).Append(" impl$;\n\n");
+            builder.Append("    ").Append(name).Append('(').Append(impl).Append(" impl) {\n        this.impl$ = impl;\n    }\n");
         }
         int constructors = 0;
         foreach (FletJavaFunction member in type.Members)
@@ -135,7 +138,7 @@ public sealed class FletJavaWriter
                     Parameters(builder, member);
                     builder.Append(") {\n        this(").Append(helper).Append('(')
                         .AppendJoin(", ", member.Parameters.Select(parameter => parameter.Name)).Append("));\n    }\n\n");
-                    string handleType = _engine == FletJavaEngine.Embedded ? "dev.froglet.embed.Handle" : "Object";
+                    string handleType = _engine == FletJavaEngine.Embedded ? "dev.froglet.embed.Handle" : ImplementationOf(name);
                     builder.Append("    private static ").Append(handleType).Append(' ').Append(helper).Append('(');
                     Parameters(builder, member);
                     builder.Append(") {\n");
@@ -227,21 +230,61 @@ public sealed class FletJavaWriter
         _ => throw new InvalidOperationException($"no result for kind {type.Kind}")
     };
 
-    /// <summary>A body calling the JVM backend's implementation class: its static method of the same bytecode name.</summary>
+    /// <summary>
+    /// The class Tools/FletJvm compiles the exported class <paramref name="name"/> to (its DESIGN.md, "Class ABI"):
+    /// <c>&lt;Class&gt;$Impl$&lt;Name&gt;</c>, in the same package.
+    /// </summary>
+    public string ImplementationOf(string name) => ImplementationClass + "$" + name;
+
+    /// <summary>
+    /// A body calling the JVM backend's implementation class: its static method of the same bytecode name (for a class
+    /// member, the glue function the embedded engine invokes), objects passed as the <c>$Impl$Name</c> instance their
+    /// wrapper holds. A null where Java's type allows none throws NullPointerException before the call, as the
+    /// embedded engine's bodies do.
+    /// </summary>
     private void JvmBody(StringBuilder builder, FletJavaFunction function, string indent, bool rawObject)
     {
         List<string> arguments = [];
         if (function.HasReceiver)
             arguments.Add("this.impl$");
-        arguments.AddRange(function.Parameters.Select(parameter => parameter.Name));
+        arguments.AddRange(function.Parameters.Select(JvmArgument));
         string call = $"{ImplementationClass}.{JvmName(function.BytecodeName)}({string.Join(", ", arguments)})";
         if (function.Return.Kind == 'V')
             builder.Append(indent).Append(call).Append(";\n");
         else if (function.Return.Kind == 'C' && !rawObject)
-            builder.Append(indent).Append("Object impl = ").Append(call).Append(";\n")
-                .Append(indent).Append("return impl == null ? null : new ").Append(function.Return.ClassName).Append("(impl);\n");
-        else
+            builder.Append(indent).Append(ImplementationOf(function.Return.ClassName!)).Append(" result$ = ").Append(call).Append(";\n")
+                .Append(indent).Append("return result$ == null ? null : new ").Append(function.Return.ClassName).Append("(result$);\n");
+        else if (JvmCrosses(function.Return))
             builder.Append(indent).Append("return ").Append(call).Append(";\n");
+        else
+            throw new InvalidOperationException($"the jvm engine has no result of type {function.Return.Java}");
+    }
+
+    /// <summary>
+    /// Whether the jvm engine's wrapper passes a value of <paramref name="type"/> (a parameter, or a result when it is
+    /// <c>V</c>): Int, Float, Bool and String, an exported class (nullable too), the types Tools/FletJvm gives a JVM
+    /// form in a method's descriptor. Lists, nullable scalars and Strings, Int32 and Float32 do not cross yet.
+    /// </summary>
+    public static bool JvmCrosses(FletJavaType type) => type.Kind switch
+    {
+        'J' or 'D' or 'Z' or 'S' or 'V' => !type.Nullable,
+        'C' => true,
+        _ => false
+    };
+
+    private static string JvmArgument(FletJavaParameter parameter)
+    {
+        FletJavaType type = parameter.Type;
+        string value = parameter.Name;
+        string required = $"java.util.Objects.requireNonNull({value}, {Literal(value)})";
+        return type.Kind switch
+        {
+            _ when !JvmCrosses(type) || type.Kind == 'V' =>
+                throw new InvalidOperationException($"the jvm engine has no parameter of type {type.Java}"),
+            'S' => required,
+            'C' => type.Nullable ? $"{value} == null ? null : {value}.impl$" : $"{required}.impl$",
+            _ => value
+        };
     }
 
     /// <summary>

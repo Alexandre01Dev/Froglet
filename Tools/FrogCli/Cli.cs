@@ -1045,6 +1045,8 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             .AddModule(new Froglet.StandardLibrary.Files.StandardEnvModule())
             // std.cli: the arguments, standard error and input of a command-line program (frog tool, frog x).
             .AddModule(cli ?? new Froglet.StandardLibrary.Cli.StandardCliModule())
+            // std.plugins: Froglet code loaded at run time (Docs/froglet/plugins.md), over these natives.
+            .AddModule(new Froglet.StandardLibrary.Plugins.PluginHostModule())
             .AddForyModules()
             .AddSourceModuleProviders(SourceModuleProviders())
             .AllowNativeLibraries(options =>

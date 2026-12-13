@@ -162,6 +162,13 @@ export fun listKindOf(module: BytecodeModule, name: String?): Int {
     if (record != 0) {
         return 1000 + record;
     }
+    Int object = objectKindOf(module, inner);
+    if (object == 0) {
+        object = interfaceKindOf(module, inner);
+    }
+    if (object != 0) {
+        return objectListKind(object);
+    }
     return 0;
 }
 
@@ -170,7 +177,96 @@ export fun elementKindOf(kind: Int): Int {
     if (kind > 1000 && kind < 2000) {
         return kind - 1000;
     }
+    if (isObjectListKind(kind)) {
+        return kind - 4100000;
+    }
     return 0;
+}
+
+/// A list of objects (objectClassKind) or of values of an interface (interfaceKindOf): 4100000 plus the elements'
+/// kind. Its elements are lists the list holds a reference of; it is made empty, added to, read and iterated over.
+export fun objectListKind(element: Int): Int {
+    return 4100000 + element;
+}
+
+export fun isObjectListKind(kind: Int): Bool {
+    return kind >= 4103000 && kind < 4110000;
+}
+
+/// The kind of a value of the interface named `name`, for the JIT: 3000 plus the interface's id, like an object's (it
+/// is the object of one of the interface's classes, whose tag names that class); 0 when `name` names no interface.
+export fun interfaceKindOf(module: BytecodeModule, name: String?): Int {
+    if (name == null) {
+        return 0;
+    }
+    for (k in 0..module.classes.length) {
+        FletClass definition = module.classes[k];
+        if (definition.name == name && definition.isInterface && definition.id == k && k < 7000) {
+            return 3000 + k;
+        }
+    }
+    return 0;
+}
+
+export fun isInterfaceKind(module: BytecodeModule, kind: Int): Bool {
+    Int id = objectClassOf(kind);
+    return id >= 0 && id < module.classes.length && module.classes[id].isInterface;
+}
+
+/// Whether an object of kind `kind` (objectClassKind) is a value of the interface of kind `wanted`.
+export fun implementsKind(module: BytecodeModule, kind: Int, wanted: Int): Bool {
+    if (!isInterfaceKind(module, wanted)) {
+        return false;
+    }
+    Int id = objectClassOf(kind);
+    if (id < 0 || objectClassKind(module, id) != kind) {
+        return false;
+    }
+    FletClass definition = module.classes[id];
+    String name = module.classes[wanted - 3000].name;
+    if (definition.isCompatibleWithClassId(wanted - 3000) || definition.isAssignableTo(name)) {
+        return true;
+    }
+    for (given in definition.interfaceNames) {
+        if (given == name) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// The classes the JIT keeps (objectClassKind) that implement the interface of kind `kind`.
+export fun interfaceClasses(module: BytecodeModule, kind: Int): List<Int> {
+    List<Int> classes = [];
+    for (k in 0..module.classes.length) {
+        if (objectClassKind(module, k) != 0 && implementsKind(module, 3000 + k, kind)) {
+            classes.add(k);
+        }
+    }
+    return classes;
+}
+
+/// The function of method `name` of class `classId`, or -1.
+export fun methodFunction(module: BytecodeModule, classId: Int, name: String): Int {
+    FletMethod? method = module.classes[classId].findMethod(name);
+    if (method == null || method.isAbstract) {
+        return -1;
+    }
+    Int callee = method.functionId;
+    if (callee < 0 || callee >= module.functions.length) {
+        return -1;
+    }
+    return callee;
+}
+
+/// A call of a method of an interface, for the JIT: a dispatcher function of the unit compares the receiver's tag with
+/// each class (JitTier.writeInterfaceDispatcher). 5000000000 + the interface's id * 1000000 + the name's constant.
+export fun interfaceDispatchKind(interfaceKind: Int, nameConstant: Int): Int {
+    return 5000000000 + (interfaceKind - 3000) * 1000000 + nameConstant;
+}
+
+export fun isInterfaceDispatchKind(kind: Int): Bool {
+    return kind >= 5000000000;
 }
 
 /// The kind of an object of class `classId` the JIT keeps native: 3000 plus the id, for a class that is neither an
@@ -986,7 +1082,11 @@ export class TierFlow {
             if (set != 0) {
                 return set;
             }
-            return objectKindOf(this.module, name);
+            Int object = objectKindOf(this.module, name);
+            if (object != 0) {
+                return object;
+            }
+            return interfaceKindOf(this.module, name);
         }
         return kind;
     }
@@ -1193,7 +1293,12 @@ export class TierFlow {
                         state[depth] = wanted;
                         return this.next(ip + 1, state);
                     }
-                    if (top == 1000 && wanted > 1000 && wanted < 2000) {
+                    if (implementsKind(module, top, wanted)) {
+                        // An object becomes a value of an interface its class implements (JitTier tags it).
+                        state[depth] = wanted;
+                        return this.next(ip + 1, state);
+                    }
+                    if (top == 1000 && ((wanted > 1000 && wanted < 2000) || isObjectListKind(wanted))) {
                         // An empty list takes the type its declaration names.
                         state[depth] = wanted;
                         return this.next(ip + 1, state);
@@ -1621,10 +1726,10 @@ export class TierFlow {
                 return this.refuse("a method of a value that is not a list of known elements");
             }
             if (name is String text) {
-                if (text == "add" && count == 1 && state[depth] == element) {
+                if (text == "add" && count == 1 && (state[depth] == element || implementsKind(this.module, state[depth], element))) {
                     return this.next(ip + 1, this.push(this.pop(state, 2), 4));
                 }
-                if (text == "clear" && count == 0) {
+                if (text == "clear" && count == 0 && !isObjectListKind(state[depth])) {
                     return this.next(ip + 1, this.push(this.pop(state, 1), 4));
                 }
                 if (text == "pop" && count == 0 && element <= 3) {
@@ -1638,7 +1743,7 @@ export class TierFlow {
             return this.refuse("a method without a name");
         }
         if (op == 45) {
-            if (depth < 4 || elementKindOf(state[depth - 3]) == 0) {
+            if (depth < 4 || elementKindOf(state[depth - 3]) == 0 || isObjectListKind(state[depth - 3])) {
                 return this.refuse("a slice of a value that is not a list of known elements");
             }
             for (k in 0..3) {
@@ -1702,6 +1807,9 @@ export class TierFlow {
         if (op == 43) {
             return this.next(ip + 1, this.push(this.pop(state, 2), element));
         }
+        if (isObjectListKind(state[depth - receiver]) && op != 43) {
+            return this.refuse("a reference into, or a store to, a list of objects");
+        }
         if (op == 9) {
             return this.next(ip + 1, this.push(this.pop(state, 2), 2000 + element));
         }
@@ -1730,6 +1838,9 @@ export class TierFlow {
             }
             Int receiver = state[depth - count];
             Int classId = objectClassOf(receiver);
+            if (classId >= 0 && operand >= 0 && operand < this.module.constants.length && isInterfaceKind(this.module, receiver)) {
+                return this.interfaceCallStep(ip, operand, count, state);
+            }
             if (classId < 0 || operand < 0 || operand >= this.module.constants.length) {
                 return this.refuse("a method of a value that is not an object the JIT keeps");
             }
@@ -1780,6 +1891,49 @@ export class TierFlow {
         }
         // The field holds, and the instruction leaves, the value as its declared kind.
         return this.next(ip + 1, this.push(this.pop(state, 2), fields[operand]));
+    }
+
+    /// CallObjectMethod on a value of an interface: every class the JIT keeps that implements it has the method, taking
+    /// and returning the same kinds (Ints, Floats, Bools); JitTier calls the interface's dispatcher of that method.
+    fun interfaceCallStep(ip: Int, operand: Int, count: Int, state: List<Int>): Bool {
+        Int depth = state[0];
+        Int receiver = state[depth - count];
+        Any? name = this.module.constants[operand];
+        String text = "";
+        if (name is String given) {
+            text = given;
+        } else {
+            return this.refuse("a method without a name");
+        }
+        List<Int> classes = interfaceClasses(this.module, receiver);
+        if (classes.length == 0) {
+            return this.refuse("an interface no class the JIT keeps implements");
+        }
+        var result = -1;
+        for (classId in classes) {
+            Int callee = methodFunction(this.module, classId, text);
+            if (callee < 0) {
+                return this.refuse("an interface method a class does not have");
+            }
+            FletFunction function = this.module.functions[callee];
+            if (function.parameters.length != count + 1) {
+                return this.refuse("an interface method with another number of arguments");
+            }
+            for (k in 1..(count + 1)) {
+                Int argument = state[depth - count + k];
+                Int parameter = this.kindOfType(function.parameters[k].typeName);
+                if (parameter < 1 || parameter > 3 || (argument != parameter && !(argument == 2 && parameter == 3)) ||
+                    function.parameters[k].isReference) {
+                    return this.refuse("an interface method whose argument ${k} is not of its parameter's kind");
+                }
+            }
+            Int returned = this.kindOfType(function.returnTypeName);
+            if (returned < 1 || returned > 4 || (result >= 0 && returned != result)) {
+                return this.refuse("an interface method whose classes return other kinds");
+            }
+            result = returned;
+        }
+        return this.next(ip + 1, this.push(this.pop(state, count + 1), result));
     }
 
     /// A reference to a field of an object the JIT keeps (`this.x = v`, `this.x += v`): made, read, written.

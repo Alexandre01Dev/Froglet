@@ -135,11 +135,46 @@ java -cp bin:build/java/classes:froglet-runtime.jar Main
 itself: the binary `FROGLET_FLETJVM` names (a native build of `Tools/FletJvm/main.flet`, faster), or
 else `Tools/FletJvm/main.flet` of the checkout frog was built from. Overloads keep FletJvm's names
 (`area(Int,Int)` is `area$Int$Int`); the wrapper hides them. Loading the class runs the module's top-level code once.
-What FletJvm compiles today and what it refuses is in `Tools/FletJvm/DESIGN.md`; `frog build --java --engine jvm`
-also refuses exported classes and types other than Int, Float, Bool and String (FLETJ1003) before FletJvm runs.
 
-`Tools/FrogJava/scripts/test-engines.sh` builds `sample/scalar.flet` for both engines, runs the same Java program on
-each (the jvm one under `-Xverify:all`) and checks both print `sample/expected-scalar.txt`.
+### Exported classes on the JVM engine
+
+An exported class `Counter` is the same public Java class `com.acme.scoring.Counter` on both engines (the API above).
+FletJvm compiles the Froglet class itself to `<Class>$Impl$Counter` (Tools/FletJvm/DESIGN.md, "Class ABI"), and the
+generated `Counter` **wraps** one instance of it: a `final <Class>$Impl$Counter impl$` field, package-private, where
+the embedded engine's `Counter` holds a handle into FletVm. Every member calls, on that instance, the glue function
+the embedded engine invokes for it (`__flet_c_Counter_add(self: Counter, points: Int)`, compiled by FletJvm as a
+static method of `<Class>$Impl`):
+
+| Froglet | Java (`Counter`) | Body, jvm engine |
+|---|---|---|
+| `init(name: String)` | `public Counter(String name)` | `this.impl$ = Scoring$Impl.__flet_c_Counter_new(name)` |
+| `init fromScore(…)` | `public static Counter fromScore(…)` | the glue's result, wrapped |
+| `fun add(points: Int): Int` | `public long add(long points)` | `Scoring$Impl.__flet_c_Counter_add(this.impl$, points)` |
+| `static fun withPoints(…): Counter` | `public static Counter withPoints(…)` | the glue's result, wrapped |
+| `var total: Int` | `getTotal()`, `setTotal(long)` | the getter's and setter's glue |
+| an object parameter `c: Counter` | `Counter c` | `c.impl$` (`null` → `NullPointerException`, as embedded) |
+
+Why a wrapper and not FletJvm's class itself, or a subclass of it: the Java type must be `com.acme.scoring.Counter`
+on both engines, and the classes FletJvm writes are `final` and named after the implementation class; an object a
+Froglet function makes (`withPoints`, a field, a result) is an instance of FletJvm's class, which no subclass can
+turn into. Why the glue and not FletJvm's members directly: both engines then call the same list of Froglet functions
+for the same Java members, with the same names, overloads (`add(Int)` and `add(Int, Int)` are two glue functions)
+and failures, so a member that works on one engine runs the same Froglet code on the other. The JIT inlines the extra
+static call.
+
+As on the embedded engine, each object result is a new Java wrapper: compare objects through their fields or a
+method, not with `==`. Failures are `FrogletException` with the virtual machine's codes (FLET2003, FLET2401, the
+program's own); a `null` where the Java signature allows none throws `NullPointerException` before the call.
+
+What `frog build --java --engine jvm` refuses before FletJvm runs (FLETJ1003): an export or a member whose
+parameters or result are not Int, Float, Bool, String or an exported class (nullable or not): lists, nullable
+scalars and Strings, `Int32` and `Float32`. What FletJvm itself cannot compile in the module (interfaces, abstract
+methods, lists of objects, the text of an object, …: Tools/FletJvm/DESIGN.md) it refuses with FLETJVM1001, which frog
+prints under "FletJvm did not compile the module"; nothing is written then. `--engine embedded` runs all of it.
+
+`Tools/FrogJava/scripts/test-engines.sh` builds `sample/scalar.flet` (functions) and `sample/classes.flet` (exported
+classes) for both engines, runs the same Java program on each (the jvm one under `-Xverify:all`) and checks both
+print `sample/expected-scalar.txt` and `sample/expected-classes.txt`.
 
 ## A program on the JVM
 
