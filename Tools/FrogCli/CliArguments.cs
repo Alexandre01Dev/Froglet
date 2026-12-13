@@ -12,7 +12,7 @@ internal sealed class CliArguments
     private static readonly HashSet<string> ValueOptions = new(StringComparer.Ordinal)
     {
         "registry", "token", "read-token", "scope", "packages", "root", "port", "host", "max-instructions", "entry", "server-command", "template",
-        "output", "name", "cc", "cxx", "cargo", "target", "extension", "stack-depth", "seconds", "malloc", "page-reset", "moss-classes", "key", "label",
+        "output", "name", "hybrid-profile", "pgo-generate", "pgo-use", "cc", "cxx", "cargo", "target", "extension", "stack-depth", "seconds", "malloc", "page-reset", "moss-classes", "key", "label",
         "page",
         "from", "only", "owner", "tiers",
         "kind", "targets", "platforms", "forbid", "license", "description", "to", "open", "expect-integrity", "base-dir",
@@ -38,6 +38,8 @@ internal sealed class CliArguments
         "bytecode",
         // frog build --java (Cli.BuildJava.cs).
         "java",
+        // frog run/build --native --hybrid (HybridBuild.cs).
+        "hybrid",
         // frog tier --serve (Cli.Tier.cs).
         "serve",
         // frog add: the answer to a library's recommended syntax (Cli.Syntax.cs).
