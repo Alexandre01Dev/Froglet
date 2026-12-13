@@ -497,6 +497,8 @@ module.exports = {
     "std.now",
     "std.sleep",
     "std.cpuCount",
+    "std.toUtf8",
+    "std.fromUtf8",
     "std.assert",
     "core.windowWidth",
     "core.windowHeight",
@@ -817,6 +819,42 @@ module.exports = {
       "realTimeSafe": true,
       "mayAllocate": false,
       "documentation": "Returns how many logical cores this machine has: how many workers keep every core busy."
+    },
+    {
+      "name": "toUtf8",
+      "kind": "function",
+      "module": "std",
+      "signature": "toUtf8(text: String): List<UInt8>",
+      "returnType": "List<UInt8>",
+      "parameters": [
+        {
+          "name": "text",
+          "type": "String",
+          "description": "The String to encode."
+        }
+      ],
+      "isVariadic": false,
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Encodes a String as a new List<UInt8> of UTF-8 bytes; a lone surrogate is U+FFFD, EF BF BD."
+    },
+    {
+      "name": "fromUtf8",
+      "kind": "function",
+      "module": "std",
+      "signature": "fromUtf8(bytes: List<UInt8>): String",
+      "returnType": "String",
+      "parameters": [
+        {
+          "name": "bytes",
+          "type": "List<UInt8>",
+          "description": "The UTF-8 bytes."
+        }
+      ],
+      "isVariadic": false,
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Decodes UTF-8 bytes into a String; ill-formed bytes become U+FFFD, one per maximal subpart."
     },
     {
       "name": "assert",
@@ -1941,6 +1979,21 @@ module.exports = {
       "isWritable": false
     },
     {
+      "type": "String",
+      "name": "utf8Length",
+      "kind": "property",
+      "signature": "utf8Length: Int",
+      "returnType": "Int",
+      "realTimeSafe": false,
+      "mayAllocate": false,
+      "documentation": "Returns the number of bytes of this String in UTF-8, a lone surrogate counting as U+FFFD.",
+      "parameters": [],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
       "type": "Sprite",
       "name": "x",
       "kind": "property",
@@ -2312,6 +2365,59 @@ module.exports = {
       "mayAllocate": false,
       "documentation": "Returns the last value without removing it. Fails on an empty List.",
       "parameters": [],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "List",
+      "name": "resize",
+      "kind": "method",
+      "signature": "resize(length: Int, fill: T): Void",
+      "returnType": "Void",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Makes this List length values long: appends fill until it is, or removes the values past it.",
+      "parameters": [
+        {
+          "name": "length",
+          "type": "Int",
+          "optional": false,
+          "variadic": false,
+          "description": "The new length, 0 or more."
+        },
+        {
+          "name": "fill",
+          "type": "T",
+          "optional": false,
+          "variadic": false,
+          "description": "The value appended while the List is shorter."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "List",
+      "name": "truncate",
+      "kind": "method",
+      "signature": "truncate(length: Int): Void",
+      "returnType": "Void",
+      "realTimeSafe": false,
+      "mayAllocate": false,
+      "documentation": "Removes the values from position length on; a List no longer than length is left as it is.",
+      "parameters": [
+        {
+          "name": "length",
+          "type": "Int",
+          "optional": false,
+          "variadic": false,
+          "description": "The length to keep, 0 or more."
+        }
+      ],
       "isVariadic": false,
       "module": "std",
       "interfaceFileName": "std.fleti",
@@ -3814,7 +3920,7 @@ module.exports = {
           "type": "Int",
           "optional": true,
           "variadic": false,
-          "description": "Written by the compiler: 1 when the value was given up with 'move', 3 when its contents are also proved immutable."
+          "description": "Written by the compiler: 1 when the value was given up with 'move', 3 when its contents are also proved immutable, 4 when it is a worker function."
         }
       ],
       "isVariadic": false,
@@ -3844,7 +3950,7 @@ module.exports = {
           "type": "Int",
           "optional": true,
           "variadic": false,
-          "description": "Written by the compiler: 1 when the value was given up with 'move', 3 when its contents are also proved immutable."
+          "description": "Written by the compiler: 1 when the value was given up with 'move', 3 when its contents are also proved immutable, 4 when it is a worker function."
         }
       ],
       "isVariadic": false,
@@ -3911,6 +4017,10 @@ module.exports = {
     {
       "code": "FLET1113",
       "summary": "A C-style cast (Enemy) thing: write thing as Enemy, or Int(x) for a number."
+    },
+    {
+      "code": "FLET1114",
+      "summary": "An extern block takes no annotation: annotate one-line externs instead."
     },
     {
       "code": "FLET1202",
@@ -4311,6 +4421,10 @@ module.exports = {
     {
       "code": "FLET1472",
       "summary": "'as' between two numeric types: a cast never converts a number; use Int(x) or Float(x)."
+    },
+    {
+      "code": "FLET1473",
+      "summary": "A for-in names a key and a value over something that yields one item per step (only maps yield two), or names both with one name."
     },
     {
       "code": "FLET1501",
