@@ -50,7 +50,8 @@ $env:FROGLET_HYBRID_PROFILE = "profile.txt"; frog run --native collatz.flet; Get
 A profile line says where each hooked function ended and what was measured, for example
 `longest ... llvm=kept llvm_ns=229221 against_ns=296361 llvm_ms=24.8`: LLVM's code took 229 µs a call against 296 µs
 for the code it replaced, and took 24.8 ms to compile in the background. `llvm=rejected` means the C (or the JIT code)
-was measured faster and kept.
+was measured faster and kept; `llvm=refused` means FletLlvm wrote no IR for the function (it uses
+something FletLlvm does not compile yet, such as a record or a list), so it stays on the C or the JIT code.
 
 Anywhere else, the same from the command line:
 

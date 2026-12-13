@@ -70,7 +70,7 @@ int64_t fletvm_jit_set_exact_ints(int64_t on);
 
 enum { PH_OBSERVE, PH_TRIAL, PH_JIT, PH_NATIVE, PH_SWAPPED, PH_LLVM_TRIAL, PH_LLVM };
 /* The LLVM tier's progress for one function. */
-enum { LV_NONE, LV_QUEUED, LV_READY, LV_FAILED, LV_TRIAL, LV_KEPT, LV_REJECTED };
+enum { LV_NONE, LV_QUEUED, LV_READY, LV_FAILED, LV_TRIAL, LV_KEPT, LV_REJECTED, LV_REFUSED };
 enum { LLVM_OFF, LLVM_ON, LLVM_ONLY, LLVM_FORCE };
 #define MAX_SAMPLES 16
 
@@ -566,7 +566,7 @@ static void llvm_submit(HyModule *m, int k, int generic) {
     const FrogletHybridFunction *fn = &m->module->functions[k];
     const char *ir = m->module->llvm_ir != NULL ? m->module->llvm_ir[k] : NULL;
     if (llvm_mode == LLVM_OFF || ir == NULL) {
-        h->llvm = LV_FAILED;
+        h->llvm = ir == NULL ? LV_REFUSED : LV_FAILED; /* refused: FletLlvm wrote no IR for it */
         return;
     }
     char root[256];
@@ -776,7 +776,8 @@ void froglet_hybrid_call(FrogletHybridModule *module, int32_t k, const int64_t *
         if (h->llvm == LV_NONE)
             llvm_submit(m, k, 0);
         if (llvm_mode == LLVM_ONLY || llvm_mode == LLVM_FORCE) {
-            go_native(m, k, h->llvm == LV_FAILED ? "stays C: LLVM did not take it" : "C until its LLVM code is ready");
+            int none = h->llvm == LV_FAILED || h->llvm == LV_REFUSED;
+            go_native(m, k, none ? "stays C: LLVM did not take it" : "C until its LLVM code is ready");
             if (!ran)
                 native(ints, floats, result_int, result_float, status);
             return;
@@ -1067,7 +1068,8 @@ int froglet_hybrid_write_profile(const char *path) {
             }
             fprintf(out, "%s misses=%lld bails=%lld", any ? "" : "-", (long long)h->misses, (long long)h->bails);
 #if defined(HY_LLVM)
-            static const char *const llvm_names[] = {"none", "queued", "ready", "failed", "trial", "kept", "rejected"};
+            static const char *const llvm_names[] = {"none", "queued", "ready", "failed", "trial", "kept", "rejected",
+                "refused"};
             fprintf(out, " llvm=%s llvm_ns=%.0f against_ns=%.0f llvm_ms=%.1f llvm_calls=%lld llvm_misses=%lld",
                 llvm_names[h->llvm], (double)h->llvm_best * scale, (double)h->incumbent_best * scale,
                 h->job.compile_ms, (long long)(h->llvm_calls), (long long)h->llvm_misses);
