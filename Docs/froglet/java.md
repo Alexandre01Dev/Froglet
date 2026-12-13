@@ -223,6 +223,48 @@ libraries it loads) under `dev/froglet/native/<os>-<arch>/`, which the runtime c
   on a platform it does not carry says so (`UnsatisfiedLinkError`, naming the platform).
 - `--java-release` is 22 with this engine (the default); 8 and 17 are the jvm engine's.
 
+## Java from Froglet: `import java` and `extern "java:"`
+
+A jvm program calls Java's static methods directly: the class files FletJvm writes call them with `invokestatic`,
+with no glue and no reflection.
+
+```froglet
+target jvm
+interop java
+
+import java "java.lang.Math" as math         // every public static method whose types cross
+import java "java.lang.Integer"
+
+extern "java:java.lang.Integer" fun parse(text: String, radix: Int): Int as "parseInt(Ljava/lang/String;I)I"
+
+print("${math.max(3, 11)} ${math.absFloat(-1.5)} ${Integer.toHexString(255)} ${parse("ff", 16)}")
+```
+
+- **Switches.** `interop java` in project.pad (Java is off without it) and as the file's header. The file needs
+  `target jvm` too (`FLET4130` otherwise): only the jvm target runs Java, and other targets drop the file.
+- **Where the types come from.** `java/<class>.fleti` in the project when present, otherwise the JDK's `javap`
+  (`JAVA_HOME`, then `PATH`), cached in the temp folder by JDK and class. `frog java stubs java.lang.Math` writes the
+  `.fleti` once, to commit it, read it and build without a JDK's `javap`.
+- **What crosses**: `Bool`, `Int`, `Float`, `String` (and `Int32`, `Float32`). Java's `int`, `short`, `byte` take an
+  `Int`, narrowed at the call; `float` takes a `Float`. Methods with other types (arrays, objects) are left out.
+- **Overloads.** Java's `max(int,int)` and `max(long,long)` are both `max(Int, Int)`: the wider one is kept. Java's
+  `abs(long)` and `abs(double)` would differ only in numeric types, which Froglet refuses (`FLET1442`): the one
+  with more `Int`s keeps `abs`, the other is `absFloat`.
+- **`extern "java:<class>"`** by hand: `as "name(descriptor)"` picks the method and its JVM descriptor when it
+  differs from the extern's own types (`Int` is `J`, `Float` is `D`). A wrong descriptor is `FLET1853`.
+- **Not yet**: instance methods and objects, arrays, a `null` String result, and Java from the embedded engine or
+  the native backends (the extern is refused there, never run wrongly).
+
+Example: `Examples/FrogletJava/java-import`.
+
+```powershell
+cd Examples/FrogletJava/java-import
+frog run --target jvm main.flet                       # max = 11, abs float = 1.5, hex = ff, parsed = 255 ...
+frog build --target jvm main.flet -o build/tour.jar
+java -jar build/tour.jar
+frog java stubs java.lang.Math                        # writes java/java.lang.Math.fleti
+```
+
 ## Java's parameters: `interop.jvm`
 
 A jvm program reads what the Java side hands it through the native module `interop.jvm`, which exists on the jvm
