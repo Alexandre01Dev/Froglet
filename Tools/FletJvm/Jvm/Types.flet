@@ -12,6 +12,8 @@ export fun typeFloat(): Int { return 3; }
 /// no slot on the JVM's operand stack.
 export fun typeNull(): Int { return 4; }
 export fun typeString(): Int { return 5; }
+/// An Error value (code and message): a dev.froglet.FrogletException on the JVM, the object `throw` throws.
+export fun typeError(): Int { return 6; }
 /// A value outside the subset (an object, a map): only CheckType may look at it, nothing may use it.
 export fun typeOther(): Int { return 9; }
 
@@ -36,6 +38,7 @@ export fun typeOfName(name: String?): Int {
         "Float64" => 3,
         "Bool" => 1,
         "String" => 5,
+        "Error" => 6,
         "Void" => 4,
         "List<Bool>" => 11,
         "List<Int>" => 12,
@@ -59,13 +62,14 @@ export fun typeName(type: Int): String {
         3 => "Float",
         4 => "null",
         5 => "String",
+        6 => "Error",
         _ => "a value outside the subset this backend compiles"
     };
 }
 
-/// A value the JVM holds: Bool, Int, Float, String, or a List of them.
+/// A value the JVM holds: Bool, Int, Float, String, Error, or a List of Bool, Int, Float or String.
 export fun isValueType(type: Int): Bool {
-    return type == 1 || type == 2 || type == 3 || type == 5 || isList(type);
+    return type == 1 || type == 2 || type == 3 || type == 5 || type == 6 || isList(type);
 }
 
 export fun isNumber(type: Int): Bool {
@@ -82,6 +86,7 @@ export fun descriptorOf(type: Int, listClass: String): String {
         2 => "J",
         3 => "D",
         5 => "Ljava/lang/String;",
+        6 => "Ldev/froglet/FrogletException;",
         _ => "V"
     };
 }

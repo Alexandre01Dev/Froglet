@@ -322,8 +322,13 @@ export class ClassWriter {
         attribute.u2(code.maxLocals);
         attribute.u4(code.bytes.length);
         attribute.appendInts(code.bytes);
-        // No exception table.
-        attribute.u2(0);
+        attribute.u2(code.tryStart.length);
+        for (k in 0..code.tryStart.length) {
+            attribute.u2(code.tryStart[k]);
+            attribute.u2(code.tryEnd[k]);
+            attribute.u2(code.labelOffsets[code.tryHandler[k]]);
+            attribute.u2(code.tryType[k]);
+        }
         if (code.frameOffsets.length > 0) {
             attribute.u2(1);
             attribute.u2(this.pool.utf8("StackMapTable"));

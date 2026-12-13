@@ -1,0 +1,78 @@
+fun safe(n: Int): Int {
+    try {
+        return 100 / n;
+    } catch (e: Error) {
+        return -1;
+    }
+}
+fun make(c: String): Error {
+    return Error(c, "made");
+}
+fun again(n: Int): Int {
+    try {
+        return safe(n) + 10 / n;
+    } catch (e: Error) {
+        print("again ${e.message}");
+        throw e;
+    }
+}
+print(safe(0));
+var e2: Error = make("X1");
+print(e2.code);
+try {
+    again(0);
+} catch (e: Error) {
+    print("outer ${e.code}");
+}
+try {
+    throw Error("only message");
+} catch (e: Error) {
+    print(e.code);
+}
+fun nested(n: Int): String {
+    try {
+        try {
+            if (n == 1) {
+                throw Error("IN", "inner");
+            }
+            Int x = 7 / (n - 2);
+            return "ok ${x}";
+        } catch (e: Error) {
+            if (e.code == "IN") {
+                throw Error("OUT", "from catch ${e.message}");
+            }
+            return "inner caught ${e.code}";
+        }
+    } catch (e: Error) {
+        return "outer caught ${e.code}: ${e.message}";
+    }
+}
+for (i in 0..4) {
+    print(nested(i));
+}
+var total = 0;
+for (i in 0..5) {
+    try {
+        total += 100 / (i - 2);
+    } catch (e: Error) {
+        total += 1000;
+    }
+}
+print(total);
+fun deep(n: Int): Int {
+    if (n == 0) {
+        throw Error("DEEP", "bottom");
+    }
+    return deep(n - 1) + 1;
+}
+try {
+    print(deep(50));
+} catch (e: Error) {
+    print("${e.code} ${e.message}");
+}
+Int big = 9223372036854775807;
+try {
+    print(big + 1);
+} catch (e: Error) {
+    print(e.message);
+}

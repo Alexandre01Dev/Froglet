@@ -38,8 +38,8 @@ its size, max_stack, max_locals and frame count. No jar is written: `jar cf m.ja
 Version 61 (Java 17): the oldest long-term release, with the StackMapTable frames the type-checking verifier
 requires. Every method is checked by `java -Xverify:all` in the kernel run. Frames are always `full_frame`: the
 analysis knows every local's and every stack slot's type at each jump target, and the prologue sets every local
-that is not a parameter to its type's zero, so one list of locals is true everywhere. No exception table, no `jsr`,
-16-bit branches (a branch farther than 32 KB, or a method over 64 KB, is refused: FLETJVM1003).
+that is not a parameter to its type's zero, so one list of locals is true everywhere. An exception table only for
+try/catch (below), no `jsr`, 16-bit branches (a branch farther than 32 KB, or a method over 64 KB, is refused: FLETJVM1003).
 
 ## What is compiled
 
@@ -61,6 +61,12 @@ The Froglet operand stack maps onto the JVM's; `null` (what `print` and a Void c
   virtual machine's version check (FLET2504 when the loop's list changes), lists as locals, globals, parameters and
   results, and their text (`[1, 2.5]`). A module with lists gets a second class, `<class>$List` (an `Object[]` of
   boxed elements, its size, its version), written beside the first; the operations are helpers of the module's class.
+- try/catch of `Error`, `throw`, `Error(message)` (code FLET4000) and `Error(code, message)`, `e.code`, `e.message`,
+  Error locals, parameters, results and globals. An Error is a `dev.froglet.FrogletException`, the same object the
+  helpers throw for FLET2002, FLET2003, …, so a catch sees the virtual machine's code and message for both. Each try
+  is an exception-table entry over the bytes of the instructions that run inside it (the analysis follows which
+  tries and catches every instruction runs in), innermost first; a catch keeps its exception in a local of its own
+  for a bare `throw`. A call unwinds through the JVM's frames, as the virtual machine pops its own.
 
 ## What is refused
 
@@ -68,7 +74,10 @@ Everything else, at compile time, with `FLETJVM1001: <what> at <function> (instr
 status, and no class written: classes and objects, maps and other collections, list methods but `add`, lists of
 anything but Int, Float, Bool and String, an Int stored into a `List<Float>` (the virtual machine keeps it an Int,
 SPEC.md 2026-12-12), records, enums, closures and function values, `ref` parameters and references but `xs[i] = v`,
-try/catch and throw, async, String ordering, other natives. One refused function refuses the module, since every
+a catch of another type than `Error`, a try entered with values on the operand stack (the JVM empties it on a catch,
+the virtual machine goes back to it), a jump out of a try or a catch that skips its LeaveTry or LeaveCatch (`break`
+and `continue` inside a try: the virtual machine keeps that try's handler, which later failures would reach), the
+text of an Error, async, String ordering, other natives. One refused function refuses the module, since every
 function is part of the class.
 
 ## Known differences
@@ -90,13 +99,30 @@ for byte, the status and the failure code with `frog run` of the same source. It
 Java (`ScoringCheck.java`). FROG names frog (default: this checkout's Release build of Tools/FrogCli, which has
 `build --bytecode`).
 
-2026-12-13, Windows, JDK 25: 22 kernels identical to the virtual machine (19 kernels of this folder, 3 of the suite),
-the ABI check, and 5 refusals.
+2026-12-13, Windows, JDK 25: 24 kernels identical to the virtual machine (21 kernels of this folder, 3 of the suite),
+the ABI check, and 6 refusals.
+
+## Class ABI (planned: classes are refused today)
+
+How an exported Froglet class is meant to appear to Java once FletJvm compiles classes, so the wrapper of
+`frog build --java` can map FletJavaClass onto it:
+
+- Class `Point` of the module class `pkg/Mod$Impl` is `pkg/Mod$Impl$Point`, `public final` (a class with subclasses
+  is `public`, an abstract one `public abstract`, an interface a JVM interface), extending its base class's class.
+- Fields are `public` JVM fields of the type table above (a field of a class type is that class, nullable).
+- `init(x: Int, y: Int)` is a constructor `<init>(JJ)V` that sets the field defaults and runs the init's body;
+  overloads follow the method naming rule (`init$Int$Int`-style descriptors differ, so they stay `<init>`).
+- A method `fun len(): Float` is a `public` instance method `len()D`; a static method is `public static`. Methods
+  are virtual, as `CallObjectMethod` dispatches by name on the receiver's class.
+- A null receiver or a null field access throws the virtual machine's code as a `FrogletException`.
+- A record is a `final` class with `equals`/`hashCode` from its fields, matching the virtual machine's `==`.
 
 ## Next steps
 
 1. The other List methods (`removeAt`, `contains`, `insert`, …) with the virtual machine's codes, unboxed storage
    per element type (`long[]`, `double[]`), lists of lists.
-2. Classes with fields and methods as JVM classes; records as final classes with value equality.
-3. `frog build --java` running FletJvm for the JVM engine, and a jar written by FletJvm itself.
-4. Try/catch on an exception table; closures as `invokedynamic`-free inner classes.
+2. Classes with fields and methods as JVM classes (the ABI above); records as final classes with value equality.
+   The class section (8) of the bytecode is written by Froglet/Bytecode/Serialization/FletBytecodeWriter.cs
+   (WriteClasses); Bytecode/Module.flet skips it today.
+3. Maps (String and Int keys, insertion order, FLET2504 on a change during iteration); a jar written by FletJvm.
+4. Closures as `invokedynamic`-free inner classes.

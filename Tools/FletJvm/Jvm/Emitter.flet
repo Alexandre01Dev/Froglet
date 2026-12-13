@@ -12,7 +12,7 @@ import Jvm.Types.{typeName, descriptorOf, slotsOf, isValueType, isList, isRefere
 import Jvm.Code.{Code, vTop, vInt, vLong, vDouble};
 import Jvm.ClassFile.{ClassWriter, ConstantPool, accPublic, accPrivate, accStatic};
 import Jvm.Asm.{invokeStatic, invokeVirtual, invokeSpecial, newObject, getStatic, putStatic, ldcString, ldcLong,
-    ldcDouble, pushSmallInt, objectType};
+    ldcDouble, pushSmallInt, objectType, frogletException};
 import Jvm.Helpers.{emitHelpers};
 import Jvm.Lists.{listClassWriter, emitListHelpers};
 
@@ -167,6 +167,8 @@ class Writer {
     var frameLocals: List<Int> = [];
     /// The first JVM local past the Froglet ones, for values set aside inside one instruction.
     var scratch: Int = 0;
+    /// Per try of the region (region.tryHandlers): the JVM local that keeps the error its catch caught.
+    var caughtLocals: List<Int> = [];
     /// Per instruction of the region: its label, or -1.
     var labels: List<Int> = [];
     var className: String;
@@ -190,6 +192,7 @@ class Writer {
             2 => vLong(),
             3 => vDouble(),
             5 => objectType(this.pool, "java/lang/String"),
+            6 => objectType(this.pool, frogletException()),
             _ => vTop()
         };
     }
@@ -365,8 +368,18 @@ fun emitRegion(m: ModuleState, region: Region) {
         w.frameLocals.add(w.verificationType(type));
         index += if (slotsOf(type) == 2) 2 else 1;
     }
+    // One local per try keeps the error its catch caught, for a bare `throw` inside that catch.
+    for (handler in region.tryHandlers) {
+        w.caughtLocals.add(index);
+        w.frameLocals.add(objectType(w.pool, frogletException()));
+        index += 1;
+    }
     w.scratch = index;
     w.code = Code(index);
+    for (local in w.caughtLocals) {
+        w.code.op(1, 1);
+        w.code.local(58, local, -1);
+    }
     // The prologue: every local that is not a parameter starts at its type's zero (null for a String).
     for (slot in region.parameterTypes.length..region.localTypes.length) {
         Int type = region.localTypes[slot];
@@ -389,6 +402,10 @@ fun emitRegion(m: ModuleState, region: Region) {
     }
     var open = true;
     var skip = false;
+    // The bytes of every emitted instruction, for the exception table.
+    List<Int> startPcs = [];
+    List<Int> endPcs = [];
+    List<Int> pcIps = [];
     for (ip in region.start..region.end) {
         Int at = ip - region.start;
         if (!region.reached[at]) {
@@ -404,10 +421,21 @@ fun emitRegion(m: ModuleState, region: Region) {
         } else if (!open) {
             throw refusal(region, ip, "code reached without a jump (FLETJVM internal)");
         }
+        Int startPc = w.code.offset();
+        Int tryIndex = indexOfInt(region.tryHandlers, ip);
+        if (tryIndex >= 0) {
+            // A catch: the JVM hands it the exception, which a bare `throw` of this catch rethrows.
+            w.code.op(89, 1);
+            w.code.local(58, w.caughtLocals[tryIndex], -1);
+        }
         Int result = emitInstruction(w, ip, returnType);
+        startPcs.add(startPc);
+        endPcs.add(w.code.offset());
+        pcIps.add(ip);
         open = result != 0;
         skip = result == 2;
     }
+    emitExceptionTable(w, startPcs, endPcs, pcIps);
     if (region.end == region.start || open) {
         if (top) {
             w.code.op(177, 0);
@@ -530,6 +558,45 @@ fun emitInstruction(w: Writer, ip: Int, returnType: Int): Int {
         // List.add, the one method the analysis lets through; it leaves null, which takes no slot.
         w.box(w.typeAt(ip, 0));
         w.helper("$ladd", "(${w.listDescriptor()}Ljava/lang/Object;)V");
+    } else if (op == 50 || op == 51 || op == 52) {
+        // EnterTry, LeaveTry and LeaveCatch: the exception table says where each try runs.
+    } else if (op == 53) {
+        if (operand == 1) {
+            List<Int> caught = w.region.caught[ip - w.region.start];
+            c.local(25, w.caughtLocals[indexOfInt(w.region.tryHandlers, caught[caught.length - 1])], 1);
+        }
+        c.op(191, -1);
+        return 0;
+    } else if (op == 37) {
+        // CreateError: the code and the message are set aside, then the exception is made around them.
+        Int message = w.scratch;
+        Int code = w.scratch + 1;
+        if (code + 1 > c.maxLocals) {
+            c.maxLocals = code + 1;
+        }
+        c.local(58, message, -1);
+        if (operand == 2) {
+            c.local(58, code, -1);
+        }
+        newObject(c, w.pool, frogletException());
+        c.op(89, 1);
+        if (operand == 2) {
+            c.local(25, code, 1);
+        } else {
+            ldcString(c, w.pool, "FLET4000");
+        }
+        c.local(25, message, 1);
+        invokeSpecial(c, w.pool, frogletException(), "<init>", "(Ljava/lang/String;Ljava/lang/String;)V");
+    } else if (op == 14) {
+        // TypeIs Error of an Error: always true.
+        c.op(87, -1);
+        c.op(4, 1);
+    } else if (op == 54 && w.typeAt(ip, 0) == 6) {
+        if (module.constants[operand].text == "code") {
+            invokeVirtual(c, w.pool, frogletException(), "code", "()Ljava/lang/String;");
+        } else {
+            invokeVirtual(c, w.pool, frogletException(), "getMessage", "()Ljava/lang/String;");
+        }
     } else if (op == 54 && isList(w.typeAt(ip, 0))) {
         w.helper("$lsize", "(${w.listDescriptor()})J");
     } else if (op == 54) {
@@ -779,4 +846,66 @@ fun emitCreateList(w: Writer, ip: Int, count: Int) {
         w.helper("$ladd", "(${w.listDescriptor()}Ljava/lang/Object;)V");
         k -= 1;
     }
+}
+
+export fun indexOfInt(items: List<Int>, value: Int): Int {
+    for (k in 0..items.length) {
+        if (items[k] == value) {
+            return k;
+        }
+    }
+    return -1;
+}
+
+/// The exception table: for each try, the runs of bytes of the instructions it covers, the innermost tries first so
+/// the JVM, which takes the first entry that matches, finds the catch the VM would.
+fun emitExceptionTable(w: Writer, startPcs: List<Int>, endPcs: List<Int>, pcIps: List<Int>) {
+    Region region = w.region;
+    if (region.tryHandlers.length == 0) {
+        return;
+    }
+    var deepest = 0;
+    for (hs in region.handlers) {
+        if (hs.length > deepest) {
+            deepest = hs.length;
+        }
+    }
+    Int type = w.pool.classRef(frogletException());
+    var depth = deepest - 1;
+    while (depth >= 0) {
+        for (handler in region.tryHandlers) {
+            var runStart = -1;
+            var runEnd = -1;
+            for (k in 0..pcIps.length) {
+                if (startPcs[k] == endPcs[k]) {
+                    continue;
+                }
+                List<Int> hs = region.handlers[pcIps[k] - region.start];
+                Bool inside = hs.length > depth && hs[depth] == handler;
+                if (inside && runStart >= 0 && runEnd == startPcs[k]) {
+                    runEnd = endPcs[k];
+                } else {
+                    if (runStart >= 0) {
+                        addTry(w, runStart, runEnd, handler, type);
+                        runStart = -1;
+                    }
+                    if (inside) {
+                        runStart = startPcs[k];
+                        runEnd = endPcs[k];
+                    }
+                }
+            }
+            if (runStart >= 0) {
+                addTry(w, runStart, runEnd, handler, type);
+            }
+        }
+        depth -= 1;
+    }
+}
+
+fun addTry(w: Writer, start: Int, end: Int, handler: Int, type: Int) {
+    w.code.tryStart.add(start);
+    w.code.tryEnd.add(end);
+    w.code.tryHandler.add(w.labels[handler - w.region.start]);
+    w.code.tryType.add(type);
 }

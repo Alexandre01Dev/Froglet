@@ -1,0 +1,9 @@
+for (i in 0..3) {
+    try {
+        if (i == 1) { continue; }
+        if (i == 2) { break; }
+        print(i);
+    } catch (e: Error) {
+        print("no");
+    }
+}
