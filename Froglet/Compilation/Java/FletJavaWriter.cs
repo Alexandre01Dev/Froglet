@@ -244,12 +244,35 @@ public sealed class FletJavaWriter
             builder.Append(indent).Append("return ").Append(call).Append(";\n");
     }
 
-    /// <summary>The JVM method name FletJvm gives a bytecode function: characters a JVM name cannot hold become '_'.</summary>
+    /// <summary>
+    /// The JVM method name Tools/FletJvm gives a bytecode function (its DESIGN.md, "Names"): an overload
+    /// <c>area(Int,Int)</c> is <c>area$Int$Int</c>; inside the parentheses each comma becomes '$', spaces and ')' go,
+    /// and every character but a letter, a digit or '_' becomes '_'; in the plain name '.', ';', '[', '/', '&lt;' and
+    /// '&gt;' become '_'.
+    /// </summary>
     public static string JvmName(string name)
     {
         StringBuilder builder = new(name.Length);
+        bool inParameters = false;
         foreach (char character in name)
-            builder.Append(character is '.' or ';' or '[' or '/' or '<' or '>' or '(' or ')' or ',' or ' ' ? '_' : character);
+        {
+            if (!inParameters)
+            {
+                if (character == '(')
+                {
+                    inParameters = true;
+                    builder.Append('$');
+                }
+                else
+                    builder.Append(character is '.' or ';' or '[' or '/' or '<' or '>' ? '_' : character);
+            }
+            else if (character is ')' or ' ')
+                continue;
+            else if (character == ',')
+                builder.Append('$');
+            else
+                builder.Append(char.IsAsciiLetterOrDigit(character) || character == '_' ? character : '_');
+        }
         return builder.ToString();
     }
 

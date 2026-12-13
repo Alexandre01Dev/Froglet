@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using Froglet.Bytecode.Serialization;
 using Froglet.Compilation;
@@ -81,22 +82,34 @@ internal sealed partial class Cli
             await File.WriteAllTextAsync(file, text, new UTF8Encoding(false));
             details.Add(DisplayPath(file));
         }
-        if (engine == FletJavaEngine.Embedded)
+        byte[] bytes;
+        try
         {
-            byte[] bytes;
-            try
+            bytes = FletBytecodeFile.Write(api.Module, host, new FletBytecodeWriteOptions
             {
-                bytes = FletBytecodeFile.Write(api.Module, host, new FletBytecodeWriteOptions
-                {
-                    SourceRoot = project?.Directory ?? Path.GetDirectoryName(entry),
-                });
-            }
-            catch (FletBytecodeFormatException error)
+                SourceRoot = project?.Directory ?? Path.GetDirectoryName(entry),
+            });
+        }
+        catch (FletBytecodeFormatException error)
+        {
+            Fail("The module cannot be written as bytecode", error.Message,
+                "frog explain " + error.Code + " says why: both engines start from the module's bytecode.");
+            return FailureExitCode;
+        }
+        if (engine == FletJavaEngine.Jvm)
+        {
+            string classes = Path.Combine(output, "classes");
+            string binaryName = package.Replace('.', '/') + "/" + writer.ImplementationClass;
+            if (await RunFletJvm(bytes, classes, binaryName) is { } failure)
             {
-                Fail("The module cannot be written as bytecode", error.Message,
-                    "frog explain " + error.Code + " says why: the embedded engine runs the module's bytecode.");
+                Fail("FletJvm did not compile the module", failure,
+                    "FLETJVM1001 names what the jvm engine cannot run yet (Tools/FletJvm/DESIGN.md); --engine embedded runs everything.");
                 return FailureExitCode;
             }
+            details.Add(DisplayPath(Path.Combine(classes, binaryName.Replace('/', Path.DirectorySeparatorChar) + ".class")));
+        }
+        else
+        {
             string resource = Path.Combine(output, "resources", package.Replace('.', Path.DirectorySeparatorChar), writer.ResourceName);
             Directory.CreateDirectory(Path.GetDirectoryName(resource)!);
             // Written beside, then moved over the old one: a program watching the file never reads half of it.
@@ -109,6 +122,83 @@ internal sealed partial class Cli
             $"{FrogFormat.Count(api.Classes.Count, "class", "classes")} in {package}.{className}; engine {(engine == FletJavaEngine.Embedded ? "embedded" : "jvm")}"));
         Succeed("Built the Java classes", details);
         return 0;
+    }
+
+    /// <summary>
+    /// Compiles <paramref name="bytecode"/> to <c>&lt;classes&gt;/&lt;binaryName&gt;.class</c> with Tools/FletJvm:
+    /// the binary <c>FROGLET_FLETJVM</c> names (<c>frog build --native Tools/FletJvm/main.flet</c> builds one), or else
+    /// <c>Tools/FletJvm/main.flet</c> of frog's own checkout, run by this frog. Null when it worked, else what it said.
+    /// </summary>
+    private static async Task<string?> RunFletJvm(byte[] bytecode, string classes, string binaryName)
+    {
+        ProcessStartInfo start;
+        string? binary = Environment.GetEnvironmentVariable("FROGLET_FLETJVM");
+        if (!string.IsNullOrEmpty(binary))
+        {
+            if (!File.Exists(binary))
+                return $"FROGLET_FLETJVM names '{binary}', which does not exist.";
+            start = new ProcessStartInfo(binary);
+        }
+        else
+        {
+            string? folder = null;
+            for (DirectoryInfo? candidate = new(AppContext.BaseDirectory); candidate is not null; candidate = candidate.Parent)
+            {
+                string tool = Path.Combine(candidate.FullName, "Tools", "FletJvm");
+                if (File.Exists(Path.Combine(tool, "main.flet")))
+                {
+                    folder = tool;
+                    break;
+                }
+            }
+            if (folder is null)
+                return "No FletJvm found: set FROGLET_FLETJVM to a FletJvm binary, or run a frog built from the Froglet checkout.";
+            if (FrogLaunchers.FrogExecutable() is { } frog)
+                start = new ProcessStartInfo(frog);
+            else if (Environment.ProcessPath is { } self && typeof(Cli).Assembly.Location is { Length: > 0 } assembly)
+            {
+                start = new ProcessStartInfo(self);
+                start.ArgumentList.Add(assembly);
+            }
+            else
+                return "frog cannot tell where it is, so it cannot run Tools/FletJvm: set FROGLET_FLETJVM.";
+            start.ArgumentList.Add("run");
+            start.ArgumentList.Add("main.flet");
+            start.WorkingDirectory = folder;
+        }
+
+        string work = Path.Combine(Path.GetTempPath(), "froglet-jvm-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(work);
+        try
+        {
+            string input = Path.Combine(work, "module.fletbc");
+            await File.WriteAllBytesAsync(input, bytecode);
+            Directory.CreateDirectory(classes);
+            start.UseShellExecute = false;
+            start.RedirectStandardOutput = start.RedirectStandardError = true;
+            UTF8Encoding utf8 = new(encoderShouldEmitUTF8Identifier: false);
+            start.StandardOutputEncoding = start.StandardErrorEncoding = utf8;
+            start.Environment["NO_COLOR"] = "1";
+            start.Environment["FLETJVM_FILE"] = input;
+            start.Environment["FLETJVM_OUT"] = classes;
+            start.Environment["FLETJVM_CLASS"] = binaryName;
+            using Process process = Process.Start(start) ?? throw new IOException("FletJvm did not start.");
+            Task<string> stdout = process.StandardOutput.ReadToEndAsync();
+            Task<string> stderr = process.StandardError.ReadToEndAsync();
+            await process.WaitForExitAsync();
+            string said = ((await stdout) + (await stderr)).Trim();
+            if (process.ExitCode == 0)
+                return null;
+            return said.Length == 0 ? $"FletJvm exited with status {process.ExitCode}." : said;
+        }
+        catch (Exception exception) when (exception is IOException or System.ComponentModel.Win32Exception)
+        {
+            return exception.Message;
+        }
+        finally
+        {
+            try { Directory.Delete(work, recursive: true); } catch (IOException) { }
+        }
     }
 
     /// <summary>What the jvm engine's wrappers cannot call yet: Tools/FletJvm compiles scalars and Strings only.</summary>

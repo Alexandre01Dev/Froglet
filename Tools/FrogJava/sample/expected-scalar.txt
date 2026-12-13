@@ -1,0 +1,9 @@
+score 460
+ratio 0.6666666666666666
+perfect true false
+label Ada: 3 (0.75)
+area 49 12
+grow FLET2003
+divide FLET2002
+calls 1
+sums 166666500
