@@ -227,6 +227,8 @@ public sealed class CompletionRequestHandler(
         // useful answer — keywords and locals there would be noise.
         EngineSlot? slot = engine.SlotAt(tree, offset);
         var options = slot is null ? ProjectExports.IncludeOptions(parse, offset) : null;
+        bool inImport = tree.Root.Statements.OfType<ImportDeclarationSyntax>()
+            .Any(i => i.Span.Start <= offset && offset <= i.Span.End);
         IReadOnlyList<CompletionEntry> entries = slot is null
             ? options ?? features.Complete(tree, offset, context.LibraryFor(document), workspace, document.FilePath, parse)
             : engine.Complete(slot, engine.ProjectFor(document.FilePath));
@@ -252,7 +254,7 @@ public sealed class CompletionRequestHandler(
             })
             .ToList();
 
-        if (slot is null && options is null)
+        if (slot is null && options is null && !inImport)
         {
             CompletionPosition position = Language.CompletionContext.Classify(tree, offset);
             if (position is CompletionPosition.Expression or CompletionPosition.StatementStart or CompletionPosition.Type)

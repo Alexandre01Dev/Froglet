@@ -289,6 +289,21 @@ public sealed class WorkbenchLanguageTests : IDisposable
     }
 
     [Fact]
+    public async Task ContractNamesAreAvailableInGroupedImportsAndCalls()
+    {
+        InstallProject("interop.json", "interop.json.fgram");
+        foreach (string file in new[] { "combat.flet", "balance.json" })
+            File.Copy(Path.Combine(RepositoryLayout.Root, "Examples", "modular", "interop.json", file), Path.Combine(_workspace, file));
+        const string text = "import combat.{damage};\nprint(damage(10));";
+        (LspTestClient client, string uri) = await OpenAsync(text, "main.flet", "froglet");
+        await using LspTestClient _ = client;
+        var names = Labels(await client.RequestAsync("textDocument/completion", PositionParams(uri, At(text, "{damage", 1))));
+        Assert.Equal(["damage"], names);
+        var calls = Labels(await client.RequestAsync("textDocument/completion", PositionParams(uri, At(text, "damage(10", 5))));
+        Assert.Single(calls, label => label == "damage");
+    }
+
+    [Fact]
     public async Task CompleteNamedDataset()
     {
         InstallProject("data", "items.csv");

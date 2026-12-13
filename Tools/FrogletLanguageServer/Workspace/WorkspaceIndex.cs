@@ -240,7 +240,7 @@ public sealed class WorkspaceIndex
     /// <summary>Drops a file from the cache, so the next lookup re-reads it.</summary>
     public void Forget(string filePath) => _files.TryRemove(Path.GetFullPath(filePath), out _);
 
-    private IndexedFile? Index(string filePath)
+    internal IndexedFile? Index(string filePath)
     {
         string full;
         try

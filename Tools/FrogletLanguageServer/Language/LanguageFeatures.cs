@@ -72,7 +72,18 @@ public sealed class LanguageFeatures
         // other's file would be worse than offering none.
         library ??= _library;
 
-        return CompletionContext.Classify(tree, offset) switch
+        var position = CompletionContext.Classify(tree, offset);
+        var grouped = tree.Root.Statements.OfType<ImportDeclarationSyntax>().FirstOrDefault(i =>
+            i.OpenBraceToken is { } open && open.Span.End <= offset && offset <= (i.CloseBraceToken?.Span.Start ?? i.Span.End));
+        if (grouped is not null && workspace is not null && filePath is not null &&
+            ImportedModule(grouped, workspace, filePath) is { } module)
+        {
+            var used = grouped.ImportedNames.Where(n => offset < n.Span.Start || offset > n.Span.End)
+                .Select(n => n.Text).ToHashSet(StringComparer.Ordinal);
+            return Deduplicate(module.Declarations.Where(d => d.IsExported && !used.Contains(d.Name)).Select(FromImport));
+        }
+
+        var entries = position switch
         {
             CompletionPosition.Member => CompleteMembers(tree, offset, library, workspace, filePath, parse),
             CompletionPosition.Type => CompleteTypes(tree, library, parse),
@@ -80,6 +91,32 @@ public sealed class LanguageFeatures
             CompletionPosition.StatementStart => CompleteNames(tree, offset, library, includeBuiltInTypes: true, parse),
             _ => CompleteNames(tree, offset, library, includeBuiltInTypes: false, parse),
         };
+        if (workspace is null || filePath is null || position == CompletionPosition.Member)
+            return entries;
+
+        // A provider can implement this interface in a different language. Only the contract is visible here.
+        var names = entries.Select(e => e.Label).ToHashSet(StringComparer.Ordinal);
+        List<CompletionEntry> imports = [];
+        foreach (var import in tree.Root.Statements.OfType<ImportDeclarationSyntax>())
+        {
+            if (ImportedModule(import, workspace, filePath) is not { } target)
+                continue;
+            foreach (var d in target.Declarations)
+            {
+                if (d.IsExported && (import.IsWildcard || import.ImportedName == d.Name || import.ImportedNames.Any(n => n.Text == d.Name))
+                    && (position != CompletionPosition.Type || AutoImportHelper.IsTypeDeclaration(d.Kind)) && names.Add(d.Name))
+                    imports.Add(FromImport(d));
+            }
+        }
+        return imports.Count == 0 ? entries : Deduplicate(entries.Concat(imports));
+    }
+
+    private static CompletionEntry FromImport(Declaration d) => new(d.Name, ToCompletionKind(d.Kind), d.Detail, null);
+
+    private static IndexedFile? ImportedModule(ImportDeclarationSyntax import, WorkspaceIndex workspace, string filePath)
+    {
+        var segments = import.ModuleQualifiedName.Split('.');
+        return ModuleSourceLocator.LocateModule(filePath, segments) is { } path ? workspace.Index(path) : null;
     }
 
     internal static HashSet<string> ActiveModules(SyntaxTree tree, StandardLibraryIndex library, FletParseResult? parse = null)
