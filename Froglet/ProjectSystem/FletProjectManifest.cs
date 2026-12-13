@@ -94,7 +94,7 @@ public sealed class FletProjectManifest
     public FletSyntaxSettings Syntax { get; internal init; } = FletSyntaxSettings.None;
 
     /// <summary>Every target the <c>targets</c> setting allows: the VM, .NET IL, native code (C), the web (JavaScript).</summary>
-    public static IReadOnlyList<string> AllTargets { get; } = ["vm", "il", "native", "web"];
+    public static IReadOnlyList<string> AllTargets { get; } = ["vm", "il", "native", "web", "jvm"];
 
     /// <summary>
     /// Where the project is meant to run, from <c>targets vm, native</c>: what <c>frog new</c> and <c>frog config</c>

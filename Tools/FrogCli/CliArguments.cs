@@ -17,7 +17,9 @@ internal sealed class CliArguments
         "from", "only", "owner", "tiers",
         "kind", "targets", "platforms", "forbid", "license", "description", "to", "open", "expect-integrity", "base-dir",
         // frog build --java (Cli.BuildJava.cs).
-        "java-package", "class", "engine"
+        "java-package", "class", "engine", "java-release",
+        // frog build --python (Cli.BuildPython.cs).
+        "python-package", "wheel-version"
     };
 
     /// <summary>Options that may appear several times, kept in command-line order: <c>--invoke e --arg v</c>.</summary>
@@ -38,6 +40,8 @@ internal sealed class CliArguments
         "bytecode",
         // frog build --java (Cli.BuildJava.cs).
         "java",
+        // frog build --python (Cli.BuildPython.cs).
+        "python",
         // frog run/build --native --hybrid, and its optional LLVM tier --llvm-jit (HybridBuild.cs).
         "hybrid", "llvm-jit",
         // frog run --native --llvm: functions FletLlvm compiles are built from its IR, the rest from C (HybridBuild.cs).

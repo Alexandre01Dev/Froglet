@@ -42,6 +42,9 @@ internal sealed partial class Cli
     /// </summary>
     private async Task<int> RunProject()
     {
+        // frog run --target jvm: the program built as a jar and run by java (Cli.JvmProgram.cs).
+        if (TargetsJvm)
+            return await JvmProgram(run: true);
         RunTier tier = SelectTier();
         IReadOnlyList<EventInvocation> invocations = ParseInvocations();
         int? port = null;

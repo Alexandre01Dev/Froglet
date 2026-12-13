@@ -248,7 +248,7 @@ family("lclear", "R", "LIST({0})->length = 0; LIST({0})->version++; NEXT;")
 family("lidx", "RR", "JitList *l = LIST({1}); i64 i = {0}; if (i < 0) i += l->length; "
        "if (UNLIKELY((u64)i >= (u64)l->length)) FAIL; {0} = i; NEXT;", skip=same)
 # References: a list is freed by the pool's helper when its last one goes.
-family("retain", "R", "LIST({0})->refs++; NEXT;")
+family("retain", "R", "JitList *l = LIST({0}); if (l != 0) l->refs++; NEXT;")
 family("release", "R", "JitList *l = LIST({0}); if (l != 0 && --l->refs == 0) HELPER((i64)l, 0, 0, 0, 0); NEXT;")
 
 RETURNS = [

@@ -1,0 +1,9 @@
+target jvm
+// Java's side of the program: only in the jvm program (the 'target jvm' line), so it may use interop.jvm.
+
+include interop.jvm as jvm;
+
+export fun mode(): String { return jvm.property("app.mode", "dev"); }
+export fun home(): String { return jvm.env("HOME", jvm.env("USERPROFILE", "?")); }
+export fun runtime(): String { return "Java ${jvm.version()} (${jvm.vendor()}), ${jvm.maxMemory() / 1048576} MiB max"; }
+export fun arguments(): List<String> { return jvm.args(); }
