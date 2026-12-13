@@ -958,9 +958,9 @@ static int fits32(int64_t v) {
     return v >= INT32_MIN && v <= INT32_MAX;
 }
 
-/* Two Ints compared in order: as doubles, as the machine does (C#'s FletVirtualMachine too), or exactly as int64
- * when the code replaces the C backend's (fletvm_jit_set_exact_ints, for the hybrid native build). */
-static int jit_exact_ints;
+/* Two Ints compare in order exactly, as int64, as the machines and the C backend do (they compared as doubles until
+ * 2026-12-13); fletvm_jit_set_exact_ints(0) or FLETVM_JIT_EXACT_INTS=0 brings the comparison as doubles back. */
+static int jit_exact_ints = 1;
 
 static int compare_ints(int cc, int64_t x, int64_t y) {
     switch (cc) {
@@ -1642,6 +1642,107 @@ static void lower_function(Unit *unit, Function *fn) {
                 emit_list(fn, IR_LDM, t, vreg_opnd(data), null_opnd(), NULL)->imm = 8 * a;
                 drop(&lw, object);
                 push(&lw, vreg_opnd(t));
+                break;
+            }
+            /* Enums JitTier.flet flattens: the variant, then a value per payload position. */
+            case 221: { /* MakeEnum: a = the variant, b = its payload count, extra = Floats mask * 64 + values */
+                int total = (int)(extra % 64);
+                int64_t mask = extra / 64;
+                if (bb < 0 || bb + 1 > total || total > 16 || bb > lw.depth) {
+                    fn->failed = 1;
+                    break;
+                }
+                Opnd payload[16];
+                for (int j = (int)bb - 1; j >= 0; j--)
+                    payload[j] = pop(&lw);
+                push(&lw, int_opnd(a));
+                for (int j = 1; j < total; j++) {
+                    int is_float = (int)((mask >> j) & 1);
+                    if (j - 1 < bb)
+                        push(&lw, is_float ? to_float(fn, payload[j - 1]) : payload[j - 1]);
+                    else
+                        push(&lw, is_float ? float_opnd(0.0) : int_opnd(0));
+                }
+                break;
+            }
+            case 224: { /* Equality of two enum values: a = values each, b = Floats mask, extra 1 for != */
+                if (a < 1 || a > 16 || 2 * a > lw.depth) {
+                    fn->failed = 1;
+                    break;
+                }
+                Opnd right[16], left[16];
+                for (int j = (int)a - 1; j >= 0; j--)
+                    right[j] = pop(&lw);
+                for (int j = (int)a - 1; j >= 0; j--)
+                    left[j] = pop(&lw);
+                /* The count of positions that differ, then compared with 0. */
+                for (int j = 0; j < a; j++) {
+                    int kind = ((bb >> j) & 1) ? K_FLOAT : K_INT;
+                    push(&lw, left[j]);
+                    push(&lw, right[j]);
+                    lower_compare(&lw, 25, kind, kind, 0, -1);
+                    if (j > 0)
+                        lower_arith(&lw, 0, K_INT, K_INT);
+                }
+                push(&lw, int_opnd(0));
+                lower_compare(&lw, extra ? 25 : 24, K_INT, K_INT, 0, -1);
+                break;
+            }
+            case 222:   /* IsEnumVariant: a = the enum's values, b = the variant */
+            case 223: { /* GetEnumPayload: a = the enum's values, b = the position, extra = the variants without it */
+                if (a < 1 || a > 16 || a > lw.depth || (op == 223 && (bb < 0 || bb + 1 >= a))) {
+                    fn->failed = 1;
+                    break;
+                }
+                Opnd values[16];
+                for (int j = (int)a - 1; j >= 0; j--)
+                    values[j] = pop(&lw);
+                Opnd tag = values[0];
+                if (op == 222) {
+                    if (tag.kind == O_INT) {
+                        push(&lw, int_opnd(tag.i == bb));
+                        break;
+                    }
+                    int t = new_vreg(fn, C_INT);
+                    Ir *c = emit(fn, IR_CMP);
+                    c->dst = t;
+                    c->a = tag;
+                    c->b = int_opnd(bb);
+                    c->cc = CC_EQ;
+                    c->cmp = CMP_II;
+                    push(&lw, vreg_opnd(t));
+                    break;
+                }
+                for (int v = 0; v < 62; v++) {
+                    if (!((extra >> v) & 1))
+                        continue;
+                    if (tag.kind == O_INT) {
+                        if (tag.i == v)
+                            emit(fn, IR_BAIL);
+                        continue;
+                    }
+                    int t = new_vreg(fn, C_INT);
+                    Ir *c = emit(fn, IR_CMP);
+                    c->dst = t;
+                    c->a = tag;
+                    c->b = int_opnd(v);
+                    c->cc = CC_NE;
+                    c->cmp = CMP_II;
+                    Ir *check = emit(fn, IR_CHECKNZ);
+                    check->a = vreg_opnd(t);
+                }
+                push(&lw, values[bb + 1]);
+                break;
+            }
+            case 212: { /* CopyValue of a struct: a copy of the list of one element */
+                Opnd object = pop(&lw);
+                Opnd args[5] = {object, int_opnd(0), int_opnd(0), int_opnd(0), int_opnd(7)};
+                args[0].list = 0;
+                args[0].borrow = 0;
+                Opnd made = vreg_opnd(emit_hcall(fn, jit_list_slice, 1, 1, args, 5));
+                drop(&lw, object);
+                made.list = 1;
+                push(&lw, made);
                 break;
             }
             case 211: { /* SetObjectField, InitializeObjectField: [object, value], the value stays */
@@ -4250,9 +4351,9 @@ FLETVM_JIT_API void *fletvm_jit_compile(const int64_t *program, int64_t length, 
     return unit;
 }
 
-/* Units compiled after this compare two Ints exactly, as int64, as the C backend does, when `on` is not 0; the
- * machine's semantics (as doubles) otherwise. For the hybrid native build, whose compiled code stands in for C. Float
- * equality needs nothing: NaN equals NaN in the machine, the C backend (froglet_eq_f64) and here alike. */
+/* Units compiled after this compare two Ints exactly, as int64 (the default), when `on` is not 0, as doubles
+ * otherwise. Float equality needs nothing: NaN equals NaN in the machine, the C backend (froglet_eq_f64) and here
+ * alike. */
 FLETVM_JIT_API int64_t fletvm_jit_set_exact_ints(int64_t on) {
     int64_t was = jit_exact_ints;
     jit_exact_ints = on != 0;

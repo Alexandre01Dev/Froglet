@@ -112,6 +112,54 @@ public sealed class FletVmParityTests
     }
 
     [Fact]
+    public void IntsOrderExactlyPastTwoToThe53AsOnTheCSharpMachine()
+    {
+        // 2^53 + 1 and 2^53 round to one double: compared as doubles they would be equal. Every path compares two
+        // Ints as 64-bit Ints: globals, parameters, a loop's compare and branch, the ends of Int64. An Int against a
+        // Float still compares as two doubles, as C# and C compare a long with a double.
+        string source = """
+            fun bump(value: Int): Int { return value + 1; }
+            fun greater(a: Int, b: Int): Bool { return a > b; }
+            fun less(a: Int, b: Int): Bool { return a < b; }
+            var big = 9007199254740992;
+            var next = bump(big);
+            print(next > big, next >= big, next < big, next <= big, big < next, big >= next);
+            print(greater(next, big), less(big, next), greater(big, next), less(next, big));
+            var count = 0;
+            var index = big;
+            while (index < bump(big)) {
+                count += 1;
+                index += 1;
+            }
+            print(count);
+            for (k in 0..3) {
+                if (big + k > big) { print("above", k); }
+            }
+            var top = 9223372036854775807;
+            var below = top - 1;
+            print(top > below, below < top, top <= below, top >= top);
+            var bottom = -9223372036854775807 - 1;
+            print(bottom < bump(bottom), bump(bottom) > bottom);
+            var exactFloat = 9007199254740992.0;
+            print(next > exactFloat, next >= exactFloat);
+            """;
+        (string expected, string bytecodePath) = PrepareSource("int-order-past-2-53", source);
+        try
+        {
+            Assert.Equal(
+                "true true false false true false\ntrue true false false\n1\nabove 1\nabove 2\n" +
+                "true true false true\ntrue true\nfalse true\n",
+                expected.ReplaceLineEndings("\n"));
+            AssertSameRun("int-order-past-2-53", expected, VmPort.Value.Run(bytecodePath));
+            AssertSameRun("int-order-past-2-53", expected, IlPort.Value.Run(bytecodePath));
+        }
+        finally
+        {
+            File.Delete(bytecodePath);
+        }
+    }
+
+    [Fact]
     public void ListSortAndCoreStdlibRunAsOnTheCSharpMachine()
     {
         string source = """

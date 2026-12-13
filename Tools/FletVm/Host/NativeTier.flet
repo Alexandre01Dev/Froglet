@@ -666,7 +666,8 @@ fun cacheKey(bytes: List<UInt8>): String {
         first = (first * 131 + code + 1) % 4294967291;
         second = (second * 257 + code + 7) % 4294967279;
     }
-    return "2-${bytes.length}-${hex8(first)}${hex8(second)}";
+    // "x": libraries whose Ints compare exactly (2026-12-13); one written before compared them as doubles.
+    return "2x-${bytes.length}-${hex8(first)}${hex8(second)}";
 }
 
 /// `value` (0 to 2^32 - 1) as eight lowercase hexadecimal digits.
@@ -717,7 +718,7 @@ fun selfBuildCommand(folder: String, unit: TierUnit): String? {
     if (!writeAllBytes("${folder}/tier.c", toUtf8(unit.source)) || !writeAllBytes("${folder}/tier.next", toUtf8(unit.manifest))) {
         return null;
     }
-    String flags = "-O2 -w -shared -ffp-contract=off -fno-math-errno -fno-stack-protector";
+    String flags = "-O2 -march=native -w -shared -ffp-contract=off -fno-math-errno -fno-stack-protector";
     if (isWindows()) {
         String dir = backslashes(folder);
         var link = "";

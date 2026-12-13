@@ -9,12 +9,13 @@
 // call, a closure, a try) refuses the function, and the functions that call it.
 //
 // The C does what the machine does (FletVirtualMachine.executeBinary, executeComparison, valuesEqual): Int arithmetic
-// is checked, a division or a remainder by zero (Int or Float) fails, Ints compare as doubles, Float equality holds
+// is checked, a division or a remainder by zero (Int or Float) fails, two Ints compare exactly (as int64), an Int and
+// a Float as doubles, Float equality holds
 // for two NaNs. A failure returns 1 and the machine runs the call again, which reports the error. The library has the
 // ABI and the manifest of `frog tier` (FletModuleTier.cs, ABI 2), so loading it is the same.
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.FletFunction.{FletFunction, FletParameterInfo};
-import Bytecode.FletEnum.{FletRecordDefinition, FletRecordFieldDefinition};
+import Bytecode.FletEnum.{FletRecordDefinition, FletRecordFieldDefinition, FletEnumDefinition, FletEnumVariantDefinition};
 import Bytecode.FletClass.{FletClass, FletField, FletMethod};
 import Host.Floats.{isNaN, isFiniteFloat};
 import Bytecode.OpCode.{opCodeName};
@@ -173,14 +174,15 @@ export fun elementKindOf(kind: Int): Int {
 }
 
 /// The kind of an object of class `classId` the JIT keeps native: 3000 plus the id, for a class that is neither an
-/// interface, abstract, a struct nor the base of another, whose fields are Ints, Floats or Bools (by their runtime type)
-/// with a default of that kind; 0 otherwise. Such an object lives as a list of one element of its fields.
+/// interface, abstract nor the base of another, whose fields are Ints, Floats or Bools (by their runtime type) with a
+/// default of that kind; 0 otherwise. Such an object lives as a list of one element of its fields; a struct's is
+/// copied where the machine copies it (CopyValue), taking an identity as the machine's copy does.
 export fun objectClassKind(module: BytecodeModule, classId: Int): Int {
     if (classId < 0 || classId >= module.classes.length || classId >= 7000) {
         return 0;
     }
     FletClass definition = module.classes[classId];
-    if (definition.id != classId || definition.isInterface || definition.isAbstract || definition.isStruct ||
+    if (definition.id != classId || definition.isInterface || definition.isAbstract ||
         definition.fields.length == 0 || definition.fields.length > 64) {
         return 0;
     }
@@ -264,6 +266,86 @@ export fun objectFieldKinds(module: BytecodeModule, kind: Int): List<Int> {
     return kinds;
 }
 
+/// The kind of a value of enum `enumId` the JIT flattens: 500000 plus the id, for an enum of at most 62 variants whose
+/// payloads are Ints, Floats or Bools (by their runtime type), the payload at a position of the same kind in every
+/// variant that has one; 0 otherwise. Flattened, it is its variant's index, then one value per payload position.
+export fun enumIdKind(module: BytecodeModule, enumId: Int): Int {
+    if (enumId < 0 || enumId >= module.enums.length) {
+        return 0;
+    }
+    FletEnumDefinition definition = module.enums[enumId];
+    if (definition.id != enumId || definition.variants.length == 0 || definition.variants.length > 62) {
+        return 0;
+    }
+    List<Int> slots = enumSlotKindsOf(definition);
+    if (slots.length == 0 || slots.length > 16) {
+        return 0;
+    }
+    return 500000 + enumId;
+}
+
+export fun isEnumKind(kind: Int): Bool {
+    return kind >= 500000;
+}
+
+/// The kind of the enum named `name` (enumIdKind), 0 when it names none.
+export fun enumKindOf(module: BytecodeModule, name: String?): Int {
+    if (name == null) {
+        return 0;
+    }
+    for (k in 0..module.enums.length) {
+        FletEnumDefinition definition = module.enums[k];
+        if (definition.name == name) {
+            return enumIdKind(module, definition.id);
+        }
+    }
+    return 0;
+}
+
+/// The kinds of an enum's flattened values: the variant (an Int), then each payload position's; [] when a payload is
+/// not a scalar or two variants disagree on a position's kind.
+fun enumSlotKindsOf(definition: FletEnumDefinition): List<Int> {
+    List<Int> none = [];
+    List<Int> slots = [2];
+    for (v in 0..definition.variants.length) {
+        FletEnumVariantDefinition variant = definition.variants[v];
+        List<String> types = variant.payloadTypes;
+        List<String>? runtime = variant.runtimePayloadTypes;
+        for (k in 0..types.length) {
+            var name = types[k];
+            if (runtime != null && k < runtime.length) {
+                name = runtime[k];
+            }
+            Int kind = kindOfTypeName(name);
+            if (kind < 1 || kind > 3) {
+                return none;
+            }
+            if (k + 1 < slots.length) {
+                if (slots[k + 1] != kind) {
+                    return none;
+                }
+            } else {
+                slots.add(kind);
+            }
+        }
+    }
+    return slots;
+}
+
+/// The flattened kinds of an enum kind.
+export fun enumSlotKinds(module: BytecodeModule, kind: Int): List<Int> {
+    return enumSlotKindsOf(module.enums[kind - 500000]);
+}
+
+/// How many payload values variant `variant` of an enum kind has.
+export fun enumPayloadCount(module: BytecodeModule, kind: Int, variant: Int): Int {
+    return module.enums[kind - 500000].variants[variant].payloadTypes.length;
+}
+
+export fun enumVariantCount(module: BytecodeModule, kind: Int): Int {
+    return module.enums[kind - 500000].variants.length;
+}
+
 /// The flattened kind of a list of the JIT: a pointer, in an Int register (fletvm_jit.c's K_LIST).
 export fun listFlatKind(): Int {
     return 6;
@@ -273,6 +355,9 @@ export fun listFlatKind(): Int {
 /// flattened in place), a list's pointer, an element reference's list and index.
 export fun flatKinds(module: BytecodeModule, kind: Int): List<Int> {
     List<Int> flat = [];
+    if (isEnumKind(kind)) {
+        return enumSlotKinds(module, kind);
+    }
     if (kind >= 3000) {
         // An object, or a reference to one of its fields (the field is in the kind).
         flat.add(listFlatKind());
@@ -389,6 +474,10 @@ export class TierFlow {
             if (list != 0) {
                 return list;
             }
+            Int enumKind = enumKindOf(this.module, name);
+            if (enumKind != 0) {
+                return enumKind;
+            }
             return objectKindOf(this.module, name);
         }
         return kind;
@@ -484,7 +573,7 @@ export class TierFlow {
             if (top == 4) {
                 return this.refuse("a null stored in a local");
             }
-            if (top == 1000 || (top >= 2000 && top < 3000) || top >= 10000) {
+            if (top == 1000 || (top >= 2000 && top < 3000) || (top >= 10000 && top < 500000)) {
                 return this.refuse("a list of unknown elements or an element reference stored in a local");
             }
             List<Int> after = this.pop(state, 1);
@@ -500,7 +589,7 @@ export class TierFlow {
         if (op == 15) {
             // CopyValue: a scalar is its own copy, and so is a record (a value nothing changes in place); a list or
             // an object of a class is shared (only a struct is copied).
-            if (depth < 1 || ((top < 1 || top > 3) && top < 100) || (top >= 2000 && top < 3000) || top >= 10000) {
+            if (depth < 1 || ((top < 1 || top > 3) && top < 100) || (top >= 2000 && top < 3000) || (top >= 10000 && top < 500000)) {
                 return this.refuse("a copy of a value that is not an Int, a Float or a Bool");
             }
             return this.next(ip + 1, state);
@@ -590,6 +679,9 @@ export class TierFlow {
                 return this.refuse("an empty stack");
             }
             Int left = state[depth - 1];
+            if (this.records && left == top && isEnumKind(top)) {
+                return this.next(ip + 1, this.push(this.pop(state, 2), 1));
+            }
             if (left < 1 || left > 3 || top < 1 || top > 3) {
                 return this.refuse("an equality of a value that is not an Int, a Float or a Bool");
             }
@@ -646,8 +738,11 @@ export class TierFlow {
         if (this.records && op >= 70 && op <= 73) {
             return this.recordStep(ip, op, operand, operand2, state);
         }
-        if (this.records && (op == 7 || (op == 10 && depth >= 1 && top >= 10000) ||
-            ((op == 11 || op == 12) && depth >= 2 && state[depth - 1] >= 10000))) {
+        if (this.records && op >= 67 && op <= 69) {
+            return this.enumStep(ip, op, operand, operand2, state);
+        }
+        if (this.records && (op == 7 || (op == 10 && depth >= 1 && top >= 10000 && top < 500000) ||
+            ((op == 11 || op == 12) && depth >= 2 && state[depth - 1] >= 10000 && state[depth - 1] < 500000))) {
             return this.fieldReferenceStep(ip, op, operand, operand2, state);
         }
         if (this.records && (op == 9 || op == 10 || op == 11 || op == 12 || op == 41 || (op >= 43 && op <= 48) || op == 54 || op == 55)) {
@@ -957,6 +1052,42 @@ export class TierFlow {
             return this.next(ip + 1, this.push(after, field));
         }
         return this.next(ip + 1, after);
+    }
+
+    /// Enums the JIT flattens (enumIdKind): MakeEnum, IsEnumVariant, GetEnumPayload.
+    fun enumStep(ip: Int, op: Int, operand: Int, operand2: Int, state: List<Int>): Bool {
+        Int depth = state[0];
+        if (op == 69) {
+            if (depth < 1 || !isEnumKind(state[depth])) {
+                return this.refuse("a payload of a value that is not an enum the JIT keeps");
+            }
+            List<Int> slots = enumSlotKinds(this.module, state[depth]);
+            if (operand < 0 || operand + 1 >= slots.length) {
+                return this.refuse("a payload outside the enum");
+            }
+            return this.next(ip + 1, this.push(this.pop(state, 1), slots[operand + 1]));
+        }
+        Int kind = enumIdKind(this.module, operand);
+        if (kind == 0 || operand2 < 0 || operand2 >= enumVariantCount(this.module, kind)) {
+            return this.refuse("an enum the JIT does not keep");
+        }
+        if (op == 68) {
+            if (depth < 1 || state[depth] != kind) {
+                return this.refuse("a variant test of another value");
+            }
+            return this.next(ip + 1, this.push(this.pop(state, 1), 1));
+        }
+        Int count = enumPayloadCount(this.module, kind, operand2);
+        if (depth < count) {
+            return this.refuse("an enum value without its payload");
+        }
+        List<Int> slots = enumSlotKinds(this.module, kind);
+        for (k in 0..count) {
+            if (!this.fits(state[depth - count + 1 + k], slots[k + 1])) {
+                return this.refuse("an enum payload of another kind");
+            }
+        }
+        return this.next(ip + 1, this.push(this.pop(state, count), kind));
     }
 
     fun next(ip: Int, state: List<Int>): Bool {
@@ -1300,6 +1431,9 @@ fun instructionText(flow: TierFlow, ip: Int): String {
             symbol = ">";
         } else if (op == 29) {
             symbol = ">=";
+        }
+        if (left == 2 && top == 2) {
+            return "    si${a} = si${a} ${symbol} si${t};\n";
         }
         return "    si${a} = ${asDouble(a, left)} ${symbol} ${asDouble(t, top)};\n";
     }
