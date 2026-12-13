@@ -1,0 +1,9 @@
+include std.parallel as parallel;
+fun collatz(n: Int): Int {
+    var x = n;
+    var steps = 0;
+    while (x != 1) { x = if (x % 2 == 0) x / 2 else 3 * x + 1; steps = steps + 1; }
+    return steps;
+}
+print(parallel.mapBlocking(["7", "27", "97"], fun(s: String): Int { return collatz(s.length * 9); }));
+print(parallel.sumBlocking(1000000, collatz, from: 1));
