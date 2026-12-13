@@ -62,3 +62,27 @@ Mini C accepts a sequence of one-argument int functions. The return expression
 is a Froglet hole. The grammar exports normal typed functions and the caller
 prints 42. Here int means Froglet Int. The example implements neither C pointer
 semantics nor a C ABI.
+
+## Replace a source module
+
+```sh
+frog run Examples/modular/providers/main.flet
+```
+
+This prints 11, 12, 13, 11, 13, 11 and 12 on separate lines. The allocator
+is an example source module. These declarations select an implementation of
+its API. They do not change the VM's memory allocator.
+
+* `replace { allocator = pool }` in project.pad supplies the project default.
+* `use allocator arena` in the header selects arena in one file.
+* `import allocator.{cost} from fastmap` binds the unqualified name cost to
+  fastmap. Other imports keep their own selection.
+* `with allocator(pool) { ... }` changes qualified allocator calls in that
+  block. Nested blocks restore the outer choice when they close.
+
+The original source module declares the contract. Named imports compare just
+their requested exports. Whole-module selections compare all public exports.
+FLET1764 identifies a missing or incompatible signature. Parameter names, types,
+defaults, modifiers, return types and overloads matter. Method bodies and
+private fields may differ. Both providers must be readable Froglet source.
+The project deny list outranks local selections.

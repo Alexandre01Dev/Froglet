@@ -1,0 +1,4 @@
+project providers {
+    include std
+    replace { allocator = pool }
+}

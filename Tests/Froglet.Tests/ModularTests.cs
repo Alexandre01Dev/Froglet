@@ -31,6 +31,7 @@ public sealed class ModularTests
     [InlineData("counting", "42")]
     [InlineData("polyglot", "42")]
     [InlineData("mini-c", "42")]
+    [InlineData("providers", "11\n12\n13\n11\n13\n11\n12")]
     public void Example(string name, string expected)
     {
         var result = Run(Path.Combine(Root, "Examples", "modular", name, "main.flet"), out string output);
@@ -40,6 +41,7 @@ public sealed class ModularTests
 
     [Theory]
     [InlineData("loop", "FLET1759")]
+    [InlineData("mismatch", "FLET1764")]
     [InlineData("async", "FLET1759")]
     [InlineData("alias", "FLET1759")]
     public void Refusal(string name, string expected)

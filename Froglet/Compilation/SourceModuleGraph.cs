@@ -196,7 +196,7 @@ internal sealed class SourceModuleGraphResult(
         new Dictionary<string, FletSourceMap>(StringComparer.Ordinal);
 }
 
-internal sealed class SourceModuleGraphBuilder
+internal sealed partial class SourceModuleGraphBuilder
 {
     private readonly Dictionary<string, FletSourceMap> _sourceMaps = new(StringComparer.Ordinal);
     private readonly FletHost _host;
@@ -508,6 +508,10 @@ internal sealed class SourceModuleGraphBuilder
             return;
         }
 
+        if (!CheckSubstitution(module, import.PathSegments, import.ModuleQualifiedName, import.Span,
+                import.IsWildcard ? null : GetRequestedSymbols(import)))
+            return;
+
         if (TryResolveNativeImport(module, import, importedNames))
             return;
 
@@ -607,6 +611,9 @@ internal sealed class SourceModuleGraphBuilder
             ResolvePathInclude(module, include, alias, importedNames);
             return;
         }
+
+        if (!CheckSubstitution(module, include.PathSegments, moduleName, include.Span, null))
+            return;
 
         if (_host.TryGetModuleInfo(moduleName, out FletModuleInfo? nativeInfo))
         {

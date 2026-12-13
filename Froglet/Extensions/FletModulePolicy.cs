@@ -26,16 +26,36 @@ internal sealed partial class FletModulePolicy(FletProjectManifest? project)
             return LowerFile(source, errors);
         if (_options.Keywords.Count == 0 && _options.Replacements.Count == 0 &&
             project?.Syntax.Denied.Any() != true && !source.ToString().Contains("disable", StringComparison.Ordinal) &&
-            !source.ToString().Contains("with ", StringComparison.Ordinal) &&
-            !source.ToString().Contains("from ", StringComparison.Ordinal) && !source.ToString().Contains("use ", StringComparison.Ordinal))
+            !source.ToString().Contains("with", StringComparison.Ordinal) &&
+            !source.ToString().Contains("from", StringComparison.Ordinal) && !source.ToString().Contains("use", StringComparison.Ordinal))
             return source;
 
         var edits = new List<Edit>();
         List<FletSyntaxSetting> entries = [.. project?.Syntax.Entries ?? []];
         SyntaxToken[] tokens = new Lexer(source).LexAll().Where(t => t.Kind != SyntaxKind.NewLineToken).ToArray();
         int i = 0;
-        while (i + 1 < tokens.Length && tokens[i].Text == "disable")
+        Dictionary<string, string> file = new(StringComparer.Ordinal);
+        while (i + 1 < tokens.Length)
         {
+            if (tokens[i].Text == "use" && i + 2 < tokens.Length &&
+                tokens[i + 1].Kind == SyntaxKind.IdentifierToken && tokens[i + 2].Kind == SyntaxKind.IdentifierToken)
+            {
+                int first = i;
+                string role = tokens[i + 1].Text;
+                i += 2;
+                string provider = ModuleName(tokens, ref i);
+                if (!EndsDirective(source, tokens, i) || !FletPackageNames.IsModuleName(provider) || !file.TryAdd(role, provider))
+                {
+                    errors.Report("FLET1763", $"Invalid or duplicate provider for '{role}'.", source, tokens[first].Span);
+                    return source;
+                }
+                if (tokens[i].Text == ";")
+                    i++;
+                edits.Add(new Edit(TextSpan.FromBounds(tokens[first].Position, tokens[i - 1].Span.End), ""));
+                continue;
+            }
+            if (tokens[i].Text != "disable" || tokens[i + 1].Text is "(" or "=" or ".")
+                break;
             int start = i++;
             string name = tokens[i++].Text;
             while (i + 1 < tokens.Length && tokens[i].Text == ".")
@@ -58,6 +78,7 @@ internal sealed partial class FletModulePolicy(FletProjectManifest? project)
         var settings = new FletSyntaxSettings(entries, project?.Syntax.Source);
         _settings[source.FilePath] = settings;
         var denied = settings.Denied.GroupBy(d => d.Name).ToDictionary(g => g.Key, g => g.First());
+        int firstToken = i;
         for (; i < tokens.Length; i++)
         {
             SyntaxToken token = tokens[i];
@@ -71,6 +92,7 @@ internal sealed partial class FletModulePolicy(FletProjectManifest? project)
             if (FletCoreKeywords.IsKeyword(word) && denied.TryGetValue(word, out var deny))
                 errors.Report("FLET1759", $"'{word}' is disabled by {deny.Origin}.", source, token.Span);
         }
+        ApplyScopes(source, errors, edits, tokens, firstToken, file, denied);
         return errors.Count == 0 ? Rewrite(source, edits) : source;
     }
 
@@ -106,7 +128,7 @@ internal sealed partial class FletModulePolicy(FletProjectManifest? project)
         }
     }
 
-    private sealed record Edit(TextSpan Span, string Text);
+    private sealed record Edit(TextSpan Span, string Text, string? Contract = null);
 
     private SourceText Rewrite(SourceText source, List<Edit> edits)
     {
@@ -117,7 +139,11 @@ internal sealed partial class FletModulePolicy(FletProjectManifest? project)
         int cursor = 0;
         foreach (Edit edit in edits.OrderBy(e => e.Span.Start))
         {
+            if (edit.Span.Start < cursor)
+                continue;
             CopyUntil(edit.Span.Start);
+            if (edit.Contract is not null)
+                _contracts[(source.FilePath, output.Length)] = edit.Contract;
             if (edit.Text.Length > 0)
             {
                 segments.Add(new(new TextSpan(output.Length, edit.Text.Length), edit.Span, false));

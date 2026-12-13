@@ -1,0 +1,1 @@
+export fun cost(n: Int): Int { return n; }
