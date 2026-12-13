@@ -24449,13 +24449,14 @@ class ChainPlan {
     // The eight lanes of a Float sum, empty for any other terminal.
     var lanes: List<VariableSymbol> = [];
     // While a block of eight steps is emitted, the lane this step adds to; -1 in the loop that rotates the lanes.
-    var blockLane: Int = -1;
+    var blockLane: Int;
 
     init(chain: IteratorChain, stages: List<ChainStage>, terminal: ChainStage?, resultType: String) {
         this.chain = chain;
         this.stages = stages;
         this.terminal = terminal;
         this.resultType = resultType;
+        this.blockLane = -1;
     }
 }
 
