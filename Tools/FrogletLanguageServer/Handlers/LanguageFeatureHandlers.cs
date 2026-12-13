@@ -226,11 +226,12 @@ public sealed class CompletionRequestHandler(
         // Inside a string argument the engine understands, the scene's own names are the only
         // useful answer — keywords and locals there would be noise.
         EngineSlot? slot = engine.SlotAt(tree, offset);
+        var options = slot is null ? ProjectExports.IncludeOptions(parse, offset) : null;
         IReadOnlyList<CompletionEntry> entries = slot is null
-            ? features.Complete(tree, offset, context.LibraryFor(document), workspace, document.FilePath, parse)
+            ? options ?? features.Complete(tree, offset, context.LibraryFor(document), workspace, document.FilePath, parse)
             : engine.Complete(slot, engine.ProjectFor(document.FilePath));
 
-        if (slot is null && ProjectExports.At(parse, offset, context.ReadText) is { } exports)
+        if (slot is null && options is null && ProjectExports.At(parse, offset, context.ReadText) is { } exports)
             entries = exports.Members.Select(d => new CompletionEntry(d.Name, LanguageFeatures.ToCompletionKind(d.Kind),
                 d.Detail, null)).DistinctBy(e => e.Label).ToArray();
 
@@ -251,7 +252,7 @@ public sealed class CompletionRequestHandler(
             })
             .ToList();
 
-        if (slot is null)
+        if (slot is null && options is null)
         {
             CompletionPosition position = Language.CompletionContext.Classify(tree, offset);
             if (position is CompletionPosition.Expression or CompletionPosition.StatementStart or CompletionPosition.Type)

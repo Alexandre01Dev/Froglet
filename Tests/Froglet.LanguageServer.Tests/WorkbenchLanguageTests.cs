@@ -272,6 +272,23 @@ public sealed class WorkbenchLanguageTests : IDisposable
     }
 
     [Fact]
+    public async Task ExplicitReaderNeedsNoProjectManifest()
+    {
+        File.WriteAllText(Path.Combine(_workspace, "settings.txt"), "player:\n  speed: 12");
+        const string text = "include \"settings.txt\" using interop.yaml as movement;\nprint(movement.player.speed);";
+        (LspTestClient client, string uri) = await OpenAsync(text, "main.flet", "froglet");
+        await using LspTestClient _ = client;
+        async Task<string[]> Complete(string marker) => Labels(await client.RequestAsync(
+            "textDocument/completion", PositionParams(uri, At(text, marker))));
+        Assert.Contains("using", await Complete("using"));
+        Assert.Contains("interop.yaml", await Complete("interop."));
+        Assert.Contains("yaml", await Complete("yaml"));
+        Assert.Contains("as", await Complete("as movement"));
+        Assert.Contains("player", await Complete("player"));
+        Assert.Equal(["speed"], await Complete("speed"));
+    }
+
+    [Fact]
     public async Task CompleteNamedDataset()
     {
         InstallProject("data", "items.csv");

@@ -11,10 +11,37 @@ namespace Froglet.LanguageServer.Handlers;
 /// <summary>Public names of a mapped path include, with the original buffer each name came from.</summary>
 internal sealed record ProjectExports(SourceText Source, IReadOnlyList<Declaration> Members, SyntaxToken Member)
 {
+    /// <summary>Offer the reader or alias keyword while a path include is still incomplete.</summary>
+    public static IReadOnlyList<CompletionEntry>? IncludeOptions(FletParseResult parse, int offset)
+    {
+        var tree = parse.SyntaxTree;
+        var include = tree.Root.Statements.OfType<IncludeDeclarationSyntax>()
+            .LastOrDefault(i => i.PathLiteral is { } path && path.Span.End < offset);
+        if (include?.PathLiteral is not { } literal ||
+            tree.Text.GetPosition(literal.Span.End).Line != tree.Text.GetPosition(offset).Line)
+            return null;
+        string tail = tree.Text.GetText(TextSpan.FromBounds(literal.Span.End, offset)).TrimStart();
+        HashSet<string> denied = parse.DisabledAt(offset).ToHashSet(StringComparer.Ordinal);
+        CompletionEntry Keyword(string word) => new(word, CompletionEntryKind.Keyword, null, null);
+        if ("as".StartsWith(tail, StringComparison.Ordinal) || "using".StartsWith(tail, StringComparison.Ordinal))
+            return new[] { "as", "using" }.Where(word => !denied.Contains(word)).Select(Keyword).ToArray();
+        if (!tail.StartsWith("using", StringComparison.Ordinal) || tail.Length <= 5 || !char.IsWhiteSpace(tail[5]))
+            return null;
+        string reader = tail[5..].TrimStart();
+        if (reader.Any(char.IsWhiteSpace))
+            return !denied.Contains("as") && "as".StartsWith(reader.Split((char[]?)null).Last(), StringComparison.Ordinal)
+                ? [Keyword("as")] : null;
+        if (!reader.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '.'))
+            return null;
+        bool dotted = reader.StartsWith("interop.", StringComparison.Ordinal);
+        return FletModularity.DataLanguages.Where(id => !denied.Contains(id) && id.StartsWith(reader, StringComparison.Ordinal))
+            .Select(id => new CompletionEntry(dotted ? id["interop.".Length..] : id, CompletionEntryKind.Module, id, null))
+            .ToArray();
+    }
+
     public static ProjectExports? At(FletParseResult parse, int offset, Func<string, string?> readText)
     {
-        if (parse.Manifest is not { } project)
-            return null;
+        var project = parse.Manifest;
         SyntaxTree tree = parse.SyntaxTree;
         var access = SyntaxNavigator.NearestAncestor<MemberAccessExpressionSyntax>(SyntaxNavigator.PathTo(tree.Root, offset));
         if (access is null || offset < access.DotToken.Span.End)
@@ -35,15 +62,15 @@ internal sealed record ProjectExports(SourceText Source, IReadOnlyList<Declarati
         try
         {
             string? path = include.FilePath is { } relative
-                ? FletModularity.ProjectInclude(tree.Text.FilePath, relative, project)
+                ? FletModularity.ProjectInclude(tree.Text.FilePath, relative, project, include.ReaderName)
                 : FletModularity.DatasetPath(project, include.ModuleQualifiedName);
             if (path is null ||
-                FletModularity.LanguageFor(path, project) is not { } entry ||
+                FletModularity.LanguageFor(path, project, include.ReaderName) is not { } entry ||
                 new FileInfo(path).Length > 4L * WorkbenchDocumentAnalyzer.MaximumLength ||
                 readText(path) is not { Length: <= WorkbenchDocumentAnalyzer.MaximumLength } text)
                 return null;
             var language = WorkbenchCatalog.Load(entry);
-            if (!language.Module || project.Syntax.Denied.Any(d => d.Name == language.Id || d.Name == entry.Extensions[0][1..]))
+            if (!language.Module || parse.DisabledAt(offset).Any(d => d == language.Id || d == entry.Extensions[0].TrimStart('.')))
                 return null;
             var source = SourceText.From(text, path);
             var lowered = WorkbenchEngine.Lower(language, source);
