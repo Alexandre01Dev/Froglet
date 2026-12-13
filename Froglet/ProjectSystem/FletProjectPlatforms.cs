@@ -81,6 +81,22 @@ public sealed class FletProjectPlatforms
     /// <summary>Where the word <c>platforms</c> is, when the line exists.</summary>
     public TextSpan? PlatformsWord { get; }
 
+    /// <summary>
+    /// The pairs the project's targets run on (FROGLET_SPEC.md §15.4.16), on every platform: the native and web
+    /// pairs, and the jvm's when the <c>targets</c> setting lists <c>jvm</c>.
+    /// </summary>
+    public FletPlatformSet TargetedTargets { get; private init; } =
+        FletPlatforms.ExpandTarget(FletPlatforms.Native).Union(FletPlatforms.ExpandTarget(FletPlatforms.Web));
+
+    /// <summary>These lines, with the project's <c>targets</c> setting (FletProjectManifest.Targets) read in.</summary>
+    internal FletProjectPlatforms WithTargets(IReadOnlyList<string>? targets) =>
+        targets is not null && targets.Contains(FletPlatforms.Jvm, StringComparer.Ordinal)
+            ? new FletProjectPlatforms(Source, Targeted, PlatformsWord, Capabilities, Settings, Warnings)
+            {
+                TargetedTargets = TargetedTargets.Union(FletPlatforms.ExpandTarget(FletPlatforms.Jvm))
+            }
+            : this;
+
     /// <summary>The capabilities requested, in manifest order; a line withdrawn by <c>capability &lt;name&gt; off</c> is not here.</summary>
     public IReadOnlyList<FletCapabilityRequest> Capabilities { get; }
 
@@ -91,11 +107,23 @@ public sealed class FletProjectPlatforms
     public IReadOnlyList<Diagnostic> Warnings { get; }
 
     /// <summary>
-    /// The targeted platforms of a compilation for <paramref name="compilationPlatform"/>: the <c>platforms</c> line's,
-    /// or that platform alone without a line (§15.4.2).
+    /// The targeted (target, platform) pairs of a compilation for the pair <paramref name="compilationPlatform"/>
+    /// (§15.4.2, §15.4.16): the platforms of the <c>platforms</c> line, or that pair's platform alone without one, on
+    /// the targets of the <c>targets</c> line, or without one native and web plus the compilation's own target.
     /// </summary>
-    public FletPlatformSet TargetedFor(string compilationPlatform) =>
-        Targeted ?? FletPlatformSet.Of(compilationPlatform);
+    public FletPlatformSet TargetedFor(string compilationPlatform)
+    {
+        FletPlatformSet own = FletPlatformSet.Of(compilationPlatform);
+        FletPlatformSet targets = TargetedTargets.Union(FletPlatforms.ExpandTarget(FletPlatforms.TargetOfSlot(compilationPlatform)));
+        // Without a 'platforms' line: the compilation's platform, on the compilation's target and, when 'targets' lists
+        // it, the jvm (§15.4.2: a project that lists nothing is checked for what it is compiled for).
+        if (Targeted is null)
+        {
+            FletPlatformSet jvm = TargetedTargets.Intersect(FletPlatforms.ExpandTarget(FletPlatforms.Jvm));
+            return own.Union(FletPlatforms.Expand(FletPlatforms.PlatformOfSlot(compilationPlatform)).Intersect(jvm));
+        }
+        return Targeted.Value.Intersect(targets).Union(own.Intersect(Targeted.Value));
+    }
 
     /// <summary>The device capability request named <paramref name="name"/>, or null.</summary>
     public FletCapabilityRequest? FindCapability(string name) =>

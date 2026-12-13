@@ -1,0 +1,3 @@
+import greet.{hello, batch};
+print(hello("Ada"))
+print(batch())

@@ -33,6 +33,13 @@ internal sealed partial class Cli
             "jvm" => FletJavaEngine.Jvm,
             { } other => throw new CliUsageException($"--engine '{other}': embedded (FletVm, hot reload) or jvm (JVM bytecode).")
         };
+        // The oldest Java the classes run on: the jvm engine writes Java 17 class files, or Java 8 ones on request; the
+        // embedded engine calls FletVm through FFM, final in Java 22.
+        string release = _args.Value("java-release") ?? (engine == FletJavaEngine.Jvm ? "17" : "22");
+        if (engine == FletJavaEngine.Jvm && release is not ("8" or "17"))
+            throw new CliUsageException($"--java-release '{release}': the jvm engine writes Java 8 or Java 17 class files (8 or 17).");
+        if (engine == FletJavaEngine.Embedded && release != "22")
+            throw new CliUsageException($"--java-release '{release}': the embedded engine needs Java 22 (FFM); --engine jvm runs on Java 8 or 17.");
         (string entry, FrogProject? project) = ResolveLibraryEntry();
         string moduleName = Path.GetFileNameWithoutExtension(entry);
         string output = Path.GetFullPath(_args.Value("output")
@@ -42,7 +49,9 @@ internal sealed partial class Cli
             await InstallBeforeRun(project);
 
         using HttpFletModule http = new(new FletEventLoop(), TextWriter.Null);
-        FletHost host = CreateHost(TextWriter.Null, InstalledNativeLibraries(project), http, null, project?.Directory);
+        // The jvm engine's program is the jvm target's (FROGLET_SPEC.md §15.4.16): @target(jvm) variants, jvm arms.
+        FletHost host = CreateHost(TextWriter.Null, InstalledNativeLibraries(project), http, null, project?.Directory,
+            configure: engine == FletJavaEngine.Jvm ? builder => builder.ForJvm() : null);
         FletJavaApi? api = FletJavaLibrary.Compile(await File.ReadAllTextAsync(entry, Encoding.UTF8), entry, host,
             out FletCompilationResult compiled);
         if (api is null)
@@ -100,7 +109,7 @@ internal sealed partial class Cli
         {
             string classes = Path.Combine(output, "classes");
             string binaryName = package.Replace('.', '/') + "/" + writer.ImplementationClass;
-            if (await RunFletJvm(bytes, classes, binaryName) is { } failure)
+            if (await RunFletJvm(bytes, classes, binaryName, release) is { } failure)
             {
                 Fail("FletJvm did not compile the module", failure,
                     "FLETJVM1001 names what the jvm engine cannot run yet (Tools/FletJvm/DESIGN.md); --engine embedded runs everything.");
@@ -129,7 +138,7 @@ internal sealed partial class Cli
     /// the binary <c>FROGLET_FLETJVM</c> names (a native build of <c>Tools/FletJvm/main.flet</c>), or else
     /// <c>Tools/FletJvm/main.flet</c> of frog's own checkout, run by this frog. Null when it worked, else what it said.
     /// </summary>
-    private static async Task<string?> RunFletJvm(byte[] bytecode, string classes, string binaryName)
+    private static async Task<string?> RunFletJvm(byte[] bytecode, string classes, string binaryName, string release)
     {
         ProcessStartInfo start;
         string? binary = Environment.GetEnvironmentVariable("FROGLET_FLETJVM");
@@ -182,13 +191,25 @@ internal sealed partial class Cli
             start.Environment["FLETJVM_FILE"] = input;
             start.Environment["FLETJVM_OUT"] = classes;
             start.Environment["FLETJVM_CLASS"] = binaryName;
+            start.Environment["FLETJVM_RELEASE"] = release;
             using Process process = Process.Start(start) ?? throw new IOException("FletJvm did not start.");
             Task<string> stdout = process.StandardOutput.ReadToEndAsync();
             Task<string> stderr = process.StandardError.ReadToEndAsync();
             await process.WaitForExitAsync();
             string said = ((await stdout) + (await stderr)).Trim();
             if (process.ExitCode == 0)
+            {
+                // A FletJvm older than --java-release 8 ignores FLETJVM_RELEASE: say so rather than ship Java 17 classes.
+                string written = Path.Combine(classes, binaryName.Replace('/', Path.DirectorySeparatorChar) + ".class");
+                int expected = release == "8" ? 52 : 61;
+                if (File.Exists(written) && await File.ReadAllBytesAsync(written) is { Length: > 8 } header &&
+                    ((header[6] << 8) | header[7]) is var major && major != expected)
+                {
+                    return $"FletJvm wrote class file version {major}, not {expected} (Java {release}): this FletJvm does " +
+                        "not write that version yet.";
+                }
                 return null;
+            }
             return said.Length == 0 ? $"FletJvm exited with status {process.ExitCode}." : said;
         }
         catch (Exception exception) when (exception is IOException or System.ComponentModel.Win32Exception)

@@ -7,7 +7,7 @@ does not change when the engine does:
 | Engine | What runs the Froglet code | Hot reload | Needs |
 |---|---|---|---|
 | `embedded` (default) | FletVm, the Froglet virtual machine, compiled natively and loaded through Java's FFM API | yes (dev option) | Java 22+, a native lib per OS, bundled in the jar |
-| `jvm` | JVM bytecode compiled from the Froglet bytecode (`Tools/FletJvm`) | no (restart) | any Java 17+, pure Java jar |
+| `jvm` | JVM bytecode compiled from the Froglet bytecode (`Tools/FletJvm`) | no (restart) | any Java 17+ (Java 8+ with `--java-release 8`), pure Java jar |
 
 `frog build --java` writes the classes; `--engine embedded|jvm` picks what their bodies call.
 
@@ -140,3 +140,38 @@ also refuses exported classes and types other than Int, Float, Bool and String (
 
 `Tools/FrogJava/scripts/test-engines.sh` builds `sample/scalar.flet` for both engines, runs the same Java program on
 each (the jvm one under `-Xverify:all`) and checks both print `sample/expected-scalar.txt`.
+
+## A program on the JVM
+
+A Froglet program can be the Java program itself, with no Java written by hand:
+
+```bash
+frog run --target jvm main.flet [-- arguments]          # builds the jar, then runs java -jar on it
+frog build --target jvm main.flet -o build/hello.jar    # writes the jar
+java -jar build/hello.jar                               # Java 17+ (Java 8+ with --java-release 8)
+```
+
+The program is the jvm target's (`@target(jvm)` variants, `when target` jvm arms, FROGLET_SPEC.md §15.4.16),
+compiled to class files by Tools/FletJvm. The jar holds them, the runtime's core (`dev.froglet`, compiled once from
+Tools/FrogJava with the JDK's `javac`, then cached) and a manifest whose `Main-Class` is `dev.froglet.jvm.Launcher`
+and whose `Froglet-Main` names the program's class. Loading that class runs the top-level code. A Froglet failure
+prints `error CODE: message` on stderr and exits with status 2, as `frog run` does. What FletJvm cannot compile yet
+is refused at build time (FLETJVM1001), never run wrongly. Example: `Examples/FrogletJava/program`.
+
+## Java's parameters: `interop.jvm`
+
+A jvm program reads what the Java side hands it through the native module `interop.jvm`, which exists on the jvm
+target only (from a `target jvm` file, an `@target(jvm)` variant or a `when target` jvm arm):
+
+```froglet
+target jvm
+include interop.jvm as jvm;
+
+export fun mode(): String { return jvm.property("app.mode", "dev"); }   // java -Dapp.mode=prod -jar app.jar
+export fun arguments(): List<String> { return jvm.args(); }             // java -jar app.jar one two
+```
+
+`args()`, `property(name, fallback)`, `env(name, fallback)`, `version()`, `vendor()` and `maxMemory()` are the
+static methods of `dev.froglet.jvm.JvmHost`. Example: `Examples/FrogletJava/params`
+(`frog run --target jvm main.flet -- one two`). Status (13/12): the module and its Java side are in; FletJvm's
+compilation of the calls is in progress, and until then it refuses them with FLETJVM1001.

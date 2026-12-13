@@ -129,7 +129,19 @@ internal sealed partial class BytecodeCompiler
         public VariableSymbol? Index { get; set; }
 
         public VariableSymbol? Version { get; set; }
+
+        /// <summary>The eight lanes of a Float sum, empty for any other terminal (see <see cref="FloatSumLanes"/>).</summary>
+        public VariableSymbol[] Lanes { get; set; } = [];
     }
+
+    /// <summary>
+    /// A Float <c>sum()</c> adds in eight lanes: the k-th value goes to lane k mod 8, each lane adds its values in
+    /// order, and the lanes meet as ((0 + 4) + (2 + 6)) + ((1 + 5) + (3 + 7)). The order is fixed by the language, so
+    /// every backend and every processor gives the same Float; it is the order of two 4-wide vector accumulators, so
+    /// native code can add eight values at a time instead of waiting on each addition in turn. The lanes rotate: the
+    /// value is added to the front lane, which then moves to the back.
+    /// </summary>
+    private const int FloatSumLanes = 8;
 
     // ───────────── Recognition ─────────────
 
@@ -925,6 +937,16 @@ internal sealed partial class BytecodeCompiler
                     EmitInt(0, span);
                     EmitStore(accumulator, span);
                     break;
+                case "sum" when plan.ResultType == FletTypeFacts.Float:
+                    plan.Lanes = new VariableSymbol[FloatSumLanes];
+                    for (int lane = 0; lane < FloatSumLanes; lane++)
+                    {
+                        plan.Lanes[lane] = AllocateTemporary("chain-sum", plan.ResultType);
+                        Emit(OpCode.LoadConstant, AddConstant(FletValue.FromFloat(0.0)), span);
+                        EmitStore(plan.Lanes[lane], span);
+                    }
+                    accumulator = plan.Lanes[0];
+                    break;
                 case "sum":
                     accumulator = AllocateTemporary("chain-sum", plan.ResultType);
                     Emit(OpCode.LoadConstant, AddConstant(plan.ResultType == FletTypeFacts.Float
@@ -1050,10 +1072,28 @@ internal sealed partial class BytecodeCompiler
             Emit(OpCode.Pop, span);
             accumulator = null;
         }
-        if (accumulator is null)
+        if (plan.Lanes.Length == FloatSumLanes)
+            EmitFloatSumLanesMeet(plan.Lanes, span);
+        else if (accumulator is null)
             Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), span);
         else
             EmitLoad(accumulator, span);
+    }
+
+    /// <summary>Pushes ((0 + 4) + (2 + 6)) + ((1 + 5) + (3 + 7)) of a Float sum's lanes.</summary>
+    private void EmitFloatSumLanesMeet(VariableSymbol[] lanes, TextSpan span)
+    {
+        foreach (int[] quad in (int[][])[[0, 4, 2, 6], [1, 5, 3, 7]])
+        {
+            EmitLoad(lanes[quad[0]], span);
+            EmitLoad(lanes[quad[1]], span);
+            Emit(OpCode.Add, span);
+            EmitLoad(lanes[quad[2]], span);
+            EmitLoad(lanes[quad[3]], span);
+            Emit(OpCode.Add, span);
+            Emit(OpCode.Add, span);
+        }
+        Emit(OpCode.Add, span);
     }
 
     private void EmitInt(long value, TextSpan span) =>
@@ -1391,6 +1431,18 @@ internal sealed partial class BytecodeCompiler
                 EmitInt(1, span);
                 Emit(OpCode.Add, span);
                 EmitStore(accumulator!, span);
+                return;
+            case "sum" when plan.Lanes.Length == FloatSumLanes:
+                // The front lane takes the value and moves to the back; the others move up one.
+                EmitLoad(plan.Lanes[0], span);
+                EmitLoad(values[0], span);
+                Emit(OpCode.Add, span);
+                for (int lane = 1; lane < FloatSumLanes; lane++)
+                {
+                    EmitLoad(plan.Lanes[lane], span);
+                    EmitStore(plan.Lanes[lane - 1], span);
+                }
+                EmitStore(plan.Lanes[FloatSumLanes - 1], span);
                 return;
             case "sum":
                 EmitLoad(accumulator!, span);

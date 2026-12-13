@@ -564,6 +564,10 @@ internal sealed class SourceModuleGraphBuilder
 
             if (!target.Exports.ContainsKey(symbolName))
             {
+                // A declaration this program's selection removed (§15.4.3, §15.4.16): importing it is no error, a use
+                // of it is FLET4123.
+                if (_platforms is not null && _platforms.WasRemoved(symbolName, target.SyntaxTree.Text.FilePath))
+                    continue;
                 Report(
                     "FLET1306",
                     $"Module '{moduleName}' does not export '{symbolName}'.",

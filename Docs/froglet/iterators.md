@@ -46,7 +46,7 @@ other language; a chain that ends in a terminal (`sum`, `any`, `fold`...) alloca
 |---|---|---|
 | `collect()` / `toList()` | `List<T>`; `collect()` gives a `Map<K, V>` for two values | what a chain without a terminal gives |
 | `toSet()` | `Set<T>` | one value only |
-| `sum()` | `Int` or `Float` | `0` / `0.0` when empty; Int overflow as `+` reports it |
+| `sum()` | `Int` or `Float` | `0` / `0.0` when empty; Int overflow as `+` reports it; a Float sum adds value k to lane k mod 8 and returns ((0+4)+(2+6))+((1+5)+(3+7)) of the lanes, on every backend |
 | `count()` | `Int` | |
 | `min()` / `max()` | `T?` | null when empty; numbers or Strings, as `sort()` orders them |
 | `fold(init, f)` | type of `init` | `f(acc, x)` or `f(acc, k, v)` |

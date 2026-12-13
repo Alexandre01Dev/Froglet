@@ -4686,6 +4686,104 @@ export fun vibrate(milliseconds: Int32): Bool { return swiftVibrate(milliseconds
   the run-time error `FLET3106`, whose message names the function and what happened
   (`dev.froglet.haptics.FrogletHaptics.vibrate threw java.lang.SecurityException: …`).
 
+#### 15.4.16 Targets: `@target`, `when target` and file headers
+
+> Stage: decided on 2026-12-13 (the user, in the Java thread); being implemented. Extends the target axis of the
+> table at the top of §15.4 with `jvm` (Docs/froglet/java.md) and gives it the platform axis's machinery.
+
+The target says which backend runs the program: `native` (the virtual machine, typed IL and C, what `frog run` and
+`frog build --lib` produce), `web` (JavaScript), `jvm` (JVM class files, `frog build --java --engine jvm`). The
+platform says which system it runs on. The two axes combine: the program is selected for one **(target, platform)
+pair**.
+
+| Target | Its platforms |
+|---|---|
+| `native` | `windows`, `macos`, `linux`, `android`, `ios` |
+| `web` | `web` |
+| `jvm` | `windows`, `macos`, `linux` |
+
+`web` names both a target and its only platform, as before. `native` keeps its §15.4.1 meaning as a platform name
+(every platform but web, on any target); as a target name, in `@target`, `when target`, `targets` and a `target`
+header, it is the native backend only.
+
+**Sets of pairs.** Every construct of §15.4 now stands for a set of pairs, and every rule of §15.4.3 to §15.4.6 holds
+for those sets unchanged — the most precise covering declaration wins, two equally precise or incomparable ones are an
+error, an abstract base needs an implementation for every targeted pair, arms never overlap:
+
+- a platform name stands for its platforms on every target that has them (`android` is (native, android));
+- a target name stands for that target on all its platforms (`jvm` is (jvm, windows), (jvm, macos), (jvm, linux));
+- a declaration with both `@target(...)` and `@platform(...)` stands for their intersection, so
+  `@target(native) @platform(android)` is (native, android) only, more precise than either annotation alone.
+
+**The project's targets.**
+
+```text
+targets vm native jvm
+platforms desktop
+```
+
+The project's existing `targets` setting (where it runs: `vm`, `il`, `native`, `web`) gains `jvm`. Listing it makes
+the jvm pairs of the targeted platforms (§15.4.2) targeted: their programs are checked by every compilation, and an
+abstract function needs an implementation for them. The native and web pairs keep their §15.4.2 meaning, whatever
+the line says, so a project written before this section compiles as before. A compilation for the jvm
+(`frog build --java --engine jvm`) checks the jvm pairs even when the line does not list `jvm`.
+
+**`@target`.** Like `@platform` (§15.4.5): one or more target names, at module scope, before a function, an extern,
+a variable or a type; it may come before or after `@platform`. Groups, bases, variants, `abstract fun` and one
+signature per group are those of §15.4.5. An `abstract fun` is the way common code reaches target-specific code
+("expect/actual"): it must be implemented for every targeted pair, and `FLET4122` names the missing ones
+(`… has no implementation for jvm on linux`; for a whole target, `for jvm`).
+
+```flet
+export abstract fun httpGet(url: String): String
+
+@target(jvm)
+export fun httpGet(url: String): String { return javaHttp.get(url) }
+
+@target(native)
+export fun httpGet(url: String): String { return curl.get(url) }
+
+@target(web)
+export fun httpGet(url: String): String { return fetchText(url) }
+```
+
+**`when target`.** As `when platform` (§15.4.6), with target names in the arms:
+`when target { jvm => … native, web => … }`. Every targeted target is covered once, or by `_`.
+
+**File headers.** A file may start, before its first `include` or `import`, with a `target` line, a `platform`
+line, or both:
+
+```flet
+target jvm
+platform desktop
+
+import java "java.net.http.HttpClient";
+```
+
+The file then belongs to the programs of those pairs only: it is the same as giving every module-scope declaration
+of the file the corresponding annotations. A declaration's own `@target` or `@platform` narrows the file's, never
+widens it (a wider one is `FLET4129`). There are no target file suffixes: `name.jvm.flet` is not a target file
+(platform suffixes of §15.4.4 are unchanged). A header is never inferred: a file that imports a foreign language
+whose code only one target can run (`import java …` without the JVM embedded in native builds) and has no `target`
+header naming that target is `FLET4130`, whose fix adds the header. A file outside the targeted pairs is `FLET4110`,
+as a platform file is.
+
+**Diagnostics.** New codes: `FLET4129` (an annotation wider than the file's header), `FLET4130` (a foreign import
+without the `target` header it needs), `FLET4131` (a `target` or `platform` header after a declaration, an `include`
+or an `import`, or twice). A use of a declaration absent from a pair is `FLET4123` as before, whose message now names
+the pair (`javaHttp is not available on native: it is declared for jvm (net.flet:3)`).
+
+**Grammar.**
+
+```ebnf
+targetAnnotation = "@", "target", "(", targetName, {",", targetName}, ")" ;
+whenTarget       = "when", "target", "{", separators, targetArm, {matchSeparator, targetArm}, [matchSeparator], "}" ;
+targetArm        = (targetName, {",", targetName} | "_"), "=>", (block | expression) ;
+fileHeader       = ["target", targetName, {",", targetName}, NEWLINE], ["platform", platformName, {",", platformName}, NEWLINE] ;
+```
+
+`targets` was already a built-in manifest word (§15.1); `jvm` is a new value of it.
+
 ### 15.5 Bytecode Files and Mods
 
 Code that nobody vouches for — a game's mods — reaches a host as bytecode in a file, never as source to compile or a

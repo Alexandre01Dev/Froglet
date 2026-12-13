@@ -257,7 +257,7 @@ public sealed class FrogProjectSettingsTests
         Assert.Equal(["native", "web"], read.Manifest!.Targets);
         Assert.Equal(["vm"], Froglet.ProjectSystem.FletProjectManifest.Parse("project a {\n}\n").Manifest!.Targets);
 
-        foreach (string wrong in new[] { "targets jvm", "targets vm, vm", "targets vm\n    targets il" })
+        foreach (string wrong in new[] { "targets java", "targets vm, vm", "targets vm\n    targets il" })
         {
             Froglet.ProjectSystem.FletProjectManifestResult refused = Froglet.ProjectSystem.FletProjectManifest.Parse($"project a {{\n    {wrong}\n}}\n");
             Assert.False(refused.IsSuccess, wrong);
@@ -267,7 +267,7 @@ public sealed class FrogProjectSettingsTests
 
     [Theory]
     [InlineData("version", "1.2")]
-    [InlineData("targets", "jvm")]
+    [InlineData("targets", "java")]
     [InlineData("edition", "loose")]
     [InlineData("repository", "ftp://example.org")]
     [InlineData("license", "MIT; rm -rf")]
