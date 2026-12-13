@@ -21,7 +21,7 @@ import Runtime.FletVirtualMachine.{FletVirtualMachine, FletCallRedirect};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.FletFunction.{FletFunction, FletParameterInfo};
 import Bytecode.OpCode.{opCodeName};
-import Host.TierEmitter.{TierFlow, scalarCandidate, kindOfTypeName, recordKindOf, recordFieldKinds, flatKinds, listKindOf, elementKindOf, objectKindOf, objectFieldKinds, fieldReferenceClass, fieldReferenceSlot, isEnumKind, enumKindOf, enumIdKind, enumSlotKinds, enumPayloadCount, enumVariantCount, mapKindOf, isMapKind, isMapReference, mapValueKind, mapKeyKind, stringKind, stringMethodCode, dequeKindOf, isDequeKind, dequeMethodCode, setKindOf, setMethodCode, nullableKindOf, isNullableKind, nullableBase};
+import Host.TierEmitter.{TierFlow, scalarCandidate, kindOfTypeName, recordKindOf, recordFieldKinds, flatKinds, listKindOf, elementKindOf, objectKindOf, objectFieldKinds, fieldReferenceClass, fieldReferenceSlot, isEnumKind, enumKindOf, enumIdKind, enumSlotKinds, enumPayloadCount, enumVariantCount, mapKindOf, isMapKind, isMapReference, mapValueKind, mapKeyKind, stringKind, stringMethodCode, dequeKindOf, isDequeKind, dequeMethodCode, setKindOf, setMethodCode, nullableKindOf, isNullableKind, nullableBase, localRefKind, isLocalRefKind, paramRefKind, isParamRefKind, refBase, refIndex, hasRefParameters};
 import Bytecode.FletClass.{FletClass, FletField, FletMethod};
 
 extern "fletvm_jit" fun fletvm_jit_version(): Int
@@ -303,7 +303,7 @@ export fun jitCandidate(module: BytecodeModule, id: Int): Bool {
     for (k in 0..function.parameters.length) {
         FletParameterInfo parameter = function.parameters[k];
         Int kind = kindOfDeclared(module, parameter.typeName);
-        if (parameter.isReference || kind < 1 || kind == 4) {
+        if ((parameter.isReference && (kind < 1 || kind > 3)) || kind < 1 || kind == 4) {
             return false;
         }
     }
@@ -443,6 +443,7 @@ class FlatWriter {
     var paramBases: List<Int> = [];
     var flags: Int = 0;
     var ok: Bool = true;
+    var functionId: Int = 0;
 
     init(module: BytecodeModule) {
         this.module = module;
@@ -471,7 +472,7 @@ class FlatWriter {
         List<Int> flat = [];
         Int depth = state[0];
         for (k in 1..(depth + 1)) {
-            for (kind in flatKinds(this.module, state[k])) {
+            for (kind in stackKinds(this.module, state[k])) {
                 flat.add(kind);
             }
         }
@@ -557,12 +558,16 @@ export fun writeFunctionWith(module: BytecodeModule, flow: TierFlow, program: Li
         return false;
     }
     FlatWriter w = FlatWriter(module);
+    w.functionId = flow.id;
     Int returnKind = kindOfDeclared(module, function.returnTypeName);
     // Parameters first: the JIT's locals 0.. are the flattened parameters.
     List<Int> flatParams = [];
     w.paramCount = function.parameters.length;
     for (k in 0..function.parameters.length) {
         Int kind = kindOfDeclared(module, function.parameters[k].typeName);
+        if (function.parameters[k].isReference) {
+            kind = paramRefKind(k, kind);
+        }
         w.paramKinds.add(kind);
         w.paramBases.add(flatParams.length);
         for (field in flatKinds(module, kind)) {
@@ -888,7 +893,15 @@ export fun writeFunctionWith(module: BytecodeModule, flow: TierFlow, program: Li
         program.add(kind);
     }
     Int result = kindOfDeclared(module, function.returnTypeName);
-    if (result >= 1000 && !isEnumKind(result) && !isNullableKind(result)) {
+    if (hasRefParameters(module, flow.id)) {
+        // The result's values, then the last value of each ref parameter (writeShapedRecords' Return and CallFlet).
+        List<Int> fields = returnedKinds(module, flow.id);
+        program.add(5);
+        program.add(fields.length);
+        for (kind in fields) {
+            program.add(kind);
+        }
+    } else if (result >= 1000 && !isEnumKind(result) && !isNullableKind(result)) {
         program.add(6);
     } else if (result >= 100) {
         List<Int> fields = flatKinds(module, result);
@@ -916,6 +929,10 @@ fun writeShapedRecords(module: BytecodeModule, w: FlatWriter, state: List<Int>, 
     Int top = 0;
     if (depth > 0) {
         top = state[depth];
+    }
+    Int refs = writeRefRecords(module, w, state, op, a, b, returnKind);
+    if (refs != 0) {
+        return refs;
     }
     if ((op == 13 || op == 80) && (isNullableKind(top) || nullableKindOf(constantName(module, a)) != 0)) {
         // A check to or from `Int?` and the like (TierFlow's cases).
@@ -1041,6 +1058,134 @@ fun writeShapedRecords(module: BytecodeModule, w: FlatWriter, state: List<Int>, 
         return 0;
     }
     return 1;
+}
+
+/// The kinds a value of `kind` takes on the JIT's stack: flatKinds', but none for a ref parameter (its local holds
+/// the value).
+fun stackKinds(module: BytecodeModule, kind: Int): List<Int> {
+    if (isParamRefKind(kind)) {
+        List<Int> none = [];
+        return none;
+    }
+    return flatKinds(module, kind);
+}
+
+/// What function `id` returns to compiled code: its result's values (none for Void when it has ref parameters), then
+/// each ref parameter's last value.
+fun returnedKinds(module: BytecodeModule, id: Int): List<Int> {
+    FletFunction function = module.functions[id];
+    List<Int> fields = [];
+    Int result = kindOfDeclared(module, function.returnTypeName);
+    if (result != 4) {
+        if (result >= 1000 && !isEnumKind(result) && !isNullableKind(result)) {
+            fields.add(6);
+        } else {
+            for (kind in flatKinds(module, result)) {
+                fields.add(kind);
+            }
+        }
+    }
+    for (parameter in function.parameters) {
+        if (parameter.isReference) {
+            fields.add(kindOfTypeName(parameter.typeName));
+        }
+    }
+    return fields;
+}
+
+/// The records of an instruction on references (TierFlow.refStep's cases), of a Return of a function with ref
+/// parameters and of a call of one: 1 when written, 0 when the instruction is not one of those, -1 when the JIT cannot
+/// take it.
+fun writeRefRecords(module: BytecodeModule, w: FlatWriter, state: List<Int>, op: Int, a: Int, b: Int, returnKind: Int): Int {
+    Int depth = state[0];
+    Int top = 0;
+    if (depth > 0) {
+        top = state[depth];
+    }
+    if (op == 3 && isParamRefKind(state[depth + 1 + a])) {
+        // The reference itself: nothing on the stack.
+        w.add(205, 0, 0, 0);
+        return 1;
+    }
+    if ((op == 16 || op == 57) && isParamRefKind(top)) {
+        w.add(205, 0, 0, 0);
+        return 1;
+    }
+    if (op == 5) {
+        // A copy of the local's value goes in; the call stores the callee's last value back.
+        Int kind = state[depth + 1 + a];
+        w.add(3, w.localOf(a, kind), 0, kind);
+        return 1;
+    }
+    if (op == 10 && isParamRefKind(top)) {
+        w.add(3, w.localOf(refIndex(top), top), 0, refBase(top));
+        return 1;
+    }
+    if ((op == 11 || op == 12) && isParamRefKind(state[depth - 1])) {
+        Int reference = state[depth - 1];
+        Int base = refBase(reference);
+        if (base == 3 && top == 2) {
+            w.add(204, 0, 0, 0);
+            w.stack[w.stack.length - 1] = 3;
+        }
+        if (op == 11) {
+            w.add(16, 0, 0, 0);
+            w.pushKind(base);
+        }
+        w.add(4, w.localOf(refIndex(reference), reference), 0, 0);
+        w.popKinds(1);
+        return 1;
+    }
+    if (op == 56 && hasRefParameters(module, w.functionId)) {
+        FletFunction function = module.functions[w.functionId];
+        if (isNullableKind(returnKind) && top != returnKind) {
+            if (!convertNullable(w, top, returnKind)) {
+                return -1;
+            }
+        }
+        if (returnKind == 4) {
+            w.add(57, 0, 0, 0);
+            w.popKinds(1);
+        }
+        for (k in 0..function.parameters.length) {
+            if (function.parameters[k].isReference) {
+                Int kind = w.paramKinds[k];
+                w.add(3, w.localOf(k, kind), 0, refBase(kind));
+                w.pushKind(refBase(kind));
+            }
+        }
+        w.add(56, a, b, 0);
+        return 1;
+    }
+    if (op == 33 && a >= 0 && a < module.functions.length && hasRefParameters(module, a)) {
+        FletFunction callee = module.functions[a];
+        Int width = 0;
+        for (k in 0..b) {
+            width += flatKinds(module, state[depth - b + 1 + k]).length;
+        }
+        w.add(33, a, width, 0);
+        w.popKinds(width);
+        List<Int> returned = returnedKinds(module, a);
+        for (kind in returned) {
+            w.pushKind(kind);
+        }
+        // Store each ref parameter's last value back into the caller's local, the last first.
+        var k = b - 1;
+        while (k >= 0) {
+            if (callee.parameters[k].isReference) {
+                Int reference = state[depth - b + 1 + k];
+                w.add(4, w.localOf(refIndex(reference), refBase(reference)), 0, 0);
+                w.popKinds(1);
+            }
+            k -= 1;
+        }
+        if (kindOfDeclared(module, callee.returnTypeName) == 4) {
+            w.add(0, 4, 0, 0);
+            w.pushKind(4);
+        }
+        return 1;
+    }
+    return 0;
 }
 
 /// The String constant `index` names, or null.
