@@ -1070,7 +1070,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             return target;
         string? suggestion = FletPlatforms.Suggest(target);
         throw new CliUsageException(
-            $"--target '{target}' is not a target: native, web, windows, macos, linux, android or ios" +
+            $"--target '{target}' is not a target: native, web, jvm, windows, macos, linux, android or ios" +
             (suggestion is not null && FletPlatforms.IsPlatform(suggestion) ? $" (did you mean '{suggestion}'?)." : "."));
     }
 }
