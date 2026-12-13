@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "id": "acme.legacy",
+  "version": "1.0.0",
+  "syntaxLevel": "required",
+  "documentation": "legacy Type name = value: a syntax the example project refuses with syntax.deny.",
+  "features": [
+    {
+      "name": "acme.legacy",
+      "syntaxes": [
+        {
+          "id": "legacy",
+          "category": "topLevelDeclaration",
+          "pattern": [
+            { "kind": "keyword", "text": "legacy" },
+            { "kind": "typeReference", "capture": "type" },
+            { "kind": "identifier", "capture": "name" },
+            { "kind": "punctuation", "text": "=" },
+            { "kind": "expression", "capture": "value" }
+          ],
+          "lowering": {
+            "declarations": [
+              { "kind": "global", "type": { "capture": "type" }, "name": { "capture": "name" }, "initializer": { "capture": "value" } }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

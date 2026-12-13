@@ -95,6 +95,8 @@ B block, S statement.
 | `include std` | `include std, core` | S | repeatable |
 | `feature core.ecs runtime native` | `features { core.ecs = [runtime, native] }` | B | `[]` = declarative only |
 | `package ext/units` | `extensions = ["ext/units"]` | P | JSON language-extension packages |
+| `syntax pool acme.units` | `syntax = [pool, acme.units]` | P | library syntaxes on in every file (FROGLET_SPEC.md §15.1, "Library syntax"): package, feature, library or keyword names, bare; `FLET1756`, `FLET1757` |
+| `syntax.deny legacy` | `syntax.deny = [legacy]` | P | syntaxes refused in every file, even a required one; always wins; `FLET1758`, `FLET1759` |
 | `api modules dreamnet dreamnet.api` | `api { modules = ["dreamnet", "dreamnet.api"] }` | B | a package's public modules: another package imports only these (`FLET1312`); a name is relative to the package or starts with it; without the block every module is public; `FLET1531`; FROGLET_SPEC.md §15.1.2 |
 | `startup main.flet root` | `startup = "main.flet"` | P | |
 | `startup s.flet function main` | `startup { file = "s.flet", function = main }` | B | `event = app.ready` for an event |
