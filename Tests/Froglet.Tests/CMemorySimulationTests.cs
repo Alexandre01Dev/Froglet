@@ -246,6 +246,19 @@ public sealed class CMemorySimulationTests
 
     // ---- fuel: the IL tier's Safe budget, natively -----------------------------------------------------------------
 
+    private const string VersionedFuelKernel = """
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
+            Int round = 0;
+            while (round < iterations) {
+                Int index = 0;
+                while (index < 16) { values[index] = values[index] * 3 % 1000; index += 1; }
+                round += 1;
+            }
+            return values[0] + values[15];
+        }
+        """;
+
     public static TheoryData<string, long, long> FuelPrograms() => new()
     {
         // A loop: its back edge is charged the loop's length each time round.
@@ -279,6 +292,28 @@ public sealed class CMemorySimulationTests
             }
             fun kernel(iterations: Int): Int { return depth(iterations); }
             """, 500, 300 },
+        // A counted loop over a list, which the C backend versions: with the fuel for all of it, the fast copy adds
+        // its back edges up and settles once; without, the checked copy runs out where the IL tier does.
+        { VersionedFuelKernel, 300, 400000 },
+        { VersionedFuelKernel, 300, 30000 },
+        // The same, left early by a break: the fast copy settles what it spent on that way out too.
+        { """
+            fun kernel(iterations: Int): Int {
+                List<Int> values = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
+                Int total = 0;
+                Int round = 0;
+                while (round < iterations) {
+                    Int index = 0;
+                    while (index < 16) {
+                        if (values[index] > round % 16) { break; }
+                        total += values[index + 0];
+                        index += 1;
+                    }
+                    round += 1;
+                }
+                return total;
+            }
+            """, 1000, 200000 },
         // A loop that never ends: the budget is what ends it.
         { """
             fun kernel(iterations: Int): Int {
