@@ -1,0 +1,4 @@
+project playground {
+    include std
+    languages { realm = "language.fgram" }
+}

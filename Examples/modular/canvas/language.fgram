@@ -1,0 +1,35 @@
+language realm {
+    forms = module
+    start = Entry
+}
+tokens {
+    skip ws = /[ \t\r\n]+/
+    token FIXED1 = "player" as keyword
+    token FIXED2 = "{" as operator
+    token FIXED3 = "speed" as keyword
+    token FIXED4 = "=" as operator
+    token FIXED5 = "fire" as keyword
+    token FIXED6 = "water" as keyword
+    token FIXED7 = "earth" as keyword
+    token FIXED8 = "team" as keyword
+    token FIXED9 = "}" as operator
+    token FIXED10 = "spawn" as keyword
+    token TEXT = /"[^"\\\r\n]*"/ as string
+    token NUMBER = /[0-9]+/ as number
+    token WORD = /[\p{L}_][\p{L}\p{M}_0-9]*/ as variable
+}
+rules {
+    Entry = Shape1 / Shape2
+    Shape1 = FIXED1 name:TEXT FIXED2 FIXED3 FIXED4 speed:NUMBER (FIXED5 / FIXED6 / FIXED7) FIXED8 FIXED4 team:WORD FIXED9 EOF
+    Shape2 = FIXED10 count:NUMBER EOF
+}
+lower {
+    Shape1 = """
+        export fun name(): String { return {name}; }
+        export fun speed(): Int { return {speed}; }
+        export fun team(): String { return "{team}"; }
+    """
+    Shape2 = """
+        export fun count(): Int { return {count}; }
+    """
+}
