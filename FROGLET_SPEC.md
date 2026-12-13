@@ -2129,7 +2129,8 @@ native C backend runs a whole program that spawns workers: it builds the runtime
 is an OS thread with a runtime of its own (cell pool, collector, counters, globals, Futures and timers, all
 thread-local, counts never atomic), and every value that crosses is written by the sender into plain bytes and read
 back by the receiver into its own heap — copy and move alike; `worker.tier()` says `"native"`. Its failure codes are
-the VM's, FLET2041 and the FLET2042 deadlock included. A single function, a module's native tier or a library that uses
+the VM's, FLET2041 and the FLET2042 deadlock included; worker functions (FLET2046), `closeWhenIdle` channels and
+`FROGLET_THREADS` behave as on the VM. A single function, a module's native tier or a library that uses
 workers is refused with `FLETC1530`: a worker's runtime is started by the program's entry point.
 
 **Not yet.** Spawning from typed IL; a `server (shards: Auto)` shape for thread-per-core servers (the
