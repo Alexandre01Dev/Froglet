@@ -2156,6 +2156,24 @@ static void lower_function(Unit *unit, Function *fn) {
                 }
                 break;
             }
+            case 225: { /* MakeEnum of one payload value at position b: a = the variant, extra = Floats mask * 64 + values */
+                int total = (int)(extra % 64);
+                int64_t mask = extra / 64;
+                if (bb < 1 || bb >= total || total > 16 || lw.depth < 1) {
+                    fn->failed = 1;
+                    break;
+                }
+                Opnd payload = pop(&lw);
+                push(&lw, int_opnd(a));
+                for (int j = 1; j < total; j++) {
+                    int is_float = (int)((mask >> j) & 1);
+                    if (j == bb)
+                        push(&lw, is_float ? to_float(fn, payload) : payload);
+                    else
+                        push(&lw, is_float ? float_opnd(0.0) : int_opnd(0));
+                }
+                break;
+            }
             case 224: { /* Equality of two enum values: a = values each, b = Floats mask, extra 1 for != */
                 if (a < 1 || a > 16 || 2 * a > lw.depth) {
                     fn->failed = 1;
@@ -2222,6 +2240,10 @@ static void lower_function(Unit *unit, Function *fn) {
                     Ir *check = emit(fn, IR_CHECKNZ);
                     check->a = vreg_opnd(t);
                 }
+                /* The values not taken (a String of the other variant of a Result) are let go. */
+                for (int j = 1; j < a; j++)
+                    if (j != bb + 1)
+                        drop(&lw, values[j]);
                 push(&lw, values[bb + 1]);
                 break;
             }

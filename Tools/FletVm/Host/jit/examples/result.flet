@@ -1,0 +1,56 @@
+// Result<A, B> of Bools, Ints, Floats and Strings in the JIT: Ok and Err built, `?` propagating an Err, `match` on
+// both variants, and a Result whose two payloads have one kind (Result<Int, Int>). Every function stays native.
+
+fun parse(value: Int): Result<Int, String> {
+    if (value % 10 == 0) {
+        return Err("multiple of ten");
+    }
+    return Ok(value * 2);
+}
+
+fun combine(a: Int, b: Int): Result<Int, String> {
+    var left = parse(a)?;
+    var right = parse(b)?;
+    return Ok(left + right);
+}
+
+fun halve(value: Int): Result<Float, Int> {
+    if (value % 2 == 1) {
+        return Err(value);
+    }
+    return Ok(value / 2.0);
+}
+
+fun clamp(value: Int): Result<Int, Int> {
+    if (value > 50) {
+        return Err(50);
+    }
+    return Ok(value);
+}
+
+fun kernel(iterations: Int): Int {
+    Int checksum = 0;
+    Float halves = 0.0;
+    Int index = 0;
+    while (index < iterations) {
+        match (combine(index % 97, index % 89)) {
+            Ok(value) => { checksum += value; },
+            Err(message) => { checksum += message.length; }
+        }
+        match (halve(index % 13)) {
+            Ok(half) => { halves += half; },
+            Err(odd) => { checksum += odd; }
+        }
+        match (clamp(index % 71)) {
+            Ok(small) => { checksum += small; },
+            Err(limit) => { checksum -= limit; }
+        }
+        index += 1;
+    }
+    if (halves > 100.0) {
+        checksum += 1;
+    }
+    return checksum;
+}
+
+print(kernel(60000));
