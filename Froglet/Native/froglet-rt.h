@@ -2811,16 +2811,25 @@ static inline bool froglet_cstr_equals(const char *left, const char *right) {
  *
  * Static per unit, like everything else in this header, because a unit is one thread's code.
  */
-FROGLET_MAYBE_UNUSED FROGLET_UNIT_STATE froglet_error_value *froglet_caught_errors;
-FROGLET_MAYBE_UNUSED FROGLET_UNIT_STATE int64_t froglet_caught_count;
-FROGLET_MAYBE_UNUSED FROGLET_UNIT_STATE int64_t froglet_caught_capacity;
+FROGLET_MAYBE_UNUSED FROGLET_UNIT_STATE FROGLET_RT_TLS froglet_error_value *froglet_caught_errors;
+FROGLET_MAYBE_UNUSED FROGLET_UNIT_STATE FROGLET_RT_TLS int64_t froglet_caught_count;
+FROGLET_MAYBE_UNUSED FROGLET_UNIT_STATE FROGLET_RT_TLS int64_t froglet_caught_capacity;
 
 /*
  * The runtime failures whose message the native runtime writes exactly as the interpreter does. Every other
  * runtime message carries something the interpreter adds — a type it found, an index, a name — so reading it
  * is refused at run time (froglet_error_message) rather than answered with different text.
  */
+#ifdef FROGLET_RT_WORKERS
+/* Defined in froglet-rt.c's std.workers section: whether this thread's worker failure with this text is exact. */
+FROGLET_RT_API bool froglet_workers_message_exact(const char *message);
+#endif
+
 static inline bool froglet_message_is_exact(const char *code, const char *message) {
+#ifdef FROGLET_RT_WORKERS
+    if (froglet_workers_message_exact(message))
+        return true;
+#endif
     return (strcmp(code, FROGLET_DIVIDE_BY_ZERO) == 0 && strcmp(message, "Division by zero.") == 0) ||
         (strcmp(code, FROGLET_OVERFLOW) == 0 && strcmp(message, "Integer arithmetic overflow.") == 0) ||
         (strcmp(code, FROGLET_ENUM_PAYLOAD) == 0 &&
@@ -2851,8 +2860,8 @@ static inline bool froglet_message_is_exact(const char *code, const char *messag
  * clean status, nothing else can write until it is caught, and the pointers are compared, so a runtime failure
  * is never mistaken for it.
  */
-FROGLET_MAYBE_UNUSED FROGLET_UNIT_STATE froglet_error_value froglet_thrown_error;
-FROGLET_MAYBE_UNUSED FROGLET_UNIT_STATE bool froglet_thrown_pending;
+FROGLET_MAYBE_UNUSED FROGLET_UNIT_STATE FROGLET_RT_TLS froglet_error_value froglet_thrown_error;
+FROGLET_MAYBE_UNUSED FROGLET_UNIT_STATE FROGLET_RT_TLS bool froglet_thrown_pending;
 
 static inline void froglet_throw(FrogletStatus *status, froglet_error_value error) {
     froglet_fail(status, error.code, error.message);
@@ -3118,10 +3127,10 @@ static inline FrogletValue froglet_error_message(froglet_error_value error, Frog
 
 /* ==== native-objects, part 2: error-class instances as Errors ========================================== */
 
-FROGLET_MAYBE_UNUSED FROGLET_UNIT_STATE FrogletErrorObject *froglet_error_objects;
+FROGLET_MAYBE_UNUSED FROGLET_UNIT_STATE FROGLET_RT_TLS FrogletErrorObject *froglet_error_objects;
 /* Entries whose instances were released when an entry point returned: their strings may still be what the
  * status the host reads names, so they are freed when the next entry point returns. */
-FROGLET_MAYBE_UNUSED FROGLET_UNIT_STATE FrogletErrorObject *froglet_error_objects_retired;
+FROGLET_MAYBE_UNUSED FROGLET_UNIT_STATE FROGLET_RT_TLS FrogletErrorObject *froglet_error_objects_retired;
 
 /* A String as a C string in UTF-8, as .NET encodes one (see froglet_print_units); NULL when out of memory. */
 static inline char *froglet_text_to_cstr(const FrogletString *text) {
@@ -4082,8 +4091,22 @@ FROGLET_MAYBE_UNUSED static void froglet_dynamic_store_index(FrogletValue receiv
  * last, a Deque's front and back, with the standard library's own failures. `missing` is the virtual machine's
  * text for a null receiver, which the emitter spells with the member's name.
  */
+#ifdef FROGLET_RT_WORKERS
+/* Defined in froglet-rt.c's std.workers section: a member of a Worker, WorkerChannel or WorkerStep reached as Any.
+   False when the value is none of them or has no such member. */
+FROGLET_RT_API bool froglet_workers_dynamic_member(FrogletValue receiver, const char *name, bool method,
+    const FrogletValue *arguments, int32_t count, FrogletValue *result, FrogletStatus *status);
+#endif
+
 FROGLET_MAYBE_UNUSED static FrogletValue froglet_dynamic_property(FrogletValue value, const char *name,
         const char *missing, FrogletStatus *status) {
+#ifdef FROGLET_RT_WORKERS
+    if (value.kind == FROGLET_OBJECT) {
+        FrogletValue member;
+        if (froglet_workers_dynamic_member(value, name, false, NULL, 0, &member, status))
+            return member;
+    }
+#endif
     if (froglet_is_error_value(value)) {
         froglet_error_value error = froglet_error_unbox(value, status);
         if (froglet_failed(status))
@@ -4207,6 +4230,13 @@ FROGLET_MAYBE_UNUSED static FrogletValue froglet_dynamic_method(FrogletValue rec
             return item;
         }
     }
+#ifdef FROGLET_RT_WORKERS
+    if (receiver.kind == FROGLET_OBJECT) {
+        FrogletValue member;
+        if (froglet_workers_dynamic_member(receiver, name, true, arguments, count, &member, status))
+            return member;
+    }
+#endif
     froglet_fail(status, "FLET3004", "The value has no method of that name.");
     return froglet_null();
 }
@@ -4394,5 +4424,7 @@ FROGLET_RT_API bool froglet_futures_take_failure(FrogletStatus *status);
 FROGLET_RT_API void froglet_futures_settle(FrogletStatus *status);
 /* Drops whatever is still queued or waiting (a run that failed, a library being destroyed). */
 FROGLET_RT_API void froglet_futures_release(void);
+
+#include "froglet-rt-workers.h"
 
 #endif /* FROGLET_RT_H */

@@ -172,11 +172,6 @@ internal sealed partial class CFunctionEmitter
             reason = UnsupportedCollection($"a {kind} whose element type is not known statically, or not held by type");
             return false;
         }
-        if (PersistentRefusal(layout) is { } refusal)
-        {
-            reason = refusal;
-            return false;
-        }
         UseCollection(layout);
         if (instruction.Operand2 != 0)
             return TryEmitPersistentFromSource(index, state, depth, layout, out reason);
@@ -184,8 +179,9 @@ internal sealed partial class CFunctionEmitter
         string scratch = Scratch(depth);
         _body.Append("    froglet_move(&").Append(scratch).Append(", ").Append(CollectionConstructor(layout)).AppendLine(");");
         EmitStatusCheck();
-        // A collection whose type can reach itself carries the mark the cycle collector traces by.
-        if (objects?.IsCyclicType(layout.TypeName) == true)
+        // A collection whose type can reach itself carries the mark the cycle collector traces by; a persistent one
+        // never does (CFunctionEmitter.PersistentCollections.cs).
+        if (!layout.IsPersistent && objects?.IsCyclicType(layout.TypeName) == true)
             _body.Append("    ").Append(scratch).AppendLine(".auxiliary = FROGLET_AUX_CYCLIC;");
         ForgetSlot(depth);
         if (!fusedCheck)
