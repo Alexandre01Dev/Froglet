@@ -21,7 +21,8 @@ import Runtime.FletVirtualMachine.{FletVirtualMachine, FletCallRedirect};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.FletFunction.{FletFunction, FletParameterInfo};
 import Bytecode.OpCode.{opCodeName};
-import Host.TierEmitter.{TierFlow, scalarCandidate, kindOfTypeName, recordKindOf, recordFieldKinds, flatKinds, listKindOf, elementKindOf};
+import Host.TierEmitter.{TierFlow, scalarCandidate, kindOfTypeName, recordKindOf, recordFieldKinds, flatKinds, listKindOf, elementKindOf, objectKindOf, objectFieldKinds, fieldReferenceClass, fieldReferenceSlot};
+import Bytecode.FletClass.{FletClass, FletField, FletMethod};
 
 extern "fletvm_jit" fun fletvm_jit_version(): Int
 extern "fletvm_jit" fun fletvm_jit_compile(ref program: List<Int>, length: Int, ref floats: List<Float>, floatCount: Int): Pointer?
@@ -216,7 +217,7 @@ export fun prepareJitTier(vm: FletVirtualMachine): FletJitTier? {
         if (writeFunction(module, flow, program, floatConstants)) {
             count += 1;
             for (ip in flow.visited) {
-                if (module.ops[ip] == 41 || module.ops[ip] == 45) {
+                if (module.ops[ip] == 41 || module.ops[ip] == 45 || module.ops[ip] == 36) {
                     makesLists = true;
                 }
             }
@@ -283,10 +284,19 @@ export fun jitCandidate(module: BytecodeModule, id: Int): Bool {
     if (function.captures.length != 0 || function.entryPoint < 0) {
         return false;
     }
+    // Not a lambda; a method only of a class the JIT keeps (its `this` an object kind).
+    var method = false;
     for (code in toUtf8(function.name)) {
-        if (code == 36 || code == 46) {
+        if (code == 36) {
             return false;
         }
+        if (code == 46) {
+            method = true;
+        }
+    }
+    if (method && (function.parameters.length == 0 || function.parameters[0].name != "this" ||
+        objectKindOf(module, function.parameters[0].typeName) == 0)) {
+        return false;
     }
     for (k in 0..function.parameters.length) {
         FletParameterInfo parameter = function.parameters[k];
@@ -315,6 +325,9 @@ fun kindOfDeclared(module: BytecodeModule, name: String?): Int {
     }
     if (kind == 0) {
         kind = listKindOf(module, name);
+    }
+    if (kind == 0) {
+        kind = objectKindOf(module, name);
     }
     return kind;
 }
@@ -633,12 +646,12 @@ export fun writeFunction(module: BytecodeModule, flow: TierFlow, program: List<I
             }
             Int element = elementKindOf(state[depth - below + 1]);
             w.add(op, strideOf(module, element), floatMaskOf(module, element), 0);
-        } else if (op == 10) {
+        } else if (op == 10 && top < 10000) {
             Int element = top - 2000;
             w.add(43, strideOf(module, element), floatMaskOf(module, element), 0);
         } else if (op == 9) {
             w.add(205, 0, 0, 0);
-        } else if (op == 11 || op == 12) {
+        } else if ((op == 11 || op == 12) && state[depth - 1] < 10000) {
             Int element = state[depth - 1] - 2000;
             w.add(op, strideOf(module, element), floatMaskOf(module, element), 0);
         } else if (op == 44) {
@@ -659,6 +672,84 @@ export fun writeFunction(module: BytecodeModule, flow: TierFlow, program: List<I
             } else {
                 w.add(205, 0, 0, 0);
             }
+        } else if (op == 7) {
+            // CreateObjectFieldReference: the object is the reference (its field is in the kind).
+            w.add(205, 0, 0, 0);
+        } else if (op == 10 && top >= 10000) {
+            w.add(210, fieldReferenceSlot(top), objectFieldKinds(module, 3000 + fieldReferenceClass(top))[fieldReferenceSlot(top)], 0);
+        } else if ((op == 11 || op == 12) && state[depth - 1] >= 10000) {
+            Int reference = state[depth - 1];
+            Int field = objectFieldKinds(module, 3000 + fieldReferenceClass(reference))[fieldReferenceSlot(reference)];
+            if (field == 3 && top == 2) {
+                w.add(204, 0, 0, 0);
+                w.stack[w.stack.length - 1] = 3;
+            }
+            w.add(211, fieldReferenceSlot(reference), field, 0);
+            if (op == 12) {
+                w.popKinds(2);
+                w.pushKind(field);
+                w.add(57, 0, 0, 0);
+            }
+        } else if (op == 36) {
+            // CreateObject: its fields' defaults, then a list of one element of them.
+            Int kind = 3000 + a;
+            List<Int> kinds = objectFieldKinds(module, kind);
+            FletClass definition = module.classes[a];
+            var mask = 0;
+            var bit = 1;
+            for (k in 0..kinds.length) {
+                Any? value = definition.fields[k].defaultValue;
+                if (value is Bool flag) {
+                    var one = 0;
+                    if (flag) {
+                        one = 1;
+                    }
+                    w.add(0, 1, 0, one);
+                } else if (value is Int number) {
+                    w.add(0, 2, 0, intOf(number));
+                } else if (value is Float real) {
+                    w.add(0, 3, 0, floatConstants.length);
+                    addFloat(floatConstants, real);
+                    mask += bit;
+                } else {
+                    return false;
+                }
+                w.pushKind(kinds[k]);
+                bit = bit * 2;
+            }
+            w.add(41, 1, kinds.length, mask);
+        } else if (op == 38) {
+            w.add(210, a, objectFieldKinds(module, 3000 + b)[a], 0);
+        } else if (op == 39 || op == 40) {
+            Int field = objectFieldKinds(module, 3000 + b)[a];
+            if (field == 3 && top == 2) {
+                w.add(204, 0, 0, 0);
+                w.stack[w.stack.length - 1] = 3;
+            }
+            w.add(211, a, field, 0);
+        } else if (op == 34) {
+            // CallObjectMethod: a call of the method the receiver's class has (TierFlow checked it).
+            Int classId = state[depth - b] - 3000;
+            Any? name = module.constants[a];
+            var callee = -1;
+            if (name is String text) {
+                List<FletMethod> methods = module.classes[classId].methods;
+                for (k in 0..methods.length) {
+                    FletMethod method = methods[k];
+                    if (method.name == text) {
+                        callee = method.functionId;
+                        break;
+                    }
+                }
+            }
+            if (callee < 0) {
+                return false;
+            }
+            Int width = 0;
+            for (k in 0..(b + 1)) {
+                width += flatKinds(module, state[depth - b + k]).length;
+            }
+            w.add(33, callee, width, 0);
         } else if (op == 33) {
             Int width = 0;
             for (k in 0..b) {

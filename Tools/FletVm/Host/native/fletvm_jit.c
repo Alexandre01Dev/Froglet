@@ -274,10 +274,12 @@ typedef struct JitList {
     int64_t stride;   /* values an element */
     int64_t seq;
     struct JitList *prev, *next;
+    int64_t small; /* 1 when data is the SMALL_WORDS values right after the list, in the same block */
 } JitList;
 
 /* The offsets the stencils read (stencils.py's JitList has the same layout). */
 #define LIST_LENGTH 0
+#define LIST_DATA 8
 #define LIST_VERSION 24
 
 #define JIT_SYSV __attribute__((sysv_abi))
@@ -287,6 +289,13 @@ static JIT_THREAD int64_t jit_list_seq;
 /* Lists made since the last fletvm_jit_call began: the machine's object identities move by as many. */
 static JIT_THREAD int64_t jit_lists_made;
 
+/* Small lists (an object, a short list) take one block with their values, and freed ones wait in a cache of the
+ * thread's for the next: making and dropping an object in a loop costs no malloc. */
+#define SMALL_WORDS 32
+#define SMALL_CACHE 256
+static JIT_THREAD JitList *jit_small_cache[SMALL_CACHE];
+static JIT_THREAD int jit_small_cached;
+
 /* The helpers stencils call (sysv_abi, five Ints; 0 is a failure where a result is expected). */
 static JIT_SYSV int64_t jit_list_new(int64_t stride, int64_t capacity, int64_t u2, int64_t u3, int64_t u4) {
     (void)u2, (void)u3, (void)u4;
@@ -294,13 +303,25 @@ static JIT_SYSV int64_t jit_list_new(int64_t stride, int64_t capacity, int64_t u
         return 0;
     if (capacity < 4)
         capacity = 4;
-    JitList *list = (JitList *)malloc(sizeof(JitList));
-    if (list == NULL)
-        return 0;
-    list->data = (int64_t *)malloc((size_t)(capacity * stride) * sizeof(int64_t));
-    if (list->data == NULL) {
-        free(list);
-        return 0;
+    JitList *list;
+    if (capacity * stride <= SMALL_WORDS) {
+        list = jit_small_cached > 0 ? jit_small_cache[--jit_small_cached]
+                                    : (JitList *)malloc(sizeof(JitList) + SMALL_WORDS * sizeof(int64_t));
+        if (list == NULL)
+            return 0;
+        list->data = (int64_t *)(list + 1);
+        list->small = 1;
+        capacity = SMALL_WORDS / stride;
+    } else {
+        list = (JitList *)malloc(sizeof(JitList));
+        if (list == NULL)
+            return 0;
+        list->data = (int64_t *)malloc((size_t)(capacity * stride) * sizeof(int64_t));
+        if (list->data == NULL) {
+            free(list);
+            return 0;
+        }
+        list->small = 0;
     }
     list->length = 0;
     list->refs = 1;
@@ -323,9 +344,18 @@ static JIT_SYSV int64_t jit_list_grow(int64_t handle, int64_t u1, int64_t u2, in
     int64_t capacity = list->capacity * 2;
     if (capacity > ((int64_t)1 << 40) / list->stride)
         return 0;
-    int64_t *data = (int64_t *)realloc(list->data, (size_t)(capacity * list->stride) * sizeof(int64_t));
-    if (data == NULL)
-        return 0;
+    int64_t *data;
+    if (list->small) {
+        data = (int64_t *)malloc((size_t)(capacity * list->stride) * sizeof(int64_t));
+        if (data == NULL)
+            return 0;
+        memcpy(data, list->data, (size_t)(list->length * list->stride) * sizeof(int64_t));
+        list->small = 0;
+    } else {
+        data = (int64_t *)realloc(list->data, (size_t)(capacity * list->stride) * sizeof(int64_t));
+        if (data == NULL)
+            return 0;
+    }
     list->data = data;
     list->capacity = capacity;
     return 1;
@@ -338,8 +368,14 @@ static void jit_list_unlink_free(JitList *list) {
         jit_lists = list->next;
     if (list->next != NULL)
         list->next->prev = list->prev;
-    free(list->data);
-    free(list);
+    if (!list->small) {
+        free(list->data);
+        free(list);
+    } else if (jit_small_cached < SMALL_CACHE) {
+        jit_small_cache[jit_small_cached++] = list;
+    } else {
+        free(list);
+    }
 }
 
 static JIT_SYSV int64_t jit_list_free(int64_t handle, int64_t u1, int64_t u2, int64_t u3, int64_t u4) {
@@ -922,6 +958,21 @@ static int fits32(int64_t v) {
     return v >= INT32_MIN && v <= INT32_MAX;
 }
 
+/* Two Ints compared in order: as doubles, as the machine does (C#'s FletVirtualMachine too), or exactly as int64
+ * when the code replaces the C backend's (fletvm_jit_set_exact_ints, for the hybrid native build). */
+static int jit_exact_ints;
+
+static int compare_ints(int cc, int64_t x, int64_t y) {
+    switch (cc) {
+    case CC_LT: return x < y;
+    case CC_LE: return x <= y;
+    case CC_GT: return x > y;
+    case CC_GE: return x >= y;
+    case CC_EQ: return x == y;
+    default: return x != y;
+    }
+}
+
 static int compare_doubles(int cc, double x, double y) {
     switch (cc) {
     case CC_LT: return x < y;
@@ -1035,7 +1086,7 @@ static int lower_compare(Lowering *lw, int op, int left_kind, int top_kind, int 
             return 0;
         }
     } else {
-        cmp = left_kind == K_INT && top_kind == K_INT ? CMP_II_D : CMP_FF;
+        cmp = left_kind == K_INT && top_kind == K_INT ? (jit_exact_ints ? CMP_II_X : CMP_II_D) : CMP_FF;
     }
     if (cmp == CMP_FF) {
         a = to_float(fn, a);
@@ -1048,6 +1099,8 @@ static int lower_compare(Lowering *lw, int op, int left_kind, int top_kind, int 
             truth = cc == CC_EQ ? a.i == b.i : a.i != b.i;
         else if (cmp == CMP_II_D)
             truth = compare_doubles(cc, (double)a.i, (double)b.i);
+        else if (cmp == CMP_II_X)
+            truth = compare_ints(cc, a.i, b.i);
         else
             truth = compare_doubles(cc, a.f, b.f);
         if (fuse) {
@@ -1580,6 +1633,33 @@ static void lower_function(Unit *unit, Function *fn) {
                 break;
             case 205: /* nothing (a record copy or check) */
                 break;
+            /* Objects of classes the JIT keeps: lists of one element, its fields. */
+            case 210: { /* GetObjectField: a = the field, b = its kind */
+                Opnd object = pop(&lw);
+                int data = new_vreg(fn, C_INT);
+                emit_list(fn, IR_LDM, data, object, null_opnd(), NULL)->imm = LIST_DATA;
+                int t = new_vreg(fn, bb == K_FLOAT ? C_FLOAT : C_INT);
+                emit_list(fn, IR_LDM, t, vreg_opnd(data), null_opnd(), NULL)->imm = 8 * a;
+                drop(&lw, object);
+                push(&lw, vreg_opnd(t));
+                break;
+            }
+            case 211: { /* SetObjectField, InitializeObjectField: [object, value], the value stays */
+                Opnd v = pop(&lw);
+                Opnd object = pop(&lw);
+                if (bb == K_FLOAT)
+                    v = to_float(fn, v);
+                if (v.kind == O_NULL || a < 0 || a > 63) {
+                    fn->failed = 1;
+                    break;
+                }
+                int data = new_vreg(fn, C_INT);
+                emit_list(fn, IR_LDM, data, object, null_opnd(), NULL)->imm = LIST_DATA;
+                emit_list(fn, IR_STM, -1, vreg_opnd(data), null_opnd(), &v)->imm = 8 * a;
+                drop(&lw, object);
+                push(&lw, v);
+                break;
+            }
             default:
                 fn->failed = 1;
                 break;
@@ -1896,6 +1976,8 @@ static void make_mov_int(Ir *ir, int64_t value) {
 static int int_truth(int cmp, int cc, int64_t x, int64_t y) {
     if (cmp == CMP_II)
         return cc == CC_EQ ? x == y : x != y;
+    if (cmp == CMP_II_X)
+        return compare_ints(cc, x, y);
     return compare_doubles(cc, (double)x, (double)y);
 }
 
@@ -4020,6 +4102,9 @@ static int int_params(const JitFunctionInput *in, int *floats) {
 FLETVM_JIT_API void *fletvm_jit_compile(const int64_t *program, int64_t length, const double *floats,
     int64_t float_count) {
     int64_t started = micros_now();
+    const char *exact = getenv("FLETVM_JIT_EXACT_INTS");
+    if (exact != NULL)
+        jit_exact_ints = exact[0] == '1';
     if (program == NULL || length < 3 || program[0] != 1 || program[1] < 0 || program[2] < 0 || program[2] > 10000000)
         return NULL;
     Unit *unit = (Unit *)calloc(1, sizeof(Unit));
@@ -4163,6 +4248,15 @@ FLETVM_JIT_API void *fletvm_jit_compile(const int64_t *program, int64_t length, 
     unit->float_count = 0;
     unit->compile_micros = micros_now() - started;
     return unit;
+}
+
+/* Units compiled after this compare two Ints exactly, as int64, as the C backend does, when `on` is not 0; the
+ * machine's semantics (as doubles) otherwise. For the hybrid native build, whose compiled code stands in for C. Float
+ * equality needs nothing: NaN equals NaN in the machine, the C backend (froglet_eq_f64) and here alike. */
+FLETVM_JIT_API int64_t fletvm_jit_set_exact_ints(int64_t on) {
+    int64_t was = jit_exact_ints;
+    jit_exact_ints = on != 0;
+    return was;
 }
 
 /* One `#fletvm-jit` line on the standard error at once (FLETVM_JIT_VERBOSE). */
