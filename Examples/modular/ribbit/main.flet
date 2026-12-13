@@ -1,0 +1,3 @@
+include "example.inventory" as reward;
+print(reward.value1());
+print(reward.value2());

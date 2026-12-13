@@ -32,6 +32,7 @@ public sealed class ModularTests
     [InlineData("explicit", "80\n1280\n12\n8080\n3\nfr\n25")]
     [InlineData("data", "potion\ntea, green\n25\n0\n80\n1280\n12\n8080\n3\nfr")]
     [InlineData("reflection", "List\nPlayer\nname = String\nscore = Int\nPlayer\nGold\nPlayer\ntrue\n1\nget\ntrue\nInt")]
+    [InlineData("ribbit", "épée\n2")]
     [InlineData("studio", "Hello, world!")]
     [InlineData("counting", "42")]
     [InlineData("polyglot", "42")]
@@ -52,6 +53,7 @@ public sealed class ModularTests
 
     [Theory]
     [InlineData("duplicate-id", "FLW1002")]
+    [InlineData("ribbit-incomplete", "FLW1002")]
     [InlineData("studio-missing-name", "FLW1002")]
     [InlineData("bad-env", "FLW1002")]
     [InlineData("bad-completion", "FLW1000")]

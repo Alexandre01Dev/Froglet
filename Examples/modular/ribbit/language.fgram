@@ -1,0 +1,19 @@
+language inventory {
+    forms = module
+    start = Entry
+}
+tokens {
+    skip ws = /[ \t\r\n]+/
+    token FIXED1 = "donner" as keyword
+    token WORD = /[\p{L}_][\p{L}\p{M}_0-9]*/ as variable
+    token NUMBER = /[0-9]+/ as number
+}
+rules {
+    Entry = FIXED1 value1:WORD value2:NUMBER EOF
+}
+lower {
+    Entry = """
+        export fun value1(): String { return "{value1}"; }
+        export fun value2(): Int { return {value2}; }
+    """
+}
