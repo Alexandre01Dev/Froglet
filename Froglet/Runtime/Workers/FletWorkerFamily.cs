@@ -22,6 +22,7 @@ internal sealed class FletWorkerFamily
     private readonly List<FletWorkerChannel> _idleChannels = [];
     private int _hostDrivenMembers;
     private int _blocked;
+    private int _closing;
     private bool _deadlocked;
 
     /// <summary>Adds a runtime that owns its queue and waits on it.</summary>
@@ -94,19 +95,20 @@ internal sealed class FletWorkerFamily
             _blocked++;
             idle = CheckDeadlock();
         }
-        CloseIdleChannels(idle);
-
         try
         {
+            CloseIdleChannels(idle);
             while (true)
             {
-                if (scheduler.PendingCount > 0)
-                    return true;
+                // The deadlock first: a member that gave up posts its failure to the others (a joiner, its parent),
+                // and running that news would turn one deadlock into a different error depending on timing.
                 lock (_gate)
                 {
                     if (_deadlocked)
                         return false;
                 }
+                if (scheduler.PendingCount > 0)
+                    return true;
                 // Woken by a post or by the deadlock; the timeout only bounds a missed wake.
                 scheduler.WaitForPost(TimeSpan.FromMilliseconds(200));
             }
@@ -124,7 +126,9 @@ internal sealed class FletWorkerFamily
     // member, and there is none. Returns the idle channels to close, outside the lock, instead of a deadlock.
     private List<FletWorkerChannel>? CheckDeadlock()
     {
-        if (_deadlocked || _hostDrivenMembers > 0 || _members.Count == 0 || _blocked < _members.Count)
+        // While idle channels are being closed, the members they will wake still look blocked: no verdict until the
+        // closer has finished and looks again.
+        if (_deadlocked || _closing > 0 || _hostDrivenMembers > 0 || _members.Count == 0 || _blocked < _members.Count)
             return null;
         foreach (FletQueueScheduler member in _members)
         {
@@ -137,6 +141,7 @@ internal sealed class FletWorkerFamily
         {
             List<FletWorkerChannel> idle = [.. _idleChannels];
             _idleChannels.Clear();
+            _closing++;
             return idle;
         }
 
@@ -152,11 +157,18 @@ internal sealed class FletWorkerFamily
     {
         while (idle is not null)
         {
-            foreach (FletWorkerChannel channel in idle)
-                channel.Close();
-            lock (_gate)
+            try
             {
-                idle = CheckDeadlock();
+                foreach (FletWorkerChannel channel in idle)
+                    channel.Close();
+            }
+            finally
+            {
+                lock (_gate)
+                {
+                    _closing--;
+                    idle = CheckDeadlock();
+                }
             }
         }
     }
