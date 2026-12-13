@@ -489,8 +489,8 @@ public sealed class FletHostBuilder
         Dictionary<string, IFletGeneratedModuleProvider> generatedModules = new(
             _generatedModuleProviders,
             StringComparer.Ordinal);
-        // std.sync, std.actors, std.streams and std.workers come with std, as Froglet source a host does not have to
-        // register (StandardLibrary/Sync, Actors, Streams and Workers).
+        // std.sync, std.actors, std.streams, std.workers and std.parallel come with std, as Froglet source a host does
+        // not have to register (StandardLibrary/Sync, Actors, Streams, Workers and Parallel).
         if (moduleNames.Contains("std"))
         {
             generatedModules.TryAdd(StandardLibrary.Sync.StandardSyncModule.Name, new StandardLibrary.Sync.StandardSyncModule());
@@ -500,6 +500,8 @@ public sealed class FletHostBuilder
                 StandardLibrary.Streams.StandardStreamsModule.Name, new StandardLibrary.Streams.StandardStreamsModule());
             generatedModules.TryAdd(
                 StandardLibrary.Workers.StandardWorkersModule.Name, new StandardLibrary.Workers.StandardWorkersModule());
+            generatedModules.TryAdd(
+                StandardLibrary.Parallel.StandardParallelModule.Name, new StandardLibrary.Parallel.StandardParallelModule());
             generatedModules.TryAdd(
                 StandardLibrary.Platform.StandardPlatformModule.Name,
                 new StandardLibrary.Platform.StandardPlatformModule(_buildTarget));

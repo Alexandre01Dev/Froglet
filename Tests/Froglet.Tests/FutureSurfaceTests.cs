@@ -43,6 +43,67 @@ public sealed class FutureSurfaceTests
     }
 
     [Fact]
+    public void AllGivesEveryValueInTheOrderOfTheListAndAnyTheFirstToSucceed()
+    {
+        string output = TypeSystemTestKit.RunOnVirtualMachine("""
+            var keep = [];
+            fun later(): Future<String> {
+                return Future.from(fun(complete: fun(Result<String, Error>): Void) { keep.add(complete); });
+            }
+            async fun run(): Int {
+                var a = later();
+                var b = later();
+                var both = Future.all([a, b]);
+                var first = Future.any([later(), Future.resolved("ready")]);
+                keep[1](Ok("second"));
+                keep[0](Ok("first"));
+                List<String> values = await both;
+                print(values, values.length);
+                print(await first);
+                List<Int> none = await Future.all(List<Future<Int>>());
+                print(none);
+                Future<Int> lost = Future.failed(Error("Lost", "one failed"));
+                try {
+                    print(await Future.all([Future.resolved(1), lost]));
+                } catch (error) {
+                    print("all", error.code, error.message);
+                }
+                try {
+                    print(await Future.any([Future.failed(Error("A", "first")), Future.failed(Error("B", "second"))]));
+                } catch (error) {
+                    print("any", error.code, error.message);
+                }
+                try {
+                    print(await Future.any(List<Future<Int>>()));
+                } catch (error) {
+                    print("empty", error.code);
+                }
+                keep[2](Ok("late"));
+                return 0;
+            }
+            run().detach();
+            """);
+
+        Assert.Equal(
+            "[first, second] 2\nready\n[]\nall Lost one failed\nany A first\nempty FutureEmpty\n", output);
+    }
+
+    [Fact]
+    public void AllAndAnyAreTypedByTheFuturesTheyCombine()
+    {
+        IReadOnlyList<string> codes = TypeSystemTestKit.CompileErrors("""
+            async fun run(): Int {
+                String wrong = await Future.all([Future.resolved(1)]);
+                String fine = await Future.any([Future.resolved("x")]);
+                return 0;
+            }
+            run().detach();
+            """);
+
+        Assert.Equal(["FLET1215"], codes);
+    }
+
+    [Fact]
     public void FromHandsItsExecutorACompleterThatMayBeKeptAndCalledLater()
     {
         string output = TypeSystemTestKit.RunOnVirtualMachine("""
