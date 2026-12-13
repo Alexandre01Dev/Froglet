@@ -167,6 +167,40 @@ public sealed class ModularTests
     }
 
     [Fact]
+    public void GrammarEditorPreservesCommentsAndDistinguishesRepeatedSymbols()
+    {
+        const string grammar = """
+            language pairs {
+                forms = module
+                start = Pair
+            }
+            tokens {
+                token ID = /[a-z]+/
+            }
+            rules {
+                Pair = ID   // keep me
+                       ID value:ID? EOF
+            }
+            lower {
+                Pair = "print(1);"
+            }
+            """;
+        var language = FgramReader.Read(grammar, "pairs.fgram", Root, [".pair"], out var index);
+        var sequence = Assert.IsType<SequenceExpression>(language.Rules["Pair"].Body);
+        var first = index.Elements[sequence.Items[0]];
+        var second = index.Elements[sequence.Items[1]];
+        Assert.True(first.End < second.Start);
+        Assert.Equal("ID", grammar.Substring(first.Start, first.Length));
+        var last = index.Elements[sequence.Items[2]];
+        Assert.Equal("value:ID?", grammar.Substring(last.Start, last.Length));
+        var pattern = index.Patterns["ID"];
+        Assert.Equal("/[a-z]+/", grammar.Substring(pattern.Start, pattern.Length));
+        Assert.Equal('}', grammar[index.TokensEnd]);
+        Assert.Equal('}', grammar[index.RulesEnd]);
+        Assert.Equal('"', grammar[index.Templates["Pair"].Start]);
+    }
+
+    [Fact]
     public void TemplateLocalsAreDeterministicAndDoNotCaptureHoles()
     {
         string folder = Path.Combine(Root, "Examples", "modular", "counting");

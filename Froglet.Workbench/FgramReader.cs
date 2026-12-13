@@ -1,6 +1,7 @@
 
 using System.Text;
 using System.Text.RegularExpressions;
+using Froglet.Text;
 
 namespace Froglet.Workbench;
 
@@ -53,15 +54,27 @@ public static class FgramReader
         "expression", "type", "parameters", "statements", "block",
     };
 
-    public static LanguageDeclaration Read(string text, string path, string folder, IReadOnlyList<string> extensions)
+    public static LanguageDeclaration Read(string text, string path, string folder, IReadOnlyList<string> extensions) =>
+        ReadCore(text, path, folder, extensions, null);
+
+    /// <summary>Collect exact, editable ranges without re-lexing the declaration in a visual editor.</summary>
+    public static LanguageDeclaration Read(string text, string path, string folder, IReadOnlyList<string> extensions,
+        out FgramSourceIndex index)
+    {
+        index = new();
+        return ReadCore(text, path, folder, extensions, index);
+    }
+
+    private static LanguageDeclaration ReadCore(string text, string path, string folder,
+        IReadOnlyList<string> extensions, FgramSourceIndex? index)
     {
         ArgumentNullException.ThrowIfNull(text);
         if (Encoding.UTF8.GetByteCount(text) > MaximumBytes)
             throw new FgramException(path, [new FgramProblem(1, 1, $"the declaration is larger than {MaximumBytes} bytes")]);
-        return new Reader(text, path, folder, extensions).ReadAll();
+        return new Reader(text, path, folder, extensions, index).ReadAll();
     }
 
-    private sealed class Reader(string text, string path, string folder, IReadOnlyList<string> extensions)
+    private sealed class Reader(string text, string path, string folder, IReadOnlyList<string> extensions, FgramSourceIndex? index)
     {
         private readonly List<FgramProblem> _problems = [];
         private readonly Dictionary<string, List<TokenDeclaration>> _modes = new(StringComparer.Ordinal);
@@ -245,7 +258,11 @@ public static class FgramReader
             {
                 SkipSpace();
                 if (TryChar('}'))
+                {
+                    if (index is not null && mode == LanguageDeclaration.DefaultMode)
+                        index.TokensEnd = _position - 1;
                     break;
+                }
                 int lineAt = _position;
                 string word = Identifier("skip, token or keywords");
                 switch (word)
@@ -305,6 +322,8 @@ public static class FgramReader
                         {
                             Fail(patternAt, "a token is a quoted text or a /pattern/");
                         }
+                        if (index is not null && mode == LanguageDeclaration.DefaultMode)
+                            index.Patterns[name] = TextSpan.FromBounds(patternAt, _position);
                         string? type = ReadTokenOptions(lineAt, out ModeAction action, out string? target, out string? until, out string? completion);
                         if (word == "skip" && completion is not null)
                             Problem(lineAt, "A skipped token cannot declare completion.");
@@ -408,7 +427,11 @@ public static class FgramReader
             {
                 SkipSpace();
                 if (TryChar('}'))
+                {
+                    if (index is not null)
+                        index.RulesEnd = _position - 1;
                     break;
+                }
                 int at = _position;
                 string name = Identifier("a rule");
                 if (name == "recover" && !NextIsEquals())
@@ -463,6 +486,8 @@ public static class FgramReader
                 total += body.Length;
                 if (total > 256 * 1024)
                     Fail(at, "the templates hold more than 256 KB");
+                if (index is not null)
+                    index.Templates[owner] = TextSpan.FromBounds(templateAt, _position);
                 _lowerLines[owner] = LineOf(at);
                 if (!_lowerings.TryAdd(owner, ParseTemplate(owner, body, templateAt)))
                     Problem(at, $"'{owner}' is lowered twice");
@@ -495,7 +520,16 @@ public static class FgramReader
                     break;
                 if (IsIdentifierStart(Current) && StartsNewRule())
                     break;
-                items.Add(ParsePrefix());
+                int start = _position;
+                Expression item = ParsePrefix();
+                items.Add(item);
+                if (index is not null)
+                {
+                    int end = _position;
+                    while (end > start && text[end - 1] is ' ' or '\t')
+                        end--;
+                    index.Elements[item] = TextSpan.FromBounds(start, end);
+                }
             }
             if (items.Count == 0)
                 Fail(_position, "an expression is expected here");
