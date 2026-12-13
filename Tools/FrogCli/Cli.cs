@@ -555,9 +555,10 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         // The install takes every other package from the project's own registry, not from the one named for this add.
         _registryFlagNamedSource = namedRegistry is not null;
         project = project.WithManifestText(text);
+        int status;
         try
         {
-            return await Install(update: null, verb: "add", project,
+            status = await Install(update: null, verb: "add", project,
                 title: "Added " + string.Join(", ", added), headline: headline, adding: names, allowNew: allowNew);
         }
         catch
@@ -566,6 +567,9 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             await File.WriteAllTextAsync(project.ManifestPath, original, new UTF8Encoding(false));
             throw;
         }
+        if (status == 0)
+            await OfferLibrarySyntax(names);
+        return status;
     }
 
     private bool _registryFlagNamedSource;

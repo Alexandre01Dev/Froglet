@@ -155,7 +155,9 @@ public static class FletSyntaxAnalysis
                 ? FletProjectSettings.WithDefaultStandardLibrary(source)
                 : FletProjectSettings.FromManifest(manifest);
 
-            List<FletPackage> packages = host is null ? [] : [.. host.Packages];
+            List<FletPackage> packages = host is null
+                ? [.. ProjectSystem.Bundled.FletBundledCatalog.Shipped.LanguagePackages]
+                : [.. host.Packages, .. host.BundledLanguagePackages];
             // The language packages of the project's dependencies (lily.app's `app`), as the compilation reads them.
             if (manifest is not null && FletInstalledPackageSet.Load(manifest, new DiagnosticBag()) is { } installed)
             {
@@ -174,18 +176,17 @@ public static class FletSyntaxAnalysis
             if (packageSet.Features.Count == 0)
                 return FletActiveSyntaxSet.Empty;
 
-            // Only the features this file actually asks for with `use`, exactly as the
-            // compilation pipeline decides it.
-            List<FletResolvedFeature> active = [];
-            foreach (string useName in FletUseScanner.ScanUseDirectives(source).Distinct(StringComparer.Ordinal))
-            {
-                if (packageSet.TryGetFeature(useName, out FletResolvedFeature? feature) && feature is not null)
-                    active.Add(feature);
-            }
-
-            return active.Count == 0
-                ? FletActiveSyntaxSet.Empty
-                : FletActiveSyntaxSet.Create(active, packageSet, diagnostics, source, new TextSpan(0, 0));
+            // The features this file has on, as the compilation pipeline decides it (FletSyntaxPolicy); a `use` is taken
+            // at its word here, its authorization being the compilation's to check.
+            FletSyntaxActivation activation = FletSyntaxPolicy.Decide(
+                packageSet,
+                manifest?.Syntax ?? ProjectSystem.FletSyntaxSettings.None,
+                FletUseScanner.ScanDirectives(source),
+                _ => true,
+                diagnostics,
+                source);
+            return FletActiveSyntaxSet.Create(
+                activation.Active, packageSet, diagnostics, source, new TextSpan(0, 0), activation.Denied);
         }
         catch (Exception exception)
         {

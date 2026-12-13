@@ -104,9 +104,15 @@ public sealed class IncludeDeclarationSyntax(
 
     public bool IsAliased => Alias is not null;
 
+    /// <summary>The <c>with</c> of a trailing <c>with syntax</c> (FROGLET_SPEC.md §15.1, "Library syntax"), or null.</summary>
+    public SyntaxToken? WithKeyword { get; internal set; }
+
+    /// <summary>The <c>syntax</c> of a trailing <c>with syntax</c>: the file turns its library's syntax on.</summary>
+    public SyntaxToken? SyntaxKeyword { get; internal set; }
+
     public override TextSpan Span => TextSpan.FromBounds(
         IncludeKeyword.Span.Start,
-        (Alias ?? PathLiteral ?? (PathSegments.Count > 0 ? PathSegments[^1] : IncludeKeyword)).Span.End);
+        (SyntaxKeyword ?? Alias ?? PathLiteral ?? (PathSegments.Count > 0 ? PathSegments[^1] : IncludeKeyword)).Span.End);
 }
 
 public sealed class ImportDeclarationSyntax(
@@ -151,11 +157,17 @@ public sealed class ImportDeclarationSyntax(
         ? string.Empty
         : PathSegments[^1].Text;
 
+    /// <summary>The <c>with</c> of a trailing <c>with syntax</c> (FROGLET_SPEC.md §15.1, "Library syntax"), or null.</summary>
+    public SyntaxToken? WithKeyword { get; internal set; }
+
+    /// <summary>The <c>syntax</c> of a trailing <c>with syntax</c>: the file turns its library's syntax on.</summary>
+    public SyntaxToken? SyntaxKeyword { get; internal set; }
+
     public override TextSpan Span
     {
         get
         {
-            int end = CloseBraceToken?.Span.End ?? StarToken?.Span.End ??
+            int end = SyntaxKeyword?.Span.End ?? CloseBraceToken?.Span.End ?? StarToken?.Span.End ??
                 (PathSegments.Count == 0 ? ImportKeyword.Span.End : PathSegments[^1].Span.End);
             return TextSpan.FromBounds(ImportKeyword.Span.Start, end);
         }

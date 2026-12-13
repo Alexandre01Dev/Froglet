@@ -34,6 +34,7 @@ public static class FletBundledManifestReader
     private const string InternalKey = "internal";
     private const string AliasesKey = "aliases";
     private const string ImplementationKey = "implementation";
+    private const string ExtensionKey = "extension";
 
     /// <summary>Keys of an ordinary manifest that a bundled package must not have, with the reason.</summary>
     private static readonly IReadOnlyDictionary<string, string> RefusedKeys = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -99,6 +100,7 @@ public static class FletBundledManifestReader
         List<string> internalModules = [];
         List<string> aliases = [];
         Dictionary<string, IReadOnlyList<string>> implementation = new(StringComparer.Ordinal);
+        string? extension = null;
         HashSet<string> seen = new(StringComparer.Ordinal);
 
         foreach (FletManifestEntrySyntax entry in document.Entries)
@@ -158,6 +160,11 @@ public static class FletBundledManifestReader
                 case ImplementationKey:
                     implementation = ReadImplementation(context, entry);
                     break;
+                case ExtensionKey:
+                    extension = context.Text(entry);
+                    if (extension is not null && !files.Contains(extension, StringComparer.Ordinal))
+                        context.Error(entry.Value!.Span, $"extension names a file of the folder; there is no '{extension}'.");
+                    break;
                 default:
                     context.Error(entry.Key.Span, $"'{key}' is not a key of a bundled manifest.");
                     break;
@@ -172,7 +179,8 @@ public static class FletBundledManifestReader
             context.Error(document.ProjectKeyword, "a bundled package has a license.");
         if (kind == FletBundledPackageKind.Library && modules.Count == 0)
             context.Error(document.ProjectKeyword, "a library lists the modules it provides: modules std.name.");
-        if (implementation.Count == 0)
+        // A package that only brings syntax may have no C# type at all: its lowering is declarative or written in Froglet.
+        if (implementation.Count == 0 && extension is null)
             context.Error(document.ProjectKeyword, "a bundled package names the C# types behind it in implementation { … }.");
         if (aliases.Count > 0 && modules.Count != 1)
             context.Error(document.ProjectKeyword, "aliases are older paths of the package's one module: list exactly one module.");
@@ -200,7 +208,10 @@ public static class FletBundledManifestReader
             internalModules,
             aliases,
             implementation,
-            files.Order(StringComparer.Ordinal).ToArray());
+            files.Order(StringComparer.Ordinal).ToArray())
+        {
+            Extension = extension
+        };
     }
 
     /// <summary>Why a name cannot be a bundled package's, or null: <c>owner.name</c>, the owner std or froglet.</summary>

@@ -175,10 +175,58 @@ public sealed class FletBundledCatalog
             }
         }
 
+        foreach (FletBundledPackage package in packages)
+        {
+            if (package.Extension is { } extension)
+                package.LanguagePackage = ReadExtension(package, extension, byPath, errors);
+        }
+
         if (errors.Count > 0)
             throw new FletBundledCatalogException(errors);
 
         return new FletBundledCatalog(packages, byModule, byPath);
+    }
+
+    /// <summary>
+    /// The language packages the bundled packages ship (<see cref="FletBundledPackage.Extension"/>), by name: installed in
+    /// every compilation, like a host's own packages.
+    /// </summary>
+    public IReadOnlyList<Extensions.FletPackage> LanguagePackages =>
+        Packages.Select(package => package.LanguagePackage).OfType<Extensions.FletPackage>().ToArray();
+
+    /// <summary>
+    /// Reads a bundled package's extension: its id is the package's name and each feature's name starts with it, so a
+    /// bundled syntax is always named after the package that ships it.
+    /// </summary>
+    private static Extensions.FletPackage? ReadExtension(
+        FletBundledPackage package,
+        string extension,
+        IReadOnlyDictionary<string, string> files,
+        List<string> errors)
+    {
+        string path = package.Name + "/" + extension;
+        Extensions.FletPackageReadResult result = Extensions.FletPackageJsonReader.Read(files[path], "bundled:" + path);
+        if (!result.IsSuccess)
+        {
+            errors.AddRange(result.Issues.Select(issue => $"{path}: {issue.Code} {issue.Message}"));
+            return null;
+        }
+        Extensions.FletPackage read = result.Package!;
+        if (read.Id != package.Name)
+            errors.Add($"{path}: the extension's id is '{read.Id}'; a bundled extension is named after its package, '{package.Name}'.");
+        foreach (Extensions.FletPackageFeature feature in read.Features)
+        {
+            if (!feature.Name.StartsWith(package.Name + ".", StringComparison.Ordinal))
+                errors.Add($"{path}: the feature '{feature.Name}' must be named under its package: {package.Name}.<feature>.");
+        }
+
+        string folder = path[..(path.LastIndexOf('/') + 1)];
+        return read with
+        {
+            IsBundled = true,
+            Libraries = package.Modules,
+            ReadFile = relative => files.GetValueOrDefault(folder + relative.Replace('\\', '/'))
+        };
     }
 
     /// <summary>Reads the bundled files embedded in an assembly (<see cref="ResourcePrefix"/>).</summary>
