@@ -23,7 +23,7 @@ internal sealed partial class FletModulePolicy(FletProjectManifest? project)
     public SourceText Prepare(SourceText source, DiagnosticBag errors, bool forEditor = false)
     {
         if (_options.Maps(source.FilePath))
-            return forEditor ? source : LowerFile(source, errors);
+            return forEditor ? source : LowerFile(source, errors, project!);
         if (_options.Keywords.Count == 0 && _options.Replacements.Count == 0 &&
             project?.Syntax.Denied.Any() != true && !source.ToString().Contains("disable", StringComparison.Ordinal) &&
             !source.ToString().Contains("with", StringComparison.Ordinal) &&
@@ -103,15 +103,15 @@ internal sealed partial class FletModulePolicy(FletProjectManifest? project)
         i >= tokens.Length || tokens[i].Text is ";" or "" ||
         source.GetPosition(tokens[i].Position).Line != source.GetPosition(tokens[i - 1].Position).Line;
 
-    private SourceText LowerFile(SourceText source, DiagnosticBag errors)
+    internal SourceText LowerFile(SourceText source, DiagnosticBag errors, FletProjectManifest owner)
     {
         try
         {
-            WorkbenchLanguageEntry entry = FletModularity.LanguageFor(source.FilePath, project)!;
+            WorkbenchLanguageEntry entry = FletModularity.LanguageFor(source.FilePath, owner)!;
             LanguageDeclaration language = WorkbenchCatalog.Load(entry);
             if (!language.Module)
                 throw new IOException("The grammar must declare the module form.");
-            if (project!.Syntax.Denied.Any(d => d.Name == language.Id || d.Name == entry.Extensions[0][1..]))
+            if (owner.Syntax.Denied.Any(d => d.Name == language.Id || d.Name == entry.Extensions[0][1..]))
             {
                 errors.Report("FLET1759", $"Language '{language.Id}' is disabled by the project.", source, default);
                 return source;

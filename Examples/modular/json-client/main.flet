@@ -1,0 +1,4 @@
+include "../json/api.flet" as api;
+print(api.applyHeal(8));
+print(api.applyHeal(10));
+print(api.applyBonus(4));

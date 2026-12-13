@@ -1,0 +1,4 @@
+include "skills.json" as skills;
+
+export fun applyHeal(base: Int): Int { return skills.heal(base); }
+export fun applyBonus(base: Int): Int { return skills.bonus(base); }

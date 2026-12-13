@@ -811,11 +811,20 @@ internal sealed partial class SourceModuleGraphBuilder
             return;
         }
         string extension = Path.GetExtension(fullPath);
-        if (module.Package is null && _projectSettings.Manifest?.Modularity.Maps(fullPath) == true ||
+        // A library's private includes use its own grammar. The consuming project needs only the public API.
+        FletProjectManifest? owner = module.Package?.Manifest ?? _projectSettings.Manifest;
+        bool external = false;
+        if (module.Package is null && (_projectSettings.ProjectDirectory ?? _sourceRoot) is { } root &&
+            !IsInside(root, fullPath) && FletProjectManifest.Discover(fullPath).Manifest is { } library)
+        {
+            owner = library;
+            external = true;
+        }
+        if (owner?.Modularity.Maps(fullPath) == true ||
             string.Equals(extension, ".flet", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(extension, ".fletx", StringComparison.OrdinalIgnoreCase))
         {
-            SourceModule? target = LoadIncludedModule(fullPath, module, include, module.Package);
+            SourceModule? target = LoadIncludedModule(fullPath, module, include, module.Package, owner, external);
             if (target is not null)
                 AddSourceModuleExports(module, include.Span, alias, target, importedNames);
             return;
@@ -1850,7 +1859,9 @@ internal sealed partial class SourceModuleGraphBuilder
         string modulePath,
         SourceModule includingModule,
         IncludeDeclarationSyntax include,
-        FletInstalledPackage? package)
+        FletInstalledPackage? package,
+        FletProjectManifest? grammarOwner = null,
+        bool external = false)
     {
         string key = CanonicalKey(modulePath);
         if (_modulesByPath.TryGetValue(key, out SourceModule? existing))
@@ -1871,7 +1882,15 @@ internal sealed partial class SourceModuleGraphBuilder
             return null;
         }
 
-        SyntaxTree tree = ParseModuleTree(source, modulePath, own: package is null);
+        bool mapped = grammarOwner?.Modularity.Maps(modulePath) == true;
+        if (mapped && _extensions is not null)
+        {
+            int before = _diagnostics.Count;
+            source = _extensions.Modules.LowerFile(SourceText.From(source, modulePath), _diagnostics, grammarOwner!).ToString();
+            if (_diagnostics.Count != before)
+                return null;
+        }
+        SyntaxTree tree = ParseModuleTree(source, modulePath, own: !mapped && !external && package is null);
         if (tree.Diagnostics.Count > 0)
         {
             _diagnostics.AddRange(tree.Diagnostics);
