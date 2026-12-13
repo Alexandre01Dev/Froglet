@@ -36,6 +36,26 @@ CSV, INI, XML and plain YAML scalars infer lowercase booleans, canonical signed 
 integers and finite floating-point values. Leading-zero integer identifiers such as 001
 stay strings. In CSV, quoting protects delimiters and line breaks. It does not force the type.
 
+## Select a reader on one include
+
+Run `frog run Examples/modular/explicit/main.flet`. This example has no project.pad.
+The same syntax works inside a project. A reader on the include overrides the suffix mapping
+for that input. Project and file denials still apply. The selected file must stay within the
+project (the including directory for a standalone file), without symbolic links. Use one reader
+per physical file in a compilation.
+
+```flet
+include "settings.ini" using interop.ini as sound;
+include "settings.toml" using interop.toml as display;
+include "settings.yaml" using interop.yaml as movement;
+print(sound.audio.volume);
+print(display.window.width);
+print(movement.player.speed);
+```
+
+`using` chooses the data language and `as` names the module. The editor offers the available
+readers after `using` and completes fields on the alias even in a standalone file.
+
 ## Compile files into a module
 
 From the repository root, run any of the following commands. The first example consumes all

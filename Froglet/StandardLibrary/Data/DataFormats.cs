@@ -16,8 +16,13 @@ internal static partial class DataFormats
 {
     private static readonly JsonSerializerOptions StrictJson = new() { AllowDuplicateProperties = false };
 
-    internal static bool IsLanguage(string name) => name is "interop.json" or "interop.dataset" or "interop.csv" or "interop.ini"
-        or "interop.toml" or "interop.xml" or "interop.yaml" or "interop.kdl";
+    internal static readonly IReadOnlyList<string> Languages = Array.AsReadOnly(new[]
+    {
+        "interop.csv", "interop.dataset", "interop.ini", "interop.json",
+        "interop.kdl", "interop.toml", "interop.xml", "interop.yaml"
+    });
+
+    internal static bool IsLanguage(string name) => Languages.Contains(name, StringComparer.Ordinal);
 
     internal static JsonElement Read(string format, string text)
     {

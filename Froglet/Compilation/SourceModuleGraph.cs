@@ -101,6 +101,8 @@ internal sealed class SourceModule
     /// </summary>
     public Dictionary<string, FletConstantExport> ConstantExports { get; } = new(StringComparer.Ordinal);
 
+    public string? Reader { get; set; }
+
     /// <summary>
     /// The names among <see cref="Exports"/> and <see cref="ConstantExports"/> declared <c>internal</c>: exported to
     /// the modules of the same package only (<see cref="SourceModuleGraphBuilder.SamePackage"/>).
@@ -840,7 +842,25 @@ internal sealed partial class SourceModuleGraphBuilder
             owner = library;
             external = true;
         }
-        if (owner?.Modularity.Maps(fullPath) == true ||
+        if (include.ReaderName is { } reader)
+        {
+            if (!FletModularity.DataLanguages.Contains(reader))
+            {
+                Report("FLET1763", $"Unknown data language '{reader}'. Expected a reader such as interop.yaml.", module, include.Span);
+                return;
+            }
+            try
+            {
+                string rootDirectory = Path.GetDirectoryName(Path.GetFullPath(owner?.FilePath ?? includingPath))!;
+                FletPackageResolver.EnsureNoLinks(rootDirectory, fullPath);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                Report("FLET1302", $"Cannot read '{relativePath}'. {ex.Message}", module, pathSpan);
+                return;
+            }
+        }
+        if (include.ReaderName is not null || owner?.Modularity.Maps(fullPath) == true ||
             string.Equals(extension, ".flet", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(extension, ".fletx", StringComparison.OrdinalIgnoreCase))
         {
@@ -1884,8 +1904,23 @@ internal sealed partial class SourceModuleGraphBuilder
         bool external = false)
     {
         string key = CanonicalKey(modulePath);
+        string? reader = include.ReaderName;
+        string suffix = Path.GetExtension(modulePath);
+        string? selected = reader ?? grammarOwner?.Modularity.Languages.GetValueOrDefault(suffix);
+        if (selected is not null && package is null && !external &&
+            _extensions?.Modules.Settings(includingModule.SyntaxTree.Text).Denied.Any(
+                d => d.Name == selected || d.Name == suffix.TrimStart('.')) == true)
+        {
+            Report("FLET1759", $"Language '{selected}' is disabled for this include.", includingModule, include.Span);
+            return null;
+        }
         if (_modulesByPath.TryGetValue(key, out SourceModule? existing))
         {
+            if (existing.Reader != selected)
+            {
+                Report("FLET1763", $"Conflicting language selections for '{modulePath}'.", includingModule, include.Span);
+                return null;
+            }
             if (_visitStates.TryGetValue(key, out VisitState state) && state == VisitState.Visiting)
                 Report("FLET1303", $"Import cycle detected through '{modulePath}'.", includingModule, include.Span);
             return existing;
@@ -1903,11 +1938,11 @@ internal sealed partial class SourceModuleGraphBuilder
         }
 
         IReadOnlyList<FletConstantExport> objects = [];
-        bool mapped = grammarOwner?.Modularity.Maps(modulePath) == true;
+        bool mapped = selected is not null;
         if (mapped && _extensions is not null)
         {
             int before = _diagnostics.Count;
-            source = _extensions.Modules.LowerFile(SourceText.From(source, modulePath), _diagnostics, grammarOwner!, out objects).ToString();
+            source = _extensions.Modules.LowerFile(SourceText.From(source, modulePath), _diagnostics, grammarOwner, out objects, reader).ToString();
             if (_diagnostics.Count != before)
                 return null;
         }
@@ -1919,6 +1954,7 @@ internal sealed partial class SourceModuleGraphBuilder
         }
 
         SourceModule module = CreateModule(tree, isEntry: false, package);
+        module.Reader = selected;
         foreach (var item in objects)
             module.ConstantExports.Add(item.Name, item);
         _modulesByPath.Add(key, module);

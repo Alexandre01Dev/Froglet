@@ -91,6 +91,11 @@ public sealed class IncludeDeclarationSyntax(
     /// <summary>The string literal of <c>include "styles/main.fstyl" as s</c>, when that form is used.</summary>
     public SyntaxToken? PathLiteral { get; } = pathLiteral;
 
+    /// <summary>An optional data language selected on this path include.</summary>
+    public SyntaxToken? UsingKeyword { get; internal init; }
+    public IReadOnlyList<SyntaxToken> ReaderTokens { get; internal init; } = [];
+    public string? ReaderName => UsingKeyword is null ? null : string.Concat(ReaderTokens.Select(t => t.Text));
+
     /// <summary>True for <c>include "relative/path.ext"</c>.</summary>
     public bool IsPathInclude => PathLiteral is not null;
 
@@ -112,7 +117,7 @@ public sealed class IncludeDeclarationSyntax(
 
     public override TextSpan Span => TextSpan.FromBounds(
         IncludeKeyword.Span.Start,
-        (SyntaxKeyword ?? Alias ?? PathLiteral ?? (PathSegments.Count > 0 ? PathSegments[^1] : IncludeKeyword)).Span.End);
+        (SyntaxKeyword ?? Alias ?? ReaderTokens.LastOrDefault() ?? PathLiteral ?? (PathSegments.Count > 0 ? PathSegments[^1] : IncludeKeyword)).Span.End);
 }
 
 public sealed class ImportDeclarationSyntax(

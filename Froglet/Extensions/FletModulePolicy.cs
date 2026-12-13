@@ -112,17 +112,18 @@ internal sealed partial class FletModulePolicy(FletProjectManifest? project)
         i >= tokens.Length || tokens[i].Text is ";" or "" ||
         source.GetPosition(tokens[i].Position).Line != source.GetPosition(tokens[i - 1].Position).Line;
 
-    internal SourceText LowerFile(SourceText source, DiagnosticBag errors, FletProjectManifest owner,
-        out IReadOnlyList<Hosting.FletConstantExport> objects)
+    internal SourceText LowerFile(SourceText source, DiagnosticBag errors, FletProjectManifest? owner,
+        out IReadOnlyList<Hosting.FletConstantExport> objects, string? reader = null)
     {
         objects = [];
         try
         {
-            WorkbenchLanguageEntry entry = FletModularity.LanguageFor(source.FilePath, owner)!;
+            WorkbenchLanguageEntry entry = FletModularity.LanguageFor(source.FilePath, owner, reader)
+                ?? throw new IOException($"Unknown data language '{reader}'.");
             LanguageDeclaration language = WorkbenchCatalog.Load(entry);
             if (!language.Module)
                 throw new IOException("The grammar must declare the module form.");
-            if (owner.Syntax.Denied.Any(d => d.Name == language.Id || d.Name == entry.Extensions[0][1..]))
+            if (owner?.Syntax.Denied.Any(d => d.Name == language.Id || d.Name == entry.Extensions[0].TrimStart('.')) == true)
             {
                 errors.Report("FLET1759", $"Language '{language.Id}' is disabled by the project.", source, default);
                 return source;

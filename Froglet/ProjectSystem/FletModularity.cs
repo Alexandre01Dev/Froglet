@@ -28,7 +28,7 @@ public sealed class FletModularity
     internal bool Shader { get; private set; }
 
     internal bool DeclaresSyntax(string name) =>
-        Keywords.ContainsKey(name) || Languages.ContainsKey("." + name) || Languages.ContainsValue(name);
+        Keywords.ContainsKey(name) || Languages.ContainsKey("." + name) || Languages.ContainsValue(name) || DataFormats.IsLanguage(name);
 
     internal void Read(string[] parts, SourceText source, TextSpan span, DiagnosticBag diagnostics)
     {
@@ -69,21 +69,32 @@ public sealed class FletModularity
 
     public bool Maps(string path) => Languages.ContainsKey(Path.GetExtension(path));
 
+    /// <summary>Readers available without a project mapping.</summary>
+    public static IReadOnlyList<string> DataLanguages => DataFormats.Languages;
+
     /// <summary>Resolve a mapped path include for tools, confined to regular files under the project.</summary>
-    public static string? ProjectInclude(string importer, string relative, FletProjectManifest project)
+    public static string? ProjectInclude(string importer, string relative, FletProjectManifest? project, string? reader = null)
     {
-        if (Path.IsPathRooted(relative) || relative.Contains(':') || !project.Modularity.Maps(relative))
+        if (Path.IsPathRooted(relative) || relative.Contains(':') ||
+            !(reader is null ? project?.Modularity.Maps(relative) == true : DataFormats.IsLanguage(reader)))
             return null;
-        string root = Path.GetDirectoryName(Path.GetFullPath(project.FilePath))!;
+        string root = Path.GetDirectoryName(Path.GetFullPath(project?.FilePath ?? importer))!;
         string path = Path.GetFullPath(relative, Path.GetDirectoryName(Path.GetFullPath(importer))!);
         FletPackageResolver.EnsureNoLinks(root, path);
         return path;
     }
 
     /// <summary>Resolve the project mapping without searching the process's language registry.</summary>
-    public static WorkbenchLanguageEntry? LanguageFor(string path, FletProjectManifest? manifest)
+    public static WorkbenchLanguageEntry? LanguageFor(string path, FletProjectManifest? manifest, string? reader = null)
     {
         string extension = Path.GetExtension(path);
+        if (reader is not null)
+        {
+            string folder = Path.GetDirectoryName(Path.GetFullPath(manifest?.FilePath ?? path))!;
+            return DataFormats.IsLanguage(reader)
+                ? new WorkbenchLanguageEntry(reader, folder, Path.Combine(folder, reader), [extension])
+                : null;
+        }
         if (manifest is null || !manifest.Modularity.Languages.TryGetValue(extension, out string? grammar))
             return null;
         string root = Path.GetDirectoryName(Path.GetFullPath(manifest.FilePath))!;

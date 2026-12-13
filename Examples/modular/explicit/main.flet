@@ -1,0 +1,15 @@
+include "settings.ini" using interop.ini as sound;
+include "settings.toml" using interop.toml as display;
+include "settings.yaml" using interop.yaml as movement;
+include "settings.kdl" using interop.kdl as network;
+include "settings.xml" using interop.xml as world;
+include "settings.json" using interop.json as ui;
+include "items.csv" using interop.csv as items;
+
+print(sound.audio.volume);
+print(display.window.width);
+print(movement.player.speed);
+print(network.server.port);
+print(world.game.lives);
+print(ui.language);
+print(items.byId(1)?.price ?? 0);
