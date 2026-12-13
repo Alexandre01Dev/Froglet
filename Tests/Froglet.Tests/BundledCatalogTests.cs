@@ -26,6 +26,7 @@ public sealed class BundledCatalogTests
     private static readonly IReadOnlyDictionary<string, string> NotBundled = new Dictionary<string, string>
     {
         ["Froglet.Hosting.FletConstantModule"] = "a host's helper: the module a source-module provider's result becomes",
+        ["Froglet.StandardLibrary.Jvm.InteropJvmModule"] = "frog's host module for jvm programs (interop.jvm), not a std package",
     };
 
     private static readonly IReadOnlyDictionary<string, Type> RoleInterfaces = new Dictionary<string, Type>
