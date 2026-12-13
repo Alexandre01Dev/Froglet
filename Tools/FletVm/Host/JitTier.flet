@@ -21,7 +21,7 @@ import Runtime.FletVirtualMachine.{FletVirtualMachine, FletCallRedirect};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.FletFunction.{FletFunction, FletParameterInfo};
 import Bytecode.OpCode.{opCodeName};
-import Host.TierEmitter.{TierFlow, scalarCandidate, kindOfTypeName, recordKindOf, recordFieldKinds, flatKinds, listKindOf, elementKindOf, objectKindOf, objectFieldKinds, fieldReferenceClass, fieldReferenceSlot, isEnumKind, enumKindOf, enumIdKind, enumSlotKinds, enumPayloadCount, enumVariantCount, mapKindOf, isMapKind, isMapReference, mapValueKind, mapKeyKind, stringKind, stringMethodCode, dequeKindOf, isDequeKind, dequeMethodCode, setKindOf, setMethodCode, nullableKindOf, isNullableKind, nullableBase, localRefKind, isLocalRefKind, paramRefKind, isParamRefKind, refBase, refIndex, hasRefParameters};
+import Host.TierEmitter.{TierFlow, scalarCandidate, kindOfTypeName, recordKindOf, recordFieldKinds, flatKinds, listKindOf, elementKindOf, objectKindOf, objectFieldKinds, fieldReferenceClass, fieldReferenceSlot, isEnumKind, enumKindOf, enumIdKind, enumSlotKinds, enumPayloadCount, enumVariantCount, mapKindOf, isMapKind, isMapReference, mapValueKind, mapKeyKind, stringKind, stringMethodCode, dequeKindOf, isDequeKind, dequeMethodCode, setKindOf, setMethodCode, nullableKindOf, resultKindOf, isNullableKind, nullableBase, localRefKind, isLocalRefKind, paramRefKind, isParamRefKind, refBase, refIndex, hasRefParameters, isResultKind, resultOkKind, resultErrKind, resultEnumId, resultVariant, resultMadeKind, resultPayloadSide};
 import Bytecode.FletClass.{FletClass, FletField, FletMethod};
 
 extern "fletvm_jit" fun fletvm_jit_version(): Int
@@ -374,6 +374,9 @@ fun kindOfDeclared(module: BytecodeModule, name: String?): Int {
         kind = nullableKindOf(name);
     }
     if (kind == 0) {
+        kind = resultKindOf(name);
+    }
+    if (kind == 0) {
         kind = mapKindOf(name);
     }
     if (kind == 0 && name == "String") {
@@ -593,7 +596,7 @@ export fun writeFunctionWith(module: BytecodeModule, flow: TierFlow, program: Li
         }
         w.begin(state, flow.targets[ip]);
         firstRecord[ip] = w.count;
-        Int shaped = writeShapedRecords(module, w, state, op, a, b, returnKind, floatConstants);
+        Int shaped = writeShapedRecords(module, w, state, ip, op, a, b, returnKind, floatConstants);
         if (shaped < 0) {
             return false;
         }
@@ -901,7 +904,7 @@ export fun writeFunctionWith(module: BytecodeModule, flow: TierFlow, program: Li
         for (kind in fields) {
             program.add(kind);
         }
-    } else if (result >= 1000 && !isEnumKind(result) && !isNullableKind(result)) {
+    } else if (result >= 1000 && !isEnumKind(result) && !isNullableKind(result) && !isResultKind(result)) {
         program.add(6);
     } else if (result >= 100) {
         List<Int> fields = flatKinds(module, result);
@@ -924,7 +927,7 @@ export fun writeFunctionWith(module: BytecodeModule, flow: TierFlow, program: Li
 /// The records of an instruction on values of a shape of their own (`Int?` and the like, enums, objects of classes
 /// the JIT keeps): 1 when written, 0 when the instruction is not one of those, -1 when the JIT cannot take it. Out of
 /// writeFunctionWith, which the C backend refuses past a size.
-fun writeShapedRecords(module: BytecodeModule, w: FlatWriter, state: List<Int>, op: Int, a: Int, b: Int, returnKind: Int, floatConstants: List<Float>): Int {
+fun writeShapedRecords(module: BytecodeModule, w: FlatWriter, state: List<Int>, ip: Int, op: Int, a: Int, b: Int, returnKind: Int, floatConstants: List<Float>): Int {
     Int depth = state[0];
     Int top = 0;
     if (depth > 0) {
@@ -933,6 +936,10 @@ fun writeShapedRecords(module: BytecodeModule, w: FlatWriter, state: List<Int>, 
     Int refs = writeRefRecords(module, w, state, op, a, b, returnKind);
     if (refs != 0) {
         return refs;
+    }
+    Int resultId = resultEnumId(module);
+    if (resultId >= 0 && (((op == 67 || op == 68) && a == resultId) || (op == 69 && isResultKind(top)))) {
+        return writeResultRecords(module, w, state, ip, op, a, b, returnKind);
     }
     if ((op == 13 || op == 80) && (isNullableKind(top) || nullableKindOf(constantName(module, a)) != 0)) {
         // A check to or from `Int?` and the like (TierFlow's cases).
@@ -1060,6 +1067,66 @@ fun writeShapedRecords(module: BytecodeModule, w: FlatWriter, state: List<Int>, 
     return 1;
 }
 
+/// The records of MakeEnum, IsEnumVariant and GetEnumPayload on a Result (TierFlow.resultStep's cases): the enum
+/// records of fletvm_jit.c over [variant, Ok's values, Err's values].
+fun writeResultRecords(module: BytecodeModule, w: FlatWriter, state: List<Int>, ip: Int, op: Int, a: Int, b: Int, returnKind: Int): Int {
+    Int depth = state[0];
+    Int kind = state[depth];
+    if (op == 67) {
+        kind = resultMadeKind(module, ip, returnKind);
+    }
+    if (!isResultKind(kind)) {
+        return -1;
+    }
+    List<Int> flat = flatKinds(module, kind);
+    Int ok = resultOkKind(kind);
+    Int okWidth = flatKinds(module, ok).length;
+    Int okVariant = resultVariant(module, "Ok");
+    Int errVariant = resultVariant(module, "Err");
+    if (op == 67) {
+        var mask = 0;
+        var bit = 1;
+        for (slot in flat) {
+            if (slot == 3) {
+                mask += bit;
+            }
+            bit = bit * 2;
+        }
+        var position = 1;
+        if (b == errVariant && resultErrKind(kind) != ok) {
+            position = 1 + okWidth;
+        }
+        w.add(225, b, position, mask * 64 + flat.length);
+        return 1;
+    }
+    if (op == 68) {
+        w.add(222, flat.length, b, 0);
+        return 1;
+    }
+    Int side = resultPayloadSide(module, kind, ip);
+    if (side < 0) {
+        return -1;
+    }
+    var position = 0;
+    var invalid = 0;
+    if (side == 1) {
+        position = okWidth;
+        invalid = intPower2(okVariant);
+    } else if (resultErrKind(kind) != ok) {
+        invalid = intPower2(errVariant);
+    }
+    w.add(223, flat.length, position, invalid);
+    return 1;
+}
+
+fun intPower2(exponent: Int): Int {
+    var value = 1;
+    for (k in 0..exponent) {
+        value = value * 2;
+    }
+    return value;
+}
+
 /// The kinds a value of `kind` takes on the JIT's stack: flatKinds', but none for a ref parameter (its local holds
 /// the value).
 fun stackKinds(module: BytecodeModule, kind: Int): List<Int> {
@@ -1077,7 +1144,7 @@ fun returnedKinds(module: BytecodeModule, id: Int): List<Int> {
     List<Int> fields = [];
     Int result = kindOfDeclared(module, function.returnTypeName);
     if (result != 4) {
-        if (result >= 1000 && !isEnumKind(result) && !isNullableKind(result)) {
+        if (result >= 1000 && !isEnumKind(result) && !isNullableKind(result) && !isResultKind(result)) {
             fields.add(6);
         } else {
             for (kind in flatKinds(module, result)) {

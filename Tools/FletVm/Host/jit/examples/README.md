@@ -8,6 +8,7 @@ the agents VM gives the real numbers (`~/fvx/jitcmp.sh`).
 |---|---|---|---|
 | `nullable.flet` | `Int?`, `Float?`, `Bool?`: returned, `??`, `== null`, `!= null`, nullable locals | ~300 ms | ~3 ms |
 | `refs.flet` | `ref` parameters of `Int`, `Float`, `Bool` (Void and non-Void functions) | ~420 ms | ~0.7 ms |
+| `result.flet` | `Result<A, B>` of `Bool`, `Int`, `Float`, `String`: `Ok`, `Err`, `?`, `match` | ~470 ms | ~1.2 ms |
 
 ## Run one
 
@@ -52,3 +53,7 @@ FLETVM_TIER=off FLETVM_REPEAT=5 FLETVM_FILE="$out"/nullable.fletbc "$exe"
 - **`ref` parameters** (`localRefKind` 900000 + local × 4 + kind, `paramRefKind` 910000 + parameter × 4 + kind):
   copy in, copy out. The caller passes the local's value; the callee returns the value it ends with after its
   result; the caller stores it back. A store to that local while its reference is on the stack is refused.
+- **Results** (`resultKindOf`, kind 820000 + code(A) × 8 + code(B)): `[variant, A's value, B's value]`, or
+  `[variant, value]` when A and B are the same type. Ok and Err take their type from the check or the Return after
+  them; a payload is taken from the side the check after it names (the JIT bails out on the other variant). The
+  String of the variant not taken is let go (its place holds a null otherwise).
