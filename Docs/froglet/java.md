@@ -7,7 +7,7 @@ does not change when the engine does:
 | Engine | What runs the Froglet code | Hot reload | Needs |
 |---|---|---|---|
 | `embedded` (default) | FletVm, the Froglet virtual machine, compiled natively and loaded through Java's FFM API | yes (dev option) | Java 22+, a native lib per OS, bundled in the jar |
-| `jvm` | JVM bytecode compiled from the Froglet bytecode (`Tools/FletJvm`) | no (restart) | any Java 17+, pure Java jar |
+| `jvm` | JVM bytecode compiled from the Froglet bytecode (`Tools/FletJvm`) | no (restart) | any Java 17+ (Java 8+ with `--java-release 8`), pure Java jar |
 
 `frog build --java` writes the classes; `--engine embedded|jvm` picks what their bodies call.
 

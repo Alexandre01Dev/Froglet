@@ -604,7 +604,7 @@ internal sealed partial class Cli
             "    its logic. For development; atomic (the default) shares identical declarations.",
             "",
             "  build --java [file.flet] --java-package <pkg> [--class <Name>]",
-            "               [--engine embedded|jvm] [-o <dir>]",
+            "               [--engine embedded|jvm] [--java-release 8|17] [-o <dir>]",
             "      The module's exports as typed Java classes (<dir>/src) and, for the embedded engine,",
             "      its bytecode beside them (<dir>/resources), which a running program reloads when it",
             "      changes. Docs/froglet/java.md; the runtime jar is Tools/FrogJava.",
