@@ -379,7 +379,9 @@ FrogletLlvmEntry froglet_llvmjit_compile(const char *ir, size_t length, const ch
 static FrogletLlvmJob *queue_head, *queue_tail;
 static int worker_started;
 /* The program is exiting: the worker takes no new job. While it compiles one, exit waits (wait_for_worker), so LLVM's
- * own destructors never run under a compile. */
+ * own destructors never run under a compile. LLVM is loaded, and compiles a first small module, on the thread that
+ * submits the first job (prepare): the exit handler is registered after every destructor LLVM registers while loading
+ * and while compiling for the first time, so it runs before them, and exit never races LLVM's own initialisation. */
 static volatile int stopping, busy;
 #if defined(_WIN32)
 static CRITICAL_SECTION queue_lock;
@@ -428,7 +430,6 @@ static void wait_for_worker(void) {
 }
 
 static void run_jobs(void) {
-    int registered = 0;
     for (;;) {
         QUEUE_LOCK();
         while (queue_head == NULL && !stopping)
@@ -445,20 +446,10 @@ static void run_jobs(void) {
         QUEUE_UNLOCK();
         job->next = NULL;
         job->error[0] = 0;
-        /* Registered once LLVM is loaded, and again after its first compile: exit handlers run last registered first,
-         * so this one runs before the destructors LLVM registered while loading and compiling. */
-        if (registered == 0 && load()) {
-            registered = 1;
-            atexit(wait_for_worker);
-        }
         job->result = froglet_llvmjit_compile(job->ir, strlen(job->ir), job->entry, job->error, sizeof job->error,
             &job->compile_ms);
         free(job->ir);
         job->ir = NULL;
-        if (registered == 1) {
-            registered = 2;
-            atexit(wait_for_worker);
-        }
         __atomic_store_n(&busy, 0, __ATOMIC_RELEASE);
         if (job->done != NULL && !stopping)
             job->done(job);
@@ -481,8 +472,55 @@ static void *worker_main(void *parameter) {
 }
 #endif
 
+/* A module that walks the paths a real one takes: a loop, checked arithmetic, a Float, a call. */
+static const char warm_ir[] =
+    "declare { i64, i1 } @llvm.sadd.with.overflow.i64(i64, i64)\n"
+    "define internal double @half(double %x) {\n"
+    "  %h = fmul double %x, 5.000000e-01\n"
+    "  ret double %h\n"
+    "}\n"
+    "define i32 @froglet_llvm_warm(ptr %ints, ptr %floats, ptr %iout, ptr %fout) {\n"
+    "entry:\n"
+    "  %n = load i64, ptr %ints\n"
+    "  br label %loop\n"
+    "loop:\n"
+    "  %i = phi i64 [ 0, %entry ], [ %next, %body ]\n"
+    "  %acc = phi i64 [ 0, %entry ], [ %sum, %body ]\n"
+    "  %done = icmp sge i64 %i, %n\n"
+    "  br i1 %done, label %exit, label %body\n"
+    "body:\n"
+    "  %r = call { i64, i1 } @llvm.sadd.with.overflow.i64(i64 %acc, i64 %i)\n"
+    "  %sum = extractvalue { i64, i1 } %r, 0\n"
+    "  %next = add i64 %i, 1\n"
+    "  br label %loop\n"
+    "exit:\n"
+    "  store i64 %acc, ptr %iout\n"
+    "  %f = load double, ptr %floats\n"
+    "  %g = call double @half(double %f)\n"
+    "  store double %g, ptr %fout\n"
+    "  ret i32 0\n"
+    "}\n";
+
+/* Loads LLVM and compiles warm_ir on the calling thread, then registers wait_for_worker (see `stopping`). Once. */
+static int prepare(void) {
+    static int prepared;
+    if (prepared != 0)
+        return prepared > 0 ? 0 : -1;
+    char error[256];
+    double ms;
+    if (froglet_llvmjit_compile(warm_ir, sizeof warm_ir - 1, "froglet_llvm_warm", error, sizeof error, &ms) == NULL) {
+        prepared = -1;
+        return -1;
+    }
+    atexit(wait_for_worker);
+    prepared = 1;
+    return 0;
+}
+
 int froglet_llvmjit_submit(FrogletLlvmJob *job) {
     if (job == NULL || job->ir == NULL)
+        return -1;
+    if (prepare() != 0)
         return -1;
     QUEUE_INIT();
     QUEUE_LOCK();

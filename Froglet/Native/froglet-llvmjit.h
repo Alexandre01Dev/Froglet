@@ -36,7 +36,9 @@ typedef struct FrogletLlvmJob {
     struct FrogletLlvmJob *next;
 } FrogletLlvmJob;
 
-/* Queues a job for the worker thread (started on the first job). 0, or -1 when no thread could be started. */
+/* Queues a job for the worker thread (started on the first job). The first call loads LLVM and compiles a small
+ * module on the calling thread (a few tens of milliseconds), so that exit never races LLVM's own start. 0, or -1 when
+ * LLVM is missing or no thread could be started. */
 int froglet_llvmjit_submit(FrogletLlvmJob *job);
 
 /* Compiles on the calling thread (tests, tools); loads LLVM first when needed. NULL and `error` on failure. */
