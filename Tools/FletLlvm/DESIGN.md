@@ -136,7 +136,16 @@ In order; each ends with the kernels still identical to the virtual machine.
 
 ## The JIT side
 
-Hot reload and FletVm's tier want code in milliseconds, which LLVM at -O0 does not give and ORC adds megabytes for.
+Hybrid mode's LLVM tier (Docs/froglet/hybrid.md, 2026-12-13) uses this emitter at run time after all, off the hot
+path: `FLETLLVM_MODE=functions` writes one self-contained module per function of Int, Float and Bool values (its
+callees included, `fletllvm_fail` internal and storing its code), between `; fletllvm-function id=K root=@"..."` and
+`; fletllvm-end`; a function it refuses gets `; fletllvm-refused id=K <name>: <why>` (globals and printing are refused
+there). The hybrid runtime wraps the root in a specialised entry and compiles it with ORC on a background thread, in
+about 10 to 30 ms. `FLETLLVM_MODE=library` writes the whole module with an external `fletllvm_aot_<id>` per function
+it compiles (`; fletllvm-aot id=K symbol=...`), Bools as `zeroext i1`: `frog run --native --llvm` links it in place of
+those functions' C.
+
+What follows was written before that, and still holds for code wanted in microseconds: hot reload and FletVm's tier want code in milliseconds, which LLVM at -O0 does not give and ORC adds megabytes for.
 That is Cranelift's place, or a template JIT in FletVm. What carries over from this backend is the analysis, not the
 emitter: `Ir/Analysis.flet` produces typed blocks with explicit spills, which is what a Cranelift `FunctionBuilder`
 or a template JIT consumes. So the analysis stays free of LLVM text, and a second emitter can sit beside

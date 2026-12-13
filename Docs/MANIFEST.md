@@ -90,6 +90,7 @@ B block, S statement.
 | `sources src`, `site dist`, `public public` | `sources = "src"` … | P | the project's folders (FROGLET_SPEC.md §15.1.3) |
 | `edition strict` | `edition = strict` | P | |
 | `allocator mimalloc` | `allocator = mimalloc` | P | the allocator of native builds ([froglet/memory.md](froglet/memory.md)): `auto` without a line (mimalloc for a program built for Windows; the C library's `malloc` for a `frog build --lib` library and on other systems), `malloc` or `mimalloc`; `--malloc malloc|mimalloc` and `FROGLET_MIMALLOC=1|0` win over it; any other value, or a second line, `FLET1530`. A setting of the whole project, so a property, not a word under `native`, which authorizes C libraries |
+| `hybrid llvm` | `hybrid = llvm` | P | hybrid mode for `frog run --native` ([froglet/hybrid.md](froglet/hybrid.md)): `off` (default), `on` (the copy-and-patch JIT), `llvm` (and the LLVM tier); `--hybrid` and `--llvm-jit` win over it; a piece missing on the machine (FletVm, FletLlvm) leaves a plain native build with one line on stderr; any other value, or a second line, `FLET1532` |
 | `capabilities net fs` | `capabilities net, fs` | S | |
 | `forbid net fs`, `forbid module m`, `forbid package p` | `forbid net, process`, `forbid module std.process`, `forbid package left_pad` | S | repeatable; enforced at `frog add`/`update`/`install` and by the compiler (Docs/PACKAGES.md, « Forbidding what nobody in the project may use »); `FLET1526`; no host may claim the word, a tolerant reader never skips it |
 | `include std` | `include std, core` | S | repeatable |
