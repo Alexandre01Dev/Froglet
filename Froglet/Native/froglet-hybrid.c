@@ -688,6 +688,7 @@ void froglet_hybrid_call(FrogletHybridModule *module, int32_t k, const int64_t *
     }
     HyFunction *h = &m->fns[k];
     const FrogletHybridFunction *fn = &module->functions[k];
+    (void)fn; /* unused when the runtime is built without the JIT */
 #if defined(HY_LLVM)
     if (h->llvm == LV_QUEUED && __atomic_load_n(&h->llvm_done, __ATOMIC_ACQUIRE)) {
         __atomic_store_n(&h->llvm_seen, 1, __ATOMIC_RELEASE);
