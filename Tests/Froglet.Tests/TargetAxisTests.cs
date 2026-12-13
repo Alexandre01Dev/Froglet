@@ -170,7 +170,7 @@ public sealed class TargetAxisTests
     public void AFileWithAJvmHeader_IsOnlyInTheJvmProgram()
     {
         string directory = Directory.CreateTempSubdirectory("froglet-target-headers").FullName;
-        File.WriteAllText(Path.Combine(directory, FletProjectManifest.DefaultFileName), "include std\ntargets vm, native, jvm\n");
+        File.WriteAllText(Path.Combine(directory, FletProjectManifest.DefaultFileName), "include std\ntargets vm native jvm\n");
         File.WriteAllText(Path.Combine(directory, "javaside.flet"), """
             target jvm
 

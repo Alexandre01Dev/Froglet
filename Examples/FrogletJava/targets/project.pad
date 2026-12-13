@@ -1,5 +1,5 @@
 project {
     include std
     startup = "main.flet"
-    targets vm, native, jvm
+    targets vm native jvm
 }

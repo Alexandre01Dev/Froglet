@@ -4718,7 +4718,7 @@ error, an abstract base needs an implementation for every targeted pair, arms ne
 **The project's targets.**
 
 ```text
-targets vm, native, jvm
+targets vm native jvm
 platforms desktop
 ```
 
