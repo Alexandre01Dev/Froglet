@@ -303,7 +303,7 @@ public sealed class CBackendWorkerTests(ITestOutputHelper log)
             return;
         int size = int.TryParse(Environment.GetEnvironmentVariable("FROGLET_WORKERS_SCALING_SIZE"), out int wanted)
             ? wanted
-            : 400_000;
+            : 2_000_000;
         string template = File.ReadAllText(ExamplePath("scaling.flet"));
         string folder = Directory.CreateTempSubdirectory("froglet-c-workers-scaling").FullName;
         try
@@ -315,7 +315,10 @@ public sealed class CBackendWorkerTests(ITestOutputHelper log)
             foreach (int parts in (int[])[1, 2, 4, 8, 16])
             {
                 string path = Path.Combine(folder, $"scaling-{parts}.flet");
-                File.WriteAllText(path, template.Replace("main(2000, 4)", $"main({size}, {parts})", StringComparison.Ordinal));
+                // Timed without the example's check, which sums the whole range again on one thread.
+                File.WriteAllText(path, template
+                    .Replace("main(2000, 4)", $"main({size}, {parts})", StringComparison.Ordinal)
+                    .Replace("print(\"same as one thread\", total == sumBand(0, size));", "", StringComparison.Ordinal));
                 string binary = BuildRelease(compiler, path, folder, $"scaling-{parts}");
                 double best = double.MaxValue;
                 for (int round = 0; round < 3; round++)
