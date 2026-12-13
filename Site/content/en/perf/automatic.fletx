@@ -41,7 +41,7 @@ export fun App(): Node {
             <tbody>
                 <tr><td>Interpreter (the slow loop)</td><td>always there</td><td>everything</td><td>main</td></tr>
                 <tr><td>Superinstructions and register code</td><td>once, when the module loads</td><td>every function whose stack it can follow</td><td>main</td></tr>
-                <tr><td>Copy-and-patch JIT</td><td>when the module loads, in microseconds</td><td>functions of Int, Float, Bool, small records of them, and lists of those</td><td>main, x86-64 only</td></tr>
+                <tr><td>Copy-and-patch JIT</td><td>when the module loads, in microseconds</td><td>functions of Int, Float, Bool, small records of them, lists of those, and objects of simple classes</td><td>main, x86-64 only</td></tr>
                 <tr><td>Native tier (one C library per module)</td><td>in the background, then cached</td><td>scalar functions that touch no shared state</td><td>main</td></tr>
                 <tr><td>Native C ahead of time (<code>frog run --native</code>)</td><td>before the program starts</td><td>the whole program, or nothing</td><td>main, the native build path</td></tr>
                 <tr><td>LLVM IR (<code>Tools/FletLlvm</code>)</td><td>by hand, as a tool</td><td>Int, Float and Bool functions</td><td>started</td></tr>
@@ -82,7 +82,7 @@ export fun App(): Node {
         <h2>At load: the JIT</h2>
         <p>
             The JIT (<code>Host/JitTier.flet</code>, <code>Host/native/fletvm_jit.c</code>) turns every function it
-            takes into x86-64 machine code when the module loads, in about a millisecond or less for a small module,
+            takes into x86-64 machine code when the module loads, within a few milliseconds for a small module,
             so that code just changed by a hot reload runs compiled from its first call.
         </p>
         <Margin kind="hood">
@@ -106,8 +106,12 @@ export fun App(): Node {
                 calls <code>add</code>, <code>pop</code>, <code>removeAt</code> and <code>clear</code>, slices and the
                 loops over it all run in compiled code. Such a list counts its references, so one that
                 is only borrowed costs nothing.</li>
-            <li>A function that takes or returns such a record or list is called only from compiled code; the
-                machine enters compiled code through functions of Int, Float and Bool.</li>
+            <li>An object of a simple class is taken too, as a block of its fields: a class that is not abstract,
+                not an interface, not a struct and not the base of another, whose fields are Ints, Floats or Bools
+                with defaults of their kind. Its fields are read and written in place, and its methods are
+                compiled, called directly and may be inlined.</li>
+            <li>A function that takes or returns such a record, list or object is called only from compiled code;
+                the machine enters compiled code through functions of Int, Float and Bool.</li>
             <li>A call to a small function that calls nothing (at most 64 instructions) is replaced by a copy of
                 its body, and <code>Float(x)</code> of an Int is compiled.</li>
             <li>Compiled frames live on a shadow stack of 1 MiB per thread. A frame that does not fit makes the

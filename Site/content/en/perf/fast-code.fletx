@@ -29,8 +29,9 @@ export fun App(): Node {
         <ul>
             <li>The top-level code is never compiled: it runs once, and a loop in it stays on the interpreter. Move
                 the loop into a function and call it.</li>
-            <li>FletVm's tiers take top-level functions. A method of a class and a lambda stay on the interpreter
-                today. A method that only computes can call a top-level function that does the work.</li>
+            <li>FletVm's tiers take top-level functions. A lambda stays on the interpreter. A method is compiled by
+                the JIT only when its class is simple (below); otherwise it can call a top-level function that does
+                the work.</li>
             <li>A local captured by a lambda keeps its function out, since the lambda could change it.</li>
         </ul>
         <Margin kind="careful">
@@ -59,7 +60,7 @@ export fun App(): Node {
             maps, objects and strings made inside a pure call. What must stay scalar is what goes in and out.
         </p>
 
-        <h2>Prefer small records to objects in hot math</h2>
+        <h2>Keep the data of hot math simple</h2>
         <p>
             A record whose fields are Ints, Floats, Bools or such records, 16 values at most once flattened, is
             taken by the JIT: each field becomes a register or a slot of its own, and no record is allocated. A
@@ -68,8 +69,11 @@ export fun App(): Node {
         </p>
         <Example id="perf/fast-code/records"/>
         <p>
-            Lists of such records are taken too. An object of a class is a shared reference: the JIT refuses it,
-            and only the native tier, through frog, takes one made inside a pure call.
+            Lists of such records are taken too. So is an object of a simple class: one that is not abstract, not
+            an interface, not a struct and not the base of another class, whose fields are Ints, Floats or Bools
+            with defaults of their kind. The JIT keeps it as a block of its fields and calls its methods directly.
+            Any other object is refused by the JIT, and only the native tier, through frog, takes one made inside a
+            pure call.
         </p>
 
         <h2>Let Float places be Floats</h2>
@@ -125,7 +129,7 @@ export fun App(): Node {
             <li>Hot functions declare <code>Int</code>, <code>Float</code> or <code>Bool</code> in and out.</li>
             <li>Hot loops live in top-level functions, not in the top-level code, a method or a lambda.</li>
             <li>The computing core is pure; reading, writing and printing happen around it.</li>
-            <li>Small records of numbers are free in the JIT; objects are not.</li>
+            <li>Records, lists and simple classes of numbers stay native in the JIT; other objects do not.</li>
             <li><code>FLETVM_JIT_VERBOSE=2</code> says why a function stayed on the machine.</li>
         </Recap>
     </Page>;
