@@ -375,8 +375,12 @@ logic_status logic_dom_forget(logic_runtime *runtime, int64_t listener);
 ```
 
 `FrogletDomCall`, `FrogletDomResult` and `FrogletDomHostFn` are in the header (guarded by `FROGLET_DOM_TYPES`, so that
-two libraries' headers can be included together). The host attaches its function before `start`; every page call
-the script makes is one call of it, `op` naming the member (DomApi.cs), `node` the receiver's handle, `text` and
+two libraries' headers can be included together). The host attaches its function before `start`. The document
+handle must remain stable during one export, event or message callback. Within that call the native library
+reuses the first successful, positive `document` handle (op 1). The next invocation asks again. The host still
+receives every element creation and every property read or write.
+
+The call carries `op` naming the member (DomApi.cs), `node` the receiver's handle, `text` and
 `text2` the String arguments (UTF-8, the library's until the host returns), `other` then `number` the node, listener and
 Int arguments, a Bool always in `number` (0, 1; -1 when an optional one is left out). The host answers `status` 0, 1
 (refused: FLET3305), 2 (no such node: FLET3304) or 3 (a bound: FLET3306), with the reason in `text`; `value` for an

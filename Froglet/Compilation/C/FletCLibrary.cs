@@ -1150,7 +1150,8 @@ internal sealed class CLibraryWriter
         // A page script's listeners and Json values go with its runtime; Json values also go at each call's start.
         c.Append("#define FLET_LIB_PAGE_RELEASE() do { ").Append(_usesDom ? "froglet_dom_release(); " : "")
             .Append(_usesJson ? "froglet_json_free(); " : "").AppendLine("} while (0)");
-        c.Append("#define FLET_LIB_PAGE_ENTER() do { ").Append(_usesJson ? "froglet_json_reset(); " : "").AppendLine("} while (0)");
+        c.Append("#define FLET_LIB_PAGE_ENTER() do { ").Append(_usesDom ? "froglet_dom_document_id = 0; " : "")
+            .Append(_usesJson ? "froglet_json_reset(); " : "").AppendLine("} while (0)");
         c.AppendLine("#define FLET_LIB_HANDLE(handle) ((FrogletLibHandle *)(void *)(handle))");
         c.AppendLine("/* A wrapper's exit with an outcome: every path leaves through its one epilogue. */");
         c.AppendLine("#define FLET_LIB_RETURN(expression) do { outcome = (expression); goto flet_lib_done; } while (0)")
@@ -1373,8 +1374,8 @@ internal sealed class CLibraryWriter
     {
         h.AppendLine("""
             /*
-             * A page script (std.dom). The host that shows the page attaches one function, which answers every call the
-             * script makes on the page: `op` says which (Docs/froglet/dom.md lists them), `node` is the receiver's id,
+             * A page script (std.dom). The host attaches a function for page calls. The document id is stable
+             * within one export or listener invocation, so repeated reads can reuse it. `op` names the operation (Docs/froglet/dom.md lists them), `node` is the receiver's id,
              * `text` and `text2` the String arguments, `other` and `number` the others (a node's id, a listener's
              * index or an Int in `other`, then `number`; a Bool always in `number`, 0 or 1, -1 when left out). The host fills the result: `status` 0, or 1
              * when it refuses the call, 2 for a node it does not have, 3 past a bound, with the reason in `text`; else
@@ -1425,6 +1426,7 @@ internal sealed class CLibraryWriter
     private void RenderDomFunctions(StringBuilder c)
     {
         RenderDomFunction(c, "attach", ", FrogletDomHostFn host, void *context", """
+                froglet_dom_document_id = 0;
                 froglet_dom_host = host;
                 froglet_dom_context = host != NULL ? context : NULL;
                 froglet_lib_leave();

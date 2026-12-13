@@ -350,7 +350,7 @@ public sealed class FletCUnitSplitterTests
         // too; the only one there is a scratch buffer, which nothing keeps between calls.
         List<string> found = [.. StaticVariables(FletCCompiler.RuntimeHeaderSource), .. StaticVariables(FletCCompiler.RuntimeLibrarySource)];
         Assert.Empty(found.Where(line => !line.Contains("char exact[1100]", StringComparison.Ordinal)));
-        Assert.Contains("FROGLET_UNIT_STATE froglet_error_value froglet_thrown_error;", FletCCompiler.RuntimeHeaderSource, StringComparison.Ordinal);
+        Assert.Contains("FROGLET_UNIT_STATE FROGLET_RT_TLS froglet_error_value froglet_thrown_error;", FletCCompiler.RuntimeHeaderSource, StringComparison.Ordinal);
     }
 
     /// <summary>
