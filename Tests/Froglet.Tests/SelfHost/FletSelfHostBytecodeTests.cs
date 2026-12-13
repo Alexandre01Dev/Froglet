@@ -117,6 +117,29 @@ public sealed class FletSelfHostBytecodeTests(ITestOutputHelper log)
     /// The contextual <c>compute</c> (wasm-compute): <c>compute fun</c>, <c>export compute fun</c>, the <c>@compute</c>
     /// they stand for, and <c>compute</c> as an ordinary name, compiled and run as the C# compiler does.
     /// </summary>
+    /// <summary>A Float sum() adds in eight lanes: the same instructions from both compilers, and the same Float.</summary>
+    [Fact]
+    public void FloatSumLanesCompileAsInCSharp()
+    {
+        string directory = Directory.CreateTempSubdirectory("froglet-selfhost-lanes").FullName;
+        try
+        {
+            string path = Path.Combine(directory, "lanes.flet");
+            File.WriteAllText(path, """
+                List<Float> xs = [0.5, 10000000000000000.0, 1.0, -10000000000000000.0, 0.25, 3.0, 7.5, 0.125, 9.0, 2.0];
+                print(str(xs.sum()));
+                print(str(xs.map(x -> x * 0.5).sum()));
+                List<Int> ns = [1, 2, 3];
+                print(str(ns.sum()));
+                """, new UTF8Encoding(false));
+            AssertParity([path], run: true);
+        }
+        finally
+        {
+            FletSelfHostPaths.DeleteDirectory(directory);
+        }
+    }
+
     [Fact]
     public void TheComputeModifierCompilesAsInCSharp()
     {
