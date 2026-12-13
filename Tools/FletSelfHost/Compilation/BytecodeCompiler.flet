@@ -20081,7 +20081,16 @@ export class BytecodeCompiler {
             accumulator = answer;
         }
 
-        // 4. The loop over the source.
+        // 4. The loop over the source: for a Float sum, blocks of eight first, then one step at a time. An inline
+        // lambda is compiled once per step of a block and once more for the loop, and reports the same diagnostics
+        // each time: only the first report of each is kept.
+        Int reported = this.diagnostics.count();
+        Int warned = this.warnings.length;
+        Bool unrolled = this.canUnrollFloatSum(plan);
+        if (unrolled) {
+            this.emitFloatSumBlocks(plan, collection as VariableSymbol, index, version as VariableSymbol, exitPatches, accumulator);
+            this.unrolledChainDepth += 1;
+        }
         ChainLoop loop = ChainLoop();
         Int header = this.instructions.length;
         if (range != null) {
@@ -20129,6 +20138,11 @@ export class BytecodeCompiler {
         }
 
         this.emitChainStages(plan, 0, values, loop, exitPatches, accumulator, has);
+        if (unrolled) {
+            this.unrolledChainDepth -= 1;
+            this.diagnostics.removeRepeatsFrom(reported);
+            this.warnings = DiagnosticBag.withoutRepeats(this.warnings, warned);
+        }
 
         // The source's next step.
         for (patch in loop.nextPatches) {
@@ -20163,6 +20177,98 @@ export class BytecodeCompiler {
         } else {
             this.emitLoad(accumulator as VariableSymbol, span);
         }
+    }
+
+    /// How many chains being compiled in blocks of eight enclose the code being compiled.
+    var unrolledChainDepth: Int = 0;
+
+    /// CanUnrollFloatSum: whether a Float sum() chain is compiled in blocks of eight steps before the rotating loop
+    /// takes the last few (BytecodeCompiler.IteratorChains.cs says why). A List-like source, stages that pass each
+    /// value on, and inline lambdas of at most 120 nodes with no nested function.
+    fun canUnrollFloatSum(plan: ChainPlan): Bool {
+        if (plan.lanes.length != 8 || plan.chain.range != null || plan.chain.itemTypes.length != 1 ||
+            this.unrolledChainDepth > 0) {
+            return false;
+        }
+        for (stage in plan.stages) {
+            String name = stage.link.name;
+            if (name != "map" && name != "enumerate" && name != "zip" && name != "take" && name != "takeWhile") {
+                return false;
+            }
+            ChainFunction? function = stage.function;
+            if (function == null) {
+                continue;
+            }
+            AnonymousFunctionExpressionSyntax? inline = (function as ChainFunction).inline;
+            if (inline == null) {
+                continue;
+            }
+            AnonymousFunctionExpressionSyntax lambda = inline as AnonymousFunctionExpressionSyntax;
+            List<SyntaxNode> nodes = [];
+            ExpressionSyntax? expressionBody = lambda.expressionBody;
+            BlockStatementSyntax? block = lambda.body;
+            if (expressionBody != null) {
+                nodes = expressionBody.descendantsAndSelf();
+            } else if (block != null) {
+                nodes = block.descendantsAndSelf();
+            }
+            if (nodes.length > 120) {
+                return false;
+            }
+            for (node in nodes) {
+                if (node is AnonymousFunctionExpressionSyntax) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /// EmitFloatSumBlocks: while at least eight items are left, one test of the count, then eight steps reading
+    /// source[index + k], each adding to lane k. The rotating loop that follows takes what is left, from lane 0.
+    fun emitFloatSumBlocks(plan: ChainPlan, collection: VariableSymbol, index: VariableSymbol, version: VariableSymbol, exitPatches: List<Int>, accumulator: VariableSymbol?) {
+        IteratorChain chain = plan.chain;
+        TextSpan span = chain.outer.span();
+        TextSpan sourceSpan = chain.source.span();
+        // index < count - 7: count is never negative, so the subtraction cannot overflow, and index + 7 < count.
+        Int header = this.instructions.length;
+        this.emitLoad(index, span);
+        this.emitLoad(collection, span);
+        this.emitLoad(version, span);
+        this.emitOp(OpCode.GetIterationCount, sourceSpan);
+        this.emitInt(7, span);
+        this.emitOp(OpCode.Subtract, span);
+        this.emitOp(OpCode.Less, span);
+        Int done = this.emitJump(OpCode.JumpIfFalse, span);
+        ChainLoop block = ChainLoop();
+        this.unrolledChainDepth += 1;
+        Int lane = 0;
+        while (lane < 8) {
+            this.emitTakeChecks(plan, 0, exitPatches);
+            VariableSymbol item = this.allocateTemporary("chain-item", chain.itemTypes[0]);
+            this.emitLoad(collection, sourceSpan);
+            this.emitLoad(index, sourceSpan);
+            if (lane > 0) {
+                this.emitInt(lane, sourceSpan);
+                this.emitOp(OpCode.Add, sourceSpan);
+            }
+            this.emitLoad(version, sourceSpan);
+            this.emitOp(OpCode.GetIterationItem, sourceSpan);
+            this.emitCopyIfStruct(chain.itemTypes[0], sourceSpan);
+            this.reserveFreshLoopCell(item, sourceSpan, includeGlobal: true);
+            this.emitStore(item, sourceSpan);
+            plan.blockLane = lane;
+            this.emitChainStages(plan, 0, [item], block, exitPatches, accumulator, null);
+            lane += 1;
+        }
+        plan.blockLane = -1;
+        this.unrolledChainDepth -= 1;
+        this.emitLoad(index, span);
+        this.emitInt(8, span);
+        this.emitOp(OpCode.Add, span);
+        this.emitStore(index, span);
+        this.emitOp(OpCode.Jump, header, span);
+        this.patchJump(done, this.instructions.length);
     }
 
     // Pushes ((0 + 4) + (2 + 6)) + ((1 + 5) + (3 + 7)) of a Float sum's lanes.
@@ -20492,6 +20598,14 @@ export class BytecodeCompiler {
             this.emitInt(1, span);
             this.emitOp(OpCode.Add, span);
             this.emitStore(total, span);
+            return;
+        }
+        if (name == "sum" && plan.blockLane >= 0) {
+            // In a block of eight, step k adds to lane k, which stays where it is.
+            this.emitLoad(plan.lanes[plan.blockLane], span);
+            this.emitLoad(values[0], span);
+            this.emitOp(OpCode.Add, span);
+            this.emitStore(plan.lanes[plan.blockLane], span);
             return;
         }
         if (name == "sum" && plan.lanes.length == 8) {
@@ -24334,12 +24448,15 @@ class ChainPlan {
     var version: VariableSymbol? = null;
     // The eight lanes of a Float sum, empty for any other terminal.
     var lanes: List<VariableSymbol> = [];
+    // While a block of eight steps is emitted, the lane this step adds to; -1 in the loop that rotates the lanes.
+    var blockLane: Int;
 
     init(chain: IteratorChain, stages: List<ChainStage>, terminal: ChainStage?, resultType: String) {
         this.chain = chain;
         this.stages = stages;
         this.terminal = terminal;
         this.resultType = resultType;
+        this.blockLane = -1;
     }
 }
 

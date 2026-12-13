@@ -129,6 +129,9 @@ public sealed class FletSelfHostBytecodeTests(ITestOutputHelper log)
                 List<Float> xs = [0.5, 10000000000000000.0, 1.0, -10000000000000000.0, 0.25, 3.0, 7.5, 0.125, 9.0, 2.0];
                 print(str(xs.sum()));
                 print(str(xs.map(x -> x * 0.5).sum()));
+                print(str(xs.filter(x -> x > 0.0).map(x -> x * 0.5).sum()));
+                print(str(xs.take(7).sum()));
+                print(str(xs.takeWhile(x -> x > -1.0).sum()));
                 List<Int> ns = [1, 2, 3];
                 print(str(ns.sum()));
                 """, new UTF8Encoding(false));

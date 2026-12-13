@@ -901,6 +901,20 @@ internal sealed partial class CFunctionEmitter(
                 // what a loop this jump leaves had deferred.
                 string copies = FuelCharge(index, instruction.Operand, "        ") + EmitCarriedCopies(instruction.Operand) +
                     LoopExitCode(index, instruction.Operand, "        ");
+                if (BlockedExit(index) is { } blocked)
+                {
+                    // The fast copy runs to the end of the block its guard proved, then goes back to the guard for
+                    // the next one while the bound is not reached; the checked copy tests the bound as written.
+                    string token = FastToken(blocked.Loop);
+                    _body.Append("    if (!(").Append(token).Append(" ? ").Append(CTypeNames.LocalName(blocked.Counter))
+                        .Append(" < ").Append(BlockLimitName(blocked)).Append(" : ").Append(condition).AppendLine(")) {");
+                    _body.Append("        if (").Append(token).Append(" && ").Append(condition).Append(") goto ")
+                        .Append(ReguardLabel(blocked)).AppendLine(";");
+                    _body.Append(copies);
+                    _body.Append("        goto L").Append(instruction.Operand).AppendLine(";");
+                    _body.AppendLine("    }");
+                    return true;
+                }
                 if (copies.Length == 0)
                 {
                     _body.Append("    if (!").Append(condition).Append(") goto L")
@@ -1596,7 +1610,7 @@ internal sealed partial class CFunctionEmitter(
             : $"froglet_list_slot({ListOf(list)}, {indexValue}, {code}, \"{message}\", status)";
         _body.Append("    if (");
         // In a versioned loop, an `i + k` into a list its guard checked: no test in the fast copy.
-        if (FastSlotToken(index, indexValue, loanRoot) is { } fast)
+        if ((FastSlotToken(index, indexValue, loanRoot) ?? FastIterationToken(index)) is { } fast)
             _body.Append(fast).Append(" || ");
         _body.Append("__builtin_expect((uint64_t)(").Append(indexValue).Append(") < (uint64_t)(").Append(count)
             .Append("), 1)) ").Append(slot).Append(" = ").Append(indexValue).AppendLine(";");

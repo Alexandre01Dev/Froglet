@@ -168,18 +168,25 @@ internal sealed partial class CFunctionEmitter
     {
         if (objects is null)
             return false;
+        CLoopFacts.Loop? loop = _loops.Loops.Where(candidate => candidate.Contains(index))
+            .OrderBy(candidate => candidate.End - candidate.Header).FirstOrDefault();
+        if (loop is null)
+            return false;
         int listAt = instruction.OpCode == OpCode.GetIterationCount ? index - 2 : index - 3;
+        // A Float sum's block of eight reads its items at `index + k`: the position is an Int sum, not one load.
+        if (instruction.OpCode == OpCode.GetIterationItem && typed.States[index - _function.EntryPoint] is { } state &&
+            Producer(loop, index, state.Stack.Count - 3) is { } produced)
+            listAt = produced;
         if (listAt < _function.EntryPoint || module.Instructions[listAt] is not { OpCode: OpCode.LoadLocal } listLoad ||
             IsCapturedSlot(listLoad.Operand))
             return false;
         for (int between = listAt + 1; between < index; between++)
         {
-            if (module.Instructions[between].OpCode != OpCode.LoadLocal || _labels.Contains(between))
+            if (module.Instructions[between].OpCode is not (OpCode.LoadLocal or OpCode.LoadConstant or OpCode.Add) ||
+                _labels.Contains(between))
                 return false;
         }
-        CLoopFacts.Loop? loop = _loops.Loops.Where(candidate => candidate.Contains(index))
-            .OrderBy(candidate => candidate.End - candidate.Header).FirstOrDefault();
-        return loop is not null && IsListQuietLoop(loop, listLoad.Operand);
+        return IsListQuietLoop(loop, listLoad.Operand);
     }
 
     private bool IsListQuietLoop(CLoopFacts.Loop loop, int list)
@@ -247,8 +254,9 @@ internal sealed partial class CFunctionEmitter
 
     /// <summary>
     /// Whether the load at <paramref name="load"/> reads a local that is a loop counter from 0: every store into it in
-    /// this function is the constant 0, or itself plus 1 — the hidden index of a <c>for</c>. Such a local is never
-    /// negative where it was tested below a count, so `(uint64_t)i &lt; count` adds nothing to `i &lt; count`.
+    /// this function is the constant 0, or itself plus a positive constant — the hidden index of a <c>for</c>, which a
+    /// Float sum's blocks step by eight. The checked addition fails rather than wrap, so such a local is never negative
+    /// where it was tested below a count, and `(uint64_t)i &lt; count` adds nothing to `i &lt; count`.
     /// </summary>
     private bool IsLoopCounterRead(int load)
     {
@@ -269,7 +277,7 @@ internal sealed partial class CFunctionEmitter
                 module.Constants[constant.Operand] is { Kind: FletValueKind.Integer } value && value.AsInteger() == 0;
             bool increment = at >= 3 && code[at - 1].OpCode == OpCode.Add &&
                 code[at - 2] is { OpCode: OpCode.LoadConstant } one &&
-                module.Constants[one.Operand] is { Kind: FletValueKind.Integer } step && step.AsInteger() == 1 &&
+                module.Constants[one.Operand] is { Kind: FletValueKind.Integer } step && step.AsInteger() >= 1 &&
                 code[at - 3] is { OpCode: OpCode.LoadLocal } self && self.Operand == local;
             if (!zero && !increment)
                 return false;

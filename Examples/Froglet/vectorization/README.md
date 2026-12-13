@@ -1,11 +1,12 @@
 # Vectorized loops
 
-Two programs show what `frog run --native` turns into SIMD code, and how to check it yourself.
+Three programs show what `frog run --native` turns into SIMD code, and how to check it yourself.
 
 | File | What it shows |
 |---|---|
 | `int_kernels.flet` | Int loops (`while` over an index, `for (x in xs)`) with no overflow check per element, proven safe at the loop entry; the overflow is still reported when the proof fails |
 | `float_sum.flet` | `sum()` of Floats in eight fixed lanes, against a hand-written loop; the order shows in the last bits |
+| `float_sum_chains.flet` | `filter`, `map`, `zip`, `take` and `enumerate` before a Float `sum()`, checked against the lane order written by hand for lengths 0 to 40. A separate `takeWhile` stops inside a block. |
 
 Commands are for PowerShell, from the repository root. They need a `frog` built from this repository
 (the range proof and the lanes landed on 13 December 2026), so build it once and give it a short name:
@@ -34,8 +35,33 @@ Both print `47999055`, `144997165`, then `FLET2003`: the same results and the sa
 frog run --native Examples\Froglet\vectorization\float_sum.flet
 ```
 
-On a recent x64 machine, `sum()` of a million Floats takes about 0.13 ms and the hand loop about 0.75 ms;
-both print `2999997`. Ten times `0.1` gives `1` with `sum()` and `0.9999999999999999` with the loop.
+On a recent x64 machine, `sum()` of a million Floats takes about 0.08 to 0.15 ms and the hand loop about
+0.6 to 0.75 ms; both print `2999997`. Ten times `0.1` gives `1` with `sum()` and `0.9999999999999999` with
+the loop.
+
+The same program on the virtual machine:
+
+```powershell
+frog run Examples\Froglet\vectorization\float_sum.flet
+```
+
+`sum()` takes about 55 ms there and the hand loop about 80 ms. The compiler reads the list in blocks of
+eight, step k of a block adding to lane k, and leaves the last few items to a loop that rotates the lanes.
+Before 13 December 2026 every item rotated the lanes, and `sum()` was about twice as slow as the hand loop.
+
+Every chain stage that passes each value on keeps the blocks; the lane order, and so the result, is the
+same on every backend:
+
+```powershell
+frog run Examples\Froglet\vectorization\float_sum_chains.flet
+```
+
+```powershell
+frog run --native Examples\Froglet\vectorization\float_sum_chains.flet
+```
+
+Both print `mismatches 0`. A `filter` or a `skip` decides which lane a value reaches only once it runs, so
+those chains keep one step at a time.
 
 ## See the C and what clang vectorized
 
@@ -54,10 +80,22 @@ $c = Get-ChildItem "$env:FROG_HOME\cache\native\*\program.c" | Sort-Object LastW
 ```
 
 The guards of the versioned loops are the calls to `froglet_counted_range_i64` (smallest and largest
-element) and `froglet_counted_sum_fits` (a sum cannot overflow):
+element) and `froglet_counted_sum_fits` (a sum cannot overflow). A guard that reads elements proves 2048
+turns at a time (`froglet_counted_block`), right before the fast copy runs them, and comes back for the
+next block at `flet_reguard`:
 
 ```powershell
-Select-String -Path program.c -Pattern "froglet_counted_range_i64|froglet_counted_sum_fits"
+Select-String -Path program.c -Pattern "froglet_counted_range_i64|froglet_counted_sum_fits|froglet_counted_block"
+```
+
+A Float `sum()` steps by eight: its guard also checks that the bound plus seven fits (`flet_step`):
+
+```powershell
+frog run --native Examples\Froglet\vectorization\float_sum.flet
+```
+
+```powershell
+$c = Get-ChildItem "$env:FROG_HOME\cache\native\*\program.c" | Sort-Object LastWriteTime | Select-Object -Last 1; Select-String -Path $c.FullName -Pattern "flet_step"
 ```
 
 Ask clang which loops it vectorized. On Windows clang needs the MSVC headers, which `vcvars64.bat` sets
