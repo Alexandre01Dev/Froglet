@@ -1,0 +1,448 @@
+// The private static methods every compiled class carries, so that it needs nothing but the JDK and
+// dev.froglet.FrogletException: checked Int arithmetic with the virtual machine's failure codes, Float division, the
+// range step test, printing, and the virtual machine's text of a Float. Their names start with '$', which no Froglet
+// name holds.
+import Jvm.Code.{Code, vInt, vLong, vDouble};
+import Jvm.ClassFile.{ClassWriter, ConstantPool, accPrivate, accStatic, accSynthetic};
+import Jvm.Asm.{invokeStatic, invokeVirtual, invokeSpecial, newObject, getStatic, ldcString, ldcLong, ldcDouble,
+    pushSmallInt, throwFroglet, objectType};
+
+export fun overflowCode(): String { return "FLET2003"; }
+export fun overflowMessage(): String { return "Integer arithmetic overflow."; }
+export fun divideCode(): String { return "FLET2002"; }
+export fun divideMessage(): String { return "Division by zero."; }
+export fun stepCode(): String { return "FLET2505"; }
+export fun stepMessage(): String { return "A range step cannot be zero."; }
+
+fun minLong(): Int {
+    return -9223372036854775807 - 1;
+}
+
+fun noStack(): List<Int> {
+    List<Int> none = [];
+    return none;
+}
+
+fun helperAccess(): Int {
+    return accPrivate() + accStatic() + accSynthetic();
+}
+
+export fun emitHelpers(cw: ClassWriter) {
+    emitAddOrSubtract(cw, "$add", true);
+    emitAddOrSubtract(cw, "$sub", false);
+    emitMultiply(cw);
+    emitDivide(cw, "$div", 109);
+    emitDivide(cw, "$rem", 113);
+    emitNegate(cw);
+    emitFloatDivide(cw, "$fdiv", 111);
+    emitFloatDivide(cw, "$frem", 115);
+    emitStep(cw);
+    emitRound(cw);
+    emitPrint(cw);
+    emitFloatText(cw);
+}
+
+/// std.math.round: half away from zero (.NET's MidpointRounding.AwayFromZero). x - t is exact, so the test is too;
+/// NaN and the infinities come back as they are, -0.3 as -0.0. As Java:
+///
+///     double t = x < 0 ? Math.ceil(x) : Math.floor(x);
+///     return Math.abs(x - t) >= 0.5 ? t + Math.signum(x) : t;
+fun emitRound(cw: ClassWriter) {
+    Code c = Code(4);
+    Int positive = c.newLabel();
+    Int check = c.newLabel();
+    Int done = c.newLabel();
+    List<Int> locals = [vDouble(), vDouble()];
+    c.op(14, 2);
+    c.local(57, 2, -2);
+    c.local(24, 0, 2);
+    c.op(14, 2);
+    c.op(152, -3);
+    c.jump(156, positive, -1);
+    c.local(24, 0, 2);
+    invokeStatic(c, cw.pool, "java/lang/Math", "ceil", "(D)D");
+    c.local(57, 2, -2);
+    c.jump(167, check, 0);
+    c.bind(positive);
+    c.frame(locals, noStack());
+    c.local(24, 0, 2);
+    invokeStatic(c, cw.pool, "java/lang/Math", "floor", "(D)D");
+    c.local(57, 2, -2);
+    c.bind(check);
+    c.frame(locals, noStack());
+    c.local(24, 0, 2);
+    c.local(24, 2, 2);
+    c.op(103, -2);
+    invokeStatic(c, cw.pool, "java/lang/Math", "abs", "(D)D");
+    ldcDouble(c, cw.pool, "0x3FE0000000000000");
+    c.op(151, -3);
+    c.jump(155, done, -1);
+    c.local(24, 2, 2);
+    c.local(24, 0, 2);
+    invokeStatic(c, cw.pool, "java/lang/Math", "signum", "(D)D");
+    c.op(99, -2);
+    c.op(175, -2);
+    c.bind(done);
+    c.frame(locals, noStack());
+    c.local(24, 2, 2);
+    c.op(175, -2);
+    cw.addMethod(helperAccess(), "$round", "(D)D", c);
+}
+
+/// r = a + b (a - b); the sign test of Hacker's Delight 2-13: ((a ^ r) & (b ^ r)) < 0 for +, ((a ^ b) & (a ^ r)) < 0
+/// for -.
+fun emitAddOrSubtract(cw: ClassWriter, name: String, add: Bool) {
+    Code c = Code(6);
+    Int fail = c.newLabel();
+    c.local(22, 0, 2);
+    c.local(22, 2, 2);
+    c.op(if (add) 97 else 101, -2);
+    c.local(55, 4, -2);
+    if (add) {
+        c.local(22, 0, 2);
+        c.local(22, 4, 2);
+        c.op(131, -2);
+        c.local(22, 2, 2);
+        c.local(22, 4, 2);
+        c.op(131, -2);
+    } else {
+        c.local(22, 0, 2);
+        c.local(22, 2, 2);
+        c.op(131, -2);
+        c.local(22, 0, 2);
+        c.local(22, 4, 2);
+        c.op(131, -2);
+    }
+    c.op(127, -2);
+    c.op(9, 2);
+    c.op(148, -3);
+    c.jump(155, fail, -1);
+    c.local(22, 4, 2);
+    c.op(173, -2);
+    c.bind(fail);
+    c.frame([vLong(), vLong(), vLong()], noStack());
+    throwFroglet(c, cw.pool, overflowCode(), overflowMessage());
+    cw.addMethod(helperAccess(), name, "(JJ)J", c);
+}
+
+/// r = a * b overflows when the high 64 bits of the 128-bit product are not the sign of r.
+fun emitMultiply(cw: ClassWriter) {
+    Code c = Code(6);
+    Int fail = c.newLabel();
+    c.local(22, 0, 2);
+    c.local(22, 2, 2);
+    c.op(105, -2);
+    c.local(55, 4, -2);
+    c.local(22, 0, 2);
+    c.local(22, 2, 2);
+    invokeStatic(c, cw.pool, "java/lang/Math", "multiplyHigh", "(JJ)J");
+    c.local(22, 4, 2);
+    pushSmallInt(c, 63);
+    c.op(123, -1);
+    c.op(148, -3);
+    c.jump(154, fail, -1);
+    c.local(22, 4, 2);
+    c.op(173, -2);
+    c.bind(fail);
+    c.frame([vLong(), vLong(), vLong()], noStack());
+    throwFroglet(c, cw.pool, overflowCode(), overflowMessage());
+    cw.addMethod(helperAccess(), "$mul", "(JJ)J", c);
+}
+
+/// a / b and a % b: 0 fails with FLET2002, MIN / -1 and MIN % -1 with FLET2003, as the virtual machine computes both
+/// checked.
+fun emitDivide(cw: ClassWriter, name: String, opcode: Int) {
+    Code c = Code(4);
+    Int notZero = c.newLabel();
+    Int fits = c.newLabel();
+    c.local(22, 2, 2);
+    c.op(9, 2);
+    c.op(148, -3);
+    c.jump(154, notZero, -1);
+    throwFroglet(c, cw.pool, divideCode(), divideMessage());
+    c.bind(notZero);
+    c.frame([vLong(), vLong()], noStack());
+    c.local(22, 2, 2);
+    ldcLong(c, cw.pool, -1);
+    c.op(148, -3);
+    c.jump(154, fits, -1);
+    c.local(22, 0, 2);
+    ldcLong(c, cw.pool, minLong());
+    c.op(148, -3);
+    c.jump(154, fits, -1);
+    throwFroglet(c, cw.pool, overflowCode(), overflowMessage());
+    c.bind(fits);
+    c.frame([vLong(), vLong()], noStack());
+    c.local(22, 0, 2);
+    c.local(22, 2, 2);
+    c.op(opcode, -2);
+    c.op(173, -2);
+    cw.addMethod(helperAccess(), name, "(JJ)J", c);
+}
+
+fun emitNegate(cw: ClassWriter) {
+    Code c = Code(2);
+    Int fits = c.newLabel();
+    c.local(22, 0, 2);
+    ldcLong(c, cw.pool, minLong());
+    c.op(148, -3);
+    c.jump(154, fits, -1);
+    throwFroglet(c, cw.pool, overflowCode(), overflowMessage());
+    c.bind(fits);
+    c.frame([vLong()], noStack());
+    c.local(22, 0, 2);
+    c.op(117, 0);
+    c.op(173, -2);
+    cw.addMethod(helperAccess(), "$neg", "(J)J", c);
+}
+
+/// Float / and %: a divisor of 0.0 or -0.0 fails with FLET2002 (dcmpl gives -1 for NaN, which goes on).
+fun emitFloatDivide(cw: ClassWriter, name: String, opcode: Int) {
+    Code c = Code(4);
+    Int notZero = c.newLabel();
+    c.local(24, 2, 2);
+    c.op(14, 2);
+    c.op(151, -3);
+    c.jump(154, notZero, -1);
+    throwFroglet(c, cw.pool, divideCode(), divideMessage());
+    c.bind(notZero);
+    c.frame([vDouble(), vDouble()], noStack());
+    c.local(24, 0, 2);
+    c.local(24, 2, 2);
+    c.op(opcode, -2);
+    c.op(175, -2);
+    cw.addMethod(helperAccess(), name, "(DD)D", c);
+}
+
+/// CheckRangeStep: a step of 0 fails with FLET2505; the step is the result.
+fun emitStep(cw: ClassWriter) {
+    Code c = Code(2);
+    Int notZero = c.newLabel();
+    c.local(22, 0, 2);
+    c.op(9, 2);
+    c.op(148, -3);
+    c.jump(154, notZero, -1);
+    throwFroglet(c, cw.pool, stepCode(), stepMessage());
+    c.bind(notZero);
+    c.frame([vLong()], noStack());
+    c.local(22, 0, 2);
+    c.op(173, -2);
+    cw.addMethod(helperAccess(), "$step", "(J)J", c);
+}
+
+/// print: the text and the system's line separator ("\r\n" on Windows, as .NET's Console.WriteLine), written as
+/// UTF-8 bytes in one write whatever stdout.encoding is, as the virtual machine prints. As Java:
+///
+///     byte[] b = s.concat(System.lineSeparator()).getBytes(StandardCharsets.UTF_8);
+///     System.out.write(b, 0, b.length);
+fun emitPrint(cw: ClassWriter) {
+    Code c = Code(2);
+    c.local(25, 0, 1);
+    invokeStatic(c, cw.pool, "java/lang/System", "lineSeparator", "()Ljava/lang/String;");
+    invokeVirtual(c, cw.pool, "java/lang/String", "concat", "(Ljava/lang/String;)Ljava/lang/String;");
+    getStatic(c, cw.pool, "java/nio/charset/StandardCharsets", "UTF_8", "Ljava/nio/charset/Charset;", 1);
+    invokeVirtual(c, cw.pool, "java/lang/String", "getBytes", "(Ljava/nio/charset/Charset;)[B");
+    c.local(58, 1, -1);
+    getStatic(c, cw.pool, "java/lang/System", "out", "Ljava/io/PrintStream;", 1);
+    c.local(25, 1, 1);
+    c.op(3, 1);
+    c.local(25, 1, 1);
+    c.op(190, 0);
+    invokeVirtual(c, cw.pool, "java/io/PrintStream", "write", "([BII)V");
+    c.op(177, 0);
+    cw.addMethod(helperAccess(), "$print", "(Ljava/lang/String;)V", c);
+}
+
+/// The virtual machine's text of a Float (Froglet/Runtime/FletFloatText.cs, .NET's "G"): the shortest digits that
+/// read back, plain from 1E-04 to below 1E+17, else d.dddE+XX with at least two exponent digits; "-0", "NaN",
+/// "Infinity". Double.toString gives the shortest digits but at least two of them (4.9E-324 where .NET writes 5E-324),
+/// so the exact value rounded to one digit is taken when it reads back. As Java:
+///
+///     if (!Double.isFinite(d)) return Double.toString(d);
+///     if (d == 0) return 1 / d < 0 ? "-0" : "0";
+///     BigDecimal b = new BigDecimal(Double.toString(d)), r = new BigDecimal(d).round(new MathContext(1));
+///     if (r.doubleValue() == d) b = r;
+///     b = b.stripTrailingZeros();
+///     int e = b.precision() - b.scale() - 1;
+///     if (e < 17 && e >= -4) return b.toPlainString();
+///     ... sign, first digit, '.', the other digits, "E+" or "E-", two digits at least.
+fun emitFloatText(cw: ClassWriter) {
+    ConstantPool pool = cw.pool;
+    String bigDecimal = "java/math/BigDecimal";
+    String builder = "java/lang/StringBuilder";
+    String append = "append";
+    List<Int> locals = [vDouble(), objectType(pool, bigDecimal), objectType(pool, bigDecimal), vInt(),
+        objectType(pool, "java/lang/String"), objectType(pool, builder)];
+    Code c = Code(7);
+    Int special = c.newLabel();
+    Int nonZero = c.newLabel();
+    Int positiveZero = c.newLabel();
+    Int keep = c.newLabel();
+    Int scientific = c.newLabel();
+    Int positive = c.newLabel();
+    Int noDot = c.newLabel();
+    Int exponentPlus = c.newLabel();
+    Int exponentDigits = c.newLabel();
+    Int twoDigits = c.newLabel();
+    // Locals 2 to 6 start null or 0, so that every frame below lists the same locals.
+    c.op(1, 1);
+    c.local(58, 2, -1);
+    c.op(1, 1);
+    c.local(58, 3, -1);
+    c.op(3, 1);
+    c.local(54, 4, -1);
+    c.op(1, 1);
+    c.local(58, 5, -1);
+    c.op(1, 1);
+    c.local(58, 6, -1);
+    c.local(24, 0, 2);
+    invokeStatic(c, pool, "java/lang/Double", "isFinite", "(D)Z");
+    c.jump(153, special, -1);
+    c.local(24, 0, 2);
+    c.op(14, 2);
+    c.op(151, -3);
+    c.jump(154, nonZero, -1);
+    c.op(15, 2);
+    c.local(24, 0, 2);
+    c.op(111, -2);
+    c.op(14, 2);
+    c.op(151, -3);
+    c.jump(156, positiveZero, -1);
+    ldcString(c, pool, "-0");
+    c.op(176, -1);
+    c.bind(positiveZero);
+    c.frame(locals, noStack());
+    ldcString(c, pool, "0");
+    c.op(176, -1);
+    c.bind(special);
+    c.frame(locals, noStack());
+    c.local(24, 0, 2);
+    invokeStatic(c, pool, "java/lang/Double", "toString", "(D)Ljava/lang/String;");
+    c.op(176, -1);
+    c.bind(nonZero);
+    c.frame(locals, noStack());
+    newObject(c, pool, bigDecimal);
+    c.op(89, 1);
+    c.local(24, 0, 2);
+    invokeStatic(c, pool, "java/lang/Double", "toString", "(D)Ljava/lang/String;");
+    invokeSpecial(c, pool, bigDecimal, "<init>", "(Ljava/lang/String;)V");
+    c.local(58, 2, -1);
+    newObject(c, pool, bigDecimal);
+    c.op(89, 1);
+    c.local(24, 0, 2);
+    invokeSpecial(c, pool, bigDecimal, "<init>", "(D)V");
+    newObject(c, pool, "java/math/MathContext");
+    c.op(89, 1);
+    c.op(4, 1);
+    invokeSpecial(c, pool, "java/math/MathContext", "<init>", "(I)V");
+    invokeVirtual(c, pool, bigDecimal, "round", "(Ljava/math/MathContext;)Ljava/math/BigDecimal;");
+    c.local(58, 3, -1);
+    c.local(25, 3, 1);
+    invokeVirtual(c, pool, bigDecimal, "doubleValue", "()D");
+    c.local(24, 0, 2);
+    c.op(151, -3);
+    c.jump(154, keep, -1);
+    c.local(25, 3, 1);
+    c.local(58, 2, -1);
+    c.bind(keep);
+    c.frame(locals, noStack());
+    c.local(25, 2, 1);
+    invokeVirtual(c, pool, bigDecimal, "stripTrailingZeros", "()Ljava/math/BigDecimal;");
+    c.local(58, 2, -1);
+    c.local(25, 2, 1);
+    invokeVirtual(c, pool, bigDecimal, "precision", "()I");
+    c.local(25, 2, 1);
+    invokeVirtual(c, pool, bigDecimal, "scale", "()I");
+    c.op(100, -1);
+    c.op(4, 1);
+    c.op(100, -1);
+    c.local(54, 4, -1);
+    c.local(21, 4, 1);
+    pushSmallInt(c, 17);
+    c.jump(162, scientific, -2);
+    c.local(21, 4, 1);
+    pushSmallInt(c, -4);
+    c.jump(161, scientific, -2);
+    c.local(25, 2, 1);
+    invokeVirtual(c, pool, bigDecimal, "toPlainString", "()Ljava/lang/String;");
+    c.op(176, -1);
+    c.bind(scientific);
+    c.frame(locals, noStack());
+    c.local(25, 2, 1);
+    invokeVirtual(c, pool, bigDecimal, "unscaledValue", "()Ljava/math/BigInteger;");
+    invokeVirtual(c, pool, "java/math/BigInteger", "abs", "()Ljava/math/BigInteger;");
+    invokeVirtual(c, pool, "java/math/BigInteger", "toString", "()Ljava/lang/String;");
+    c.local(58, 5, -1);
+    newObject(c, pool, builder);
+    c.op(89, 1);
+    invokeSpecial(c, pool, builder, "<init>", "()V");
+    c.local(58, 6, -1);
+    c.local(24, 0, 2);
+    c.op(14, 2);
+    c.op(151, -3);
+    c.jump(156, positive, -1);
+    c.local(25, 6, 1);
+    pushSmallInt(c, 45);
+    invokeVirtual(c, pool, builder, append, "(C)Ljava/lang/StringBuilder;");
+    c.op(87, -1);
+    c.bind(positive);
+    c.frame(locals, noStack());
+    c.local(25, 6, 1);
+    c.local(25, 5, 1);
+    c.op(3, 1);
+    c.op(4, 1);
+    invokeVirtual(c, pool, builder, append, "(Ljava/lang/CharSequence;II)Ljava/lang/StringBuilder;");
+    c.op(87, -1);
+    c.local(25, 5, 1);
+    invokeVirtual(c, pool, "java/lang/String", "length", "()I");
+    c.op(4, 1);
+    c.jump(164, noDot, -2);
+    c.local(25, 6, 1);
+    pushSmallInt(c, 46);
+    invokeVirtual(c, pool, builder, append, "(C)Ljava/lang/StringBuilder;");
+    c.op(87, -1);
+    c.local(25, 6, 1);
+    c.local(25, 5, 1);
+    c.op(4, 1);
+    c.local(25, 5, 1);
+    invokeVirtual(c, pool, "java/lang/String", "length", "()I");
+    invokeVirtual(c, pool, builder, append, "(Ljava/lang/CharSequence;II)Ljava/lang/StringBuilder;");
+    c.op(87, -1);
+    c.bind(noDot);
+    c.frame(locals, noStack());
+    c.local(21, 4, 1);
+    c.jump(156, exponentPlus, -1);
+    c.local(25, 6, 1);
+    ldcString(c, pool, "E-");
+    invokeVirtual(c, pool, builder, append, "(Ljava/lang/String;)Ljava/lang/StringBuilder;");
+    c.op(87, -1);
+    c.local(21, 4, 1);
+    c.op(116, 0);
+    c.local(54, 4, -1);
+    c.jump(167, exponentDigits, 0);
+    c.bind(exponentPlus);
+    c.frame(locals, noStack());
+    c.local(25, 6, 1);
+    ldcString(c, pool, "E+");
+    invokeVirtual(c, pool, builder, append, "(Ljava/lang/String;)Ljava/lang/StringBuilder;");
+    c.op(87, -1);
+    c.bind(exponentDigits);
+    c.frame(locals, noStack());
+    c.local(21, 4, 1);
+    pushSmallInt(c, 10);
+    c.jump(162, twoDigits, -2);
+    c.local(25, 6, 1);
+    pushSmallInt(c, 48);
+    invokeVirtual(c, pool, builder, append, "(C)Ljava/lang/StringBuilder;");
+    c.op(87, -1);
+    c.bind(twoDigits);
+    c.frame(locals, noStack());
+    c.local(25, 6, 1);
+    c.local(21, 4, 1);
+    invokeVirtual(c, pool, builder, append, "(I)Ljava/lang/StringBuilder;");
+    c.op(87, -1);
+    c.local(25, 6, 1);
+    invokeVirtual(c, pool, builder, "toString", "()Ljava/lang/String;");
+    c.op(176, -1);
+    cw.addMethod(helperAccess(), "$fmt", "(D)Ljava/lang/String;", c);
+}

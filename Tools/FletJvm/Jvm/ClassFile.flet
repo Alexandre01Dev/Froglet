@@ -1,0 +1,381 @@
+// The JVM class file format (JVMS §4): big-endian bytes, the constant pool, fields, methods and their Code and
+// StackMapTable attributes. Froglet has no bitwise operator, so every byte is a division or a remainder.
+import Jvm.Code.{Code};
+
+/// Class file version 61.0: Java 17, the oldest long-term release whose verifier requires StackMapTable frames
+/// (DESIGN.md, "Class files").
+export fun classMajorVersion(): Int { return 61; }
+
+export fun accPublic(): Int { return 1; }
+export fun accPrivate(): Int { return 2; }
+export fun accStatic(): Int { return 8; }
+export fun accFinal(): Int { return 16; }
+export fun accSuper(): Int { return 32; }
+export fun accSynthetic(): Int { return 4096; }
+
+export fun jvmError(code: String, message: String): Error {
+    return Error(code, message);
+}
+
+export class Bytes {
+    var data: List<UInt8> = [];
+
+    init() {}
+
+    fun u1(value: Int) {
+        if (value < 0 || value > 255) {
+            throw jvmError("FLETJVM9001", "a byte of ${value}.");
+        }
+        pushByte(this.data, value);
+    }
+
+    fun u2(value: Int) {
+        if (value < 0 || value > 65535) {
+            throw jvmError("FLETJVM1003", "a class file field of ${value}, more than 16 bits hold (a method or a constant pool too large).");
+        }
+        this.u1(value / 256);
+        this.u1(value % 256);
+    }
+
+    fun u4(value: Int) {
+        this.u2(value / 65536);
+        this.u2(value % 65536);
+    }
+
+    fun append(other: List<UInt8>) {
+        for (b in other) {
+            this.data.add(b);
+        }
+    }
+
+    fun appendInts(other: List<Int>) {
+        for (b in other) {
+            this.u1(b);
+        }
+    }
+}
+
+fun pushByte(bytes: List<UInt8>, value: UInt8) {
+    bytes.add(value);
+}
+
+/// The eight big-endian two's complement bytes of `value`: a negative value is the complement of -(value + 1), which
+/// never overflows.
+export fun longBytes(value: Int): List<Int> {
+    var rest = value;
+    var invert = false;
+    if (value < 0) {
+        rest = 0 - (value + 1);
+        invert = true;
+    }
+    List<Int> little = [];
+    for (i in 0..8) {
+        little.add(rest % 256);
+        rest = rest / 256;
+    }
+    List<Int> big = [];
+    var i = 7;
+    while (i >= 0) {
+        big.add(if (invert) 255 - little[i] else little[i]);
+        i -= 1;
+    }
+    return big;
+}
+
+fun hexValue(digit: String): Int {
+    return match (digit) {
+        "0" => 0, "1" => 1, "2" => 2, "3" => 3, "4" => 4, "5" => 5, "6" => 6, "7" => 7,
+        "8" => 8, "9" => 9, "A" => 10, "B" => 11, "C" => 12, "D" => 13, "E" => 14, "a" => 10,
+        "b" => 11, "c" => 12, "d" => 13, "e" => 14, "f" => 15,
+        _ => 15
+    };
+}
+
+/// The eight big-endian bytes of a double written as `0x` and sixteen hex digits (Bytecode/ByteSource.flet).
+export fun doubleBytesOfHex(hex: String): List<Int> {
+    List<Int> bytes = [];
+    for (i in 0..8) {
+        bytes.add(hexValue(hex.substring(2 + 2 * i, 1)) * 16 + hexValue(hex.substring(3 + 2 * i, 1)));
+    }
+    return bytes;
+}
+
+fun threeBytes(out: List<Int>, unit: Int) {
+    out.add(224 + unit / 4096);
+    out.add(128 + (unit / 64) % 64);
+    out.add(128 + unit % 64);
+}
+
+/// The JVM's modified UTF-8 (JVMS §4.4.7): NUL is C0 80, a character outside the BMP is its two surrogates of
+/// three bytes each.
+export fun modifiedUtf8(text: String): List<Int> {
+    List<UInt8> bytes = toUtf8(text);
+    List<Int> out = [];
+    var i = 0;
+    while (i < bytes.length) {
+        Int b = bytes[i];
+        if (b == 0) {
+            out.add(192);
+            out.add(128);
+            i += 1;
+        } else if (b >= 240 && i + 3 < bytes.length + 1) {
+            Int b1 = bytes[i + 1];
+            Int b2 = bytes[i + 2];
+            Int b3 = bytes[i + 3];
+            Int point = (b % 8) * 262144 + (b1 % 64) * 4096 + (b2 % 64) * 64 + b3 % 64 - 65536;
+            threeBytes(out, 55296 + point / 1024);
+            threeBytes(out, 56320 + point % 1024);
+            i += 4;
+        } else {
+            out.add(b);
+            i += 1;
+        }
+    }
+    return out;
+}
+
+/// The constant pool, each entry written once: a key per entry finds it again.
+export class ConstantPool {
+    var bytes: Bytes;
+    var next: Int = 1;
+    var keys: Map<String, Int> = {};
+
+    init() {
+        this.bytes = Bytes();
+    }
+
+    fun known(key: String): Int {
+        if (this.keys.containsKey(key)) {
+            return this.keys[key];
+        }
+        return 0;
+    }
+
+    fun add(key: String, slots: Int): Int {
+        Int index = this.next;
+        this.keys[key] = index;
+        this.next += slots;
+        if (this.next > 65535) {
+            throw jvmError("FLETJVM1003", "more than 65535 constants in one class.");
+        }
+        return index;
+    }
+
+    fun utf8(text: String): Int {
+        String key = "U${text}";
+        Int found = this.known(key);
+        if (found > 0) {
+            return found;
+        }
+        List<Int> encoded = modifiedUtf8(text);
+        if (encoded.length > 65535) {
+            throw jvmError("FLETJVM1003", "a String of more than 65535 bytes in the constant pool.");
+        }
+        Int index = this.add(key, 1);
+        this.bytes.u1(1);
+        this.bytes.u2(encoded.length);
+        this.bytes.appendInts(encoded);
+        return index;
+    }
+
+    fun classRef(name: String): Int {
+        String key = "C${name}";
+        Int found = this.known(key);
+        if (found > 0) {
+            return found;
+        }
+        Int nameIndex = this.utf8(name);
+        Int index = this.add(key, 1);
+        this.bytes.u1(7);
+        this.bytes.u2(nameIndex);
+        return index;
+    }
+
+    fun string(text: String): Int {
+        String key = "S${text}";
+        Int found = this.known(key);
+        if (found > 0) {
+            return found;
+        }
+        Int textIndex = this.utf8(text);
+        Int index = this.add(key, 1);
+        this.bytes.u1(8);
+        this.bytes.u2(textIndex);
+        return index;
+    }
+
+    fun long(value: Int): Int {
+        String key = "J${value}";
+        Int found = this.known(key);
+        if (found > 0) {
+            return found;
+        }
+        Int index = this.add(key, 2);
+        this.bytes.u1(5);
+        this.bytes.appendInts(longBytes(value));
+        return index;
+    }
+
+    /// A double given as `0x` and sixteen hex digits, so that every bit (-0.0, NaN payloads) is kept.
+    fun double(hex: String): Int {
+        String key = "D${hex}";
+        Int found = this.known(key);
+        if (found > 0) {
+            return found;
+        }
+        Int index = this.add(key, 2);
+        this.bytes.u1(6);
+        this.bytes.appendInts(doubleBytesOfHex(hex));
+        return index;
+    }
+
+    fun nameAndType(name: String, descriptor: String): Int {
+        String key = "N${name} ${descriptor}";
+        Int found = this.known(key);
+        if (found > 0) {
+            return found;
+        }
+        Int nameIndex = this.utf8(name);
+        Int descriptorIndex = this.utf8(descriptor);
+        Int index = this.add(key, 1);
+        this.bytes.u1(12);
+        this.bytes.u2(nameIndex);
+        this.bytes.u2(descriptorIndex);
+        return index;
+    }
+
+    /// A field (tag 9) or a method (tag 10) reference.
+    fun member(tag: Int, owner: String, name: String, descriptor: String): Int {
+        String key = "M${tag} ${owner}.${name} ${descriptor}";
+        Int found = this.known(key);
+        if (found > 0) {
+            return found;
+        }
+        Int ownerIndex = this.classRef(owner);
+        Int typeIndex = this.nameAndType(name, descriptor);
+        Int index = this.add(key, 1);
+        this.bytes.u1(tag);
+        this.bytes.u2(ownerIndex);
+        this.bytes.u2(typeIndex);
+        return index;
+    }
+
+    fun field(owner: String, name: String, descriptor: String): Int {
+        return this.member(9, owner, name, descriptor);
+    }
+
+    fun method(owner: String, name: String, descriptor: String): Int {
+        return this.member(10, owner, name, descriptor);
+    }
+}
+
+/// One class: a public final class with static members only, extending java.lang.Object.
+export class ClassWriter {
+    var name: String;
+    var pool: ConstantPool;
+    var fields: Bytes;
+    var fieldCount: Int = 0;
+    var methods: Bytes;
+    var methodCount: Int = 0;
+    /// One line per method, for FLETJVM_DUMP.
+    var listing: List<String> = [];
+
+    init(name: String) {
+        this.name = name;
+        this.pool = ConstantPool();
+        this.fields = Bytes();
+        this.methods = Bytes();
+    }
+
+    fun addField(access: Int, name: String, descriptor: String) {
+        this.fields.u2(access);
+        this.fields.u2(this.pool.utf8(name));
+        this.fields.u2(this.pool.utf8(descriptor));
+        this.fields.u2(0);
+        this.fieldCount += 1;
+    }
+
+    fun addMethod(access: Int, name: String, descriptor: String, code: Code) {
+        code.finish();
+        Bytes frames = Bytes();
+        frames.u2(code.frameOffsets.length);
+        var previous = -1;
+        for (k in 0..code.frameOffsets.length) {
+            // A full_frame (255) every time: the simplest form, and the verifier reads each one alike.
+            Int offset = code.frameOffsets[k];
+            frames.u1(255);
+            frames.u2(offset - previous - 1);
+            previous = offset;
+            List<Int> locals = code.frameLocals[k];
+            frames.u2(locals.length);
+            for (v in locals) {
+                writeVerificationType(frames, v);
+            }
+            List<Int> stack = code.frameStacks[k];
+            frames.u2(stack.length);
+            for (v in stack) {
+                writeVerificationType(frames, v);
+            }
+        }
+        Bytes attribute = Bytes();
+        attribute.u2(code.maxStack);
+        attribute.u2(code.maxLocals);
+        attribute.u4(code.bytes.length);
+        attribute.appendInts(code.bytes);
+        // No exception table.
+        attribute.u2(0);
+        if (code.frameOffsets.length > 0) {
+            attribute.u2(1);
+            attribute.u2(this.pool.utf8("StackMapTable"));
+            attribute.u4(frames.data.length);
+            attribute.append(frames.data);
+        } else {
+            attribute.u2(0);
+        }
+        this.methods.u2(access);
+        this.methods.u2(this.pool.utf8(name));
+        this.methods.u2(this.pool.utf8(descriptor));
+        this.methods.u2(1);
+        this.methods.u2(this.pool.utf8("Code"));
+        this.methods.u4(attribute.data.length);
+        this.methods.append(attribute.data);
+        this.methodCount += 1;
+        this.listing.add("method ${name}${descriptor}: ${code.bytes.length} bytes, max_stack ${code.maxStack}, max_locals ${code.maxLocals}, ${code.frameOffsets.length} frames");
+    }
+
+    fun constantCount(): Int {
+        return this.pool.next - 1;
+    }
+
+    fun toBytes(): List<UInt8> {
+        Int thisClass = this.pool.classRef(this.name);
+        Int superClass = this.pool.classRef("java/lang/Object");
+        Bytes out = Bytes();
+        out.u4(3405691582);
+        out.u2(0);
+        out.u2(classMajorVersion());
+        out.u2(this.pool.next);
+        out.append(this.pool.bytes.data);
+        out.u2(accPublic() + accFinal() + accSuper());
+        out.u2(thisClass);
+        out.u2(superClass);
+        out.u2(0);
+        out.u2(this.fieldCount);
+        out.append(this.fields.data);
+        out.u2(this.methodCount);
+        out.append(this.methods.data);
+        out.u2(0);
+        return out.data;
+    }
+}
+
+/// A verification type (JVMS §4.10.1.2) as Jvm/Code.flet encodes it: its tag, or 1000 plus the constant pool index of
+/// an object's class.
+fun writeVerificationType(out: Bytes, v: Int) {
+    if (v >= 1000) {
+        out.u1(7);
+        out.u2(v - 1000);
+    } else {
+        out.u1(v);
+    }
+}
