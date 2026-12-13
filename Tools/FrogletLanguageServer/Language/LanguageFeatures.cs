@@ -110,17 +110,18 @@ public sealed class LanguageFeatures
     {
         List<CompletionEntry> entries = [];
 
-        var denied = parse?.Settings.Denied.Select(d => d.Name).ToHashSet(StringComparer.Ordinal);
+        var denied = parse?.DisabledAt(offset).ToHashSet(StringComparer.Ordinal) ?? [];
         foreach ((string word, string description) in FrogletKeywords.All)
-            if (denied?.Contains(word) != true)
+            if (!denied.Contains(word))
                 entries.Add(new CompletionEntry(word, CompletionEntryKind.Keyword, null, description));
         if (parse is not null)
         {
             foreach (var (alias, keyword) in parse.Manifest?.Modularity.KeywordAliases ?? [])
-                if (!denied!.Contains(keyword) && !denied.Contains(alias))
+                if (!denied.Contains(keyword) && !denied.Contains(alias))
                     entries.Add(new(alias, CompletionEntryKind.Keyword, keyword, $"Project spelling of `{keyword}`."));
             foreach (var syntax in parse.ActiveSyntax.Syntaxes)
-                entries.Add(new(syntax.Definition.Pattern[0].Text!, CompletionEntryKind.Keyword, syntax.FeatureName, null));
+                if (!denied.Contains(syntax.FeatureName) && !denied.Contains(syntax.Definition.Pattern[0].Text!))
+                    entries.Add(new(syntax.Definition.Pattern[0].Text!, CompletionEntryKind.Keyword, syntax.FeatureName, null));
         }
 
         if (includeBuiltInTypes)

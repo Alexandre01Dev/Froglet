@@ -231,7 +231,7 @@ public sealed class WorkbenchLanguageTests : IDisposable
             File.Copy(file, Path.Combine(_workspace, Path.GetFileName(file)));
         string manifest = Path.Combine(_workspace, "project.pad");
         File.WriteAllText(manifest, File.ReadAllText(manifest).Replace("include std", "include std\n    syntax.deny = [for]"));
-        const string text = "disable while\nfonction lire(): Int {\n    \n}";
+        const string text = "disable while\nfonction lire(): Int {\n    \n    with disable(sql) {\n        \n    }\n}";
         (LspTestClient client, string uri) = await OpenAsync(text, "main.flet", "froglet");
         await using LspTestClient _ = client;
         string[] labels = Labels(await client.RequestAsync("textDocument/completion", PositionParams(uri, (2, 4))));
@@ -239,6 +239,9 @@ public sealed class WorkbenchLanguageTests : IDisposable
         Assert.Contains("sql", labels);
         Assert.DoesNotContain("while", labels);
         Assert.DoesNotContain("for", labels);
+        string[] nested = Labels(await client.RequestAsync("textDocument/completion", PositionParams(uri, (4, 8))));
+        Assert.DoesNotContain("sql", nested);
+        Assert.Contains("retourner", nested);
     }
 
     [Fact]
