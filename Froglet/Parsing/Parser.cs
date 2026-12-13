@@ -70,6 +70,11 @@ internal sealed partial class Parser
             {
                 SkipSeparators();
             }
+            else if (statement is AnnotationStatementSyntax { QualifiedName: "platform" or "target" } &&
+                     Current.Kind == SyntaxKind.AtToken)
+            {
+                // @target(native) @platform(android): both selection annotations on one line (FROGLET_SPEC.md §15.4.16).
+            }
             else if (Current.Kind != SyntaxKind.EndOfFileToken)
             {
                 Diagnostics.Report("FLET1101", "Expected ';' or a line break between statements.",

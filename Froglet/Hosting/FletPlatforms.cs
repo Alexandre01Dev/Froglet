@@ -199,8 +199,8 @@ public static class FletPlatforms
     /// <summary>Whether <paramref name="name"/> is a name of §15.4.1, of any level.</summary>
     public static bool IsName(string name) => Names.ContainsKey(name);
 
-    /// <summary>Whether <paramref name="name"/> is a platform (level 3).</summary>
-    public static bool IsPlatform(string name) => IndexOf(name) >= 0;
+    /// <summary>Whether <paramref name="name"/> is a platform (level 3): one of <see cref="Platforms"/>, not a pair.</summary>
+    public static bool IsPlatform(string name) => Platforms.Contains(name, StringComparer.Ordinal);
 
     /// <summary>Whether <paramref name="name"/> names a form of the device that is no platform name (<c>tablet</c>).</summary>
     public static bool IsFormName(string name) => FormNames.Contains(name, StringComparer.Ordinal);
