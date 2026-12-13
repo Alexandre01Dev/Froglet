@@ -1,0 +1,4 @@
+export fonction Map(value: Int): Map<String, Int> {
+    Map<String, Int> result = {"score": value * 2};
+    return result;
+}

@@ -1,0 +1,4 @@
+export fun Map(value: Int): Map<String, Int> {
+    Map<String, Int> result = {"score": value};
+    return result;
+}

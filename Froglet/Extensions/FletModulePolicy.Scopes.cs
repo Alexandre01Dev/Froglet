@@ -23,8 +23,10 @@ internal sealed partial class FletModulePolicy
     }
 
     private void ApplyScopes(SourceText source, DiagnosticBag errors, List<Edit> edits, SyntaxToken[] tokens,
-        int first, Dictionary<string, string> file, Dictionary<string, FletSyntaxSetting> denied, bool forEditor)
+        int first, Dictionary<string, string> file, Dictionary<string, FletSyntaxSetting> denied, bool forEditor,
+        List<FletSyntaxSetting> settings)
     {
+        var disabled = new Stack<(int Depth, int Start, string Name)>();
         var scopes = new Stack<(int Depth, string Role, string Provider)>();
         Dictionary<(string Role, string Provider), string> aliases = [];
         FletFreshNames? names = null;
@@ -38,7 +40,31 @@ internal sealed partial class FletModulePolicy
             {
                 if (scopes.TryPeek(out var scope) && scope.Depth == depth)
                     scopes.Pop();
+                if (disabled.TryPeek(out var local) && local.Depth == depth)
+                {
+                    disabled.Pop();
+                    AddRestriction(source, local.Name, local.Start, token.Position);
+                }
                 depth--;
+            }
+
+            if (token.Text == "with" && i + 2 < tokens.Length && tokens[i + 1].Text == "disable" &&
+                tokens[i + 2].Text == "(")
+            {
+                int end = i + 3;
+                while (end < tokens.Length && tokens[end].Text is not (")" or "{" or ";" or "}"))
+                    end++;
+                string name = string.Concat(tokens[(i + 3)..end].Select(t => t.Text));
+                if (end + 1 >= tokens.Length || tokens[end].Text != ")" || tokens[end + 1].Text != "{" ||
+                    !FletSyntaxSettings.IsValidName(name))
+                {
+                    errors.Report("FLET1763", "Write with disable(keyword) { ... }.", source, token.Span);
+                    return;
+                }
+                disabled.Push((depth + 1, tokens[end + 1].Span.End, name));
+                edits.Add(new(TextSpan.FromBounds(token.Position, tokens[end].Span.End), ""));
+                i = end;
+                continue;
             }
 
             // Leave all other 'with' forms (including 'with syntax') to their normal parsers.
@@ -98,6 +124,17 @@ internal sealed partial class FletModulePolicy
                     }
                     edits.Add(new(TextSpan.FromBounds(tokens[from].Position, tokens[end - 1].Span.End), ""));
                 }
+                if (end + 1 < tokens.Length && tokens[end].Text == "as")
+                    end += 2;
+                if (end + 1 < tokens.Length && tokens[end].Text == "without" && tokens[end + 1].Text == "syntax")
+                {
+                    var span = TextSpan.FromBounds(tokens[end].Position, tokens[end + 1].Span.End);
+                    var restriction = new FletSyntaxSetting(provider ?? module, true, source.GetPosition(span.Start).Line,
+                        source.GetText(span), span) { FileName = Path.GetFileName(source.FilePath) };
+                    settings.Add(restriction);
+                    edits.Add(new(span, ""));
+                    end += 2;
+                }
                 if (!forEditor && provider is not null && provider != module && Allowed(module, provider, token))
                     edits.Add(new(TextSpan.FromBounds(tokens[path].Position, tokens[pathEnd - 1].Span.End), provider, module));
                 i = end - 1;
@@ -123,6 +160,9 @@ internal sealed partial class FletModulePolicy
             }
             edits.Add(new(token.Span, alias));
         }
+
+        foreach (var local in disabled)
+            AddRestriction(source, local.Name, local.Start, source.Length);
 
         string? Default(string role) => file.GetValueOrDefault(role) ?? _options.Replacements.GetValueOrDefault(role);
 

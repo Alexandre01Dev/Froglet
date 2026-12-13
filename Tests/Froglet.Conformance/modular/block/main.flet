@@ -1,0 +1,3 @@
+with disable(while) {
+    if (true) { while (false) { print(0); } }
+}

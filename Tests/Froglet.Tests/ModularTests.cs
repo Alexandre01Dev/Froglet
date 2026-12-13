@@ -35,6 +35,7 @@ public sealed class ModularTests
     [InlineData("interop.json", "30")]
     [InlineData("json-client", "13\n20\n22")]
     [InlineData("shader", "")]
+    [InlineData("scopes", "40\n1")]
     [InlineData("game", "true\nfalse\nfalse")]
     [InlineData("moss", "display: flex; direction: column; gap: 6px; padding: 12px; radius: 8px; background: color.panel\npadding: 4px 8px; font-weight: 600")]
     [InlineData("providers", "11\n12\n13\n11\n13\n11\n12")]
@@ -47,6 +48,8 @@ public sealed class ModularTests
 
     [Theory]
     [InlineData("loop", "FLET1759")]
+    [InlineData("block", "FLET1759")]
+    [InlineData("import", "FLET1759")]
     [InlineData("mismatch", "FLET1764")]
     [InlineData("denied-provider", "FLET1760")]
     [InlineData("allocation", "FLET1765")]
@@ -77,6 +80,17 @@ public sealed class ModularTests
             Assert.Equal("fonction", function.FunKeyword.Text);
             Assert.Equal(source.IndexOf("lire", StringComparison.Ordinal), function.Identifier.Position);
         }
+    }
+
+    [Theory]
+    [InlineData("repeat", "repeat 3 { print(2); }", "FLET1759")]
+    [InlineData("allocation", "var values = [1, 2];", "FLET1765")]
+    public void BlockRestrictionsApplyToActiveSyntaxAndEffects(string restriction, string body, string expected)
+    {
+        string path = Path.Combine(Root, "Examples", "modular", "counting", "main.flet");
+        var host = new FletHostBuilder().AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true).Build();
+        var result = FletCompilation.Create($"with disable({restriction}) {{ {body} }}", path).Compile(host);
+        Assert.Contains(result.Diagnostics, d => d.Code == expected);
     }
 
     [Fact]

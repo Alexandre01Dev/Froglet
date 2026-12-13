@@ -76,13 +76,20 @@ internal sealed partial class FletModulePolicy(FletProjectManifest? project)
                 { FileName = Path.GetFileName(source.FilePath) });
             edits.Add(new Edit(span, ""));
         }
-        var settings = new FletSyntaxSettings(entries, project?.Syntax.Source);
-        _settings[source.FilePath] = settings;
-        var denied = settings.Denied.GroupBy(d => d.Name).ToDictionary(g => g.Key, g => g.First());
+        var denied = entries.Where(d => d.Deny).GroupBy(d => d.Name).ToDictionary(g => g.Key, g => g.First());
         int firstToken = i;
+        ApplyScopes(source, errors, edits, tokens, firstToken, file, denied, forEditor, entries);
+        _settings[source.FilePath] = new FletSyntaxSettings(entries, project?.Syntax.Source);
+        var removed = edits.Where(e => e.Text.Length == 0).ToDictionary(e => e.Span.Start, e => e.Span.End);
         for (; i < tokens.Length; i++)
         {
             SyntaxToken token = tokens[i];
+            if (removed.TryGetValue(token.Position, out int end))
+            {
+                while (i + 1 < tokens.Length && tokens[i + 1].Position < end)
+                    i++;
+                continue;
+            }
             string word = token.Text;
             if (token.Kind == SyntaxKind.IdentifierToken && _options.Keywords.TryGetValue(word, out string? keyword) &&
                 (i == 0 || tokens[i - 1].Text != "."))
@@ -94,8 +101,10 @@ internal sealed partial class FletModulePolicy(FletProjectManifest? project)
                 (denied.TryGetValue(word, out var deny) || denied.TryGetValue(token.Text, out deny) ||
                  word == "await" && denied.TryGetValue("async", out deny)))
                 errors.Report("FLET1759", $"'{word}' is disabled by {deny.Origin}.", source, token.Span);
+            else if (FletCoreKeywords.IsKeyword(word) && _blocks.Count != 0 &&
+                     DisabledAt(source.FilePath, token.Position).Any(n => n == word || n == token.Text || n == "async" && word == "await"))
+                errors.Report("FLET1759", $"'{word}' is disabled in this block.", source, token.Span);
         }
-        ApplyScopes(source, errors, edits, tokens, firstToken, file, denied, forEditor);
         return forEditor || errors.Count == 0 ? Rewrite(source, edits) : source;
     }
 

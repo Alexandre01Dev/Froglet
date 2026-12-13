@@ -47,10 +47,12 @@ internal sealed partial class SourceModuleGraphBuilder
         if (_surfaces.TryGetValue(path, out var cached))
             return cached;
         SourceText source = SourceText.From(File.ReadAllText(path), path);
-        if (_projectSettings.Manifest?.Modularity.Maps(path) == true && _extensions is not null)
+        if (_extensions is not null)
         {
             int before = _diagnostics.Count;
-            source = _extensions.Modules.Prepare(source, _diagnostics);
+            // Use an isolated pass. A signature check must not install a provider's imports or source map.
+            var policy = new Extensions.FletModulePolicy(_projectSettings.Manifest);
+            source = policy.Prepare(source, _diagnostics);
             if (_diagnostics.Count != before)
                 throw new InvalidDataException($"invalid language module '{path}'");
         }
