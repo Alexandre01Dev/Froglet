@@ -108,13 +108,18 @@ export fun App(): Node {
         <Example id="reference/types/numbers/float32-range"/>
         <Example id="reference/types/numbers/number"/>
         <Example id="reference/types/numbers/number-narrow"/>
-        <Warning>
-            On the VM an Int that widens to a <code>Float</code> stays an Int: <code>Float ratio = 3</code> holds the
-            Int 3, so <code>ratio / 2</code> divides as integers and gives 1, and <code>typeOf(ratio)</code> is Int.
-            Typed IL converts and gives 1.5. Write <code>3.0</code>, or <code>Float(n)</code>, where a Float is meant.
-        </Warning>
+        <p>
+            An Int stored in a place declared <code>Float</code> or <code>Float32</code> (a local, a global, a
+            parameter, a result, a field and its default, a record field, an enum payload) is stored as the Float it
+            widens to, on every tier: <code>Float ratio = 3</code> holds 3.0, <code>ratio / 2</code> is 1.5, and
+            its <code>typeOf</code> is Float.
+        </p>
         <Example id="reference/types/numbers/int-to-float-vm"/>
         <Example id="reference/types/numbers/int-to-float-il"/>
+        <Warning>
+            The VM does not widen the elements of a collection yet: <code>{"List<Float> xs = [1, 2]"}</code> holds two
+            Ints there, and two Floats on typed IL. Write <code>[1.0, 2.0]</code> where Floats are meant.
+        </Warning>
 
         <h2>Floats</h2>
         <ul>
@@ -141,7 +146,7 @@ export fun App(): Node {
         <table>
             <thead><tr><th>Tier</th><th>Integers</th><th>Floats</th></tr></thead>
             <tbody>
-                <tr><td>VM</td><td>every integer is held in 64 bits, signed; a sized type is checked at its contracts only. A <code>UInt64</code> above 9223372036854775807 cannot be made (<Diag code="FLET2003"/>). Ints beyond 2<sup>53</sup> are compared exactly.</td><td>every float is a 64-bit double: a <code>Float32</code> keeps its full precision, and an Int given to a Float stays an Int</td></tr>
+                <tr><td>VM</td><td>every integer is held in 64 bits, signed; a sized type is checked at its contracts only. A <code>UInt64</code> above 9223372036854775807 cannot be made (<Diag code="FLET2003"/>). Ints beyond 2<sup>53</sup> are compared exactly.</td><td>every float is a 64-bit double: a <code>Float32</code> keeps its full precision; an Int stored in a Float place becomes a Float, but not an Int element of a <code>{"List<Float>"}</code></td></tr>
                 <tr><td>typed IL</td><td>each type is the CLR type of its width. Arithmetic is done at the promoted width and checked there: two <code>Int32</code> values whose sum leaves the Int32 range are <Diag code="FLET2003"/>, where the VM gives the Int and fails only at an Int32 contract. <code>UInt64</code> has its full range in typed code.</td><td><code>Float32</code> is a CLR <code>float</code>, rounded to 24 bits</td></tr>
                 <tr><td>native C</td><td>each type is stored at its C width; arithmetic is done in 64 bits, as on the VM, and narrowed at a typed place with <Diag code="FLET2005"/></td><td><code>Float32</code> is a C <code>float</code></td></tr>
                 <tr><td>web</td><td>an Int is a JavaScript number while it is a safe integer and a BigInt beyond, exact and compared exactly; the sized types are refused (<Diag code="FLETJS003"/>)</td><td>a JavaScript number; NaN equals NaN as on the VM</td></tr>

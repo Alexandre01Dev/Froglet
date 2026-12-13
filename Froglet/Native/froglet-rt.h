@@ -311,6 +311,45 @@ FROGLET_DEFINE_CHECKED_TRY(u32, uint32_t)
 FROGLET_DEFINE_CHECKED_TRY(u64, uint64_t)
 
 /*
+ * Guards of a versioned counted loop: `for (i = start; i < bound; i += 1)` whose body reads `i + k` for constants k in
+ * [lo, hi] (lo <= 0 <= hi). When the guard holds, the generated code runs a copy of the loop without the overflow
+ * checks of `i + k` and without the bounds checks of the lists it indexes with them, which clang can vectorize; when
+ * it does not, the checked loop runs, so the failure, if there is one, is the same. A loop that runs no turn passes.
+ */
+static inline bool froglet_counted_bound(int64_t base, int64_t k, int64_t *bound) {
+    return !__builtin_add_overflow(base, k, bound);
+}
+static inline bool froglet_counted_offsets_fit(int64_t start, int64_t bound, int64_t lo, int64_t hi) {
+    int64_t first, last;
+    return start >= bound ||
+        (!__builtin_add_overflow(start, lo, &first) && !__builtin_add_overflow(bound - 1, hi, &last));
+}
+static inline bool froglet_counted_within(int64_t start, int64_t bound, int64_t lo, int64_t hi, int64_t count) {
+    int64_t first, last;
+    return start >= bound ||
+        (!__builtin_add_overflow(start, lo, &first) && first >= 0 &&
+         !__builtin_add_overflow(bound - 1, hi, &last) && last < count);
+}
+/*
+ * Fuel of a versioned counted loop built with FROGLET_FUEL: whether the tick's fuel covers every back edge the loop can
+ * take, at most `bound - start` of `cost` each, so no charge in it can run out. The fast copy then adds its charges up
+ * in a local and takes them from the tick's fuel on every way out, which leaves the same fuel as charging each back
+ * edge. Without FROGLET_FUEL there is nothing to charge.
+ */
+#ifdef FROGLET_FUEL
+static inline bool froglet_counted_fuel_fits(int64_t start, int64_t bound, int64_t cost) {
+    int64_t turns, need;
+    return start >= bound ||
+        (!__builtin_sub_overflow(bound, start, &turns) && !__builtin_mul_overflow(turns, cost, &need) &&
+         froglet_fuel_left >= need);
+}
+#define FROGLET_FUEL_SETTLE(SPENT) (froglet_fuel_left -= (SPENT))
+#else
+#define froglet_counted_fuel_fits(START, BOUND, COST) true
+#define FROGLET_FUEL_SETTLE(SPENT) ((void)0)
+#endif
+
+/*
  * Floating point. Division by zero is an error in Froglet rather than an infinity, on both backends, which
  * is why these are helpers and not bare operators. Remainder is `fmod`, which is what .NET's `%` computes
  * for doubles.
@@ -1487,6 +1526,30 @@ static inline FrogletValue froglet_list_new(
     value.kind = FROGLET_LIST;
     value.auxiliary = definition->cyclic ? FROGLET_AUX_CYCLIC : 0u;
     return value;
+}
+
+/*
+ * The empty literal `[]` about to be stored into a local that holds `*slot`: when that is a list of the same
+ * layout that nothing else holds, it is emptied where it is and handed back, keeping the items it grew, instead
+ * of being freed by the store while a new one is allocated (in-place reuse, as Koka's). The local is left null,
+ * so the store that follows releases nothing. A list of references, one the cycle collector may list, or a frame
+ * cell is not taken: those are freed the usual way. The caller emits this only where nothing between the literal
+ * and the store reads the local and no loan of the local is outstanding.
+ */
+static inline FrogletValue froglet_list_new_over(
+        FrogletValue *slot, const FrogletListDef *definition, FrogletStatus *status) {
+    if (slot->kind == FROGLET_LIST && slot->auxiliary == 0u && !definition->holds_references) {
+        FrogletList *list = froglet_as_list(*slot);
+        if (list->references == 1 && list->definition == definition && list->collector == 0) {
+            list->count = 0;
+            list->version = 0;
+            FROGLET_ON_REUSE();
+            FrogletValue value = *slot;
+            *slot = froglet_null();
+            return value;
+        }
+    }
+    return froglet_list_new(definition, 0, status);
 }
 
 /* Every mutation moves the version on, which is what lets iteration notice a list changing under it. The

@@ -200,16 +200,15 @@ export fun App(): Node {
         </p>
         <Example id="book/03-values/float-to-int"/>
 
-        <h2>Write Float values with their point</h2>
+        <h2>An integer in a Float becomes a Float</h2>
         <p>
-            On the virtual machine, an integer stored in a <code>Float</code> declaration keeps its integer value at run
-            time, and <code>/</code> then divides it as an integer. Typed IL gives 1.5 for the program below; the VM
-            gives 1.
+            An integer stored in a <code>Float</code> declaration is stored as a Float, on every tier, so the
+            division <code>/</code> then divides as floats: the program below prints 1.5 twice.
         </p>
         <Example id="book/03-values/widened-division"/>
         <Margin kind="careful">
-            Until the VM converts on widening, write Float values with a decimal point (<code>3.0</code>), or convert
-            with <code>Float(n)</code>, before dividing.
+            A list is the exception for now: on the virtual machine, <code>{"List<Float> xs = [1, 2]"}</code> holds
+            two integers. Write the elements with a decimal point (<code>[1.0, 2.0]</code>).
         </Margin>
 
         <h2>Dividing by zero is an error</h2>

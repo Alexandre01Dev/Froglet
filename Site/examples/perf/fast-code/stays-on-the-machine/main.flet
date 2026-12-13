@@ -1,0 +1,30 @@
+var calls = 0
+
+fun countedSquare(n: Int): Int {        // writes a global: stays on the machine
+    calls += 1
+    return n * n
+}
+
+fun square(n: Int): Int {               // the same work, pure: compiled
+    return n * n
+}
+
+fun total(values: List<Int>): Int {     // compiled, but entered from compiled code only
+    var sum = 0
+    for (v in values) {
+        sum += square(v)
+    }
+    return sum
+}
+
+fun longestWord(words: List<String>): Int {   // Strings: stays on the machine
+    var best = 0
+    for (word in words) {
+        if (word.length > best) {
+            best = word.length
+        }
+    }
+    return best
+}
+
+print(countedSquare(3), square(3), total([1, 2, 3]), longestWord(["frog", "tadpole"]), calls)
