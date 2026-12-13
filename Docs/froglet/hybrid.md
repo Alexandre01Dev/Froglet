@@ -78,6 +78,19 @@ Two profiles carry a run over to the next build:
 - clang's own (`--pgo-generate <file.profraw>` builds a program that writes it at exit, `--pgo-use <file>` builds with
   it; a `.profraw` is merged by the `llvm-profdata` beside the compiler). This works with or without `--hybrid`.
 
+## Measuring
+
+The benchmark suite has a hybrid column beside the native one, measured in the same rounds:
+
+```bash
+FROGLET_BENCH_HYBRID=1 FROGLET_HYBRID_FLETVM=<FletVm binary> FROGLET_HYBRID_PROFILE='<folder>/hybrid-%p.txt' \
+  dotnet Tools/FrogletBenchmarks/bin/Release/net10.0/FrogletBenchmarks.dll --kernel all --columns c --runs 5 --warmups 12
+```
+
+`--warmups 12` lets each process settle (3 observed calls, 6 of trial) before its samples; `%p` gives each process its
+own profile, which says what went JIT. A kernel whose JIT program holds no hookable function compiles to the same C
+as the native column. On Windows clang needs the INCLUDE and LIB of `vcvars64.bat`.
+
 ## Known gaps
 
 - No on-stack replacement: a function called once, whose loop runs the whole program, is never swapped. A kernel
