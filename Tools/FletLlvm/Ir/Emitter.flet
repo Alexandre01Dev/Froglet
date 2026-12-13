@@ -11,6 +11,7 @@
 import Bytecode.Module.{Module, Function, Constant};
 import Bytecode.OpCode.{opCodeName};
 import Ir.Analysis.{Analysis, Region, analyse, analyseFunction, refusal};
+import Ir.Bounds.{Bounds, IntegerFacts};
 import Ir.Types.{llvmType, llvmZero, typeSuffix, typeName};
 
 /// Failure kinds, as runtime/fletllvm-rt.c's fletllvm_fail maps them to a code and a message.
@@ -22,6 +23,7 @@ class Writer {
     var analysis: Analysis;
     var region: Region;
     var module: Module;
+    var facts: IntegerFacts;
     var body: List<String> = [];
     var allocas: List<String> = [];
     var spillSlots: List<String> = [];
@@ -35,6 +37,7 @@ class Writer {
         this.analysis = analysis;
         this.region = region;
         this.module = analysis.module;
+        this.facts = IntegerFacts(analysis.module, region);
     }
 
     fun fresh(): String {
@@ -90,6 +93,7 @@ class Writer {
 
     /// Starts the block at `ip` with the stack its predecessors spilled.
     fun enterBlock(ip: Int) {
+        this.facts.enter(ip);
         this.body.add("L${ip}:");
         this.values.clear();
         this.types.clear();
@@ -370,6 +374,7 @@ fun emitInstruction(w: Writer, ip: Int, returnType: Int): Bool {
         } else if (constant.kind == 2) {
             w.push("true", 1);
         } else if (constant.kind == 3) {
+            w.facts.values["${constant.intValue}"] = Bounds.exact(constant.intValue);
             w.push("${constant.intValue}", 2);
         } else if (constant.kind == 4) {
             w.push(constant.text, 3);
@@ -382,6 +387,10 @@ fun emitInstruction(w: Writer, ip: Int, returnType: Int): Bool {
         String slot = if (op == 1) "@g${operand}" else "%l${operand}";
         String value = w.fresh();
         w.line("${value} = load ${llvmType(type)}, ptr ${slot}");
+        if (op == 3 && type == 2) {
+            Bounds current = w.facts.locals.get(operand) ?? Bounds.unknown();
+            w.facts.values[value] = current;
+        }
         w.push(value, type);
     } else if (op == 2 || op == 4) {
         Int type = if (op == 2) w.analysis.globalTypes[operand] else w.region.localTypes[operand];
@@ -389,6 +398,7 @@ fun emitInstruction(w: Writer, ip: Int, returnType: Int): Bool {
         String value = w.convert(ip, w.popValue(), from, type);
         String slot = if (op == 2) "@g${operand}" else "%l${operand}";
         w.line("store ${llvmType(type)} ${value}, ptr ${slot}");
+        if (op == 4 && type == 2) { w.facts.locals[operand] = w.facts.get(value); }
     } else if (op == 13) {
         // CheckType: the static type already answers it.
         String expected = module.constants[operand].text;
@@ -498,6 +508,18 @@ fun emitArithmetic(w: Writer, ip: Int, op: Int) {
         return;
     }
     if (op <= 19) {
+        Bounds? safe = w.facts.get(left).calculate(op, w.facts.get(right));
+        if (safe != null) {
+            String plain = match (op) {
+                17 => "add",
+                18 => "sub",
+                _ => "mul"
+            };
+            w.line("${result} = ${plain} nsw i64 ${left}, ${right}");
+            w.facts.values[result] = safe;
+            w.push(result, 2);
+            return;
+        }
         // Checked +, - and *: the overflow flag of LLVM's intrinsics; a failure is the virtual machine's FLET2003.
         String intrinsic = match (op) {
             17 => "sadd",
@@ -531,6 +553,13 @@ fun emitArithmetic(w: Writer, ip: Int, op: Int) {
         w.failIf(both, failOverflow());
     }
     String instruction = if (op == 20) "sdiv" else "srem";
+    if (op == 21) {
+        Bounds divisor = w.facts.get(right);
+        if (divisor.low == divisor.high && divisor.low > 0) {
+            Int bound = divisor.low - 1;
+            w.facts.values[result] = Bounds(-bound, bound);
+        }
+    }
     w.line("${result} = ${instruction} i64 ${left}, ${right}");
     w.push(result, 2);
 }

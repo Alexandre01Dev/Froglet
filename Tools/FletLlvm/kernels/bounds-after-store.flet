@@ -1,0 +1,12 @@
+// The assignment cancels the comparison's upper bound. The sum must still fail with FLET2003.
+fun advance(n: Int, replacement: Int): Int {
+    if (n < 5) {
+        n = replacement;
+        return n + 1;
+    }
+    return n;
+}
+
+fun main(): Int {
+    return advance(2, 9223372036854775807);
+}

@@ -1,0 +1,10 @@
+// Different predecessors can reach the same local load. One of them allows MIN.
+fun adjust(n: Int): Int {
+    if (n >= 2) { n = n - 2; }
+    return n - 1;
+}
+
+fun main(): Int {
+    print(adjust(7));
+    return adjust(-9223372036854775807 - 1);
+}
