@@ -1,0 +1,12 @@
+// Worker and WorkerChannel, which this package is written over, are built into the prelude (std.core).
+project std.parallel {
+    bundled
+    description = "Data-parallel loops on a pool of workers: map, forEach, range, sum and all, with a shared pool"
+    license     = "Froglet"
+    tiers         vm
+    modules       std.parallel
+    extension     = "froglet-package.json"
+    implementation {
+        generated = "Froglet.StandardLibrary.Parallel.StandardParallelModule"
+    }
+}

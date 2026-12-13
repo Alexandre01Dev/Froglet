@@ -19,8 +19,10 @@ internal sealed class FletWorkerFamily
 {
     private readonly object _gate = new();
     private readonly List<FletQueueScheduler> _members = [];
+    private readonly List<FletWorkerChannel> _idleChannels = [];
     private int _hostDrivenMembers;
     private int _blocked;
+    private int _closing;
     private bool _deadlocked;
 
     /// <summary>Adds a runtime that owns its queue and waits on it.</summary>
@@ -41,14 +43,29 @@ internal sealed class FletWorkerFamily
         }
     }
 
-    /// <summary>Removes a runtime that has ended; the ones left may now be stuck.</summary>
-    public void Leave(FletQueueScheduler scheduler)
+    /// <summary>
+    /// Adds a channel made with <c>closeWhenIdle: true</c>: when the family would be deadlocked, it is closed instead,
+    /// so that the workers reading it see its end and finish, as a pool's workers do once the program has nothing
+    /// left to give them.
+    /// </summary>
+    public void AddIdleChannel(FletWorkerChannel channel)
     {
         lock (_gate)
         {
-            _members.Remove(scheduler);
-            CheckDeadlock();
+            _idleChannels.Add(channel);
         }
+    }
+
+    /// <summary>Removes a runtime that has ended; the ones left may now be stuck.</summary>
+    public void Leave(FletQueueScheduler scheduler)
+    {
+        List<FletWorkerChannel>? idle;
+        lock (_gate)
+        {
+            _members.Remove(scheduler);
+            idle = CheckDeadlock();
+        }
+        CloseIdleChannels(idle);
     }
 
     /// <summary>Whether the family found itself deadlocked. Stays true: a deadlock does not undo itself.</summary>
@@ -68,6 +85,7 @@ internal sealed class FletWorkerFamily
     /// </summary>
     public bool WaitForWork(FletQueueScheduler scheduler)
     {
+        List<FletWorkerChannel>? idle;
         lock (_gate)
         {
             if (_deadlocked)
@@ -75,20 +93,22 @@ internal sealed class FletWorkerFamily
             if (scheduler.PendingCount > 0)
                 return true;
             _blocked++;
-            CheckDeadlock();
+            idle = CheckDeadlock();
         }
-
         try
         {
+            CloseIdleChannels(idle);
             while (true)
             {
-                if (scheduler.PendingCount > 0)
-                    return true;
+                // The deadlock first: a member that gave up posts its failure to the others (a joiner, its parent),
+                // and running that news would turn one deadlock into a different error depending on timing.
                 lock (_gate)
                 {
                     if (_deadlocked)
                         return false;
                 }
+                if (scheduler.PendingCount > 0)
+                    return true;
                 // Woken by a post or by the deadlock; the timeout only bounds a missed wake.
                 scheduler.WaitForPost(TimeSpan.FromMilliseconds(200));
             }
@@ -103,19 +123,53 @@ internal sealed class FletWorkerFamily
     }
 
     // Under the lock. A post that happened before this check is in a queue and seen; one after it would need a running
-    // member, and there is none.
-    private void CheckDeadlock()
+    // member, and there is none. Returns the idle channels to close, outside the lock, instead of a deadlock.
+    private List<FletWorkerChannel>? CheckDeadlock()
     {
-        if (_deadlocked || _hostDrivenMembers > 0 || _members.Count == 0 || _blocked < _members.Count)
-            return;
+        // While idle channels are being closed, the members they will wake still look blocked: no verdict until the
+        // closer has finished and looks again.
+        if (_deadlocked || _closing > 0 || _hostDrivenMembers > 0 || _members.Count == 0 || _blocked < _members.Count)
+            return null;
         foreach (FletQueueScheduler member in _members)
         {
             if (member.PendingCount > 0)
-                return;
+                return null;
+        }
+
+        _idleChannels.RemoveAll(channel => channel.IsClosed);
+        if (_idleChannels.Count > 0)
+        {
+            List<FletWorkerChannel> idle = [.. _idleChannels];
+            _idleChannels.Clear();
+            _closing++;
+            return idle;
         }
 
         _deadlocked = true;
         foreach (FletQueueScheduler member in _members)
             member.Wake();
+        return null;
+    }
+
+    // Closing wakes the runtimes waiting on the channels; when none was waiting, nothing would ever check again, so the
+    // family looks once more, now without them.
+    private void CloseIdleChannels(List<FletWorkerChannel>? idle)
+    {
+        while (idle is not null)
+        {
+            try
+            {
+                foreach (FletWorkerChannel channel in idle)
+                    channel.Close();
+            }
+            finally
+            {
+                lock (_gate)
+                {
+                    _closing--;
+                    idle = CheckDeadlock();
+                }
+            }
+        }
     }
 }

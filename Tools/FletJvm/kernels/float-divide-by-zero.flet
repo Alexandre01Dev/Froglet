@@ -1,0 +1,7 @@
+// A Float divided by zero (or -0.0) fails with FLET2002 too.
+fun inverse(x: Float): Float {
+    return 1.0 / x;
+}
+
+print(inverse(4.0));
+print(inverse(-0.0));

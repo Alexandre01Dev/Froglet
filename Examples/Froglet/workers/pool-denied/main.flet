@@ -1,0 +1,8 @@
+// Under syntax.deny = [std.parallel], writing `pool` is FLET1759, naming the project.pad line that denies it.
+fun main() {
+    pool for (i in 0..4) {
+        i * i
+    }
+}
+
+main();

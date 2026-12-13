@@ -30,6 +30,7 @@ public sealed class BundledCatalogTests
             "froglet.python, served by the module graph to a file headed `interop python`, not by a host",
         ["Froglet.Interop.Python.FletPythonLanguage+ModuleProvider"] =
             "the module of one `import python`, made by the module graph for that import, not by a host",
+        ["Froglet.StandardLibrary.Jvm.InteropJvmModule"] = "frog's host module for jvm programs (interop.jvm), not a std package",
     };
 
     private static readonly IReadOnlyDictionary<string, Type> RoleInterfaces = new Dictionary<string, Type>
@@ -49,7 +50,7 @@ public sealed class BundledCatalogTests
             [
                 "froglet.lowering", "froglet.workbench",
                 "std.actors", "std.cli", "std.codec", "std.core", "std.dom", "std.env", "std.fory", "std.fs", "std.http", "std.json",
-                "std.math", "std.memory", "std.permissions", "std.platform", "std.process", "std.project", "std.streams", "std.sync", "std.system", "std.trace", "std.unbound", "std.workers",
+                "std.math", "std.memory", "std.parallel", "std.permissions", "std.platform", "std.process", "std.project", "std.streams", "std.sync", "std.system", "std.trace", "std.unbound", "std.workers",
             ],
             Catalog.Packages.Select(package => package.Name));
     }
@@ -218,6 +219,7 @@ public sealed class BundledCatalogTests
     [InlineData("std.actors/actors.flet")]
     [InlineData("std.streams/streams.flet")]
     [InlineData("std.workers/workers.flet")]
+    [InlineData("std.parallel/parallel.flet")]
     public void The_std_sources_are_read_from_their_package(string path)
     {
         string? text = FletBundledCatalog.ReadShippedFile(path);

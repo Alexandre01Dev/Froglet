@@ -1,0 +1,61 @@
+// sum() of Floats adds in eight lanes, in an order the language fixes.
+//
+// Value k goes to lane k mod 8; the lanes meet as ((0 + 4) + (2 + 6)) + ((1 + 5) + (3 + 7)). Every backend
+// gives the same bits, and native code adds eight values at a time. A loop written by hand adds in the order
+// it is written, so its last bits can differ from sum() on values of very different sizes.
+
+fun clockSeconds(): Float {
+    Any clock = now();
+    if (clock is Float seconds) {
+        return seconds;
+    }
+    return 0.0;
+}
+
+fun handSum(xs: List<Float>): Float {
+    Float s = 0.0;
+    for (x in xs) {
+        s += x;
+    }
+    return s;
+}
+
+fun laneSum(xs: List<Float>): Float {
+    return xs.sum();
+}
+
+fun dot(xs: List<Float>, ys: List<Float>): Float {
+    return xs.zip(ys).map((a, b) -> a * b).sum();
+}
+
+List<Float> xs = [];
+Int i = 0;
+while (i < 1000000) {
+    xs.add(Float(i % 13) * 0.5);
+    i += 1;
+}
+
+// Best of five rounds, so the first touch of the list does not count.
+Float bestLanes = 1000000.0;
+Float bestHand = 1000000.0;
+Float lanes = 0.0;
+Float hand = 0.0;
+Int round = 0;
+while (round < 5) {
+    Float t0 = clockSeconds();
+    lanes = laneSum(xs);
+    Float t1 = clockSeconds();
+    hand = handSum(xs);
+    Float t2 = clockSeconds();
+    bestLanes = min(bestLanes, (t1 - t0) * 1000.0);
+    bestHand = min(bestHand, (t2 - t1) * 1000.0);
+    round += 1;
+}
+print("sum()      " + str(lanes) + "  " + str(bestLanes) + " ms");
+print("hand loop  " + str(hand) + "  " + str(bestHand) + " ms");
+print("dot        " + str(dot(xs, xs)));
+
+// The order shows in the last bits: ten times 0.1.
+List<Float> tenths = [0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1];
+print(tenths.sum());
+print(handSum(tenths));

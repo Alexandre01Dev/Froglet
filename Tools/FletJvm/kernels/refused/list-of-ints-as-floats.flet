@@ -1,0 +1,3 @@
+// The virtual machine keeps the Ints of List<Float> xs = [1, 2] as Ints (SPEC.md, 2026-12-12): refused.
+List<Float> xs = [1, 2];
+print(xs[0] / 2);

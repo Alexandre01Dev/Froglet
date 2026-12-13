@@ -1,0 +1,313 @@
+{
+  "schemaVersion": 1,
+  "id": "std.parallel",
+  "version": "1.0.0",
+  "syntaxLevel": "recommended",
+  "features": [
+    {
+      "name": "std.parallel.pool",
+      "permissions": [
+        "declarative",
+        "lowering-code"
+      ],
+      "syntaxes": [
+        {
+          "id": "pool-for",
+          "category": "statement",
+          "pattern": [
+            {
+              "kind": "keyword",
+              "text": "pool"
+            },
+            {
+              "kind": "keyword",
+              "text": "for"
+            },
+            {
+              "kind": "optional",
+              "elements": [
+                {
+                  "kind": "keyword",
+                  "text": "await"
+                }
+              ]
+            },
+            {
+              "kind": "parentheses",
+              "capture": "head"
+            },
+            {
+              "kind": "block",
+              "capture": "body"
+            }
+          ],
+          "lowering": {
+            "declarations": [
+              {
+                "kind": "froglet",
+                "module": "lower.flet",
+                "function": "lower"
+              }
+            ]
+          }
+        },
+        {
+          "id": "pool-for-options",
+          "category": "statement",
+          "pattern": [
+            {
+              "kind": "keyword",
+              "text": "pool"
+            },
+            {
+              "kind": "parentheses",
+              "capture": "options",
+              "followedBy": [
+                "for"
+              ]
+            },
+            {
+              "kind": "keyword",
+              "text": "for"
+            },
+            {
+              "kind": "optional",
+              "elements": [
+                {
+                  "kind": "keyword",
+                  "text": "await"
+                }
+              ]
+            },
+            {
+              "kind": "parentheses",
+              "capture": "head"
+            },
+            {
+              "kind": "block",
+              "capture": "body"
+            }
+          ],
+          "lowering": {
+            "declarations": [
+              {
+                "kind": "froglet",
+                "module": "lower.flet",
+                "function": "lower"
+              }
+            ]
+          }
+        },
+        {
+          "id": "pool-together",
+          "category": "statement",
+          "pattern": [
+            {
+              "kind": "keyword",
+              "text": "pool"
+            },
+            {
+              "kind": "keyword",
+              "text": "together"
+            },
+            {
+              "kind": "block",
+              "capture": "body"
+            }
+          ],
+          "lowering": {
+            "declarations": [
+              {
+                "kind": "froglet",
+                "module": "lower.flet",
+                "function": "lower"
+              }
+            ]
+          }
+        },
+        {
+          "id": "pool-together-options",
+          "category": "statement",
+          "pattern": [
+            {
+              "kind": "keyword",
+              "text": "pool"
+            },
+            {
+              "kind": "parentheses",
+              "capture": "options",
+              "followedBy": [
+                "together"
+              ]
+            },
+            {
+              "kind": "keyword",
+              "text": "together"
+            },
+            {
+              "kind": "block",
+              "capture": "body"
+            }
+          ],
+          "lowering": {
+            "declarations": [
+              {
+                "kind": "froglet",
+                "module": "lower.flet",
+                "function": "lower"
+              }
+            ]
+          }
+        },
+        {
+          "id": "pool-for-value",
+          "category": "expressionHead",
+          "pattern": [
+            {
+              "kind": "keyword",
+              "text": "pool"
+            },
+            {
+              "kind": "keyword",
+              "text": "for"
+            },
+            {
+              "kind": "optional",
+              "elements": [
+                {
+                  "kind": "keyword",
+                  "text": "await"
+                }
+              ]
+            },
+            {
+              "kind": "parentheses",
+              "capture": "head"
+            },
+            {
+              "kind": "block",
+              "capture": "body"
+            }
+          ],
+          "lowering": {
+            "declarations": [
+              {
+                "kind": "froglet",
+                "module": "lower.flet",
+                "function": "lower"
+              }
+            ]
+          }
+        },
+        {
+          "id": "pool-for-options-value",
+          "category": "expressionHead",
+          "pattern": [
+            {
+              "kind": "keyword",
+              "text": "pool"
+            },
+            {
+              "kind": "parentheses",
+              "capture": "options",
+              "followedBy": [
+                "for"
+              ]
+            },
+            {
+              "kind": "keyword",
+              "text": "for"
+            },
+            {
+              "kind": "optional",
+              "elements": [
+                {
+                  "kind": "keyword",
+                  "text": "await"
+                }
+              ]
+            },
+            {
+              "kind": "parentheses",
+              "capture": "head"
+            },
+            {
+              "kind": "block",
+              "capture": "body"
+            }
+          ],
+          "lowering": {
+            "declarations": [
+              {
+                "kind": "froglet",
+                "module": "lower.flet",
+                "function": "lower"
+              }
+            ]
+          }
+        },
+        {
+          "id": "pool-together-value",
+          "category": "expressionHead",
+          "pattern": [
+            {
+              "kind": "keyword",
+              "text": "pool"
+            },
+            {
+              "kind": "keyword",
+              "text": "together"
+            },
+            {
+              "kind": "block",
+              "capture": "body"
+            }
+          ],
+          "lowering": {
+            "declarations": [
+              {
+                "kind": "froglet",
+                "module": "lower.flet",
+                "function": "lower"
+              }
+            ]
+          }
+        },
+        {
+          "id": "pool-together-options-value",
+          "category": "expressionHead",
+          "pattern": [
+            {
+              "kind": "keyword",
+              "text": "pool"
+            },
+            {
+              "kind": "parentheses",
+              "capture": "options",
+              "followedBy": [
+                "together"
+              ]
+            },
+            {
+              "kind": "keyword",
+              "text": "together"
+            },
+            {
+              "kind": "block",
+              "capture": "body"
+            }
+          ],
+          "lowering": {
+            "declarations": [
+              {
+                "kind": "froglet",
+                "module": "lower.flet",
+                "function": "lower"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

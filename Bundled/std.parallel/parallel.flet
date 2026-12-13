@@ -1,0 +1,853 @@
+// std.parallel: data-parallel loops on a pool of workers (FROGLET_SPEC.md §10.6.1).
+//
+// Written in Froglet over Worker and WorkerChannel, so that every backend that runs workers runs it. A call hands the
+// function it was given — a `worker fun`, checked where the call is written — to the pool's workers once, then hands
+// them chunks of indices one at a time, so that a worker that finishes early takes the next chunk; the results come
+// back on one channel and are put in order. A pool is leased by one call at a time: a call that finds its pool busy,
+// which is what a call made from inside a pool worker finds, runs in sequence where it is, so that nothing runs more
+// threads than the pool has.
+
+/// The order of a call's results: the order of its input (the default), or the order its chunks completed in.
+///
+///     var firstDone = await parallel.map(urls, fetch, order: Order.Completion);
+export enum Order { Input, Completion }
+
+/// A pool of workers. Calls without `on:` share one, made with cpuCount() workers on first use and reused; `pool(n)`
+/// makes a dedicated one. Its workers end when the program has nothing left to do, or at `shutdown(pool)`.
+///
+///     const io = parallel.pool(4);
+///     var sizes = await parallel.map(paths, measure, on: io);
+export record Pool { lease: WorkerChannel<Any> }
+
+/// What `cancel(token)` stops: every call given `cancel: token` stops between two elements and fails with the error
+/// Cancelled.
+///
+///     const token = parallel.cancelToken();
+///     var found = parallel.map(xs, search, cancel: token);
+///     parallel.cancel(token);
+export record CancelToken { signal: WorkerChannel<Any> }
+
+// The lease of a pool holds its state while no call uses it: taking it is using the pool.
+record PoolState { size: Int, started: Bool, inboxes: PersistentList<WorkerChannel<Any>>, outbox: WorkerChannel<Any> }
+
+// What a call asks of each element: its kind (Each: f(items[i]), Index: f(from + i), Call: f()), whether the values are
+// kept, wrapped as Results, or added up, and when to stop.
+record Task {
+    kind: Int,
+    keep: Bool,
+    collect: Bool,
+    adds: Bool,
+    items: PersistentList<Any>,
+    from: Int,
+    timed: Bool,
+    deadline: Duration,
+    cancel: WorkerChannel<Any>?
+}
+
+// Indices start to end, excluded; a negative start closes the unit of work a worker was given.
+record Chunk { start: Int, end: Int }
+
+// What a worker did with one chunk: its values, their sum, the first element that failed (-1: none), why it stopped
+// early ("": it did not).
+record Reply {
+    worker: Int,
+    start: Int,
+    values: PersistentList<Any?>,
+    total: Int,
+    failedAt: Int,
+    error: Error?,
+    stop: String
+}
+
+record Options {
+    pool: Pool,
+    limit: Int,
+    chunk: Int,
+    completion: Bool,
+    timed: Bool,
+    deadline: Duration,
+    cancel: WorkerChannel<Any>?,
+    sequential: Int
+}
+
+const EACH = 0;
+const INDEX = 1;
+const CALL = 2;
+
+// Below this many elements a call runs in sequence unless told otherwise: handing work to a worker costs a few
+// microseconds, more than a cheap function over a few hundred elements.
+const SEQUENTIAL_BELOW = 256;
+
+// Chunks per worker when the call does not name a size: enough for a fast worker to take more than a slow one.
+const CHUNKS_PER_WORKER = 4;
+
+const DONE = Chunk(start: -1, end: -1);
+
+const sharedPool = Pool(lease: newLease(0));
+
+// The pools `poolOf(n)` made, by size: taken from the channel while one is looked up.
+record SizedPool { size: Int, pool: Pool }
+const sizedPools = newPoolList();
+
+fun newPoolList(): WorkerChannel<Any> {
+    WorkerChannel<Any> list = WorkerChannel<Any>(capacity: 1);
+    var put = list.trySend(PersistentList<SizedPool>());
+    return list;
+}
+
+// ───────────────────────────── pools ─────────────────────────────
+
+/// A dedicated pool of `size` workers, started on its first call. Its workers end when the program has nothing left
+/// to do, or at `shutdown(pool)`.
+///
+///     const io = parallel.pool(4);
+///     var pages = await parallel.map(urls, fetch, on: io);
+export fun pool(size: Int): Pool {
+    if (size < 1) {
+        throw Error("WorkerError", "A pool has at least one worker.");
+    }
+    return Pool(lease: newLease(size));
+}
+
+/// What `pool(x) for` and `pool(x) together` run on: `x` itself when it is a Pool, else a pool of `x` workers, made
+/// once for each size and reused.
+///
+///     parallel.map(xs, f, on: parallel.poolOf(4));
+export fun poolOf(value: Any): Pool {
+    if (value is Pool) {
+        return value;
+    }
+    Int size = value;
+    PersistentList<SizedPool> known = sizedPools.receiveBlocking();
+    for (entry in known) {
+        if (entry.size == size) {
+            var put = sizedPools.trySend(known);
+            return entry.pool;
+        }
+    }
+    Pool made = pool(size);
+    List<SizedPool> grown = [];
+    for (entry in known) {
+        grown.add(entry);
+    }
+    grown.add(SizedPool(size: size, pool: made));
+    var put = sizedPools.trySend(PersistentList<SizedPool>(grown));
+    return made;
+}
+
+/// What task `index` of a `pool together` block gave, for the `var` it binds: left unannotated, as Channel.receive
+/// is, so that it is what the task returned, whatever the variable's type.
+///
+///     var low = parallel.taskResult(results, 0);
+export fun taskResult(results: List<Any?>, index: Int) {
+    return untyped(results)[index];
+}
+
+/// Sizes the shared pool: `n` workers from its next call on (0: cpuCount()). A pool already started stops first.
+/// Call it before the calls it should affect: it waits for the shared pool to be free.
+///
+///     parallel.threads(2);
+export fun threads(n: Int) {
+    if (n < 0) {
+        throw Error("WorkerError", "parallel.threads takes 0, for cpuCount(), or more.");
+    }
+    resize(sharedPool, n);
+}
+
+/// Stops a pool's workers once the calls using it are done; its next call starts them again.
+///
+///     parallel.shutdown(io);
+export fun shutdown(pool: Pool) {
+    PoolState state = pool.lease.receiveBlocking();
+    resize(pool, state.size, state);
+}
+
+/// A token for `cancel:`. `cancel(token)` stops the calls given it.
+///
+///     const token = parallel.cancelToken();
+export fun cancelToken(): CancelToken {
+    return CancelToken(signal: WorkerChannel<Any>());
+}
+
+/// Stops every call given `cancel: token`, between two elements; they fail with the error Cancelled.
+///
+///     parallel.cancel(token);
+export fun cancel(token: CancelToken) {
+    token.signal.close();
+}
+
+/// Whether `cancel(token)` was called.
+///
+///     if (parallel.isCancelled(token)) { return; }
+export fun isCancelled(token: CancelToken): Bool {
+    return token.signal.isClosed();
+}
+
+fun newLease(size: Int): WorkerChannel<Any> {
+    WorkerChannel<Any> lease = WorkerChannel<Any>(capacity: 1);
+    var put = lease.trySend(idleState(size));
+    return lease;
+}
+
+fun idleState(size: Int): PoolState {
+    return PoolState(size: size, started: false, inboxes: PersistentList<WorkerChannel<Any>>(),
+        outbox: WorkerChannel<Any>());
+}
+
+fun resize(pool: Pool, size: Int, taken: PoolState? = null) {
+    PoolState state = if (taken != null) taken else pool.lease.receiveBlocking();
+    for (inbox in state.inboxes) {
+        inbox.close();
+    }
+    var put = pool.lease.trySend(idleState(size));
+}
+
+fun startPool(size: Int): PoolState {
+    var count = size;
+    if (count < 1) {
+        count = cpuCount();
+    }
+    WorkerChannel<Any> outbox = WorkerChannel<Any>();
+    List<WorkerChannel<Any>> inboxes = [];
+    for (id in 0..count) {
+        // Closed once the whole program waits with nothing left to do: the workers then end, and so can the program.
+        WorkerChannel<Any> inbox = WorkerChannel<Any>(closeWhenIdle: true);
+        var worker = Worker.spawn(poolWorker, id, inbox, outbox);
+        inboxes.add(inbox);
+    }
+    return PoolState(size: count, started: true, inboxes: PersistentList<WorkerChannel<Any>>(inboxes), outbox: outbox);
+}
+
+// A pool's state, taken from its lease; null when another call holds it, which the caller then runs in sequence.
+async fun acquire(pool: Pool): PoolState? {
+    if (pool.lease.size() == 0) {
+        return null;
+    }
+    PoolState state = await pool.lease.receive();
+    return ready(state);
+}
+
+fun acquireBlocking(pool: Pool): PoolState? {
+    if (pool.lease.size() == 0) {
+        return null;
+    }
+    PoolState state = pool.lease.receiveBlocking();
+    return ready(state);
+}
+
+fun ready(state: PoolState): PoolState {
+    if (!state.started || state.inboxes[0].isClosed()) {
+        return startPool(state.size);
+    }
+    return state;
+}
+
+fun release(pool: Pool, state: PoolState) {
+    var put = pool.lease.trySend(state);
+}
+
+// ───────────────────────────── a pool worker ─────────────────────────────
+
+// Each unit of work is the function, the task, chunks, then DONE; the worker waits for the next unit until its inbox
+// closes. It waits with `await`, so that a program whose every runtime waits is seen as idle and closes the inbox.
+async fun poolWorker(id: Int, inbox: WorkerChannel<Any>, outbox: WorkerChannel<Any>): Int {
+    while (true) {
+        Any? received = null;
+        try {
+            received = await inbox.receive();
+        } catch (closed) {
+            return id;
+        }
+        if (received == null) {
+            return id;
+        }
+        Any f = received;
+        Task task = await inbox.receive();
+        var working = true;
+        while (working) {
+            Chunk chunk = await inbox.receive();
+            if (chunk.start < 0) {
+                working = false;
+            } else {
+                Reply reply = runChunk(f, task, id, chunk.start, chunk.end);
+                try {
+                    await outbox.send(reply);
+                } catch (refused) {
+                    // A value that cannot cross back, such as a mutable List: the call fails with why.
+                    await outbox.send(failure(id, chunk.start, chunk.start, asError(refused)));
+                }
+            }
+        }
+    }
+    return id;
+}
+
+fun runChunk(f: Any, task: Task, worker: Int, start: Int, end: Int): Reply {
+    List<Any?> values = [];
+    var total = 0;
+    for (i in start..end) {
+        String stop = stopReason(task.timed, task.deadline, task.cancel);
+        if (stop != "") {
+            return Reply(worker: worker, start: start, values: PersistentList<Any?>(values), total: total,
+                failedAt: -1, error: null, stop: stop);
+        }
+        try {
+            Any? value = apply(f, task, i);
+            if (task.adds && value != null) {
+                Int term = value;
+                total = total + term;
+            } else if (task.keep) {
+                if (task.collect) {
+                    values.add(Ok(value));
+                } else {
+                    values.add(value);
+                }
+            }
+        } catch (thrown) {
+            if (!task.collect) {
+                return failure(worker, start, i, asError(thrown));
+            }
+            values.add(Err(asError(thrown)));
+        }
+    }
+    return Reply(worker: worker, start: start, values: PersistentList<Any?>(values), total: total, failedAt: -1,
+        error: null, stop: "");
+}
+
+fun apply(f: Any, task: Task, i: Int): Any? {
+    if (task.kind == EACH) {
+        return f(task.items[i]);
+    }
+    if (task.kind == INDEX) {
+        return f(task.from + i);
+    }
+    return f();
+}
+
+fun failure(worker: Int, start: Int, at: Int, error: Error): Reply {
+    return Reply(worker: worker, start: start, values: PersistentList<Any?>(), total: 0, failedAt: at, error: error,
+        stop: "");
+}
+
+fun asError(thrown: Any): Error {
+    if (thrown is Error) {
+        return thrown;
+    }
+    return Error("Thrown", str(thrown));
+}
+
+fun stopReason(timed: Bool, deadline: Duration, cancel: WorkerChannel<Any>?): String {
+    if (cancel != null && cancel.isClosed()) {
+        return "Cancelled";
+    }
+    if (timed && now() > deadline) {
+        return "Timeout";
+    }
+    return "";
+}
+
+// ───────────────────────────── a call ─────────────────────────────
+
+fun options(on: Pool?, limit: Int, chunk: Int, order: Order?, timeout: Duration?, cancel: CancelToken?, sequential: Bool?): Options {
+    if (limit < 0 || chunk < 0) {
+        throw Error("WorkerError", "limit and chunk are 1 or more (0: chosen for the call).");
+    }
+    Pool pool = if (on != null) on else sharedPool;
+    var timed = false;
+    Duration deadline = now();
+    if (timeout != null) {
+        timed = true;
+        deadline = now() + timeout;
+    }
+    WorkerChannel<Any>? signal = null;
+    if (cancel != null) {
+        signal = cancel.signal;
+    }
+    var mode = 0;
+    if (sequential == true) {
+        mode = 1;
+    } else if (sequential == false) {
+        mode = 2;
+    }
+    return Options(pool: pool, limit: limit, chunk: chunk, completion: order == Order.Completion, timed: timed,
+        deadline: deadline, cancel: signal, sequential: mode);
+}
+
+fun task(kind: Int, keep: Bool, collect: Bool, adds: Bool, items: PersistentList<Any>, from: Int, options: Options): Task {
+    return Task(kind: kind, keep: keep, collect: collect, adds: adds, items: items, from: from, timed: options.timed,
+        deadline: options.deadline, cancel: options.cancel);
+}
+
+// In sequence: asked to, too few elements to be worth it (unless asked otherwise), or one thread allowed.
+fun runsInSequence(count: Int, options: Options, threshold: Int): Bool {
+    if (options.sequential == 1 || cpuCount() <= 1 || options.limit == 1 || count <= 1) {
+        return true;
+    }
+    return options.sequential == 0 && count < threshold;
+}
+
+// How many workers a call uses, and the size of its chunks.
+fun chunkSize(count: Int, workers: Int, options: Options): Int {
+    if (options.chunk > 0) {
+        return options.chunk;
+    }
+    var parts = workers * CHUNKS_PER_WORKER;
+    var size = (count + parts - 1) / parts;
+    return if (size < 1) 1 else size;
+}
+
+fun workerCount(count: Int, size: Int, chunk: Int, options: Options): Int {
+    var workers = size;
+    if (options.limit > 0 && options.limit < workers) {
+        workers = options.limit;
+    }
+    var chunks = (count + chunk - 1) / chunk;
+    return if (chunks < workers) chunks else workers;
+}
+
+// Fails before anything is sent when the task cannot cross, so that no worker is left half-way through a unit.
+fun checkCrossing(task: Task) {
+    WorkerChannel<Any> probe = WorkerChannel<Any>();
+    var put = probe.trySend(task);
+}
+
+async fun runAsync<T, R>(f: worker fun(T): R, task: Task, count: Int, options: Options, what: String): List<Reply> {
+    if (runsInSequence(count, options, SEQUENTIAL_BELOW)) {
+        return [runChunk(f, task, 0, 0, count)];
+    }
+    checkCrossing(task);
+    PoolState? taken = await acquire(options.pool);
+    if (taken == null) {
+        return [runChunk(f, task, 0, 0, count)];
+    }
+    PoolState state = taken;
+    List<Reply> replies = [];
+    try {
+        var chunk = chunkSize(count, state.size, options);
+        var workers = workerCount(count, state.size, chunk, options);
+        for (id in 0..workers) {
+            await state.inboxes[id].send(f);
+            await state.inboxes[id].send(task);
+        }
+        var next = 0;
+        var inFlight = 0;
+        for (id in 0..workers) {
+            await state.inboxes[id].send(Chunk(start: next, end: upTo(next + chunk, count)));
+            next = next + chunk;
+            inFlight = inFlight + 1;
+        }
+        var halted = false;
+        while (inFlight > 0) {
+            Reply reply = await state.outbox.receive();
+            inFlight = inFlight - 1;
+            replies.add(reply);
+            halted = halted || reply.stop != "" || reply.failedAt >= 0 && !task.collect ||
+                stopReason(task.timed, task.deadline, task.cancel) != "";
+            if (!halted && next < count) {
+                await state.inboxes[reply.worker].send(Chunk(start: next, end: upTo(next + chunk, count)));
+                next = next + chunk;
+                inFlight = inFlight + 1;
+            } else {
+                await state.inboxes[reply.worker].send(DONE);
+            }
+        }
+        if (next < count) {
+            replies.add(stopped(next, task));
+        }
+    } finally {
+        release(options.pool, state);
+    }
+    return replies;
+}
+
+fun runBlocking<T, R>(f: worker fun(T): R, task: Task, count: Int, options: Options, what: String): List<Reply> {
+    if (runsInSequence(count, options, SEQUENTIAL_BELOW)) {
+        return [runChunk(f, task, 0, 0, count)];
+    }
+    checkCrossing(task);
+    PoolState? taken = acquireBlocking(options.pool);
+    if (taken == null) {
+        return [runChunk(f, task, 0, 0, count)];
+    }
+    PoolState state = taken;
+    List<Reply> replies = [];
+    try {
+        var chunk = chunkSize(count, state.size, options);
+        var workers = workerCount(count, state.size, chunk, options);
+        for (id in 0..workers) {
+            state.inboxes[id].sendBlocking(f);
+            state.inboxes[id].sendBlocking(task);
+        }
+        var next = 0;
+        var inFlight = 0;
+        for (id in 0..workers) {
+            state.inboxes[id].sendBlocking(Chunk(start: next, end: upTo(next + chunk, count)));
+            next = next + chunk;
+            inFlight = inFlight + 1;
+        }
+        var halted = false;
+        while (inFlight > 0) {
+            Reply reply = state.outbox.receiveBlocking();
+            inFlight = inFlight - 1;
+            replies.add(reply);
+            halted = halted || reply.stop != "" || reply.failedAt >= 0 && !task.collect ||
+                stopReason(task.timed, task.deadline, task.cancel) != "";
+            if (!halted && next < count) {
+                state.inboxes[reply.worker].sendBlocking(Chunk(start: next, end: upTo(next + chunk, count)));
+                next = next + chunk;
+                inFlight = inFlight + 1;
+            } else {
+                state.inboxes[reply.worker].sendBlocking(DONE);
+            }
+        }
+        if (next < count) {
+            replies.add(stopped(next, task));
+        }
+    } finally {
+        release(options.pool, state);
+    }
+    return replies;
+}
+
+// Chunks the call did not hand out once it stopped: why, unless an element failed first, which says so itself.
+// Left unannotated, as Channel.receive is: a result comes back as it was, null included, whatever R is.
+fun untyped(value) {
+    return value;
+}
+
+fun upTo(a: Int, b: Int): Int {
+    return if (a < b) a else b;
+}
+
+fun stopped(next: Int, task: Task): Reply {
+    String reason = stopReason(task.timed, task.deadline, task.cancel);
+    return Reply(worker: -1, start: next, values: PersistentList<Any?>(), total: 0, failedAt: -1, error: null,
+        stop: if (reason == "") "Stopped" else reason);
+}
+
+// Each task is a unit of its own: its function, the task, one chunk, DONE.
+async fun allAsync<R>(tasks: List<worker fun(): R>, task: Task, options: Options): List<Reply> {
+    var count = tasks.length;
+    if (options.sequential == 1 || cpuCount() <= 1 || options.limit == 1 || count <= 1) {
+        return sequentialTasks(tasks, task);
+    }
+    PoolState? taken = await acquire(options.pool);
+    if (taken == null) {
+        return sequentialTasks(tasks, task);
+    }
+    PoolState state = taken;
+    List<Reply> replies = [];
+    try {
+        var workers = workerCount(count, state.size, 1, options);
+        var next = 0;
+        var inFlight = 0;
+        for (id in 0..workers) {
+            WorkerChannel<Any> inbox = state.inboxes[id];
+            await inbox.send(tasks[next]);
+            await inbox.send(task);
+            await inbox.send(Chunk(start: next, end: next + 1));
+            await inbox.send(DONE);
+            next = next + 1;
+            inFlight = inFlight + 1;
+        }
+        var halted = false;
+        while (inFlight > 0) {
+            Reply reply = await state.outbox.receive();
+            inFlight = inFlight - 1;
+            replies.add(reply);
+            halted = halted || reply.stop != "" || reply.failedAt >= 0 && !task.collect ||
+                stopReason(task.timed, task.deadline, task.cancel) != "";
+            if (!halted && next < count) {
+                WorkerChannel<Any> inbox = state.inboxes[reply.worker];
+                await inbox.send(tasks[next]);
+                await inbox.send(task);
+                await inbox.send(Chunk(start: next, end: next + 1));
+                await inbox.send(DONE);
+                next = next + 1;
+                inFlight = inFlight + 1;
+            }
+        }
+        if (next < count) {
+            replies.add(stopped(next, task));
+        }
+    } finally {
+        release(options.pool, state);
+    }
+    return replies;
+}
+
+fun allBlockingRun<R>(tasks: List<worker fun(): R>, task: Task, options: Options): List<Reply> {
+    var count = tasks.length;
+    if (options.sequential == 1 || cpuCount() <= 1 || options.limit == 1 || count <= 1) {
+        return sequentialTasks(tasks, task);
+    }
+    PoolState? taken = acquireBlocking(options.pool);
+    if (taken == null) {
+        return sequentialTasks(tasks, task);
+    }
+    PoolState state = taken;
+    List<Reply> replies = [];
+    try {
+        var workers = workerCount(count, state.size, 1, options);
+        var next = 0;
+        var inFlight = 0;
+        for (id in 0..workers) {
+            WorkerChannel<Any> inbox = state.inboxes[id];
+            inbox.sendBlocking(tasks[next]);
+            inbox.sendBlocking(task);
+            inbox.sendBlocking(Chunk(start: next, end: next + 1));
+            inbox.sendBlocking(DONE);
+            next = next + 1;
+            inFlight = inFlight + 1;
+        }
+        var halted = false;
+        while (inFlight > 0) {
+            Reply reply = state.outbox.receiveBlocking();
+            inFlight = inFlight - 1;
+            replies.add(reply);
+            halted = halted || reply.stop != "" || reply.failedAt >= 0 && !task.collect ||
+                stopReason(task.timed, task.deadline, task.cancel) != "";
+            if (!halted && next < count) {
+                WorkerChannel<Any> inbox = state.inboxes[reply.worker];
+                inbox.sendBlocking(tasks[next]);
+                inbox.sendBlocking(task);
+                inbox.sendBlocking(Chunk(start: next, end: next + 1));
+                inbox.sendBlocking(DONE);
+                next = next + 1;
+                inFlight = inFlight + 1;
+            }
+        }
+        if (next < count) {
+            replies.add(stopped(next, task));
+        }
+    } finally {
+        release(options.pool, state);
+    }
+    return replies;
+}
+
+fun sequentialTasks<R>(tasks: List<worker fun(): R>, task: Task): List<Reply> {
+    List<Reply> replies = [];
+    for (index in 0..tasks.length) {
+        Reply reply = runChunk(tasks[index], task, 0, index, index + 1);
+        replies.add(reply);
+        if (reply.stop != "" || reply.failedAt >= 0 && !task.collect) {
+            if (index + 1 < tasks.length) {
+                replies.add(stopped(index + 1, task));
+            }
+            return replies;
+        }
+    }
+    return replies;
+}
+
+// The values in input order (by chunk start) or in the order the chunks completed; the error of the smallest index
+// that failed, else why the call stopped.
+fun gather<R>(replies: List<Reply>, completion: Bool, what: String): List<R> {
+    raise(replies, what);
+    List<Reply> ordered = if (completion) replies else byStart(replies);
+    List<Any?> values = [];
+    for (reply in ordered) {
+        for (value in reply.values) {
+            values.add(value);
+        }
+    }
+    // The values are what f returned, null included where f returns nothing: the list is a List<R>.
+    List<R> typed = untyped(values);
+    return typed;
+}
+
+fun total(replies: List<Reply>, what: String): Int {
+    raise(replies, what);
+    var sum = 0;
+    for (reply in replies) {
+        sum = sum + reply.total;
+    }
+    return sum;
+}
+
+fun raise(replies: List<Reply>, what: String) {
+    Reply? failed = null;
+    String stop = "";
+    for (reply in replies) {
+        if (reply.failedAt >= 0 && (failed == null || reply.failedAt < failed.failedAt)) {
+            failed = reply;
+        }
+        if (reply.stop != "" && stop == "") {
+            stop = reply.stop;
+        }
+    }
+    if (failed != null) {
+        Error? error = failed.error;
+        if (error != null) {
+            throw error;
+        }
+    }
+    if (stop == "Timeout") {
+        throw Error("Timeout", "${what} did not finish within its timeout.");
+    }
+    if (stop != "") {
+        throw Error("Cancelled", "${what} was cancelled.");
+    }
+}
+
+fun byStart(replies: List<Reply>): List<Reply> {
+    Map<Int, Reply> starts = {};
+    List<Int> keys = [];
+    for (reply in replies) {
+        starts[reply.start] = reply;
+        keys.add(reply.start);
+    }
+    keys.sort();
+    List<Reply> ordered = [];
+    for (key in keys) {
+        ordered.add(starts[key]);
+    }
+    return ordered;
+}
+
+// ───────────────────────────── the API ─────────────────────────────
+
+/// `f` applied to every element of `xs`, on the pool's workers; the results in the order of `xs`. Fails with the error
+/// of the smallest index that failed, after the chunks already running end; chunks not started do not run. Every
+/// element and every result crosses between workers, so they are immutable values (numbers, strings, records).
+///
+///     var squares = await parallel.map(numbers, fun(n: Int): Int { return n * n; });
+export async fun map<T, R>(xs: List<T>, f: worker fun(T): R, on: Pool? = null, limit: Int = 0, chunk: Int = 0, order: Order? = null, timeout: Duration? = null, cancel: CancelToken? = null, sequential: Bool? = null): List<R> {
+    Options run = options(on, limit, chunk, order, timeout, cancel, sequential);
+    List<Reply> replies = await runAsync(f, task(EACH, true, false, false, PersistentList<Any>(xs), 0, run),
+        xs.length, run, "parallel.map");
+    return gather<R>(replies, run.completion, "parallel.map");
+}
+
+/// `map` that does not await: for code with no scheduler, such as top-level code.
+///
+///     var squares = parallel.mapBlocking(numbers, fun(n: Int): Int { return n * n; });
+export fun mapBlocking<T, R>(xs: List<T>, f: worker fun(T): R, on: Pool? = null, limit: Int = 0, chunk: Int = 0, order: Order? = null, timeout: Duration? = null, cancel: CancelToken? = null, sequential: Bool? = null): List<R> {
+    Options run = options(on, limit, chunk, order, timeout, cancel, sequential);
+    List<Reply> replies = runBlocking(f, task(EACH, true, false, false, PersistentList<Any>(xs), 0, run),
+        xs.length, run, "parallel.mapBlocking");
+    return gather<R>(replies, run.completion, "parallel.mapBlocking");
+}
+
+/// Every element's outcome, `Ok(value)` or `Err(error)`, in the order of `xs`: no failure stops the others.
+///
+///     for (outcome in await parallel.mapResults(paths, load)) { match (outcome) { Ok(v) => use(v), Err(e) => log(e) } }
+export async fun mapResults<T, R>(xs: List<T>, f: worker fun(T): R, on: Pool? = null, limit: Int = 0, chunk: Int = 0, order: Order? = null, timeout: Duration? = null, cancel: CancelToken? = null, sequential: Bool? = null): List<Result<R, Error>> {
+    Options run = options(on, limit, chunk, order, timeout, cancel, sequential);
+    List<Reply> replies = await runAsync(f, task(EACH, true, true, false, PersistentList<Any>(xs), 0, run),
+        xs.length, run, "parallel.mapResults");
+    return gather<Result<R, Error>>(replies, run.completion, "parallel.mapResults");
+}
+
+/// `mapResults` that does not await.
+///
+///     var outcomes = parallel.mapResultsBlocking(paths, load);
+export fun mapResultsBlocking<T, R>(xs: List<T>, f: worker fun(T): R, on: Pool? = null, limit: Int = 0, chunk: Int = 0, order: Order? = null, timeout: Duration? = null, cancel: CancelToken? = null, sequential: Bool? = null): List<Result<R, Error>> {
+    Options run = options(on, limit, chunk, order, timeout, cancel, sequential);
+    List<Reply> replies = runBlocking(f, task(EACH, true, true, false, PersistentList<Any>(xs), 0, run),
+        xs.length, run, "parallel.mapResultsBlocking");
+    return gather<Result<R, Error>>(replies, run.completion, "parallel.mapResultsBlocking");
+}
+
+/// `f` called on every element of `xs` on the pool's workers, for what it does there: its results are dropped.
+///
+///     await parallel.forEach(paths, compress);
+export async fun forEach<T, R>(xs: List<T>, f: worker fun(T): R, on: Pool? = null, limit: Int = 0, chunk: Int = 0, timeout: Duration? = null, cancel: CancelToken? = null, sequential: Bool? = null) {
+    Options run = options(on, limit, chunk, null, timeout, cancel, sequential);
+    List<Reply> replies = await runAsync(f, task(EACH, false, false, false, PersistentList<Any>(xs), 0, run),
+        xs.length, run, "parallel.forEach");
+    raise(replies, "parallel.forEach");
+}
+
+/// `forEach` that does not await.
+///
+///     parallel.forEachBlocking(paths, compress);
+export fun forEachBlocking<T, R>(xs: List<T>, f: worker fun(T): R, on: Pool? = null, limit: Int = 0, chunk: Int = 0, timeout: Duration? = null, cancel: CancelToken? = null, sequential: Bool? = null) {
+    Options run = options(on, limit, chunk, null, timeout, cancel, sequential);
+    List<Reply> replies = runBlocking(f, task(EACH, false, false, false, PersistentList<Any>(xs), 0, run),
+        xs.length, run, "parallel.forEachBlocking");
+    raise(replies, "parallel.forEachBlocking");
+}
+
+/// `f(i)` for every index from `from` (0 unless given) up to `n`, excluded; the results in index order.
+///
+///     var rows = await parallel.range(height, fun(y: Int): String { return renderRow(y); });
+export async fun range<R>(n: Int, f: worker fun(Int): R, from: Int = 0, on: Pool? = null, limit: Int = 0, chunk: Int = 0, order: Order? = null, timeout: Duration? = null, cancel: CancelToken? = null, sequential: Bool? = null): List<R> {
+    Options run = options(on, limit, chunk, order, timeout, cancel, sequential);
+    var count = if (n > from) n - from else 0;
+    List<Reply> replies = await runAsync(f, task(INDEX, true, false, false, PersistentList<Any>(), from, run),
+        count, run, "parallel.range");
+    return gather<R>(replies, run.completion, "parallel.range");
+}
+
+/// `range` that does not await.
+///
+///     var rows = parallel.rangeBlocking(height, fun(y: Int): String { return renderRow(y); });
+export fun rangeBlocking<R>(n: Int, f: worker fun(Int): R, from: Int = 0, on: Pool? = null, limit: Int = 0, chunk: Int = 0, order: Order? = null, timeout: Duration? = null, cancel: CancelToken? = null, sequential: Bool? = null): List<R> {
+    Options run = options(on, limit, chunk, order, timeout, cancel, sequential);
+    var count = if (n > from) n - from else 0;
+    List<Reply> replies = runBlocking(f, task(INDEX, true, false, false, PersistentList<Any>(), from, run),
+        count, run, "parallel.rangeBlocking");
+    return gather<R>(replies, run.completion, "parallel.rangeBlocking");
+}
+
+/// The sum of `f(i)` for every index from `from` (0 unless given) up to `n`, excluded: Int, exact, whatever the chunks.
+///
+///     var primes = await parallel.sum(1000000, fun(i: Int): Int { return if (isPrime(i)) 1 else 0; });
+export async fun sum(n: Int, f: worker fun(Int): Int, from: Int = 0, on: Pool? = null, limit: Int = 0, chunk: Int = 0, timeout: Duration? = null, cancel: CancelToken? = null, sequential: Bool? = null): Int {
+    Options run = options(on, limit, chunk, null, timeout, cancel, sequential);
+    var count = if (n > from) n - from else 0;
+    List<Reply> replies = await runAsync(f, task(INDEX, false, false, true, PersistentList<Any>(), from, run),
+        count, run, "parallel.sum");
+    return total(replies, "parallel.sum");
+}
+
+/// `sum` that does not await.
+///
+///     var primes = parallel.sumBlocking(1000000, fun(i: Int): Int { return if (isPrime(i)) 1 else 0; });
+export fun sumBlocking(n: Int, f: worker fun(Int): Int, from: Int = 0, on: Pool? = null, limit: Int = 0, chunk: Int = 0, timeout: Duration? = null, cancel: CancelToken? = null, sequential: Bool? = null): Int {
+    Options run = options(on, limit, chunk, null, timeout, cancel, sequential);
+    var count = if (n > from) n - from else 0;
+    List<Reply> replies = runBlocking(f, task(INDEX, false, false, true, PersistentList<Any>(), from, run),
+        count, run, "parallel.sumBlocking");
+    return total(replies, "parallel.sumBlocking");
+}
+
+/// Runs every task on the pool's workers and returns their results in the order of the list. Structured: no task
+/// outlives the call. When one fails, the tasks not started are not run, and the call fails, once the running ones
+/// end, with the error of the first task in the list that failed.
+///
+///     var both = await parallel.all([fun(): Int { return left(); }, fun(): Int { return right(); }]);
+export async fun all<R>(tasks: List<worker fun(): R>, on: Pool? = null, limit: Int = 0, order: Order? = null, timeout: Duration? = null, cancel: CancelToken? = null, sequential: Bool? = null): List<R> {
+    Options run = options(on, limit, 0, order, timeout, cancel, sequential);
+    List<Reply> replies = await allAsync(tasks, task(CALL, true, false, false, PersistentList<Any>(), 0, run), run);
+    return gather<R>(replies, run.completion, "parallel.all");
+}
+
+/// `all` that does not await.
+///
+///     var both = parallel.allBlocking([fun(): Int { return left(); }, fun(): Int { return right(); }]);
+export fun allBlocking<R>(tasks: List<worker fun(): R>, on: Pool? = null, limit: Int = 0, order: Order? = null, timeout: Duration? = null, cancel: CancelToken? = null, sequential: Bool? = null): List<R> {
+    Options run = options(on, limit, 0, order, timeout, cancel, sequential);
+    List<Reply> replies = allBlockingRun(tasks, task(CALL, true, false, false, PersistentList<Any>(), 0, run), run);
+    return gather<R>(replies, run.completion, "parallel.allBlocking");
+}
+
+/// Every task's outcome, `Ok(value)` or `Err(error)`, in the order of the list: no failure stops the others.
+///
+///     var outcomes = await parallel.allResults([fun(): Int { return left(); }, fun(): Int { return right(); }]);
+export async fun allResults<R>(tasks: List<worker fun(): R>, on: Pool? = null, limit: Int = 0, order: Order? = null, timeout: Duration? = null, cancel: CancelToken? = null, sequential: Bool? = null): List<Result<R, Error>> {
+    Options run = options(on, limit, 0, order, timeout, cancel, sequential);
+    List<Reply> replies = await allAsync(tasks, task(CALL, true, true, false, PersistentList<Any>(), 0, run), run);
+    return gather<Result<R, Error>>(replies, run.completion, "parallel.allResults");
+}
+
+/// `allResults` that does not await.
+///
+///     var outcomes = parallel.allResultsBlocking([fun(): Int { return left(); }, fun(): Int { return right(); }]);
+export fun allResultsBlocking<R>(tasks: List<worker fun(): R>, on: Pool? = null, limit: Int = 0, order: Order? = null, timeout: Duration? = null, cancel: CancelToken? = null, sequential: Bool? = null): List<Result<R, Error>> {
+    Options run = options(on, limit, 0, order, timeout, cancel, sequential);
+    List<Reply> replies = allBlockingRun(tasks, task(CALL, true, true, false, PersistentList<Any>(), 0, run), run);
+    return gather<Result<R, Error>>(replies, run.completion, "parallel.allResultsBlocking");
+}

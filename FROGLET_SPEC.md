@@ -1700,6 +1700,19 @@ std members, so a receiver typed `Any` reaches them at run time. `Future<T>` is 
 Diagnostics: `FLET1970` (`Future.failed` without an Error), `FLET1971` (an executor that cannot take the completer),
 `FLET1972` (a `then` callback that cannot take the Result).
 
+`Future.all(futures)` takes a `List<Future<T>>` and gives a `Future<List<T>>` that completes with every value in the
+order of the list once all have, or fails with the first failure to arrive; an empty list completes at once with `[]`.
+`Future.any(futures)` gives a `Future<T>` that completes with the first value to arrive and fails only when every Future
+failed, with the error of the first in the list, or at once with the error `FutureEmpty` for an empty list. Both are
+written in Froglet by the compiler for the module that calls them (as `__future_all` and `__future_any`, over
+`Future.from` and `then`), so every backend that runs Futures runs them. A list whose Future type is not known is
+`FLET1215`.
+
+```flet
+var both = await Future.all([fetch("a"), fetch("b")]);      // ["a", "b"], in this order
+var first = await Future.any([mirror1(), mirror2()]);       // whichever succeeds first
+```
+
 **Continuations never run synchronously.** A callback, and the code after an `await`, is always posted to the
 scheduler, even when the Future is already complete, so a program sees one ordering whether a value happened to be
 ready or not. A host that drains its own loop gives it with `FletHostBuilder.UseScheduler`; continuations then run where
@@ -2018,13 +2031,36 @@ budget of the entry point that spawned it, counted separately, then settles what
 - Under a test clock each worker gets a test clock of its own starting at its parent's time, so virtual time in a worker
   never moves its parent's.
 
+**`worker fun` parameters.** A library function that hands a function to a worker declares the parameter
+`f: worker fun(T): R`, or `tasks: List<worker fun(): R>` for several. The argument is then checked **where the library
+is called**, as `Worker.spawn`'s entry is: a function declared at module scope, a lambda written in the call — or in the
+list literal — whose captures are immutable consts (`FLET1981`, `FLET1982`, the message naming the parameter), whose
+reachable statics are consts holding immutable values (`FLET1983`), or the caller's own `worker fun` parameter,
+forwarded. Inside the library, such a parameter is read-only and may be called, passed to another `worker fun`
+parameter, given to `Worker.spawn` as its entry or as an argument, or sent on a `WorkerChannel`; it crosses by its
+function's identity, with copies of its captures and of the consts it reaches, and is a function again in the runtime
+that receives it. An ordinary function value never crosses (`FLET1980`, `FLET2040`). A capture that turns out mutable at
+run time — a const typed `Any` holding a List — stops the crossing with `FLET2046`. `worker` anywhere else — a variable,
+a field, a result, another type argument — is `FLET1992`: the compiler would lose track of where the function was
+written.
+
+```flet
+fun applyOnWorker(f: worker fun(Int): Int, x: Int): Int {
+    return Worker.spawn(fun(g: worker fun(Int): Int, v: Int): Int { return g(v); }, f, x).joinBlocking();
+}
+const offset = 10;
+print(applyOnWorker(fun(n: Int): Int { return n + offset; }, 5));   // 15
+```
+
 **`WorkerChannel<T>(capacity: n)`** is a queue between workers with std.sync `Channel`'s surface: `send(value)` (a
 `Future<Void>`, waiting while a bounded channel is full), `receive()` (a `Future<T>`, failing with `ChannelClosed` once
 closed and empty), `for await (item in channel)`, `trySend(value)`, `close()`, `isClosed()`, `size()`, and the blocking
 `sendBlocking(value)` and `receiveBlocking()` for code with no scheduler. It is the one object two workers may both
 hold: a host object guarding its own state, never a runtime's object, and a channel or a worker handle may itself be
 sent. Waiters are served first in, first out; a waiting receiver takes a value straight from the sender. A send that
-fails because the channel closed drops its value.
+fails because the channel closed drops its value. `WorkerChannel<T>(closeWhenIdle: true)` is closed by the runtime when
+every runtime of the program waits with nothing that can wake one, instead of that being a deadlock: the queue of a pool,
+whose workers, waiting on it with `await`, then end with the program.
 
 **What crosses.** A value crosses between workers — as a `spawn` argument, a captured value, a value sent, a result — in
 one of three ways:
@@ -2097,6 +2133,67 @@ program that spawns a worker or makes a channel is refused whole with `FLETC1530
 **Not yet.** Spawning from typed IL or native code; a `server (shards: Auto)` shape for thread-per-core servers (the
 networking DSL's); `own` on fields and parameters (LILYFRAME_PLAN.md Part F1 says what it would add); cancelling a
 worker; moving a class instance built by typed IL.
+
+### 10.6.1 `std.parallel`: loops on a pool of workers
+
+`std.parallel` (`include std.parallel as parallel`) is Froglet source over `Worker` and `WorkerChannel`. Each call cuts
+its work into chunks, hands them one at a time to the workers of a pool — a worker that finishes early takes the next —
+and gives the results in the order of the input:
+
+```flet
+include std.parallel as parallel;
+var squares = await parallel.map(numbers, fun(n: Int): Int { return n * n; });
+var primes = await parallel.sum(1000000, fun(i: Int): Int { return if (isPrime(i)) 1 else 0; });
+var rows = parallel.rangeBlocking(height, renderRow);                  // the form that does not await
+var both = await parallel.all([fun(): Int { return left(); }, fun(): Int { return right(); }]);
+```
+
+| Function | Result |
+|---|---|
+| `map(xs: List<T>, f: worker fun(T): R)` | `List<R>`, `f(x)` in the order of `xs` |
+| `mapResults(xs, f)` | `List<Result<R, Error>>`: no failure stops the others |
+| `forEach(xs, f: worker fun(T): Any)` | nothing |
+| `range(n, f: worker fun(Int): R, from: 0)` | `List<R>` for `from <= i < n` |
+| `sum(n, f: worker fun(Int): Int, from: 0)` | the exact `Int` sum over the same indices |
+| `all(tasks: List<worker fun(): R>)` / `allResults(tasks)` | `List<R>` / `List<Result<R, Error>>`, in list order |
+
+Each is `async`; `mapBlocking`, `mapResultsBlocking`, `forEachBlocking`, `rangeBlocking`, `sumBlocking`, `allBlocking`
+and `allResultsBlocking` block instead, for code with no scheduler. Every call takes the named options `on: Pool`,
+`limit: Int` (at most that many workers), `chunk: Int` (elements per chunk; about four chunks per worker by default),
+`order: Order` (`Order.Input`, the default, or `Order.Completion`), `timeout: Duration` (the call stops between two
+elements and fails with `Timeout`), `cancel: CancelToken` (`parallel.cancel(token)`; the call fails with `Cancelled`) and
+`sequential: Bool` (`null` runs in sequence below 256 elements, `true` and `false` force it). A failure raises the error
+of the smallest index that failed, once the chunks already running end; chunks not started do not run. Elements and
+results cross by copy, so they are immutable values (`FLET2040` otherwise); `f` is synchronous.
+
+The shared pool has `cpuCount()` workers, started on its first call and reused; `parallel.threads(n)` sizes it,
+`parallel.pool(n)` makes a dedicated one, `parallel.shutdown(pool)` stops one. Its workers wait on channels made with
+`closeWhenIdle: true`, so they end with the program. A pool serves one call at a time: a call that finds it busy — a
+call made inside a pool worker always does — runs in sequence where it is, so nested calls never oversubscribe the
+cores. `FROGLET_THREADS=n` in the environment replaces what `cpuCount()` reports; `FROGLET_THREADS=1` makes every call
+run in sequence, with the same output.
+
+**The `pool` syntax.** std.parallel ships it as a `recommended` syntax, on in every project unless
+`syntax.deny = [std.parallel]` (then `pool for` is `FLET1759`, and the functions remain):
+
+| Written | Lowered to |
+|---|---|
+| `pool for (x in xs) { body }` | `parallel.forEachBlocking(xs, fun(x) { body })`; `await parallel.forEach(…)` in an async function |
+| `pool for (i in a..b) { body }` | `parallel.rangeBlocking(b, fun(i: Int) { body }, from: a)`, or `await parallel.range(…)` |
+| `pool together { s1; var y = e2 }` | `const __pool_y = parallel.allBlocking([fun(): Any? { s1; return null; }, fun(): Any? { return e2; }]);` then `var y = …[1];`, or `await parallel.all(…)` |
+| `var f = pool for (x in xs) { e }` | `parallel.map(xs, fun(x) { return e; })`: a Future of the values, in order |
+| `pool(4, chunk: 8, order: Order.Completion) for …` | the same call with `on: parallel.poolOf(4), chunk: 8, order: …` |
+
+A statement waits: it blocks in a function that is not async, so that writing one never makes a function async, and
+awaits in one that is. As an expression the loop is a Future: `var squares = await pool for (x in xs) { x * x };`.
+The body's value is its last statement when that is an expression (or what it `return`s). The body is a lambda given
+to a `worker fun` parameter, so the checks of §10.6 apply to it, at the user's text: it reads consts and its own
+values, never changes a variable outside (`FLET1982`). A `var`, `const` or `name = value` statement of `pool together`
+is a task whose value is bound once the block ends, in the code that owns the variable. The first failure is raised
+once the running tasks end; tasks not started do not run. The positional option is a `Pool` or a number of workers
+(`poolOf` makes one pool per size and reuses it); the named ones are those of the functions. `pool for await` is
+refused (`FLET1752`): `for await` reads a stream one value at a time. `pool(x)` with no `for` or `together` after it
+is a call, and a variable `pool` stays one.
 
 ### 10.7 `compute fun`: WebAssembly in the web build
 
@@ -3386,6 +3483,20 @@ A bundled package ships an extension by naming its file in its manifest (`Bundle
 `implementation { lowering = ... }`, or a `froglet` lowering whose module is a file of the package folder, read from
 the toolchain's embedded files). `FletBundledCatalog.LanguagePackages` lists them; every compilation installs them,
 `FletHostBuilder.UseBundledCatalog` substitutes another catalog (tests, a toolchain under construction).
+std.parallel ships one: `pool for` and `pool together` (§10.6.1).
+
+**A `froglet` lowering** is `export fun lower(text: String, file: String): String`, or with a third parameter
+`where: String`: `"async"` for a statement in a function that is async (declared so, or awaiting), `"sync"` for one
+elsewhere, `"expression"` for an expression syntax (`expressionHead`), whose answer is one expression. The answer is
+parsed with the syntax the module has on, so a construct nested in copied code is lowered too. Its `include`s move
+to module scope, once each, so a construct inside a function can name its package's library. A source marker
+`/*@N*/` before text copied from offset N of the construct (up to the next marker; `/*@*/` ends one) keeps that
+text's place in the file, so what the compiler says about the user's own code points at it. An answer that starts
+with `!` is the package's own diagnostics, `!line:column: message`, reported as `FLET1752` there.
+
+**Pattern elements** are those of `Docs/PACKAGES.md`, plus `parentheses`: a balanced `( … )` kept as text for a
+`froglet` lowering; with `"followedBy": ["for", "together"]` it only matches when one of those words follows the
+closing parenthesis, so a syntax `pool(4) for …` leaves the call `pool(4)` alone.
 
 Declarative project validation is available through [Flint](Packages/flint/README.md).
 A JSON feature may select `validationRules` and `forbiddenSyntax` from the supported catalogues;
@@ -4610,6 +4721,104 @@ export fun vibrate(milliseconds: Int32): Bool { return swiftVibrate(milliseconds
 - **Errors**: a Java exception, a Swift error, a string that is not UTF-8, or a `null` where a `String` is declared, is
   the run-time error `FLET3106`, whose message names the function and what happened
   (`dev.froglet.haptics.FrogletHaptics.vibrate threw java.lang.SecurityException: …`).
+
+#### 15.4.16 Targets: `@target`, `when target` and file headers
+
+> Stage: decided on 2026-12-13 (the user, in the Java thread); being implemented. Extends the target axis of the
+> table at the top of §15.4 with `jvm` (Docs/froglet/java.md) and gives it the platform axis's machinery.
+
+The target says which backend runs the program: `native` (the virtual machine, typed IL and C, what `frog run` and
+`frog build --lib` produce), `web` (JavaScript), `jvm` (JVM class files, `frog build --java --engine jvm`). The
+platform says which system it runs on. The two axes combine: the program is selected for one **(target, platform)
+pair**.
+
+| Target | Its platforms |
+|---|---|
+| `native` | `windows`, `macos`, `linux`, `android`, `ios` |
+| `web` | `web` |
+| `jvm` | `windows`, `macos`, `linux` |
+
+`web` names both a target and its only platform, as before. `native` keeps its §15.4.1 meaning as a platform name
+(every platform but web, on any target); as a target name, in `@target`, `when target`, `targets` and a `target`
+header, it is the native backend only.
+
+**Sets of pairs.** Every construct of §15.4 now stands for a set of pairs, and every rule of §15.4.3 to §15.4.6 holds
+for those sets unchanged — the most precise covering declaration wins, two equally precise or incomparable ones are an
+error, an abstract base needs an implementation for every targeted pair, arms never overlap:
+
+- a platform name stands for its platforms on every target that has them (`android` is (native, android));
+- a target name stands for that target on all its platforms (`jvm` is (jvm, windows), (jvm, macos), (jvm, linux));
+- a declaration with both `@target(...)` and `@platform(...)` stands for their intersection, so
+  `@target(native) @platform(android)` is (native, android) only, more precise than either annotation alone.
+
+**The project's targets.**
+
+```text
+targets vm native jvm
+platforms desktop
+```
+
+The project's existing `targets` setting (where it runs: `vm`, `il`, `native`, `web`) gains `jvm`. Listing it makes
+the jvm pairs of the targeted platforms (§15.4.2) targeted: their programs are checked by every compilation, and an
+abstract function needs an implementation for them. The native and web pairs keep their §15.4.2 meaning, whatever
+the line says, so a project written before this section compiles as before. A compilation for the jvm
+(`frog build --java --engine jvm`) checks the jvm pairs even when the line does not list `jvm`.
+
+**`@target`.** Like `@platform` (§15.4.5): one or more target names, at module scope, before a function, an extern,
+a variable or a type; it may come before or after `@platform`. Groups, bases, variants, `abstract fun` and one
+signature per group are those of §15.4.5. An `abstract fun` is the way common code reaches target-specific code
+("expect/actual"): it must be implemented for every targeted pair, and `FLET4122` names the missing ones
+(`… has no implementation for jvm on linux`; for a whole target, `for jvm`).
+
+```flet
+export abstract fun httpGet(url: String): String
+
+@target(jvm)
+export fun httpGet(url: String): String { return javaHttp.get(url) }
+
+@target(native)
+export fun httpGet(url: String): String { return curl.get(url) }
+
+@target(web)
+export fun httpGet(url: String): String { return fetchText(url) }
+```
+
+**`when target`.** As `when platform` (§15.4.6), with target names in the arms:
+`when target { jvm => … native, web => … }`. Every targeted target is covered once, or by `_`.
+
+**File headers.** A file may start, before its first `include` or `import`, with a `target` line, a `platform`
+line, or both:
+
+```flet
+target jvm
+platform desktop
+
+import java "java.net.http.HttpClient";
+```
+
+The file then belongs to the programs of those pairs only: it is the same as giving every module-scope declaration
+of the file the corresponding annotations. A declaration's own `@target` or `@platform` narrows the file's, never
+widens it (a wider one is `FLET4129`). There are no target file suffixes: `name.jvm.flet` is not a target file
+(platform suffixes of §15.4.4 are unchanged). A header is never inferred: a file that imports a foreign language
+whose code only one target can run (`import java …` without the JVM embedded in native builds) and has no `target`
+header naming that target is `FLET4130`, whose fix adds the header. A file outside the targeted pairs is `FLET4110`,
+as a platform file is.
+
+**Diagnostics.** New codes: `FLET4129` (an annotation wider than the file's header), `FLET4130` (a foreign import
+without the `target` header it needs), `FLET4131` (a `target` or `platform` header after a declaration, an `include`
+or an `import`, or twice). A use of a declaration absent from a pair is `FLET4123` as before, whose message now names
+the pair (`javaHttp is not available on native: it is declared for jvm (net.flet:3)`).
+
+**Grammar.**
+
+```ebnf
+targetAnnotation = "@", "target", "(", targetName, {",", targetName}, ")" ;
+whenTarget       = "when", "target", "{", separators, targetArm, {matchSeparator, targetArm}, [matchSeparator], "}" ;
+targetArm        = (targetName, {",", targetName} | "_"), "=>", (block | expression) ;
+fileHeader       = ["target", targetName, {",", targetName}, NEWLINE], ["platform", platformName, {",", platformName}, NEWLINE] ;
+```
+
+`targets` was already a built-in manifest word (§15.1); `jvm` is a new value of it.
 
 ### 15.5 Bytecode Files and Mods
 

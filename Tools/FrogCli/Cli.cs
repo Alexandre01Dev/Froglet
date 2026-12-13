@@ -1028,6 +1028,8 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         // (net, fs, fs-read and env the compiler knows itself: frog grants them at run time, FletRuntimeGrants).
         foreach (string capability in Froglet.ProjectSystem.FletDeviceCapabilities.LilyFrameHostCapabilities)
             builder.AddCapability(capability);
+        // interop.jvm: Java's parameters, on the jvm target only (its module info says so; Docs/froglet/java.md).
+        builder.AddModule(new Froglet.StandardLibrary.Jvm.InteropJvmModule());
         return builder
             .UseGrants(grants ?? FletRuntimeGrants.None)
             .AddStandardLoweringHandlers()
@@ -1073,7 +1075,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             return target;
         string? suggestion = FletPlatforms.Suggest(target);
         throw new CliUsageException(
-            $"--target '{target}' is not a target: native, web, windows, macos, linux, android or ios" +
+            $"--target '{target}' is not a target: native, web, jvm, windows, macos, linux, android or ios" +
             (suggestion is not null && FletPlatforms.IsPlatform(suggestion) ? $" (did you mean '{suggestion}'?)." : "."));
     }
 }

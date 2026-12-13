@@ -50,6 +50,7 @@ internal sealed partial class Parser
         List<StatementSyntax> statements = [];
         SkipSeparators();
         SyntaxToken? strictDirective = TryParseStrictHeader();
+        List<FileSelectionHeader> selectionHeaders = ParseSelectionHeaders();
 
         while (Current.Kind != SyntaxKind.EndOfFileToken)
         {
@@ -69,6 +70,11 @@ internal sealed partial class Parser
             {
                 SkipSeparators();
             }
+            else if (statement is AnnotationStatementSyntax { QualifiedName: "platform" or "target" } &&
+                     Current.Kind == SyntaxKind.AtToken)
+            {
+                // @target(native) @platform(android): both selection annotations on one line (FROGLET_SPEC.md §15.4.16).
+            }
             else if (Current.Kind != SyntaxKind.EndOfFileToken)
             {
                 Diagnostics.Report("FLET1101", "Expected ';' or a line break between statements.",
@@ -80,7 +86,7 @@ internal sealed partial class Parser
         }
 
         ReportUnwrappedStateAssignments();
-        return new CompilationUnitSyntax(statements, MatchToken(SyntaxKind.EndOfFileToken), strictDirective);
+        return new CompilationUnitSyntax(statements, MatchToken(SyntaxKind.EndOfFileToken), strictDirective, selectionHeaders);
     }
 
     private StatementSyntax ParseStatement()
@@ -1511,7 +1517,8 @@ internal sealed partial class Parser
             else
                 break;
         }
-        SyntaxToken identifier = MatchToken(SyntaxKind.IdentifierToken);
+        // `on` too: std.parallel's `on: Pool` option is a parameter, read as a name below.
+        SyntaxToken identifier = MatchNameToken();
         ReportIfHidesState(identifier);
         SyntaxToken? colonToken = null;
         TypeReferenceSyntax? type = null;
@@ -1557,6 +1564,12 @@ internal sealed partial class Parser
     {
         if (Current.Kind == SyntaxKind.FunKeyword)
             return ParseFunctionTypeReference();
+        // `worker fun(T): R`: a contextual word, a modifier only right before a function type.
+        if (Current.Kind == SyntaxKind.IdentifierToken && Current.Text == "worker" &&
+            Peek(1).Kind == SyntaxKind.FunKeyword)
+        {
+            return ParseFunctionTypeReference(NextToken());
+        }
         SyntaxToken nameToken = MatchToken(SyntaxKind.IdentifierToken);
         List<SyntaxToken> pathSegments = [nameToken];
         List<SyntaxToken> dotTokens = [];
@@ -1986,6 +1999,10 @@ internal sealed partial class Parser
 
         if (Current.Kind is SyntaxKind.IdentifierToken or SyntaxKind.ThisKeyword or SyntaxKind.SuperKeyword)
             return ReadName(NextToken());
+
+        // An event handler starts a statement, never an expression: here `on` is a parameter's name.
+        if (Current.Kind == SyntaxKind.OnKeyword)
+            return ReadName(MatchNameToken());
 
         SyntaxToken unexpected = NextToken();
         Diagnostics.Report("FLET1102", $"Expected an expression, found '{unexpected.Text}'.",

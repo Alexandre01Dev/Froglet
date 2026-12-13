@@ -1,0 +1,47 @@
+// Int and Float mixed in arithmetic, comparisons, calls and stores; Float(), sqrt.
+include std.math as math;
+Int limit = 1000;
+Float half = 1;
+
+fun sumTo(n: Int): Int {
+    var total = 0;
+    for (i in 0..n) {
+        total += i;
+    }
+    return total;
+}
+
+fun mixed(x: Float, k: Int): Float {
+    var acc = 0.5;
+    var j = 0;
+    while (j < k && acc < 1000000.0) {
+        acc = acc * x + Float(j) / 3.0;
+        j += 1;
+    }
+    return acc;
+}
+
+fun isEven(n: Int): Bool {
+    return n % 2 == 0;
+}
+
+fun scale(x: Float, by: Float): Float {
+    return x * by;
+}
+
+print(mixed(1.5, 20));
+print(isEven(limit));
+print(sumTo(limit) - limit);
+print(half / 2);
+print(scale(3, 2));
+print(scale(2.5, 4));
+print(1 + 0.5);
+print(0.5 + 1);
+print(7 / 2);
+print(7.0 / 2);
+print(math.sqrt(2));
+print(math.sqrt(16.0));
+print(3 < 3.5);
+print(2.0 == 2);
+Float y = 7;
+print(y / 2);

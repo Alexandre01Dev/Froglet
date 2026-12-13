@@ -1,0 +1,96 @@
+// Files and the environment through the C runtime, as Tools/FletLlvm/Host/Files.flet: std.fs needs a capability for
+// every folder it writes, and FLETJVM_OUT can be any folder. Adds bytes out and folder creation.
+extern "c" fun fopen(path: String, mode: String): Pointer?
+extern "c" fun fclose(stream: Pointer): Int32
+extern "c" fun fread(ref buffer: List<UInt8>, size: Int, count: Int, stream: Pointer): Int
+extern "c" fun fwrite(ref buffer: List<UInt8>, size: Int, count: Int, stream: Pointer): Int
+extern "c" fun getenv(name: String): String?
+// Only the one of the running system is called, so the other is never bound.
+extern "c" fun _mkdir(path: String): Int32
+extern "c" fun mkdir(path: String, mode: Int32): Int32
+
+/// The bytes of the file `path`, or null when it cannot be opened.
+export fun readAllBytes(path: String): List<UInt8>? {
+    Pointer? stream = fopen(path, "rb");
+    if (stream == null) {
+        return null;
+    }
+    List<UInt8> all = [];
+    List<UInt8> chunk = [];
+    Int size = 65536;
+    for (i in 0..size) {
+        chunk.add(0);
+    }
+    while (true) {
+        Int read = fread(ref chunk, 1, size, stream);
+        for (i in 0..read) {
+            all.add(chunk[i]);
+        }
+        if (read < size) {
+            break;
+        }
+    }
+    fclose(stream);
+    return all;
+}
+
+/// Writes `bytes` to the file `path`, replacing it; false when it cannot be opened or written whole.
+export fun writeAllBytes(path: String, bytes: List<UInt8>): Bool {
+    Pointer? stream = fopen(path, "wb");
+    if (stream == null) {
+        return false;
+    }
+    var written = 0;
+    if (bytes.length > 0) {
+        written = fwrite(ref bytes, 1, bytes.length, stream);
+    }
+    fclose(stream);
+    return written == bytes.length;
+}
+
+/// Writes `text` as UTF-8 to the file `path`, replacing it; false when it cannot be written whole.
+export fun writeAllText(path: String, text: String): Bool {
+    return writeAllBytes(path, toUtf8(text));
+}
+
+/// Creates the folder `path` and its parents; an existing folder is left as it is.
+export fun makeFolders(path: String) {
+    List<String> parts = splitText(path.replace("\\", "/"), "/");
+    String? os = getenv("OS");
+    Bool windows = os != null && os == "Windows_NT";
+    var current = "";
+    for (i in 0..parts.length) {
+        if (i > 0) {
+            current = "${current}/";
+        }
+        current = "${current}${parts[i]}";
+        // "", "C:" and "." are roots or the current folder, never created.
+        if (parts[i].length == 0 || parts[i].endsWith(":") || parts[i] == ".") {
+            continue;
+        }
+        if (windows) {
+            _mkdir(current);
+        } else {
+            mkdir(current, 493);
+        }
+    }
+}
+
+/// The pieces of `text` between the occurrences of the one-character `separator`.
+export fun splitText(text: String, separator: String): List<String> {
+    List<String> parts = [];
+    var start = 0;
+    for (i in 0..text.length) {
+        if (text.substring(i, 1) == separator) {
+            parts.add(text.substring(start, i - start));
+            start = i + 1;
+        }
+    }
+    parts.add(text.substring(start, text.length - start));
+    return parts;
+}
+
+/// The value of the environment variable `name`, or null.
+export fun environmentVariable(name: String): String? {
+    return getenv(name);
+}

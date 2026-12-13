@@ -37,6 +37,22 @@ export fun App(): Node {
             is <code>ChannelClosed</code>. Results arrive in the order they are finished, and their ids put them
             back in order. Records cross the channel by copy.
         </p>
+        <Example id="notes/concurrency/parallel-map"/>
+        <p>
+            The same pool, written by <code>std.parallel</code>: <code>parallel.map</code> cuts the list into
+            chunks, hands them to a pool of <code>cpuCount()</code> workers it keeps for the whole program, and
+            gives the results in the order of the list. The function runs on another worker, so it is a function
+            declared at module scope or a lambda written in the call that captures only consts. Below a few hundred
+            elements a call runs in sequence unless <code>sequential: false</code> says otherwise, and
+            <code>FROGLET_THREADS=1</code> runs every call in sequence.
+        </p>
+        <p>
+            std.parallel also brings a syntax, on unless <code>syntax.deny = [std.parallel]</code>:
+            <code>pool for (text in texts) {"{"} countWords(text) {"}"}</code> runs the body on the pool and waits,
+            <code>await pool for (...) {"{"} ... {"}"}</code> gives the values in order, and
+            <code>pool together {"{"} var a = left(); var b = right() {"}"}</code> runs each statement as a task and
+            binds the variables once the block ends.
+        </p>
         <Warning>
             Reading a field of a record that <code>for await</code> took from a <code>WorkerChannel</code> fails
             today with <Diag code="FLET3004"/> (the value prints as the record, but <code>job.id</code> is refused at
