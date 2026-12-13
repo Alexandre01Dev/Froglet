@@ -114,29 +114,48 @@ public sealed class FletSelfHostBytecodeTests(ITestOutputHelper log)
     }
 
     [Fact]
-    public void InteropHeadersAndBridgeImportsCompileAsInCSharp()
+    public void PlatformAndTargetSelectionsCompileAsInCSharp() =>
+        AssertStandalonePrograms("selection",
+        [
+            "@target(jvm)\nextern \"java:java.lang.Math\" fun abs(a: Int): Int\n",
+            "abstract fun engine(): String\n\n@target(jvm)\nfun engine(): String { return \"jvm\" }\n\n@target(native)\nfun engine(): String { return \"native\" }\nprint(engine())",
+            "target jvm\n\nexport fun where(): String { return \"jvm only\" }",
+            "target native\r\nplatform desktop\r\nprint(7)",
+            "var x = when target {\n native => 1\n _ => 0\n}\nprint(x)",
+            "var x = when platform {\n mobile => 1\n _ => 0\n}\nprint(x)",
+            "when target {\n jvm => { print(1) }\n _ => { print(2) }\n}",
+            "@target(web)",
+            "fun f(): Int { return 7 }\n@target(jvm)\nfun f(): Int { return 4 }\nprint(f())",
+            "@target(native)\n@platform(desktop)\nfun f(): Int { return 7 }\nprint(f())",
+            "@target(native) @platform(android)\nfun f(): Int { return 4 }\nfun f(): Int { return 1 }\nprint(f())"
+        ]);
+
+    [Fact]
+    public void InteropHeadersAndBridgeImportsCompileAsInCSharp() =>
+        AssertStandalonePrograms("interop",
+        [
+            "interop python\n",
+            "include std\ninterop python\n",
+            "interop ruby\nimport ruby \"math\"",
+            "include froglet.python\n",
+            "import python \"os.path\"\ninclude froglet.python\n",
+            "interop python\nimport python \"math\" as m\n",
+            "interop java\nimport java \"java.lang.Math\" as math\n"
+        ]);
+
+    private void AssertStandalonePrograms(string name, string[] programs)
     {
-        string directory = Directory.CreateTempSubdirectory("froglet-selfhost-interop").FullName;
+        string directory = Directory.CreateTempSubdirectory($"froglet-selfhost-{name}").FullName;
         try
         {
-            string[] programs =
-            [
-                "interop python\n",
-                "include std\ninterop python\n",
-                "interop ruby\nimport ruby \"math\"",
-                "include froglet.python\n",
-                "import python \"os.path\"\ninclude froglet.python\n",
-                "interop python\nimport python \"math\" as m\n",
-                "interop java\nimport java \"java.lang.Math\" as math\n"
-            ];
             List<string> files = [];
             foreach (string source in programs)
             {
-                string path = Path.Combine(directory, $"interop-{files.Count}.flet");
+                string path = Path.Combine(directory, $"{name}-{files.Count}.flet");
                 File.WriteAllText(path, source, new UTF8Encoding(false));
                 files.Add(path);
             }
-            AssertParity(files, run: false);
+            AssertParity(files, run: false, requireAll: true);
         }
         finally
         {
@@ -425,7 +444,7 @@ public sealed class FletSelfHostBytecodeTests(ITestOutputHelper log)
         }
     }
 
-    private void AssertParity(IReadOnlyList<string> files, bool run)
+    private void AssertParity(IReadOnlyList<string> files, bool run, bool requireAll = false)
     {
         Assert.NotEmpty(files);
         string directory = Directory.CreateTempSubdirectory("froglet-selfhost-bc").FullName;
@@ -478,6 +497,8 @@ public sealed class FletSelfHostBytecodeTests(ITestOutputHelper log)
                           $"{runs.Count} run(s) differ.");
             foreach (string skip in skipped)
                 log.WriteLine("skipped " + skip);
+            if (requireAll)
+                Assert.Empty(skipped);
             Assert.True(differences.Count == 0 && runs.Count == 0,
                 $"{differences.Count} of {files.Count} dumps differ, {runs.Count} run(s) differ:\n" +
                 string.Join("\n", differences.Take(10).Concat(runs.Take(10))));

@@ -178,6 +178,12 @@ export class Parser {
             if (this.current().kind == SyntaxKind.NewLineToken || this.current().kind == SyntaxKind.SemicolonToken) {
                 this.skipSeparators();
             } else if (this.current().kind != SyntaxKind.EndOfFileToken) {
+                if (statement is AnnotationStatementSyntax marker) {
+                    if (this.current().kind == SyntaxKind.AtToken &&
+                        (marker.qualifiedName() == "platform" || marker.qualifiedName() == "target")) {
+                        continue;
+                    }
+                }
                 this.diagnostics.report("FLET1101", "Expected ';' or a line break between statements.",
                     this.source, this.current().span());
 
@@ -3220,7 +3226,7 @@ export class Parser {
     /// `when` is contextual: it starts `when platform { … }` only when `platform` and a brace follow.
     fun isWhenPlatformStart(): Bool {
         if (this.current().kind != SyntaxKind.IdentifierToken || this.current().text != "when" ||
-            this.peek(1).kind != SyntaxKind.IdentifierToken || this.peek(1).text != "platform" ||
+            this.peek(1).kind != SyntaxKind.IdentifierToken || (this.peek(1).text != "platform" && this.peek(1).text != "target") ||
             this.extensions.tryGetSyntaxes("when") != null || this.extensions.tryGetInactiveKeywordFeature("when") != null) {
             return false;
         }
@@ -3618,7 +3624,7 @@ export class Parser {
                 names.add(segment.text);
             }
             String qualified = join(".", names);
-            if (qualified == "platform") {
+            if (qualified == "platform" || qualified == "target") {
                 // @platform(ios, android): platform names by position; each becomes an argument whose name is the
                 // platform's token, checked by the platform selector.
                 while (this.current().kind != SyntaxKind.CloseParenthesisToken && this.current().kind != SyntaxKind.EndOfFileToken) {

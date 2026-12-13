@@ -14,9 +14,8 @@
 //   (the @allow suppressions the pipeline keeps for FletCompilation) is not ported: @allow is an annotation statement,
 //   so it is FLETSH01 already.
 // - FLETSH02. FletCompilation passes a FletPlatformSelection. The port's (DefaultPlatformSelection, below) is the
-//   selection on the compilation platform: Select returns the text unchanged unless FletPlatformFile.MayHaveConstructs
-//   says the file may have constructs of FROGLET_SPEC.md §15.4 and it parses cleanly (C# then analyses it: FLETSH02,
-//   not ported); ResolveModuleFile returns the module's file when it has no per-platform file (name.<platform>.flet,
+//   selection on the compilation platform: Select blanks other variants and when arms while preserving positions.
+//   ResolveModuleFile returns the module's file when it has no per-platform file (name.<platform>.flet,
 //   name.<family>.flet, name.native.flet) and FLETSH02 otherwise; IsAvailable is ported (it records the absent
 //   modules FletCompilation's MapUses turns into FLET4123, which is not ported).
 // - FLETSH03. FletSourceSynthesis.Generate (json.decode<T>, std.dom's bind and list, std.trace's measure): its
@@ -40,7 +39,7 @@ import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxKind.{SyntaxKind};
 import Runtime.FletTypeFacts.{FletTypeFacts};
 import Compilation.Semantics.TypeAnalysisFacts.{TypeAnalysisFacts};
-import Syntax.SyntaxNodes.{FileSelectionHeader, InteropDirectiveSyntax, ForeignImportDeclarationSyntax, SyntaxNode, StatementSyntax, CompilationUnitSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, EventContractDeclarationSyntax, ClassDeclarationSyntax, InterfaceDeclarationSyntax, RecordDeclarationSyntax, NewtypeDeclarationSyntax, EnumDeclarationSyntax, VariableDeclarationSyntax, LiteralExpressionSyntax, UnaryExpressionSyntax, ExpressionSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax, UseDeclarationSyntax, ExcludeDeclarationSyntax, EventDeclarationSyntax, ExtensionDeclarationSyntax, AnnotationStatementSyntax, BlockStatementSyntax, ConstructorDeclarationSyntax, IfStatementSyntax, WhileStatementSyntax, ForStatementSyntax, UsingStatementSyntax, TryStatementSyntax, CatchClauseSyntax, FinallyClauseSyntax, ExternHandleDeclarationSyntax, ExternConstantDeclarationSyntax, TypeReferenceSyntax};
+import Syntax.SyntaxNodes.{IWhenPlatformSyntax, WhenPlatformArmSyntax, AnnotationArgumentSyntax, FileSelectionHeader, InteropDirectiveSyntax, ForeignImportDeclarationSyntax, SyntaxNode, StatementSyntax, CompilationUnitSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, EventContractDeclarationSyntax, ClassDeclarationSyntax, InterfaceDeclarationSyntax, RecordDeclarationSyntax, NewtypeDeclarationSyntax, EnumDeclarationSyntax, VariableDeclarationSyntax, LiteralExpressionSyntax, UnaryExpressionSyntax, ExpressionSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax, UseDeclarationSyntax, ExcludeDeclarationSyntax, EventDeclarationSyntax, ExtensionDeclarationSyntax, AnnotationStatementSyntax, BlockStatementSyntax, ConstructorDeclarationSyntax, IfStatementSyntax, WhileStatementSyntax, ForStatementSyntax, UsingStatementSyntax, TryStatementSyntax, CatchClauseSyntax, FinallyClauseSyntax, ExternHandleDeclarationSyntax, ExternConstantDeclarationSyntax, TypeReferenceSyntax};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Diagnostics.Diagnostic.{Diagnostic};
@@ -326,6 +325,68 @@ export class EmptyExtensionPipeline {
     }
 }
 
+/// A declaration and its pending annotations, kept together when a variant is removed.
+class HostVariant {
+    var markers: List<TextSpan> = [];
+    var mask: Int = 511;
+    var region: TextSpan;
+    var keyword: SyntaxToken? = null;
+    var hasBody: Bool = false;
+
+    init(statement: StatementSyntax, annotations: List<AnnotationStatementSyntax>) {
+        Int start = if (annotations.length > 0) annotations[0].span().start else statement.span().start;
+        this.region = TextSpan.fromBounds(start, statement.span().end());
+        for (marker in annotations) {
+            String name = marker.qualifiedName();
+            if (name != "platform" && name != "target") { continue; }
+            this.markers.add(marker.span());
+            List<SyntaxToken> names = [];
+            for (argument in marker.arguments) { names.add(argument.nameToken); }
+            Int accepts = DefaultPlatformSelection.expand(names, name == "target");
+            this.mask = DefaultPlatformSelection.intersect(this.mask, accepts);
+        }
+    }
+
+    fun matches(host: Int): Bool {
+        return DefaultPlatformSelection.intersect(this.mask, host) != 0;
+    }
+
+    static fun choose(group: List<HostVariant>, host: Int, blanks: List<TextSpan>) {
+        HostVariant? fallback = null;
+        HostVariant? chosen = null;
+        var active = false;
+        var bases = 0;
+        for (member in group) {
+            if (member.markers.length == 0) {
+                bases = bases + 1;
+                if (member.keyword != null) { active = true; }
+                if (member.keyword == null || member.hasBody) { fallback = member; }
+                continue;
+            }
+            active = true;
+            if (!member.matches(host)) { continue; }
+            var precise = true;
+            for (other in group) {
+                if (other.matches(host) && other.mask != member.mask &&
+                    DefaultPlatformSelection.intersect(other.mask, member.mask) == other.mask) {
+                    precise = false;
+                    break;
+                }
+            }
+            if (precise) { chosen = member; break; }
+        }
+        if (!active) { return; }
+        if (chosen == null && bases == 1) { chosen = fallback; }
+        for (member in group) {
+            if (member != chosen) { blanks.add(member.region); }
+            else {
+                SyntaxToken? keyword = member.keyword;
+                if (keyword != null) { blanks.add(keyword.span()); }
+            }
+        }
+    }
+}
+
 /// FletPlatformSelection on the compilation platform, in the port's scope (FLETSH02 in the header).
 export class DefaultPlatformSelection {
     /// The platform whose program the pass checks (Platform), the compilation platform.
@@ -372,7 +433,7 @@ export class DefaultPlatformSelection {
     /// Mask & other: no bitwise operator in Froglet.
     static fun intersect(mask: Int, other: Int): Int {
         var result = 0;
-        for (i in 0..6) {
+        for (i in 0..9) {
             if (DefaultPlatformSelection.hasBit(mask, i) && DefaultPlatformSelection.hasBit(other, i)) {
                 result = result + DefaultPlatformSelection.bit(i);
             }
@@ -380,56 +441,165 @@ export class DefaultPlatformSelection {
         return result;
     }
 
-    /// FletPlatformFile.MayHaveConstructs.
+    /// One bit per native/web slot, then the three JVM desktop slots, as in FletPlatforms.
+    static fun nameMask(name: String, target: Bool): Int {
+        if (target) {
+            if (name == "native") { return 31; }
+            if (name == "web") { return 32; }
+            if (name == "jvm") { return 448; }
+            return 0;
+        }
+        if (name == "native") { return 479; }
+        if (name == "desktop") { return 455; }
+        if (name == "mobile") { return 24; }
+        if (name == "unix") { return 414; }
+        if (name == "apple") { return 146; }
+        Int index = DefaultPlatformSelection.platformNames().indexOf(name);
+        if (index < 0) { return 0; }
+        return DefaultPlatformSelection.bit(index) * (if (index < 3) 65 else 1);
+    }
+
+    static fun expand(names: List<SyntaxToken>, target: Bool): Int {
+        var mask = 0;
+        for (name in names) {
+            Int next = DefaultPlatformSelection.nameMask(name.text, target);
+            mask = mask + next - DefaultPlatformSelection.intersect(mask, next);
+        }
+        return mask;
+    }
+
     static fun mayHaveConstructs(text: String): Bool {
-        return text.contains("@platform") || text.contains("abstract") || (text.contains("when") && text.contains("platform"));
+        return text.contains("abstract") || text.contains("platform") || text.contains("target");
     }
 
-    /// Select: the text itself when the file has no construct of §15.4 (or does not parse: C# leaves such a file as
-    /// it is); null where C# would analyse the file and select its text (not ported: FLETSH02).
-    fun select(text: SourceText, parse: fun(SourceText): SyntaxTree): SourceText? {
-        if (!DefaultPlatformSelection.mayHaveConstructs(text.toString())) {
-            return text;
-        }
+    fun select(text: SourceText, parse: fun(SourceText): SyntaxTree): SourceText {
+        if (!DefaultPlatformSelection.mayHaveConstructs(text.toString())) { return text; }
         SyntaxTree tree = parse(text);
-        if (tree.diagnostics.length > 0) {
-            return text;
+        if (tree.diagnostics.length > 0) { return text; }
+        List<TextSpan> blanks = [];
+        for (header in tree.root.selectionHeaders) {
+            Int mask = DefaultPlatformSelection.expand(header.names, header.isTarget());
+            if (mask != 0 && DefaultPlatformSelection.intersect(mask, this.targetedMask) == 0) {
+                return DefaultPlatformSelection.blank(text, [TextSpan(0, text.length())]);
+            }
+            blanks.add(header.span());
         }
-        // A file whose words only look like constructs (in comments, strings, an abstract class) has none for
-        // FletPlatformFile.Analyze to collect: SelectFor then blanks nothing and the text stays as it is.
-        if (!DefaultPlatformSelection.hasConstructs(tree)) {
-            return text;
+        this.selectMembers(tree.root.statements, blanks);
+        for (node in tree.root.descendantsAndSelf()) {
+            if (node is IWhenPlatformSyntax selection) {
+                this.selectArm(selection, node.span(), blanks);
+            }
         }
-        return null;
+        return DefaultPlatformSelection.blank(text, blanks);
     }
 
-    /// Whether `tree` holds what FletPlatformFile collects: a @platform annotation (CollectModuleScope's and
-    /// CollectNested's), an abstract function at module scope (CollectModuleScope), a when platform statement or
-    /// expression (CollectNested).
-    static fun hasConstructs(tree: SyntaxTree): Bool {
-        for (statement in tree.root.statements) {
+    fun selectMembers(statements: List<StatementSyntax>, blanks: List<TextSpan>) {
+        List<AnnotationStatementSyntax> pending = [];
+        List<String> keys = [];
+        Map<String, List<HostVariant>> groups = {};
+        for (statement in statements) {
+            if (statement is AnnotationStatementSyntax annotation) {
+                pending.add(annotation);
+                continue;
+            }
             StatementSyntax declaration = statement;
-            if (statement is ExportDeclarationSyntax exported) {
-                declaration = exported.declaration;
-            }
+            if (statement is ExportDeclarationSyntax exported) { declaration = exported.declaration; }
+            HostVariant member = HostVariant(statement, pending);
+            pending.clear();
+            for (span in member.markers) { blanks.add(span); }
+            var key = "";
             if (declaration is FunctionDeclarationSyntax function) {
-                if (function.abstractKeyword != null) {
-                    return true;
+                key = "fun " + function.identifier.text;
+                member.keyword = function.abstractKeyword;
+                member.hasBody = function.body != null;
+            } else if (declaration is VariableDeclarationSyntax variable) {
+                key = "var " + variable.identifier.text;
+            } else {
+                if (declaration is ClassDeclarationSyntax || declaration is RecordDeclarationSyntax ||
+                    declaration is EnumDeclarationSyntax || declaration is NewtypeDeclarationSyntax ||
+                    declaration is InterfaceDeclarationSyntax) {
+                    if (member.mask != 0 && !member.matches(this.targetedMask)) { blanks.add(member.region); }
+                }
+                continue;
+            }
+            if (!groups.containsKey(key)) {
+                List<HostVariant> group = [];
+                groups[key] = group;
+                keys.add(key);
+            }
+            groups[key].add(member);
+        }
+        for (orphan in pending) {
+            if (orphan.qualifiedName() == "platform" || orphan.qualifiedName() == "target") { blanks.add(orphan.span()); }
+        }
+        for (key in keys) {
+            HostVariant.choose(groups[key], this.targetedMask, blanks);
+        }
+    }
+
+    fun selectArm(selection: IWhenPlatformSyntax, span: TextSpan, blanks: List<TextSpan>) {
+        for (region in blanks) {
+            if (region.start <= span.start && region.end() >= span.end()) { return; }
+        }
+        List<WhenPlatformArmSyntax> arms = selection.getArms();
+        Bool target = selection.getPlatformToken().text == "target";
+        WhenPlatformArmSyntax? chosen = null;
+        for (arm in arms) {
+            Int mask = DefaultPlatformSelection.expand(arm.names, target);
+            if (DefaultPlatformSelection.intersect(mask, this.targetedMask) != 0) {
+                chosen = arm;
+                break;
+            }
+            if (arm.wildcard != null && chosen == null) { chosen = arm; }
+        }
+        if (chosen == null && selection.isValue() && arms.length > 0) { chosen = arms[0]; }
+        if (chosen == null) {
+            blanks.add(span);
+            return;
+        }
+        TextSpan result = chosen.result().span();
+        blanks.add(TextSpan.fromBounds(span.start, result.start));
+        blanks.add(TextSpan.fromBounds(result.end(), span.end()));
+    }
+
+    /// Merge touching ranges before adding comment delimiters so nested selections never split a comment.
+    static fun blank(source: SourceText, ranges: List<TextSpan>): SourceText {
+        if (ranges.length == 0) { return source; }
+        List<Bool> hidden = [];
+        for (i in 0..source.length()) { hidden.add(false); }
+        for (region in ranges) {
+            for (offset in region.start..region.end()) { hidden[offset] = true; }
+        }
+        var result = "";
+        var cursor = 0;
+        while (cursor < hidden.length) {
+            Int start = cursor;
+            Bool hide = hidden[cursor];
+            while (cursor < hidden.length && hidden[cursor] == hide) { cursor = cursor + 1; }
+            if (!hide) {
+                result = result + source.toString().substring(start, cursor - start);
+                continue;
+            }
+            Int first = cursor;
+            var last = -1;
+            for (i in start..cursor) {
+                if (source.charAt(i) == 13 || source.charAt(i) == 10) {
+                    if (first == cursor) { first = i; }
+                    last = i;
                 }
             }
-        }
-        for (node in tree.root.descendantsAndSelf()) {
-            SyntaxKind kind = node.kind();
-            if (kind == SyntaxKind.WhenPlatformStatement || kind == SyntaxKind.WhenPlatformExpression) {
-                return true;
+            Int open = start;
+            if (open > 0 && source.charAt(open - 1) == 47) { open = open + 1; }
+            Int close = cursor - 2;
+            Bool comment = last >= 0 && open + 1 < first && close > last;
+            for (i in start..cursor) {
+                if (comment && (i == open || i == close + 1)) { result = result + "/"; }
+                else if (comment && (i == open + 1 || i == close)) { result = result + "*"; }
+                else if (comment && (source.charAt(i) == 13 || source.charAt(i) == 10)) { result = result + source.charText(i); }
+                else { result = result + " "; }
             }
-            if (node is AnnotationStatementSyntax annotation) {
-                if (annotation.qualifiedName() == "platform") {
-                    return true;
-                }
-            }
         }
-        return false;
+        return SourceText.withLinesOf(result, codeUnitsOf(result), source.filePath, source);
     }
 
     /// ResolveModuleFile: `basePath` when the module has no per-platform file; null when it has one (choosing among
@@ -1938,12 +2108,7 @@ export class SourceModuleGraphBuilder {
         SourceText text = SourceText.fromCodes(source.text, source.codes, modulePath);
         DefaultPlatformSelection? platforms = this.platforms;
         if (platforms != null) {
-            SourceText? selected = platforms.select(text, fun(unselected: SourceText): SyntaxTree => this.parseForPlatforms(unselected));
-            if (selected == null) {
-                this.diagnostics.report("FLETSH02", "This module may hold platform constructs (@platform, abstract declarations, when platform) of FROGLET_SPEC.md §15.4; selecting the program of one platform is not ported to the self-hosted compiler.", text, TextSpan(0, 0));
-            } else {
-                text = selected;
-            }
+            text = platforms.select(text, fun(unselected: SourceText): SyntaxTree => this.parseForPlatforms(unselected));
         }
         // CCMEL's helpers this module asked for (Syntax/CcmelLanguage.flet).
         text = withCcmelHelpers(text);

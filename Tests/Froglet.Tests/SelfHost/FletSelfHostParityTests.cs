@@ -26,6 +26,8 @@ public sealed class FletSelfHostParityTests
         { "syntax-split", "import units.one\nwith syntax\n" },
         { "selection-headers", "strict;\ntarget jvm\nplatform android, ios\nprint(7);" },
         { "selection-bad", "target jvm extra\n" },
+        { "selection-variant", "@target(native, web)\n@platform(desktop)\nfun f(): Int { return 7 }" },
+        { "selection-arm", "var x = when target { native => 1\n _ => 2 }" },
         { "worker-type", "fun apply(f: worker fun(Int): Int, n: Int): Int { return f(n); }" },
         { "named-on", "fun f(on: Int): Int { return on; }\nprint(f(on: 9));" },
         { "interop-import", "interop python\nimport python \"os.path\" as p\nimport python \"sys\"\n" },

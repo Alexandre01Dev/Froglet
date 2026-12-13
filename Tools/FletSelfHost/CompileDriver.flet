@@ -63,12 +63,7 @@ fun compileSourceOnce(entrySource: SourceText, host: FletHost): CompiledSource {
     DefaultPlatformSelection selection = DefaultPlatformSelection.forPlatform(host.platform);
     EmptyExtensionPipeline pipeline = EmptyExtensionPipeline();
     DiagnosticBag loweringDiagnostics = DiagnosticBag();
-    SourceText? selectedEntry = selection.select(source, fun(text: SourceText): SyntaxTree => pipeline.parseWithSyntaxes(text));
-    if (selectedEntry == null) {
-        DiagnosticBag unported = DiagnosticBag();
-        unported.report("FLETSH02", "This module may hold platform constructs (@platform, abstract declarations, when platform) of FROGLET_SPEC.md §15.4; selecting the program of one platform is not ported to the self-hosted compiler.", source, TextSpan(0, 0));
-        return CompiledSource(null, unported.toArray());
-    }
+    source = selection.select(source, fun(text: SourceText): SyntaxTree => parsed);
     // ReparseAndLowerEntry: with no installed extension, the parsed tree unless it holds extension nodes.
     SyntaxTree entryTree = pipeline.parseAndLower(source, loweringDiagnostics);
     if (entryTree.diagnostics.length > 0) {
