@@ -1,0 +1,72 @@
+// std.parallel: the loops of a program spread over the cores in one line each.
+//
+//   frog run Examples/Froglet/workers/parallel_map.flet
+//
+// The functions given to parallel.* run on the pool's workers: a function declared at module scope, or a lambda
+// written in the call that captures only consts. FROGLET_THREADS=1 runs every call in sequence, with the same output.
+include std.parallel as parallel;
+
+fun collatzSteps(start: Int): Int {
+    var n = start;
+    var steps = 0;
+    while (n != 1) {
+        n = if (n % 2 == 0) n / 2 else 3 * n + 1;
+        steps = steps + 1;
+    }
+    return steps;
+}
+
+fun isPrime(n: Int): Bool {
+    if (n < 2) {
+        return false;
+    }
+    var d = 2;
+    while (d * d <= n) {
+        if (n % d == 0) {
+            return false;
+        }
+        d = d + 1;
+    }
+    return true;
+}
+
+fun main() {
+    List<Int> starts = [];
+    for (i in 1..2001) {
+        starts.add(i);
+    }
+
+    // map: one result per element, in the order of the list.
+    List<Int> steps = parallel.mapBlocking(starts, collatzSteps);
+    var longest = 0;
+    for (i in 0..steps.length) {
+        if (steps[i] > steps[longest]) {
+            longest = i;
+        }
+    }
+    print("longest Collatz run below 2001 starts at", starts[longest], "with", steps[longest], "steps");
+
+    // sum: an exact Int total, whatever the chunks.
+    var primes = parallel.sumBlocking(100000, fun(i: Int): Int { return if (isPrime(i)) 1 else 0; });
+    print("primes below 100000:", primes);
+
+    // range with a lambda capturing a const: f(i) for i from `from` up to n.
+    const scale = 3;
+    print("range:", parallel.rangeBlocking(8, fun(i: Int): Int { return i * scale; }, from: 4));
+
+    // all: different tasks side by side, results in the order of the list.
+    List<Int> both = parallel.allBlocking([fun(): Int { return collatzSteps(27); }, fun(): Int { return collatzSteps(97); }]);
+    print("all:", both);
+
+    // The error of the smallest index that failed, once the running chunks are done.
+    try {
+        var never = parallel.mapBlocking([1, 2, 0, 4], fun(n: Int): Int { return 12 / n; }, sequential: false);
+    } catch (e) {
+        print("failed:", e.code);
+    }
+
+    // mapResults keeps going and says, element by element, what happened.
+    print("results:", parallel.mapResultsBlocking([6, 0, 3], fun(n: Int): Int { return 12 / n; }));
+}
+
+main();

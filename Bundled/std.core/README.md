@@ -101,7 +101,8 @@ errors of this kind, so `defer` and `finally` run on the way out and a `catch` c
 
 A `Future<T>` completes once, with a `Result<T, Error>`. `Future.resolved(value)`, `Future.failed(error)` and
 `Future.from(executor)` build one; `then(callback)` registers a callback, `detach()` lets it run without being
-awaited, and `cancel()` stops a pending `sleep`. A callback, and the code after an `await`, always runs on the
+awaited, and `cancel()` stops a pending `sleep`. `Future.all(futures)` completes with every value in the order of
+the list, or the first failure; `Future.any(futures)` with the first value to arrive. A callback, and the code after an `await`, always runs on the
 scheduler, never inline. The full rules are in the spec, §10.1 and §10.3.
 
 ## Workers

@@ -1700,6 +1700,19 @@ std members, so a receiver typed `Any` reaches them at run time. `Future<T>` is 
 Diagnostics: `FLET1970` (`Future.failed` without an Error), `FLET1971` (an executor that cannot take the completer),
 `FLET1972` (a `then` callback that cannot take the Result).
 
+`Future.all(futures)` takes a `List<Future<T>>` and gives a `Future<List<T>>` that completes with every value in the
+order of the list once all have, or fails with the first failure to arrive; an empty list completes at once with `[]`.
+`Future.any(futures)` gives a `Future<T>` that completes with the first value to arrive and fails only when every Future
+failed, with the error of the first in the list, or at once with the error `FutureEmpty` for an empty list. Both are
+written in Froglet by the compiler for the module that calls them (as `__future_all` and `__future_any`, over
+`Future.from` and `then`), so every backend that runs Futures runs them. A list whose Future type is not known is
+`FLET1215`.
+
+```flet
+var both = await Future.all([fetch("a"), fetch("b")]);      // ["a", "b"], in this order
+var first = await Future.any([mirror1(), mirror2()]);       // whichever succeeds first
+```
+
 **Continuations never run synchronously.** A callback, and the code after an `await`, is always posted to the
 scheduler, even when the Future is already complete, so a program sees one ordering whether a value happened to be
 ready or not. A host that drains its own loop gives it with `FletHostBuilder.UseScheduler`; continuations then run where
@@ -2018,13 +2031,36 @@ budget of the entry point that spawned it, counted separately, then settles what
 - Under a test clock each worker gets a test clock of its own starting at its parent's time, so virtual time in a worker
   never moves its parent's.
 
+**`worker fun` parameters.** A library function that hands a function to a worker declares the parameter
+`f: worker fun(T): R`, or `tasks: List<worker fun(): R>` for several. The argument is then checked **where the library
+is called**, as `Worker.spawn`'s entry is: a function declared at module scope, a lambda written in the call — or in the
+list literal — whose captures are immutable consts (`FLET1981`, `FLET1982`, the message naming the parameter), whose
+reachable statics are consts holding immutable values (`FLET1983`), or the caller's own `worker fun` parameter,
+forwarded. Inside the library, such a parameter is read-only and may be called, passed to another `worker fun`
+parameter, given to `Worker.spawn` as its entry or as an argument, or sent on a `WorkerChannel`; it crosses by its
+function's identity, with copies of its captures and of the consts it reaches, and is a function again in the runtime
+that receives it. An ordinary function value never crosses (`FLET1980`, `FLET2040`). A capture that turns out mutable at
+run time — a const typed `Any` holding a List — stops the crossing with `FLET2046`. `worker` anywhere else — a variable,
+a field, a result, another type argument — is `FLET1992`: the compiler would lose track of where the function was
+written.
+
+```flet
+fun applyOnWorker(f: worker fun(Int): Int, x: Int): Int {
+    return Worker.spawn(fun(g: worker fun(Int): Int, v: Int): Int { return g(v); }, f, x).joinBlocking();
+}
+const offset = 10;
+print(applyOnWorker(fun(n: Int): Int { return n + offset; }, 5));   // 15
+```
+
 **`WorkerChannel<T>(capacity: n)`** is a queue between workers with std.sync `Channel`'s surface: `send(value)` (a
 `Future<Void>`, waiting while a bounded channel is full), `receive()` (a `Future<T>`, failing with `ChannelClosed` once
 closed and empty), `for await (item in channel)`, `trySend(value)`, `close()`, `isClosed()`, `size()`, and the blocking
 `sendBlocking(value)` and `receiveBlocking()` for code with no scheduler. It is the one object two workers may both
 hold: a host object guarding its own state, never a runtime's object, and a channel or a worker handle may itself be
 sent. Waiters are served first in, first out; a waiting receiver takes a value straight from the sender. A send that
-fails because the channel closed drops its value.
+fails because the channel closed drops its value. `WorkerChannel<T>(closeWhenIdle: true)` is closed by the runtime when
+every runtime of the program waits with nothing that can wake one, instead of that being a deadlock: the queue of a pool,
+whose workers, waiting on it with `await`, then end with the program.
 
 **What crosses.** A value crosses between workers — as a `spawn` argument, a captured value, a value sent, a result — in
 one of three ways:
@@ -2097,6 +2133,45 @@ program that spawns a worker or makes a channel is refused whole with `FLETC1530
 **Not yet.** Spawning from typed IL or native code; a `server (shards: Auto)` shape for thread-per-core servers (the
 networking DSL's); `own` on fields and parameters (LILYFRAME_PLAN.md Part F1 says what it would add); cancelling a
 worker; moving a class instance built by typed IL.
+
+### 10.6.1 `std.parallel`: loops on a pool of workers
+
+`std.parallel` (`include std.parallel as parallel`) is Froglet source over `Worker` and `WorkerChannel`. Each call cuts
+its work into chunks, hands them one at a time to the workers of a pool — a worker that finishes early takes the next —
+and gives the results in the order of the input:
+
+```flet
+include std.parallel as parallel;
+var squares = await parallel.map(numbers, fun(n: Int): Int { return n * n; });
+var primes = await parallel.sum(1000000, fun(i: Int): Int { return if (isPrime(i)) 1 else 0; });
+var rows = parallel.rangeBlocking(height, renderRow);                  // the form that does not await
+var both = await parallel.all([fun(): Int { return left(); }, fun(): Int { return right(); }]);
+```
+
+| Function | Result |
+|---|---|
+| `map(xs: List<T>, f: worker fun(T): R)` | `List<R>`, `f(x)` in the order of `xs` |
+| `mapResults(xs, f)` | `List<Result<R, Error>>`: no failure stops the others |
+| `forEach(xs, f: worker fun(T): Any)` | nothing |
+| `range(n, f: worker fun(Int): R, from: 0)` | `List<R>` for `from <= i < n` |
+| `sum(n, f: worker fun(Int): Int, from: 0)` | the exact `Int` sum over the same indices |
+| `all(tasks: List<worker fun(): R>)` / `allResults(tasks)` | `List<R>` / `List<Result<R, Error>>`, in list order |
+
+Each is `async`; `mapBlocking`, `mapResultsBlocking`, `forEachBlocking`, `rangeBlocking`, `sumBlocking`, `allBlocking`
+and `allResultsBlocking` block instead, for code with no scheduler. Every call takes the named options `on: Pool`,
+`limit: Int` (at most that many workers), `chunk: Int` (elements per chunk; about four chunks per worker by default),
+`order: Order` (`Order.Input`, the default, or `Order.Completion`), `timeout: Duration` (the call stops between two
+elements and fails with `Timeout`), `cancel: CancelToken` (`parallel.cancel(token)`; the call fails with `Cancelled`) and
+`sequential: Bool` (`null` runs in sequence below 256 elements, `true` and `false` force it). A failure raises the error
+of the smallest index that failed, once the chunks already running end; chunks not started do not run. Elements and
+results cross by copy, so they are immutable values (`FLET2040` otherwise); `f` is synchronous.
+
+The shared pool has `cpuCount()` workers, started on its first call and reused; `parallel.threads(n)` sizes it,
+`parallel.pool(n)` makes a dedicated one, `parallel.shutdown(pool)` stops one. Its workers wait on channels made with
+`closeWhenIdle: true`, so they end with the program. A pool serves one call at a time: a call that finds it busy — a
+call made inside a pool worker always does — runs in sequence where it is, so nested calls never oversubscribe the
+cores. `FROGLET_THREADS=n` in the environment replaces what `cpuCount()` reports; `FROGLET_THREADS=1` makes every call
+run in sequence, with the same output.
 
 ### 10.7 `compute fun`: WebAssembly in the web build
 

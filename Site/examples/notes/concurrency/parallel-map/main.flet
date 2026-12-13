@@ -1,0 +1,25 @@
+// The pool above, in one line: std.parallel hands the texts to a pool of workers and gives the counts back in order.
+include std.parallel as parallel
+
+fun countWords(text: String): Int {
+    var count = 0
+    var inWord = false
+    for (i in 0..text.length) {
+        var space = text.substring(i, 1) == " "
+        if (!space && !inWord) {
+            count += 1
+        }
+        inWord = !space
+    }
+    return count
+}
+
+fun main() {
+    List<String> texts = ["the pond is wide", "a frog", "it sits it waits it sings", "green", "lily pads float on the water", "night"]
+    var words = await parallel.map(texts, countWords, sequential: false)
+    for (i in 0..texts.length) {
+        print(i, words[i], texts[i])
+    }
+}
+
+main().detach()
