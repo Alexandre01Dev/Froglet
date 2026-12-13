@@ -52,6 +52,7 @@ int64_t fletvm_jit_version(void);
 void *fletvm_jit_compile(const int64_t *program, int64_t length, const double *floats, int64_t float_count);
 int64_t fletvm_jit_has(void *handle, int64_t id);
 int64_t fletvm_jit_call(void *handle, int64_t id, int64_t *ints, double *floats);
+int64_t fletvm_jit_set_exact_ints(int64_t on);
 #endif
 
 enum { PH_OBSERVE, PH_TRIAL, PH_JIT, PH_NATIVE, PH_SWAPPED };
@@ -236,6 +237,11 @@ void froglet_hybrid_register(FrogletHybridModule *module) {
 #else
     if (fletvm_jit_version() != 1)
         off = 1;
+#endif
+#if !defined(FROGLET_HYBRID_NO_JIT)
+    /* JIT code stands in for C here, so it orders Ints exactly as the C backend does (not as doubles, as the VM). */
+    if (!off)
+        fletvm_jit_set_exact_ints(1);
 #endif
     for (int k = 0; k < module->function_count; k++) {
         m->fns[k].phase = off ? PH_NATIVE : PH_OBSERVE;

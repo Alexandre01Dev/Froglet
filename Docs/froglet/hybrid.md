@@ -1,0 +1,91 @@
+# Hybrid native mode: compiled ahead of time, JIT where it measures faster
+
+`frog run --native --hybrid` builds the native program as `--native` does (the C backend, clang) and adds two things:
+the module's JIT program, and a small runtime that can swap a hot function for JIT code at run time. The program
+starts with no interpreter and no warm-up; the C version of every function stays in the binary, and the runtime only
+lets JIT code serve a function after timing it against the C on real calls.
+
+```bash
+# Once: a FletVm binary, which writes the JIT program (its front end, TierFlow and JitTier, is Froglet code).
+cd Tools/FletVm && frog run --native main.flet            # prints where it built program.exe
+export FROGLET_HYBRID_FLETVM=<that program.exe>           # on Windows, with fletvm_jit.dll and fletvm_tier.dll beside it
+frog run --native --hybrid game.flet
+FROGLET_HYBRID_VERBOSE=1 frog run --native --hybrid game.flet   # one line per decision on stderr
+```
+
+## How a function is chosen and swapped
+
+The build (`FletCHybrid.cs`) hooks only the functions FletVm's JIT can compile (Int, Float and Bool parameters and
+result; records, lists and other functions inside are fine) and whose code has a loop. Each such `F` becomes a wrapper:
+
+```c
+static int64_t F(int64_t v0, FrogletStatus *status) {
+    if (FROGLET_HYBRID_UNLIKELY(--froglet_hybrid_state[k] < 0)) { /* pack, froglet_hybrid_call, return */ }
+    return F__native(v0, status);          /* the C the backend emitted, unchanged */
+}
+```
+
+The runtime (`Froglet/Native/froglet-hybrid.c`) takes the function through four phases:
+
+1. **observe**: the first calls (`FROGLET_HYBRID_OBSERVE`, 3) run the C, timed, and keep the arguments. A function whose
+   C call takes under `FROGLET_HYBRID_MIN_NS` (2000 ns) stays C for good: a JIT call costs a few tens of nanoseconds
+   more than a C call.
+2. **compile**: FletVm's copy-and-patch JIT (`Tools/FletVm/Host/native/fletvm_jit.c`, linked in as it is) compiles the
+   program in microseconds, specialised when an Int or Bool argument was the same on every observed call: the
+   function's loads of that parameter become constants the JIT folds (a remainder by it becomes a multiplication).
+3. **trial**: the next calls (`FROGLET_HYBRID_TRIAL`, 3 each) alternate JIT code and C, timed with the time-stamp
+   counter. The JIT keeps the function only if its fastest call beats the C's by `FROGLET_HYBRID_MARGIN` percent (3).
+4. **settled**: C (the counter is set to INT32_MAX: one decrement and one predicted branch per call remain, and the
+   counter doubles as the call count of the profile) or JIT (every call goes through the runtime to the JIT code).
+
+The runtime turns on the JIT's exact Int ordering (`fletvm_jit_set_exact_ints`): FletVm orders two Ints as doubles,
+the C backend exactly, and JIT code that stands in for C must give the C's answer above 2^53 too.
+
+A JIT call runs only while its guards hold (the specialised arguments). One whose guard misses, or whose code fails
+(an overflow, a division by zero: the JIT leaves through its bail stub before any effect, its functions have none),
+runs the C instead, which reports the error as it always does. When guards keep missing, the function is
+deoptimised: back to a trial of the generic JIT code, then to the C for good.
+
+## Switches
+
+| Variable | Effect |
+|---|---|
+| `FROGLET_HYBRID` | `on` (default), `off` (the C only: every counter set out of the way at the first call), `jit` (JIT code wherever it compiles, no trial: for parity tests) |
+| `FROGLET_HYBRID_VERBOSE=1` | a `#froglet-hybrid` line per decision |
+| `FROGLET_HYBRID_PROFILE=<file>` | writes the profile at exit: per function its decision, calls, fastest C and JIT call, constant arguments, misses and bails |
+| `FROGLET_HYBRID_OBSERVE`, `_TRIAL`, `_MIN_NS`, `_MARGIN` | the thresholds above |
+
+A platform that forbids memory written then made executable (iOS, strict W^X policies) builds the runtime with
+`-DFROGLET_HYBRID_NO_JIT`: the hooks and the swap API stay, the JIT never runs. Off x86-64 the JIT reports version 0
+and every function stays C. `froglet_hybrid_configure(FROGLET_HYBRID_MODE_OFF)` does the same from the embedder.
+
+## The hot-swap API
+
+`froglet-hybrid.h` exports what a plugin host, a mod runner or a hot reload needs, in a shipped program:
+
+- `froglet_hybrid_swap(name, impl, context)`: `impl` serves function `name` from its next call (returning nonzero
+  hands the call back to the C); `froglet_hybrid_restore(name)` gives it back to the runtime.
+- `froglet_hybrid_reload(program, length, floats, count, width)`: a new JIT program (HybridExport.flet's, from the
+  changed source) replaces the embedded one, and its functions run from it as of their next call, without a trial.
+  Functions keep their ids: it is for a changed body, not a new function.
+
+## Profile-guided builds
+
+Two profiles carry a run over to the next build:
+
+- the hybrid profile (`FROGLET_HYBRID_PROFILE=<file>` at run time, `--hybrid-profile <file>` at build time): the
+  functions that stayed C are not hooked again, so they do not even pay the counter;
+- clang's own (`--pgo-generate <file.profraw>` builds a program that writes it at exit, `--pgo-use <file>` builds with
+  it; a `.profraw` is merged by the `llvm-profdata` beside the compiler). This works with or without `--hybrid`.
+
+## Known gaps
+
+- No on-stack replacement: a function called once, whose loop runs the whole program, is never swapped. A kernel
+  called many times, a frame function or an event handler is.
+- A library (`frog build --lib`) is not hooked: `--hybrid` is for programs (`frog run --native`, whose binary is the
+  one cached under `~/.frog/cache/native`).
+
+## Not in shipped binaries
+
+The clang tier (FletVm's native tier, `frog tier`) is not part of hybrid mode: a shipped program carries the JIT and
+its stencils (about 1.3 MB of C, compiled once), never a C compiler.

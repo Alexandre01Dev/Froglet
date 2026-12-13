@@ -558,6 +558,13 @@ internal sealed partial class Cli
         string[] flags = [.. profile.Flags, "-DFROGLET_STANDALONE=1", .. mimalloc.Take(Math.Max(0, mimalloc.Count - 1))];
         string[] extraSources = mimalloc.Count > 0 ? [mimalloc[^1]] : [];
         Dictionary<string, string> extraFiles = [];
+        // clang's profile-guided optimisation (Docs/froglet/hybrid.md): --pgo-generate <file> builds a program that
+        // writes its profile there at exit; --pgo-use <file> builds with it (a .profraw is merged by llvm-profdata).
+        if (_args.Value("pgo-generate") is { Length: > 0 } pgoOut)
+            flags = [.. flags, "-fprofile-instr-generate=" + Path.GetFullPath(pgoOut)];
+        if (_args.Value("pgo-use") is { Length: > 0 } pgoIn)
+            flags = [.. flags, "-fprofile-instr-use=" + await PgoProfile(compiler, Path.GetFullPath(pgoIn)), "-Wno-profile-instr-out-of-date",
+                "-Wno-profile-instr-unprofiled"];
         if (hybrid is not null && hybridJit is not null)
         {
             extraSources = [.. extraSources, .. HybridBuild.Sources(Path.Combine(FrogPaths.Cache, "hybrid"), hybridJit)];
@@ -610,6 +617,34 @@ internal sealed partial class Cli
         }
 
         return (binary, 0);
+    }
+
+    /// <summary>
+    /// The .profdata clang reads for --pgo-use: the file itself, or a .profraw merged beside it with the llvm-profdata
+    /// next to the compiler. The merged file's name carries the raw one's size and date, so a new run merges again.
+    /// </summary>
+    private static async Task<string> PgoProfile(string compiler, string path)
+    {
+        if (!File.Exists(path))
+            throw new CliUsageException($"--pgo-use: there is no profile at {path}.");
+        if (!path.EndsWith(".profraw", StringComparison.OrdinalIgnoreCase))
+            return path;
+        FileInfo raw = new(path);
+        string merged = Path.ChangeExtension(path, $"{raw.Length}-{raw.LastWriteTimeUtc.Ticks}.profdata");
+        if (File.Exists(merged))
+            return merged;
+        string tool = Path.Combine(Path.GetDirectoryName(compiler) ?? "", OperatingSystem.IsWindows() ? "llvm-profdata.exe" : "llvm-profdata");
+        if (!File.Exists(tool))
+            tool = "llvm-profdata";
+        ProcessStartInfo info = new(tool) { RedirectStandardError = true, RedirectStandardOutput = true };
+        foreach (string argument in new[] { "merge", "-o", merged, path })
+            info.ArgumentList.Add(argument);
+        using Process process = Process.Start(info) ?? throw new CliUsageException("--pgo-use: llvm-profdata did not start.");
+        string error = await process.StandardError.ReadToEndAsync();
+        await process.WaitForExitAsync();
+        if (process.ExitCode != 0)
+            throw new CliUsageException($"--pgo-use: llvm-profdata could not merge {path}: {error.Trim()}");
+        return merged;
     }
 
     /// <summary>

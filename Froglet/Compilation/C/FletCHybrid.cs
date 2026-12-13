@@ -160,7 +160,7 @@ public sealed record FletCHybridPlan(
             else
                 throw new FormatException($"line {at + 1}: '{lines[at]}'");
         }
-        if (program.Count < 3 || width < 8)
+        if (program.Count < 3 || (functions.Count > 0 && width < 8))
             throw new FormatException("the program is missing or its records are too narrow");
         return new FletCHybridPlan(program, floats, width, functions);
     }
