@@ -204,6 +204,25 @@ public sealed record FletPackageDependency(string Id, Version MinimumVersion)
 }
 
 /// <summary>
+/// How a library offers its syntax to the projects that use it (FROGLET_SPEC.md §15.1, "Library syntax"). A library
+/// may offer its syntax, never impose it silently; the project's <c>syntax.deny</c> always wins.
+/// </summary>
+/// <example>
+/// In <c>froglet-package.json</c>: <c>"syntaxLevel": "recommended"</c>.
+/// </example>
+public enum FletSyntaxLevel
+{
+    /// <summary>Off until the project enables it (<c>syntax = [lib]</c>, <c>import lib.* with syntax</c>, <c>use</c>).</summary>
+    Optional,
+
+    /// <summary><c>frog add</c> asks and writes the answer into <c>project.pad</c>; a bundled <c>std</c> one is on everywhere.</summary>
+    Recommended,
+
+    /// <summary>On in each file that imports or includes the library, and only there.</summary>
+    Required
+}
+
+/// <summary>
 /// One installed JSON language-extension package. Instances are immutable, carry a stable content
 /// hash for deterministic caching, and never reference executable code: behavior beyond the
 /// declarative lowering model is reached only through registered handler identifiers.
@@ -220,4 +239,36 @@ public sealed record FletPackage(
 {
     /// <summary>Full SemVer text; the existing Version property remains available to hosts.</summary>
     public string SemanticVersion { get; init; } = Version.ToString();
+
+    /// <summary>How the package offers its syntax (<c>"syntaxLevel"</c>); <see cref="FletSyntaxLevel.Optional"/> when unsaid.</summary>
+    public FletSyntaxLevel SyntaxLevel { get; init; } = FletSyntaxLevel.Optional;
+
+    /// <summary>
+    /// The modules whose import brings this syntax along: a library package's name, a bundled package's modules. A
+    /// file importing one of them (or a module under it) may write <c>with syntax</c>, and a
+    /// <see cref="FletSyntaxLevel.Required"/> syntax turns on there by itself. Empty for a package with no module.
+    /// </summary>
+    /// <example><c>package with { Libraries = ["units"] }</c>: <c>import units.* with syntax</c> enables it.</example>
+    public IReadOnlyList<string> Libraries { get; init; } = [];
+
+    /// <summary>
+    /// Whether the package ships with the toolchain (<c>Bundled/</c>, owner <c>std</c> or <c>froglet</c>): its features get
+    /// the permissions they declare, and a <see cref="FletSyntaxLevel.Recommended"/> syntax is on in every project.
+    /// </summary>
+    public bool IsBundled { get; init; }
+
+    /// <summary>Reads a file beside the package's document when it is not on disk (a bundled package), or null.</summary>
+    internal Func<string, string?>? ReadFile { get; init; }
+
+    /// <summary>The leading keywords of every syntax the package declares, in ordinal order.</summary>
+    public IReadOnlyList<string> SyntaxKeywords => Features
+        .SelectMany(feature => feature.Syntaxes)
+        .Select(syntax => syntax.Pattern[0].Text!)
+        .Distinct(StringComparer.Ordinal)
+        .Order(StringComparer.Ordinal)
+        .ToArray();
+
+    /// <summary>Whether a feature brings syntax or annotations (a validation-only feature is project-wide and is not).</summary>
+    internal static bool BringsSyntax(FletPackageFeature feature) =>
+        feature.Syntaxes.Count > 0 || feature.Annotations.Count > 0;
 }

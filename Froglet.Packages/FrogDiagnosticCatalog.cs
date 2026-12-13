@@ -287,7 +287,7 @@ public static class FrogDiagnosticCatalog
         };
     }
 
-    // std.workers (FROGLET_SPEC.md §10.6): FLET1980–FLET1991 at compile time, FLET2040–FLET2046 at run time.
+    // std.workers (FROGLET_SPEC.md §10.6): FLET1980–FLET1992 at compile time, FLET2040–FLET2046 at run time.
     private static bool IsWorkerCode(string code, out FrogDiagnosticStage stage)
     {
         stage = FrogDiagnosticStage.Compile;
@@ -301,7 +301,7 @@ public static class FrogDiagnosticCatalog
             stage = FrogDiagnosticStage.Runtime;
             return true;
         }
-        return number is >= 1980 and <= 1991;
+        return number is >= 1980 and <= 1992;
     }
 
     private static FrogDiagnosticExplanation Compile(string code, string family, string reason, string help, string bad,
@@ -594,6 +594,8 @@ public static class FrogDiagnosticCatalog
             "Give the recursion a case that ends it, or turn it into a loop.");
         foreach (FrogDiagnosticExplanation entry in PackageEntries())
             yield return entry;
+        foreach (FrogDiagnosticExplanation entry in WorkerFunctionEntries())
+            yield return entry;
         foreach (FrogDiagnosticExplanation entry in WorkerEntries())
             yield return entry;
     }
@@ -644,6 +646,42 @@ public static class FrogDiagnosticCatalog
             "main().detach();\n");
     }
 
+    // A library function that hands its function parameter to a worker: what `worker fun` is for.
+    private const string WorkerApply =
+        "fun apply(f: worker fun(Int): Int, x: Int): Int { return f(x); }\n" +
+        "fun onWorker(f: worker fun(Int): Int, x: Int): Int {\n" +
+        "    return Worker.spawn(apply, f, x).joinBlocking();\n}\n";
+
+    private static IEnumerable<FrogDiagnosticExplanation> WorkerFunctionEntries()
+    {
+        yield return Compile("FLET1981", Families.Workers,
+            "A function given to Worker.spawn, or to a 'worker fun' parameter, is a function value from a variable or " +
+            "a method. A worker runs it on its own runtime, so the compiler checks, where the function is written, " +
+            "what it captures and which statics it reaches; a function value could carry anything.",
+            "Pass a function declared at module scope or write a lambda in the call; a library forwards its own " +
+            "'worker fun' parameter as it is.",
+            WorkerApply + "fun main() {\n    var double = fun(n: Int): Int { return n * 2; };\n" +
+            "    print(onWorker(double, 21));\n}\nmain();\n",
+            WorkerApply + "fun main() {\n    print(onWorker(fun(n: Int): Int { return n * 2; }, 21));\n}\nmain();\n");
+        yield return Compile("FLET1992", Families.Workers,
+            "'worker' marks the type of a parameter that takes a function another worker may run: 'f: worker " +
+            "fun(T): R' or 'tasks: List<worker fun(): R>'. A variable, a field, a result or another type argument " +
+            "cannot hold one: the compiler would lose track of where the function was written.",
+            "Declare the parameter with it, and pass the function down as an argument; inside, the parameter may be " +
+            "Worker.spawn's entry or argument, or a value sent on a WorkerChannel.",
+            "record Job { run: worker fun(Int): Int }\nprint(Job(run: fun(n: Int): Int { return n; }).run(1));\n",
+            WorkerApply + "print(onWorker(fun(n: Int): Int { return n; }, 1));\n");
+        yield return Runtime("FLET2046", Families.Workers,
+            "A worker function could not cross to another worker: something it captured turned out, at run time, to " +
+            "be mutable — a const typed Any that holds a List, for one. Its captures cross as they are, so they must " +
+            "be immutable values.",
+            "Capture an immutable value (a PersistentList, a record), or pass the value as an argument.",
+            WorkerApply + "fun main() {\n    const table: Any = [10, 20, 30];\n" +
+            "    print(onWorker(fun(i: Int): Int { List<Int> values = table; return values[i]; }, 1));\n}\nmain();\n",
+            WorkerApply + "fun main() {\n    const table = PersistentList<Int>([10, 20, 30]);\n" +
+            "    print(onWorker(fun(i: Int): Int { return table[i]; }, 1));\n}\nmain();\n");
+    }
+
     /// <summary>An entry without examples, for a code no short program can show (a 256 KB file, for one).</summary>
     private static FrogDiagnosticExplanation Described(string code, string family, string reason, string help) =>
         new(code, reason, help, null, null) { Family = family };
@@ -685,16 +723,18 @@ public static class FrogDiagnosticCatalog
             TwiceExample(keyword: "while", use: "print(while 21);\n"),
             TwiceExample());
         yield return Compile("FLET1745", Families.Packages,
-            "Two installed packages claim the same syntax keyword or the same annotation name. Which one a line means " +
-            "would depend on the 'use' lines around it, so installing both is an error; the message names both.",
-            "Install only one of the two packages, or ask one author to rename the keyword.",
+            "Two packages claim the same syntax keyword or the same annotation name, and a file turns both on (with " +
+            "'use', 'with syntax', the project's syntax list or a required library). Which one a line means would be " +
+            "a guess, so it is an error; the message names both. Installing both is fine while each file has one on.",
+            "Turn one of them off in this file, deny one in project.pad (syntax.deny = [other.twice]), or ask one " +
+            "author to rename the keyword.",
             Files(
                 ("first-package.json", TwicePackage("acme.twice", "acme.twice", "twice", ValueCapture, TimesTwo)),
                 ("second-package.json", TwicePackage("other.twice", "other.twice", "twice", ValueCapture, TimesTwo)),
                 (FletProjectManifest.DefaultFileName,
                     "project {\n    include std\n    extensions = [\"first-package.json\", \"second-package.json\"]\n" +
                     "    features { acme.twice = [], other.twice = [] }\n}\n"),
-                ("main.flet", "use acme.twice;\nprint(twice 21);\n")),
+                ("main.flet", "use acme.twice;\nuse other.twice;\nprint(twice 21);\n")),
             TwiceExample());
         yield return Compile("FLET1746", Families.Packages,
             "Lowering the extensions of a module spent its expansion budget, or generated a name or a string that is " +
@@ -704,7 +744,91 @@ public static class FrogDiagnosticCatalog
             TwiceExample(keyword: "four", expression: FourCopies,
                 use: "print(four four four four four four four four four 1);\n"),
             TwiceExample(keyword: "four", expression: FourCopies, use: "print(four 1);\n"));
+        foreach (FrogDiagnosticExplanation entry in SyntaxPolicyEntries())
+            yield return entry;
     }
+
+    /// <summary>The library syntax policy of project.pad (syntax, syntax.deny, with syntax): FLET1756-FLET1762.</summary>
+    private static IEnumerable<FrogDiagnosticExplanation> SyntaxPolicyEntries()
+    {
+        const string shared = "shared Int score = 41;\nprint(score + 1);\n";
+        yield return Compile("FLET1756", Families.Packages,
+            "A 'syntax' or 'syntax.deny' list of project.pad holds something that is not a syntax name, or a name " +
+            "twice. Each name is written bare: a library, a package, a feature or a keyword (pool, acme.units).",
+            "Write the name without quotes, once: syntax = [acme.shared].",
+            SharedExample("syntax = [\"acme.shared\"]", shared),
+            SharedExample("syntax = [acme.shared]", shared));
+        yield return Compile("FLET1757", Families.Packages,
+            "A name in the project's 'syntax' list matches no installed syntax: no library, package, feature, keyword " +
+            "or annotation of that name. A misspelt name would otherwise leave the syntax off without a word.",
+            "Fix the name (the message lists the installed packages that bring syntax), or install the library.",
+            SharedExample("syntax = [acme.shraed]", shared),
+            SharedExample("syntax = [acme.shared]", shared));
+        yield return Compile("FLET1758", Families.Packages,
+            "A warning: a name in 'syntax.deny' matches no installed syntax yet. A project may refuse a syntax before " +
+            "any library brings it, so this is no error; check the spelling.",
+            "Fix the name if it is misspelt; leave it if you mean to refuse a syntax ahead of time.",
+            SharedExample("syntax.deny = [acme.sahred]", "print(42);\n"),
+            SharedExample("syntax.deny = [acme.shared]", "print(42);\n"));
+        yield return Compile("FLET1759", Families.Packages,
+            "A file writes the keyword of a syntax that project.pad's 'syntax.deny' refuses. The deny always wins: over " +
+            "a library that requires its syntax, over 'import x with syntax' and over 'use'. The message names the line " +
+            "of project.pad that denies it.",
+            "Write the construct in plain Froglet, or remove the name from syntax.deny.",
+            SharedExample("syntax.deny = [acme.shared]", shared),
+            SharedExample("syntax.deny = [acme.shared]", "var score = 41;\nprint(score + 1);\n"));
+        yield return Compile("FLET1760", Families.Packages,
+            "A file asks for a syntax that project.pad denies, with 'use' or with 'import x with syntax'. The project has " +
+            "the last word: the request is refused rather than silently ignored.",
+            "Remove the 'use' line (or 'with syntax'), or remove the name from syntax.deny.",
+            SharedExample("syntax.deny = [acme.shared]", "use acme.shared;\nprint(42);\n"),
+            SharedExample("syntax.deny = [acme.shared]", "print(42);\n"));
+        yield return Compile("FLET1761", Families.Packages,
+            "An import or include ends in 'with syntax', but the module belongs to no installed library that brings " +
+            "syntax: there is nothing to turn on.",
+            "Remove 'with syntax', or install the library whose syntax you want.",
+            "// file: tools.flet\nexport fun shown(): Int {\n    return 1;\n}\n// file: main.flet\n" +
+            "import tools.{shown} with syntax\nprint(shown());\n",
+            "// file: tools.flet\nexport fun shown(): Int {\n    return 1;\n}\n// file: main.flet\n" +
+            "import tools.{shown}\nprint(shown());\n");
+        yield return Compile("FLET1762", Families.Packages,
+            "A warning: the same name is in both 'syntax' and 'syntax.deny'. The deny wins, so the syntax stays off.",
+            "Keep the name in one list only.",
+            SharedExample("syntax = [acme.shared]\n    syntax.deny = [acme.shared]", "print(42);\n"),
+            SharedExample("syntax.deny = [acme.shared]", "print(42);\n"));
+    }
+
+    /// <summary>A project with one package whose syntax <c>shared Int x = v</c> declares a global, and a syntax setting.</summary>
+    private static string SharedExample(string setting, string main) => Files(
+        ("froglet-package.json", SharedPackage),
+        (FletProjectManifest.DefaultFileName,
+            $"project {{\n    include std\n    extensions = [\"froglet-package.json\"]\n    features {{ acme.shared = [] }}\n" +
+            $"    {setting}\n}}\n"),
+        ("main.flet", main));
+
+    private const string SharedPackage = """
+        {
+          "schemaVersion": 1, "id": "acme.shared", "version": "1.0.0",
+          "features": [ {
+            "name": "acme.shared",
+            "syntaxes": [ {
+              "id": "shared", "category": "topLevelDeclaration",
+              "pattern": [
+                { "kind": "keyword", "text": "shared" },
+                { "kind": "typeReference", "capture": "type" },
+                { "kind": "identifier", "capture": "name" },
+                { "kind": "punctuation", "text": "=" },
+                { "kind": "expression", "capture": "value" }
+              ],
+              "lowering": { "declarations": [ {
+                "kind": "global", "type": { "capture": "type" }, "name": { "capture": "name" },
+                "initializer": { "capture": "value" }
+              } ] }
+            } ]
+          } ]
+        }
+
+        """;
 
     private const string ValueCapture = """{ "kind": "expression", "capture": "value" }""";
 

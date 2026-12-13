@@ -43,5 +43,5 @@ Ok(caught a fly on try 3)
   `first` (the first to complete and its position), `withTimeout`, `mapLimited` (a Semaphore keeps at most n
   running), `retry` (a doubling delay between tries).
 - Futures run on the virtual machine only for now: the IL and C tiers refuse async code, so does this module.
-  Threads (`Worker.spawn`, `WorkerChannel`) also run on the VM only, and take a module-level function, never a
-  function value: a generic parallel map cannot be written yet.
+  Threads (`Worker.spawn`, `WorkerChannel`) also run on the VM only. A generic parallel map takes its function as a
+  `worker fun` parameter (spec §10.6); std.parallel is one (`parallel.map`, `range`, `sum`, `all`, spec §10.6.1).

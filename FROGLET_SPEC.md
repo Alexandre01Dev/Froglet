@@ -1700,6 +1700,19 @@ std members, so a receiver typed `Any` reaches them at run time. `Future<T>` is 
 Diagnostics: `FLET1970` (`Future.failed` without an Error), `FLET1971` (an executor that cannot take the completer),
 `FLET1972` (a `then` callback that cannot take the Result).
 
+`Future.all(futures)` takes a `List<Future<T>>` and gives a `Future<List<T>>` that completes with every value in the
+order of the list once all have, or fails with the first failure to arrive; an empty list completes at once with `[]`.
+`Future.any(futures)` gives a `Future<T>` that completes with the first value to arrive and fails only when every Future
+failed, with the error of the first in the list, or at once with the error `FutureEmpty` for an empty list. Both are
+written in Froglet by the compiler for the module that calls them (as `__future_all` and `__future_any`, over
+`Future.from` and `then`), so every backend that runs Futures runs them. A list whose Future type is not known is
+`FLET1215`.
+
+```flet
+var both = await Future.all([fetch("a"), fetch("b")]);      // ["a", "b"], in this order
+var first = await Future.any([mirror1(), mirror2()]);       // whichever succeeds first
+```
+
 **Continuations never run synchronously.** A callback, and the code after an `await`, is always posted to the
 scheduler, even when the Future is already complete, so a program sees one ordering whether a value happened to be
 ready or not. A host that drains its own loop gives it with `FletHostBuilder.UseScheduler`; continuations then run where
@@ -2018,13 +2031,36 @@ budget of the entry point that spawned it, counted separately, then settles what
 - Under a test clock each worker gets a test clock of its own starting at its parent's time, so virtual time in a worker
   never moves its parent's.
 
+**`worker fun` parameters.** A library function that hands a function to a worker declares the parameter
+`f: worker fun(T): R`, or `tasks: List<worker fun(): R>` for several. The argument is then checked **where the library
+is called**, as `Worker.spawn`'s entry is: a function declared at module scope, a lambda written in the call — or in the
+list literal — whose captures are immutable consts (`FLET1981`, `FLET1982`, the message naming the parameter), whose
+reachable statics are consts holding immutable values (`FLET1983`), or the caller's own `worker fun` parameter,
+forwarded. Inside the library, such a parameter is read-only and may be called, passed to another `worker fun`
+parameter, given to `Worker.spawn` as its entry or as an argument, or sent on a `WorkerChannel`; it crosses by its
+function's identity, with copies of its captures and of the consts it reaches, and is a function again in the runtime
+that receives it. An ordinary function value never crosses (`FLET1980`, `FLET2040`). A capture that turns out mutable at
+run time — a const typed `Any` holding a List — stops the crossing with `FLET2046`. `worker` anywhere else — a variable,
+a field, a result, another type argument — is `FLET1992`: the compiler would lose track of where the function was
+written.
+
+```flet
+fun applyOnWorker(f: worker fun(Int): Int, x: Int): Int {
+    return Worker.spawn(fun(g: worker fun(Int): Int, v: Int): Int { return g(v); }, f, x).joinBlocking();
+}
+const offset = 10;
+print(applyOnWorker(fun(n: Int): Int { return n + offset; }, 5));   // 15
+```
+
 **`WorkerChannel<T>(capacity: n)`** is a queue between workers with std.sync `Channel`'s surface: `send(value)` (a
 `Future<Void>`, waiting while a bounded channel is full), `receive()` (a `Future<T>`, failing with `ChannelClosed` once
 closed and empty), `for await (item in channel)`, `trySend(value)`, `close()`, `isClosed()`, `size()`, and the blocking
 `sendBlocking(value)` and `receiveBlocking()` for code with no scheduler. It is the one object two workers may both
 hold: a host object guarding its own state, never a runtime's object, and a channel or a worker handle may itself be
 sent. Waiters are served first in, first out; a waiting receiver takes a value straight from the sender. A send that
-fails because the channel closed drops its value.
+fails because the channel closed drops its value. `WorkerChannel<T>(closeWhenIdle: true)` is closed by the runtime when
+every runtime of the program waits with nothing that can wake one, instead of that being a deadlock: the queue of a pool,
+whose workers, waiting on it with `await`, then end with the program.
 
 **What crosses.** A value crosses between workers — as a `spawn` argument, a captured value, a value sent, a result — in
 one of three ways:
@@ -2099,6 +2135,45 @@ workers is refused with `FLETC1530`: a worker's runtime is started by the progra
 **Not yet.** Spawning from typed IL; a `server (shards: Auto)` shape for thread-per-core servers (the
 networking DSL's); `own` on fields and parameters (LILYFRAME_PLAN.md Part F1 says what it would add); cancelling a
 worker; moving a class instance built by typed IL.
+
+### 10.6.1 `std.parallel`: loops on a pool of workers
+
+`std.parallel` (`include std.parallel as parallel`) is Froglet source over `Worker` and `WorkerChannel`. Each call cuts
+its work into chunks, hands them one at a time to the workers of a pool — a worker that finishes early takes the next —
+and gives the results in the order of the input:
+
+```flet
+include std.parallel as parallel;
+var squares = await parallel.map(numbers, fun(n: Int): Int { return n * n; });
+var primes = await parallel.sum(1000000, fun(i: Int): Int { return if (isPrime(i)) 1 else 0; });
+var rows = parallel.rangeBlocking(height, renderRow);                  // the form that does not await
+var both = await parallel.all([fun(): Int { return left(); }, fun(): Int { return right(); }]);
+```
+
+| Function | Result |
+|---|---|
+| `map(xs: List<T>, f: worker fun(T): R)` | `List<R>`, `f(x)` in the order of `xs` |
+| `mapResults(xs, f)` | `List<Result<R, Error>>`: no failure stops the others |
+| `forEach(xs, f: worker fun(T): Any)` | nothing |
+| `range(n, f: worker fun(Int): R, from: 0)` | `List<R>` for `from <= i < n` |
+| `sum(n, f: worker fun(Int): Int, from: 0)` | the exact `Int` sum over the same indices |
+| `all(tasks: List<worker fun(): R>)` / `allResults(tasks)` | `List<R>` / `List<Result<R, Error>>`, in list order |
+
+Each is `async`; `mapBlocking`, `mapResultsBlocking`, `forEachBlocking`, `rangeBlocking`, `sumBlocking`, `allBlocking`
+and `allResultsBlocking` block instead, for code with no scheduler. Every call takes the named options `on: Pool`,
+`limit: Int` (at most that many workers), `chunk: Int` (elements per chunk; about four chunks per worker by default),
+`order: Order` (`Order.Input`, the default, or `Order.Completion`), `timeout: Duration` (the call stops between two
+elements and fails with `Timeout`), `cancel: CancelToken` (`parallel.cancel(token)`; the call fails with `Cancelled`) and
+`sequential: Bool` (`null` runs in sequence below 256 elements, `true` and `false` force it). A failure raises the error
+of the smallest index that failed, once the chunks already running end; chunks not started do not run. Elements and
+results cross by copy, so they are immutable values (`FLET2040` otherwise); `f` is synchronous.
+
+The shared pool has `cpuCount()` workers, started on its first call and reused; `parallel.threads(n)` sizes it,
+`parallel.pool(n)` makes a dedicated one, `parallel.shutdown(pool)` stops one. Its workers wait on channels made with
+`closeWhenIdle: true`, so they end with the program. A pool serves one call at a time: a call that finds it busy — a
+call made inside a pool worker always does — runs in sequence where it is, so nested calls never oversubscribe the
+cores. `FROGLET_THREADS=n` in the environment replaces what `cpuCount()` reports; `FROGLET_THREADS=1` makes every call
+run in sequence, with the same output.
 
 ### 10.7 `compute fun`: WebAssembly in the web build
 
@@ -3340,8 +3415,54 @@ deterministic: duplicate packages or features (`FLET1705`), incompatible Froglet
 outdated dependencies (`FLET1703`), dependency cycles (`FLET1704`), and unsafe or unreadable package paths
 (`FLET1706`, `FLET1701`) are stable diagnostics. `use vendor.feature` activates an installed, authorized feature;
 before parsing, the compiler scans the module's `use` directives so activated keywords parse through controlled
-pattern shapes compiled from the JSON. An installed-but-unactivated keyword reports `FLET1709` with the exact `use`
-line to add. Keyword conflicts between two active features of one package name both features (`FLET1707`).
+pattern shapes compiled from the JSON. An installed-but-unactivated keyword reports `FLET1709` with the three ways to
+turn it on (below). Keyword conflicts between two active features of one package name both features (`FLET1707`).
+
+**Library syntax.** A library may offer its syntax, never impose it silently, and the project has the last word.
+A language-extension package declares one level for its syntax, `"syntaxLevel"` in its `froglet-package.json`:
+
+- `optional` (the default): off until the project or a file turns it on;
+- `recommended`: `frog add` asks "Enable the syntax <keywords> of <lib>? [Y/n]" and writes a yes into `project.pad`
+  (`--syntax` / `--no-syntax` answer for it; without a terminal the answer is yes, printed). A **bundled** package
+  (`std.*`, `froglet.*`) declaring `recommended` is on in every project without that line;
+- `required`: on in each file that imports or includes the library, and only there, never project-wide; `frog add`
+  says so.
+
+The *library* of a package is what a file imports to reach it: a library package's name (a dependency shipping
+`froglet-package.json` at its root), a bundled package's modules; a package installed by path has none, so only
+`use` and the project's list reach it. A syntax feature (one with syntaxes or annotations) is on in a module when:
+
+```froglet
+project game {
+    syntax      = [pool, acme.units]   // on in every file of the project
+    syntax.deny = [legacy.macros]      // off everywhere, whatever a file or a library asks
+}
+```
+
+the project's `syntax` list names it; or the file imports its library with `with syntax` (`import units.* with
+syntax`, `import units.{meter} with syntax`, `include units with syntax`: the words on the import's line); or the
+file says `use vendor.feature`, the long form, still held to the project's `features` authorization; or its library
+is `required` and the file imports it; or it is a bundled `recommended` one. A name of either list is a package id,
+a feature name, a library (module) name or a syntax keyword. `syntax.deny` always wins: a denied syntax is off in
+every file, a `required` library under deny compiles as API only, writing one of its keywords is `FLET1759` naming
+the `project.pad` line that denies it, and a `use` or a `with syntax` asking for it is `FLET1760`. A feature turned
+on by the policy rather than by `use` is granted `declarative` plus what the project's `features` line grants it;
+a bundled package's feature gets every permission it declares (it ships with the toolchain that runs it). A keyword
+of an off syntax reports `FLET1709` naming the three ways: `syntax = [<package>]` in `project.pad`,
+`import <library>.* with syntax`, `use <feature>;`.
+
+Diagnostics: `FLET1756` a malformed `syntax` or `syntax.deny` (a quoted or invalid name, a name twice); `FLET1757`
+a `syntax` name matching no installed syntax (an error, listing what is installed); `FLET1758` a `syntax.deny` name
+matching none (a warning: a project may refuse a syntax before any library brings it); `FLET1759` a denied keyword
+written; `FLET1760` a denied syntax asked for; `FLET1761` `with syntax` on a module no installed library brings
+syntax for; `FLET1762` a name in both lists (a warning: the deny wins).
+
+A bundled package ships an extension by naming its file in its manifest (`Bundled/<owner>.<name>/project.pad`,
+`extension = "froglet-package.json"`): the extension's id is the package's name and every feature is named
+`<package>.<feature>`; any lowering kind works (declarative templates, a registered handler the package names in
+`implementation { lowering = ... }`, or a `froglet` lowering whose module is a file of the package folder, read from
+the toolchain's embedded files). `FletBundledCatalog.LanguagePackages` lists them; every compilation installs them,
+`FletHostBuilder.UseBundledCatalog` substitutes another catalog (tests, a toolchain under construction).
 
 Declarative project validation is available through [Flint](Packages/flint/README.md).
 A JSON feature may select `validationRules` and `forbiddenSyntax` from the supported catalogues;
@@ -3368,8 +3489,9 @@ are ASCII letters, digits, `.`, `_` and `-`; punctuation is one to three ASCII s
 start with a core Froglet keyword (every lexer keyword and the contextual words `async await extern match record step
 strict type with native module package feature new let yield case default switch do`), and an annotation may not be
 named like one or like `@allow` or `@platform` (§15.4.5) (`FLET1744`); the reader refuses such a package and activation refuses one a host
-built in C#. Two installed packages claiming the same leading keyword or annotation name is `FLET1745`, naming both
-packages and features, whether or not both are activated. Lowering a module spends at most 100 000 units plus 16 per
+built in C#. Two packages claiming the same leading keyword or annotation name is `FLET1745`, naming both packages
+and features, in a module that turns both on; installed side by side, each on in its own files, they are no
+conflict. Lowering a module spends at most 100 000 units plus 16 per
 source character (a node visited inside an expansion, a declaration produced, 64 characters of generated text); a
 generated name or type over 1 024 characters or string over 64 KB, or an exhausted budget, is `FLET1746`. A `repeat`
 iteration that consumes no token ends the repeat, and extension constructs nest at most 16 deep in the source and in

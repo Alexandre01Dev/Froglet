@@ -37,6 +37,7 @@ playground), and `FletHostBuilder.Build` adds seven generated modules whenever `
 | `std.actors` | `std.actors` | import | Froglet source `actors.flet` | none | spec §10.4; `Examples/Froglet/actors` |
 | `std.streams` | `std.streams` | import | Froglet source `streams.flet` | none | spec §10.5 |
 | `std.workers` | `std.workers` | import (`Worker`, `WorkerChannel` are in the prelude) | Froglet source + VM/IL natives; C in a whole program (`froglet-rt-workers.h`) | none | spec §10.6; `Examples/Froglet/workers` |
+| `std.parallel` | `std.parallel` | `include std.parallel as parallel` | Froglet source over `Worker`/`WorkerChannel`; C in a whole program, over the native workers | none | spec §10.6.1; `Examples/Froglet/workers/parallel_map.flet` |
 | `std.platform` | `std.platform` | `include std.platform as platform` | generated per target over hidden `nativeplatform` / `webplatform` | none | spec §15.3; `Docs/froglet/platforms.md`, `web.md` |
 | `std.memory` | `std.memory` | include | generated per target over hidden `nativememory` | none | `Docs/froglet/memory.md`; spec §2.7 |
 | `std.permissions` | `std.permissions` | include | generated (desktop stub) | none | spec §15.4; `Docs/froglet/platforms.md` |

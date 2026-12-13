@@ -481,7 +481,18 @@ internal sealed partial class Cli
             }
         }
 
-        FletCCompilationResult emitted = new FletCCompiler(run.Module, run.Host) { InstrumentFunctions = tracy is not null }
+        // --hybrid (HybridBuild.cs, Docs/froglet/hybrid.md): the module's JIT program goes into the binary.
+        FletCHybridPlan? hybrid = null;
+        string? hybridJit = null;
+        if (_args.Flag("hybrid") && tracy is null)
+        {
+            hybridJit = HybridBuild.JitDirectory();
+            hybrid = hybridJit is null ? null : HybridBuild.Prepare(run.Module, run.Host, _args.Value("hybrid-profile"), out string? hybridError)
+                ?? throw new CliUsageException("--hybrid: " + hybridError);
+            if (hybridJit is null)
+                throw new CliUsageException("--hybrid: fletvm_jit.c was not found (FROGLET_HYBRID_JIT_DIR names its folder).");
+        }
+        FletCCompilationResult emitted = new FletCCompiler(run.Module, run.Host) { InstrumentFunctions = tracy is not null, Hybrid = hybrid }
             .CompileProgram(function);
         if (!emitted.IsSuccess)
         {
@@ -548,6 +559,19 @@ internal sealed partial class Cli
             .. emitted.ExtraCompilerArguments];
         string[] extraSources = mimalloc.Count > 0 ? [mimalloc[^1]] : [];
         Dictionary<string, string> extraFiles = [];
+        // clang's profile-guided optimisation (Docs/froglet/hybrid.md): --pgo-generate <file> builds a program that
+        // writes its profile there at exit; --pgo-use <file> builds with it (a .profraw is merged by llvm-profdata).
+        if (_args.Value("pgo-generate") is { Length: > 0 } pgoOut)
+            flags = [.. flags, "-fprofile-instr-generate=" + Path.GetFullPath(pgoOut)];
+        if (_args.Value("pgo-use") is { Length: > 0 } pgoIn)
+            flags = [.. flags, "-fprofile-instr-use=" + await PgoProfile(compiler, Path.GetFullPath(pgoIn)), "-Wno-profile-instr-out-of-date",
+                "-Wno-profile-instr-unprofiled"];
+        if (hybrid is not null && hybridJit is not null)
+        {
+            extraSources = [.. extraSources, .. HybridBuild.Sources(Path.Combine(FrogPaths.Cache, "hybrid"), hybridJit)];
+            extraFiles["froglet-hybrid.h"] = FletCCompiler.HybridHeaderSource;
+            flags = [.. flags, "-I", Path.Combine(FrogPaths.Cache, "hybrid")];
+        }
         if (tracy is not null)
         {
             // Debug information and frame pointers, for the call stacks of memory events; the profiler's header in
@@ -558,8 +582,12 @@ internal sealed partial class Cli
             extraFiles[TracyHeaderFileName] = FletCCompiler.TracyHeaderSource;
             linkerArguments = [.. linkerArguments, tracy.ClientObject, .. FrogTracy.LinkerArguments(clang: IsClangDriver(compiler))];
         }
+        // A hybrid build's runtime and JIT are units of their own, which the cache knows by path: their text goes in the key.
+        string keyed = hybridJit is null ? source : source + '\0' + FletCCompiler.HybridRuntimeSource + '\0' +
+            File.GetLastWriteTimeUtc(Path.Combine(hybridJit, "fletvm_jit.c")).Ticks + '\0' +
+            File.GetLastWriteTimeUtc(Path.Combine(hybridJit, "fletvm_jit_stencils.h")).Ticks;
         string key = NativeCacheKey(compiler, [.. flags, .. extraSources], linkerArguments,
-            tracy is null ? source : source + '\0' + FletCCompiler.TracyHeaderSource + '\0' + tracy.ClientKey);
+            tracy is null ? keyed : keyed + '\0' + FletCCompiler.TracyHeaderSource + '\0' + tracy.ClientKey);
         string directory = Path.Combine(FrogPaths.Cache, "native", key);
         string binary = Path.Combine(directory, OperatingSystem.IsWindows() ? "program.exe" : "program");
 
@@ -590,6 +618,34 @@ internal sealed partial class Cli
         }
 
         return (binary, 0);
+    }
+
+    /// <summary>
+    /// The .profdata clang reads for --pgo-use: the file itself, or a .profraw merged beside it with the llvm-profdata
+    /// next to the compiler. The merged file's name carries the raw one's size and date, so a new run merges again.
+    /// </summary>
+    private static async Task<string> PgoProfile(string compiler, string path)
+    {
+        if (!File.Exists(path))
+            throw new CliUsageException($"--pgo-use: there is no profile at {path}.");
+        if (!path.EndsWith(".profraw", StringComparison.OrdinalIgnoreCase))
+            return path;
+        FileInfo raw = new(path);
+        string merged = Path.ChangeExtension(path, $"{raw.Length}-{raw.LastWriteTimeUtc.Ticks}.profdata");
+        if (File.Exists(merged))
+            return merged;
+        string tool = Path.Combine(Path.GetDirectoryName(compiler) ?? "", OperatingSystem.IsWindows() ? "llvm-profdata.exe" : "llvm-profdata");
+        if (!File.Exists(tool))
+            tool = "llvm-profdata";
+        ProcessStartInfo info = new(tool) { RedirectStandardError = true, RedirectStandardOutput = true };
+        foreach (string argument in new[] { "merge", "-o", merged, path })
+            info.ArgumentList.Add(argument);
+        using Process process = Process.Start(info) ?? throw new CliUsageException("--pgo-use: llvm-profdata did not start.");
+        string error = await process.StandardError.ReadToEndAsync();
+        await process.WaitForExitAsync();
+        if (process.ExitCode != 0)
+            throw new CliUsageException($"--pgo-use: llvm-profdata could not merge {path}: {error.Trim()}");
+        return merged;
     }
 
     /// <summary>

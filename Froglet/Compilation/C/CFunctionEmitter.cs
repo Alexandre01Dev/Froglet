@@ -1706,8 +1706,14 @@ internal sealed partial class CFunctionEmitter(
 
         // The elements go straight into the cell's inline items, then the count: one block, from the pool.
         string scratch = Scratch(resultDepth);
-        _body.Append("    froglet_move(&").Append(scratch).Append(", froglet_list_new(&").Append(element.DefinitionName)
-            .Append(", ").Append(count).AppendLine(", status));");
+        // An empty literal stored over a list local may take that list back, emptied (CFunctionEmitter.ListReuse).
+        if (count == 0 && !builtBare &&
+            ListLocalReusedAt(index, fusesCheck ? index + 2 : index + 1) is { } reusedLocal)
+            _body.Append("    froglet_move(&").Append(scratch).Append(", froglet_list_new_over(&").Append(reusedLocal)
+                .Append(", &").Append(element.DefinitionName).AppendLine(", status));");
+        else
+            _body.Append("    froglet_move(&").Append(scratch).Append(", froglet_list_new(&").Append(element.DefinitionName)
+                .Append(", ").Append(count).AppendLine(", status));");
         EmitStatusCheck();
         for (int item = 0; item < count; item++)
         {
@@ -2978,6 +2984,9 @@ internal sealed partial class CFunctionEmitter(
         // native-objects: a loop counter's `i += 1` under its own `i < bound` test cannot overflow.
         if (instruction.OpCode == OpCode.Add && suffix == "i64" && IsSafeIncrement(index))
             return TryStore(index, depth - 2, $"({leftValue} + {rightValue})", pushed, owned: false, out reason);
+        // An operation whose operands' intervals keep the result inside Int64 needs no overflow test (CRangeFacts).
+        if (suffix == "i64" && UncheckedIntegerOperator(index, instruction.OpCode) is { } plain)
+            return TryStore(index, depth - 2, $"({leftValue} {plain} {rightValue})", pushed, owned: false, out reason);
         return TryEmitCheckedInteger(index, depth, helper, suffix, pushedCType!, leftValue!, rightValue!, pushed,
             out reason);
     }

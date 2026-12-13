@@ -71,15 +71,14 @@ internal sealed partial class Parser
             }
         }
 
-        if (_extensions.TryGetInactiveKeywordFeature(Current.Text, out string? featureName) &&
-            Peek(1).Kind is SyntaxKind.IdentifierToken or SyntaxKind.ClassKeyword)
+        // An identifier or `class` after the word, or the second word of one of its forms (`pool for`): the module
+        // means the syntax, not a name of its own that happens to be spelled like it (`pool.submit(x)`).
+        if (_extensions.TryGetInactiveKeyword(Current.Text, out FletInactiveKeyword? inactive) &&
+            (Peek(1).Kind is SyntaxKind.IdentifierToken or SyntaxKind.ClassKeyword ||
+             inactive!.Definitions.Any(definition => definition.Pattern.Count > 1 &&
+                 definition.Pattern[1].Kind == FletPatternElementKind.Keyword && IsSecondElementMatch(definition))))
         {
-            Diagnostics.Report(
-                "FLET1709",
-                $"Syntax '{Current.Text}' is provided by the installed feature '{featureName}' " +
-                $"and requires 'use {featureName};' before it can be used.",
-                _source,
-                Current.Span);
+            Diagnostics.Report(inactive!.Code, inactive.Message, _source, Current.Span);
             statement = SkipUnactivatedExtensionConstruct();
             return true;
         }

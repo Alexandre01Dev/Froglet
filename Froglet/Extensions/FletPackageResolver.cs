@@ -139,61 +139,7 @@ public static class FletPackageResolver
             }
         }
 
-        ReportClaimConflicts(byId.Values, diagnostics, source, span);
-
         return new FletPackageSet(byId.Values.ToArray(), features);
-    }
-
-    /// <summary>
-    /// Two packages may never claim the same syntax keyword or the same annotation name, whether or not a module
-    /// activates both: which one a source line means would depend on which features it happens to use. The error names
-    /// both packages and both features (FLET1745). Features of one package may share a keyword in different
-    /// categories; their activation conflicts are FLET1707.
-    /// </summary>
-    private static void ReportClaimConflicts(
-        IEnumerable<FletPackage> packages,
-        DiagnosticBag diagnostics,
-        SourceText source,
-        TextSpan span)
-    {
-        Dictionary<string, (string Package, string Feature)> keywords = new(StringComparer.Ordinal);
-        Dictionary<string, (string Package, string Feature)> annotations = new(StringComparer.Ordinal);
-        foreach (FletPackage package in packages)
-        {
-            foreach (FletPackageFeature feature in package.Features.OrderBy(feature => feature.Name, StringComparer.Ordinal))
-            {
-                foreach (FletSyntaxExtension syntax in feature.Syntaxes)
-                {
-                    if (syntax.Pattern.Count == 0 || syntax.Pattern[0].Text is not { } keyword)
-                        continue;
-                    Claim(keywords, keyword, $"Syntax keyword '{keyword}'", package, feature);
-                }
-                foreach (FletAnnotationExtension annotation in feature.Annotations)
-                    Claim(annotations, annotation.Name, $"Annotation '@{annotation.Name}'", package, feature);
-            }
-        }
-
-        void Claim(
-            Dictionary<string, (string Package, string Feature)> owners,
-            string name,
-            string what,
-            FletPackage package,
-            FletPackageFeature feature)
-        {
-            if (!owners.TryGetValue(name, out (string Package, string Feature) owner))
-            {
-                owners.Add(name, (package.Id, feature.Name));
-                return;
-            }
-            if (string.Equals(owner.Package, package.Id, StringComparison.Ordinal))
-                return;
-            diagnostics.Report(
-                FletPackageCodes.ClaimConflict,
-                $"{what} is claimed by package '{owner.Package}' (feature '{owner.Feature}') and by package " +
-                $"'{package.Id}' (feature '{feature.Name}'); install only one of them.",
-                source,
-                span);
-        }
     }
 
     /// <summary>
@@ -305,7 +251,8 @@ public static class FletPackageResolver
                 }
                 continue;
             }
-            packages.Add(result.Package!);
+            // Importing the library is what `with syntax` and a required syntax look for.
+            packages.Add(result.Package! with { Libraries = [package.Name] });
         }
         return packages;
     }

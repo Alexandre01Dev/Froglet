@@ -253,6 +253,9 @@ struct Unit {
     int64_t compile_micros;
     int64_t code_bytes;
     int refused;
+    /* The String constants (JitTier.flet's addStringSection), lists that are never freed. */
+    int64_t *strings;
+    int64_t string_count;
 };
 
 /* ------------------------------------------------------------------------------------------------------------------
@@ -275,6 +278,9 @@ typedef struct JitList {
     int64_t seq;
     struct JitList *prev, *next;
     int64_t small; /* 1 when data is the SMALL_WORDS values right after the list, in the same block */
+    int64_t *index; /* a map's: positions + 1 of its keys, open addressing (NULL for a list) */
+    int64_t index_size; /* slots of `index`, a power of two */
+    int64_t head; /* a deque's: the position of its first value in `data`, a ring of `capacity` */
 } JitList;
 
 /* The offsets the stencils read (stencils.py's JitList has the same layout). */
@@ -324,6 +330,9 @@ static JIT_SYSV int64_t jit_list_new(int64_t stride, int64_t capacity, int64_t u
         list->small = 0;
     }
     list->length = 0;
+    list->index = NULL;
+    list->index_size = 0;
+    list->head = 0;
     list->refs = 1;
     list->version = 0;
     list->capacity = capacity;
@@ -368,6 +377,8 @@ static void jit_list_unlink_free(JitList *list) {
         jit_lists = list->next;
     if (list->next != NULL)
         list->next->prev = list->prev;
+    free(list->index);
+    list->index = NULL;
     if (!list->small) {
         free(list->data);
         free(list);
@@ -446,6 +457,445 @@ static JIT_SYSV int64_t jit_list_remove_at(int64_t handle, int64_t index, int64_
     list->length--;
     list->version++;
     return value;
+}
+
+/*
+ * Maps of Int keys (JitTier.flet's mapKindOf): a list of [key, value] elements in the order the keys came, as
+ * FletMap's entries, and an index of the keys (positions + 1, linear probing). No entry is ever removed.
+ */
+static uint64_t map_hash(int64_t key) {
+    uint64_t x = (uint64_t)key + 0x9e3779b97f4a7c15ULL;
+    x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
+    return x ^ (x >> 31);
+}
+
+static int64_t map_find(JitList *map, int64_t key) {
+    if (map->index == NULL)
+        return -1;
+    uint64_t mask = (uint64_t)map->index_size - 1;
+    for (uint64_t h = map_hash(key) & mask;; h = (h + 1) & mask) {
+        int64_t at = map->index[h];
+        if (at == 0)
+            return -1;
+        if (map->data[2 * (at - 1)] == key)
+            return at - 1;
+    }
+}
+
+static int map_file(JitList *map, int64_t key, int64_t position) {
+    if (map->index == NULL || 2 * (map->length + 1) > map->index_size) {
+        int64_t size = map->index_size < 16 ? 16 : map->index_size * 2;
+        int64_t *index = (int64_t *)calloc((size_t)size, sizeof(int64_t));
+        if (index == NULL)
+            return 0;
+        free(map->index);
+        map->index = index;
+        map->index_size = size;
+        for (int64_t p = 0; p < map->length; p++)
+            if (p != position)
+                map_file(map, map->data[2 * p], p);
+    }
+    uint64_t mask = (uint64_t)map->index_size - 1;
+    uint64_t h = map_hash(key) & mask;
+    while (map->index[h] != 0)
+        h = (h + 1) & mask;
+    map->index[h] = position + 1;
+    return 1;
+}
+
+/* The address of the value of `key`, or 0 when the map has no such key (a GetIndex then fails, as the machine's). */
+static JIT_SYSV int64_t jit_map_get(int64_t handle, int64_t key, int64_t u2, int64_t u3, int64_t u4) {
+    (void)u2, (void)u3, (void)u4;
+    JitList *map = (JitList *)(intptr_t)handle;
+    int64_t at = map_find(map, key);
+    return at < 0 ? 0 : (int64_t)(intptr_t)(map->data + 2 * at + 1);
+}
+
+static JIT_SYSV int64_t jit_map_has(int64_t handle, int64_t key, int64_t u2, int64_t u3, int64_t u4) {
+    (void)u2, (void)u3, (void)u4;
+    return map_find((JitList *)(intptr_t)handle, key) >= 0;
+}
+
+/* The address of the value of `key`, a new entry at the end when the map has none; the version moves, as
+ * FletVirtualMachine.mapSet's. 0 when memory runs out. */
+static JIT_SYSV int64_t jit_map_put(int64_t handle, int64_t key, int64_t u2, int64_t u3, int64_t u4) {
+    (void)u2, (void)u3, (void)u4;
+    JitList *map = (JitList *)(intptr_t)handle;
+    int64_t at = map_find(map, key);
+    if (at < 0) {
+        if (map->length == map->capacity && !jit_list_grow(handle, 0, 0, 0, 0))
+            return 0;
+        at = map->length;
+        map->data[2 * at] = key;
+        map->data[2 * at + 1] = 0;
+        if (!map_file(map, key, at))
+            return 0;
+        map->length++;
+    }
+    map->version++;
+    return (int64_t)(intptr_t)(map->data + 2 * at + 1);
+}
+
+/*
+ * Sets of Ints (JitTier.flet's setKindOf): [key, live] elements in the order the keys came, `head` of them used and
+ * `length` live, as FletSet's table; a removed key leaves a dead element until the dead outnumber the live (or a for
+ * reads the keys by position), when the live close up in their order. The index holds the live keys only.
+ */
+static int set_reindex(JitList *set, int64_t size) {
+    int64_t *index = (int64_t *)calloc((size_t)size, sizeof(int64_t));
+    if (index == NULL)
+        return 0;
+    free(set->index);
+    set->index = index;
+    set->index_size = size;
+    uint64_t mask = (uint64_t)size - 1;
+    for (int64_t p = 0; p < set->head; p++) {
+        if (!set->data[2 * p + 1])
+            continue;
+        uint64_t h = map_hash(set->data[2 * p]) & mask;
+        while (index[h] != 0)
+            h = (h + 1) & mask;
+        index[h] = p + 1;
+    }
+    return 1;
+}
+
+static int set_compact(JitList *set) {
+    int64_t kept = 0;
+    for (int64_t p = 0; p < set->head; p++) {
+        if (!set->data[2 * p + 1])
+            continue;
+        set->data[2 * kept] = set->data[2 * p];
+        set->data[2 * kept + 1] = 1;
+        kept++;
+    }
+    set->head = kept;
+    return set_reindex(set, set->index_size < 16 ? 16 : set->index_size);
+}
+
+/* Takes position `at` out of the index (backward-shift deletion, linear probing stays whole). */
+static void set_unfile(JitList *set, int64_t at) {
+    uint64_t mask = (uint64_t)set->index_size - 1;
+    uint64_t i = map_hash(set->data[2 * at]) & mask;
+    while (set->index[i] != at + 1)
+        i = (i + 1) & mask;
+    uint64_t j = i;
+    for (;;) {
+        j = (j + 1) & mask;
+        if (set->index[j] == 0)
+            break;
+        uint64_t k = map_hash(set->data[2 * (set->index[j] - 1)]) & mask;
+        if (i <= j ? (i < k && k <= j) : (i < k || k <= j))
+            continue;
+        set->index[i] = set->index[j];
+        i = j;
+    }
+    set->index[i] = 0;
+}
+
+/* add (code 1), contains (2), remove (3) of `key`: 1 + the Bool; the version moves when the set changes. -1 when
+ * memory runs out. */
+static JIT_SYSV int64_t jit_set_method(int64_t code, int64_t handle, int64_t key, int64_t u3, int64_t u4) {
+    (void)u3, (void)u4;
+    JitList *set = (JitList *)(intptr_t)handle;
+    int64_t at = map_find(set, key);
+    if (code == 2)
+        return 1 + (at >= 0);
+    if (code == 3) {
+        if (at < 0)
+            return 1;
+        set_unfile(set, at);
+        set->data[2 * at + 1] = 0;
+        set->length--;
+        set->version++;
+        if (set->head - set->length > set->length && !set_compact(set))
+            return -1;
+        return 2;
+    }
+    if (at >= 0)
+        return 1;
+    if (set->head == set->capacity) {
+        if (set->head != set->length && !set_compact(set))
+            return -1;
+        if (set->head == set->capacity) {
+            int64_t live = set->length;
+            set->length = set->head;
+            int grown = (int)jit_list_grow(handle, 0, 0, 0, 0);
+            set->length = live;
+            if (!grown)
+                return -1;
+        }
+    }
+    at = set->head++;
+    set->data[2 * at] = key;
+    set->data[2 * at + 1] = 1;
+    set->length++;
+    set->version++;
+    if (set->index == NULL || 2 * set->head > set->index_size) {
+        if (!set_reindex(set, set->index_size < 16 ? 16 : set->index_size * 2))
+            return -1;
+    } else {
+        uint64_t mask = (uint64_t)set->index_size - 1;
+        uint64_t h = map_hash(key) & mask;
+        while (set->index[h] != 0)
+            h = (h + 1) & mask;
+        set->index[h] = at + 1;
+    }
+    return 2;
+}
+
+/* The key at live position `index` (a for over the set, which closes the dead up first, as FletMap.compact). */
+static JIT_SYSV int64_t jit_set_item(int64_t handle, int64_t index, int64_t u2, int64_t u3, int64_t u4) {
+    (void)u2, (void)u3, (void)u4;
+    JitList *set = (JitList *)(intptr_t)handle;
+    if (set->head != set->length)
+        set_compact(set);
+    return set->data[2 * index];
+}
+
+/*
+ * Deques of Ints or Bools (JitTier.flet's dequeKindOf): a ring of `capacity` values from `head`, `length` of them, as
+ * FletDeque's; every change moves the version.
+ */
+static JIT_SYSV int64_t jit_deque_push(int64_t handle, int64_t value, int64_t front, int64_t u3, int64_t u4) {
+    (void)u3, (void)u4;
+    JitList *deque = (JitList *)(intptr_t)handle;
+    if (deque->length == deque->capacity) {
+        int64_t capacity = deque->capacity * 2;
+        int64_t *data = (int64_t *)malloc((size_t)capacity * sizeof(int64_t));
+        if (data == NULL)
+            return 0;
+        for (int64_t k = 0; k < deque->length; k++)
+            data[k] = deque->data[(deque->head + k) % deque->capacity];
+        if (!deque->small)
+            free(deque->data);
+        deque->small = 0;
+        deque->data = data;
+        deque->capacity = capacity;
+        deque->head = 0;
+    }
+    if (front) {
+        deque->head = deque->head == 0 ? deque->capacity - 1 : deque->head - 1;
+        deque->data[deque->head] = value;
+    } else {
+        deque->data[(deque->head + deque->length) % deque->capacity] = value;
+    }
+    deque->length++;
+    deque->version++;
+    return 1;
+}
+
+/* popFront (front 1) or popBack of a deque the code checked is not empty: the value. */
+static JIT_SYSV int64_t jit_deque_pop(int64_t handle, int64_t front, int64_t u2, int64_t u3, int64_t u4) {
+    (void)u2, (void)u3, (void)u4;
+    JitList *deque = (JitList *)(intptr_t)handle;
+    int64_t value;
+    if (front) {
+        value = deque->data[deque->head];
+        deque->head = deque->head + 1 == deque->capacity ? 0 : deque->head + 1;
+    } else {
+        value = deque->data[(deque->head + deque->length - 1) % deque->capacity];
+    }
+    deque->length--;
+    if (deque->length == 0)
+        deque->head = 0;
+    deque->version++;
+    return value;
+}
+
+/*
+ * Strings (JitTier.flet's stringKind): ASCII text in a list of bytes, `length` bytes at `data`; a String is no object,
+ * so making one moves no identity. Nothing changes one once made, so one is shared by reference.
+ */
+#define STR_BYTES(s) ((char *)(s)->data)
+
+static JitList *str_new(int64_t length) {
+    if (length < 0 || length > ((int64_t)1 << 40))
+        return NULL;
+    int64_t handle = jit_list_new(1, length / 8 + 1, 0, 0, 0);
+    if (handle == 0)
+        return NULL;
+    jit_lists_made--;
+    JitList *text = (JitList *)(intptr_t)handle;
+    text->length = length;
+    return text;
+}
+
+static int64_t str_handle(JitList *text) {
+    return (int64_t)(intptr_t)text;
+}
+
+static int64_t str_share(JitList *text) {
+    text->refs++;
+    return str_handle(text);
+}
+
+static JitList *str_of(int64_t handle) {
+    return (JitList *)(intptr_t)handle;
+}
+
+static JitList *str_range(JitList *text, int64_t start, int64_t length) {
+    JitList *made = str_new(length);
+    if (made != NULL && length > 0)
+        memcpy(STR_BYTES(made), STR_BYTES(text) + start, (size_t)length);
+    return made;
+}
+
+static JIT_SYSV int64_t jit_str_concat(int64_t a, int64_t b, int64_t u2, int64_t u3, int64_t u4) {
+    (void)u2, (void)u3, (void)u4;
+    JitList *x = str_of(a), *y = str_of(b);
+    if (y->length == 0)
+        return str_share(x);
+    if (x->length == 0)
+        return str_share(y);
+    JitList *made = str_new(x->length + y->length);
+    if (made == NULL)
+        return 0;
+    memcpy(STR_BYTES(made), STR_BYTES(x), (size_t)x->length);
+    memcpy(STR_BYTES(made) + x->length, STR_BYTES(y), (size_t)y->length);
+    return str_handle(made);
+}
+
+/* str() of an Int (kind 2) or a Bool (kind 1), as the machine writes them. */
+static JIT_SYSV int64_t jit_str_of_value(int64_t value, int64_t kind, int64_t u2, int64_t u3, int64_t u4) {
+    (void)u2, (void)u3, (void)u4;
+    char buffer[32];
+    char *end = buffer + sizeof buffer, *at = end;
+    if (kind == 1) {
+        const char *word = value ? "true" : "false";
+        size_t size = strlen(word);
+        at -= size;
+        memcpy(at, word, size);
+    } else {
+        /* The digits from the last, on the magnitude as unsigned (the most negative Int has no positive). */
+        uint64_t magnitude = value < 0 ? (uint64_t)0 - (uint64_t)value : (uint64_t)value;
+        do {
+            *--at = (char)('0' + magnitude % 10);
+            magnitude /= 10;
+        } while (magnitude != 0);
+        if (value < 0)
+            *--at = '-';
+    }
+    int64_t length = end - at;
+    JitList *made = str_new(length);
+    if (made == NULL)
+        return 0;
+    memcpy(STR_BYTES(made), at, (size_t)length);
+    return str_handle(made);
+}
+
+static JIT_SYSV int64_t jit_str_equal(int64_t a, int64_t b, int64_t u2, int64_t u3, int64_t u4) {
+    (void)u2, (void)u3, (void)u4;
+    JitList *x = str_of(a), *y = str_of(b);
+    return x == y || (x->length == y->length && memcmp(STR_BYTES(x), STR_BYTES(y), (size_t)x->length) == 0);
+}
+
+static int64_t str_find(JitList *text, JitList *search, int64_t from) {
+    int64_t n = search->length, last = text->length - n;
+    const char *bytes = STR_BYTES(text), *wanted = STR_BYTES(search);
+    for (int64_t at = from; at <= last; at++) {
+        const char *hit = memchr(bytes + at, wanted[0], (size_t)(last - at + 1));
+        if (hit == NULL)
+            return -1;
+        at = hit - bytes;
+        if (memcmp(bytes + at, wanted, (size_t)n) == 0)
+            return at;
+    }
+    return -1;
+}
+
+/* String methods (case 244): `code` as stringMethodCode, the result as `result` says, 0 for the machine to run the
+ * call again (an empty search, a range outside the string). contains, startsWith and endsWith answer 1 + their
+ * Bool, indexOf 2 + the position (1 for none), the others a String. */
+static JIT_SYSV int64_t jit_str_method(int64_t code, int64_t receiver, int64_t a, int64_t b, int64_t count) {
+    JitList *text = str_of(receiver);
+    switch (code) {
+    case 1:
+    case 4: {
+        JitList *search = str_of(a);
+        if (search->length == 0)
+            return 0;
+        int64_t at = str_find(text, search, 0);
+        return code == 1 ? 1 + (at >= 0) : at + 2;
+    }
+    case 2:
+    case 3: {
+        JitList *affix = str_of(a);
+        if (affix->length > text->length)
+            return 1;
+        int64_t from = code == 2 ? 0 : text->length - affix->length;
+        return 1 + (memcmp(STR_BYTES(text) + from, STR_BYTES(affix), (size_t)affix->length) == 0);
+    }
+    case 5: { /* substring(start), substring(start, length): FletVirtualMachine.fastStringMember's checks */
+        int64_t start = a;
+        if (start < 0 || start > INT32_MAX || start > text->length)
+            return 0;
+        int64_t length = text->length - start;
+        if (count == 2) {
+            length = b;
+            if (length < 0 || length > INT32_MAX || length > text->length - start)
+                return 0;
+        }
+        if (start == 0 && length == text->length)
+            return str_share(text);
+        JitList *made = str_range(text, start, length);
+        return made == NULL ? 0 : str_handle(made);
+    }
+    case 6: { /* trim: char.IsWhiteSpace's ASCII part */
+        int64_t start = 0, end = text->length;
+        const unsigned char *bytes = (const unsigned char *)STR_BYTES(text);
+        while (start < end && (bytes[start] == 0x20 || (bytes[start] >= 0x09 && bytes[start] <= 0x0D)))
+            start++;
+        while (end > start && (bytes[end - 1] == 0x20 || (bytes[end - 1] >= 0x09 && bytes[end - 1] <= 0x0D)))
+            end--;
+        if (start == 0 && end == text->length)
+            return str_share(text);
+        JitList *made = str_range(text, start, end - start);
+        return made == NULL ? 0 : str_handle(made);
+    }
+    case 7:
+    case 8: { /* toUpper, toLower: the invariant mapping of ASCII */
+        JitList *made = str_new(text->length);
+        if (made == NULL)
+            return 0;
+        const char *from = STR_BYTES(text);
+        char *to = STR_BYTES(made);
+        for (int64_t k = 0; k < text->length; k++) {
+            char c = from[k];
+            if (code == 7 && c >= 'a' && c <= 'z')
+                c = (char)(c - 32);
+            else if (code == 8 && c >= 'A' && c <= 'Z')
+                c = (char)(c + 32);
+            to[k] = c;
+        }
+        return str_handle(made);
+    }
+    case 9: { /* replace: every occurrence, left to right, none overlapping */
+        JitList *search = str_of(a), *replacement = str_of(b);
+        if (search->length == 0)
+            return 0;
+        int64_t matches = 0;
+        for (int64_t at = str_find(text, search, 0); at >= 0; at = str_find(text, search, at + search->length))
+            matches++;
+        if (matches == 0)
+            return str_share(text);
+        JitList *made = str_new(text->length + matches * (replacement->length - search->length));
+        if (made == NULL)
+            return 0;
+        int64_t read = 0, written = 0;
+        for (int64_t at = str_find(text, search, 0); at >= 0; at = str_find(text, search, at + search->length)) {
+            memcpy(STR_BYTES(made) + written, STR_BYTES(text) + read, (size_t)(at - read));
+            written += at - read;
+            memcpy(STR_BYTES(made) + written, STR_BYTES(replacement), (size_t)replacement->length);
+            written += replacement->length;
+            read = at + search->length;
+        }
+        memcpy(STR_BYTES(made) + written, STR_BYTES(text) + read, (size_t)(text->length - read));
+        return str_handle(made);
+    }
+    }
+    return 0;
 }
 
 /* Frees the thread's lists made since `seq` (a call that bailed out, or one that left some): how many. */
@@ -1641,6 +2091,326 @@ static void lower_function(Unit *unit, Function *fn) {
                 int t = new_vreg(fn, bb == K_FLOAT ? C_FLOAT : C_INT);
                 emit_list(fn, IR_LDM, t, vreg_opnd(data), null_opnd(), NULL)->imm = 8 * a;
                 drop(&lw, object);
+                push(&lw, vreg_opnd(t));
+                break;
+            }
+            /* Enums JitTier.flet flattens: the variant, then a value per payload position. */
+            case 221: { /* MakeEnum: a = the variant, b = its payload count, extra = Floats mask * 64 + values */
+                int total = (int)(extra % 64);
+                int64_t mask = extra / 64;
+                if (bb < 0 || bb + 1 > total || total > 16 || bb > lw.depth) {
+                    fn->failed = 1;
+                    break;
+                }
+                Opnd payload[16];
+                for (int j = (int)bb - 1; j >= 0; j--)
+                    payload[j] = pop(&lw);
+                push(&lw, int_opnd(a));
+                for (int j = 1; j < total; j++) {
+                    int is_float = (int)((mask >> j) & 1);
+                    if (j - 1 < bb)
+                        push(&lw, is_float ? to_float(fn, payload[j - 1]) : payload[j - 1]);
+                    else
+                        push(&lw, is_float ? float_opnd(0.0) : int_opnd(0));
+                }
+                break;
+            }
+            case 224: { /* Equality of two enum values: a = values each, b = Floats mask, extra 1 for != */
+                if (a < 1 || a > 16 || 2 * a > lw.depth) {
+                    fn->failed = 1;
+                    break;
+                }
+                Opnd right[16], left[16];
+                for (int j = (int)a - 1; j >= 0; j--)
+                    right[j] = pop(&lw);
+                for (int j = (int)a - 1; j >= 0; j--)
+                    left[j] = pop(&lw);
+                /* The count of positions that differ, then compared with 0. */
+                for (int j = 0; j < a; j++) {
+                    int kind = ((bb >> j) & 1) ? K_FLOAT : K_INT;
+                    push(&lw, left[j]);
+                    push(&lw, right[j]);
+                    lower_compare(&lw, 25, kind, kind, 0, -1);
+                    if (j > 0)
+                        lower_arith(&lw, 0, K_INT, K_INT);
+                }
+                push(&lw, int_opnd(0));
+                lower_compare(&lw, extra ? 25 : 24, K_INT, K_INT, 0, -1);
+                break;
+            }
+            case 222:   /* IsEnumVariant: a = the enum's values, b = the variant */
+            case 223: { /* GetEnumPayload: a = the enum's values, b = the position, extra = the variants without it */
+                if (a < 1 || a > 16 || a > lw.depth || (op == 223 && (bb < 0 || bb + 1 >= a))) {
+                    fn->failed = 1;
+                    break;
+                }
+                Opnd values[16];
+                for (int j = (int)a - 1; j >= 0; j--)
+                    values[j] = pop(&lw);
+                Opnd tag = values[0];
+                if (op == 222) {
+                    if (tag.kind == O_INT) {
+                        push(&lw, int_opnd(tag.i == bb));
+                        break;
+                    }
+                    int t = new_vreg(fn, C_INT);
+                    Ir *c = emit(fn, IR_CMP);
+                    c->dst = t;
+                    c->a = tag;
+                    c->b = int_opnd(bb);
+                    c->cc = CC_EQ;
+                    c->cmp = CMP_II;
+                    push(&lw, vreg_opnd(t));
+                    break;
+                }
+                for (int v = 0; v < 62; v++) {
+                    if (!((extra >> v) & 1))
+                        continue;
+                    if (tag.kind == O_INT) {
+                        if (tag.i == v)
+                            emit(fn, IR_BAIL);
+                        continue;
+                    }
+                    int t = new_vreg(fn, C_INT);
+                    Ir *c = emit(fn, IR_CMP);
+                    c->dst = t;
+                    c->a = tag;
+                    c->b = int_opnd(v);
+                    c->cc = CC_NE;
+                    c->cmp = CMP_II;
+                    Ir *check = emit(fn, IR_CHECKNZ);
+                    check->a = vreg_opnd(t);
+                }
+                push(&lw, values[bb + 1]);
+                break;
+            }
+            /* Sets (jit_set_*). */
+            case 252: { /* CreateCollection of a Set */
+                Opnd args[2] = {int_opnd(2), int_opnd(4)};
+                Opnd set = vreg_opnd(emit_hcall(fn, jit_list_new, 1, 1, args, 2));
+                set.list = 1;
+                push(&lw, set);
+                break;
+            }
+            case 253: { /* add (a = 1), contains (2), remove (3): [set, key] -> Bool */
+                if (a < 1 || a > 3) {
+                    fn->failed = 1;
+                    break;
+                }
+                Opnd key = pop(&lw);
+                Opnd set = pop(&lw);
+                Opnd args[3] = {int_opnd(a), set, key};
+                args[1].list = 0;
+                args[1].borrow = 0;
+                int t = emit_hcall(fn, jit_set_method, 0, 1, args, 3);
+                /* -1 (memory ran out) fails the CHECKNZ of t + 1. */
+                int ok = new_vreg(fn, C_INT);
+                Ir *sum = emit(fn, IR_ADD);
+                sum->dst = ok;
+                sum->a = vreg_opnd(t);
+                sum->b = int_opnd(1);
+                Ir *check = emit(fn, IR_CHECKNZ);
+                check->a = vreg_opnd(ok);
+                drop(&lw, set);
+                push(&lw, vreg_opnd(t));
+                push(&lw, int_opnd(1));
+                lower_arith(&lw, 1, K_INT, K_INT);
+                break;
+            }
+            case 254: { /* GetIterationItem of a set: [set, index, version] -> the key */
+                Opnd version = pop(&lw);
+                Opnd index = pop(&lw);
+                Opnd set = pop(&lw);
+                emit_list(fn, IR_LITCNT, new_vreg(fn, C_INT), set, version, NULL);
+                Opnd args[2] = {set, index};
+                args[0].list = 0;
+                args[0].borrow = 0;
+                int t = emit_hcall(fn, jit_set_item, 0, 1, args, 2);
+                drop(&lw, set);
+                push(&lw, vreg_opnd(t));
+                break;
+            }
+            /* Deques (jit_deque_*). */
+            case 250: { /* CreateCollection of a Deque */
+                Opnd args[2] = {int_opnd(1), int_opnd(4)};
+                Opnd deque = vreg_opnd(emit_hcall(fn, jit_list_new, 1, 1, args, 2));
+                deque.list = 1;
+                push(&lw, deque);
+                break;
+            }
+            case 251: { /* a Deque method: a = 1 pushBack, 2 pushFront, 3 popFront, 4 popBack */
+                if (a < 1 || a > 4) {
+                    fn->failed = 1;
+                    break;
+                }
+                Opnd value = a <= 2 ? pop(&lw) : int_opnd(0);
+                Opnd deque = pop(&lw);
+                Opnd target = deque;
+                target.list = 0;
+                target.borrow = 0;
+                if (a <= 2) {
+                    Opnd args[3] = {target, value, int_opnd(a == 2)};
+                    emit_hcall(fn, jit_deque_push, 1, 1, args, 3);
+                    drop(&lw, deque);
+                    push(&lw, null_opnd());
+                    break;
+                }
+                /* An empty deque fails the pop on the machine: the code bails out first. */
+                int length = new_vreg(fn, C_INT);
+                emit_list(fn, IR_LDM, length, deque, null_opnd(), NULL)->imm = LIST_LENGTH;
+                Ir *check = emit(fn, IR_CHECKNZ);
+                check->a = vreg_opnd(length);
+                Opnd args[2] = {target, int_opnd(a == 3)};
+                int t = emit_hcall(fn, jit_deque_pop, 0, 1, args, 2);
+                drop(&lw, deque);
+                push(&lw, vreg_opnd(t));
+                break;
+            }
+            /* Strings (jit_str_*). */
+            case 240: { /* LoadConstant of a String: a = its place among the unit's */
+                if (a < 0 || a >= unit->string_count) {
+                    fn->failed = 1;
+                    break;
+                }
+                int t = new_vreg(fn, C_INT);
+                mov_into(fn, t, int_opnd(unit->strings[a]));
+                Opnd text = vreg_opnd(t);
+                text.list = 1;
+                push(&lw, text);
+                break;
+            }
+            case 241:   /* + of two Strings */
+            case 242: { /* == (a = 0) and != (a = 1) of two Strings */
+                Opnd right = pop(&lw);
+                Opnd left = pop(&lw);
+                Opnd args[2] = {left, right};
+                for (int j = 0; j < 2; j++) {
+                    args[j].list = 0;
+                    args[j].borrow = 0;
+                }
+                int t = emit_hcall(fn, op == 241 ? jit_str_concat : jit_str_equal, op == 241, 1, args, 2);
+                drop(&lw, left);
+                drop(&lw, right);
+                Opnd result = vreg_opnd(t);
+                if (op == 241) {
+                    result.list = 1;
+                    push(&lw, result);
+                } else if (a) {
+                    push(&lw, result);
+                    push(&lw, int_opnd(0));
+                    lower_compare(&lw, 24, K_INT, K_INT, 0, -1);
+                } else {
+                    push(&lw, result);
+                }
+                break;
+            }
+            case 243: { /* str() of an Int (a = 2) or a Bool (a = 1) */
+                Opnd value = pop(&lw);
+                Opnd args[2] = {value, int_opnd(a)};
+                Opnd made = vreg_opnd(emit_hcall(fn, jit_str_of_value, 1, 1, args, 2));
+                made.list = 1;
+                push(&lw, made);
+                break;
+            }
+            case 244: { /* a String method: a = its code (stringMethodCode), b = its arguments */
+                if (bb < 0 || bb > 2 || bb + 1 > lw.depth || a < 1 || a > 9) {
+                    fn->failed = 1;
+                    break;
+                }
+                Opnd given[2] = {int_opnd(0), int_opnd(0)};
+                for (int j = (int)bb - 1; j >= 0; j--)
+                    given[j] = pop(&lw);
+                Opnd receiver = pop(&lw);
+                Opnd args[5] = {int_opnd(a), receiver, given[0], given[1], int_opnd(bb)};
+                for (int j = 1; j < 4; j++) {
+                    args[j].list = 0;
+                    args[j].borrow = 0;
+                }
+                int t = emit_hcall(fn, jit_str_method, 1, 1, args, 5);
+                drop(&lw, receiver);
+                for (int j = 0; j < bb; j++)
+                    drop(&lw, given[j]);
+                Opnd result = vreg_opnd(t);
+                if (a <= 4) {
+                    push(&lw, result);
+                    push(&lw, int_opnd(a == 4 ? 2 : 1));
+                    lower_arith(&lw, 1, K_INT, K_INT);
+                } else {
+                    result.list = 1;
+                    push(&lw, result);
+                }
+                break;
+            }
+            /* Maps (jit_map_*): a = 1 when the values are Floats. */
+            case 230: { /* CreateMap: a [key, value] pairs on the stack, b 1 when the values are Floats */
+                if (a < 0 || a > 16 || 2 * a > lw.depth) {
+                    fn->failed = 1;
+                    break;
+                }
+                Opnd pairs[32];
+                for (int j = (int)(2 * a) - 1; j >= 0; j--)
+                    pairs[j] = pop(&lw);
+                Opnd args[2] = {int_opnd(2), int_opnd(a)};
+                Opnd map = vreg_opnd(emit_hcall(fn, jit_list_new, 1, 1, args, 2));
+                for (int j = 0; j < a; j++) {
+                    Opnd put[2] = {map, pairs[2 * j]};
+                    int addr = emit_hcall(fn, jit_map_put, 1, 1, put, 2);
+                    Opnd v = bb ? to_float(fn, pairs[2 * j + 1]) : pairs[2 * j + 1];
+                    emit_list(fn, IR_STM, -1, vreg_opnd(addr), null_opnd(), &v)->imm = 0;
+                }
+                map.list = 1;
+                push(&lw, map);
+                break;
+            }
+            case 231: { /* GetIndex, LoadReference: [map, key] -> the value */
+                Opnd key = pop(&lw);
+                Opnd map = pop(&lw);
+                Opnd args[2] = {map, key};
+                args[0].list = 0;
+                args[0].borrow = 0;
+                int addr = emit_hcall(fn, jit_map_get, 1, 1, args, 2);
+                int t = new_vreg(fn, a ? C_FLOAT : C_INT);
+                emit_list(fn, IR_LDM, t, vreg_opnd(addr), null_opnd(), NULL)->imm = 0;
+                drop(&lw, map);
+                push(&lw, vreg_opnd(t));
+                break;
+            }
+            case 232: { /* SetIndex, StoreReference: [map, key, value]; b 1 when the value stays */
+                Opnd value = pop(&lw);
+                Opnd key = pop(&lw);
+                Opnd map = pop(&lw);
+                Opnd args[2] = {map, key};
+                args[0].list = 0;
+                args[0].borrow = 0;
+                int addr = emit_hcall(fn, jit_map_put, 1, 1, args, 2);
+                Opnd v = a ? to_float(fn, value) : value;
+                emit_list(fn, IR_STM, -1, vreg_opnd(addr), null_opnd(), &v)->imm = 0;
+                drop(&lw, map);
+                if (bb)
+                    push(&lw, v);
+                break;
+            }
+            case 233: { /* containsKey: [map, key] -> Bool */
+                Opnd key = pop(&lw);
+                Opnd map = pop(&lw);
+                Opnd args[2] = {map, key};
+                args[0].list = 0;
+                args[0].borrow = 0;
+                int t = emit_hcall(fn, jit_map_has, 0, 1, args, 2);
+                drop(&lw, map);
+                push(&lw, vreg_opnd(t));
+                break;
+            }
+            case 234: { /* GetIterationItem of a map: [map, index, version] -> the key */
+                Opnd version = pop(&lw);
+                Opnd index = pop(&lw);
+                Opnd map = pop(&lw);
+                emit_list(fn, IR_LITCNT, new_vreg(fn, C_INT), map, version, NULL);
+                int addr = new_vreg(fn, C_INT);
+                emit_list(fn, IR_LADDR, addr, map, index, NULL)->imm = 2;
+                int t = new_vreg(fn, C_INT);
+                emit_list(fn, IR_LDM, t, vreg_opnd(addr), null_opnd(), NULL)->imm = 0;
+                drop(&lw, map);
                 push(&lw, vreg_opnd(t));
                 break;
             }
@@ -4170,6 +4940,34 @@ FLETVM_JIT_API void *fletvm_jit_compile(const int64_t *program, int64_t length, 
         int ints = int_params(in, &floats);
         if (ints > 8 || floats > 6)
             fn->failed = 1;
+    }
+    /* The String constants: never freed, they hold a reference nothing lets go of. */
+    if (!bad && at < length) {
+        int64_t count = program[at++];
+        if (count < 0 || count > 1000000)
+            bad = 1;
+        else
+            unit->strings = (int64_t *)calloc((size_t)count + 1, sizeof(int64_t));
+        for (int64_t k = 0; k < count && !bad; k++) {
+            int64_t size = at < length ? program[at++] : -1;
+            int64_t words = (size + 6) / 7;
+            if (size < 0 || at + words > length) {
+                bad = 1;
+                break;
+            }
+            JitList *text = (JitList *)calloc(1, sizeof(JitList) + (size_t)size + 8);
+            text->data = (int64_t *)(text + 1);
+            text->length = size;
+            text->capacity = size / 8 + 1;
+            text->stride = 1;
+            text->refs = (int64_t)1 << 60;
+            text->small = 2;
+            for (int64_t b = 0; b < size; b++)
+                STR_BYTES(text)[b] = (char)((program[at + b / 7] >> (8 * (b % 7))) & 0xFF);
+            at += words;
+            unit->strings[k] = (int64_t)(intptr_t)text;
+            unit->string_count = k + 1;
+        }
     }
     if (bad) {
         free(unit->functions);

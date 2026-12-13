@@ -1,0 +1,167 @@
+// The JIT program of a module, written to a file for a native build in hybrid mode (`frog build --native --hybrid`,
+// Docs/froglet/hybrid.md): the native binary embeds it, and its runtime (Froglet/Native/froglet-hybrid.c) compiles
+// the hot functions with the same copy-and-patch JIT FletVm uses (Host/native/fletvm_jit.c), specialised on what it
+// saw at run time, and keeps them only where they beat the C. Not a port of a C# file.
+//
+// FLETVM_JIT_EXPORT=<file> with FLETVM_FILE=<module.fletbc> writes the file instead of running the module. Its format
+// is text, one item a line:
+//
+//   fletjit 1
+//   record <Ints per record>
+//   fn <id> <name> <scalar 0|1> <loop 0|1>      once per function the program holds
+//   program <length>                             then the program's Ints, 16 a line
+//   floats <count>                               then the Float constants, one a line, shortest round trip
+//
+// The program is the one JitTier.flet hands fletvm_jit_compile: [1, function count, id count], then per function its
+// header and its records. `scalar` says the function can be called with its parameters and result as Ints, Floats and
+// Bools (no record in its signature); `loop` says its code jumps backwards.
+import Host.Files.{readAllBytes, writeAllBytes};
+import Bytecode.Serialization.FletBytecodeReader.{readBytecode};
+import Bytecode.BytecodeModule.{BytecodeModule};
+import Bytecode.FletFunction.{FletFunction};
+import Host.TierEmitter.{TierFlow, scalarCandidate};
+import Host.JitTier.{jitCandidate, writeFunctionWith, addStringSection};
+
+/// Writes the JIT program of the module in `path` to `out`: 0 when written (also when no function qualifies), 1 when
+/// the module cannot be read, 2 when the file cannot be written.
+export fun exportJitProgram(path: String, out: String): Int {
+    List<UInt8>? bytes = readAllBytes(path);
+    if (bytes == null) {
+        print("#fletvm-error cannot read ${path}");
+        return 1;
+    }
+    var loaded: BytecodeModule? = null;
+    try {
+        loaded = readBytecode(bytes);
+    } catch (error: Error) {
+        print("#fletvm-error ${error.code}: ${error.message}");
+        return 1;
+    }
+    if (loaded == null) {
+        return 1;
+    }
+    BytecodeModule module = loaded;
+    Int functionCount = module.functions.length;
+    List<Bool> writable = [];
+    for (id in 0..functionCount) {
+        writable.add(jitCandidate(module, id));
+    }
+    List<List<Int>> states = [];
+    List<Int> targets = [];
+    for (ip in 0..module.ops.length) {
+        List<Int> none = [];
+        states.add(none);
+        targets.add(0);
+    }
+    // A refused function refuses its callers (JitTier.prepareJitTier's rule).
+    var changed = true;
+    while (changed) {
+        changed = false;
+        for (id in 0..functionCount) {
+            if (!writable[id]) {
+                continue;
+            }
+            TierFlow flow = TierFlow(module, id, states, targets);
+            flow.records = true;
+            Bool ok = flow.run(writable);
+            flow.reset();
+            if (!ok) {
+                writable[id] = false;
+                changed = true;
+            }
+        }
+    }
+    List<Int> program = [1, 0, functionCount];
+    List<Float> floatConstants = [];
+    List<String> strings = [];
+    List<String> fnLines = [];
+    var recordWidth = 0;
+    var count = 0;
+    for (id in 0..functionCount) {
+        if (!writable[id]) {
+            continue;
+        }
+        TierFlow flow = TierFlow(module, id, states, targets);
+        flow.records = true;
+        flow.run(writable);
+        Int start = program.length;
+        if (writeFunctionWith(module, flow, program, floatConstants, strings)) {
+            count += 1;
+            // The header: id, parameter count, kinds, result (5, count, kinds for several), locals, records.
+            Int params = program[start + 1];
+            var at = start + 2 + params;
+            if (program[at] == 5) {
+                at += 2 + program[at + 1];
+            } else {
+                at += 1;
+            }
+            Int records = program[at + 1];
+            Int body = program.length - (at + 2);
+            if (records > 0) {
+                recordWidth = body / records;
+            }
+            var scalar = 0;
+            if (scalarCandidate(module, id)) {
+                scalar = 1;
+            }
+            var loop = 0;
+            if (hasBackEdge(module, flow)) {
+                loop = 1;
+            }
+            FletFunction function = module.functions[id];
+            fnLines.add("fn ${id} ${function.name} ${scalar} ${loop}");
+        }
+        flow.reset();
+    }
+    program[1] = count;
+    // The String constants follow the functions (JitTier.addStringSection).
+    addStringSection(program, strings);
+    List<String> lines = ["fletjit 1", "record ${recordWidth}"];
+    for (each in fnLines) {
+        lines.add(each);
+    }
+    lines.add("program ${program.length}");
+    var line = "";
+    var onLine = 0;
+    for (value in program) {
+        if (onLine > 0) {
+            line += " ";
+        }
+        line += "${value}";
+        onLine += 1;
+        if (onLine == 16) {
+            lines.add(line);
+            line = "";
+            onLine = 0;
+        }
+    }
+    if (onLine > 0) {
+        lines.add(line);
+    }
+    lines.add("floats ${floatConstants.length}");
+    for (value in floatConstants) {
+        lines.add("${value}");
+    }
+    var text = "";
+    for (each in lines) {
+        text += each;
+        text += "\n";
+    }
+    if (!writeAllBytes(out, toUtf8(text))) {
+        print("#fletvm-error cannot write ${out}");
+        return 2;
+    }
+    return 0;
+}
+
+/// Whether the function `flow` ran over has a jump backwards (Jump 31, JumpIfFalse 32) among its reachable
+/// instructions: a loop.
+fun hasBackEdge(module: BytecodeModule, flow: TierFlow): Bool {
+    for (ip in flow.visited) {
+        Int op = module.ops[ip];
+        if ((op == 31 || op == 32) && module.operands[ip] <= ip) {
+            return true;
+        }
+    }
+    return false;
+}

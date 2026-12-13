@@ -15,7 +15,7 @@
 // ABI and the manifest of `frog tier` (FletModuleTier.cs, ABI 2), so loading it is the same.
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.FletFunction.{FletFunction, FletParameterInfo};
-import Bytecode.FletEnum.{FletRecordDefinition, FletRecordFieldDefinition};
+import Bytecode.FletEnum.{FletRecordDefinition, FletRecordFieldDefinition, FletEnumDefinition, FletEnumVariantDefinition};
 import Bytecode.FletClass.{FletClass, FletField, FletMethod};
 import Host.Floats.{isNaN, isFiniteFloat};
 import Bytecode.OpCode.{opCodeName};
@@ -266,6 +266,204 @@ export fun objectFieldKinds(module: BytecodeModule, kind: Int): List<Int> {
     return kinds;
 }
 
+/// The kind of a value of enum `enumId` the JIT flattens: 500000 plus the id, for an enum of at most 62 variants whose
+/// payloads are Ints, Floats or Bools (by their runtime type), the payload at a position of the same kind in every
+/// variant that has one; 0 otherwise. Flattened, it is its variant's index, then one value per payload position.
+export fun enumIdKind(module: BytecodeModule, enumId: Int): Int {
+    if (enumId < 0 || enumId >= module.enums.length) {
+        return 0;
+    }
+    FletEnumDefinition definition = module.enums[enumId];
+    if (definition.id != enumId || definition.variants.length == 0 || definition.variants.length > 62) {
+        return 0;
+    }
+    List<Int> slots = enumSlotKindsOf(definition);
+    if (slots.length == 0 || slots.length > 16) {
+        return 0;
+    }
+    return 500000 + enumId;
+}
+
+export fun isEnumKind(kind: Int): Bool {
+    return kind >= 500000 && kind < 600000;
+}
+
+/// The kind of a `Map<Int, X>` whose values are Ints, Floats or Bools, for the JIT: 600000 plus the values' kind; 0
+/// for any other type. A map made empty, before the CheckType that names its type, is 600000, and a reference to one
+/// of its entries (CreateIndexReference) 610000 plus the values' kind (flattened as the map and the key). The JIT's map
+/// is a list of [key, value] elements in the order the keys came, as FletMap's, with an index of the keys.
+export fun mapKindOf(name: String?): Int {
+    if (name == null) {
+        return 0;
+    }
+    String text = name ?? "";
+    if (text.length < 12 || !text.startsWith("Map<Int, ") || !text.endsWith(">")) {
+        return 0;
+    }
+    Int kind = kindOfTypeName(text.substring(9, text.length - 10));
+    if (kind >= 1 && kind <= 3) {
+        return 600000 + kind;
+    }
+    return 0;
+}
+
+export fun isMapKind(kind: Int): Bool {
+    return kind > 600000 && kind < 600004;
+}
+
+export fun isMapReference(kind: Int): Bool {
+    return kind > 610000 && kind < 610004;
+}
+
+/// The kind of a String in JIT mode: an ASCII string of the JIT's own (fletvm_jit.c's jit_str_*), a list of bytes.
+/// A constant with another character keeps the function on the machine, so no string the JIT makes has one, and its
+/// length, positions and case mapping are those of the machine's UTF-16 strings.
+export fun stringKind(): Int {
+    return 700000;
+}
+
+/// Whether `text` is ASCII only.
+export fun isAscii(text: String): Bool {
+    for (b in toUtf8(text)) {
+        if (Int(b) >= 128) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// The code of a String method the JIT has (fletvm_jit.c's case 244), 0 for another.
+export fun stringMethodCode(name: String): Int {
+    match (name) {
+        "contains" => { return 1; }
+        "startsWith" => { return 2; }
+        "endsWith" => { return 3; }
+        "indexOf" => { return 4; }
+        "substring" => { return 5; }
+        "trim" => { return 6; }
+        "toUpper" => { return 7; }
+        "toLower" => { return 8; }
+        "replace" => { return 9; }
+        _ => { return 0; }
+    }
+}
+
+/// The kind of a `Deque<X>` of Ints or Bools, for the JIT: 620000 plus the elements' kind; 0 for another type. A
+/// deque made empty, before the CheckType that names its type, is 620000. The JIT's deque is a ring of values in a
+/// list, as FletDeque's.
+export fun dequeKindOf(name: String?): Int {
+    if (name == null) {
+        return 0;
+    }
+    String text = name ?? "";
+    if (text.length < 8 || !text.startsWith("Deque<") || !text.endsWith(">")) {
+        return 0;
+    }
+    Int kind = kindOfTypeName(text.substring(6, text.length - 7));
+    if (kind == 1 || kind == 2) {
+        return 620000 + kind;
+    }
+    return 0;
+}
+
+export fun isDequeKind(kind: Int): Bool {
+    return kind == 620001 || kind == 620002;
+}
+
+/// The code of a Deque method the JIT has (fletvm_jit.c's case 251), 0 for another.
+export fun dequeMethodCode(name: String): Int {
+    match (name) {
+        "pushBack" => { return 1; }
+        "pushFront" => { return 2; }
+        "popFront" => { return 3; }
+        "popBack" => { return 4; }
+        _ => { return 0; }
+    }
+}
+
+/// The kind of a `Set<Int>` for the JIT: 630002; 630000 for one made empty, before the CheckType that names its type.
+/// The JIT's set is a list of [key, live] elements in the order the keys came, with an index of the live keys, as
+/// FletSet's table.
+export fun setKindOf(name: String?): Int {
+    if (name == "Set<Int>") {
+        return 630002;
+    }
+    return 0;
+}
+
+/// The code of a Set method the JIT has (fletvm_jit.c's case 253), 0 for another.
+export fun setMethodCode(name: String): Int {
+    match (name) {
+        "add" => { return 1; }
+        "contains" => { return 2; }
+        "remove" => { return 3; }
+        _ => { return 0; }
+    }
+}
+
+/// The kind of the values of a map kind or of a reference into one.
+export fun mapValueKind(kind: Int): Int {
+    return kind % 10;
+}
+
+/// The kind of the enum named `name` (enumIdKind), 0 when it names none.
+export fun enumKindOf(module: BytecodeModule, name: String?): Int {
+    if (name == null) {
+        return 0;
+    }
+    for (k in 0..module.enums.length) {
+        FletEnumDefinition definition = module.enums[k];
+        if (definition.name == name) {
+            return enumIdKind(module, definition.id);
+        }
+    }
+    return 0;
+}
+
+/// The kinds of an enum's flattened values: the variant (an Int), then each payload position's; [] when a payload is
+/// not a scalar or two variants disagree on a position's kind.
+fun enumSlotKindsOf(definition: FletEnumDefinition): List<Int> {
+    List<Int> none = [];
+    List<Int> slots = [2];
+    for (v in 0..definition.variants.length) {
+        FletEnumVariantDefinition variant = definition.variants[v];
+        List<String> types = variant.payloadTypes;
+        List<String>? runtime = variant.runtimePayloadTypes;
+        for (k in 0..types.length) {
+            var name = types[k];
+            if (runtime != null && k < runtime.length) {
+                name = runtime[k];
+            }
+            Int kind = kindOfTypeName(name);
+            if (kind < 1 || kind > 3) {
+                return none;
+            }
+            if (k + 1 < slots.length) {
+                if (slots[k + 1] != kind) {
+                    return none;
+                }
+            } else {
+                slots.add(kind);
+            }
+        }
+    }
+    return slots;
+}
+
+/// The flattened kinds of an enum kind.
+export fun enumSlotKinds(module: BytecodeModule, kind: Int): List<Int> {
+    return enumSlotKindsOf(module.enums[kind - 500000]);
+}
+
+/// How many payload values variant `variant` of an enum kind has.
+export fun enumPayloadCount(module: BytecodeModule, kind: Int, variant: Int): Int {
+    return module.enums[kind - 500000].variants[variant].payloadTypes.length;
+}
+
+export fun enumVariantCount(module: BytecodeModule, kind: Int): Int {
+    return module.enums[kind - 500000].variants.length;
+}
+
 /// The flattened kind of a list of the JIT: a pointer, in an Int register (fletvm_jit.c's K_LIST).
 export fun listFlatKind(): Int {
     return 6;
@@ -275,6 +473,9 @@ export fun listFlatKind(): Int {
 /// flattened in place), a list's pointer, an element reference's list and index.
 export fun flatKinds(module: BytecodeModule, kind: Int): List<Int> {
     List<Int> flat = [];
+    if (isEnumKind(kind)) {
+        return enumSlotKinds(module, kind);
+    }
     if (kind >= 3000) {
         // An object, or a reference to one of its fields (the field is in the kind).
         flat.add(listFlatKind());
@@ -391,6 +592,25 @@ export class TierFlow {
             if (list != 0) {
                 return list;
             }
+            Int enumKind = enumKindOf(this.module, name);
+            if (enumKind != 0) {
+                return enumKind;
+            }
+            Int mapKind = mapKindOf(name);
+            if (mapKind != 0) {
+                return mapKind;
+            }
+            if (name == "String") {
+                return stringKind();
+            }
+            Int deque = dequeKindOf(name);
+            if (deque != 0) {
+                return deque;
+            }
+            Int set = setKindOf(name);
+            if (set != 0) {
+                return set;
+            }
             return objectKindOf(this.module, name);
         }
         return kind;
@@ -447,6 +667,9 @@ export class TierFlow {
         }
         // The kinds of the stack sit at 1..depth, the locals' after them.
         Int locals = depth + 1;
+        if (this.records && this.touchesString(op, operand, operand2, state)) {
+            return this.stringStep(ip, op, operand, operand2, state);
+        }
         if (op == 0) {
             if (operand < 0 || operand >= module.constants.length) {
                 return this.refuse("a constant outside the pool");
@@ -461,6 +684,8 @@ export class TierFlow {
                 kind = 2;
             } else if (constant is Float) {
                 kind = 3;
+            } else if (this.records && constant is String) {
+                return this.stringStep(ip, op, operand, operand2, state);
             } else {
                 return this.refuse("a constant that is not an Int, a Float or a Bool");
             }
@@ -486,7 +711,7 @@ export class TierFlow {
             if (top == 4) {
                 return this.refuse("a null stored in a local");
             }
-            if (top == 1000 || (top >= 2000 && top < 3000) || top >= 10000) {
+            if (top == 1000 || (top >= 2000 && top < 3000) || (top >= 10000 && top < 500000) || top == 600000 || top == 620000 || top == 630000 || isMapReference(top)) {
                 return this.refuse("a list of unknown elements or an element reference stored in a local");
             }
             List<Int> after = this.pop(state, 1);
@@ -502,7 +727,7 @@ export class TierFlow {
         if (op == 15) {
             // CopyValue: a scalar is its own copy, and so is a record (a value nothing changes in place); a list or
             // an object of a class is shared (only a struct is copied).
-            if (depth < 1 || ((top < 1 || top > 3) && top < 100) || (top >= 2000 && top < 3000) || top >= 10000) {
+            if (depth < 1 || ((top < 1 || top > 3) && top < 100) || (top >= 2000 && top < 3000) || (top >= 10000 && top < 500000) || isMapReference(top)) {
                 return this.refuse("a copy of a value that is not an Int, a Float or a Bool");
             }
             return this.next(ip + 1, state);
@@ -523,9 +748,28 @@ export class TierFlow {
                 if (text == "Any" || text == "Any?") {
                     return this.next(ip + 1, state);
                 }
+                if (this.records && (text == "Duration" || text == "Angle") && top == 3) {
+                    // A unit is a Float the check does not convert (an Int fails it: the code stays on the machine).
+                    return this.next(ip + 1, state);
+                }
                 if (top >= 100) {
                     Int wanted = this.kindOfType(text);
                     if (wanted == top) {
+                        return this.next(ip + 1, state);
+                    }
+                    if (top == 630000 && wanted == 630002) {
+                        // An empty set takes the type its declaration names.
+                        state[depth] = wanted;
+                        return this.next(ip + 1, state);
+                    }
+                    if (top == 620000 && isDequeKind(wanted)) {
+                        // An empty deque takes the type its declaration names.
+                        state[depth] = wanted;
+                        return this.next(ip + 1, state);
+                    }
+                    if (top == 600000 && isMapKind(wanted)) {
+                        // An empty map takes the type its declaration names.
+                        state[depth] = wanted;
                         return this.next(ip + 1, state);
                     }
                     if (top == 1000 && wanted > 1000 && wanted < 2000) {
@@ -592,6 +836,9 @@ export class TierFlow {
                 return this.refuse("an empty stack");
             }
             Int left = state[depth - 1];
+            if (this.records && left == top && isEnumKind(top)) {
+                return this.next(ip + 1, this.push(this.pop(state, 2), 1));
+            }
             if (left < 1 || left > 3 || top < 1 || top > 3) {
                 return this.refuse("an equality of a value that is not an Int, a Float or a Bool");
             }
@@ -648,9 +895,21 @@ export class TierFlow {
         if (this.records && op >= 70 && op <= 73) {
             return this.recordStep(ip, op, operand, operand2, state);
         }
-        if (this.records && (op == 7 || (op == 10 && depth >= 1 && top >= 10000) ||
-            ((op == 11 || op == 12) && depth >= 2 && state[depth - 1] >= 10000))) {
+        if (this.records && op >= 67 && op <= 69) {
+            return this.enumStep(ip, op, operand, operand2, state);
+        }
+        if (this.records && (op == 7 || (op == 10 && depth >= 1 && top >= 10000 && top < 500000) ||
+            ((op == 11 || op == 12) && depth >= 2 && state[depth - 1] >= 10000 && state[depth - 1] < 500000))) {
             return this.fieldReferenceStep(ip, op, operand, operand2, state);
+        }
+        if (this.records && this.touchesSet(op, operand, operand2, state)) {
+            return this.setStep(ip, op, operand, operand2, state);
+        }
+        if (this.records && this.touchesDeque(op, operand, operand2, state)) {
+            return this.dequeStep(ip, op, operand, operand2, state);
+        }
+        if (this.records && this.touchesMap(op, operand2, state)) {
+            return this.mapStep(ip, op, operand, operand2, state);
         }
         if (this.records && (op == 9 || op == 10 || op == 11 || op == 12 || op == 41 || (op >= 43 && op <= 48) || op == 54 || op == 55)) {
             return this.listStep(ip, op, operand, operand2, state);
@@ -959,6 +1218,368 @@ export class TierFlow {
             return this.next(ip + 1, this.push(after, field));
         }
         return this.next(ip + 1, after);
+    }
+
+    /// Whether instruction `op` loads a String constant, or works on the JIT's Strings (stringKind).
+    fun touchesString(op: Int, operand: Int, operand2: Int, state: List<Int>): Bool {
+        Int depth = state[0];
+        Int s = stringKind();
+        if (op == 0) {
+            if (operand >= 0 && operand < this.module.constants.length) {
+                Any? constant = this.module.constants[operand];
+                return constant is String;
+            }
+            return false;
+        }
+        if (depth < 1) {
+            return false;
+        }
+        Int top = state[depth];
+        if (op == 17 || op == 24 || op == 25) {
+            return depth >= 2 && (top == s || state[depth - 1] == s);
+        }
+        if (op == 54) {
+            return top == s;
+        }
+        if (op == 55) {
+            return depth >= operand2 + 1 && state[depth - operand2] == s;
+        }
+        if (op == 35 && operand >= 0 && operand < this.module.nativeNames.length) {
+            return this.module.nativeNames[operand] == "std.str" && operand2 == 1 && (top == s || top == 2 || top == 1);
+        }
+        return false;
+    }
+
+    /// The JIT's Strings: constants, +, ==, !=, str() of an Int, a Bool or a String, length, and the methods
+    /// stringMethodCode names.
+    fun stringStep(ip: Int, op: Int, operand: Int, operand2: Int, state: List<Int>): Bool {
+        Int depth = state[0];
+        Int s = stringKind();
+        if (op == 0) {
+            Any? constant = this.module.constants[operand];
+            if (constant is String text) {
+                if (!isAscii(text)) {
+                    return this.refuse("a String constant that is not ASCII");
+                }
+                return this.next(ip + 1, this.push(state, s));
+            }
+            return this.refuse("a constant that is not a String");
+        }
+        Int top = state[depth];
+        if (op == 17) {
+            if (top != s || state[depth - 1] != s) {
+                return this.refuse("a + of a String and another value");
+            }
+            return this.next(ip + 1, this.push(this.pop(state, 2), s));
+        }
+        if (op == 24 || op == 25) {
+            if (top != s || state[depth - 1] != s) {
+                return this.refuse("an equality of a String and another value");
+            }
+            return this.next(ip + 1, this.push(this.pop(state, 2), 1));
+        }
+        if (op == 54) {
+            Any? name = this.module.constants[operand];
+            if (name is String text) {
+                if (text == "length") {
+                    return this.next(ip + 1, this.push(this.pop(state, 1), 2));
+                }
+                return this.refuse("the String property ${text}");
+            }
+            return this.refuse("a property without a name");
+        }
+        if (op == 35) {
+            return this.next(ip + 1, this.push(this.pop(state, 1), s));
+        }
+        Any? name = this.module.constants[operand];
+        if (name is String text) {
+            Int code = stringMethodCode(text);
+            List<Int> args = [];
+            for (k in 0..operand2) {
+                args.add(state[depth - operand2 + 1 + k]);
+            }
+            var result = -1;
+            if (code >= 1 && code <= 4 && operand2 == 1 && args[0] == s) {
+                result = 1;
+                if (code == 4) {
+                    result = 2;
+                }
+            } else if (code == 5 && (operand2 == 1 || operand2 == 2)) {
+                var ints = true;
+                for (kind in args) {
+                    if (kind != 2) {
+                        ints = false;
+                    }
+                }
+                if (ints) {
+                    result = s;
+                }
+            } else if (code >= 6 && code <= 8 && operand2 == 0) {
+                result = s;
+            } else if (code == 9 && operand2 == 2 && args[0] == s && args[1] == s) {
+                result = s;
+            }
+            if (result < 0) {
+                return this.refuse("the String method ${text} with these arguments");
+            }
+            return this.next(ip + 1, this.push(this.pop(state, operand2 + 1), result));
+        }
+        return this.refuse("a method without a name");
+    }
+
+    /// Whether instruction `op` makes a set (CreateCollection 17) or works on one (setKindOf).
+    fun touchesSet(op: Int, operand: Int, operand2: Int, state: List<Int>): Bool {
+        Int depth = state[0];
+        if (op == 75) {
+            return operand == 17 && operand2 == 0;
+        }
+        var below = -1;
+        if (op == 54 || op == 46) {
+            below = 0;
+        } else if (op == 43 || op == 9 || op == 47) {
+            below = 1;
+        } else if (op == 44 || op == 48) {
+            below = 2;
+        } else if (op == 55) {
+            below = operand2;
+        }
+        if (below < 0 || depth < below + 1) {
+            return false;
+        }
+        Int kind = state[depth - below];
+        return kind == 630002 || kind == 630000;
+    }
+
+    /// Sets of Ints: Set<Int>(), add, contains, remove, length and a for over the keys.
+    fun setStep(ip: Int, op: Int, operand: Int, operand2: Int, state: List<Int>): Bool {
+        Int depth = state[0];
+        if (op == 75) {
+            return this.next(ip + 1, this.push(state, 630000));
+        }
+        Int top = state[depth];
+        if ((op == 54 || op == 46) && top == 630002) {
+            return this.next(ip + 1, this.push(this.pop(state, 1), 2));
+        }
+        if (op == 47 || op == 48) {
+            Int below = op - 45;
+            if (state[depth - below + 1] != 630002) {
+                return this.refuse("a for over a set of unknown values");
+            }
+            for (k in 0..(below - 1)) {
+                if (state[depth - k] != 2) {
+                    return this.refuse("a for whose position or version is not an Int");
+                }
+            }
+            return this.next(ip + 1, this.push(this.pop(state, below), 2));
+        }
+        if (op == 55 && state[depth - operand2] == 630002) {
+            Any? name = this.module.constants[operand];
+            if (name is String text) {
+                if (setMethodCode(text) != 0 && operand2 == 1 && top == 2) {
+                    return this.next(ip + 1, this.push(this.pop(state, 2), 1));
+                }
+                return this.refuse("the Set method ${text}");
+            }
+        }
+        return this.refuse("instruction ${opCodeName(op)} on a set");
+    }
+
+    /// Whether instruction `op` makes a deque (CreateCollection 18) or works on one (dequeKindOf).
+    fun touchesDeque(op: Int, operand: Int, operand2: Int, state: List<Int>): Bool {
+        Int depth = state[0];
+        if (op == 75) {
+            return operand == 18 && operand2 == 0;
+        }
+        var below = -1;
+        if (op == 54 || op == 46) {
+            below = 0;
+        } else if (op == 43 || op == 9 || op == 47) {
+            below = 1;
+        } else if (op == 44 || op == 48) {
+            below = 2;
+        } else if (op == 55) {
+            below = operand2;
+        }
+        if (below < 0 || depth < below + 1) {
+            return false;
+        }
+        Int kind = state[depth - below];
+        return isDequeKind(kind) || kind == 620000;
+    }
+
+    /// Deques of Ints or Bools: Deque<X>(), length, pushBack, pushFront, popFront and popBack.
+    fun dequeStep(ip: Int, op: Int, operand: Int, operand2: Int, state: List<Int>): Bool {
+        Int depth = state[0];
+        if (op == 75) {
+            return this.next(ip + 1, this.push(state, 620000));
+        }
+        Int top = state[depth];
+        if (op == 54 && isDequeKind(top)) {
+            return this.next(ip + 1, this.push(this.pop(state, 1), 2));
+        }
+        if (op == 55) {
+            Int deque = state[depth - operand2];
+            Any? name = this.module.constants[operand];
+            if (name is String text) {
+                Int code = dequeMethodCode(text);
+                if (isDequeKind(deque) && code >= 1 && code <= 2 && operand2 == 1 && top == deque - 620000) {
+                    return this.next(ip + 1, this.push(this.pop(state, 2), 4));
+                }
+                if (isDequeKind(deque) && code >= 3 && operand2 == 0) {
+                    return this.next(ip + 1, this.push(this.pop(state, 1), deque - 620000));
+                }
+                return this.refuse("the Deque method ${text}");
+            }
+        }
+        return this.refuse("instruction ${opCodeName(op)} on a deque");
+    }
+
+    /// Whether instruction `op` makes a map or works on one, or through a reference into one (mapKindOf).
+    fun touchesMap(op: Int, operand2: Int, state: List<Int>): Bool {
+        Int depth = state[0];
+        var below = -1;
+        if (op == 42) {
+            return true;
+        }
+        if (op == 9 || op == 43 || op == 47 || op == 11 || op == 12) {
+            below = 1;
+        } else if (op == 10 || op == 46 || op == 54) {
+            below = 0;
+        } else if (op == 44 || op == 48) {
+            below = 2;
+        } else if (op == 55) {
+            below = operand2;
+        }
+        if (below < 0 || depth < below + 1) {
+            return false;
+        }
+        Int kind = state[depth - below];
+        return isMapKind(kind) || isMapReference(kind) || kind == 600000;
+    }
+
+    /// Maps of Int keys and scalar values (mapKindOf): CreateMap, an index into one (to read, write or reference an
+    /// entry), containsKey, length, and a for over its keys.
+    fun mapStep(ip: Int, op: Int, operand: Int, operand2: Int, state: List<Int>): Bool {
+        Int depth = state[0];
+        Int top = 0;
+        if (depth > 0) {
+            top = state[depth];
+        }
+        if (op == 42) {
+            if (operand < 0 || 2 * operand > depth) {
+                return this.refuse("a map of more entries than the stack holds");
+            }
+            if (operand == 0) {
+                return this.next(ip + 1, this.push(state, 600000));
+            }
+            Int value = state[depth];
+            for (k in 0..operand) {
+                if (state[depth - 2 * k - 1] != 2 || state[depth - 2 * k] != value || value < 1 || value > 3) {
+                    return this.refuse("a map literal that is not of Int keys and values of one scalar kind");
+                }
+            }
+            return this.next(ip + 1, this.push(this.pop(state, 2 * operand), 600000 + value));
+        }
+        if (op == 10) {
+            if (!isMapReference(top)) {
+                return this.refuse("a load through a reference into an unknown map");
+            }
+            return this.next(ip + 1, this.push(this.pop(state, 1), mapValueKind(top)));
+        }
+        if (op == 11 || op == 12) {
+            Int reference = state[depth - 1];
+            if (!isMapReference(reference) || !this.fits(top, mapValueKind(reference))) {
+                return this.refuse("a store through a reference into a map of another kind");
+            }
+            List<Int> after = this.pop(state, 2);
+            if (op == 11) {
+                return this.next(ip + 1, this.push(after, mapValueKind(reference)));
+            }
+            return this.next(ip + 1, after);
+        }
+        if (op == 54 || op == 46) {
+            if (!isMapKind(top)) {
+                return this.refuse("a map of unknown values");
+            }
+            return this.next(ip + 1, this.push(this.pop(state, 1), 2));
+        }
+        if (op == 47 || op == 48) {
+            Int below = op - 45;
+            if (!isMapKind(state[depth - below + 1])) {
+                return this.refuse("a for over a map of unknown values");
+            }
+            for (k in 0..(below - 1)) {
+                if (state[depth - k] != 2) {
+                    return this.refuse("a for whose position or version is not an Int");
+                }
+            }
+            return this.next(ip + 1, this.push(this.pop(state, below), 2));
+        }
+        if (op == 55) {
+            Any? name = this.module.constants[operand];
+            if (name is String text) {
+                if (text == "containsKey" && operand2 == 1 && isMapKind(state[depth - 1]) && top == 2) {
+                    return this.next(ip + 1, this.push(this.pop(state, 2), 1));
+                }
+                return this.refuse("the map method ${text}");
+            }
+            return this.refuse("a method without a name");
+        }
+        // GetIndex, CreateIndexReference, SetIndex: a map and an Int key under the rest.
+        Int receiver = 1;
+        if (op == 44) {
+            receiver = 2;
+        }
+        Int map = state[depth - receiver];
+        if (!isMapKind(map) || state[depth - receiver + 1] != 2) {
+            return this.refuse("an index into a map of unknown values, or not by an Int");
+        }
+        if (op == 43) {
+            return this.next(ip + 1, this.push(this.pop(state, 2), mapValueKind(map)));
+        }
+        if (op == 9) {
+            return this.next(ip + 1, this.push(this.pop(state, 2), 610000 + mapValueKind(map)));
+        }
+        if (op == 44 && this.fits(top, mapValueKind(map))) {
+            return this.next(ip + 1, this.push(this.pop(state, 3), mapValueKind(map)));
+        }
+        return this.refuse("instruction ${opCodeName(op)} on a map");
+    }
+
+    /// Enums the JIT flattens (enumIdKind): MakeEnum, IsEnumVariant, GetEnumPayload.
+    fun enumStep(ip: Int, op: Int, operand: Int, operand2: Int, state: List<Int>): Bool {
+        Int depth = state[0];
+        if (op == 69) {
+            if (depth < 1 || !isEnumKind(state[depth])) {
+                return this.refuse("a payload of a value that is not an enum the JIT keeps");
+            }
+            List<Int> slots = enumSlotKinds(this.module, state[depth]);
+            if (operand < 0 || operand + 1 >= slots.length) {
+                return this.refuse("a payload outside the enum");
+            }
+            return this.next(ip + 1, this.push(this.pop(state, 1), slots[operand + 1]));
+        }
+        Int kind = enumIdKind(this.module, operand);
+        if (kind == 0 || operand2 < 0 || operand2 >= enumVariantCount(this.module, kind)) {
+            return this.refuse("an enum the JIT does not keep");
+        }
+        if (op == 68) {
+            if (depth < 1 || state[depth] != kind) {
+                return this.refuse("a variant test of another value");
+            }
+            return this.next(ip + 1, this.push(this.pop(state, 1), 1));
+        }
+        Int count = enumPayloadCount(this.module, kind, operand2);
+        if (depth < count) {
+            return this.refuse("an enum value without its payload");
+        }
+        List<Int> slots = enumSlotKinds(this.module, kind);
+        for (k in 0..count) {
+            if (!this.fits(state[depth - count + 1 + k], slots[k + 1])) {
+                return this.refuse("an enum payload of another kind");
+            }
+        }
+        return this.next(ip + 1, this.push(this.pop(state, count), kind));
     }
 
     fun next(ip: Int, state: List<Int>): Bool {

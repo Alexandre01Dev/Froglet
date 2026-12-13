@@ -176,8 +176,10 @@ internal sealed class NativeBinary : IDisposable
         new FletCCompiler(module, host).CompileFunction("kernel");
 
     /// <summary>Builds both binaries, or says why the C did not compile.</summary>
+    /// <param name="extraArguments">More compiler arguments, sources included: the hybrid column's runtime and JIT.</param>
     internal static NativeBinary? TryBuild(
-        string compiler, string kernelSource, string entryPoint, KernelResultKind resultKind, out string? failure)
+        string compiler, string kernelSource, string entryPoint, KernelResultKind resultKind, out string? failure,
+        IReadOnlyList<string>? extraArguments = null)
     {
         failure = null;
         string work = Directory.CreateTempSubdirectory("froglet-native-benchmark").FullName;
@@ -190,7 +192,7 @@ internal sealed class NativeBinary : IDisposable
         [
             "-std=c11", "-O2", "-I", work,
             Path.Combine(work, "kernel.c"), Path.Combine(work, "froglet-rt.c"),
-            Path.Combine(work, "main.c"), .. AllocatorArguments(compiler),
+            Path.Combine(work, "main.c"), .. AllocatorArguments(compiler), .. extraArguments ?? [],
             // FROGLET_BENCH_FUEL=1 builds with the fuel checks on (Docs/froglet/memory.md), with no budget: what they
             // cost when compiled in, the figure the memory work reports.
             .. Environment.GetEnvironmentVariable("FROGLET_BENCH_FUEL") == "1" ? ["-DFROGLET_FUEL"] : Array.Empty<string>(),

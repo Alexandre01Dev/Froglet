@@ -16,10 +16,15 @@ namespace Froglet.Compilation;
 internal sealed partial class BytecodeCompiler
 {
     private const string WorkerSpawn = "spawn";
+
+    /// <summary>The flag of <c>send</c> and <c>sendBlocking</c> that says the value is a worker function.</summary>
+    private const int WorkerFunctionSendFlag = 0b100;
     private const string AffinityArgument = "affinity";
 
     /// <summary>A spawn site whose captures and reachable statics are checked once every function is compiled.</summary>
-    private sealed record WorkerSpawnSite(FunctionBuilder Entry, ModuleState Module, TextSpan Span, bool IsLambda);
+    /// <remarks><see cref="Given"/>: what the function was given to, as messages name it.</remarks>
+    private sealed record WorkerSpawnSite(FunctionBuilder Entry, ModuleState Module, TextSpan Span, bool IsLambda,
+        string Given = "Worker.spawn");
 
     private readonly List<WorkerSpawnSite> _workerSpawnSites = [];
 
@@ -241,17 +246,43 @@ internal sealed partial class BytecodeCompiler
                 $"A WorkerChannel cannot carry '{elementType}': {reason}. A channel carries immutable values, and " +
                 "mutable collections or objects given up with 'move'.", span);
         }
-        if (arguments.Count > 1 ||
-            arguments.Count == 1 && arguments[0] is NamedArgumentSyntax { NameToken.Text: not "capacity" })
-        {
-            Report("FLET1205", "WorkerChannel takes one argument, its capacity: WorkerChannel<T>(capacity: 8).", span);
-        }
+        // (capacity) or (capacity: n), and closeWhenIdle: b, which the native takes second.
+        ExpressionSyntax? capacity = null;
+        ExpressionSyntax? closeWhenIdle = null;
         foreach (ExpressionSyntax argument in arguments)
         {
-            ExpressionSyntax value = UnwrapNamedArgument(argument);
-            ValidateTypeCompatibility(InferExpressionType(value), FletTypeFacts.Int, "parameter", "capacity",
-                value.Span);
-            CompileExpression(value);
+            switch (argument)
+            {
+                case NamedArgumentSyntax { NameToken.Text: "capacity" } named when capacity is null:
+                    capacity = named.Expression;
+                    break;
+                case NamedArgumentSyntax { NameToken.Text: CloseWhenIdleArgument } named when closeWhenIdle is null:
+                    closeWhenIdle = named.Expression;
+                    break;
+                case not NamedArgumentSyntax when capacity is null && closeWhenIdle is null:
+                    capacity = argument;
+                    break;
+                default:
+                    Report("FLET1205", "WorkerChannel takes its capacity and 'closeWhenIdle:': " +
+                        "WorkerChannel<T>(capacity: 8, closeWhenIdle: true).", argument.Span);
+                    break;
+            }
+        }
+        if (capacity is not null)
+        {
+            ValidateTypeCompatibility(InferExpressionType(capacity), FletTypeFacts.Int, "parameter", "capacity",
+                capacity.Span);
+            CompileExpression(capacity);
+        }
+        else if (closeWhenIdle is not null)
+        {
+            Emit(OpCode.LoadConstant, AddConstant(FletValue.FromInteger(0)), span);
+        }
+        if (closeWhenIdle is not null)
+        {
+            ValidateTypeCompatibility(InferExpressionType(closeWhenIdle), FletTypeFacts.Bool, "parameter",
+                CloseWhenIdleArgument, closeWhenIdle.Span);
+            CompileExpression(closeWhenIdle);
         }
         if (!_host.TryResolveFunction(FletTypeFacts.WorkerChannel, out NativeFunctionDescriptor? constructor) ||
             constructor is null)
@@ -260,9 +291,11 @@ internal sealed partial class BytecodeCompiler
             Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), span);
             return;
         }
-        _instructions.Add(new Instruction(OpCode.CallNative, constructor.Id, Math.Min(arguments.Count, 1), span,
-            _currentModule.Source.SourceIndex));
+        _instructions.Add(new Instruction(OpCode.CallNative, constructor.Id,
+            closeWhenIdle is not null ? 2 : capacity is not null ? 1 : 0, span, _currentModule.Source.SourceIndex));
     }
+
+    private const string CloseWhenIdleArgument = "closeWhenIdle";
 
     // channel.send(value), sendBlocking(value), trySend(value): the value is checked against T, then for crossing; a
     // value written `move x` is checked as a move, and its flags travel as a second argument the native reads.
@@ -303,8 +336,19 @@ internal sealed partial class BytecodeCompiler
                 Report("FLET1216",
                     $"This WorkerChannel carries '{elementType}', but the value sent is '{valueType}'.", value.Span);
             }
-            ReportRefusedCrossing(valueType, value.Span, $"The value sent on a WorkerChannel");
+            // A worker function crosses as its function and its captured consts: flag 0b100 tells the runtime so.
+            // trySend takes no flags, so it sends none.
+            FunctionBuilder? workerFunction = null;
+            WorkerFunctionKind workerKind = memberName == "trySend"
+                ? WorkerFunctionKind.None
+                : ClassifyWorkerFunction(value, out workerFunction);
+            if (workerKind == WorkerFunctionKind.None)
+                ReportRefusedCrossing(valueType, value.Span, $"The value sent on a WorkerChannel");
+            else
+                flags = WorkerFunctionSendFlag;
             CompileExpression(value, elementType == FletTypeFacts.Any ? null : elementType);
+            if (workerKind != WorkerFunctionKind.None)
+                RecordWorkerFunctionSite(value, workerKind, workerFunction, $"'{memberName}'");
         }
 
         int argumentCount = 1;
@@ -384,6 +428,21 @@ internal sealed partial class BytecodeCompiler
             parameterTypes = lambda.Parameters.Select(parameter => parameter.Type?.Name).ToArray();
             ReportUnreturnableResult(lambda.ReturnType?.Name, entry.Span);
         }
+        else if (ClassifyWorkerFunction(entry, out _) == WorkerFunctionKind.Parameter)
+        {
+            // A worker parameter: its caller was checked where it wrote the function.
+            if (FletTypeFacts.TryGetFunctionType(InferExpressionType(entry), out string[] signature, out string result))
+            {
+                parameterTypes = signature;
+                if (signature.Length != arguments.Count)
+                {
+                    Report("FLET1205",
+                        $"The worker's function expects {signature.Length} argument(s), but Worker.spawn passes " +
+                        $"{arguments.Count}.", call.Span);
+                }
+                ReportUnreturnableResult(result, entry.Span);
+            }
+        }
         else
         {
             Report("FLET1981",
@@ -459,12 +518,20 @@ internal sealed partial class BytecodeCompiler
             string argumentType = InferExpressionType(argument);
             if (parameterType is not null && !IsTypeAssignableTo(argumentType, parameterType))
             {
+                string shown = parameters is not null ? $"'{parameters[index].Identifier.Text}'" : $"{index + 1}";
                 Report("FLET1216",
-                    $"Parameter '{parameters![index].Identifier.Text}' of the worker's function expects " +
+                    $"Parameter {shown} of the worker's function expects " +
                     $"'{parameterType}', but received '{argumentType}'.", argument.Span);
             }
-            ReportRefusedCrossing(argumentType, argument.Span, $"Argument {index + 1} of Worker.spawn");
+            // A worker function crosses as its function and its captured consts; the bit tells the runtime so.
+            WorkerFunctionKind workerKind = ClassifyWorkerFunction(argument, out FunctionBuilder? workerFunction);
+            if (workerKind == WorkerFunctionKind.None)
+                ReportRefusedCrossing(argumentType, argument.Span, $"Argument {index + 1} of Worker.spawn");
+            else if (index < 62)
+                trustedMask |= 1L << index;
             CompileExpression(argument, parameterType);
+            if (workerKind != WorkerFunctionKind.None)
+                RecordWorkerFunctionSite(argument, workerKind, workerFunction, $"argument {index + 1} of Worker.spawn");
         }
 
         // The masks are known only now; patch the two constants loaded before the arguments.

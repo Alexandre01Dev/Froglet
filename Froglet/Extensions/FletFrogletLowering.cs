@@ -45,6 +45,7 @@ public sealed class FletFrogletLowering
     };
 
     private readonly Func<string, string?> _packageDirectoryOf;
+    private readonly Func<string, Func<string, string?>?>? _shippedFilesOf;
     private readonly Dictionary<string, Compiled> _compiled = new(StringComparer.Ordinal);
 
     /// <param name="packageDirectoryOf">The folder of the package that declares a feature, by the feature's name.</param>
@@ -53,11 +54,24 @@ public sealed class FletFrogletLowering
         _packageDirectoryOf = packageDirectoryOf ?? throw new ArgumentNullException(nameof(packageDirectoryOf));
     }
 
-    /// <summary>The lowering of the packages of <paramref name="packages"/>: each feature's module is read beside its package file.</summary>
+    private FletFrogletLowering(Func<string, string?> packageDirectoryOf, Func<string, Func<string, string?>?> shippedFilesOf)
+        : this(packageDirectoryOf)
+    {
+        _shippedFilesOf = shippedFilesOf;
+    }
+
+    /// <summary>
+    /// The lowering of the packages of <paramref name="packages"/>: each feature's module is read beside its package
+    /// file, or, for a bundled package, from the files the toolchain ships.
+    /// </summary>
     public static FletFrogletLowering For(FletPackageSet packages) =>
-        new(featureName => packages.TryGetFeature(featureName, out FletResolvedFeature? feature)
-            ? Path.GetDirectoryName(Path.GetFullPath(feature!.Package.SourcePath))
-            : null);
+        new(featureName => packages.TryGetFeature(featureName, out FletResolvedFeature? feature) &&
+                           feature!.Package.ReadFile is null
+                ? Path.GetDirectoryName(Path.GetFullPath(feature.Package.SourcePath))
+                : null,
+            featureName => packages.TryGetFeature(featureName, out FletResolvedFeature? feature)
+                ? feature!.Package.ReadFile
+                : null);
 
     /// <summary>
     /// Runs <paramref name="function"/> of the package's <paramref name="module"/> on <paramref name="text"/> (the
@@ -65,20 +79,38 @@ public sealed class FletFrogletLowering
     /// </summary>
     public FletFrogletLoweringResult Run(string featureName, string module, string function, string text, string fileName)
     {
-        string? directory = _packageDirectoryOf(featureName);
-        if (directory is null)
-            return FletFrogletLoweringResult.Failed($"the package of feature '{featureName}' has no folder to read '{module}' from");
-        string path = Path.GetFullPath(Path.Combine(directory, module));
-        string root = Path.GetFullPath(directory);
-        if (!path.StartsWith(root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.Ordinal))
-            return FletFrogletLoweringResult.Failed($"'{module}' is not inside the package");
-        if (!File.Exists(path))
-            return FletFrogletLoweringResult.Failed($"the package has no '{module}'");
-
-        if (!_compiled.TryGetValue(path, out Compiled? compiled))
+        Compiled? compiled;
+        if (_shippedFilesOf?.Invoke(featureName) is { } readShipped)
         {
-            compiled = Compile(path);
-            _compiled[path] = compiled;
+            if (module.Split('/', '\\').Any(segment => segment is "" or "." or ".."))
+                return FletFrogletLoweringResult.Failed($"'{module}' is not inside the package");
+            string key = "bundled:" + featureName + "/" + module;
+            if (!_compiled.TryGetValue(key, out compiled))
+            {
+                if (readShipped(module) is not { } shipped)
+                    return FletFrogletLoweringResult.Failed($"the package has no '{module}'");
+                // In angle brackets: a memory source, never taken for a file of the current folder.
+                compiled = Compile("<" + key + ">", shipped);
+                _compiled[key] = compiled;
+            }
+        }
+        else
+        {
+            string? directory = _packageDirectoryOf(featureName);
+            if (directory is null)
+                return FletFrogletLoweringResult.Failed($"the package of feature '{featureName}' has no folder to read '{module}' from");
+            string path = Path.GetFullPath(Path.Combine(directory, module));
+            string root = Path.GetFullPath(directory);
+            if (!path.StartsWith(root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+                return FletFrogletLoweringResult.Failed($"'{module}' is not inside the package");
+            if (!File.Exists(path))
+                return FletFrogletLoweringResult.Failed($"the package has no '{module}'");
+
+            if (!_compiled.TryGetValue(path, out compiled))
+            {
+                compiled = Compile(path);
+                _compiled[path] = compiled;
+            }
         }
         if (compiled.Error is not null)
             return FletFrogletLoweringResult.Failed(compiled.Error);
@@ -117,19 +149,25 @@ public sealed class FletFrogletLowering
 
     private static Compiled Compile(string path)
     {
-        FletHost host = new FletHostBuilder()
-            .AddModule(new StandardFletModule(TextWriter.Null, pure: true), exposeGlobally: true)
-            .UseGrants(FletRuntimeGrants.None)
-            .Build();
-        FletCompilationResult result;
+        string text;
         try
         {
-            result = FletCompilation.Create(File.ReadAllText(path), path).Compile(host);
+            text = File.ReadAllText(path);
         }
         catch (IOException exception)
         {
             return new Compiled(null, null, $"'{Path.GetFileName(path)}' could not be read: {exception.Message}");
         }
+        return Compile(path, text);
+    }
+
+    private static Compiled Compile(string path, string text)
+    {
+        FletHost host = new FletHostBuilder()
+            .AddModule(new StandardFletModule(TextWriter.Null, pure: true), exposeGlobally: true)
+            .UseGrants(FletRuntimeGrants.None)
+            .Build();
+        FletCompilationResult result = FletCompilation.Create(text, path).Compile(host);
         if (!result.IsSuccess || result.Module is null)
         {
             string errors = string.Join("; ", result.Diagnostics
