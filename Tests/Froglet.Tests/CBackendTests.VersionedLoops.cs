@@ -232,7 +232,7 @@ public sealed partial class CBackendTests
         Int n = 0;
         while (n < 21) {
             print(fs.sum() == lanes(fs));
-            fs.add(if (n % 3 == 0) 1.0e16 else if (n % 3 == 1) 1.0 else -1.0e16 + 0.5);
+            if (n % 3 == 0) { fs.add(10000000000000000.0); } else if (n % 3 == 1) { fs.add(1.0); } else { fs.add(-10000000000000000.0 + 0.5); }
             n += 1;
         }
         print(fs.sum());

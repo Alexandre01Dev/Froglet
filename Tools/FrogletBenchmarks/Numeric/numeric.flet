@@ -32,6 +32,10 @@ fun sumInt(xs: List<Int>): Int {
     return s;
 }
 
+fun sumFloat(xs: List<Float>): Float {
+    return xs.sum();
+}
+
 fun scaleInt(ys: List<Int>, xs: List<Int>) {
     Int i = 0;
     while (i < ys.length) {
@@ -181,6 +185,11 @@ report("axpy", times, dot(ys, ys));
 times = noTimes(); r = 0;
 while (r < rounds) { Float t0 = clockSeconds(); check = dot(xs, ys); times.add((clockSeconds() - t0) * 1000.0); r += 1; }
 report("dot", times, check);
+
+// sum() of Floats adds in eight fixed lanes, so native code adds eight values at a time.
+times = noTimes(); r = 0;
+while (r < rounds) { Float t0 = clockSeconds(); check = sumFloat(xs); times.add((clockSeconds() - t0) * 1000.0); r += 1; }
+report("sum-float", times, check);
 
 times = noTimes(); r = 0;
 while (r < rounds) { Float t0 = clockSeconds(); blur(dst32, src32); times.add((clockSeconds() - t0) * 1000.0); r += 1; }
