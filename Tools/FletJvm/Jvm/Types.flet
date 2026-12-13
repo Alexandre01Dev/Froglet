@@ -1,0 +1,75 @@
+// The static types this backend compiles, and what each is on the JVM (the type table of Docs/froglet/java.md).
+//
+// Bytecode values are dynamic; Jvm/Analysis.flet gives every stack slot and local one of these types before anything
+// is emitted, and refuses a program where it cannot.
+
+/// Not known yet: the analysis runs again once a store or a return has given it a type.
+export fun typeUnknown(): Int { return 0; }
+export fun typeBool(): Int { return 1; }
+export fun typeInt(): Int { return 2; }
+export fun typeFloat(): Int { return 3; }
+/// null: what a function without a result returns, and what print pushes. Only Pop and Return take it; it takes
+/// no slot on the JVM's operand stack.
+export fun typeNull(): Int { return 4; }
+export fun typeString(): Int { return 5; }
+/// A value outside the subset (an object, a list): only CheckType may look at it, nothing may use it.
+export fun typeOther(): Int { return 9; }
+
+/// The type a declared type name gives; typeOther for a name outside the subset, typeUnknown for none.
+export fun typeOfName(name: String?): Int {
+    if (name == null) {
+        return 0;
+    }
+    return match (name) {
+        "Int" => 2,
+        "Int64" => 2,
+        "Float" => 3,
+        "Float64" => 3,
+        "Bool" => 1,
+        "String" => 5,
+        "Void" => 4,
+        _ => 9
+    };
+}
+
+export fun typeName(type: Int): String {
+    return match (type) {
+        0 => "unknown",
+        1 => "Bool",
+        2 => "Int",
+        3 => "Float",
+        4 => "null",
+        5 => "String",
+        _ => "a value outside the subset this backend compiles"
+    };
+}
+
+/// A value the JVM holds: Bool, Int, Float or String.
+export fun isValueType(type: Int): Bool {
+    return type == 1 || type == 2 || type == 3 || type == 5;
+}
+
+export fun isNumber(type: Int): Bool {
+    return type == 2 || type == 3;
+}
+
+/// The JVM field descriptor of a type; V for null.
+export fun descriptorOf(type: Int): String {
+    return match (type) {
+        1 => "Z",
+        2 => "J",
+        3 => "D",
+        5 => "Ljava/lang/String;",
+        _ => "V"
+    };
+}
+
+/// The slots a value takes in the locals or on the operand stack.
+export fun slotsOf(type: Int): Int {
+    return match (type) {
+        2 => 2,
+        3 => 2,
+        4 => 0,
+        _ => 1
+    };
+}

@@ -1,0 +1,7 @@
+// Closures are not compiled yet.
+fun apply(f: fun(Int): Int, value: Int): Int {
+    return f(value);
+}
+
+Int bias = 2;
+print(apply(fun(x: Int): Int => x + bias, 3));
