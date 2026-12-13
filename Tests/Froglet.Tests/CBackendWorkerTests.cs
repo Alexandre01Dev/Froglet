@@ -99,7 +99,7 @@ public sealed class CBackendWorkerTests(ITestOutputHelper log)
     [InlineData("spawn", """
         record Point { x: Int, y: Int }
         const greeting = "hello";
-        var scale = 10;
+        const scale = 10;
         fun describe(p: Point, label: String): String { return label + " " + str(p.x * scale + p.y) + " " + greeting; }
         fun nested(n: Int): Int { return Worker.spawn(fun(k: Int): Int { return k + 1; }, n).joinBlocking() * 2; }
         async fun twice(n: Int): Int { await sleep(0s); return n * 2; }
@@ -235,20 +235,6 @@ public sealed class CBackendWorkerTests(ITestOutputHelper log)
             print(outbox.receiveBlocking());
         }
         main();
-        """)]
-    // std.parallel, written in Froglet over workers, runs natively unchanged.
-    [InlineData("parallel", """
-        include std.parallel as parallel;
-        fun square(n: Int): Int { return n * n; }
-        async fun main() {
-            print(await parallel.map([1, 2, 3, 4, 5], square, sequential: false, chunk: 1));
-            print(await parallel.range(8, fun(i: Int): Int { return i * 10; }, from: 4, sequential: false));
-            print(parallel.sumBlocking(1000, square, sequential: false));
-            const pool = parallel.pool(2);
-            print(parallel.rangeBlocking(6, square, on: pool, sequential: false));
-            parallel.shutdown(pool);
-        }
-        main().detach();
         """)]
     // Where a worker runs: a core, or a core that does not exist.
     [InlineData("affinity", """

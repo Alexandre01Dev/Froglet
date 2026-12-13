@@ -5419,7 +5419,25 @@ static void froglet_workers_wait(double seconds) {
     froglet_unlock(&inbox->lock);
 }
 
+/* Whether a worker this runtime spawned is still running. */
+static bool froglet_children_running(void) {
+    for (size_t index = 0; index < froglet_spawned_count; index++) {
+        FrogletWorkerShared *worker = froglet_spawned[index];
+        froglet_lock(&worker->lock);
+        bool running = !worker->ended;
+        froglet_unlock(&worker->lock);
+        if (running)
+            return true;
+    }
+    return false;
+}
+
 FROGLET_RT_API void froglet_workers_settle(FrogletStatus *status) {
+    /*
+     * Once the family is deadlocked, every worker of it fails and ends; their news is let in first, so that a join
+     * the deadlock failed is what this runtime reports, as the virtual machine does when it hears of it in time.
+     */
+    bool deadlocked = false;
     for (;;) {
         froglet_inbox_drain();
         double wait = froglet_futures_run();
@@ -5435,7 +5453,18 @@ FROGLET_RT_API void froglet_workers_settle(FrogletStatus *status) {
             continue;
         if (froglet_pending_external <= 0)
             break;
-        if (!froglet_family_wait(froglet_inbox_of_this_thread())) {
+        if (deadlocked && froglet_children_running()) {
+            froglet_workers_wait(0.05);
+            continue;
+        }
+        /* A child that ended since the drain above has its news in the inbox already. */
+        if (deadlocked && froglet_inbox_now != NULL && froglet_inbox_count(froglet_inbox_now) > 0)
+            continue;
+        if (!deadlocked && !froglet_family_wait(froglet_inbox_of_this_thread())) {
+            deadlocked = true;
+            continue;
+        }
+        if (deadlocked) {
             froglet_workers_note_failure(&(FrogletStatus){ "FLET2042",
                 "Deadlock: every runtime of this program waits \xE2\x80\x94 for a WorkerChannel value or a worker's "
                 "end \xE2\x80\x94 and none of them can make progress. Close the channels a 'for await' reads once "
@@ -5563,7 +5592,14 @@ static void froglet_worker_main(FrogletWorkerShared *worker) {
 
     /* Tell the joiners and the parent first, then leave the family: leaving first could let a parent waiting alone
        see a deadlock in the instant before the news arrives. */
+    /* The parent's news is posted before `ended` is set: a parent that sees it ended has the news in its inbox. */
+    FrogletWaiter *ended = (FrogletWaiter *)calloc(1, sizeof *ended);
     froglet_lock(&worker->lock);
+    if (ended != NULL) {
+        ended->kind = FROGLET_WAIT_CHILD_ENDED;
+        ended->inbox = worker->parent;
+        froglet_inbox_post(worker->parent, ended);
+    }
     worker->ended = true;
     froglet_cond_broadcast(&worker->ended_signal);
     FrogletWaiter *joiner;
@@ -5573,12 +5609,6 @@ static void froglet_worker_main(FrogletWorkerShared *worker) {
     }
     froglet_unlock(&worker->lock);
 
-    FrogletWaiter *ended = (FrogletWaiter *)calloc(1, sizeof *ended);
-    if (ended != NULL) {
-        ended->kind = FROGLET_WAIT_CHILD_ENDED;
-        ended->inbox = worker->parent;
-        froglet_inbox_post(worker->parent, ended);
-    }
     froglet_family_leave(worker->inbox);
     froglet_inbox_release(worker->inbox);
     froglet_inbox_now = NULL;
@@ -5668,6 +5698,63 @@ FROGLET_RT_API FrogletValue froglet_worker_tier(FrogletValue worker_value, Frogl
     if (froglet_as_worker(worker_value, status) == NULL)
         return froglet_null();
     return froglet_text_from_cstr("native", status);
+}
+
+/* The members the compiler calls by name when a Worker, WorkerChannel or WorkerStep was held as Any. */
+FROGLET_RT_API bool froglet_workers_dynamic_member(FrogletValue receiver, const char *name, bool method,
+        const FrogletValue *arguments, int32_t count, FrogletValue *result, FrogletStatus *status) {
+    const FrogletClassDef *klass = froglet_as_object(receiver)->klass;
+    *result = froglet_null();
+    if (klass == &froglet_worker_step_class) {
+        if (method)
+            return false;
+        if (strcmp(name, "value") == 0)
+            *result = froglet_worker_step_value(receiver, status);
+        else if (strcmp(name, "done") == 0)
+            *result = froglet_from_bool(froglet_worker_step_done(receiver, status));
+        else
+            return false;
+        return true;
+    }
+    if (!method)
+        return false;
+    if (klass == &froglet_worker_class && count == 0) {
+        if (strcmp(name, "join") == 0)
+            *result = froglet_worker_join(receiver, status);
+        else if (strcmp(name, "joinBlocking") == 0)
+            *result = froglet_worker_join_blocking(receiver, status);
+        else if (strcmp(name, "isRunning") == 0)
+            *result = froglet_from_bool(froglet_worker_is_running(receiver, status));
+        else if (strcmp(name, "placement") == 0)
+            *result = froglet_worker_placement(receiver, status);
+        else if (strcmp(name, "tier") == 0)
+            *result = froglet_worker_tier(receiver, status);
+        else
+            return false;
+        return true;
+    }
+    if (klass != &froglet_channel_class)
+        return false;
+    int64_t flags = count == 2 && arguments[1].kind == FROGLET_INTEGER ? froglet_as_i64(arguments[1]) : 0;
+    if ((count == 1 || count == 2) && strcmp(name, "send") == 0)
+        *result = froglet_channel_send(receiver, arguments[0], flags, status);
+    else if ((count == 1 || count == 2) && strcmp(name, "sendBlocking") == 0)
+        froglet_channel_send_blocking(receiver, arguments[0], flags, status);
+    else if (count == 1 && strcmp(name, "trySend") == 0)
+        *result = froglet_from_bool(froglet_channel_try_send(receiver, arguments[0], status));
+    else if (count == 0 && (strcmp(name, "receive") == 0 || strcmp(name, "next") == 0))
+        *result = froglet_channel_receive(receiver, name[0] == 'n', status);
+    else if (count == 0 && strcmp(name, "receiveBlocking") == 0)
+        *result = froglet_channel_receive_blocking(receiver, status);
+    else if (count == 0 && strcmp(name, "close") == 0)
+        froglet_channel_close(receiver, status);
+    else if (count == 0 && strcmp(name, "isClosed") == 0)
+        *result = froglet_from_bool(froglet_channel_is_closed(receiver, status));
+    else if (count == 0 && strcmp(name, "size") == 0)
+        *result = froglet_from_i64(froglet_channel_size(receiver, status));
+    else
+        return false;
+    return true;
 }
 
 #endif /* FROGLET_RT_WORKERS */

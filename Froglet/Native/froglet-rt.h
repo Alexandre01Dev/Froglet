@@ -4044,8 +4044,22 @@ FROGLET_MAYBE_UNUSED static void froglet_dynamic_store_index(FrogletValue receiv
  * last, a Deque's front and back, with the standard library's own failures. `missing` is the virtual machine's
  * text for a null receiver, which the emitter spells with the member's name.
  */
+#ifdef FROGLET_RT_WORKERS
+/* Defined in froglet-rt.c's std.workers section: a member of a Worker, WorkerChannel or WorkerStep reached as Any.
+   False when the value is none of them or has no such member. */
+FROGLET_RT_API bool froglet_workers_dynamic_member(FrogletValue receiver, const char *name, bool method,
+    const FrogletValue *arguments, int32_t count, FrogletValue *result, FrogletStatus *status);
+#endif
+
 FROGLET_MAYBE_UNUSED static FrogletValue froglet_dynamic_property(FrogletValue value, const char *name,
         const char *missing, FrogletStatus *status) {
+#ifdef FROGLET_RT_WORKERS
+    if (value.kind == FROGLET_OBJECT) {
+        FrogletValue member;
+        if (froglet_workers_dynamic_member(value, name, false, NULL, 0, &member, status))
+            return member;
+    }
+#endif
     if (froglet_is_error_value(value)) {
         froglet_error_value error = froglet_error_unbox(value, status);
         if (froglet_failed(status))
@@ -4169,6 +4183,13 @@ FROGLET_MAYBE_UNUSED static FrogletValue froglet_dynamic_method(FrogletValue rec
             return item;
         }
     }
+#ifdef FROGLET_RT_WORKERS
+    if (receiver.kind == FROGLET_OBJECT) {
+        FrogletValue member;
+        if (froglet_workers_dynamic_member(receiver, name, true, arguments, count, &member, status))
+            return member;
+    }
+#endif
     froglet_fail(status, "FLET3004", "The value has no method of that name.");
     return froglet_null();
 }

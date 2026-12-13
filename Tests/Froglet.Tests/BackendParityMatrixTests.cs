@@ -244,10 +244,18 @@ public sealed class BackendParityMatrixTests(ITestOutputHelper log)
                 }
                 return "C build failed: " + OneLine(FirstError(build.error));
             }
+            // FROGLET_PARITY_DUMP=<folder>: the unit of a program built, to be run again by hand when it differs or hangs.
+            if (Environment.GetEnvironmentVariable("FROGLET_PARITY_DUMP") is { Length: > 0 } built)
+            {
+                Directory.CreateDirectory(built);
+                File.Copy(Path.Combine(work, "program.c"), Path.Combine(built, Path.GetFileNameWithoutExtension(path) + ".c"),
+                    overwrite: true);
+            }
             (int exitCode, string output, string error) run = BoundedProcess.Run(binary, [], work, TimeSpan.FromSeconds(60));
-            if (run.exitCode != 0 || run.error.Length != 0)
-                return $"native run failed (exit {run.exitCode}): " + OneLine(FirstError(run.error));
-            return Compare(expected, run.output.ReplaceLineEndings("\n"));
+            string compared = run.exitCode != 0 || run.error.Length != 0
+                ? $"native run failed (exit {run.exitCode}): " + OneLine(FirstError(run.error))
+                : Compare(expected, run.output.ReplaceLineEndings("\n"));
+            return compared;
         }
         finally
         {

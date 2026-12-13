@@ -84,4 +84,5 @@ result that the pool would refuse). Any other number sizes the shared pool.
 - `chunks(move buffer, rows, f)`, which would hand bands of a mutable buffer to the workers and back, is not written:
   `Worker.spawn` with `move` and `bands` from std.workers does it (`Examples/Froglet/workers/noise.flet`).
 - `parallel off` in `project.pad` is not read; `FROGLET_THREADS=1` does the same.
-- The C backend does not run workers yet (FLETC1530).
+- The C backend runs workers in a whole program, worker functions and `closeWhenIdle` included, but not this module
+  yet: its records hold `PersistentList<Any>`, which the C backend refuses (FLETC1513).
