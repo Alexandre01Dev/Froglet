@@ -198,7 +198,18 @@ internal sealed partial class Cli
             await process.WaitForExitAsync();
             string said = ((await stdout) + (await stderr)).Trim();
             if (process.ExitCode == 0)
+            {
+                // A FletJvm older than --java-release 8 ignores FLETJVM_RELEASE: say so rather than ship Java 17 classes.
+                string written = Path.Combine(classes, binaryName.Replace('/', Path.DirectorySeparatorChar) + ".class");
+                int expected = release == "8" ? 52 : 61;
+                if (File.Exists(written) && await File.ReadAllBytesAsync(written) is { Length: > 8 } header &&
+                    ((header[6] << 8) | header[7]) is var major && major != expected)
+                {
+                    return $"FletJvm wrote class file version {major}, not {expected} (Java {release}): this FletJvm does " +
+                        "not write that version yet.";
+                }
                 return null;
+            }
             return said.Length == 0 ? $"FletJvm exited with status {process.ExitCode}." : said;
         }
         catch (Exception exception) when (exception is IOException or System.ComponentModel.Win32Exception)
