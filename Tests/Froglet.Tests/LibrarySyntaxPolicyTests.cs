@@ -294,6 +294,20 @@ public sealed class LibrarySyntaxPolicyTests
 
     // ───────────────────────────── bundled std packages ─────────────────────────────
 
+    [Fact]
+    public void DeniedClaimDoesNotConflictWithAnActiveClaim()
+    {
+        using TemporaryProject project = TemporaryProject.Create(new()
+        {
+            ["project.pad"] = "project game {\n include std\n syntax = [shared]\n syntax.deny = [other.shared]\n}",
+            ["main.flet"] = "shared Int score = 42;\nprint(score);"
+        });
+        var (result, output) = project.Run("main.flet", Package(SharedPackageJson()),
+            Package(SharedPackageJson(id: "other.shared", feature: "other.shared")));
+        Assert.True(result.IsSuccess, Format(result));
+        Assert.Equal("42", output.Trim());
+    }
+
     private const string FixtureManifest = """
         project std.fixture {
             bundled

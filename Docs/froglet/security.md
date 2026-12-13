@@ -189,9 +189,9 @@ follow the package's own (`singleton class Name { … }`).
 
 ### Conflicts
 
-Two installed packages claiming the same syntax keyword or the same annotation name is an error naming both packages and
-both features (`FLET1745`), whether or not a module activates both: which syntax a line means must never depend on the
-`use` lines around it. Features of one package may share a keyword; activating two of them at once is `FLET1707`.
+Two packages can claim the same keyword or annotation in separate modules. Activating both in one module reports
+`FLET1745` with both package and feature names. The project deny list applies before this check. Activating two
+features of one package with the same keyword in the same category reports `FLET1707`.
 
 ### The expansion budget
 
