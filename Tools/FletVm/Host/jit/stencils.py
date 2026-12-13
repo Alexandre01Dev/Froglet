@@ -67,6 +67,12 @@ static inline int feq(double x, double y) { return x == y || (x != x && y != y);
 #define ZERO(x) ({ _Bool z_; __asm__("testq %1, %1" : "=@ccz"(z_) : "r"(x)); z_; })
 #define SAME(x, y) ({ _Bool z_; __asm__("cmpq %2, %1" : "=@ccz"(z_) : "r"(x), "r"(y)); z_; })
 #define SAMEK(x) ({ _Bool z_; __asm__("cmpq $_JIT_IMM, %1" : "=@ccz"(z_) : "r"(x)); z_; })
+/* A list of the JIT (fletvm_jit.c's JitList, the same layout): its elements, `stride` values of 8 bytes each. */
+typedef struct JitList { i64 length; i64 *data; i64 refs; i64 version; i64 capacity; i64 stride; i64 seq;
+    void *prev, *next; } JitList;
+#define LIST(x) ((JitList *)(x))
+typedef i64 (*Helper)(i64, i64, i64, i64, i64);
+#define HELPER ((Helper)_JIT_POOLI)
 """
 
 CMP = {"lt": "<", "le": "<=", "gt": ">", "ge": ">="}
@@ -196,6 +202,54 @@ family("call_f", "",
        % (INT_ALL, FLOAT_ALL, UNDEF_I, ", ".join("d" for _ in range(FLOAT_SLOTS - 1))))
 family("check", "",
        "if (UNLIKELY((((u64)fp + (u64)IMM) ^ (u64)fp) >> SHADOW_SHIFT)) FAIL; NEXT;")
+
+# A call of one of fletvm_jit.c's helpers (sysv_abi, five Int arguments), whose address is in the pool: arguments in
+# I0..I4, the result in rax (I10) as a JIT call leaves it; hcalln bails when the helper answers 0 (a failure).
+HCALL = ("i64 u; double d; i64 v = HELPER(i0, i1, i2, i3, i4); %s"
+         "__attribute__((musttail)) return _JIT_CONTINUE(fp, %s, v, %s);"
+         % ("%s", ", ".join("u" for _ in range(INT_SLOTS - 1)), ", ".join("d" for _ in range(FLOAT_SLOTS))))
+family("hcall", "", HCALL % "")
+family("hcalln", "", HCALL % "if (UNLIKELY(v == 0)) FAIL; ")
+
+# Lists. The index of an element arrives in I9 (the scratch slot SA), negative counting from the end; out of bounds
+# bails. Storing moves the list's version, as FletList.store does (a `for` over the list checks it).
+AT = ("JitList *l = LIST({%d}); i64 i = i9; if (i < 0) i += l->length; "
+      "if (UNLIKELY((u64)i >= (u64)l->length)) FAIL; ")
+family("lget_i", "RR", AT % 1 + "{0} = l->data[i]; NEXT;")
+family("lget_f", "FR", AT % 1 + "{0} = ((double *)l->data)[i]; NEXT;")
+family("lset_i", "RR", AT % 0 + "l->data[i] = {1}; l->version++; NEXT;", skip=same)
+family("lset_f", "RF", AT % 0 + "((double *)l->data)[i] = {1}; l->version++; NEXT;")
+family("lsetk_i", "R", AT % 0 + "l->data[i] = IMM; l->version++; NEXT;")
+# The address of an element of IMM values (a record's fields), to read (laddr) or to write (laddrw).
+family("laddr", "RR", AT % 1 + "{0} = (i64)(l->data + i * IMM); NEXT;")
+family("laddrw", "RR", AT % 1 + "l->version++; {0} = (i64)(l->data + i * IMM); NEXT;")
+# Memory at an address plus IMM: an element's field, a list's length (0) or version (24).
+family("ldm_i", "RR", "{0} = *(i64 *)({1} + IMM); NEXT;")
+family("ldm_f", "FR", "{0} = *(double *)({1} + IMM); NEXT;")
+family("stm_i", "RR", "*(i64 *)({0} + IMM) = {1}; NEXT;", skip=same)
+family("stm_f", "RF", "*(double *)({0} + IMM) = {1}; NEXT;")
+# Appending: a full list grows through the pool's helper (0 when it cannot).
+GROW = "if (UNLIKELY(l->length == l->capacity) && UNLIKELY(HELPER((i64)l, 0, 0, 0, 0) == 0)) FAIL; "
+family("ladd_i", "RR", "JitList *l = LIST({0}); " + GROW + "l->data[l->length++] = {1}; l->version++; NEXT;",
+       skip=same)
+family("ladd_f", "RF", "JitList *l = LIST({0}); " + GROW +
+       "((double *)l->data)[l->length++] = {1}; l->version++; NEXT;")
+family("lpush", "RR", "JitList *l = LIST({1}); " + GROW +
+       "{0} = (i64)(l->data + l->length * IMM); l->length++; l->version++; NEXT;")
+# GetIterationCount: the version given ({0}) must still be the list's.
+family("litcnt", "RR", "JitList *l = LIST({1}); if (UNLIKELY({0} != l->version)) FAIL; {0} = l->length; NEXT;",
+       skip=same)
+family("lpop_i", "RR", "JitList *l = LIST({1}); if (UNLIKELY(l->length == 0)) FAIL; "
+       "l->length--; l->version++; {0} = l->data[l->length]; NEXT;")
+family("lpop_f", "FR", "JitList *l = LIST({1}); if (UNLIKELY(l->length == 0)) FAIL; "
+       "l->length--; l->version++; {0} = ((double *)l->data)[l->length]; NEXT;")
+family("lclear", "R", "LIST({0})->length = 0; LIST({0})->version++; NEXT;")
+# An index made a position within the list ({0} in place), bailing out of bounds.
+family("lidx", "RR", "JitList *l = LIST({1}); i64 i = {0}; if (i < 0) i += l->length; "
+       "if (UNLIKELY((u64)i >= (u64)l->length)) FAIL; {0} = i; NEXT;", skip=same)
+# References: a list is freed by the pool's helper when its last one goes.
+family("retain", "R", "LIST({0})->refs++; NEXT;")
+family("release", "R", "JitList *l = LIST({0}); if (l != 0 && --l->refs == 0) HELPER((i64)l, 0, 0, 0, 0); NEXT;")
 
 RETURNS = [
     ("ret_i", "R", "PN i64 {name}(ARGS) {{ return {0}; }}"),

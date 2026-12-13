@@ -20,7 +20,8 @@ import Host.Files.{environmentVariable};
 import Runtime.FletVirtualMachine.{FletVirtualMachine, FletCallRedirect};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.FletFunction.{FletFunction, FletParameterInfo};
-import Host.TierEmitter.{TierFlow, scalarCandidate, kindOfTypeName, recordKindOf, recordFieldKinds, flatKinds};
+import Bytecode.OpCode.{opCodeName};
+import Host.TierEmitter.{TierFlow, scalarCandidate, kindOfTypeName, recordKindOf, recordFieldKinds, flatKinds, listKindOf, elementKindOf};
 
 extern "fletvm_jit" fun fletvm_jit_version(): Int
 extern "fletvm_jit" fun fletvm_jit_compile(ref program: List<Int>, length: Int, ref floats: List<Float>, floatCount: Int): Pointer?
@@ -28,6 +29,7 @@ extern "fletvm_jit" fun fletvm_jit_has(unit: Pointer, id: Int): Int
 extern "fletvm_jit" fun fletvm_jit_stat(unit: Pointer, what: Int): Int
 extern "fletvm_jit" fun fletvm_jit_call(unit: Pointer, id: Int, ref ints: List<Int>, ref floats: List<Float>): Int
 extern "fletvm_jit" fun fletvm_jit_say(line: String)
+extern "fletvm_jit" fun fletvm_jit_lists_made(): Int
 
 /// The JIT of one machine: its compiled unit, and the redirect it was put in front of.
 export class FletJitTier : FletCallRedirect {
@@ -45,6 +47,8 @@ export class FletJitTier : FletCallRedirect {
     var savedPlan: List<Int> = [];
     var ints: List<Int> = [];
     var floats: List<Float> = [];
+    /// Whether compiled code makes lists: a call then moves the machine's object identities by as many.
+    var makesLists: Bool = false;
 
     init(vm: FletVirtualMachine) {
         this.vm = vm;
@@ -108,6 +112,9 @@ export class FletJitTier : FletCallRedirect {
             }
             return false;
         }
+        if (this.makesLists) {
+            vm.nextObjectIdentity += fletvm_jit_lists_made();
+        }
         Int result = this.returnKind[functionId];
         stackKinds[basePointer] = result;
         if (result == 3) {
@@ -148,8 +155,10 @@ export fun prepareJitTier(vm: FletVirtualMachine): FletJitTier? {
     Int functionCount = module.functions.length;
     List<Bool> writable = [];
     var candidates = 0;
-    // FLETVM_JIT_VERBOSE=2 also says why each function stays on the machine.
-    Bool reasons = (environmentVariable("FLETVM_JIT_VERBOSE") ?? "") == "2";
+    // FLETVM_JIT_VERBOSE=2 also says why each function stays on the machine; 3 adds the code of the ones refused.
+    String verboseLevel = environmentVariable("FLETVM_JIT_VERBOSE") ?? "";
+    Bool listing = verboseLevel == "3";
+    Bool reasons = verboseLevel == "2" || listing;
     for (id in 0..functionCount) {
         Bool could = jitCandidate(module, id);
         writable.add(could);
@@ -187,12 +196,16 @@ export fun prepareJitTier(vm: FletVirtualMachine): FletJitTier? {
                 if (reasons) {
                     fletvm_jit_say("#fletvm-jit-refused ${module.functions[id].name}: ${flow.reason}");
                 }
+                if (listing) {
+                    sayCode(module, id);
+                }
             }
         }
     }
     List<Int> program = [1, 0, functionCount];
     List<Float> floatConstants = [];
     var count = 0;
+    var makesLists = false;
     for (id in 0..functionCount) {
         if (!writable[id]) {
             continue;
@@ -202,6 +215,11 @@ export fun prepareJitTier(vm: FletVirtualMachine): FletJitTier? {
         flow.run(writable);
         if (writeFunction(module, flow, program, floatConstants)) {
             count += 1;
+            for (ip in flow.visited) {
+                if (module.ops[ip] == 41 || module.ops[ip] == 45) {
+                    makesLists = true;
+                }
+            }
         }
         flow.reset();
     }
@@ -224,6 +242,7 @@ export fun prepareJitTier(vm: FletVirtualMachine): FletJitTier? {
     }
     FletJitTier tier = FletJitTier(vm);
     tier.unit = unit;
+    tier.makesLists = makesLists;
     for (id in 0..functionCount) {
         // A function with a record in its signature is only called from compiled code.
         if (!writable[id] || fletvm_jit_has(unit, id) == 0 || !scalarCandidate(module, id)) {
@@ -271,19 +290,12 @@ fun jitCandidate(module: BytecodeModule, id: Int): Bool {
     }
     for (k in 0..function.parameters.length) {
         FletParameterInfo parameter = function.parameters[k];
-        Int kind = kindOfTypeName(parameter.typeName);
-        if (kind == 0) {
-            kind = recordKindOf(module, parameter.typeName);
-        }
+        Int kind = kindOfDeclared(module, parameter.typeName);
         if (parameter.isReference || kind < 1 || kind == 4) {
             return false;
         }
     }
-    Int result = kindOfTypeName(function.returnTypeName);
-    if (result == 0) {
-        result = recordKindOf(module, function.returnTypeName);
-    }
-    return result >= 1;
+    return kindOfDeclared(module, function.returnTypeName) >= 1;
 }
 
 /// Where field `field` of a record kind starts among its flattened values, and how many it takes.
@@ -299,12 +311,52 @@ fun fieldOffset(module: BytecodeModule, kind: Int, field: Int): Int {
 fun kindOfDeclared(module: BytecodeModule, name: String?): Int {
     Int kind = kindOfTypeName(name);
     if (kind == 0) {
-        return recordKindOf(module, name);
+        kind = recordKindOf(module, name);
+    }
+    if (kind == 0) {
+        kind = listKindOf(module, name);
     }
     return kind;
 }
 
-/// One function flattened for fletvm_jit.c: its records of ten Ints, the JIT locals each (local, kind) took, and the
+/// The values of a list element of kind `element`, once flattened.
+fun strideOf(module: BytecodeModule, element: Int): Int {
+    return flatKinds(module, element).length;
+}
+
+/// Which of a list element's flattened values are Floats, one bit each from the first.
+fun floatMaskOf(module: BytecodeModule, element: Int): Int {
+    var mask = 0;
+    var bit = 1;
+    for (kind in flatKinds(module, element)) {
+        if (kind == 3) {
+            mask += bit;
+        }
+        bit = bit * 2;
+    }
+    return mask;
+}
+
+/// fletvm_jit.c's code of a list method (FletVirtualMachine.memberKindOf): 2 add, 13 pop, 26 removeAt, 27 clear, 0.
+fun listMethodCode(name: Any?): Int {
+    if (name is String text) {
+        if (text == "add") {
+            return 2;
+        }
+        if (text == "pop") {
+            return 13;
+        }
+        if (text == "removeAt") {
+            return 26;
+        }
+        if (text == "clear") {
+            return 27;
+        }
+    }
+    return 0;
+}
+
+/// One function flattened for fletvm_jit.c: its records of eleven Ints, the JIT locals each (local, kind) took, and the
 /// flattened stack the next record starts from.
 class FlatWriter {
     var module: BytecodeModule;
@@ -329,7 +381,7 @@ class FlatWriter {
         if (local < this.paramCount && this.paramKinds[local] == kind) {
             return this.paramBases[local];
         }
-        Int key = local * 1000 + kind;
+        Int key = local * 4096 + kind;
         for (k in 0..this.localKeys.length) {
             if (this.localKeys[k] == key) {
                 return this.localSlots[k];
@@ -372,14 +424,19 @@ class FlatWriter {
         }
         Int classes = 0;
         Int weight = 1;
+        Int lists = 0;
+        Int bit = 1;
         for (k in 0..depth) {
             Int kind = this.stack[k];
             if (kind == 3) {
                 classes += weight;
             } else if (kind == 4) {
                 classes += 2 * weight;
+            } else if (kind == 6) {
+                lists += bit;
             }
             weight = weight * 4;
+            bit = bit * 2;
         }
         this.out.add(this.count);
         this.out.add(op);
@@ -391,6 +448,7 @@ class FlatWriter {
         this.out.add(extra);
         this.out.add(this.flags);
         this.out.add(classes);
+        this.out.add(lists);
         this.count += 1;
         this.flags = 0;
     }
@@ -550,6 +608,50 @@ fun writeFunction(module: BytecodeModule, flow: TierFlow, program: List<Int>, fl
             }
             Int width = flatKinds(module, fields[a]).length;
             w.add(201, flatKinds(module, kind).length, fieldOffset(module, kind, a), width);
+        } else if (op == 41) {
+            // CreateList: of an empty list, the kind the CheckType after it names.
+            var kind = 0;
+            if (a == 0) {
+                if (ip + 1 < module.ops.length && (module.ops[ip + 1] == 13 || module.ops[ip + 1] == 80)) {
+                    Any? name = module.constants[module.operands[ip + 1]];
+                    if (name is String text) {
+                        kind = listKindOf(module, text);
+                    }
+                }
+            } else {
+                kind = 1000 + top;
+            }
+            Int element = elementKindOf(kind);
+            if (element == 0) {
+                return false;
+            }
+            w.add(41, a, strideOf(module, element), floatMaskOf(module, element));
+        } else if (op == 43 || op == 48) {
+            Int below = 2;
+            if (op == 48) {
+                below = 3;
+            }
+            Int element = elementKindOf(state[depth - below + 1]);
+            w.add(op, strideOf(module, element), floatMaskOf(module, element), 0);
+        } else if (op == 10) {
+            Int element = top - 2000;
+            w.add(43, strideOf(module, element), floatMaskOf(module, element), 0);
+        } else if (op == 9) {
+            w.add(205, 0, 0, 0);
+        } else if (op == 11 || op == 12) {
+            Int element = state[depth - 1] - 2000;
+            w.add(op, strideOf(module, element), floatMaskOf(module, element), 0);
+        } else if (op == 44) {
+            Int element = elementKindOf(state[depth - 2]);
+            w.add(11, strideOf(module, element), floatMaskOf(module, element), 0);
+        } else if (op == 54 || op == 46 || op == 47) {
+            w.add(op, 0, 0, 0);
+        } else if (op == 55) {
+            Int element = elementKindOf(state[depth - b]);
+            w.add(55, listMethodCode(module.constants[a]), strideOf(module, element), floatMaskOf(module, element));
+        } else if (op == 45) {
+            Int element = elementKindOf(state[depth - 3]);
+            w.add(45, 0, strideOf(module, element), floatMaskOf(module, element));
         } else if (op == 33) {
             Int width = 0;
             for (k in 0..b) {
@@ -568,11 +670,11 @@ fun writeFunction(module: BytecodeModule, flow: TierFlow, program: List<Int>, fl
     }
     // Jumps go to the first record of their target.
     for (index in jumpRecords) {
-        Int target = w.out[index * 10 + 2];
+        Int target = w.out[index * 11 + 2];
         if (target < 0 || target >= firstRecord.length || firstRecord[target] < 0) {
             return false;
         }
-        w.out[index * 10 + 2] = firstRecord[target];
+        w.out[index * 11 + 2] = firstRecord[target];
     }
     program.add(flow.id);
     program.add(flatParams.length);
@@ -580,7 +682,9 @@ fun writeFunction(module: BytecodeModule, flow: TierFlow, program: List<Int>, fl
         program.add(kind);
     }
     Int result = kindOfDeclared(module, function.returnTypeName);
-    if (result >= 100) {
+    if (result >= 1000) {
+        program.add(6);
+    } else if (result >= 100) {
         List<Int> fields = flatKinds(module, result);
         program.add(5);
         program.add(fields.length);
@@ -606,4 +710,43 @@ fun intOf(value: Int): Int {
 
 fun addFloat(list: List<Float>, value: Float) {
     list.add(value);
+}
+
+/// FLETVM_JIT_VERBOSE=3: function `id`'s instructions, from its entry to the next function's (600 at most), one
+/// `#fletvm-jit-code` line each, with the constant an operand names when it is a load, a check or a member.
+fun sayCode(module: BytecodeModule, id: Int) {
+    Int entry = module.functions[id].entryPoint;
+    if (entry < 0) {
+        return;
+    }
+    var end = module.ops.length;
+    for (k in 0..module.functions.length) {
+        Int other = module.functions[k].entryPoint;
+        if (other > entry && other < end) {
+            end = other;
+        }
+    }
+    if (end - entry > 600) {
+        end = entry + 600;
+    }
+    for (ip in entry..end) {
+        Int op = module.ops[ip];
+        Int a = module.operands[ip];
+        String note = "";
+        if ((op == 0 || op == 13 || op == 80 || op == 54 || op == 55) && a >= 0 && a < module.constants.length) {
+            Any? constant = module.constants[a];
+            if (constant == null) {
+                note = " null";
+            } else if (constant is String text) {
+                note = " \"${text}\"";
+            } else if (constant is Int number) {
+                note = " ${number}";
+            } else if (constant is Float real) {
+                note = " ${real}";
+            } else if (constant is Bool flag) {
+                note = " ${flag}";
+            }
+        }
+        fletvm_jit_say("#fletvm-jit-code ${ip} ${opCodeName(op)} ${a} ${module.operands2[ip]}${note}");
+    }
 }
