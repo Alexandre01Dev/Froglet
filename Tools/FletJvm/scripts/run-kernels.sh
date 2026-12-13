@@ -112,5 +112,24 @@ for source in "$work"/src/refused/*.flet; do
     fi
 done
 
-echo "$pass kernels identical to the VM, $refusedPass refused as expected, $fail failed (work folder: $work)"
+# The ABI: a module compiled under a package's class name, called from Java through its public static methods.
+abiOut="$work/out/abi"
+abiLog="$work/abi.log"
+if (cd "$project/kernels/abi" && "${frog[@]}" build --bytecode scoring.flet -o "$work/abi.fletbc" > "$abiLog" 2>&1) &&
+    (cd "$project" && FLETJVM_FILE="$work/abi.fletbc" FLETJVM_OUT="$abiOut" FLETJVM_CLASS='com.acme.scoring.Scoring$Impl' \
+        "${frog[@]}" run main.flet >> "$abiLog" 2>&1) &&
+    "$javac" -cp "$(native "$work/rt")$sep$(native "$abiOut")" -d "$work/abi-check" \
+        "$project/kernels/abi/ScoringCheck.java" >> "$abiLog" 2>&1 &&
+    "$java" -Xverify:all -cp "$(native "$work/rt")$sep$(native "$abiOut")$sep$(native "$work/abi-check")" ScoringCheck \
+        > "$work/abi.actual" 2>> "$abiLog" &&
+    cmp -s <(tr -d '\r' < "$project/kernels/abi/ScoringCheck.expected") <(tr -d '\r' < "$work/abi.actual"); then
+    echo "ok   abi: com.acme.scoring.Scoring\$Impl called from Java"
+    pass=$((pass + 1))
+else
+    echo "FAIL abi: see $abiLog"
+    diff <(tr -d '\r' < "$project/kernels/abi/ScoringCheck.expected") <(tr -d '\r' < "$work/abi.actual" 2> /dev/null) | head -n 10
+    fail=$((fail + 1))
+fi
+
+echo "$pass identical to the VM (kernels and the ABI check), $refusedPass refused as expected, $fail failed (work folder: $work)"
 [[ $fail -eq 0 ]]
