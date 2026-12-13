@@ -1,3 +1,4 @@
+using Froglet.Runtime;
 using Froglet.Syntax;
 
 namespace Froglet.Compilation;
@@ -73,7 +74,8 @@ internal sealed partial class BytecodeCompiler
 
             string defaultType = InferExpressionType(defaultValue);
             string parameterType = ResolveVisibleTypeName(_currentModule, parameter.Type.Name);
-            if (!IsTypeAssignableTo(defaultType, parameterType))
+            if (!IsTypeAssignableTo(defaultType, parameterType) &&
+                !IsCollectionLiteralAssignableTo(defaultValue, parameterType))
             {
                 Report(
                     "FLET1216",
@@ -82,6 +84,26 @@ internal sealed partial class BytecodeCompiler
                     defaultValue.Span);
             }
         }
+    }
+
+    /// <summary>
+    /// Whether a list or map literal fits <paramref name="targetType"/> element by element, as it does in a typed
+    /// declaration: <c>f([])</c> for a <c>List&lt;Int&gt;</c> parameter, whose literal alone is a <c>List&lt;Any&gt;</c>.
+    /// </summary>
+    private bool IsCollectionLiteralAssignableTo(ExpressionSyntax expression, string targetType)
+    {
+        while (expression is ParenthesizedExpressionSyntax parenthesized)
+            expression = parenthesized.Expression;
+        string target = targetType.EndsWith('?') ? targetType[..^1] : targetType;
+        if (expression is ListExpressionSyntax list && FletTypeFacts.TryGetListElementType(target, out string elementType))
+            return list.Elements.All(element => IsTypeAssignableTo(InferExpressionType(element), elementType));
+        if (expression is MapExpressionSyntax map && FletTypeFacts.TryGetMapTypes(target, out string keyType, out string valueType))
+        {
+            return map.Entries.All(entry =>
+                IsTypeAssignableTo(InferExpressionType(entry.Key), keyType) &&
+                IsTypeAssignableTo(InferExpressionType(entry.Value), valueType));
+        }
+        return false;
     }
 
     private static bool IsConstantDefault(ExpressionSyntax expression) => expression switch

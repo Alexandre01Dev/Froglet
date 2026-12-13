@@ -169,6 +169,14 @@ native let pi: Float;
 | `Void` | the result is dropped | |
 | `Result<T, Error>` | an exception is the `Err` | otherwise it is thrown |
 
+`frog python stubs <module>` writes `python/<module>.fleti` for you: from the module's `.pyi` stub when it ships one,
+else from the signatures Python reads (`PyObject` where it finds no type; arguments with a default are left out, Python
+fills them). Edit it after: `Float` reads better than `PyObject`.
+
+```powershell
+frog python stubs statistics        # python/statistics.fleti; --force writes over it, -o elsewhere
+```
+
 `/// @python name` calls a Python function under another Froglet name. A line the reader does not understand is
 `FLET1875`, on that line. Without a `.fleti` the module has its dynamic API only, which a typed one has too:
 `pyModule()` (the module object), `pyAttr(name)` and `pyCall(name, arguments)`.
@@ -186,7 +194,6 @@ native let pi: Float;
 - Every operation takes the GIL (`PyGILState_Ensure`) and gives it back, so any Froglet thread may call Python;
   Python code runs one thread at a time, as in Python. The interpreter starts on first use, or is the one already
   running when the Froglet program is itself called from Python.
-- An empty argument list needs its type: `List<PyObject> none = []` then `m.pyCall("f", none)`.
 - frog finds the interpreter (`FROGLET_PYTHON`, else `py -3` on Windows, `python3` elsewhere), loads its library
   and gives its `sys.path` to the embedded interpreter (`FROGLET_PYTHON_PATH`), so a virtual environment's packages
   import. The bridge's `extern "python3"` needs no `native` line: `interop python` authorizes it, for the bridge only.
