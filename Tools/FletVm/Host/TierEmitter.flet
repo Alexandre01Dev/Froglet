@@ -288,6 +288,24 @@ export fun isEnumKind(kind: Int): Bool {
     return kind >= 500000 && kind < 600000;
 }
 
+/// The kind of `Bool?`, `Int?` or `Float?` for the JIT: 800000 plus the scalar's kind, flattened as [present, value]
+/// (a Bool, then the value or a zero), like an enum of two variants whose second carries the value; 0 for another type.
+export fun nullableKindOf(name: String?): Int {
+    if (name == "Bool?") { return 800001; }
+    if (name == "Int?") { return 800002; }
+    if (name == "Float?") { return 800003; }
+    return 0;
+}
+
+export fun isNullableKind(kind: Int): Bool {
+    return kind > 800000 && kind < 800004;
+}
+
+/// The scalar kind a nullable kind holds when it is present.
+export fun nullableBase(kind: Int): Int {
+    return kind - 800000;
+}
+
 /// The kind of a `Map<Int, X>` whose values are Ints, Floats or Bools, for the JIT: 600000 plus the values' kind; 0
 /// for any other type. A map made empty, before the CheckType that names its type, is 600000, and a reference to one
 /// of its entries (CreateIndexReference) 610000 plus the values' kind (flattened as the map and the key). The JIT's map
@@ -493,6 +511,11 @@ export fun flatKinds(module: BytecodeModule, kind: Int): List<Int> {
     if (isEnumKind(kind)) {
         return enumSlotKinds(module, kind);
     }
+    if (isNullableKind(kind)) {
+        flat.add(1);
+        flat.add(nullableBase(kind));
+        return flat;
+    }
     if (isMapReference(kind)) {
         // The map and the key.
         flat.add(listFlatKind());
@@ -622,6 +645,10 @@ export class TierFlow {
             Int enumKind = enumKindOf(this.module, name);
             if (enumKind != 0) {
                 return enumKind;
+            }
+            Int nullable = nullableKindOf(name);
+            if (nullable != 0) {
+                return nullable;
             }
             Int mapKind = mapKindOf(name);
             if (mapKind != 0) {
@@ -779,6 +806,20 @@ export class TierFlow {
                     // A unit is a Float the check does not convert (an Int fails it: the code stays on the machine).
                     return this.next(ip + 1, state);
                 }
+                if (this.records) {
+                    // `Int?` and the like: a null or a value becomes [present, value]; a check of the scalar
+                    // unwraps it (the JIT bails out on a null, the machine reports the failed check).
+                    Int nullable = nullableKindOf(text);
+                    if (nullable != 0 && (top == nullable || top == 4 || top == nullableBase(nullable) ||
+                        (op == 13 && top == 2 && nullable == 800003))) {
+                        state[depth] = nullable;
+                        return this.next(ip + 1, state);
+                    }
+                    if (isNullableKind(top) && kindOfTypeName(text) == nullableBase(top)) {
+                        state[depth] = nullableBase(top);
+                        return this.next(ip + 1, state);
+                    }
+                }
                 if (top >= 100) {
                     Int wanted = this.kindOfType(text);
                     if (wanted == top) {
@@ -866,6 +907,10 @@ export class TierFlow {
             if (this.records && left == top && isEnumKind(top)) {
                 return this.next(ip + 1, this.push(this.pop(state, 2), 1));
             }
+            if (this.records && top == 4 && isNullableKind(left)) {
+                // `x == null`, `x != null`: whether the value is there.
+                return this.next(ip + 1, this.push(this.pop(state, 2), 1));
+            }
             if (left < 1 || left > 3 || top < 1 || top > 3) {
                 return this.refuse("an equality of a value that is not an Int, a Float or a Bool");
             }
@@ -946,7 +991,10 @@ export class TierFlow {
         }
         if (op == 56) {
             // An Int returned as a Float is its Float, as returnFromFunction stores it.
-            if (depth < 1 || (top != returnKind && !(top == 2 && returnKind == 3))) {
+            // A null or a value returned as `Int?` and the like is wrapped, as the CheckType of that type does.
+            Bool wraps = isNullableKind(returnKind) && (top == 4 || top == nullableBase(returnKind) ||
+                (top == 2 && returnKind == 800003));
+            if (depth < 1 || (top != returnKind && !(top == 2 && returnKind == 3) && !wraps)) {
                 return this.refuse("a return of another kind than the function's");
             }
             return true;
