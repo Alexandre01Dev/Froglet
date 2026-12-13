@@ -22,6 +22,22 @@ java -jar C:\lf-build\frogjava-demo\greet-embedded.jar    # Hello Ada, from Flet
 
 Both `scalar` jars print the same nine lines (`score 460` … `sums 166167000`).
 
+## 0. A Froglet program that is the Java program (`program/`)
+
+No Java to write: `frog` compiles the program for the jvm target and packs it in a jar that `java -jar` runs.
+From PowerShell (`frog` here is this checkout's: `dotnet Tools\FrogCli\bin\Release\net10.0\frog.dll`):
+
+```powershell
+cd Examples\FrogletJava\program
+frog run --target jvm main.flet
+#   Hello from the JVM
+#   fib(30) = 832040
+frog build --target jvm main.flet -o build\hello.jar
+java -jar build\hello.jar
+frog run main.flet
+#   Hello from FletVm   (the same file on Froglet's own VM)
+```
+
 ## 1. A Froglet library in a Java program, embedded engine (FletVm through FFM)
 
 `Tools/FrogJava/sample/scoring.flet` has functions and a class; `java/demo/Main.java` calls them as plain Java.
