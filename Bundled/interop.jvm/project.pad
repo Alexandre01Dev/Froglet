@@ -1,0 +1,9 @@
+project interop.jvm {
+    bundled
+    description = "What the Java side hands a Froglet program on the JVM: arguments, properties, environment"
+    license     = "Froglet"
+    modules       interop.jvm
+    implementation {
+        module = "Froglet.StandardLibrary.Jvm.InteropJvmModule"
+    }
+}
