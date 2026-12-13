@@ -1,3 +1,4 @@
 project store_example {
+    include std
     capability fs-read "build"
 }
