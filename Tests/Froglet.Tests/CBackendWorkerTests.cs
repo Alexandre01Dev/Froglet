@@ -405,12 +405,12 @@ public sealed class CBackendWorkerTests(ITestOutputHelper log)
     });
 
     /// <summary>
-    /// FROGLET_PARALLEL_SCALING=1: parallel.mapBlocking of an expensive pure function over a list
-    /// (FROGLET_PARALLEL_SCALING_SIZE elements, 2,000,000 by default), built natively at -O2 once and run with
+    /// FROGLET_PARALLEL_SCALING=1: parallel.sumBlocking of an expensive pure function over
+    /// FROGLET_PARALLEL_SCALING_SIZE indexes (2,000,000 by default), chunked by the library, built natively at -O2 once and run with
     /// FROGLET_THREADS=1, 2, 4, 8 and 16, best of three runs each. Prints a table; asserts that every run sums the same.
     /// </summary>
     [Fact(Timeout = 900_000)]
-    public Task TheParallelMapIsTimedNatively() => Task.Run(() =>
+    public Task TheParallelSumIsTimedNatively() => Task.Run(() =>
     {
         if (Environment.GetEnvironmentVariable("FROGLET_PARALLEL_SCALING") != "1" ||
             CBackendTests.FindCCompiler() is not { } compiler)
@@ -432,16 +432,7 @@ public sealed class CBackendWorkerTests(ITestOutputHelper log)
                     return x % 1000;
                 }
                 fun main() {
-                    List<Int> xs = [];
-                    for (i in 0..{{size}}) {
-                        xs.add(i);
-                    }
-                    List<Int> ys = parallel.mapBlocking(xs, cost);
-                    var total = 0;
-                    for (y in ys) {
-                        total = total + y;
-                    }
-                    print("sum", total);
+                    print("sum", parallel.sumBlocking({{size}}, cost));
                 }
                 main();
                 """);

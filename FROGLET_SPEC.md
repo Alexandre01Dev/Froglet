@@ -1051,8 +1051,9 @@ arguments are checked against `T` with `FLET1226`, and every member that returns
 backend emits every one of them with the virtual machine's observable behaviour — iteration and display order, the
 version rules behind `FLET2504`, the handles a `SlotMap` issues, the order ties pop from a `PriorityQueue` — and holds
 their elements by type, as it holds a List's. It refuses, with `FLETC1513`, the bare gradual forms and an element it has
-no layout for; sorted and persistent keys other than `Int` or `String`; and a persistent collection whose type can lead
-back to itself, because its nodes are shared between versions and the cycle collector could not count those edges.
+no layout for; and sorted and persistent keys other than `Int` or `String`. A persistent collection whose type can lead
+back to itself is emitted, but the cycle collector does not look into it (its nodes are shared between versions, so
+their edges cannot be counted per cell): a cycle that runs through one is never collected, and nothing is freed early.
 
 Linked lists are deliberately absent. A contiguous array beats a linked list for iteration and for almost every
 update on current hardware, and under the reference-counted native memory model a doubly linked list forms cycles
