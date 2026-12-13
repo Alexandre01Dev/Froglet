@@ -36,6 +36,7 @@ import Runtime.FletTypeFacts.{FletTypeFacts};
 import Runtime.FletValue.{FletLengthUnit, FletLength, FletValueKind, FletValue};
 import Syntax.SyntaxKind.{SyntaxKind};
 import Syntax.SyntaxNodes.{AnnotationStatementSyntax, AnonymousFunctionExpressionSyntax, AssignmentExpressionSyntax, AwaitExpressionSyntax, BinaryExpressionSyntax, BlockStatementSyntax, BreakStatementSyntax, CallExpressionSyntax, CastExpressionSyntax, CatchClauseSyntax, ChildBlockSyntax, ClassDeclarationSyntax, CompilationUnitSyntax, ConstructorDeclarationSyntax, ContextualMemberAccessExpressionSyntax, ContinueStatementSyntax, DeferStatementSyntax, EmitStatementSyntax, EnumDeclarationSyntax, EnumVariantPatternSyntax, EnumVariantSyntax, EventContractDeclarationSyntax, EventDeclarationSyntax, ExcludeDeclarationSyntax, ExportDeclarationSyntax, ExpressionStatementSyntax, ExpressionSyntax, ExtensionDeclarationSyntax, ExternBlockSyntax, ExternConstantDeclarationSyntax, ExternHandleDeclarationSyntax, FinallyClauseSyntax, ForStatementSyntax, FunctionDeclarationSyntax, FutureCompletionStatementSyntax, GenericConstructionExpressionSyntax, IFletClosureCreatingSyntax, IfExpressionSyntax, IfStatementSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax, IndexAssignmentExpressionSyntax, IndexExpressionSyntax, InterfaceDeclarationSyntax, InterpolatedStringExpressionPartSyntax, InterpolatedStringExpressionSyntax, InterpolatedStringPartSyntax, InterpolatedStringTextPartSyntax, IsExpressionSyntax, ListExpressionSyntax, LiteralExpressionSyntax, LoweredAwaitStatementSyntax, LoweredAwaitedValueStatementSyntax, LoweredCheckStatementSyntax, LoweredCompletionStatementSyntax, LoweredFutureCreationExpressionSyntax, LoweredIterationExpressionSyntax, LoweredIterationPart, LoweredOptionalSourceExpressionSyntax, LoweredPropagationExpressionSyntax, LoweredRangeValueExpressionSyntax, LoweredRootReturnStatementSyntax, LoweredTypedDeclarationSyntax, MapEntrySyntax, MapExpressionSyntax, MatchArmSyntax, MatchBindingPatternSyntax, MatchExpressionSyntax, MatchLiteralPatternSyntax, MatchPatternSyntax, MatchStatementSyntax, MatchWildcardPatternSyntax, MemberAccessExpressionSyntax, MemberAssignmentExpressionSyntax, MoveExpressionSyntax, NameExpressionSyntax, NamedArgumentSyntax, NewtypeDeclarationSyntax, ParameterSyntax, ParenthesizedExpressionSyntax, RangeExpressionSyntax, RecordDeclarationSyntax, RecordFieldPatternSyntax, RecordFieldSyntax, RecordPatternSyntax, RecordWithExpressionSyntax, ReferenceExpressionSyntax, ResultPropagationExpressionSyntax, ReturnStatementSyntax, SliceExpressionSyntax, StatementSyntax, SyntaxNode, ThrowExpressionSyntax, ThrowStatementSyntax, TryStatementSyntax, TypeParameterListSyntax, TypePatternSyntax, TypeReferenceSyntax, UnaryExpressionSyntax, UseDeclarationSyntax, UsingStatementSyntax, VariableDeclarationSyntax, WhileStatementSyntax};
+import Compilation.FletFutureSynthesis.{FletFutureSynthesis};
 import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.CcmelLanguage.{ccmelExtensions, compareStringsName, bitsName, hasHelper, requestHelper};
 import Syntax.SyntaxTree.{SyntaxTree};
@@ -11695,7 +11696,27 @@ export class BytecodeCompiler {
         return FletTypeFacts.tryGetFutureType(receiverType) ?? FletTypeFacts.any;
     }
 
+    fun futureCombinator(call: CallExpressionSyntax): String? {
+        String? name = FletFutureSynthesis.nameOf(call);
+        if (name == null || this.tryLookupVariable("Future") != null || this.tryResolveFunction("__future_" + name) == null) {
+            return null;
+        }
+        return name;
+    }
+
     fun tryInferFutureCallType(call: CallExpressionSyntax): String? {
+        String? combinator = this.futureCombinator(call);
+        if (combinator != null) {
+            String inner = FletTypeFacts.any;
+            if (call.arguments.length == 1) {
+                String argument = this.inferExpressionType(BytecodeCompiler.unwrapNamedArgument(call.arguments[0]));
+                String? element = FletTypeFacts.tryGetListElementType(argument);
+                if (element != null && !FletTypeFacts.isNullableType(element)) {
+                    inner = FletTypeFacts.tryGetFutureType(element) ?? FletTypeFacts.any;
+                }
+            }
+            return FletTypeFacts.makeFutureType(if (combinator == "all") FletTypeFacts.makeListType(inner) else inner);
+        }
         String? factory = this.tryGetFutureFactory(call);
         if (factory != null) {
             String? expectedAwaited = BytecodeCompiler.getExpectedAwaitedType(this.getExpectedTypeHint(call));
@@ -11726,6 +11747,15 @@ export class BytecodeCompiler {
     }
 
     fun tryCompileFutureCall(call: CallExpressionSyntax, expectedType: String?): Bool {
+        String? combinator = this.futureCombinator(call);
+        if (combinator != null) {
+            if (call.arguments.length != 1 || call.arguments[0] is NamedArgumentSyntax) {
+                this.report("FLET1205", "Future.${combinator} takes one argument, a List of Futures.", call.span());
+            }
+            String name = "__future_" + combinator;
+            this.compileRedirectedCall(call, this.tryResolveFunction(name) as FunctionBuilder, name, expectedType);
+            return true;
+        }
         String? factory = this.tryGetFutureFactory(call);
         if (factory != null) {
             this.compileFutureFactory(call, factory, expectedType);

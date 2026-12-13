@@ -114,6 +114,42 @@ public sealed class FletSelfHostBytecodeTests(ITestOutputHelper log)
     }
 
     [Fact]
+    public void FutureCombinatorsCompileAsInCSharp()
+    {
+        string directory = Directory.CreateTempSubdirectory("froglet-selfhost-combinators").FullName;
+        try
+        {
+            string[] programs =
+            [
+                """
+                async fun run(): Int {
+                    List<Int> values = await Future.all([Future.resolved(2), Future.resolved(5)]);
+                    String first = await Future.any([Future.resolved("ok")]);
+                    print(values, first);
+                    return 0;
+                }
+                run().detach();
+                """,
+                "async fun f() { String wrong = await Future.all([Future.resolved(1)]); }",
+                "fun f() { Future.any(); }",
+                "fun f(Future: Any) { Future.all([]); }"
+            ];
+            List<string> files = [];
+            foreach (string source in programs)
+            {
+                string path = Path.Combine(directory, $"futures-{files.Count}.flet");
+                File.WriteAllText(path, source, new UTF8Encoding(false));
+                files.Add(path);
+            }
+            AssertParity(files, run: false);
+        }
+        finally
+        {
+            FletSelfHostPaths.DeleteDirectory(directory);
+        }
+    }
+
+    [Fact]
     public void LiteralArgumentsAndLibrarySyntaxCompileAsInCSharp()
     {
         string directory = Directory.CreateTempSubdirectory("froglet-selfhost-arguments").FullName;

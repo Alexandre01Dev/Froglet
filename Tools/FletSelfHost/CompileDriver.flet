@@ -13,6 +13,7 @@ import ProjectSystem.FletProjectSettings.{FletProjectSettings};
 import Compilation.SourceModuleGraph.{SourceModuleGraph, SourceModuleGraphBuilder, SourceModuleGraphResult, EmptyExtensionPipeline, DefaultPlatformSelection};
 import Compilation.FletSourceSynthesisDetection.{FletSourceSynthesisDetection};
 import Compilation.FletExternGlueSynthesis.{FletExternGlueSynthesis};
+import Compilation.FletFutureSynthesis.{FletFutureSynthesis};
 import Text.TextSpan.{TextSpan};
 import Hosting.FletHost.{FletBuildTarget};
 import Compilation.BytecodeCompiler.{BytecodeCompiler, FletCompilationResult};
@@ -81,8 +82,7 @@ fun compileSourceOnce(entrySource: SourceText, host: FletHost): CompiledSource {
         unported.report("FLETSH03", "This module needs source the compiler writes for it (json.decode<T>, std.dom's bind or list, std.trace's measure); that synthesis is not ported to the self-hosted compiler.", source, TextSpan(0, 0));
         return CompiledSource(null, unported.toArray());
     }
-    // The extern glue of the entry's handles, the one part of FletSourceSynthesis.Generate the port writes.
-    String? glue = FletExternGlueSynthesis.generate(entryTree);
+    String? glue = FletFutureSynthesis.appendBeforeGlue(entryTree, FletExternGlueSynthesis.generate(entryTree));
     if (glue != null) {
         entryTree = pipeline.parseAndLower(entryTree.text.append("\n" + (glue as String)), loweringDiagnostics);
         if (loweringDiagnostics.count() > 0) {

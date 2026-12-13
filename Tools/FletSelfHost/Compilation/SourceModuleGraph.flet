@@ -55,6 +55,7 @@ import ProjectSystem.FletInstalledPackages.{FletInstalledPackage, FletInstalledP
 import ProjectSystem.FletCapabilities.{FletCapabilities};
 import Compilation.FletSourceSynthesisDetection.{FletSourceSynthesisDetection};
 import Compilation.FletExternGlueSynthesis.{FletExternGlueSynthesis};
+import Compilation.FletFutureSynthesis.{FletFutureSynthesis};
 import Host.Files.{readAllText, FileText};
 import Syntax.CcmelLanguage.{withCcmelHelpers};
 import Host.FileSystem.{fileExists, getFullPath, getDirectoryName, combine, combineAll, getExtension, getFileNameWithoutExtension, isPathRooted, endsWithIgnoreCase, lastIndexOf};
@@ -1881,7 +1882,7 @@ export class SourceModuleGraphBuilder {
             return tree;
         }
         // The extern glue of the module's handles, the one part of FletSourceSynthesis.Generate the port writes.
-        String? glue = FletExternGlueSynthesis.generate(tree);
+        String? glue = FletFutureSynthesis.appendBeforeGlue(tree, FletExternGlueSynthesis.generate(tree));
         if (glue == null) {
             return tree;
         }
