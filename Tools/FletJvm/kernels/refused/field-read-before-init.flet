@@ -1,0 +1,16 @@
+// Refused: a String field null until its init sets it, read before (the JVM's String cannot be the VM's null here).
+class Label {
+    var text: String;
+
+    init(text: String) {
+        print(this.describe());
+        this.text = text;
+    }
+
+    fun describe(): String {
+        return "label";
+    }
+}
+
+Label l = Label("x");
+print(l.text);
