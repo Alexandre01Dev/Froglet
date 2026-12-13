@@ -678,7 +678,7 @@ public final class FrogletGeneratedSyntax {
             false,
             true,
             false,
-            "Returns how many logical cores this machine has: how many workers keep every core busy."
+            "Returns how many logical cores this machine has: how many workers keep every core busy. FROGLET_THREADS in the environment, a number of 1 or more, replaces it."
         ),
         new NativeSymbol(
             "toUtf8",
@@ -1700,6 +1700,74 @@ public final class FrogletGeneratedSyntax {
             false,
             false,
             "Removes the values from position length on; a List no longer than length is left as it is."
+        ),
+        new TypeMember(
+            "Int",
+            "toFixed",
+            "method",
+            "toFixed(digits: Int): String",
+            "String",
+            List.of(
+                new NativeParameter("digits", "Int", false, "Digits after the point, from 0 to 20.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            false,
+            true,
+            false,
+            "Returns the number written with the given count of digits after the point, rounded half away from zero."
+        ),
+        new TypeMember(
+            "Float",
+            "toFixed",
+            "method",
+            "toFixed(digits: Int): String",
+            "String",
+            List.of(
+                new NativeParameter("digits", "Int", false, "Digits after the point, from 0 to 20.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            false,
+            true,
+            false,
+            "Returns the number written with the given count of digits after the point, rounded half away from zero."
+        ),
+        new TypeMember(
+            "List",
+            "join",
+            "method",
+            "join(separator?: String): String",
+            "String",
+            List.of(
+                new NativeParameter("separator", "String", true, "Put between each two values; \"\" when omitted.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            false,
+            true,
+            false,
+            "Returns the Strings of this List end to end, with separator between each two. Builds the result once, so it is how a String is assembled from many pieces."
+        ),
+        new TypeMember(
+            "List",
+            "sort",
+            "method",
+            "sort(compare?: Any): Void",
+            "Void",
+            List.of(
+                new NativeParameter("compare", "Any", true, "A fun(a, b): Int, negative when a goes first, positive when b does, zero for a tie.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            false,
+            true,
+            false,
+            "Sorts this List in place, ascending and stable: numbers or Strings in their natural order, or by a comparator that answers negative, zero or positive."
         ),
         new TypeMember(
             "Map",

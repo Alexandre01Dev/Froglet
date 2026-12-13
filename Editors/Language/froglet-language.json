@@ -798,7 +798,7 @@
       "isVariadic": false,
       "realTimeSafe": true,
       "mayAllocate": false,
-      "documentation": "Returns how many logical cores this machine has: how many workers keep every core busy."
+      "documentation": "Returns how many logical cores this machine has: how many workers keep every core busy. FROGLET_THREADS in the environment, a number of 1 or more, replaces it."
     },
     {
       "name": "toUtf8",
@@ -1840,6 +1840,46 @@
       "realTimeSafe": false,
       "mayAllocate": false,
       "documentation": "Removes the values from position length on; a List no longer than length is left as it is."
+    },
+    {
+      "type": "Int",
+      "name": "toFixed",
+      "kind": "method",
+      "signature": "toFixed(digits: Int): String",
+      "returnType": "String",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Returns the number written with the given count of digits after the point, rounded half away from zero."
+    },
+    {
+      "type": "Float",
+      "name": "toFixed",
+      "kind": "method",
+      "signature": "toFixed(digits: Int): String",
+      "returnType": "String",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Returns the number written with the given count of digits after the point, rounded half away from zero."
+    },
+    {
+      "type": "List",
+      "name": "join",
+      "kind": "method",
+      "signature": "join(separator?: String): String",
+      "returnType": "String",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Returns the Strings of this List end to end, with separator between each two. Builds the result once, so it is how a String is assembled from many pieces."
+    },
+    {
+      "type": "List",
+      "name": "sort",
+      "kind": "method",
+      "signature": "sort(compare?: Any): Void",
+      "returnType": "Void",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Sorts this List in place, ascending and stable: numbers or Strings in their natural order, or by a comparator that answers negative, zero or positive."
     },
     {
       "type": "Map",

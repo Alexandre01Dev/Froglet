@@ -818,7 +818,7 @@ module.exports = {
       "isVariadic": false,
       "realTimeSafe": true,
       "mayAllocate": false,
-      "documentation": "Returns how many logical cores this machine has: how many workers keep every core busy."
+      "documentation": "Returns how many logical cores this machine has: how many workers keep every core busy. FROGLET_THREADS in the environment, a number of 1 or more, replaces it."
     },
     {
       "name": "toUtf8",
@@ -2416,6 +2416,98 @@ module.exports = {
           "optional": false,
           "variadic": false,
           "description": "The length to keep, 0 or more."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "Int",
+      "name": "toFixed",
+      "kind": "method",
+      "signature": "toFixed(digits: Int): String",
+      "returnType": "String",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Returns the number written with the given count of digits after the point, rounded half away from zero.",
+      "parameters": [
+        {
+          "name": "digits",
+          "type": "Int",
+          "optional": false,
+          "variadic": false,
+          "description": "Digits after the point, from 0 to 20."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "Float",
+      "name": "toFixed",
+      "kind": "method",
+      "signature": "toFixed(digits: Int): String",
+      "returnType": "String",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Returns the number written with the given count of digits after the point, rounded half away from zero.",
+      "parameters": [
+        {
+          "name": "digits",
+          "type": "Int",
+          "optional": false,
+          "variadic": false,
+          "description": "Digits after the point, from 0 to 20."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "List",
+      "name": "join",
+      "kind": "method",
+      "signature": "join(separator?: String): String",
+      "returnType": "String",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Returns the Strings of this List end to end, with separator between each two. Builds the result once, so it is how a String is assembled from many pieces.",
+      "parameters": [
+        {
+          "name": "separator",
+          "type": "String",
+          "optional": true,
+          "variadic": false,
+          "description": "Put between each two values; \"\" when omitted."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "List",
+      "name": "sort",
+      "kind": "method",
+      "signature": "sort(compare?: Any): Void",
+      "returnType": "Void",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Sorts this List in place, ascending and stable: numbers or Strings in their natural order, or by a comparator that answers negative, zero or positive.",
+      "parameters": [
+        {
+          "name": "compare",
+          "type": "Any",
+          "optional": true,
+          "variadic": false,
+          "description": "A fun(a, b): Int, negative when a goes first, positive when b does, zero for a tie."
         }
       ],
       "isVariadic": false,

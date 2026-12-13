@@ -964,7 +964,10 @@
             "additionalProperties": false,
             "required": ["name", "fileName", "sourcePath"],
             "properties": {
-              "name": { "$ref": "#/$defs/identifier" },
+              "name": {
+                "type": "string",
+                "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$"
+              },
               "fileName": {
                 "type": "string",
                 "pattern": "^[A-Za-z_][A-Za-z0-9_]*\\.fleti$"
