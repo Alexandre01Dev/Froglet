@@ -48,6 +48,7 @@ import Text.TextSpan.{TextSpan};
 export class BytecodeCompiler {
     // Deep read views exist only during checking. The VM receives the original representation.
     var usesReadViews: Bool = false;
+    var typingMarkup: Int = 0;
     var readMayBecomeAny: Bool = false;
     var checkingMethods: Set<Int>;
 
@@ -1268,8 +1269,14 @@ export class BytecodeCompiler {
             FletTypeFacts.tryGetKeyedCollectionType(inferredExpressionType) != null || FletTypeFacts.tryGetOptionalValueType(inferredExpressionType) != null || FletTypeFacts.isFutureTypeName(inferredExpressionType) || FletTypeFacts.isSharedWorkerTypeName(inferredExpressionType) ||
             inferredExpressionType == FletTypeFacts.workerStep;
         String? inferredTypeName = null;
-        if (isKnownReferenceType || BytecodeCompiler.isDimensionalType(inferredExpressionType) || inferredExpressionType == FletTypeFacts.lengthUnit) {
+        Bool isState = keyword != null && (keyword.value == "state" || keyword.value == "derived") && inferredExpressionType != FletTypeFacts.any;
+        if (isKnownReferenceType || isState || BytecodeCompiler.isDimensionalType(inferredExpressionType) || inferredExpressionType == FletTypeFacts.lengthUnit) {
             inferredTypeName = inferredExpressionType;
+        }
+        String? markupType = null;
+        if (isReadOnly && typeName == null && inferredTypeName == null &&
+            (inferredExpressionType == "Int" || inferredExpressionType == "Float" || inferredExpressionType == "Bool")) {
+            markupType = inferredExpressionType;
         }
         this.emitCopyIfStruct(BytecodeCompiler.selectCopyType(typeName ?? inferredTypeName, inferredExpressionType), variable.span());
         FunctionBuilder? currentFunctionOrNull = this.currentFunction;
@@ -1287,6 +1294,7 @@ export class BytecodeCompiler {
                 currentFunction.declaredLocalTypes[localSlot] = declaredType;
             }
             currentScope[name] = VariableSymbol(localSlot, isReadOnly, VariableStorage.Local, typeName, inferredTypeName, false, knownLengthUnit);
+            (currentScope[name] as VariableSymbol).markupType = markupType;
             this.reserveFreshLoopCell(currentScope[name] as VariableSymbol, variable.span());
             this.emitOp(OpCode.StoreLocal, localSlot, variable.span());
             return;
@@ -1295,6 +1303,7 @@ export class BytecodeCompiler {
         Int slot = this.globalNames.length;
         Bool isTopLevel = this.scopes.length == 1;
         VariableSymbol symbol = VariableSymbol(slot, isReadOnly, VariableStorage.Global, typeName, inferredTypeName, false, knownLengthUnit);
+        symbol.markupType = markupType;
         currentScope[name] = symbol;
         this.globalNames.add(if (isTopLevel && !this.compilingImportedModuleVariables) name else "$local:${slot}:${name}");
         if (this.loopContexts.length > 0) {
@@ -4654,8 +4663,252 @@ export class BytecodeCompiler {
         this.patchJump(jumpPastRight, this.instructions.length);
     }
 
+    // BytecodeCompiler.Ui.cs. The lowering and type query use the same overload selection.
+    static fun uiLetters(type: String, name: String): String {
+        Bool optional = type.endsWith("?");
+        String base = if (optional) type.substring(0, type.length - 1) else type;
+        String suffix = "";
+        if (base == "String") { suffix = "S"; }
+        if (base == "Int") { suffix = "I"; }
+        if (base == "Float") { suffix = "F"; }
+        if (base == "Bool") { suffix = "B"; }
+        if (base == "Element") { suffix = if (name == "fx_push" || name == "sg_on") "E" else "N"; }
+        if (base == "Node" || base == "Text" || base == "DocumentFragment") { suffix = "N"; }
+        if (base == "List<Node>") { suffix = "L"; }
+        if (base == "List<Element>" && name != "fx_push") { suffix = "E"; }
+        if (base == "Style" || base == "__ui.Style" || base.startsWith("Style.in.")) { suffix = "Y"; }
+        if (suffix == "" || (optional && "LEBY".contains(suffix))) { return ""; }
+        return if (optional) "O" + suffix else suffix;
+    }
+
+    // Follow the names of functions that can read a state, including calls across module aliases.
+    var reactiveFunctions: Set<String>? = null;
+
+    fun uiReaders(): Set<String> {
+        Set<String>? cached = this.reactiveFunctions;
+        if (cached != null) { return cached; }
+        Set<String> result = Set<String>();
+        List<String> names = [];
+        List<List<String>> dependencies = [];
+        for (module in this.sourceGraph.modules) {
+            Bool markup = module.syntaxTree.text.filePath.toLower().endsWith(".fletx");
+            for (statement in module.syntaxTree.root.statements) {
+                StatementSyntax decl = BytecodeCompiler.unwrapExport(statement);
+                if (decl is FunctionDeclarationSyntax fn) {
+                    BlockStatementSyntax? body = fn.body;
+                    if (body == null) { continue; }
+                    String name = fn.identifier.text;
+                    if (markup && name.length > 0 && "ABCDEFGHIJKLMNOPQRSTUVWXYZ".contains(name.substring(0, 1))) { continue; }
+                    List<String> calls = [];
+                    for (n in body.descendantsAndSelf()) {
+                        if (n is CallExpressionSyntax call) {
+                            String callee = "";
+                            if (call.target is NameExpressionSyntax bare) { callee = bare.identifierToken.text; }
+                            if (call.target is MemberAccessExpressionSyntax member) { callee = member.nameToken.text; }
+                            if (callee == "sg_d" || callee == "sg_t") { result.add(name); }
+                            else if (callee.length > 0) { calls.add(callee); }
+                        }
+                    }
+                    names.add(name);
+                    dependencies.add(calls);
+                }
+            }
+        }
+        Bool changed = true;
+        while (changed) {
+            changed = false;
+            for (i in 0..names.length) {
+                if (result.contains(names[i])) { continue; }
+                for (callee in dependencies[i]) {
+                    if (result.contains(callee)) {
+                        result.add(names[i]);
+                        changed = true;
+                        break;
+                    }
+                }
+            }
+        }
+        result.remove("sg_d");
+        this.reactiveFunctions = result;
+        return result;
+    }
+
+    fun uiReads(node: SyntaxNode?): Bool {
+        if (node == null || node is AnonymousFunctionExpressionSyntax) { return false; }
+        if (node is CallExpressionSyntax call) {
+            if (call.target is ParenthesizedExpressionSyntax parens) {
+                if (parens.expression is AnonymousFunctionExpressionSyntax immediate) {
+                    if (this.uiReads(immediate.body) || this.uiReads(immediate.expressionBody)) { return true; }
+                }
+            } else if (call.target is MemberAccessExpressionSyntax member) {
+                if (member.receiver is NameExpressionSyntax receiver) {
+                    String name = member.nameToken.text;
+                    if (receiver.identifierToken.text == "__ui") {
+                        if (name == "sg_t" || name == "sg_d") { return true; }
+                        if (name == "fx_root" || name == "fx_nil") { return false; }
+                        if ((name == "fx_build" || name == "fx_list" || name == "fx_each") && call.arguments.length > 0) {
+                            if (call.arguments[call.arguments.length - 1] is AnonymousFunctionExpressionSyntax builder) {
+                                return this.uiReads(builder.body);
+                            }
+                        }
+                    } else if (this.currentModule.source.moduleAliases.contains(receiver.identifierToken.text) && this.uiReaders().contains(name)) {
+                        return true;
+                    }
+                }
+            } else if (call.target is NameExpressionSyntax bare) {
+                if (this.uiReaders().contains(bare.identifierToken.text) || this.tryLookupVariable(bare.identifierToken.text) != null) {
+                    return true;
+                }
+            }
+        }
+        for (child in node.getChildren()) { if (this.uiReads(child)) { return true; } }
+        return false;
+    }
+
+    static fun uiFunction(value: ExpressionSyntax, letters: String, filler: Bool): AnonymousFunctionExpressionSyntax {
+        Int at = value.span().start;
+        SyntaxToken colon = SyntaxToken(SyntaxKind.ColonToken, at, ":");
+        SyntaxToken open = SyntaxToken(SyntaxKind.OpenParenthesisToken, at, "(");
+        SyntaxToken close = SyntaxToken(SyntaxKind.CloseParenthesisToken, at, ")");
+        SyntaxToken keyword = SyntaxToken(SyntaxKind.FunKeyword, at, "fun");
+        SyntaxToken arrow = SyntaxToken(SyntaxKind.ArrowToken, at, "=>");
+        List<ParameterSyntax> parameters = [];
+        if (filler || letters == "L" || letters == "E") {
+            List<TypeReferenceSyntax> elements = [TypeReferenceSyntax(SyntaxToken(SyntaxKind.IdentifierToken, at, "Node"))];
+            List<SyntaxToken> commas = [];
+            TypeReferenceSyntax nodes = TypeReferenceSyntax(SyntaxToken(SyntaxKind.IdentifierToken, at, "List"),
+                SyntaxToken(SyntaxKind.LessToken, at, "<"), elements, commas, SyntaxToken(SyntaxKind.GreaterToken, at, ">"));
+            SyntaxToken output = SyntaxToken(SyntaxKind.IdentifierToken, at, "__fx_out");
+            parameters.add(ParameterSyntax(output, colon, nodes));
+            String method = if (filler) "fx_k" + letters else "fx_fill" + letters;
+            MemberAccessExpressionSyntax target = MemberAccessExpressionSyntax(
+                NameExpressionSyntax(SyntaxToken(SyntaxKind.IdentifierToken, at, "__ui")), SyntaxToken(SyntaxKind.DotToken, at, "."),
+                SyntaxToken(SyntaxKind.IdentifierToken, at, method));
+            List<ExpressionSyntax> args = [NameExpressionSyntax(output), value];
+            CallExpressionSyntax fill = CallExpressionSyntax(target, open, args, close);
+            TypeReferenceSyntax result = TypeReferenceSyntax(SyntaxToken(SyntaxKind.IdentifierToken, at, "Void"));
+            if (filler) {
+                List<StatementSyntax> statements = [ExpressionStatementSyntax(fill)];
+                BlockStatementSyntax body = BlockStatementSyntax(SyntaxToken(SyntaxKind.OpenBraceToken, at, "{"),
+                    statements, SyntaxToken(SyntaxKind.CloseBraceToken, at, "}"));
+                return AnonymousFunctionExpressionSyntax(keyword, open, parameters, close, colon, result, body, null, null);
+            }
+            return AnonymousFunctionExpressionSyntax(keyword, open, parameters, close, colon, result, null, arrow, fill);
+        }
+        SyntaxToken? question = null;
+        String suffix = letters;
+        if (letters.startsWith("O")) {
+            suffix = letters.substring(1);
+            question = SyntaxToken(SyntaxKind.QuestionToken, at, "?");
+        }
+        String type = "Node";
+        if (suffix == "S") { type = "String"; }
+        if (suffix == "I") { type = "Int"; }
+        if (suffix == "F") { type = "Float"; }
+        if (suffix == "B") { type = "Bool"; }
+        TypeReferenceSyntax resultType = TypeReferenceSyntax(SyntaxToken(SyntaxKind.IdentifierToken, at, type), null, null, null, null, question);
+        return AnonymousFunctionExpressionSyntax(keyword, open, parameters, close, colon, resultType, null, arrow, value);
+    }
+
+    fun uiCall(call: CallExpressionSyntax, generating: Bool, expectedType: String?): String? {
+        MemberAccessExpressionSyntax target = call.target as MemberAccessExpressionSyntax;
+        if (target.isSafe() || !(target.receiver is NameExpressionSyntax)) { return null; }
+        if ((target.receiver as NameExpressionSyntax).identifierToken.text != "__ui") { return null; }
+        String name = target.nameToken.text;
+        if (name == "fx_each" && generating && call.arguments.length == 4 && this.uiReads(call)) {
+            MemberAccessExpressionSyntax each = MemberAccessExpressionSyntax(target.receiver, target.dotToken,
+                SyntaxToken(SyntaxKind.IdentifierToken, target.nameToken.position, "fx_eachR"));
+            this.compileCallExpression(CallExpressionSyntax(each, call.openParenthesisToken, call.arguments, call.closeParenthesisToken), expectedType);
+            return "List<Element>";
+        }
+        Int index = 0;
+        String allowed = " S I F N L E OS OI OF ON ";
+        String what = "a child";
+        String help = "markup shows a String, an Int, a Float, a node, a List<Node>, a List<Element>, or one of these or null";
+        String fallback = "Any";
+        if (name == "fx_c") {
+            index = 3;
+            fallback = "List<Element>";
+        } else if (name == "fx_a") {
+            index = 3;
+            allowed = " S I F B Y OS ";
+            what = "an attribute";
+            help = "an attribute takes a String, an Int, a Float, a Bool, a Style or a String?";
+            fallback = "List<Element>";
+        } else if (name == "fx_k") {
+            index = 1;
+            fallback = "List<Node>";
+        } else if (name == "fx_push") {
+            index = 2;
+            allowed = " S E N ";
+            what = "an item of a for";
+            help = "a for shows an element, a node or a String";
+            fallback = "List<Node>";
+        } else if (name == "fx_opt" || name == "fx_nil") {
+            allowed = " S I F N OS OI OF ON ";
+            what = "what an if shows";
+        } else if (name == "fx_node") {
+            allowed = " S I F N ";
+            what = "an item of a for";
+            help = "a for shows a node, a String, an Int or a Float";
+        } else if (name == "sg_on") {
+            index = 1;
+            allowed = " N E ";
+            what = "what a component returns";
+            help = "a component returns a Node or an Element";
+        } else { return null; }
+        String type = "Any";
+        ExpressionSyntax value = call;
+        if (call.arguments.length > index) {
+            value = call.arguments[index];
+            this.typingMarkup += 1;
+            type = this.inferExpressionType(value);
+            this.typingMarkup -= 1;
+        }
+        String suffix = BytecodeCompiler.uiLetters(type, name);
+        if (suffix == "" || !allowed.contains(" " + suffix + " ")) {
+            if (generating) {
+                String message = if (type == "Any") "The type of ${what} is not known here: ${help}. Give the value a type."
+                    else "A '${type}' cannot be ${what}: ${help}.";
+                this.report("FLET1922", message, value.span());
+                for (arg in call.arguments) {
+                    this.compileExpression(arg);
+                    this.emitOp(OpCode.Pop, arg.span());
+                }
+                this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), call.span());
+            }
+            return fallback;
+        }
+        List<ExpressionSyntax> args = call.arguments;
+        if (name == "fx_nil") {
+            if (suffix.startsWith("O")) { suffix = suffix.substring(1); }
+            List<ExpressionSyntax> empty = [];
+            args = empty;
+        }
+        String method = name + suffix;
+        if ((name == "fx_c" || name == "fx_a" || name == "fx_k") && this.uiReads(value)) {
+            args = call.arguments[:];
+            if (suffix == "Y" && name == "fx_a") {
+                MemberAccessExpressionSyntax className = MemberAccessExpressionSyntax(target.receiver, target.dotToken,
+                    SyntaxToken(SyntaxKind.IdentifierToken, target.nameToken.position, "className"));
+                List<ExpressionSyntax> values = [value];
+                value = CallExpressionSyntax(className, call.openParenthesisToken, values, call.closeParenthesisToken);
+                suffix = "S";
+            }
+            method = if (name == "fx_k") "fx_q" else (if (name == "fx_c") "fx_r" else "fx_b") + suffix;
+            args[index] = BytecodeCompiler.uiFunction(value, suffix, name == "fx_k");
+        }
+        SyntaxToken id = SyntaxToken(SyntaxKind.IdentifierToken, target.nameToken.position, method);
+        MemberAccessExpressionSyntax member = MemberAccessExpressionSyntax(target.receiver, target.dotToken, id);
+        CallExpressionSyntax typed = CallExpressionSyntax(member, call.openParenthesisToken, args, call.closeParenthesisToken);
+        if (!generating) { return this.inferExpressionType(typed); }
+        this.compileCallExpression(typed, expectedType);
+        return fallback;
+    }
+
     fun compileCallExpression(callSyntax: CallExpressionSyntax, expectedType: String? = null) {
         CallExpressionSyntax call = callSyntax;
+        if (call.target is MemberAccessExpressionSyntax && this.uiCall(call, true, expectedType) != null) { return; }
         if (this.compileCopy(call)) { return; }
         if (this.tryCompileIteratorChain(call)) {
             return;
@@ -6698,6 +6951,10 @@ export class BytecodeCompiler {
     /// The arms of InferExpressionType's switch on a CallExpressionSyntax that come before MemberAccessExpressionSyntax,
     /// in C#'s order; null when none matches (the switch then goes on to its later arms).
     fun inferCallExpressionType(call: CallExpressionSyntax): String? {
+        if (call.target is MemberAccessExpressionSyntax) {
+            String? type = this.uiCall(call, false, null);
+            if (type != null) { return type; }
+        }
         if (this.copyIntrinsic(call)) { return this.inferExpressionType(call.arguments[1]); }
         MemberAccessExpressionSyntax? copied = this.copyTarget(call);
         if (copied != null) {
@@ -14820,6 +15077,7 @@ export class BytecodeCompiler {
 
     /// The static type of a reference to a variable: its declared type, narrowed where a test proved more.
     fun getVariableReferenceType(name: NameExpressionSyntax, symbol: VariableSymbol?): String {
+        if (this.typingMarkup > 0 && symbol != null && symbol.markupType != null) { return symbol.markupType as String; }
         String? typeName = null;
         String? inferredTypeName = null;
         if (symbol != null) {
@@ -21854,6 +22112,7 @@ export class BytecodeCompiler {
 enum VariableStorage { Global, Local, Upvalue }
 
 class VariableSymbol {
+    var markupType: String? = null;
     var worker: WorkerFunctionShape;
     var slot: Int = 0;
     var isReadOnly: Bool = false;
@@ -21879,6 +22138,7 @@ class VariableSymbol {
     /// `symbol with { ... }`.
     fun copy(): VariableSymbol {
         VariableSymbol result = VariableSymbol(this.slot, this.isReadOnly, this.storage, this.typeName, this.inferredTypeName, this.isReference, this.knownLengthUnit, this.owner);
+        result.markupType = this.markupType;
         result.worker = this.worker;
         return result;
     }

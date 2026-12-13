@@ -571,8 +571,12 @@ file does not reach the copy, and where the port does less, its behaviour differ
   symlink targets, so only compile trusted projects.
 - **Per-platform imports.** The compilation pass selects the most precise implementation and
   falls back to the contract file on incompatible exports. Full project checks for untargeted files
-  and FLET4120 diagnostics still belong to the separate multi-platform pass. Component markup
-  currently returns FLETSH05.
+  and FLET4120 diagnostics still belong to the separate multi-platform pass.
+- **Components.** The lexer lowers markup, state, stores and effects, including keyed lists and
+  expressions inside attributes. The parser tracks state reads and writes across blocks. The
+  bytecode compiler selects typed and reactive std.ui calls. The comparison covers file imports,
+  form pickers and VM output. Packaging HTML templates and checking browser layout are separate
+  steps outside the standalone bytecode driver.
 - **Copy controls.** Classes, records and collections use generated helpers. Deep reads and
   readonly parameters are enforced during checking and erased from the VM signature. The execution
   corpus covers dynamic dispatch, cycles, nested views and copies without construction.

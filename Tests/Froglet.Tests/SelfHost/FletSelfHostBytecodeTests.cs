@@ -27,7 +27,7 @@ namespace Froglet.Tests.SelfHost;
 /// </summary>
 /// <remarks>
 /// A file is skipped, and counted as such, when it needs what the port leaves out: the Froglet side reports one of the
-/// FLETSH diagnostics (extension lowering, component markup, unsupported module providers). Left out on
+/// FLETSH diagnostics (extension lowering, unsupported module providers). Left out on
 /// both sides: the manifest, the other targeted platforms' passes and their merge, and host analyzers (the host has
 /// none).
 /// </remarks>
@@ -269,6 +269,67 @@ public sealed class FletSelfHostBytecodeTests(ITestOutputHelper log)
                 export fun gem(level: Int, roll: Int): Bool { return table.pearl(level, roll); }
                 """);
         }, run: true);
+    }
+
+    [Fact]
+    public void ComponentModuleFilesCompileAsInCSharp()
+    {
+        string site = Path.Combine(FletSelfHostPaths.RepositoryRoot(), "Site");
+        List<string> files = [];
+        foreach (string folder in new[] { "examples/reference/expressions/markup", "examples/notes/fletx",
+                     "attic/examples/cookbook/desktop-app", "examples/std/ui/state-needs-page" })
+            files.AddRange(Directory.EnumerateFiles(Path.Combine(site, folder), "main.flet", SearchOption.AllDirectories)
+                .Order(StringComparer.Ordinal));
+        Assert.True(files.Count >= 20);
+        AssertParity(files, run: false, requireAll: true);
+    }
+
+    [Fact]
+    public void ComponentModuleFilesHandleAlternateFormsAndBindings()
+    {
+        AssertStandalonePrograms("components",
+        [
+            "include choice;\nprint(choose());",
+            "include platformView;\nprint(choose());",
+            "include \"direct.fletx\" as direct;\nprint(direct.choose());"
+        ], directory =>
+        {
+            string client = Directory.CreateDirectory(Path.Combine(directory, "client")).FullName;
+            void Save(string path, int value) => File.WriteAllText(Path.Combine(client, path),
+                $"export fun choose(): Int {{ return {value}; }}\n");
+            Save("choice.flet", 1);
+            Save("choice.fletx", 2);
+            Save("platformView.fletx", 3);
+            Save("platformView.native.fletx", 4);
+            Save("direct.fletx", 5);
+        }, run: true);
+        AssertStandalonePrograms("views",
+        [
+            "import many.{View};",
+            "import button.{View};",
+            "import stateWrite.{View};",
+            "import stateScope.{View};",
+            "import stateNested.{View};",
+            "import invalidForm.{View};",
+            "import address.{View};",
+            "import icons.{View};",
+            "import mystery.{View};"
+        ], directory =>
+        {
+            string client = Directory.CreateDirectory(Path.Combine(directory, "client")).FullName;
+            void View(string name, string body, string parameters = "") => File.WriteAllText(Path.Combine(client,
+                name + ".fletx"), "include std.dom;\nexport fun View(" + parameters + "): Node {\n" + body + "\n}\n");
+            View("many", "return <div>" + string.Concat(Enumerable.Repeat("<b>{x}</b>", 34)) + "</div>;", "x: String");
+            View("button", "const total = 4;\nreturn <button title='Été &amp; ☀'>{total} &#x1F438;</button>;");
+            View("stateWrite", "derived doubled = 4;\ndoubled = 5;\nreturn <p>{doubled}</p>;");
+            View("stateScope", "state n = 1;\nif (true) { var n = 2; }\nreturn <b>{n}</b>;");
+            View("stateNested", "state n = 1;\nvar next = (n = 2);\nreturn <p>{n}</p>;");
+            View("invalidForm", "return <p>{value}</p>;", "value: String");
+            View("invalidForm.tablet", "return <p>{value}</p>;", "value: Int");
+            View("address", "return <a href='ja&#x09;vascript:go()'>Open</a>;");
+            View("icons", "return <svg viewBox='0 0 16 16'><title>Icon</title><path d='M1 1'/></svg>;");
+            View("mystery", "return <span>&mystery;</span>;");
+        });
     }
 
     [Fact]

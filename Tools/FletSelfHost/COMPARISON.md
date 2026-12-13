@@ -89,9 +89,11 @@ All dumps matched and none were skipped. All 122 execution programs matched, inc
 programs. The standalone comparison stops before the analyzer pass.
 It checks malformed @allow directives and preserves core diagnostics without reporting unused suppressions.
 
-The repository run on the same day compared 2,979 inputs. It found 2,941 identical outputs, no differences and
-38 skips. Subsequent targeted tests covered the 15 skipped platform cases and three standard library cases.
-The 20 skipped component imports still require a markup front end.
+The final repository run on the same day compared 2,981 inputs. All outputs matched, with no skips.
+This includes the 15 platform cases, three standard library cases and 20 component imports that
+the preceding run skipped. The comparison covers bytecode and diagnostics. Additional tests compare
+three executed import-precedence examples and nine cases covering markup, variant contracts, state
+diagnostics, encoded addresses, SVG, entities and a form with more than 32 dynamic values.
 
 The original baseline below predates the platform selection, library sources and synthesis changes.
 

@@ -12,8 +12,7 @@
 //   FletSourceSynthesis supplies JSON, DOM, trace, future and handle helpers on the selected source.
 // - FLETSH04. The host supplies project-independent generated modules as Froglet source. ModuleGrammar
 //   lowers a subset of mapped source files. Other providers need the workbench or a host callback.
-// - FLETSH05. A module whose file is a component (name.fletx, no name.flet): C#'s lexer lowers its markup to std.ui
-//   calls (Lexer.Markup.cs), which is not ported.
+// Components use the regular token stream after markup lowering, including generated form pickers.
 // Files are read with Host/Files.flet (readAllText: a file holding a zero byte is refused, so it is FLET1302 where C#
 // reads it) and paths are Host/FileSystem.flet's (.NET's Windows semantics; see its header).
 //
@@ -1348,7 +1347,7 @@ export class SourceModuleGraphBuilder {
         if (importValue.isWildcard()) {
             List<String> names = [];
             for (name in target.exports) {
-                if (samePackage || !target.internalExports.contains(name)) {
+                if (!name.endsWith("__form") && (samePackage || !target.internalExports.contains(name))) {
                     names.add(name);
                 }
             }
@@ -1384,7 +1383,8 @@ export class SourceModuleGraphBuilder {
                 continue;
             }
 
-            this.addResolvedImport(module, importValue.span(), importValue.renames.get(symbolName) ?? symbolName, target, symbolName, null, null, importedNames, false);
+            String selected = if (target.exports.containsKey(symbolName + "__form")) symbolName + "__form" else symbolName;
+            this.addResolvedImport(module, importValue.span(), importValue.renames.get(symbolName) ?? symbolName, target, selected, null, null, importedNames, false);
         }
     }
 
@@ -1474,10 +1474,11 @@ export class SourceModuleGraphBuilder {
         // An include from another package selects its public declarations: an internal one stays in its package.
         Bool samePackage = SourceModuleGraphBuilder.samePackage(module, target);
         for (symbolName in SourceModuleGraphBuilder.orderedKeys(target.exports)) {
-            if (!samePackage && target.internalExports.contains(symbolName)) {
+            if (symbolName.endsWith("__form") || (!samePackage && target.internalExports.contains(symbolName))) {
                 continue;
             }
-            this.addIncludedImport(module, includeValue.span(), alias, symbolName, target, symbolName, null, null, importedNames);
+            String selected = if (target.exports.containsKey(symbolName + "__form")) symbolName + "__form" else symbolName;
+            this.addIncludedImport(module, includeValue.span(), alias, symbolName, target, selected, null, null, importedNames);
         }
 
         if (target.constantExports.length == 0) {
@@ -1619,8 +1620,7 @@ export class SourceModuleGraphBuilder {
         if (owner == null && root != null && !SourceModuleGraphBuilder.isInside(root, fullPath)) {
             grammar = ModuleGrammar.find(fullPath, includingPath);
         }
-        // string.Equals(extension, ".flet", StringComparison.OrdinalIgnoreCase)
-        if (grammar != null || (extension.length == ".flet".length && endsWithIgnoreCase(extension, ".flet"))) {
+        if (grammar != null || extension.toLower() == ".flet" || extension.toLower() == ".fletx") {
             SourceModule? target = this.loadIncludedModule(fullPath, module, includeValue, module.package, grammar);
             if (target != null) {
                 this.addSourceModuleExports(module, includeValue, alias, target, importedNames);
@@ -2442,6 +2442,101 @@ export class SourceModuleGraphBuilder {
     }
 
     /// ParseModuleTree(string source, string modulePath): `source` is the file as Host/Files.flet read it.
+    // FletFormVariants.cs. Each device variant replaces only the exports it implements.
+    static fun formExports(tree: SyntaxTree): Map<String, FunctionDeclarationSyntax> {
+        Map<String, FunctionDeclarationSyntax> result = Map<String, FunctionDeclarationSyntax>();
+        for (statement in tree.root.statements) {
+            if (statement is ExportDeclarationSyntax published) {
+                if (published.declaration is FunctionDeclarationSyntax fn) {
+                    if (fn.body != null && fn.typeParameters == null && !result.containsKey(fn.identifier.text)) {
+                        result[fn.identifier.text] = fn;
+                    }
+                }
+            }
+        }
+        return result;
+    }
+
+    static fun formSignature(fn: FunctionDeclarationSyntax, text: SourceText?): String {
+        List<String> params = [];
+        for (p in fn.parameters) {
+            String arg = p.identifier.text;
+            TypeReferenceSyntax? type = p.type;
+            if (type != null) { arg += ": " + type.name(); }
+            else if (text == null) { arg += ": Any"; }
+            if (p.defaultValue != null) {
+                if (text == null) { arg += " = …"; }
+                else { arg += " = " + text.getText((p.defaultValue as ExpressionSyntax).span()); }
+            }
+            params.add(arg);
+        }
+        TypeReferenceSyntax? result = fn.returnType;
+        String suffix = if (result == null) "" else ": " + result.name();
+        return "(" + SourceModuleGraphBuilder.join(", ", params) + ")" + suffix;
+    }
+
+    fun formVariants(tree: SyntaxTree): String? {
+        String path = tree.text.filePath;
+        if (path.startsWith("<")) { return null; }
+        String stem = path.substring(0, path.length - 6);
+        List<String> forms = ["mobile", "tablet", "desktop"];
+        for (form in forms) {
+            if (endsWithIgnoreCase(stem, "." + form)) { return null; }
+        }
+        String base = getFileNameWithoutExtension(path);
+        Map<String, FunctionDeclarationSyntax> exports = SourceModuleGraphBuilder.formExports(tree);
+        Map<String, List<String>> replacements = Map<String, List<String>>();
+        List<String> names = [];
+        String code = "";
+        for (form in forms) {
+            String variantPath = stem + "." + form + ".fletx";
+            if (!fileExists(variantPath)) { continue; }
+            FileText? file = readAllText(variantPath);
+            if (file == null) { continue; }
+            SyntaxTree variant = SyntaxTree.parse(SourceText.fromCodes(file.text, file.codes, variantPath));
+            if (code.length == 0) { code = "\n// The file's variants by the device's form, written by the compiler (FletFormVariants).\n"; }
+            String filename = base + "." + form + ".fletx";
+            code += "include \"" + filename + "\" as __fx_" + form + ";\n";
+            Map<String, FunctionDeclarationSyntax> functions = SourceModuleGraphBuilder.formExports(variant);
+            for (name in functions) {
+                FunctionDeclarationSyntax fn = functions[name];
+                FunctionDeclarationSyntax? original = exports.get(name);
+                if (original == null) {
+                    this.diagnostics.report("FLET1935", "'${filename}' exports '${name}', which '${base}.fletx' does not: a variant replaces what its file exports, with the same names.",
+                        variant.text, fn.identifier.span());
+                    continue;
+                }
+                String actual = SourceModuleGraphBuilder.formSignature(fn, null);
+                String expected = SourceModuleGraphBuilder.formSignature(original, null);
+                if (actual != expected) {
+                    this.diagnostics.report("FLET1935", "'${name}' of '${filename}' does not keep the contract of '${base}.fletx': it is ${name}${actual}, the original is ${name}${expected}.",
+                        variant.text, fn.identifier.span());
+                    continue;
+                }
+                if (!replacements.containsKey(name)) {
+                    List<String> list = [];
+                    replacements[name] = list;
+                    names.add(name);
+                }
+                replacements[name].add(form);
+            }
+        }
+        if (code.length == 0) { return null; }
+        for (name in orderByOrdinal(names, fun(n: String): String => n)) {
+            FunctionDeclarationSyntax original = exports[name];
+            List<String> params = [];
+            for (p in original.parameters) { params.add(p.identifier.text); }
+            String args = SourceModuleGraphBuilder.join(", ", params);
+            code += "export fun " + name + "__form" + SourceModuleGraphBuilder.formSignature(original, tree.text);
+            code += " {\n    const __fx_form = document.documentElement.getAttribute(\"data-form-factor\") ?? \"desktop\";\n";
+            for (form in replacements[name]) {
+                code += "    if (__fx_form == \"" + form + "\") { return __fx_" + form + "." + name + "(" + args + "); }\n";
+            }
+            code += "    return " + name + "(" + args + ");\n}\n";
+        }
+        return code;
+    }
+
     fun parseModuleTree(source: FileText, modulePath: String): SyntaxTree {
         // The program of the platform being checked (FROGLET_SPEC.md §15.4.3): the same text, its other platforms'
         // declarations and arms blanked out, its lines the file's.
@@ -2461,6 +2556,10 @@ export class SourceModuleGraphBuilder {
         }
         SyntaxTree tree = parsed as SyntaxTree;
         String? glue = FletSourceSynthesis.generate(tree, this.host.buildTarget);
+        if (tree.diagnostics.length == 0 && endsWithIgnoreCase(modulePath, ".fletx")) {
+            String? forms = this.formVariants(tree);
+            if (forms != null) { glue = (glue ?? "") + forms; }
+        }
         if (glue == null) {
             return tree;
         }
@@ -2528,12 +2627,6 @@ export class SourceModuleGraphBuilder {
         FletInstalledPackageSet installed = this.projectSettings.installedPackages;
         if (fileExists(path)) {
             return LocateModuleResult(path, owner);
-        }
-        // A component file (name.fletx) stands for a module with no .flet file; its markup is lowered by C#'s lexer
-        // (Lexer.Markup.cs), which is not ported.
-        if (fileExists(getFullPath(combine(root, combineAll(segments)) + ".fletx"))) {
-            this.report("FLETSH05", "Module '${SourceModuleGraphBuilder.join(".", segments)}' is a component file (.fletx); reading its markup is not ported to the self-hosted compiler.", module, reportSpan);
-            return null;
         }
         FletInstalledPackage? target = installed.tryGet(segments[0]);
         // A module Froglet ships that this host does not provide is not a missing file (NotProvidedHere).
@@ -2604,6 +2697,18 @@ export class SourceModuleGraphBuilder {
 
     /// The file of the module `basePath` for the platform being checked, or null after a diagnostic.
     fun tryResolvePlatformFile(basePath: String, module: SourceModule, segments: List<String>, pathSpan: TextSpan): String? {
+        // A plain module or any of its variants wins over a component.
+        if (!fileExists(basePath) && endsWithIgnoreCase(basePath, ".flet")) {
+            String component = SourceModuleGraphBuilder.resolveSourceFile(basePath + "x", this.host.buildTarget);
+            if (fileExists(component)) {
+                String stem = basePath.substring(0, basePath.length - 5);
+                Bool plain = false;
+                for (variant in DefaultPlatformSelection.variantNames()) {
+                    if (fileExists(stem + "." + variant + ".flet")) { plain = true; break; }
+                }
+                if (!plain) { return component; }
+            }
+        }
         DefaultPlatformSelection? platforms = this.platforms;
         if (platforms == null) {
             return SourceModuleGraphBuilder.resolveSourceFile(basePath, this.host.buildTarget);
@@ -2659,11 +2764,12 @@ export class SourceModuleGraphBuilder {
 
     /// FletBuildTargets.ResolveSourceFile: name.native.flet or name.web.flet when it exists, else the path.
     static fun resolveSourceFile(path: String, target: FletBuildTarget): String {
-        if (!endsWithIgnoreCase(path, ".flet")) {
+        String extension = if (endsWithIgnoreCase(path, ".fletx")) ".fletx" else ".flet";
+        if (!endsWithIgnoreCase(path, extension)) {
             return path;
         }
         String targetName = if (target == FletBuildTarget.Web) "web" else "native";
-        String variant = path.substring(0, path.length - ".flet".length) + "." + targetName + ".flet";
+        String variant = path.substring(0, path.length - extension.length) + "." + targetName + extension;
         return if (fileExists(variant)) variant else path;
     }
 
