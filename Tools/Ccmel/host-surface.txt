@@ -1030,20 +1030,20 @@ type	DOMRect	std.dom	DOMRect	0
 type	History	std.dom	History	0
 type	Location	std.dom	Location	0
 type	Json	std.json	Json	0
-module	std	std	\N	\N	63
-module	std.http	std.http	net	\N	63
-module	std.dom	std.dom	\N	\N	63
-module	std.json	std.json	\N	\N	63
-module	std.trace	std.trace	\N	\N	63
-module	std.process	std.process	process	windows, macos, linux, android	15
-module	std.fs	std.fs	fs	windows, macos, linux, android	15
-module	std.env	std.env	env	windows, macos, linux, android, ios	31
-module	nativeplatform	nativeplatform	\N	\N	63
-module	nativememory	nativememory	\N	\N	63
-module	nativesystem	nativesystem	system	\N	63
-module	nativeproject	nativeproject	process	\N	63
-module	nativeunbound	nativeunbound	process	\N	63
-module	nativemath	nativemath	\N	\N	63
+module	std	std	\N	\N	511
+module	std.http	std.http	net	\N	511
+module	std.dom	std.dom	\N	\N	511
+module	std.json	std.json	\N	\N	511
+module	std.trace	std.trace	\N	\N	511
+module	std.process	std.process	process	windows, macos, linux, android	463
+module	std.fs	std.fs	fs	windows, macos, linux, android	463
+module	std.env	std.env	env	windows, macos, linux, android, ios	479
+module	nativeplatform	nativeplatform	\N	\N	511
+module	nativememory	nativememory	\N	\N	511
+module	nativesystem	nativesystem	system	\N	511
+module	nativeproject	nativeproject	process	\N	511
+module	nativeunbound	nativeunbound	process	\N	511
+module	nativemath	nativemath	\N	\N	511
 moduleAlias	http	std.http
 sourceModuleProviders	0
 generatedModuleProviders	13
