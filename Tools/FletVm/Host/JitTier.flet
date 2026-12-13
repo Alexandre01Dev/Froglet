@@ -21,7 +21,7 @@ import Runtime.FletVirtualMachine.{FletVirtualMachine, FletCallRedirect};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.FletFunction.{FletFunction, FletParameterInfo, FletCapture};
 import Bytecode.OpCode.{opCodeName};
-import Host.TierEmitter.{TierFlow, scalarCandidate, kindOfTypeName, recordKindOf, recordFieldKinds, flatKinds, listKindOf, elementKindOf, objectKindOf, objectFieldKinds, fieldReferenceClass, fieldReferenceSlot, isEnumKind, enumKindOf, enumIdKind, enumSlotKinds, enumPayloadCount, enumVariantCount, mapKindOf, isMapKind, isMapReference, mapValueKind, mapKeyKind, stringKind, stringMethodCode, dequeKindOf, isDequeKind, dequeMethodCode, setKindOf, setMethodCode, nullableKindOf, resultKindOf, isNullableKind, nullableBase, localRefKind, isLocalRefKind, paramRefKind, isParamRefKind, refBase, refIndex, hasRefParameters, captureKind, isResultKind, resultOkKind, resultErrKind, resultEnumId, resultVariant, resultMadeKind, resultPayloadSide, closureKindOf, isClosureKind, closureResultKind, closureParameterKinds, closureKindOfFunction, cellKind, isCellKind, isCapturedLocal, isObjectListKind, interfaceKindOf, isInterfaceKind, implementsKind, interfaceClasses, methodFunction, interfaceDispatchKind, isInterfaceDispatchKind};
+import Host.TierEmitter.{TierFlow, scalarCandidate, kindOfTypeName, recordKindOf, recordFieldKinds, flatKinds, listKindOf, elementKindOf, objectKindOf, objectFieldKinds, fieldReferenceClass, fieldReferenceSlot, isEnumKind, enumKindOf, enumIdKind, enumSlotKinds, enumPayloadCount, enumVariantCount, mapKindOf, isMapKind, isMapReference, mapValueKind, mapKeyKind, stringKind, stringMethodCode, dequeKindOf, isDequeKind, dequeMethodCode, setKindOf, setMethodCode, nullableKindOf, resultKindOf, isNullableKind, nullableBase, localRefKind, isLocalRefKind, paramRefKind, isParamRefKind, refBase, refIndex, hasRefParameters, captureKind, isResultKind, resultOkKind, resultErrKind, resultEnumId, resultVariant, resultMadeKind, resultPayloadSide, closureKindOf, isClosureKind, closureResultKind, closureParameterKinds, closureKindOfFunction, cellKind, isCellKind, isCapturedLocal, isObjectListKind, interfaceKindOf, isInterfaceKind, implementsKind, interfaceClasses, methodFunction, interfaceDispatchKind, isInterfaceDispatchKind, errorKind, functionThrowsOut};
 import Bytecode.FletClass.{FletClass, FletField, FletMethod};
 
 extern "fletvm_jit" fun fletvm_jit_version(): Int
@@ -647,7 +647,7 @@ export fun writeFunctionShared(module: BytecodeModule, flow: TierFlow, program: 
         }
         w.begin(state, flow.targets[ip]);
         firstRecord[ip] = w.count;
-        Int shaped = writeShapedRecords(module, w, state, ip, op, a, b, returnKind, floatConstants);
+        Int shaped = writeErrorRecords(module, w, flow, state, ip, op, a, b, returnKind, floatConstants, jumpRecords);
         if (shaped < 0) {
             return false;
         }
@@ -929,6 +929,9 @@ export fun writeFunctionShared(module: BytecodeModule, flow: TierFlow, program: 
             }
             w.add(op, a, b, 0);
         }
+        if (flow.throwing && !writeErrorCheck(module, w, flow, state, ip, op, a, b, jumpRecords)) {
+            return false;
+        }
         if (!w.ok) {
             return false;
         }
@@ -972,6 +975,128 @@ export fun writeFunctionShared(module: BytecodeModule, flow: TierFlow, program: 
     for (value in w.out) {
         program.add(value);
     }
+    return true;
+}
+
+/// The records of the instructions on Errors (TierFlow.errorStep's cases), else writeShapedRecords'. A Throw in a try
+/// region jumps to its catch; one out of any leaves the Error pending for the caller and returns a value of nothing
+/// (a scalar or Void function), or the JIT refuses the function.
+fun writeErrorRecords(module: BytecodeModule, w: FlatWriter, flow: TierFlow, state: List<Int>, ip: Int, op: Int, a: Int, b: Int, returnKind: Int, floatConstants: List<Float>, jumpRecords: List<Int>): Int {
+    Int depth = state[0];
+    Int top = 0;
+    if (depth > 0) {
+        top = state[depth];
+    }
+    Bool unitless = w.dispatchKinds.length == 1 && w.dispatchKinds[0] == -1;
+    if (op == 50 || op == 51 || op == 52) {
+        if (unitless) {
+            return -1;
+        }
+        w.add(205, 0, 0, 0);
+        return 1;
+    }
+    if (op == 37) {
+        w.add(220, 0, 0, 0);
+        return 1;
+    }
+    if (op == 14 && top == errorKind()) {
+        w.add(57, 0, 0, 0);
+        w.popKinds(1);
+        w.add(0, 1, 0, 1);
+        return 1;
+    }
+    if (op == 54 && top == errorKind()) {
+        var field = 0;
+        if (constantName(module, a) == "message") {
+            field = 1;
+        }
+        w.add(226, field, 0, 0);
+        return 1;
+    }
+    if (op == 53) {
+        Int handler = flow.handlers[ip];
+        if (unitless) {
+            return -1;
+        }
+        if (handler >= 0) {
+            jumpRecords.add(w.count);
+            w.add(31, handler, 0, 0);
+            return 1;
+        }
+        if (returnKind < 1 || returnKind > 4 || hasRefParameters(module, flow.id)) {
+            return -1;
+        }
+        if (a == 1) {
+            // A rethrow: CheckRangeStep of 0 bails out.
+            w.add(0, 2, 0, 0);
+            w.pushKind(2);
+            w.add(49, 0, 0, 0);
+            w.add(57, 0, 0, 0);
+            w.popKinds(1);
+        } else {
+            w.add(219, 0, 0, 0);
+            w.popKinds(1);
+        }
+        if (returnKind == 3) {
+            w.add(0, 3, 0, floatConstants.length);
+            addFloat(floatConstants, 0.0);
+        } else {
+            w.add(0, returnKind, 0, 0);
+        }
+        w.pushKind(returnKind);
+        w.add(56, 0, 0, 0);
+        return 1;
+    }
+    return writeShapedRecords(module, w, state, ip, op, a, b, returnKind, floatConstants);
+}
+
+/// After a call that may come back with an Error pending (its callee throws out of it, or a dynamic call): in a try
+/// region, the path with one drops the stack, takes the Error and jumps to the catch; out of any, the call bails out
+/// (the machine runs it again, and throws).
+fun writeErrorCheck(module: BytecodeModule, w: FlatWriter, flow: TierFlow, state: List<Int>, ip: Int, op: Int, a: Int, b: Int, jumpRecords: List<Int>): Bool {
+    if (op != 33 && op != 34 && op != 64) {
+        return true;
+    }
+    Int depth = state[0];
+    var callee = -1;
+    if (op == 33) {
+        callee = a;
+    } else if (op == 34 && !isInterfaceKind(module, state[depth - b])) {
+        callee = methodFunction(module, state[depth - b] - 3000, constantName(module, a) ?? "");
+    }
+    if (callee >= 0 && !functionThrowsOut(module, callee, flow.handlers)) {
+        return true;
+    }
+    if (w.dispatchKinds.length == 1 && w.dispatchKinds[0] == -1) {
+        return false;
+    }
+    List<Int> after = flow.states[ip + 1];
+    w.begin(after, 0);
+    Int handler = flow.handlers[ip];
+    if (handler < 0) {
+        w.add(218, 0, 0, 0);
+        return true;
+    }
+    w.add(216, 0, 0, 0);
+    w.pushKind(1);
+    jumpRecords.add(w.count);
+    w.add(32, ip + 1, 0, 0);
+    w.popKinds(1);
+    var k = after[0];
+    while (k >= 1) {
+        Int width = stackKinds(module, after[k]).length;
+        if (width == 1) {
+            w.add(57, 0, 0, 0);
+        } else if (width > 1) {
+            w.add(203, width, 0, 0);
+        }
+        w.popKinds(width);
+        k -= 1;
+    }
+    w.add(217, 0, 0, 0);
+    w.pushKind(6);
+    jumpRecords.add(w.count);
+    w.add(31, handler, 0, 0);
     return true;
 }
 

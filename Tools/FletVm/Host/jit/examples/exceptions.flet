@@ -1,0 +1,50 @@
+// Exceptions in the JIT: a function that throws an Error now and then, called in a try region; the catch reads the
+// Error's code. A throw out of `check` leaves the Error pending and returns; the call in the try region sees it and
+// goes to the catch, all in compiled code. An Error that leaves every compiled function (no try catches it) makes the
+// call bail out: the interpreter runs it again and throws it itself.
+
+fun check(value: Int): Int {
+    if (value % 50 == 0) {
+        throw Error("BAD_VALUE", "value is a multiple of fifty");
+    }
+    if (value % 77 == 0) {
+        throw Error("UNLUCKY", "value is a multiple of seventy-seven");
+    }
+    return value * 2;
+}
+
+fun safeHalf(value: Int): Int {
+    try {
+        if (value % 2 == 1) {
+            throw Error("ODD", "an odd value has no half here");
+        }
+        return value / 2;
+    }
+    catch (error: Error) {
+        return -1;
+    }
+}
+
+fun kernel(iterations: Int): Int {
+    Int checksum = 0;
+    Int bad = 0;
+    Int unlucky = 0;
+    Int index = 0;
+    while (index < iterations) {
+        try {
+            checksum += check(index % 1000);
+        }
+        catch (error: Error) {
+            if (error.code == "BAD_VALUE") {
+                bad += 1;
+            } else {
+                unlucky += 1;
+            }
+        }
+        checksum += safeHalf(index);
+        index += 1;
+    }
+    return checksum + bad * 1000 + unlucky;
+}
+
+print(kernel(200000));

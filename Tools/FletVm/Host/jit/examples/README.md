@@ -13,6 +13,7 @@ the agents VM gives the real numbers (`~/fvx/jitcmp.sh`).
 | `objects.flet` | objects that never leave the function: constructor and methods inlined, fields in registers | ~720 ms | ~1.3 ms (8 ms with `FLETVM_JIT_SCALARS=off`) |
 | `structs.flet` | structs copied on assignment and by-value calls, mutating methods: copies register to register | ~840 ms | ~1.5 ms (18 ms with `FLETVM_JIT_SCALARS=off`) |
 | `dispatch.flet` | `List<Shape>` of three classes, methods called through the interface | ~500 ms | ~2.6 ms |
+| `exceptions.flet` | `throw Error(code, message)`, `try`/`catch`, `error.code`, a try in the function that throws | ~480 ms | ~7 ms |
 
 ## Run one
 
@@ -86,3 +87,9 @@ FLETVM_TIER=off FLETVM_REPEAT=5 FLETVM_FILE="$out"/nullable.fletbc "$exe"
   the interface and calls that class's compiled method (inlined when small); it bails out on another class. Methods
   taking and returning Ints, Floats and Bools; a list of objects is made empty, added to, read, iterated over and
   measured (a store into it, a slice, `clear` stay on the interpreter).
+- **Exceptions** (`errorKind` 720000: a list holding the code and the message, op 220): a `throw` in a try region
+  jumps to its catch with the Error alone on the stack. One out of any try region leaves the Error pending
+  (`jit_error`) and returns a value of nothing (a function returning an Int, a Float, a Bool or Void). After a call to
+  a function that may do that (or a dynamic call), a call in a try region checks for it and goes to the catch; a call
+  out of any bails out, and so does `fletvm_jit_call` when an Error is left: the interpreter runs the call again and
+  throws it itself, with its message and its place. Catches of `Error`; a try inside another stays on the interpreter.
