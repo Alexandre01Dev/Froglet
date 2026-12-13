@@ -1,0 +1,15 @@
+// Version 3: level became a String. That loses data, so the host's policy decides: reset it, refuse the reload,
+// or let a migration hook write the new value.
+//   frog build --bytecode player_v3.flet -o build/player_v3.fletbc
+import game.api.{Player};
+
+store var coins: Float = 0.0;
+store var name: String = "Ada";
+store var level: String = "bronze";
+
+export class Hero : Player {
+    fun earn(amount: Int): String {
+        coins = coins + Float(amount) * 2.0;
+        return "${name} has ${coins} coins, rank ${level}";
+    }
+}

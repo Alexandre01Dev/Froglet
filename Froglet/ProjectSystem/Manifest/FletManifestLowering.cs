@@ -124,6 +124,11 @@ internal sealed class FletManifestLowering
                     RequireWord(allocator, "allocator") is { } name)
                     Add([KeyWord(entry), name], allocator.Span);
                 return;
+            case FletProjectManifestLoader.HybridKeyword:
+                if (RequireProperty(entry, "hybrid = llvm") is { } hybrid &&
+                    RequireWord(hybrid, "hybrid") is { } mode)
+                    Add([KeyWord(entry), mode], hybrid.Span);
+                return;
             case "authors":
                 foreach (FletManifestValue author in RequireStringList(entry, "authors = [\"Ada Lovelace\"]"))
                     Add([KeyWord(entry, "author"), author.ToWord()], author.Span, author.Text);

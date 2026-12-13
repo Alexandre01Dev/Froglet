@@ -1,0 +1,132 @@
+// Exported classes both engines run (Docs/froglet/java.md): fields, inits (a named one too), methods, overloads,
+// static methods and fields, objects and nullable objects passed both ways, failures with their codes.
+// scripts/test-engines.sh calls it from the same Java program (sample/java/classes/Main.java) on each engine and checks
+// that both print sample/expected-classes.txt. No list of objects: Tools/FletJvm refuses them still.
+
+/// How many counters were made, by every init. (A module global: Tools/FletJvm does not store into static fields yet.)
+var made = 0;
+
+/// A player's running total.
+export class Counter {
+    readonly name: String = "";
+    var total: Int = 0;
+    var best: Float = 0.0;
+    var active: Bool = true;
+
+    init(name: String) {
+        this.name = name;
+        made += 1;
+    }
+
+    /// A counter that starts with some points: a named init, a static factory in Java.
+    init fromScore(name: String, total: Int) {
+        this.name = name;
+        this.total = total;
+        made += 1;
+    }
+
+    /// Adds the points of one jump and answers the total.
+    fun add(points: Int): Int {
+        this.total += points;
+        if (Float(points) > this.best) {
+            this.best = Float(points);
+        }
+        return this.total;
+    }
+
+    /// Adds two jumps at once (an overload: the same name in Java).
+    fun add(first: Int, second: Int): Int {
+        this.add(first);
+        return this.add(second);
+    }
+
+    /// This counter's share of both totals.
+    fun share(other: Counter): Float {
+        return Float(this.total) / Float(this.total + other.total);
+    }
+
+    /// The counter ahead, this one when the other is null.
+    fun leader(other: Counter?): Counter {
+        if (other == null) {
+            return this;
+        }
+        if (other.total > this.total) {
+            return other;
+        }
+        return this;
+    }
+
+    fun label(): String {
+        return "${this.name}: ${this.total} (best ${this.best}, active ${this.active})";
+    }
+
+    /// Multiplies the total until it overflows: FLET2003 on both engines.
+    fun boost(): Int {
+        while (this.total > 0) {
+            this.total = this.total * 1000;
+        }
+        return this.total;
+    }
+
+    /// Fails with the program's own code.
+    fun foul() {
+        throw Error("JUMP_FOUL", "${this.name} stepped over the line");
+    }
+
+    /// How many counters were made.
+    static fun count(): Int {
+        return made;
+    }
+
+    /// A counter starting with some points, through a static method.
+    static fun withPoints(name: String, points: Int): Counter {
+        Counter counter = Counter(name);
+        counter.total = points;
+        return counter;
+    }
+}
+
+/// A team: a field holding an object, nullable.
+export class Team {
+    var title: String;
+    var captain: Counter? = null;
+
+    init(title: String) {
+        this.title = title;
+    }
+
+    fun describe(): String {
+        Counter? captain = this.captain;
+        if (captain == null) {
+            return "${this.title} without a captain";
+        }
+        return "${this.title} led by ${captain.name}";
+    }
+}
+
+/// The better of two counters.
+export fun better(a: Counter, b: Counter): Counter {
+    if (b.total > a.total) {
+        return b;
+    }
+    return a;
+}
+
+/// The counter of that name, or null.
+export fun named(name: String, a: Counter, b: Counter): Counter? {
+    if (a.name == name) {
+        return a;
+    }
+    if (b.name == name) {
+        return b;
+    }
+    return null;
+}
+
+/// A counter's total, 0 for null.
+export fun totalOf(counter: Counter?): Int {
+    if (counter == null) {
+        return 0;
+    }
+    return counter.total;
+}

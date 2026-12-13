@@ -1,0 +1,283 @@
+kernel	iterations	column	state	code	median_ms	low_ms	high_ms	bytes	blocks	reused	retains	releases	born
+integer	1000000	C#	Measured		0.8584	0.791	0.9763	0					
+integer	1000000	Froglet native C	Measured		0.804085	0.778788	0.865389	0	0	0	0	0	0
+integer	1000000	Froglet native C hybrid	Measured		0.842597	0.80187	1.02337						
+integer	1000000	Froglet LLVM AOT	Measured		0.807171	0.785691	0.817881						
+integer	1000000	Froglet LLVM hybrid	Measured		0.821477	0.776915	0.845732						
+integer	1000000	Froglet LLVM JIT	Measured		0.833901	0.805678	0.858987						
+integer	1000000	C by hand	Measured		1.047515	1.015867	1.472169						
+control	32000	C#	Measured		0.0622	0.0619	0.0649	0					
+control	32000	Froglet native C	Measured		0.027831	0.027701	0.041337	0	0	0	0	0	0
+control	32000	Froglet native C hybrid	Measured		0.027832	0.027691	0.027842						
+control	32000	Froglet LLVM AOT	Measured		0.042047	0.028042	0.042058						
+control	32000	Froglet LLVM hybrid	Measured		0.027882	0.027742	0.028042						
+control	32000	Froglet LLVM JIT	Measured		0.026309	0.026259	0.026839						
+control	32000	C by hand	Measured		0.044191	0.037248	0.056164						
+calls	300	C#	Measured		0.3512	0.3418	0.3669	0					
+calls	300	Froglet native C	Measured		0.588136	0.575903	0.602322	0	0	0	0	0	0
+calls	300	Froglet native C hybrid	Measured		0.587505	0.578188	0.637648						
+calls	300	Froglet LLVM AOT	Measured		0.542221	0.531361	0.591683						
+calls	300	Froglet LLVM hybrid	Measured		0.534727	0.529999	0.544947						
+calls	300	Froglet LLVM JIT	Measured		0.538655	0.537893	0.543313						
+calls	300	C by hand	Measured		0.529598	0.521583	0.53595						
+widths	400000	C#	Measured		1.6302	1.6202	1.6637	0					
+widths	400000	Froglet native C	Measured		0.857995	0.851433	0.859227	0	0	0	0	0	0
+widths	400000	Froglet native C hybrid	Measured		0.820465	0.814424	0.836255						
+widths	400000	Froglet LLVM AOT	Refused	FLETLLVM1001									
+widths	400000	Froglet LLVM hybrid	Refused	FLETLLVM1001									
+widths	400000	Froglet LLVM JIT	Measured		0.859758	0.843077	0.868394						
+widths	400000	C by hand	Measured		0.864056	0.836455	0.895784						
+float	300000	C#	Measured		2.2143	2.1763	2.2299	0					
+float	300000	Froglet native C	Measured		2.234737	2.211013	2.257519	0	0	0	0	0	0
+float	300000	Froglet native C hybrid	Measured		2.21984	2.212516	2.244876						
+float	300000	Froglet LLVM AOT	Measured		2.241309	2.239706	2.271275						
+float	300000	Froglet LLVM hybrid	Measured		2.240127	2.228315	2.248562						
+float	300000	Froglet LLVM JIT	Measured		2.213398	2.199372	2.222515						
+float	300000	C by hand	Measured		2.222064	2.217114	2.280863						
+units	800000	C#	Measured		0.6733	0.6399	0.6829	0					
+units	800000	Froglet native C	Measured		0.663245	0.641535	0.679334	0	0	0	0	0	0
+units	800000	Froglet native C hybrid	Measured		0.665049	0.626016	0.774831						
+units	800000	Froglet LLVM AOT	Refused	FLETLLVM1001									
+units	800000	Froglet LLVM hybrid	Refused	FLETLLVM1001									
+units	800000	Froglet LLVM JIT	Measured		0.655721	0.634141	0.729086						
+units	800000	C by hand	Measured		0.75267	0.744345	0.832588						
+closures	40000	C#	Measured		0.38	0.3533	0.3826	3520024					
+closures	40000	Froglet native C	Measured		0.051054	0.04847	0.051064	0	0	0	0	0	0
+closures	40000	Froglet native C hybrid	Measured		0.049001	0.04846	0.063808						
+closures	40000	Froglet LLVM AOT	Refused	FLETLLVM1001									
+closures	40000	Froglet LLVM hybrid	Refused	FLETLLVM1001									
+closures	40000	Froglet LLVM JIT	Measured		0.048469	0.047428	0.061934						
+closures	40000	C by hand, heap environments	Measured		0.266392	0.230426	0.296096						
+closures	40000	C by hand, optimised	Measured		0.062035	0.049632	0.064158						
+refs	200000	C#	Measured		0.1678	0.1661	0.1687	0					
+refs	200000	Froglet native C	Measured		0.153954	0.153083	0.154696	0	0	0	0	0	0
+refs	200000	Froglet native C hybrid	Measured		0.153875	0.152292	0.154686						
+refs	200000	Froglet LLVM AOT	Refused	FLETLLVM1001									
+refs	200000	Froglet LLVM hybrid	Refused	FLETLLVM1001									
+refs	200000	Froglet LLVM JIT	Measured		0.153885	0.153083	0.154706						
+refs	200000	C by hand	Measured		0.168752	0.16787	0.251795						
+record	300000	C#	Measured		3.0952	2.7921	3.1357	19200000					
+record	300000	Froglet native C	Measured		0.412371	0.398546	0.428011	0	0	0	0	0	0
+record	300000	Froglet native C hybrid	Measured		0.412211	0.381284	0.42228						
+record	300000	Froglet LLVM AOT	Refused	FLETLLVM1001									
+record	300000	Froglet LLVM hybrid	Refused	FLETLLVM1001									
+record	300000	Froglet LLVM JIT	Measured		0.419114	0.396392	0.44906						
+record	300000	C by hand, heap records	Measured		0.90421	0.88225	0.918857						
+record	300000	C by hand, optimised	Measured		0.573579	0.554654	0.576806						
+state	300000	C#	Measured		1.6886	1.6282	1.8947	12012000					
+state	300000	Froglet native C	Measured		0.194479	0.194469	0.203216	0	0	0	0	0	0
+state	300000	Froglet native C hybrid	Measured		0.19444	0.193988	0.199819						
+state	300000	Froglet LLVM AOT	Refused	FLETLLVM1001									
+state	300000	Froglet LLVM hybrid	Refused	FLETLLVM1001									
+state	300000	Froglet LLVM JIT	Measured		0.196794	0.192405	0.203215						
+state	300000	C by hand, optimised	Measured		0.334949	0.320643	0.360796						
+step	300000	C#	Measured		1.5169	1.4328	1.704	12012000					
+step	300000	Froglet native C	Measured		0.190472	0.18942	0.191434	0	0	0	0	0	0
+step	300000	Froglet native C hybrid	Measured		0.18946	0.188469	0.241516						
+step	300000	Froglet LLVM AOT	Refused	FLETLLVM1001									
+step	300000	Froglet LLVM hybrid	Refused	FLETLLVM1001									
+step	300000	Froglet LLVM JIT	Measured		0.190442	0.187486	0.269798						
+step	300000	C by hand, optimised	Measured		0.380733	0.37907	0.382396						
+nested	100000	C#	Measured		1.5411	1.4321	2.7889	7235888					
+nested	100000	Froglet native C	Measured		0.109523	0.106607	0.153533	0	0	0	0	0	0
+nested	100000	Froglet native C hybrid	Measured		0.107759	0.107178	0.148034						
+nested	100000	Froglet LLVM AOT	Refused	FLETLLVM1001									
+nested	100000	Froglet LLVM hybrid	Refused	FLETLLVM1001									
+nested	100000	Froglet LLVM JIT	Measured		0.107759	0.107178	0.144968						
+nested	100000	C by hand	Measured		0.136653	0.129289	0.290617						
+allocation	300000	C#	Measured		9.9235	8.7136	21.1362	33600000					
+allocation	300000	Froglet native C	Measured		0.597964	0.445473	0.642977	0	0	0	0	0	0
+allocation	300000	Froglet native C hybrid	Measured		0.584329	0.490837	0.650001						
+allocation	300000	Froglet LLVM AOT	Refused	FLETLLVM1001									
+allocation	300000	Froglet LLVM hybrid	Refused	FLETLLVM1001									
+allocation	300000	Froglet LLVM JIT	Measured		0.576314	0.552681	0.636386						
+allocation	300000	C by hand, optimised	Measured		0.613964	0.580462	0.761937						
+list	300000	C#	Measured		7.5174	4.2116	11.2631	8389040					
+list	300000	Froglet native C	Measured		0.764111	0.674315	0.794497	8388576	18	1	0	1	1
+list	300000	Froglet native C hybrid	Measured		0.692218	0.581854	0.76354						
+list	300000	Froglet LLVM AOT	Refused	FLETLLVM1001									
+list	300000	Froglet LLVM hybrid	Refused	FLETLLVM1001									
+list	300000	Froglet LLVM JIT	Measured		0.8772	0.766827	0.934696						
+list	300000	C by hand	Measured		0.796762	0.502658	0.809365						
+particles	300000	C#	Measured		2.2681	2.0542	2.4086	9648600					
+particles	300000	Froglet native C	Measured		0.099073	0.095176	0.122506	32704	9	1	0	1	1
+particles	300000	Froglet native C hybrid	Measured		0.137033	0.133236	0.138877						
+particles	300000	Froglet LLVM AOT	Refused	FLETLLVM1001									
+particles	300000	Froglet LLVM hybrid	Refused	FLETLLVM1001									
+particles	300000	Froglet LLVM JIT	Measured		0.097771	0.095116	0.101357						
+particles	300000	C by hand, struct array	Measured		0.086369	0.082252	0.109081						
+record-list	150000	C#	Measured		1.5924	1.5488	1.6922	8484840					
+record-list	150000	Froglet native C	Measured		0.346129	0.333636	0.380673	7132320	4095	585	0	585	585
+record-list	150000	Froglet native C hybrid	Measured		0.354354	0.342592	0.375313						
+record-list	150000	Froglet LLVM AOT	Refused	FLETLLVM1001									
+record-list	150000	Froglet LLVM hybrid	Refused	FLETLLVM1001									
+record-list	150000	Froglet LLVM JIT	Measured		0.369653	0.361648	0.377858						
+record-list	150000	C by hand	Measured		0.34659	0.337804	0.423281						
+sort	20000	C#	Measured		4.0882	3.2915	4.3328	524624					
+sort	20000	Froglet native C	Measured		1.230622	1.193674	1.324436	524256	14	1	0	1	1
+sort	20000	Froglet native C hybrid	Measured		1.221635	1.030122	5.578322						
+sort	20000	Froglet LLVM AOT	Refused	FLETLLVM1001									
+sort	20000	Froglet LLVM hybrid	Refused	FLETLLVM1001									
+sort	20000	Froglet LLVM JIT	Measured		1.161856	1.108617	1.267621						
+sort	20000	C by hand	Measured		0.970663	0.94746	1.018621						
+slices	70000	C#	Measured		2.2138	2.0156	2.2962	21841144					
+slices	70000	Froglet native C	Measured		0.066603	0.065631	0.076381	992	5	1	0	1	1
+slices	70000	Froglet native C hybrid	Measured		0.071703	0.066413	0.084556						
+slices	70000	Froglet LLVM AOT	Refused	FLETLLVM1001									
+slices	70000	Froglet LLVM hybrid	Refused	FLETLLVM1001									
+slices	70000	Froglet LLVM JIT	Measured		0.068066	0.06544	0.07082						
+slices	70000	C by hand, copying slice	Measured		0.548283	0.524549	0.663966						
+slices	70000	C by hand, optimised	Measured		0.070971	0.067565	0.081641						
+map-int	200000	C#	Measured		1.3142	1.2725	1.3382	102216					
+map-int	200000	Froglet native C	Measured		0.328046	0.315402	0.345839	65280	8	1	1	2	1
+map-int	200000	Froglet native C hybrid	Measured		0.342603	0.304602	0.353903						
+map-int	200000	Froglet LLVM AOT	Refused	FLETLLVM1001									
+map-int	200000	Froglet LLVM hybrid	Refused	FLETLLVM1001									
+map-int	200000	Froglet LLVM JIT	Measured		0.342032	0.312948	0.366277						
+map-int	200000	C by hand, hash table	Measured		0.337142	0.309322	0.37344						
+map-int	200000	C by hand, optimised	Measured		0.285157	0.259079	0.345147						
+map-string	150000	C#	Measured		5.3266	5.1824	5.5906	4822312					
+map-string	150000	Froglet native C	Measured		2.459141	2.392248	2.601084	20160	6	257	150257	300514	257
+map-string	150000	Froglet native C hybrid	Measured		2.509094	2.458641	2.953915						
+map-string	150000	Froglet LLVM AOT	Refused	FLETLLVM1001									
+map-string	150000	Froglet LLVM hybrid	Refused	FLETLLVM1001									
+map-string	150000	Froglet LLVM JIT	Measured		2.52845	2.338198	2.814077						
+map-string	150000	C by hand, hash table	Measured		4.337791	4.114989	4.743931						
+deque	300000	C#	Measured		1.1533	1.0881	1.1764	2192					
+deque	300000	Froglet native C	Measured		0.682621	0.651433	0.69319	2016	6	1	0	1	1
+deque	300000	Froglet native C hybrid	Measured		0.681328	0.659288	0.697829						
+deque	300000	Froglet LLVM AOT	Refused	FLETLLVM1001									
+deque	300000	Froglet LLVM hybrid	Refused	FLETLLVM1001									
+deque	300000	Froglet LLVM JIT	Measured		0.666761	0.655641	0.697347						
+deque	300000	C by hand, ring buffer	Measured		0.603154	0.588787	0.652224						
+priority-queue	200000	C#	Measured		7.5477	6.8527	7.6545	12408					
+priority-queue	200000	Froglet native C	Measured		3.771656	3.654559	3.989418	12192	7	1	0	1	1
+priority-queue	200000	Froglet native C hybrid	Measured		3.768009	3.629513	3.911814						
+priority-queue	200000	Froglet LLVM AOT	Refused	FLETLLVM1001									
+priority-queue	200000	Froglet LLVM hybrid	Refused	FLETLLVM1001									
+priority-queue	200000	Froglet LLVM JIT	Measured		3.815336	3.693802	3.866561						
+priority-queue	200000	C by hand, binary heap	Measured		3.484746	3.342032	3.567768						
+set-int	200000	C#	Measured		1.1624	1.1184	1.242	154184					
+set-int	200000	Froglet native C	Measured		1.095934	1.055559	1.11549	393024	11	1	1	2	1
+set-int	200000	Froglet native C hybrid	Measured		1.107876	1.033448	1.144474						
+set-int	200000	Froglet LLVM AOT	Refused	FLETLLVM1001									
+set-int	200000	Froglet LLVM hybrid	Refused	FLETLLVM1001									
+set-int	200000	Froglet LLVM JIT	Measured		1.089432	1.05563	1.13176						
+set-int	200000	C by hand, hash set	Measured		0.55748	0.553332	0.597784						
+sorted-map	50000	C#	Measured		21.9294	21.6302	23.0218	6017496					
+sorted-map	50000	Froglet native C	Measured		7.674183	7.633397	7.698408	155904	144	1	1	2	1
+sorted-map	50000	Froglet native C hybrid	Measured		7.657773	7.603693	8.03558						
+sorted-map	50000	Froglet LLVM AOT	Refused	FLETLLVM1001									
+sorted-map	50000	Froglet LLVM hybrid	Refused	FLETLLVM1001									
+sorted-map	50000	Froglet LLVM JIT	Measured		7.707264	7.681616	7.941296						
+sorted-map	50000	C by hand, treap	Measured		9.059802	9.034185	9.398979						
+persistent-list	100000	C#	Measured		36.4707	35.6251	37.9009	57673968					
+persistent-list	100000	Froglet native C	Measured		1.976911	1.913684	2.504475	9170568	34737	1693	1564	105661	1693
+persistent-list	100000	Froglet native C hybrid	Measured		2.017586	1.932098	4.080155						
+persistent-list	100000	Froglet LLVM AOT	Refused	FLETLLVM1001									
+persistent-list	100000	Froglet LLVM hybrid	Refused	FLETLLVM1001									
+persistent-list	100000	Froglet LLVM JIT	Measured		2.033676	1.893267	3.78543						
+persistent-list	100000	C by hand, persistent trie	Measured		14.475634	14.210143	15.679426						
+persistent-map	100000	C#	Measured		84.783	57.0508	94.0284	86060544					
+persistent-map	100000	Froglet native C	Measured		18.598828	17.84171	26.848624	25847176	167091	1565	1564	126565	1565
+persistent-map	100000	Froglet native C hybrid	Measured		17.6359	17.116741	20.615072						
+persistent-map	100000	Froglet LLVM AOT	Refused	FLETLLVM1001									
+persistent-map	100000	Froglet LLVM hybrid	Refused	FLETLLVM1001									
+persistent-map	100000	Froglet LLVM JIT	Measured		19.043489	16.930517	28.067185						
+persistent-map	100000	C by hand, HAMT	Measured		33.193712	31.953711	48.086646						
+slot-map	200000	C#	Measured		3.6415	3.5543	3.7033	4294192					
+slot-map	200000	Froglet native C	Measured		1.228869	1.155003	1.244158	4292480	67	2	1	3	2
+slot-map	200000	Froglet native C hybrid	Measured		1.245109	1.203712	1.287879						
+slot-map	200000	Froglet LLVM AOT	Refused	FLETLLVM1001									
+slot-map	200000	Froglet LLVM hybrid	Refused	FLETLLVM1001									
+slot-map	200000	Froglet LLVM JIT	Measured		1.226335	1.183896	1.275115						
+slot-map	200000	C by hand, slot map	Measured		0.895153	0.861521	0.923275						
+ecs	40	C#	Measured		0.1867	0.1829	0.1949	685328					
+ecs	40	Froglet native C	Measured		0.098932	0.095787	0.123428	62188	106	30	6067	6057	31
+ecs	40	Froglet native C hybrid	Measured		0.103891	0.09721	0.152642						
+ecs	40	Froglet LLVM AOT	Refused	FLETLLVM1001									
+ecs	40	Froglet LLVM hybrid	Refused	FLETLLVM1001									
+ecs	40	Froglet LLVM JIT	Measured		0.098151	0.095516	0.138025						
+ecs	40	C by hand	Measured		0.063036	0.061022	0.093653						
+methods	200000	C#	Measured		0.3536	0.3389	0.3776	0					
+methods	200000	Froglet native C	Measured		0.173911	0.159355	0.196613	0	0	0	0	0	0
+methods	200000	Froglet native C hybrid	Measured		0.171547	0.164844	0.177739						
+methods	200000	Froglet LLVM AOT	Refused	FLETLLVM1001									
+methods	200000	Froglet LLVM hybrid	Refused	FLETLLVM1001									
+methods	200000	Froglet LLVM JIT	Measured		0.172349	0.166808	0.181906						
+methods	200000	C by hand	Measured		0.235104	0.22714	0.24413						
+objects	70000	C#	Measured		0.9064	0.8592	1.0284	4480000					
+objects	70000	Froglet native C	Measured		0.189148	0.181013	0.19025	0	0	0	0	0	0
+objects	70000	Froglet native C hybrid	Measured		0.205288	0.181024	0.242908						
+objects	70000	Froglet LLVM AOT	Refused	FLETLLVM1001									
+objects	70000	Froglet LLVM hybrid	Refused	FLETLLVM1001									
+objects	70000	Froglet LLVM JIT	Measured		0.203235	0.193486	0.209997						
+objects	70000	C by hand, heap objects	Measured		0.876945	0.774737	1.456503						
+objects	70000	C by hand	Measured		0.160316	0.152471	0.203885						
+dispatch	200000	C#	Measured		0.2331	0.2256	0.307	2936					
+dispatch	200000	Froglet native C	Measured		0.271731	0.255261	0.284624	1984	5	65	3253	3254	65
+dispatch	200000	Froglet native C hybrid	Measured		0.265369	0.250271	0.274776						
+dispatch	200000	Froglet LLVM AOT	Refused	FLETLLVM1001									
+dispatch	200000	Froglet LLVM hybrid	Refused	FLETLLVM1001									
+dispatch	200000	Froglet LLVM JIT	Measured		0.269667	0.250411	0.281999						
+dispatch	200000	C by hand	Measured		1.277584	1.240285	1.347162						
+structs	70000	C#	Measured		0.0741	0.0695	0.0741	0					
+structs	70000	Froglet native C	Measured		0.091408	0.085348	0.113569	0	0	0	0	0	0
+structs	70000	Froglet native C hybrid	Measured		0.090336	0.089805	0.091949						
+structs	70000	Froglet LLVM AOT	Refused	FLETLLVM1001									
+structs	70000	Froglet LLVM hybrid	Refused	FLETLLVM1001									
+structs	70000	Froglet LLVM JIT	Measured		0.090878	0.090877	0.112287						
+structs	70000	C by hand	Measured		0.099112	0.099103	0.123878						
+enums	80000	C#	Measured		0.6979	0.6925	0.7329	2133336					
+enums	80000	Froglet native C	Measured		0.183218	0.181143	0.186624	0	0	0	0	0	0
+enums	80000	Froglet native C hybrid	Measured		0.182176	0.181855	0.187626						
+enums	80000	Froglet LLVM AOT	Refused	FLETLLVM1001									
+enums	80000	Froglet LLVM hybrid	Refused	FLETLLVM1001									
+enums	80000	Froglet LLVM JIT	Measured		0.182186	0.178129	0.183228						
+enums	80000	C by hand	Measured		0.192675	0.188908	0.236125						
+optional	300000	C#	Measured		0.3334	0.3291	0.3451	0					
+optional	300000	Froglet native C	Measured		0.316463	0.31475	0.321823	0	0	0	0	0	0
+optional	300000	Froglet native C hybrid	Measured		0.32012	0.31474	0.39612						
+optional	300000	Froglet LLVM AOT	Refused	FLETLLVM1001									
+optional	300000	Froglet LLVM hybrid	Refused	FLETLLVM1001									
+optional	300000	Froglet LLVM JIT	Measured		0.318066	0.31474	0.35295						
+optional	300000	C by hand	Measured		0.342581	0.333674	0.369971						
+result	60000	C#	Measured		0.6047	0.5517	0.7436	3892464					
+result	60000	Froglet native C	Measured		0.186183	0.184269	0.231617	0	0	0	11628	11628	0
+result	60000	Froglet native C hybrid	Measured		0.187375	0.181505	0.194829						
+result	60000	Froglet LLVM AOT	Refused	FLETLLVM1001									
+result	60000	Froglet LLVM hybrid	Refused	FLETLLVM1001									
+result	60000	Froglet LLVM JIT	Measured		0.201962	0.182746	0.224493						
+result	60000	C by hand	Measured		0.197945	0.195871	0.207963						
+exceptions	400000	C#	Measured		10.1264	9.9481	10.3224	1602080					
+exceptions	400000	Froglet native C	Measured		0.848513	0.832333	0.85252	0	0	0	0	0	0
+exceptions	400000	Froglet native C hybrid	Measured		0.842262	0.833235	0.856177						
+exceptions	400000	Froglet LLVM AOT	Refused	FLETLLVM1001									
+exceptions	400000	Froglet LLVM hybrid	Refused	FLETLLVM1001									
+exceptions	400000	Froglet LLVM JIT	Measured		0.858682	0.832824	0.882065						
+exceptions	400000	C by hand, setjmp/longjmp	Measured		1.239723	1.227201	1.323097						
+exceptions	400000	C by hand, error codes	Measured		0.788402	0.783363	0.810132						
+strings	200000	C#	Measured		7.4437	6.974	8.1997	20464000					
+strings	200000	Froglet native C	Measured		4.864671	4.756611	5.08677	0	0	0	200000	800000	0
+strings	200000	Froglet native C hybrid	Measured		4.857327	4.801504	4.985503						
+strings	200000	Froglet LLVM AOT	Refused	FLETLLVM1001									
+strings	200000	Froglet LLVM hybrid	Refused	FLETLLVM1001									
+strings	200000	Froglet LLVM JIT	Measured		4.767402	4.715807	4.888515						
+strings	200000	C by hand, heap strings	Measured		15.522112	15.418862	16.713436						
+strings	200000	C by hand	Measured		8.907077	8.733387	9.477708						
+string-build	500000	C#	Measured		6.629	6.1315	7.2442	44811464					
+string-build	500000	Froglet native C	Measured		1.089427	1.073989	1.166108	0	0	23438	7813	15626	23438
+string-build	500000	Froglet native C hybrid	Measured		0.918602	0.916699	0.950541						
+string-build	500000	Froglet LLVM AOT	Refused	FLETLLVM1001									
+string-build	500000	Froglet LLVM hybrid	Refused	FLETLLVM1001									
+string-build	500000	Froglet LLVM JIT	Measured		0.928129	0.916388	0.994822						
+string-build	500000	C by hand, heap strings	Measured		19.932796	19.79328	20.330539						
+string-build	500000	C by hand	Measured		11.165277	10.956022	11.338476						
+text	200000	C#	Measured		24.3192	18.7569	32.2017	54400000					
+text	200000	Froglet native C	Measured		8.697351	8.048886	12.677682	0	0	0	1	800001	0
+text	200000	Froglet native C hybrid	Measured		8.27329	7.852515	14.251532						
+text	200000	Froglet LLVM AOT	Refused	FLETLLVM1001									
+text	200000	Froglet LLVM hybrid	Refused	FLETLLVM1001									
+text	200000	Froglet LLVM JIT	Measured		8.598699	7.656864	16.327676						
+text	200000	C by hand, heap strings	Measured		10.007204	9.159973	11.025149						
+text	200000	C by hand, optimised	Measured		4.932105	4.639226	6.351279						

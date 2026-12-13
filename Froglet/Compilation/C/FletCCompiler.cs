@@ -127,6 +127,12 @@ public sealed class FletCCompiler
     /// <summary>The hybrid runtime, compiled beside the unit (<see cref="Hybrid"/>).</summary>
     public static string HybridRuntimeSource { get; } = ReadEmbedded("Froglet.Native.froglet-hybrid.c");
 
+    /// <summary>The hybrid runtime's optional LLVM tier (froglet-llvmjit.c), compiled beside it with the LLVM tier.</summary>
+    public static string LlvmJitRuntimeSource { get; } = ReadEmbedded("Froglet.Native.froglet-llvmjit.c");
+
+    /// <summary>The header of <see cref="LlvmJitRuntimeSource"/>.</summary>
+    public static string LlvmJitHeaderSource { get; } = ReadEmbedded("Froglet.Native.froglet-llvmjit.h");
+
     /// <summary>The header an instrumented unit includes (<see cref="InstrumentFunctions"/>): Tracy's side of the program.</summary>
     public static string TracyHeaderSource { get; } = ReadEmbedded("Froglet.Native.froglet-tracy.h");
 

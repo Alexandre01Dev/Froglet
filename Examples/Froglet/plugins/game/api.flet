@@ -1,0 +1,14 @@
+// The contract a game and its plugins share: both import this file, so both are compiled with the same interfaces.
+// std.plugins checks at load that the plugin's version of each interface has the host's methods.
+
+/// What the game offers a plugin.
+export interface HostApi {
+    fun log(text: String);
+    fun playerName(): String;
+}
+
+/// What a plugin of the game is: its main class implements it.
+export interface Mod {
+    fun onEnable(api: HostApi);
+    fun score(points: Int): Int;
+}

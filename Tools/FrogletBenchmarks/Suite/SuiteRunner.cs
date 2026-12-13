@@ -114,10 +114,14 @@ internal sealed class SuiteRunner(SuiteSettings settings, TextWriter log)
                 contenders.Add(PrepareIl(kernel, module, host, iterations));
             if (settings.Includes("c"))
                 contenders.Add(PrepareNativeC(kernel, module, host));
-            if (settings.Includes("c") && HybridColumn.Enabled)
+            if (settings.Includes("c"))
             {
-                (BackendMeasurement hybrid, NativeBinary? hybridBinary) = HybridColumn.Prepare(kernel, module, host, _compiler);
-                contenders.Add(hybridBinary is null ? Contender.Declined(hybrid) : Contender.Native(hybrid, hybridBinary, countsAllocation: false));
+                // FROGLET_BENCH_HYBRID=1 and FROGLET_BENCH_LLVM=1 (HybridColumn.cs): hybrid mode and the LLVM columns.
+                foreach (HybridVariant variant in HybridColumn.Variants())
+                {
+                    (BackendMeasurement hybrid, NativeBinary? hybridBinary) = HybridColumn.Prepare(kernel, module, host, _compiler, variant);
+                    contenders.Add(hybridBinary is null ? Contender.Declined(hybrid) : Contender.Native(hybrid, hybridBinary, countsAllocation: false));
+                }
             }
             if (settings.Includes("hand"))
                 contenders.AddRange(kernel.HandWritten.Select(counterpart => PrepareHandWritten(kernel, counterpart)));

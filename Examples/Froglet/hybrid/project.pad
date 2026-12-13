@@ -1,0 +1,7 @@
+// Hybrid mode with its optional LLVM tier (Docs/froglet/hybrid.md): `frog run --native` in this folder builds the
+// program ahead of time, hooks its hot scalar functions, and lets LLVM recompile them in the background.
+// hybrid = on keeps the copy-and-patch JIT only; hybrid = off (or no line) is a plain native build.
+project {
+    include std
+    hybrid = llvm
+}

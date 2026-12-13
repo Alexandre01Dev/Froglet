@@ -46,6 +46,45 @@ A JIT call runs only while its guards hold (the specialised arguments). One whos
 runs the C instead, which reports the error as it always does. When guards keep missing, the function is
 deoptimised: back to a trial of the generic JIT code, then to the C for good.
 
+## The LLVM tier (optional)
+
+`frog run --native --llvm-jit` (or `hybrid = llvm` in `project.pad`) adds a third candidate. Once a function has been
+observed, its LLVM IR, written at build time by FletLlvm (`Tools/FletLlvm`, function mode: one self-contained module
+per function, with every function it calls), goes to a background thread that compiles it with LLVM's ORC JIT at O3
+for this CPU, specialised on what the observation saw: an Int or Bool argument that was always the same becomes a
+constant (guarded), and the other Int arguments get the range they stayed in (guarded too, so LLVM may narrow the
+arithmetic). The program keeps running on whatever serves the function meanwhile (its C or its copy-and-patch code).
+When the LLVM code is ready, the next calls alternate it with that incumbent, timed, and it is kept only if its fastest
+call beats the incumbent's by the margin. A guard that misses runs the C for that call; misses that keep coming send
+the function back to the generic LLVM code, then to the incumbent.
+
+LLVM is loaded at run time, never linked: `LLVM-C.dll` on Windows (from `PATH` or `%ProgramFiles%\LLVM\bin`),
+`libLLVM.so` or `libLLVM-<n>.so` on Linux (LLVM 15 or newer; `apt install libllvm19`), or the file
+`FROGLET_LLVM_LIBRARY` names. A program that finds none runs without the tier, as plain hybrid mode. The first
+function that gets hot loads LLVM on the program's own thread (a few tens of milliseconds, once); every compile after
+that is on the background thread, at below-normal priority, and exit waits for a compile in flight (so LLVM's own
+destructors never run under it).
+
+FletLlvm compiles functions of Int, Float and Bool values with no globals and no printing; a function it refuses keeps
+the copy-and-patch path only (`; fletllvm-refused` lines in its output say why).
+
+```bash
+cd Tools/FletLlvm && frog run --native main.flet               # once: the FletLlvm binary
+export FROGLET_HYBRID_FLETLLVM=<that binary>
+frog run --native --llvm-jit game.flet
+FROGLET_HYBRID_VERBOSE=1 frog run --native --llvm-jit game.flet   # "LLVM: measured faster than the C", ...
+```
+
+Runnable examples, with the same commands in PowerShell: `Examples/Froglet/hybrid/README.md`.
+
+## LLVM builds (`--llvm`)
+
+`frog run --native --llvm` builds ahead of time with LLVM where it can: FletLlvm's library mode writes the module's
+functions as one `.ll` with an external `fletllvm_aot_<id>` per function it compiles, the C of each such function
+becomes a call to it, and clang links the `.ll` with the C. The rest of the program (records, lists, strings, globals)
+stays the C backend's. `FROGLET_LLVM_LTO=1` adds clang's ThinLTO, so the C and the LLVM code inline into each other.
+`--llvm --llvm-jit` puts the run-time tier over such a build: the LLVM AOT code is then the incumbent.
+
 ## Switches
 
 | Variable | Effect |
@@ -54,6 +93,9 @@ deoptimised: back to a trial of the generic JIT code, then to the C for good.
 | `FROGLET_HYBRID_VERBOSE=1` | a `#froglet-hybrid` line per decision |
 | `FROGLET_HYBRID_PROFILE=<file>` | writes the profile at exit: per function its decision, calls, fastest C and JIT call, constant arguments, misses and bails |
 | `FROGLET_HYBRID_OBSERVE`, `_TRIAL`, `_MIN_NS`, `_MARGIN` | the thresholds above |
+| `FROGLET_HYBRID_LLVM` | in a build with the LLVM tier: `on` (default), `off`, `only` (LLVM against the C, no copy-and-patch), `force` (LLVM wherever it compiles, compiled at once, no trial: for parity tests) |
+| `FROGLET_HYBRID_LLVM_SYNC=1` | compiles on the program's thread instead of the background one (the benchmark does, so every process measures the same thing) |
+| `FROGLET_LLVM_LIBRARY`, `FROGLET_LLVM_PASSES`, `FROGLET_LLVM_DUMP=1` | the LLVM library to load, the pass pipeline (`default<O3>`), print each optimised module on stderr |
 
 A platform that forbids memory written then made executable (iOS, strict W^X policies) builds the runtime with
 `-DFROGLET_HYBRID_NO_JIT`: the hooks and the swap API stay, the JIT never runs. Off x86-64 the JIT reports version 0
