@@ -324,6 +324,11 @@ static inline bool froglet_counted_offsets_fit(int64_t start, int64_t bound, int
     return start >= bound ||
         (!__builtin_add_overflow(start, lo, &first) && !__builtin_add_overflow(bound - 1, hi, &last));
 }
+/* A guard proved block by block: the end of the next one, at most `size` turns from `start`, never past the bound. */
+static inline bool froglet_counted_block(int64_t start, int64_t bound, int64_t size, int64_t *end) {
+    *end = start < bound && (uint64_t)bound - (uint64_t)start > (uint64_t)size ? start + size : bound;
+    return true;
+}
 static inline bool froglet_counted_within(int64_t start, int64_t bound, int64_t lo, int64_t hi, int64_t count) {
     int64_t first, last;
     return start >= bound ||

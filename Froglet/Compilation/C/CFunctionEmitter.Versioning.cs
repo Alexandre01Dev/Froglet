@@ -75,6 +75,16 @@ internal sealed partial class CFunctionEmitter
         /// </summary>
         internal Dictionary<int, (int List, Sym Base)> IterationAccesses { get; } = [];
 
+        /// <summary>The header's exit jump, taken once the counter reaches the bound.</summary>
+        internal int ExitJump { get; set; } = -1;
+
+        /// <summary>
+        /// Whether the guard reads elements (their range, for a sum or an operation that could overflow): then it
+        /// proves one block of <see cref="GuardBlock"/> turns at a time, just before the fast copy runs them, so each
+        /// element is read from memory once and from the cache the second time, instead of twice from memory.
+        /// </summary>
+        internal bool Blocked { get; set; }
+
         /// <summary>The constant the counter steps by: 1, or up to <see cref="MaxCountedStep"/> with a guard on the bound.</summary>
         internal long Step { get; set; } = 1;
 
@@ -121,6 +131,23 @@ internal sealed partial class CFunctionEmitter
     }
 
     private const int MaxVersionedLoopLength = 400;
+
+    /// <summary>
+    /// Turns a blocked guard proves at once: 2048 Ints are 16 KB, which stay in a 32 KB level 1 cache between the
+    /// guard's pass over them and the loop's.
+    /// </summary>
+    private const long GuardBlock = 2048;
+
+    private static string BlockEndName(VersionedLoop versioned) => $"flet_blockend{versioned.Loop.Header}";
+
+    private static string ReguardLabel(VersionedLoop versioned) => $"flet_reguard{versioned.Loop.Header}";
+
+    /// <summary>
+    /// The blocked versioned loop whose header exit is the JumpIfFalse at <paramref name="index"/>, if any: its fast
+    /// copy leaves at the block's end and goes back to the guard while the bound is not reached.
+    /// </summary>
+    private VersionedLoop? BlockedExit(int index) =>
+        ActiveVersionedLoop(index) is { Blocked: true } versioned && versioned.ExitJump == index ? versioned : null;
 
     /// <summary>The largest constant step a versioned loop's counter may take: a Float sum's blocks step by eight.</summary>
     private const long MaxCountedStep = 64;
@@ -188,13 +215,23 @@ internal sealed partial class CFunctionEmitter
         Dictionary<Sym, string> values = [];
         string start = CTypeNames.LocalName(versioned.Counter);
         string bound = GuardValue(versioned, versioned.Bound, values, conditions);
+        // A guard that reads elements proves one block at a time: up to `limit`, the block's end, not the bound.
+        versioned.Blocked = versioned.ElementReads.Count > 0 || versioned.Accumulators.Count > 0 ||
+            versioned.RangedOps.Count > 0;
+        string limit = bound;
+        if (versioned.Blocked)
+        {
+            limit = BlockEndName(versioned);
+            Declare(limit, "int64_t", owned: false);
+            conditions.Add($"froglet_counted_block({start}, {bound}, {CLong(GuardBlock)}, &{limit})");
+        }
         foreach (int op in versioned.InvariantOps.Keys.Order())
             GuardValue(versioned, versioned.InvariantOps[op], values, conditions);
         HashSet<string> checks = new(StringComparer.Ordinal);
         foreach (Sym @base in versioned.AffineBases.Values)
         {
             string value = GuardValue(versioned, @base, values, conditions);
-            string check = $"froglet_counted_offsets_fit({start}, {bound}, {value}, {value})";
+            string check = $"froglet_counted_offsets_fit({start}, {limit}, {value}, {value})";
             if (checks.Add(check))
                 conditions.Add(check);
         }
@@ -203,7 +240,7 @@ internal sealed partial class CFunctionEmitter
             if (_loops.CountHolder(header, list) is not { } holder)
                 return;
             string value = GuardValue(versioned, @base, values, conditions);
-            string check = $"froglet_counted_within({start}, {bound}, {value}, {value}, {HoistedCountName(holder, list)})";
+            string check = $"froglet_counted_within({start}, {limit}, {value}, {value}, {HoistedCountName(holder, list)})";
             if (checks.Add(check))
                 conditions.Add(check);
         }
@@ -217,7 +254,7 @@ internal sealed partial class CFunctionEmitter
         foreach ((int list, Sym @base) in versioned.IterationAccesses.Values)
         {
             string value = GuardValue(versioned, @base, values, conditions);
-            string check = $"froglet_counted_within({start}, {bound}, {value}, {value}, {GuardCount(list)})";
+            string check = $"froglet_counted_within({start}, {limit}, {value}, {value}, {GuardCount(list)})";
             if (checks.Add(check))
                 conditions.Add(check);
         }
@@ -225,7 +262,7 @@ internal sealed partial class CFunctionEmitter
         {
             // The loop reads these items itself; the guard reads them too, for their bounds, so they must exist.
             string value = GuardValue(versioned, @base, values, conditions);
-            string check = $"froglet_counted_within({start}, {bound}, {value}, {value}, {GuardCount(list)})";
+            string check = $"froglet_counted_within({start}, {limit}, {value}, {value}, {GuardCount(list)})";
             if (checks.Add(check))
                 conditions.Add(check);
         }
@@ -241,19 +278,19 @@ internal sealed partial class CFunctionEmitter
             Dictionary<Sym, (string Low, string High)> ranges = [];
             foreach (int op in versioned.RangedOps.Keys.Order())
             {
-                if (GuardRange(versioned, versioned.RangedOps[op], start, bound, values, ranges, conditions) is null)
+                if (GuardRange(versioned, versioned.RangedOps[op], start, limit, values, ranges, conditions) is null)
                     return;
             }
             foreach ((int local, Sym term) in versioned.Accumulators)
             {
-                if (GuardRange(versioned, term, start, bound, values, ranges, conditions) is not { } range)
+                if (GuardRange(versioned, term, start, limit, values, ranges, conditions) is not { } range)
                     return;
-                conditions.Add($"froglet_counted_sum_fits({CTypeNames.LocalName(local)}, {start}, {bound}, " +
+                conditions.Add($"froglet_counted_sum_fits({CTypeNames.LocalName(local)}, {start}, {limit}, " +
                     $"{range.Low}, {range.High})");
             }
         }
         if (versioned.FuelCost is { } cost)
-            conditions.Add($"froglet_counted_fuel_fits({start}, {bound}, {cost}LL)");
+            conditions.Add($"froglet_counted_fuel_fits({start}, {limit}, {cost}LL)");
         versioned.Guard = string.Join(" &&\n        ", conditions);
         versioned.Start = _body.Length;
     }
@@ -373,6 +410,8 @@ internal sealed partial class CFunctionEmitter
         versioned.Start = -1;
 
         HashSet<string> defined = [.. LabelDefinition().Matches(text).Select(match => match.Groups[1].Value)];
+        if (versioned.Blocked)
+            _body.Append(ReguardLabel(versioned)).AppendLine(":;");
         string fast = LabelUse().Replace(text.Replace(token, "1"),
             match => defined.Contains(match.Groups[1].Value) ? match.Groups[1].Value + "_v" : match.Value);
         _body.Append("    if (").Append(versioned.Guard).AppendLine(") {");
@@ -466,7 +505,7 @@ internal sealed partial class CFunctionEmitter
             less++;
         if (code[less].OpCode != OpCode.Less || typed.States[less - entry] is not { } lessState)
             return null;
-        VersionedLoop versioned = new(loop, counter, incrementStore, allowElements) { Step = step };
+        VersionedLoop versioned = new(loop, counter, incrementStore, allowElements) { Step = step, ExitJump = less + 1 };
         if (step > 1)
             versioned.FastOps.Add(incrementStore - 1);
         if (SymOf(versioned, less, lessState.Stack.Count - 1) is not { } bound || bound is SymAffine || IsRanged(bound))

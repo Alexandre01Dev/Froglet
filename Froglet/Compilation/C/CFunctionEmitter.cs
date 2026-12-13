@@ -901,6 +901,20 @@ internal sealed partial class CFunctionEmitter(
                 // what a loop this jump leaves had deferred.
                 string copies = FuelCharge(index, instruction.Operand, "        ") + EmitCarriedCopies(instruction.Operand) +
                     LoopExitCode(index, instruction.Operand, "        ");
+                if (BlockedExit(index) is { } blocked)
+                {
+                    // The fast copy runs to the end of the block its guard proved, then goes back to the guard for
+                    // the next one while the bound is not reached; the checked copy tests the bound as written.
+                    string token = FastToken(blocked.Loop);
+                    _body.Append("    if (!(").Append(token).Append(" ? ").Append(CTypeNames.LocalName(blocked.Counter))
+                        .Append(" < ").Append(BlockEndName(blocked)).Append(" : ").Append(condition).AppendLine(")) {");
+                    _body.Append("        if (").Append(token).Append(" && ").Append(condition).Append(") goto ")
+                        .Append(ReguardLabel(blocked)).AppendLine(";");
+                    _body.Append(copies);
+                    _body.Append("        goto L").Append(instruction.Operand).AppendLine(";");
+                    _body.AppendLine("    }");
+                    return true;
+                }
                 if (copies.Length == 0)
                 {
                     _body.Append("    if (!").Append(condition).Append(") goto L")
