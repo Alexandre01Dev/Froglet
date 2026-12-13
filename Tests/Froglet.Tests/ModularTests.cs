@@ -66,6 +66,8 @@ public sealed class ModularTests
         var result = Run(Path.Combine(Root, "Tests", "Froglet.Conformance", "modular", name, "main.flet"), out _);
         Assert.False(result.IsSuccess);
         Assert.Contains(result.Diagnostics, d => d.Code == expected);
+        if (name == "blocked-data")
+            Assert.DoesNotContain(result.Diagnostics, d => d.Code == "FLET1758");
     }
 
     [Theory]

@@ -110,10 +110,11 @@ internal static class FletSyntaxPolicy
     /// </summary>
     public static void CheckProjectSettings(
         FletPackageSet packages,
-        FletSyntaxSettings settings,
+        FletProjectManifest manifest,
         DiagnosticBag errors,
         List<Diagnostic> warnings)
     {
+        FletSyntaxSettings settings = manifest.Syntax;
         if (settings.IsEmpty || settings.Source is not { } source)
             return;
         foreach (FletSyntaxSetting entry in settings.Entries)
@@ -129,6 +130,7 @@ internal static class FletSyntaxPolicy
                     entry.Span);
             }
             else if (entry.Deny && !known && !FletCoreKeywords.IsKeyword(entry.Name) &&
+                     !manifest.Modularity.DeclaresSyntax(entry.Name) &&
                      entry.Name is not ("allocation" or "recursion"))
             {
                 warnings.Add(Warning(UnknownDenyCode,

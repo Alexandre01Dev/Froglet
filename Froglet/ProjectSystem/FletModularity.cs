@@ -27,6 +27,9 @@ public sealed class FletModularity
     internal Dictionary<string, string> Replacements { get; } = new(StringComparer.Ordinal);
     internal bool Shader { get; private set; }
 
+    internal bool DeclaresSyntax(string name) =>
+        Keywords.ContainsKey(name) || Languages.ContainsKey("." + name) || Languages.ContainsValue(name);
+
     internal void Read(string[] parts, SourceText source, TextSpan span, DiagnosticBag diagnostics)
     {
         if (parts is ["profile", "shader"] && !Shader)
@@ -55,7 +58,7 @@ public sealed class FletModularity
                 return;
         }
         diagnostics.Report("FLET1763", $"Invalid or duplicate '{parts[0]}' setting. Use languages {{ calc = \"calc.fgram\" }}, " +
-            "rename { si = if }, replace { allocator = arena } or profile = shader.", source, span);
+            "datasets { stock = \"items.csv\" }, rename { si = if }, replace { allocator = arena } or profile = shader.", source, span);
     }
 
     /// <summary>File suffixes to advertise to editors of this project.</summary>
