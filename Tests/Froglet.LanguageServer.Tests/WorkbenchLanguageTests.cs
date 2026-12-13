@@ -330,8 +330,11 @@ public sealed class WorkbenchLanguageTests : IDisposable
         const string text = "drop ruby at level 5 chance 20%";
         (LspTestClient client, string uri) = await OpenAsync(text, Path.Combine(game, "rewards.loot"), "froglet-workbench");
         await using LspTestClient _ = client;
-        var match = await client.RequestAsync("froglet/documentLanguage", new JsonObject { ["uri"] = uri });
-        Assert.True(match.GetProperty("workbench").GetBoolean());
+        foreach (var spelling in new[] { uri, "file://" + uri["file://".Length..].Replace(":", "%3A", StringComparison.Ordinal) })
+        {
+            var match = await client.RequestAsync("froglet/documentLanguage", new JsonObject { ["uri"] = spelling });
+            Assert.True(match.GetProperty("workbench").GetBoolean(), spelling);
+        }
         var other = await client.RequestAsync("froglet/documentLanguage", new JsonObject
         {
             ["uri"] = DocumentUri.FromPath(Path.Combine(_workspace, "other.loot"))

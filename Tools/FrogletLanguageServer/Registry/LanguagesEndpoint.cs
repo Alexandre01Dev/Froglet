@@ -1,3 +1,5 @@
+using OmniSharp.Extensions.LanguageServer.Protocol;
+
 namespace Froglet.LanguageServer.Registry;
 
 /// <summary>Resolve the nearest project before an editor has assigned a language id to a file.</summary>
@@ -14,7 +16,11 @@ public sealed class DocumentLanguageResult
     {
         if (!System.Uri.TryCreate(uri, UriKind.Absolute, out var file) || !file.IsFile || file.IsUnc)
             return new();
-        return new() { Workbench = registry.Resolve(file.LocalPath)?.AnalyzerId == "workbench" };
+        // Use the same decoder as didOpen. VS Code escapes the drive colon in file:///c%3A/...
+        string path = DocumentUri.Parse(uri).GetFileSystemPath();
+        if (!Path.IsPathFullyQualified(path) || path.StartsWith(@"\\", StringComparison.Ordinal))
+            return new();
+        return new() { Workbench = registry.Resolve(path)?.AnalyzerId == "workbench" };
     }
 }
 
