@@ -39,7 +39,7 @@ import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxKind.{SyntaxKind};
 import Runtime.FletTypeFacts.{FletTypeFacts};
 import Compilation.Semantics.TypeAnalysisFacts.{TypeAnalysisFacts};
-import Syntax.SyntaxNodes.{IWhenPlatformSyntax, WhenPlatformArmSyntax, AnnotationArgumentSyntax, FileSelectionHeader, InteropDirectiveSyntax, ForeignImportDeclarationSyntax, SyntaxNode, StatementSyntax, CompilationUnitSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, EventContractDeclarationSyntax, ClassDeclarationSyntax, InterfaceDeclarationSyntax, RecordDeclarationSyntax, NewtypeDeclarationSyntax, EnumDeclarationSyntax, VariableDeclarationSyntax, LiteralExpressionSyntax, UnaryExpressionSyntax, ExpressionSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax, UseDeclarationSyntax, ExcludeDeclarationSyntax, EventDeclarationSyntax, ExtensionDeclarationSyntax, AnnotationStatementSyntax, BlockStatementSyntax, ConstructorDeclarationSyntax, IfStatementSyntax, WhileStatementSyntax, ForStatementSyntax, UsingStatementSyntax, TryStatementSyntax, CatchClauseSyntax, FinallyClauseSyntax, ExternHandleDeclarationSyntax, ExternConstantDeclarationSyntax, TypeReferenceSyntax};
+import Syntax.SyntaxNodes.{ParameterSyntax, IWhenPlatformSyntax, WhenPlatformArmSyntax, AnnotationArgumentSyntax, FileSelectionHeader, InteropDirectiveSyntax, ForeignImportDeclarationSyntax, SyntaxNode, StatementSyntax, CompilationUnitSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, EventContractDeclarationSyntax, ClassDeclarationSyntax, InterfaceDeclarationSyntax, RecordDeclarationSyntax, NewtypeDeclarationSyntax, EnumDeclarationSyntax, VariableDeclarationSyntax, LiteralExpressionSyntax, UnaryExpressionSyntax, ExpressionSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax, UseDeclarationSyntax, ExcludeDeclarationSyntax, EventDeclarationSyntax, ExtensionDeclarationSyntax, AnnotationStatementSyntax, BlockStatementSyntax, ConstructorDeclarationSyntax, IfStatementSyntax, WhileStatementSyntax, ForStatementSyntax, UsingStatementSyntax, TryStatementSyntax, CatchClauseSyntax, FinallyClauseSyntax, ExternHandleDeclarationSyntax, ExternConstantDeclarationSyntax, TypeReferenceSyntax};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Diagnostics.Diagnostic.{Diagnostic};
@@ -328,6 +328,7 @@ export class EmptyExtensionPipeline {
 /// A declaration and its pending annotations, kept together when a variant is removed.
 class HostVariant {
     var markers: List<TextSpan> = [];
+    var signature: String? = null;
     var mask: Int = 511;
     var region: TextSpan;
     var keyword: SyntaxToken? = null;
@@ -352,6 +353,33 @@ class HostVariant {
     }
 
     static fun choose(group: List<HostVariant>, host: Int, blanks: List<TextSpan>) {
+        if (group.length > 1 && group[0].signature != null) {
+            List<String> signatures = [];
+            var count = 0;
+            for (member in group) {
+                if (member.markers.length > 0) { continue; }
+                count += 1;
+                String key = member.signature as String;
+                if (!signatures.contains(key)) { signatures.add(key); }
+            }
+            if (count > 1) {
+                for (member in group) {
+                    if (!signatures.contains(member.signature as String)) { blanks.add(member.region); }
+                }
+                for (key in signatures) {
+                    List<HostVariant> overload = [];
+                    for (member in group) {
+                        if (member.signature == key) { overload.add(member); }
+                    }
+                    HostVariant.chooseSingle(overload, host, blanks);
+                }
+                return;
+            }
+        }
+        HostVariant.chooseSingle(group, host, blanks);
+    }
+
+    static fun chooseSingle(group: List<HostVariant>, host: Int, blanks: List<TextSpan>) {
         HostVariant? fallback = null;
         HostVariant? chosen = null;
         var active = false;
@@ -510,6 +538,13 @@ export class DefaultPlatformSelection {
             var key = "";
             if (declaration is FunctionDeclarationSyntax function) {
                 key = "fun " + function.identifier.text;
+                List<String> types = [];
+                for (parameter in function.parameters) {
+                    TypeReferenceSyntax? type = parameter.type;
+                    String prefix = if (parameter.isReference()) "ref " else "";
+                    types.add(prefix + (if (type == null) "?" else type.name()));
+                }
+                member.signature = SourceModuleGraphBuilder.join(", ", types);
                 member.keyword = function.abstractKeyword;
                 member.hasBody = function.body != null;
             } else if (declaration is VariableDeclarationSyntax variable) {

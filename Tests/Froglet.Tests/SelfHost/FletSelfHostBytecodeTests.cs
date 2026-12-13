@@ -139,6 +139,8 @@ public sealed class FletSelfHostBytecodeTests(ITestOutputHelper log)
             "var x = when platform {\n mobile => 1\n _ => 0\n}\nprint(x)",
             "when target {\n jvm => { print(1) }\n _ => { print(2) }\n}",
             "@target(web)",
+            "fun size(x: Int): Int { return 1 }\nfun size(x: String): Int { return 2 }\n@platform(linux)\nfun size(x: String): Int { return 20 }\nprint(size(1))\nprint(size(\"a\"))",
+            "fun size(x: Int): Int { return 1 }\nfun size(x: String): Int { return 2 }\n@target(native)\nfun size(x: Bool): Int { return 3 }\nprint(size(1))",
             "fun f(): Int { return 7 }\n@target(jvm)\nfun f(): Int { return 4 }\nprint(f())",
             "@target(native)\n@platform(desktop)\nfun f(): Int { return 7 }\nprint(f())",
             "@target(native) @platform(android)\nfun f(): Int { return 4 }\nfun f(): Int { return 1 }\nprint(f())"
