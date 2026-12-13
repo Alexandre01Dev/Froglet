@@ -34,6 +34,19 @@ async function test() {
     const preview = text => get('#preview').filter({hasText:text}).waitFor();
     const shot = name => page.screenshot({path:path.join(process.env.TEST_OUTPUT,name+'.png')});
     await page.goto('http://127.0.0.1:'+server.address().port+'/ribbit.html?lang=en');
+    // Background panels may already be mounted. Wait for the host to settle and
+    // verify that the extension leaves the initial editor and completion intact.
+    const editor = page.locator('[data-ribbit="editor"]').first();
+    await editor.click({position:{x:180,y:50}});
+    await page.keyboard.press('Control+Home');
+    await page.keyboard.press('ArrowDown');
+    for (let i=0; i<10; i++) await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Control+Space');
+    await editor.getByText('include std.json', {exact:true}).or(editor.getByText('std.json', {exact:true})).first().waitFor();
+    assert.doesNotMatch(await editor.innerText(), /\b(staticfun|setPosition|setColor)\b/);
+    await page.keyboard.press('Escape');
+    await ui.waitFor({state:'hidden'});
+    console.log('Initial editor and module completion passed');
     await page.locator('[data-panel="fgram"]').first().click();
     await get('.builder .primary:enabled').waitFor();
     await shot('builder');

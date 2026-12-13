@@ -1,17 +1,18 @@
 import {mountActions} from './actions.js';
 import {createWorkspace} from './workspace.js';
 
-// Ribbit may detach the dock when switching tabs. Keep the same extension and editor models alive.
+// A native-compatible host keeps hidden panels mounted. Start the designer only
+// when its tab becomes visible, and keep the same models when the tab changes.
 const installed = new WeakSet();
 function discover() {
   mountActions();
   const panel = document.getElementById('fgram-designer');
-  if (!panel || installed.has(panel)) return;
+  if (!panel || installed.has(panel) || panel.closest('[hidden]')) return;
   installed.add(panel);
   const dock = panel.closest('[data-fgram-dock]');
   const style = document.createElement('style');
   style.textContent = `
-    [data-fgram-dock][style*="320px"]:has(#fgram-designer) {
+    [data-fgram-dock][style*="320px"]:has(:not([hidden]) > #fgram-designer) {
       width:clamp(345px,var(--fgram-width,36vw),65vw) !important
     }
     #fgram-designer {display:block; min-width:0; position:relative}
@@ -72,5 +73,5 @@ function discover() {
   syncLayout();
   app.start(first?.endsWith('fgram.new')).catch(error => app.error(error.message));
 }
-new MutationObserver(discover).observe(document.documentElement,{subtree:true, childList:true});
+new MutationObserver(discover).observe(document.documentElement,{subtree:true, childList:true, attributes:true, attributeFilter:['hidden']});
 discover();
