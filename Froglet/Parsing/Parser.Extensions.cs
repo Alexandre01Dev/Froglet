@@ -372,7 +372,7 @@ internal sealed partial class Parser
             // The built-in annotations take their first argument by position: @allow(FLET2801, reason: "…") and
             // @symbol("geo_area_of_circle"), the C symbol frog build --lib exports a declaration as.
             string qualified = string.Join('.', pathSegments.Select(segment => segment.Text));
-            if (qualified == "platform")
+            if (qualified is "platform" or "target")
             {
                 // @platform(ios, android): platform names by position (FROGLET_SPEC.md §15.4.5); each becomes an
                 // argument whose name is the platform's token, checked against §15.4.1 by the platform selector.
