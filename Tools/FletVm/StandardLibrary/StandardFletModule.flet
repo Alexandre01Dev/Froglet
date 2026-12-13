@@ -681,7 +681,7 @@ export class StandardFletModule : IFletHostModule {
             return this.extremeOfList(vm, d.toList(), name, maximum);
         }
         if (values is FletPersistentList pl) {
-            return this.extremeOfList(vm, pl.items, name, maximum);
+            return this.extremeOfList(vm, pl.toItems(), name, maximum);
         }
         if (values is FletSortedSet ss) {
             return this.extremeOfList(vm, ss.keys, name, maximum);
@@ -1240,13 +1240,13 @@ export class StandardFletModule : IFletHostModule {
             if (pl.count() == 0) {
                 return vm.fail("FLET2507", "last requires a non-empty PersistentList.");
             }
-            return pl.items[pl.items.length - 1];
+            return pl.getAt(pl.count() - 1);
         }
         if (id == 1002) {
             return pl.withAdded(arguments[1], vm.takeIdentity());
         }
         if (id == 1003) {
-            Int position = vm.listIndex(arguments[1], pl.items.length);
+            Int position = vm.listIndex(arguments[1], pl.count());
             if (position < 0) {
                 return vm.fail("FLET2501", "PersistentList index must be an Int within bounds.");
             }
@@ -1258,7 +1258,7 @@ export class StandardFletModule : IFletHostModule {
             }
             return pl.withRemovedLast(vm.takeIdentity());
         }
-        for (item in pl.items) {
+        for (item in pl.toItems()) {
             if (vm.valuesEqual(item, arguments[1])) {
                 return true;
             }

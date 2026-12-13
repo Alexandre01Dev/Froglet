@@ -33,7 +33,9 @@ internal sealed class CliArguments
         "ui", "no-ui", "wizard", "gui", "advanced", "from-json", "dev", "accept-findings",
         "no-open", "catalog", "ides", "trust-generator", "trusted-form", "no-pond",
         // frog build --bytecode (Cli.BuildBytecode.cs).
-        "bytecode"
+        "bytecode",
+        // frog tier --serve (Cli.Tier.cs).
+        "serve"
     };
 
     private readonly Dictionary<string, string> _values = new(StringComparer.Ordinal);

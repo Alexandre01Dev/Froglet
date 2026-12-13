@@ -9,13 +9,18 @@
 // zero, a frame the JIT's stack cannot hold) is run again by the machine, which reports the error; after eight
 // failures it stays on the machine.
 //
+// Records of Ints, Floats and Bools are taken too (TierFlow.records): JitTier flattens them into their fields, one
+// stack slot and one local per field, with stack moves of its own (ops 200-205 of fletvm_jit.c) for making, reading and
+// updating one; a function that takes or returns one is called only from compiled code (its result comes back in its
+// frame), never from the machine.
+//
 // FLETVM_JIT picks whether it runs: on (the default) or off. FLETVM_JIT_VERBOSE=1 writes a `#fletvm-jit` line with what
 // it compiled and how long it took; FLETVM_JIT_DUMP=1 (read by the C) writes every function's code.
 import Host.Files.{environmentVariable};
 import Runtime.FletVirtualMachine.{FletVirtualMachine, FletCallRedirect};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.FletFunction.{FletFunction, FletParameterInfo};
-import Host.TierEmitter.{TierFlow, scalarCandidate, kindOfTypeName};
+import Host.TierEmitter.{TierFlow, scalarCandidate, kindOfTypeName, recordKindOf, recordFieldKinds, flatKinds};
 
 extern "fletvm_jit" fun fletvm_jit_version(): Int
 extern "fletvm_jit" fun fletvm_jit_compile(ref program: List<Int>, length: Int, ref floats: List<Float>, floatCount: Int): Pointer?
@@ -143,11 +148,15 @@ export fun prepareJitTier(vm: FletVirtualMachine): FletJitTier? {
     Int functionCount = module.functions.length;
     List<Bool> writable = [];
     var candidates = 0;
+    // FLETVM_JIT_VERBOSE=2 also says why each function stays on the machine.
+    Bool reasons = (environmentVariable("FLETVM_JIT_VERBOSE") ?? "") == "2";
     for (id in 0..functionCount) {
-        Bool could = scalarCandidate(module, id);
+        Bool could = jitCandidate(module, id);
         writable.add(could);
         if (could) {
             candidates += 1;
+        } else if (reasons) {
+            fletvm_jit_say("#fletvm-jit-refused ${module.functions[id].name}: not an Int, Float or Bool function");
         }
     }
     if (candidates == 0) {
@@ -169,11 +178,15 @@ export fun prepareJitTier(vm: FletVirtualMachine): FletJitTier? {
                 continue;
             }
             TierFlow flow = TierFlow(module, id, states, targets);
+            flow.records = true;
             Bool ok = flow.run(writable);
             flow.reset();
             if (!ok) {
                 writable[id] = false;
                 changed = true;
+                if (reasons) {
+                    fletvm_jit_say("#fletvm-jit-refused ${module.functions[id].name}: ${flow.reason}");
+                }
             }
         }
     }
@@ -185,6 +198,7 @@ export fun prepareJitTier(vm: FletVirtualMachine): FletJitTier? {
             continue;
         }
         TierFlow flow = TierFlow(module, id, states, targets);
+        flow.records = true;
         flow.run(writable);
         if (writeFunction(module, flow, program, floatConstants)) {
             count += 1;
@@ -201,7 +215,7 @@ export fun prepareJitTier(vm: FletVirtualMachine): FletJitTier? {
         floatConstants.add(0.0);
     }
     Pointer? unit = fletvm_jit_compile(ref program, length, ref floatConstants, floatCount);
-    Bool verbose = (environmentVariable("FLETVM_JIT_VERBOSE") ?? "") == "1";
+    Bool verbose = reasons || (environmentVariable("FLETVM_JIT_VERBOSE") ?? "") == "1";
     if (unit == null) {
         if (verbose) {
             fletvm_jit_say("#fletvm-jit compiled none of ${count} function(s)");
@@ -211,7 +225,8 @@ export fun prepareJitTier(vm: FletVirtualMachine): FletJitTier? {
     FletJitTier tier = FletJitTier(vm);
     tier.unit = unit;
     for (id in 0..functionCount) {
-        if (!writable[id] || fletvm_jit_has(unit, id) == 0) {
+        // A function with a record in its signature is only called from compiled code.
+        if (!writable[id] || fletvm_jit_has(unit, id) == 0 || !scalarCandidate(module, id)) {
             continue;
         }
         FletFunction function = module.functions[id];
@@ -239,8 +254,162 @@ export fun prepareJitTier(vm: FletVirtualMachine): FletJitTier? {
     return tier;
 }
 
-/// Appends function `flow.id`'s header and one record of ten Ints per reachable instruction to `program`
-/// (fletvm_jit.c's format): false, and nothing appended, when the JIT cannot take it.
+/// Whether function `id` may be compiled: TierEmitter's scalarCandidate, with records of scalars allowed as
+/// parameters and result.
+fun jitCandidate(module: BytecodeModule, id: Int): Bool {
+    if (scalarCandidate(module, id)) {
+        return true;
+    }
+    FletFunction function = module.functions[id];
+    if (function.captures.length != 0 || function.entryPoint < 0) {
+        return false;
+    }
+    for (code in toUtf8(function.name)) {
+        if (code == 36 || code == 46) {
+            return false;
+        }
+    }
+    for (k in 0..function.parameters.length) {
+        FletParameterInfo parameter = function.parameters[k];
+        Int kind = kindOfTypeName(parameter.typeName);
+        if (kind == 0) {
+            kind = recordKindOf(module, parameter.typeName);
+        }
+        if (parameter.isReference || kind < 1 || kind == 4) {
+            return false;
+        }
+    }
+    Int result = kindOfTypeName(function.returnTypeName);
+    if (result == 0) {
+        result = recordKindOf(module, function.returnTypeName);
+    }
+    return result >= 1;
+}
+
+/// Where field `field` of a record kind starts among its flattened values, and how many it takes.
+fun fieldOffset(module: BytecodeModule, kind: Int, field: Int): Int {
+    List<Int> fields = recordFieldKinds(module, kind);
+    var offset = 0;
+    for (k in 0..field) {
+        offset += flatKinds(module, fields[k]).length;
+    }
+    return offset;
+}
+
+fun kindOfDeclared(module: BytecodeModule, name: String?): Int {
+    Int kind = kindOfTypeName(name);
+    if (kind == 0) {
+        return recordKindOf(module, name);
+    }
+    return kind;
+}
+
+/// One function flattened for fletvm_jit.c: its records of ten Ints, the JIT locals each (local, kind) took, and the
+/// flattened stack the next record starts from.
+class FlatWriter {
+    var module: BytecodeModule;
+    var out: List<Int> = [];
+    var count: Int = 0;
+    var stack: List<Int> = [];
+    var localKeys: List<Int> = [];
+    var localSlots: List<Int> = [];
+    var nextLocal: Int = 0;
+    var paramCount: Int = 0;
+    var paramKinds: List<Int> = [];
+    var paramBases: List<Int> = [];
+    var flags: Int = 0;
+    var ok: Bool = true;
+
+    init(module: BytecodeModule) {
+        this.module = module;
+    }
+
+    /// The first JIT local of local `local` holding a value of `kind`.
+    fun localOf(local: Int, kind: Int): Int {
+        if (local < this.paramCount && this.paramKinds[local] == kind) {
+            return this.paramBases[local];
+        }
+        Int key = local * 1000 + kind;
+        for (k in 0..this.localKeys.length) {
+            if (this.localKeys[k] == key) {
+                return this.localSlots[k];
+            }
+        }
+        Int slot = this.nextLocal;
+        this.localKeys.add(key);
+        this.localSlots.add(slot);
+        this.nextLocal += flatKinds(this.module, kind).length;
+        return slot;
+    }
+
+    /// Starts the records of one instruction from its TierFlow state (flattened).
+    fun begin(state: List<Int>, flags: Int) {
+        List<Int> flat = [];
+        Int depth = state[0];
+        for (k in 1..(depth + 1)) {
+            for (kind in flatKinds(this.module, state[k])) {
+                flat.add(kind);
+            }
+        }
+        this.stack = flat;
+        this.flags = flags;
+    }
+
+    /// Appends one record, described by the flattened stack before it.
+    fun add(op: Int, a: Int, b: Int, extra: Int) {
+        Int depth = this.stack.length;
+        if (depth > 31) {
+            this.ok = false;
+            return;
+        }
+        Int top = 0;
+        Int left = 0;
+        if (depth > 0) {
+            top = this.stack[depth - 1];
+        }
+        if (depth > 1) {
+            left = this.stack[depth - 2];
+        }
+        Int classes = 0;
+        Int weight = 1;
+        for (k in 0..depth) {
+            Int kind = this.stack[k];
+            if (kind == 3) {
+                classes += weight;
+            } else if (kind == 4) {
+                classes += 2 * weight;
+            }
+            weight = weight * 4;
+        }
+        this.out.add(this.count);
+        this.out.add(op);
+        this.out.add(a);
+        this.out.add(b);
+        this.out.add(depth);
+        this.out.add(top);
+        this.out.add(left);
+        this.out.add(extra);
+        this.out.add(this.flags);
+        this.out.add(classes);
+        this.count += 1;
+        this.flags = 0;
+    }
+
+    fun pushKind(kind: Int) {
+        this.stack.add(kind);
+    }
+
+    fun popKinds(count: Int) {
+        var left = count;
+        while (left > 0 && this.stack.length > 0) {
+            this.stack.removeAt(this.stack.length - 1);
+            left -= 1;
+        }
+    }
+}
+
+/// Appends function `flow.id`'s header and its records of ten Ints (fletvm_jit.c's format), records flattened into
+/// their fields: false, and nothing appended, when the JIT cannot take it.
 fun writeFunction(module: BytecodeModule, flow: TierFlow, program: List<Int>, floatConstants: List<Float>): Bool {
     FletFunction function = module.functions[flow.id];
     List<Int> ips = [];
@@ -251,85 +420,179 @@ fun writeFunction(module: BytecodeModule, flow: TierFlow, program: List<Int>, fl
     if (ips.length == 0 || ips[0] != function.entryPoint) {
         return false;
     }
-    List<Int> out = [];
-    out.add(flow.id);
-    out.add(function.parameters.length);
+    FlatWriter w = FlatWriter(module);
+    // Parameters first: the JIT's locals 0.. are the flattened parameters.
+    List<Int> flatParams = [];
+    w.paramCount = function.parameters.length;
     for (k in 0..function.parameters.length) {
-        out.add(kindOfTypeName(function.parameters[k].typeName));
+        Int kind = kindOfDeclared(module, function.parameters[k].typeName);
+        w.paramKinds.add(kind);
+        w.paramBases.add(flatParams.length);
+        for (field in flatKinds(module, kind)) {
+            flatParams.add(field);
+        }
     }
-    out.add(kindOfTypeName(function.returnTypeName));
-    out.add(flow.localCount);
-    out.add(ips.length);
+    w.nextLocal = flatParams.length;
+    // Per ip, the first record's index, for jumps; jumps are fixed once every record is written.
+    List<Int> firstRecord = [];
+    for (k in 0..module.ops.length) {
+        firstRecord.add(-1);
+    }
+    List<Int> jumpRecords = [];
     for (ip in ips) {
         List<Int> state = flow.states[ip];
         Int depth = state[0];
-        if (depth > 31) {
-            return false;
-        }
         Int op = module.ops[ip];
         Int a = module.operands[ip];
         Int b = module.operands2[ip];
         Int top = 0;
-        Int left = 0;
         if (depth > 0) {
             top = state[depth];
         }
-        if (depth > 1) {
-            left = state[depth - 1];
-        }
-        Int extra = 0;
+        w.begin(state, flow.targets[ip]);
+        firstRecord[ip] = w.count;
         if (op == 0) {
             Any? constant = module.constants[a];
             if (constant == null) {
-                a = 4;
+                w.add(0, 4, b, 0);
             } else if (constant is Bool flag) {
-                a = 1;
+                var bit = 0;
                 if (flag) {
-                    extra = 1;
+                    bit = 1;
                 }
+                w.add(0, 1, b, bit);
             } else if (constant is Int number) {
-                a = 2;
-                extra = intOf(number);
+                w.add(0, 2, b, intOf(number));
             } else if (constant is Float real) {
-                a = 3;
-                extra = floatConstants.length;
+                w.add(0, 3, b, floatConstants.length);
                 addFloat(floatConstants, real);
             } else {
                 return false;
             }
         } else if (op == 3) {
-            extra = state[depth + 1 + a];
-        } else if (op == 13) {
-            Any? name = module.constants[a];
-            if (name is String text) {
-                if (kindOfTypeName(text) == 3 && top == 2) {
-                    extra = 3;
+            Int kind = state[depth + 1 + a];
+            Int base = w.localOf(a, kind);
+            List<Int> fields = flatKinds(module, kind);
+            for (k in 0..fields.length) {
+                w.add(3, base + k, 0, fields[k]);
+                w.pushKind(fields[k]);
+            }
+        } else if (op == 4) {
+            Int base = w.localOf(a, top);
+            List<Int> fields = flatKinds(module, top);
+            var k = fields.length - 1;
+            while (k >= 0) {
+                w.add(4, base + k, 0, 0);
+                w.popKinds(1);
+                k -= 1;
+            }
+        } else if (op == 15 || op == 71) {
+            if (top >= 100) {
+                w.add(205, 0, 0, 0);
+            } else {
+                w.add(op, a, b, 0);
+            }
+        } else if (op == 16) {
+            if (top >= 100) {
+                w.add(202, flatKinds(module, top).length, 0, 0);
+            } else {
+                w.add(16, a, b, 0);
+            }
+        } else if (op == 57) {
+            if (top >= 100) {
+                w.add(203, flatKinds(module, top).length, 0, 0);
+            } else {
+                w.add(57, a, b, 0);
+            }
+        } else if (op == 13 || op == 80) {
+            if (top >= 100) {
+                w.add(205, 0, 0, 0);
+            } else {
+                Int extra = 0;
+                if (op == 13) {
+                    Any? name = module.constants[a];
+                    if (name is String text) {
+                        if (kindOfTypeName(text) == 3 && top == 2) {
+                            extra = 3;
+                        }
+                    }
                 }
+                w.add(op, a, b, extra);
             }
-        }
-        Int classes = 0;
-        Int weight = 1;
-        for (k in 1..(depth + 1)) {
-            Int kind = state[k];
-            if (kind == 3) {
-                classes += weight;
-            } else if (kind == 4) {
-                classes += 2 * weight;
+        } else if (op == 70) {
+            // MakeRecord: the fields are on the stack already; an Int for a Float field becomes its Float.
+            List<Int> fields = recordFieldKinds(module, 100 + a);
+            var converted = false;
+            var below = 0;
+            var k = b - 1;
+            while (k >= 0) {
+                Int given = state[depth - b + 1 + k];
+                if (fields[k] == 3 && given == 2) {
+                    w.add(204, below, 0, 0);
+                    converted = true;
+                }
+                below += flatKinds(module, given).length;
+                k -= 1;
             }
-            weight = weight * 4;
+            if (!converted) {
+                w.add(205, 0, 0, 0);
+            }
+        } else if (op == 72) {
+            Int kind = 100 + b;
+            Int width = flatKinds(module, recordFieldKinds(module, kind)[a]).length;
+            w.add(200, flatKinds(module, kind).length, fieldOffset(module, kind, a), width);
+        } else if (op == 73) {
+            Int kind = 100 + b;
+            List<Int> fields = recordFieldKinds(module, kind);
+            if (fields[a] == 3 && top == 2) {
+                w.add(204, 0, 0, 0);
+                w.stack[w.stack.length - 1] = 3;
+            }
+            Int width = flatKinds(module, fields[a]).length;
+            w.add(201, flatKinds(module, kind).length, fieldOffset(module, kind, a), width);
+        } else if (op == 33) {
+            Int width = 0;
+            for (k in 0..b) {
+                width += flatKinds(module, state[depth - b + 1 + k]).length;
+            }
+            w.add(33, a, width, 0);
+        } else {
+            if (op == 31 || op == 32) {
+                jumpRecords.add(w.count);
+            }
+            w.add(op, a, b, 0);
         }
-        out.add(ip);
-        out.add(op);
-        out.add(a);
-        out.add(b);
-        out.add(depth);
-        out.add(top);
-        out.add(left);
-        out.add(extra);
-        out.add(flow.targets[ip]);
-        out.add(classes);
+        if (!w.ok) {
+            return false;
+        }
     }
-    for (value in out) {
+    // Jumps go to the first record of their target.
+    for (index in jumpRecords) {
+        Int target = w.out[index * 10 + 2];
+        if (target < 0 || target >= firstRecord.length || firstRecord[target] < 0) {
+            return false;
+        }
+        w.out[index * 10 + 2] = firstRecord[target];
+    }
+    program.add(flow.id);
+    program.add(flatParams.length);
+    for (kind in flatParams) {
+        program.add(kind);
+    }
+    Int result = kindOfDeclared(module, function.returnTypeName);
+    if (result >= 100) {
+        List<Int> fields = flatKinds(module, result);
+        program.add(5);
+        program.add(fields.length);
+        for (kind in fields) {
+            program.add(kind);
+        }
+    } else {
+        program.add(result);
+    }
+    program.add(w.nextLocal);
+    program.add(w.count);
+    for (value in w.out) {
         program.add(value);
     }
     return true;

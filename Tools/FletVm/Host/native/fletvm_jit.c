@@ -36,6 +36,7 @@
 #endif
 #include <stdint.h>
 #include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
 
 #if !defined(__clang__)
@@ -109,8 +110,9 @@ enum { R_64 = 1, R_PC32 = 2, R_PLT32 = 4, R_32 = 10, R_32S = 11, R_8 = 14 };
  * ---------------------------------------------------------------------------------------------------------------- */
 
 enum { F_IP, F_OP, F_A, F_B, F_DEPTH, F_TOP, F_LEFT, F_EXTRA, F_FLAGS, F_STACK, RECORD };
-/* Kinds, as TierFlow has them. */
-enum { K_BOOL = 1, K_INT = 2, K_FLOAT = 3, K_NULL = 4 };
+/* Kinds, as TierFlow has them; K_VALUES is a return of several values (a record, flattened by JitTier.flet). */
+enum { K_BOOL = 1, K_INT = 2, K_FLOAT = 3, K_NULL = 4, K_VALUES = 5 };
+#define MAX_RETURNS 16
 /* Classes of a value: what register it needs. */
 enum { C_INT = 0, C_FLOAT = 1, C_NULL = 2 };
 
@@ -119,6 +121,8 @@ typedef struct JitFunctionInput {
     int param_count;
     int param_kinds[32];
     int return_kind;
+    int ret_count; /* with K_VALUES: how many values, and their kinds */
+    int ret_kinds[MAX_RETURNS];
     int local_count;
     int record_count;
     const int64_t *records;
@@ -144,7 +148,9 @@ typedef struct Opnd {
 enum {
     IR_MOV, IR_ADD, IR_SUB, IR_MUL, IR_DIV, IR_REM, IR_NEG, IR_NOT, IR_BOOL,
     IR_FADD, IR_FSUB, IR_FMUL, IR_FDIV, IR_FNEG, IR_I2F,
-    IR_CMP, IR_JMP, IR_BR, IR_BRZ, IR_CHECKNZ, IR_CALL, IR_RET, IR_BAIL, IR_NOP
+    IR_CMP, IR_JMP, IR_BR, IR_BRZ, IR_CHECKNZ, IR_CALL, IR_RET, IR_BAIL, IR_NOP,
+    IR_STRET, /* returned value b.i of a K_VALUES function: a, into the frame's return area */
+    IR_LDRET  /* after a call to a K_VALUES function: its value a.i */
 };
 /* Comparison codes, and how the operands compare: two Ints as doubles, two Ints exactly (equality), two Floats, two
  * Ints exactly in order (narrow_compares proved it gives the same answer as doubles). */
@@ -176,6 +182,7 @@ typedef struct Inst {
     uint16_t stencil;
     int8_t pool_kind; /* 0 none, 1 Int, 2 Float */
     int8_t elide;     /* a jump to the instruction right after it: no code */
+    int8_t frame_plus; /* imm is added to the function's frame size */
     int target;       /* a block of the function, -1 the bail stub, -2 none */
     int callee;       /* a function index of the unit, -1 none */
     int64_t imm;
@@ -953,7 +960,15 @@ static void lower_function(Unit *unit, Function *fn) {
                 ir->callee = unit->index_of_id[a];
                 ir->arg_start = arg_start;
                 ir->arg_count = (int)bb;
-                if (rk == K_NULL) {
+                if (rk == K_VALUES) {
+                    for (int k = 0; k < callee->in.ret_count; k++) {
+                        int t = new_vreg(fn, class_of_kind(callee->in.ret_kinds[k]));
+                        Ir *load = emit(fn, IR_LDRET);
+                        load->dst = t;
+                        load->a = int_opnd(k);
+                        push(&lw, vreg_opnd(t));
+                    }
+                } else if (rk == K_NULL) {
                     push(&lw, null_opnd());
                 } else {
                     int t = new_vreg(fn, class_of_kind(rk));
@@ -973,7 +988,22 @@ static void lower_function(Unit *unit, Function *fn) {
                 }
                 break;
             }
-            case 56: { /* Return */
+            case 56: /* Return */
+                if (in->return_kind == K_VALUES) {
+                    Opnd values[MAX_RETURNS];
+                    for (int k = in->ret_count - 1; k >= 0; k--)
+                        values[k] = pop(&lw);
+                    for (int k = 0; k < in->ret_count; k++) {
+                        Ir *st = emit(fn, IR_STRET);
+                        st->a = in->ret_kinds[k] == K_FLOAT ? to_float(fn, values[k]) : values[k];
+                        st->b = int_opnd(k);
+                    }
+                    Ir *ir = emit(fn, IR_RET);
+                    ir->a = null_opnd();
+                    terminated = 1;
+                    break;
+                }
+                {
                 Opnd v = pop(&lw);
                 if (in->return_kind == K_FLOAT)
                     v = to_float(fn, v);
@@ -985,8 +1015,69 @@ static void lower_function(Unit *unit, Function *fn) {
             case 57: /* Pop */
                 pop(&lw);
                 break;
+            /* JitTier.flet's stack moves for records it flattens into their fields. */
+            case 200: { /* PICK: of the top a values keep the extra (at least one) from the b-th on */
+                int w = extra < 1 ? 1 : (int)extra;
+                if (a < 1 || bb < 0 || bb + w > a || a > lw.depth) {
+                    fn->failed = 1;
+                    break;
+                }
+                Opnd keep[32];
+                for (int j = 0; j < w; j++)
+                    keep[j] = lw.stack[lw.depth - a + bb + j];
+                lw.depth -= (int)a;
+                for (int j = 0; j < w; j++)
+                    push(&lw, keep[j]);
+                break;
+            }
+            case 201: { /* REPLACE: the extra (at least one) values on top become the b-th on of the a values under them */
+                int w = extra < 1 ? 1 : (int)extra;
+                if (a < 1 || bb < 0 || bb + w > a || a + w > lw.depth) {
+                    fn->failed = 1;
+                    break;
+                }
+                int base = lw.depth - w - (int)a + (int)bb;
+                for (int j = 0; j < w; j++)
+                    lw.stack[base + j] = lw.stack[lw.depth - w + j];
+                lw.depth -= w;
+                break;
+            }
+            case 202: /* DUPN: the top a values again */
+                if (a < 1 || a > lw.depth || lw.depth + a > 31) {
+                    fn->failed = 1;
+                    break;
+                }
+                for (int j = 0; j < a; j++)
+                    push(&lw, lw.stack[lw.depth - a]);
+                break;
+            case 203: /* POPN */
+                if (a < 0 || a > lw.depth) {
+                    fn->failed = 1;
+                    break;
+                }
+                lw.depth -= (int)a;
+                break;
+            case 204: /* CONV: the Int a below the top becomes its Float */
+                if (a < 0 || a >= lw.depth) {
+                    fn->failed = 1;
+                    break;
+                }
+                lw.stack[lw.depth - 1 - a] = to_float(fn, lw.stack[lw.depth - 1 - a]);
+                break;
+            case 205: /* nothing (a record copy or check) */
+                break;
             default:
                 fn->failed = 1;
+                break;
+            }
+            if (fn->failed && getenv("FLETVM_JIT_DUMP") != NULL) {
+                fprintf(stderr, "#fletvm-jit lowering failed: function %d record %d op %d a %lld b %lld depth %d\n",
+                    in->id, k, op, (long long)a, (long long)bb, lw.depth);
+                for (int j = first_record[b]; j <= k; j++)
+                    fprintf(stderr, "  record %d: op %lld a %lld b %lld depth %lld extra %lld\n", j,
+                        (long long)rec[j * RECORD + F_OP], (long long)rec[j * RECORD + F_A],
+                        (long long)rec[j * RECORD + F_B], (long long)rec[j * RECORD + F_DEPTH],
+                        (long long)rec[j * RECORD + F_EXTRA]);
                 break;
             }
             if (terminated)
@@ -1613,7 +1704,8 @@ static void allocate(Function *fn) {
             fn->loc[v] = LOC_NONE;
             fn->save_slot[v] = -1;
         }
-        fn->spill_count = 0;
+        /* A K_VALUES function's frame starts with its return area. */
+        fn->spill_count = fn->in.return_kind == K_VALUES ? fn->in.ret_count : 0;
         fn->has_spills = attempt;
         int spilled = scan(fn, C_INT, attempt) | scan(fn, C_FLOAT, attempt);
         if (!spilled || attempt == 1)
@@ -2281,8 +2373,26 @@ static void select_function(Unit *unit, Function *fn) {
                 break;
             case IR_NOP:
                 break;
+            case IR_STRET: {
+                int k = (int)ir->b.i;
+                if (fn->in.ret_kinds[k] == K_FLOAT)
+                    put(fn, JIT_ST_F + use_float(fn, ir->a, XA))->imm = k * 8;
+                else
+                    put(fn, JIT_ST_I + use_int(fn, ir->a, SA))->imm = k * 8;
+                break;
+            }
+            case IR_LDRET: {
+                if (fn->loc[ir->dst] == LOC_NONE)
+                    break;
+                int d = def_slot(fn, ir->dst);
+                Inst *inst = put(fn, (fn->vclass.items[ir->dst] == C_FLOAT ? JIT_LD_F : JIT_LD_I) + d);
+                inst->imm = ir->a.i * 8;
+                inst->frame_plus = 1;
+                finish_def(fn, ir->dst, d);
+                break;
+            }
             case IR_RET:
-                if (fn->in.return_kind == K_NULL)
+                if (fn->in.return_kind == K_NULL || fn->in.return_kind == K_VALUES)
                     put(fn, JIT_RET_V);
                 else if (fn->in.return_kind == K_FLOAT)
                     put(fn, JIT_RET_F + use_float(fn, ir->a, XA));
@@ -2498,7 +2608,7 @@ static int stitch(Unit *unit) {
             int size_here = inst_size(inst);
             memcpy(at, jit_code + s->code_offset, (size_t)size_here);
             int64_t next = inst_at[f][k + 1];
-            int64_t imm = inst->imm == IMM_FRAME ? fn->frame_size : inst->imm;
+            int64_t imm = inst->imm == IMM_FRAME ? fn->frame_size : inst->frame_plus ? fn->frame_size + inst->imm : inst->imm;
             /* `jcc next; jmp X` -> `j!cc X`: the jcc takes the jmp's hole. */
             int invert_hole = 0;
             int64_t invert_addend = 0;
@@ -2575,6 +2685,9 @@ static int stitch(Unit *unit) {
                     field = (int64_t)(intptr_t)memory + value + addend;
                 if (!patch(at + reloc->offset, reloc->type, field))
                     ok = 0;
+                if (!ok && getenv("FLETVM_JIT_DUMP") != NULL)
+                    fprintf(stderr, "#fletvm-jit stitch failed: function %d inst %d stencil %d hole %d type %d\n", f, k,
+                        inst->stencil, hole, (int)reloc->type);
             }
         }
     }
@@ -2607,7 +2720,7 @@ static int stitch(Unit *unit) {
 #include <stdio.h>
 
 static const char *const IR_NAMES[] = {"mov", "add", "sub", "mul", "div", "rem", "neg", "not", "bool", "fadd", "fsub",
-    "fmul", "fdiv", "fneg", "i2f", "cmp", "jmp", "br", "brz", "checknz", "call", "ret", "bail", "nop"};
+    "fmul", "fdiv", "fneg", "i2f", "cmp", "jmp", "br", "brz", "checknz", "call", "ret", "bail", "nop", "stret", "ldret"};
 static const char *const CC_NAMES[] = {"lt", "le", "gt", "ge", "eq", "ne"};
 
 static void dump_opnd(Function *fn, Opnd o) {
@@ -2787,6 +2900,15 @@ FLETVM_JIT_API void *fletvm_jit_compile(const int64_t *program, int64_t length, 
         for (int p = 0; p < in->param_count; p++)
             in->param_kinds[p] = (int)program[at++];
         in->return_kind = (int)program[at++];
+        if (in->return_kind == K_VALUES) {
+            in->ret_count = at < length ? (int)program[at++] : -1;
+            if (in->ret_count < 1 || in->ret_count > MAX_RETURNS || at + in->ret_count + 2 > length) {
+                bad = 1;
+                break;
+            }
+            for (int k = 0; k < in->ret_count; k++)
+                in->ret_kinds[k] = (int)program[at++];
+        }
         in->local_count = (int)program[at++];
         in->record_count = (int)program[at++];
         if (in->local_count < in->param_count || in->local_count > 100000 || in->record_count < 0 ||
@@ -2949,7 +3071,7 @@ FLETVM_JIT_API int64_t fletvm_jit_call(void *handle, int64_t id, int64_t *ints, 
         return 2;
     int f = unit->index_of_id[id];
     unsigned char *entry = unit->entry[f];
-    if (entry == NULL)
+    if (entry == NULL || unit->functions[f].in.return_kind == K_VALUES)
         return 2;
     char *shadow = shadow_stack();
     if (shadow == NULL)

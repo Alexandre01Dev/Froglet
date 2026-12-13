@@ -9,7 +9,11 @@
 //   eager               a missing library is built before the program starts;
 //   off                 nothing leaves the machine.
 // FLETVM_FROG is the command that starts frog (default `frog`), FLETVM_TIER_VERBOSE=1 writes `#fletvm-tier` lines to the
-// standard error.
+// standard error. A page's builds go to one `frog tier --serve` kept running for the process: a build then skips .NET's
+// start and the C backend's first compilation, 1.2 s of 1.6 on Windows. A page warms it as it opens, so that the first
+// save finds it ready; its output goes to frog-serve.log in the cache. A program builds once, and a warm frog started for
+// that one build costs it about 0.1 s more than a `frog tier`: it runs one. FLETVM_TIER_SERVE=1 sends every build to the
+// warm frog, 0 none.
 //
 // FLETVM_TIER_EMIT picks who writes the C (Host/TierEmitter.flet):
 //   auto (the default)  FletVm writes it itself when it can write every function that may leave, else frog does;
@@ -46,6 +50,8 @@ extern "fletvm_tier" fun fletvm_tier_started(process: Int): Int
 extern "fletvm_tier" fun fletvm_tier_retire(folder: String, verbose: Int): Int
 extern "fletvm_tier" fun fletvm_tier_millis(): Int
 extern "fletvm_tier" fun fletvm_tier_say(line: String)
+extern "fletvm_tier" fun fletvm_tier_request(serveCommand: String, serveLog: String, folder: String, file: String, fallback: String): Int
+extern "fletvm_tier" fun fletvm_tier_warm(serveCommand: String, serveLog: String, file: String): Int
 
 /// The native tier of one machine: what its library holds, by function id, and the build it waits for.
 export class FletNativeTier : FletCallRedirect {
@@ -355,9 +361,10 @@ fun prepareTier(vm: FletVirtualMachine, bytes: List<UInt8>, page: Bool): FletNat
         // FletVm on a host without its shim (the C# machine, the IL tier): no native tier.
         return null;
     }
-    if (shim != 1) {
+    if (shim < 1 || shim > 2) {
         return null;
     }
+    Bool served = shim >= 2 && serveFlag(page);
     BytecodeModule module = vm.module;
     var candidates = 0;
     for (id in 0..module.functions.length) {
@@ -383,6 +390,9 @@ fun prepareTier(vm: FletVirtualMachine, bytes: List<UInt8>, page: Bool): FletNat
         }
     }
     if (fileExists("${tier.folder}/tier.txt")) {
+        if (page && served) {
+            warmServe(root, tier.folder, bytes);
+        }
         if (!tier.load()) {
             return null;
         }
@@ -407,6 +417,9 @@ fun prepareTier(vm: FletVirtualMachine, bytes: List<UInt8>, page: Bool): FletNat
                 tier.buildStarted = fletvm_tier_millis();
                 Int built = fletvm_tier_start(selfCommand, "${tier.folder}/tier.log");
                 if (built != 0) {
+                    if (page && served) {
+                        warmServe(root, tier.folder, bytes);
+                    }
                     if (tier.verbose) {
                         say("#fletvm-tier FletVm writes the C of ${unit.entryCount} function(s)");
                     }
@@ -425,10 +438,18 @@ fun prepareTier(vm: FletVirtualMachine, bytes: List<UInt8>, page: Bool): FletNat
     if (!fileExists(input) && !writeAllBytes(input, bytes)) {
         return null;
     }
-    String frog = environmentVariable("FLETVM_FROG") ?? "frog";
-    String command = "${frog} tier \"${input}\" -o \"${tier.folder}\"";
+    String command = "${frogCommand()} tier \"${input}\" -o \"${tier.folder}\"";
     tier.buildStarted = fletvm_tier_millis();
-    Int process = fletvm_tier_start(command, "${tier.folder}/tier.log");
+    var process = 0;
+    if (served) {
+        process = fletvm_tier_request(serveCommand(), "${root}/frog-serve.log", tier.folder, input, command);
+        if (process != 0 && tier.verbose) {
+            say("#fletvm-tier the warm frog builds ${tier.folder}");
+        }
+    }
+    if (process == 0) {
+        process = fletvm_tier_start(command, "${tier.folder}/tier.log");
+    }
     if (process == 0) {
         if (tier.verbose) {
             say("#fletvm-tier could not start: ${command}");
@@ -456,6 +477,43 @@ fun waitOrWatch(vm: FletVirtualMachine, tier: FletNativeTier, process: Int, mode
     tier.watch();
     vm.callRedirect = tier;
     return tier;
+}
+
+/// The command that starts frog: FLETVM_FROG, else `frog`.
+fun frogCommand(): String {
+    String? frog = environmentVariable("FLETVM_FROG");
+    if (frog != null && frog.length > 0) {
+        return frog;
+    }
+    return "frog";
+}
+
+/// The warm frog's command.
+fun serveCommand(): String {
+    return "${frogCommand()} tier --serve";
+}
+
+/// Whether frog's builds go to the warm frog: a page's by default, every build with FLETVM_TIER_SERVE=1, none with 0.
+fun serveFlag(page: Bool): Bool {
+    String? flag = environmentVariable("FLETVM_TIER_SERVE");
+    if (flag == null || flag == "") {
+        return page;
+    }
+    return flag != "0" && flag != "off";
+}
+
+/// Starts the warm frog for a page whose library needs no frog now, and has it read the page's module, so that the
+/// build of the next save finds it compiled. Unless FletVm writes all its C itself (FLETVM_TIER_EMIT=self).
+fun warmServe(root: String, folder: String, bytes: List<UInt8>) {
+    String writer = environmentVariable("FLETVM_TIER_EMIT") ?? "auto";
+    if (writer == "self") {
+        return;
+    }
+    String input = "${folder}/module.fletbc";
+    if (!fileExists(input) && !writeAllBytes(input, bytes)) {
+        return;
+    }
+    fletvm_tier_warm(serveCommand(), "${root}/frog-serve.log", input);
 }
 
 /// A `#fletvm-tier` line (FLETVM_TIER_VERBOSE), on the standard error at once: a page runner's host reads it as it comes.
