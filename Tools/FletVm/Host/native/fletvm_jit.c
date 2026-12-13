@@ -958,6 +958,21 @@ static int fits32(int64_t v) {
     return v >= INT32_MIN && v <= INT32_MAX;
 }
 
+/* Two Ints compared in order: as doubles, as the machine does (C#'s FletVirtualMachine too), or exactly as int64
+ * when the code replaces the C backend's (fletvm_jit_set_exact_ints, for the hybrid native build). */
+static int jit_exact_ints;
+
+static int compare_ints(int cc, int64_t x, int64_t y) {
+    switch (cc) {
+    case CC_LT: return x < y;
+    case CC_LE: return x <= y;
+    case CC_GT: return x > y;
+    case CC_GE: return x >= y;
+    case CC_EQ: return x == y;
+    default: return x != y;
+    }
+}
+
 static int compare_doubles(int cc, double x, double y) {
     switch (cc) {
     case CC_LT: return x < y;
@@ -1071,7 +1086,7 @@ static int lower_compare(Lowering *lw, int op, int left_kind, int top_kind, int 
             return 0;
         }
     } else {
-        cmp = left_kind == K_INT && top_kind == K_INT ? CMP_II_D : CMP_FF;
+        cmp = left_kind == K_INT && top_kind == K_INT ? (jit_exact_ints ? CMP_II_X : CMP_II_D) : CMP_FF;
     }
     if (cmp == CMP_FF) {
         a = to_float(fn, a);
@@ -1084,6 +1099,8 @@ static int lower_compare(Lowering *lw, int op, int left_kind, int top_kind, int 
             truth = cc == CC_EQ ? a.i == b.i : a.i != b.i;
         else if (cmp == CMP_II_D)
             truth = compare_doubles(cc, (double)a.i, (double)b.i);
+        else if (cmp == CMP_II_X)
+            truth = compare_ints(cc, a.i, b.i);
         else
             truth = compare_doubles(cc, a.f, b.f);
         if (fuse) {
@@ -1959,6 +1976,8 @@ static void make_mov_int(Ir *ir, int64_t value) {
 static int int_truth(int cmp, int cc, int64_t x, int64_t y) {
     if (cmp == CMP_II)
         return cc == CC_EQ ? x == y : x != y;
+    if (cmp == CMP_II_X)
+        return compare_ints(cc, x, y);
     return compare_doubles(cc, (double)x, (double)y);
 }
 
@@ -4083,6 +4102,9 @@ static int int_params(const JitFunctionInput *in, int *floats) {
 FLETVM_JIT_API void *fletvm_jit_compile(const int64_t *program, int64_t length, const double *floats,
     int64_t float_count) {
     int64_t started = micros_now();
+    const char *exact = getenv("FLETVM_JIT_EXACT_INTS");
+    if (exact != NULL)
+        jit_exact_ints = exact[0] == '1';
     if (program == NULL || length < 3 || program[0] != 1 || program[1] < 0 || program[2] < 0 || program[2] > 10000000)
         return NULL;
     Unit *unit = (Unit *)calloc(1, sizeof(Unit));
@@ -4226,6 +4248,15 @@ FLETVM_JIT_API void *fletvm_jit_compile(const int64_t *program, int64_t length, 
     unit->float_count = 0;
     unit->compile_micros = micros_now() - started;
     return unit;
+}
+
+/* Units compiled after this compare two Ints exactly, as int64, as the C backend does, when `on` is not 0; the
+ * machine's semantics (as doubles) otherwise. For the hybrid native build, whose compiled code stands in for C. Float
+ * equality needs nothing: NaN equals NaN in the machine, the C backend (froglet_eq_f64) and here alike. */
+FLETVM_JIT_API int64_t fletvm_jit_set_exact_ints(int64_t on) {
+    int64_t was = jit_exact_ints;
+    jit_exact_ints = on != 0;
+    return was;
 }
 
 /* One `#fletvm-jit` line on the standard error at once (FLETVM_JIT_VERBOSE). */
