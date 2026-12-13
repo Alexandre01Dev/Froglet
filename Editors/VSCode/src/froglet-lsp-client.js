@@ -20,6 +20,24 @@ const trust = require("./froglet-trust");
 const EXTRA_LANGUAGES_KEY = "froglet.lsp.extraLanguages";
 
 let client = null;
+let guardActiveContract;
+let lifecycle = Promise.resolve();
+
+// Activation, explicit restarts and shutdown can overlap while we are still locating dotnet.
+// Keep a single owner of the providers, including during the initialization handshake.
+function transition(action) {
+  const operation = lifecycle.then(action);
+  lifecycle = operation.catch(() => {});
+  return operation;
+}
+
+function start(context, output) {
+  return transition(() => client ?? startClient(context, output));
+}
+
+function stop() {
+  return transition(stopClient);
+}
 let loginShellPath = null;
 let restartedForLanguages = false;
 
@@ -65,7 +83,7 @@ function readLoginShellPath() {
  * @param {vscode.ExtensionContext} context
  * @param {vscode.OutputChannel} output
  */
-async function start(context, output) {
+async function startClient(context, output) {
   const settings = vscode.workspace.getConfiguration("froglet");
   if (!settings.get("lsp.enabled", true)) {
     output.appendLine("froglet-lsp: turned off by the setting froglet.lsp.enabled.");
@@ -125,7 +143,10 @@ async function start(context, output) {
 
   // Contracts the user does not own open read-only (see froglet-contracts.js).
   const readOnlyContracts = contracts.clientOptions(() => client);
-  const guardActiveContract = contracts.register(context, () => client);
+  if (!guardActiveContract) {
+    guardActiveContract = contracts.register(context, () => client);
+    context.subscriptions.push({ dispose: stop });
+  }
 
   // The languages the server serves: those this extension contributes (generated from Editors/Languages), and those
   // the server reported last time for this workspace (its language packages), claimed by pattern. See
@@ -175,18 +196,18 @@ async function start(context, output) {
   }
 
   const info = client.initializeResult?.serverInfo;
-  if (!resolve.atLeast(info?.version, resolve.MINIMUM_SERVER_VERSION)) {
+  if (typeof info?.version !== "string" || !/^\d+\.\d+\.\d+\b/u.test(info.version)) {
+    output.appendLine("froglet-lsp: the server did not report a comparable version.");
+  } else if (!resolve.atLeast(info.version, resolve.MINIMUM_SERVER_VERSION)) {
     // Warn without refusing: an extension that does not start is far more annoying than one feature misbehaving,
     // and the user at least knows what to update.
     vscode.window.showWarningMessage(
-      `froglet-lsp ${info?.version ?? "of unknown version"} is older than the version `
+      `froglet-lsp ${info.version} is older than the version `
       + `${resolve.MINIMUM_SERVER_VERSION} this extension expects. Some features may be missing.`);
   }
 
   // A contract already open when the server comes up is guarded now rather than on the next editor switch.
   guardActiveContract().catch((error) => console.warn("froglet: could not guard the active contract:", error));
-
-  context.subscriptions.push({ dispose: () => stop() });
 
   // The languages the server knows beyond this extension's: claimed by pattern from now on (one restart, so the
   // selector takes them), coloured through their token types' superTypes.
@@ -201,8 +222,8 @@ async function start(context, output) {
           reported.map((extra) => `${extra.id} (${extra.patterns.join(", ")})`).join("; ") || "none"}.`);
         if (!restartedForLanguages) {
           restartedForLanguages = true;
-          await stop();
-          return start(context, output);
+          await stopClient();
+          return startClient(context, output);
         }
       }
     } catch (error) {
@@ -221,13 +242,12 @@ async function start(context, output) {
 function restartWhenTrusted(context, output) {
   context.subscriptions.push(vscode.workspace.onDidGrantWorkspaceTrust(async () => {
     output.appendLine("froglet-lsp: the folder is now trusted; restarting the language server.");
-    await stop();
-    await start(context, output);
+    await restart(context, output);
   }));
 }
 
 /** Stops the client, if it runs. */
-async function stop() {
+async function stopClient() {
   if (client) {
     const running = client;
     client = null;
@@ -245,9 +265,11 @@ function current() {
  * @param {vscode.ExtensionContext} context
  * @param {vscode.OutputChannel} output
  */
-async function restart(context, output) {
-  await stop();
-  return start(context, output);
+function restart(context, output) {
+  return transition(async () => {
+    await stopClient();
+    return startClient(context, output);
+  });
 }
 
 /**
