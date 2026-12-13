@@ -218,6 +218,30 @@ async function test() {
     await click('#advanced');
     await preview('return 80;');
     console.log('French creation and sample variations passed');
+    // Exercise the extension's Froglet UI without the optional JS/Wasm bridge.
+    await page.route('**/fgram/plugin.js', route => route.fulfill({contentType:'text/javascript',body:''}));
+    await page.goto('http://127.0.0.1:'+server.address().port+'/ribbit.html?fr&nativeActions');
+    await page.locator('[data-wb="command-pill"]').click();
+    const picker = page.locator('[role="dialog"][aria-labelledby="ribbit-action-title"]');
+    await picker.getByText('Créer un langage', {exact:true}).waitFor();
+    assert.equal(await picker.locator('[data-action]').count(), 6);
+    await picker.getByText('Langages', {exact:true}).click();
+    assert.equal(await picker.locator('[data-action]').count(), 3);
+    await picker.locator('input').fill('creer');
+    await picker.locator('input').press('Enter');
+    await ui.getByText('drop ruby = 25', {exact:true}).waitFor();
+    await ui.getByText('Vers la droite', {exact:true}).click();
+    await ui.getByText('ruby drop = 25', {exact:true}).waitFor();
+    await ui.getByText('Vers la gauche', {exact:true}).click();
+    await ui.getByText('Créer les fichiers dans Ribbit', {exact:true}).click();
+    await page.getByRole('tab', {name:/rewards.fgram/}).first().waitFor();
+    assert.match(await editor.textContent(), /language rewards/);
+    await page.locator('[data-wb="command-pill"]').click();
+    await picker.getByText('Récentes', {exact:true}).click();
+    await picker.getByText('Créer un langage', {exact:true}).waitFor();
+    await picker.locator('input').press('Escape');
+    await picker.waitFor({state:'hidden'});
+    console.log('Froglet action chooser, history, block editing and native starter files passed');
     assert.deepEqual(errors,[]);
   } catch(e) {
     await page?.screenshot({path:path.join(process.env.TEST_OUTPUT,'failed.png')});
