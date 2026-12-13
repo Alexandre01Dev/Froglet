@@ -907,7 +907,7 @@ internal sealed partial class CFunctionEmitter(
                     // the next one while the bound is not reached; the checked copy tests the bound as written.
                     string token = FastToken(blocked.Loop);
                     _body.Append("    if (!(").Append(token).Append(" ? ").Append(CTypeNames.LocalName(blocked.Counter))
-                        .Append(" < ").Append(BlockEndName(blocked)).Append(" : ").Append(condition).AppendLine(")) {");
+                        .Append(" < ").Append(BlockLimitName(blocked)).Append(" : ").Append(condition).AppendLine(")) {");
                     _body.Append("        if (").Append(token).Append(" && ").Append(condition).Append(") goto ")
                         .Append(ReguardLabel(blocked)).AppendLine(";");
                     _body.Append(copies);

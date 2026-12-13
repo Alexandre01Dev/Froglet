@@ -143,6 +143,12 @@ internal sealed partial class CFunctionEmitter
     private static string ReguardLabel(VersionedLoop versioned) => $"flet_reguard{versioned.Loop.Header}";
 
     /// <summary>
+    /// The block's end as the fast copy tests it: a copy of <see cref="BlockEndName"/>, whose address the guard takes,
+    /// so that no store in the loop can be thought to change it and clang can count the turns.
+    /// </summary>
+    private static string BlockLimitName(VersionedLoop versioned) => $"flet_blocklimit{versioned.Loop.Header}";
+
+    /// <summary>
     /// The blocked versioned loop whose header exit is the JumpIfFalse at <paramref name="index"/>, if any: its fast
     /// copy leaves at the block's end and goes back to the guard while the bound is not reached.
     /// </summary>
@@ -223,6 +229,7 @@ internal sealed partial class CFunctionEmitter
         {
             limit = BlockEndName(versioned);
             Declare(limit, "int64_t", owned: false);
+            Declare(BlockLimitName(versioned), "int64_t", owned: false);
             conditions.Add($"froglet_counted_block({start}, {bound}, {CLong(GuardBlock)}, &{limit})");
         }
         foreach (int op in versioned.InvariantOps.Keys.Order())
@@ -415,6 +422,8 @@ internal sealed partial class CFunctionEmitter
         string fast = LabelUse().Replace(text.Replace(token, "1"),
             match => defined.Contains(match.Groups[1].Value) ? match.Groups[1].Value + "_v" : match.Value);
         _body.Append("    if (").Append(versioned.Guard).AppendLine(") {");
+        if (versioned.Blocked)
+            _body.Append("    ").Append(BlockLimitName(versioned)).Append(" = ").Append(BlockEndName(versioned)).AppendLine(";");
         if (versioned.FuelCost is { } cost)
         {
             // The guard proved the fuel covers every back edge: add the charges up, and settle on each way out.
