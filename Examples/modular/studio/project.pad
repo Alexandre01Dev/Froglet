@@ -1,0 +1,4 @@
+project studio {
+    include std
+    languages { hi = "greetings.fgram" }
+}
