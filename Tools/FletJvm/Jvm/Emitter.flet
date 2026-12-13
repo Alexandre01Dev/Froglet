@@ -8,12 +8,13 @@
 import Bytecode.Module.{Module, Function, Constant};
 import Bytecode.OpCode.{opCodeName};
 import Jvm.Analysis.{Analysis, Region, analyse, refusal, isFloatName};
-import Jvm.Types.{typeName, descriptorOf, slotsOf, isValueType};
+import Jvm.Types.{typeName, descriptorOf, slotsOf, isValueType, isList, isReference, elementOf};
 import Jvm.Code.{Code, vTop, vInt, vLong, vDouble};
 import Jvm.ClassFile.{ClassWriter, ConstantPool, accPublic, accPrivate, accStatic};
-import Jvm.Asm.{invokeStatic, invokeVirtual, getStatic, putStatic, ldcString, ldcLong, ldcDouble, pushSmallInt,
-    objectType};
+import Jvm.Asm.{invokeStatic, invokeVirtual, invokeSpecial, newObject, getStatic, putStatic, ldcString, ldcLong,
+    ldcDouble, pushSmallInt, objectType};
 import Jvm.Helpers.{emitHelpers};
+import Jvm.Lists.{listClassWriter, emitListHelpers};
 
 /// A Froglet name as a JVM method name (DESIGN.md, "Names"): an overload `area(Circle,Int)` is `area$Circle$Int`;
 /// in a parameter type every character but a letter, a digit and '_' becomes '_'; in the name '.', ';', '[', '/',
@@ -60,18 +61,44 @@ export fun jvmFieldName(name: String): String {
     return fromUtf8(out);
 }
 
-export fun methodDescriptor(region: Region): String {
+export fun methodDescriptor(region: Region, listClass: String): String {
     List<String> parts = [];
     for (t in region.parameterTypes) {
-        parts.add(descriptorOf(t));
+        parts.add(descriptorOf(t, listClass));
     }
-    return "(${parts.join("")})${descriptorOf(region.returnType)}";
+    return "(${parts.join("")})${descriptorOf(region.returnType, listClass)}";
+}
+
+/// Whether the module holds a list anywhere: then the list class is written too.
+fun usesLists(analysis: Analysis): Bool {
+    for (t in analysis.globalTypes) {
+        if (isList(t)) {
+            return true;
+        }
+    }
+    for (region in analysis.regions) {
+        for (t in region.localTypes) {
+            if (isList(t)) {
+                return true;
+            }
+        }
+        for (stack in region.stacks) {
+            for (t in stack) {
+                if (isList(t)) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
 }
 
 class ModuleState {
     var analysis: Analysis;
     var cw: ClassWriter;
     var className: String;
+    /// The class of the module's lists (Jvm/Lists.flet).
+    var listClass: String;
     var methodNames: List<String> = [];
     var fieldNames: List<String> = [];
 
@@ -79,10 +106,12 @@ class ModuleState {
         this.analysis = analysis;
         this.cw = cw;
         this.className = className;
+        this.listClass = "${className}\$List";
     }
 }
 
-export fun compileModule(module: Module, className: String): ClassWriter {
+/// The module's class, then its list class when it has lists.
+export fun compileModule(module: Module, className: String): List<ClassWriter> {
     Analysis analysis = analyse(module);
     ClassWriter cw = ClassWriter(className);
     ModuleState m = ModuleState(analysis, cw, className);
@@ -96,7 +125,7 @@ export fun compileModule(module: Module, className: String): ClassWriter {
         m.fieldNames.add(name);
         Int type = analysis.globalTypes[g];
         if (isValueType(type)) {
-            cw.addField(accPrivate() + accStatic(), name, descriptorOf(type));
+            cw.addField(accPrivate() + accStatic(), name, descriptorOf(type, m.listClass));
         }
     }
     List<String> methods = [];
@@ -106,7 +135,7 @@ export fun compileModule(module: Module, className: String): ClassWriter {
         if (region.returnType == 0) {
             throw refusal(region, region.start, "a result whose type is unknown");
         }
-        String key = "${name}${methodDescriptor(region)}";
+        String key = "${name}${methodDescriptor(region, m.listClass)}";
         if (methods.contains(key)) {
             throw Error("FLETJVM1005", "two functions are the JVM method ${key} at function ${module.functions[f].name}");
         }
@@ -117,7 +146,12 @@ export fun compileModule(module: Module, className: String): ClassWriter {
         emitRegion(m, region);
     }
     emitHelpers(cw);
-    return cw;
+    List<ClassWriter> classes = [cw];
+    if (usesLists(analysis)) {
+        emitListHelpers(cw, m.listClass);
+        classes.add(listClassWriter(m.listClass));
+    }
+    return classes;
 }
 
 class Writer {
@@ -148,6 +182,9 @@ class Writer {
     }
 
     fun verificationType(type: Int): Int {
+        if (isList(type)) {
+            return objectType(this.pool, this.m.listClass);
+        }
         return match (type) {
             1 => vInt(),
             2 => vLong(),
@@ -179,7 +216,11 @@ class Writer {
     fun frameHere(ip: Int) {
         List<Int> stack = [];
         for (t in this.stackAt(ip)) {
-            if (t != 4) {
+            if (isReference(t)) {
+                // The list and the index of `xs[i] = v`.
+                stack.add(objectType(this.pool, this.m.listClass));
+                stack.add(vLong());
+            } else if (t != 4) {
                 this.requireKnown(ip, t);
                 stack.add(this.verificationType(t));
             }
@@ -267,6 +308,43 @@ class Writer {
             invokeStatic(this.code, this.pool, this.className, "$fmt", "(D)Ljava/lang/String;");
         } else if (type == 1) {
             invokeStatic(this.code, this.pool, "java/lang/String", "valueOf", "(Z)Ljava/lang/String;");
+        } else if (isList(type)) {
+            this.code.op(if (elementOf(type) == 3) 4 else 3, 1);
+            this.helper("$ltext", "(${this.listDescriptor()}Z)Ljava/lang/String;");
+        }
+    }
+
+    fun listDescriptor(): String {
+        return "L${this.m.listClass};";
+    }
+
+    /// The scalar on top of the stack as an Object: Long, Double, Boolean or the String itself.
+    fun box(type: Int) {
+        if (type == 2) {
+            invokeStatic(this.code, this.pool, "java/lang/Long", "valueOf", "(J)Ljava/lang/Long;");
+        } else if (type == 3) {
+            invokeStatic(this.code, this.pool, "java/lang/Double", "valueOf", "(D)Ljava/lang/Double;");
+        } else if (type == 1) {
+            invokeStatic(this.code, this.pool, "java/lang/Boolean", "valueOf", "(Z)Ljava/lang/Boolean;");
+        }
+    }
+
+    /// The Object on top of the stack, an element of a list of `type`, as that scalar.
+    fun unbox(type: Int) {
+        String owner = match (type) {
+            1 => "java/lang/Boolean",
+            2 => "java/lang/Long",
+            3 => "java/lang/Double",
+            _ => "java/lang/String"
+        };
+        this.code.op(192, 0);
+        this.code.u2(this.pool.classRef(owner));
+        if (type == 2) {
+            invokeVirtual(this.code, this.pool, owner, "longValue", "()J");
+        } else if (type == 3) {
+            invokeVirtual(this.code, this.pool, owner, "doubleValue", "()D");
+        } else if (type == 1) {
+            invokeVirtual(this.code, this.pool, owner, "booleanValue", "()Z");
         }
     }
 
@@ -342,7 +420,7 @@ fun emitRegion(m: ModuleState, region: Region) {
     if (top) {
         m.cw.addMethod(accStatic(), "<clinit>", "()V", w.code);
     } else {
-        m.cw.addMethod(accPublic() + accStatic(), m.methodNames[region.function], methodDescriptor(region), w.code);
+        m.cw.addMethod(accPublic() + accStatic(), m.methodNames[region.function], methodDescriptor(region, m.listClass), w.code);
     }
 }
 
@@ -370,11 +448,11 @@ fun emitInstruction(w: Writer, ip: Int, returnType: Int): Int {
     } else if (op == 1) {
         Int type = w.analysis.globalTypes[operand];
         w.requireKnown(ip, type);
-        getStatic(c, w.pool, w.className, w.m.fieldNames[operand], descriptorOf(type), slotsOf(type));
+        getStatic(c, w.pool, w.className, w.m.fieldNames[operand], descriptorOf(type, w.m.listClass), slotsOf(type));
     } else if (op == 2) {
         Int type = w.analysis.globalTypes[operand];
         w.convertTop(ip, w.typeAt(ip, 0), type);
-        putStatic(c, w.pool, w.className, w.m.fieldNames[operand], descriptorOf(type), slotsOf(type));
+        putStatic(c, w.pool, w.className, w.m.fieldNames[operand], descriptorOf(type, w.m.listClass), slotsOf(type));
     } else if (op == 3) {
         Int type = w.region.localTypes[operand];
         w.requireKnown(ip, type);
@@ -431,6 +509,29 @@ fun emitInstruction(w: Writer, ip: Int, returnType: Int): Int {
         emitNative(w, ip, module.nativeNames[operand], operand2);
     } else if (op == 49) {
         w.helper("$step", "(J)J");
+    } else if (op == 9) {
+        // CreateIndexReference: the list and the index stay where they are, for StoreReferenceDiscard.
+    } else if (op == 12) {
+        w.box(w.typeAt(ip, 0));
+        w.helper("$lset", "(${w.listDescriptor()}JLjava/lang/Object;)V");
+    } else if (op == 41) {
+        emitCreateList(w, ip, operand);
+    } else if (op == 43) {
+        w.helper("$lget", "(${w.listDescriptor()}J)Ljava/lang/Object;");
+        w.unbox(elementOf(w.typeAt(ip, 1)));
+    } else if (op == 46) {
+        w.helper("$lversion", "(${w.listDescriptor()})J");
+    } else if (op == 47) {
+        w.helper("$lcount", "(${w.listDescriptor()}J)J");
+    } else if (op == 48) {
+        w.helper("$litem", "(${w.listDescriptor()}JJ)Ljava/lang/Object;");
+        w.unbox(elementOf(w.typeAt(ip, 2)));
+    } else if (op == 55) {
+        // List.add, the one method the analysis lets through; it leaves null, which takes no slot.
+        w.box(w.typeAt(ip, 0));
+        w.helper("$ladd", "(${w.listDescriptor()}Ljava/lang/Object;)V");
+    } else if (op == 54 && isList(w.typeAt(ip, 0))) {
+        w.helper("$lsize", "(${w.listDescriptor()})J");
     } else if (op == 54) {
         invokeVirtual(c, w.pool, "java/lang/String", "length", "()I");
         c.op(133, 1);
@@ -614,7 +715,7 @@ fun emitCall(w: Writer, ip: Int, function: Int, argumentCount: Int) {
         types.add(w.typeAt(ip, argumentCount - 1 - k));
     }
     w.convert(ip, types, callee.parameterTypes);
-    invokeStatic(w.code, w.pool, w.className, w.m.methodNames[function], methodDescriptor(callee));
+    invokeStatic(w.code, w.pool, w.className, w.m.methodNames[function], methodDescriptor(callee, w.m.listClass));
 }
 
 fun emitNative(w: Writer, ip: Int, name: String, argumentCount: Int) {
@@ -645,5 +746,37 @@ fun emitNative(w: Writer, ip: Int, name: String, argumentCount: Int) {
         invokeStatic(w.code, w.pool, "java/lang/Math", method, "(DD)D");
     } else {
         invokeStatic(w.code, w.pool, "java/lang/Math", method, "(D)D");
+    }
+}
+
+/// CreateList: the elements are set aside in scratch locals, the list is made, then each is boxed and added in order.
+fun emitCreateList(w: Writer, ip: Int, count: Int) {
+    Code c = w.code;
+    Int listType = w.stackAt(ip + 1)[w.stackAt(ip + 1).length - 1];
+    if (!isList(listType)) {
+        throw refusal(w.region, ip, "a list whose type is ${typeName(listType)}");
+    }
+    Int element = elementOf(listType);
+    List<Int> saved = [];
+    var next = w.scratch;
+    for (k in 0..count) {
+        w.requireKnown(ip, w.typeAt(ip, k));
+        saved.add(next);
+        w.store(element, next);
+        next += slotsOf(element);
+    }
+    if (next > c.maxLocals) {
+        c.maxLocals = next;
+    }
+    newObject(c, w.pool, w.m.listClass);
+    c.op(89, 1);
+    invokeSpecial(c, w.pool, w.m.listClass, "<init>", "()V");
+    var k = saved.length - 1;
+    while (k >= 0) {
+        c.op(89, 1);
+        w.load(element, saved[k]);
+        w.box(element);
+        w.helper("$ladd", "(${w.listDescriptor()}Ljava/lang/Object;)V");
+        k -= 1;
     }
 }
