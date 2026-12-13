@@ -1,0 +1,27 @@
+// A Float kernel: a damped spring integrated step by step. Floats are never specialised (only Ints and Bools are), but
+// `steps` is: the LLVM tier compiles the loop with its trip count known and this CPU's instructions (FMA where the
+// CPU has it is not used: Froglet keeps a * b + c as two roundings, as the C backend does with -ffp-contract=off).
+//
+//   frog run --native spring.flet
+//   FROGLET_HYBRID_LLVM=only FROGLET_HYBRID_VERBOSE=1 frog run --native spring.flet   LLVM against the C only
+fun simulate(steps: Int, stiffness: Float, damping: Float): Float {
+    Float position = 1.0;
+    Float velocity = 0.0;
+    Float dt = 0.001;
+    Int i = 0;
+    while (i < steps) {
+        Float force = -stiffness * position - damping * velocity;
+        velocity += force * dt;
+        position += velocity * dt;
+        i += 1;
+    }
+    return position;
+}
+
+Float sum = 0.0;
+Int round = 0;
+while (round < 60) {
+    sum += simulate(20000, 40.0 + Float(round % 3), 0.5);
+    round += 1;
+}
+print(sum);

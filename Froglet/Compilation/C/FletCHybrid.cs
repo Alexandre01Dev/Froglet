@@ -39,11 +39,47 @@ public sealed record FletCHybridPlan(
     public IReadOnlyDictionary<int, string> LlvmIr { get; init; } = new Dictionary<int, string>();
 
     /// <summary>
+    /// The LLVM build (<c>frog run --native --llvm</c>, Docs/froglet/hybrid.md, "LLVM builds"): per bytecode function
+    /// id, the symbol FletLlvm's library mode gave it. Each such function's C body becomes a call of that symbol, and
+    /// the module (<see cref="LlvmLibrary"/>) is compiled and linked with the program. Empty without it.
+    /// </summary>
+    public IReadOnlyDictionary<int, string> LlvmAot { get; init; } = new Dictionary<int, string>();
+
+    /// <summary>FletLlvm's library-mode module that defines the symbols of <see cref="LlvmAot"/>.</summary>
+    public string? LlvmLibrary { get; init; }
+
+    /// <summary>A plan with no JIT program: for an LLVM build without hybrid mode.</summary>
+    public static FletCHybridPlan Empty { get; } = new([0, 0, 0], [], 8, []);
+
+    /// <summary>
+    /// FletLlvm's library mode on <paramref name="module"/>: the module text and, per function it compiled, its symbol.
+    /// Throws <see cref="InvalidOperationException"/> with the reason.
+    /// </summary>
+    public static (string Library, IReadOnlyDictionary<int, string> Symbols) ExportLlvmLibrary(BytecodeModule module,
+        FletHost host, string fletllvm)
+    {
+        string text = RunFletLlvm(module, host, fletllvm, "library");
+        Dictionary<int, string> symbols = [];
+        foreach (string line in text.Replace("\r", "", StringComparison.Ordinal).Split('\n'))
+        {
+            Match match = AotLine.Match(line);
+            if (match.Success)
+                symbols[int.Parse(match.Groups["id"].Value, CultureInfo.InvariantCulture)] = match.Groups["symbol"].Value;
+        }
+        return (text, symbols);
+    }
+
+    private static readonly Regex AotLine = new(@"^; fletllvm-aot id=(?<id>\d+) symbol=(?<symbol>\w+)$", RegexOptions.CultureInvariant);
+
+    /// <summary>
     /// FletLlvm's IR of every function of <paramref name="module"/> it compiles in function mode, written by the
     /// FletLlvm binary <paramref name="fletllvm"/> (<c>frog run --native Tools/FletLlvm/main.flet</c> builds one).
     /// Throws <see cref="InvalidOperationException"/> with the reason.
     /// </summary>
-    public static IReadOnlyDictionary<int, string> ExportLlvm(BytecodeModule module, FletHost host, string fletllvm)
+    public static IReadOnlyDictionary<int, string> ExportLlvm(BytecodeModule module, FletHost host, string fletllvm) =>
+        ParseLlvmFunctions(RunFletLlvm(module, host, fletllvm, "functions"));
+
+    private static string RunFletLlvm(BytecodeModule module, FletHost host, string fletllvm, string mode)
     {
         if (!File.Exists(fletllvm))
             throw new InvalidOperationException($"there is no FletLlvm binary at {fletllvm}");
@@ -61,7 +97,7 @@ public sealed record FletCHybridPlan(
             };
             info.Environment["FLETLLVM_FILE"] = bytecode;
             info.Environment["FLETLLVM_OUT"] = exported;
-            info.Environment["FLETLLVM_MODE"] = "functions";
+            info.Environment["FLETLLVM_MODE"] = mode;
             using Process process = Process.Start(info) ?? throw new InvalidOperationException("FletLlvm did not start");
             Task<string> errors = process.StandardError.ReadToEndAsync();
             string output = process.StandardOutput.ReadToEnd();
@@ -72,7 +108,7 @@ public sealed record FletCHybridPlan(
             }
             if (process.ExitCode != 0 || !File.Exists(exported))
                 throw new InvalidOperationException($"FletLlvm could not write the IR (exit {process.ExitCode}): {(output + errors.Result).Trim()}");
-            return ParseLlvmFunctions(File.ReadAllText(exported));
+            return File.ReadAllText(exported);
         }
         catch (Exception exception) when (exception is IOException or FletBytecodeFormatException
             or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
@@ -307,6 +343,7 @@ internal static class FletCHybridEmitter
     public static string? Apply(FletCHybridPlan plan, IReadOnlyDictionary<int, string> names, List<string> signatures,
         List<string> definitions)
     {
+        int replaced = ReplaceWithLlvm(plan, names, signatures, definitions);
         List<Hooked> hooked = [];
         foreach (FletCHybridFunction function in plan.Functions)
         {
@@ -349,10 +386,66 @@ internal static class FletCHybridEmitter
             definitions.Add(Thunk(hook));
             definitions.Add(Wrapper(hook));
         }
-        if (hooked.Count == 0)
+        if (hooked.Count == 0 && replaced == 0)
             return null;
-        return Data(plan, hooked);
+        string data = hooked.Count == 0 ? "" : Data(plan, hooked);
+        return replaced == 0 ? data : LlvmFail + data;
     }
+
+    /// <summary>
+    /// An LLVM build: the C body of every function FletLlvm's library mode compiled becomes a call of FletLlvm's code
+    /// (<see cref="FletCHybridPlan.LlvmAot"/>), which the linker (and clang's optimiser, under LTO) joins to the C.
+    /// Returns how many functions it replaced.
+    /// </summary>
+    private static int ReplaceWithLlvm(FletCHybridPlan plan, IReadOnlyDictionary<int, string> names, List<string> signatures,
+        List<string> definitions)
+    {
+        int replaced = 0;
+        foreach ((int id, string symbol) in plan.LlvmAot.OrderBy(pair => pair.Key))
+        {
+            if (!names.TryGetValue(id, out string? name))
+                continue;
+            int signatureIndex = signatures.FindIndex(text => text.Contains(" " + name + "(", StringComparison.Ordinal));
+            int definitionIndex = definitions.FindIndex(text => text.Contains(" " + name + "(", StringComparison.Ordinal));
+            if (signatureIndex < 0 || definitionIndex < 0)
+                continue;
+            Match match = Signature.Match(signatures[signatureIndex].Trim());
+            if (!match.Success || match.Groups["name"].Value != name)
+                continue;
+            string[] parameterTexts = match.Groups["params"].Value.Split(',', StringSplitOptions.TrimEntries);
+            if (parameterTexts.Length == 0 || parameterTexts[^1] != "FrogletStatus *status")
+                continue;
+            List<string> arguments = [];
+            bool ok = true;
+            for (int k = 0; k < parameterTexts.Length - 1 && ok; k++)
+            {
+                Match parameter = Parameter.Match(parameterTexts[k]);
+                ok = parameter.Success;
+                if (ok)
+                    arguments.Add(parameter.Groups["name"].Value);
+            }
+            if (!ok)
+                continue;
+            arguments.Add("status");
+            string parameters = match.Groups["params"].Value;
+            string result = match.Groups["ret"].Value;
+            // The prototype stays inside the body: the unit splitter (FletCUnitSplitter) then moves nothing new.
+            definitions[definitionIndex] =
+                $"{match.Groups["prefix"].Value}{result} {name}({parameters})\n{{\n" +
+                $"    extern {result} {symbol}({parameters});\n" +
+                $"    return {symbol}({string.Join(", ", arguments)});\n}}\n";
+            replaced++;
+        }
+        return replaced;
+    }
+
+    /// <summary>What FletLlvm's code calls on a failure: froglet-rt's codes and messages, as the C would report them.</summary>
+    private const string LlvmFail =
+        "/* An LLVM build (FletCHybrid.cs): FletLlvm's code reports its failures through this. */\n" +
+        "void fletllvm_fail(FrogletStatus *status, int32_t kind)\n{\n" +
+        "    if (kind == 1)\n        froglet_fail(status, FROGLET_OVERFLOW, \"Integer arithmetic overflow.\");\n" +
+        "    else if (kind == 2)\n        froglet_fail(status, FROGLET_DIVIDE_BY_ZERO, \"Division by zero.\");\n" +
+        "    else\n        froglet_fail(status, \"FLET2505\", \"A range step cannot be zero.\");\n}\n\n";
 
     private static string Params(Hooked hook) =>
         string.Join(", ", hook.Parameters.Select(parameter => parameter.Type + " " + parameter.Name).Append("FrogletStatus *status"));

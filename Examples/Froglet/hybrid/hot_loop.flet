@@ -1,0 +1,23 @@
+// A hot Int loop, called many times with the same arguments: the hybrid runtime sees `k` is always 7 and `n` always
+// 50 000, so the copy-and-patch JIT and the LLVM tier compile it with both as constants (a remainder by 7 becomes a
+// multiplication, the loop's trip count is known). Each is kept only if measured faster than the C.
+//
+//   frog run --native hot_loop.flet                       (project.pad says hybrid = llvm)
+//   FROGLET_HYBRID_VERBOSE=1 frog run --native hot_loop.flet   one line per decision on stderr
+fun sumOfRemainders(n: Int, k: Int): Int {
+    Int sum = 0;
+    Int i = 0;
+    while (i < n) {
+        sum += i % k;
+        i += 1;
+    }
+    return sum;
+}
+
+Int total = 0;
+Int round = 0;
+while (round < 60) {
+    total += sumOfRemainders(50000, 7);
+    round += 1;
+}
+print(total);

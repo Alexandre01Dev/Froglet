@@ -65,6 +65,38 @@ internal static class HybridBuild
         }
     }
 
+    /// <summary>
+    /// <paramref name="plan"/> with FletLlvm's library mode of <paramref name="module"/> (the functions it compiles
+    /// are built from its IR), the module written under <paramref name="work"/> by its hash, or null and why.
+    /// </summary>
+    public static FletCHybridPlan? PrepareLlvmLibrary(FletCHybridPlan plan, BytecodeModule module, FletHost host, string work,
+        out string? libraryPath, out string? error)
+    {
+        error = null;
+        libraryPath = null;
+        string? fletllvm = Environment.GetEnvironmentVariable("FROGLET_HYBRID_FLETLLVM");
+        if (string.IsNullOrEmpty(fletllvm))
+        {
+            error = "FROGLET_HYBRID_FLETLLVM must name a FletLlvm binary (frog run --native Tools/FletLlvm/main.flet builds one).";
+            return null;
+        }
+        try
+        {
+            (string library, IReadOnlyDictionary<int, string> symbols) = FletCHybridPlan.ExportLlvmLibrary(module, host, fletllvm);
+            Directory.CreateDirectory(work);
+            string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(library)))[..24];
+            libraryPath = Path.Combine(work, $"fletllvm-{hash.ToLowerInvariant()}.ll");
+            if (!File.Exists(libraryPath))
+                File.WriteAllText(libraryPath, library);
+            return plan with { LlvmAot = symbols, LlvmLibrary = library };
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or IOException)
+        {
+            error = exception.Message;
+            return null;
+        }
+    }
+
     /// <summary>The folder of fletvm_jit.c and its stencils, or null.</summary>
     public static string? JitDirectory() => FletCHybridPlan.JitDirectory(AppContext.BaseDirectory);
 

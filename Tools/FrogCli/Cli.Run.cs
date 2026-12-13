@@ -487,16 +487,51 @@ internal sealed partial class Cli
         FletCHybridPlan? hybrid = null;
         string? hybridJit = null;
         bool llvmTier = (_args.Flag("llvm-jit") || run.Hybrid == FletNativeHybrid.Llvm) && tracy is null;
+        // Asked for on the command line, a missing piece stops the build; asked for by project.pad, the program is
+        // built without it and a line says why (a project must still build on a machine without FletVm or FletLlvm).
+        bool fromManifest = !_args.Flag("hybrid") && !_args.Flag("llvm-jit");
         if ((_args.Flag("hybrid") || llvmTier || run.Hybrid == FletNativeHybrid.On) && tracy is null)
         {
+            string? why = null;
             hybridJit = HybridBuild.JitDirectory();
-            hybrid = hybridJit is null ? null : HybridBuild.Prepare(run.Module, run.Host, _args.Value("hybrid-profile"), out string? hybridError)
-                ?? throw new CliUsageException("--hybrid: " + hybridError);
             if (hybridJit is null)
-                throw new CliUsageException("--hybrid: fletvm_jit.c was not found (FROGLET_HYBRID_JIT_DIR names its folder).");
-            if (llvmTier)
-                hybrid = HybridBuild.PrepareLlvm(hybrid!, run.Module, run.Host, out string? llvmError)
-                    ?? throw new CliUsageException("--llvm-jit: " + llvmError);
+                why = "--hybrid: fletvm_jit.c was not found (FROGLET_HYBRID_JIT_DIR names its folder).";
+            else
+            {
+                hybrid = HybridBuild.Prepare(run.Module, run.Host, _args.Value("hybrid-profile"), out string? hybridError);
+                why = hybrid is null ? "--hybrid: " + hybridError : null;
+            }
+            if (hybrid is not null && llvmTier)
+            {
+                FletCHybridPlan? withLlvm = HybridBuild.PrepareLlvm(hybrid, run.Module, run.Host, out string? llvmError);
+                if (withLlvm is null)
+                {
+                    why = "--llvm-jit: " + llvmError;
+                    llvmTier = false;
+                    if (!fromManifest)
+                        hybrid = null;
+                }
+                else
+                    hybrid = withLlvm;
+            }
+            if (why is not null && !fromManifest)
+                throw new CliUsageException(why);
+            if (why is not null)
+                _out.Error(_out.Dim($"  project.pad asks for hybrid mode, built without it: {why}"));
+            if (hybrid is null)
+            {
+                hybridJit = null;
+                llvmTier = false;
+            }
+        }
+        // --llvm (Docs/froglet/hybrid.md, "LLVM builds"): every function FletLlvm's library mode compiles is built
+        // from its IR, the others from the C; with --hybrid or --llvm-jit too, the hooks wrap the LLVM-built code.
+        string? llvmLibrary = null;
+        if (_args.Flag("llvm") && tracy is null)
+        {
+            FletCHybridPlan? withLibrary = HybridBuild.PrepareLlvmLibrary(hybrid ?? FletCHybridPlan.Empty, run.Module, run.Host,
+                Path.Combine(FrogPaths.Cache, "hybrid"), out llvmLibrary, out string? libraryError);
+            hybrid = withLibrary ?? throw new CliUsageException("--llvm: " + libraryError);
         }
         FletCCompilationResult emitted = new FletCCompiler(run.Module, run.Host) { InstrumentFunctions = tracy is not null, Hybrid = hybrid }
             .CompileProgram(function);
@@ -571,6 +606,18 @@ internal sealed partial class Cli
         if (_args.Value("pgo-use") is { Length: > 0 } pgoIn)
             flags = [.. flags, "-fprofile-instr-use=" + await PgoProfile(compiler, Path.GetFullPath(pgoIn)), "-Wno-profile-instr-out-of-date",
                 "-Wno-profile-instr-unprofiled"];
+        if (llvmLibrary is not null)
+        {
+            extraSources = [.. extraSources, llvmLibrary];
+            extraFiles["froglet-hybrid.h"] = FletCCompiler.HybridHeaderSource;
+            // FROGLET_LLVM_LTO=1: clang's ThinLTO over the C and FletLlvm's IR, so either side inlines the other.
+            if (Environment.GetEnvironmentVariable("FROGLET_LLVM_LTO") is "1" or "on")
+            {
+                flags = [.. flags, "-flto=thin"];
+                if (FletCMimalloc.IsWindowsTarget(target))
+                    linkerArguments = [.. linkerArguments, "-fuse-ld=lld"];
+            }
+        }
         if (hybrid is not null && hybridJit is not null)
         {
             extraSources = [.. extraSources, .. HybridBuild.Sources(Path.Combine(FrogPaths.Cache, "hybrid"), hybridJit, llvmTier)];

@@ -40,6 +40,8 @@ internal sealed class CliArguments
         "java",
         // frog run/build --native --hybrid, and its optional LLVM tier --llvm-jit (HybridBuild.cs).
         "hybrid", "llvm-jit",
+        // frog run --native --llvm: functions FletLlvm compiles are built from its IR, the rest from C (HybridBuild.cs).
+        "llvm",
         // frog tier --serve (Cli.Tier.cs).
         "serve",
         // frog add: the answer to a library's recommended syntax (Cli.Syntax.cs).
