@@ -1,0 +1,25 @@
+// One library, three programs (FROGLET_SPEC.md §15.4.16): each target keeps its own variant and arm.
+
+/// Which engine runs this code: every target the project lists must implement it (FLET4122 otherwise).
+abstract fun engineName(): String
+
+@target(jvm)
+fun engineName(): String { return "the JVM, as class files" }
+
+@target(native)
+fun engineName(): String { return "FletVm" }
+
+@target(web)
+fun engineName(): String { return "the browser" }
+
+export fun hello(name: String): String {
+    return "Hello ${name}, from ${engineName()}";
+}
+
+/// How many values a batch holds: chosen per target, at compile time.
+export fun batch(): Int {
+    return when target {
+        jvm => 4
+        native, web => 8
+    };
+}
