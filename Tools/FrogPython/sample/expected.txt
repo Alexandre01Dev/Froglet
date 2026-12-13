@@ -1,0 +1,22 @@
+engine embedded
+score 64
+banner Ada: 64 points
+average 2.6666666666666665
+average-empty None
+shout ['ADA', 'LINUS']
+valid True False
+disqualify JUMP_FOUL | JUMP_FOUL: Bob stepped over the line
+overflow FLET2003
+too big OverflowError
+wrong type TypeError
+counter Ada 15 15
+withPoints Linus 42
+best Ada 100
+best-empty None
+rules v1 calls 3
+loop 840000
+reloaded generation 1 rules v2 score 78 calls kept True
+old object FLETJ2001
+banner FLETPY2002
+new object 3
+watched generation 1 rules v1
