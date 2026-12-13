@@ -12,6 +12,7 @@ the agents VM gives the real numbers (`~/fvx/jitcmp.sh`).
 | `closures.flet` | lambdas, captured locals changed by a lambda, a fresh capture per iteration, higher-order calls | ~220 ms | ~4 ms |
 | `objects.flet` | objects that never leave the function: constructor and methods inlined, fields in registers | ~720 ms | ~1.3 ms (8 ms with `FLETVM_JIT_SCALARS=off`) |
 | `structs.flet` | structs copied on assignment and by-value calls, mutating methods: copies register to register | ~840 ms | ~1.5 ms (18 ms with `FLETVM_JIT_SCALARS=off`) |
+| `dispatch.flet` | `List<Shape>` of three classes, methods called through the interface | ~500 ms | ~2.6 ms |
 
 ## Run one
 
@@ -76,3 +77,12 @@ FLETVM_TIER=off FLETVM_REPEAT=5 FLETVM_FILE="$out"/nullable.fletbc "$exe"
   (a new object put in one of them needs the others dead); a struct copy (CopyValue) is a new object whose fields are
   copied register to register. The object still takes its identity, so objects made later are numbered the same. An
   object passed to a call that is not inlined, stored in a list, compared by identity or returned stays allocated.
+- **Interfaces and lists of objects** (`interfaceKindOf`: 3000 + the interface's id, like an object; `objectListKind`
+  4100000 + the elements' kind): a list of objects holds a reference of each (it releases them when freed); reading
+  an element takes a reference of its own. An object becomes a value of an interface when it is checked as one or
+  added to a list of them: the JIT writes its class in the object's tag (pseudo-op 214). A method called through the
+  interface goes to the dispatcher of that interface's method, a function written after the module's functions
+  (`writeInterfaceDispatcher`), which reads the tag (215), compares it with each class the JIT keeps that implements
+  the interface and calls that class's compiled method (inlined when small); it bails out on another class. Methods
+  taking and returning Ints, Floats and Bools; a list of objects is made empty, added to, read, iterated over and
+  measured (a store into it, a slice, `clear` stay on the interpreter).

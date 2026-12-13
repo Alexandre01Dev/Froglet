@@ -34,6 +34,7 @@
 #if !defined(_WIN32) && !defined(_XOPEN_SOURCE)
 #define _XOPEN_SOURCE 700
 #endif
+#include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -283,12 +284,16 @@ typedef struct JitList {
     int64_t head; /* a deque's: the position of its first value in `data`, a ring of `capacity` */
     int64_t string_keys; /* a map's whose keys are Strings it holds a reference of */
     int64_t owned; /* the positions of an element (bit k: value k) that hold a list it has a reference of */
+    int64_t tag; /* an object's class, set when it becomes a value of an interface (pseudo-op 214) */
 } JitList;
 
 /* The offsets the stencils read (stencils.py's JitList has the same layout). */
 #define LIST_LENGTH 0
 #define LIST_DATA 8
 #define LIST_VERSION 24
+#define LIST_TAG ((int)offsetof(JitList, tag))
+/* In the Floats mask of a list instruction (JitTier.elementFlags): the elements are objects the list holds. */
+#define LIST_OWNS_ELEMENTS ((int64_t)1 << 40)
 
 #define JIT_SYSV __attribute__((sysv_abi))
 
@@ -337,6 +342,7 @@ static JIT_SYSV int64_t jit_list_new(int64_t stride, int64_t capacity, int64_t u
     list->head = 0;
     list->string_keys = 0;
     list->owned = 0;
+    list->tag = 0;
     list->refs = 1;
     list->version = 0;
     list->capacity = capacity;
@@ -362,6 +368,15 @@ static JIT_SYSV int64_t jit_closure_new(int64_t stride, int64_t u1, int64_t u2, 
         /* The machine's closures take no object identity. */
         jit_lists_made--;
     }
+    return made;
+}
+
+/* A list of objects (List<Shape>): it holds a reference of each element, released when it is freed. */
+static JIT_SYSV int64_t jit_list_new_owned(int64_t stride, int64_t capacity, int64_t u2, int64_t u3, int64_t u4) {
+    (void)u2, (void)u3, (void)u4;
+    int64_t made = jit_list_new(stride, capacity, 0, 0, 0);
+    if (made != 0)
+        ((JitList *)(intptr_t)made)->owned = 1;
     return made;
 }
 
@@ -1278,9 +1293,17 @@ static int lower_list(Lowering *lw, int op, int64_t a, int64_t b, int64_t extra)
         for (int k = count - 1; k >= 0; k--)
             items[k] = pop(lw);
         Opnd args[2] = {int_opnd(stride), int_opnd(a)};
-        Opnd list = vreg_opnd(emit_hcall(fn, jit_list_new, 1, 1, args, 2));
-        for (int e = 0; e < a; e++)
+        int owns = (extra & LIST_OWNS_ELEMENTS) != 0;
+        if (owns && stride != 1) {
+            fn->failed = 1;
+            return 1;
+        }
+        Opnd list = vreg_opnd(emit_hcall(fn, owns ? jit_list_new_owned : jit_list_new, 1, 1, args, 2));
+        for (int e = 0; e < a; e++) {
+            if (owns)
+                items[e] = own(lw, items[e]);
             append_element(fn, list, items + e * stride, stride, extra);
+        }
         list.list = 1;
         push(lw, list);
         return 1;
@@ -1300,7 +1323,13 @@ static int lower_list(Lowering *lw, int op, int64_t a, int64_t b, int64_t extra)
         if (stride == 1) {
             int t = new_vreg(fn, (b & 1) ? C_FLOAT : C_INT);
             emit_list(fn, IR_LGET, t, list, index, NULL);
-            push(lw, vreg_opnd(t));
+            Opnd element = vreg_opnd(t);
+            if (b & LIST_OWNS_ELEMENTS) {
+                /* An object: a reference of its own, the list may let it go. */
+                emit_rc(fn, IR_RETAIN, element);
+                element.list = 1;
+            }
+            push(lw, element);
         } else {
             int addr = new_vreg(fn, C_INT);
             emit_list(fn, IR_LADDR, addr, list, index, NULL)->imm = stride;
@@ -1363,6 +1392,8 @@ static int lower_list(Lowering *lw, int op, int64_t a, int64_t b, int64_t extra)
         if (a == 2) {
             for (int k = stride - 1; k >= 0; k--)
                 values[k] = pop(lw);
+            if (extra & LIST_OWNS_ELEMENTS)
+                values[0] = own(lw, values[0]); /* the list takes the reference */
             Opnd list = pop(lw);
             append_element(fn, list, values, stride, extra);
             drop(lw, list);
@@ -2196,6 +2227,21 @@ static void lower_function(Unit *unit, Function *fn) {
                     else
                         push(&lw, is_float ? float_opnd(0.0) : int_opnd(0));
                 }
+                break;
+            }
+            case 214: { /* Tag: the object on top becomes a value of an interface; its class a goes in its tag */
+                Opnd object = pop(&lw);
+                Opnd tag = int_opnd(a);
+                emit_list(fn, IR_STM, -1, object, null_opnd(), &tag)->imm = LIST_TAG;
+                push(&lw, object);
+                break;
+            }
+            case 215: { /* the tag of the object on top (an interface's dispatcher compares it with each class) */
+                Opnd object = pop(&lw);
+                int t = new_vreg(fn, C_INT);
+                emit_list(fn, IR_LDM, t, object, null_opnd(), NULL)->imm = LIST_TAG;
+                drop(&lw, object);
+                push(&lw, vreg_opnd(t));
                 break;
             }
             case 213: { /* SETF under: [value, object] -> the value, stored in field a (of kind b) of the object */
