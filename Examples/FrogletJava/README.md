@@ -7,6 +7,21 @@ On Windows the class path separator is `;` instead of `:`.
 
 The contract behind them is `Docs/froglet/java.md`; the target axis is `FROGLET_SPEC.md` §15.4.16.
 
+## Runnable jars, in one command
+
+`build-jars.sh` builds frog, FletVm's native library and the runtime, then four jars that each hold everything
+(`java -jar` is enough, no class path, no flag). From PowerShell on Windows, in the repository's root:
+
+```powershell
+& "C:\Program Files\Git\bin\bash.exe" Examples/FrogletJava/build-jars.sh C:/lf-build/frogjava-demo
+java -jar C:\lf-build\frogjava-demo\scalar-jvm.jar        # FletJvm class files: Java 17+
+java -jar C:\lf-build\frogjava-demo\scalar-embedded.jar   # FletVm through FFM: Java 22+
+java -jar C:\lf-build\frogjava-demo\greet-jvm.jar         # Hello Ada, from the JVM, as class files / 4
+java -jar C:\lf-build\frogjava-demo\greet-embedded.jar    # Hello Ada, from FletVm / 8
+```
+
+Both `scalar` jars print the same nine lines (`score 460` … `sums 166167000`).
+
 ## 1. A Froglet library in a Java program, embedded engine (FletVm through FFM)
 
 `Tools/FrogJava/sample/scoring.flet` has functions and a class; `java/demo/Main.java` calls them as plain Java.

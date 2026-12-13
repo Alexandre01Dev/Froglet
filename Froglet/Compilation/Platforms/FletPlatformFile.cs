@@ -51,6 +51,21 @@ internal sealed class FletPlatformFile
     public IEnumerable<IWhenPlatformSyntax> ValueWhens => _whens.Where(when => when.IsValue);
 
     /// <summary>
+    /// The targets a file's <c>target</c> header names (FROGLET_SPEC.md §15.4.16), as written: <c>["jvm"]</c> for
+    /// <c>target jvm</c>; null without the line. A foreign import checks it (Java only in a <c>target jvm</c> file).
+    /// </summary>
+    public static IReadOnlyList<string>? FileTargets(SyntaxTree tree) =>
+        tree.Root.SelectionHeaders.FirstOrDefault(header => header.IsTarget) is { } header
+            ? header.Names.Select(name => name.Text).ToArray()
+            : null;
+
+    /// <summary>The platforms a file's <c>platform</c> header names, as written; null without the line.</summary>
+    public static IReadOnlyList<string>? FilePlatforms(SyntaxTree tree) =>
+        tree.Root.SelectionHeaders.FirstOrDefault(header => !header.IsTarget) is { } header
+            ? header.Names.Select(name => name.Text).ToArray()
+            : null;
+
+    /// <summary>
     /// Whether the text may hold a construct of §15.4 at all: a cheap test that keeps files without one on the path
     /// they always took.
     /// </summary>

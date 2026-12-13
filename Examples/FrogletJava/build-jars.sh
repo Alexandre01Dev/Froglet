@@ -24,6 +24,11 @@ echo "== building frog (quick when it is up to date)"
 dotnet build "$repo/Tools/FrogCli/FrogCli.csproj" -c Release -m:4 -p:SkipNativeEngineBuild=true -v q --nologo \
     > "$out/frog-build.log" || { tail -30 "$out/frog-build.log"; exit 1; }
 frog() { dotnet "$dll" "$@"; }
+# The FrogJava scripts call frog by name: the same one.
+mkdir -p "$out/work/bin"
+printf '#!/usr/bin/env bash\nexec dotnet "%s" "$@"\n' "$dll" > "$out/work/bin/frog"
+chmod +x "$out/work/bin/frog"
+export PATH="$out/work/bin:$PATH"
 frogjava="$repo/Tools/FrogJava"
 
 native="${FROGLET_EMBED_NATIVE:-}"
