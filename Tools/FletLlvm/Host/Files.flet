@@ -1,0 +1,52 @@
+// Files and the environment through the C runtime: Froglet's standard library reads no file as bytes and gives a
+// program no arguments (Tools/FletVm/GAPS.md §2). The same declarations as Tools/FletVm/Host/Files.flet.
+extern "c" fun fopen(path: String, mode: String): Pointer?
+extern "c" fun fclose(stream: Pointer): Int32
+extern "c" fun fread(ref buffer: List<UInt8>, size: Int, count: Int, stream: Pointer): Int
+extern "c" fun fwrite(ref buffer: List<UInt8>, size: Int, count: Int, stream: Pointer): Int
+extern "c" fun getenv(name: String): String?
+
+/// The bytes of the file `path`, or null when it cannot be opened.
+export fun readAllBytes(path: String): List<UInt8>? {
+    Pointer? stream = fopen(path, "rb");
+    if (stream == null) {
+        return null;
+    }
+    List<UInt8> all = [];
+    List<UInt8> chunk = [];
+    Int size = 65536;
+    for (i in 0..size) {
+        chunk.add(0);
+    }
+    while (true) {
+        Int read = fread(ref chunk, 1, size, stream);
+        for (i in 0..read) {
+            all.add(chunk[i]);
+        }
+        if (read < size) {
+            break;
+        }
+    }
+    fclose(stream);
+    return all;
+}
+
+/// Writes `text` as UTF-8 to the file `path`, replacing it; false when it cannot be opened or written whole.
+export fun writeAllText(path: String, text: String): Bool {
+    Pointer? stream = fopen(path, "wb");
+    if (stream == null) {
+        return false;
+    }
+    List<UInt8> bytes = toUtf8(text);
+    var written = 0;
+    if (bytes.length > 0) {
+        written = fwrite(ref bytes, 1, bytes.length, stream);
+    }
+    fclose(stream);
+    return written == bytes.length;
+}
+
+/// The value of the environment variable `name`, or null.
+export fun environmentVariable(name: String): String? {
+    return getenv(name);
+}

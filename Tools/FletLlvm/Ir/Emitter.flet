@@ -1,0 +1,547 @@
+// Writes LLVM IR text for the regions Analysis typed: one LLVM function a Froglet function, plus the top-level code,
+// plus @fletllvm_run, which runtime/fletllvm-rt.c's main calls.
+//
+// The IR is written the way clang writes it at -O0: every local and every stack value that crosses a basic block is
+// an alloca, loaded and stored around the block; LLVM's mem2reg/SROA turn them into SSA registers. Inside a block,
+// the stack is a compile-time list of SSA operands, so a block's arithmetic is straight-line SSA already.
+//
+// The calling convention is the C backend's (Froglet/Compilation/C): the arguments, then a FrogletStatus * that a
+// failure fills with a code and a message; the caller tests status->code after the call. So code from both
+// backends can call each other once they share a runtime (DESIGN.md, "ABI").
+import Bytecode.Module.{Module, Function, Constant};
+import Bytecode.OpCode.{opCodeName};
+import Ir.Analysis.{Analysis, Region, analyse, refusal};
+import Ir.Types.{llvmType, llvmZero, typeSuffix, typeName};
+
+/// Failure kinds, as runtime/fletllvm-rt.c's fletllvm_fail maps them to a code and a message.
+fun failOverflow(): Int { return 1; }
+fun failDivide(): Int { return 2; }
+fun failStep(): Int { return 3; }
+
+class Writer {
+    var analysis: Analysis;
+    var region: Region;
+    var module: Module;
+    var body: List<String> = [];
+    var allocas: List<String> = [];
+    var spillSlots: List<String> = [];
+    var temp: Int = 0;
+    var block: Int = 0;
+    /// The stack inside the current block: an SSA operand (or a literal) and its type per slot.
+    var values: List<String> = [];
+    var types: List<Int> = [];
+
+    init(analysis: Analysis, region: Region) {
+        this.analysis = analysis;
+        this.region = region;
+        this.module = analysis.module;
+    }
+
+    fun fresh(): String {
+        this.temp += 1;
+        return "%t${this.temp}";
+    }
+
+    fun freshBlock(): String {
+        this.block += 1;
+        return "C${this.block}";
+    }
+
+    fun line(text: String) {
+        this.body.add("  ${text}");
+    }
+
+    fun push(value: String, type: Int) {
+        this.values.add(value);
+        this.types.add(type);
+    }
+
+    fun popValue(): String {
+        String value = this.values[this.values.length - 1];
+        this.values.removeAt(this.values.length - 1);
+        this.types.removeAt(this.types.length - 1);
+        return value;
+    }
+
+    fun topType(): Int {
+        return this.types[this.types.length - 1];
+    }
+
+    /// The spill slot of stack depth `depth` for a value of `type`, declared in the entry block on first use.
+    fun spillSlot(depth: Int, type: Int): String {
+        String name = "%s${depth}.${typeSuffix(type)}";
+        if (!this.spillSlots.contains(name)) {
+            this.spillSlots.add(name);
+            this.allocas.add("  ${name} = alloca ${llvmType(type)}");
+        }
+        return name;
+    }
+
+    /// Stores the whole compile-time stack into the spill slots, before leaving a block.
+    fun spill() {
+        for (k in 0..this.values.length) {
+            Int type = this.types[k];
+            if (type == 4) {
+                continue;
+            }
+            this.line("store ${llvmType(type)} ${this.values[k]}, ptr ${this.spillSlot(k, type)}");
+        }
+    }
+
+    /// Starts the block at `ip` with the stack its predecessors spilled.
+    fun enterBlock(ip: Int) {
+        this.body.add("L${ip}:");
+        this.values.clear();
+        this.types.clear();
+        List<Int> stack = this.region.stacks[ip - this.region.start];
+        for (k in 0..stack.length) {
+            Int type = stack[k];
+            this.requireKnown(ip, type);
+            if (type == 4) {
+                this.push("null", 4);
+                continue;
+            }
+            String value = this.fresh();
+            this.line("${value} = load ${llvmType(type)}, ptr ${this.spillSlot(k, type)}");
+            this.push(value, type);
+        }
+    }
+
+    fun requireKnown(ip: Int, type: Int) {
+        if (type == 0 || type == 9) {
+            throw refusal(this.region, ip, "a value whose type is ${typeName(type)}.");
+        }
+    }
+
+    /// `value` of type `from` as a value of type `to`: an Int widened to Float, else unchanged.
+    fun convert(ip: Int, value: String, from: Int, to: Int): String {
+        if (from == to) {
+            return value;
+        }
+        if (from == 2 && to == 3) {
+            String converted = this.fresh();
+            this.line("${converted} = sitofp i64 ${value} to double");
+            return converted;
+        }
+        throw refusal(this.region, ip, "${typeName(from)} where ${typeName(to)} is expected.");
+    }
+
+    /// Branches to the failure block of `kind` when `condition` holds, unlikely, and goes on in a new block.
+    fun failIf(condition: String, kind: Int) {
+        String next = this.freshBlock();
+        this.line("br i1 ${condition}, label %fail.${kind}, label %${next}, !prof !0");
+        this.body.add("${next}:");
+    }
+
+    /// After a call: leaves through fail.out when the callee failed.
+    fun checkStatus() {
+        String code = this.fresh();
+        this.line("${code} = load ptr, ptr %status");
+        String failed = this.fresh();
+        this.line("${failed} = icmp ne ptr ${code}, null");
+        String next = this.freshBlock();
+        this.line("br i1 ${failed}, label %fail.out, label %${next}, !prof !0");
+        this.body.add("${next}:");
+    }
+}
+
+export fun emitModule(module: Module): String {
+    Analysis analysis = analyse(module);
+    List<String> out = [];
+    out.add("; Generated by FletLlvm (Tools/FletLlvm) from Froglet bytecode.");
+    out.add("");
+    for (g in 0..module.globalNames.length) {
+        Int type = analysis.globalTypes[g];
+        if (type >= 1 && type <= 3) {
+            out.add("@g${g} = internal global ${llvmType(type)} ${llvmZero(type)} ; ${module.globalNames[g]}");
+        }
+    }
+    out.add("");
+    for (region in analysis.regions) {
+        emitRegion(analysis, region, out);
+        out.add("");
+    }
+    emitRun(analysis, out);
+    out.add("");
+    out.add("declare void @fletllvm_fail(ptr, i32)");
+    out.add("declare void @fletllvm_print_i64(i64)");
+    out.add("declare void @fletllvm_print_f64(double)");
+    out.add("declare void @fletllvm_print_bool(i1 zeroext)");
+    out.add("declare {i64, i1} @llvm.sadd.with.overflow.i64(i64, i64)");
+    out.add("declare {i64, i1} @llvm.ssub.with.overflow.i64(i64, i64)");
+    out.add("declare {i64, i1} @llvm.smul.with.overflow.i64(i64, i64)");
+    out.add("declare double @llvm.sqrt.f64(double)");
+    out.add("");
+    out.add("!0 = !{!\"branch_weights\", i32 1, i32 1048575}");
+    out.add("");
+    return out.join("\n");
+}
+
+/// The LLVM name of a region's function.
+fun functionName(module: Module, region: Region): String {
+    if (region.function < 0) {
+        return "@fl.top";
+    }
+    return "@\"fl.${region.function}.${module.functions[region.function].name}\"";
+}
+
+fun emitRun(analysis: Analysis, out: List<String>) {
+    Module module = analysis.module;
+    out.add("define i32 @fletllvm_run(ptr %status) {");
+    out.add("entry:");
+    out.add("  call void @fl.top(ptr %status)");
+    if (analysis.entryFunction >= 0) {
+        Region main = analysis.regions[analysis.regionOf[analysis.entryFunction]];
+        out.add("  %c0 = load ptr, ptr %status");
+        out.add("  %f0 = icmp ne ptr %c0, null");
+        out.add("  br i1 %f0, label %done, label %main");
+        out.add("main:");
+        if (main.returnType == 4) {
+            out.add("  call void ${functionName(module, main)}(ptr %status)");
+        } else {
+            out.add("  %r = call ${llvmType(main.returnType)} ${functionName(module, main)}(ptr %status)");
+            out.add("  %c1 = load ptr, ptr %status");
+            out.add("  %f1 = icmp ne ptr %c1, null");
+            out.add("  br i1 %f1, label %done, label %print");
+            out.add("print:");
+            out.add("  call void @fletllvm_print_${typeSuffix(main.returnType)}(${llvmType(main.returnType)} %r)");
+        }
+        out.add("  br label %done");
+    } else {
+        out.add("  br label %done");
+    }
+    out.add("done:");
+    out.add("  ret i32 0");
+    out.add("}");
+}
+
+fun emitRegion(analysis: Analysis, region: Region, out: List<String>) {
+    Module module = analysis.module;
+    Writer w = Writer(analysis, region);
+    Int returnType = if (region.function < 0) 4 else region.returnType;
+    w.requireKnown(region.start, returnType);
+    List<String> parameters = [];
+    for (p in 0..region.parameterTypes.length) {
+        parameters.add("${llvmType(region.parameterTypes[p])} %p${p}");
+    }
+    parameters.add("ptr %status");
+    for (slot in 0..region.localTypes.length) {
+        Int type = region.localTypes[slot];
+        if (type >= 1 && type <= 3) {
+            w.allocas.add("  %l${slot} = alloca ${llvmType(type)}");
+        }
+    }
+    for (p in 0..region.parameterTypes.length) {
+        w.allocas.add("  store ${llvmType(region.parameterTypes[p])} %p${p}, ptr %l${p}");
+    }
+    var open = false;
+    for (ip in region.start..region.end) {
+        Int at = ip - region.start;
+        if (!region.reached[at]) {
+            continue;
+        }
+        if (region.leaders[at]) {
+            if (open) {
+                w.spill();
+                w.line("br label %L${ip}");
+            }
+            w.enterBlock(ip);
+        }
+        open = emitInstruction(w, ip, returnType);
+    }
+    if (open) {
+        w.line("unreachable");
+    }
+    out.add("define internal ${llvmType(returnType)} ${functionName(module, region)}(${parameters.join(", ")}) {");
+    out.add("entry:");
+    for (a in w.allocas) {
+        out.add(a);
+    }
+    out.add("  br label %L${region.start}");
+    for (b in w.body) {
+        out.add(b);
+    }
+    String exit = if (returnType == 4) "ret void" else "ret ${llvmType(returnType)} ${llvmZero(returnType)}";
+    for (kind in 1..4) {
+        out.add("fail.${kind}:");
+        out.add("  call void @fletllvm_fail(ptr %status, i32 ${kind})");
+        out.add("  br label %fail.out");
+    }
+    out.add("fail.out:");
+    out.add("  ${exit}");
+    out.add("}");
+}
+
+/// Emits one instruction; returns whether control falls through to the next one.
+fun emitInstruction(w: Writer, ip: Int, returnType: Int): Bool {
+    Module module = w.module;
+    Int op = module.ops[ip];
+    Int operand = module.operands[ip];
+    Int operand2 = module.operands2[ip];
+    if (op == 0) {
+        Constant constant = module.constants[operand];
+        if (constant.kind == 0) {
+            w.push("null", 4);
+        } else if (constant.kind == 1) {
+            w.push("false", 1);
+        } else if (constant.kind == 2) {
+            w.push("true", 1);
+        } else if (constant.kind == 3) {
+            w.push("${constant.intValue}", 2);
+        } else if (constant.kind == 4) {
+            w.push(constant.text, 3);
+        } else {
+            throw refusal(w.region, ip, "a constant outside the scalar subset.");
+        }
+    } else if (op == 1 || op == 3) {
+        Int type = if (op == 1) w.analysis.globalTypes[operand] else w.region.localTypes[operand];
+        w.requireKnown(ip, type);
+        String slot = if (op == 1) "@g${operand}" else "%l${operand}";
+        String value = w.fresh();
+        w.line("${value} = load ${llvmType(type)}, ptr ${slot}");
+        w.push(value, type);
+    } else if (op == 2 || op == 4) {
+        Int type = if (op == 2) w.analysis.globalTypes[operand] else w.region.localTypes[operand];
+        Int from = w.topType();
+        String value = w.convert(ip, w.popValue(), from, type);
+        String slot = if (op == 2) "@g${operand}" else "%l${operand}";
+        w.line("store ${llvmType(type)} ${value}, ptr ${slot}");
+    } else if (op == 13) {
+        // CheckType: the static type already answers it.
+        String expected = module.constants[operand].text;
+        String actual = typeName(w.topType());
+        if (expected != actual && expected != "${actual}?" && expected != "Any" && expected != "Any?") {
+            throw refusal(w.region, ip, "a CheckType of ${actual} against ${expected}.");
+        }
+    } else if (op == 15) {
+        // CopyValue: a scalar is a value already.
+    } else if (op == 16) {
+        Int type = w.topType();
+        String value = w.popValue();
+        w.push(value, type);
+        w.push(value, type);
+    } else if (op >= 17 && op <= 21) {
+        emitArithmetic(w, ip, op);
+    } else if (op == 22) {
+        Int type = w.topType();
+        String value = w.popValue();
+        String result = w.fresh();
+        if (type == 3) {
+            w.line("${result} = fneg double ${value}");
+        } else {
+            String isMin = w.fresh();
+            w.line("${isMin} = icmp eq i64 ${value}, -9223372036854775808");
+            w.failIf(isMin, failOverflow());
+            w.line("${result} = sub i64 0, ${value}");
+        }
+        w.push(result, type);
+    } else if (op == 23) {
+        String value = w.popValue();
+        String result = w.fresh();
+        w.line("${result} = xor i1 ${value}, true");
+        w.push(result, 1);
+    } else if (op == 30) {
+        // ToBoolean of a Bool.
+    } else if (op >= 24 && op <= 29) {
+        emitComparison(w, ip, op);
+    } else if (op == 31) {
+        w.spill();
+        w.line("br label %L${operand}");
+        return false;
+    } else if (op == 32) {
+        String condition = w.popValue();
+        w.spill();
+        w.line("br i1 ${condition}, label %L${ip + 1}, label %L${operand}");
+        return false;
+    } else if (op == 33) {
+        emitCall(w, ip, operand, operand2);
+    } else if (op == 35) {
+        emitNative(w, ip, module.nativeNames[operand]);
+    } else if (op == 49) {
+        // CheckRangeStep: a step of 0 fails; the step stays on the stack.
+        String step = w.values[w.values.length - 1];
+        String isZero = w.fresh();
+        w.line("${isZero} = icmp eq i64 ${step}, 0");
+        w.failIf(isZero, failStep());
+    } else if (op == 56) {
+        Int type = w.topType();
+        String value = w.popValue();
+        if (returnType == 4) {
+            w.line("ret void");
+        } else {
+            w.line("ret ${llvmType(returnType)} ${w.convert(ip, value, type, returnType)}");
+        }
+        return false;
+    } else if (op == 57) {
+        w.popValue();
+    } else if (op == 58) {
+        if (returnType == 4) {
+            w.line("ret void");
+        } else {
+            w.line("ret ${llvmType(returnType)} ${llvmZero(returnType)}");
+        }
+        return false;
+    } else {
+        throw refusal(w.region, ip, "${opCodeName(op)} is outside the scalar subset this backend compiles.");
+    }
+    return true;
+}
+
+fun emitArithmetic(w: Writer, ip: Int, op: Int) {
+    Int rightType = w.topType();
+    String right = w.popValue();
+    Int leftType = w.topType();
+    String left = w.popValue();
+    w.requireKnown(ip, leftType);
+    w.requireKnown(ip, rightType);
+    String result = w.fresh();
+    if (leftType == 3 || rightType == 3) {
+        String a = w.convert(ip, left, leftType, 3);
+        String b = w.convert(ip, right, rightType, 3);
+        if (op == 20 || op == 21) {
+            String isZero = w.fresh();
+            w.line("${isZero} = fcmp oeq double ${b}, 0.0");
+            w.failIf(isZero, failDivide());
+        }
+        String instruction = match (op) {
+            17 => "fadd",
+            18 => "fsub",
+            19 => "fmul",
+            20 => "fdiv",
+            _ => "frem"
+        };
+        w.line("${result} = ${instruction} double ${a}, ${b}");
+        w.push(result, 3);
+        return;
+    }
+    if (op <= 19) {
+        // Checked +, - and *: the overflow flag of LLVM's intrinsics; a failure is the virtual machine's FLET2003.
+        String intrinsic = match (op) {
+            17 => "sadd",
+            18 => "ssub",
+            _ => "smul"
+        };
+        String pair = w.fresh();
+        w.line("${pair} = call {i64, i1} @llvm.${intrinsic}.with.overflow.i64(i64 ${left}, i64 ${right})");
+        String overflow = w.fresh();
+        w.line("${result} = extractvalue {i64, i1} ${pair}, 0");
+        w.line("${overflow} = extractvalue {i64, i1} ${pair}, 1");
+        w.failIf(overflow, failOverflow());
+        w.push(result, 2);
+        return;
+    }
+    // Division and remainder: 0 fails with FLET2002, MIN / -1 and MIN % -1 with FLET2003 (the virtual machine
+    // computes both checked in 64 bits). A literal divisor that cannot trigger a test does not get it.
+    Bool literal = !right.startsWith("%");
+    if (!literal || right == "0") {
+        String isZero = w.fresh();
+        w.line("${isZero} = icmp eq i64 ${right}, 0");
+        w.failIf(isZero, failDivide());
+    }
+    if (!literal || right == "-1") {
+        String isMinusOne = w.fresh();
+        w.line("${isMinusOne} = icmp eq i64 ${right}, -1");
+        String isMin = w.fresh();
+        w.line("${isMin} = icmp eq i64 ${left}, -9223372036854775808");
+        String both = w.fresh();
+        w.line("${both} = and i1 ${isMinusOne}, ${isMin}");
+        w.failIf(both, failOverflow());
+    }
+    String instruction = if (op == 20) "sdiv" else "srem";
+    w.line("${result} = ${instruction} i64 ${left}, ${right}");
+    w.push(result, 2);
+}
+
+fun emitComparison(w: Writer, ip: Int, op: Int) {
+    Int rightType = w.topType();
+    String right = w.popValue();
+    Int leftType = w.topType();
+    String left = w.popValue();
+    w.requireKnown(ip, leftType);
+    w.requireKnown(ip, rightType);
+    String result = w.fresh();
+    if (leftType == 1) {
+        String predicate = if (op == 24) "eq" else "ne";
+        w.line("${result} = icmp ${predicate} i1 ${left}, ${right}");
+    } else if (leftType == 3 || rightType == 3) {
+        String a = w.convert(ip, left, leftType, 3);
+        String b = w.convert(ip, right, rightType, 3);
+        String predicate = match (op) {
+            24 => "oeq",
+            25 => "une",
+            26 => "olt",
+            27 => "ole",
+            28 => "ogt",
+            _ => "oge"
+        };
+        w.line("${result} = fcmp ${predicate} double ${a}, ${b}");
+    } else {
+        String predicate = match (op) {
+            24 => "eq",
+            25 => "ne",
+            26 => "slt",
+            27 => "sle",
+            28 => "sgt",
+            _ => "sge"
+        };
+        w.line("${result} = icmp ${predicate} i64 ${left}, ${right}");
+    }
+    w.push(result, 1);
+}
+
+fun emitCall(w: Writer, ip: Int, function: Int, argumentCount: Int) {
+    Analysis analysis = w.analysis;
+    Region callee = analysis.regions[analysis.regionOf[function]];
+    // The arguments are popped last first.
+    List<String> reversed = [];
+    var k = argumentCount - 1;
+    while (k >= 0) {
+        Int type = w.topType();
+        String value = w.popValue();
+        w.requireKnown(ip, type);
+        Int parameterType = callee.parameterTypes[k];
+        reversed.add("${llvmType(parameterType)} ${w.convert(ip, value, type, parameterType)}");
+        k -= 1;
+    }
+    List<String> arguments = [];
+    var r = reversed.length - 1;
+    while (r >= 0) {
+        arguments.add(reversed[r]);
+        r -= 1;
+    }
+    arguments.add("ptr %status");
+    w.requireKnown(ip, callee.returnType);
+    String name = functionName(analysis.module, callee);
+    if (callee.returnType == 4) {
+        w.line("call void ${name}(${arguments.join(", ")})");
+        w.checkStatus();
+        w.push("null", 4);
+        return;
+    }
+    String result = w.fresh();
+    w.line("${result} = call ${llvmType(callee.returnType)} ${name}(${arguments.join(", ")})");
+    w.checkStatus();
+    w.push(result, callee.returnType);
+}
+
+fun emitNative(w: Writer, ip: Int, name: String) {
+    Int type = w.topType();
+    String value = w.popValue();
+    w.requireKnown(ip, type);
+    if (name == "std.print") {
+        if (type == 4) {
+            throw refusal(w.region, ip, "print(null) is not compiled yet.");
+        }
+        w.line("call void @fletllvm_print_${typeSuffix(type)}(${llvmType(type)} ${value})");
+        w.push("null", 4);
+        return;
+    }
+    String number = w.convert(ip, value, type, 3);
+    if (name == "std.Float") {
+        w.push(number, 3);
+        return;
+    }
+    String result = w.fresh();
+    w.line("${result} = call double @llvm.sqrt.f64(double ${number})");
+    w.push(result, 3);
+}

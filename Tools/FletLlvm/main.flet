@@ -1,0 +1,52 @@
+// The entry point of FletLlvm. Froglet gives a program no arguments (Tools/FletVm/GAPS.md §2), so the environment
+// names the files: FLETLLVM_FILE the .fletbc to read, FLETLLVM_OUT the .ll to write, FLETLLVM_DUMP=1 for a listing.
+import Host.Files.{readAllBytes, writeAllText, environmentVariable};
+import Bytecode.Module.{Module, readModule};
+import Dump.{dumpModule};
+import Ir.Emitter.{emitModule};
+
+fun start(): Int {
+    String? path = environmentVariable("FLETLLVM_FILE");
+    if (path == null) {
+        print("FLETLLVM_FILE is not set.");
+        return 2;
+    }
+    List<UInt8>? bytes = readAllBytes(path);
+    if (bytes == null) {
+        print("Cannot read ${path}.");
+        return 2;
+    }
+    var module: Module? = null;
+    try {
+        module = readModule(bytes);
+    } catch (error: Error) {
+        print("#fletllvm-error ${error.code}: ${error.message}");
+        return 1;
+    }
+    if (module == null) {
+        return 1;
+    }
+    String? dump = environmentVariable("FLETLLVM_DUMP");
+    if (dump != null && dump.length > 0) {
+        print(dumpModule(module));
+    }
+    var ir = "";
+    try {
+        ir = emitModule(module);
+    } catch (error: Error) {
+        print("#fletllvm-error ${error.code}: ${error.message}");
+        return 1;
+    }
+    String? out = environmentVariable("FLETLLVM_OUT");
+    if (out == null || out.length == 0) {
+        print(ir);
+        return 0;
+    }
+    if (!writeAllText(out, ir)) {
+        print("Cannot write ${out}.");
+        return 2;
+    }
+    return 0;
+}
+
+start();
