@@ -228,6 +228,9 @@ internal static partial class CValueModel
         // entry point: a C caller cannot await one (FletCLibrary refuses an async export for that reason).
         if (FletTypeFacts.IsFutureTypeName(typeName.TrimEnd('?')))
             return !atBoundary;
+        // std.workers' handles (CFunctionEmitter.Workers.cs): proxy cells of the runtime's classes, inside the unit only.
+        if (FletTypeFacts.IsSharedWorkerTypeName(typeName.TrimEnd('?')) || typeName.TrimEnd('?') == FletTypeFacts.WorkerStep)
+            return !atBoundary;
 
         // A list is representable inside the unit. At the entry point it is not: a host could hand over a
         // list whose elements are not the type the signature names, and nothing native could tell.

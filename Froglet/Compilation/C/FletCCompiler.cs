@@ -36,6 +36,20 @@ public sealed record FletCCompilationResult(string? Source, string? EntryPointNa
     /// </summary>
     public string? EntryFunctionName { get; init; }
 
+    /// <summary>
+    /// Whether the program runs std.workers: its unit and the runtime are then compiled with
+    /// <see cref="WorkerCompilerArguments"/>, which make the runtime's state and the program's globals per thread.
+    /// </summary>
+    public bool UsesWorkers { get; init; }
+
+    /// <summary>What a C compiler is given for a program that <see cref="UsesWorkers"/>, the runtime included.</summary>
+    public static IReadOnlyList<string> WorkerCompilerArguments { get; } = OperatingSystem.IsWindows()
+        ? ["-DFROGLET_RT_WORKERS"]
+        : ["-DFROGLET_RT_WORKERS", "-pthread"];
+
+    /// <summary>The arguments this unit needs beyond the usual ones: <see cref="WorkerCompilerArguments"/>, or none.</summary>
+    public IReadOnlyList<string> ExtraCompilerArguments => UsesWorkers ? WorkerCompilerArguments : [];
+
     internal static FletCCompilationResult Success(
         string source, string entryPointName, IReadOnlyList<FletExternFunction> externs) =>
         new(source, entryPointName, null) { Externs = externs };
@@ -441,6 +455,9 @@ public sealed class FletCCompiler
     /// <summary>Set while <see cref="CensusProgram"/> runs: where refusals go instead of ending the compilation.</summary>
     private List<(int FunctionId, FletCFallbackReason Reason)>? _census;
 
+    /// <summary>Set by <see cref="CompileWhole"/> for a program that spawns workers or makes channels.</summary>
+    private bool _usesWorkers;
+
     /// <summary>
     /// frog build --lib: the module as a library unit — its top-level code, which the library runs once when its
     /// runtime is created, every exported function and all they reach — with private linkage throughout, and how
@@ -479,7 +496,8 @@ public sealed class FletCCompiler
         // every exported function.
         foreach (int root in roots)
             programFunctions.UnionWith(_loweredModule.CollectReachableFunctionIds(root));
-        if (RefuseWorkers(programFunctions, topLevel: true) is { } workers)
+        _usesWorkers = false;
+        if (RefuseWorkers(programFunctions, topLevel: true, allowed: library is null) is { } workers)
             return FletCCompilationResult.Unsupported(workers);
         _censusFunctions?.UnionWith(programFunctions);
         foreach (int functionId in programFunctions)
@@ -507,12 +525,12 @@ public sealed class FletCCompiler
     }
 
     /// <summary>
-    /// FLETC1530: a program that starts a worker or makes a channel between workers (std.workers, FROGLET_SPEC.md
-    /// §10.6). The native runtime keeps its cell pool, collector and counters per thread when built with
-    /// FROGLET_RT_WORKERS, which is what workers need first, but it has no worker threads, channels or moves yet, so
-    /// such a program is refused whole rather than emitted with a part that would fail at run time.
+    /// A program that starts a worker or makes a channel between workers (std.workers, FROGLET_SPEC.md §10.6) runs
+    /// natively as a whole program (<paramref name="allowed"/>): each worker is a thread with a runtime of its own,
+    /// built with FROGLET_RT_WORKERS. FLETC1530 refuses it anywhere else — one function, a module's native tier, a
+    /// library — since a worker needs the program's entry point to start its runtime.
     /// </summary>
-    private FletCFallbackReason? RefuseWorkers(IEnumerable<int> functionIds, bool topLevel)
+    private FletCFallbackReason? RefuseWorkers(IEnumerable<int> functionIds, bool topLevel, bool allowed = false)
     {
         if (_host is null)
             return null;
@@ -532,11 +550,16 @@ public sealed class FletCCompiler
                 {
                     continue;
                 }
+                if (allowed)
+                {
+                    _usesWorkers = true;
+                    return null;
+                }
                 return new FletCFallbackReason("FLETC1530",
-                    $"The C backend does not run std.workers yet ({(native.Name == Runtime.FletTypeFacts.Worker
-                        ? "Worker.spawn" : "WorkerChannel")} in {name}): its runtime keeps one cell pool, " +
-                    "collector and set of counters per thread (FROGLET_RT_WORKERS), but no worker threads, channels " +
-                    "or moves. Run the program on the VM (frog run --vm); its workers may run on typed IL.")
+                    $"The C backend runs std.workers in a whole program only ({(native.Name == Runtime.FletTypeFacts.Worker
+                        ? "Worker.spawn" : "WorkerChannel")} in {name}): a worker's runtime is started by the " +
+                    "program's entry point, which a single function, a module's native tier or a library does not " +
+                    "have. Build the whole program natively, or run it on the VM (frog run --vm).")
                 {
                     FunctionName = name,
                     SourceOffset = instruction.Span.Start,
@@ -668,7 +691,8 @@ public sealed class FletCCompiler
                     KnownParameterClosures = known,
                     Name = name ?? CTypeNames.FunctionName(typed.Function.Name, functionId),
                     Zone = ZoneOf(typed.Function, program && functionId == rootFunctionId),
-                    PrivateLinkage = library is not null
+                    PrivateLinkage = library is not null,
+                    WorkersEnabled = _usesWorkers && program && library is null
                 };
                 if (!emitter.TryEmit(out definition, out FletCFallbackReason? bodyReason))
                     return bodyReason!;
@@ -843,7 +867,9 @@ public sealed class FletCCompiler
             source.Append(tables);
         source.Append(checks.Render());
         // Enums and Result as value structs, which signatures and every later definition may name.
-        // Futures: the boxed Result variants the runtime makes a Future's results of (RenderFutureHooks).
+        // Futures: the boxed Result variants the runtime makes a Future's results of (RenderFutureHooks). A program
+        // with workers settles always: its entry point returns once every worker it spawned has ended.
+        usesFutures |= _usesWorkers && program;
         if (usesFutures && CValueModel.IndexOfEnum(_module, Froglet.Runtime.FletTypeFacts.Result) is int futureResults and >= 0)
             usedSums.Add(CValueModel.VariantTableUse(futureResults));
         source.Append(CValueModel.RenderSumTypes(_module, usedSums));
@@ -882,7 +908,8 @@ public sealed class FletCCompiler
         if (ProfileEmission)
             Console.Error.WriteLine($"phase C assembly: {System.Diagnostics.Stopwatch.GetElapsedTime(profileStart).TotalMilliseconds:F0} ms");
         return FletCCompilationResult.Success(
-            InstrumentFunctions ? RestoreGeneratedLines(source.ToString()) : source.ToString(), names[rootFunctionId], externs!);
+            InstrumentFunctions ? RestoreGeneratedLines(source.ToString()) : source.ToString(), names[rootFunctionId], externs!)
+            with { UsesWorkers = _usesWorkers && program };
     }
 
     /// <summary>
@@ -914,6 +941,8 @@ public sealed class FletCCompiler
     {
         StringBuilder builder = new();
         int resultId = CValueModel.IndexOfEnum(_module, Froglet.Runtime.FletTypeFacts.Result);
+        if (_usesWorkers)
+            builder.Append(RenderWorkerProgram());
         builder.AppendLine("FROGLET_MAYBE_UNUSED static void flet_futures_start(void) {");
         if (usesFutures && resultId >= 0)
         {
@@ -923,6 +952,8 @@ public sealed class FletCCompiler
             builder.Append("    froglet_futures_bind(").Append(CValueModel.VariantTableUse(resultId)).Append(", ")
                 .Append(ok).Append(", ").Append(err).AppendLine(");");
         }
+        if (_usesWorkers)
+            builder.AppendLine("    froglet_workers_program(&flet_worker_program);");
         builder.AppendLine("}");
         builder.AppendLine();
         builder.AppendLine("FROGLET_MAYBE_UNUSED static void flet_futures_settle(FrogletStatus *status) {");
@@ -941,21 +972,88 @@ public sealed class FletCCompiler
         return builder.ToString();
     }
 
-    /// <summary>The program's globals: zero-initialised, which for a uniform value is null.</summary>
+    /// <summary>
+    /// What a worker's thread needs from the program (froglet-rt-workers.h): its start, which binds the Result
+    /// variants as the entry point does; the statics it copies in, as the virtual machine copies every shareable
+    /// global into a worker; and, as the worker ends, the release of its globals and of its kept Errors.
+    /// </summary>
+    private string RenderWorkerProgram()
+    {
+        IReadOnlySet<int> capturedGlobals = TypedBytecodeLowerer.GetCapturedGlobalSlots(_module);
+        StringBuilder builder = new();
+        builder.AppendLine("static void flet_worker_start(void);");
+        builder.AppendLine();
+        builder.AppendLine("static void flet_worker_export(FrogletParcel *parcel) {");
+        if (_module.GlobalNames.Count == 0)
+            builder.AppendLine("    (void)parcel;");
+        for (int index = 0; index < _module.GlobalNames.Count; index++)
+        {
+            builder.Append("    froglet_parcel_put_global(parcel, ").Append(index).Append(", ")
+                .Append(capturedGlobals.Contains(index)
+                    ? $"froglet_global_cell_value({CTypeNames.GlobalCellName(index)})"
+                    : CTypeNames.GlobalName(index))
+                .AppendLine(");");
+        }
+        builder.AppendLine("}");
+        builder.AppendLine();
+        builder.AppendLine("static void flet_worker_import(int32_t index, FrogletValue value, FrogletStatus *status) {");
+        builder.AppendLine("    (void)status;");
+        builder.AppendLine("    switch (index) {");
+        for (int index = 0; index < _module.GlobalNames.Count; index++)
+        {
+            builder.Append("        case ").Append(index).Append(": ")
+                .Append(capturedGlobals.Contains(index)
+                    ? $"froglet_global_cell_assign(&{CTypeNames.GlobalCellName(index)}, value, status)"
+                    : $"froglet_assign(&{CTypeNames.GlobalName(index)}, value)")
+                .AppendLine("; break;");
+        }
+        builder.AppendLine("        default: (void)value; break;");
+        builder.AppendLine("    }");
+        builder.AppendLine("}");
+        builder.AppendLine();
+        builder.AppendLine("static void flet_worker_release(void) {");
+        builder.AppendLine("    flet_program_release();");
+        // Twice: the first gives the kept instances back, the second frees the entries the first retired.
+        builder.AppendLine("    froglet_error_objects_release();");
+        builder.AppendLine("    froglet_error_objects_release();");
+        builder.AppendLine("}");
+        builder.AppendLine();
+        builder.AppendLine("static const FrogletWorkerProgram flet_worker_program = {");
+        builder.AppendLine("    flet_worker_start, flet_worker_export, flet_worker_import, flet_worker_release");
+        builder.AppendLine("};");
+        builder.AppendLine();
+        builder.AppendLine("static void flet_worker_start(void) {");
+        builder.AppendLine("    flet_futures_start();");
+        builder.AppendLine("}");
+        builder.AppendLine();
+        return builder.ToString();
+    }
+
+    /// <summary>
+    /// The program's globals: zero-initialised, which for a uniform value is null. With workers each thread has its
+    /// own (FROGLET_RT_TLS), and the unit refuses to compile without the runtime built for them.
+    /// </summary>
     private string RenderGlobals()
     {
         StringBuilder builder = new();
+        string threadLocal = _usesWorkers ? "FROGLET_RT_TLS " : "";
+        if (_usesWorkers)
+        {
+            builder.AppendLine("#ifndef FROGLET_RT_WORKERS");
+            builder.AppendLine("#error \"This program runs std.workers: compile it and froglet-rt.c with -DFROGLET_RT_WORKERS.\"");
+            builder.AppendLine("#endif");
+        }
         builder.AppendLine("/* The program's globals, null until its top-level code stores into them. */");
         for (int index = 0; index < _module.GlobalNames.Count; index++)
         {
-            builder.Append("FROGLET_MAYBE_UNUSED static FrogletValue ").Append(CTypeNames.GlobalName(index))
+            builder.Append("FROGLET_MAYBE_UNUSED static ").Append(threadLocal).Append("FrogletValue ").Append(CTypeNames.GlobalName(index))
                 .Append("; /* ").Append(_module.GlobalNames[index].Replace("*/", "* /", StringComparison.Ordinal))
                 .AppendLine(" */");
         }
         // A global a closure captures lives in a cell, made the first time anything stores into it or captures
         // it, and given a fresh one by FreshGlobalCell (a top-level loop variable).
         foreach (int captured in TypedBytecodeLowerer.GetCapturedGlobalSlots(_module).Order())
-            builder.Append("static FrogletCell *").Append(CTypeNames.GlobalCellName(captured)).AppendLine(";");
+            builder.Append("static ").Append(threadLocal).Append("FrogletCell *").Append(CTypeNames.GlobalCellName(captured)).AppendLine(";");
         builder.AppendLine();
         return builder.ToString();
     }

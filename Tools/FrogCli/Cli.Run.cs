@@ -544,7 +544,8 @@ internal sealed partial class Cli
         IReadOnlyList<string> mimalloc = allocator.UsesMimalloc ? FletCMimalloc.CompilerArguments() : [];
         // release (-O2) unless --dev (-O1): NativeProfile says what each costs.
         NativeProfile profile = _args.Flag("dev") ? NativeProfile.Dev : NativeProfile.Release;
-        string[] flags = [.. profile.Flags, "-DFROGLET_STANDALONE=1", .. mimalloc.Take(Math.Max(0, mimalloc.Count - 1))];
+        string[] flags = [.. profile.Flags, "-DFROGLET_STANDALONE=1", .. mimalloc.Take(Math.Max(0, mimalloc.Count - 1)),
+            .. emitted.ExtraCompilerArguments];
         string[] extraSources = mimalloc.Count > 0 ? [mimalloc[^1]] : [];
         Dictionary<string, string> extraFiles = [];
         if (tracy is not null)

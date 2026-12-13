@@ -1,0 +1,45 @@
+// How a CPU-bound sum scales with workers (std.workers, FROGLET_SPEC.md §10.6).
+//
+// The range 0..size is cut into `parts` bands, one worker each; a worker sums an expensive pure function over its
+// band and returns the total. Nothing mutable crosses: each worker gets two Ints and gives one back. The sum is the
+// same whatever the number of workers, which is what the last line checks against one thread.
+//
+//     frog run --native Examples/Froglet/workers/scaling.flet
+//
+// The size here is small, for a quick run; CBackendWorkerTests times it natively with a larger one and 1 to 16
+// workers (FROGLET_WORKERS_SCALING=1).
+
+import std.workers.{ Band, bands }
+
+// A few hundred steps of a linear congruential generator: pure, the same on every backend, and slow enough that
+// the work dwarfs the cost of starting a worker.
+fun cost(n: Int): Int {
+    var x = n;
+    for (step in 0..300) {
+        x = (x * 1103515245 + 12345) % 2147483648;
+    }
+    return x % 1000;
+}
+
+fun sumBand(start: Int, end: Int): Int {
+    var total = 0;
+    for (n in start..end) {
+        total = total + cost(n);
+    }
+    return total;
+}
+
+async fun main(size: Int, parts: Int): Void {
+    List<Worker<Int>> workers = [];
+    for (band in bands(size, parts)) {
+        workers.add(Worker.spawn(sumBand, band.start, band.end));
+    }
+    var total = 0;
+    for (worker in workers) {
+        total = total + await worker.join();
+    }
+    print("sum", total, "in", workers.length, "bands");
+    print("same as one thread", total == sumBand(0, size));
+}
+
+main(2000, 4).detach();

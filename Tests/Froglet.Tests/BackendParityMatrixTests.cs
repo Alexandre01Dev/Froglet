@@ -227,7 +227,7 @@ public sealed class BackendParityMatrixTests(ITestOutputHelper log)
             string binary = Path.Combine(work, OperatingSystem.IsWindows() ? "program.exe" : "program");
             List<string> arguments = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O2", "-g",
                 .. CSanitizers.For(compiler, "-fsanitize=address,undefined", "-fno-sanitize-recover=undefined"),
-                "-DFROGLET_TRACK_ALLOCATIONS", "-I", work,
+                "-DFROGLET_TRACK_ALLOCATIONS", .. emitted.ExtraCompilerArguments, "-I", work,
                 Path.Combine(work, "program.c"), Path.Combine(work, "froglet-rt.c"), Path.Combine(work, "main.c"),
                 "-o", binary];
             arguments.Add("-lm");

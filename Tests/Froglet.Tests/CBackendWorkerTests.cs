@@ -1,18 +1,24 @@
+using System.Diagnostics;
 using Froglet.Bytecode;
+using Froglet.Compilation;
 using Froglet.Compilation.C;
+using Froglet.Hosting;
+using Froglet.Runtime;
+using Froglet.StandardLibrary;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Froglet.Tests;
 
 /// <summary>
-/// std.workers and the native runtime (FROGLET_SPEC.md §10.6): built with <c>FROGLET_RT_WORKERS</c>, the cell pool,
-/// the cycle collector's buffers and the counters are per thread, so one emitted function runs on several threads at
-/// once with no shared state — ThreadSanitizer finds no race, and each thread ends with no live cell. A program that
-/// spawns a worker is refused natively, whole, with FLETC1530.
+/// std.workers natively (FROGLET_SPEC.md §10.6). Built with <c>FROGLET_RT_WORKERS</c>, the runtime's state is per
+/// thread, so one emitted function runs on several threads at once with no shared state; and a whole program that
+/// spawns workers runs each on a thread of its own, with the virtual machine's output and failure codes — spawn and
+/// join, channels, move, a failure nothing joined (FLET2041), a deadlock (FLET2042), affinity.
 /// </summary>
-public sealed class CBackendWorkerTests
+public sealed class CBackendWorkerTests(ITestOutputHelper log)
 {
-    private const int Timeout = 240_000;
+    private const int Timeout = 400_000;
 
     // Lists and records allocated, mutated and released on every call: what exercises the pool and the counters.
     private const string Kernel = """
@@ -54,19 +60,8 @@ public sealed class CBackendWorkerTests
     });
 
     [Fact(Timeout = Timeout)]
-    public Task AProgramThatSpawnsAWorkerIsRefusedNativelyAsAWhole() => Task.Run(() =>
+    public Task AWorkerOutsideAWholeProgramIsRefusedWithFletc1530() => Task.Run(() =>
     {
-        Froglet.Compilation.FletCompilationResult compilation = Froglet.Compilation.FletCompilation.Create("""
-            fun square(n: Int): Int { return n * n; }
-            var answer = Worker.spawn(square, 7).joinBlocking();
-            """, "workers.flet").Compile(CBackendTests.Host);
-        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
-        BytecodeModule module = compilation.Module!;
-        FletCCompilationResult program = new FletCCompiler(module, CBackendTests.Host).CompileProgram();
-        Assert.False(program.IsSuccess);
-        Assert.Equal("FLETC1530", program.FailureReason!.Code);
-        Assert.Contains("Worker.spawn in the top-level code", program.FailureReason.Message, StringComparison.Ordinal);
-
         BytecodeModule channels = CBackendTests.Compile("""
             fun kernel(iterations: Int): Int {
                 var channel = WorkerChannel<Int>(capacity: 2);
@@ -76,7 +71,279 @@ public sealed class CBackendWorkerTests
             """);
         FletCCompilationResult function = new FletCCompiler(channels, CBackendTests.Host).CompileFunction("kernel");
         Assert.Equal("FLETC1530", function.FailureReason!.Code);
+
+        BytecodeModule program = CompileProgram("""
+            fun square(n: Int): Int { return n * n; }
+            var answer = Worker.spawn(square, 7).joinBlocking();
+            """);
+        FletCCompilationResult whole = new FletCCompiler(program, CBackendTests.Host).CompileProgram();
+        Assert.True(whole.IsSuccess, whole.FailureReason?.ToString());
+        Assert.True(whole.UsesWorkers);
+        Assert.Contains("-DFROGLET_RT_WORKERS", whole.ExtraCompilerArguments);
     });
+
+    [Theory(Timeout = Timeout)]
+    [InlineData("workers-channels")]
+    [InlineData("example-workers-move")]
+    public Task TheCorpusWorkerProgramsRunNativelyAsOnTheVirtualMachine(string id) => Task.Run(() =>
+    {
+        if (CBackendTests.FindCCompiler() is not { } compiler)
+            return;
+        (string _, string path, string expected, string? errorCode) = CorpusTests.Programs().Single(program => program.Id == id);
+        Assert.Equal("ok", BackendParityMatrixTests.RunC(path, expected + $"status {errorCode ?? "ok"}", compiler));
+    });
+
+    [Theory(Timeout = Timeout)]
+    // Spawn with records and strings, async and blocking joins, a worker's own sub-worker, statics copied in.
+    [InlineData("spawn", """
+        record Point { x: Int, y: Int }
+        const greeting = "hello";
+        var scale = 10;
+        fun describe(p: Point, label: String): String { return label + " " + str(p.x * scale + p.y) + " " + greeting; }
+        fun nested(n: Int): Int { return Worker.spawn(fun(k: Int): Int => k + 1, n).joinBlocking() * 2; }
+        async fun twice(n: Int): Int { await sleep(0.01); return n * 2; }
+        async fun main(): Void {
+            var a = Worker.spawn(describe, Point(x: 4, y: 2), "point");
+            print(await a.join());
+            print(Worker.spawn(nested, 20).joinBlocking());
+            var b = Worker.spawn(twice, 21);
+            print(await b.join(), b.isRunning());
+            print(cpuCount() > 0);
+            List<Int> data = [3, 1, 2];
+            var sorter = Worker.spawn(fun(values: List<Int>): List<Int> { values.sort(); return values; }, move data);
+            print(await sorter.join());
+        }
+        main().detach();
+        """)]
+    // Channels: unbounded and bounded, trySend, size, close, the ChannelClosed failures, receive and for await.
+    [InlineData("channels", """
+        fun pump(input: WorkerChannel<Int>, output: WorkerChannel<String>): Int {
+            var count = 0;
+            while (true) {
+                try {
+                    var n = input.receiveBlocking();
+                    output.sendBlocking("item " + str(n));
+                    count = count + 1;
+                } catch (error) {
+                    output.close();
+                    return count;
+                }
+            }
+            return count;
+        }
+        async fun main(): Void {
+            var bounded = WorkerChannel<Int>(capacity: 2);
+            print(bounded.trySend(1), bounded.trySend(2), bounded.trySend(3), bounded.size());
+            print(await bounded.receive(), bounded.size(), bounded.isClosed());
+            bounded.close();
+            print(bounded.isClosed(), await bounded.receive());
+            try { await bounded.receive(); } catch (error) { print("receive", error.code, error.message); }
+            try { await bounded.send(5); } catch (error) { print("send", error.code, error.message); }
+            var input = WorkerChannel<Int>();
+            var output = WorkerChannel<String>();
+            var worker = Worker.spawn(pump, input, output);
+            for (i in 0..5) { await input.send(i); }
+            input.close();
+            List<String> seen = [];
+            for await (line in output) { seen.add(line); }
+            print(seen, await worker.join());
+        }
+        main().detach();
+        """)]
+    // A failure crosses back to whoever joins it, with its code and message.
+    [InlineData("failure", """
+        fun fail(n: Int): Int { if (n > 0) { throw Error("Broken", "worker " + str(n)); } return n; }
+        async fun main(): Void {
+            try { await Worker.spawn(fail, 3).join(); } catch (error) { print(error.code, error.message); }
+            try { Worker.spawn(fail, 4).joinBlocking(); } catch (error) { print(error.code, error.message); }
+            print(await Worker.spawn(fail, 0).join());
+        }
+        main().detach();
+        """)]
+    // A failure nothing joined is never lost: the program ends with FLET2041.
+    [InlineData("unjoined", """
+        fun fail(n: Int): Int { throw Error("Broken", "nobody listens"); }
+        Worker.spawn(fail, 1);
+        print("spawned");
+        """)]
+    // Every runtime waits for a channel nobody sends on: FLET2042.
+    [InlineData("deadlock", """
+        async fun wait(channel: WorkerChannel<Int>): Int { return await channel.receive(); }
+        async fun main(): Void {
+            var never = WorkerChannel<Int>();
+            var worker = Worker.spawn(wait, never);
+            print("waiting");
+            print(await worker.join());
+        }
+        main().detach();
+        """)]
+    // A mutable value crosses only by move: FLET2040 otherwise.
+    [InlineData("share", """
+        async fun main(): Void {
+            var channel = WorkerChannel<List<Int>>();
+            List<Int> values = [1, 2];
+            try { await channel.send(values); } catch (error) { print(error.code); }
+            await channel.send(move values);
+            print(await channel.receive());
+        }
+        main().detach();
+        """)]
+    // Where a worker runs: a core, or a core that does not exist.
+    [InlineData("affinity", """
+        import std.workers.{ Affinity }
+        fun id(n: Int): Int { return n; }
+        async fun main(): Void {
+            var pinned = Worker.spawn(id, 5, affinity: Affinity.Core(0));
+            print(await pinned.join(), pinned.placement());
+            var anywhere = Worker.spawn(id, 6, affinity: Affinity.Any);
+            print(await anywhere.join(), anywhere.placement());
+            try { Worker.spawn(id, 7, affinity: Affinity.Core(100000)); } catch (error) { print(error.code); }
+        }
+        main().detach();
+        """)]
+    public Task AWorkerProgramRunsNativelyAsOnTheVirtualMachine(string name, string source) => Task.Run(() =>
+    {
+        if (CBackendTests.FindCCompiler() is not { } compiler)
+            return;
+        string folder = Directory.CreateTempSubdirectory("froglet-c-workers-program").FullName;
+        try
+        {
+            string path = Path.Combine(folder, name + ".flet");
+            File.WriteAllText(path, source);
+            string expected = RunOnVirtualMachine(path);
+            log.WriteLine(expected);
+            Assert.Equal("ok", BackendParityMatrixTests.RunC(path, expected, compiler));
+        }
+        finally
+        {
+            try { Directory.Delete(folder, recursive: true); }
+            catch (IOException) { }
+        }
+    });
+
+    [Fact(Timeout = Timeout)]
+    public Task TheScalingExampleSumsTheSameOnEveryWorkerCount() => Task.Run(() =>
+    {
+        if (CBackendTests.FindCCompiler() is not { } compiler)
+            return;
+        string path = ExamplePath("scaling.flet");
+        const string expected = "sum 1001576 in 4 bands\nsame as one thread true\nstatus ok";
+        Assert.Equal(expected, RunOnVirtualMachine(path));
+        Assert.Equal("ok", BackendParityMatrixTests.RunC(path, expected, compiler));
+    });
+
+    /// <summary>
+    /// FROGLET_WORKERS_SCALING=1: the scaling example built natively at -O2 with a larger size, timed with 1, 2, 4, 8
+    /// and 16 workers, best of three runs each. Prints a table; asserts only that every run sums the same.
+    /// </summary>
+    [Fact(Timeout = 900_000)]
+    public Task TheScalingExampleIsTimedNatively() => Task.Run(() =>
+    {
+        if (Environment.GetEnvironmentVariable("FROGLET_WORKERS_SCALING") != "1" ||
+            CBackendTests.FindCCompiler() is not { } compiler)
+            return;
+        int size = int.TryParse(Environment.GetEnvironmentVariable("FROGLET_WORKERS_SCALING_SIZE"), out int wanted)
+            ? wanted
+            : 400_000;
+        string template = File.ReadAllText(ExamplePath("scaling.flet"));
+        string folder = Directory.CreateTempSubdirectory("froglet-c-workers-scaling").FullName;
+        try
+        {
+            double? baseline = null;
+            string? sum = null;
+            log.WriteLine("| workers | wall ms (best of 3) | speedup |");
+            log.WriteLine("|---:|---:|---:|");
+            foreach (int parts in (int[])[1, 2, 4, 8, 16])
+            {
+                string path = Path.Combine(folder, $"scaling-{parts}.flet");
+                File.WriteAllText(path, template.Replace("main(2000, 4)", $"main({size}, {parts})", StringComparison.Ordinal));
+                string binary = BuildRelease(compiler, path, folder, $"scaling-{parts}");
+                double best = double.MaxValue;
+                for (int round = 0; round < 3; round++)
+                {
+                    Stopwatch clock = Stopwatch.StartNew();
+                    (int exitCode, string output, string error) = BoundedProcess.Run(binary, [], folder, TimeSpan.FromMinutes(3));
+                    clock.Stop();
+                    Assert.True(exitCode == 0, error);
+                    string first = output.ReplaceLineEndings("\n").Split('\n')[0];
+                    sum ??= first.Split(' ')[1];
+                    Assert.Equal(sum, first.Split(' ')[1]);
+                    best = Math.Min(best, clock.Elapsed.TotalMilliseconds);
+                }
+                baseline ??= best;
+                log.WriteLine($"| {parts} | {best:F0} | {baseline.Value / best:F2} |");
+            }
+        }
+        finally
+        {
+            try { Directory.Delete(folder, recursive: true); }
+            catch (IOException) { }
+        }
+    });
+
+    private static string BuildRelease(string compiler, string path, string folder, string stem)
+    {
+        BytecodeModule module = CompileProgram(File.ReadAllText(path), path);
+        FletCCompilationResult emitted = new FletCCompiler(module, ProgramHost(TextWriter.Null)).CompileProgram();
+        Assert.True(emitted.IsSuccess, emitted.FailureReason?.ToString());
+        string work = Path.Combine(folder, stem);
+        Directory.CreateDirectory(work);
+        File.WriteAllText(Path.Combine(work, "froglet-rt.h"), FletCCompiler.RuntimeHeaderSource);
+        File.WriteAllText(Path.Combine(work, "froglet-rt.c"), FletCCompiler.RuntimeSource);
+        File.WriteAllText(Path.Combine(work, "program.c"), emitted.Source!);
+        File.WriteAllText(Path.Combine(work, "main.c"), $$"""
+            #include "froglet-rt.h"
+            #include <stdio.h>
+            void {{emitted.EntryPointName}}(FrogletStatus *);
+            int main(void) {
+                FrogletStatus status = FROGLET_OK;
+                {{emitted.EntryPointName}}(&status);
+                fflush(stdout);
+                return status.code != NULL;
+            }
+            """);
+        string binary = Path.Combine(work, OperatingSystem.IsWindows() ? "program.exe" : "program");
+        (int exitCode, string _, string error) = BoundedProcess.Run(compiler,
+            ["-std=c11", "-O2", .. emitted.ExtraCompilerArguments, "-I", work, Path.Combine(work, "program.c"),
+                Path.Combine(work, "froglet-rt.c"), Path.Combine(work, "main.c"), "-o", binary,
+                .. OperatingSystem.IsWindows() ? (string[])[] : ["-lm"]], work);
+        Assert.True(exitCode == 0, error);
+        return binary;
+    }
+
+    private static string ExamplePath(string name)
+    {
+        for (DirectoryInfo? directory = new(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+        {
+            string candidate = Path.Combine(directory.FullName, "Examples", "Froglet", "workers", name);
+            if (File.Exists(candidate))
+                return candidate;
+        }
+        throw new FileNotFoundException(name);
+    }
+
+    private static FletHost ProgramHost(TextWriter output) => new FletHostBuilder()
+        .AddModule(new StandardFletModule(output), exposeGlobally: true)
+        .Build();
+
+    private static BytecodeModule CompileProgram(string source, string path = "workers.flet")
+    {
+        FletCompilationResult compilation = FletCompilation.Create(source, path).Compile(ProgramHost(TextWriter.Null));
+        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+        return compilation.Module!;
+    }
+
+    /// <summary>What the parity matrix expects of a program: its output, then "status" and its failure code or ok.</summary>
+    private static string RunOnVirtualMachine(string path)
+    {
+        StringWriter output = new();
+        FletHost host = ProgramHost(output);
+        FletCompilationResult compilation = FletCompilation.Create(File.ReadAllText(path), path).Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+        using FletVirtualMachine vm = new(compilation.Module!, host);
+        FletExecutionResult execution = vm.Execute();
+        return output.ToString().ReplaceLineEndings("\n") + $"status {execution.Error?.Code ?? "ok"}";
+    }
 
     // Each thread calls the kernel, then reports its result, its own live-cell count and whether its own pool holds
     // cells: with thread-local pools a thread's frees go back to its pool, and its count ends at zero on its own.
@@ -91,12 +358,15 @@ public sealed class CBackendWorkerTests
             File.WriteAllText(Path.Combine(work, "kernel.c"), emitted.Source!);
             File.WriteAllText(Path.Combine(work, "main.c"), $$"""
                 #include "froglet-rt.h"
-                #include <pthread.h>
                 #include <stdio.h>
+                #if defined(_WIN32)
+                #include <windows.h>
+                #else
+                #include <pthread.h>
+                #endif
                 int64_t {{emitted.EntryPointName}}(int64_t, FrogletStatus *);
                 typedef struct { int64_t result; uint64_t live; int pooled; const char *error; } Report;
-                static void *run(void *argument) {
-                    Report *report = (Report *)argument;
+                static void run(Report *report) {
                     FrogletStatus status = FROGLET_OK;
                     report->result = {{emitted.EntryPointName}}({{iterations}}, &status);
                     report->error = status.code;
@@ -105,15 +375,28 @@ public sealed class CBackendWorkerTests
                     for (int c = 0; c < FROGLET_POOL_CLASSES; c++)
                         report->pooled += froglet_pool_depth[c];
                     froglet_pool_drain();
-                    return NULL;
                 }
+                #if defined(_WIN32)
+                static DWORD WINAPI start(LPVOID argument) { run((Report *)argument); return 0; }
+                #else
+                static void *start(void *argument) { run((Report *)argument); return NULL; }
+                #endif
                 int main(void) {
-                    pthread_t ids[{{threads}}];
                     Report reports[{{threads}}];
+                #if defined(_WIN32)
+                    HANDLE ids[{{threads}}];
                     for (int t = 0; t < {{threads}}; t++)
-                        pthread_create(&ids[t], NULL, run, &reports[t]);
+                        ids[t] = CreateThread(NULL, 0, start, &reports[t], 0, NULL);
+                    WaitForMultipleObjects({{threads}}, ids, TRUE, INFINITE);
+                    for (int t = 0; t < {{threads}}; t++)
+                        CloseHandle(ids[t]);
+                #else
+                    pthread_t ids[{{threads}}];
+                    for (int t = 0; t < {{threads}}; t++)
+                        pthread_create(&ids[t], NULL, start, &reports[t]);
                     for (int t = 0; t < {{threads}}; t++)
                         pthread_join(ids[t], NULL);
+                #endif
                     for (int t = 0; t < {{threads}}; t++) {
                         if (reports[t].error != NULL) printf("error %s\n", reports[t].error);
                         else printf("%lld live=%llu pooled%s\n", (long long)reports[t].result,
@@ -122,12 +405,12 @@ public sealed class CBackendWorkerTests
                     return 0;
                 }
                 """);
-            string binary = Path.Combine(work, "kernel");
+            string binary = Path.Combine(work, OperatingSystem.IsWindows() ? "kernel.exe" : "kernel");
             (int exitCode, string output, string error) build = BoundedProcess.Run(compiler,
-                ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g", .. sanitizer, "-pthread",
-                    "-DFROGLET_RT_WORKERS", "-DFROGLET_TRACK_ALLOCATIONS", "-I", work,
+                ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g", .. sanitizer,
+                    .. FletCCompilationResult.WorkerCompilerArguments, "-DFROGLET_TRACK_ALLOCATIONS", "-I", work,
                     Path.Combine(work, "kernel.c"), Path.Combine(work, "froglet-rt.c"), Path.Combine(work, "main.c"),
-                    "-o", binary, "-lm"], work);
+                    "-o", binary, .. OperatingSystem.IsWindows() ? (string[])[] : ["-lm"]], work);
             Assert.True(build.exitCode == 0, $"The emitted C did not compile:{Environment.NewLine}{build.error}");
             (int exitCode, string output, string error) run = BoundedProcess.Run(binary, [], work);
             Assert.True(run.exitCode == 0 && !run.error.Contains("ThreadSanitizer", StringComparison.Ordinal),
