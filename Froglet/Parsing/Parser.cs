@@ -209,6 +209,32 @@ internal sealed partial class Parser
 
     private ImportDeclarationSyntax ParseImportDeclaration()
     {
+        ImportDeclarationSyntax import = ParseImportPath();
+        if (TryParseWithSyntax(out SyntaxToken? withKeyword, out SyntaxToken? syntaxKeyword))
+        {
+            import.WithKeyword = withKeyword;
+            import.SyntaxKeyword = syntaxKeyword;
+        }
+        return import;
+    }
+
+    /// <summary>
+    /// A trailing <c>with syntax</c> on an import or an include, on the same line: <c>with</c> and <c>syntax</c> stay
+    /// ordinary names everywhere else.
+    /// </summary>
+    private bool TryParseWithSyntax(out SyntaxToken? withKeyword, out SyntaxToken? syntaxKeyword)
+    {
+        withKeyword = syntaxKeyword = null;
+        if (Current.Kind != SyntaxKind.IdentifierToken || Current.Text != "with" ||
+            Peek(1).Kind != SyntaxKind.IdentifierToken || Peek(1).Text != "syntax")
+            return false;
+        withKeyword = NextToken();
+        syntaxKeyword = NextToken();
+        return true;
+    }
+
+    private ImportDeclarationSyntax ParseImportPath()
+    {
         SyntaxToken importKeyword = MatchToken(SyntaxKind.ImportKeyword);
         List<SyntaxToken> pathSegments = [MatchToken(SyntaxKind.IdentifierToken)];
         List<SyntaxToken> dotTokens = [];
@@ -255,7 +281,13 @@ internal sealed partial class Parser
             alias = MatchToken(SyntaxKind.IdentifierToken);
         }
 
-        return new IncludeDeclarationSyntax(includeKeyword, pathSegments, dotTokens, asKeyword, alias);
+        IncludeDeclarationSyntax include = new(includeKeyword, pathSegments, dotTokens, asKeyword, alias);
+        if (TryParseWithSyntax(out SyntaxToken? withKeyword, out SyntaxToken? syntaxKeyword))
+        {
+            include.WithKeyword = withKeyword;
+            include.SyntaxKeyword = syntaxKeyword;
+        }
+        return include;
     }
 
     private UseDeclarationSyntax ParseUseDeclaration()

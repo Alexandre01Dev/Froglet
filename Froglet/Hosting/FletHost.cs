@@ -68,6 +68,7 @@ public sealed class FletHost
         _globalModules)
     {
         Packages = Packages,
+        BundledLanguagePackages = BundledLanguagePackages,
         LoweringHandlers = LoweringHandlers,
         SourceModuleProviders = SourceModuleProviders,
         GeneratedModuleProviders = GeneratedModuleProviders,
@@ -101,6 +102,19 @@ public sealed class FletHost
     /// <summary>The JSON language-extension packages installed on this host.</summary>
     public IReadOnlyList<Froglet.Extensions.FletPackage> Packages { get; internal set; } =
         Array.Empty<Froglet.Extensions.FletPackage>();
+
+    /// <summary>
+    /// The language extensions the toolchain's bundled packages ship (<c>Bundled/*/project.pad</c>, <c>extension = ...</c>),
+    /// installed in every compilation on this host: <see cref="ProjectSystem.Bundled.FletBundledCatalog.Shipped"/>'s,
+    /// unless <see cref="FletHostBuilder.UseBundledCatalog"/> gave another catalog.
+    /// </summary>
+    public IReadOnlyList<Froglet.Extensions.FletPackage> BundledLanguagePackages
+    {
+        get => _bundledLanguagePackages ??= ProjectSystem.Bundled.FletBundledCatalog.Shipped.LanguagePackages;
+        internal set => _bundledLanguagePackages = value;
+    }
+
+    private IReadOnlyList<Froglet.Extensions.FletPackage>? _bundledLanguagePackages;
 
     /// <summary>The explicitly registered lowering handlers, by stable id.</summary>
     public IReadOnlyDictionary<string, Froglet.Extensions.IFletLoweringHandler> LoweringHandlers

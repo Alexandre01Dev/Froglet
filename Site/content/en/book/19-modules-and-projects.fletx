@@ -151,6 +151,22 @@ export fun App(): Node {
             Because a named file does not follow <code>startup</code>, a project whose <code>main.flet</code> only
             declares <code>fun main()</code> prints nothing with <code>frog run main.flet</code>, and runs with <code>frog run</code>.
         </Margin>
+
+        <h2>A library's syntax is yours to turn on</h2>
+        <p>
+            A library may bring words of its own, such as <code>tally Int apples = 3</code>. It offers them; it never
+            imposes them. Each library says how: <code>optional</code> (off until you turn it on),
+            <code>recommended</code> (<code>frog add</code> asks, and writes yes into the manifest) or
+            <code>required</code> (on in the files that import it, and only there). The standard library's own
+            recommended syntax is on everywhere.
+        </p>
+        <Code text={"project tally {\n    include std\n    syntax      = [acme.tally]     // on in every file\n    syntax.deny = [acme.legacy]    // off in every file, whatever a file or a library asks\n}"}/>
+        <p>
+            One file alone turns a library's syntax on where it imports it: <code>{"import units.* with syntax"}</code>.
+            <code>syntax.deny</code> always wins: writing a denied word is an error that names the manifest line, and a
+            library that requires its syntax then compiles as a plain library. Writing a word whose syntax is off says
+            the three ways to turn it on. <code>Examples/Froglet/syntax-policy</code> shows a project with both lists.
+        </p>
         <p>
             Modules disappear at compile time: the virtual machine, typed IL and the native C backend all receive one
             linked program, so every example of this chapter behaves the same on each. <Xref page="tools/manifest/project-pad">project.pad</Xref> lists every setting, and <Xref page="reference/names/modules">Modules, import and include</Xref> the exact rules.

@@ -268,6 +268,25 @@ public static class FrogManifestEditor
         return SetDependency(text, name, path is not null ? "path " + path : range + " registry " + registry);
     }
 
+    /// <summary>
+    /// Turns a library's syntax on for the whole project: adds <paramref name="name"/> to <c>syntax = [...]</c>
+    /// (FROGLET_SPEC.md §15.1, "Library syntax"), or a <c>syntax name</c> line in the line format.
+    /// </summary>
+    /// <example><c>FrogManifestEditor.EnableSyntax(text, "acme.units")</c> on <c>project game { }</c> writes <c>syntax = [acme.units]</c>.</example>
+    public static string EnableSyntax(string text, string name)
+    {
+        if (FletManifestSyntax.IsBlock(text))
+            return FrogManifestBlockEditor.AddToList(text, FletSyntaxSettings.EnableKey, name);
+        List<string> lines = SplitLines(text);
+        if (lines.Any(line => line.Trim() == $"{FletSyntaxSettings.EnableKey} {name}"))
+            return text;
+        string newline = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        while (lines.Count > 0 && lines[^1].Trim().Length == 0)
+            lines.RemoveAt(lines.Count - 1);
+        lines.Add($"{FletSyntaxSettings.EnableKey} {name}");
+        return Join(lines, newline, text, forceFinalNewline: true);
+    }
+
     /// <summary>Removes the <c>dependency name …</c> line; <paramref name="removed"/> says whether one existed.</summary>
     public static string RemoveDependency(string text, string name, out bool removed)
     {
