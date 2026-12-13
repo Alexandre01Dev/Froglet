@@ -2089,12 +2089,14 @@ A .NET thread cannot take a QoS class once it runs, so on macOS a worker that as
 (`FletHostBuilder.RunWorkersOn`): on the worker's VM, the default, or on typed IL whenever the function lowers there —
 typed, no capture, no await, no static read — each worker compiling an IL artifact of its own so that its statics stay
 its own; `worker.tier()` says which, and why typed IL refused. Code on typed IL uses the blocking channel operations. The
-native C backend keeps one cell pool, cycle-collector state and set of counters per thread when its runtime is built with
-`FROGLET_RT_WORKERS`, so each worker thread could own a runtime's worth of native state with plain (non-atomic) counts —
-tested with one function on four threads under ThreadSanitizer — but it has no worker threads, channels or moves yet: a
-program that spawns a worker or makes a channel is refused whole with `FLETC1530`.
+native C backend runs a whole program that spawns workers: it builds the runtime with `FROGLET_RT_WORKERS`, each worker
+is an OS thread with a runtime of its own (cell pool, collector, counters, globals, Futures and timers, all
+thread-local, counts never atomic), and every value that crosses is written by the sender into plain bytes and read
+back by the receiver into its own heap — copy and move alike; `worker.tier()` says `"native"`. Its failure codes are
+the VM's, FLET2041 and the FLET2042 deadlock included. A single function, a module's native tier or a library that uses
+workers is refused with `FLETC1530`: a worker's runtime is started by the program's entry point.
 
-**Not yet.** Spawning from typed IL or native code; a `server (shards: Auto)` shape for thread-per-core servers (the
+**Not yet.** Spawning from typed IL; a `server (shards: Auto)` shape for thread-per-core servers (the
 networking DSL's); `own` on fields and parameters (LILYFRAME_PLAN.md Part F1 says what it would add); cancelling a
 worker; moving a class instance built by typed IL.
 

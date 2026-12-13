@@ -125,5 +125,6 @@ results and error codes on the VM and typed IL. Some parts are narrower:
 - Async code runs on the VM: typed IL refuses the Future instructions (FLETIL1407), so a module that awaits stays on
   the VM, and native C refuses them (FLETC1502, FLETC1503). `sleep` needs the VM's scheduler (FLET2028 from typed IL).
 - `now()` reads the platform's monotonic clock natively and `performance.now()` on the web.
-- Native C refuses a program that spawns a worker or makes a WorkerChannel (FLETC1530), and some collection element
-  types it has no layout for (FLETC1513).
+- Native C runs `Worker` and `WorkerChannel` in a whole program (std.workers says what crosses); a single function
+  or a library that uses them is refused (FLETC1530). It refuses some collection element types it has no layout
+  for (FLETC1513).
