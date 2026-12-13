@@ -1,5 +1,5 @@
-Float ratio = 3                         // accepted: an integer widens to Float...
-print(ratio / 2, typeOf(ratio))         // ...but on the VM it keeps its Int value: 1, not 1.5
+Float ratio = 3                         // an integer stored in a Float is stored as the Float 3.0
+print(ratio / 2, typeOf(ratio))
 
-Float exact = 3.0                       // write the literal as a Float
+Float exact = 3.0                       // the same, written with its point
 print(exact / 2, typeOf(exact))

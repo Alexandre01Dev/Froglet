@@ -1,0 +1,7 @@
+// `tally` comes from the acme.tally package (acme-tally/froglet-package.json), turned on for the whole project by
+// `syntax = [acme.tally]` in project.pad. One file alone could say `use acme.tally;` instead.
+tally Int apples = 3;
+tally Int pears = apples + 2;
+
+print("apples ${apples}");
+print("pears ${pears}");

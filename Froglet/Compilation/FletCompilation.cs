@@ -103,7 +103,7 @@ public sealed class FletCompilation
         // entry's `use` directives select which installed syntaxes are active while parsing.
         DiagnosticBag packageDiagnostics = new();
         TextSpan packageSpan = new(0, 0);
-        List<FletPackage> installedPackages = [.. host.Packages];
+        List<FletPackage> installedPackages = [.. host.Packages, .. host.BundledLanguagePackages];
         installedPackages.AddRange(FletPackageResolver.LoadInstalledLanguagePackages(
             projectSettings.InstalledPackages,
             packageDiagnostics,
@@ -125,6 +125,15 @@ public sealed class FletCompilation
             packageSpan);
         if (packageDiagnostics.Count > 0)
             return new FletCompilationResult(null, packageDiagnostics.ToArray());
+        if (manifest is not null && !manifest.Syntax.IsEmpty)
+        {
+            List<Diagnostic> syntaxWarnings = [];
+            FletSyntaxPolicy.CheckProjectSettings(packageSet, manifest.Syntax, packageDiagnostics, syntaxWarnings);
+            if (packageDiagnostics.Count > 0)
+                return new FletCompilationResult(null, [.. syntaxWarnings, .. packageDiagnostics]);
+            if (syntaxWarnings.Count > 0)
+                manifestWarnings = [.. manifestWarnings, .. syntaxWarnings];
+        }
         FletValidationPolicy validationPolicy = FletValidationPolicy.Resolve(
             packageSet, projectSettings, packageDiagnostics);
         if (packageDiagnostics.Count > 0)

@@ -336,6 +336,30 @@ Prereleases are never picked by accident: `1.3.0-beta` only satisfies a range th
 > strict names, no core keyword, and an expansion budget for lowering (`FLET1740`–`FLET1746`, see
 > [`Docs/froglet/security.md`](froglet/security.md)).
 
+### Library syntax
+
+A library that ships a `froglet-package.json` at its root brings syntax with it, at the level the file declares
+(`"syntaxLevel"`, FROGLET_SPEC.md §15.1, "Library syntax"). A library may offer its syntax, never impose it:
+
+| Level | What `frog add` does | Where the syntax is on |
+|---|---|---|
+| `optional` (default) | mentions it and the ways to enable it | nowhere until `syntax = [lib]` or `import lib.* with syntax` |
+| `recommended` | asks `Enable the syntax <keywords> of <lib>? [Y/n]`, writes yes as `syntax = [lib]` | every file, once written; a bundled `std.*` one without the line |
+| `required` | says the syntax is on where the library is imported | each file that imports or includes the library, only there |
+
+`frog add lib --syntax` or `--no-syntax` answers the question; without a terminal and without a flag the answer is
+yes, and `frog add` prints what it wrote. The project keeps the last word:
+
+```froglet
+project game {
+    syntax      = [acme.units]     // on in every file
+    syntax.deny = [legacy.macros]  // off in every file, even a required one: its library compiles as API only
+}
+```
+
+One file alone writes `import units.* with syntax` (or the long form `use acme.units;`). Writing a denied keyword
+is `FLET1759`, naming the `project.pad` line; the other codes are `FLET1756`-`FLET1762` (`frog explain FLET1759`).
+
 ### Native libraries
 
 ```froglet

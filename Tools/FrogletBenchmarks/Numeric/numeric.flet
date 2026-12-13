@@ -1,0 +1,199 @@
+// Numeric kernels timed against Julia (julia/numeric.jl runs the same kernels on the same data).
+// Each kernel runs `rounds` times in this process; the median of the runs after two warm-ups is printed in ms,
+// with a checksum both sides must agree on.
+
+fun clockSeconds(): Float {
+    Any clock = now();
+    if (clock is Float seconds) {
+        return seconds;
+    }
+    return 0.0;
+}
+
+fun noTimes(): List<Float> {
+    List<Float> times = [];
+    return times;
+}
+
+fun median(times: List<Float>): Float {
+    times.sort();
+    return times[times.length / 2];
+}
+
+fun report(name: String, times: List<Float>, checksum: Float) {
+    print(name + "\t" + String(median(times)) + "\t" + String(checksum));
+}
+
+fun sumInt(xs: List<Int>): Int {
+    Int s = 0;
+    for (x in xs) {
+        s += x;
+    }
+    return s;
+}
+
+fun scaleInt(ys: List<Int>, xs: List<Int>) {
+    Int i = 0;
+    while (i < ys.length) {
+        ys[i] = xs[i] * 3;
+        i += 1;
+    }
+}
+
+fun axpy(ys: List<Float>, xs: List<Float>, k: Float) {
+    Int i = 0;
+    while (i < ys.length) {
+        ys[i] = ys[i] + k * xs[i];
+        i += 1;
+    }
+}
+
+fun dot(xs: List<Float>, ys: List<Float>): Float {
+    Float s = 0.0;
+    Int i = 0;
+    while (i < xs.length) {
+        s += xs[i] * ys[i];
+        i += 1;
+    }
+    return s;
+}
+
+fun blur(dst: List<Float>, src: List<Float>) {
+    Int i = 2;
+    Int last = src.length - 2;
+    while (i < last) {
+        dst[i] = (src[i - 2] + src[i - 1] + src[i] + src[i + 1] + src[i + 2]) * 0.2;
+        i += 1;
+    }
+}
+
+fun jacobi(dst: List<Float>, src: List<Float>, n: Int) {
+    Int y = 1;
+    while (y < n - 1) {
+        Int row = y * n;
+        Int x = 1;
+        while (x < n - 1) {
+            Int c = row + x;
+            dst[c] = 0.25 * (src[c - 1] + src[c + 1] + src[c - n] + src[c + n]);
+            x += 1;
+        }
+        y += 1;
+    }
+}
+
+fun matmul(c: List<Float>, a: List<Float>, b: List<Float>, n: Int) {
+    Int i = 0;
+    while (i < n) {
+        Int k = 0;
+        while (k < n) {
+            Float aik = a[i * n + k];
+            Int j = 0;
+            while (j < n) {
+                c[i * n + j] = c[i * n + j] + aik * b[k * n + j];
+                j += 1;
+            }
+            k += 1;
+        }
+        i += 1;
+    }
+}
+
+fun mandelbrot(size: Int, limit: Int): Int {
+    Int inside = 0;
+    Int py = 0;
+    while (py < size) {
+        Float ci = Float(py) * 2.0 / Float(size) - 1.0;
+        Int px = 0;
+        while (px < size) {
+            Float cr = Float(px) * 3.0 / Float(size) - 2.0;
+            Float zr = 0.0;
+            Float zi = 0.0;
+            Int k = 0;
+            while (k < limit && zr * zr + zi * zi <= 4.0) {
+                Float t = zr * zr - zi * zi + cr;
+                zi = 2.0 * zr * zi + ci;
+                zr = t;
+                k += 1;
+            }
+            if (k == limit) {
+                inside += 1;
+            }
+            px += 1;
+        }
+        py += 1;
+    }
+    return inside;
+}
+
+fun filledInts(n: Int): List<Int> {
+    List<Int> xs = [];
+    Int i = 0;
+    while (i < n) { xs.add(i % 97); i += 1; }
+    return xs;
+}
+
+fun filledFloats(n: Int, period: Int, step: Float): List<Float> {
+    List<Float> xs = [];
+    Int i = 0;
+    while (i < n) { xs.add(Float(i % period) * step); i += 1; }
+    return xs;
+}
+
+fun filledFloats5(n: Int): List<Float> {
+    List<Float> xs = [];
+    Int i = 0;
+    while (i < n) { xs.add(Float(i % 13) * 0.5); i += 1; }
+    return xs;
+}
+
+Int rounds = 31;
+Int n = 1000000;
+List<Int> ints = filledInts(n);
+List<Int> scaled = filledInts(n);
+List<Float> xs = filledFloats(n, 13, 0.5);
+List<Float> ys = filledFloats(n, 7, 0.25);
+List<Float> src32 = filledFloats5(n);
+List<Float> dst32 = filledFloats5(n);
+Int grid = 512;
+List<Float> gridA = filledFloats(grid * grid, 11, 0.125);
+List<Float> gridB = filledFloats(grid * grid, 11, 0.125);
+Int side = 128;
+List<Float> ma = filledFloats(side * side, 5, 0.5);
+List<Float> mb = filledFloats(side * side, 3, 0.25);
+List<Float> mc = filledFloats(side * side, 1, 0.0);
+
+List<Float> times = [];
+Float check = 0.0;
+Int r = 0;
+
+times = noTimes(); r = 0;
+while (r < rounds) { Float t0 = clockSeconds(); check = Float(sumInt(ints)); times.add((clockSeconds() - t0) * 1000.0); r += 1; }
+report("sum-int", times, check);
+
+times = noTimes(); r = 0;
+while (r < rounds) { Float t0 = clockSeconds(); scaleInt(scaled, ints); times.add((clockSeconds() - t0) * 1000.0); r += 1; }
+report("scale-int", times, Float(sumInt(scaled)));
+
+times = noTimes(); r = 0;
+while (r < rounds) { Float t0 = clockSeconds(); axpy(ys, xs, 0.000001); times.add((clockSeconds() - t0) * 1000.0); r += 1; }
+report("axpy", times, dot(ys, ys));
+
+times = noTimes(); r = 0;
+while (r < rounds) { Float t0 = clockSeconds(); check = dot(xs, ys); times.add((clockSeconds() - t0) * 1000.0); r += 1; }
+report("dot", times, check);
+
+times = noTimes(); r = 0;
+while (r < rounds) { Float t0 = clockSeconds(); blur(dst32, src32); times.add((clockSeconds() - t0) * 1000.0); r += 1; }
+report("blur", times, dst32[n / 2]);
+
+times = noTimes(); r = 0;
+while (r < rounds) { Float t0 = clockSeconds(); jacobi(gridB, gridA, grid); jacobi(gridA, gridB, grid); times.add((clockSeconds() - t0) * 1000.0); r += 1; }
+report("jacobi", times, gridA[grid * grid / 2 + grid / 2]);
+
+times = noTimes(); r = 0;
+while (r < 11) { Float t0 = clockSeconds(); matmul(mc, ma, mb, side); times.add((clockSeconds() - t0) * 1000.0); r += 1; }
+report("matmul", times, mc[side * side / 2]);
+
+times = noTimes(); r = 0;
+while (r < 11) { Float t0 = clockSeconds(); check = Float(mandelbrot(256, 100)); times.add((clockSeconds() - t0) * 1000.0); r += 1; }
+report("mandelbrot", times, check);

@@ -1,0 +1,298 @@
+// covers: perf.auto.ladder perf.auto.register-code perf.auto.jit perf.auto.native-tier perf.auto.tier-serve
+// covers: perf.auto.hot-reload perf.auto.declared-types perf.auto.float-store perf.auto.call-promotion
+// covers: perf.auto.fallback perf.auto.simd perf.auto.llvm perf.auto.il-frozen perf.auto.verbose
+include std.dom;
+import site.{Page, Lead, Margin, Code, Note, Warning, Planned, Term, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["book/appendix-c-tiers"]}>
+        <Lead>
+            You write ordinary typed Froglet, and Froglet decides how to run each function. Nothing in the source asks
+            for speed: no annotation, no attribute, no warm-up call. A function starts on the interpreter and moves to
+            faster code when Froglet can prove the move changes nothing the program sees. This page says which
+            machinery does that, when it applies, and where it stops.
+        </Lead>
+
+        <h2>Who chooses the tier</h2>
+        <p>
+            There are two ways a Froglet program gets fast, and they are not the same thing.
+        </p>
+        <ul>
+            <li><strong>You choose.</strong> <code>frog run</code> runs the bytecode virtual machine written in C#,
+                and nothing moves on its own there. <code>frog run --native</code> compiles the whole program to C
+                ahead of time, and <code>frog run --il</code> to .NET IL. The <Xref page="book/appendix-c-tiers">tiers
+                appendix</Xref> lists them.</li>
+            <li><strong>Froglet chooses.</strong> FletVm, the virtual machine written in Froglet and compiled
+                natively (<code>Tools/FletVm</code>), moves functions by itself while the program runs. It is the
+                machine that runs a page in development and loads each new version at a hot-reload save. A .NET host
+                that loads Froglet code at run time can do the same with tiered loading
+                (<code>FletTieredModule</code>): it moves a function after 1,000 calls by default, to IL or to
+                native code.</li>
+        </ul>
+        <p>
+            The rest of this page is about the second way, mostly FletVm, since that is where every layer below
+            exists. Each layer produces the same output as the interpreter, and the benchmarks
+            (<Xref page="perf/tier-benchmarks">Benchmarks of the tiers</Xref>) check that.
+        </p>
+
+        <h2>The ladder</h2>
+        <table>
+            <thead><tr><th>Layer</th><th>When it is built</th><th>What it takes</th><th>Status</th></tr></thead>
+            <tbody>
+                <tr><td>Interpreter (the slow loop)</td><td>always there</td><td>everything</td><td>main</td></tr>
+                <tr><td>Superinstructions and register code</td><td>once, when the module loads</td><td>every function whose stack it can follow</td><td>main</td></tr>
+                <tr><td>Copy-and-patch JIT</td><td>when the module loads, in microseconds</td><td>functions of Int, Float, Bool, small records of them, lists of those, and objects of simple classes</td><td>main, x86-64 only</td></tr>
+                <tr><td>Native tier (one C library per module)</td><td>in the background, then cached</td><td>scalar functions that touch no shared state</td><td>main</td></tr>
+                <tr><td>Native C ahead of time (<code>frog run --native</code>)</td><td>before the program starts</td><td>the whole program, or nothing</td><td>main, the native build path</td></tr>
+                <tr><td>LLVM IR (<code>Tools/FletLlvm</code>)</td><td>by hand, as a tool</td><td>Int, Float and Bool functions</td><td>started</td></tr>
+                <tr><td>Typed IL (<code>frog run --il</code>)</td><td>at start, under .NET</td><td>typed modules</td><td>frozen</td></tr>
+            </tbody>
+        </table>
+        <p>
+            In FletVm a call asks three places in turn: the native tier's library, when it holds the function, since
+            clang's code is the best on hot loops; else the JIT; else the interpreter. The question is asked at the
+            top of every call that has a return point, so a function moves at its next call, never in the middle of
+            one.
+        </p>
+
+        <h2>At load: register code and superinstructions</h2>
+        <p>
+            Before the first instruction runs, FletVm reads each function's bytecode once and makes two faster forms
+            of it. Neither needs a C compiler, and both give the instruction back to the slow loop the moment they
+            meet something they do not handle, having changed nothing.
+        </p>
+        <ul>
+            <li><strong>Register code</strong> (<code>Runtime/TypedProgram.flet</code>): a load of a local or a
+                constant becomes an operand, so <code>total = total + step</code> is one operation and a comparison
+                followed by its jump is one. An addition or a comparison of two Ints becomes an operation of its own
+                kind, chosen at load. It takes every function whose stack depth is the same on every path into each
+                instruction.</li>
+            <li><strong>Superinstructions</strong> (<code>Runtime/FastProgram.flet</code>): common sequences fused
+                into one step, such as a range check and its jump, an arithmetic on a local and a constant stored
+                back, a step of a list loop, a map read-add-write, or a field multiply-add. A function where one of
+                the larger patterns was found (a whole loop, a map update, an inlined method call) keeps this form
+                instead of register code.</li>
+        </ul>
+        <p>
+            Both are switched off under an instruction budget, which counts every instruction one by one
+            (<Xref page="reference/runtime/budgets">Budgets</Xref>). A place that gives its instruction back sixteen
+            times in a row is not tried again.
+        </p>
+
+        <h2>At load: the JIT</h2>
+        <p>
+            The JIT (<code>Host/JitTier.flet</code>, <code>Host/native/fletvm_jit.c</code>) turns every function it
+            takes into x86-64 machine code when the module loads, within a few milliseconds for a small module,
+            so that code just changed by a hot reload runs compiled from its first call.
+        </p>
+        <Margin kind="hood">
+            Copy-and-patch: each operation is a small piece of machine code, a stencil, compiled once by clang ahead
+            of time and kept in the source as <code>fletvm_jit_stencils.h</code>. At run time the JIT copies stencils
+            one after the other and patches their holes with constants, jump targets and frame offsets. Building
+            FletVm needs neither Python nor a second clang run.
+        </Margin>
+        <ul>
+            <li>It lowers the bytecode to three-address code, then propagates constants and copies, folds, threads
+                a Bool straight into its branch, and drops unreachable blocks and dead definitions.</li>
+            <li>Values stay in registers between operations: eleven general registers for Ints and Bools, and
+                eight <code>xmm</code> registers for Floats, given out by a linear scan.</li>
+            <li>A division or remainder by a constant becomes a multiplication, and by a power of two a shift; a
+                comparison of Ints that provably stay below 2<sup>53</sup> is exact instead of going through
+                doubles.</li>
+            <li>A record of Ints, Floats and Bools is flattened into its fields, each in a register or a slot of its
+                own, up to 16 values and four levels of nesting.</li>
+            <li>A <code>{"List<Int>"}</code>, <code>{"List<Float>"}</code>, <code>{"List<Bool>"}</code> or list of
+                such records stays native: its values sit eight bytes apart in one block, and indexing, storing, the
+                calls <code>add</code>, <code>pop</code>, <code>removeAt</code> and <code>clear</code>, slices and the
+                loops over it all run in compiled code. Such a list counts its references, so one that
+                is only borrowed costs nothing.</li>
+            <li>An object of a simple class is taken too, as a block of its fields: a class that is not abstract,
+                not an interface, not a struct and not the base of another, whose fields are Ints, Floats or Bools
+                with defaults of their kind. Its fields are read and written in place, and its methods are
+                compiled, called directly and may be inlined.</li>
+            <li>A function that takes or returns such a record, list or object is called only from compiled code;
+                the machine enters compiled code through functions of Int, Float and Bool.</li>
+            <li>A call to a small function that calls nothing (at most 64 instructions) is replaced by a copy of
+                its body, and <code>Float(x)</code> of an Int is compiled.</li>
+            <li>Compiled frames live on a shadow stack of 1 MiB per thread. A frame that does not fit makes the
+                function bail out to the interpreter.</li>
+        </ul>
+        <p>
+            It runs only on x86-64 processors; elsewhere FletVm goes straight from the interpreter to the native tier.
+        </p>
+
+        <h2>In the background: the native tier</h2>
+        <p>
+            The native tier (<code>Host/NativeTier.flet</code>) builds one C library per module and loads it while
+            the program runs. There is no call counter: when a module loads, every function that may leave the
+            machine is a candidate at once.
+        </p>
+        <ol>
+            <li>FletVm looks for the module's library in the cache, keyed by the module's bytes. A hit is loaded at
+                once, so a program run a second time is native from its first call.</li>
+            <li>On a miss it writes the C and starts a C compiler at a lower priority. For the functions whose every
+                value is an Int, a Float or a Bool, FletVm writes the C itself (<code>Host/TierEmitter.flet</code>),
+                built with <code>clang -O2</code> and no C library. For the others it asks frog, whose C backend also
+                takes lists, maps, objects, strings, closures and errors made inside the call.</li>
+            <li>Meanwhile the candidates keep running on the JIT or the interpreter. FletVm looks at the build every
+                20 ms at most; when the library is there, each candidate is native from its next call.</li>
+        </ol>
+        <p>
+            A function may leave when its parameters are <code>Int</code>, <code>Float</code> or <code>Bool</code>,
+            its result one of those or <code>Void</code>, and its body, with everything it calls, touches nothing the
+            machine shares with the rest of the program: no global, no <code>extern</code>, no future, no print
+            and no clock. Since it is pure, a call that fails natively changed nothing, and the
+            machine runs it again to report its own error.
+        </p>
+        <p>
+            Starting frog costs about a second on Windows, more than its compile. A page therefore keeps one frog
+            warm, <code>frog tier --serve</code>, started as a child process on the first build and fed one request
+            a line on its standard input. Measured on the commits that added it: 346 ms per build warm against 1.6 s
+            cold, and a first save native in 250 ms instead of 600 ms on Windows.
+        </p>
+
+        <h2>Hot reload through the tiers</h2>
+        <p>
+            When a page is saved in development, FrogLight hands FletVm the new <code>.fletbc</code>, and FletVm opens
+            it in a new machine. Nothing old is patched in place.
+        </p>
+        <ol>
+            <li>The new machine builds its register code and superinstructions in its constructor.</li>
+            <li>The JIT compiles the eligible functions before the page's top level runs.</li>
+            <li>The native tier loads the module's library if those exact bytes were built before; otherwise its
+                build starts, and the builds of the versions just replaced are stopped, since no machine will run
+                their code. A build of the same bytes already running is handed to the new machine.</li>
+            <li>From the build's end, each eligible function is native at its next call, without a restart.</li>
+        </ol>
+        <p>
+            The library of a replaced page stays loaded, for a listener of the old page that may still call it.
+        </p>
+
+        <h2>What the compiler tells the tiers</h2>
+        <p>
+            The bytecode is one untyped stack instruction set: there is one <code>Add</code>, not an Int add and a
+            Float add. Types reach the tiers in three ways, all written by the compiler from your declarations.
+        </p>
+        <ul>
+            <li>After a store to a typed place, the compiler emits a type check with the declared type, and each
+                function records its parameter and result types. A tier that follows the stack learns each value's
+                type from them.</li>
+            <li>Since format 1.2, a <code>.fletbc</code> file carries each function's declared local types in an
+                optional section (<code>0x83</code>), kept by a stripped file. FletLlvm reads it; older readers skip
+                it.</li>
+            <li>FletVm's tiers run the stack code abstractly and give every local and stack slot a
+                kind at each instruction: Bool, Int, Float, or a record of those. They start
+                from the parameters' declared types only, so an untyped parameter, or one of type <code>Any</code>,
+                keeps the function out.</li>
+        </ul>
+
+        <h2>An Int stored in a Float place</h2>
+        <p>
+            An Int stored in a place declared <code>Float</code> or <code>Float32</code> becomes a Float there, on
+            every tier: a local, a global, a parameter, a result, a field and its default, a record field, an enum
+            payload. <code>Float y = 7; y / 2</code> is 3.5 everywhere
+            (<Xref page="reference/types/numbers">Numbers</Xref>).
+        </p>
+        <p>
+            Besides being the same answer everywhere, this keeps one kind per place. Before it, the virtual machines
+            kept the Int, so a Float local could hold an Int on one path and a Float on another, and FletVm's tiers
+            refuse a local that holds two kinds. Now <code>Float total = 0</code> is a Float from its first store.
+        </p>
+        <Warning>
+            The virtual machines do not convert the elements of a collection yet: there, the list
+            of <code>{"List<Float> xs = [1, 2]"}</code> holds two Ints. Write <code>[1.0, 2.0]</code>.
+        </Warning>
+
+        <h2>Method calls</h2>
+        <p>
+            A call to a method of a class or an interface is virtual: the receiver's class picks the function at run
+            time. Each tier makes the common case cheap in its own way.
+        </p>
+        <ul>
+            <li><strong>Native C</strong> sees the whole program, so it knows every class that can be the receiver.
+                With one possible target the call is direct. With up to four, it becomes a chain of comparisons of
+                the method pointer, each followed by a direct call the C compiler can inline, and only a pointer that
+                matches none goes through the indirect call. With more than four the call stays indirect.</li>
+            <li><strong>Typed IL</strong> tests the receiver's type once per implementation, then calls it
+                directly.</li>
+            <li><strong>The virtual machines</strong> keep a cache per call site: the C# machine remembers one
+                receiver class, FletVm two.</li>
+        </ul>
+        <p>
+            Froglet has no sealed classes, so the count of implementations is what matters, not a keyword.
+        </p>
+
+        <h2>Falling back, safely</h2>
+        <p>
+            Compiled code never decides what a program means: the interpreter does. Every layer above it falls back
+            the same way.
+        </p>
+        <ul>
+            <li>A JIT or native call that fails (an overflow, <Diag code="FLET2003"/>; a division by zero; a stack
+                deeper than the guard of 256 KiB) returns to the machine, which runs the call again and reports the
+                error with its own code, message and place. The function is pure, so the failed attempt changed
+                nothing.</li>
+            <li>A function that fails eight times stays on the machine for good.</li>
+            <li>An instruction budget keeps every call on the interpreter: compiled code does not count
+                instructions.</li>
+            <li>There is no on-stack replacement: a function already running when its library arrives finishes on
+                the machine, and its next call is native. A long loop in the top-level code is never moved; put it in
+                a function.</li>
+            <li>When <code>frog run --native</code> cannot compile a function, it refuses the whole program with a
+                code of the <code>FLETC15xx</code> family and offers to run it on the virtual machine instead. It never mixes C with
+                the VM.</li>
+        </ul>
+
+        <h2>Vectors and SIMD</h2>
+        <p>
+            Froglet does not vectorize today. The native C is built with <code>clang -O2</code> and without
+            any <code>-march</code>, so at most the baseline vector instructions of the target (SSE2 on x86-64), and the
+            hot loops are not vectorized in practice: each Int operation is checked for overflow, every list access
+            checks its bounds, and code built with fuel (the native tier of a .NET host) charges it at each loop back
+            edge; each of those branches stops
+            clang's vectorizer. The JIT's stencils are scalar; it uses <code>xmm</code> registers for one Float at a
+            time. Lists are shared references with no promise that two of them never alias, and the C backend never
+            writes <code>restrict</code>.
+        </p>
+        <Planned>
+            FletLlvm's design lists vector types among what LLVM IR can say that C cannot. GPU code is the way to run
+            data-parallel work today (<Xref page="perf/gpu">GPU computing</Xref>).
+        </Planned>
+
+        <h2>Further down the road: LLVM IR</h2>
+        <p>
+            FletLlvm (<code>Tools/FletLlvm</code>), written in Froglet, reads a <code>.fletbc</code> and writes
+            LLVM IR for <code>clang -O2</code>. It is a first step: it takes Int, Float and Bool functions, with the machine's
+            checked arithmetic and error codes, and refuses the rest with <code>FLETLLVM1001</code>. It is not
+            wired into frog yet; the C backend stays the native build path until LLVM IR covers more. It is meant for
+            release builds; hot reload keeps the JIT, which compiles in microseconds where LLVM takes far longer.
+        </p>
+        <p>
+            The typed IL backend, written in C#, is frozen: it still runs, under <code>frog run --il</code> and in
+            .NET hosts, but takes no new work.
+        </p>
+
+        <h2>Seeing what happened</h2>
+        <p>Each layer of FletVm says what it did on the standard error when asked:</p>
+        <table>
+            <thead><tr><th>Variable</th><th>Values</th></tr></thead>
+            <tbody>
+                <tr><td><code>FLETVM_JIT</code></td><td><code>on</code> (default) or <code>off</code></td></tr>
+                <tr><td><code>FLETVM_JIT_VERBOSE</code></td><td><code>1</code>: how many functions were compiled, refused, and how long it took; <code>2</code>: also why each refused function stays on the machine; <code>3</code>: also the code of each refused function</td></tr>
+                <tr><td><code>FLETVM_JIT_INLINE</code></td><td><code>off</code>: no inlining of small functions</td></tr>
+                <tr><td><code>FLETVM_JIT_DUMP</code></td><td><code>1</code>: every compiled function's code</td></tr>
+                <tr><td><code>FLETVM_TIER</code></td><td><code>auto</code> (default: a cached library at once, else a build in the background), <code>eager</code> (build before the program starts), <code>off</code></td></tr>
+                <tr><td><code>FLETVM_TIER_EMIT</code></td><td>who writes the C: <code>auto</code> (default), <code>self</code> (FletVm), <code>frog</code></td></tr>
+                <tr><td><code>FLETVM_TIER_SERVE</code></td><td>the warm frog: unset (pages use it), <code>1</code> (every build), <code>0</code> (none)</td></tr>
+                <tr><td><code>FLETVM_TIER_VERBOSE</code></td><td><code>1</code>: what was built, refused and why, and when each function went native</td></tr>
+                <tr><td><code>FLETVM_TIER_CACHE</code></td><td>where libraries are kept; default <code>~/.frog/cache/native-tier</code></td></tr>
+                <tr><td><code>FLETVM_TYPED</code></td><td>register code: <code>1</code> (default), <code>0</code> off, <code>2</code> every function it can translate</td></tr>
+                <tr><td><code>FLETVM_CC</code></td><td>the C compiler for FletVm's own C; else <code>FROGLET_CC</code>, else clang, gcc or cc</td></tr>
+            </tbody>
+        </table>
+        <Code text={"\$ FLETVM_JIT_VERBOSE=2 FLETVM_TIER_VERBOSE=1 FLETVM_FILE=app.fletbc ./fletvm"}/>
+        <p>
+            The page <Xref page="perf/fast-code">Code that stays fast</Xref> turns all of this into what to write.
+        </p>
+    </Page>;
+}

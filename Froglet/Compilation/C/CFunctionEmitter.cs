@@ -493,7 +493,9 @@ internal sealed partial class CFunctionEmitter(
             // A stack slot as well: a call whose result is discarded (`sqlite3_close_v2(db);` as a statement)
             // writes its slot, and the Pop that follows emits nothing.
             bool fieldVariable = (name.Length > 1 && name[0] is 'r' or 'j' or 'c' or 'b' or 'x' or 's' && char.IsAsciiDigit(name[1])) ||
-                name.StartsWith("flet_count", StringComparison.Ordinal) || cType == CValueModel.ErrorCType ||
+                name.StartsWith("flet_count", StringComparison.Ordinal) ||
+                name.StartsWith("flet_items", StringComparison.Ordinal) ||
+                name.StartsWith("flet_spent", StringComparison.Ordinal) || cType == CValueModel.ErrorCType ||
                 // A virtual list's elements are written once each, and the program may read only some.
                 name.StartsWith("vl", StringComparison.Ordinal) ||
                 // A local the Froglet code writes and never reads.
@@ -649,6 +651,7 @@ internal sealed partial class CFunctionEmitter(
             FlowState? state = typed.States[index - _function.EntryPoint];
             if (_labels.Contains(index))
             {
+                bool fellIn = state is not null && _reachable;
                 // The fall-through path is brought into the shape every jump to this label also produces:
                 // borrows copied into owning slots, deferred boxes paid, and virtual records that are still
                 // needed here materialised. After the label nothing is borrowed or virtual, whichever path
@@ -660,6 +663,7 @@ internal sealed partial class CFunctionEmitter(
                     _body.Append(EmitCarriedCopies(index));
                     EmitHoistedLengths(index);
                 }
+                BeginVersionedLoop(index, fellIn);
                 _body.Append('L').Append(index).AppendLine(":;");
                 for (int depth = 0; state is not null && depth < state.Stack.Count; depth++)
                     SetBorrowed(depth, false);
@@ -717,6 +721,7 @@ internal sealed partial class CFunctionEmitter(
             }
             if (module.Instructions[index].OpCode is OpCode.Jump or OpCode.Return)
                 _reachable = false;
+            FinishVersionedLoop(index);
         }
 
         return true;
@@ -1395,6 +1400,20 @@ internal sealed partial class CFunctionEmitter(
     private static string Items(string list, CValueModel.ListElement element) =>
         $"(({element.CType} *)froglet_as_list({list})->items)";
 
+    /// <summary>
+    /// The element array of <paramref name="list"/> at <paramref name="index"/>: the pointer read once before the
+    /// calm loop that holds the list's count, when there is one, otherwise read through the header. In a calm
+    /// loop nothing can grow, shrink or replace a steady list's array, so the pointer cannot change; but C must
+    /// assume that every element store may alias the header, so it reloads the pointer on every access and
+    /// cannot vectorize. Read once, the loop is a plain array loop: on an axpy over two List&lt;Float&gt; clang's
+    /// remark goes from "cannot identify array bounds" to "vectorized loop".
+    /// Lists holding references keep the header read: storing one releases the old element, which may run code.
+    /// </summary>
+    private string ItemsAt(int index, string list, CValueModel.ListElement element, int? loanRoot) =>
+        !element.HoldsReferences && loanRoot is { } local && _loops.CountHolder(index, local) is { } loop
+            ? $"(({element.CType} *){HoistedItemsName(loop, local)})"
+            : Items(list, element);
+
     private static FletCFallbackReason UnsupportedList(string where) => new(
         "FLETC1510",
         $"The C backend does not emit {where} yet: its lists hold Bool, numbers of any width or a record of " +
@@ -1575,7 +1594,11 @@ internal sealed partial class CFunctionEmitter(
         string helper = count.StartsWith("flet_count", StringComparison.Ordinal)
             ? $"froglet_list_slot_counted({count}, {indexValue}, {code}, \"{message}\", status)"
             : $"froglet_list_slot({ListOf(list)}, {indexValue}, {code}, \"{message}\", status)";
-        _body.Append("    if (__builtin_expect((uint64_t)(").Append(indexValue).Append(") < (uint64_t)(").Append(count)
+        _body.Append("    if (");
+        // In a versioned loop, an `i + k` into a list its guard checked: no test in the fast copy.
+        if (FastSlotToken(index, indexValue, loanRoot) is { } fast)
+            _body.Append(fast).Append(" || ");
+        _body.Append("__builtin_expect((uint64_t)(").Append(indexValue).Append(") < (uint64_t)(").Append(count)
             .Append("), 1)) ").Append(slot).Append(" = ").Append(indexValue).AppendLine(";");
         _body.AppendLine("    else {");
         _body.Append("        ").Append(slot).Append(" = ").Append(helper).AppendLine(";");
@@ -1592,16 +1615,17 @@ internal sealed partial class CFunctionEmitter(
     /// is a value and nothing can tell the difference.
     /// </summary>
     private bool TryPushElement(int index, int depth, string list, string slot, CValueModel.ListElement element,
-        out FletCFallbackReason? reason)
+        out FletCFallbackReason? reason, int? loanRoot = null)
     {
+        string items = ItemsAt(index, list, element, loanRoot);
         reason = null;
         if (!element.IsRecord)
         {
             ForgetSlot(depth);
             // native-objects: an item a loop variable holds uncounted is lent by the list.
             if (element.HoldsReferences && _borrowItemAt == index)
-                return TryBorrow(index, depth, $"{Items(list, element)}[{slot}]", element.SlotType, out reason);
-            return TryStore(index, depth, $"{Items(list, element)}[{slot}]", element.SlotType, owned: false,
+                return TryBorrow(index, depth, $"{items}[{slot}]", element.SlotType, out reason);
+            return TryStore(index, depth, $"{items}[{slot}]", element.SlotType, owned: false,
                 out reason);
         }
 
@@ -1611,7 +1635,7 @@ internal sealed partial class CFunctionEmitter(
         {
             variables[field] = $"r{index}_f{field}";
             Declare(variables[field], types[field], owned: false);
-            _body.Append("    ").Append(variables[field]).Append(" = ").Append(Items(list, element)).Append('[')
+            _body.Append("    ").Append(variables[field]).Append(" = ").Append(items).Append('[')
                 .Append(slot).Append("].").Append(CValueModel.RecordFieldName(field)).AppendLine(";");
         }
         SetVirtualSlot(depth, new VirtualRecord(element.RecordId, variables, DeclaredFieldTypes(element.RecordId)));
@@ -1682,8 +1706,14 @@ internal sealed partial class CFunctionEmitter(
 
         // The elements go straight into the cell's inline items, then the count: one block, from the pool.
         string scratch = Scratch(resultDepth);
-        _body.Append("    froglet_move(&").Append(scratch).Append(", froglet_list_new(&").Append(element.DefinitionName)
-            .Append(", ").Append(count).AppendLine(", status));");
+        // An empty literal stored over a list local may take that list back, emptied (CFunctionEmitter.ListReuse).
+        if (count == 0 && !builtBare &&
+            ListLocalReusedAt(index, fusesCheck ? index + 2 : index + 1) is { } reusedLocal)
+            _body.Append("    froglet_move(&").Append(scratch).Append(", froglet_list_new_over(&").Append(reusedLocal)
+                .Append(", &").Append(element.DefinitionName).AppendLine(", status));");
+        else
+            _body.Append("    froglet_move(&").Append(scratch).Append(", froglet_list_new(&").Append(element.DefinitionName)
+                .Append(", ").Append(count).AppendLine(", status));");
         EmitStatusCheck();
         for (int item = 0; item < count; item++)
         {
@@ -1739,7 +1769,7 @@ internal sealed partial class CFunctionEmitter(
 
         string slot = EmitListSlot(index, list!, position!, "FROGLET_LIST_INDEX", "List index must be an Int within bounds.",
             loanRoot, LoanRootAt(depth - 1));
-        return TryPushElement(index, depth - 2, list!, slot, element!, out reason);
+        return TryPushElement(index, depth - 2, list!, slot, element!, out reason, loanRoot);
     }
 
     /// <summary>
@@ -1871,10 +1901,10 @@ internal sealed partial class CFunctionEmitter(
 
         string slot = EmitListSlot(index, list!, position!, "FROGLET_LIST_INDEX", "List index must be an Int within bounds.",
             loanRoot, LoanRootAt(depth - 2));
-        _body.Append(ElementStore(Items(list!, element!), list!, slot, element!, value!));
+        _body.Append(ElementStore(ItemsAt(index, list!, element!, loanRoot), list!, slot, element!, value!));
         EmitTouch(index, list!, loanRoot);
         // SetIndex leaves the assigned value on the stack.
-        return TryPushElement(index, depth - 3, list!, slot, element!, out reason);
+        return TryPushElement(index, depth - 3, list!, slot, element!, out reason, loanRoot);
     }
 
     private bool TryEmitCreateIndexReference(int index, FlowState state, int depth, out FletCFallbackReason? reason)
@@ -1921,6 +1951,7 @@ internal sealed partial class CFunctionEmitter(
             _body.Append("    froglet_move(&").Append(listVariable).Append(", froglet_take(&").Append(list).AppendLine("));");
         _body.Append("    ").Append(indexVariable).Append(" = ").Append(position).AppendLine(";");
         RememberIndexRoot(indexVariable, LoanRootAt(depth - 1));
+        NoteFastIndexVariable(index, indexVariable);
 
         ForgetSlot(depth - 2);
         _virtualReferences[depth - 2] = new IndexReference(listVariable, indexVariable, element!, loanRoot);
@@ -1944,7 +1975,7 @@ internal sealed partial class CFunctionEmitter(
         string slot = EmitListSlot(index, reference.List, reference.Index, "FROGLET_LIST_INDEX",
             "List index must be an Int within bounds.", reference.LoanRoot, IndexRootOf(reference.Index));
         _virtualReferences.Remove(depth - 1);
-        return TryPushElement(index, depth - 1, reference.List, slot, reference.Element, out reason);
+        return TryPushElement(index, depth - 1, reference.List, slot, reference.Element, out reason, reference.LoanRoot);
     }
 
     private bool TryEmitStoreReference(int index, Instruction instruction, FlowState state, int depth,
@@ -1963,7 +1994,8 @@ internal sealed partial class CFunctionEmitter(
 
         string slot = EmitListSlot(index, reference.List, reference.Index, "FROGLET_LIST_INDEX",
             "List index must be an Int within bounds.", reference.LoanRoot, IndexRootOf(reference.Index));
-        _body.Append(ElementStore(Items(reference.List, reference.Element), reference.List, slot, reference.Element, value!));
+        _body.Append(ElementStore(ItemsAt(index, reference.List, reference.Element, reference.LoanRoot), reference.List, slot,
+            reference.Element, value!));
         EmitTouch(index, reference.List, reference.LoanRoot);
         _virtualReferences.Remove(depth - 2);
         ForgetSlot(depth - 2);
@@ -2191,6 +2223,8 @@ internal sealed partial class CFunctionEmitter(
 
     private static string HoistedCountName(CLoopFacts.Loop loop, int local) => $"flet_count{loop.Header}_{local}";
 
+    private static string HoistedItemsName(CLoopFacts.Loop loop, int local) => $"flet_items{loop.Header}_{local}";
+
     private static string AppendName(CLoopFacts.Loop loop) => $"flet_append{loop.Header}";
 
     /// <summary>
@@ -2240,6 +2274,10 @@ internal sealed partial class CFunctionEmitter(
                 Declare(name, "int64_t", owned: false);
                 _body.Append("    ").Append(name).Append(" = froglet_is_reference(").Append(value)
                     .Append(") ? froglet_as_list(").Append(value).AppendLine(")->count : 0;");
+                string items = HoistedItemsName(loop, local);
+                Declare(items, "void *", owned: false);
+                _body.Append("    ").Append(items).Append(" = froglet_is_reference(").Append(value)
+                    .Append(") ? froglet_as_list(").Append(value).AppendLine(")->items : NULL;");
             }
         }
     }
@@ -2946,6 +2984,9 @@ internal sealed partial class CFunctionEmitter(
         // native-objects: a loop counter's `i += 1` under its own `i < bound` test cannot overflow.
         if (instruction.OpCode == OpCode.Add && suffix == "i64" && IsSafeIncrement(index))
             return TryStore(index, depth - 2, $"({leftValue} + {rightValue})", pushed, owned: false, out reason);
+        // An operation whose operands' intervals keep the result inside Int64 needs no overflow test (CRangeFacts).
+        if (suffix == "i64" && UncheckedIntegerOperator(index, instruction.OpCode) is { } plain)
+            return TryStore(index, depth - 2, $"({leftValue} {plain} {rightValue})", pushed, owned: false, out reason);
         return TryEmitCheckedInteger(index, depth, helper, suffix, pushedCType!, leftValue!, rightValue!, pushed,
             out reason);
     }
@@ -2964,7 +3005,14 @@ internal sealed partial class CFunctionEmitter(
         {
             string result = $"flet_o{depth - 2}_{suffix}";
             Declare(result, cType, owned: false);
-            _body.Append("    if (!froglet_try_").Append(helper).Append('_').Append(suffix).Append('(').Append(left)
+            _body.Append("    ");
+            // In a versioned loop, an `i + k` or an invariant `row * n` its guard proved in range: plain C in the
+            // fast copy.
+            if (suffix == "i64" && FastOffsetToken(index) is { } fast)
+                _body.Append("if (").Append(fast).Append(") ").Append(result).Append(" = ").Append(left)
+                    .Append(helper switch { "add" => " + ", "sub" => " - ", _ => " * " }).Append(right)
+                    .Append("; else ");
+            _body.Append("if (!froglet_try_").Append(helper).Append('_').Append(suffix).Append('(').Append(left)
                 .Append(", ").Append(right).Append(", &").Append(result).Append(", status)) goto ")
                 .Append(EpilogueLabel).AppendLine(";");
             return TryStore(index, depth - 2, result, type, owned: false, out reason);
