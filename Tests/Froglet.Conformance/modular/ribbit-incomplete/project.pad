@@ -1,0 +1,4 @@
+project inventory {
+    include std
+    languages { inventory = "language.fgram" }
+}

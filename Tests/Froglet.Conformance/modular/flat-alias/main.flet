@@ -1,0 +1,2 @@
+include "settings.yaml" using interop.yaml as movement;
+print(movement.player_speed);

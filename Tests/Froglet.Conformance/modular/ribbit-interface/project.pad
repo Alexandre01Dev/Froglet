@@ -1,0 +1,5 @@
+project declarations {
+    include std
+    extensions = ["froglet-package.json"]
+    syntax = [demo.declarations]
+}

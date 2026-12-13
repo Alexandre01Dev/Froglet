@@ -1,4 +1,7 @@
 project game {
     include std
-    languages { loot = "drops.fgram" }
+    languages {
+        loot = "drops.fgram"
+        hint = "tooltip.fgram"
+    }
 }

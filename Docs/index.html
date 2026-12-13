@@ -150,11 +150,11 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
           <span class="stat-label">Types indexed here</span>
         </a>
         <a class="stat" href="#native-api">
-          <span class="stat-value">42</span>
+          <span class="stat-value">44</span>
           <span class="stat-label">Indexed native functions</span>
         </a>
         <a class="stat" href="#members">
-          <span class="stat-value">112</span>
+          <span class="stat-value">119</span>
           <span class="stat-label">Indexed type members</span>
         </a>
         <a class="stat" href="#events">
@@ -162,7 +162,7 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
           <span class="stat-label">Indexed events</span>
         </a>
         <a class="stat" href="#diagnostics">
-          <span class="stat-value">166</span>
+          <span class="stat-value">168</span>
           <span class="stat-label">Diagnostics listed here</span>
         </a></div>
       <div class="callout">
@@ -171,7 +171,7 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
         selected <code>.fleti</code> interfaces. <code>node Editors/Language/generate.mjs --check</code>
         only checks that the generated files match these inputs; it tests neither the
         semantic conformance of the compiler nor the completeness of the inventory.</p>
-        <p class="note">The 37 types and 166 diagnostics shown are the entries of this metadata,
+        <p class="note">The 37 types and 168 diagnostics shown are the entries of this metadata,
         not the delivered total: some unit types and the <code>FLET27xx</code> and
         <code>FLET1801</code> diagnostics are not in it. Index version:
         <code>0.14-implemented</code> · schema
@@ -1116,7 +1116,7 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
       </div>
       <div class="module">
         <h3 id="module-std">Module <code>std</code>
-          <span class="count">16</span></h3>
+          <span class="count">18</span></h3>
 
       <article class="symbol" id="fn-assert" data-search="assert assert(condition: bool, message?: string): void fails with runtime error flet2011 when condition is false; the message is evaluated only then.">
         <header>
@@ -1173,14 +1173,14 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
           </tbody>
         </table>
       </article>
-      <article class="symbol" id="fn-cpucount" data-search="cpucount cpucount(): int returns how many logical cores this machine has: how many workers keep every core busy.">
+      <article class="symbol" id="fn-cpucount" data-search="cpucount cpucount(): int returns how many logical cores this machine has: how many workers keep every core busy. froglet_threads in the environment, a number of 1 or more, replaces it.">
         <header>
           <h3><a class="anchor" href="#fn-cpucount">cpuCount</a></h3>
           <span class="subtitle">→ Int</span>
           <div class="badges"><span class="badge badge-safe">real-time</span><span class="badge badge-safe">no allocation</span></div>
         </header>
         <pre class="signature"><code>cpuCount(): Int</code></pre>
-        <p class="doc">Returns how many logical cores this machine has: how many workers keep every core busy.</p>
+        <p class="doc">Returns how many logical cores this machine has: how many workers keep every core busy. FROGLET_THREADS in the environment, a number of 1 or more, replaces it.</p>
 
       </article>
       <article class="symbol" id="fn-float" data-search="float float(value: number): float converts a number to float.">
@@ -1199,6 +1199,26 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
             <td><code>value</code></td>
             <td><code class="type">Number</code></td>
             <td>Number to convert.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="fn-fromutf8" data-search="fromutf8 fromutf8(bytes: list&lt;uint8&gt;): string decodes utf-8 bytes into a string; ill-formed bytes become u+fffd, one per maximal subpart.">
+        <header>
+          <h3><a class="anchor" href="#fn-fromutf8">fromUtf8</a></h3>
+          <span class="subtitle">→ String</span>
+          <div class="badges"><span class="badge badge-warn">not real-time</span><span class="badge badge-muted">may allocate</span></div>
+        </header>
+        <pre class="signature"><code>fromUtf8(bytes: List&lt;UInt8&gt;): String</code></pre>
+        <p class="doc">Decodes UTF-8 bytes into a String; ill-formed bytes become U+FFFD, one per maximal subpart.</p>
+
+        <table class="params">
+          <thead><tr><th>Parameter</th><th>Type</th><th>Role</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>bytes</code></td>
+            <td><code class="type">List&lt;UInt8&gt;</code></td>
+            <td>The UTF-8 bytes.</td>
           </tr>
           </tbody>
         </table>
@@ -1433,6 +1453,26 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
           </tbody>
         </table>
       </article>
+      <article class="symbol" id="fn-toutf8" data-search="toutf8 toutf8(text: string): list&lt;uint8&gt; encodes a string as a new list&lt;uint8&gt; of utf-8 bytes; a lone surrogate is u+fffd, ef bf bd.">
+        <header>
+          <h3><a class="anchor" href="#fn-toutf8">toUtf8</a></h3>
+          <span class="subtitle">→ List&lt;UInt8&gt;</span>
+          <div class="badges"><span class="badge badge-warn">not real-time</span><span class="badge badge-muted">may allocate</span></div>
+        </header>
+        <pre class="signature"><code>toUtf8(text: String): List&lt;UInt8&gt;</code></pre>
+        <p class="doc">Encodes a String as a new List&lt;UInt8&gt; of UTF-8 bytes; a lone surrogate is U+FFFD, EF BF BD.</p>
+
+        <table class="params">
+          <thead><tr><th>Parameter</th><th>Type</th><th>Role</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>text</code></td>
+            <td><code class="type">String</code></td>
+            <td>The String to encode.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
       <article class="symbol" id="fn-typeof" data-search="typeof typeof(value: any?): string returns the name of the value's runtime type, such as int, float, string, list or a class name.">
         <header>
           <h3><a class="anchor" href="#fn-typeof">typeOf</a></h3>
@@ -1600,6 +1640,31 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
       </article>
       </div>
       <div class="module">
+        <h3 id="members-float"><code>Float</code>
+          <span class="count">1</span></h3>
+
+      <article class="symbol" id="m-float-tofixed" data-search="tofixed tofixed(digits: int): string returns the number written with the given count of digits after the point, rounded half away from zero.">
+        <header>
+          <h3><a class="anchor" href="#m-float-tofixed">toFixed</a></h3>
+          <span class="subtitle">method</span>
+          <div class="badges"><span class="badge badge-warn">not real-time</span><span class="badge badge-muted">may allocate</span></div>
+        </header>
+        <pre class="signature"><code>toFixed(digits: Int): String</code></pre>
+        <p class="doc">Returns the number written with the given count of digits after the point, rounded half away from zero.</p>
+
+        <table class="params">
+          <thead><tr><th>Parameter</th><th>Type</th><th>Role</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>digits</code></td>
+            <td><code class="type">Int</code></td>
+            <td>Digits after the point, from 0 to 20.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      </div>
+      <div class="module">
         <h3 id="members-future"><code>Future</code>
           <span class="count">3</span></h3>
 
@@ -1645,8 +1710,33 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
       </article>
       </div>
       <div class="module">
+        <h3 id="members-int"><code>Int</code>
+          <span class="count">1</span></h3>
+
+      <article class="symbol" id="m-int-tofixed" data-search="tofixed tofixed(digits: int): string returns the number written with the given count of digits after the point, rounded half away from zero.">
+        <header>
+          <h3><a class="anchor" href="#m-int-tofixed">toFixed</a></h3>
+          <span class="subtitle">method</span>
+          <div class="badges"><span class="badge badge-warn">not real-time</span><span class="badge badge-muted">may allocate</span></div>
+        </header>
+        <pre class="signature"><code>toFixed(digits: Int): String</code></pre>
+        <p class="doc">Returns the number written with the given count of digits after the point, rounded half away from zero.</p>
+
+        <table class="params">
+          <thead><tr><th>Parameter</th><th>Type</th><th>Role</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>digits</code></td>
+            <td><code class="type">Int</code></td>
+            <td>Digits after the point, from 0 to 20.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      </div>
+      <div class="module">
         <h3 id="members-list"><code>List</code>
-          <span class="count">8</span></h3>
+          <span class="count">12</span></h3>
 
       <article class="symbol" id="m-list-add" data-search="add add(value: t): void appends a value to this list.">
         <header>
@@ -1718,6 +1808,26 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
           </tbody>
         </table>
       </article>
+      <article class="symbol" id="m-list-join" data-search="join join(separator?: string): string returns the strings of this list end to end, with separator between each two. builds the result once, so it is how a string is assembled from many pieces.">
+        <header>
+          <h3><a class="anchor" href="#m-list-join">join</a></h3>
+          <span class="subtitle">method</span>
+          <div class="badges"><span class="badge badge-warn">not real-time</span><span class="badge badge-muted">may allocate</span></div>
+        </header>
+        <pre class="signature"><code>join(separator?: String): String</code></pre>
+        <p class="doc">Returns the Strings of this List end to end, with separator between each two. Builds the result once, so it is how a String is assembled from many pieces.</p>
+
+        <table class="params">
+          <thead><tr><th>Parameter</th><th>Type</th><th>Role</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>separator</code> <span class="optional">optional</span></td>
+            <td><code class="type">String</code></td>
+            <td>Put between each two values; &quot;&quot; when omitted.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
       <article class="symbol" id="m-list-last" data-search="last last: t returns the last value without removing it. fails on an empty list.">
         <header>
           <h3><a class="anchor" href="#m-list-last">last</a></h3>
@@ -1764,6 +1874,71 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
             <td><code>index</code></td>
             <td><code class="type">Int</code></td>
             <td>Zero-based index to remove.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="m-list-resize" data-search="resize resize(length: int, fill: t): void makes this list length values long: appends fill until it is, or removes the values past it.">
+        <header>
+          <h3><a class="anchor" href="#m-list-resize">resize</a></h3>
+          <span class="subtitle">method</span>
+          <div class="badges"><span class="badge badge-warn">not real-time</span><span class="badge badge-muted">may allocate</span></div>
+        </header>
+        <pre class="signature"><code>resize(length: Int, fill: T): Void</code></pre>
+        <p class="doc">Makes this List length values long: appends fill until it is, or removes the values past it.</p>
+
+        <table class="params">
+          <thead><tr><th>Parameter</th><th>Type</th><th>Role</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>length</code></td>
+            <td><code class="type">Int</code></td>
+            <td>The new length, 0 or more.</td>
+          </tr>
+          <tr>
+            <td><code>fill</code></td>
+            <td><code class="type">T</code></td>
+            <td>The value appended while the List is shorter.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="m-list-sort" data-search="sort sort(compare?: any): void sorts this list in place, ascending and stable: numbers or strings in their natural order, or by a comparator that answers negative, zero or positive.">
+        <header>
+          <h3><a class="anchor" href="#m-list-sort">sort</a></h3>
+          <span class="subtitle">method</span>
+          <div class="badges"><span class="badge badge-warn">not real-time</span><span class="badge badge-muted">may allocate</span></div>
+        </header>
+        <pre class="signature"><code>sort(compare?: Any): Void</code></pre>
+        <p class="doc">Sorts this List in place, ascending and stable: numbers or Strings in their natural order, or by a comparator that answers negative, zero or positive.</p>
+
+        <table class="params">
+          <thead><tr><th>Parameter</th><th>Type</th><th>Role</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>compare</code> <span class="optional">optional</span></td>
+            <td><code class="type">Any</code></td>
+            <td>A fun(a, b): Int, negative when a goes first, positive when b does, zero for a tie.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="m-list-truncate" data-search="truncate truncate(length: int): void removes the values from position length on; a list no longer than length is left as it is.">
+        <header>
+          <h3><a class="anchor" href="#m-list-truncate">truncate</a></h3>
+          <span class="subtitle">method</span>
+          <div class="badges"><span class="badge badge-warn">not real-time</span><span class="badge badge-safe">no allocation</span></div>
+        </header>
+        <pre class="signature"><code>truncate(length: Int): Void</code></pre>
+        <p class="doc">Removes the values from position length on; a List no longer than length is left as it is.</p>
+
+        <table class="params">
+          <thead><tr><th>Parameter</th><th>Type</th><th>Role</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>length</code></td>
+            <td><code class="type">Int</code></td>
+            <td>The length to keep, 0 or more.</td>
           </tr>
           </tbody>
         </table>
@@ -2951,7 +3126,7 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
       </div>
       <div class="module">
         <h3 id="members-string"><code>String</code>
-          <span class="count">11</span></h3>
+          <span class="count">12</span></h3>
 
       <article class="symbol" id="m-string-contains" data-search="contains contains(search: string): bool returns whether this string contains search.">
         <header>
@@ -3133,6 +3308,16 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
         <p class="doc">Returns a new String without surrounding whitespace.</p>
 
       </article>
+      <article class="symbol" id="m-string-utf8length" data-search="utf8length utf8length: int returns the number of bytes of this string in utf-8, a lone surrogate counting as u+fffd.">
+        <header>
+          <h3><a class="anchor" href="#m-string-utf8length">utf8Length</a></h3>
+          <span class="subtitle">property</span>
+          <div class="badges"><span class="badge badge-warn">not real-time</span><span class="badge badge-safe">no allocation</span></div>
+        </header>
+        <pre class="signature"><code>utf8Length: Int</code></pre>
+        <p class="doc">Returns the number of bytes of this String in UTF-8, a lone surrogate counting as U+FFFD.</p>
+
+      </article>
       </div>
       <div class="module">
         <h3 id="members-worker"><code>Worker</code>
@@ -3263,7 +3448,7 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
           <tr>
             <td><code>moved</code> <span class="optional">optional</span></td>
             <td><code class="type">Int</code></td>
-            <td>Written by the compiler: 1 when the value was given up with 'move', 3 when its contents are also proved immutable.</td>
+            <td>Written by the compiler: 1 when the value was given up with 'move', 3 when its contents are also proved immutable, 4 when it is a worker function.</td>
           </tr>
           </tbody>
         </table>
@@ -3288,7 +3473,7 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
           <tr>
             <td><code>moved</code> <span class="optional">optional</span></td>
             <td><code class="type">Int</code></td>
-            <td>Written by the compiler: 1 when the value was given up with 'move', 3 when its contents are also proved immutable.</td>
+            <td>Written by the compiler: 1 when the value was given up with 'move', 3 when its contents are also proved immutable, 4 when it is a worker function.</td>
           </tr>
           </tbody>
         </table>
@@ -3897,6 +4082,11 @@ fun hashCode(): Int {
             <td><code><a class="anchor" href="#diag-flet1113">FLET1113</a></code></td>
             <td>A C-style cast (Enemy) thing: write thing as Enemy, or Int(x) for a number.</td>
           </tr>
+          <tr id="diag-flet1114"
+              data-search="flet1114 an extern block takes no annotation: annotate one-line externs instead.">
+            <td><code><a class="anchor" href="#diag-flet1114">FLET1114</a></code></td>
+            <td>An extern block takes no annotation: annotate one-line externs instead.</td>
+          </tr>
           <tr id="diag-flet1202"
               data-search="flet1202 undefined value name.">
             <td><code><a class="anchor" href="#diag-flet1202">FLET1202</a></code></td>
@@ -4396,6 +4586,11 @@ fun hashCode(): Int {
               data-search="flet1472 'as' between two numeric types: a cast never converts a number; use int(x) or float(x).">
             <td><code><a class="anchor" href="#diag-flet1472">FLET1472</a></code></td>
             <td>'as' between two numeric types: a cast never converts a number; use Int(x) or Float(x).</td>
+          </tr>
+          <tr id="diag-flet1473"
+              data-search="flet1473 a for-in names a key and a value over something that yields one item per step (only maps yield two), or names both with one name.">
+            <td><code><a class="anchor" href="#diag-flet1473">FLET1473</a></code></td>
+            <td>A for-in names a key and a value over something that yields one item per step (only maps yield two), or names both with one name.</td>
           </tr>
           <tr id="diag-flet1501"
               data-search="flet1501 unknown project.pad setting, or invalid native module name.">

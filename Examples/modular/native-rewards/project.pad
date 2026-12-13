@@ -1,0 +1,4 @@
+project rewards {
+    include std
+    languages { loot = "rewards.fgram" }
+}

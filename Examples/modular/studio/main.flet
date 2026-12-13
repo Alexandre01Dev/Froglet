@@ -1,0 +1,2 @@
+include "example.hi" as greetings;
+print(greetings.greet());

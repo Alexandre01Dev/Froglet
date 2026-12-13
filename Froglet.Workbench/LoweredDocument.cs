@@ -37,6 +37,9 @@ public sealed class LoweredDocument
 
     public FletSourceMap? Map { get; init; }
 
+    /// <summary>Structured constant exports alongside the plain source exports of a data module.</summary>
+    public IReadOnlyList<Hosting.FletConstantExport> DataObjects { get; init; } = [];
+
     /// <summary>The path the generated module is compiled under: beside the language's runtime, under <c>.lowered</c>.</summary>
     public required string GeneratedPath { get; init; }
 
@@ -70,6 +73,8 @@ public static class WorkbenchEngine
     {
         ArgumentNullException.ThrowIfNull(language);
         ArgumentNullException.ThrowIfNull(source);
+        if (language.DataFormat is { } format)
+            return DataLowering.Lower(language, source, format);
         List<WorkbenchDiagnostic> diagnostics = [];
         (IReadOnlyList<WorkbenchToken> tokens, IReadOnlyList<WorkbenchToken> trivia) = WorkbenchLexer.Lex(language, source, diagnostics);
         (CstNode? root, IReadOnlyList<IReadOnlyList<ExpectedTerminal>> tried) = WorkbenchParser.Parse(language, tokens, diagnostics);

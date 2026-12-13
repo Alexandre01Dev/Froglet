@@ -1,0 +1,10 @@
+project std.xml {
+    bundled
+    description = "Read and write XML text as Json values"
+    license     = "Froglet"
+    tiers         vm
+    modules       std.xml
+    implementation {
+        module = "Froglet.StandardLibrary.Data.StandardXmlModule"
+    }
+}

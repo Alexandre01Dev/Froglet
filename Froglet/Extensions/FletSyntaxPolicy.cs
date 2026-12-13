@@ -64,9 +64,8 @@ internal static class FletSyntaxPolicy
                     {
                         diagnostics.Report(
                             DeniedDirectiveCode,
-                            $"The syntax of '{package.Id}' is denied by {deny.Origin}: the project refuses it in every " +
-                            $"file, whatever a file asks. {(directive.Kind == FletModuleDirectiveKind.Use ? "Remove this use" : "Drop 'with syntax'")} " +
-                            $"or remove '{deny.Name}' from {FletSyntaxSettings.DenyKey}.",
+                            $"The syntax of '{package.Id}' is denied by {deny.Origin}. " +
+                            $"{(directive.Kind == FletModuleDirectiveKind.Use ? "Remove this use" : "Drop 'with syntax'")} or change the restriction.",
                             source,
                             directive.Span);
                     }
@@ -111,10 +110,11 @@ internal static class FletSyntaxPolicy
     /// </summary>
     public static void CheckProjectSettings(
         FletPackageSet packages,
-        FletSyntaxSettings settings,
+        FletProjectManifest manifest,
         DiagnosticBag errors,
         List<Diagnostic> warnings)
     {
+        FletSyntaxSettings settings = manifest.Syntax;
         if (settings.IsEmpty || settings.Source is not { } source)
             return;
         foreach (FletSyntaxSetting entry in settings.Entries)
@@ -130,6 +130,7 @@ internal static class FletSyntaxPolicy
                     entry.Span);
             }
             else if (entry.Deny && !known && !FletCoreKeywords.IsKeyword(entry.Name) &&
+                     !manifest.Modularity.DeclaresSyntax(entry.Name) &&
                      entry.Name is not ("allocation" or "recursion"))
             {
                 warnings.Add(Warning(UnknownDenyCode,
@@ -158,8 +159,8 @@ internal static class FletSyntaxPolicy
         if (deny is not null)
         {
             return new FletInactiveKeyword(keyword, name, DeniedKeywordCode,
-                $"Syntax '{keyword}' of '{package.Id}' is denied by {deny.Origin}: the project refuses it in every file. " +
-                $"Write it in plain Froglet, or remove '{deny.Name}' from {FletSyntaxSettings.DenyKey}.",
+                $"Syntax '{keyword}' of '{package.Id}' is denied by {deny.Origin}. " +
+                "Write it in plain Froglet or change the restriction.",
                 definitions);
         }
 

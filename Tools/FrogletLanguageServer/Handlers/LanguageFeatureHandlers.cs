@@ -185,8 +185,8 @@ public sealed class CompletionRequestHandler(
         new()
         {
             DocumentSelector = DocumentSyncHandler.Selector,
-            // The dot is what makes member completion appear without the user asking.
-            TriggerCharacters = new Container<string>("."),
+            // A colon starts a property value or a capture type.
+            TriggerCharacters = new Container<string>(".", ":"),
             ResolveProvider = false,
         };
 
@@ -223,14 +223,22 @@ public sealed class CompletionRequestHandler(
 
         cancellationToken.ThrowIfCancellationRequested();
 
+        if (IncludeModules(parse, document, offset) is { } modules)
+            return Task.FromResult(modules);
+
         // Inside a string argument the engine understands, the scene's own names are the only
         // useful answer — keywords and locals there would be noise.
         EngineSlot? slot = engine.SlotAt(tree, offset);
+        var options = slot is null
+            ? EmbeddedCompletions.Inline(parse, offset) ?? ProjectExports.IncludeOptions(parse, offset)
+            : null;
+        bool inImport = tree.Root.Statements.OfType<ImportDeclarationSyntax>()
+            .Any(i => i.Span.Start <= offset && offset <= i.Span.End);
         IReadOnlyList<CompletionEntry> entries = slot is null
-            ? features.Complete(tree, offset, context.LibraryFor(document), workspace, document.FilePath, parse)
+            ? options ?? features.Complete(tree, offset, context.LibraryFor(document), workspace, document.FilePath, parse)
             : engine.Complete(slot, engine.ProjectFor(document.FilePath));
 
-        if (slot is null && ProjectExports.At(parse, offset, context.ReadText) is { } exports)
+        if (slot is null && options is null && ProjectExports.At(parse, offset, context.ReadText) is { } exports)
             entries = exports.Members.Select(d => new CompletionEntry(d.Name, LanguageFeatures.ToCompletionKind(d.Kind),
                 d.Detail, null)).DistinctBy(e => e.Label).ToArray();
 
@@ -251,7 +259,7 @@ public sealed class CompletionRequestHandler(
             })
             .ToList();
 
-        if (slot is null)
+        if (slot is null && options is null && !inImport)
         {
             CompletionPosition position = Language.CompletionContext.Classify(tree, offset);
             if (position is CompletionPosition.Expression or CompletionPosition.StatementStart or CompletionPosition.Type)
@@ -282,6 +290,46 @@ public sealed class CompletionRequestHandler(
         }
 
         return Task.FromResult(new CompletionList(items));
+    }
+
+    // The parser still produces a declaration for incomplete input such as "include std.".
+    // Replace the entire unfinished suffix, including text to the right of a mid-word cursor.
+    private CompletionList? IncludeModules(FletParseResult parse, TextDocumentState document, int offset)
+    {
+        var tree = parse.SyntaxTree;
+        var include = tree.Root.Statements.OfType<IncludeDeclarationSyntax>()
+            .LastOrDefault(i => i.IncludeKeyword.Span.End < offset);
+        if (include is null || include.IsPathInclude ||
+            tree.Text.GetPosition(include.IncludeKeyword.Span.End).Line != tree.Text.GetPosition(offset).Line)
+            return null;
+        int start = include.IncludeKeyword.Span.End;
+        string tail = tree.Text.GetText(TextSpan.FromBounds(start, offset));
+        if (tail[0] is not (' ' or '\t'))
+            return null;
+        string path = tail.TrimStart(' ', '\t');
+        static bool PathChar(char c) => char.IsLetterOrDigit(c) || c is '_' or '.';
+        if (!path.All(PathChar))
+            return null;
+        int segment = path.LastIndexOf('.') + 1;
+        int end = offset;
+        while (end < tree.Text.Length && PathChar(tree.Text[end]))
+            end++;
+        var range = RequestContext.ToRange(document, TextSpan.FromBounds(offset - path.Length + segment, end));
+        var names = context.LibraryFor(document).Modules.Select(m => m.Name).ToHashSet(StringComparer.Ordinal);
+        // std.ui is a source module supplied alongside std.dom.
+        if (names.Contains("std.dom"))
+            names.Add("std.ui");
+        if (parse.Manifest is { } project)
+            names.UnionWith(project.Modularity.DatasetNames);
+        names.ExceptWith(parse.DisabledAt(offset));
+        return new CompletionList(names.Where(n => n.Length > segment && n.StartsWith(path, StringComparison.Ordinal))
+            .Order(StringComparer.Ordinal).Select(n => new CompletionItem
+            {
+                Label = n[segment..],
+                Detail = "include " + n,
+                Kind = CompletionItemKind.Module,
+                TextEdit = new TextEdit { Range = range, NewText = n[segment..] },
+            }));
     }
 
     private static CompletionItemKind ToProtocolKind(CompletionEntryKind kind) => kind switch

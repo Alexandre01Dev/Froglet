@@ -53,7 +53,7 @@ internal sealed partial class Parser
         return headers;
     }
 
-    /// <summary>Parses <c>include "relative/path.ext" [as alias]</c> after the keyword.</summary>
+    /// <summary>Parses <c>include "relative/path.ext" [using interop.reader] [as alias]</c> after the keyword.</summary>
     private IncludeDeclarationSyntax ParsePathIncludeDeclaration(SyntaxToken includeKeyword)
     {
         SyntaxToken pathLiteral = MatchToken(SyntaxKind.StringToken);
@@ -64,6 +64,19 @@ internal sealed partial class Parser
                 "An include path must be a non-empty relative file path.",
                 _source,
                 pathLiteral.Span);
+        }
+
+        SyntaxToken? usingKeyword = null;
+        List<SyntaxToken> reader = [];
+        if (Current.Kind == SyntaxKind.UsingKeyword)
+        {
+            usingKeyword = NextToken();
+            reader.Add(MatchToken(SyntaxKind.IdentifierToken));
+            while (Current.Kind == SyntaxKind.DotToken)
+            {
+                reader.Add(NextToken());
+                reader.Add(MatchToken(SyntaxKind.IdentifierToken));
+            }
         }
 
         SyntaxToken? asKeyword = null;
@@ -80,6 +93,10 @@ internal sealed partial class Parser
             Array.Empty<SyntaxToken>(),
             asKeyword,
             alias,
-            pathLiteral);
+            pathLiteral)
+        {
+            UsingKeyword = usingKeyword,
+            ReaderTokens = reader
+        };
     }
 }

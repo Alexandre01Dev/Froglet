@@ -191,6 +191,280 @@ public sealed class WorkbenchLanguageTests : IDisposable
     }
 
     [Fact]
+    public async Task DataDocumentsExposeUnsavedColumns()
+    {
+        InstallProject("data", "items.csv");
+        (LspTestClient client, string uri) = await OpenAsync("id,damage\n1,40", "items.csv", "plaintext");
+        await using LspTestClient _ = client;
+        JsonObject query = new() { ["textDocument"] = new JsonObject { ["uri"] = uri } };
+        var symbols = await client.RequestAsync("textDocument/documentSymbol", query);
+        Assert.Equal(["id", "damage"], symbols.EnumerateArray().Select(s => s.GetProperty("name").GetString()!).ToArray());
+    }
+
+    [Fact]
+    public async Task CompleteIncludeAliasesAndTheirMembersInExpressions()
+    {
+        InstallProject("data", "settings.toml");
+        File.Copy(Path.Combine(RepositoryLayout.Root, "Examples", "modular", "data", "items.csv"),
+            Path.Combine(_workspace, "items.csv"));
+        const string source = """
+            include stock as items;
+            include "settings.toml" as display;
+            include std.csv as tableReader;
+            print(display.window.width);
+            print(dis);
+            print(tableReader.parse("id"));
+            print(items.all());
+            print(display.);
+            """;
+        (LspTestClient client, string uri) = await OpenAsync(source, "main.flet", "froglet");
+        await using LspTestClient _ = client;
+        async Task<string[]> Complete(string marker, int delta) => Labels(await client.RequestAsync(
+            "textDocument/completion", PositionParams(uri, At(source, marker, delta))));
+
+        var inside = await Complete("display.window", 6);
+        Assert.Single(inside, label => label == "display");
+        Assert.Contains("items", inside);
+        Assert.Contains("tableReader", inside);
+        Assert.Contains("display", await Complete("dis)", 3));
+        Assert.Contains("as", await Complete("as display", 1));
+        Assert.Contains("parse", await Complete("tableReader.parse", 12));
+        Assert.Contains("all", await Complete("items.all", 6));
+        Assert.DoesNotContain("window_width", await Complete("display.window", 8));
+        Assert.Contains("window", await Complete("display.)", 8));
+    }
+
+    [Theory]
+    [InlineData("", "", false, false)]
+    [InlineData("include core", "", true, false)]
+    [InlineData("", "include core;", true, false)]
+    [InlineData("include core", "exclude core;", false, false)]
+    [InlineData("", "include studio;", false, true)]
+    public async Task EngineCompletionsRequireAnActiveModule(string manifest, string header, bool core, bool studio)
+    {
+        File.WriteAllText(Path.Combine(_workspace, "project.pad"), $"project data {{\ninclude std\n{manifest}\n}}");
+        string source = header + "\nset";
+        (LspTestClient client, string uri) = await OpenAsync(source, "main.flet", "froglet");
+        await using LspTestClient _ = client;
+        var labels = Labels(await client.RequestAsync("textDocument/completion", PositionParams(uri, (1, 3))));
+        Assert.Equal(core, labels.Contains("setPosition"));
+        Assert.Equal(core, labels.Contains("setCameraLook"));
+        Assert.Equal(studio, labels.Contains("studio.generate"));
+        Assert.Contains("Set", labels);
+    }
+
+    [Fact]
+    public async Task CompleteTypeDescriptors()
+    {
+        const string text = "var info = typeOf<List<Int>>();\nprint(info.arguments[0].fields[0].typeName);\nprint(typeByName(\"Int\")?.kind);";
+        (LspTestClient client, string uri) = await OpenAsync(text, "main.flet", "froglet");
+        await using LspTestClient _ = client;
+        async Task<string[]> Complete(string marker) => Labels(await client.RequestAsync(
+            "textDocument/completion", PositionParams(uri, At(text, marker))));
+        Assert.Contains("fullName", await Complete("arguments"));
+        Assert.Contains("methods", await Complete("fields"));
+        Assert.Contains("isReadOnly", await Complete("typeName"));
+        Assert.Contains("isNullable", await Complete("kind"));
+    }
+
+    [Fact]
+    public async Task CompleteAndNavigateNestedData()
+    {
+        InstallProject("data", "settings.yaml");
+        const string text = "include \"settings.yaml\" as movement;\nprint(movement.player.speed);";
+        (LspTestClient client, string uri) = await OpenAsync(text, "main.flet", "froglet");
+        await using LspTestClient _ = client;
+        var roots = Labels(await client.RequestAsync("textDocument/completion", PositionParams(uri, At(text, "player"))));
+        Assert.Contains("player", roots);
+        Assert.DoesNotContain("player_speed", roots);
+        var fields = Labels(await client.RequestAsync("textDocument/completion", PositionParams(uri, At(text, "speed"))));
+        Assert.Equal(["speed"], fields);
+        var result = await client.RequestAsync("textDocument/definition", PositionParams(uri, At(text, "speed", 2)));
+        var location = result.ValueKind == JsonValueKind.Array ? Assert.Single(result.EnumerateArray()) : result;
+        var start = location.GetProperty("range").GetProperty("start");
+        Assert.Equal((1, 2), (start.GetProperty("line").GetInt32(), start.GetProperty("character").GetInt32()));
+    }
+
+    [Fact]
+    public async Task ExplicitReaderNeedsNoProjectManifest()
+    {
+        File.WriteAllText(Path.Combine(_workspace, "settings.txt"), "player:\n  speed: 12");
+        const string text = "include \"settings.txt\" using interop.yaml as movement;\nprint(movement.player.speed);";
+        (LspTestClient client, string uri) = await OpenAsync(text, "main.flet", "froglet");
+        await using LspTestClient _ = client;
+        async Task<string[]> Complete(string marker) => Labels(await client.RequestAsync(
+            "textDocument/completion", PositionParams(uri, At(text, marker))));
+        Assert.Contains("using", await Complete("using"));
+        Assert.Contains("interop.yaml", await Complete("interop."));
+        Assert.Contains("yaml", await Complete("yaml"));
+        Assert.Contains("as", await Complete("as movement"));
+        Assert.Contains("player", await Complete("player"));
+        Assert.Equal(["speed"], await Complete("speed"));
+    }
+
+    [Fact]
+    public async Task ContractNamesAreAvailableInGroupedImportsAndCalls()
+    {
+        InstallProject("interop.json", "interop.json.fgram");
+        foreach (string file in new[] { "combat.flet", "balance.json" })
+            File.Copy(Path.Combine(RepositoryLayout.Root, "Examples", "modular", "interop.json", file), Path.Combine(_workspace, file));
+        const string text = "import combat.{damage};\nprint(damage(10));";
+        (LspTestClient client, string uri) = await OpenAsync(text, "main.flet", "froglet");
+        await using LspTestClient _ = client;
+        var names = Labels(await client.RequestAsync("textDocument/completion", PositionParams(uri, At(text, "{damage", 1))));
+        Assert.Equal(["damage"], names);
+        var calls = Labels(await client.RequestAsync("textDocument/completion", PositionParams(uri, At(text, "damage(10", 5))));
+        Assert.Single(calls, label => label == "damage");
+    }
+
+    [Fact]
+    public async Task GrammarDeclarationsHaveTokensAndCompletion()
+    {
+        InstallProject("game", "drops.fgram");
+        string source = File.ReadAllText(Path.Combine(_workspace, "drops.fgram"));
+        (LspTestClient client, string uri) = await OpenAsync(source, "drops.fgram", "froglet-workbench");
+        await using LspTestClient _ = client;
+        var tokens = await client.RequestAsync("textDocument/semanticTokens/full", new JsonObject
+        {
+            ["textDocument"] = new JsonObject { ["uri"] = uri }
+        });
+        Assert.NotEmpty(tokens.GetProperty("data").EnumerateArray());
+        var kinds = Labels(await client.RequestAsync("textDocument/completion", PositionParams(uri, At(source, "as number", 3))));
+        Assert.Contains("number", kinds);
+        var annotations = Labels(await client.RequestAsync("textDocument/completion", PositionParams(uri, At(source, "@define", 1))));
+        Assert.Contains("define", annotations);
+        foreach (var (marker, delta) in new[] { ("probability:NUMBER", 5), ("{probability}", 4), ("outline: name", 9) })
+        {
+            var fields = Labels(await client.RequestAsync("textDocument/completion", PositionParams(uri, At(source, marker, delta))));
+            Assert.Single(fields, word => word == "probability");
+            Assert.Contains("minimum", fields);
+            Assert.Contains("name", fields);
+            Assert.DoesNotContain("entries", fields);
+            Assert.DoesNotContain("outline", fields);
+        }
+    }
+
+    [Fact]
+    public async Task LoweringTemplatesSwitchBetweenFrogletAndCaptureNames()
+    {
+        InstallProject("moss", "styles.fgram");
+        string source = File.ReadAllText(Path.Combine(_workspace, "styles.fgram"));
+        (LspTestClient client, string uri) = await OpenAsync(source, "styles.fgram", "froglet-workbench");
+        await using LspTestClient _ = client;
+        async Task<string[]> Complete(string marker, int delta) => Labels(await client.RequestAsync(
+            "textDocument/completion", PositionParams(uri, At(source, marker, delta))));
+        Assert.Contains("export", await Complete("export fun", 5));
+        Assert.Contains("fun", await Complete("export fun", 9));
+        Assert.Contains("return", await Complete("return {local", 4));
+        var fields = await Complete("{each options}", 8);
+        Assert.Contains("options", fields);
+        Assert.Contains("props", fields);
+        Assert.DoesNotContain("export", fields);
+        Assert.DoesNotContain("styles", fields);
+    }
+
+    [Fact]
+    public async Task NestedProjectClaimsLootWithSemanticColoursAndGrammarCompletions()
+    {
+        string game = Directory.CreateDirectory(Path.Combine(_workspace, "game")).FullName;
+        foreach (var file in new[] { "project.pad", "drops.fgram" })
+            File.Copy(Path.Combine(RepositoryLayout.Root, "Examples", "modular", "game", file), Path.Combine(game, file));
+        const string text = "drop ruby at level 5 chance 20%";
+        (LspTestClient client, string uri) = await OpenAsync(text, Path.Combine(game, "rewards.loot"), "froglet-workbench");
+        await using LspTestClient _ = client;
+        foreach (var spelling in new[] { uri, "file://" + uri["file://".Length..].Replace(":", "%3A", StringComparison.Ordinal) })
+        {
+            var match = await client.RequestAsync("froglet/documentLanguage", new JsonObject { ["uri"] = spelling });
+            Assert.True(match.GetProperty("workbench").GetBoolean(), spelling);
+        }
+        var other = await client.RequestAsync("froglet/documentLanguage", new JsonObject
+        {
+            ["uri"] = DocumentUri.FromPath(Path.Combine(_workspace, "other.loot"))
+        });
+        Assert.False(other.GetProperty("workbench").GetBoolean());
+        var tokens = await client.RequestAsync("textDocument/semanticTokens/full", new JsonObject
+        {
+            ["textDocument"] = new JsonObject { ["uri"] = uri }
+        });
+        Assert.True(tokens.GetProperty("data").GetArrayLength() >= 7 * 5);
+        foreach (string word in new[] { "drop", "at", "level", "chance", "%" })
+            Assert.Contains(word, Labels(await client.RequestAsync("textDocument/completion", PositionParams(uri, At(text, word)))));
+    }
+
+    [Fact]
+    public async Task RealUnderscoresAndNestedKeysAreDistinct()
+    {
+        File.WriteAllText(Path.Combine(_workspace, "settings.json"), """{"player":{"speed":12},"player_speed":13,"APP_NAME":"Frog"}""");
+        const string text = "include \"settings.json\" using interop.json as data;\nprint(data.player.speed);";
+        (LspTestClient client, string uri) = await OpenAsync(text, "main.flet", "froglet");
+        await using LspTestClient _ = client;
+        var labels = Labels(await client.RequestAsync("textDocument/completion", PositionParams(uri, At(text, "player"))));
+        Assert.Equal(["APP_NAME", "player", "player_speed"], labels.Order(StringComparer.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(true, "display: flex")]
+    [InlineData(false, "display: flex")]
+    [InlineData(false, "disp")]
+    [InlineData(true, "disp")]
+    [InlineData(false, "display: ")]
+    public async Task StyleCompletionWorksInFilesAndInlineBlocks(bool inline, string property)
+    {
+        InstallProject("moss", "styles.fgram");
+        File.Copy(Path.Combine(RepositoryLayout.Root, "Examples", "modular", "moss", "froglet-package.json"),
+            Path.Combine(_workspace, "froglet-package.json"));
+        string text = "style card {\n  " + property + "\n}";
+        if (inline)
+            text = "moss {\n" + text + "\n}";
+        (LspTestClient client, string uri) = await OpenAsync(text, inline ? "main.flet" : "card.moss", inline ? "froglet" : "moss");
+        await using LspTestClient _ = client;
+        async Task<string[]> Complete(string marker, int delta) => Labels(await client.RequestAsync(
+            "textDocument/completion", PositionParams(uri, At(text, marker, delta))));
+        var keys = await Complete("disp", 4);
+        Assert.Contains("display", keys);
+        Assert.Contains("padding", keys);
+        Assert.DoesNotContain("return", keys);
+        Assert.DoesNotContain("display", await Complete("style card", 1));
+        if (property.Contains(':'))
+        {
+            var values = await Complete("display: ", 9);
+            Assert.Contains("flex", values);
+            Assert.Contains("grid", values);
+            Assert.DoesNotContain("display", values);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ProjectCompletionVocabularyHonorsDenials(bool denied)
+    {
+        InstallProject("game", "tooltip.fgram");
+        File.Copy(Path.Combine(RepositoryLayout.Root, "Examples", "modular", "game", "drops.fgram"),
+            Path.Combine(_workspace, "drops.fgram"));
+        string manifest = Path.Combine(_workspace, "project.pad");
+        if (denied)
+            File.WriteAllText(manifest, File.ReadAllText(manifest).Replace("include std", "include std\n    syntax.deny = [loot]"));
+        const string text = "drop ruby at level 5 chance 20%";
+        (LspTestClient client, string uri) = await OpenAsync(text, "reward.hint", "froglet-workbench");
+        await using LspTestClient _ = client;
+        var labels = Labels(await client.RequestAsync("textDocument/completion", PositionParams(uri, At(text, "chance"))));
+        Assert.Equal(!denied, labels.Contains("chance"));
+    }
+
+    [Fact]
+    public async Task CompleteNamedDataset()
+    {
+        InstallProject("data", "items.csv");
+        const string source = "include stock as items;\nprint(items.all());";
+        (LspTestClient client, string uri) = await OpenAsync(source, "main.flet", "froglet");
+        await using LspTestClient _ = client;
+        var labels = Labels(await client.RequestAsync("textDocument/completion", PositionParams(uri, At(source, "all"))));
+        Assert.Contains("all", labels);
+        Assert.Contains("byId", labels);
+    }
+
+    [Fact]
     public async Task ProjectJsonUsesUnsavedTextForSymbolsAndHighlighting()
     {
         InstallProject("interop.json", "interop.json.fgram");
@@ -231,7 +505,7 @@ public sealed class WorkbenchLanguageTests : IDisposable
             File.Copy(file, Path.Combine(_workspace, Path.GetFileName(file)));
         string manifest = Path.Combine(_workspace, "project.pad");
         File.WriteAllText(manifest, File.ReadAllText(manifest).Replace("include std", "include std\n    syntax.deny = [for]"));
-        const string text = "disable while\nfonction lire(): Int {\n    \n}";
+        const string text = "disable while\nfonction lire(): Int {\n    \n    with disable(sql) {\n        \n    }\n}";
         (LspTestClient client, string uri) = await OpenAsync(text, "main.flet", "froglet");
         await using LspTestClient _ = client;
         string[] labels = Labels(await client.RequestAsync("textDocument/completion", PositionParams(uri, (2, 4))));
@@ -239,6 +513,9 @@ public sealed class WorkbenchLanguageTests : IDisposable
         Assert.Contains("sql", labels);
         Assert.DoesNotContain("while", labels);
         Assert.DoesNotContain("for", labels);
+        string[] nested = Labels(await client.RequestAsync("textDocument/completion", PositionParams(uri, (4, 8))));
+        Assert.DoesNotContain("sql", nested);
+        Assert.Contains("retourner", nested);
     }
 
     [Fact]

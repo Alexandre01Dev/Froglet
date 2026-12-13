@@ -2,7 +2,7 @@
   "name": "froglet-language",
   "displayName": "Froglet Language",
   "description": "Language support for FrogEngine's Froglet scripting language.",
-  "version": "0.9.5",
+  "version": "0.9.6",
   "publisher": "frogengine",
   "license": "MPL-2.0",
   "repository": {
@@ -28,8 +28,10 @@
     "onLanguage:froglet",
     "onLanguage:froglet-interface",
     "onLanguage:froglet-project",
+    "onLanguage:froglet-workbench",
     "onLanguage:moss",
     "workspaceContains:.froglet/languages/*/language.json",
+    "workspaceContains:**/project.pad",
     "onCommand:froglet.runFile",
     "onDebugResolve:froglet",
     "onDebugDynamicConfigurations:froglet",
@@ -59,6 +61,12 @@
     "package": "npx @vscode/vsce package"
   },
   "contributes": {
+    "configurationDefaults": {
+      "[froglet-workbench]": {
+        "editor.semanticHighlighting.enabled": true,
+        "editor.wordBasedSuggestions": "off"
+      }
+    },
     "configuration": {
       "title": "Froglet",
       "properties": {
@@ -358,6 +366,16 @@
           "light": "./icons/frog_normal.png",
           "dark": "./icons/frog_normal.png"
         }
+      },
+      {
+        "id": "froglet-workbench",
+        "aliases": [
+          "Froglet Workbench",
+          "fgram"
+        ],
+        "extensions": [
+          ".fgram"
+        ]
       },
       {
         "id": "moss",

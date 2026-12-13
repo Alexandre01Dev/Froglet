@@ -46,9 +46,10 @@ internal sealed partial class Cli
 
         WorkbenchSourceModuleProvider provider = new(WorkbenchLanguages(ProjectRootOf(path)));
         WorkbenchLanguageEntry? entry;
+        var manifest = FletProjectManifest.Discover(path).Manifest;
         try
         {
-            entry = FletModularity.LanguageFor(path, FletProjectManifest.Discover(path).Manifest) ?? provider.LanguageOf(path);
+            entry = FletModularity.LanguageFor(path, manifest) ?? provider.LanguageOf(path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -81,6 +82,9 @@ internal sealed partial class Cli
             return FailureExitCode;
         }
 
+        if (manifest is not null && manifest.Modularity.Maps(path) &&
+            manifest.Syntax.Denied.Any(d => d.Name == language.Id || d.Name == entry.Extensions[0][1..]))
+            throw new FrogPackageException($"FLET1759: language '{language.Id}' is disabled by the project.");
         SourceText source = SourceText.From(File.ReadAllText(path, Encoding.UTF8), path);
         LoweredDocument lowered = WorkbenchEngine.Lower(language, source);
         if (!lowered.IsClean)

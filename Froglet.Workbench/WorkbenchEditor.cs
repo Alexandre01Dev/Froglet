@@ -33,6 +33,9 @@ public static class WorkbenchEditor
     /// <summary>The outline: nodes with <c>@node(outline: …)</c>, nested as the tree.</summary>
     public static IReadOnlyList<WorkbenchSymbol> Symbols(LoweredDocument document)
     {
+        if (document.Language.DataFormat is not null)
+            return document.Tokens.Where(t => t.Kind == WorkbenchTokenKind.Declared)
+                .Select(t => new WorkbenchSymbol(t.Text, "property", t.Name, t.Span, t.Span, [])).ToArray();
         if (document.Root is null)
             return [];
         return Collect(document.Root);
@@ -130,25 +133,35 @@ public static class WorkbenchEditor
     /// that matches nothing, so that every alternative is tried there (a parse that succeeded tried only the first
     /// that matched).
     /// </summary>
-    public static IReadOnlyList<WorkbenchCompletion> Complete(LoweredDocument document, int offset)
+    public static IReadOnlyList<ExpectedTerminal> ExpectedAt(LoweredDocument document, int offset)
     {
+        if (document.Language.DataFormat is not null)
+            return [];
         int index = TokenIndexAt(document, offset);
         if (index < 0)
             return [];
+        // A numeric literal can be immediately followed by a unit or punctuation, as in "20%".
+        if (document.Tokens[index] is { SemanticType: "number" } number && number.Span.End == offset)
+            index++;
         List<WorkbenchToken> prefix = [.. document.Tokens.Take(index)];
         prefix.Add(new WorkbenchToken(CursorToken, WorkbenchTokenKind.Declared, new TextSpan(offset, 0), CursorToken, null));
         prefix.Add(new WorkbenchToken("EOF", WorkbenchTokenKind.EndOfFile, new TextSpan(offset, 0), "", null));
         (_, IReadOnlyList<IReadOnlyList<ExpectedTerminal>> tried) = WorkbenchParser.Parse(document.Language, prefix, [], recover: false);
-        if (index >= tried.Count)
-            return [];
+        return index < tried.Count ? tried[index] : [];
+    }
+
+    public static IReadOnlyList<WorkbenchCompletion> Complete(LoweredDocument document, int offset)
+    {
         List<WorkbenchCompletion> result = [];
         HashSet<string> seen = new(StringComparer.Ordinal);
-        foreach (ExpectedTerminal terminal in tried[index])
+        foreach (ExpectedTerminal terminal in ExpectedAt(document, offset))
         {
-            if (terminal.IsLiteral)
+            string? spelling = terminal.IsLiteral ? terminal.Terminal
+                : document.Language.TokensByName.GetValueOrDefault(terminal.Terminal)?.Literal;
+            if (spelling is { Length: > 0 })
             {
-                if (seen.Add("literal:" + terminal.Terminal))
-                    result.Add(new WorkbenchCompletion(terminal.Terminal, false, null));
+                if (seen.Add("literal:" + spelling))
+                    result.Add(new WorkbenchCompletion(spelling, false, null));
                 continue;
             }
             if (terminal.Label is null || !document.Language.Rules.TryGetValue(terminal.Rule, out RuleDeclaration? rule))

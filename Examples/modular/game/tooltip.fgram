@@ -1,0 +1,14 @@
+language tooltip {
+    forms = module
+    start = Hint
+}
+tokens {
+    skip newline = /[\r\n]+/
+    token RULE = /[a-zA-Z0-9 %]+/ as string complete loot
+}
+rules {
+    Hint = message:RULE EOF
+}
+lower {
+    Hint = """export const description = "{message}";"""
+}

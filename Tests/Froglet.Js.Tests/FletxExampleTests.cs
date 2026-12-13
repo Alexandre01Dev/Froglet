@@ -12,6 +12,16 @@ namespace Froglet.Js.Tests;
 /// </summary>
 public sealed class FletxExampleTests
 {
+    [Fact]
+    public void ProjectSyntaxWorksInMarkupFiles()
+    {
+        string file = Path.Combine(ExamplesRoot(), "..", "..", "modular", "ribbit-module", "web", "app.fletx");
+        var result = FletWebCompiler.CompileFile(Path.GetFullPath(file), FletWebCompiler.CreateHost());
+        Assert.True(result.IsSuccess, string.Join("\n", result.Diagnostics));
+        Assert.True(result.IsApplication);
+        Assert.Contains("Checkout", result.JavaScript);
+    }
+
     [Theory]
     [InlineData("counter", "")]
     [InlineData("shared-store", "")]

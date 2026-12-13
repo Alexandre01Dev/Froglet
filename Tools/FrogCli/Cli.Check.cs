@@ -110,7 +110,8 @@ internal sealed partial class Cli
             throw new CliUsageException($"'{argument}' is a folder: give .flet files, or run the command inside the project.");
         if (!File.Exists(path))
             throw new FrogPackageException($"The file '{DisplayPath(path)}' does not exist.");
-        if (!path.EndsWith(".flet", StringComparison.OrdinalIgnoreCase))
+        if (!path.EndsWith(".flet", StringComparison.OrdinalIgnoreCase) &&
+            ProjectSystem.FletProjectManifest.Discover(path).Manifest?.Modularity.Maps(path) != true)
             throw new CliUsageException($"'{argument}' is not a Froglet file (.flet).");
         return path;
     }

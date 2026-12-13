@@ -1,0 +1,4 @@
+project environment {
+    include std
+    capability fs-read "config"
+}

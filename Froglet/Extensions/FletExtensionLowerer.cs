@@ -441,7 +441,7 @@ public sealed class FletExtensionLowerer
             if (statement is IncludeDeclarationSyntax include)
             {
                 if (_hoistedTexts.Add(string.Join(".", include.PathSegments.Select(segment => segment.Text)) + " as " +
-                                       include.Alias?.Text + " " + include.PathLiteral?.Text))
+                                       include.Alias?.Text + " " + include.PathLiteral?.Text + " " + include.ReaderName))
                     _hoisted.Add(include);
                 continue;
             }

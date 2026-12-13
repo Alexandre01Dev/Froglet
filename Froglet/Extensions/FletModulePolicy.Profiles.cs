@@ -11,7 +11,7 @@ internal sealed partial class FletModulePolicy
     // overloads and module boundaries. An indirect call has no statically provable target here.
     public IReadOnlyList<Diagnostic> CheckEffects(BytecodeModule module)
     {
-        if (!_options.Shader && project?.Syntax.Denied.Any(d => d.Name is "allocation" or "recursion") != true &&
+        if (!_options.Shader && _blocks.Count == 0 && project?.Syntax.Denied.Any(d => d.Name is "allocation" or "recursion") != true &&
             !_settings.Values.Any(s => s.Denied.Any(d => d.Name is "allocation" or "recursion")))
             return [];
 
@@ -22,7 +22,9 @@ internal sealed partial class FletModulePolicy
         void Refuse(Instruction instruction, string feature, string reason)
         {
             SourceText source = module.Sources[instruction.SourceIndex];
-            if (Denied(source, feature) && reported.Add((instruction.SourceIndex, feature)))
+            if ((Denied(source, feature) ||
+                 DisabledAt(source.FilePath, OriginalPosition(source, instruction.Span.Start)).Contains(feature)) &&
+                reported.Add((instruction.SourceIndex, feature)))
                 diagnostics.Report(feature == "allocation" ? "FLET1765" : "FLET1766",
                     $"The profile forbids {feature}: {reason}.", source, instruction.Span);
         }

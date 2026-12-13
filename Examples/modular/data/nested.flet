@@ -1,0 +1,5 @@
+include "settings.toml" as display;
+include "settings.yaml" as movement;
+
+print(display.window.width);
+print(movement.player.speed);

@@ -23,7 +23,7 @@ internal sealed partial class FletModulePolicy(FletProjectManifest? project)
     public SourceText Prepare(SourceText source, DiagnosticBag errors, bool forEditor = false)
     {
         if (_options.Maps(source.FilePath))
-            return forEditor ? source : LowerFile(source, errors, project!);
+            return forEditor ? source : LowerFile(source, errors, project!, out _);
         if (_options.Keywords.Count == 0 && _options.Replacements.Count == 0 &&
             project?.Syntax.Denied.Any() != true && !source.ToString().Contains("disable", StringComparison.Ordinal) &&
             !source.ToString().Contains("with", StringComparison.Ordinal) &&
@@ -76,13 +76,20 @@ internal sealed partial class FletModulePolicy(FletProjectManifest? project)
                 { FileName = Path.GetFileName(source.FilePath) });
             edits.Add(new Edit(span, ""));
         }
-        var settings = new FletSyntaxSettings(entries, project?.Syntax.Source);
-        _settings[source.FilePath] = settings;
-        var denied = settings.Denied.GroupBy(d => d.Name).ToDictionary(g => g.Key, g => g.First());
+        var denied = entries.Where(d => d.Deny).GroupBy(d => d.Name).ToDictionary(g => g.Key, g => g.First());
         int firstToken = i;
+        ApplyScopes(source, errors, edits, tokens, firstToken, file, denied, forEditor, entries);
+        _settings[source.FilePath] = new FletSyntaxSettings(entries, project?.Syntax.Source);
+        var removed = edits.Where(e => e.Text.Length == 0).ToDictionary(e => e.Span.Start, e => e.Span.End);
         for (; i < tokens.Length; i++)
         {
             SyntaxToken token = tokens[i];
+            if (removed.TryGetValue(token.Position, out int end))
+            {
+                while (i + 1 < tokens.Length && tokens[i + 1].Position < end)
+                    i++;
+                continue;
+            }
             string word = token.Text;
             if (token.Kind == SyntaxKind.IdentifierToken && _options.Keywords.TryGetValue(word, out string? keyword) &&
                 (i == 0 || tokens[i - 1].Text != "."))
@@ -94,8 +101,10 @@ internal sealed partial class FletModulePolicy(FletProjectManifest? project)
                 (denied.TryGetValue(word, out var deny) || denied.TryGetValue(token.Text, out deny) ||
                  word == "await" && denied.TryGetValue("async", out deny)))
                 errors.Report("FLET1759", $"'{word}' is disabled by {deny.Origin}.", source, token.Span);
+            else if (FletCoreKeywords.IsKeyword(word) && _blocks.Count != 0 &&
+                     DisabledAt(source.FilePath, token.Position).Any(n => n == word || n == token.Text || n == "async" && word == "await"))
+                errors.Report("FLET1759", $"'{word}' is disabled in this block.", source, token.Span);
         }
-        ApplyScopes(source, errors, edits, tokens, firstToken, file, denied, forEditor);
         return forEditor || errors.Count == 0 ? Rewrite(source, edits) : source;
     }
 
@@ -103,15 +112,18 @@ internal sealed partial class FletModulePolicy(FletProjectManifest? project)
         i >= tokens.Length || tokens[i].Text is ";" or "" ||
         source.GetPosition(tokens[i].Position).Line != source.GetPosition(tokens[i - 1].Position).Line;
 
-    internal SourceText LowerFile(SourceText source, DiagnosticBag errors, FletProjectManifest owner)
+    internal SourceText LowerFile(SourceText source, DiagnosticBag errors, FletProjectManifest? owner,
+        out IReadOnlyList<Hosting.FletConstantExport> objects, string? reader = null)
     {
+        objects = [];
         try
         {
-            WorkbenchLanguageEntry entry = FletModularity.LanguageFor(source.FilePath, owner)!;
+            WorkbenchLanguageEntry entry = FletModularity.LanguageFor(source.FilePath, owner, reader)
+                ?? throw new IOException($"Unknown data language '{reader}'.");
             LanguageDeclaration language = WorkbenchCatalog.Load(entry);
             if (!language.Module)
                 throw new IOException("The grammar must declare the module form.");
-            if (owner.Syntax.Denied.Any(d => d.Name == language.Id || d.Name == entry.Extensions[0][1..]))
+            if (owner?.Syntax.Denied.Any(d => d.Name == language.Id || d.Name == entry.Extensions[0].TrimStart('.')) == true)
             {
                 errors.Report("FLET1759", $"Language '{language.Id}' is disabled by the project.", source, default);
                 return source;
@@ -121,6 +133,7 @@ internal sealed partial class FletModulePolicy(FletProjectManifest? project)
                 errors.Report(problem.Code, problem.Message, source, problem.Span);
             if (!result.IsClean)
                 return source;
+            objects = result.DataObjects;
             Maps[source.FilePath] = new FletSourceMap(source.FilePath, source, result.Map!.Segments);
             return SourceText.From(result.Froglet!, source.FilePath);
         }

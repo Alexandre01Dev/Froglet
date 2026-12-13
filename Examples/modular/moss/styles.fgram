@@ -9,7 +9,7 @@ tokens {
     token ID = /[a-z][a-zA-Z0-9]*/ as variable
     token OPEN = "{"
     token CLOSE = "}"
-    token PROP = /[a-z][a-z-]*:[ \t]*[a-zA-Z0-9.#%-]+([ \t]+[a-zA-Z0-9.#%-]+)*/ as string
+    token PROP = /[a-z][a-z-]*:[ \t]*[a-zA-Z0-9.#%-]+([ \t]+[a-zA-Z0-9.#%-]+)*/ as property complete css
 }
 rules {
     Sheet = styles:Style+ EOF

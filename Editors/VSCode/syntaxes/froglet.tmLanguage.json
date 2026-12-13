@@ -92,7 +92,7 @@
     },
     {
       "name": "support.function.builtin.froglet",
-      "match": "\\b(?:setCameraPosition|setCursorCaptured|cursorCaptured|destroySprite|setBackground|setCameraLook|createSprite|groundHeight|windowHeight|setPosition|setRotation|windowWidth|keyPressed|moveCamera|setVisible|turnCamera|cpuCount|setColor|cameraX|cameraY|cameraZ|keyDown|setSize|spriteX|spriteY|assert|mouseX|mouseY|String|typeOf|clamp|Float|panic|print|range|sleep|Int|len|max|min|now|str)(?=\\s*\\()"
+      "match": "\\b(?:setCameraPosition|setCursorCaptured|cursorCaptured|destroySprite|setBackground|setCameraLook|createSprite|groundHeight|windowHeight|setPosition|setRotation|windowWidth|keyPressed|moveCamera|setVisible|turnCamera|cpuCount|fromUtf8|setColor|cameraX|cameraY|cameraZ|keyDown|setSize|spriteX|spriteY|assert|mouseX|mouseY|String|toUtf8|typeOf|clamp|Float|panic|print|range|sleep|Int|len|max|min|now|str)(?=\\s*\\()"
     },
     {
       "name": "entity.name.function.call.froglet",

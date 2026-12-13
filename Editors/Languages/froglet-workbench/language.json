@@ -1,0 +1,15 @@
+{
+  "$schema": "../registry.schema.json",
+  "schemaVersion": 1,
+  "id": "froglet-workbench",
+  "kind": "language",
+  "displayName": "Froglet Workbench",
+  "aliases": ["Froglet Workbench", "fgram"],
+  "description": "Language declarations and editor support for project-defined file formats.",
+  "match": { "extensions": [".fgram"] },
+  "comments": { "line": "//" },
+  "brackets": [["{", "}"], ["(", ")"], ["[", "]"]],
+  "quotes": ["\""],
+  "grammar": { "kind": "none" },
+  "analyzer": "fgram"
+}

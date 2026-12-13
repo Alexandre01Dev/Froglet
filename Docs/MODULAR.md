@@ -87,6 +87,26 @@ defaults, modifiers, return types and overloads matter. Method bodies and
 private fields may differ. Both providers must be readable Froglet source.
 The project deny list outranks local selections.
 
+### Import and block restrictions
+
+```sh
+frog run Examples/modular/scopes/main.flet
+frog check Examples/modular/mini-c/math.monc
+frog build --bytecode Examples/modular/mini-c/math.monc -o build/math.fletbc
+```
+
+The program prints 40 and 1. Its local std/collections.flet declares a factory
+named Map. The import selects an implementation written with a keyword alias.
+Both factories return the same built-in Map type. The compiler checks the
+exported signatures after translating the aliases.
+
+An import or include ending in `without syntax` declines the library syntax in
+that file, including recommended syntax. Its functions remain available.
+`with disable(while) { ... }` restricts just the enclosed source, including
+nested blocks. The outer while is legal again after the closing brace. A block
+can also restrict an extension keyword, allocation or recursion. An inner
+scope cannot lift an enclosing restriction.
+
 ## Styles and game rules
 
 ```sh
@@ -106,6 +126,11 @@ The loot grammar turns each item into a typed predicate. The game supplies a
 uniform roll from 0 to 99. For a 20% chance, 19 succeeds and 20 fails. A level
 below the minimum always fails. The sample prints true, false and false.
 
+## Compiled data
+
+See [Data in Froglet](DATA.md) for ordinary data files, optional dataset aliases, runtime
+readers and the commands to run the examples.
+
 ## Experimental interop.json
 
 The interop.json example is an opt-in language experiment with no stability
@@ -119,6 +144,12 @@ frog run Examples/modular/interop.json/coexist.flet
 
 This prints 13. At runtime, std.json parses the number 8. At compile time
 the experimental grammar supplies the heal function from skills.json.
+
+In `Examples/modular/interop.json/coexist.flet`, put the caret after `st` in
+`include std.json as json;` and request completion. The Froglet server lists
+include targets from the active host and named datasets from the project.
+Selecting `std.json` replaces the whole path and keeps the alias. After
+`std.` the list shows the remaining names, such as `json`.
 
 ### Compile a replacement
 
@@ -173,7 +204,61 @@ These public names must differ from the generated heal and bonus functions
 because this JVM engine puts them on the same implementation class.
 Java calls the compiled program and prints 13, 20 and 22.
 
+## Combining completion languages
+
+A grammar can use another vocabulary for one token. The editor asks the outer
+parser which terminals are legal at the start of the current declaration. A
+`complete` option on a candidate token supplies extra suggestions. It has no
+effect on matching, type checking or generated code. Only one provider is allowed
+per regular token. Skipped tokens and keyword groups cannot declare a provider.
+
+```sh
+code Examples/modular
+frog run Examples/modular/moss/main.flet
+frog run Examples/modular/game/tooltip.flet
+```
+
+* Open `moss/card.moss`. In `moss/styles.fgram`, the property token ends in
+  `as property complete css`. Type `disp` for `display`, then `display: ` for
+  `flex`, `grid` and other values. Try the same in the `moss { ... }` block
+  in `moss/main.flet`. The client uses the active syntax package's grammar for
+  token captures inside the block. The built-in CSS vocabulary covers common
+  properties and simple values, including MOSS shorthand. The owner still defines
+  which declarations compile. This example does not validate full CSS.
+* Open `game/reward.hint`. The token in `game/tooltip.fgram` declares
+  `complete loot`. The editor reads the `loot` mapping from the nearest
+  project.pad and offers `chance` after `drop ruby at level 5 `. The tooltip
+  module exports the text as a string. The same words in `game/rewards.loot`
+  generate a function. Delegation uses the current declaration prefix, respects
+  project denials and stops after one level to avoid cycles.
+
 ## Editor support
+
+Open the game example in VS Code with the Froglet extension installed.
+
+```sh
+code Examples/modular/game
+frog run Examples/modular/game/main.flet
+```
+
+Open `drops.fgram` for declaration diagnostics, highlighting and suggestions after
+`as ` or `@`. In a lowering template, complete Froglet keywords such as `export` and
+`fun`. Inside a splice such as `{probability}`, completion uses captures from that rule. Open `rewards.loot` and press Ctrl+Space at the start of a line,
+after `drop ruby ` or after `drop ruby at level 5 `. The grammar supplies
+`drop`, `at` and `chance` respectively. The nearest saved project.pad supplies the
+extension mapping, including for projects in subfolders. The client assigns the
+Froglet Workbench mode to matching plain text files. Existing modes such as JSON
+remain in place. Save the grammar and edit a source file to refresh its tokens.
+
+In `Examples/modular/interop.json/main.flet`, completion inside `combat.{...}`
+and in `print(damage(10))` uses the exported signature in `combat.flet`.
+Run `frog run Examples/modular/interop.json/main.flet` to exercise the provider.
+
+The editor indexes `include ... as alias` names as modules. For example, type `dis` in
+`Examples/modular/data/main.flet` to complete `display`, then `display.window.` for `width`.
+Engine functions from bundled `core` and `studio` contracts require an active module,
+a Studio project or a generated engine contract. The data example needs only `std`.
+Run `frog run Examples/modular/data/main.flet` to check the same source.
 
 Open Examples/modular/interop.json as the workspace root with the Froglet language
 server running. Restart the server after adding an extension to project.pad.

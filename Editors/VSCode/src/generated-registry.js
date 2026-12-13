@@ -9,6 +9,7 @@ module.exports = {
     "froglet",
     "froglet-interface",
     "froglet-project",
+    "froglet-workbench",
     "moss"
   ],
   "servedLanguages": [
@@ -17,6 +18,7 @@ module.exports = {
     "froglet",
     "froglet-interface",
     "froglet-project",
+    "froglet-workbench",
     "moss"
   ],
   "documentSelector": [
@@ -39,6 +41,10 @@ module.exports = {
     {
       "scheme": "file",
       "language": "froglet-project"
+    },
+    {
+      "scheme": "file",
+      "language": "froglet-workbench"
     },
     {
       "scheme": "file",

@@ -1,0 +1,2 @@
+include "example.realm" as hero;
+print(hero.speed());

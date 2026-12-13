@@ -1,0 +1,2 @@
+include "config.txt" using interop.yaml as config;
+print(config.player.speed);

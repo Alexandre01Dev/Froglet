@@ -1,0 +1,10 @@
+project std.ini {
+    bundled
+    description = "Read and write INI text as Json values"
+    license     = "Froglet"
+    tiers         vm
+    modules       std.ini
+    implementation {
+        module = "Froglet.StandardLibrary.Data.StandardIniModule"
+    }
+}

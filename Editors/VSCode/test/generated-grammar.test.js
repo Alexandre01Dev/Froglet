@@ -235,7 +235,7 @@ test("generated completion metadata contains exact types, members, globals, and 
     ]);
   assert.deepEqual(stringMembers, [
     "length", "isEmpty", "contains", "startsWith", "endsWith", "indexOf",
-    "substring", "replace", "trim", "toUpper", "toLower"
+    "substring", "replace", "trim", "toUpper", "toLower", "utf8Length"
   ]);
   assert.deepEqual(errorMembers, ["code", "message", "filePath"]);
   assert.ok(language.eventSymbols.some((event) => event.name === "runtime.error" &&
@@ -243,7 +243,8 @@ test("generated completion metadata contains exact types, members, globals, and 
   assert.deepEqual(spriteMembers, [
     "x", "y", "setPosition", "move", "setSize", "setColor", "setRotation", "setVisible", "destroy"
   ]);
-  assert.deepEqual(listMembers, ["length", "add", "removeAt", "contains", "indexOf", "clear", "pop", "last"]);
+  assert.deepEqual(listMembers, ["length", "add", "removeAt", "contains", "indexOf", "clear", "pop", "last",
+    "resize", "truncate", "join", "sort"]);
   const membersOf = (typeName) => language.typeMembers
     .filter((member) => member.type === typeName)
     .map((member) => member.name);

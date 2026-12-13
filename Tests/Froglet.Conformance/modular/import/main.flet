@@ -1,0 +1,4 @@
+include std.parallel as parallel without syntax;
+fun work() {
+    pool for (x in [1]) { x }
+}

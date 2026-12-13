@@ -1,0 +1,15 @@
+language greetings {
+    forms = module
+    start = Greeting
+}
+tokens {
+    skip ws = /[ \t\r\n]+/
+    keywords "hello" as keyword
+    token ID = /[a-zA-Z]+/ as variable
+}
+rules {
+    Greeting = "hello" name:ID EOF
+}
+lower {
+    Greeting = """export fun greet(): String { return "Hello, {name}!"; }"""
+}

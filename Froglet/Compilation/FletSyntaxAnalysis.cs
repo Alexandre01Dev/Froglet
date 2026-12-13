@@ -17,6 +17,7 @@ public sealed class FletParseResult
         IReadOnlyList<Diagnostic> projectDiagnostics,
         FletActiveSyntaxSet activeSyntax,
         FletSyntaxSettings settings,
+        FletModulePolicy modules,
         FletProjectManifest? manifest,
         IReadOnlyList<FletAppliedSuppression> appliedSuppressions)
     {
@@ -25,6 +26,7 @@ public sealed class FletParseResult
         ProjectDiagnostics = projectDiagnostics;
         ActiveSyntax = activeSyntax;
         Settings = settings;
+        _modules = modules;
         Manifest = manifest;
         AppliedSuppressions = appliedSuppressions;
     }
@@ -51,6 +53,11 @@ public sealed class FletParseResult
 
     /// <summary>Project syntax choices and restrictions in this buffer's header.</summary>
     public FletSyntaxSettings Settings { get; }
+
+    private readonly FletModulePolicy _modules;
+
+    public IEnumerable<string> DisabledAt(int offset) =>
+        Settings.Denied.Select(d => d.Name).Concat(_modules.DisabledAt(SyntaxTree.Text.FilePath, offset));
 
     /// <summary>The project manifest that governed the parse, when one was found.</summary>
     public FletProjectManifest? Manifest { get; }
@@ -121,7 +128,7 @@ public static class FletSyntaxAnalysis
         List<Diagnostic> diagnostics =
             [.. tree.Diagnostics, .. project, .. allows.Diagnostics, .. analysis.Diagnostics];
         return new FletParseResult(
-            tree, diagnostics, project, activeSyntax, modules.Settings(source), manifest, analysis.AppliedSuppressions);
+            tree, diagnostics, project, activeSyntax, modules.Settings(source), modules, manifest, analysis.AppliedSuppressions);
     }
 
     private static FletProjectManifest? TryDiscoverManifest(
@@ -133,7 +140,8 @@ public static class FletSyntaxAnalysis
         try
         {
             string full = Path.GetFullPath(filePath);
-            if (!File.Exists(full))
+            // An editor can open a new project file before its first save.
+            if (!File.Exists(full) && (!Path.IsPathFullyQualified(filePath) || !Directory.Exists(Path.GetDirectoryName(full))))
                 return null;
 
             FletProjectManifestResult result = FletProjectManifest.Discover(full, host?.ManifestDirectiveProviders);

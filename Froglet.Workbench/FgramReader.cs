@@ -1,6 +1,7 @@
 
 using System.Text;
 using System.Text.RegularExpressions;
+using Froglet.Text;
 
 namespace Froglet.Workbench;
 
@@ -53,15 +54,27 @@ public static class FgramReader
         "expression", "type", "parameters", "statements", "block",
     };
 
-    public static LanguageDeclaration Read(string text, string path, string folder, IReadOnlyList<string> extensions)
+    public static LanguageDeclaration Read(string text, string path, string folder, IReadOnlyList<string> extensions) =>
+        ReadCore(text, path, folder, extensions, null);
+
+    /// <summary>Collect exact, editable ranges without re-lexing the declaration in a visual editor.</summary>
+    public static LanguageDeclaration Read(string text, string path, string folder, IReadOnlyList<string> extensions,
+        out FgramSourceIndex index)
+    {
+        index = new();
+        return ReadCore(text, path, folder, extensions, index);
+    }
+
+    private static LanguageDeclaration ReadCore(string text, string path, string folder,
+        IReadOnlyList<string> extensions, FgramSourceIndex? index)
     {
         ArgumentNullException.ThrowIfNull(text);
         if (Encoding.UTF8.GetByteCount(text) > MaximumBytes)
             throw new FgramException(path, [new FgramProblem(1, 1, $"the declaration is larger than {MaximumBytes} bytes")]);
-        return new Reader(text, path, folder, extensions).ReadAll();
+        return new Reader(text, path, folder, extensions, index).ReadAll();
     }
 
-    private sealed class Reader(string text, string path, string folder, IReadOnlyList<string> extensions)
+    private sealed class Reader(string text, string path, string folder, IReadOnlyList<string> extensions, FgramSourceIndex? index)
     {
         private readonly List<FgramProblem> _problems = [];
         private readonly Dictionary<string, List<TokenDeclaration>> _modes = new(StringComparer.Ordinal);
@@ -245,7 +258,11 @@ public static class FgramReader
             {
                 SkipSpace();
                 if (TryChar('}'))
+                {
+                    if (index is not null && mode == LanguageDeclaration.DefaultMode)
+                        index.TokensEnd = _position - 1;
                     break;
+                }
                 int lineAt = _position;
                 string word = Identifier("skip, token or keywords");
                 switch (word)
@@ -261,7 +278,9 @@ public static class FgramReader
                         }
                         if (words.Count == 0)
                             Fail(lineAt, "keywords lists quoted words");
-                        string? type = ReadTokenOptions(lineAt, out ModeAction action, out string? target, out string? until);
+                        string? type = ReadTokenOptions(lineAt, out ModeAction action, out string? target, out string? until, out string? completion);
+                        if (completion is not null)
+                            Problem(lineAt, "Only a token can declare completion.");
                         if (action != ModeAction.None)
                             Problem(lineAt, "keywords cannot change the mode");
                         foreach (string keyword in words)
@@ -303,7 +322,11 @@ public static class FgramReader
                         {
                             Fail(patternAt, "a token is a quoted text or a /pattern/");
                         }
-                        string? type = ReadTokenOptions(lineAt, out ModeAction action, out string? target, out string? until);
+                        if (index is not null && mode == LanguageDeclaration.DefaultMode)
+                            index.Patterns[name] = TextSpan.FromBounds(patternAt, _position);
+                        string? type = ReadTokenOptions(lineAt, out ModeAction action, out string? target, out string? until, out string? completion);
+                        if (word == "skip" && completion is not null)
+                            Problem(lineAt, "A skipped token cannot declare completion.");
                         if (word == "skip" && action != ModeAction.None)
                             Problem(lineAt, "a skipped token cannot change the mode");
                         if (action == ModeAction.Push)
@@ -315,6 +338,7 @@ public static class FgramReader
                             Pattern = pattern,
                             Skip = word == "skip",
                             SemanticType = type,
+                            CompletionLanguage = completion,
                             Action = action,
                             Target = target,
                             Until = until,
@@ -330,9 +354,11 @@ public static class FgramReader
             }
         }
 
-        /// <summary><c>as type</c>, <c>push mode</c>, <c>pop</c>, <c>push froglet.entry until "x"</c>, up to the end of the line.</summary>
-        private string? ReadTokenOptions(int lineAt, out ModeAction action, out string? target, out string? until)
+        /// <summary><c>as type</c>, <c>complete language</c>, <c>push mode</c>, <c>pop</c>, <c>push froglet.entry until "x"</c>, up to the end of the line.</summary>
+        private string? ReadTokenOptions(int lineAt, out ModeAction action, out string? target, out string? until,
+            out string? completion)
         {
+            completion = null;
             string? type = null;
             action = ModeAction.None;
             target = null;
@@ -343,10 +369,15 @@ public static class FgramReader
                 if (AtEnd || Current is '\n' or '\r' or '}' || (Current == '/' && Peek(1) == '/'))
                     return type;
                 int optionAt = _position;
-                string option = Identifier("as, push or pop");
+                string option = Identifier("as, complete, push or pop");
                 SkipInlineSpace();
                 switch (option)
                 {
+                    case "complete":
+                        if (completion is not null)
+                            Problem(optionAt, "A token can only select one completion language.");
+                        completion = Identifier("a completion language");
+                        break;
                     case "as":
                         int typeAt = _position;
                         type = QualifiedIdentifier("a semantic token type");
@@ -383,7 +414,7 @@ public static class FgramReader
                         }
                         break;
                     default:
-                        Fail(optionAt, $"unknown token option '{option}' (as, push, pop)");
+                        Fail(optionAt, $"unknown token option '{option}' (as, complete, push, pop)");
                         break;
                 }
             }
@@ -396,7 +427,11 @@ public static class FgramReader
             {
                 SkipSpace();
                 if (TryChar('}'))
+                {
+                    if (index is not null)
+                        index.RulesEnd = _position - 1;
                     break;
+                }
                 int at = _position;
                 string name = Identifier("a rule");
                 if (name == "recover" && !NextIsEquals())
@@ -451,6 +486,8 @@ public static class FgramReader
                 total += body.Length;
                 if (total > 256 * 1024)
                     Fail(at, "the templates hold more than 256 KB");
+                if (index is not null)
+                    index.Templates[owner] = TextSpan.FromBounds(templateAt, _position);
                 _lowerLines[owner] = LineOf(at);
                 if (!_lowerings.TryAdd(owner, ParseTemplate(owner, body, templateAt)))
                     Problem(at, $"'{owner}' is lowered twice");
@@ -483,7 +520,16 @@ public static class FgramReader
                     break;
                 if (IsIdentifierStart(Current) && StartsNewRule())
                     break;
-                items.Add(ParsePrefix());
+                int start = _position;
+                Expression item = ParsePrefix();
+                items.Add(item);
+                if (index is not null)
+                {
+                    int end = _position;
+                    while (end > start && text[end - 1] is ' ' or '\t')
+                        end--;
+                    index.Elements[item] = TextSpan.FromBounds(start, end);
+                }
             }
             if (items.Count == 0)
                 Fail(_position, "an expression is expected here");

@@ -39,7 +39,9 @@ public sealed class DocumentSyncHandler : TextDocumentSyncHandlerBase
             // Without a registry (a build that lost its languages folder) the server still claims Froglet.
             if (patterns.Count == 0)
                 patterns = ["**/*.flet", "**/*.fleti"];
-            return new TextDocumentSelector(patterns.Select(pattern => new TextDocumentFilter { Pattern = pattern }));
+            // A project in a subfolder can introduce a suffix after registration.
+            return new TextDocumentSelector(patterns.Select(pattern => new TextDocumentFilter { Pattern = pattern })
+                .Append(new TextDocumentFilter { Language = "froglet-workbench", Scheme = "file" }));
         }
     }
 

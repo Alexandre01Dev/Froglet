@@ -1034,7 +1034,7 @@ export fun make(): Int { return 1; }
 `
     }
   ], root);
-  const moduleDiagnostics = index.diagnostics.filter((entry) => entry.path.endsWith("game/player.flet"));
+  const moduleDiagnostics = index.diagnostics.filter((entry) => entry.path.endsWith(path.join("game", "player.flet")));
 
   assert.equal(moduleDiagnostics.filter((entry) => entry.code === "FLET1305").length, 1);
   assert.equal(moduleDiagnostics.some((entry) => entry.code === "FLET1307"), false);

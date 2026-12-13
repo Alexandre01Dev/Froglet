@@ -72,24 +72,64 @@ public sealed class LanguageFeatures
         // other's file would be worse than offering none.
         library ??= _library;
 
-        return CompletionContext.Classify(tree, offset) switch
+        var position = CompletionContext.Classify(tree, offset);
+        var grouped = tree.Root.Statements.OfType<ImportDeclarationSyntax>().FirstOrDefault(i =>
+            i.OpenBraceToken is { } open && open.Span.End <= offset && offset <= (i.CloseBraceToken?.Span.Start ?? i.Span.End));
+        if (grouped is not null && workspace is not null && filePath is not null &&
+            ImportedModule(grouped, workspace, filePath) is { } module)
         {
-            CompletionPosition.Member => CompleteMembers(tree, offset, library, workspace, filePath),
-            CompletionPosition.Type => CompleteTypes(tree, library),
+            var used = grouped.ImportedNames.Where(n => offset < n.Span.Start || offset > n.Span.End)
+                .Select(n => n.Text).ToHashSet(StringComparer.Ordinal);
+            return Deduplicate(module.Declarations.Where(d => d.IsExported && !used.Contains(d.Name)).Select(FromImport));
+        }
+
+        var entries = position switch
+        {
+            CompletionPosition.Member => CompleteMembers(tree, offset, library, workspace, filePath, parse),
+            CompletionPosition.Type => CompleteTypes(tree, library, parse),
             // `Float x = 1` begins with a type, so a statement's first word may be one.
             CompletionPosition.StatementStart => CompleteNames(tree, offset, library, includeBuiltInTypes: true, parse),
             _ => CompleteNames(tree, offset, library, includeBuiltInTypes: false, parse),
         };
+        if (workspace is null || filePath is null || position == CompletionPosition.Member)
+            return entries;
+
+        // A provider can implement this interface in a different language. Only the contract is visible here.
+        var names = entries.Select(e => e.Label).ToHashSet(StringComparer.Ordinal);
+        List<CompletionEntry> imports = [];
+        foreach (var import in tree.Root.Statements.OfType<ImportDeclarationSyntax>())
+        {
+            if (ImportedModule(import, workspace, filePath) is not { } target)
+                continue;
+            foreach (var d in target.Declarations)
+            {
+                if (d.IsExported && (import.IsWildcard || import.ImportedName == d.Name || import.ImportedNames.Any(n => n.Text == d.Name))
+                    && (position != CompletionPosition.Type || AutoImportHelper.IsTypeDeclaration(d.Kind)) && names.Add(d.Name))
+                    imports.Add(FromImport(d));
+            }
+        }
+        return imports.Count == 0 ? entries : Deduplicate(entries.Concat(imports));
     }
 
-    internal static HashSet<string> ActiveModules(SyntaxTree tree, StandardLibraryIndex library)
+    private static CompletionEntry FromImport(Declaration d) => new(d.Name, ToCompletionKind(d.Kind), d.Detail, null);
+
+    private static IndexedFile? ImportedModule(ImportDeclarationSyntax import, WorkspaceIndex workspace, string filePath)
+    {
+        var segments = import.ModuleQualifiedName.Split('.');
+        return ModuleSourceLocator.LocateModule(filePath, segments) is { } path ? workspace.Index(path) : null;
+    }
+
+    internal static HashSet<string> ActiveModules(SyntaxTree tree, StandardLibraryIndex library, FletParseResult? parse = null)
     {
         HashSet<string> active = new(library.GlobalModules, StringComparer.Ordinal);
+        foreach (string module in parse?.Manifest?.AutoIncludes ?? [])
+            active.Add(CanonicalModuleName(module, library));
         foreach (ExcludeDeclarationSyntax exclude in tree.Root.DescendantsAndSelf().OfType<ExcludeDeclarationSyntax>())
             active.Remove(CanonicalModuleName(exclude.ModuleQualifiedName, library));
 
         foreach (IncludeDeclarationSyntax include in tree.Root.DescendantsAndSelf().OfType<IncludeDeclarationSyntax>())
-            active.Add(CanonicalModuleName(include.ModuleQualifiedName, library));
+            if (!include.IsPathInclude)
+                active.Add(CanonicalModuleName(include.ModuleQualifiedName, library));
 
         foreach (ImportDeclarationSyntax import in tree.Root.DescendantsAndSelf().OfType<ImportDeclarationSyntax>())
         {
@@ -110,17 +150,18 @@ public sealed class LanguageFeatures
     {
         List<CompletionEntry> entries = [];
 
-        var denied = parse?.Settings.Denied.Select(d => d.Name).ToHashSet(StringComparer.Ordinal);
+        var denied = parse?.DisabledAt(offset).ToHashSet(StringComparer.Ordinal) ?? [];
         foreach ((string word, string description) in FrogletKeywords.All)
-            if (denied?.Contains(word) != true)
+            if (!denied.Contains(word))
                 entries.Add(new CompletionEntry(word, CompletionEntryKind.Keyword, null, description));
         if (parse is not null)
         {
             foreach (var (alias, keyword) in parse.Manifest?.Modularity.KeywordAliases ?? [])
-                if (!denied!.Contains(keyword) && !denied.Contains(alias))
+                if (!denied.Contains(keyword) && !denied.Contains(alias))
                     entries.Add(new(alias, CompletionEntryKind.Keyword, keyword, $"Project spelling of `{keyword}`."));
             foreach (var syntax in parse.ActiveSyntax.Syntaxes)
-                entries.Add(new(syntax.Definition.Pattern[0].Text!, CompletionEntryKind.Keyword, syntax.FeatureName, null));
+                if (!denied.Contains(syntax.FeatureName) && !denied.Contains(syntax.Definition.Pattern[0].Text!))
+                    entries.Add(new(syntax.Definition.Pattern[0].Text!, CompletionEntryKind.Keyword, syntax.FeatureName, null));
         }
 
         if (includeBuiltInTypes)
@@ -141,7 +182,7 @@ public sealed class LanguageFeatures
                 null));
         }
 
-        HashSet<string> activeModules = ActiveModules(tree, library);
+        HashSet<string> activeModules = ActiveModules(tree, library, parse);
         foreach (LibraryEntry entry in library.Globals)
         {
             if (!activeModules.Contains(entry.ModuleName))
@@ -192,7 +233,7 @@ public sealed class LanguageFeatures
     /// Only types: the built-ins, the file's own classes, records, enums and interfaces, and the host's native
     /// types. Locals, functions and statements cannot be written where a type is expected.
     /// </summary>
-    private static IReadOnlyList<CompletionEntry> CompleteTypes(SyntaxTree tree, StandardLibraryIndex library)
+    private static IReadOnlyList<CompletionEntry> CompleteTypes(SyntaxTree tree, StandardLibraryIndex library, FletParseResult? parse)
     {
         // Bare forms before nullable ones, and both before the `fun` of a function type: with `Fl` typed, `Float`
         // is the likelier answer than `Float?`, and editors break ties between equal matches on this key.
@@ -216,7 +257,7 @@ public sealed class LanguageFeatures
                 $"0{declaration.Name}"));
         }
 
-        HashSet<string> activeModules = ActiveModules(tree, library);
+        HashSet<string> activeModules = ActiveModules(tree, library, parse);
         foreach (LibraryEntry entry in library.Globals)
         {
             if (!activeModules.Contains(entry.ModuleName))
@@ -468,22 +509,34 @@ public sealed class LanguageFeatures
     /// <summary>The declarations of a document, as a tree.</summary>
     public IReadOnlyList<Declaration> Symbols(SyntaxTree tree) => DeclarationIndex.Build(tree.Root);
 
+    private static readonly IReadOnlyList<Declaration> ReflectionMembers =
+        DeclarationIndex.Build(SyntaxTree.Parse(Froglet.Compilation.FletReflectionSynthesis.Schema +
+            "\nfun typeByName(fullName: String): TypeInfo? { return null; }").Root);
+
     private static IReadOnlyList<CompletionEntry> CompleteMembers(
         SyntaxTree tree,
         int offset,
         StandardLibraryIndex library,
         WorkspaceIndex? workspace,
-        string? filePath)
+        string? filePath,
+        FletParseResult? parse)
     {
-        HashSet<string> activeModules = ActiveModules(tree, library);
+        HashSet<string> activeModules = ActiveModules(tree, library, parse);
         IReadOnlyList<SyntaxNode> path = SyntaxNavigator.PathTo(tree.Root, offset);
         MemberAccessExpressionSyntax? access = SyntaxNavigator.NearestAncestor<MemberAccessExpressionSyntax>(path);
 
         IReadOnlyList<Declaration> fileDeclarations = DeclarationIndex.Build(tree.Root);
+        if (tree.Text.ToString().Contains("typeOf", StringComparison.Ordinal) &&
+            !fileDeclarations.Any(d => d.Kind == DeclarationKind.Function && d.Name == "typeOf") &&
+            tree.Root.DescendantsAndSelf().OfType<GenericConstructionExpressionSyntax>().Any(c => c.Type.BaseName == "typeOf"))
+            fileDeclarations = [.. fileDeclarations, .. ReflectionMembers];
+
         if (access?.Receiver is NameExpressionSyntax receiverName)
         {
             string receiver = receiverName.IdentifierToken.Text;
-            string canonicalModule = CanonicalModuleName(receiver, library);
+            var included = tree.Root.Statements.OfType<IncludeDeclarationSyntax>()
+                .FirstOrDefault(include => !include.IsPathInclude && include.Alias?.Text == receiver);
+            string canonicalModule = CanonicalModuleName(included?.ModuleQualifiedName ?? receiver, library);
             if (activeModules.Contains(canonicalModule) &&
                 library.Modules.Any(module => string.Equals(module.Name, canonicalModule, StringComparison.Ordinal)))
             {
@@ -690,6 +743,7 @@ public sealed class LanguageFeatures
 
     private static string DescribeKind(DeclarationKind kind) => kind switch
     {
+        DeclarationKind.Import => "module",
         DeclarationKind.Constant => "const",
         DeclarationKind.Function or DeclarationKind.Method => "fun",
         DeclarationKind.Class => "class",

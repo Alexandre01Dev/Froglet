@@ -1,0 +1,10 @@
+project std.csv {
+    bundled
+    description = "Read and write CSV text as Json values"
+    license     = "Froglet"
+    tiers         vm
+    modules       std.csv
+    implementation {
+        module = "Froglet.StandardLibrary.Data.StandardCsvModule"
+    }
+}

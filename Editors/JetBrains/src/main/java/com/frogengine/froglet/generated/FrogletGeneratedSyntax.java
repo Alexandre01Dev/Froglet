@@ -177,6 +177,8 @@ public final class FrogletGeneratedSyntax {
         "std.now",
         "std.sleep",
         "std.cpuCount",
+        "std.toUtf8",
+        "std.fromUtf8",
         "std.assert",
         "core.windowWidth",
         "core.windowHeight",
@@ -676,7 +678,33 @@ public final class FrogletGeneratedSyntax {
             false,
             true,
             false,
-            "Returns how many logical cores this machine has: how many workers keep every core busy."
+            "Returns how many logical cores this machine has: how many workers keep every core busy. FROGLET_THREADS in the environment, a number of 1 or more, replaces it."
+        ),
+        new NativeSymbol(
+            "toUtf8",
+            "std",
+            "toUtf8(text: String): List<UInt8>",
+            "List<UInt8>",
+            List.of(
+                new NativeParameter("text", "String", false, "The String to encode.")
+            ),
+            false,
+            false,
+            true,
+            "Encodes a String as a new List<UInt8> of UTF-8 bytes; a lone surrogate is U+FFFD, EF BF BD."
+        ),
+        new NativeSymbol(
+            "fromUtf8",
+            "std",
+            "fromUtf8(bytes: List<UInt8>): String",
+            "String",
+            List.of(
+                new NativeParameter("bytes", "List<UInt8>", false, "The UTF-8 bytes.")
+            ),
+            false,
+            false,
+            true,
+            "Decodes UTF-8 bytes into a String; ill-formed bytes become U+FFFD, one per maximal subpart."
         ),
         new NativeSymbol(
             "assert",
@@ -1343,6 +1371,21 @@ public final class FrogletGeneratedSyntax {
             "Returns an invariant lowercase String."
         ),
         new TypeMember(
+            "String",
+            "utf8Length",
+            "property",
+            "utf8Length: Int",
+            "Int",
+            List.of(),
+            false,
+            "std",
+            "std.fleti",
+            false,
+            false,
+            false,
+            "Returns the number of bytes of this String in UTF-8, a lone surrogate counting as U+FFFD."
+        ),
+        new TypeMember(
             "Sprite",
             "x",
             "property",
@@ -1622,6 +1665,109 @@ public final class FrogletGeneratedSyntax {
             false,
             false,
             "Returns the last value without removing it. Fails on an empty List."
+        ),
+        new TypeMember(
+            "List",
+            "resize",
+            "method",
+            "resize(length: Int, fill: T): Void",
+            "Void",
+            List.of(
+                new NativeParameter("length", "Int", false, "The new length, 0 or more."),
+                new NativeParameter("fill", "T", false, "The value appended while the List is shorter.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            false,
+            true,
+            false,
+            "Makes this List length values long: appends fill until it is, or removes the values past it."
+        ),
+        new TypeMember(
+            "List",
+            "truncate",
+            "method",
+            "truncate(length: Int): Void",
+            "Void",
+            List.of(
+                new NativeParameter("length", "Int", false, "The length to keep, 0 or more.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            false,
+            false,
+            false,
+            "Removes the values from position length on; a List no longer than length is left as it is."
+        ),
+        new TypeMember(
+            "Int",
+            "toFixed",
+            "method",
+            "toFixed(digits: Int): String",
+            "String",
+            List.of(
+                new NativeParameter("digits", "Int", false, "Digits after the point, from 0 to 20.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            false,
+            true,
+            false,
+            "Returns the number written with the given count of digits after the point, rounded half away from zero."
+        ),
+        new TypeMember(
+            "Float",
+            "toFixed",
+            "method",
+            "toFixed(digits: Int): String",
+            "String",
+            List.of(
+                new NativeParameter("digits", "Int", false, "Digits after the point, from 0 to 20.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            false,
+            true,
+            false,
+            "Returns the number written with the given count of digits after the point, rounded half away from zero."
+        ),
+        new TypeMember(
+            "List",
+            "join",
+            "method",
+            "join(separator?: String): String",
+            "String",
+            List.of(
+                new NativeParameter("separator", "String", true, "Put between each two values; \"\" when omitted.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            false,
+            true,
+            false,
+            "Returns the Strings of this List end to end, with separator between each two. Builds the result once, so it is how a String is assembled from many pieces."
+        ),
+        new TypeMember(
+            "List",
+            "sort",
+            "method",
+            "sort(compare?: Any): Void",
+            "Void",
+            List.of(
+                new NativeParameter("compare", "Any", true, "A fun(a, b): Int, negative when a goes first, positive when b does, zero for a tie.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            false,
+            true,
+            false,
+            "Sorts this List in place, ascending and stable: numbers or Strings in their natural order, or by a comparator that answers negative, zero or positive."
         ),
         new TypeMember(
             "Map",
@@ -2824,7 +2970,7 @@ public final class FrogletGeneratedSyntax {
             "Future",
             List.of(
                 new NativeParameter("value", "Any", false, "The value; a mutable one written 'move x'."),
-                new NativeParameter("moved", "Int", true, "Written by the compiler: 1 when the value was given up with 'move', 3 when its contents are also proved immutable.")
+                new NativeParameter("moved", "Int", true, "Written by the compiler: 1 when the value was given up with 'move', 3 when its contents are also proved immutable, 4 when it is a worker function.")
             ),
             false,
             "std",
@@ -2842,7 +2988,7 @@ public final class FrogletGeneratedSyntax {
             "Void",
             List.of(
                 new NativeParameter("value", "Any", false, "The value; a mutable one written 'move x'."),
-                new NativeParameter("moved", "Int", true, "Written by the compiler: 1 when the value was given up with 'move', 3 when its contents are also proved immutable.")
+                new NativeParameter("moved", "Int", true, "Written by the compiler: 1 when the value was given up with 'move', 3 when its contents are also proved immutable, 4 when it is a worker function.")
             ),
             false,
             "std",
@@ -2892,6 +3038,7 @@ public final class FrogletGeneratedSyntax {
         new DiagnosticInfo("FLET1106", "Unsupported declaration in a class body."),
         new DiagnosticInfo("FLET1107", "Invalid assignment target."),
         new DiagnosticInfo("FLET1113", "A C-style cast (Enemy) thing: write thing as Enemy, or Int(x) for a number."),
+        new DiagnosticInfo("FLET1114", "An extern block takes no annotation: annotate one-line externs instead."),
         new DiagnosticInfo("FLET1202", "Undefined value name."),
         new DiagnosticInfo("FLET1204", "Undefined function."),
         new DiagnosticInfo("FLET1205", "Function, method, or constructor argument count mismatch."),
@@ -3018,6 +3165,10 @@ public final class FrogletGeneratedSyntax {
         new DiagnosticInfo(
             "FLET1472",
             "'as' between two numeric types: a cast never converts a number; use Int(x) or Float(x)."
+        ),
+        new DiagnosticInfo(
+            "FLET1473",
+            "A for-in names a key and a value over something that yields one item per step (only maps yield two), or names both with one name."
         ),
         new DiagnosticInfo("FLET1501", "Unknown project.pad setting, or invalid native module name."),
         new DiagnosticInfo("FLET1502", "Duplicate project auto-include."),

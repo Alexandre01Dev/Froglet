@@ -1,0 +1,4 @@
+player "Luna" {
+    speed = 27 stone
+    team = blue
+}

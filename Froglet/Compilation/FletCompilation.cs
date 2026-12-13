@@ -128,7 +128,7 @@ public sealed class FletCompilation
         if (manifest is not null && !manifest.Syntax.IsEmpty)
         {
             List<Diagnostic> syntaxWarnings = [];
-            FletSyntaxPolicy.CheckProjectSettings(packageSet, manifest.Syntax, packageDiagnostics, syntaxWarnings);
+            FletSyntaxPolicy.CheckProjectSettings(packageSet, manifest, packageDiagnostics, syntaxWarnings);
             if (packageDiagnostics.Count > 0)
                 return new FletCompilationResult(null, [.. syntaxWarnings, .. packageDiagnostics]);
             if (syntaxWarnings.Count > 0)

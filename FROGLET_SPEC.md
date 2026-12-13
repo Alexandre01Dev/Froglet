@@ -2447,6 +2447,11 @@ allocates and is not real-time safe.
 
 ### 13.2 Inspection
 
+The generic form `typeOf<T>()` produces a `TypeInfo` descriptor of a closed static type. It preserves generic
+arguments and nullability. `typeByName(fullName)` returns a nullable descriptor from the module's requested
+types and their arguments. The compiler emits ordinary records. See [Type descriptors](Docs/REFLECTION.md)
+for member visibility and the limits of this registry. An open parameter or incorrect call shape is FLET3310.
+
 `typeOf(value)` returns the name of the value's runtime type: `Null`, `Bool`, `Int`, `Float`, `String`, `List`,
 `Map`, `Set`, `Deque`, `PriorityQueue`, `Function`, `Error`, `Length`, `LengthUnit`, `Future`, the class name of an
 object, the declared name of a record or enum (`Result` for `Ok` and `Err`), or the native type name of a native
@@ -3490,6 +3495,12 @@ engine for a statement or expression with the embedded form. A private template 
 is fresh for each rule expansion. Public declarations retain their names and undergo ordinary type checking.
 The generated module exports Froglet types. A caller needs no syntax activation to use those exports.
 
+A path include may select a data reader directly, as in
+`include "settings.yaml" using interop.yaml as movement;`. The selection overrides the suffix mapping
+for this file, subject to project and file denials. One source path uses one reader per compilation.
+Objects preserve key boundaries. Use `movement.player.speed` for a nested field. Only a literal key
+named `player_speed` exports `movement.player_speed`. See [Data in Froglet](Docs/DATA.md) for the formats and runtime readers.
+
 `rename { retourner = return }` adds project spellings. A file header such as `disable async` restricts the file.
 A project denial also applies to alternate spellings of a disabled keyword in its own source. A source module
 provider in `replace { allocator = arena }` can be selected more precisely by `use allocator pool` in the header,
@@ -3778,7 +3789,7 @@ say whether a new version's API breaks its users (`Docs/PACKAGES.md`, "Public AP
 
 **Capabilities.** A package's code reaches outside the program only as far as its `capabilities` line declares
 and `frog.lock` grants it: `net`, `fs`, `process` and `env` for a host module whose `FletModuleInfo.Capability`
-says so (`http` is `net`), `ffi` for any `extern`. Froglet has no reflection, eval or dynamic import, so the check
+says so (`http` is `net`), `ffi` for any `extern`. Froglet has no dynamic member invocation through reflection, eval or dynamic import, so the check
 is complete at compile time: an `include`, an `import`, a manifest `include` line, a host-generated module that
 reaches a capability, or an `extern` beyond the package's capabilities is `FLET1736`; a capability the package
 declares but the lock does not grant is `FLET1737`; a path include leaving the package folder is `FLET1738`. A

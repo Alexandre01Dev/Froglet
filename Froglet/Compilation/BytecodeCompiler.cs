@@ -625,7 +625,7 @@ internal sealed partial class BytecodeCompiler
         if (typeName == FletTypeFacts.List && FletTypeFacts.IsListType(inferredExpressionType))
             typeName = inferredExpressionType;
         bool isKnownReferenceType = _currentModule.Classes.ContainsKey(inferredExpressionType) ||
-            TryResolveRecord(inferredExpressionType, out _) ||
+            TryResolveRecord(FletTypeFacts.GetNonNullableTypeName(inferredExpressionType), out _) ||
             TryResolveEnum(inferredExpressionType, out _) ||
             IsTypeParameterInScope(inferredExpressionType) ||
             TryResolveNewtype(inferredExpressionType, out _) ||

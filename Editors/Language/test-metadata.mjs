@@ -186,7 +186,7 @@ assert.deepEqual(
   ["import", "exclude", "privateFunction", "exportedFunction"]
 );
 assert.deepEqual(metadata.modules.exportedDeclarations, ["function", "entryClass", "entryTypedGlobal"]);
-assert.equal(metadata.modules.projectManifest.fileName, "froglet.fletproj");
+assert.equal(metadata.modules.projectManifest.fileName, "project.pad");
 assert.deepEqual(metadata.modules.projectManifest.defaultAutoIncludes, ["std"]);
 assert.equal(metadata.modules.projectManifest.sourceExclusionKeyword, "exclude");
 assert.equal(metadata.modules.projectManifest.startupKeyword, "startup");
@@ -343,7 +343,7 @@ for (const symbol of metadata.nativeSymbols) {
   const registrationSource = symbol.module === "std" ? standardLibrary : coreModule;
   const registration = nativeRegistrationBlock(registrationSource, symbol.name);
   const registrationArguments = splitCallArguments(registration);
-  assert.ok(registration.includes(`"${symbol.documentation}"`),
+  assert.ok(registration.replace(/"\s*\+\s*"/gu, "").includes(`"${symbol.documentation}"`),
     `${symbol.module}.${symbol.name} summary drifted from its native interface.`);
   for (const parameter of symbol.parameters) {
     assert.ok(registration.includes(`"${parameter.description}"`),
@@ -432,7 +432,7 @@ assert.match(generatedJava, /VariableDeclarations VARIABLES/u);
 assert.match(generatedJava, /ReferenceSystem REFERENCES/u);
 assert.match(generatedJava, /InterfaceSystem INTERFACES/u);
 assert.match(generatedJava, /CollectionSystem COLLECTIONS/u);
-assert.match(generatedJava, /InterfaceModule\("std", "std\.fleti", "Froglet\/Interfaces\/std\.fleti"\)/u);
+assert.match(generatedJava, /InterfaceModule\("std", "std\.fleti", "Bundled\/std\.core\/interfaces\/std\.fleti"\)/u);
 assert.match(generatedJava, /List<NativeParameter> parameters/u);
 assert.ok(
   textMateGrammar.repository.importDeclaration.patterns.some((pattern) => pattern.include === "#comments"),
@@ -911,5 +911,5 @@ function parseInterfaceDeclarations(source) {
 }
 
 function stripWritableDocumentation(source) {
-  return source.replace(/^\s*\/\/\/ Writable: (?:yes|no)\.\r?\n/gmu, "");
+  return source.replace(/^[ \t]*\/\/\/ Writable: (?:yes|no)\.\r?\n/gmu, "");
 }

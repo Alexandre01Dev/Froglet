@@ -1,0 +1,20 @@
+include stock as items;
+include "settings.ini" as audio;
+include "settings.toml" as display;
+include "settings.yaml" as movement;
+include "settings.kdl" as network;
+include "settings.xml" as game;
+include "settings.json" as ui;
+
+for (item in items.all()) {
+    print(item.name);
+}
+var potion = items.byId(1);
+print(potion?.price ?? 0);
+print(items.byId(3)?.price ?? 0);
+print(audio.audio.volume);
+print(display.window.width);
+print(movement.player.speed);
+print(network.server.port);
+print(game.game.lives);
+print(ui.language);

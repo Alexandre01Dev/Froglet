@@ -53,6 +53,7 @@ public final class FrogletGeneratedLanguages {
         new Rule(Kind.PATTERN, "*.tablet.fletx", "froglet", false),
         new Rule(Kind.PATTERN, "*.web.flet", "froglet", false),
         new Rule(Kind.PATTERN, "*.web.fletx", "froglet", false),
+        new Rule(Kind.SUFFIX, ".fgram", "froglet-workbench", true),
         new Rule(Kind.SUFFIX, ".moss", "moss", true)
     );
 

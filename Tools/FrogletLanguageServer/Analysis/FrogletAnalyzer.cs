@@ -109,6 +109,8 @@ public interface IFrogletTargetSupport
 public sealed class FrogletAnalyzer
 {
     private readonly Lock _hostGate = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _studioDirectories =
+        new(StringComparer.Ordinal);
     private readonly Lock _libraryGate = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, FletHost> _hostsByProject =
         new(StringComparer.Ordinal);
@@ -174,6 +176,16 @@ public sealed class FrogletAnalyzer
             .AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true)
             .AddModule(new Froglet.StandardLibrary.Dom.StandardDomModule())
             .AddModule(new Froglet.StandardLibrary.Dom.StandardJsonModule())
+            .AddModule(new Froglet.StandardLibrary.Data.StandardCsvModule())
+            .AddModule(new Froglet.StandardLibrary.Data.StandardDatasetModule())
+            .AddModule(new Froglet.StandardLibrary.Data.StandardDotEnvModule())
+            .AddModule(new Froglet.StandardLibrary.Files.StandardFsModule())
+            .AddModule(new Froglet.StandardLibrary.Files.StandardEnvModule())
+            .AddModule(new Froglet.StandardLibrary.Data.StandardIniModule())
+            .AddModule(new Froglet.StandardLibrary.Data.StandardKdlModule())
+            .AddModule(new Froglet.StandardLibrary.Data.StandardTomlModule())
+            .AddModule(new Froglet.StandardLibrary.Data.StandardXmlModule())
+            .AddModule(new Froglet.StandardLibrary.Data.StandardYamlModule())
             .AddModule(new Froglet.StandardLibrary.Trace.StandardTraceModule());
         TargetSupport?.Configure(builder, target);
         return builder;
@@ -183,6 +195,7 @@ public sealed class FrogletAnalyzer
     private static readonly string[] RegisteredByEveryHost =
     [
         "std", Froglet.StandardLibrary.Dom.DomApi.ModuleName, Froglet.StandardLibrary.Dom.StandardJsonModule.ModuleName,
+        "std.csv", "std.dataset", "std.dotenv", "std.env", "std.fs", "std.ini", "std.kdl", "std.toml", "std.xml", "std.yaml",
         Froglet.StandardLibrary.Trace.TraceApi.ModuleName,
         Froglet.StandardLibrary.Platform.StandardPlatformModule.WebHostModule,
         Froglet.StandardLibrary.Platform.StandardPlatformModule.NativeHostModule,
@@ -333,7 +346,10 @@ public sealed class FrogletAnalyzer
 
         // Keyed by the target too: a web file of a project and a native one see the same contracts with different
         // std.platform and per-target modules.
-        string key = target.Name() + "|" + string.Join('|', interfaces);
+        // Studio and a plain Froglet project can discover exactly the same bundled contracts.
+        bool studio = _studioDirectories.GetOrAdd(Path.GetDirectoryName(sourceFilePath) ?? "",
+            _ => Froglet.LanguageServer.Engine.StudioProject.FindManifest(sourceFilePath) is not null);
+        string key = target.Name() + "|" + studio + "|" + string.Join('|', interfaces);
 
         return _hostsByProject.GetOrAdd(key, _ =>
         {
@@ -360,7 +376,11 @@ public sealed class FrogletAnalyzer
 
                 try
                 {
-                    builder.AddModule(new Froglet.LanguageServer.Engine.InterfaceBackedModule(declarations), exposeGlobally: true);
+                    // Bundled and repository engine contracts are available for explicit includes.
+                    // Only Studio projects and generated host contracts supply engine globals implicitly.
+                    bool global = declarations.ModuleName is not ("core" or "studio") || studio ||
+                        path.Contains(Path.Combine("obj", "Froglet", "interfaces"), StringComparison.OrdinalIgnoreCase);
+                    builder.AddModule(new Froglet.LanguageServer.Engine.InterfaceBackedModule(declarations), exposeGlobally: global);
                     ServerLog.Debug($"registered native module '{declarations.ModuleName}' from {Path.GetFileName(path)}");
                 }
                 catch (Exception exception) when (exception is InvalidOperationException or ArgumentException)

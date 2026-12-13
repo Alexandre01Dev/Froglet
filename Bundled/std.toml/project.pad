@@ -1,0 +1,10 @@
+project std.toml {
+    bundled
+    description = "Read and write TOML text as Json values"
+    license     = "Froglet"
+    tiers         vm
+    modules       std.toml
+    implementation {
+        module = "Froglet.StandardLibrary.Data.StandardTomlModule"
+    }
+}

@@ -1,0 +1,13 @@
+language broken {
+    forms = module
+    start = Hint
+}
+tokens {
+    token NAME = /[a-z]+/ complete css complete loot
+}
+rules {
+    Hint = message:NAME EOF
+}
+lower {
+    Hint = """export const description = "{message}";"""
+}

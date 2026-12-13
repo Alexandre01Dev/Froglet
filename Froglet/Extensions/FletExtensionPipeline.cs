@@ -49,6 +49,7 @@ internal sealed class FletExtensionPipeline(
     {
         FletActiveSyntaxSet activeSet = CreateModuleSyntaxSet(source, loweringDiagnostics);
         SyntaxTree tree = SyntaxTree.Parse(source, activeSet);
+        Modules.CheckBlocks(tree, loweringDiagnostics);
         if (!HasInstalledExtensions)
             ReportStraySyntaxImports(tree, loweringDiagnostics);
         FletAllowProcessingResult allows = FletAllowAnnotationProcessor.Collect(tree);

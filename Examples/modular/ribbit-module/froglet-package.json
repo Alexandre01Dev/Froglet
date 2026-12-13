@@ -1,0 +1,125 @@
+{
+  "schemaVersion": 1,
+  "id": "demo.declarations",
+  "version": "0.1.0",
+  "froglet": {
+    "minimumVersion": "0.1"
+  },
+  "documentation": "Froglet declarations",
+  "features": [
+    {
+      "name": "demo.declarations",
+      "permissions": [
+        "declarative"
+      ],
+      "documentation": "Types, systems and list fields",
+      "syntaxes": [
+        {
+          "id": "model",
+          "category": "typeDeclaration",
+          "contexts": [
+            "topLevel"
+          ],
+          "pattern": [
+            {
+              "kind": "keyword",
+              "text": "model"
+            },
+            {
+              "kind": "identifier",
+              "capture": "name"
+            },
+            {
+              "kind": "classBody",
+              "capture": "body"
+            }
+          ],
+          "lowering": {
+            "declarations": [
+              {
+                "kind": "class",
+                "name": {
+                  "capture": "name"
+                },
+                "body": {
+                  "capture": "body"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "system",
+          "category": "typeDeclaration",
+          "contexts": [
+            "topLevel"
+          ],
+          "pattern": [
+            {
+              "kind": "keyword",
+              "text": "system"
+            },
+            {
+              "kind": "identifier",
+              "capture": "name"
+            },
+            {
+              "kind": "classBody",
+              "capture": "body"
+            }
+          ],
+          "lowering": {
+            "declarations": [
+              {
+                "kind": "class",
+                "name": {
+                  "capture": "name"
+                },
+                "body": {
+                  "capture": "body"
+                },
+                "interfaces": [
+                  "System"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "component",
+          "category": "memberDeclaration",
+          "contexts": [
+            "classBody"
+          ],
+          "pattern": [
+            {
+              "kind": "keyword",
+              "text": "component"
+            },
+            {
+              "kind": "typeReference",
+              "capture": "type"
+            },
+            {
+              "kind": "identifier",
+              "capture": "name"
+            }
+          ],
+          "lowering": {
+            "declarations": [
+              {
+                "kind": "global",
+                "type": {
+                  "template": "List<{type}>"
+                },
+                "name": {
+                  "capture": "name"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+project scopes {
+    include std
+    rename { fonction = fun }
+}

@@ -236,6 +236,7 @@
         "moss",
         "declarative",
         "workbench",
+        "fgram",
         "none"
       ]
     },

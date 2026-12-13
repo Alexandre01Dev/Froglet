@@ -13,6 +13,7 @@ public sealed class LanguageDeclaration
 
     public required string Id { get; init; }
 
+    internal string? DataFormat { get; init; }
     public bool Embedded { get; init; }
     public bool Module { get; init; } = true;
 
@@ -76,6 +77,9 @@ public sealed class TokenDeclaration
 
     /// <summary>The semantic-token type (<c>as keyword</c>).</summary>
     public string? SemanticType { get; init; }
+
+    /// <summary>Optional editor completion vocabulary for this token. Does not affect matching or lowering.</summary>
+    public string? CompletionLanguage { get; init; }
 
     public ModeAction Action { get; init; }
 

@@ -1,0 +1,9 @@
+include std.parallel as parallel without syntax;
+import std.collections.{Map} from fastmap;
+with disable(while) {
+    var scores = Map(20);
+    print(scores["score"]);
+}
+Int count = 0;
+while (count < 1) { count = count + 1; }
+print(count);

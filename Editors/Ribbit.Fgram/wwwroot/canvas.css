@@ -1,0 +1,155 @@
+.builder.studio {
+  --wall:#20222c;--edge:#383b49;--paper:#252835;--surface:#191b24;
+  --fg:#eeeff6;--dim:#a6acbf;--accent:#a9bcff;--focus:#859fff;
+  display:grid;grid-template-rows:auto minmax(0,1fr);padding:0;
+  background:var(--surface);font:14px "Segoe UI Variable","Segoe UI",sans-serif;
+  color:var(--fg);container-type:inline-size
+}
+.studio svg {width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.studio h3 {font-size:15px;letter-spacing:-.25px;font-weight:600;margin:0 0 16px}
+.studio button,.st-head,.st-name,.st-controls,.st-actions,.st-caption,.st-run,.st-tabs,.st-selected {
+  display:flex;gap:8px;align-items:center
+}
+.studio button {color:var(--dim);font-size:13px;font-weight:500;justify-content:center;line-height:1.3}
+.studio button:not(:disabled):hover {color:#fff;background:#ffffff0d}
+.studio button:focus-visible,.studio input:focus-visible,.studio textarea:focus-visible,.studio select:focus-visible {outline-color:var(--focus)}
+.studio button.primary {font-weight:600;background:#a9bcff;color:#111c3c;padding:10px 15px}
+.studio button.primary:hover:not(:disabled) {background:#c1ceff;color:#111c3c}
+.studio .st-head {background:#1d1f29;border-bottom:1px solid var(--edge);padding:10px 16px;flex-wrap:wrap}
+.st-name input,.st-caption input {font:600 16px "Segoe UI",sans-serif;padding:4px 6px;background:none;border-color:transparent;max-width:145px;width:13ch}
+.st-name input:hover,.st-caption input:hover {border-color:var(--edge)}
+.st-name span {color:var(--dim);font:13px var(--mono);max-width:120px;overflow:hidden;text-overflow:ellipsis}
+.st-controls {margin-left:14px;padding-left:14px;border-left:1px solid var(--edge);gap:1px}
+.st-controls .st-resume {max-width:170px;overflow:hidden;white-space:nowrap;color:var(--accent)}
+.st-body {min-height:0;display:grid;grid-template-columns:clamp(195px,17cqw,248px) minmax(0,1fr) clamp(220px,19cqw,282px)}
+.st-library,.st-inspector {background:#1d1f29;overflow:auto;scrollbar-width:thin}
+.st-library {padding:22px 15px 15px;border-right:1px solid var(--edge);display:flex;flex-direction:column}
+.st-library h3 {margin-left:8px}
+.st-library hr {border:0;border-bottom:1px solid #ffffff0f;margin:10px 8px}
+.studio .st-tool,.studio .st-layer {justify-content:start;width:100%;padding:7px 8px;gap:12px;color:#dcdeec;font-size:14px;cursor:grab}
+.st-tool svg,.st-tile svg {stroke-width:3.4;color:currentColor;opacity:.5}
+.st-tool svg {margin-left:auto;opacity:.34}
+.st-choice {--tone:#e8a4c8;--tint:#57354e}
+.st-literal {--tone:#c7afff;--tint:#40335d}
+.st-symbol {--tone:#d1d6e4;--tint:#393e4c}
+.st-WORD {--tone:#ffc490;--tint:#523a30}
+.st-NUMBER {--tone:#91cdfd;--tint:#203e58}
+.st-TEXT {--tone:#81e6cb;--tint:#1f4946}
+.st-row,.st-group,.st-list,.st-args {--tone:#a6b8f3;--tint:#333b54}
+.st-tool code,.st-selected code {color:var(--tone);background:var(--tint);display:grid;place-items:center;
+  width:39px;height:32px;font:600 14px var(--mono);border-radius:8px}
+.st-presets {margin-top:auto;padding:18px 6px 6px}
+.studio label {font:13px "Segoe UI",sans-serif;color:var(--dim);margin:13px 0}
+.studio label input,.studio label select {font:14px var(--mono);background:#151720;color:var(--fg);border:1px solid var(--edge);padding:9px}
+.studio .st-presets button {width:100%;padding:9px;color:var(--accent)}
+.st-presets button:first-of-type {border:1px solid #475068}
+.st-middle {display:grid;grid-template-rows:auto minmax(0,1fr) clamp(176px,26vh,290px);min-width:0;min-height:0}
+.st-tabs {padding:0 10px;overflow:auto;scrollbar-width:thin;min-height:46px;gap:0;border-bottom:1px solid var(--edge)}
+.st-tabs button {white-space:nowrap;padding:13px 15px;border-radius:0;border-bottom:2px solid transparent}
+.st-tabs button[aria-pressed=true] {border-bottom-color:var(--accent);color:var(--accent)}
+.st-tabs button:last-child {font-size:12px}
+.st-board {background-color:#161820;background-image:radial-gradient(#303341 1px,transparent 1.1px);background-size:18px 18px;
+  overflow:auto;display:flex;flex-direction:column;align-items:center;padding:clamp(18px,3.8cqw,68px) clamp(14px,3.4cqw,60px)}
+.st-paper {margin-top:auto;width:min(760px,100%);background:var(--paper);border:1px solid #474e66;
+  border-radius:14px;box-shadow:0 18px 35px #0a0c1440;flex:none}
+.st-caption {height:49px;gap:0;border-bottom:1px solid #3c4051;padding:5px 12px 5px 20px;color:var(--accent)}
+.st-caption input {color:#e2e4ef;font-size:14px;margin-left:5px}
+.st-caption button {font:13px var(--mono);padding:6px 8px}
+.st-structure {padding:23px 15px 23px 12px;overflow:auto}
+.st-strip {display:flex;align-items:center;min-height:46px;flex-wrap:wrap;row-gap:12px;flex:1}
+.st-strip .st-tile {position:relative;flex:none;min-height:3.3em;padding:.6em 1em .6em .4em;gap:.45em;
+  color:var(--tone);background:var(--tint);border:1px solid color-mix(in srgb,var(--tone) 28%,transparent);
+  border-radius:9px;cursor:grab;font:1em var(--mono);flex-wrap:wrap;max-width:100%;overflow-wrap:anywhere}
+.st-tile code {font:600 1.18em var(--mono)}
+.st-tile small {font:500 .92em "Segoe UI",sans-serif}
+.st-strip .st-tile[aria-pressed=true] {outline:2px solid var(--tone);outline-offset:3px}
+.st-strip .st-tile:not(:disabled):hover {color:var(--tone);background:var(--tint);border-color:var(--tone)}
+.st-frame {display:flex;align-items:center;flex:auto;min-width:0;padding:9px;border-radius:11px;background:#1c1f2c;border:1px solid #424861}
+.st-frame.st-group {flex-basis:100%;margin:1px 5px 0 12px;align-items:flex-start;padding:12px;position:relative}
+.st-frame.st-group>.st-strip {border-left:2px solid #4f5979;margin-left:12px;padding-left:6px}
+.st-frame>.st-tile {padding:.4em;gap:2px;min-height:2.4em;background:transparent;border-color:transparent}
+.st-frame.st-row {flex-basis:98%;background:#272c3c;padding:6px 8px;border:1px solid #ffffff08}
+.st-frame.st-row>.st-tile {opacity:.72}
+.st-frame.st-row>.st-tile svg {display:none}
+.st-slot {width:13px;align-self:stretch;border-radius:5px;flex:none;min-height:28px}
+.st-end {flex:1}
+.st-strip .st-slot.st-break {width:100%;flex-basis:100%;min-height:0;height:0;margin:-6px 0}
+.st-dragging .st-strip .st-slot.st-break {height:9px;margin:-5px 0}
+.st-strip:has(>.st-frame.st-row) {row-gap:7px}
+.st-frame.st-group {margin-top:0}
+.st-strip .st-frame.st-row {flex-basis:100%}
+.st-strip>.st-frame.st-row+.st-slot.st-break {margin:-3px 0}
+.st-strip>.st-slot.st-break:first-child {margin:0;height:0}
+.st-dragging .st-strip>.st-slot.st-break:first-child {height:8px}
+.st-name input {field-sizing:content;width:auto;min-width:5ch}
+.st-board {padding-block:22px}
+.st-structure {padding-block:15px}
+@media (max-height:820px) {
+  .st-board {padding-block:12px}
+  .st-hint {display:none}
+  .st-paper {margin-bottom:auto}
+  .st-middle {grid-template-rows:auto minmax(0,1fr) 165px}
+  .st-structure {padding-block:9px}
+  .st-library .st-tool {padding-block:4px}
+  .st-library hr {margin-block:4px}
+  .st-caption {height:38px}
+  .st-strip .st-tile {min-height:2.6em}
+}
+.st-empty {border:1px dashed #596487;flex-basis:135px;color:var(--accent);padding:16px;text-align:center;font-size:.94em}
+.st-dragging .st-slot {background:#9dafff30;outline:1px dashed #aabcff66}
+.studio .st-strip .st-over,.studio .st-strip.st-over {outline:2px solid var(--accent);background:#738ed561}
+.st-hint {margin:20px auto auto;text-align:center;color:#969db5;font-size:13px;background:#161820}
+.st-test {display:grid;grid-template-rows:auto minmax(0,1fr);border-top:1px solid var(--edge);background:#1b1d27}
+.st-run {padding:8px 17px;border-bottom:1px solid #ffffff0d;flex-wrap:wrap;gap:6px}
+.st-run>svg,.st-status {color:#81dfbd}
+.st-run strong {font-weight:600;margin-right:6px}
+.st-run button,.st-status {font-size:12px}
+.st-run button[aria-pressed=true] {background:#333b55;color:var(--accent)}
+.st-status.bad,.st-actions button:last-child:hover {color:#ff9f95}
+.st-results {display:grid;grid-template-columns:40% minmax(0,1fr);overflow:hidden}
+.st-results #trial,.st-results pre {padding:16px 21px;color:#e8eaf7;background:none;border:0;border-radius:0;
+  resize:none;font:14px/1.75 var(--mono);width:100%;height:100%;min-height:0;tab-size:2}
+.st-results #trial {border-right:1px solid var(--edge);outline-offset:-2px}
+.st-results pre {color:#b4bdde;background:#151720;font-size:13px}
+.st-inspector {border-left:1px solid var(--edge)}
+.st-inspector p {font-size:14px}
+.st-edit,.st-tree {padding:21px 19px}
+.st-tree {border-top:1px solid var(--edge)}
+.st-selected {margin-bottom:20px;color:var(--tone);gap:12px}
+.st-selected strong {font-weight:550}
+.st-actions {gap:4px}
+.st-actions button {background:#2b2e3b;flex:1;padding:8px 4px}
+.st-layer code {font:12px var(--mono);width:24px;color:var(--tone)}
+.studio .st-tree .st-layer {font-size:13px;padding-block:6px;gap:7px;cursor:pointer}
+.st-layer span {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.st-layer[aria-pressed=true] {background:#343e5a;color:#fff}
+.st-import {max-width:480px}
+.st-import textarea {width:100%;height:85px}
+.st-import button {display:inline-flex;margin-top:12px}
+@container(max-width:1050px) {
+  .st-body {grid-template-columns:158px minmax(0,1fr) 186px}
+  .st-library,.st-edit,.st-tree {padding:14px 9px}
+  .studio .st-tool {gap:6px;padding:5px 2px;font-size:13px}
+  .st-tool svg {display:none}
+  .st-board {padding:16px 10px}
+  .st-results #trial,.st-results pre {padding:10px 12px;font-size:12px}
+  .st-structure {padding:12px 6px}
+  .st-frame.st-group {padding:6px;margin:0}
+}
+@container(max-width:760px) {
+  .st-body {display:flex;flex-direction:column;overflow:auto}
+  .st-library {display:block;flex:none;border:0}
+  .st-library h3,.st-library hr,.st-tree,.st-hint {display:none}
+  .st-elements,.st-presets {display:flex;overflow:auto;gap:8px;white-space:nowrap;align-items:center;padding:0}
+  .st-presets label {font-size:0;margin:0}
+  .st-presets label select {margin:0;width:128px}
+  .st-middle {flex:none;grid-template-rows:auto auto 216px}
+  .st-board {padding:16px 8px}
+  .st-inspector {flex:none;order:2}
+  .st-results {grid-template-columns:1fr 1fr}
+  .studio .st-head {padding:4px;gap:3px}
+  .st-controls {margin:0;padding:0}
+  .st-actions {max-width:235px}
+  .st-name input {max-width:94px}
+  .st-run {padding:5px}
+}

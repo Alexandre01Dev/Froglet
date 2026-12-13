@@ -345,7 +345,8 @@ internal sealed partial class Cli
             string entry = Path.GetFullPath(file);
             if (!File.Exists(entry))
                 throw new FrogPackageException($"The file '{DisplayPath(entry)}' does not exist.");
-            if (!entry.EndsWith(".flet", StringComparison.OrdinalIgnoreCase) && !Froglet.Lexing.Lexer.IsMarkupFile(entry))
+            if (!entry.EndsWith(".flet", StringComparison.OrdinalIgnoreCase) && !Froglet.Lexing.Lexer.IsMarkupFile(entry) &&
+                !(_args.Flag("bytecode") && FletProjectManifest.Discover(entry).Manifest?.Modularity.Maps(entry) == true))
                 throw new CliUsageException($"'{file}' is not a Froglet file (.flet, .fletx).");
             string? root = FrogProject.FindRoot(Path.GetDirectoryName(entry)!);
             return (entry, root is null ? null : LoadProjectExact(root));

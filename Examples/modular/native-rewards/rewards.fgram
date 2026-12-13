@@ -1,0 +1,17 @@
+language rewards {
+    forms = module
+    start = Reward
+}
+tokens {
+    skip ws = /[ \t\r\n]+/
+    keywords "drop" as keyword
+    token FIXED2 = "=" as operator
+    token ID = /[a-zA-Z]+/ as variable
+    token NUMBER = /[0-9]+/ as number
+}
+rules {
+    Reward = "drop" name:ID FIXED2 value:NUMBER EOF
+}
+lower {
+    Reward = """export fun {name}(): Int { return {value}; }"""
+}

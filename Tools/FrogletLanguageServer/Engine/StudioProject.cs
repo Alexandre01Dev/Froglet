@@ -93,7 +93,10 @@ public sealed class StudioProject
     /// Walks upward from the file, exactly as the Froglet manifest discovery does, so a script
     /// deep inside <c>Scripts/</c> still finds the project it belongs to.
     /// </remarks>
-    public static StudioProject? Discover(string sourceFilePath)
+    public static StudioProject? Discover(string sourceFilePath) =>
+        FindManifest(sourceFilePath) is { } path ? Load(path) : null;
+
+    internal static string? FindManifest(string sourceFilePath)
     {
         try
         {
@@ -103,7 +106,7 @@ public sealed class StudioProject
             {
                 FileInfo[] manifests = directory.GetFiles("*.frogproj");
                 if (manifests.Length > 0)
-                    return Load(manifests[0].FullName);
+                    return manifests[0].FullName;
 
                 directory = directory.Parent;
             }

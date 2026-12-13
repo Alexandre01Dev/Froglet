@@ -1,0 +1,14 @@
+project data {
+    include std
+    languages {
+        csv = "interop.csv"
+        dataset = "interop.dataset"
+        ini = "interop.ini"
+        toml = "interop.toml"
+        kdl = "interop.kdl"
+        xml = "interop.xml"
+        yaml = "interop.yaml"
+        json = "interop.json"
+    }
+    datasets { stock = "items.csv" }
+}

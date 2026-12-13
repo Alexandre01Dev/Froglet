@@ -1,0 +1,6 @@
+include "example.realm" as hero;
+include "wave.realm" as wave;
+print(hero.name());
+print(hero.speed());
+print(hero.team());
+print(wave.count());

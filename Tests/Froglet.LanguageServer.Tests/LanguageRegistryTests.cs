@@ -66,7 +66,7 @@ public sealed class LanguageRegistryTests : IDisposable
         Assert.Empty(registry.Problems);
         Assert.Equal(
             ["dialogue", "fletx", "froglet", "froglet-desktop", "froglet-interface", "froglet-mobile", "froglet-native",
-             "froglet-project", "froglet-tablet", "froglet-web", "moss"],
+             "froglet-project", "froglet-tablet", "froglet-web", "froglet-workbench", "moss"],
             registry.Entries.Select(entry => entry.Id).Order(StringComparer.Ordinal));
     }
 

@@ -1,0 +1,682 @@
+/// Host extension for the classic Ribbit workbench. The web designer mounts in the panel's shadow root.
+include std.dom;
+include frogengine.ribbit.core.text as tx;
+import frogengine.ribbit.ui.icons.{icon};
+include std.ui;
+include std.json as json;
+import frogengine.ribbit.core.editor.{EditorModel, TextChange};
+import frogengine.ribbit.core.buffer.{Pos, Range};
+import frogengine.ribbit.lang.providers.{Features, Diagnostic};
+import frogengine.ribbit.lang.language.{LanguageDef, LanguageRegistry, languageFromJson};
+import frogengine.ribbit.ui.workbench.{Workbench};
+import frogengine.ribbit.ui.i18n.{currentLocale};
+import frogengine.ribbit.ui.pick.{PickItem};
+import frogengine.ribbit.ui.editor.{EditorView, EditorOptions};
+import frogengine.ribbit.lang.tokenizer.{Tokenizer};
+
+fun field(obj: Json, name: String): String {
+    const value = obj.get(name);
+    if (value == null) { return ""; }
+    const v: Json = value;
+    return v.text;
+}
+
+fun number(obj: Json, name: String): Int {
+    const value = obj.get(name);
+    if (value == null) { return 1; }
+    const v: Json = value;
+    return v.int;
+}
+
+fun configureDesigner(opts: EditorOptions) {
+    opts.registerCommand("fgram.show", "Fgram: Open language workspace", "ctrl+shift+g");
+    opts.registerCommand("fgram.new", "Fgram: New language project", "");
+    opts.registerCommand("fgram.preview", "Fgram: Refresh preview", "ctrl+enter");
+    const grammar = LanguageDef("fgram", "Fgram");
+    grammar.extensions = [".fgram"];
+    grammar.quotes = ["\""];
+    grammar.lineComment = "//";
+    grammar.capitalTypes = true;
+    for (word in ["language", "tokens", "rules", "lower", "skip", "keywords", "token", "as", "mode", "push", "until", "start", "forms", "recover"]) {
+        grammar.keywords.set(word, true);
+    }
+    opts.languages.register(grammar);
+}
+
+/// Register on the existing workbench. The native picker dispatches the same IDs as the web picker.
+export fun installFgram(wb: Workbench) {
+    configureDesigner(wb.opts);
+    const actions = document.createElement("div");
+    const extension = FgramPanel(wb, actions);
+    const picker = NativeActions(wb);
+    wb.actionHandlers.add(fun(id: String): Bool { return extension.command(id); });
+    actions.setAttribute("id", "ribbit-actions");
+    actions.setAttribute("lang", currentLocale());
+    actions.style.setProperty("display", "contents");
+    document.body.append(actions);
+    actions.addEventListener("ribbit-pick", fun(e: Event) {
+        const id = actions.getAttribute("data-picked") ?? "";
+        wb.refocus();
+        if (id != "") { wb.runPicked(id); }
+    });
+    wb.actionPicker = fun(items: List<PickItem>): Bool {
+        if (actions.getAttribute("data-ready") != "true") { picker.show(items); return true; }
+        var text = "";
+        for (item in items) {
+            if (text != "") { text = text + ","; }
+            text = text + "[" + json.quote(item.id) + "," + json.quote(item.label) + "," + json.quote(item.key) + "]";
+        }
+        actions.setAttribute("lang", currentLocale());
+        actions.setAttribute("data-items", "[" + text + "]");
+        return true;
+    };
+}
+
+class FgramPanel {
+    var wb: Workbench;
+    var panel: Element;
+    var indices: List<Int> = [];
+    var watched: List<Int> = [];
+    var vocabulary: String = "";
+    var serial: Int = 0;
+
+    var nativeDesigner: NativeGrammar;
+    var bridge: Element;
+
+    init(wb: Workbench, bridge: Element) {
+        this.wb = wb;
+        this.bridge = bridge;
+        this.panel = document.createElement("div");
+        this.panel.setAttribute("id", "fgram-designer");
+        this.panel.style.setProperty("flex", "1");
+        this.panel.style.setProperty("min-height", "0");
+        wb.rightDock.setAttribute("data-fgram-dock", "true");
+        const self = this;
+        this.panel.addEventListener("fgram-request", fun(e: Event) {
+            const parsed = json.tryParse(self.panel.getAttribute("data-request") ?? "");
+            if (parsed != null) {
+                const request: Json = parsed;
+                self.handle(request);
+            }
+        });
+        this.nativeDesigner = NativeGrammar(wb, this.panel);
+        wb.addPanel("fgram", "Fgram", "right", this.panel);
+    }
+
+    fun announce(action: String) {
+        this.serial = this.serial + 1;
+        this.panel.setAttribute("data-state", str(this.serial) + ":" + action);
+    }
+
+    fun command(id: String): Bool {
+        if (id != "fgram.show" && id != "fgram.new" && id != "fgram.preview") { return false; }
+        if (this.wb.layout == "code-only") { this.wb.setLayout("full"); }
+        this.wb.maximizePanel("fgram");
+        if (this.bridge.getAttribute("data-ready") != "true") { this.nativeDesigner.show(id); }
+        else { this.announce(id); }
+        return true;
+    }
+
+    fun watch(index: Int) {
+        if (this.watched.contains(index)) { return; }
+        this.watched.add(index);
+        const model = this.wb.models[index];
+        const self = this;
+        model.onTextChange(fun(changes: List<TextChange>) {
+            if (self.indices.length < 2) { return; }
+            if (self.indices[0] == index || self.indices[1] == index) { self.snapshot(); }
+        });
+    }
+
+    fun snapshot() {
+        this.panel.setAttribute("data-grammar", this.wb.models[this.indices[0]].text());
+        this.panel.setAttribute("data-sample", this.wb.models[this.indices[1]].text());
+        this.announce("change");
+    }
+
+    fun existing(path: String, text: String): Int {
+        const index = this.wb.paths.indexOf(path);
+        if (index >= 0) { return index; }
+        return this.wb.addFile(path, text);
+    }
+
+    fun select(o: Json) {
+        const grammar: Int = this.existing(field(o, "grammarFile"), field(o, "grammar"));
+        const sample: Int = this.existing(field(o, "sampleFile"), field(o, "sample"));
+        const output: Int = this.existing(field(o, "outputFile"), "");
+        this.indices = List<Int>();
+        this.indices.add(grammar);
+        this.indices.add(sample);
+        this.indices.add(output);
+        this.wb.models[grammar].languageId = "fgram";
+        this.wb.models[output].readOnly = true;
+        this.vocabulary = "";
+        this.watch(grammar);
+        this.watch(sample);
+        this.wb.open(grammar);
+        this.snapshot();
+    }
+
+    fun handle(o: Json) {
+        const op = field(o, "op");
+        if (op == "actions") { this.wb.showCommands(); return; }
+        if (op == "open") { this.select(o); return; }
+        if (op == "files") {
+            var names = "";
+            for (p in this.wb.paths) {
+                if (names != "") { names = names + ","; }
+                names = names + json.quote(p);
+            }
+            this.panel.setAttribute("data-files", "[" + names + "]");
+            return;
+        }
+        if (op == "design") { this.wb.maximizePanel("fgram"); return; }
+        if (op == "split" || op == "classic") {
+            this.wb.showRight = op == "split";
+            this.wb.restorePanels();
+            return;
+        }
+        const slot = number(o, "slot");
+        if (slot < 0 || slot >= this.indices.length) { return; }
+        const index = this.indices[slot];
+        const m = this.wb.models[index];
+        if (op == "undo") { m.undo(); return; }
+        if (op == "redo") { m.redo(); return; }
+        if (op == "reveal") {
+            this.wb.restorePanels();
+            this.wb.openAt(this.wb.paths[index], number(o, "line"), number(o, "column"));
+        } else if (op == "output" && slot == 2) {
+            const text = field(o, "text");
+            if (m.text() != text) { m.setText(text); }
+        } else if (op == "edit" && slot < 2) {
+            if (m.text() != field(o, "before")) {
+                this.snapshot();
+                return;
+            }
+            m.replaceAll(field(o, "text"), "designer");
+            if (this.wb.maximized == "") {
+                this.wb.openAt(this.wb.paths[index], number(o, "line"), number(o, "column"));
+            }
+        } else if (op == "language") {
+            const source = field(o, "text");
+            if (source == this.vocabulary) { return; }
+            this.vocabulary = source;
+            const parsed = languageFromJson(source);
+            if (parsed != null) {
+                const lang: LanguageDef = parsed;
+                this.wb.opts.languages.register(lang);
+                m.languageId = lang.id;
+                this.wb.tokenizers[index].setLanguage(lang);
+                if (this.wb.active == index) { this.wb.view.setLanguage(lang.id); }
+            }
+        } else if (op == "diagnostics") {
+            var list: List<Diagnostic> = [];
+            const items = o.get("items");
+            if (items == null) { return; }
+            const values: Json = items;
+            for (d in values.items()) {
+                const line = number(d, "line") - 1;
+                const col = number(d, "column") - 1;
+                if (line >= 0 && col >= 0) {
+                    const span = Range(start: Pos(line: line, col: col), end: Pos(line: line, col: col + number(d, "length")));
+                    list.add(Diagnostic(range: span, severity: 1, message: field(d, "message"), code: field(d, "code"), source: "Fgram"));
+                }
+            }
+            this.wb.opts.features.publish(m.uri, list);
+        }
+    }
+}
+
+fun words(en: String, fr: String): String {
+    return if (currentLocale() == "fr") fr else en;
+}
+
+// Inline styles keep the native extension independent of the host's generated stylesheet.
+fun box(tag: String, css: String, text: String): Element {
+    const node = document.createElement(tag);
+    for (part in tx.split(css, ";")) {
+        const pair = tx.split(part, ":");
+        if (pair.length == 2) { node.style.setProperty(pair[0], pair[1]); }
+    }
+    if (text != "") { node.textContent = text; }
+    if (tag == "button") {
+        node.setAttribute("type", "button");
+        node.style.setProperty("cursor", "pointer");
+    }
+    return node;
+}
+
+fun groupOf(id: String): Int {
+    if (id.startsWith("fgram.")) { return 1; }
+    if (id.contains("Settings") || id.contains("Theme") || id.contains("Locale") || id.contains("Keybindings")) { return 5; }
+    if (id.contains("goto") || id.contains("Definition") || id.contains("References") || id.contains("navigate") || id.contains("quickOpen") || id.contains("find") || id.contains("marker")) { return 2; }
+    if (id.startsWith("workbench.") || id.startsWith("ribbit.") || id.contains("Minimap") || id.contains("Zoom")) { return 4; }
+    return 3;
+}
+
+fun actionLabel(item: PickItem): String {
+    if (item.id == "fgram.new") { return words("Create a language", "Créer un langage"); }
+    if (item.id == "fgram.show") { return words("Open the designer", "Ouvrir le créateur"); }
+    if (item.id == "fgram.preview") { return words("Preview syntax", "Aperçu de la syntaxe"); }
+    return item.label;
+}
+
+fun folded(s: String): String {
+    return s.toLower().replace("é", "e").replace("è", "e").replace("ê", "e").replace("à", "a").replace("ç", "c");
+}
+
+class NativeActions {
+    var wb: Workbench;
+    var shade: Element;
+    var field: Element;
+    var nav: Element;
+    var grid: Element;
+    var title: Element;
+    var hint: Element;
+    var items: List<PickItem> = [];
+    var shown: List<PickItem> = [];
+    var recent: List<String> = [];
+    var selected: Int = 0;
+    var category: Int = 0;
+    var tabs: List<Element> = [];
+    var tiles: List<Element> = [];
+    var columns: Int = 2;
+    var compact: Bool = false;
+    var groups: List<String> = [];
+    var symbols: List<String>;
+
+    init(wb: Workbench) {
+        this.symbols = ["pad", "branch", "search", "symbol", "panel", "settings", "bell"];
+        this.wb = wb;
+        const self = this;
+        this.shade = box("div", "position:absolute;left:0;top:0;width:100%;height:100%;display:none;align-items:center;justify-content:center;background:rgba(5,6,12,0.72);z-index:90", "");
+        const card = box("div", "display:flex;flex-direction:column;box-sizing:border-box;width:94%;max-width:852px;max-height:92%;overflow:auto;background:#18191e;color:#eef0f5;border:1px solid #444650;border-radius:20px;padding:22px;gap:18px;font-size:14px", "");
+        card.setAttribute("role", "dialog");
+        card.setAttribute("aria-modal", "true");
+        card.setAttribute("aria-labelledby", "ribbit-action-title");
+        const header = box("div", "display:flex;align-items:center;justify-content:space-between;flex:none", "");
+        this.title = box("span", "font-size:23px;font-weight:600", "");
+        this.title.setAttribute("id", "ribbit-action-title");
+        header.append(this.title);
+        const close = box("button", "display:flex;justify-content:center;align-items:center;width:32px;height:32px;border:none;border-radius:10px;background:#282931;color:#c5c6cf", "");
+        close.setAttribute("aria-label", words("Close", "Fermer"));
+        close.append(icon("close", 17));
+        close.addEventListener("click", fun(e: Event) { self.finish(""); });
+        header.append(close);
+        card.append(header);
+        const body = box("div", "display:flex;gap:18px;flex:none", "");
+        this.nav = box("div", "display:flex;flex-direction:column;gap:5px;width:178px;flex:none", "");
+        body.append(this.nav);
+        const content = box("div", "display:flex;flex-direction:column;gap:14px;min-width:0;flex:1", "");
+        this.field = box("input", "box-sizing:border-box;width:100%;height:44px;background:#101115;color:#ffffff;border:1px solid #638679;border-radius:12px;padding:0 14px;font-size:14px", "");
+        this.field.setAttribute("type", "text");
+        this.field.setAttribute("autocomplete", "off");
+        this.field.setAttribute("spellcheck", "false");
+        this.field.addEventListener("input", fun(e: Event) { self.filter(); });
+        this.field.addEventListener("keydown", fun(e: Event) { self.key(e); });
+        content.append(this.field);
+        this.grid = box("div", "display:flex;flex-direction:column;gap:10px;height:288px;overflow-y:auto", "");
+        content.append(this.grid);
+        body.append(content);
+        card.append(body);
+        this.hint = box("span", "color:#acb2c1;font-size:12px;align-self:flex-end;flex:none", "");
+        card.append(this.hint);
+        this.shade.append(card);
+        card.addEventListener("mousedown", fun(e: Event) { e.stopPropagation(); });
+        this.shade.addEventListener("mousedown", fun(e: Event) { e.preventDefault(); self.finish(""); });
+        wb.root.append(this.shade);
+    }
+
+    fun show(items: List<PickItem>) {
+        this.items = items;
+        this.groups = if (currentLocale() == "fr") ["Essentiels", "Langages", "Naviguer", "Écrire", "Espace de travail", "Préférences", "Récentes"] else ["Essentials", "Languages", "Navigate", "Edit", "Workspace", "Preferences", "Recent"];
+        this.title.textContent = words("What would you like to do?", "Que veux-tu faire ?");
+        this.field.setAttribute("placeholder", words("Find an action by name", "Cherche une action par son nom"));
+        this.hint.textContent = words("Arrows to navigate     Enter to choose     Esc to close", "Flèches pour naviguer   ·   Entrée pour choisir   ·   Échap pour fermer");
+        this.compact = this.wb.root.clientWidth < 750;
+        this.nav.style.setProperty("width", if (this.compact) "46px" else "178px");
+        this.shade.style.setProperty("display", "flex");
+        this.nav.replaceChildren();
+        this.tabs.clear();
+        for (i in 0..this.groups.length) { this.tab(i); }
+        this.choose(0);
+    }
+
+    fun choose(index: Int) {
+        this.category = index;
+        this.field.value = "";
+        this.filter();
+        this.field.focus();
+    }
+
+    fun finish(id: String) {
+        this.shade.style.setProperty("display", "none");
+        this.wb.refocus();
+        if (id == "") { return; }
+        var next: List<String> = [id];
+        for (previous in this.recent) {
+            if (previous != id && next.length < 12) { next.add(previous); }
+        }
+        this.recent = next;
+        this.wb.runPicked(id);
+    }
+
+    fun tab(index: Int) {
+        const self = this;
+        const b = box("button", "display:flex;align-items:center;gap:10px;height:43px;padding:0 12px;border-radius:10px;border:none;font-size:14px", "");
+        this.tabs.add(b);
+        b.setAttribute("title", this.groups[index]);
+        b.append(icon(this.symbols[index], 18));
+        if (!this.compact) { b.append(box("span", "", this.groups[index])); }
+        b.addEventListener("click", fun(e: Event) { self.choose(index); });
+        this.nav.append(b);
+    }
+
+    fun filter() {
+        const query = folded(this.field.value.trim());
+        this.field.setAttribute("placeholder", if (query == "") words("Find an action by name", "Cherche une action par son nom") else this.field.value);
+        for (i in 0..this.tabs.length) {
+            const active = query == "" && this.category == i;
+            const tab = this.tabs[i];
+            if (tab.getAttribute("aria-pressed") == str(active)) { continue; }
+            tab.style.setProperty("background", if (active) "#223c33" else "transparent");
+            tab.style.setProperty("color", if (active) "#91e7b5" else "#b9bbc6");
+            tab.setAttribute("aria-pressed", str(active));
+        }
+        this.shown.clear();
+        const home = this.category == 0 && query == "";
+        this.columns = if (home && this.wb.root.clientWidth >= 590) 2 else 1;
+        if (home || (this.category == 6 && query == "")) {
+            const ids = if (home) ["fgram.new", "fgram.show", "workbench.action.quickOpen", "actions.find", "editor.action.rename", "workbench.action.openSettings"] else this.recent;
+            for (id in ids) {
+                for (it in this.items) {
+                    if (it.id == id) { this.shown.add(it); break; }
+                }
+            }
+        } else {
+            for (it in this.items) {
+                if (it.id == "workbench.action.showCommands") { continue; }
+                const group = groupOf(it.id);
+                if (query == "" && group != this.category) { continue; }
+                if (query != "") {
+                    const haystack = folded(actionLabel(it) + " " + it.label + " " + it.key + " " + this.groups[group]);
+                    var matches = true;
+                    for (word in tx.split(query, " ")) {
+                        if (!haystack.contains(word)) { matches = false; break; }
+                    }
+                    if (!matches) { continue; }
+                }
+                this.shown.add(it);
+            }
+        }
+        this.selected = 0;
+        this.grid.scrollTop = 0;
+        this.draw();
+    }
+
+    fun tile(index: Int): Element {
+        const self = this;
+        const it = this.shown[index];
+        const id = it.id;
+        const big = this.columns == 2 && index < 2;
+        const b = box("button", "display:flex;align-items:center;box-sizing:border-box;min-width:0;flex:1;gap:10px;padding:0 13px;border-radius:12px;border:1px solid transparent;text-align:left", "");
+        this.tiles.add(b);
+        b.setAttribute("data-action", id);
+        b.style.setProperty("background", if (big) (if (index == 0) "#214034" else "#302a46") else "#24252e");
+        b.style.setProperty("color", if (big) (if (index == 0) "#b1ffca" else "#e4d9ff") else "#eef0f5");
+        if (index == this.selected) { b.style.setProperty("border-color", "#82dfac"); }
+        if (big) {
+            b.style.setProperty("flex-direction", "column");
+            b.style.setProperty("align-items", "flex-start");
+            b.style.setProperty("justify-content", "center");
+            b.style.setProperty("padding", "0 18px");
+        }
+        const name = if (id == "workbench.action.quickOpen") "folder" else if (id == "fgram.new") "pad" else this.symbols[groupOf(id)];
+        b.append(icon(name, if (big) 24 else 17));
+        const label = box("span", "min-width:0;font-size:14px", actionLabel(it));
+        if (big) {
+            label.style.setProperty("font-size", "17px");
+            label.style.setProperty("font-weight", "600");
+        } else { label.style.setProperty("flex", "1"); }
+        b.append(label);
+        if (it.key != "" && !this.compact) { b.append(box("span", "font-size:12px;color:#b7bbcc", it.key)); }
+        b.addEventListener("click", fun(e: Event) { self.finish(id); });
+        return b;
+    }
+
+    fun draw() {
+        this.tiles.clear();
+        this.grid.replaceChildren();
+        if (this.shown.length == 0) {
+            const message = if (this.field.value == "") words("Your recent actions will appear here.", "Tes dernières actions apparaîtront ici.") else words("Try a different word.", "Essaie un autre mot.");
+            this.grid.append(box("span", "color:#b9bbc6;padding:14px", message));
+        }
+        var i = 0;
+        while (i < this.shown.length) {
+            const row = box("div", "display:flex;gap:10px;flex:none", "");
+            row.style.setProperty("height", if (this.columns == 1) "48px" else if (i == 0) "128px" else "68px");
+            row.append(this.tile(i));
+            if (this.columns == 2 && i + 1 < this.shown.length) { row.append(this.tile(i + 1)); }
+            this.grid.append(row);
+            i = i + this.columns;
+        }
+    }
+
+    fun key(e: Event) {
+        e.stopPropagation();
+        const k = e.key;
+        if (k == "Escape") { e.preventDefault(); this.finish(""); return; }
+        if (this.shown.length == 0) { return; }
+        if (k == "Enter") { e.preventDefault(); this.finish(this.shown[this.selected].id); return; }
+        var delta = 0;
+        if (k == "ArrowDown") { delta = this.columns; }
+        if (k == "ArrowUp") { delta = -this.columns; }
+        if (this.field.value == "" && k == "ArrowLeft") { delta = -1; }
+        if (this.field.value == "" && k == "ArrowRight") { delta = 1; }
+        if (delta == 0) { return; }
+        e.preventDefault();
+        this.tiles[this.selected].style.setProperty("border-color", "transparent");
+        this.selected = Int(max(0, min(this.shown.length - 1, this.selected + delta)));
+        this.tiles[this.selected].style.setProperty("border-color", "#82dfac");
+        if (this.columns == 1) {
+            const y = this.selected * 58;
+            if (y < this.grid.scrollTop) { this.grid.scrollTop = y; }
+            if (y + 48 > this.grid.scrollTop + 288) { this.grid.scrollTop = y - 240; }
+        }
+    }
+}
+
+// The native host has no browser worker. Generate a starter module from the
+// selected tokens, keeping all three files in the workbench's model store.
+class NativeGrammar {
+    var wb: Workbench;
+    var panel: Element;
+    var parts: List<String> = [];
+    var serial: Int = 0;
+    var active: Int = 0;
+    var reward: String = "ruby";
+    var amount: String = "25";
+
+    init(wb: Workbench, panel: Element) {
+        this.wb = wb;
+        this.panel = panel;
+        this.parts = ["drop", "name", "=", "number"];
+        const self = this;
+        const start = this.button(words("Open the designer", "Ouvrir le créateur"), true);
+        start.addEventListener("click", fun(e: Event) { self.wb.maximizePanel("fgram"); self.draw(); });
+        panel.append(start);
+    }
+
+    fun button(label: String, primary: Bool): Element {
+        const b = box("button", "display:flex;align-items:center;justify-content:center;min-height:40px;padding:8px 15px;border:none;border-radius:10px;font-size:14px;font-weight:600", label);
+        b.style.setProperty("background", if (primary) "#89e7b0" else "#30313c");
+        b.style.setProperty("color", if (primary) "#14271f" else "#e2e4ef");
+        return b;
+    }
+
+    fun show(id: String) {
+        if (id == "fgram.new") {
+            this.parts = ["drop", "name", "=", "number"];
+            this.active = 0;
+            this.reward = "ruby";
+            this.amount = "25";
+        }
+        this.draw();
+    }
+
+    fun sample(): String {
+        var result: List<String> = [];
+        for (part in this.parts) {
+            result.add(if (part == "name") this.reward else if (part == "number") this.amount else part);
+        }
+        return tx.join(result, " ");
+    }
+
+    fun source(): String {
+        var rule: List<String> = [];
+        var tokens = "";
+        var index = 0;
+        for (part in this.parts) {
+            if (part == "name") { rule.add("name:ID"); }
+            else if (part == "number") { rule.add("value:NUMBER"); }
+            else {
+                const symbol = "FIXED" + str(index);
+                if (tx.isLetter(part.substring(0, 1))) {
+                    tokens = tokens + "    keywords " + json.quote(part) + " as keyword\n";
+                    rule.add(json.quote(part));
+                } else {
+                    tokens = tokens + "    token " + symbol + " = " + json.quote(part) + " as operator\n";
+                    rule.add(symbol);
+                }
+            }
+            index = index + 1;
+        }
+        return "language rewards {\n    forms = module\n    start = Reward\n}\ntokens {\n    skip ws = /[ \\t\\r\\n]+/\n" +
+            tokens + "    token ID = /[a-zA-Z]+/ as variable\n    token NUMBER = /[0-9]+/ as number\n}\nrules {\n    Reward = " +
+            tx.join(rule, " ") + " EOF\n}\nlower {\n    Reward = \"\"\"export fun {name}(): Int { return {value}; }\"\"\"\n}\n";
+    }
+
+    fun create() {
+        this.serial = this.serial + 1;
+        var folder = "languages/rewards" + str(this.serial) + "/";
+        while (this.wb.paths.contains(folder + "rewards.fgram") || this.wb.paths.contains(folder + "project.pad") || this.wb.paths.contains(folder + "example.loot")) {
+            this.serial = this.serial + 1;
+            folder = "languages/rewards" + str(this.serial) + "/";
+        }
+        const grammar = this.wb.addFile(folder + "rewards.fgram", this.source());
+        this.wb.models[grammar].languageId = "fgram";
+        this.wb.addFile(folder + "project.pad", "project rewards {\n    include std\n    languages { loot = \"rewards.fgram\" }\n}\n");
+        const sample = this.wb.addFile(folder + "example.loot", this.sample() + "\n");
+        this.wb.showRight = false;
+        this.wb.restorePanels();
+        this.wb.open(sample);
+        this.wb.open(grammar);
+    }
+
+    fun strip(): Element {
+        return box("div", "display:flex;gap:10px;flex-wrap:wrap;align-items:center;flex:none", "");
+    }
+
+    fun chip(index: Int): Element {
+        const self = this;
+        const part = this.parts[index];
+        const title = if (part == "name") words("Name", "Nom") else if (part == "number") words("Number", "Nombre") else part;
+        const chip = this.button(title, index == this.active);
+        chip.style.setProperty("height", "54px");
+        chip.style.setProperty("font-size", "17px");
+        if (index != this.active && (part == "name" || part == "number")) {
+            chip.style.setProperty("background", "#39304e");
+            chip.style.setProperty("color", "#e4d7ff");
+        }
+        chip.addEventListener("click", fun(e: Event) { self.active = index; self.draw(); });
+        return chip;
+    }
+
+    fun move(delta: Int) {
+        const next = this.active + delta;
+        if (next < 0 || next >= this.parts.length) { return; }
+        const old = this.parts[this.active];
+        this.parts[this.active] = this.parts[next];
+        this.parts[next] = old;
+        this.active = next;
+        this.draw();
+    }
+
+    fun addPart(part: String): Element {
+        const self = this;
+        const b = this.button("+  " + part, false);
+        b.addEventListener("click", fun(e: Event) {
+            self.parts.add(part);
+            self.active = self.parts.length - 1;
+            self.draw();
+        });
+        return b;
+    }
+
+    fun draw() {
+        this.panel.replaceChildren();
+        const self = this;
+        this.panel.style.setProperty("width", "100%");
+        this.panel.style.setProperty("min-width", "0");
+        const scroll = box("div", "display:flex;flex-direction:column;align-items:center;width:100%;height:100%;overflow:auto;background:#18191e;color:#eef0f5", "");
+        const stack = box("div", "display:flex;flex-direction:column;gap:18px;width:94%;max-width:780px;padding:32px 0;flex:none", "");
+        const header = this.strip();
+        header.append(box("span", "font-size:25px;font-weight:600;flex:1", words("Language designer", "Créateur de langage")));
+        const back = this.button(words("Back to code", "Retour au code"), false);
+        back.addEventListener("click", fun(e: Event) { self.wb.showRight = false; self.wb.restorePanels(); self.wb.refocus(); });
+        header.append(back);
+        stack.append(header);
+        stack.append(box("span", "color:#bbbcca;font-size:15px", words("Select a block, then move it or add a new token.", "Choisis un bloc pour le déplacer ou ajoute un élément à ta syntaxe.")));
+        const canvas = box("div", "display:flex;flex-direction:column;gap:20px;padding:22px;border-radius:16px;background:#22232b", "");
+        const row = this.strip();
+        for (i in 0..this.parts.length) { row.append(this.chip(i)); }
+        canvas.append(row);
+        const tools = this.strip();
+        if (this.active > 0) {
+            const left = this.button(words("Move left", "Vers la gauche"), false);
+            left.addEventListener("click", fun(e: Event) { self.move(-1); });
+            tools.append(left);
+        }
+        if (this.active + 1 < this.parts.length) {
+            const right = this.button(words("Move right", "Vers la droite"), false);
+            right.addEventListener("click", fun(e: Event) { self.move(1); });
+            tools.append(right);
+        }
+        if (this.parts[this.active] != "number" && this.parts[this.active] != "name") {
+            const remove = this.button(words("Remove", "Retirer"), false);
+            remove.addEventListener("click", fun(e: Event) { self.parts.removeAt(self.active); self.active = 0; self.draw(); });
+            tools.append(remove);
+        }
+        if (this.parts[this.active] == "name" || this.parts[this.active] == "number") {
+            const change = this.button(words("Change example", "Changer l’exemple"), false);
+            change.addEventListener("click", fun(e: Event) {
+                if (self.parts[self.active] == "name") {
+                    self.reward = if (self.reward == "ruby") "crown" else "ruby";
+                } else {
+                    self.amount = if (self.amount == "25") "10" else "25";
+                }
+                self.draw();
+            });
+            tools.append(change);
+        }
+        canvas.append(tools);
+        const library = this.strip();
+        for (part in ["drop", "at", "level", "chance", "=", ":", "%", "(", ")"]) {
+            if (!this.parts.contains(part)) { library.append(this.addPart(part)); }
+        }
+        canvas.append(library);
+        stack.append(canvas);
+        stack.append(box("span", "font-size:14px;color:#c6abff;font-weight:600", words("Example", "Exemple") + "    ·    example.loot"));
+        stack.append(box("div", "font-size:18px;font-family:Consolas;background:#101115;padding:16px;border-radius:12px;color:#a2e8c1", this.sample()));
+        stack.append(box("span", "font-size:14px;color:#c6abff;font-weight:600", "Froglet"));
+        stack.append(box("div", "font-size:16px;font-family:Consolas;background:#101115;padding:16px;border-radius:12px;color:#e3defa", "export fun " + this.reward + "(): Int { return " + this.amount + "; }"));
+        const buttons = this.strip();
+        const create = this.button(words("Create files in Ribbit", "Créer les fichiers dans Ribbit"), true);
+        create.addEventListener("click", fun(e: Event) { self.create(); });
+        buttons.append(create);
+        buttons.append(box("span", "color:#acb2c1;font-size:13px", "rewards.fgram   ·   project.pad   ·   example.loot"));
+        stack.append(buttons);
+        scroll.append(stack);
+        this.panel.append(scroll);
+    }
+}
