@@ -23,11 +23,26 @@ The installer saves the original demo/src/demo.fletx and demo/src/ribbit.html in
 
 Press **F1** or click the action button in the title bar. Choose **Create a language** (Créer un langage). Search by title, or browse by category. Arrow keys, Enter and Escape work without command prefixes. Ctrl+P opens the file picker. Action IDs pass through Ribbit's command dispatcher. There is no VSIX runtime.
 
-1. Choose a shape or type a sample of your own. Try `donner potion 3` and `donner épée 2`. Both examples must have the same structure.
-2. Click words to switch between a literal and a capture. Name the language `inventory` and create it. Change the sample to test the recognized values.
-3. Open **Advanced editor** to work on tokens, rules, alternatives, repetition, capture names and lowering templates. Drag rule elements or use the arrow controls. Use **Split** for nested expressions or direct source edits. **IDE** returns to the regular layout.
-4. Use **Open** to load a .fgram file and an optional sample, or **IDE files** for existing editor models. The included Loot, Moss and Mini C projects demonstrate different shapes. The inspector connects tokens, completions, diagnostics, generated code and source positions.
-5. Export the ZIP to keep the project outside browser storage. The default generated functions expose captured values. Give them domain-specific behavior by editing the lowering templates. The builder infers a single shape with words, quoted text and unsigned integers. Recursive rules and semantics require explicit design.
+## Design a language on the canvas
+
+Choose a starter or select **Blank** and **Use template**. A template replaces only the selected form. Undo restores the previous version. To infer an initial shape, choose **From an example** and try `donner potion 3` and `donner épée 2` with the same structure.
+
+1. Drag keywords, symbols, choices, identifiers, text, integers and containers from the library. Drop between existing blocks to insert or inside a container to nest. Clicking a library item adds it after the selection or inside the selected container.
+2. Select an element on the canvas or in **Layers**. Change its type, name, delimiters, value or choices. A **Choice** accepts one of the listed literals. A **Line** groups elements visually. Whitespace stays insignificant.
+3. Use the arrow buttons to reorder siblings, or use Alt+Left and Alt+Right. Duplicate with Ctrl+D and remove with Delete. Ctrl+Z and Ctrl+Y navigate the design history outside text inputs.
+4. Choose **Add form** to give the same language another file shape. Each file matches one complete form in tab order. The first matching alternative wins. Form titles label the canvas tabs. Typed values become exported functions. Use distinct names inside each form.
+5. Edit the playground sample to try other input. Reset restores the sample derived from the blocks. Switching forms or changing the design also resets the playground. See generated Froglet or the grammar in the adjacent pane. The worker checks each form's sample before enabling export.
+6. **Export** downloads the grammar, project configuration and the current sample. **Try language** creates an IDE project. **Edit design** reopens its canvas snapshot. Creating another project from the snapshot preserves the existing source edits. The last valid edited design is kept in local browser storage. The exported grammar opens in the advanced editor. It does not contain canvas layout metadata.
+
+In the advanced editor, work on rules, alternatives, repetition, captures and lowering templates. Use **Split** for nested expressions or direct source edits. **IDE** returns to the regular layout. **Open** loads a .fgram file and an optional sample, while **IDE files** uses existing editor models. The included Loot, Moss and Mini C projects demonstrate different shapes.
+
+The two-form example uses a player declaration with a choice and a separate spawn command. Run from the repository root with the .NET 10 SDK.
+
+```powershell
+dotnet run --project Tools/FrogCli -- run Examples/modular/canvas/main.flet
+```
+
+It prints `Luna`, `27`, `blue` and `5` on separate lines. The conformance fixture canvas-choice checks that an unknown option is rejected with FLW1002.
 
 The designer accepts module grammars without an external runtime. It checks the grammar, lowers the sample with Froglet.Workbench and parses the generated Froglet. Use the compiler for type checking and execution. From the Froglet repository root with the .NET 10 SDK, try the checked-in example.
 
