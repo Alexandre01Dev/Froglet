@@ -604,10 +604,10 @@ public sealed partial class CBackendTests
         AssertProgramMatches(source);
 
     [Fact]
-    public void APersistentCollectionThatCouldBeOnACycleIsRefused()
+    public void APersistentCollectionThatCouldBeOnACycleIsEmittedOutsideTheCycleCollector()
     {
         // A persistent list's nodes are shared between versions, so the cycle collector could not count their edges:
-        // one whose elements can lead back to it is refused rather than emitted with a leak.
+        // one whose elements can lead back to it is emitted unmarked, and a cycle through it is never collected.
         FletCompilationResult compilation = FletCompilation.Create("""
             class Node { var history: PersistentList<Node>; init() { this.history = PersistentList<Node>(); } }
             var node = Node();
@@ -615,8 +615,7 @@ public sealed partial class CBackendTests
             """, "program.flet").Compile(Host);
         Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
         FletCCompilationResult emitted = new FletCCompiler(compilation.Module!, Host).CompileProgram();
-        Assert.False(emitted.IsSuccess);
-        Assert.Equal("FLETC1513", emitted.FailureReason!.Code);
+        Assert.True(emitted.IsSuccess, emitted.FailureReason?.ToString());
     }
 
     [Theory]

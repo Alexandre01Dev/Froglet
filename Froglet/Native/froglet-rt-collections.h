@@ -19,8 +19,9 @@
  * (froglet-rt.c) traces it like a list, and the emitter marks a cell FROGLET_AUX_CYCLIC exactly when its type
  * can reach itself (CObjectModel). A persistent collection's nodes are shared between its versions, so one node's
  * count of an element stands for every version that shares it, and trial deletion, which counts edges per cell,
- * could not account for it: the emitter refuses a persistent collection whose type can be on a cycle, and every one
- * it emits is freed by its count alone.
+ * could not account for it. A persistent value therefore never carries FROGLET_AUX_CYCLIC: the collector neither
+ * lists it nor subtracts what its nodes hold, so a cell it holds is always seen as alive. A cycle that runs through a
+ * persistent collection is never collected; nothing is ever freed early.
  *
  * Definitions are passed to the operations by the generated code, which knows them statically: clang then
  * folds the element size and offsets into constants, and a push of an Int is a store, not a memcpy.

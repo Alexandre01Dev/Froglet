@@ -118,4 +118,6 @@ functions and their options, `FROGLET_THREADS=1`, the `pool` syntax and what `sy
 - `chunks(move buffer, rows, f)`, which would hand bands of a mutable buffer to the workers and back, is not written:
   `Worker.spawn` with `move` and `bands` from std.workers does it (`Examples/Froglet/workers/noise.flet`).
 - `parallel off` in `project.pad` is not read; `FROGLET_THREADS=1` does the same.
-- The C backend does not run workers yet (FLETC1530).
+- Natively (`frog run --native`), `map` over a list stored by type (`List<Int>`, a list of records of numbers) is
+  refused (FLETC1510), and so is reading a result into a typed `List<...>` variable; `sum`, `range`, `all` and `map`
+  over a list of strings or objects run as on the VM.

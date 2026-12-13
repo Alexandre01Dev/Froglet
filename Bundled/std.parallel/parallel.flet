@@ -363,13 +363,16 @@ fun options(on: Pool?, limit: Int, chunk: Int, order: Order?, timeout: Duration?
     if (cancel != null) {
         signal = cancel.signal;
     }
+    // Null first: the C backend reads a null Bool? or Order? compared with a value as that type (FLET9031).
     var mode = 0;
-    if (sequential == true) {
-        mode = 1;
-    } else if (sequential == false) {
-        mode = 2;
+    if (sequential != null) {
+        mode = if (sequential) 1 else 2;
     }
-    return Options(pool: pool, limit: limit, chunk: chunk, completion: order == Order.Completion, timed: timed,
+    var completion = false;
+    if (order != null) {
+        completion = order == Order.Completion;
+    }
+    return Options(pool: pool, limit: limit, chunk: chunk, completion: completion, timed: timed,
         deadline: deadline, cancel: signal, sequential: mode);
 }
 
@@ -515,6 +518,11 @@ fun untyped(value) {
     return value;
 }
 
+// One result, null included (a function that returns nothing): left unannotated too, so it is whatever R is.
+fun untypedItem(value: Any?) {
+    return value;
+}
+
 fun upTo(a: Int, b: Int): Int {
     return if (a < b) a else b;
 }
@@ -646,15 +654,16 @@ fun sequentialTasks<R>(tasks: List<worker fun(): R>, task: Task): List<Reply> {
 fun gather<R>(replies: List<Reply>, completion: Bool, what: String): List<R> {
     raise(replies, what);
     List<Reply> ordered = if (completion) replies else byStart(replies);
-    List<Any?> values = [];
+    // The values are what f returned, null included where f returns nothing. Taken one by one rather than the whole
+    // list as a List<R>: the C backend checks an element against R, not yet a list against List.
+    List<R> values = [];
     for (reply in ordered) {
         for (value in reply.values) {
-            values.add(value);
+            R item = untypedItem(value);
+            values.add(item);
         }
     }
-    // The values are what f returned, null included where f returns nothing: the list is a List<R>.
-    List<R> typed = untyped(values);
-    return typed;
+    return values;
 }
 
 fun total(replies: List<Reply>, what: String): Int {
