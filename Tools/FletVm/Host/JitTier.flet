@@ -652,6 +652,13 @@ fun writeFunction(module: BytecodeModule, flow: TierFlow, program: List<Int>, fl
         } else if (op == 45) {
             Int element = elementKindOf(state[depth - 3]);
             w.add(45, 0, strideOf(module, element), floatMaskOf(module, element));
+        } else if (op == 35) {
+            // std.Float, the only native TierFlow lets through: an Int becomes its Float, a Float stays.
+            if (top == 2) {
+                w.add(204, 0, 0, 0);
+            } else {
+                w.add(205, 0, 0, 0);
+            }
         } else if (op == 33) {
             Int width = 0;
             for (k in 0..b) {

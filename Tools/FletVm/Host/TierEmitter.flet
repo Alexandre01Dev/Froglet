@@ -555,6 +555,11 @@ export class TierFlow {
             return true;
         }
         if (op == 35 && operand >= 0 && operand < module.nativeNames.length) {
+            if (this.records && module.nativeNames[operand] == "std.Float" && operand2 == 1 && depth >= 1 && isNumberKind(top)) {
+                // Float(x) of an Int or a Float is its Float (StandardFletModule.toFloat).
+                state[depth] = 3;
+                return this.next(ip + 1, state);
+            }
             return this.refuse("a call to the native ${module.nativeNames[operand]}");
         }
         return this.refuse("instruction ${opCodeName(op)}");
