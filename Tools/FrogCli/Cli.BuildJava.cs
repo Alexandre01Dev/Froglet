@@ -79,7 +79,7 @@ internal sealed partial class Cli
         if (engine == FletJavaEngine.Jvm && JvmRefusals(api) is { Count: > 0 } refusals)
         {
             Fail("The jvm engine cannot run this API yet", string.Join("\n", refusals),
-                "Use --engine embedded, or keep the exports to functions of Int, Float, Bool and String.");
+                "Use --engine embedded, or keep the exports to Int, Float, Bool, String and exported classes.");
             return FailureExitCode;
         }
         string sources = Path.Combine(output, "src");
@@ -111,11 +111,25 @@ internal sealed partial class Cli
             string binaryName = package.Replace('.', '/') + "/" + writer.ImplementationClass;
             if (await RunFletJvm(bytes, classes, binaryName, release) is { } failure)
             {
+                // A class member's refusal names its glue function: name the member too.
+                foreach (FletJavaFunction member in api.Classes.SelectMany(type => type.Members))
+                {
+                    failure = failure.Replace($"at function {member.BytecodeName} ",
+                        $"at {member.FrogletSignature} (glue function {member.BytecodeName}) ", StringComparison.Ordinal);
+                }
                 Fail("FletJvm did not compile the module", failure,
                     "FLETJVM1001 names what the jvm engine cannot run yet (Tools/FletJvm/DESIGN.md); --engine embedded runs everything.");
                 return FailureExitCode;
             }
             details.Add(DisplayPath(Path.Combine(classes, binaryName.Replace('/', Path.DirectorySeparatorChar) + ".class")));
+            // FletJvm writes each Froglet class beside the module's class: <Class>$Impl$<Name>, which the wrappers hold.
+            foreach (FletJavaClass type in api.Classes)
+            {
+                string file = Path.Combine(classes, (package.Replace('.', '/') + "/" + writer.ImplementationOf(type.Name))
+                    .Replace('/', Path.DirectorySeparatorChar) + ".class");
+                if (File.Exists(file))
+                    details.Add(DisplayPath(file));
+            }
         }
         else
         {
@@ -210,7 +224,14 @@ internal sealed partial class Cli
                 }
                 return null;
             }
-            return said.Length == 0 ? $"FletJvm exited with status {process.ExitCode}." : said;
+            if (said.Length == 0)
+                return $"FletJvm exited with status {process.ExitCode}.";
+            // FletJvm reports a refusal as a Froglet failure of its own (FLETJVM1001: … at <function> (instruction n)),
+            // which frog run prints with the line of FletJvm that raised it: keep the refusal, not FletJvm's source.
+            List<string> refusals = [.. said.Split('\n').Select(line => line.Trim())
+                .Select(line => line.StartsWith("error ", StringComparison.Ordinal) ? line["error ".Length..] : line)
+                .Where(line => line.StartsWith("FLETJVM", StringComparison.Ordinal) && line.Contains(": ", StringComparison.Ordinal))];
+            return refusals.Count > 0 ? string.Join("\n", refusals) : said;
         }
         catch (Exception exception) when (exception is IOException or System.ComponentModel.Win32Exception)
         {
@@ -222,18 +243,23 @@ internal sealed partial class Cli
         }
     }
 
-    /// <summary>What the jvm engine's wrappers cannot call yet: Tools/FletJvm compiles scalars and Strings only.</summary>
+    /// <summary>
+    /// What the jvm engine's wrappers cannot pass yet (<see cref="FletJavaWriter.JvmCrosses"/>): Int, Float, Bool,
+    /// String and exported classes cross; lists, nullable scalars and Strings, Int32 and Float32 do not. What FletJvm
+    /// itself cannot compile in the module (interfaces, lists of objects, …) it refuses with FLETJVM1001 afterwards.
+    /// </summary>
     private static List<string> JvmRefusals(FletJavaApi api)
     {
         List<string> refusals = [];
-        foreach (FletJavaClass type in api.Classes)
-            refusals.Add($"FLETJ1003: the exported class '{type.Name}' (the jvm engine has no classes yet)");
-        foreach (FletJavaFunction function in api.Functions)
+        foreach (FletJavaFunction function in api.Functions.Concat(api.Classes.SelectMany(type => type.Members)))
         {
-            bool crosses = function.Parameters.All(parameter => parameter.Type is { Nullable: false, Kind: 'J' or 'D' or 'Z' or 'S' })
-                && function.Return is { Nullable: false, Kind: 'J' or 'D' or 'Z' or 'S' or 'V' };
+            bool crosses = function.Parameters.All(parameter => parameter.Type.Kind != 'V' && FletJavaWriter.JvmCrosses(parameter.Type))
+                && FletJavaWriter.JvmCrosses(function.Return);
             if (!crosses)
-                refusals.Add($"FLETJ1003: {function.FrogletSignature} (the jvm engine takes Int, Float, Bool and String only)");
+            {
+                refusals.Add($"FLETJ1003: {function.FrogletSignature} (the jvm engine passes Int, Float, Bool, String and " +
+                    "exported classes only)");
+            }
         }
         return refusals;
     }
