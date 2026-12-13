@@ -1596,7 +1596,7 @@ internal sealed partial class CFunctionEmitter(
             : $"froglet_list_slot({ListOf(list)}, {indexValue}, {code}, \"{message}\", status)";
         _body.Append("    if (");
         // In a versioned loop, an `i + k` into a list its guard checked: no test in the fast copy.
-        if (FastSlotToken(index, indexValue, loanRoot) is { } fast)
+        if ((FastSlotToken(index, indexValue, loanRoot) ?? FastIterationToken(index)) is { } fast)
             _body.Append(fast).Append(" || ");
         _body.Append("__builtin_expect((uint64_t)(").Append(indexValue).Append(") < (uint64_t)(").Append(count)
             .Append("), 1)) ").Append(slot).Append(" = ").Append(indexValue).AppendLine(";");

@@ -132,6 +132,12 @@ internal sealed partial class BytecodeCompiler
 
         /// <summary>The eight lanes of a Float sum, empty for any other terminal (see <see cref="FloatSumLanes"/>).</summary>
         public VariableSymbol[] Lanes { get; set; } = [];
+
+        /// <summary>
+        /// While a block of eight steps is emitted, the lane this step adds to (see <see cref="CanUnrollFloatSum"/>);
+        /// -1 in the loop that rotates the lanes.
+        /// </summary>
+        public int BlockLane { get; set; } = -1;
     }
 
     /// <summary>
@@ -139,9 +145,105 @@ internal sealed partial class BytecodeCompiler
     /// order, and the lanes meet as ((0 + 4) + (2 + 6)) + ((1 + 5) + (3 + 7)). The order is fixed by the language, so
     /// every backend and every processor gives the same Float; it is the order of two 4-wide vector accumulators, so
     /// native code can add eight values at a time instead of waiting on each addition in turn. The lanes rotate: the
-    /// value is added to the front lane, which then moves to the back.
+    /// value is added to the front lane, which then moves to the back. The meeting order gives the same Float whatever
+    /// the rotation, since it only pairs lane k with lane k + 4 and Float addition is commutative.
     /// </summary>
     private const int FloatSumLanes = 8;
+
+    /// <summary>Syntax nodes an inline lambda may have for its Float sum chain to be compiled in blocks of eight.</summary>
+    private const int MaxUnrolledLambdaNodes = 120;
+
+    /// <summary>How many chains being compiled in blocks of eight enclose the code being compiled.</summary>
+    private int _unrolledChainDepth;
+
+    /// <summary>
+    /// Whether a Float <c>sum()</c> chain is compiled in blocks of eight steps before the rotating loop takes the last
+    /// few: step k of a block adds to lane k, so no lane moves, and every lane still adds its values in order. The
+    /// virtual machine then does one addition per value instead of nine moves, and the C backend sees a counted loop
+    /// stepping by eight (CFunctionEmitter.Versioning.cs) whose additions clang turns into two vector accumulators.
+    /// </summary>
+    /// <remarks>
+    /// Only a List-like source, and stages that pass each value on: a filter or a skip would change which lane a value
+    /// reaches. take, takeWhile and zip may end the chain inside a block, which leaves the lanes where the rotating
+    /// loop would have. An inline lambda is compiled once per step of the block and once for the rotating loop, so a
+    /// large one, one holding a nested function, or a chain already inside an unrolled block stays rolled.
+    /// </remarks>
+    private bool CanUnrollFloatSum(ChainPlan plan)
+    {
+        if (plan.Lanes.Length != FloatSumLanes || plan.Chain.Range is not null || plan.Chain.ItemTypes.Length != 1 ||
+            _unrolledChainDepth > 0)
+            return false;
+        foreach (ChainStage stage in plan.Stages)
+        {
+            if (stage.Link.Name is not ("map" or "enumerate" or "zip" or "take" or "takeWhile"))
+                return false;
+            if (stage.Function?.Inline is { } lambda)
+            {
+                SyntaxNode body = (SyntaxNode?)lambda.ExpressionBody ?? lambda.Body!;
+                int nodes = 0;
+                foreach (SyntaxNode node in body.DescendantsAndSelf())
+                {
+                    if (node is AnonymousFunctionExpressionSyntax || ++nodes > MaxUnrolledLambdaNodes)
+                        return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Blocks of eight steps of a Float sum chain, while at least eight items are left: one test of the count, then
+    /// eight steps reading <c>source[index + k]</c>, each adding to lane k. The rotating loop that follows takes what
+    /// is left, from lane 0, since the lanes are back in place after each block.
+    /// </summary>
+    private void EmitFloatSumBlocks(ChainPlan plan, VariableSymbol collection, VariableSymbol index,
+        VariableSymbol version, List<int> exitPatches, VariableSymbol? accumulator)
+    {
+        IteratorChain chain = plan.Chain;
+        TextSpan span = chain.Outer.Span;
+        TextSpan sourceSpan = chain.Source.Span;
+        // index < count - 7: count is never negative, so the subtraction cannot overflow, and index + 7 < count.
+        int header = _instructions.Count;
+        EmitLoad(index, span);
+        EmitLoad(collection, span);
+        EmitLoad(version, span);
+        Emit(OpCode.GetIterationCount, sourceSpan);
+        EmitInt(FloatSumLanes - 1, span);
+        Emit(OpCode.Subtract, span);
+        Emit(OpCode.Less, span);
+        int done = EmitJump(OpCode.JumpIfFalse, span);
+        ChainLoop block = new();
+        _unrolledChainDepth++;
+        for (int lane = 0; lane < FloatSumLanes; lane++)
+        {
+            EmitTakeChecks(plan, fromStage: 0, exitPatches);
+            VariableSymbol item = AllocateTemporary("chain-item", chain.ItemTypes[0]);
+            EmitLoad(collection, sourceSpan);
+            EmitLoad(index, sourceSpan);
+            if (lane > 0)
+            {
+                EmitInt(lane, sourceSpan);
+                Emit(OpCode.Add, sourceSpan);
+            }
+            EmitLoad(version, sourceSpan);
+            Emit(OpCode.GetIterationItem, sourceSpan);
+            EmitCopyIfStruct(chain.ItemTypes[0], sourceSpan);
+            ReserveFreshLoopCell(item, sourceSpan, includeGlobal: true);
+            EmitStore(item, sourceSpan);
+            plan.BlockLane = lane;
+            EmitChainStages(plan, 0, [item], block, exitPatches, accumulator, has: null);
+        }
+        plan.BlockLane = -1;
+        _unrolledChainDepth--;
+        // No stage that unrolls skips a step, so nothing jumps to the next one.
+        System.Diagnostics.Debug.Assert(block.NextPatches.Count == 0);
+        EmitLoad(index, span);
+        EmitInt(FloatSumLanes, span);
+        Emit(OpCode.Add, span);
+        EmitStore(index, span);
+        Emit(OpCode.Jump, header, span);
+        PatchJump(done, _instructions.Count);
+    }
 
     // ───────────── Recognition ─────────────
 
@@ -989,7 +1091,15 @@ internal sealed partial class BytecodeCompiler
             }
         }
 
-        // 4. The loop over the source.
+        // 4. The loop over the source: for a Float sum, blocks of eight first, then one step at a time. An inline
+        // lambda is compiled once per step of a block and once more for the loop, and reports the same diagnostics
+        // each time: only the first report of each is kept.
+        int reported = _diagnostics.Count, warned = _warnings.Count;
+        bool unrolled = CanUnrollFloatSum(plan);
+        if (unrolled)
+            EmitFloatSumBlocks(plan, collection!, index, version!, exitPatches, accumulator);
+        if (unrolled)
+            _unrolledChainDepth++;
         ChainLoop loop = new();
         // The source's own test comes first, as a for loop's does: the C backend proves `index += 1` cannot overflow
         // only when the header opens with `index < count`. The take checks follow; neither test has an effect.
@@ -1047,6 +1157,12 @@ internal sealed partial class BytecodeCompiler
         }
 
         EmitChainStages(plan, 0, values, loop, exitPatches, accumulator, has);
+        if (unrolled)
+        {
+            _unrolledChainDepth--;
+            _diagnostics.RemoveRepeatsFrom(reported);
+            RemoveRepeatedWarnings(warned);
+        }
 
         // The source's next step.
         foreach (int patch in loop.NextPatches)
@@ -1094,6 +1210,19 @@ internal sealed partial class BytecodeCompiler
             Emit(OpCode.Add, span);
         }
         Emit(OpCode.Add, span);
+    }
+
+    /// <summary>Drops the warnings from <paramref name="start"/> on that repeat one reported before them.</summary>
+    private void RemoveRepeatedWarnings(int start)
+    {
+        HashSet<Diagnostic> seen = [.. _warnings.Take(start)];
+        int kept = start;
+        for (int at = start; at < _warnings.Count; at++)
+        {
+            if (seen.Add(_warnings[at]))
+                _warnings[kept++] = _warnings[at];
+        }
+        _warnings.RemoveRange(kept, _warnings.Count - kept);
     }
 
     private void EmitInt(long value, TextSpan span) =>
@@ -1431,6 +1560,13 @@ internal sealed partial class BytecodeCompiler
                 EmitInt(1, span);
                 Emit(OpCode.Add, span);
                 EmitStore(accumulator!, span);
+                return;
+            case "sum" when plan.BlockLane >= 0:
+                // In a block of eight, step k adds to lane k, which stays where it is.
+                EmitLoad(plan.Lanes[plan.BlockLane], span);
+                EmitLoad(values[0], span);
+                Emit(OpCode.Add, span);
+                EmitStore(plan.Lanes[plan.BlockLane], span);
                 return;
             case "sum" when plan.Lanes.Length == FloatSumLanes:
                 // The front lane takes the value and moves to the back; the others move up one.

@@ -25,6 +25,34 @@ export class DiagnosticBag {
         }
     }
 
+    /// Drops the diagnostics from `start` on that repeat one reported before them.
+    fun removeRepeatsFrom(start: Int) {
+        this.items = DiagnosticBag.withoutRepeats(this.items, start);
+    }
+
+    /// `diagnostics` without the entries from `start` on that repeat an earlier one: same code, message, file and span.
+    static fun withoutRepeats(diagnostics: List<Diagnostic>, start: Int): List<Diagnostic> {
+        List<Diagnostic> kept = diagnostics[:start];
+        Int at = start;
+        while (at < diagnostics.length) {
+            Diagnostic candidate = diagnostics[at];
+            Bool repeated = false;
+            for (earlier in kept) {
+                if (earlier.code == candidate.code && earlier.message == candidate.message &&
+                    earlier.filePath == candidate.filePath && earlier.span.start == candidate.span.start &&
+                    earlier.span.length == candidate.span.length) {
+                    repeated = true;
+                    break;
+                }
+            }
+            if (!repeated) {
+                kept.add(candidate);
+            }
+            at += 1;
+        }
+        return kept;
+    }
+
     fun toArray(): List<Diagnostic> {
         return this.items[:];
     }

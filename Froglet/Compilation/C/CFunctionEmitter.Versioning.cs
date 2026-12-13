@@ -69,6 +69,15 @@ internal sealed partial class CFunctionEmitter
         /// <summary>Items a for loop reads at counter + base: no bounds check to drop, but elements the guard can bound.</summary>
         internal Dictionary<int, (int List, Sym Base)> IterationReads { get; } = [];
 
+        /// <summary>
+        /// Items read at counter + base that the header has not tested, whatever their type: inside their list by the
+        /// guard, so the fast copy reads them without a bounds check (a Float sum's block of eight reads index + k).
+        /// </summary>
+        internal Dictionary<int, (int List, Sym Base)> IterationAccesses { get; } = [];
+
+        /// <summary>The constant the counter steps by: 1, or up to <see cref="MaxCountedStep"/> with a guard on the bound.</summary>
+        internal long Step { get; set; } = 1;
+
         /// <summary>Locals the loop only adds to, <c>s += term</c>, with the term the guard bounds.</summary>
         internal List<(int Local, Sym Term)> Accumulators { get; } = [];
 
@@ -113,6 +122,9 @@ internal sealed partial class CFunctionEmitter
 
     private const int MaxVersionedLoopLength = 400;
 
+    /// <summary>The largest constant step a versioned loop's counter may take: a Float sum's blocks step by eight.</summary>
+    private const long MaxCountedStep = 64;
+
     private Dictionary<int, VersionedLoop>? _versionedLoops;
 
     /// <summary>The index variables of references taken at an affine index in the loop being emitted, with their list.</summary>
@@ -148,6 +160,12 @@ internal sealed partial class CFunctionEmitter
             ? FastToken(versioned.Loop)
             : null;
     }
+
+    /// <summary>The token a for loop's item read at <paramref name="index"/>, put inside its list by the guard, may skip its bounds check under.</summary>
+    private string? FastIterationToken(int index) =>
+        ActiveVersionedLoop(index) is { } versioned && versioned.IterationAccesses.ContainsKey(index)
+            ? FastToken(versioned.Loop)
+            : null;
 
     /// <summary>Notes a reference taken at an affine index, so the store through it can skip its bounds check.</summary>
     private void NoteFastIndexVariable(int index, string indexVariable)
@@ -186,6 +204,20 @@ internal sealed partial class CFunctionEmitter
                 return;
             string value = GuardValue(versioned, @base, values, conditions);
             string check = $"froglet_counted_within({start}, {bound}, {value}, {value}, {HoistedCountName(holder, list)})";
+            if (checks.Add(check))
+                conditions.Add(check);
+        }
+        if (versioned.Step > 1)
+        {
+            // i < bound, so i + step <= bound - 1 + step: in range when bound + (step - 1) is.
+            string stepped = $"flet_step{header}";
+            Declare(stepped, "int64_t", owned: false);
+            conditions.Add($"!__builtin_add_overflow({bound}, {CLong(versioned.Step - 1)}, &{stepped})");
+        }
+        foreach ((int list, Sym @base) in versioned.IterationAccesses.Values)
+        {
+            string value = GuardValue(versioned, @base, values, conditions);
+            string check = $"froglet_counted_within({start}, {bound}, {value}, {value}, {GuardCount(list)})";
             if (checks.Add(check))
                 conditions.Add(check);
         }
@@ -386,7 +418,7 @@ internal sealed partial class CFunctionEmitter
 
     private VersionedLoop? TryVersion(CLoopFacts.Loop loop, bool allowElements)
     {
-        if (!(loop.Calm || (allowElements && loop.CalmButIterations)) || !loop.HasPreheader || loop.End - loop.Header > MaxVersionedLoopLength ||
+        if (!(loop.Calm || loop.CalmButIterations) || !loop.HasPreheader || loop.End - loop.Header > MaxVersionedLoopLength ||
             _loops.Loops.Any(other => other != loop && loop.Contains(other.Header)))
             return null;
         IReadOnlyList<Instruction> code = module.Instructions;
@@ -405,8 +437,10 @@ internal sealed partial class CFunctionEmitter
                 return null;
         }
 
-        // The counter: written in the loop only by its safe increment, never through a reference.
+        // The counter: written in the loop only by its safe increment, or by a step the guard checks, never through a
+        // reference.
         int incrementStore = -1;
+        long step = 1;
         for (int at = entry; at < typed.EndPoint; at++)
         {
             Instruction instruction = code[at];
@@ -414,8 +448,14 @@ internal sealed partial class CFunctionEmitter
                 return null;
             if (!loop.Contains(at) || instruction.OpCode != OpCode.StoreLocal || instruction.Operand != counter)
                 continue;
-            if (incrementStore >= 0 || !IsSafeIncrement(at - 1))
+            if (incrementStore >= 0)
                 return null;
+            if (!IsSafeIncrement(at - 1))
+            {
+                if (CountedStep(at - 1, counter) is not { } stepped)
+                    return null;
+                step = stepped;
+            }
             incrementStore = at;
         }
         if (incrementStore < 0)
@@ -426,7 +466,9 @@ internal sealed partial class CFunctionEmitter
             less++;
         if (code[less].OpCode != OpCode.Less || typed.States[less - entry] is not { } lessState)
             return null;
-        VersionedLoop versioned = new(loop, counter, incrementStore, allowElements);
+        VersionedLoop versioned = new(loop, counter, incrementStore, allowElements) { Step = step };
+        if (step > 1)
+            versioned.FastOps.Add(incrementStore - 1);
         if (SymOf(versioned, less, lessState.Stack.Count - 1) is not { } bound || bound is SymAffine || IsRanged(bound))
             return null;
         versioned.Bound = bound;
@@ -451,13 +493,25 @@ internal sealed partial class CFunctionEmitter
         }
         if (!loop.Calm)
         {
-            // A for loop over a list: its items, read at the counter, are what the guard can bound.
+            // A for loop over a list: its items, read at the counter, are what the guard can bound. Those the header
+            // has not tested, the guard puts inside their list.
             for (int at = less + 2; at <= loop.End; at++)
             {
-                if (code[at].OpCode == OpCode.GetIterationItem && typed.States[at - entry] is { } item)
+                if (code[at].OpCode != OpCode.GetIterationItem || typed.States[at - entry] is not { } item)
+                    continue;
+                if (allowElements)
                     SymOfProducer(versioned, at, item.Stack.Count - 3);
+                if (!(IsCheckedByLoopHeader(at) && IsLoopCounterRead(at - 2)) &&
+                    IteratedList(versioned, at, item.Stack.Count - 3) is { } iterated &&
+                    SymOf(versioned, at, item.Stack.Count - 2) is SymAffine position)
+                {
+                    versioned.IterationAccesses[at] = (iterated, position.Base);
+                }
             }
-            if (versioned.IterationReads.Count == 0)
+            if (versioned.IterationReads.Count == 0 && versioned.IterationAccesses.Count == 0)
+                return null;
+            // Without element bounds, a loop over a list is worth copying only for the checks its accesses drop.
+            if (!allowElements && versioned.IterationAccesses.Count == 0)
                 return null;
         }
         else if (versioned.Accesses.Count == 0)
@@ -474,11 +528,33 @@ internal sealed partial class CFunctionEmitter
             FindAccumulators(versioned);
             if (versioned.ElementReads.Count > 0 && !ElementsStayPut(versioned))
                 return null;
-            if (versioned.ElementReads.Count == 0 && versioned.Accumulators.Count == 0 && versioned.RangedOps.Count == 0)
+            if (versioned.ElementReads.Count == 0 && versioned.Accumulators.Count == 0 && versioned.RangedOps.Count == 0 &&
+                versioned.IterationAccesses.Count == 0)
                 return null;
         }
         versioned.FuelCost = EveryTurnIncrements(loop, incrementStore) ? loop.End - loop.Header + 1 : null;
         return versioned;
+    }
+
+    /// <summary>
+    /// The constant step of <c>counter = counter + step</c> whose Add is at <paramref name="add"/>, for a step from 2 to
+    /// <see cref="MaxCountedStep"/>; null for anything else. Unlike <c>i += 1</c> the step can overflow below the bound,
+    /// so only a versioned loop drops its check, under a guard on the bound.
+    /// </summary>
+    private long? CountedStep(int add, int counter)
+    {
+        int entry = _function.EntryPoint;
+        if (add - 2 < entry || add + 1 >= typed.EndPoint)
+            return null;
+        IReadOnlyList<Instruction> code = module.Instructions;
+        if (code[add - 2] is not { OpCode: OpCode.LoadLocal } load || load.Operand != counter ||
+            code[add - 1] is not { OpCode: OpCode.LoadConstant } constant || code[add].OpCode != OpCode.Add ||
+            code[add + 1] is not { OpCode: OpCode.StoreLocal } || !IsIntegerArithmetic(add) ||
+            _labels.Contains(add - 1) || _labels.Contains(add) || _labels.Contains(add + 1) ||
+            module.Constants[constant.Operand] is not { Kind: FletValueKind.Integer } value)
+            return null;
+        long step = value.AsInteger();
+        return step is > 1 and <= MaxCountedStep ? step : null;
     }
 
     /// <summary>

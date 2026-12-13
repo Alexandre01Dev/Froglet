@@ -20,6 +20,19 @@ public sealed class DiagnosticBag : IReadOnlyCollection<Diagnostic>
         _diagnostics.AddRange(diagnostics);
     }
 
+    /// <summary>Drops the diagnostics from <paramref name="start"/> on that repeat one reported before them.</summary>
+    public void RemoveRepeatsFrom(int start)
+    {
+        HashSet<Diagnostic> seen = [.. _diagnostics.Take(start)];
+        int kept = start;
+        for (int at = start; at < _diagnostics.Count; at++)
+        {
+            if (seen.Add(_diagnostics[at]))
+                _diagnostics[kept++] = _diagnostics[at];
+        }
+        _diagnostics.RemoveRange(kept, _diagnostics.Count - kept);
+    }
+
     public IEnumerator<Diagnostic> GetEnumerator() => _diagnostics.GetEnumerator();
 
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
