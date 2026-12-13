@@ -305,6 +305,8 @@ public sealed class FletCompilation
         };
         FletCompilationResult compiled = compiler.Compile();
         passes.RecordTypes(compiler.ProbedTypes);
+        if (compiled.Module is { } bytecode && pipeline.Modules.CheckEffects(bytecode) is { Count: > 0 } violations)
+            return new FletCompilationResult(null, pipeline.Modules.Remap(violations));
         FletCompilationResult result = new(
             compiled.Module,
             [.. FletSourceMap.RemapAll(compiled.Diagnostics, graphResult.SourceMaps), .. pipeline.AllowDiagnostics],

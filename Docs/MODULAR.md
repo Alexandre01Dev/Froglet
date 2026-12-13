@@ -130,3 +130,26 @@ integer literals, "base", multiply (base times the operand), add, lt and if.
 Operands are recursive expressions. The compiler checks conditions and return
 types. The sample prints 13, 20 and 22. This language is a subset of JSON,
 with identifier keys and fixed operators. Use std.json for general data.
+
+## Restricted scalar code
+
+```sh
+frog run Examples/modular/shader/main.flet
+```
+
+This command succeeds silently. `profile = shader` is a conservative bytecode
+check after lowering on each target pass. It rejects allocation instructions,
+string constants, call cycles and calls whose targets or effects the compiler
+cannot prove (including native functions). It generates no GPU code.
+The separate restrictions `syntax.deny = [allocation, recursion]` or
+`disable recursion` use the same checks. This checks the compiler's instructions,
+not physical runtime memory use or code linked later from precompiled binaries.
+
+```sh
+dotnet test Tests/Froglet.Tests --filter FullyQualifiedName~ModularTests
+```
+
+The test suite runs the examples and checks the negative projects in
+Tests/Froglet.Conformance/modular. FLET1763 reports malformed selections,
+FLET1764 a contract mismatch, FLET1765 an allocation restriction and FLET1766
+a recursion restriction.
