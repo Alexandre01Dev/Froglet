@@ -1,0 +1,1595 @@
+// Writes the class of a module: one public static method per Froglet function, <clinit> for the top-level code,
+// a private static field per global, and the helpers of Jvm/Helpers.flet.
+//
+// The JVM is a stack machine too, so a Froglet instruction becomes a few JVM instructions on the same operand stack;
+// the types Jvm/Analysis.flet gives every slot choose them. null (what print and a Void call leave) takes no slot.
+// Every jump target gets a full StackMapTable frame built from the analysis: the locals, all initialised in the
+// prologue so that each one has its type everywhere, and the stack at that instruction.
+import Bytecode.Module.{Module, Function, Constant, ClassInfo, Field, Method, Constructor, RecordInfo, RecordField, Parameter};
+import Bytecode.OpCode.{opCodeName};
+import Jvm.Analysis.{Analysis, Region, analyse, refusal, isFloatName, methodNamed, fieldOf, jvmHostMethod};
+import Jvm.Types.{typeName, typeOfName, descriptorOf, slotsOf, isValueType, isList, isReference, elementOf,
+    registerTypes, objectOf, isObject, classOf, recordOf, isRecord, recordIndexOf, isFieldRef, fieldRefClass,
+    fieldRefIndex, isNullableRef, isAssignable, binaryNameOf, classBaseOf};
+import Jvm.Code.{Code, vTop, vInt, vLong, vDouble};
+import Jvm.ClassFile.{ClassWriter, ConstantPool, accPublic, accPrivate, accStatic, accFinal, accSuper, accSynthetic};
+import Jvm.Classes.{emitBlankConstructor, emitConstructorEntry, recordClassWriter, putField, getField,
+    jvmFieldNameOf};
+import Jvm.Asm.{invokeStatic, invokeVirtual, invokeSpecial, newObject, getStatic, putStatic, ldcString, ldcLong,
+    ldcDouble, pushSmallInt, objectType, frogletException};
+import Jvm.Helpers.{emitHelpers};
+import Jvm.Lists.{listClassWriter, emitListHelpers};
+
+/// A Froglet name as a JVM method name (DESIGN.md, "Names"): an overload `area(Circle,Int)` is `area$Circle$Int`;
+/// in a parameter type every character but a letter, a digit and '_' becomes '_'; in the name '.', ';', '[', '/',
+/// '<' and '>' become '_'.
+export fun jvmMethodName(name: String): String {
+    List<UInt8> bytes = toUtf8(name);
+    List<UInt8> out = [];
+    var inParameters = false;
+    for (b in bytes) {
+        Int c = b;
+        if (!inParameters) {
+            if (c == 40) {
+                inParameters = true;
+                out.add(36);
+            } else if (c == 46 || c == 59 || c == 91 || c == 47 || c == 60 || c == 62) {
+                out.add(95);
+            } else {
+                out.add(b);
+            }
+        } else if (c == 41 || c == 32) {
+            // ')' and spaces are dropped.
+        } else if (c == 44) {
+            out.add(36);
+        } else if ((c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95) {
+            out.add(b);
+        } else {
+            out.add(95);
+        }
+    }
+    return fromUtf8(out);
+}
+
+/// A global's name as a JVM field name: '.', ';', '[', '/', '<' and '>' become '_'.
+export fun jvmFieldName(name: String): String {
+    List<UInt8> out = [];
+    for (b in toUtf8(name)) {
+        Int c = b;
+        if (c == 46 || c == 59 || c == 91 || c == 47 || c == 60 || c == 62) {
+            out.add(95);
+        } else {
+            out.add(b);
+        }
+    }
+    return fromUtf8(out);
+}
+
+export fun methodDescriptor(region: Region, listClass: String): String {
+    return descriptorFrom(region, 0, listClass);
+}
+
+/// The descriptor of a region's method without its first `skip` parameters (`this` of an instance method).
+export fun descriptorFrom(region: Region, skip: Int, listClass: String): String {
+    List<String> parts = [];
+    for (k in skip..region.parameterTypes.length) {
+        parts.add(descriptorOf(region.parameterTypes[k], listClass));
+    }
+    return "(${parts.join("")})${descriptorOf(region.returnType, listClass)}";
+}
+
+/// Whether the module holds a list anywhere: then the list class is written too.
+fun usesLists(analysis: Analysis): Bool {
+    for (c in analysis.module.classes) {
+        for (f in c.fields) {
+            if (isList(typeOfName(f.typeName))) {
+                return true;
+            }
+        }
+    }
+    for (t in analysis.globalTypes) {
+        if (isList(t)) {
+            return true;
+        }
+    }
+    for (region in analysis.regions) {
+        for (t in region.localTypes) {
+            if (isList(t)) {
+                return true;
+            }
+        }
+        for (stack in region.stacks) {
+            for (t in stack) {
+                if (isList(t)) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+class ModuleState {
+    var analysis: Analysis;
+    var cw: ClassWriter;
+    var className: String;
+    /// The class of the module's lists (Jvm/Lists.flet).
+    var listClass: String;
+    var methodNames: List<String> = [];
+    var fieldNames: List<String> = [];
+    /// Per function: the JVM class that holds its method, and the method's descriptor (without `this`).
+    var owners: List<String> = [];
+    var descriptors: List<String> = [];
+    /// Per class of the module: its JVM class (the module's class itself stands in for an interface, never written).
+    var classWriters: List<ClassWriter> = [];
+
+    init(analysis: Analysis, cw: ClassWriter, className: String) {
+        this.analysis = analysis;
+        this.cw = cw;
+        this.className = className;
+        this.listClass = "${className}\$List";
+    }
+}
+
+/// The module's class, then its list class when it has lists.
+export fun compileModule(module: Module, className: String): List<ClassWriter> {
+    List<String> names = [];
+    List<Int> bases = [];
+    List<Bool> usable = [];
+    for (c in module.classes) {
+        names.add(c.name);
+        bases.add(c.baseId);
+        usable.add(!c.isInterface() && !c.isStruct());
+    }
+    List<String> recordNames = [];
+    List<String> recordKeys = [];
+    for (r in module.records) {
+        recordNames.add(r.name);
+        recordKeys.add(r.typeKey);
+    }
+    registerTypes(className, names, bases, usable, recordNames, recordKeys);
+    Analysis analysis = analyse(module);
+    ClassWriter cw = ClassWriter(className);
+    ModuleState m = ModuleState(analysis, cw, className);
+    for (k in 0..module.classes.length) {
+        m.classWriters.add(if (usable[k]) objectClass(m, k) else cw);
+    }
+    List<String> used = [];
+    for (g in 0..module.globalNames.length) {
+        var name = jvmFieldName(module.globalNames[g]);
+        if (used.contains(name)) {
+            name = "${name}_${g}";
+        }
+        used.add(name);
+        m.fieldNames.add(name);
+        Int type = analysis.globalTypes[g];
+        if (isValueType(type)) {
+            cw.addField(accPrivate() + accStatic(), name, descriptorOf(type, m.listClass));
+        }
+    }
+    List<String> methods = [];
+    for (f in 0..module.functions.length) {
+        Region region = analysis.regions[analysis.regionOf[f]];
+        if (region.returnType == 0) {
+            throw refusal(region, region.start, "a result whose type is unknown");
+        }
+        Int k = analysis.functionClass[f];
+        Int kind = analysis.functionKind[f];
+        String name = methodNameOf(m, f);
+        String owner = if (k < 0) className else m.classWriters[k].name;
+        if (k >= 0 && m.classWriters[k].name == className) {
+            throw refusal(region, region.start, "a method of the interface or struct ${module.classes[k].name}");
+        }
+        String descriptor = descriptorFrom(region, if (kind == 1 || kind == 2) 1 else 0, m.listClass);
+        String key = "${owner}.${name}${descriptor}";
+        if (methods.contains(key)) {
+            throw Error("FLETJVM1005", "two functions are the JVM method ${key} at function ${module.functions[f].name}");
+        }
+        if (kind == 2 && (name == "wait" || name == "notify" || name == "notifyAll" || name == "getClass")) {
+            throw refusal(region, region.start, "a method named ${name}, final in java.lang.Object");
+        }
+        methods.add(key);
+        m.methodNames.add(name);
+        m.owners.add(owner);
+        m.descriptors.add(descriptor);
+    }
+    checkOverrides(m);
+    for (region in analysis.regions) {
+        emitRegion(m, region);
+    }
+    emitHelpers(cw);
+    List<ClassWriter> classes = [cw];
+    for (k in 0..module.classes.length) {
+        if (m.classWriters[k].name != className) {
+            finishClass(m, k);
+            classes.add(m.classWriters[k]);
+        }
+    }
+    for (r in 0..module.records.length) {
+        classes.add(recordClassWriter(module.records[r], binaryNameOf(recordOf(r)), className, m.listClass));
+    }
+    if (usesLists(analysis)) {
+        emitListHelpers(cw, m.listClass);
+        ClassWriter lists = listClassWriter(m.listClass);
+        lists.nestHost = className;
+        classes.add(lists);
+    }
+    for (other in classes) {
+        if (other.name != className) {
+            other.nestHost = className;
+            cw.nestMembers.add(other.name);
+        }
+    }
+    return classes;
+}
+
+/// The JVM class of class k: `<module class>$<name>`, extending its base class's; final when no class extends it.
+fun objectClass(m: ModuleState, k: Int): ClassWriter {
+    Module module = m.analysis.module;
+    ClassInfo info = module.classes[k];
+    ClassWriter cw = ClassWriter(binaryNameOf(objectOf(k)));
+    if (info.baseId >= 0) {
+        cw.superName = binaryNameOf(objectOf(info.baseId));
+    }
+    var extended = false;
+    for (other in module.classes) {
+        if (other.baseId == k) {
+            extended = true;
+        }
+    }
+    cw.access = accPublic() + accSuper() + (if (extended) 0 else accFinal());
+    return cw;
+}
+
+/// The JVM name of function f's method: a plain function's or a static method's name, an instance method's name
+/// as CallObjectMethod names it, `$<Class>_<init>` for an init (never overridden: each class has its own).
+fun methodNameOf(m: ModuleState, f: Int): String {
+    Module module = m.analysis.module;
+    Int k = m.analysis.functionClass[f];
+    Int kind = m.analysis.functionKind[f];
+    if (kind == 1) {
+        return "\$${jvmMethodName(module.functions[f].name)}";
+    }
+    if (kind == 2) {
+        for (method in module.classes[k].methods) {
+            if (method.functionId == f) {
+                return jvmMethodName(method.name);
+            }
+        }
+    }
+    if (kind == 3) {
+        for (method in module.classes[k].staticMethods) {
+            if (method.functionId == f) {
+                return jvmMethodName(method.name);
+            }
+        }
+    }
+    return jvmMethodName(module.functions[f].name);
+}
+
+/// A method a subclass overrides must keep the JVM descriptor of the base class's, or the JVM would see two
+/// methods where CallObjectMethod finds one by name; abstract methods are refused (no body to dispatch to).
+fun checkOverrides(m: ModuleState) {
+    Module module = m.analysis.module;
+    for (k in 0..module.classes.length) {
+        ClassInfo info = module.classes[k];
+        if (m.classWriters[k].name == m.className) {
+            continue;
+        }
+        for (method in info.methods) {
+            if (method.functionId < 0 || method.isAbstract) {
+                throw Error("FLETJVM1001", "the abstract method ${info.name}.${method.name} at class ${info.name}");
+            }
+            if (info.baseId < 0) {
+                continue;
+            }
+            Method? inherited = methodNamed(module, info.baseId, method.name);
+            if (inherited != null && inherited.functionId >= 0 &&
+                m.descriptors[inherited.functionId] != m.descriptors[method.functionId]) {
+                throw Error("FLETJVM1001", "the override ${info.name}.${method.name} with the JVM descriptor ${m.descriptors[method.functionId]} where ${module.classes[info.baseId].name}'s is ${m.descriptors[inherited.functionId]} at class ${info.name}");
+            }
+        }
+    }
+}
+
+/// The fields, the blank constructor and the entries for Java of class k, once its methods are compiled.
+fun finishClass(m: ModuleState, k: Int) {
+    Module module = m.analysis.module;
+    ClassInfo info = module.classes[k];
+    ClassWriter cw = m.classWriters[k];
+    Int firstOwn = if (info.baseId >= 0) module.classes[info.baseId].fields.length else 0;
+    for (i in 0..firstOwn) {
+        if (info.fields[i].name != module.classes[info.baseId].fields[i].name) {
+            throw Error("FLETJVM1001", "the fields of ${info.name}, which do not start with its base class's at class ${info.name}");
+        }
+    }
+    for (i in firstOwn..info.fields.length) {
+        Field f = info.fields[i];
+        Int type = typeOfName(f.typeName);
+        if (!isValueType(type)) {
+            throw Error("FLETJVM1001", "the field ${info.name}.${f.name} of type ${f.typeName ?? "(none)"} at class ${info.name}");
+        }
+        cw.addField(accPublic(), jvmFieldNameOf(f.name), descriptorOf(type, m.listClass));
+    }
+    checkDefiniteFields(m, k);
+    emitBlankConstructor(cw, info, firstOwn, cw.superName, m.listClass);
+    List<Int> done = [];
+    for (ctor in info.constructors) {
+        Int f = ctor.functionId;
+        if (done.contains(f) || m.analysis.functionClass[f] != k) {
+            continue;
+        }
+        done.add(f);
+        Region region = m.analysis.regions[m.analysis.regionOf[f]];
+        List<Int> parameters = [];
+        for (p in 1..region.parameterTypes.length) {
+            parameters.add(region.parameterTypes[p]);
+        }
+        String? factory = if (ctor.name == null || ctor.name == "init") null else jvmMethodName(ctor.name ?? "");
+        String key = if (factory == null) "<init>${m.descriptors[f]}" else "${factory}${m.descriptors[f]}";
+        if (cw.listing.length > 0) {
+            for (line in cw.listing) {
+                if (line.startsWith("method ${key.substring(0, key.indexOf(")") + 1)}")) {
+                    throw Error("FLETJVM1005", "two constructors are the JVM method ${key} at class ${info.name}");
+                }
+            }
+        }
+        emitConstructorEntry(cw, m.methodNames[f], m.descriptors[f], parameters, factory);
+    }
+}
+
+/// A field whose type is a JVM value (Int, Float, Bool, String, a List, an Error) and whose default is null holds
+/// null on the virtual machine until an init sets it, which the JVM cannot hold: every init of the class must set it
+/// before anything can read it (checked on the straight code an init starts with, through `super(...)`).
+fun checkDefiniteFields(m: ModuleState, k: Int) {
+    Module module = m.analysis.module;
+    ClassInfo info = module.classes[k];
+    List<Int> needed = nullValueFields(info);
+    if (needed.length == 0) {
+        return;
+    }
+    var any = false;
+    for (ctor in info.constructors) {
+        if (m.analysis.functionClass[ctor.functionId] != k) {
+            continue;
+        }
+        any = true;
+        List<Int> set = fieldsSetBy(m, ctor.functionId, needed);
+        for (i in needed) {
+            if (!set.contains(i)) {
+                throw Error("FLETJVM1001", "the field ${info.name}.${info.fields[i].name}, null until an init sets it, which ${module.functions[ctor.functionId].name} may read first at class ${info.name}");
+            }
+        }
+    }
+    if (!any) {
+        throw Error("FLETJVM1001", "the field ${info.name}.${info.fields[needed[0]].name}, null without an init at class ${info.name}");
+    }
+}
+
+fun nullValueFields(info: ClassInfo): List<Int> {
+    List<Int> needed = [];
+    for (i in 0..info.fields.length) {
+        Field f = info.fields[i];
+        Int type = typeOfName(f.typeName);
+        if (f.defaultKind == 0 && f.defaultValue.kind == 0 && !isNullableRef(type)) {
+            needed.add(i);
+        }
+    }
+    return needed;
+}
+
+/// The fields of `needed` that the init `f` surely sets before `this` can be seen: its straight code (no jump, no
+/// jump target) of field stores into `this` whose values do not read `this` but for fields already set, calls of
+/// plain functions and static methods (which cannot see `this` before it escapes), and a call of a base class's init
+/// with `this`, which adds what that init surely sets when it lets `this` reach no method (thisStaysIn).
+fun fieldsSetBy(m: ModuleState, f: Int, needed: List<Int>): List<Int> {
+    Module module = m.analysis.module;
+    Region region = m.analysis.regions[m.analysis.regionOf[f]];
+    List<Int> set = [];
+    var pendingField = -1;
+    var superReceiver = false;
+    var ip = region.start;
+    while (ip < region.end) {
+        Int at = ip - region.start;
+        if (ip > region.start && region.targets[at]) {
+            return set;
+        }
+        Int op = module.ops[ip];
+        Int operand = module.operands[ip];
+        if (op == 3 && operand == 0) {
+            Int next = if (ip + 1 < region.end) module.ops[ip + 1] else -1;
+            Int nextOperand = if (ip + 1 < region.end) module.operands[ip + 1] else -1;
+            if (next == 7 && pendingField < 0) {
+                pendingField = nextOperand;
+                ip += 2;
+                continue;
+            }
+            if (next == 38 && (!needed.contains(nextOperand) || set.contains(nextOperand))) {
+                ip += 2;
+                continue;
+            }
+            if (pendingField < 0 && !superReceiver && superCallFrom(m, region, ip) >= 0) {
+                superReceiver = true;
+                ip += 1;
+                continue;
+            }
+            return set;
+        }
+        if (op == 12 && pendingField >= 0) {
+            set.add(pendingField);
+            pendingField = -1;
+        } else if (op == 33 && superReceiver && m.analysis.functionKind[operand] == 1) {
+            if (!thisStaysIn(m, operand)) {
+                return set;
+            }
+            for (i in fieldsSetBy(m, operand, needed)) {
+                set.add(i);
+            }
+            superReceiver = false;
+        } else if (op == 33 && !superReceiver && (m.analysis.functionKind[operand] == 0 || m.analysis.functionKind[operand] == 3)) {
+            // A plain function or a static method: `this` has not escaped.
+        } else if (op == 31 || op == 32 || op == 34 || op == 50 || op == 53 || op == 56 || op == 58 || op == 33 ||
+            op == 4 || op == 2 || op == 10 || op == 11 || op == 39 || op == 40) {
+            // A jump, a call, a return, a store (of `this` perhaps): what follows may see `this`.
+            return set;
+        }
+        ip += 1;
+    }
+    return set;
+}
+
+/// Whether the init `f` uses `this` only to read and set its fields and to run base class inits that do the same: then
+/// no method can read a field before the init that calls it sets it.
+fun thisStaysIn(m: ModuleState, f: Int): Bool {
+    Module module = m.analysis.module;
+    Region region = m.analysis.regions[m.analysis.regionOf[f]];
+    for (ip in region.start..region.end) {
+        Int op = module.ops[ip];
+        if (op == 34) {
+            return false;
+        }
+        if (op == 3 && module.operands[ip] == 0 && ip + 1 < region.end) {
+            Int next = module.ops[ip + 1];
+            if (next == 7 || next == 38) {
+                continue;
+            }
+            Int call = superCallFrom(m, region, ip);
+            if (call >= 0 && thisStaysIn(m, module.operands[call])) {
+                continue;
+            }
+            // `return this` ends an init.
+            if (next == 56) {
+                continue;
+            }
+            return false;
+        }
+    }
+    return true;
+}
+
+/// When the LoadLocal 0 at `ip` is the receiver of a call of a base class's init with no other use of `this` before
+/// it, the call's instruction; else -1.
+fun superCallFrom(m: ModuleState, region: Region, ip: Int): Int {
+    Module module = m.analysis.module;
+    Int depth = region.stacks[ip - region.start].length;
+    var at = ip + 1;
+    while (at < region.end) {
+        if (region.targets[at - region.start]) {
+            return -1;
+        }
+        Int op = module.ops[at];
+        if (op == 3 && module.operands[at] == 0) {
+            return -1;
+        }
+        if (op == 33 && m.analysis.functionKind[module.operands[at]] == 1 &&
+            region.stacks[at - region.start].length - module.operands2[at] == depth) {
+            return at;
+        }
+        if (op == 31 || op == 32 || op == 34 || op == 56 || op == 53 || op == 50) {
+            return -1;
+        }
+        at += 1;
+    }
+    return -1;
+}
+
+class Writer {
+    var m: ModuleState;
+    var analysis: Analysis;
+    var region: Region;
+    var module: Module;
+    var pool: ConstantPool;
+    var code: Code;
+    /// Per Froglet local slot: its JVM local index.
+    var localIndex: List<Int> = [];
+    /// The locals of every frame, one verification type per Froglet local.
+    var frameLocals: List<Int> = [];
+    /// The first JVM local past the Froglet ones, for values set aside inside one instruction.
+    var scratch: Int = 0;
+    /// Per try of the region (region.tryHandlers): the JVM local that keeps the error its catch caught.
+    var caughtLocals: List<Int> = [];
+    /// Per instruction of the region: its label, or -1.
+    var labels: List<Int> = [];
+    var className: String;
+    /// The class the region's method belongs to (-1 for the module's class), and the function's kind there.
+    var ownerClass: Int = 0;
+    var kind: Int = 0;
+    /// Whether the region stores into local 0: then `this` is not known to be there.
+    var storesThis: Bool = false;
+
+    init(m: ModuleState, region: Region, pool: ConstantPool) {
+        this.m = m;
+        this.analysis = m.analysis;
+        this.region = region;
+        this.module = m.analysis.module;
+        this.pool = pool;
+        this.className = m.className;
+        this.code = Code(0);
+    }
+
+    fun verificationType(type: Int): Int {
+        if (isList(type)) {
+            return objectType(this.pool, this.m.listClass);
+        }
+        if (isNullableRef(type) || isFieldRef(type)) {
+            return objectType(this.pool, binaryNameOf(type));
+        }
+        return match (type) {
+            1 => vInt(),
+            2 => vLong(),
+            3 => vDouble(),
+            5 => objectType(this.pool, "java/lang/String"),
+            6 => objectType(this.pool, frogletException()),
+            _ => vTop()
+        };
+    }
+
+    /// The types on the stack before instruction `ip`.
+    fun stackAt(ip: Int): List<Int> {
+        return this.region.stacks[ip - this.region.start];
+    }
+
+    /// The type `depth` places below the top of the stack before `ip` (0 is the top).
+    fun typeAt(ip: Int, depth: Int): Int {
+        List<Int> stack = this.stackAt(ip);
+        Int type = stack[stack.length - 1 - depth];
+        this.requireKnown(ip, type);
+        return type;
+    }
+
+    fun requireKnown(ip: Int, type: Int) {
+        if (type == 0 || type == 9) {
+            throw refusal(this.region, ip, "a value whose type is ${typeName(type)}");
+        }
+    }
+
+    /// Whether the object on top of the stack before `ip` is surely not null: `this` just loaded in a method or an
+    /// init, or an object just created.
+    fun knownPresent(ip: Int): Bool {
+        if (ip == this.region.start || this.region.targets[ip - this.region.start]) {
+            return false;
+        }
+        Int previous = this.module.ops[ip - 1];
+        if (previous == 36) {
+            return true;
+        }
+        return previous == 3 && this.module.operands[ip - 1] == 0 && (this.kind == 1 || this.kind == 2) &&
+            !this.storesThis;
+    }
+
+    /// $nn on the reference on top of the stack, which stays: the virtual machine's failure when it is null.
+    fun nullCheck(code: String, message: String) {
+        this.code.op(89, 1);
+        ldcString(this.code, this.pool, code);
+        ldcString(this.code, this.pool, message);
+        this.helper("$nn", "(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;)V");
+    }
+
+    /// $nn on the reference below the values `above` (bottom to top), set aside in scratch locals meanwhile.
+    fun nullCheckBelow(above: List<Int>, code: String, message: String) {
+        List<Int> saved = [];
+        var next = this.scratch;
+        var k = above.length - 1;
+        while (k >= 0) {
+            saved.add(next);
+            if (slotsOf(above[k]) > 0) {
+                this.store(above[k], next);
+                next += slotsOf(above[k]);
+            }
+            k -= 1;
+        }
+        if (next > this.code.maxLocals) {
+            this.code.maxLocals = next;
+        }
+        this.nullCheck(code, message);
+        var s = saved.length - 1;
+        for (t in above) {
+            if (slotsOf(t) > 0) {
+                this.load(t, saved[s]);
+            }
+            s -= 1;
+        }
+    }
+
+    fun frameHere(ip: Int) {
+        List<Int> stack = [];
+        for (t in this.stackAt(ip)) {
+            if (isFieldRef(t)) {
+                stack.add(this.verificationType(t));
+            } else if (isReference(t)) {
+                // The list and the index of `xs[i] = v`.
+                stack.add(objectType(this.pool, this.m.listClass));
+                stack.add(vLong());
+            } else if (t != 4) {
+                this.requireKnown(ip, t);
+                stack.add(this.verificationType(t));
+            }
+        }
+        this.code.frame(this.frameLocals, stack);
+    }
+
+    fun load(type: Int, index: Int) {
+        Int opcode = match (type) {
+            1 => 21,
+            2 => 22,
+            3 => 24,
+            _ => 25
+        };
+        this.code.local(opcode, index, slotsOf(type));
+    }
+
+    fun store(type: Int, index: Int) {
+        Int opcode = match (type) {
+            1 => 54,
+            2 => 55,
+            3 => 57,
+            _ => 58
+        };
+        this.code.local(opcode, index, 0 - slotsOf(type));
+    }
+
+    /// Converts the `types.length` values on top of the stack to `wanted`: an Int where a Float is wanted becomes a
+    /// Float (l2d); anything else must already match. A value below the top is reached by setting the ones above it
+    /// aside in scratch locals.
+    fun convert(ip: Int, types: List<Int>, wanted: List<Int>) {
+        Int count = types.length;
+        var lowest = -1;
+        for (k in 0..count) {
+            Int from = types[k];
+            Int to = wanted[k];
+            if (from == to || to == 4 || isAssignable(from, to)) {
+                continue;
+            }
+            if ((from == 2 && to == 3) || (from == 4 && isNullableRef(to))) {
+                if (lowest < 0) {
+                    lowest = k;
+                }
+                continue;
+            }
+            throw refusal(this.region, ip, "${typeName(from)} where ${typeName(to)} is expected");
+        }
+        if (lowest < 0) {
+            return;
+        }
+        List<Int> saved = [];
+        var next = this.scratch;
+        var k = count - 1;
+        while (k > lowest) {
+            saved.add(next);
+            if (slotsOf(types[k]) > 0) {
+                this.store(types[k], next);
+                next += slotsOf(types[k]);
+            }
+            k -= 1;
+        }
+        if (next > this.code.maxLocals) {
+            this.code.maxLocals = next;
+        }
+        this.convertOne(types[lowest], wanted[lowest]);
+        var s = saved.length - 1;
+        k = lowest + 1;
+        while (k < count) {
+            if (slotsOf(types[k]) > 0) {
+                this.load(types[k], saved[s]);
+            }
+            this.convertOne(types[k], wanted[k]);
+            s -= 1;
+            k += 1;
+        }
+    }
+
+    /// An Int where a Float is wanted becomes it; null where an object or a record is wanted becomes a JVM null.
+    fun convertOne(from: Int, to: Int) {
+        if (from == 2 && to == 3) {
+            this.code.op(138, 0);
+        } else if (from == 4 && isNullableRef(to)) {
+            this.code.op(1, 1);
+        }
+    }
+
+    fun convertTop(ip: Int, from: Int, to: Int) {
+        this.convert(ip, [from], [to]);
+    }
+
+    /// The text of the value on top of the stack, as print and str write it.
+    fun toText(type: Int) {
+        if (type == 2) {
+            invokeStatic(this.code, this.pool, "java/lang/Long", "toString", "(J)Ljava/lang/String;");
+        } else if (type == 3) {
+            invokeStatic(this.code, this.pool, this.className, "$fmt", "(D)Ljava/lang/String;");
+        } else if (type == 1) {
+            invokeStatic(this.code, this.pool, "java/lang/String", "valueOf", "(Z)Ljava/lang/String;");
+        } else if (isList(type)) {
+            this.code.op(if (elementOf(type) == 3) 4 else 3, 1);
+            this.helper("$ltext", "(${this.listDescriptor()}Z)Ljava/lang/String;");
+        } else if (isRecord(type)) {
+            invokeStatic(this.code, this.pool, "java/lang/String", "valueOf", "(Ljava/lang/Object;)Ljava/lang/String;");
+        }
+    }
+
+    fun listDescriptor(): String {
+        return "L${this.m.listClass};";
+    }
+
+    /// The scalar on top of the stack as an Object: Long, Double, Boolean or the String itself.
+    fun box(type: Int) {
+        if (type == 2) {
+            invokeStatic(this.code, this.pool, "java/lang/Long", "valueOf", "(J)Ljava/lang/Long;");
+        } else if (type == 3) {
+            invokeStatic(this.code, this.pool, "java/lang/Double", "valueOf", "(D)Ljava/lang/Double;");
+        } else if (type == 1) {
+            invokeStatic(this.code, this.pool, "java/lang/Boolean", "valueOf", "(Z)Ljava/lang/Boolean;");
+        }
+    }
+
+    /// The Object on top of the stack, an element of a list of `type`, as that scalar.
+    fun unbox(type: Int) {
+        String owner = match (type) {
+            1 => "java/lang/Boolean",
+            2 => "java/lang/Long",
+            3 => "java/lang/Double",
+            _ => "java/lang/String"
+        };
+        this.code.op(192, 0);
+        this.code.u2(this.pool.classRef(owner));
+        if (type == 2) {
+            invokeVirtual(this.code, this.pool, owner, "longValue", "()J");
+        } else if (type == 3) {
+            invokeVirtual(this.code, this.pool, owner, "doubleValue", "()D");
+        } else if (type == 1) {
+            invokeVirtual(this.code, this.pool, owner, "booleanValue", "()Z");
+        }
+    }
+
+    fun helper(name: String, descriptor: String) {
+        invokeStatic(this.code, this.pool, this.className, name, descriptor);
+    }
+}
+
+fun emitRegion(m: ModuleState, region: Region) {
+    Int owner = if (region.function < 0) -1 else m.analysis.functionClass[region.function];
+    ClassWriter target = if (owner < 0) m.cw else m.classWriters[owner];
+    Writer w = Writer(m, region, target.pool);
+    w.ownerClass = owner;
+    w.kind = if (region.function < 0) 0 else m.analysis.functionKind[region.function];
+    Module module = w.module;
+    for (ip in region.start..region.end) {
+        if (module.ops[ip] == 4 && module.operands[ip] == 0) {
+            w.storesThis = true;
+        }
+    }
+    Bool top = region.function < 0;
+    Int returnType = if (top) 4 else region.returnType;
+    var index = 0;
+    for (slot in 0..region.localTypes.length) {
+        Int type = region.localTypes[slot];
+        w.localIndex.add(index);
+        w.frameLocals.add(w.verificationType(type));
+        index += if (slotsOf(type) == 2) 2 else 1;
+    }
+    // One local per try keeps the error its catch caught, for a bare `throw` inside that catch.
+    for (handler in region.tryHandlers) {
+        w.caughtLocals.add(index);
+        w.frameLocals.add(objectType(w.pool, frogletException()));
+        index += 1;
+    }
+    w.scratch = index;
+    w.code = Code(index);
+    for (local in w.caughtLocals) {
+        w.code.op(1, 1);
+        w.code.local(58, local, -1);
+    }
+    // The prologue: every local that is not a parameter starts at its type's zero (null for a String).
+    for (slot in region.parameterTypes.length..region.localTypes.length) {
+        Int type = region.localTypes[slot];
+        if (!isValueType(type)) {
+            continue;
+        }
+        if (type == 2) {
+            w.code.op(9, 2);
+        } else if (type == 3) {
+            w.code.op(14, 2);
+        } else if (type == 1) {
+            w.code.op(3, 1);
+        } else {
+            w.code.op(1, 1);
+        }
+        w.store(type, w.localIndex[slot]);
+    }
+    for (ip in region.start..region.end) {
+        w.labels.add(if (region.targets[ip - region.start]) w.code.newLabel() else -1);
+    }
+    var open = true;
+    var skip = false;
+    // The bytes of every emitted instruction, for the exception table.
+    List<Int> startPcs = [];
+    List<Int> endPcs = [];
+    List<Int> pcIps = [];
+    for (ip in region.start..region.end) {
+        Int at = ip - region.start;
+        if (!region.reached[at]) {
+            continue;
+        }
+        if (skip) {
+            skip = false;
+            continue;
+        }
+        if (w.labels[at] >= 0) {
+            w.code.bind(w.labels[at]);
+            w.frameHere(ip);
+        } else if (!open) {
+            throw refusal(region, ip, "code reached without a jump (FLETJVM internal)");
+        }
+        Int startPc = w.code.offset();
+        Int tryIndex = indexOfInt(region.tryHandlers, ip);
+        if (tryIndex >= 0) {
+            // A catch: the JVM hands it the exception, which a bare `throw` of this catch rethrows.
+            w.code.op(89, 1);
+            w.code.local(58, w.caughtLocals[tryIndex], -1);
+        }
+        Int result = emitInstruction(w, ip, returnType);
+        startPcs.add(startPc);
+        endPcs.add(w.code.offset());
+        pcIps.add(ip);
+        open = result != 0;
+        skip = result == 2;
+    }
+    emitExceptionTable(w, startPcs, endPcs, pcIps);
+    if (region.end == region.start || open) {
+        if (top) {
+            w.code.op(177, 0);
+        } else {
+            // The end of a function the bytecode never leaves by its end: the verifier wants no fall-through.
+            w.code.op(1, 1);
+            w.code.op(191, -1);
+        }
+    }
+    if (top) {
+        m.cw.addMethod(accStatic(), "<clinit>", "()V", w.code);
+    } else {
+        // An init is public for the classes of the module, synthetic for Java (its entry is the constructor).
+        Int access = match (w.kind) {
+            1 => accPublic() + accFinal() + accSynthetic(),
+            2 => accPublic(),
+            _ => accPublic() + accStatic()
+        };
+        target.addMethod(access, m.methodNames[region.function], m.descriptors[region.function], w.code);
+    }
+}
+
+/// Emits one instruction: 0 when control does not fall through, 1 when it does, 2 when it also consumed the next
+/// instruction (a comparison and its JumpIfFalse).
+fun emitInstruction(w: Writer, ip: Int, returnType: Int): Int {
+    Module module = w.module;
+    Code c = w.code;
+    Int op = module.ops[ip];
+    Int operand = module.operands[ip];
+    Int operand2 = module.operands2[ip];
+    if (op == 0) {
+        Constant constant = module.constants[operand];
+        if (constant.kind == 1 || constant.kind == 2) {
+            c.op(if (constant.kind == 2) 4 else 3, 1);
+        } else if (constant.kind == 3) {
+            ldcLong(c, w.pool, constant.intValue);
+        } else if (constant.kind == 4) {
+            ldcDouble(c, w.pool, constant.text);
+        } else if (constant.kind == 5) {
+            ldcString(c, w.pool, constant.text);
+        } else if (constant.kind != 0) {
+            throw refusal(w.region, ip, "a constant of kind ${constant.kind}");
+        }
+    } else if (op == 1) {
+        Int type = w.analysis.globalTypes[operand];
+        w.requireKnown(ip, type);
+        getStatic(c, w.pool, w.className, w.m.fieldNames[operand], descriptorOf(type, w.m.listClass), slotsOf(type));
+    } else if (op == 2) {
+        Int type = w.analysis.globalTypes[operand];
+        w.convertTop(ip, w.typeAt(ip, 0), type);
+        putStatic(c, w.pool, w.className, w.m.fieldNames[operand], descriptorOf(type, w.m.listClass), slotsOf(type));
+    } else if (op == 3) {
+        Int type = w.region.localTypes[operand];
+        w.requireKnown(ip, type);
+        w.load(type, w.localIndex[operand]);
+    } else if (op == 4) {
+        Int type = w.region.localTypes[operand];
+        w.convertTop(ip, w.typeAt(ip, 0), type);
+        w.store(type, w.localIndex[operand]);
+    } else if (op == 13) {
+        // CheckType: the static type already answers it.
+        String expected = module.constants[operand].text;
+        Int declared = typeOfName(expected);
+        List<Int> before = w.stackAt(ip);
+        Int actualType = before[before.length - 1];
+        if (actualType != 4) {
+            actualType = w.typeAt(ip, 0);
+        }
+        String actual = typeName(actualType);
+        if (isNullableRef(declared)) {
+            if (actualType == 4 && expected.endsWith("?")) {
+                c.op(1, 1);
+            } else if (actualType != 4 && isAssignable(actualType, declared)) {
+                if (!expected.endsWith("?") && !w.knownPresent(ip)) {
+                    w.nullCheck("FLET2005", "Expected a value of type '${typeName(declared)}', found 'Null'.");
+                }
+            } else {
+                throw refusal(w.region, ip, "a CheckType of ${actual} against ${expected}");
+            }
+        } else if (actualType == 2 && isFloatName(expected)) {
+            // The analysis made it a Float here.
+            c.op(138, 0);
+        } else if (!(expected == "Int64" && actualType == 2) && !(expected == "Float64" && actualType == 3) &&
+            expected != actual && expected != "${actual}?" && expected != "Any" && expected != "Any?") {
+            throw refusal(w.region, ip, "a CheckType of ${actual} against ${expected}");
+        }
+    } else if (op == 15 || op == 30) {
+        // CopyValue of a value type, ToBoolean of a Bool: nothing to do.
+    } else if (op == 16) {
+        Int type = w.stackAt(ip)[w.stackAt(ip).length - 1];
+        if (type != 4) {
+            w.requireKnown(ip, type);
+            if (slotsOf(type) == 2) {
+                c.op(92, 2);
+            } else {
+                c.op(89, 1);
+            }
+        }
+    } else if (op >= 17 && op <= 21) {
+        emitArithmetic(w, ip, op);
+    } else if (op == 22) {
+        if (w.typeAt(ip, 0) == 3) {
+            c.op(119, 0);
+        } else {
+            w.helper("$neg", "(J)J");
+        }
+    } else if (op == 23) {
+        c.op(4, 1);
+        c.op(130, -1);
+    } else if (op >= 24 && op <= 29) {
+        return emitComparison(w, ip, op);
+    } else if (op == 31) {
+        c.jump(167, w.labels[operand - w.region.start], 0);
+        return 0;
+    } else if (op == 32) {
+        c.jump(153, w.labels[operand - w.region.start], -1);
+    } else if (op == 33) {
+        emitCall(w, ip, operand, operand2);
+    } else if (op == 35) {
+        emitNative(w, ip, module.nativeNames[operand], operand2);
+    } else if (op == 49) {
+        w.helper("$step", "(J)J");
+    } else if (op == 9) {
+        // CreateIndexReference: the list and the index stay where they are, for StoreReferenceDiscard.
+    } else if (op == 12 && isFieldRef(w.typeAt(ip, 1))) {
+        emitFieldStore(w, ip, w.typeAt(ip, 1), false);
+    } else if (op == 11) {
+        emitFieldStore(w, ip, w.typeAt(ip, 1), true);
+    } else if (op == 12) {
+        w.box(w.typeAt(ip, 0));
+        w.helper("$lset", "(${w.listDescriptor()}JLjava/lang/Object;)V");
+    } else if (op == 41) {
+        emitCreateList(w, ip, operand);
+    } else if (op == 43) {
+        w.helper("$lget", "(${w.listDescriptor()}J)Ljava/lang/Object;");
+        w.unbox(elementOf(w.typeAt(ip, 1)));
+    } else if (op == 46) {
+        w.helper("$lversion", "(${w.listDescriptor()})J");
+    } else if (op == 47) {
+        w.helper("$lcount", "(${w.listDescriptor()}J)J");
+    } else if (op == 48) {
+        w.helper("$litem", "(${w.listDescriptor()}JJ)Ljava/lang/Object;");
+        w.unbox(elementOf(w.typeAt(ip, 2)));
+    } else if (op == 55) {
+        // List.add, the one method the analysis lets through; it leaves null, which takes no slot.
+        w.box(w.typeAt(ip, 0));
+        w.helper("$ladd", "(${w.listDescriptor()}Ljava/lang/Object;)V");
+    } else if (op == 50 || op == 51 || op == 52) {
+        // EnterTry, LeaveTry and LeaveCatch: the exception table says where each try runs.
+    } else if (op == 53) {
+        if (operand == 1) {
+            List<Int> caught = w.region.caught[ip - w.region.start];
+            c.local(25, w.caughtLocals[indexOfInt(w.region.tryHandlers, caught[caught.length - 1])], 1);
+        }
+        c.op(191, -1);
+        return 0;
+    } else if (op == 37) {
+        // CreateError: the code and the message are set aside, then the exception is made around them.
+        Int message = w.scratch;
+        Int code = w.scratch + 1;
+        if (code + 1 > c.maxLocals) {
+            c.maxLocals = code + 1;
+        }
+        c.local(58, message, -1);
+        if (operand == 2) {
+            c.local(58, code, -1);
+        }
+        newObject(c, w.pool, frogletException());
+        c.op(89, 1);
+        if (operand == 2) {
+            c.local(25, code, 1);
+        } else {
+            ldcString(c, w.pool, "FLET4000");
+        }
+        c.local(25, message, 1);
+        invokeSpecial(c, w.pool, frogletException(), "<init>", "(Ljava/lang/String;Ljava/lang/String;)V");
+    } else if (op == 14) {
+        // TypeIs Error of an Error: always true.
+        c.op(87, -1);
+        c.op(4, 1);
+    } else if (op == 54 && w.typeAt(ip, 0) == 6) {
+        if (module.constants[operand].text == "code") {
+            invokeVirtual(c, w.pool, frogletException(), "code", "()Ljava/lang/String;");
+        } else {
+            invokeVirtual(c, w.pool, frogletException(), "getMessage", "()Ljava/lang/String;");
+        }
+    } else if (op == 54 && isList(w.typeAt(ip, 0))) {
+        w.helper("$lsize", "(${w.listDescriptor()})J");
+    } else if (op == 54) {
+        invokeVirtual(c, w.pool, "java/lang/String", "length", "()I");
+        c.op(133, 1);
+    } else if (op == 56) {
+        Int type = w.typeAt(ip, 0);
+        if (returnType == 4) {
+            c.op(177, 0);
+        } else {
+            w.convertTop(ip, type, returnType);
+            emitReturn(c, returnType);
+        }
+        return 0;
+    } else if (op == 57) {
+        Int type = w.stackAt(ip)[w.stackAt(ip).length - 1];
+        if (type != 4) {
+            w.requireKnown(ip, type);
+            c.op(if (slotsOf(type) == 2) 88 else 87, 0 - slotsOf(type));
+        }
+    } else if (op == 34) {
+        emitMethodCall(w, ip, module.constants[operand].text, operand2);
+    } else if (op == 36) {
+        String binary = binaryNameOf(objectOf(operand));
+        newObject(c, w.pool, binary);
+        c.op(89, 1);
+        c.op(1, 1);
+        invokeSpecial(c, w.pool, binary, "<init>", "(Ljava/lang/Void;)V");
+    } else if (op == 38 || op == 7) {
+        Int receiver = w.typeAt(ip, 0);
+        if (!w.knownPresent(ip)) {
+            w.nullCheck("FLET2401", "Field access requires a Froglet object.");
+        }
+        if (op == 38) {
+            emitGetField(w, classOf(receiver), operand);
+        }
+    } else if (op == 10) {
+        Int reference = w.typeAt(ip, 0);
+        emitGetField(w, fieldRefClass(reference), fieldRefIndex(reference));
+    } else if (op == 39 || op == 40) {
+        Int value = w.typeAt(ip, 0);
+        Int receiver = w.typeAt(ip, 1);
+        w.nullCheckBelow([value], "FLET2401", "Field access requires a Froglet object.");
+        emitPutField(w, ip, classOf(receiver), operand, value, true);
+    } else if (op == 70) {
+        emitMakeRecord(w, ip, operand, operand2);
+    } else if (op == 71 || op == 72) {
+        Int record = if (op == 71) operand else operand2;
+        w.nullCheck("FLET2005", "Expected record '${module.records[record].name}'.");
+        if (op == 72) {
+            Int type = typeOfName(module.records[record].fields[operand].typeName);
+            getField(c, w.pool, binaryNameOf(recordOf(record)), jvmFieldNameOf(module.records[record].fields[operand].name),
+                descriptorOf(type, w.m.listClass), slotsOf(type));
+        }
+    } else if (op == 73) {
+        Int type = typeOfName(module.records[operand2].fields[operand].typeName);
+        w.convertTop(ip, w.typeAt(ip, 0), type);
+        String binary = binaryNameOf(recordOf(operand2));
+        invokeStatic(c, w.pool, binary, "$with${operand}", "(L${binary};${descriptorOf(type, w.m.listClass)})L${binary};");
+    } else if (op == 58) {
+        if (returnType == 4) {
+            c.op(177, 0);
+        } else {
+            emitZero(c, returnType);
+            emitReturn(c, returnType);
+        }
+        return 0;
+    } else {
+        throw refusal(w.region, ip, "the instruction ${opCodeName(op)}");
+    }
+    return 1;
+}
+
+fun emitZero(c: Code, type: Int) {
+    if (type == 2) {
+        c.op(9, 2);
+    } else if (type == 3) {
+        c.op(14, 2);
+    } else if (type == 1) {
+        c.op(3, 1);
+    } else {
+        c.op(1, 1);
+    }
+}
+
+fun emitReturn(c: Code, type: Int) {
+    Int opcode = match (type) {
+        1 => 172,
+        2 => 173,
+        3 => 175,
+        _ => 176
+    };
+    c.op(opcode, 0 - slotsOf(type));
+}
+
+fun emitArithmetic(w: Writer, ip: Int, op: Int) {
+    Code c = w.code;
+    Int right = w.typeAt(ip, 0);
+    Int left = w.typeAt(ip, 1);
+    if (left == 5) {
+        invokeVirtual(c, w.pool, "java/lang/String", "concat", "(Ljava/lang/String;)Ljava/lang/String;");
+        return;
+    }
+    if (left == 3 || right == 3) {
+        w.convert(ip, [left, right], [3, 3]);
+        if (op == 17) {
+            c.op(99, -2);
+        } else if (op == 18) {
+            c.op(103, -2);
+        } else if (op == 19) {
+            c.op(107, -2);
+        } else if (op == 20) {
+            w.helper("$fdiv", "(DD)D");
+        } else {
+            w.helper("$frem", "(DD)D");
+        }
+        return;
+    }
+    String name = match (op) {
+        17 => "$add",
+        18 => "$sub",
+        19 => "$mul",
+        20 => "$div",
+        _ => "$rem"
+    };
+    w.helper(name, "(JJ)J");
+}
+
+/// A comparison leaves 0 or 1 without a branch: lcmp, dcmpl or dcmpg give -1, 0 or 1, and `c >>> 31` is c < 0,
+/// `-c >>> 31` is c > 0, `c & 1` is c != 0. dcmpg for < and <=, dcmpl for > and >=, so that NaN makes each false.
+/// Float == and != are $feq, where NaN equals NaN as on the virtual machine. Followed by its JumpIfFalse (and no jump
+/// landing on that), a comparison becomes one conditional branch.
+fun emitComparison(w: Writer, ip: Int, op: Int): Int {
+    Code c = w.code;
+    Int right = w.typeAt(ip, 0);
+    Int left = w.typeAt(ip, 1);
+    Int next = ip + 1;
+    Bool fuse = next < w.region.end && w.module.ops[next] == 32 && w.labels[next - w.region.start] < 0;
+    Int target = if (fuse) w.labels[w.module.operands[next] - w.region.start] else -1;
+    if (isNullableRef(left) || isNullableRef(right)) {
+        if (left == 4 || right == 4) {
+            // One reference on the stack: whether it is null.
+            if (fuse) {
+                c.jump(if (op == 24) 199 else 198, target, -1);
+                return 2;
+            }
+            invokeStatic(c, w.pool, "java/util/Objects", "isNull", "(Ljava/lang/Object;)Z");
+        } else if (isObject(left) && fuse) {
+            // Objects: identity (no class of the module has `equals`).
+            c.jump(if (op == 24) 166 else 165, target, -2);
+            return 2;
+        } else {
+            // Objects.equals: identity for an object, the record's equals for a record, null-safe.
+            invokeStatic(c, w.pool, "java/util/Objects", "equals", "(Ljava/lang/Object;Ljava/lang/Object;)Z");
+            if (fuse) {
+                c.jump(if (op == 24) 153 else 154, target, -1);
+                return 2;
+            }
+        }
+        if (op == 25) {
+            c.op(4, 1);
+            c.op(130, -1);
+        }
+        return 1;
+    }
+    if (left == 5 || right == 5) {
+        invokeVirtual(c, w.pool, "java/lang/String", "equals", "(Ljava/lang/Object;)Z");
+        if (fuse) {
+            c.jump(if (op == 24) 153 else 154, target, -1);
+            return 2;
+        }
+        if (op == 25) {
+            c.op(4, 1);
+            c.op(130, -1);
+        }
+        return 1;
+    }
+    if (left == 1) {
+        if (fuse) {
+            // if_icmpne when == is false, if_icmpeq when != is.
+            c.jump(if (op == 24) 160 else 159, target, -2);
+            return 2;
+        }
+        c.op(130, -1);
+        if (op == 24) {
+            c.op(4, 1);
+            c.op(130, -1);
+        }
+        return 1;
+    }
+    if ((left == 3 || right == 3) && (op == 24 || op == 25)) {
+        w.convert(ip, [left, right], [3, 3]);
+        w.helper("$feq", "(DD)Z");
+        if (fuse) {
+            c.jump(if (op == 24) 153 else 154, target, -1);
+            return 2;
+        }
+        if (op == 25) {
+            c.op(4, 1);
+            c.op(130, -1);
+        }
+        return 1;
+    }
+    if (left == 3 || right == 3) {
+        w.convert(ip, [left, right], [3, 3]);
+        c.op(if (op == 26 || op == 27) 152 else 151, -3);
+    } else {
+        c.op(148, -3);
+    }
+    if (fuse) {
+        // The branch taken when the comparison is false.
+        Int branch = match (op) {
+            24 => 154,
+            25 => 153,
+            26 => 156,
+            27 => 157,
+            28 => 158,
+            _ => 155
+        };
+        c.jump(branch, target, -1);
+        return 2;
+    }
+    if (op == 24 || op == 25) {
+        c.op(4, 1);
+        c.op(126, -1);
+        if (op == 24) {
+            c.op(4, 1);
+            c.op(130, -1);
+        }
+    } else {
+        if (op == 27 || op == 28) {
+            c.op(116, 0);
+        }
+        pushSmallInt(c, 31);
+        c.op(124, -1);
+        if (op == 27 || op == 29) {
+            c.op(4, 1);
+            c.op(130, -1);
+        }
+    }
+    return 1;
+}
+
+fun emitCall(w: Writer, ip: Int, function: Int, argumentCount: Int) {
+    Region callee = w.analysis.regions[w.analysis.regionOf[function]];
+    List<Int> types = [];
+    for (k in 0..argumentCount) {
+        types.add(w.typeAt(ip, argumentCount - 1 - k));
+    }
+    w.convert(ip, types, callee.parameterTypes);
+    Int kind = w.analysis.functionKind[function];
+    String owner = w.m.owners[function];
+    String name = w.m.methodNames[function];
+    String descriptor = w.m.descriptors[function];
+    if (kind == 1) {
+        invokeVirtual(w.code, w.pool, owner, name, descriptor);
+    } else if (kind == 2) {
+        // `super.method()`: the base class's method itself, from a method of a subclass on its own `this`.
+        Int k = w.analysis.functionClass[function];
+        if (w.ownerClass < 0 || !isAssignable(objectOf(w.ownerClass), objectOf(k)) ||
+            !isAssignable(types[0], objectOf(w.ownerClass))) {
+            throw refusal(w.region, ip, "a direct call of the method ${w.module.functions[function].name}");
+        }
+        invokeSpecial(w.code, w.pool, owner, name, descriptor);
+    } else {
+        invokeStatic(w.code, w.pool, owner, name, descriptor);
+    }
+}
+
+/// CallObjectMethod: a virtual call on the receiver's class, which finds an override as the virtual machine's
+/// dispatch by name does (checkOverrides keeps their descriptors equal).
+fun emitMethodCall(w: Writer, ip: Int, name: String, argumentCount: Int) {
+    Int receiver = w.typeAt(ip, argumentCount);
+    Method? method = methodNamed(w.module, classOf(receiver), name);
+    if (method == null) {
+        throw refusal(w.region, ip, "the method ${name} of ${typeName(receiver)}");
+    }
+    Int function = method.functionId;
+    Region callee = w.analysis.regions[w.analysis.regionOf[function]];
+    List<Int> types = [];
+    List<Int> wanted = [];
+    for (k in 0..argumentCount) {
+        types.add(w.typeAt(ip, argumentCount - 1 - k));
+        wanted.add(callee.parameterTypes[k + 1]);
+    }
+    if (!(argumentCount == 0 && w.knownPresent(ip))) {
+        w.nullCheckBelow(types, "FLET2404", "Method calls on Froglet objects require an object receiver.");
+    }
+    w.convert(ip, types, wanted);
+    invokeVirtual(w.code, w.pool, binaryNameOf(receiver), w.m.methodNames[function], w.m.descriptors[function]);
+}
+
+/// The class that declares field `index` of class k (a base class's fields come first).
+fun fieldOwner(w: Writer, k: Int, index: Int): Int {
+    var owner = k;
+    while (true) {
+        Int base = classBaseOf(owner);
+        if (base < 0 || index >= w.module.classes[base].fields.length) {
+            return owner;
+        }
+        owner = base;
+    }
+    return owner;
+}
+
+fun emitGetField(w: Writer, k: Int, index: Int) {
+    Field f = fieldOf(w.module, k, index);
+    Int type = typeOfName(f.typeName);
+    getField(w.code, w.pool, binaryNameOf(objectOf(fieldOwner(w, k, index))), jvmFieldNameOf(f.name),
+        descriptorOf(type, w.m.listClass), slotsOf(type));
+}
+
+/// putfield of the value on top into field `index` of the object below it; `keep` leaves the value stored on the
+/// stack (SetObjectField, StoreReference).
+fun emitPutField(w: Writer, ip: Int, k: Int, index: Int, value: Int, keep: Bool) {
+    Field f = fieldOf(w.module, k, index);
+    Int type = typeOfName(f.typeName);
+    w.convertTop(ip, value, type);
+    if (keep) {
+        w.code.op(if (slotsOf(type) == 2) 93 else 90, slotsOf(type));
+    }
+    putField(w.code, w.pool, binaryNameOf(objectOf(fieldOwner(w, k, index))), jvmFieldNameOf(f.name),
+        descriptorOf(type, w.m.listClass), slotsOf(type));
+}
+
+/// StoreReference(Discard) through a field reference: the object is on the stack below the value.
+fun emitFieldStore(w: Writer, ip: Int, reference: Int, keep: Bool) {
+    if (!isFieldRef(reference)) {
+        throw refusal(w.region, ip, "a store through ${typeName(reference)}");
+    }
+    emitPutField(w, ip, fieldRefClass(reference), fieldRefIndex(reference), w.typeAt(ip, 0), keep);
+}
+
+/// MakeRecord: the field values are set aside, then given to the record's constructor.
+fun emitMakeRecord(w: Writer, ip: Int, record: Int, count: Int) {
+    Code c = w.code;
+    RecordInfo info = w.module.records[record];
+    List<Int> types = [];
+    List<Int> fields = [];
+    List<String> descriptors = [];
+    for (k in 0..count) {
+        Int t = w.stackAt(ip)[w.stackAt(ip).length - count + k];
+        if (t != 4) {
+            w.requireKnown(ip, t);
+        }
+        types.add(t);
+        Int field = typeOfName(info.fields[k].typeName);
+        fields.add(field);
+        descriptors.add(descriptorOf(field, w.m.listClass));
+    }
+    List<Int> saved = [];
+    var next = w.scratch;
+    var k = count - 1;
+    while (k >= 0) {
+        saved.add(next);
+        if (slotsOf(types[k]) > 0) {
+            w.store(types[k], next);
+            next += slotsOf(types[k]);
+        }
+        k -= 1;
+    }
+    if (next > c.maxLocals) {
+        c.maxLocals = next;
+    }
+    String binary = binaryNameOf(recordOf(record));
+    newObject(c, w.pool, binary);
+    c.op(89, 1);
+    var s = saved.length - 1;
+    for (j in 0..count) {
+        if (slotsOf(types[j]) > 0) {
+            w.load(types[j], saved[s]);
+        }
+        if (types[j] != fields[j] && !(types[j] == 2 && fields[j] == 3) && !(types[j] == 4 && isNullableRef(fields[j]))) {
+            throw refusal(w.region, ip, "${typeName(types[j])} for the record field ${info.name}.${info.fields[j].name}");
+        }
+        w.convertOne(types[j], fields[j]);
+        s -= 1;
+    }
+    invokeSpecial(c, w.pool, binary, "<init>", "(${descriptors.join("")})V");
+}
+
+fun emitNative(w: Writer, ip: Int, name: String, argumentCount: Int) {
+    String host = jvmHostMethod(name);
+    if (host.length > 0) {
+        emitJvmHost(w, host);
+        return;
+    }
+    if (name == "std.print" || name == "std.str") {
+        w.toText(w.typeAt(ip, 0));
+        if (name == "std.print") {
+            w.helper("$print", "(Ljava/lang/String;)V");
+        }
+        return;
+    }
+    List<Int> types = [];
+    List<Int> floats = [];
+    for (k in 0..argumentCount) {
+        types.add(w.typeAt(ip, argumentCount - 1 - k));
+        floats.add(3);
+    }
+    w.convert(ip, types, floats);
+    if (name == "std.Float") {
+        return;
+    }
+    String method = name.substring(name.indexOf(".") + 1, name.length - name.indexOf(".") - 1);
+    if (method == "round") {
+        // Half away from zero, as .NET's MidpointRounding.AwayFromZero.
+        w.helper("$round", "(D)D");
+    } else if (method == "isNaN" || method == "isFinite") {
+        invokeStatic(w.code, w.pool, "java/lang/Double", method, "(D)Z");
+    } else if (argumentCount == 2) {
+        invokeStatic(w.code, w.pool, "java/lang/Math", method, "(DD)D");
+    } else {
+        invokeStatic(w.code, w.pool, "java/lang/Math", method, "(D)D");
+    }
+}
+
+/// A native of interop.jvm: the static method of dev.froglet.jvm.JvmHost. `args()` gives a java.util.List<String>,
+/// copied into a list of the module (its array, with room for eight more).
+fun emitJvmHost(w: Writer, method: String) {
+    Code c = w.code;
+    String host = "dev/froglet/jvm/JvmHost";
+    if (method == "property" || method == "env") {
+        invokeStatic(c, w.pool, host, method, "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
+    } else if (method == "version" || method == "vendor") {
+        invokeStatic(c, w.pool, host, method, "()Ljava/lang/String;");
+    } else if (method == "maxMemory") {
+        invokeStatic(c, w.pool, host, method, "()J");
+    } else {
+        invokeStatic(c, w.pool, host, "args", "()Ljava/util/List;");
+        // invokeinterface java/util/List.toArray()[Ljava/lang/Object;
+        c.op(185, 0);
+        c.u2(w.pool.member(11, "java/util/List", "toArray", "()[Ljava/lang/Object;"));
+        c.u1(1);
+        c.u1(0);
+        Int array = w.scratch;
+        if (array + 1 > c.maxLocals) {
+            c.maxLocals = array + 1;
+        }
+        c.local(58, array, -1);
+        newObject(c, w.pool, w.m.listClass);
+        c.op(89, 1);
+        invokeSpecial(c, w.pool, w.m.listClass, "<init>", "()V");
+        c.op(89, 1);
+        c.local(25, array, 1);
+        c.local(25, array, 1);
+        c.op(190, 0);
+        c.op(16, 1);
+        c.u1(8);
+        c.op(96, -1);
+        invokeStatic(c, w.pool, "java/util/Arrays", "copyOf", "([Ljava/lang/Object;I)[Ljava/lang/Object;");
+        putField(c, w.pool, w.m.listClass, "items", "[Ljava/lang/Object;", 1);
+        c.op(89, 1);
+        c.local(25, array, 1);
+        c.op(190, 0);
+        putField(c, w.pool, w.m.listClass, "size", "I", 1);
+    }
+}
+
+/// CreateList: the elements are set aside in scratch locals, the list is made, then each is boxed and added in order.
+fun emitCreateList(w: Writer, ip: Int, count: Int) {
+    Code c = w.code;
+    Int listType = w.stackAt(ip + 1)[w.stackAt(ip + 1).length - 1];
+    if (!isList(listType)) {
+        throw refusal(w.region, ip, "a list whose type is ${typeName(listType)}");
+    }
+    Int element = elementOf(listType);
+    List<Int> saved = [];
+    var next = w.scratch;
+    for (k in 0..count) {
+        w.requireKnown(ip, w.typeAt(ip, k));
+        saved.add(next);
+        w.store(element, next);
+        next += slotsOf(element);
+    }
+    if (next > c.maxLocals) {
+        c.maxLocals = next;
+    }
+    newObject(c, w.pool, w.m.listClass);
+    c.op(89, 1);
+    invokeSpecial(c, w.pool, w.m.listClass, "<init>", "()V");
+    var k = saved.length - 1;
+    while (k >= 0) {
+        c.op(89, 1);
+        w.load(element, saved[k]);
+        w.box(element);
+        w.helper("$ladd", "(${w.listDescriptor()}Ljava/lang/Object;)V");
+        k -= 1;
+    }
+}
+
+export fun indexOfInt(items: List<Int>, value: Int): Int {
+    for (k in 0..items.length) {
+        if (items[k] == value) {
+            return k;
+        }
+    }
+    return -1;
+}
+
+/// The exception table: for each try, the runs of bytes of the instructions it covers, the innermost tries first so
+/// the JVM, which takes the first entry that matches, finds the catch the VM would.
+fun emitExceptionTable(w: Writer, startPcs: List<Int>, endPcs: List<Int>, pcIps: List<Int>) {
+    Region region = w.region;
+    if (region.tryHandlers.length == 0) {
+        return;
+    }
+    var deepest = 0;
+    for (hs in region.handlers) {
+        if (hs.length > deepest) {
+            deepest = hs.length;
+        }
+    }
+    Int type = w.pool.classRef(frogletException());
+    var depth = deepest - 1;
+    while (depth >= 0) {
+        for (handler in region.tryHandlers) {
+            var runStart = -1;
+            var runEnd = -1;
+            for (k in 0..pcIps.length) {
+                if (startPcs[k] == endPcs[k]) {
+                    continue;
+                }
+                List<Int> hs = region.handlers[pcIps[k] - region.start];
+                Bool inside = hs.length > depth && hs[depth] == handler;
+                if (inside && runStart >= 0 && runEnd == startPcs[k]) {
+                    runEnd = endPcs[k];
+                } else {
+                    if (runStart >= 0) {
+                        addTry(w, runStart, runEnd, handler, type);
+                        runStart = -1;
+                    }
+                    if (inside) {
+                        runStart = startPcs[k];
+                        runEnd = endPcs[k];
+                    }
+                }
+            }
+            if (runStart >= 0) {
+                addTry(w, runStart, runEnd, handler, type);
+            }
+        }
+        depth -= 1;
+    }
+}
+
+fun addTry(w: Writer, start: Int, end: Int, handler: Int, type: Int) {
+    w.code.tryStart.add(start);
+    w.code.tryEnd.add(end);
+    w.code.tryHandler.add(w.labels[handler - w.region.start]);
+    w.code.tryType.add(type);
+}

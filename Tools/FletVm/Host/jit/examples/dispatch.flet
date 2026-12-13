@@ -1,0 +1,93 @@
+// Interface dispatch in the JIT: a List<Shape> holding objects of three classes, a method called through the
+// interface. An object becomes a Shape when it is added to the list (or checked as one): the JIT writes its class in
+// the object's tag. A call of `area` goes to the dispatcher of Shape.area, which compares the tag with each class and
+// calls that class's compiled method (inlined when small). The list holds a reference of each object.
+
+interface Shape {
+    fun area(): Float
+    fun grow(by: Int): Void
+}
+
+class Square : Shape {
+    var side: Int = 0;
+
+    init(side: Int) {
+        this.side = side;
+    }
+
+    fun area(): Float {
+        return this.side * this.side * 1.0;
+    }
+
+    fun grow(by: Int): Void {
+        this.side += by;
+    }
+}
+
+class Rect : Shape {
+    var width: Int = 0;
+    var height: Int = 0;
+
+    init(width: Int, height: Int) {
+        this.width = width;
+        this.height = height;
+    }
+
+    fun area(): Float {
+        return this.width * this.height * 1.0;
+    }
+
+    fun grow(by: Int): Void {
+        this.width += by;
+    }
+}
+
+class Circle : Shape {
+    var radius: Float = 0.0;
+
+    init(radius: Float) {
+        this.radius = radius;
+    }
+
+    fun area(): Float {
+        return 3.0 * this.radius * this.radius;
+    }
+
+    fun grow(by: Int): Void {
+        this.radius += by * 0.5;
+    }
+}
+
+fun kernel(passes: Int): Int {
+    List<Shape> shapes = [];
+    Int index = 0;
+    while (index < 60) {
+        if (index % 3 == 0) {
+            shapes.add(Square(index % 13));
+        } else if (index % 3 == 1) {
+            shapes.add(Rect(index % 7, index % 11));
+        } else {
+            shapes.add(Circle(index % 5 * 1.0));
+        }
+        index += 1;
+    }
+    Int checksum = 0;
+    Int pass = 0;
+    while (pass < passes) {
+        Float total = 0.0;
+        for (shape in shapes) {
+            total += shape.area();
+        }
+        if (total > pass * 1.0) {
+            checksum += 1;
+        }
+        if (pass % 100 == 0) {
+            shapes[pass % 60].grow(1);
+        }
+        checksum += shapes.length;
+        pass += 1;
+    }
+    return checksum;
+}
+
+print(kernel(5000));

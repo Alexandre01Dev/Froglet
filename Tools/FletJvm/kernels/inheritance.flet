@@ -1,0 +1,78 @@
+// Inheritance: base class fields first, inits that call super(...), overrides found by name, super.method().
+class Shape {
+    var name: String;
+    var sides: Int = 0;
+    var area: Float = 0.0;
+
+    init(name: String) {
+        this.name = name;
+    }
+
+    fun describe(): String {
+        return "${this.name}: ${this.sides} sides, area ${this.measure()}";
+    }
+
+    fun measure(): Float {
+        return this.area;
+    }
+
+    fun grow(by: Float) {
+        this.area += by;
+    }
+}
+
+class Square extends Shape {
+    var side: Float = 1.0;
+
+    init(side: Float) {
+        super("square");
+        this.side = side;
+        this.sides = 4;
+    }
+
+    init named(name: String, side: Float) {
+        super(name);
+        this.side = side;
+        this.sides = 4;
+    }
+
+    fun measure(): Float {
+        return this.side * this.side + this.area;
+    }
+}
+
+class Cube extends Square {
+    init(side: Float) {
+        super(side);
+        this.name = "cube";
+    }
+
+    fun measure(): Float {
+        return 6 * super.measure();
+    }
+
+    fun describe(): String {
+        return "3D " + super.describe();
+    }
+}
+
+fun report(shape: Shape): String {
+    return shape.describe();
+}
+
+Shape plain = Shape("blob");
+plain.grow(2.5);
+print(report(plain));
+Shape square = Square(3);
+print(report(square));
+square.grow(1);
+print(square.measure());
+Square tile = Square.named("tile", 0.5);
+print(tile.describe());
+Cube cube = Cube(2.0);
+print(report(cube));
+Shape any = cube;
+print(any.sides);
+print(any == cube);
+any = plain;
+print(any.describe());

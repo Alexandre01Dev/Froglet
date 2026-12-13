@@ -201,7 +201,8 @@ public static class FrogProjectSchema
         new("vm", "VM", "the bytecode virtual machine: starts at once, the debugger's target"),
         new("il", "IL", "typed .NET IL: fast, for long-running programs"),
         new("native", "Native", "C compiled by the system's compiler: a program or a library with no runtime to install"),
-        new("web", "Web", "JavaScript for browsers (frog build --target web)")
+        new("web", "Web", "JavaScript for browsers (frog build --target web)"),
+        new("jvm", "JVM", "Java class files, called from Java (frog build --java --engine jvm, FROGLET_SPEC.md §15.4.16)")
     ];
 
     /// <summary>The project-wide capabilities a <c>forbid</c> may take away (FletCapabilities).</summary>

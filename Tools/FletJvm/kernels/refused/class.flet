@@ -1,0 +1,11 @@
+// Refused: an interface (a JVM interface is not written yet), here as the type of a value.
+interface Named {
+    fun name(): String
+}
+
+class Frog : Named {
+    fun name(): String { return "frog"; }
+}
+
+Named n = Frog();
+print(n.name());

@@ -189,5 +189,9 @@ public enum SyntaxKind
     /// <summary><c>when platform { … }</c> as a value; never past platform selection.</summary>
     WhenPlatformExpression,
     /// <summary>One arm of <c>when platform</c>.</summary>
-    WhenPlatformArm
+    WhenPlatformArm,
+    /// <summary><c>interop python</c> at the top of a file: it may import that language (Docs/froglet/interop.md).</summary>
+    InteropDirective,
+    /// <summary><c>import python "numpy" as np</c>: a module of another language (Docs/froglet/interop.md).</summary>
+    ForeignImportDeclaration
 }

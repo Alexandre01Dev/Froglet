@@ -415,7 +415,7 @@ export class AsyncLowerer {
                         null,
                         null),
                     assign(state, intLiteral(0, span), span),
-                    ReturnStatementSyntax(token(SyntaxKind.ReturnKeyword, "return", span), null)),
+                    ReturnStatementSyntax(returnKeyword(span), null)),
                 span));
         return stmts4(
             makeVar(state, intLiteral(0, span), span),
@@ -1485,7 +1485,7 @@ export class AsyncLowerer {
         if (context.segment == Segment.Root) {
             return LoweredRootReturnStatementSyntax(this.futureName, span);
         }
-        return ReturnStatementSyntax(token(SyntaxKind.ReturnKeyword, "return", span), null);
+        return ReturnStatementSyntax(returnKeyword(span), null);
     }
 
     // try { statements } catch ($x) { send $x where this segment's errors go }
@@ -1705,6 +1705,12 @@ fun endOf(node: SyntaxNode): TextSpan {
 
 fun token(kind: SyntaxKind, text: String, span: TextSpan, value: Any? = null): SyntaxToken {
     return SyntaxToken(kind, span.start, text, value);
+}
+
+// The `return` an exit adds is no text of the source: it takes none, so its span stays within the construct it stands
+// for (six characters at a closing brace could run past the end of the source). As AsyncLowerer.ReturnKeyword in C#.
+fun returnKeyword(span: TextSpan): SyntaxToken {
+    return SyntaxToken(SyntaxKind.ReturnKeyword, span.start, "");
 }
 
 fun identifier(text: String, span: TextSpan): SyntaxToken {

@@ -1,0 +1,70 @@
+// Every comparison of Int, Float, Bool and String, as a value and as a branch, NaN included.
+fun ints(a: Int, b: Int) {
+    Bool lt = a < b;
+    Bool le = a <= b;
+    Bool gt = a > b;
+    Bool ge = a >= b;
+    Bool eq = a == b;
+    Bool ne = a != b;
+    print("${lt} ${le} ${gt} ${ge} ${eq} ${ne}");
+    if (a < b) { print("lt"); }
+    if (a <= b) { print("le"); }
+    if (a > b) { print("gt"); }
+    if (a >= b) { print("ge"); }
+    if (a == b) { print("eq"); }
+    if (a != b) { print("ne"); }
+}
+
+fun floats(a: Float, b: Float) {
+    Bool lt = a < b;
+    Bool le = a <= b;
+    Bool gt = a > b;
+    Bool ge = a >= b;
+    Bool eq = a == b;
+    Bool ne = a != b;
+    print("${lt} ${le} ${gt} ${ge} ${eq} ${ne}");
+    if (a < b) { print("lt"); }
+    if (a <= b) { print("le"); }
+    if (a > b) { print("gt"); }
+    if (a >= b) { print("ge"); }
+    if (a == b) { print("eq"); }
+    if (a != b) { print("ne"); }
+}
+
+fun bools(a: Bool, b: Bool) {
+    Bool eq = a == b;
+    Bool ne = a != b;
+    print("${eq} ${ne} ${!a} ${a && b} ${a || b}");
+    if (a == b) { print("eq"); }
+    if (a != b) { print("ne"); }
+    if (!a) { print("not"); }
+}
+
+fun strings(a: String, b: String) {
+    Bool eq = a == b;
+    Bool ne = a != b;
+    print("${eq} ${ne}");
+    if (a == b) { print("eq"); }
+    if (a != b) { print("ne"); }
+}
+
+ints(1, 2);
+ints(2, 2);
+ints(3, 2);
+ints(-9223372036854775807 - 1, 9223372036854775807);
+floats(1.0, 2.0);
+floats(2.0, 2.0);
+floats(-0.0, 0.0);
+floats(3.0, 2.0);
+Float zero = 0.0;
+Float big = 10000000000000000000000000000000000000000.0;
+var inf = big;
+for (i in 0..10) { inf = inf * big; }
+Float nan = inf - inf;
+floats(nan, 1.0);
+floats(1.0, nan);
+bools(true, false);
+bools(true, true);
+bools(false, false);
+strings("frog", "frog");
+strings("frog", "toad");

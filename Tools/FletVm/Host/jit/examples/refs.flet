@@ -1,0 +1,44 @@
+// `ref` parameters of Ints, Floats and Bools in the JIT: the caller passes a copy of its local, the callee returns
+// the value it ends with, and the caller stores it back. A Void function and one with a result both work.
+
+fun bump(ref value: Int, amount: Int): Void {
+    value += amount;
+}
+
+fun scale(ref value: Float, factor: Float): Int {
+    value = value * factor;
+    if (value > 1000.0) {
+        value = value / 1000.0;
+        return 1;
+    }
+    return 0;
+}
+
+fun flip(ref flag: Bool): Void {
+    flag = !flag;
+}
+
+fun kernel(iterations: Int): Int {
+    Int total = 0;
+    Int count = 0;
+    Float level = 1.0;
+    Int wraps = 0;
+    Bool lit = false;
+    Int index = 0;
+    while (index < iterations) {
+        bump(ref total, index % 97);
+        bump(ref count, 1);
+        wraps += scale(ref level, 1.5);
+        flip(ref lit);
+        index += 1;
+    }
+    if (lit) {
+        total += 1;
+    }
+    if (level > 2.0) {
+        wraps += 1;
+    }
+    return total + count + wraps;
+}
+
+print(kernel(200000));

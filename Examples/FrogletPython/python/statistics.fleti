@@ -1,0 +1,7 @@
+module statistics;
+
+/// The arithmetic mean of the values; StatisticsError for an empty list.
+native fun mean(values: List<Float>): Float;
+
+/// The middle value of the values.
+native fun median(values: List<Float>): Float;

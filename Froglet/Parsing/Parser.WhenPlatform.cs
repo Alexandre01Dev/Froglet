@@ -5,13 +5,14 @@ namespace Froglet.Parsing;
 internal sealed partial class Parser
 {
     /// <summary>
-    /// <c>when</c> is contextual (FROGLET_SPEC.md §15.4.6): it starts <c>when platform { … }</c> only when
-    /// <c>platform</c> and a brace follow, so <c>on … when …</c> and every name <c>when</c> keep their meaning.
+    /// <c>when</c> is contextual (FROGLET_SPEC.md §15.4.6, §15.4.16): it starts <c>when platform { … }</c> or
+    /// <c>when target { … }</c> only when <c>platform</c> or <c>target</c> and a brace follow, so <c>on … when …</c>
+    /// and every name <c>when</c> keep their meaning.
     /// </summary>
     private bool IsWhenPlatformStart()
     {
         if (Current.Kind != SyntaxKind.IdentifierToken || Current.Text != "when" ||
-            Peek(1).Kind != SyntaxKind.IdentifierToken || Peek(1).Text != "platform" ||
+            Peek(1).Kind != SyntaxKind.IdentifierToken || Peek(1).Text is not ("platform" or "target") ||
             _extensions.TryGetSyntaxes("when", out _) || _extensions.TryGetInactiveKeywordFeature("when", out _))
         {
             return false;

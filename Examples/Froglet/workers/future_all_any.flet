@@ -1,0 +1,39 @@
+// Future.all and Future.any: wait for every Future of a list, or for the first one to succeed.
+//
+//   frog run Examples/Froglet/workers/future_all_any.flet
+
+fun collatzSteps(start: Int): Int {
+    var n = start;
+    var steps = 0;
+    while (n != 1) {
+        n = if (n % 2 == 0) n / 2 else 3 * n + 1;
+        steps = steps + 1;
+    }
+    return steps;
+}
+
+async fun answer(name: String, delay: Duration): String {
+    await sleep(delay);
+    return name;
+}
+
+async fun main() {
+    // all: every value, in the order of the list, here from two workers.
+    var both = await Future.all([Worker.spawn(collatzSteps, 27).join(), Worker.spawn(collatzSteps, 97).join()]);
+    print("all:", both);
+
+    // any: the first value to arrive.
+    print("any:", await Future.any([answer("slow mirror", 50ms), answer("fast mirror", 5ms)]));
+
+    // all fails with the first failure; any fails only when every Future failed.
+    List<Future<String>> oneLost = [answer("ok", 1ms), Future.failed(Error("Lost", "one failed"))];
+    try {
+        await Future.all(oneLost);
+    } catch (e) {
+        print("all failed:", e.code);
+    }
+    List<Future<String>> oneDown = [Future.failed(Error("Down", "mirror down")), answer("backup", 1ms)];
+    print("any after a failure:", await Future.any(oneDown));
+}
+
+main().detach();

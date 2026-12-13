@@ -131,6 +131,117 @@ public sealed partial class CBackendTests
         try { matmul(wide, wide, wide, 3037000500); } catch (e: Error) { print(e.code); }
         """);
 
+    private const string IntKernels = """
+        fun scale(ys: List<Int>, xs: List<Int>, k: Int) {
+            Int i = 0;
+            while (i < ys.length) {
+                ys[i] = xs[i] * k + 1;
+                i += 1;
+            }
+        }
+
+        fun total(xs: List<Int>): Int {
+            Int s = 0;
+            Int i = 0;
+            while (i < xs.length) {
+                s += xs[i];
+                i += 1;
+            }
+            return s;
+        }
+
+        fun totalUntil(xs: List<Int>, stop: Int): Int {
+            Int s = 0;
+            Int i = 0;
+            while (i < xs.length) {
+                if (xs[i] == stop) { break; }
+                s += xs[i] - 1;
+                i += 1;
+            }
+            return s + i;
+        }
+
+        fun pull(xs: List<Int>, count: Int) {
+            Int i = 0;
+            while (i < count) {
+                xs[i] = xs[i + 1] * 2;
+                i += 1;
+            }
+        }
+
+        """;
+
+    /// <summary>
+    /// Int element arithmetic and sums: the guard bounds the elements by their min and max and runs the copy without
+    /// overflow checks only when no turn can overflow. A list written while another is read must be another list.
+    /// </summary>
+    [Fact]
+    public void IntElementLoopsGiveTheVirtualMachinesResultsAndFailures() => AssertTiersAgree(IntKernels + """
+        List<Int> xs = [5, -3, 7, 0, 12, -40, 9];
+        List<Int> ys = [0, 0, 0, 0, 0, 0, 0];
+        scale(ys, xs, 3);
+        print(ys);
+        print(total(xs));
+        print(totalUntil(xs, 12));
+        scale(xs, xs, -2);
+        print(xs);
+        pull(xs, 6);
+        print(xs);
+
+        List<Int> big = [1, 2, 4611686018427387904, 3];
+        List<Int> out = [0, 0, 0, 0];
+        try { scale(out, big, 3); } catch (e: Error) { print(e.code); }
+        print(out);
+        try { scale(big, big, 2); } catch (e: Error) { print(e.code); }
+        print(big);
+        List<Int> high = [9223372036854775000, 500, 300, 1];
+        try { print(total(high)); } catch (e: Error) { print(e.code); }
+        List<Int> low = [-9223372036854775000, -500, -300];
+        try { print(total(low)); } catch (e: Error) { print(e.code); }
+        print(totalUntil(high, 300));
+        List<Int> empty = [];
+        print(total(empty));
+        """);
+
+    /// <summary>
+    /// A for loop's Int sum is bounded like a counted loop's; a Float sum() adds in eight lanes, in the order the
+    /// language fixes, on every tier: the lanes computed by hand give the same Float, bit for bit.
+    /// </summary>
+    [Fact]
+    public void ForLoopSumsAndFloatLaneSumsGiveTheVirtualMachinesResults() => AssertTiersAgree("""
+        fun total(xs: List<Int>): Int {
+            Int s = 0;
+            for (x in xs) { s += x; }
+            return s;
+        }
+
+        fun lanes(xs: List<Float>): Float {
+            List<Float> lane = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+            Int i = 0;
+            while (i < xs.length) { lane[i % 8] = lane[i % 8] + xs[i]; i += 1; }
+            return ((lane[0] + lane[4]) + (lane[2] + lane[6])) + ((lane[1] + lane[5]) + (lane[3] + lane[7]));
+        }
+
+        print(total([1, 2, 3, -10]));
+        List<Int> none = [];
+        print(total(none));
+        try { print(total([9223372036854775000, 900])); } catch (e: Error) { print(e.code); }
+        try { print(total([-9223372036854775000, -900])); } catch (e: Error) { print(e.code); }
+
+        List<Float> fs = [];
+        Int n = 0;
+        while (n < 21) {
+            print(fs.sum() == lanes(fs));
+            if (n % 3 == 0) { fs.add(10000000000000000.0); } else if (n % 3 == 1) { fs.add(1.0); } else { fs.add(-10000000000000000.0 + 0.5); }
+            n += 1;
+        }
+        print(fs.sum());
+        print(fs.map((v) -> v * 0.5).sum());
+        print(fs.filter((v) -> v > 0.0).sum());
+        List<Float> negativeZero = [-0.0];
+        print(negativeZero.sum());
+        """);
+
     [Fact]
     public void ACountedLoopOverListsIsEmittedTwiceBehindOneGuard()
     {

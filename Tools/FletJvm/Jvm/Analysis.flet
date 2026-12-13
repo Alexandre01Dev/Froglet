@@ -1,0 +1,954 @@
+// Gives a static type to every stack slot and local of the module, by abstract interpretation of the stack machine
+// (the bytecode verifier guarantees one stack depth per instruction). Adapted from Tools/FletLlvm/Ir/Analysis.flet:
+// Strings join the scalars, the top-level code has locals, and every function is compiled, called or not, because
+// each one is a public method of the class (DESIGN.md, "ABI").
+//
+// A local without a declared type takes the type of the first value stored into it, a global the type of the first
+// value its StoreGlobal stores, a function without a declared result the type it returns: when any of these changes,
+// the whole module is analysed again, until nothing changes. Anything outside the subset is refused with the
+// function and the instruction that needs it.
+import Bytecode.Module.{Module, Function, Constant, Parameter, ClassInfo, Field, Method, Constructor, RecordInfo,
+    RecordField};
+import Bytecode.OpCode.{opCodeName};
+import Jvm.Types.{typeOfName, typeName, isValueType, isNumber, isList, listOf, elementOf, referenceOf, isReference,
+    objectOf, isObject, classOf, recordOf, isRecord, recordIndexOf, fieldRefOf, isFieldRef, fieldRefClass,
+    fieldRefIndex, isNullableRef, isAssignable, classBaseOf};
+
+/// One compiled body: the top-level code (function -1) or a function, from `start` to before `end`.
+export class Region {
+    var function: Int;
+    var name: String;
+    var start: Int;
+    var end: Int;
+    var localTypes: List<Int> = [];
+    var parameterTypes: List<Int> = [];
+    var returnType: Int = 0;
+    /// Per instruction of the region (index ip - start): whether it is reached, and the stack types before it.
+    var reached: List<Bool> = [];
+    var stacks: List<List<Int>> = [];
+    /// Per instruction: whether a jump lands there (where a StackMapTable frame is needed).
+    var targets: List<Bool> = [];
+    /// Per instruction: the handlers of the tries it runs in (their catch instruction, outermost first), and the
+    /// catches it runs in (the same handlers, the innermost last; a bare `throw` rethrows the innermost one's error).
+    var handlers: List<List<Int>> = [];
+    var caught: List<List<Int>> = [];
+    /// The catch instruction of every try the region enters, in the order the analysis met them.
+    var tryHandlers: List<Int> = [];
+
+    init(function: Int, name: String, start: Int, end: Int) {
+        this.function = function;
+        this.name = name;
+        this.start = start;
+        this.end = end;
+    }
+}
+
+export class Analysis {
+    var module: Module;
+    var regions: List<Region> = [];
+    /// Per function: its region's index.
+    var regionOf: List<Int> = [];
+    var globalTypes: List<Int> = [];
+    var changed: Bool = false;
+    /// Per function: the class it belongs to (-1 for a plain function), and what it is there: 0 a plain function,
+    /// 1 a constructor (an init: `this` first, `this` its result), 2 an instance method, 3 a static method.
+    var functionClass: List<Int> = [];
+    var functionKind: List<Int> = [];
+    /// Whether a class of the module has a method `equals`: the virtual machine's `==` of two objects calls it.
+    var objectsHaveEquals: Bool = false;
+
+    init(module: Module) {
+        this.module = module;
+    }
+}
+
+/// The class a function belongs to, and its kind there (Analysis.functionKind): the first class, from the base
+/// classes down, whose constructors, methods or static methods name it.
+fun classifyFunctions(analysis: Analysis) {
+    Module module = analysis.module;
+    for (i in 0..module.functions.length) {
+        analysis.functionClass.add(-1);
+        analysis.functionKind.add(0);
+    }
+    for (k in 0..module.classes.length) {
+        ClassInfo c = module.classes[k];
+        for (ctor in c.constructors) {
+            mark(analysis, ctor.functionId, k, 1);
+        }
+        for (m in c.methods) {
+            if (m.name == "equals" || m.name.startsWith("equals(")) {
+                analysis.objectsHaveEquals = true;
+            }
+            mark(analysis, m.functionId, k, 2);
+        }
+        for (m in c.staticMethods) {
+            mark(analysis, m.functionId, k, 3);
+        }
+    }
+}
+
+fun mark(analysis: Analysis, function: Int, k: Int, kind: Int) {
+    if (function < 0 || function >= analysis.functionClass.length) {
+        return;
+    }
+    Int known = analysis.functionClass[function];
+    // A method a subclass inherits is listed by the subclass too; it belongs to the base class that declares it.
+    if (known >= 0 && isAssignable(objectOf(k), objectOf(known))) {
+        return;
+    }
+    analysis.functionClass[function] = k;
+    analysis.functionKind[function] = kind;
+}
+
+/// The field `index` of class `k` (the base classes' fields first).
+export fun fieldOf(module: Module, k: Int, index: Int): Field {
+    return module.classes[k].fields[index];
+}
+
+/// The method of class `k` that CallObjectMethod names `name`, or null.
+export fun methodNamed(module: Module, k: Int, name: String): Method? {
+    for (m in module.classes[k].methods) {
+        if (m.name == name) {
+            return m;
+        }
+    }
+    return null;
+}
+
+/// The closest class both objects are instances of, or -1.
+fun commonClass(a: Int, b: Int): Int {
+    var k = a;
+    while (k >= 0) {
+        if (isAssignable(objectOf(b), objectOf(k))) {
+            return k;
+        }
+        k = classBaseOf(k);
+    }
+    return -1;
+}
+
+export fun refusal(region: Region, ip: Int, message: String): Error {
+    return Error("FLETJVM1001", "${message} at ${region.name} (instruction ${ip})");
+}
+
+/// The end of the code that starts at `start`: the next function entry after it, else the end of the code.
+fun regionEnd(module: Module, start: Int): Int {
+    var end = module.ops.length;
+    for (f in module.functions) {
+        if (f.entryPoint > start && f.entryPoint < end) {
+            end = f.entryPoint;
+        }
+    }
+    return end;
+}
+
+export fun analyse(module: Module): Analysis {
+    Analysis analysis = Analysis(module);
+    for (i in 0..module.globalNames.length) {
+        analysis.globalTypes.add(0);
+    }
+    analysis.regions.add(Region(-1, "the top-level code", 0, regionEnd(module, 0)));
+    for (i in 0..module.functions.length) {
+        analysis.regionOf.add(-1);
+    }
+    classifyFunctions(analysis);
+    for (i in 0..module.functions.length) {
+        addFunctionRegion(analysis, i);
+    }
+    var pass = 0;
+    analysis.changed = true;
+    while (analysis.changed) {
+        analysis.changed = false;
+        pass += 1;
+        if (pass > 1000) {
+            throw Error("FLETJVM1004", "the type analysis does not settle at the module");
+        }
+        for (region in analysis.regions) {
+            analyseRegion(analysis, region);
+        }
+    }
+    for (region in analysis.regions) {
+        markTargets(module, region);
+    }
+    return analysis;
+}
+
+fun addFunctionRegion(analysis: Analysis, function: Int) {
+    Function f = analysis.module.functions[function];
+    Region region = Region(function, "function ${f.name}", f.entryPoint, regionEnd(analysis.module, f.entryPoint));
+    for (slot in 0..f.localCount) {
+        region.localTypes.add(typeOfName(f.declaredLocalType(slot)));
+    }
+    for (p in 0..f.parameters.length) {
+        Parameter parameter = f.parameters[p];
+        if (parameter.isReference) {
+            throw refusal(region, f.entryPoint, "the ref parameter ${parameter.name}");
+        }
+        Int type = typeOfName(parameter.typeName);
+        if (!isValueType(type)) {
+            throw refusal(region, f.entryPoint, "the parameter ${parameter.name} of type ${parameter.typeName ?? "(none)"}");
+        }
+        region.parameterTypes.add(type);
+        if (p < region.localTypes.length) {
+            region.localTypes[p] = type;
+        }
+    }
+    if (f.capturedLocalCount > 0 || f.captureCount > 0) {
+        throw refusal(region, f.entryPoint, "a closure");
+    }
+    region.returnType = typeOfName(f.returnTypeName);
+    if (region.returnType == 9) {
+        throw refusal(region, f.entryPoint, "the result type ${f.returnTypeName ?? ""}");
+    }
+    analysis.regionOf[function] = analysis.regions.length;
+    analysis.regions.add(region);
+}
+
+/// Sets a type that was unknown; a different known type is a refusal.
+fun settle(analysis: Analysis, region: Region, ip: Int, current: Int, value: Int, what: String): Int {
+    if (value == 0 || current == value) {
+        return current;
+    }
+    // null into a place of an object or a record; an object into a place of one of its base classes.
+    if ((value == 4 && (isNullableRef(current) || current == 0)) || (current != 0 && isAssignable(value, current))) {
+        return current;
+    }
+    // An Int into a Float place is converted where it is stored (SPEC.md, 2026-12-12).
+    if (current == 3 && value == 2) {
+        return current;
+    }
+    if (current == 0) {
+        analysis.changed = true;
+        return value;
+    }
+    throw refusal(region, ip, "${what} holding both ${typeName(current)} and ${typeName(value)}");
+}
+
+fun copyStack(stack: List<Int>): List<Int> {
+    List<Int> copy = [];
+    for (t in stack) {
+        copy.add(t);
+    }
+    return copy;
+}
+
+/// The slot of a local, the top-level code's frame growing as its locals appear.
+fun localSlot(region: Region, ip: Int, slot: Int) {
+    if (slot < 0) {
+        throw refusal(region, ip, "local ${slot}");
+    }
+    if (region.function < 0) {
+        while (region.localTypes.length <= slot) {
+            region.localTypes.add(0);
+        }
+    } else if (slot >= region.localTypes.length) {
+        throw refusal(region, ip, "local ${slot} outside the frame");
+    }
+}
+
+fun analyseRegion(analysis: Analysis, region: Region) {
+    Module module = analysis.module;
+    Int length = region.end - region.start;
+    region.reached.clear();
+    region.stacks.clear();
+    region.handlers.clear();
+    region.caught.clear();
+    for (i in 0..length) {
+        region.reached.add(false);
+        List<Int> empty = [];
+        region.stacks.add(empty);
+        List<Int> noHandler = [];
+        region.handlers.add(noHandler);
+        List<Int> noCatch = [];
+        region.caught.add(noCatch);
+    }
+    if (length == 0) {
+        return;
+    }
+    List<Int> work = [region.start];
+    region.reached[0] = true;
+    while (work.length > 0) {
+        Int ip = work[work.length - 1];
+        work.removeAt(work.length - 1);
+        List<Int> stack = copyStack(region.stacks[ip - region.start]);
+        List<Int> handlers = copyStack(region.handlers[ip - region.start]);
+        List<Int> caught = copyStack(region.caught[ip - region.start]);
+        Int op = module.ops[ip];
+        Int operand = module.operands[ip];
+        Int operand2 = module.operands2[ip];
+        var fallsThrough = true;
+        var target = -1;
+        if (op == 0) {
+            // LoadConstant
+            Int kind = module.constants[operand].kind;
+            if (kind == 0) {
+                stack.add(4);
+            } else if (kind == 1 || kind == 2) {
+                stack.add(1);
+            } else if (kind == 3) {
+                stack.add(2);
+            } else if (kind == 4) {
+                stack.add(3);
+            } else if (kind == 5) {
+                stack.add(5);
+            } else {
+                throw refusal(region, ip, "a Length constant");
+            }
+        } else if (op == 1) {
+            stack.add(analysis.globalTypes[operand]);
+        } else if (op == 2) {
+            Int value = pop(region, ip, stack);
+            if (value != 4) {
+                requireValue(region, ip, value, "a global");
+            }
+            analysis.globalTypes[operand] = settle(analysis, region, ip, analysis.globalTypes[operand], value, "the global ${module.globalNames[operand]}");
+        } else if (op == 3) {
+            localSlot(region, ip, operand);
+            stack.add(region.localTypes[operand]);
+        } else if (op == 4) {
+            Int value = pop(region, ip, stack);
+            localSlot(region, ip, operand);
+            if (value != 4) {
+                requireValue(region, ip, value, "a local");
+            }
+            region.localTypes[operand] = settle(analysis, region, ip, region.localTypes[operand], value, "local ${operand}");
+        } else if (op == 13 || op == 15 || op == 49) {
+            // CheckType, CopyValue and CheckRangeStep leave the value where it is.
+            if (stack.length == 0) {
+                throw refusal(region, ip, "an empty stack");
+            }
+            if (op == 49 && stack[stack.length - 1] != 2 && stack[stack.length - 1] != 0) {
+                throw refusal(region, ip, "a range step of ${typeName(stack[stack.length - 1])}");
+            }
+            // A place declared Float holds an Int as its Float from its CheckType on (SPEC.md, 2026-12-12).
+            if (op == 13 && stack[stack.length - 1] == 2 && isFloatName(module.constants[operand].text)) {
+                stack[stack.length - 1] = 3;
+            }
+            // A place declared with a class or a record takes null as one, and an object as its declared class.
+            if (op == 13) {
+                Int declared = typeOfName(module.constants[operand].text);
+                Int top = stack[stack.length - 1];
+                if (isNullableRef(declared) && (top == 4 || (isObject(top) && isAssignable(top, declared)))) {
+                    stack[stack.length - 1] = declared;
+                }
+            }
+        } else if (op == 16) {
+            Int top = pop(region, ip, stack);
+            if (isReference(top) || top == 4) {
+                throw refusal(region, ip, "a Duplicate of ${typeName(top)}");
+            }
+            stack.add(top);
+            stack.add(top);
+        } else if (op >= 17 && op <= 21) {
+            Int right = pop(region, ip, stack);
+            Int left = pop(region, ip, stack);
+            if (op == 17 && (left == 5 || right == 5)) {
+                if ((left != 5 && left != 0) || (right != 5 && right != 0)) {
+                    throw refusal(region, ip, "Add of ${typeName(left)} and ${typeName(right)}");
+                }
+                stack.add(5);
+            } else {
+                stack.add(arithmeticType(region, ip, op, left, right));
+            }
+        } else if (op == 22) {
+            Int value = pop(region, ip, stack);
+            if (value != 0 && !isNumber(value)) {
+                throw refusal(region, ip, "negation of ${typeName(value)}");
+            }
+            stack.add(value);
+        } else if (op == 23 || op == 30) {
+            Int value = pop(region, ip, stack);
+            if (value != 0 && value != 1) {
+                throw refusal(region, ip, "${opCodeName(op)} of ${typeName(value)}");
+            }
+            stack.add(1);
+        } else if (op >= 24 && op <= 29) {
+            Int right = pop(region, ip, stack);
+            Int left = pop(region, ip, stack);
+            Bool numbers = (left == 0 || isNumber(left)) && (right == 0 || isNumber(right));
+            Bool equality = op == 24 || op == 25;
+            Bool booleans = equality && (left == 0 || left == 1) && (right == 0 || right == 1);
+            Bool strings = equality && (left == 0 || left == 5) && (right == 0 || right == 5);
+            // Objects compare by identity (no class has an `equals` method), records by value, either with null.
+            Bool objects = equality && !analysis.objectsHaveEquals &&
+                ((isObject(left) && (isObject(right) || right == 4)) || (left == 4 && isObject(right)));
+            Bool records = equality && ((isRecord(left) && (right == left || right == 4)) || (left == 4 && isRecord(right)));
+            if (!numbers && !booleans && !strings && !objects && !records) {
+                throw refusal(region, ip, "${opCodeName(op)} of ${typeName(left)} and ${typeName(right)}");
+            }
+            stack.add(1);
+        } else if (op == 31) {
+            fallsThrough = false;
+            target = operand;
+        } else if (op == 32) {
+            Int condition = pop(region, ip, stack);
+            if (condition != 0 && condition != 1) {
+                throw refusal(region, ip, "a branch on ${typeName(condition)}");
+            }
+            target = operand;
+        } else if (op == 33) {
+            if (operand < 0 || operand >= module.functions.length) {
+                throw refusal(region, ip, "a call of function ${operand}");
+            }
+            for (k in 0..operand2) {
+                pop(region, ip, stack);
+            }
+            Region callee = analysis.regions[analysis.regionOf[operand]];
+            if (callee.parameterTypes.length != operand2) {
+                throw refusal(region, ip, "a call of ${module.functions[operand].name} with ${operand2} arguments");
+            }
+            stack.add(callee.returnType);
+        } else if (op == 34) {
+            // CallObjectMethod: dispatch by name on the receiver's class, a JVM virtual call.
+            String name = module.constants[operand].text;
+            for (k in 0..operand2) {
+                pop(region, ip, stack);
+            }
+            Int receiver = pop(region, ip, stack);
+            if (receiver == 0) {
+                stack.add(0);
+            } else {
+                if (!isObject(receiver)) {
+                    throw refusal(region, ip, "the method ${name} of ${typeName(receiver)}");
+                }
+                Method? method = methodNamed(module, classOf(receiver), name);
+                if (method == null || method.functionId < 0 || method.isAbstract) {
+                    throw refusal(region, ip, "the method ${name} of ${typeName(receiver)}, which has no body there");
+                }
+                Region callee = analysis.regions[analysis.regionOf[method.functionId]];
+                if (callee.parameterTypes.length != operand2 + 1) {
+                    throw refusal(region, ip, "a call of ${name} with ${operand2} arguments");
+                }
+                stack.add(callee.returnType);
+            }
+        } else if (op == 36) {
+            // CreateObject: a new object, every field at its default.
+            if (operand < 0 || operand >= module.classes.length) {
+                throw refusal(region, ip, "an object of class ${operand}");
+            }
+            ClassInfo c = module.classes[operand];
+            if (c.isInterface() || c.isAbstract() || c.isStruct()) {
+                throw refusal(region, ip, "an object of the abstract class, interface or struct ${c.name}");
+            }
+            stack.add(objectOf(operand));
+        } else if (op == 38 || op == 7) {
+            // GetObjectField, CreateObjectFieldReference: field `operand` of the receiver.
+            Int receiver = pop(region, ip, stack);
+            if (receiver == 0) {
+                stack.add(0);
+            } else {
+                Int fieldType = objectFieldType(analysis, region, ip, receiver, operand);
+                if (op == 38) {
+                    stack.add(fieldType);
+                } else {
+                    if (fieldOf(module, classOf(receiver), operand).flags % 2 == 1) {
+                        throw refusal(region, ip, "a reference to a constant field");
+                    }
+                    stack.add(fieldRefOf(classOf(receiver), operand));
+                }
+            }
+        } else if (op == 10) {
+            // LoadReference: the field a field reference names.
+            Int reference = pop(region, ip, stack);
+            if (!isFieldRef(reference)) {
+                throw refusal(region, ip, "a LoadReference of ${typeName(reference)}");
+            }
+            stack.add(objectFieldType(analysis, region, ip, objectOf(fieldRefClass(reference)), fieldRefIndex(reference)));
+        } else if (op == 11) {
+            // StoreReference: stores through a field reference and leaves the value stored.
+            Int value = pop(region, ip, stack);
+            Int reference = pop(region, ip, stack);
+            if (!isFieldRef(reference)) {
+                throw refusal(region, ip, "a StoreReference through ${typeName(reference)}");
+            }
+            Int fieldType = objectFieldType(analysis, region, ip, objectOf(fieldRefClass(reference)), fieldRefIndex(reference));
+            requireStorable(region, ip, value, fieldType);
+            stack.add(fieldType);
+        } else if (op == 39 || op == 40) {
+            // SetObjectField, InitializeObjectField: the value stored stays on the stack.
+            Int value = pop(region, ip, stack);
+            Int receiver = pop(region, ip, stack);
+            if (receiver == 0) {
+                stack.add(0);
+            } else {
+                Int fieldType = objectFieldType(analysis, region, ip, receiver, operand);
+                if (op == 39 && fieldOf(module, classOf(receiver), operand).flags % 2 == 1) {
+                    throw refusal(region, ip, "an assignment of a constant field");
+                }
+                requireStorable(region, ip, value, fieldType);
+                stack.add(fieldType);
+            }
+        } else if (op == 70) {
+            // MakeRecord: `operand2` field values, in order.
+            if (operand < 0 || operand >= module.records.length || module.records[operand].fields.length != operand2) {
+                throw refusal(region, ip, "a record ${operand} of ${operand2} fields");
+            }
+            List<Int> values = [];
+            for (k in 0..operand2) {
+                values.add(pop(region, ip, stack));
+            }
+            for (k in 0..operand2) {
+                requireStorable(region, ip, values[operand2 - 1 - k], recordFieldType(analysis, region, ip, operand, k));
+            }
+            stack.add(recordOf(operand));
+        } else if (op == 71) {
+            // CopyRecord: a record is immutable, its copy is the same value.
+            Int value = pop(region, ip, stack);
+            requireRecord(region, ip, value, operand);
+            stack.add(recordOf(operand));
+        } else if (op == 72) {
+            // GetRecordField: field `operand` of record `operand2`.
+            Int value = pop(region, ip, stack);
+            requireRecord(region, ip, value, operand2);
+            stack.add(recordFieldType(analysis, region, ip, operand2, operand));
+        } else if (op == 73) {
+            // UpdateRecordField (`with`): a new record with field `operand` replaced.
+            Int value = pop(region, ip, stack);
+            Int record = pop(region, ip, stack);
+            requireRecord(region, ip, record, operand2);
+            requireStorable(region, ip, value, recordFieldType(analysis, region, ip, operand2, operand));
+            stack.add(recordOf(operand2));
+        } else if (op == 35) {
+            String name = module.nativeNames[operand];
+            List<Int> popped = [];
+            for (k in 0..operand2) {
+                popped.add(pop(region, ip, stack));
+            }
+            List<Int> arguments = [];
+            var a = popped.length - 1;
+            while (a >= 0) {
+                arguments.add(popped[a]);
+                a -= 1;
+            }
+            Int result = nativeResult(name, arguments);
+            if (result == 9) {
+                List<String> names = [];
+                for (a in arguments) {
+                    names.add(typeName(a));
+                }
+                throw refusal(region, ip, "the native function ${name}(${names.join(", ")})");
+            }
+            stack.add(result);
+        } else if (op == 9) {
+            // CreateIndexReference, for `xs[i] = v` only: the list and the index stay on the stack.
+            Int index = pop(region, ip, stack);
+            Int list = pop(region, ip, stack);
+            requireIndex(region, ip, index);
+            if (list == 0) {
+                stack.add(0);
+            } else if (isList(list)) {
+                stack.add(referenceOf(elementOf(list)));
+            } else {
+                throw refusal(region, ip, "an index reference into ${typeName(list)}");
+            }
+        } else if (op == 12) {
+            // StoreReferenceDiscard
+            Int value = pop(region, ip, stack);
+            Int reference = pop(region, ip, stack);
+            if (isFieldRef(reference)) {
+                Int fieldType = objectFieldType(analysis, region, ip, objectOf(fieldRefClass(reference)), fieldRefIndex(reference));
+                requireStorable(region, ip, value, fieldType);
+            } else if (reference != 0 && !isReference(reference)) {
+                throw refusal(region, ip, "a store through ${typeName(reference)}");
+            }
+            if (!isFieldRef(reference) && reference != 0 && value != 0 && value != reference - 20) {
+                // The virtual machine keeps an Int stored into a List<Float> as an Int (SPEC.md, 2026-12-12).
+                throw refusal(region, ip, "${typeName(value)} stored into a List<${typeName(reference - 20)}>");
+            }
+        } else if (op == 41) {
+            // CreateList: `operand` elements (`operand2` is only a storage hint); an empty list takes its type from the
+            // CheckType that follows it.
+            var element = 0;
+            for (k in 0..operand) {
+                Int item = pop(region, ip, stack);
+                if (item != 0 && element != 0 && item != element) {
+                    throw refusal(region, ip, "a list of ${typeName(element)} and ${typeName(item)}");
+                }
+                if (item != 0) {
+                    element = item;
+                }
+            }
+            if (operand == 0) {
+                Int declared = if (ip + 1 < region.end && module.ops[ip + 1] == 13) typeOfName(module.constants[module.operands[ip + 1]].text) else 9;
+                if (!isList(declared)) {
+                    throw refusal(region, ip, "an empty list whose type is not a List of Bool, Int, Float or String");
+                }
+                stack.add(declared);
+            } else if (element == 0) {
+                stack.add(0);
+            } else if (element == 1 || element == 2 || element == 3 || element == 5) {
+                stack.add(listOf(element));
+            } else {
+                throw refusal(region, ip, "a list of ${typeName(element)}");
+            }
+        } else if (op == 43) {
+            // GetIndex
+            Int index = pop(region, ip, stack);
+            Int list = pop(region, ip, stack);
+            requireIndex(region, ip, index);
+            stack.add(elementOfList(region, ip, list));
+        } else if (op == 46) {
+            // GetIterationVersion
+            elementOfList(region, ip, pop(region, ip, stack));
+            stack.add(2);
+        } else if (op == 47) {
+            // GetIterationCount: the list and its version.
+            requireIndex(region, ip, pop(region, ip, stack));
+            elementOfList(region, ip, pop(region, ip, stack));
+            stack.add(2);
+        } else if (op == 48) {
+            // GetIterationItem: the list, the index and the version.
+            requireIndex(region, ip, pop(region, ip, stack));
+            requireIndex(region, ip, pop(region, ip, stack));
+            stack.add(elementOfList(region, ip, pop(region, ip, stack)));
+        } else if (op == 55) {
+            // CallNativeMethod: only List.add.
+            String method = module.constants[operand].text;
+            List<Int> arguments = [];
+            for (k in 0..operand2) {
+                arguments.add(pop(region, ip, stack));
+            }
+            Int receiver = pop(region, ip, stack);
+            if (method == "add" && operand2 == 1 && (receiver == 0 || isList(receiver))) {
+                Int value = arguments[0];
+                if (receiver != 0 && value != 0 && value != elementOf(receiver)) {
+                    throw refusal(region, ip, "${typeName(value)} added to a ${typeName(receiver)}");
+                }
+                stack.add(4);
+            } else {
+                throw refusal(region, ip, "the method ${method} of ${typeName(receiver)}");
+            }
+        } else if (op == 54) {
+            Int value = pop(region, ip, stack);
+            String property = module.constants[operand].text;
+            if (property == "length" && (value == 5 || value == 0 || isList(value))) {
+                stack.add(2);
+            } else if ((property == "code" || property == "message") && value == 6) {
+                stack.add(5);
+            } else {
+                throw refusal(region, ip, "the property ${property} of ${typeName(value)}");
+            }
+        } else if (op == 56) {
+            Int value = pop(region, ip, stack);
+            if (region.function < 0) {
+                throw refusal(region, ip, "a Return in the top-level code");
+            }
+            if (value != 0 && value != 4 && !isValueType(value)) {
+                throw refusal(region, ip, "a result of ${typeName(value)}");
+            }
+            region.returnType = settle(analysis, region, ip, region.returnType, value, "the result");
+            fallsThrough = false;
+        } else if (op == 57) {
+            Int top = pop(region, ip, stack);
+            if (isReference(top) || isFieldRef(top)) {
+                throw refusal(region, ip, "a Pop of ${typeName(top)}");
+            }
+        } else if (op == 58) {
+            fallsThrough = false;
+        } else if (op == 50) {
+            // EnterTry: a JVM exception handler covers what runs until LeaveTry. The JVM empties the operand stack
+            // on a catch, where the VM goes back to the stack of the try: the two agree only on an empty one.
+            String catchType = module.constants[operand2].text;
+            if (catchType != "Error") {
+                throw refusal(region, ip, "a catch of ${catchType}");
+            }
+            if (stack.length != 0) {
+                throw refusal(region, ip, "a try entered with ${stack.length} values on the stack");
+            }
+            if (!region.tryHandlers.contains(operand)) {
+                region.tryHandlers.add(operand);
+            }
+            List<Int> errorStack = [6];
+            List<Int> catchCaught = copyStack(caught);
+            catchCaught.add(operand);
+            flow(region, ip, operand, errorStack, handlers, catchCaught, work);
+            handlers.add(operand);
+        } else if (op == 51) {
+            if (handlers.length == 0) {
+                throw refusal(region, ip, "a LeaveTry outside a try");
+            }
+            handlers.removeAt(handlers.length - 1);
+        } else if (op == 52) {
+            if (caught.length == 0) {
+                throw refusal(region, ip, "a LeaveCatch outside a catch");
+            }
+            caught.removeAt(caught.length - 1);
+        } else if (op == 53) {
+            if (operand == 1) {
+                if (caught.length == 0) {
+                    throw refusal(region, ip, "a bare throw outside a catch");
+                }
+            } else {
+                Int value = pop(region, ip, stack);
+                if (value != 6) {
+                    throw refusal(region, ip, "a throw of ${typeName(value)}");
+                }
+            }
+            fallsThrough = false;
+        } else if (op == 37) {
+            // CreateError: Error(message) or Error(code, message).
+            if (operand != 1 && operand != 2) {
+                throw refusal(region, ip, "an Error made of ${operand} values");
+            }
+            for (k in 0..operand) {
+                Int part = pop(region, ip, stack);
+                if (part != 5) {
+                    throw refusal(region, ip, "an Error made of ${typeName(part)}");
+                }
+            }
+            stack.add(6);
+        } else if (op == 14) {
+            // TypeIs: only whether an Error is an Error, which it always is.
+            Int value = pop(region, ip, stack);
+            if (value != 6 || module.constants[operand].text != "Error") {
+                throw refusal(region, ip, "whether ${typeName(value)} is ${module.constants[operand].text}");
+            }
+            stack.add(1);
+        } else {
+            throw refusal(region, ip, "the instruction ${opCodeName(op)}");
+        }
+        if (fallsThrough) {
+            flow(region, ip, ip + 1, stack, handlers, caught, work);
+        }
+        if (target >= 0) {
+            flow(region, ip, target, stack, handlers, caught, work);
+        }
+    }
+}
+
+/// The math natives std.math wraps, with their arity: they take and give Floats (isNaN and isFinite give a Bool).
+export fun mathArity(name: String): Int {
+    return match (name) {
+        "nativemath.sqrt" => 1, "nativemath.sin" => 1, "nativemath.cos" => 1, "nativemath.tan" => 1,
+        "nativemath.exp" => 1, "nativemath.log" => 1, "nativemath.log10" => 1, "nativemath.abs" => 1,
+        "nativemath.floor" => 1, "nativemath.ceil" => 1, "nativemath.round" => 1, "nativemath.isNaN" => 1,
+        "nativemath.isFinite" => 1, "std.sqrt" => 1, "nativemath.atan2" => 2, "nativemath.pow" => 2,
+        "nativemath.hypot" => 2,
+        _ => 0
+    };
+}
+
+/// The type a native call leaves, or 9 when it is not compiled.
+fun nativeResult(name: String, arguments: List<Int>): Int {
+    if (arguments.length == 1 && (name == "std.print" || name == "std.str")) {
+        Int a = arguments[0];
+        // An object prints as `<Point #7>`, its identity a counter of the virtual machine: refused.
+        if (a != 0 && (!isValueType(a) || a == 6 || isObject(a))) {
+            return 9;
+        }
+        return if (name == "std.print") 4 else 5;
+    }
+    Int host = jvmHostResult(name, arguments);
+    if (host != 0) {
+        return host;
+    }
+    Int arity = if (name == "std.Float") 1 else mathArity(name);
+    if (arity == 0 || arguments.length != arity) {
+        return 9;
+    }
+    for (a in arguments) {
+        if (a != 0 && !isNumber(a)) {
+            return 9;
+        }
+    }
+    if (name == "nativemath.isNaN" || name == "nativemath.isFinite") {
+        return 1;
+    }
+    return 3;
+}
+
+/// The JvmHost method a native of interop.jvm calls (`interop.jvm.property` is `property`), or "" for another native.
+export fun jvmHostMethod(name: String): String {
+    if (!name.startsWith("interop.jvm.")) {
+        return "";
+    }
+    return name.substring(12, name.length - 12);
+}
+
+/// The type a call of interop.jvm leaves (0 when the native is not one, 9 when the arguments do not fit):
+/// dev.froglet.jvm.JvmHost's static methods, which the jar of `frog build --target jvm` holds.
+fun jvmHostResult(name: String, arguments: List<Int>): Int {
+    String method = jvmHostMethod(name);
+    if (method.length == 0) {
+        return 0;
+    }
+    for (a in arguments) {
+        if (a != 0 && a != 5) {
+            return 9;
+        }
+    }
+    return match (method) {
+        "args" => if (arguments.length == 0) 15 else 9,
+        "property" => if (arguments.length == 2) 5 else 9,
+        "env" => if (arguments.length == 2) 5 else 9,
+        "version" => if (arguments.length == 0) 5 else 9,
+        "vendor" => if (arguments.length == 0) 5 else 9,
+        "maxMemory" => if (arguments.length == 0) 2 else 9,
+        _ => 9
+    };
+}
+
+export fun isFloatName(name: String): Bool {
+    return name == "Float" || name == "Float64";
+}
+
+fun pop(region: Region, ip: Int, stack: List<Int>): Int {
+    if (stack.length == 0) {
+        throw refusal(region, ip, "an empty stack");
+    }
+    Int top = stack[stack.length - 1];
+    stack.removeAt(stack.length - 1);
+    return top;
+}
+
+/// An index, a count or a version: an Int.
+fun requireIndex(region: Region, ip: Int, type: Int) {
+    if (type != 0 && type != 2) {
+        throw refusal(region, ip, "an index of ${typeName(type)}");
+    }
+}
+
+/// The element type of a list on the stack, unknown while the list's type is.
+fun elementOfList(region: Region, ip: Int, list: Int): Int {
+    if (list == 0) {
+        return 0;
+    }
+    if (!isList(list)) {
+        throw refusal(region, ip, "an index or iteration of ${typeName(list)}");
+    }
+    return elementOf(list);
+}
+
+fun requireValue(region: Region, ip: Int, type: Int, what: String) {
+    if (type == 4 || type == 9 || isReference(type) || isFieldRef(type)) {
+        throw refusal(region, ip, "${what} holding ${typeName(type)}");
+    }
+}
+
+fun arithmeticType(region: Region, ip: Int, op: Int, left: Int, right: Int): Int {
+    if (!(left == 0 || isNumber(left)) || !(right == 0 || isNumber(right))) {
+        throw refusal(region, ip, "${opCodeName(op)} of ${typeName(left)} and ${typeName(right)}");
+    }
+    if (left == 3 || right == 3) {
+        return 3;
+    }
+    if (left == 0 || right == 0) {
+        return 0;
+    }
+    return 2;
+}
+
+/// The type of field `index` of an object of type `receiver`; refused outside the subset.
+fun objectFieldType(analysis: Analysis, region: Region, ip: Int, receiver: Int, index: Int): Int {
+    if (!isObject(receiver)) {
+        throw refusal(region, ip, "a field of ${typeName(receiver)}");
+    }
+    ClassInfo c = analysis.module.classes[classOf(receiver)];
+    if (index < 0 || index >= c.fields.length) {
+        throw refusal(region, ip, "field ${index} of ${c.name}");
+    }
+    Int type = typeOfName(c.fields[index].typeName);
+    if (!isValueType(type)) {
+        throw refusal(region, ip, "the field ${c.name}.${c.fields[index].name} of type ${c.fields[index].typeName ?? "(none)"}");
+    }
+    return type;
+}
+
+fun recordFieldType(analysis: Analysis, region: Region, ip: Int, record: Int, index: Int): Int {
+    if (record < 0 || record >= analysis.module.records.length) {
+        throw refusal(region, ip, "record ${record}");
+    }
+    RecordInfo r = analysis.module.records[record];
+    if (index < 0 || index >= r.fields.length) {
+        throw refusal(region, ip, "field ${index} of the record ${r.name}");
+    }
+    Int type = typeOfName(r.fields[index].typeName);
+    if (!isValueType(type)) {
+        throw refusal(region, ip, "the record field ${r.name}.${r.fields[index].name} of type ${r.fields[index].typeName}");
+    }
+    return type;
+}
+
+fun requireRecord(region: Region, ip: Int, value: Int, record: Int) {
+    if (value != 0 && value != recordOf(record)) {
+        throw refusal(region, ip, "${typeName(value)} where the record ${record} is expected");
+    }
+}
+
+/// A value that may be stored where `place` is declared: the same type, an Int into a Float, null into an object or
+/// a record, an object into its base class.
+fun requireStorable(region: Region, ip: Int, value: Int, place: Int) {
+    if (value == 0 || isAssignable(value, place) || (value == 2 && place == 3) || (value == 4 && isNullableRef(place))) {
+        return;
+    }
+    throw refusal(region, ip, "${typeName(value)} stored where ${typeName(place)} is declared");
+}
+
+/// Hands the stack to the instruction at `target`: the first time it is reached, or checks it is the same stack.
+fun flow(region: Region, ip: Int, target: Int, stack: List<Int>, handlers: List<Int>, caught: List<Int>, work: List<Int>) {
+    if (target < region.start || target >= region.end) {
+        throw refusal(region, ip, "a jump to ${target}, outside the function");
+    }
+    Int at = target - region.start;
+    if (!region.reached[at]) {
+        region.reached[at] = true;
+        region.stacks[at] = copyStack(stack);
+        region.handlers[at] = copyStack(handlers);
+        region.caught[at] = copyStack(caught);
+        work.add(target);
+        return;
+    }
+    if (!sameInts(region.handlers[at], handlers) || !sameInts(region.caught[at], caught)) {
+        // A jump out of a try without LeaveTry (break, continue) keeps the VM's handler alive; refused.
+        throw refusal(region, ip, "a jump to ${target} inside other tries or catches than another path");
+    }
+    List<Int> known = region.stacks[at];
+    if (known.length != stack.length) {
+        throw refusal(region, ip, "a jump to ${target} with ${stack.length} values where another brings ${known.length}");
+    }
+    for (k in 0..stack.length) {
+        if (known[k] == 0 && stack[k] != 0) {
+            known[k] = stack[k];
+            work.add(target);
+        } else if (isObject(known[k]) && isObject(stack[k]) && known[k] != stack[k] &&
+            commonClass(classOf(known[k]), classOf(stack[k])) >= 0) {
+            // Two classes meet as their closest common base class.
+            Int common = objectOf(commonClass(classOf(known[k]), classOf(stack[k])));
+            if (common != known[k]) {
+                known[k] = common;
+                work.add(target);
+            }
+        } else if (known[k] != stack[k] && stack[k] != 0) {
+            throw refusal(region, ip, "a jump to ${target} that joins ${typeName(known[k])} and ${typeName(stack[k])}");
+        }
+    }
+}
+
+/// Marks every instruction a jump lands on: each gets a label and a StackMapTable frame.
+fun markTargets(module: Module, region: Region) {
+    region.targets.clear();
+    for (ip in region.start..region.end) {
+        region.targets.add(false);
+    }
+    for (ip in region.start..region.end) {
+        if (!region.reached[ip - region.start]) {
+            continue;
+        }
+        Int op = module.ops[ip];
+        if (op == 31 || op == 32 || op == 50) {
+            region.targets[module.operands[ip] - region.start] = true;
+        }
+    }
+}
+
+fun sameInts(a: List<Int>, b: List<Int>): Bool {
+    if (a.length != b.length) {
+        return false;
+    }
+    for (k in 0..a.length) {
+        if (a[k] != b[k]) {
+            return false;
+        }
+    }
+    return true;
+}

@@ -22,6 +22,9 @@ internal sealed partial class Cli
     /// </summary>
     private async Task<int> Build()
     {
+        // frog build --target jvm: the program as a jar java -jar runs (Cli.JvmProgram.cs).
+        if (TargetsJvm && !_args.Flag("java"))
+            return await JvmProgram(run: false);
         string? platform = TargetPlatform();
         if (_args.Flag("print-native-files"))
             return PrintNativeFiles(platform);
@@ -29,6 +32,8 @@ internal sealed partial class Cli
             return await BuildBytecode();
         if (_args.Flag("java"))
             return await BuildJava();
+        if (_args.Flag("python"))
+            return await BuildPython();
         if (_args.Flag("mod"))
         {
             if (_args.Flag("lib") || platform is not null)

@@ -1,0 +1,19 @@
+fun risky(n: Int): Int {
+    if (n > 2) {
+        throw Error("APP1", "too big: ${n}");
+    }
+    return 10 / n;
+}
+for (i in 0..4) {
+    try {
+        print(risky(i));
+    } catch (e: Error) {
+        print("caught ${e.code} ${e.message}");
+    }
+}
+try {
+    print(1);
+} catch (e: Error) {
+    print(e.code);
+}
+risky(5);

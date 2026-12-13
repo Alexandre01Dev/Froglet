@@ -1,0 +1,66 @@
+// Lists of Int, Float, Bool and String: literals, empty lists, add, indexes from both ends, xs[i] = v, length,
+// for loops, lists as parameters, results and globals, and their text.
+fun total(xs: List<Int>): Int {
+    var t = 0;
+    for (x in xs) {
+        t += x;
+    }
+    return t;
+}
+
+fun put(xs: List<Int>, i: Int, v: Int) {
+    xs[i] = v;
+}
+
+fun squares(n: Int): List<Int> {
+    List<Int> out = [];
+    for (i in 0..n) {
+        out.add(i * i);
+    }
+    return out;
+}
+
+fun mean(xs: List<Float>): Float {
+    var sum = 0.0;
+    for (i in 0..xs.length) {
+        sum = sum + xs[i];
+    }
+    return sum / xs.length;
+}
+
+List<Int> xs = [1, 2, 3];
+xs.add(4);
+put(xs, 0, 10);
+put(xs, -1, 40);
+print(xs[1]);
+print(xs[-2]);
+print(xs.length);
+print(total(xs));
+print(xs);
+List<Float> fs = [];
+fs.add(1.5);
+fs.add(2.0);
+fs.add(0.1 + 0.2);
+print(fs);
+print(mean(fs));
+List<String> words = ["frog", "toad"];
+words.add("newt");
+var joined = "";
+for (w in words) {
+    joined = joined + w + ";";
+}
+print(joined);
+print("${words} has ${words.length}");
+List<Bool> flags = [true, false];
+flags[1] = true;
+print(flags);
+List<Int> big = squares(1000);
+print(big.length);
+print(big[999]);
+print(total(big));
+print(squares(0));
+List<Int> grown = [];
+for (i in 0..100) {
+    grown.add(i);
+}
+print(total(grown));

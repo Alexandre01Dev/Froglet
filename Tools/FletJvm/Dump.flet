@@ -1,0 +1,63 @@
+// A listing of the bytecode as this backend reads it: one line an instruction, function entries marked.
+import Bytecode.Module.{Module, Function, Constant, Parameter, ClassInfo, Field, StaticField, Method, Constructor, RecordInfo, RecordField};
+import Bytecode.OpCode.{opCodeName};
+
+export fun dumpModule(module: Module): String {
+    List<String> lines = [];
+    for (i in 0..module.constants.length) {
+        lines.add("const ${i}: kind ${module.constants[i].kind} ${module.constants[i].intValue} ${module.constants[i].text}");
+    }
+    for (i in 0..module.globalNames.length) {
+        lines.add("global ${i}: ${module.globalNames[i]}");
+    }
+    for (i in 0..module.nativeNames.length) {
+        lines.add("native ${i}: ${module.nativeNames[i]}");
+    }
+    for (i in 0..module.functions.length) {
+        Function f = module.functions[i];
+        List<String> parameters = [];
+        for (p in f.parameters) {
+            parameters.add("${p.name}: ${p.typeName ?? "?"}");
+        }
+        List<String> locals = [];
+        for (k in 0..f.localTypeSlots.length) {
+            locals.add("${f.localTypeSlots[k]}=${f.localTypeNames[k]}");
+        }
+        lines.add("function ${i} ${f.name}(${parameters.join(", ")}): ${f.returnTypeName ?? "?"} at ${f.entryPoint}, ${f.localCount} locals [${locals.join(" ")}]");
+    }
+    for (c in module.classes) {
+        List<String> fields = [];
+        for (f in c.fields) {
+            fields.add("${f.name}: ${f.typeName ?? "?"} = ${f.defaultKind}/${f.defaultValue.kind} ${f.defaultValue.intValue}${f.defaultValue.text} (${f.flags})");
+        }
+        lines.add("class ${c.id} ${c.name} flags ${c.flags} base ${c.baseId} assignable [${c.assignableNames.join(", ")}] interfaces [${c.interfaceNames.join(", ")}] fields [${fields.join("; ")}]");
+        for (k in c.constructors) {
+            lines.add("  constructor ${k.name ?? "(unnamed)"} function ${k.functionId}");
+        }
+        for (m in c.methods) {
+            lines.add("  method ${m.name} (${m.sourceName}) function ${m.functionId} ${m.parameterCount} parameters: ${m.returnTypeName ?? "?"}${if (m.isAbstract) " abstract" else ""}");
+        }
+        for (m in c.staticMethods) {
+            lines.add("  static method ${m.name} function ${m.functionId}");
+        }
+        for (f in c.staticFields) {
+            lines.add("  static field ${f.name}: ${f.typeName ?? "?"} global ${f.globalSlot}");
+        }
+    }
+    for (r in module.records) {
+        List<String> fields = [];
+        for (f in r.fields) {
+            fields.add("${f.name}: ${f.typeName}");
+        }
+        lines.add("record ${r.id} ${r.name} ${r.typeKey} (${fields.join(", ")})");
+    }
+    for (ip in 0..module.ops.length) {
+        for (i in 0..module.functions.length) {
+            if (module.functions[i].entryPoint == ip) {
+                lines.add("${module.functions[i].name}:");
+            }
+        }
+        lines.add("  ${ip}: ${opCodeName(module.ops[ip])} ${module.operands[ip]} ${module.operands2[ip]}");
+    }
+    return lines.join("\n");
+}

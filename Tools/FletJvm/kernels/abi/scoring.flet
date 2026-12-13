@@ -1,0 +1,69 @@
+// The ABI of Docs/froglet/java.md: compiled as com/acme/scoring/Scoring$Impl and called from Java (ScoringCheck.java)
+// the way the wrapper of frog build --java calls it.
+Int bonus = 10;
+var calls = 0;
+
+fun score(hits: Int, misses: Int): Int {
+    calls += 1;
+    return hits * 100 - misses * 25 + bonus;
+}
+
+fun ratio(hits: Int, misses: Int): Float {
+    return Float(hits) / Float(hits + misses);
+}
+
+fun perfect(misses: Int): Bool {
+    return misses == 0;
+}
+
+fun label(name: String, hits: Int): String {
+    return "${name}: ${hits} (${ratio(hits, 1)})";
+}
+
+fun report(name: String) {
+    print("report for ${name} after ${calls} call(s)");
+}
+
+fun area(side: Int): Int {
+    return side * side;
+}
+
+fun area(width: Int, height: Int): Int {
+    return width * height;
+}
+
+/// A class: a public constructor per unnamed init, a static factory per named one, public fields and methods.
+class Card {
+    var player: String;
+    var points: Int = 0;
+
+    init(player: String) {
+        this.player = player;
+    }
+
+    init named(player: String, points: Int) {
+        this.player = player;
+        this.points = points;
+    }
+
+    fun add(hits: Int): Int {
+        this.points += score(hits, 0);
+        return this.points;
+    }
+
+    static fun blank(): Card {
+        return Card("nobody");
+    }
+}
+
+/// A record: final fields, its constructor, equals and toString.
+record Jump { distance: Int, height: Float }
+
+fun best(a: Jump, b: Jump): Jump {
+    if (a.distance >= b.distance) {
+        return a;
+    }
+    return b;
+}
+
+print("Scoring loaded");

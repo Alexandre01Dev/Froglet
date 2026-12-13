@@ -1,0 +1,12 @@
+// Refused: an abstract method (CallObjectMethod finds no body on the abstract class).
+abstract class Animal {
+    abstract fun sound(): String
+    fun speak(): String { return this.sound(); }
+}
+
+class Frog extends Animal {
+    fun sound(): String { return "ribbit"; }
+}
+
+Animal a = Frog();
+print(a.speak());

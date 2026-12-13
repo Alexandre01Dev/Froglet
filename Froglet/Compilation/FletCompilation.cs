@@ -163,7 +163,9 @@ public sealed class FletCompilation
         ref IReadOnlyList<FletProviderModuleInfo>? providerModules)
     {
         FletProjectPlatforms platforms = manifest?.Platforms ?? FletProjectPlatforms.None(SyntaxTree.Text.FilePath);
-        string compilationPlatform = host.Platform;
+        // The (target, platform) pair code is generated for (§15.4.16): the platform itself on the native and web
+        // targets, jvm:<platform> on the jvm.
+        string compilationPlatform = host.Slot;
         FletPlatformSet targeted = platforms.TargetedFor(compilationPlatform);
         List<Diagnostic> manifestDiagnostics = [.. platforms.Warnings];
         if (platforms.Targeted is { } listed && !listed.Contains(compilationPlatform))

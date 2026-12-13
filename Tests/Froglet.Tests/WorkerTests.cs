@@ -408,8 +408,9 @@ public sealed class WorkerTests
             main().detach();
             """);
 
+        // FLET2042 itself, not the FLET2032 of the worker's own deadlock failure reaching the joiner first.
         Assert.False(execution.IsSuccess);
-        Assert.Contains("FLET2042", execution.Error!.ToString(), StringComparison.Ordinal);
+        Assert.Equal("FLET2042", execution.Error!.Code);
     }
 
     [Fact(Timeout = TestTimeout)]

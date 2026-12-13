@@ -50,12 +50,13 @@ internal sealed partial class Parser
         List<StatementSyntax> statements = [];
         SkipSeparators();
         SyntaxToken? strictDirective = TryParseStrictHeader();
+        List<FileSelectionHeader> selectionHeaders = ParseSelectionHeaders();
 
         while (Current.Kind != SyntaxKind.EndOfFileToken)
         {
             int start = Current.Position;
             _computeModifierAt = start;
-            StatementSyntax statement = ParseStatement();
+            StatementSyntax statement = IsInteropDirectiveStart() ? ParseInteropDirective() : ParseStatement();
             if (_pendingComputeAnnotation is { } compute)
             {
                 // compute fun f(...): the annotation @compute, placed before the function it marks.
@@ -69,6 +70,11 @@ internal sealed partial class Parser
             {
                 SkipSeparators();
             }
+            else if (statement is AnnotationStatementSyntax { QualifiedName: "platform" or "target" } &&
+                     Current.Kind == SyntaxKind.AtToken)
+            {
+                // @target(native) @platform(android): both selection annotations on one line (FROGLET_SPEC.md §15.4.16).
+            }
             else if (Current.Kind != SyntaxKind.EndOfFileToken)
             {
                 Diagnostics.Report("FLET1101", "Expected ';' or a line break between statements.",
@@ -80,11 +86,15 @@ internal sealed partial class Parser
         }
 
         ReportUnwrappedStateAssignments();
-        return new CompilationUnitSyntax(statements, MatchToken(SyntaxKind.EndOfFileToken), strictDirective);
+        return new CompilationUnitSyntax(statements, MatchToken(SyntaxKind.EndOfFileToken), strictDirective, selectionHeaders);
     }
 
     private StatementSyntax ParseStatement()
     {
+        if (Current.Kind == SyntaxKind.ImportKeyword && Peek(1).Kind == SyntaxKind.IdentifierToken &&
+            Peek(2).Kind == SyntaxKind.StringToken)
+            return ParseForeignImport();
+
         if (Current.Kind == SyntaxKind.ImportKeyword)
             return ParseImportDeclaration();
 

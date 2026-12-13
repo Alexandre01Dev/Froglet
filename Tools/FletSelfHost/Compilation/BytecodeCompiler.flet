@@ -20032,6 +20032,17 @@ export class BytecodeCompiler {
             this.emitInt(0, span);
             this.emitStore(counted, span);
             accumulator = counted;
+        } else if (terminalName == "sum" && plan.resultType == FletTypeFacts.float) {
+            // A Float sum adds in eight lanes, in the order the language fixes (BytecodeCompiler.IteratorChains.cs).
+            Int lane = 0;
+            while (lane < 8) {
+                VariableSymbol laneSum = this.allocateTemporary("chain-sum", plan.resultType);
+                this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.fromFloat(0.0)), span);
+                this.emitStore(laneSum, span);
+                plan.lanes.add(laneSum);
+                lane += 1;
+            }
+            accumulator = plan.lanes[0];
         } else if (terminalName == "sum") {
             VariableSymbol sum = this.allocateTemporary("chain-sum", plan.resultType);
             FletValue zero = if (plan.resultType == FletTypeFacts.float) FletValue.fromFloat(0.0) else FletValue.fromInteger(0);
@@ -20145,11 +20156,28 @@ export class BytecodeCompiler {
             this.emitOp(OpCode.Pop, span);
             accumulator = null;
         }
-        if (accumulator == null) {
+        if (plan.lanes.length == 8) {
+            this.emitFloatSumLanesMeet(plan.lanes, span);
+        } else if (accumulator == null) {
             this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), span);
         } else {
             this.emitLoad(accumulator as VariableSymbol, span);
         }
+    }
+
+    // Pushes ((0 + 4) + (2 + 6)) + ((1 + 5) + (3 + 7)) of a Float sum's lanes.
+    fun emitFloatSumLanesMeet(lanes: List<VariableSymbol>, span: TextSpan) {
+        List<List<Int>> quads = [[0, 4, 2, 6], [1, 5, 3, 7]];
+        for (quad in quads) {
+            this.emitLoad(lanes[quad[0]], span);
+            this.emitLoad(lanes[quad[1]], span);
+            this.emitOp(OpCode.Add, span);
+            this.emitLoad(lanes[quad[2]], span);
+            this.emitLoad(lanes[quad[3]], span);
+            this.emitOp(OpCode.Add, span);
+            this.emitOp(OpCode.Add, span);
+        }
+        this.emitOp(OpCode.Add, span);
     }
 
     fun emitInt(value: Int, span: TextSpan) {
@@ -20464,6 +20492,20 @@ export class BytecodeCompiler {
             this.emitInt(1, span);
             this.emitOp(OpCode.Add, span);
             this.emitStore(total, span);
+            return;
+        }
+        if (name == "sum" && plan.lanes.length == 8) {
+            // The front lane takes the value and moves to the back; the others move up one.
+            this.emitLoad(plan.lanes[0], span);
+            this.emitLoad(values[0], span);
+            this.emitOp(OpCode.Add, span);
+            Int lane = 1;
+            while (lane < 8) {
+                this.emitLoad(plan.lanes[lane], span);
+                this.emitStore(plan.lanes[lane - 1], span);
+                lane += 1;
+            }
+            this.emitStore(plan.lanes[7], span);
             return;
         }
         if (name == "sum") {
@@ -24290,6 +24332,8 @@ class ChainPlan {
     var source: VariableSymbol? = null;
     var index: VariableSymbol? = null;
     var version: VariableSymbol? = null;
+    // The eight lanes of a Float sum, empty for any other terminal.
+    var lanes: List<VariableSymbol> = [];
 
     init(chain: IteratorChain, stages: List<ChainStage>, terminal: ChainStage?, resultType: String) {
         this.chain = chain;
