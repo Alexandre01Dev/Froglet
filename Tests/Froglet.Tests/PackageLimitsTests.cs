@@ -406,7 +406,7 @@ public sealed class PackageLimitsTests
     [Fact]
     public void TwoPackagesClaimingOneKeywordReportFLET1745NamingBoth()
     {
-        DiagnosticBag diagnostics = Resolve(
+        DiagnosticBag diagnostics = ResolveAndActivateAll(
             Package(id: "acme.twice"),
             Package(id: "other.twice", features: Feature(name: "other.twice")));
         Diagnostic diagnostic = Assert.Single(diagnostics, d => d.Code == "FLET1745");
@@ -418,7 +418,7 @@ public sealed class PackageLimitsTests
     [Fact]
     public void TwoPackagesClaimingOneAnnotationReportFLET1745NamingBoth()
     {
-        DiagnosticBag diagnostics = Resolve(
+        DiagnosticBag diagnostics = ResolveAndActivateAll(
             Package(id: "acme.tags", features: Feature(name: "acme.tags", syntaxes: Syntax(id: "a", keyword: "atag"), annotations: Annotation("Tag"))),
             Package(id: "other.tags", features: Feature(name: "other.tags", syntaxes: Syntax(id: "b", keyword: "btag"), annotations: Annotation("Tag"))));
         Diagnostic diagnostic = Assert.Single(diagnostics, d => d.Code == "FLET1745");
@@ -428,11 +428,35 @@ public sealed class PackageLimitsTests
     }
 
     [Fact]
+    public void TwoPackagesClaimingOneKeywordAreNoConflictWhileInstalledOnly()
+    {
+        // Syntax is off until a file or the project turns it on (FROGLET_SPEC.md §15.1, "Library syntax").
+        DiagnosticBag diagnostics = Resolve(
+            Package(id: "acme.twice"),
+            Package(id: "other.twice", features: Feature(name: "other.twice")));
+        Assert.DoesNotContain(diagnostics, d => d.Code == "FLET1745");
+    }
+
+    [Fact]
     public void OnePackageMayReuseAKeywordAcrossItsOwnFeatures()
     {
-        DiagnosticBag diagnostics = Resolve(Package(features:
+        DiagnosticBag diagnostics = ResolveAndActivateAll(Package(features:
             Feature(name: "acme.one") + ", " + Feature(name: "acme.two", syntaxes: Syntax(category: "statement"))));
         Assert.DoesNotContain(diagnostics, d => d.Code == "FLET1745");
+    }
+
+    /// <summary>Resolves the packages and turns every feature on in one module, as a file using them all would.</summary>
+    private static DiagnosticBag ResolveAndActivateAll(params string[] packages)
+    {
+        DiagnosticBag diagnostics = new();
+        SourceText source = SourceText.From("", "module.flet");
+        FletPackageSet set = FletPackageResolver.Resolve(
+            packages.Select(json => FletPackageJsonReader.Read(json, "p.json").Package!).ToArray(),
+            diagnostics,
+            source,
+            new TextSpan(0, 0));
+        FletActiveSyntaxSet.Create(set.Features, set, diagnostics, source, new TextSpan(0, 0));
+        return diagnostics;
     }
 
     private static DiagnosticBag Resolve(params string[] packages)

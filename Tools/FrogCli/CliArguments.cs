@@ -35,7 +35,9 @@ internal sealed class CliArguments
         // frog build --bytecode (Cli.BuildBytecode.cs).
         "bytecode",
         // frog tier --serve (Cli.Tier.cs).
-        "serve"
+        "serve",
+        // frog add: the answer to a library's recommended syntax (Cli.Syntax.cs).
+        "syntax", "no-syntax"
     };
 
     private readonly Dictionary<string, string> _values = new(StringComparer.Ordinal);
