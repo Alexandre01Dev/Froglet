@@ -10,6 +10,7 @@
 //   instance properties, Kind and Span excepted, in `properties()`, in the order reflection gives them (base classes
 //   first, declaration order), and `getChildren()` is derived from that list.
 // - C# records with members (ExtensionClassBodyCapture, FletSyntaxCapture, AnnotationArgumentSyntax) are classes.
+import Host.FileSystem.{lastIndexOf};
 import Text.TextSpan.{TextSpan};
 import Syntax.SyntaxKind.{SyntaxKind};
 import Syntax.SyntaxToken.{SyntaxToken};
@@ -117,6 +118,60 @@ export abstract class StatementSyntax extends SyntaxNode {
 }
 
 export abstract class ExpressionSyntax extends SyntaxNode {
+}
+
+export class InteropDirectiveSyntax extends StatementSyntax {
+    var interopWord: SyntaxToken;
+    var language: SyntaxToken;
+
+    init(word: SyntaxToken, language: SyntaxToken) {
+        this.interopWord = word;
+        this.language = language;
+    }
+
+    override fun kind(): SyntaxKind { return SyntaxKind.InteropDirective; }
+    override fun span(): TextSpan {
+        return TextSpan.fromBounds(this.interopWord.span().start, this.language.span().end());
+    }
+    override fun properties(): List<SyntaxProperty> {
+        return [property("InteropWord", this.interopWord), property("Language", this.language)];
+    }
+}
+
+export class ForeignImportDeclarationSyntax extends StatementSyntax {
+    var importKeyword: SyntaxToken;
+    var language: SyntaxToken;
+    var moduleLiteral: SyntaxToken;
+    var asKeyword: SyntaxToken?;
+    var alias: SyntaxToken?;
+
+    init(keyword: SyntaxToken, language: SyntaxToken, literal: SyntaxToken, asKeyword: SyntaxToken?, alias: SyntaxToken?) {
+        this.importKeyword = keyword;
+        this.language = language;
+        this.moduleLiteral = literal;
+        this.asKeyword = asKeyword;
+        this.alias = alias;
+    }
+
+    override fun kind(): SyntaxKind { return SyntaxKind.ForeignImportDeclaration; }
+    override fun span(): TextSpan {
+        return TextSpan.fromBounds(this.importKeyword.span().start, (this.alias ?? this.moduleLiteral).span().end());
+    }
+    fun moduleName(): String {
+        if (this.moduleLiteral.value is String text) { return text; }
+        return "";
+    }
+    fun localName(): String {
+        SyntaxToken? alias = this.alias;
+        if (alias != null) { return alias.text; }
+        String name = this.moduleName();
+        return name.substring(lastIndexOf(name, ".") + 1);
+    }
+    override fun properties(): List<SyntaxProperty> {
+        return [property("ImportKeyword", this.importKeyword), property("Language", this.language),
+            property("ModuleLiteral", this.moduleLiteral), property("AsKeyword", this.asKeyword),
+            property("Alias", this.alias), property("ModuleName", this.moduleName()), property("LocalName", this.localName())];
+    }
 }
 
 export class UseDeclarationSyntax extends StatementSyntax {

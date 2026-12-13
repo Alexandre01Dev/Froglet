@@ -28,6 +28,8 @@ public sealed class FletSelfHostParityTests
         { "selection-bad", "target jvm extra\n" },
         { "worker-type", "fun apply(f: worker fun(Int): Int, n: Int): Int { return f(n); }" },
         { "named-on", "fun f(on: Int): Int { return on; }\nprint(f(on: 9));" },
+        { "interop-import", "interop python\nimport python \"os.path\" as p\nimport python \"sys\"\n" },
+        { "interop-ordinary", "var interop = 1;\nprint(interop);" },
         { "unterminated-string", "var a = \"unterminated\nvar b = 1;" },
         { "bad-escapes", "var b = \"bad \\q escape and \\$ dollar and \\\\ back \\\" quote \\t tab\";" },
         { "nested-interpolation", "var c = \"interp ${x + \"inner ${y}\"} end ${ {a: 1}[\"a\"] } done\";" },

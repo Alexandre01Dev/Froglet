@@ -40,7 +40,7 @@ import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxKind.{SyntaxKind};
 import Runtime.FletTypeFacts.{FletTypeFacts};
 import Compilation.Semantics.TypeAnalysisFacts.{TypeAnalysisFacts};
-import Syntax.SyntaxNodes.{SyntaxNode, StatementSyntax, CompilationUnitSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, EventContractDeclarationSyntax, ClassDeclarationSyntax, InterfaceDeclarationSyntax, RecordDeclarationSyntax, NewtypeDeclarationSyntax, EnumDeclarationSyntax, VariableDeclarationSyntax, LiteralExpressionSyntax, UnaryExpressionSyntax, ExpressionSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax, UseDeclarationSyntax, ExcludeDeclarationSyntax, EventDeclarationSyntax, ExtensionDeclarationSyntax, AnnotationStatementSyntax, BlockStatementSyntax, ConstructorDeclarationSyntax, IfStatementSyntax, WhileStatementSyntax, ForStatementSyntax, UsingStatementSyntax, TryStatementSyntax, CatchClauseSyntax, FinallyClauseSyntax, ExternHandleDeclarationSyntax, ExternConstantDeclarationSyntax, TypeReferenceSyntax};
+import Syntax.SyntaxNodes.{FileSelectionHeader, InteropDirectiveSyntax, ForeignImportDeclarationSyntax, SyntaxNode, StatementSyntax, CompilationUnitSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, EventContractDeclarationSyntax, ClassDeclarationSyntax, InterfaceDeclarationSyntax, RecordDeclarationSyntax, NewtypeDeclarationSyntax, EnumDeclarationSyntax, VariableDeclarationSyntax, LiteralExpressionSyntax, UnaryExpressionSyntax, ExpressionSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax, UseDeclarationSyntax, ExcludeDeclarationSyntax, EventDeclarationSyntax, ExtensionDeclarationSyntax, AnnotationStatementSyntax, BlockStatementSyntax, ConstructorDeclarationSyntax, IfStatementSyntax, WhileStatementSyntax, ForStatementSyntax, UsingStatementSyntax, TryStatementSyntax, CatchClauseSyntax, FinallyClauseSyntax, ExternHandleDeclarationSyntax, ExternConstantDeclarationSyntax, TypeReferenceSyntax};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Diagnostics.Diagnostic.{Diagnostic};
@@ -602,6 +602,9 @@ export class SourceModuleGraphBuilder {
 
     /// The statements an imported module may hold at its top level.
     static fun isModuleLevelStatement(statement: StatementSyntax): Bool {
+        if (statement is InteropDirectiveSyntax || statement is ForeignImportDeclarationSyntax) {
+            return true;
+        }
         if (statement is ImportDeclarationSyntax) {
             return true;
         }
@@ -751,11 +754,85 @@ export class SourceModuleGraphBuilder {
             }
         }
 
+        this.checkForeignImports(module);
         this.resolveAutoIncludes(module, importedNames);
         this.resolveFeatures(module);
 
         this.visitStates[key] = VisitState.Visited;
         this.dependencyOrder.add(module);
+    }
+
+    /// Validate declarations in source order. The standalone driver has no embedded foreign runtimes.
+    fun checkForeignImports(module: SourceModule) {
+        Bool pastHeaders = false;
+        for (statement in module.syntaxTree.root.statements) {
+            if (statement is InteropDirectiveSyntax header) {
+                if (pastHeaders) {
+                    this.report("FLET1873", "'interop ${header.language.text}' heads a file: move it above the file's first import, " +
+                        "include or declaration.", module, header.span());
+                } else {
+                    this.knownLanguage(module, header.language.text, header.language.span());
+                }
+            } else {
+                pastHeaders = true;
+            }
+        }
+        for (statement in module.syntaxTree.root.statements) {
+            if (statement is ForeignImportDeclarationSyntax foreign) {
+                this.checkForeignLanguage(module, foreign.language.text, foreign.language.span());
+            }
+        }
+    }
+
+    fun knownLanguage(module: SourceModule, name: String, span: TextSpan): Bool {
+        if (name == "python" || name == "java") { return true; }
+        this.report("FLET1870", "Froglet imports from no language named '${name}': it knows python, java.", module, span);
+        return false;
+    }
+
+    fun checkForeignLanguage(module: SourceModule, name: String, span: TextSpan) {
+        if (!this.knownLanguage(module, name, span)) { return; }
+        Bool headed = false;
+        for (statement in module.syntaxTree.root.statements) {
+            if (statement is InteropDirectiveSyntax header) {
+                if (header.language.text == name) { headed = true; }
+            }
+        }
+        String display = if (name == "python") "Python" else "Java";
+        if (!headed) {
+            this.report("FLET1871", "Only a file that starts with 'interop ${name}' uses ${display} code: add that line at " +
+                "the top of this file, so what depends on the embedded runtime stays in the files that say so.", module, span);
+            return;
+        }
+        if (name == "java") {
+            Bool jvm = false;
+            for (selection in module.syntaxTree.root.selectionHeaders) {
+                if (selection.isTarget()) {
+                    for (token in selection.names) {
+                        if (token.text == "jvm") { jvm = true; }
+                    }
+                }
+            }
+            if (!jvm) {
+                this.report("FLET4130", "Java code runs only in the jvm program: start this file with the line " +
+                    "'target jvm' (above 'interop java'), so the file belongs to that program alone. Common " +
+                    "code reaches Java through an abstract fun implemented in such a file.", module, span);
+                return;
+            }
+        }
+        if (this.projectSettings.manifest == null) {
+            this.report("FLET1872", "${display} imports need a project.pad that embeds the runtime: create one with the line " +
+                "'interop ${name}' ('frog init' makes a project.pad).", module, span);
+        } else {
+            this.report("FLET1872", "${display} is off in this project: add the line 'interop ${name}' to project.pad to " +
+                "embed ${display} in its programs.", module, span);
+        }
+    }
+
+    fun isForeignBridge(module: SourceModule, name: String, span: TextSpan): Bool {
+        if (name != "froglet.python" && name != "froglet.java") { return false; }
+        this.checkForeignLanguage(module, if (name == "froglet.python") "python" else "java", span);
+        return true;
     }
 
     fun resolveImport(module: SourceModule, importValue: ImportDeclarationSyntax, importedNames: Set<String>) {
@@ -774,6 +851,7 @@ export class SourceModuleGraphBuilder {
             moduleSegments.add(importValue.pathSegments[i].text);
         }
         String moduleName = SourceModuleGraphBuilder.join(".", moduleSegments);
+        if (this.isForeignBridge(module, moduleName, importValue.span())) { return; }
         SourceModule? target = null;
         if (this.mayBeGeneratedModule(moduleName)) {
             // C#: _host.GeneratedModuleProviders.TryGetValue(moduleName, out generator) -> LoadGeneratedModule.
@@ -870,6 +948,7 @@ export class SourceModuleGraphBuilder {
             this.resolvePathInclude(module, includeValue, alias, importedNames);
             return;
         }
+        if (this.isForeignBridge(module, moduleName, includeValue.span())) { return; }
 
         FletModuleInfo? nativeInfo = this.host.tryGetModuleInfo(moduleName);
         if (nativeInfo != null) {

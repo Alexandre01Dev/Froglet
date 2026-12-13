@@ -114,6 +114,37 @@ public sealed class FletSelfHostBytecodeTests(ITestOutputHelper log)
     }
 
     [Fact]
+    public void InteropHeadersAndBridgeImportsCompileAsInCSharp()
+    {
+        string directory = Directory.CreateTempSubdirectory("froglet-selfhost-interop").FullName;
+        try
+        {
+            string[] programs =
+            [
+                "interop python\n",
+                "include std\ninterop python\n",
+                "interop ruby\nimport ruby \"math\"",
+                "include froglet.python\n",
+                "import python \"os.path\"\ninclude froglet.python\n",
+                "interop python\nimport python \"math\" as m\n",
+                "interop java\nimport java \"java.lang.Math\" as math\n"
+            ];
+            List<string> files = [];
+            foreach (string source in programs)
+            {
+                string path = Path.Combine(directory, $"interop-{files.Count}.flet");
+                File.WriteAllText(path, source, new UTF8Encoding(false));
+                files.Add(path);
+            }
+            AssertParity(files, run: false);
+        }
+        finally
+        {
+            FletSelfHostPaths.DeleteDirectory(directory);
+        }
+    }
+
+    [Fact]
     public void WorkerFunctionAndChannelOptionsCompileAsInCSharp()
     {
         string directory = Directory.CreateTempSubdirectory("froglet-selfhost-workers").FullName;
