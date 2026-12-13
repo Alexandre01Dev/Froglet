@@ -14,6 +14,8 @@ namespace Froglet.StandardLibrary.Data;
 /// <summary>The compiler and VM share these data-only readers. No object constructors, includes or tag resolvers.</summary>
 internal static partial class DataFormats
 {
+    private static readonly JsonSerializerOptions StrictJson = new() { AllowDuplicateProperties = false };
+
     internal static bool IsLanguage(string name) => name is "interop.json" or "interop.dataset" or "interop.csv" or "interop.ini"
         or "interop.toml" or "interop.xml" or "interop.yaml" or "interop.kdl";
 
@@ -23,7 +25,7 @@ internal static partial class DataFormats
             throw new FormatException("Data input exceeds four million characters.");
         object? value = format switch
         {
-            "json" or "dataset" => JsonSerializer.Deserialize<JsonElement>(text, new JsonSerializerOptions { AllowDuplicateProperties = false }),
+            "json" or "dataset" => JsonSerializer.Deserialize<JsonElement>(text, StrictJson),
             "csv" => Csv(text),
             "ini" => Ini(text),
             "xml" => Xml(text),
@@ -32,10 +34,7 @@ internal static partial class DataFormats
             "kdl" => Kdl(text),
             _ => throw new FormatException($"Unknown data format '{format}'.")
         };
-        var result = value is JsonElement json ? json : JsonSerializer.SerializeToElement(value);
-        if (format == "dataset")
-            StandardDatasetModule.ById(result);
-        return result;
+        return value is JsonElement json ? json : JsonSerializer.SerializeToElement(value);
     }
 
     private static object? Scalar(string text)

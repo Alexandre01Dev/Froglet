@@ -11,7 +11,7 @@ include std.csv as csv;
 include std.json as json;
 
 var rows = csv.parse("id,name,price\n1,potion,25");
-print(rows.at(0).get("price").int);
+print(rows.at(0)?.get("price")?.int ?? 0);
 print(csv.stringify(rows));
 ```
 

@@ -26,8 +26,9 @@ internal sealed class DataLowering(SourceText source)
         try
         {
             var root = DataFormats.Read(format, writer._text);
-            if (root.ValueKind == JsonValueKind.Array && root.GetArrayLength() > 0 && root[0].ValueKind == JsonValueKind.Object)
-                writer.Rows(root);
+            if (format == "dataset" || root.ValueKind == JsonValueKind.Array && root.GetArrayLength() > 0 &&
+                root[0].ValueKind == JsonValueKind.Object)
+                writer.Rows(root, requireId: format == "dataset");
             else
                 writer.Properties(root, root.ValueKind == JsonValueKind.Object ? "" : "value");
             writer._tokens.Add(new("EOF", WorkbenchTokenKind.EndOfFile, new(source.Length, 0), "", null));
@@ -105,14 +106,16 @@ internal sealed class DataLowering(SourceText source)
         Emit($"export const {name} = {Literal(value).Code};\n");
     }
 
-    private void Rows(JsonElement rows)
+    private void Rows(JsonElement rows, bool requireId)
     {
+        if (rows.ValueKind != JsonValueKind.Array || rows.GetArrayLength() == 0 || rows[0].ValueKind != JsonValueKind.Object)
+            throw new FormatException("Expected a nonempty array of rows.");
         var fields = rows[0].EnumerateObject().ToArray();
         if (fields.Length is 0 or > 128)
             throw new FormatException("Expected 1 to 128 dataset columns.");
         string[] types = fields.Select(f => Literal(f.Value).Type).ToArray();
         int id = Array.FindIndex(fields, p => p.Name == "id");
-        if (id >= 0)
+        if (requireId || id >= 0)
             StandardDatasetModule.ById(rows);
         Emit("export record Row { ");
         for (int i = 0; i < fields.Length; i++)

@@ -1,5 +1,10 @@
 using System.Text.Json;
+using Froglet.Compilation;
+using Froglet.Hosting;
+using Froglet.Runtime;
+using Froglet.StandardLibrary;
 using Froglet.StandardLibrary.Data;
+using Froglet.StandardLibrary.Dom;
 using Froglet.Text;
 using Froglet.Workbench;
 using Xunit;
@@ -29,9 +34,6 @@ public sealed class DataFormatTests
 
     [Theory]
     [InlineData("json", "{\"x\":1,\"x\":2}")]
-    [InlineData("dataset", "[{\"id\":1},{\"id\":1}]")]
-    [InlineData("dataset", "[{\"id\":\"1\"},{\"id\":2}]")]
-    [InlineData("dataset", "[{\"name\":\"potion\"}]")]
     [InlineData("csv", "a,a\nx,y")]
     [InlineData("csv", "a,b\nx")]
     [InlineData("csv", "a\n\"x")]
@@ -44,6 +46,23 @@ public sealed class DataFormatTests
     [InlineData("toml", "a = [")]
     public void RefuseInvalidData(string format, string text) =>
         Assert.ThrowsAny<Exception>(() => DataFormats.Read(format, text));
+
+    [Fact]
+    public void RuntimeModulesShareStandardJsonHandles()
+    {
+        string file = Path.GetFullPath("../../../../../Examples/modular/data/runtime.flet", AppContext.BaseDirectory);
+        StringWriter output = new();
+        var host = new FletHostBuilder().AddModule(new StandardFletModule(output), exposeGlobally: true)
+            .AddModule(new StandardJsonModule()).AddModule(new StandardDatasetModule())
+            .AddModule(new StandardCsvModule()).AddModule(new StandardYamlModule()).AddModule(new StandardIniModule())
+            .AddModule(new StandardXmlModule()).AddModule(new StandardTomlModule()).AddModule(new StandardKdlModule())
+            .Build();
+        var result = FletCompilation.Create(File.ReadAllText(file), file).Compile(host);
+        Assert.True(result.IsSuccess, string.Join("\n", result.Diagnostics));
+        using var vm = new FletVirtualMachine(result.Module!, host);
+        Assert.True(vm.Execute().IsSuccess);
+        Assert.EndsWith("25\nfr\n", output.ToString().ReplaceLineEndings("\n"));
+    }
 
     private static LoweredDocument Lower(string format, string text)
     {
@@ -58,6 +77,10 @@ public sealed class DataFormatTests
     [InlineData("json", "{\"bad();\":1}")]
     [InlineData("json", "{\"for\":true}")]
     [InlineData("csv", "a,b\n1,2\ntrue,3")]
+    [InlineData("dataset", "[{\"id\":1},{\"id\":1}]")]
+    [InlineData("dataset", "[{\"id\":\"1\"},{\"id\":2}]")]
+    [InlineData("dataset", "[{\"name\":\"potion\"}]")]
+    [InlineData("dataset", "[]")]
     [InlineData("csv", "id,price")]
     public void AmbiguousModulesFailBeforeParsingFroglet(string format, string text)
     {

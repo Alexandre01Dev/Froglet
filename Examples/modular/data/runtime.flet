@@ -13,5 +13,5 @@ print(kdl.stringify(kdl.parse("server port=8080")));
 print(xml.stringify(xml.parse("<game><lives>3</lives></game>")));
 print(yaml.stringify(yaml.parse("player:\n  speed: 12")));
 var index = dataset.index(csv.parse("id,name,price\n1,potion,25"));
-print(index.get("1").get("price").int);
-print(json.parse("{\"language\":\"fr\"}").get("language").text);
+print(index.get("1")?.get("price")?.int ?? 0);
+print(json.parse("{\"language\":\"fr\"}").get("language")?.text ?? "");
