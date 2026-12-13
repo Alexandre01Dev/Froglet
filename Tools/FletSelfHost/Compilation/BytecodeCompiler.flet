@@ -20226,8 +20226,7 @@ export class BytecodeCompiler {
 
     /// EmitFloatSumBlocks: while at least eight items are left, one test of the count, then eight steps reading
     /// source[index + k], each adding to lane k. The rotating loop that follows takes what is left, from lane 0.
-    fun emitFloatSumBlocks(plan: ChainPlan, collection: VariableSymbol, index: VariableSymbol, version: VariableSymbol,
-        exitPatches: List<Int>, accumulator: VariableSymbol?) {
+    fun emitFloatSumBlocks(plan: ChainPlan, collection: VariableSymbol, index: VariableSymbol, version: VariableSymbol, exitPatches: List<Int>, accumulator: VariableSymbol?) {
         IteratorChain chain = plan.chain;
         TextSpan span = chain.outer.span();
         TextSpan sourceSpan = chain.source.span();
