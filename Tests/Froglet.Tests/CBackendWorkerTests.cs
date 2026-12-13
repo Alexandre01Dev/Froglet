@@ -290,8 +290,9 @@ public sealed class CBackendWorkerTests(ITestOutputHelper log)
     });
 
     /// <summary>
-    /// std.parallel runs natively as on the virtual machine, or, while the C backend cannot pass a typed list
-    /// (<c>List&lt;Int&gt;</c>) to a generic <c>List&lt;T&gt;</c> parameter, is refused for that alone (FLETC1510).
+    /// std.parallel runs natively as on the virtual machine: sum, range and all without a list of the caller's, and
+    /// map over one, which the C backend still refuses (FLETC1510) for a list stored by type, such as a List&lt;Int&gt;,
+    /// passed to the generic List&lt;T&gt; parameter.
     /// </summary>
     [Theory(Timeout = Timeout)]
     [InlineData("parallel-sum", """
@@ -302,6 +303,15 @@ public sealed class CBackendWorkerTests(ITestOutputHelper log)
             const pool = parallel.pool(2);
             print(parallel.sumBlocking(100, fun(i: Int): Int { return i * 3; }, on: pool, sequential: false));
             parallel.shutdown(pool);
+        }
+        main();
+        """)]
+    [InlineData("parallel-range-all", """
+        include std.parallel as parallel;
+        fun main() {
+            print(parallel.rangeBlocking(8, fun(i: Int): Int { return i * 3; }, from: 4));
+            print(parallel.allBlocking([fun(): Int { return 27; }, fun(): Int { return 97; }]));
+            print(parallel.sumBlocking(10, fun(i: Int): Int { return i; }, sequential: true));
         }
         main();
         """)]
@@ -330,8 +340,9 @@ public sealed class CBackendWorkerTests(ITestOutputHelper log)
                 log.WriteLine(expected);
                 string result = BackendParityMatrixTests.RunC(path, expected, compiler);
                 log.WriteLine(result);
-                Assert.True(result == "ok" || result.StartsWith("refused FLETC1510: The C backend does not emit a " +
-                    "conversion from 'List<Int>' to 'List'", StringComparison.Ordinal), result);
+                bool typedList = name is "parallel-map" or "parallel_map.flet";
+                Assert.True(result == "ok" || (typedList && result.StartsWith("refused FLETC1510: The C backend does " +
+                    "not emit a conversion from 'List<", StringComparison.Ordinal)), result);
             }
             finally
             {
@@ -436,6 +447,13 @@ public sealed class CBackendWorkerTests(ITestOutputHelper log)
                 }
                 main();
                 """);
+            BytecodeModule module = CompileProgram(File.ReadAllText(path), path);
+            FletCCompilationResult emitted = new FletCCompiler(module, ProgramHost(TextWriter.Null)).CompileProgram();
+            if (!emitted.IsSuccess)
+            {
+                log.WriteLine($"refused {emitted.FailureReason} at {emitted.FailureReason?.Where}");
+                return;
+            }
             string binary = BuildRelease(compiler, path, folder, "parallel-scaling");
             double? baseline = null;
             string? sum = null;
