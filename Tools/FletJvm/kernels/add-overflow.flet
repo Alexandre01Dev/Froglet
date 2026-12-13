@@ -1,0 +1,13 @@
+// Addition and subtraction overflow at both ends.
+fun add(a: Int, b: Int): Int {
+    return a + b;
+}
+
+fun sub(a: Int, b: Int): Int {
+    return a - b;
+}
+
+print(add(9223372036854775806, 1));
+print(sub(-9223372036854775807, 1));
+print(add(-9223372036854775807, -1));
+print(sub(-9223372036854775807 - 1, 1));

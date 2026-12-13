@@ -1,0 +1,54 @@
+// Overloads, Void functions, Bool and String parameters and results, calls in expressions and recursion.
+Int counter = 0;
+
+fun area(side: Int): Int {
+    return side * side;
+}
+
+fun area(width: Int, height: Int): Int {
+    return width * height;
+}
+
+fun bump(by: Int) {
+    counter += by;
+}
+
+fun both(a: Bool, b: Bool): Bool {
+    return a && b;
+}
+
+fun shout(text: String): String {
+    return text + "!";
+}
+
+fun gcd(a: Int, b: Int): Int {
+    if (b == 0) {
+        return a;
+    }
+    return gcd(b, a % b);
+}
+
+fun power(base: Float, n: Int): Float {
+    if (n == 0) {
+        return 1.0;
+    }
+    return base * power(base, n - 1);
+}
+
+fun mix(a: Int, b: Float, c: Int, d: Float): Float {
+    return a + b + c + d;
+}
+
+print(area(7));
+print(area(3, 4));
+bump(5);
+bump(area(2));
+print(counter);
+print(both(true, false));
+print(both(true, true));
+print(shout(shout("frog")));
+print(gcd(1071, 462));
+print(power(1.5, 10));
+print(power(2, 3));
+print(mix(1, 2, 3, 4));
+print(mix(1, 2.5, 3, 4.25));

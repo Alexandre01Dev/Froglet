@@ -1,0 +1,14 @@
+// Classes are not compiled yet: refused with FLETJVM1001, no class written.
+class Counter {
+    var count: Int = 0;
+
+    init() {}
+
+    fun bump() {
+        this.count += 1;
+    }
+}
+
+Counter c = Counter();
+c.bump();
+print(c.count);
