@@ -2,7 +2,7 @@
   "name": "froglet-language",
   "displayName": "Froglet Language",
   "description": "Language support for FrogEngine's Froglet scripting language.",
-  "version": "0.9.5",
+  "version": "0.9.6",
   "publisher": "frogengine",
   "license": "MPL-2.0",
   "repository": {
