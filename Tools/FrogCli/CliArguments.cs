@@ -15,7 +15,9 @@ internal sealed class CliArguments
         "output", "name", "cc", "cxx", "cargo", "target", "extension", "stack-depth", "seconds", "malloc", "page-reset", "moss-classes", "key", "label",
         "page",
         "from", "only", "owner", "tiers",
-        "kind", "targets", "platforms", "forbid", "license", "description", "to", "open", "expect-integrity", "base-dir"
+        "kind", "targets", "platforms", "forbid", "license", "description", "to", "open", "expect-integrity", "base-dir",
+        // frog build --java (Cli.BuildJava.cs).
+        "java-package", "class", "engine"
     };
 
     /// <summary>Options that may appear several times, kept in command-line order: <c>--invoke e --arg v</c>.</summary>
@@ -34,6 +36,8 @@ internal sealed class CliArguments
         "no-open", "catalog", "ides", "trust-generator", "trusted-form", "no-pond",
         // frog build --bytecode (Cli.BuildBytecode.cs).
         "bytecode",
+        // frog build --java (Cli.BuildJava.cs).
+        "java",
         // frog tier --serve (Cli.Tier.cs).
         "serve"
     };

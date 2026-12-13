@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The Java runtime of Froglet libraries (Docs/froglet/java.md), for publishing to a Maven repository. The jar itself
+  is built by scripts/build-runtime.sh, which also puts FletVm's native library of each platform under
+  dev/froglet/native/<os>-<arch>/: `mvn package` builds the Java classes only, for an IDE or a check.
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>dev.froglet</groupId>
+    <artifactId>froglet-runtime</artifactId>
+    <version>0.1.0</version>
+    <packaging>jar</packaging>
+
+    <name>Froglet runtime for Java</name>
+    <description>Runs Froglet libraries from Java: FletVm embedded through FFM, with hot reload in development.</description>
+
+    <licenses>
+        <license>
+            <name>MIT OR Apache-2.0</name>
+        </license>
+    </licenses>
+
+    <properties>
+        <maven.compiler.release>22</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    </properties>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <version>3.4.2</version>
+                <configuration>
+                    <archive>
+                        <manifestEntries>
+                            <Automatic-Module-Name>dev.froglet.runtime</Automatic-Module-Name>
+                            <Enable-Native-Access>ALL-UNNAMED</Enable-Native-Access>
+                        </manifestEntries>
+                    </archive>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>
