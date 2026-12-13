@@ -17,18 +17,18 @@ From Git Bash, at the repository root. Build FletVm natively once (the path of t
 ```bash
 cd Tools/FletVm
 export PATH="$PWD/.frog/native/_project/fletvm_jit:$PWD/.frog/native/_project/fletvm_tier:$PATH"
-mkdir -p build
-frog build --bytecode Host/jit/examples/nullable.flet -o build/nullable.fletbc
+out=$(mktemp -d)   # outside the repository
+frog build --bytecode Host/jit/examples/nullable.flet -o "$out"/nullable.fletbc
 # Builds FletVm natively (about a minute the first time) and runs the example; `ls -t` finds the binary afterwards:
-FLETVM_TIER=off FLETVM_FILE=build/nullable.fletbc frog run --native main.flet
+FLETVM_TIER=off FLETVM_FILE="$out"/nullable.fletbc frog run --native main.flet
 exe=$(ls -t "${FROG_HOME:-$HOME/.frog}"/cache/native/*/program* | head -1)
 
 # JIT on (the default), with what it compiled and what it refused:
-FLETVM_TIER=off FLETVM_JIT_VERBOSE=2 FLETVM_FILE=build/nullable.fletbc "$exe"
+FLETVM_TIER=off FLETVM_JIT_VERBOSE=2 FLETVM_FILE="$out"/nullable.fletbc "$exe"
 # The interpreter alone, for comparison:
-FLETVM_JIT=off FLETVM_TIER=off FLETVM_FILE=build/nullable.fletbc "$exe"
+FLETVM_JIT=off FLETVM_TIER=off FLETVM_FILE="$out"/nullable.fletbc "$exe"
 # Timing: five runs in one process, each prints `#fletvm-time <ms>`:
-FLETVM_TIER=off FLETVM_REPEAT=5 FLETVM_FILE=build/nullable.fletbc "$exe"
+FLETVM_TIER=off FLETVM_REPEAT=5 FLETVM_FILE="$out"/nullable.fletbc "$exe"
 ```
 
 ## Switches
