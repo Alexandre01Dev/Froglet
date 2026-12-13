@@ -1,0 +1,129 @@
+// covers: perf.fast.typed-signatures perf.fast.functions-not-methods perf.fast.pure-core perf.fast.records
+// covers: perf.fast.float-places perf.fast.limits perf.fast.native-c
+include std.dom;
+import site.{Page, Lead, Margin, Example, Note, Warning, Xref, Recap};
+
+export fun App(): Node {
+    return <Page needs={["perf/automatic"]}>
+        <Lead>
+            Froglet speeds up a function only when it can prove that doing so changes nothing. The proof is easy for
+            some code and impossible for other code, and the difference is mostly in how a hot function is written.
+            Every rule below comes from what the tiers check today; each example prints what the page says on every
+            tier, and its comments say which functions FletVm compiles.
+        </Lead>
+
+        <h2>Declare Int, Float and Bool on hot functions</h2>
+        <p>
+            The JIT and FletVm's own C start from a function's declared parameter and result types. A function is a
+            candidate when every parameter is <code>Int</code>, <code>Float</code> or <code>Bool</code>, and not
+            a <code>ref</code>, and its result is one of those or nothing. An untyped parameter, or one of the
+            type <code>Any</code>, keeps it on the interpreter, however simple its body.
+        </p>
+        <Example id="perf/fast-code/scalar-kernel"/>
+        <p>
+            Locals need no declaration: their kind comes from what is stored in them. A local must keep one kind,
+            though. A variable that holds an Int on one path and a Float on another is refused.
+        </p>
+
+        <h2>Put the hot code in a function</h2>
+        <ul>
+            <li>The top-level code is never compiled: it runs once, and a loop in it stays on the interpreter. Move
+                the loop into a function and call it.</li>
+            <li>FletVm's tiers take top-level functions. A method of a class and a lambda stay on the interpreter
+                today. A method that only computes can call a top-level function that does the work.</li>
+            <li>A local captured by a lambda keeps its function out, since the lambda could change it.</li>
+        </ul>
+        <Margin kind="careful">
+            In the native C of <code>frog run --native</code>, none of this matters: the whole program is compiled,
+            methods and lambdas included. The rules here are for code that FletVm moves while it runs.
+        </Margin>
+
+        <h2>Keep the core pure</h2>
+        <p>
+            A function moves to native code only when it, and every function it calls, touches nothing shared with
+            the rest of the program: no global variable, no <code>print</code>, no clock, no <code>extern</code>, no
+            future. Then a call that fails natively can simply run again on the machine, which reports the error.
+            So split a hot path in two: a pure function that computes, and a caller that reads, writes and prints.
+        </p>
+        <Example id="perf/fast-code/pure-core"/>
+        <p>
+            One global write is enough to keep a function on the machine. A function that takes a list is not a
+            candidate either, but the functions it calls still are:
+        </p>
+        <Example id="perf/fast-code/stays-on-the-machine"/>
+        <p>
+            With the native tier on, FletVm asks frog to write the C of such modules, and frog's C also takes lists,
+            maps, objects and strings made inside a pure call. What must stay scalar is what goes in and out.
+        </p>
+
+        <h2>Prefer small records to objects in hot math</h2>
+        <p>
+            A record whose fields are Ints, Floats, Bools or such records, 16 values at most once flattened, is
+            taken by the JIT: each field becomes a register or a slot of its own, and no record is allocated. A
+            function that takes or returns one is called only from compiled code, so the outer function should take
+            and return plain numbers.
+        </p>
+        <Example id="perf/fast-code/records"/>
+        <p>
+            An object of a class is a shared reference: the JIT refuses it, and only the native tier, through frog,
+            takes one made inside a pure call.
+        </p>
+
+        <h2>Let Float places be Floats</h2>
+        <p>
+            An Int stored in a place declared <code>Float</code> becomes a Float there, on every tier, so a Float
+            local keeps one kind. Writing <code>Float sum = 0</code> or <code>Float sum = 0.0</code> is the same.
+        </p>
+        <Example id="perf/fast-code/float-places"/>
+        <Warning>
+            The elements of a collection are not converted on the virtual machines yet:
+            write <code>[1.0, 2.0]</code> for a <code>{"List<Float>"}</code>, not <code>[1, 2]</code>.
+        </Warning>
+
+        <h2>Know the limits</h2>
+        <table>
+            <thead><tr><th>Refused or slow</th><th>Where</th><th>Instead</th></tr></thead>
+            <tbody>
+                <tr><td>a remainder of Floats, <code>a % b</code></td><td>JIT and FletVm's own C</td><td>keep it out of the innermost function, or work in Ints</td></tr>
+                <tr><td>more than 8 Int or 6 Float parameters</td><td>JIT</td><td>pass a record</td></tr>
+                <tr><td>a string constant or any string work</td><td>JIT and FletVm's own C</td><td>keep text out of the hot function</td></tr>
+                <tr><td>a call to the standard library, such as <code>std.math</code></td><td>JIT and FletVm's own C</td><td>none needed: with the native tier on, frog's C takes the pure ones (<code>std.math</code>, the conversions, <code>min</code>, <code>max</code>)</td></tr>
+                <tr><td>an instruction budget</td><td>every layer above the interpreter</td><td>run without one where speed matters</td></tr>
+                <tr><td>a processor other than x86-64</td><td>JIT</td><td>the native tier still applies</td></tr>
+            </tbody>
+        </table>
+        <p>
+            A function that calls a refused function is refused too. To see what was refused and why, run FletVm
+            with <code>FLETVM_JIT_VERBOSE=2</code> and <code>FLETVM_TIER_VERBOSE=1</code> set
+            (<Xref page="perf/automatic">How Froglet speeds up your code</Xref>).
+        </p>
+
+        <h2>For native C ahead of time</h2>
+        <ul>
+            <li>Int arithmetic is checked for overflow, as on every tier. The checks are left out where they cannot
+                fail: a loop counter that steps by one under its own bound, as in <code>for (i in 0..n)</code>, and a
+                division or remainder by a literal other than 0 and -1. Ranges and literal divisors are therefore the
+                cheapest loops and divisions.</li>
+            <li>A method call through a base class or an interface becomes direct when at most four classes of the
+                program implement that method, and stays an indirect call beyond. Keep the implementations of a
+                hot interface few.</li>
+            <li>One function that C cannot take refuses the whole program (a <code>FLETC15xx</code> code), and frog
+                offers the virtual machine instead.</li>
+        </ul>
+
+        <h2>Measure before changing</h2>
+        <p>
+            The rules above say what can be compiled, not what is slow in your program. Profile first
+            (<Xref page="perf/profiling">Profiling with Tracy</Xref>), and compare two versions by running them in
+            turn, several times, on a quiet machine.
+        </p>
+
+        <Recap>
+            <li>Hot functions declare <code>Int</code>, <code>Float</code> or <code>Bool</code> in and out.</li>
+            <li>Hot loops live in top-level functions, not in the top-level code, a method or a lambda.</li>
+            <li>The computing core is pure; reading, writing and printing happen around it.</li>
+            <li>Small records of numbers are free in the JIT; objects are not.</li>
+            <li><code>FLETVM_JIT_VERBOSE=2</code> says why a function stayed on the machine.</li>
+        </Recap>
+    </Page>;
+}

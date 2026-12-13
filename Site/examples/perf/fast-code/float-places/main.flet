@@ -1,0 +1,7 @@
+fun average(total: Int, count: Int): Float {
+    Float sum = total                   // stored as the Float 7.0, on every tier
+    return sum / count
+}
+
+Float half = 1                          // a global declared Float holds 1.0
+print(average(7, 2), half / 2, typeOf(half))
