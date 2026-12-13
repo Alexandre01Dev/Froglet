@@ -14,7 +14,7 @@
 // for two NaNs. A failure returns 1 and the machine runs the call again, which reports the error. The library has the
 // ABI and the manifest of `frog tier` (FletModuleTier.cs, ABI 2), so loading it is the same.
 import Bytecode.BytecodeModule.{BytecodeModule};
-import Bytecode.FletFunction.{FletFunction, FletParameterInfo};
+import Bytecode.FletFunction.{FletFunction, FletParameterInfo, FletCapture};
 import Bytecode.FletEnum.{FletRecordDefinition, FletRecordFieldDefinition, FletEnumDefinition, FletEnumVariantDefinition};
 import Bytecode.FletClass.{FletClass, FletField, FletMethod};
 import Host.Floats.{isNaN, isFiniteFloat};
@@ -418,6 +418,143 @@ export fun resultPayloadSide(module: BytecodeModule, kind: Int, ip: Int): Int {
         }
     }
     return -1;
+}
+
+/// A function value whose parameters (five at most) and result are Ints, Floats or Bools (the result Void too), for the
+/// JIT: 2000000 + result + 8 * count + 64 * (the parameters' kinds, two bits each from the first). Flattened as one
+/// list: the function's id, then a cell for each capture (fletvm_jit.c's 260).
+export fun closureKindOf(name: String?): Int {
+    String text = name ?? "";
+    List<UInt8> bytes = toUtf8(text);
+    if (bytes.length < 9 || bytes[0] != 102 || bytes[1] != 117 || bytes[2] != 110 || bytes[3] != 40) {
+        return 0;
+    }
+    List<String> names = ["Bool", "Int", "Float"];
+    List<String> results = ["Bool", "Int", "Float", "Void"];
+    for (r in 0..4) {
+        if (name == "fun(): ${results[r]}") {
+            return 2000000 + r + 1;
+        }
+        for (a in 0..3) {
+            if (name == "fun(${names[a]}): ${results[r]}") {
+                return 2000000 + r + 1 + 8 + 64 * (a + 1);
+            }
+            for (b in 0..3) {
+                if (name == "fun(${names[a]}, ${names[b]}): ${results[r]}") {
+                    return 2000000 + r + 1 + 16 + 64 * (a + 1 + 4 * (b + 1));
+                }
+                for (c in 0..3) {
+                    if (name == "fun(${names[a]}, ${names[b]}, ${names[c]}): ${results[r]}") {
+                        return 2000000 + r + 1 + 24 + 64 * (a + 1 + 4 * (b + 1) + 16 * (c + 1));
+                    }
+                }
+            }
+        }
+    }
+    return 0;
+}
+
+export fun isClosureKind(kind: Int): Bool {
+    return kind >= 2000000 && kind < 2100000;
+}
+
+/// The kind of what a function value of `kind` returns (4 for Void).
+export fun closureResultKind(kind: Int): Int {
+    return (kind - 2000000) % 8;
+}
+
+/// The kinds of a function value's parameters.
+export fun closureParameterKinds(kind: Int): List<Int> {
+    Int code = kind - 2000000;
+    Int count = (code / 8) % 8;
+    var kinds = code / 64;
+    List<Int> found = [];
+    for (k in 0..count) {
+        found.add(kinds % 4);
+        kinds = kinds / 4;
+    }
+    return found;
+}
+
+/// The function value kind of function `id` (a lambda), or 0 when its signature has none.
+export fun closureKindOfFunction(module: BytecodeModule, id: Int): Int {
+    FletFunction function = module.functions[id];
+    List<String> names = [];
+    for (parameter in function.parameters) {
+        if (parameter.isReference || parameter.typeName == null) {
+            return 0;
+        }
+        names.add(parameter.typeName ?? "");
+    }
+    var text = "fun(";
+    for (k in 0..names.length) {
+        if (k > 0) {
+            text = text + ", ";
+        }
+        text = text + names[k];
+    }
+    return closureKindOf(text + "): " + (function.returnTypeName ?? "Void"));
+}
+
+/// The cell of a captured local, for the JIT: 2100000 + the kind of its value, 2100000 alone before a value is known
+/// (nothing reads it then). A list of one value.
+export fun cellKind(value: Int): Int {
+    return 2100000 + value;
+}
+
+export fun isCellKind(kind: Int): Bool {
+    return kind >= 2100000 && kind < 2100004;
+}
+
+/// Whether local `slot` of function `id` lives in a cell (a closure captures it).
+export fun isCapturedLocal(module: BytecodeModule, id: Int, slot: Int): Bool {
+    for (captured in module.functions[id].capturedLocals) {
+        if (captured == slot) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// The function whose code makes the closure of function `lambda` (MakeClosure), or -1 (none, or more than one).
+export fun enclosingFunction(module: BytecodeModule, lambda: Int): Int {
+    var found = -1;
+    for (ip in 0..module.ops.length) {
+        if (module.ops[ip] == 60 && module.operands[ip] == lambda) {
+            var owner = -1;
+            var best = -1;
+            for (k in 0..module.functions.length) {
+                Int entry = module.functions[k].entryPoint;
+                if (entry >= 0 && entry <= ip && entry > best) {
+                    best = entry;
+                    owner = k;
+                }
+            }
+            if (found >= 0 && found != owner) {
+                return -1;
+            }
+            found = owner;
+        }
+    }
+    return found;
+}
+
+/// The kind of the value capture `index` of function `lambda` holds: the declared type of the local it captures in the
+/// function that makes it, a scalar's; 0 when that is not known.
+export fun captureKind(module: BytecodeModule, lambda: Int, index: Int): Int {
+    List<FletCapture> captures = module.functions[lambda].captures;
+    if (index < 0 || index >= captures.length || captures[index].source != 0) {
+        return 0;
+    }
+    Int owner = enclosingFunction(module, lambda);
+    if (owner < 0) {
+        return 0;
+    }
+    Int kind = kindOfTypeName(module.functions[owner].declaredLocalType(captures[index].slot));
+    if (kind < 1 || kind > 3) {
+        return 0;
+    }
+    return kind;
 }
 
 /// A reference to local `local` of scalar kind `base` (CreateLocalReference), for the JIT: 900000 + local * 4 + base.
@@ -830,6 +967,10 @@ export class TierFlow {
             if (result != 0) {
                 return result;
             }
+            Int closure = closureKindOf(name);
+            if (closure != 0) {
+                return closure;
+            }
             Int mapKind = mapKindOf(name);
             if (mapKind != 0) {
                 return mapKind;
@@ -859,8 +1000,13 @@ export class TierFlow {
     /// a call may go to.
     fun run(writable: List<Bool>): Bool {
         FletFunction function = this.module.functions[this.id];
-        if (function.capturedLocals.length != 0) {
+        if (function.capturedLocals.length != 0 && !this.records) {
             return this.refuse("a local a closure captures");
+        }
+        for (captured in function.capturedLocals) {
+            if (captured < function.parameters.length) {
+                return this.refuse("a parameter a closure captures");
+            }
         }
         List<Int> entry = [0];
         for (k in 0..this.localCount) {
@@ -872,6 +1018,8 @@ export class TierFlow {
                 entry.add(paramRefKind(k, base));
             } else if (k < function.parameters.length) {
                 entry.add(this.kindOfType(function.parameters[k].typeName));
+            } else if (isCapturedLocal(this.module, this.id, k)) {
+                entry.add(cellKind(0));
             } else {
                 entry.add(0);
             }
@@ -907,6 +1055,10 @@ export class TierFlow {
         }
         // The kinds of the stack sit at 1..depth, the locals' after them.
         Int locals = depth + 1;
+        if (this.records && (op == 60 || op == 61 || op == 62 || op == 64 || op == 65 ||
+            ((op == 3 || op == 4) && operand >= 0 && operand < this.localCount && isCellKind(state[depth + 1 + operand])))) {
+            return this.closureStep(ip, op, operand, operand2, state, writable);
+        }
         if (this.records && (op == 5 || ((op == 10 || op == 15) && depth >= 1 && (isParamRefKind(top) || isLocalRefKind(top))) ||
             ((op == 11 || op == 12) && depth >= 2 && (isParamRefKind(state[depth - 1]) || isLocalRefKind(state[depth - 1]))))) {
             return this.refStep(ip, op, operand, state);
@@ -957,6 +1109,9 @@ export class TierFlow {
             }
             if (top == 1000 || (top >= 2000 && top < 3000) || (top >= 10000 && top < 500000) || top == 600000 || top == 620000 || top == 630000 || isMapReference(top)) {
                 return this.refuse("a list of unknown elements or an element reference stored in a local");
+            }
+            if (this.records && isCapturedLocal(module, this.id, operand)) {
+                return this.refuse("a captured local whose cell is not known here");
             }
             if (isLocalRefKind(top) || isParamRefKind(top) || isParamRefKind(state[locals + operand])) {
                 return this.refuse("a reference stored in a local, or a ref parameter's local replaced");
@@ -1250,6 +1405,95 @@ export class TierFlow {
             payload = resultErrKind(kind);
         }
         return this.next(ip + 1, this.push(this.pop(state, 1), payload));
+    }
+
+    /// Closures in JIT mode: a captured local lives in a cell (FreshLocalCell, LoadLocal, StoreLocal), MakeClosure takes
+    /// the cells of the locals it captures, a lambda reads and writes them (LoadUpvalue, StoreUpvalue), CallValue calls
+    /// a function value of a known signature.
+    fun closureStep(ip: Int, op: Int, operand: Int, operand2: Int, state: List<Int>, writable: List<Bool>): Bool {
+        Int depth = state[0];
+        Int locals = depth + 1;
+        if (op == 65) {
+            if (operand < 0 || operand >= this.localCount || !isCapturedLocal(this.module, this.id, operand)) {
+                return this.refuse("a fresh cell of a local no closure captures");
+            }
+            // A new cell with the value the old one had (or none known yet).
+            if (!isCellKind(state[locals + operand])) {
+                state[locals + operand] = cellKind(0);
+            }
+            return this.next(ip + 1, state);
+        }
+        if (op == 3) {
+            Int kind = state[locals + operand] - 2100000;
+            if (kind < 1) {
+                return this.refuse("a captured local read before it is set");
+            }
+            return this.next(ip + 1, this.push(state, kind));
+        }
+        if (op == 4) {
+            if (depth < 1) {
+                return this.refuse("an empty stack");
+            }
+            Int top = state[depth];
+            Int kind = state[locals + operand] - 2100000;
+            if (top < 1 || top > 3 || (kind > 0 && !this.fits(top, kind))) {
+                return this.refuse("a captured local given a value that is not of its kind");
+            }
+            List<Int> after = this.pop(state, 1);
+            if (kind == 0) {
+                after[after[0] + 1 + operand] = cellKind(top);
+            }
+            return this.next(ip + 1, after);
+        }
+        if (op == 60) {
+            if (operand < 0 || operand >= this.module.functions.length || !writable[operand]) {
+                return this.refuse("a closure of a function written elsewhere");
+            }
+            Int kind = closureKindOfFunction(this.module, operand);
+            List<FletCapture> captures = this.module.functions[operand].captures;
+            if (kind == 0 || captures.length > 15) {
+                return this.refuse("a closure whose signature the JIT does not keep");
+            }
+            for (k in 0..captures.length) {
+                FletCapture capture = captures[k];
+                if (capture.source != 0 || capture.slot < 0 || capture.slot >= this.localCount) {
+                    return this.refuse("a closure capturing what is not a local of this function");
+                }
+                Int cell = state[locals + capture.slot];
+                if (!isCellKind(cell) || cell == cellKind(0) || cell - 2100000 != captureKind(this.module, operand, k)) {
+                    return this.refuse("a closure capturing a local of an unknown kind");
+                }
+            }
+            return this.next(ip + 1, this.push(state, kind));
+        }
+        if (op == 61 || op == 62) {
+            Int kind = captureKind(this.module, this.id, operand);
+            if (kind == 0) {
+                return this.refuse("an upvalue of an unknown kind");
+            }
+            if (op == 61) {
+                return this.next(ip + 1, this.push(state, kind));
+            }
+            if (depth < 1 || !this.fits(state[depth], kind)) {
+                return this.refuse("an upvalue given a value that is not of its kind");
+            }
+            return this.next(ip + 1, this.pop(state, 1));
+        }
+        // CallValue: [function value, arguments].
+        if (operand2 < 0 || depth < operand2 + 1 || !isClosureKind(state[depth - operand2])) {
+            return this.refuse("a call of a value that is not a function value the JIT keeps");
+        }
+        Int closure = state[depth - operand2];
+        List<Int> parameters = closureParameterKinds(closure);
+        if (parameters.length != operand2) {
+            return this.refuse("a function value called with another number of arguments");
+        }
+        for (k in 0..operand2) {
+            if (!this.fits(state[depth - operand2 + 1 + k], parameters[k])) {
+                return this.refuse("a function value called with an argument of another kind");
+            }
+        }
+        return this.next(ip + 1, this.push(this.pop(state, operand2 + 1), closureResultKind(closure)));
     }
 
     /// References in JIT mode: CreateLocalReference of a scalar local (only a call's ref argument may take it), and

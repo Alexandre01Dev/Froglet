@@ -282,6 +282,7 @@ typedef struct JitList {
     int64_t index_size; /* slots of `index`, a power of two */
     int64_t head; /* a deque's: the position of its first value in `data`, a ring of `capacity` */
     int64_t string_keys; /* a map's whose keys are Strings it holds a reference of */
+    int64_t owned; /* the positions of an element (bit k: value k) that hold a list it has a reference of */
 } JitList;
 
 /* The offsets the stencils read (stencils.py's JitList has the same layout). */
@@ -335,6 +336,7 @@ static JIT_SYSV int64_t jit_list_new(int64_t stride, int64_t capacity, int64_t u
     list->index_size = 0;
     list->head = 0;
     list->string_keys = 0;
+    list->owned = 0;
     list->refs = 1;
     list->version = 0;
     list->capacity = capacity;
@@ -347,6 +349,29 @@ static JIT_SYSV int64_t jit_list_new(int64_t stride, int64_t capacity, int64_t u
     jit_lists = list;
     jit_lists_made++;
     return (int64_t)(intptr_t)list;
+}
+
+/* A closure: a list of one element of `stride` values, the function's id then a cell (a list of one value) for each
+ * capture, which it holds a reference of. */
+static JIT_SYSV int64_t jit_closure_new(int64_t stride, int64_t u1, int64_t u2, int64_t u3, int64_t u4) {
+    (void)u1, (void)u2, (void)u3, (void)u4;
+    int64_t made = jit_list_new(stride, 1, 0, 0, 0);
+    if (made != 0) {
+        JitList *list = (JitList *)(intptr_t)made;
+        list->owned = ((stride >= 63 ? (int64_t)0 : ((int64_t)1 << stride)) - 1) & ~(int64_t)1;
+        /* The machine's closures take no object identity. */
+        jit_lists_made--;
+    }
+    return made;
+}
+
+/* A cell of a captured local: a list of one value, which takes no object identity either. */
+static JIT_SYSV int64_t jit_cell_new(int64_t u0, int64_t u1, int64_t u2, int64_t u3, int64_t u4) {
+    (void)u0, (void)u1, (void)u2, (void)u3, (void)u4;
+    int64_t made = jit_list_new(1, 1, 0, 0, 0);
+    if (made != 0)
+        jit_lists_made--;
+    return made;
 }
 
 static JIT_SYSV int64_t jit_list_grow(int64_t handle, int64_t u1, int64_t u2, int64_t u3, int64_t u4) {
@@ -382,6 +407,16 @@ static void jit_list_unlink_free(JitList *list) {
             if (--key->refs == 0)
                 jit_list_unlink_free(key);
         }
+    }
+    if (list->owned && !jit_freeing_all) {
+        for (int64_t p = 0; p < list->length; p++)
+            for (int64_t j = 0; j < list->stride && j < 63; j++) {
+                if (!((list->owned >> j) & 1))
+                    continue;
+                JitList *held = (JitList *)(intptr_t)list->data[p * list->stride + j];
+                if (held != NULL && --held->refs == 0)
+                    jit_list_unlink_free(held);
+            }
     }
     if (list->prev != NULL)
         list->prev->next = list->next;
@@ -2154,6 +2189,52 @@ static void lower_function(Unit *unit, Function *fn) {
                     else
                         push(&lw, is_float ? float_opnd(0.0) : int_opnd(0));
                 }
+                break;
+            }
+            case 213: { /* SETF under: [value, object] -> the value, stored in field a (of kind b) of the object */
+                Opnd object = pop(&lw);
+                Opnd v = pop(&lw);
+                if (bb == K_FLOAT)
+                    v = to_float(fn, v);
+                if (v.kind == O_NULL || a < 0 || a > 63) {
+                    fn->failed = 1;
+                    break;
+                }
+                int data = new_vreg(fn, C_INT);
+                emit_list(fn, IR_LDM, data, object, null_opnd(), NULL)->imm = LIST_DATA;
+                emit_list(fn, IR_STM, -1, vreg_opnd(data), null_opnd(), &v)->imm = 8 * a;
+                drop(&lw, object);
+                push(&lw, v);
+                break;
+            }
+            case 260: { /* MakeClosure: a = the function's id, b = its cells on the stack (lists of one value) */
+                if (bb < 0 || bb > 15 || bb > lw.depth) {
+                    fn->failed = 1;
+                    break;
+                }
+                Opnd items[16];
+                for (int j = (int)bb; j >= 1; j--)
+                    items[j] = own(&lw, pop(&lw));
+                items[0] = int_opnd(a);
+                Opnd args[1] = {int_opnd(bb + 1)};
+                Opnd closure = vreg_opnd(emit_hcall(fn, jit_closure_new, 1, 1, args, 1));
+                append_element(fn, closure, items, (int)bb + 1, 0);
+                closure.list = 1;
+                push(&lw, closure);
+                break;
+            }
+            case 261: { /* MakeCell: the top value (of kind b) becomes the one value of a new cell */
+                if (lw.depth < 1) {
+                    fn->failed = 1;
+                    break;
+                }
+                Opnd v = pop(&lw);
+                if (bb == K_FLOAT)
+                    v = to_float(fn, v);
+                Opnd cell = vreg_opnd(emit_hcall(fn, jit_cell_new, 1, 1, NULL, 0));
+                append_element(fn, cell, &v, 1, bb == K_FLOAT ? 1 : 0);
+                cell.list = 1;
+                push(&lw, cell);
                 break;
             }
             case 225: { /* MakeEnum of one payload value at position b: a = the variant, extra = Floats mask * 64 + values */
