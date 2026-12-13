@@ -1613,6 +1613,234 @@ static void lower_function(Unit *unit, Function *fn) {
 }
 
 /* ------------------------------------------------------------------------------------------------------------------
+ * Inlining
+ *
+ * A call to a small function of the unit that calls nothing becomes a copy of its code: its parameters are copies of
+ * the arguments, each of its returns a jump to the rest of the caller's block, its returned values moves into the
+ * call's. The values then stay in registers where the call was (nothing is spilled around it, nothing goes through the
+ * return area in memory). A bail inside the copy is a bail of the caller, which the machine reruns from the start, as
+ * it reruns any compiled call that bails. The copy keeps the callee's reference counting: it owns its list parameters
+ * and releases its list locals, as the callee does.
+ * ---------------------------------------------------------------------------------------------------------------- */
+
+static void free_block_sets(Function *fn);
+
+enum { INLINE_MAX_IR = 64, INLINE_MAX_BLOCKS = 16, INLINE_MAX_GROWTH = 2048 };
+
+/* The callee's size, or -1 when it is not copied. */
+static int inline_size(Function *fn, Function *callee) {
+    if (callee == fn || callee->failed || callee->blocks.count == 0 || callee->blocks.count > INLINE_MAX_BLOCKS ||
+        callee->local_vreg == NULL)
+        return -1;
+    int size = 0;
+    for (int i = 0; i < callee->ir.count; i++) {
+        int op = callee->ir.items[i].op;
+        if (op == IR_NOP)
+            continue;
+        if (op == IR_CALL || op == IR_LDRET)
+            return -1;
+        size++;
+    }
+    return size <= INLINE_MAX_IR ? size : -1;
+}
+
+static int inline_vreg(Function *fn, Function *callee, int *map, int v) {
+    if (v < 0)
+        return v;
+    if (map[v] < 0)
+        map[v] = new_vreg(fn, callee->vclass.items[v]);
+    return map[v];
+}
+
+static Opnd inline_opnd(Function *fn, Function *callee, int *map, Opnd o) {
+    if (o.kind == O_VREG)
+        o.vreg = inline_vreg(fn, callee, map, o.vreg);
+    return o;
+}
+
+static int is_jump(int op) {
+    return op == IR_JMP || op == IR_BR || op == IR_BRZ;
+}
+
+/* A callee of one block without jumps is copied into the caller's block itself: no block of its own. */
+static int inline_flat(Function *callee) {
+    if (callee->blocks.count != 1)
+        return 0;
+    for (int i = 0; i < callee->ir.count; i++)
+        if (is_jump(callee->ir.items[i].op))
+            return 0;
+    return 1;
+}
+
+/* Copies the small callees of fn into it; 1 when it copied one. */
+static int inline_calls(Unit *unit, Function *fn) {
+    if (fn->failed || fn->blocks.count == 0)
+        return 0;
+    uint8_t *copy = (uint8_t *)calloc((size_t)fn->ir.count + 1, 1);
+    int any = 0, growth = 0;
+    for (int i = 0; i < fn->ir.count; i++) {
+        Ir *ir = &fn->ir.items[i];
+        if (ir->op != IR_CALL || ir->callee < 0)
+            continue;
+        int size = inline_size(fn, &unit->functions[ir->callee]);
+        if (size < 0 || growth + size > INLINE_MAX_GROWTH)
+            continue;
+        growth += size;
+        copy[i] = 1;
+        any = 1;
+    }
+    if (!any) {
+        free(copy);
+        return 0;
+    }
+    free_block_sets(fn);
+    int old_count = fn->blocks.count;
+    Block *old_blocks = fn->blocks.items;
+    Ir *old_ir = fn->ir.items;
+    int old_ir_count = fn->ir.count;
+    /* Where each block of the caller goes: after the callees' blocks copied before it, and one more block per call
+     * (the rest of the block the call was in). */
+    int *new_index = (int *)malloc(sizeof(int) * (size_t)(old_count + 1));
+    int shift = 0;
+    for (int b = 0; b < old_count; b++) {
+        new_index[b] = b + shift;
+        for (int i = old_blocks[b].first_ir; i < old_blocks[b].end_ir; i++)
+            if (copy[i] && !inline_flat(&unit->functions[old_ir[i].callee]))
+                shift += unit->functions[old_ir[i].callee].blocks.count + 1;
+    }
+    memset(&fn->blocks, 0, sizeof fn->blocks);
+    memset(&fn->ir, 0, sizeof fn->ir);
+    for (int b = 0; b < old_count && !fn->failed; b++) {
+        Block *ob = &old_blocks[b];
+        Block nb;
+        memset(&nb, 0, sizeof nb);
+        nb.ip = ob->ip;
+        nb.first_ir = fn->ir.count;
+        for (int i = ob->first_ir; i < ob->end_ir; i++) {
+            Ir ir = old_ir[i];
+            if (!copy[i]) {
+                if (is_jump(ir.op))
+                    ir.target = new_index[ir.target];
+                VEC_PUSH(fn->ir, ir);
+                continue;
+            }
+            Function *callee = &unit->functions[ir.callee];
+            int *map = (int *)malloc(sizeof(int) * (size_t)(callee->vreg_count + 1));
+            for (int v = 0; v < callee->vreg_count; v++)
+                map[v] = -1;
+            /* The parameters, then the list locals the callee reads before it sets them (no list). */
+            for (int p = 0; p < callee->in.param_count; p++) {
+                int v = callee->local_vreg[p * 2 + class_of_kind(callee->in.param_kinds[p])];
+                if (v < 0)
+                    continue;
+                Ir *m = emit(fn, IR_MOV);
+                m->dst = inline_vreg(fn, callee, map, v);
+                m->a = fn->args.items[ir.arg_start + p];
+                m->a.list = 0;
+                m->a.borrow = 0;
+            }
+            for (int j = callee->in.param_count; j < callee->in.local_count; j++) {
+                int v = callee->list_local != NULL && callee->list_local[j] ? callee->local_vreg[j * 2 + C_INT] : -1;
+                if (v < 0)
+                    continue;
+                Ir *m = emit(fn, IR_MOV);
+                m->dst = inline_vreg(fn, callee, map, v);
+                m->a = int_opnd(0);
+            }
+            int flat = inline_flat(callee);
+            if (!flat) {
+                nb.end_ir = fn->ir.count;
+                VEC_PUSH(fn->blocks, nb);
+            }
+            /* The values the call returns: its result, or the vregs its loads of the return area define. */
+            int ret_v[MAX_RETURNS];
+            for (int k = 0; k < MAX_RETURNS; k++)
+                ret_v[k] = -1;
+            while (i + 1 < ob->end_ir && old_ir[i + 1].op == IR_LDRET) {
+                Ir *load = &old_ir[i + 1];
+                if (load->a.i >= 0 && load->a.i < MAX_RETURNS)
+                    ret_v[load->a.i] = load->dst;
+                i++;
+            }
+            int base = fn->blocks.count;
+            int post = flat ? base : base + callee->blocks.count;
+            for (int cb = 0; cb < callee->blocks.count; cb++) {
+                Block *cblock = &callee->blocks.items[cb];
+                Block copied;
+                memset(&copied, 0, sizeof copied);
+                copied.ip = cblock->ip;
+                copied.first_ir = fn->ir.count;
+                for (int ci = cblock->first_ir; ci < cblock->end_ir; ci++) {
+                    Ir c = callee->ir.items[ci];
+                    if (c.op == IR_NOP)
+                        continue;
+                    if (c.op == IR_STRET) {
+                        int k = (int)c.b.i;
+                        if (k >= 0 && k < MAX_RETURNS && ret_v[k] >= 0) {
+                            Ir *m = emit(fn, IR_MOV);
+                            m->dst = ret_v[k];
+                            m->a = inline_opnd(fn, callee, map, c.a);
+                        }
+                        continue;
+                    }
+                    if (c.op == IR_RET) {
+                        if (ir.dst >= 0 && c.a.kind != O_NULL) {
+                            Ir *m = emit(fn, IR_MOV);
+                            m->dst = ir.dst;
+                            m->a = inline_opnd(fn, callee, map, c.a);
+                        }
+                        if (!flat) {
+                            Ir *j = emit(fn, IR_JMP);
+                            j->target = post;
+                        }
+                        continue;
+                    }
+                    c.dst = inline_vreg(fn, callee, map, c.dst);
+                    c.a = inline_opnd(fn, callee, map, c.a);
+                    c.b = inline_opnd(fn, callee, map, c.b);
+                    if (is_jump(c.op))
+                        c.target = base + c.target;
+                    if (c.arg_count > 0) {
+                        int start = fn->args.count;
+                        for (int u = 0; u < c.arg_count; u++) {
+                            Opnd o = inline_opnd(fn, callee, map, callee->args.items[c.arg_start + u]);
+                            VEC_PUSH(fn->args, o);
+                        }
+                        c.arg_start = start;
+                    }
+                    VEC_PUSH(fn->ir, c);
+                }
+                if (!flat) {
+                    copied.end_ir = fn->ir.count;
+                    VEC_PUSH(fn->blocks, copied);
+                }
+            }
+            free(map);
+            if (flat)
+                continue;
+            /* The rest of the caller's block. */
+            memset(&nb, 0, sizeof nb);
+            nb.ip = ob->ip;
+            nb.first_ir = fn->ir.count;
+            if (fn->blocks.count != post)
+                fn->failed = 1;
+        }
+        nb.end_ir = fn->ir.count;
+        VEC_PUSH(fn->blocks, nb);
+        if (b + 1 < old_count && fn->blocks.count != new_index[b + 1])
+            fn->failed = 1;
+    }
+    (void)old_ir_count;
+    free(old_blocks);
+    free(old_ir);
+    free(new_index);
+    free(copy);
+    fn->vreg_count = fn->vclass.count;
+    compute_succ(fn);
+    return 1;
+}
+
+/* ------------------------------------------------------------------------------------------------------------------
  * Liveness and register allocation
  * ---------------------------------------------------------------------------------------------------------------- */
 
@@ -1816,6 +2044,146 @@ static int thread_jumps(Function *fn) {
 
 /* Runs after lowering, before liveness: the machine's code keeps constants in locals (a range's step and end), so
  * propagating them lets the branches on them fold away. */
+/* Copies: after `mov s <- x`, a read of s is a read of x until either is set again, on every path (copies available
+ * at a block's entry are those available at the end of all its predecessors). A copy of a copy reads the first.
+ * `mov x <- x` goes, and so does a pure definition set again in its block before anything reads it. 1 when it changed
+ * something. */
+enum { COPY_NONE = -1 };
+
+/* Runs a block over cur (copy_of per vreg); with apply, rewrites its reads and drops dead copies. */
+static int copy_block(Function *fn, Block *block, int *cur, int *last_def, int apply) {
+    int n = fn->vreg_count;
+    int changed = 0;
+    for (int i = block->first_ir; i < block->end_ir; i++) {
+        Ir *ir = &fn->ir.items[i];
+        if (ir->op == IR_NOP)
+            continue;
+        if (apply) {
+            if (ir->a.kind == O_VREG && ir->a.vreg >= 0 && cur[ir->a.vreg] >= 0) {
+                ir->a.vreg = cur[ir->a.vreg];
+                changed = 1;
+            }
+            if (ir->b.kind == O_VREG && ir->b.vreg >= 0 && cur[ir->b.vreg] >= 0) {
+                ir->b.vreg = cur[ir->b.vreg];
+                changed = 1;
+            }
+            for (int u = 0; u < ir->arg_count; u++) {
+                Opnd *o = &fn->args.items[ir->arg_start + u];
+                if (o->kind == O_VREG && o->vreg >= 0 && cur[o->vreg] >= 0) {
+                    o->vreg = cur[o->vreg];
+                    changed = 1;
+                }
+            }
+            FOR_USES(fn, ir, v, if (v >= 0) last_def[v] = -1);
+        }
+        int d = ir->dst;
+        if (d < 0)
+            continue;
+        int x = ir->op == IR_MOV && ir->a.kind == O_VREG ? ir->a.vreg : -1;
+        if (x >= 0 && cur[x] >= 0)
+            x = cur[x];
+        if (apply) {
+            if (x == d) {
+                make_nop(ir);
+                changed = 1;
+                continue;
+            }
+            if (last_def[d] >= 0 && pure_op(fn->ir.items[last_def[d]].op)) {
+                make_nop(&fn->ir.items[last_def[d]]);
+                changed = 1;
+            }
+            last_def[d] = i;
+        } else if (x == d) {
+            continue;
+        }
+        for (int s = 0; s < n; s++)
+            if (cur[s] == d)
+                cur[s] = COPY_NONE;
+        cur[d] = x >= 0 && fn->vclass.items[x] == fn->vclass.items[d] ? x : COPY_NONE;
+    }
+    if (apply)
+        for (int i = block->first_ir; i < block->end_ir; i++)
+            if (fn->ir.items[i].dst >= 0)
+                last_def[fn->ir.items[i].dst] = -1;
+    return changed;
+}
+
+static int propagate_copies(Function *fn) {
+    int n = fn->vreg_count, nb = fn->blocks.count;
+    /* Each definition looks at every vreg: not done on huge functions. */
+    if (n == 0 || nb == 0 || (int64_t)n * fn->ir.count > 40000000)
+        return 0;
+    /* Over every path when it is cheap enough, else within blocks. */
+    int global = (int64_t)n * nb <= 4000000;
+    int *in = (int *)malloc(sizeof(int) * (size_t)n * (size_t)(global ? nb : 1));
+    int *out = global ? (int *)malloc(sizeof(int) * (size_t)n * (size_t)nb) : NULL;
+    uint8_t *seen = (uint8_t *)calloc((size_t)nb, 1);
+    int *cur = (int *)malloc(sizeof(int) * (size_t)n);
+    int *last_def = (int *)malloc(sizeof(int) * (size_t)n);
+    for (int v = 0; v < n; v++)
+        last_def[v] = -1;
+    if (global) {
+        int moved = 1;
+        for (int pass = 0; moved && pass < 50; pass++) {
+            moved = 0;
+            for (int b = 0; b < nb; b++) {
+                int *bin = in + (size_t)b * n;
+                if (b == 0) {
+                    for (int v = 0; v < n; v++)
+                        cur[v] = COPY_NONE;
+                } else {
+                    int any = 0;
+                    for (int p = 0; p < nb; p++) {
+                        if (!seen[p])
+                            continue;
+                        Block *pb = &fn->blocks.items[p];
+                        int is_pred = 0;
+                        for (int k = 0; k < pb->succ_count; k++)
+                            is_pred |= pb->succ[k] == b;
+                        if (!is_pred)
+                            continue;
+                        const int *pout = out + (size_t)p * n;
+                        if (!any) {
+                            memcpy(cur, pout, sizeof(int) * (size_t)n);
+                            any = 1;
+                        } else {
+                            for (int v = 0; v < n; v++)
+                                if (cur[v] != pout[v])
+                                    cur[v] = COPY_NONE;
+                        }
+                    }
+                    if (!any)
+                        continue; /* not reached yet */
+                }
+                if (seen[b] && memcmp(cur, bin, sizeof(int) * (size_t)n) == 0)
+                    continue;
+                memcpy(bin, cur, sizeof(int) * (size_t)n);
+                copy_block(fn, &fn->blocks.items[b], cur, last_def, 0);
+                memcpy(out + (size_t)b * n, cur, sizeof(int) * (size_t)n);
+                seen[b] = 1;
+                moved = 1;
+            }
+        }
+        if (moved)
+            global = 0; /* no fixpoint: fall back to blocks alone */
+    }
+    int changed = 0;
+    for (int b = 0; b < nb; b++) {
+        if (global && seen[b])
+            memcpy(cur, in + (size_t)b * n, sizeof(int) * (size_t)n);
+        else
+            for (int v = 0; v < n; v++)
+                cur[v] = COPY_NONE;
+        changed |= copy_block(fn, &fn->blocks.items[b], cur, last_def, 1);
+    }
+    free(in);
+    free(out);
+    free(seen);
+    free(cur);
+    free(last_def);
+    return changed;
+}
+
 static void simplify(Function *fn) {
     int n = fn->vreg_count;
     if (n == 0 || fn->blocks.count == 0)
@@ -1827,7 +2195,7 @@ static void simplify(Function *fn) {
     uint8_t *reach = (uint8_t *)malloc((size_t)fn->blocks.count);
     int *work = (int *)malloc(sizeof(int) * (size_t)fn->blocks.count);
     for (int round = 0; round < 8 && !fn->failed; round++) {
-        int changed = 0;
+        int changed = propagate_copies(fn);
         memset(defs, 0, sizeof(int) * (size_t)n);
         for (int i = 0; i < fn->ir.count; i++) {
             Ir *ir = &fn->ir.items[i];
@@ -3723,6 +4091,17 @@ FLETVM_JIT_API void *fletvm_jit_compile(const int64_t *program, int64_t length, 
         if (fn->failed)
             continue;
         simplify(fn);
+    }
+    /* Small callees copied into their callers (twice: a function that only called those is a callee then). */
+    int inline_off = getenv("FLETVM_JIT_INLINE") != NULL && strcmp(getenv("FLETVM_JIT_INLINE"), "off") == 0;
+    for (int round = 0; round < 2 && !inline_off; round++)
+        for (int f = 0; f < unit->function_count; f++) {
+            Function *fn = &unit->functions[f];
+            if (inline_calls(unit, fn) && !fn->failed)
+                simplify(fn);
+        }
+    for (int f = 0; f < unit->function_count; f++) {
+        Function *fn = &unit->functions[f];
         if (fn->failed)
             continue;
         liveness(fn);

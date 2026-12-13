@@ -275,7 +275,7 @@ export fun prepareJitTier(vm: FletVirtualMachine): FletJitTier? {
 
 /// Whether function `id` may be compiled: TierEmitter's scalarCandidate, with records of scalars allowed as
 /// parameters and result.
-fun jitCandidate(module: BytecodeModule, id: Int): Bool {
+export fun jitCandidate(module: BytecodeModule, id: Int): Bool {
     if (scalarCandidate(module, id)) {
         return true;
     }
@@ -468,7 +468,7 @@ class FlatWriter {
 
 /// Appends function `flow.id`'s header and its records of ten Ints (fletvm_jit.c's format), records flattened into
 /// their fields: false, and nothing appended, when the JIT cannot take it.
-fun writeFunction(module: BytecodeModule, flow: TierFlow, program: List<Int>, floatConstants: List<Float>): Bool {
+export fun writeFunction(module: BytecodeModule, flow: TierFlow, program: List<Int>, floatConstants: List<Float>): Bool {
     FletFunction function = module.functions[flow.id];
     List<Int> ips = [];
     for (ip in flow.visited) {
