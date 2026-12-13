@@ -114,6 +114,15 @@ public sealed class FletSelfHostBytecodeTests(ITestOutputHelper log)
     }
 
     [Fact]
+    public void BundledParallelSourceCompilesAsInCSharp() =>
+        AssertStandalonePrograms("parallel",
+        [
+            "include std.parallel as p;\nfun square(n: Int): Int { return n * n; }\nprint(p.sumBlocking(1000, square, sequential: false));",
+            "import std.parallel.{pool, shutdown};\nconst workers = pool(2);\nshutdown(workers);",
+            "include std.parallel as p;\nimport std.parallel.{shutdown};\nconst workers = p.pool(2);\nshutdown(workers);"
+        ]);
+
+    [Fact]
     public void JavaExternsCompileAsInCSharp() =>
         AssertStandalonePrograms("java",
         [

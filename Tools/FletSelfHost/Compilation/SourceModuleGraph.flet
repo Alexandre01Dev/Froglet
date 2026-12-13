@@ -22,10 +22,8 @@
 //   decision is ported (Compilation/FletSourceSynthesisDetection.flet); a module that needs the appended text is
 //   FLETSH03. The last of its parts, the extern glue of a module's handles (FletExternGlueSynthesis), is ported: a
 //   module that needs only that is compiled with it appended, as C# compiles it.
-// - FLETSH04. Source and generated module providers run C# code; the port's host only knows how many a C# host
-//   registered. With none, the lookups find nothing, as C#'s do; with some, a lookup C# would make (a non-.flet
-//   string-path include, or any module import or include that reaches the generated-provider lookup) is FLETSH04.
-//   LoadConstantModule and LoadGeneratedModule are therefore not ported; ValidateConstantExports and IsIdentifier are.
+// - FLETSH04. The host can supply project-independent generated modules as Froglet source. A source
+//   provider or a generator that needs project inputs still requires a callback into the C# host.
 // - FLETSH05. A module whose file is a component (name.fletx, no name.flet): C#'s lexer lowers its markup to std.ui
 //   calls (Lexer.Markup.cs), which is not ported.
 // Files are read with Host/Files.flet (readAllText: a file holding a zero byte is refused, so it is FLET1302 where C#
@@ -702,7 +700,7 @@ export class SourceModuleGraphBuilder {
     var constantModulesByPath: Map<String, FletConstantModule?> = {};
     var providerModules: List<FletProviderModuleInfo> = [];
     var validatedPackages: Set<String>;
-    /// _generatedModules, by SourceModule.sourceIndex. Always empty in the port (FLETSH04).
+    /// _generatedModules, by SourceModule.sourceIndex.
     var generatedModules: Set<Int>;
     /// _generatedModuleNames, by SourceModule.sourceIndex.
     var generatedModuleNames: Map<Int, String> = {};
@@ -1059,9 +1057,7 @@ export class SourceModuleGraphBuilder {
         if (this.isForeignBridge(module, moduleName, importValue.span())) { return; }
         SourceModule? target = null;
         if (this.mayBeGeneratedModule(moduleName)) {
-            // C#: _host.GeneratedModuleProviders.TryGetValue(moduleName, out generator) -> LoadGeneratedModule.
-            this.reportGeneratedProviders(module, moduleName, importValue.span());
-            return;
+            target = this.loadGeneratedModule(module, moduleName, importValue.span());
         } else {
             if (this.sourceRoot == null) {
                 this.report("FLET1301", "Source imports require an entry file path.", module, importValue.span());
@@ -1177,9 +1173,7 @@ export class SourceModuleGraphBuilder {
 
         SourceModule? target = null;
         if (this.mayBeGeneratedModule(moduleName)) {
-            // C#: _host.GeneratedModuleProviders.TryGetValue(moduleName, out generator) -> LoadGeneratedModule.
-            this.reportGeneratedProviders(module, moduleName, includeValue.span());
-            return;
+            target = this.loadGeneratedModule(module, moduleName, includeValue.span());
         } else {
             if (this.sourceRoot == null) {
                 this.report("FLET1301", "Source includes require an entry file path.", module, includeValue.span());
@@ -1397,7 +1391,7 @@ export class SourceModuleGraphBuilder {
     }
 
     /// Whether `moduleName` may be one C# serves from a generated module provider, or its built-in std.ui source
-    /// (IsBuiltInSourceModule, when the host has std.dom): neither is ported, so the caller reports FLETSH04. When the
+    /// (IsBuiltInSourceModule, when the host has std.dom). When the
     /// surface lists the providers' names, only those are; when it gives only their count, any name may be one.
     fun mayBeGeneratedModule(moduleName: String): Bool {
         if (moduleName == "std.ui" && this.host.modules.containsKey("std.dom")) {
@@ -1412,7 +1406,37 @@ export class SourceModuleGraphBuilder {
         return this.host.generatedModuleNames.containsKey(moduleName);
     }
 
-    /// The FLETSH04 report that stands for C#'s lookup of a generated module provider.
+    /// A module that ships as source is parsed once per graph, including for mixed imports and includes.
+    fun loadGeneratedModule(requesting: SourceModule, name: String, span: TextSpan): SourceModule? {
+        String? source = this.host.generatedSources.get(name);
+        if (source == null) {
+            this.reportGeneratedProviders(requesting, name, span);
+            return null;
+        }
+        String path = "<generated:${name}>";
+        String key = SourceModuleGraphBuilder.canonicalKey(path);
+        SourceModule? existing = this.modulesByPath.get(key);
+        if (existing != null) {
+            if (this.visitStates.get(key) == VisitState.Visiting) {
+                this.report("FLET1303", "Import cycle detected through '${path}'.", requesting, span);
+            }
+            return existing;
+        }
+        this.providerModules.add(FletProviderModuleInfo(name, path, true, null));
+        SyntaxTree tree = this.parseModuleTree(FileText(source, codeUnitsOf(source)), path);
+        if (tree.diagnostics.length > 0) {
+            this.diagnostics.addRange(tree.diagnostics);
+            return null;
+        }
+        SourceModule module = this.createModule(tree, false);
+        this.generatedModules.add(module.sourceIndex);
+        this.generatedModuleNames[module.sourceIndex] = name;
+        this.modulesByPath[key] = module;
+        this.visitModule(module, key);
+        return module;
+    }
+
+    /// The provider needs the original C# host and project-specific inputs.
     fun reportGeneratedProviders(module: SourceModule, moduleName: String, span: TextSpan) {
         this.report("FLETSH04", "The host registers ${this.host.generatedModuleProviderCount} generated module provider(s), which run C# code; the self-hosted compiler cannot tell whether '${moduleName}' is one, nor run it.", module, span);
     }

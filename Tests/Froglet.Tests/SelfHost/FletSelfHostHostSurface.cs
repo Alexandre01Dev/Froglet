@@ -160,13 +160,20 @@ internal static class FletSelfHostHostSurface
             Line(text, fields);
         }
 
-        // A source module provider or a generated module provider would run C# code; the port has neither, so the
-        // file says how many the host has, and the parity corpus uses none.
+        // Providers that depend on the caller's project still require C#. A bundled static module can
+        // travel as source, without exposing a provider callback to the compiler under test.
         Line(text, ["sourceModuleProviders", Int(host.SourceModuleProviders.Count)]);
         Line(text, ["generatedModuleProviders", Int(host.GeneratedModuleProviders.Count)]);
         // Their names, so that the port reports FLETSH04 for those modules only and resolves any other as a file.
         foreach (string name in host.GeneratedModuleProviders.Keys.Order(StringComparer.Ordinal))
+        {
             Line(text, ["generatedModule", name]);
+            if (host.GeneratedModuleProviders[name] is Froglet.StandardLibrary.Parallel.StandardParallelModule)
+            {
+                string source = Froglet.StandardLibrary.Parallel.StandardParallelModule.Text;
+                Line(text, ["generatedSource", name, .. source.Split('\n')]);
+            }
+        }
         // The modules Froglet ships (FletBundledCatalog.Shipped), with their package and its platforms: an import of
         // one the host does not provide is FLET1725 (SourceModuleGraph.NotProvidedHere), not a missing file.
         IReadOnlyDictionary<string, Froglet.ProjectSystem.Bundled.FletBundledPackage> byModule =
