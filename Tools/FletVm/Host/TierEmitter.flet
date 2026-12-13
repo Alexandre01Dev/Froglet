@@ -306,6 +306,120 @@ export fun nullableBase(kind: Int): Int {
     return kind - 800000;
 }
 
+/// `Result<A, B>` of Bools, Ints, Floats or Strings, for the JIT: 820000 + code(A) * 8 + code(B), the codes 1 Bool,
+/// 2 Int, 3 Float, 4 String; 0 for another type. Flattened as [variant, A's value, B's value], or [variant, value]
+/// when A and B are the same (one place serves both variants).
+export fun resultKindOf(name: String?): Int {
+    if (name == null) {
+        return 0;
+    }
+    List<String> names = ["Bool", "Int", "Float", "String"];
+    for (a in 0..4) {
+        for (b in 0..4) {
+            if (name == "Result<${names[a]}, ${names[b]}>") {
+                return 820000 + (a + 1) * 8 + b + 1;
+            }
+        }
+    }
+    return 0;
+}
+
+export fun isResultKind(kind: Int): Bool {
+    return kind > 820000 && kind < 820040;
+}
+
+fun resultCodeKind(code: Int): Int {
+    if (code == 4) {
+        return stringKind();
+    }
+    return code;
+}
+
+/// The kind of an `Ok` payload of a Result kind.
+export fun resultOkKind(kind: Int): Int {
+    return resultCodeKind((kind - 820000) / 8);
+}
+
+/// The kind of an `Err` payload of a Result kind.
+export fun resultErrKind(kind: Int): Int {
+    return resultCodeKind((kind - 820000) % 8);
+}
+
+/// The id of the module's `Result` enum, or -1.
+export fun resultEnumId(module: BytecodeModule): Int {
+    for (definition in module.enums) {
+        if (definition.name == "Result") {
+            return definition.id;
+        }
+    }
+    return -1;
+}
+
+/// The index of variant `name` (`Ok`, `Err`) of the module's Result enum, or -1.
+export fun resultVariant(module: BytecodeModule, name: String): Int {
+    Int id = resultEnumId(module);
+    if (id < 0 || id >= module.enums.length) {
+        return -1;
+    }
+    List<FletEnumVariantDefinition> variants = module.enums[id].variants;
+    for (k in 0..variants.length) {
+        if (variants[k].name == name && variants[k].payloadTypes.length == 1) {
+            return k;
+        }
+    }
+    return -1;
+}
+
+/// The Result kind a MakeEnum of Result at `ip` makes: the type the CheckType after it names, or the function's
+/// result when a Return follows; 0 when neither says.
+export fun resultMadeKind(module: BytecodeModule, ip: Int, returnKind: Int): Int {
+    if (ip + 1 >= module.ops.length) {
+        return 0;
+    }
+    Int next = module.ops[ip + 1];
+    if ((next == 13 || next == 80) && module.operands[ip + 1] >= 0 && module.operands[ip + 1] < module.constants.length) {
+        Any? name = module.constants[module.operands[ip + 1]];
+        if (name is String text) {
+            return resultKindOf(text);
+        }
+    }
+    if (next == 56 && isResultKind(returnKind)) {
+        return returnKind;
+    }
+    return 0;
+}
+
+/// Which payload a GetEnumPayload of Result `kind` at `ip` takes: 0 the Ok one, 1 the Err one, from the check after
+/// it (when both have one kind, 0); -1 when nothing says.
+export fun resultPayloadSide(module: BytecodeModule, kind: Int, ip: Int): Int {
+    Int ok = resultOkKind(kind);
+    Int err = resultErrKind(kind);
+    if (ok == err) {
+        return 0;
+    }
+    if (ip + 1 >= module.ops.length || (module.ops[ip + 1] != 13 && module.ops[ip + 1] != 80)) {
+        return -1;
+    }
+    Int index = module.operands[ip + 1];
+    if (index < 0 || index >= module.constants.length) {
+        return -1;
+    }
+    Any? name = module.constants[index];
+    if (name is String text) {
+        Int checked = kindOfTypeName(text);
+        if (text == "String") {
+            checked = stringKind();
+        }
+        if (checked == ok) {
+            return 0;
+        }
+        if (checked == err) {
+            return 1;
+        }
+    }
+    return -1;
+}
+
 /// A reference to local `local` of scalar kind `base` (CreateLocalReference), for the JIT: 900000 + local * 4 + base.
 /// Only a call's `ref` argument takes it: it carries a copy of the value in, the callee returns the value it ends with
 /// after its result, and the caller stores that back (nothing else sees the local meanwhile: TierFlow refuses a store
@@ -561,6 +675,18 @@ export fun flatKinds(module: BytecodeModule, kind: Int): List<Int> {
         flat.add(nullableBase(kind));
         return flat;
     }
+    if (isResultKind(kind)) {
+        flat.add(2);
+        for (inner in flatKinds(module, resultOkKind(kind))) {
+            flat.add(inner);
+        }
+        if (resultErrKind(kind) != resultOkKind(kind)) {
+            for (inner in flatKinds(module, resultErrKind(kind))) {
+                flat.add(inner);
+            }
+        }
+        return flat;
+    }
     if (isLocalRefKind(kind) || isParamRefKind(kind)) {
         // The value (a parameter's local holds it; on the stack, a ref parameter takes no place: JitTier.stackKinds).
         flat.add(refBase(kind));
@@ -699,6 +825,10 @@ export class TierFlow {
             Int nullable = nullableKindOf(name);
             if (nullable != 0) {
                 return nullable;
+            }
+            Int result = resultKindOf(name);
+            if (result != 0) {
+                return result;
             }
             Int mapKind = mapKindOf(name);
             if (mapKind != 0) {
@@ -1082,6 +1212,44 @@ export class TierFlow {
             return this.refuse("a call to the native ${module.nativeNames[operand]}");
         }
         return this.refuse("instruction ${opCodeName(op)}");
+    }
+
+    /// Result<A, B> of scalars or Strings: Ok and Err made (the kind from the check or the Return after them), their
+    /// variant tested, their payload taken (which one, from the check after it).
+    fun resultStep(ip: Int, op: Int, operand: Int, operand2: Int, state: List<Int>): Bool {
+        Int depth = state[0];
+        if (op == 67) {
+            Int kind = resultMadeKind(this.module, ip, this.kindOfType(this.module.functions[this.id].returnTypeName));
+            if (kind == 0 || depth < 1) {
+                return this.refuse("a Result whose type nothing names");
+            }
+            Int wanted = 0;
+            if (operand2 == resultVariant(this.module, "Ok")) {
+                wanted = resultOkKind(kind);
+            } else if (operand2 == resultVariant(this.module, "Err")) {
+                wanted = resultErrKind(kind);
+            }
+            if (wanted == 0 || !this.fits(state[depth], wanted)) {
+                return this.refuse("a Result payload of another kind");
+            }
+            return this.next(ip + 1, this.push(this.pop(state, 1), kind));
+        }
+        if (op == 68) {
+            if (depth < 1 || !isResultKind(state[depth])) {
+                return this.refuse("a variant test of another value");
+            }
+            return this.next(ip + 1, this.push(this.pop(state, 1), 1));
+        }
+        Int kind = state[depth];
+        Int side = resultPayloadSide(this.module, kind, ip);
+        if (operand != 0 || side < 0) {
+            return this.refuse("a Result payload no check names");
+        }
+        Int payload = resultOkKind(kind);
+        if (side == 1) {
+            payload = resultErrKind(kind);
+        }
+        return this.next(ip + 1, this.push(this.pop(state, 1), payload));
     }
 
     /// References in JIT mode: CreateLocalReference of a scalar local (only a call's ref argument may take it), and
@@ -1734,6 +1902,10 @@ export class TierFlow {
     /// Enums the JIT flattens (enumIdKind): MakeEnum, IsEnumVariant, GetEnumPayload.
     fun enumStep(ip: Int, op: Int, operand: Int, operand2: Int, state: List<Int>): Bool {
         Int depth = state[0];
+        Int resultId = resultEnumId(this.module);
+        if (resultId >= 0 && ((op != 69 && operand == resultId) || (op == 69 && depth >= 1 && isResultKind(state[depth])))) {
+            return this.resultStep(ip, op, operand, operand2, state);
+        }
         if (op == 69) {
             if (depth < 1 || !isEnumKind(state[depth])) {
                 return this.refuse("a payload of a value that is not an enum the JIT keeps");
