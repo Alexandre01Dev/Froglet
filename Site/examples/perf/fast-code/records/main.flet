@@ -1,0 +1,23 @@
+// Small records of Floats are taken by the JIT: each field becomes a register or a slot of its own.
+record Vec2 { x: Float, y: Float }
+
+fun add(a: Vec2, b: Vec2): Vec2 {
+    return Vec2(x: a.x + b.x, y: a.y + b.y)
+}
+
+fun scale(v: Vec2, k: Float): Vec2 {
+    return Vec2(x: v.x * k, y: v.y * k)
+}
+
+fun heightAfter(steps: Int): Float {
+    var position = Vec2(x: 0.0, y: 100.0)
+    var velocity = Vec2(x: 2.0, y: 0.0)
+    const gravity = Vec2(x: 0.0, y: -9.8)
+    for (i in 0..steps) {
+        velocity = add(velocity, scale(gravity, 0.1))
+        position = add(position, scale(velocity, 0.1))
+    }
+    return position.y
+}
+
+print(heightAfter(10))

@@ -74,8 +74,8 @@ export fun App(): Node {
         </Warning>
         <Example id="reference/lexical/literals/negative-out-of-range"/>
         <p>
-            On the VM, an <code>Int</code> literal given to a <code>Float</code> stays an Int: <code>Float r = 3</code> then <code>r / 2</code> is <code>1</code>,
-            while typed IL gives <code>1.5</code>. Write <code>3.0</code> where a Float is meant
+            An <code>Int</code> literal given to a <code>Float</code> is stored as a Float, on every tier: after the
+            declaration <code>Float r = 3</code>, the value of <code>r / 2</code> is 1.5
             (<Xref page="reference/types/conversions">Conversions</Xref>).
         </p>
 
