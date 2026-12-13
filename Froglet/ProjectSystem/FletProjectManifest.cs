@@ -102,6 +102,15 @@ public sealed class FletProjectManifest
     /// </summary>
     public IReadOnlyList<string> Targets { get; internal init; } = ["vm"];
 
+    /// <summary>The languages whose runtime the program may embed, <c>interop python</c> (Docs/froglet/interop.md).</summary>
+    public static IReadOnlyList<string> InteropLanguages { get; } = ["python"];
+
+    /// <summary>
+    /// The languages the project turns on with <c>interop python</c>: only then may a file headed <c>interop python</c>
+    /// import Python modules, and the program embeds that runtime. None without the setting.
+    /// </summary>
+    public IReadOnlyList<string> Interop { get; internal init; } = [];
+
     /// <summary>
     /// Whether this reader knows <paramref name="key"/> as a first word or top-level key of a manifest, so that a tool
     /// writing it (<c>frog config</c>) does not write a setting the compiler would refuse.

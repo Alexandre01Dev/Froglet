@@ -196,7 +196,7 @@ internal sealed class SourceModuleGraphResult(
         new Dictionary<string, FletSourceMap>(StringComparer.Ordinal);
 }
 
-internal sealed class SourceModuleGraphBuilder
+internal sealed partial class SourceModuleGraphBuilder
 {
     private readonly Dictionary<string, FletSourceMap> _sourceMaps = new(StringComparer.Ordinal);
     private readonly FletHost _host;
@@ -389,6 +389,8 @@ internal sealed class SourceModuleGraphBuilder
             if (!module.IsEntry &&
                 statement is not ImportDeclarationSyntax and
                 not IncludeDeclarationSyntax and
+                not InteropDirectiveSyntax and
+                not ForeignImportDeclarationSyntax and
                 not UseDeclarationSyntax and
                 not ExcludeDeclarationSyntax and
                 not FunctionDeclarationSyntax and
@@ -484,6 +486,7 @@ internal sealed class SourceModuleGraphBuilder
             ResolveInclude(module, include, importedNames);
         }
 
+        ResolveForeignImports(module, importedNames);
         ResolveAutoIncludes(module, importedNames);
         ResolveFeatures(module);
 
@@ -513,8 +516,14 @@ internal sealed class SourceModuleGraphBuilder
             ? import.PathSegments.Select(segment => segment.Text).ToArray()
             : import.PathSegments.Take(import.PathSegments.Count - 1).Select(segment => segment.Text).ToArray();
         string moduleName = string.Join('.', moduleSegments);
-        SourceModule? target;
-        if (IsBuiltInSourceModule(moduleName))
+        SourceModule? target = LoadForeignBridge(module, moduleName, import.Span, out bool bridgeRefused);
+        if (bridgeRefused)
+            return;
+        if (target is not null)
+        {
+            // A language's bridge (froglet.python), loaded above.
+        }
+        else if (IsBuiltInSourceModule(moduleName))
         {
             target = LoadBuiltInModule(moduleName, module, import.Span);
         }
@@ -593,7 +602,7 @@ internal sealed class SourceModuleGraphBuilder
     {
         string moduleName = include.ModuleQualifiedName;
         string? alias = include.Alias?.Text;
-        if (alias is not null && !ReserveModuleAlias(module, include, alias, importedNames))
+        if (alias is not null && !ReserveModuleAlias(module, include.Span, alias, importedNames))
             return;
 
         if (include.IsPathInclude)
@@ -638,8 +647,14 @@ internal sealed class SourceModuleGraphBuilder
             return;
         }
 
-        SourceModule? target;
-        if (IsBuiltInSourceModule(moduleName))
+        SourceModule? target = LoadForeignBridge(module, moduleName, include.Span, out bool bridgeRefused);
+        if (bridgeRefused)
+            return;
+        if (target is not null)
+        {
+            // A language's bridge (froglet.python), loaded above.
+        }
+        else if (IsBuiltInSourceModule(moduleName))
         {
             target = LoadBuiltInModule(moduleName, module, include.Span);
         }
@@ -668,12 +683,12 @@ internal sealed class SourceModuleGraphBuilder
         if (target is null)
             return;
 
-        AddSourceModuleExports(module, include, alias, target, importedNames);
+        AddSourceModuleExports(module, include.Span, alias, target, importedNames);
     }
 
     private void AddSourceModuleExports(
         SourceModule module,
-        IncludeDeclarationSyntax include,
+        TextSpan span,
         string? alias,
         SourceModule target,
         HashSet<string> importedNames)
@@ -686,7 +701,7 @@ internal sealed class SourceModuleGraphBuilder
                 continue;
             AddIncludedImport(
                 module,
-                include.Span,
+                span,
                 alias,
                 symbolName,
                 target,
@@ -703,13 +718,13 @@ internal sealed class SourceModuleGraphBuilder
             // `alias.NAME` is the constant; the alias's other members are the module's functions and types.
             module.ConstantModules[alias] = ConstantModuleBinding.ForSourceModule(
                 alias, target.ConstantExports.Values.Where(constant => samePackage || !target.InternalExports.Contains(constant.Name)),
-                target.SyntaxTree.Text.FilePath, include.Span);
+                target.SyntaxTree.Text.FilePath, span);
             return;
         }
         foreach (FletConstantExport constant in target.ConstantExports.Values
                      .Where(constant => samePackage || !target.InternalExports.Contains(constant.Name))
                      .OrderBy(constant => constant.Name, StringComparer.Ordinal))
-            AddConstantImport(module, include.Span, constant, target, importedNames);
+            AddConstantImport(module, span, constant, target, importedNames);
     }
 
     /// <summary>
@@ -788,7 +803,7 @@ internal sealed class SourceModuleGraphBuilder
         {
             SourceModule? target = LoadIncludedModule(fullPath, module, include, module.Package);
             if (target is not null)
-                AddSourceModuleExports(module, include, alias, target, importedNames);
+                AddSourceModuleExports(module, include.Span, alias, target, importedNames);
             return;
         }
 
@@ -823,7 +838,7 @@ internal sealed class SourceModuleGraphBuilder
             // The file is a module of functions and types (a style sheet, a language workbench's lowering): the
             // alias's members are its exports, and its enums are also known under their own names (ItemSize.small
             // beside s.item(size: …)).
-            AddSourceModuleExports(module, include, alias, sourced.Module, importedNames);
+            AddSourceModuleExports(module, include.Span, alias, sourced.Module, importedNames);
             foreach ((string name, StatementSyntax declaration) in sourced.Module.Exports.OrderBy(export => export.Key, StringComparer.Ordinal))
             {
                 if (declaration is EnumDeclarationSyntax)
@@ -1435,13 +1450,13 @@ internal sealed class SourceModuleGraphBuilder
 
     private bool ReserveModuleAlias(
         SourceModule module,
-        IncludeDeclarationSyntax include,
+        TextSpan span,
         string alias,
         HashSet<string> importedNames)
     {
         if (alias.Length == 0 || !importedNames.Add(alias) || !module.ModuleAliases.Add(alias))
         {
-            Report("FLET1308", $"Import name '{alias}' is already declared.", module, include.Span);
+            Report("FLET1308", $"Import name '{alias}' is already declared.", module, span);
             return false;
         }
         return true;

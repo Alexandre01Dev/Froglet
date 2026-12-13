@@ -1051,6 +1051,8 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
                     if (library.Platform == FletNativeLibrary.CurrentPlatform && File.Exists(library.Path))
                         options.Map(library.Name, library.Path);
                 }
+                // extern "python3" of froglet.python, in a project whose project.pad says 'interop python'.
+                AddPythonRuntime(options, projectRoot);
             })
             .Build();
     }
