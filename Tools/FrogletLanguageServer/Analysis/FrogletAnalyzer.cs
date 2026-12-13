@@ -109,6 +109,8 @@ public interface IFrogletTargetSupport
 public sealed class FrogletAnalyzer
 {
     private readonly Lock _hostGate = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _studioDirectories =
+        new(StringComparer.Ordinal);
     private readonly Lock _libraryGate = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, FletHost> _hostsByProject =
         new(StringComparer.Ordinal);
@@ -341,7 +343,10 @@ public sealed class FrogletAnalyzer
 
         // Keyed by the target too: a web file of a project and a native one see the same contracts with different
         // std.platform and per-target modules.
-        string key = target.Name() + "|" + string.Join('|', interfaces);
+        // Studio and a plain Froglet project can discover exactly the same bundled contracts.
+        bool studio = _studioDirectories.GetOrAdd(Path.GetDirectoryName(sourceFilePath) ?? "",
+            _ => Froglet.LanguageServer.Engine.StudioProject.FindManifest(sourceFilePath) is not null);
+        string key = target.Name() + "|" + studio + "|" + string.Join('|', interfaces);
 
         return _hostsByProject.GetOrAdd(key, _ =>
         {
@@ -368,7 +373,11 @@ public sealed class FrogletAnalyzer
 
                 try
                 {
-                    builder.AddModule(new Froglet.LanguageServer.Engine.InterfaceBackedModule(declarations), exposeGlobally: true);
+                    // Bundled and repository engine contracts are available for explicit includes.
+                    // Only Studio projects and generated host contracts supply engine globals implicitly.
+                    bool global = declarations.ModuleName is not ("core" or "studio") || studio ||
+                        path.Contains(Path.Combine("obj", "Froglet", "interfaces"), StringComparison.OrdinalIgnoreCase);
+                    builder.AddModule(new Froglet.LanguageServer.Engine.InterfaceBackedModule(declarations), exposeGlobally: global);
                     ServerLog.Debug($"registered native module '{declarations.ModuleName}' from {Path.GetFileName(path)}");
                 }
                 catch (Exception exception) when (exception is InvalidOperationException or ArgumentException)

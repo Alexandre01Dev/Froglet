@@ -234,6 +234,25 @@ public sealed class WorkbenchLanguageTests : IDisposable
         Assert.Equal(["window_width"], await Complete("display.)", 8));
     }
 
+    [Theory]
+    [InlineData("", "", false, false)]
+    [InlineData("include core", "", true, false)]
+    [InlineData("", "include core;", true, false)]
+    [InlineData("include core", "exclude core;", false, false)]
+    [InlineData("", "include studio;", false, true)]
+    public async Task EngineCompletionsRequireAnActiveModule(string manifest, string header, bool core, bool studio)
+    {
+        File.WriteAllText(Path.Combine(_workspace, "project.pad"), $"project data {{\ninclude std\n{manifest}\n}}");
+        string source = header + "\nset";
+        (LspTestClient client, string uri) = await OpenAsync(source, "main.flet", "froglet");
+        await using LspTestClient _ = client;
+        var labels = Labels(await client.RequestAsync("textDocument/completion", PositionParams(uri, (1, 3))));
+        Assert.Equal(core, labels.Contains("setPosition"));
+        Assert.Equal(core, labels.Contains("setCameraLook"));
+        Assert.Equal(studio, labels.Contains("studio.generate"));
+        Assert.Contains("Set", labels);
+    }
+
     [Fact]
     public async Task CompleteNamedDataset()
     {
