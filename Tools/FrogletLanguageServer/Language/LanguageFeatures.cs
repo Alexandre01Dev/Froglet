@@ -484,7 +484,9 @@ public sealed class LanguageFeatures
         if (access?.Receiver is NameExpressionSyntax receiverName)
         {
             string receiver = receiverName.IdentifierToken.Text;
-            string canonicalModule = CanonicalModuleName(receiver, library);
+            var included = tree.Root.Statements.OfType<IncludeDeclarationSyntax>()
+                .FirstOrDefault(include => !include.IsPathInclude && include.Alias?.Text == receiver);
+            string canonicalModule = CanonicalModuleName(included?.ModuleQualifiedName ?? receiver, library);
             if (activeModules.Contains(canonicalModule) &&
                 library.Modules.Any(module => string.Equals(module.Name, canonicalModule, StringComparison.Ordinal)))
             {
@@ -691,6 +693,7 @@ public sealed class LanguageFeatures
 
     private static string DescribeKind(DeclarationKind kind) => kind switch
     {
+        DeclarationKind.Import => "module",
         DeclarationKind.Constant => "const",
         DeclarationKind.Function or DeclarationKind.Method => "fun",
         DeclarationKind.Class => "class",

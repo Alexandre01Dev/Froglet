@@ -202,6 +202,39 @@ public sealed class WorkbenchLanguageTests : IDisposable
     }
 
     [Fact]
+    public async Task CompleteIncludeAliasesAndTheirMembersInExpressions()
+    {
+        InstallProject("data", "settings.toml");
+        File.Copy(Path.Combine(RepositoryLayout.Root, "Examples", "modular", "data", "items.csv"),
+            Path.Combine(_workspace, "items.csv"));
+        const string source = """
+            include stock as items;
+            include "settings.toml" as display;
+            include std.csv as tableReader;
+            print(display.window_width);
+            print(dis);
+            print(tableReader.parse("id"));
+            print(items.all());
+            print(display.);
+            """;
+        (LspTestClient client, string uri) = await OpenAsync(source, "main.flet", "froglet");
+        await using LspTestClient _ = client;
+        async Task<string[]> Complete(string marker, int delta) => Labels(await client.RequestAsync(
+            "textDocument/completion", PositionParams(uri, At(source, marker, delta))));
+
+        var inside = await Complete("display.window", 6);
+        Assert.Single(inside, label => label == "display");
+        Assert.Contains("items", inside);
+        Assert.Contains("tableReader", inside);
+        Assert.Contains("display", await Complete("dis)", 3));
+        Assert.Contains("as", await Complete("as display", 1));
+        Assert.Contains("parse", await Complete("tableReader.parse", 12));
+        Assert.Contains("all", await Complete("items.all", 6));
+        Assert.Equal(["window_width"], await Complete("display.window", 8));
+        Assert.Equal(["window_width"], await Complete("display.)", 8));
+    }
+
+    [Fact]
     public async Task CompleteNamedDataset()
     {
         InstallProject("data", "items.csv");

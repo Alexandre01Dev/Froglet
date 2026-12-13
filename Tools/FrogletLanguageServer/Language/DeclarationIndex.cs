@@ -166,6 +166,9 @@ public static class DeclarationIndex
 
     private static Declaration? Describe(SyntaxNode node) => node switch
     {
+        IncludeDeclarationSyntax { Alias: { Text.Length: > 0 } alias } include => new Declaration(
+            alias.Text, DeclarationKind.Import, alias.Span, include.Span, include.ModuleQualifiedName, []),
+
         FunctionDeclarationSyntax function => new Declaration(
             function.Identifier.Text,
             function.IsStatic ? DeclarationKind.Function : DeclarationKind.Method,
