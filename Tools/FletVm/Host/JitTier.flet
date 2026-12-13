@@ -557,6 +557,9 @@ export fun writeFunction(module: BytecodeModule, flow: TierFlow, program: List<I
                 w.popKinds(1);
                 k -= 1;
             }
+        } else if (op == 15 && top >= 3000 && top < 10000 && module.classes[top - 3000].isStruct) {
+            // CopyValue of a struct: a new object with the same fields.
+            w.add(212, 0, 0, 0);
         } else if (op == 15 || op == 71) {
             if (top >= 100) {
                 w.add(205, 0, 0, 0);
