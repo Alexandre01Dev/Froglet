@@ -63,7 +63,10 @@ public static class WorkbenchEngine
 
     public const int MinimumOutputCap = 1024 * 1024;
 
-    public static LoweredDocument Lower(LanguageDeclaration language, SourceText source)
+    public static LoweredDocument Lower(LanguageDeclaration language, SourceText source) =>
+        Lower(language, source, new Extensions.FletFreshNames(source));
+
+    internal static LoweredDocument Lower(LanguageDeclaration language, SourceText source, Extensions.FletFreshNames names)
     {
         ArgumentNullException.ThrowIfNull(language);
         ArgumentNullException.ThrowIfNull(source);
@@ -94,7 +97,7 @@ public static class WorkbenchEngine
             : "../" + Path.GetRelativePath(language.Folder, language.RuntimePath).Replace('\\', '/');
         // The cap is spent as the lowering writes, so a runaway template stops early instead of filling memory.
         int cap = (int)Math.Min(int.MaxValue / 2, Math.Max(MinimumOutputCap, (long)source.Length * OutputFactor));
-        WorkbenchLowerer lowerer = new(language, tokens, diagnostics, fileName, runtimeInclude, cap);
+        WorkbenchLowerer lowerer = new(language, tokens, diagnostics, fileName, runtimeInclude, cap, names);
         string? froglet = null;
         FletSourceMap? map = null;
         if (lowerer.Lower(root) is ({ } text, { } segments))

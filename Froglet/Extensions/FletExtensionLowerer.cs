@@ -1,4 +1,5 @@
 using Froglet.ProjectSystem;
+using Froglet.Workbench;
 using Froglet.Diagnostics;
 using Froglet.Hosting;
 using Froglet.Syntax;
@@ -38,6 +39,8 @@ public sealed class FletExtensionLowerer
     private readonly DiagnosticBag _diagnostics;
     private readonly List<FletExtensionMetadataRecord> _metadata = [];
     private readonly HashSet<string> _declaredNames = new(StringComparer.Ordinal);
+    private FletFreshNames? _fresh;
+    private FletFreshNames Fresh => _fresh ??= new(_source);
     private bool _depthReported;
     private readonly long _budget;
     private readonly FletFrogletLowering? _froglet;
@@ -234,7 +237,7 @@ public sealed class FletExtensionLowerer
         List<StatementSyntax> produced = [];
         foreach (FletDeclarationTemplate template in node.Definition.Lowering.Declarations)
         {
-            if (template.Kind == "froglet")
+            if (template.Kind is "froglet" or "grammar")
             {
                 if (Spend(1, node.KeywordToken.Span))
                     produced.AddRange(ExpandFroglet(node, template, context, depth));
@@ -274,6 +277,8 @@ public sealed class FletExtensionLowerer
         int depth)
     {
         string origin = $"The Froglet that syntax '{node.Definition.Id}' of feature '{node.FeatureName}' lowers to";
+        if (template.Kind == "grammar")
+            return ExpandGrammar(node, template, context, depth, origin);
         if (!_grantedPermissions.TryGetValue(node.FeatureName, out FletFeaturePermission granted) ||
             (granted & FletFeaturePermission.LoweringCode) == 0)
         {
@@ -328,12 +333,51 @@ public sealed class FletExtensionLowerer
             return [];
         }
 
+        return ParseExpansion(node, output, context, depth, origin, code: true);
+    }
+
+    private List<StatementSyntax> ExpandGrammar(ExtensionDeclarationSyntax node, FletDeclarationTemplate template,
+        FletSyntaxContexts context, int depth, string origin)
+    {
+        TextSpan span = node.Span;
+        try
+        {
+            if (_froglet is null || template.Module is null)
+                throw new IOException("No package grammar resolver.");
+            LanguageDeclaration grammar = _froglet.Grammar(node.FeatureName, template.Module);
+            if (!grammar.Embedded)
+                throw new IOException("Declare forms = embedded to use this grammar inline.");
+            if (template.PassthroughCapture is { } key)
+            {
+                if (node.FindCapture(key) is not { Value: string, Span: var body } || body.Length < 2)
+                    throw new IOException($"Expected a tokens capture '{key}'.");
+                span = TextSpan.FromBounds(body.Start + 1, body.End - 1);
+            }
+            LoweredDocument result = WorkbenchEngine.Lower(grammar,
+                SourceText.From(_source.GetText(span), _source.FilePath), Fresh);
+            foreach (WorkbenchDiagnostic error in result.Diagnostics)
+                _diagnostics.Report(error.Code, error.Message, _source,
+                    new TextSpan(span.Start + error.Span.Start, error.Span.Length));
+            if (!result.IsClean || !Spend(1 + result.Froglet!.Length / 64, span))
+                return [];
+            return ParseExpansion(node, result.Froglet, context, depth, origin, code: false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FgramException or ArgumentException)
+        {
+            _diagnostics.Report(WorkbenchCodes.Declaration, $"{origin}: {ex.Message}", _source, node.KeywordToken.Span);
+            return [];
+        }
+    }
+
+    private List<StatementSyntax> ParseExpansion(ExtensionDeclarationSyntax node, string output,
+        FletSyntaxContexts context, int depth, string origin, bool code)
+    {
         IReadOnlyList<StatementSyntax>? statements = Froglet.Parsing.Parser.ParseAnchored(
             _source,
             output,
             node.Span.Start,
             _diagnostics,
-            origin);
+            origin, code ? Fresh : null, node);
         if (statements is null)
             return [];
         return LowerStatements(statements, context, depth + 1);
@@ -1012,6 +1056,8 @@ public sealed class FletExtensionLowerer
                 ReportGeneratedTooLong(node, "a name", FletPackageLimits.MaxGeneratedNameLength);
                 return null;
             }
+            if (template.StartsWith("__local_", StringComparison.Ordinal))
+                resolved = Fresh.Template(node, resolved);
             if (!_declaredNames.Add(resolved))
             {
                 _diagnostics.Report(
@@ -1131,7 +1177,7 @@ public sealed class FletExtensionLowerer
             case "intLiteral":
                 return factory.IntLiteral(template.IntegerValue);
             case "name":
-                return factory.Name(template.Name!);
+                return factory.Name(Fresh.Template(node, template.Name!));
             case "stringTemplate":
             {
                 string? text = InterpolateTemplate(template.StringTemplate!, node);
@@ -1152,7 +1198,7 @@ public sealed class FletExtensionLowerer
                         return null;
                     arguments.Add(built);
                 }
-                return factory.Call(factory.Name(template.Name!), arguments.ToArray());
+                return factory.Call(factory.Name(Fresh.Template(node, template.Name!)), arguments.ToArray());
             }
             case "binary":
             {

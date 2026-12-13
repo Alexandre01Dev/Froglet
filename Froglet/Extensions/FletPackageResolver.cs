@@ -291,7 +291,7 @@ public static class FletPackageResolver
         return buffer.AsSpan(0, total).ToArray();
     }
 
-    private static void EnsureNoLinks(string root, string path)
+    internal static void EnsureNoLinks(string root, string path)
     {
         string relative = Path.GetRelativePath(root, path);
         if (Path.IsPathRooted(relative) || relative == ".." ||

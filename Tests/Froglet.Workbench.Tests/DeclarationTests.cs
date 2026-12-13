@@ -101,11 +101,12 @@ public sealed class DeclarationTests
     }
 
     [Fact]
-    public void The_embedded_form_is_refused_by_this_version()
+    public void A_grammar_can_be_both_a_module_and_an_embedded_form()
     {
-        FgramException refused = Assert.Throws<FgramException>(() => WorkbenchTestKit.Read(
-            Minimal.Replace("start = File", "start = File\n    forms = module, embedded")));
-        Assert.Contains("embedded form is not implemented", Assert.Single(refused.Problems).Message);
+        LanguageDeclaration language = WorkbenchTestKit.Read(
+            Minimal.Replace("start = File", "start = File\n    forms = module, embedded"));
+        Assert.True(language.Module);
+        Assert.True(language.Embedded);
     }
 
     [Fact]

@@ -121,6 +121,14 @@ public static class WorkbenchCatalog
         }
     }
 
+    internal static LanguageDeclaration LocalGrammar(string root, string module, IReadOnlyList<string> extensions)
+    {
+        string path = Path.GetFullPath(module, root);
+        Extensions.FletPackageResolver.EnsureNoLinks(root, path);
+        return Load(new WorkbenchLanguageEntry(Path.GetFileNameWithoutExtension(module),
+            Path.GetDirectoryName(path)!, path, extensions));
+    }
+
     /// <summary>The declaration of an entry, read again only when its file changed.</summary>
     /// <exception cref="FgramException">The declaration is refused.</exception>
     public static LanguageDeclaration Load(WorkbenchLanguageEntry entry)

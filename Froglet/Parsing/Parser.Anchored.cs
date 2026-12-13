@@ -24,7 +24,9 @@ internal sealed partial class Parser
         string generated,
         int anchor,
         DiagnosticBag diagnostics,
-        string origin)
+        string origin,
+        FletFreshNames? names,
+        object expansion)
     {
         SourceText text = SourceText.From(generated, module.FilePath);
         Lexer lexer = new(text);
@@ -38,7 +40,11 @@ internal sealed partial class Parser
         List<SyntaxToken> tokens = new(lexed.Count);
         foreach (SyntaxToken token in lexed)
         {
-            SyntaxToken? placed = Place(token, module.Length, anchor);
+            SyntaxToken generatedToken = names is not null && token.Kind == SyntaxKind.IdentifierToken &&
+                token.Text.StartsWith("__local_", StringComparison.Ordinal)
+                ? new SyntaxToken(token.Kind, token.Position, names.Local(expansion, token.Text))
+                : token;
+            SyntaxToken? placed = Place(generatedToken, module.Length, anchor);
             if (placed is null)
             {
                 diagnostics.Report(

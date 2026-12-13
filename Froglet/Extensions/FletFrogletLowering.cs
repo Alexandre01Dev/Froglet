@@ -1,4 +1,5 @@
 using Froglet.Bytecode;
+using Froglet.Workbench;
 using Froglet.Compilation;
 using Froglet.Diagnostics;
 using Froglet.Hosting;
@@ -138,6 +139,17 @@ public sealed class FletFrogletLowering
         if (output.Length > MaxOutputLength)
             return FletFrogletLoweringResult.Failed($"{function} answered more than {MaxOutputLength} characters");
         return FletFrogletLoweringResult.Succeeded(output);
+    }
+
+    internal LanguageDeclaration Grammar(string feature, string module)
+    {
+        if (!module.EndsWith(".fgram", StringComparison.Ordinal) || Path.IsPathRooted(module) ||
+            module.Contains(':') || module.Split('/', '\\').Any(segment => segment is "" or "." or ".."))
+            throw new IOException("Expected a grammar inside the package.");
+        if (_shippedFilesOf?.Invoke(feature) is { } read)
+            return FgramReader.Read(read(module) ?? throw new IOException($"Missing '{module}'."), module, "", []);
+        string root = _packageDirectoryOf(feature) ?? throw new IOException($"Missing folder for '{feature}'.");
+        return WorkbenchCatalog.LocalGrammar(root, module, []);
     }
 
     private static string Describe(FletRuntimeError error) => error.Code switch

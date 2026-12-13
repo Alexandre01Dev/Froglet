@@ -1,0 +1,51 @@
+using Froglet.Compilation;
+using Froglet.Hosting;
+using Froglet.Runtime;
+using Froglet.StandardLibrary;
+using Froglet.Workbench;
+using Froglet.Text;
+using Xunit;
+
+namespace Froglet.Tests;
+
+public sealed class ModularTests
+{
+    private static string Root => Path.GetFullPath("../../../../../", AppContext.BaseDirectory);
+
+    private static FletCompilationResult Run(string file, out string output)
+    {
+        StringWriter writer = new();
+        FletHost host = new FletHostBuilder()
+            .AddModule(new StandardFletModule(writer), exposeGlobally: true).Build();
+        FletCompilationResult result = FletCompilation.Create(File.ReadAllText(file), file).Compile(host);
+        if (result.IsSuccess)
+        {
+            using FletVirtualMachine vm = new(result.Module!, host);
+            Assert.True(vm.Execute().IsSuccess);
+        }
+        output = writer.ToString().ReplaceLineEndings("\n").Trim();
+        return result;
+    }
+
+    [Theory]
+    [InlineData("counting", "42")]
+    public void Example(string name, string expected)
+    {
+        var result = Run(Path.Combine(Root, "Examples", "modular", name, "main.flet"), out string output);
+        Assert.True(result.IsSuccess, string.Join("\n", result.Diagnostics));
+        Assert.Equal(expected, output);
+    }
+
+    [Fact]
+    public void TemplateLocalsAreDeterministicAndDoNotCaptureHoles()
+    {
+        string folder = Path.Combine(Root, "Examples", "modular", "counting");
+        var grammar = WorkbenchCatalog.Load(new("counting", folder, Path.Combine(folder, "repeat.fgram"), []));
+        var input = SourceText.From("repeat __fl0 { print(__fl0); }", "input.flet");
+        var first = WorkbenchEngine.Lower(grammar, input);
+        Assert.True(first.IsClean, string.Join("\n", first.Diagnostics));
+        Assert.Equal(first.Froglet, WorkbenchEngine.Lower(grammar, input).Froglet);
+        Assert.Contains("Int __fl1 = __fl0;", first.Froglet);
+        Assert.Contains("print(__fl0);", first.Froglet);
+    }
+}

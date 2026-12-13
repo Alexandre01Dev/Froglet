@@ -1,0 +1,5 @@
+project counting {
+    include std
+    extensions = ["froglet-package.json"]
+    syntax = [demo.loops]
+}
