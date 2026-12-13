@@ -21,6 +21,7 @@ internal static class FletSourceSynthesis
             FletJsonEncodeSynthesis.Generate(tree),
             FletDomSynthesis.Generate(tree),
             target == FletBuildTarget.Web ? null : FletTraceSynthesis.Generate(tree),
+            FletFutureSynthesis.Generate(tree),
             // Last, so that its header is the last one in the module (FletExternGlueSynthesis.GlueStart).
             FletExternGlueSynthesis.Generate(tree)
         ];

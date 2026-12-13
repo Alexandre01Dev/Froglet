@@ -39,7 +39,7 @@ internal sealed partial class BytecodeCompiler
             if (!symbol.IsReadOnly)
             {
                 Report("FLET1982",
-                    $"The function given to Worker.spawn captures '{name}', a variable the spawning code can still " +
+                    $"The function given to {site.Given} captures '{name}', a variable the spawning code can still " +
                     $"change: the worker would run on a copy that silently diverges. Copy it into a const first " +
                     $"('const {name}Now = {name};'), or pass it as an argument.", site.Span);
                 continue;
@@ -48,7 +48,7 @@ internal sealed partial class BytecodeCompiler
             if (ClassifyCrossing(type, out string? reason) == CrossingKind.Refused)
             {
                 Report("FLET1982",
-                    $"The function given to Worker.spawn captures '{name}', which is '{type}': {reason}. A worker " +
+                    $"The function given to {site.Given} captures '{name}', which is '{type}': {reason}. A worker " +
                     "shares nothing mutable with its parent; pass the value as an argument, with 'move' if the worker " +
                     "should own it.", site.Span);
             }
@@ -124,7 +124,7 @@ internal sealed partial class BytecodeCompiler
 
     private static string DescribeWorkerFunction(FletFunction function, WorkerSpawnSite site) =>
         function.Name == site.Entry.Name
-            ? site.IsLambda ? "The function given to Worker.spawn" : $"The worker's function '{function.Name}'"
+            ? site.IsLambda ? $"The function given to {site.Given}" : $"The worker's function '{function.Name}'"
             : function.Name.StartsWith('$')
                 ? "A function the worker runs"
                 : $"'{function.Name}', which the worker calls,";

@@ -30,7 +30,7 @@ internal sealed partial class Parser
         return resultLength == 0 ? 0 : length + resultLength;
     }
 
-    private TypeReferenceSyntax ParseFunctionTypeReference()
+    private TypeReferenceSyntax ParseFunctionTypeReference(SyntaxToken? workerToken = null)
     {
         SyntaxToken keyword = MatchToken(SyntaxKind.FunKeyword);
         SyntaxToken open = MatchToken(SyntaxKind.OpenParenthesisToken);
@@ -48,7 +48,7 @@ internal sealed partial class Parser
         TypeReferenceSyntax returnType = ParseTypeReference();
         return new TypeReferenceSyntax(keyword, typeArguments: parameters, commaTokens: commas,
             functionOpenToken: open, functionCloseToken: close, functionColonToken: colon,
-            functionReturnType: returnType);
+            functionReturnType: returnType, workerToken: workerToken);
     }
 
     private AnonymousFunctionExpressionSyntax ParseAnonymousFunction(SyntaxToken? asyncKeyword = null)

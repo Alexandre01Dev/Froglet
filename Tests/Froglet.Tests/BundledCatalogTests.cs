@@ -45,7 +45,7 @@ public sealed class BundledCatalogTests
             [
                 "froglet.lowering", "froglet.workbench",
                 "std.actors", "std.cli", "std.codec", "std.core", "std.dom", "std.env", "std.fory", "std.fs", "std.http", "std.json",
-                "std.math", "std.memory", "std.permissions", "std.platform", "std.process", "std.project", "std.streams", "std.sync", "std.system", "std.trace", "std.unbound", "std.workers",
+                "std.math", "std.memory", "std.parallel", "std.permissions", "std.platform", "std.process", "std.project", "std.streams", "std.sync", "std.system", "std.trace", "std.unbound", "std.workers",
             ],
             Catalog.Packages.Select(package => package.Name));
     }
@@ -214,6 +214,7 @@ public sealed class BundledCatalogTests
     [InlineData("std.actors/actors.flet")]
     [InlineData("std.streams/streams.flet")]
     [InlineData("std.workers/workers.flet")]
+    [InlineData("std.parallel/parallel.flet")]
     public void The_std_sources_are_read_from_their_package(string path)
     {
         string? text = FletBundledCatalog.ReadShippedFile(path);
