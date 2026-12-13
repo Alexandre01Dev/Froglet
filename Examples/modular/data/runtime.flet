@@ -1,0 +1,14 @@
+include std.csv as csv;
+include std.ini as ini;
+include std.toml as toml;
+include std.kdl as kdl;
+include std.xml as xml;
+include std.yaml as yaml;
+include std.json as json;
+print(csv.stringify(csv.parse("id,name,price\n1,potion,25\n2,\"tea, green\",5")));
+print(ini.stringify(ini.parse("[audio]\nvolume=80")));
+print(toml.stringify(toml.parse("[window]\nwidth = 1280")));
+print(kdl.stringify(kdl.parse("server port=8080")));
+print(xml.stringify(xml.parse("<game><lives>3</lives></game>")));
+print(yaml.stringify(yaml.parse("player:\n  speed: 12")));
+print(json.parse("{\"language\":\"fr\"}").get("language").text);

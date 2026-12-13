@@ -49,8 +49,8 @@ public sealed class BundledCatalogTests
         Assert.Equal(
             [
                 "froglet.lowering", "froglet.workbench",
-                "std.actors", "std.cli", "std.codec", "std.core", "std.dom", "std.env", "std.fory", "std.fs", "std.http", "std.json",
-                "std.math", "std.memory", "std.parallel", "std.permissions", "std.platform", "std.plugins", "std.process", "std.project", "std.store", "std.streams", "std.sync", "std.system", "std.trace", "std.unbound", "std.workers",
+                "std.actors", "std.cli", "std.codec", "std.core", "std.csv", "std.dom", "std.env", "std.fory", "std.fs", "std.http", "std.ini", "std.json", "std.kdl",
+                "std.math", "std.memory", "std.parallel", "std.permissions", "std.platform", "std.plugins", "std.process", "std.project", "std.store", "std.streams", "std.sync", "std.system", "std.toml", "std.trace", "std.unbound", "std.workers", "std.xml", "std.yaml",
             ],
             Catalog.Packages.Select(package => package.Name));
     }
@@ -309,9 +309,9 @@ public sealed class BundledCatalogTests
     }
 
     [Theory]
-    [InlineData("std.domm", new[] { "std.dom" })]
-    [InlineData("std.jsn", new[] { "std.json", "std.fs" })]
-    [InlineData("std.dom", new string[0])]
+    [InlineData("std.domm", new[] { "std.dom", "std.toml" })]
+    [InlineData("std.jsn", new[] { "std.json", "std.csv", "std.fs" })]
+    [InlineData("std.dom", new[] { "std.toml" })]
     [InlineData("std.sync2", new[] { "std.sync" })]
     [InlineData("std.trac", new[] { "std.trace" })]
     [InlineData("std.dooom", new[] { "std.dom" })]

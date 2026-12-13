@@ -1,0 +1,10 @@
+project std.yaml {
+    bundled
+    description = "Read and write YAML text as Json values"
+    license     = "Froglet"
+    tiers         vm
+    modules       std.yaml
+    implementation {
+        module = "Froglet.StandardLibrary.Data.StandardYamlModule"
+    }
+}

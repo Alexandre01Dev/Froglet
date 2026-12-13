@@ -1,0 +1,10 @@
+project std.kdl {
+    bundled
+    description = "Read and write KDL text as Json values"
+    license     = "Froglet"
+    tiers         vm
+    modules       std.kdl
+    implementation {
+        module = "Froglet.StandardLibrary.Data.StandardKdlModule"
+    }
+}
