@@ -145,6 +145,12 @@ frog run Examples/modular/interop.json/coexist.flet
 This prints 13. At runtime, std.json parses the number 8. At compile time
 the experimental grammar supplies the heal function from skills.json.
 
+In `Examples/modular/interop.json/coexist.flet`, put the caret after `st` in
+`include std.json as json;` and request completion. The Froglet server lists
+include targets from the active host and named datasets from the project.
+Selecting `std.json` replaces the whole path and keeps the alias. After
+`std.` the list shows the remaining names, such as `json`.
+
 ### Compile a replacement
 
 ```sh

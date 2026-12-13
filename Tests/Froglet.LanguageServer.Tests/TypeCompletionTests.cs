@@ -88,6 +88,38 @@ public sealed class TypeCompletionTests : IDisposable
         return [.. items.EnumerateArray().Select(item => item.Clone())];
     }
 
+    [Theory]
+    [InlineData("include |", "std.ui", 8, 8)]
+    [InlineData("include st|d.ui;", "std.ui", 8, 14)]
+    [InlineData("include std.|", "ui", 12, 12)]
+    [InlineData("  include std.j|son as data;", "json", 14, 18)]
+    public async Task IncludePathOnlyOffersModulesAndReplacesTheSuffix(string source, string label, int start, int end)
+    {
+        var items = await CompleteAsync(source);
+        Assert.All(items, item => Assert.Equal(9, item.GetProperty("kind").GetInt32()));
+        var edit = Item(items, label).GetProperty("textEdit");
+        Assert.Equal(label, edit.GetProperty("newText").GetString());
+        var range = edit.GetProperty("range");
+        Assert.Equal(start, range.GetProperty("start").GetProperty("character").GetInt32());
+        Assert.Equal(end, range.GetProperty("end").GetProperty("character").GetInt32());
+    }
+
+    [Fact]
+    public async Task IncludeAlsoOffersNamedDatasets()
+    {
+        File.WriteAllText(Path.Combine(_workspace, "project.pad"), """
+            project data {
+                include std
+                languages { csv = "interop.csv" }
+                datasets { stock = "items.csv" }
+            }
+            """);
+        File.WriteAllText(Path.Combine(_workspace, "items.csv"), "id,name\n1,Potion\n");
+        var items = await CompleteAsync("include sto|");
+        Assert.Contains("stock", Labels(items));
+        Assert.DoesNotContain("store", Labels(items));
+    }
+
     private static string[] Labels(JsonElement[] items) =>
         [.. items.Select(item => item.GetProperty("label").GetString()!)];
 

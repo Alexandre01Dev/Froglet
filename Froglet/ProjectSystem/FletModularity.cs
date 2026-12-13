@@ -12,6 +12,9 @@ public sealed class FletModularity
     internal Dictionary<string, string> Languages { get; } = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _datasets = new(StringComparer.Ordinal);
 
+    /// <summary>Names available for unquoted dataset includes in this project.</summary>
+    public IEnumerable<string> DatasetNames => _datasets.Keys;
+
     /// <summary>A named data module is rooted at the manifest and only resolves to a data language.</summary>
     public static string? DatasetPath(FletProjectManifest? project, string name)
     {
