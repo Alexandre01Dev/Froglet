@@ -302,6 +302,9 @@ internal sealed class SuiteRunner(SuiteSettings settings, TextWriter log)
                 measurement.AllocatedBytes = counters.AllocatedBytes;
                 measurement.ReusedCells = counters.ReusedCells;
                 measurement.Blocks = counters.Blocks;
+                measurement.Retains = counters.Retains;
+                measurement.Releases = counters.Releases;
+                measurement.Born = counters.Born;
                 if (counters.LiveCells != 0)
                 {
                     measurement.Fail(

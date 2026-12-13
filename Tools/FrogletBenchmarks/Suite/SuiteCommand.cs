@@ -103,7 +103,7 @@ internal static class SuiteCommand
 
     private static string RenderTsv(IEnumerable<KernelResult> results)
     {
-        System.Text.StringBuilder tsv = new("kernel\titerations\tcolumn\tstate\tcode\tmedian_ms\tlow_ms\thigh_ms\tbytes\tblocks\treused\n");
+        System.Text.StringBuilder tsv = new("kernel\titerations\tcolumn\tstate\tcode\tmedian_ms\tlow_ms\thigh_ms\tbytes\tblocks\treused\tretains\treleases\tborn\n");
         foreach (KernelResult result in results)
         foreach (BackendMeasurement backend in result.Backends)
         {
@@ -113,7 +113,8 @@ internal static class SuiteCommand
                 .Append(backend.IsMeasured ? F(backend.Median) : "").Append('\t')
                 .Append(backend.IsMeasured ? F(backend.LowestRunMedian) : "").Append('\t')
                 .Append(backend.IsMeasured ? F(backend.HighestRunMedian) : "").Append('\t')
-                .Append(backend.AllocatedBytes).Append('\t').Append(backend.Blocks).Append('\t').Append(backend.ReusedCells).Append('\n');
+                .Append(backend.AllocatedBytes).Append('\t').Append(backend.Blocks).Append('\t').Append(backend.ReusedCells)
+                .Append('\t').Append(backend.Retains).Append('\t').Append(backend.Releases).Append('\t').Append(backend.Born).Append('\n');
         }
         return tsv.ToString();
     }
