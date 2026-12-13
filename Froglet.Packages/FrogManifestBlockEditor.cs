@@ -98,6 +98,37 @@ internal static class FrogManifestBlockEditor
         return text[..end] + newline + Indent + added + newline + text[projectClose..];
     }
 
+    /// <summary>
+    /// Adds <paramref name="name"/> to the top-level list <paramref name="key"/> (<c>syntax = [pool]</c> →
+    /// <c>syntax = [pool, acme.units]</c>), writing <c>key = [name]</c> before the project's closing brace when there is
+    /// none. A name already listed leaves the text as it is.
+    /// </summary>
+    public static string AddToList(string text, string key, string name)
+    {
+        FletManifestDocument document = Parse(text);
+        FletManifestEntrySyntax? entry = document.Entries.LastOrDefault(candidate =>
+            candidate.Key.Text == key && candidate.Shape == FletManifestEntryShape.Property);
+        if (entry?.Value is { Kind: FletManifestValueKind.List } list)
+        {
+            if (list.Items.Any(item => item.Text == name))
+                return text;
+            int close = list.Span.End - 1;
+            int insertAt = TrimBackwards(text, close);
+            return text.Insert(insertAt, (list.Items.Count == 0 ? "" : ", ") + Key(name));
+        }
+        if (entry?.Value is { } single)
+            return single.Text == name ? text : Replace(text, single.Span, $"[{single.Text}, {Key(name)}]");
+
+        string newline = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        int projectClose = document.CloseBrace!.Value.Start;
+        int closeLine = LineStart(text, projectClose);
+        string added = $"{key} = [{Key(name)}]";
+        if (IsBlank(text, closeLine, projectClose) && closeLine > 0)
+            return text.Insert(closeLine, Indent + added + newline);
+        int end = TrimBackwards(text, projectClose);
+        return text[..end] + newline + Indent + added + newline + text[projectClose..];
+    }
+
     public static string RemoveDependency(string text, string name, out bool removed)
     {
         removed = false;

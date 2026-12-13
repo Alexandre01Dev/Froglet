@@ -1,0 +1,100 @@
+// The static types this backend compiles, and what each is on the JVM (the type table of Docs/froglet/java.md).
+//
+// Bytecode values are dynamic; Jvm/Analysis.flet gives every stack slot and local one of these types before anything
+// is emitted, and refuses a program where it cannot.
+
+/// Not known yet: the analysis runs again once a store or a return has given it a type.
+export fun typeUnknown(): Int { return 0; }
+export fun typeBool(): Int { return 1; }
+export fun typeInt(): Int { return 2; }
+export fun typeFloat(): Int { return 3; }
+/// null: what a function without a result returns, and what print pushes. Only Pop and Return take it; it takes
+/// no slot on the JVM's operand stack.
+export fun typeNull(): Int { return 4; }
+export fun typeString(): Int { return 5; }
+/// A value outside the subset (an object, a map): only CheckType may look at it, nothing may use it.
+export fun typeOther(): Int { return 9; }
+
+/// A List of Bool, Int, Float or String elements: 10 plus the element's type (11, 12, 13, 15).
+export fun listOf(element: Int): Int { return 10 + element; }
+export fun isList(type: Int): Bool { return type == 11 || type == 12 || type == 13 || type == 15; }
+export fun elementOf(list: Int): Int { return list - 10; }
+/// What CreateIndexReference leaves for `xs[i] = v`: the list and the index, 20 plus the element's type. Only
+/// StoreReferenceDiscard takes it.
+export fun referenceOf(element: Int): Int { return 20 + element; }
+export fun isReference(type: Int): Bool { return type == 21 || type == 22 || type == 23 || type == 25; }
+
+/// The type a declared type name gives; typeOther for a name outside the subset, typeUnknown for none.
+export fun typeOfName(name: String?): Int {
+    if (name == null) {
+        return 0;
+    }
+    return match (name) {
+        "Int" => 2,
+        "Int64" => 2,
+        "Float" => 3,
+        "Float64" => 3,
+        "Bool" => 1,
+        "String" => 5,
+        "Void" => 4,
+        "List<Bool>" => 11,
+        "List<Int>" => 12,
+        "List<Float>" => 13,
+        "List<String>" => 15,
+        _ => 9
+    };
+}
+
+export fun typeName(type: Int): String {
+    if (isList(type)) {
+        return "List<${typeName(elementOf(type))}>";
+    }
+    if (isReference(type)) {
+        return "a reference into a List<${typeName(type - 20)}>";
+    }
+    return match (type) {
+        0 => "unknown",
+        1 => "Bool",
+        2 => "Int",
+        3 => "Float",
+        4 => "null",
+        5 => "String",
+        _ => "a value outside the subset this backend compiles"
+    };
+}
+
+/// A value the JVM holds: Bool, Int, Float, String, or a List of them.
+export fun isValueType(type: Int): Bool {
+    return type == 1 || type == 2 || type == 3 || type == 5 || isList(type);
+}
+
+export fun isNumber(type: Int): Bool {
+    return type == 2 || type == 3;
+}
+
+/// The JVM field descriptor of a type; V for null. A list is an instance of `listClass` (Jvm/Lists.flet).
+export fun descriptorOf(type: Int, listClass: String): String {
+    if (isList(type)) {
+        return "L${listClass};";
+    }
+    return match (type) {
+        1 => "Z",
+        2 => "J",
+        3 => "D",
+        5 => "Ljava/lang/String;",
+        _ => "V"
+    };
+}
+
+/// The slots a value takes in the locals or on the operand stack; a reference is its list and its Int index.
+export fun slotsOf(type: Int): Int {
+    if (isReference(type)) {
+        return 3;
+    }
+    return match (type) {
+        2 => 2,
+        3 => 2,
+        4 => 0,
+        _ => 1
+    };
+}

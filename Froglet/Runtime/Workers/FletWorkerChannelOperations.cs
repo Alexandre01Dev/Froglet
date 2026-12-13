@@ -46,6 +46,13 @@ internal static class FletWorkerChannelOperations
     {
         if (!channel.ReceiveBlocking(out FletValue crossed))
             return Hosting.FletCallResult.Failure("ChannelClosed", "This WorkerChannel is closed and empty.");
+        if (receiver is FletVirtualMachine machine)
+            crossed = machine.AdoptWorkerFunction(crossed);
+        else if (crossed.Kind == FletValueKind.Shared && crossed.AsShared() is FletWorkerFunction)
+        {
+            return Hosting.FletCallResult.Failure("FLET2046",
+                "A worker function sent on a WorkerChannel can only be received by a worker on the virtual machine.");
+        }
         if (receiver is not null)
         {
             FletWorkerTransfer.Adopt(crossed, receiver, deep: false);

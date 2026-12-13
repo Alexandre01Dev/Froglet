@@ -97,6 +97,15 @@ public sealed class StandardFletModule : IFletModule
                 FletTypeFacts.Bool));
     }
 
+    /// <summary>
+    /// <c>cpuCount()</c>: the logical cores, unless FROGLET_THREADS says how many threads the program may use, as
+    /// DOTNET_PROCESSOR_COUNT does for .NET; std.parallel runs everything in sequence when it is 1.
+    /// </summary>
+    internal static int CpuCount() =>
+        int.TryParse(Environment.GetEnvironmentVariable("FROGLET_THREADS"), out int threads) && threads > 0
+            ? threads
+            : Environment.ProcessorCount;
+
     private static FletCallResult FutureCancel(
         ref FletCallContext context,
         ReadOnlySpan<FletValue> arguments) =>
@@ -227,10 +236,11 @@ public sealed class StandardFletModule : IFletModule
         {
             module.NativeFunction("cpuCount", 0, 0,
                 (ref FletCallContext _, ReadOnlySpan<FletValue> _) =>
-                    FletCallResult.Success(FletValue.FromInteger(Environment.ProcessorCount)),
+                    FletCallResult.Success(FletValue.FromInteger(CpuCount())),
                 realTimeSafe: true, mayAllocate: false,
                 new FletNativeFunctionInterface(
-                    "Returns how many logical cores this machine has: how many workers keep every core busy.",
+                    "Returns how many logical cores this machine has: how many workers keep every core busy. " +
+                    "FROGLET_THREADS in the environment, a number of 1 or more, replaces it.",
                     FletTypeFacts.Int,
                     []));
         }

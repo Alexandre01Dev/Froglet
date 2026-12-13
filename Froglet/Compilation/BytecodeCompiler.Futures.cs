@@ -64,9 +64,45 @@ internal sealed partial class BytecodeCompiler
         return true;
     }
 
+    /// <summary>
+    /// <c>Future.all(futures)</c> or <c>Future.any(futures)</c>, when the module has the function FletFutureSynthesis
+    /// wrote for it: the awaited type of each Future in the list.
+    /// </summary>
+    private bool TryGetFutureCombinator(CallExpressionSyntax call, out FunctionBuilder combinator, out string name,
+        out string awaited)
+    {
+        combinator = null!;
+        awaited = FletTypeFacts.Any;
+        if (!FletFutureSynthesis.IsCombinatorCall(call, out name) ||
+            call.Target is not MemberAccessExpressionSyntax { Receiver: NameExpressionSyntax receiver } ||
+            TryLookupVariable(receiver.IdentifierToken.Text, out _) ||
+            !TryResolveFunction(name == "all" ? FletFutureSynthesis.AllName : FletFutureSynthesis.AnyName,
+                out FunctionBuilder? function) || function is null)
+        {
+            return false;
+        }
+        combinator = function;
+        if (call.Arguments.Count == 1 &&
+            FletTypeFacts.TryGetListElementType(InferExpressionType(UnwrapNamedArgument(call.Arguments[0])),
+                out string element) &&
+            !FletTypeFacts.IsNullableType(element) && FletTypeFacts.TryGetFutureType(element, out string inner))
+        {
+            awaited = inner;
+        }
+        return true;
+    }
+
     private bool TryInferFutureCallType(CallExpressionSyntax call, out string type)
     {
         type = FletTypeFacts.Any;
+        if (TryGetFutureCombinator(call, out _, out string combinatorName, out string combinedAwaited))
+        {
+            type = FletTypeFacts.MakeFutureType(combinatorName == "all"
+                ? FletTypeFacts.MakeListType(combinedAwaited)
+                : combinedAwaited);
+            return true;
+        }
+
         if (TryGetFutureFactory(call, out string factory))
         {
             string? expectedAwaited = GetExpectedAwaitedType(GetExpectedTypeHint(call));
@@ -94,6 +130,18 @@ internal sealed partial class BytecodeCompiler
 
     private bool TryCompileFutureCall(CallExpressionSyntax call, string? expectedType)
     {
+        if (TryGetFutureCombinator(call, out FunctionBuilder combinator, out string combinatorName, out _))
+        {
+            if (call.Arguments.Count != 1 || call.Arguments[0] is NamedArgumentSyntax)
+            {
+                Report("FLET1205", $"Future.{combinatorName} takes one argument, a List of Futures.", call.Span);
+            }
+            CompileRedirectedCall(call, combinator, combinatorName == "all"
+                ? FletFutureSynthesis.AllName
+                : FletFutureSynthesis.AnyName, expectedType);
+            return true;
+        }
+
         if (TryGetFutureFactory(call, out string factory))
         {
             CompileFutureFactory(call, factory, expectedType);

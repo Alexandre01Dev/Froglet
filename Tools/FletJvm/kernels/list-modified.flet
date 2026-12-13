@@ -1,0 +1,10 @@
+// A list changed while a for loop walks it fails with FLET2504.
+List<Int> xs = [1, 2, 3];
+var seen = 0;
+for (x in xs) {
+    seen += x;
+    if (seen > 2) {
+        xs.add(x);
+    }
+}
+print(seen);

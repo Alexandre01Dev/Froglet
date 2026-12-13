@@ -15,9 +15,9 @@ internal sealed partial class Parser
     /// </remarks>
     private ExpressionSyntax ParseCallArgument()
     {
-        if (Current.Kind == SyntaxKind.IdentifierToken && Peek(1).Kind == SyntaxKind.ColonToken)
+        if (Current.Kind is SyntaxKind.IdentifierToken or SyntaxKind.OnKeyword && Peek(1).Kind == SyntaxKind.ColonToken)
         {
-            SyntaxToken nameToken = NextToken();
+            SyntaxToken nameToken = MatchNameToken();
             SyntaxToken colonToken = NextToken();
             return new NamedArgumentSyntax(nameToken, colonToken, ParseExpression());
         }

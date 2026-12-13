@@ -21,7 +21,7 @@ import Runtime.FletVirtualMachine.{FletVirtualMachine, FletCallRedirect};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.FletFunction.{FletFunction, FletParameterInfo};
 import Bytecode.OpCode.{opCodeName};
-import Host.TierEmitter.{TierFlow, scalarCandidate, kindOfTypeName, recordKindOf, recordFieldKinds, flatKinds, listKindOf, elementKindOf, objectKindOf, objectFieldKinds, fieldReferenceClass, fieldReferenceSlot, isEnumKind, enumKindOf, enumIdKind, enumSlotKinds, enumPayloadCount, enumVariantCount, mapKindOf, isMapKind, isMapReference, mapValueKind};
+import Host.TierEmitter.{TierFlow, scalarCandidate, kindOfTypeName, recordKindOf, recordFieldKinds, flatKinds, listKindOf, elementKindOf, objectKindOf, objectFieldKinds, fieldReferenceClass, fieldReferenceSlot, isEnumKind, enumKindOf, enumIdKind, enumSlotKinds, enumPayloadCount, enumVariantCount, mapKindOf, isMapKind, isMapReference, mapValueKind, mapKeyKind, stringKind, stringMethodCode, dequeKindOf, isDequeKind, dequeMethodCode, setKindOf, setMethodCode};
 import Bytecode.FletClass.{FletClass, FletField, FletMethod};
 
 extern "fletvm_jit" fun fletvm_jit_version(): Int
@@ -205,6 +205,7 @@ export fun prepareJitTier(vm: FletVirtualMachine): FletJitTier? {
     }
     List<Int> program = [1, 0, functionCount];
     List<Float> floatConstants = [];
+    List<String> strings = [];
     var count = 0;
     var makesLists = false;
     for (id in 0..functionCount) {
@@ -214,10 +215,10 @@ export fun prepareJitTier(vm: FletVirtualMachine): FletJitTier? {
         TierFlow flow = TierFlow(module, id, states, targets);
         flow.records = true;
         flow.run(writable);
-        if (writeFunction(module, flow, program, floatConstants)) {
+        if (writeFunctionWith(module, flow, program, floatConstants, strings)) {
             count += 1;
             for (ip in flow.visited) {
-                if (module.ops[ip] == 41 || module.ops[ip] == 45 || module.ops[ip] == 36 || module.ops[ip] == 42 || module.ops[ip] == 15) {
+                if (module.ops[ip] == 41 || module.ops[ip] == 45 || module.ops[ip] == 36 || module.ops[ip] == 42 || module.ops[ip] == 15 || module.ops[ip] == 75) {
                     makesLists = true;
                 }
             }
@@ -228,6 +229,7 @@ export fun prepareJitTier(vm: FletVirtualMachine): FletJitTier? {
         return null;
     }
     program[1] = count;
+    addStringSection(program, strings);
     Int length = program.length;
     Int floatCount = floatConstants.length;
     if (floatCount == 0) {
@@ -308,6 +310,37 @@ export fun jitCandidate(module: BytecodeModule, id: Int): Bool {
     return kindOfDeclared(module, function.returnTypeName) >= 1;
 }
 
+/// The unit's String constants after its functions: their count, then each one's length in bytes and its bytes,
+/// eight to an Int, the first in the lowest byte.
+export fun addStringSection(program: List<Int>, strings: List<String>) {
+    program.add(strings.length);
+    for (text in strings) {
+        List<UInt8> bytes = toUtf8(text);
+        program.add(bytes.length);
+        var k = 0;
+        while (k < bytes.length) {
+            var word = 0;
+            var scale = 1;
+            var j = 0;
+            while (j < 7 && k + j < bytes.length) {
+                word += Int(bytes[k + j]) * scale;
+                scale = scale * 256;
+                j += 1;
+            }
+            program.add(word);
+            k += 7;
+        }
+    }
+}
+
+/// 1 for a String key kind, else 0.
+fun stringKeys(kind: Int): Int {
+    if (kind == stringKind()) {
+        return 1;
+    }
+    return 0;
+}
+
 /// 1 for a Float kind, else 0.
 fun floatBit(kind: Int): Int {
     if (kind == 3) {
@@ -339,6 +372,15 @@ fun kindOfDeclared(module: BytecodeModule, name: String?): Int {
     }
     if (kind == 0) {
         kind = mapKindOf(name);
+    }
+    if (kind == 0 && name == "String") {
+        kind = stringKind();
+    }
+    if (kind == 0) {
+        kind = dequeKindOf(name);
+    }
+    if (kind == 0) {
+        kind = setKindOf(name);
     }
     if (kind == 0) {
         kind = objectKindOf(module, name);
@@ -496,6 +538,12 @@ class FlatWriter {
 /// Appends function `flow.id`'s header and its records of ten Ints (fletvm_jit.c's format), records flattened into
 /// their fields: false, and nothing appended, when the JIT cannot take it.
 export fun writeFunction(module: BytecodeModule, flow: TierFlow, program: List<Int>, floatConstants: List<Float>): Bool {
+    List<String> strings = [];
+    return writeFunctionWith(module, flow, program, floatConstants, strings);
+}
+
+/// writeFunction, with the unit's String constants in `strings` (the section after the functions, stringSection).
+export fun writeFunctionWith(module: BytecodeModule, flow: TierFlow, program: List<Int>, floatConstants: List<Float>, strings: List<String>): Bool {
     FletFunction function = module.functions[flow.id];
     List<Int> ips = [];
     for (ip in flow.visited) {
@@ -551,6 +599,20 @@ export fun writeFunction(module: BytecodeModule, flow: TierFlow, program: List<I
             } else if (constant is Float real) {
                 w.add(0, 3, b, floatConstants.length);
                 addFloat(floatConstants, real);
+            } else if (constant is String text) {
+                // A String constant: its place in the unit's strings (fletvm_jit.c's 240).
+                var found = -1;
+                for (k in 0..strings.length) {
+                    if (strings[k] == text) {
+                        found = k;
+                        break;
+                    }
+                }
+                if (found < 0) {
+                    found = strings.length;
+                    strings.add(text);
+                }
+                w.add(240, found, 0, 0);
             } else {
                 return false;
             }
@@ -571,6 +633,46 @@ export fun writeFunction(module: BytecodeModule, flow: TierFlow, program: List<I
                 w.popKinds(1);
                 k -= 1;
             }
+        } else if (op == 17 && top == stringKind()) {
+            w.add(241, 0, 0, 0);
+        } else if ((op == 24 || op == 25) && top == stringKind()) {
+            w.add(242, op - 24, 0, 0);
+        } else if (op == 35 && module.nativeNames[a] == "std.str") {
+            // std.str (TierFlow lets only it through with a String, an Int or a Bool): a String is its own.
+            if (top == stringKind()) {
+                w.add(205, 0, 0, 0);
+            } else {
+                w.add(243, top, 0, 0);
+            }
+        } else if (op == 55 && state[depth - b] == stringKind()) {
+            Any? name = module.constants[a];
+            var code = 0;
+            if (name is String text) {
+                code = stringMethodCode(text);
+            }
+            w.add(244, code, b, 0);
+        } else if (op == 75 && a == 17) {
+            // CreateCollection of a Set.
+            w.add(252, 0, 0, 0);
+        } else if (op == 55 && state[depth - b] == 630002) {
+            Any? name = module.constants[a];
+            var code = 0;
+            if (name is String text) {
+                code = setMethodCode(text);
+            }
+            w.add(253, code, 0, 0);
+        } else if (op == 48 && state[depth - 2] == 630002) {
+            w.add(254, 0, 0, 0);
+        } else if (op == 75) {
+            // CreateCollection of a Deque (TierFlow lets no other through).
+            w.add(250, 0, 0, 0);
+        } else if (op == 55 && isDequeKind(state[depth - b])) {
+            Any? name = module.constants[a];
+            var code = 0;
+            if (name is String text) {
+                code = dequeMethodCode(text);
+            }
+            w.add(251, code, 0, 0);
         } else if (op == 42) {
             // CreateMap: a list of [key, value] elements and its index (fletvm_jit.c's 230..234).
             var floats = 0;
@@ -583,11 +685,17 @@ export fun writeFunction(module: BytecodeModule, flow: TierFlow, program: List<I
             if (op == 10) {
                 value = mapValueKind(top);
             }
-            w.add(231, floatBit(value), 0, 0);
+            Int key = mapKeyKind(state[depth - 1]);
+            if (op == 10) {
+                key = mapKeyKind(top);
+            }
+            w.add(231, floatBit(value), stringKeys(key), 0);
         } else if ((op == 44 && isMapKind(state[depth - 2])) || ((op == 11 || op == 12) && isMapReference(state[depth - 1]))) {
             Int value = mapValueKind(state[depth - 1]);
+            Int key = mapKeyKind(state[depth - 1]);
             if (op == 44) {
                 value = mapValueKind(state[depth - 2]);
+                key = mapKeyKind(state[depth - 2]);
             }
             if (value == 3 && top == 2) {
                 w.add(204, 0, 0, 0);
@@ -597,13 +705,13 @@ export fun writeFunction(module: BytecodeModule, flow: TierFlow, program: List<I
             if (op == 12) {
                 keep = 0;
             }
-            w.add(232, floatBit(value), keep, 0);
+            w.add(232, floatBit(value), keep, stringKeys(key));
         } else if (op == 9 && isMapKind(state[depth - 1])) {
             w.add(205, 0, 0, 0);
         } else if (op == 55 && isMapKind(state[depth - b])) {
-            w.add(233, 0, 0, 0);
+            w.add(233, stringKeys(mapKeyKind(state[depth - b])), 0, 0);
         } else if (op == 48 && isMapKind(state[depth - 2])) {
-            w.add(234, 0, 0, 0);
+            w.add(234, stringKeys(mapKeyKind(state[depth - 2])), 0, 0);
         } else if (op == 15 && top >= 3000 && top < 10000 && module.classes[top - 3000].isStruct) {
             // CopyValue of a struct: a new object with the same fields.
             w.add(212, 0, 0, 0);

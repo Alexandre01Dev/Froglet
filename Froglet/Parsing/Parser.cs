@@ -209,6 +209,32 @@ internal sealed partial class Parser
 
     private ImportDeclarationSyntax ParseImportDeclaration()
     {
+        ImportDeclarationSyntax import = ParseImportPath();
+        if (TryParseWithSyntax(out SyntaxToken? withKeyword, out SyntaxToken? syntaxKeyword))
+        {
+            import.WithKeyword = withKeyword;
+            import.SyntaxKeyword = syntaxKeyword;
+        }
+        return import;
+    }
+
+    /// <summary>
+    /// A trailing <c>with syntax</c> on an import or an include, on the same line: <c>with</c> and <c>syntax</c> stay
+    /// ordinary names everywhere else.
+    /// </summary>
+    private bool TryParseWithSyntax(out SyntaxToken? withKeyword, out SyntaxToken? syntaxKeyword)
+    {
+        withKeyword = syntaxKeyword = null;
+        if (Current.Kind != SyntaxKind.IdentifierToken || Current.Text != "with" ||
+            Peek(1).Kind != SyntaxKind.IdentifierToken || Peek(1).Text != "syntax")
+            return false;
+        withKeyword = NextToken();
+        syntaxKeyword = NextToken();
+        return true;
+    }
+
+    private ImportDeclarationSyntax ParseImportPath()
+    {
         SyntaxToken importKeyword = MatchToken(SyntaxKind.ImportKeyword);
         List<SyntaxToken> pathSegments = [MatchToken(SyntaxKind.IdentifierToken)];
         List<SyntaxToken> dotTokens = [];
@@ -255,7 +281,13 @@ internal sealed partial class Parser
             alias = MatchToken(SyntaxKind.IdentifierToken);
         }
 
-        return new IncludeDeclarationSyntax(includeKeyword, pathSegments, dotTokens, asKeyword, alias);
+        IncludeDeclarationSyntax include = new(includeKeyword, pathSegments, dotTokens, asKeyword, alias);
+        if (TryParseWithSyntax(out SyntaxToken? withKeyword, out SyntaxToken? syntaxKeyword))
+        {
+            include.WithKeyword = withKeyword;
+            include.SyntaxKeyword = syntaxKeyword;
+        }
+        return include;
     }
 
     private UseDeclarationSyntax ParseUseDeclaration()
@@ -1475,7 +1507,8 @@ internal sealed partial class Parser
             else
                 break;
         }
-        SyntaxToken identifier = MatchToken(SyntaxKind.IdentifierToken);
+        // `on` too: std.parallel's `on: Pool` option is a parameter, read as a name below.
+        SyntaxToken identifier = MatchNameToken();
         ReportIfHidesState(identifier);
         SyntaxToken? colonToken = null;
         TypeReferenceSyntax? type = null;
@@ -1521,6 +1554,12 @@ internal sealed partial class Parser
     {
         if (Current.Kind == SyntaxKind.FunKeyword)
             return ParseFunctionTypeReference();
+        // `worker fun(T): R`: a contextual word, a modifier only right before a function type.
+        if (Current.Kind == SyntaxKind.IdentifierToken && Current.Text == "worker" &&
+            Peek(1).Kind == SyntaxKind.FunKeyword)
+        {
+            return ParseFunctionTypeReference(NextToken());
+        }
         SyntaxToken nameToken = MatchToken(SyntaxKind.IdentifierToken);
         List<SyntaxToken> pathSegments = [nameToken];
         List<SyntaxToken> dotTokens = [];
@@ -1950,6 +1989,10 @@ internal sealed partial class Parser
 
         if (Current.Kind is SyntaxKind.IdentifierToken or SyntaxKind.ThisKeyword or SyntaxKind.SuperKeyword)
             return ReadName(NextToken());
+
+        // An event handler starts a statement, never an expression: here `on` is a parameter's name.
+        if (Current.Kind == SyntaxKind.OnKeyword)
+            return ReadName(MatchNameToken());
 
         SyntaxToken unexpected = NextToken();
         Diagnostics.Report("FLET1102", $"Expected an expression, found '{unexpected.Text}'.",

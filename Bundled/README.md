@@ -34,6 +34,12 @@ claimed by exactly one package here. To add one:
    `IFletSourceModuleProvider`), `lowering` (an `IFletLoweringHandler`); `kind syntax` or `kind feature` for a package
    that brings no module. `internal` lists modules the package uses itself; `aliases` older paths of its one module
    (`aliases http` in std.http), which every host that registers the module resolves to it (FletHost.CanonicalModuleName).
+   A package that brings syntax (keywords and their lowering) names its language extension, a file of its folder:
+   `extension = "froglet-package.json"`. The extension's id is the package's name, each feature is named
+   `<package>.<feature>`, and its `"syntaxLevel"` says how it is offered; a `recommended` one is on in every project
+   unless the project's `syntax.deny` names it (FROGLET_SPEC.md 15.1, "Library syntax"). Its lowering is declarative,
+   a handler named under `implementation { lowering = ... }`, or a `froglet` lowering in a `.flet` file of the folder.
+   Such a package may have no `implementation` block at all.
 2. Put its contract in `interfaces/` and its Froglet sources at the folder's root (read them with
    `FletBundledCatalog.ReadShippedFile("std.example/example.flet")`).
 3. Add its name to `The_toolchain_ships_these_packages` in the test.

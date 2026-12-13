@@ -1,0 +1,55 @@
+// A library both engines run (Docs/froglet/java.md): Ints, Floats, Bools and Strings only, what Tools/FletJvm compiles
+// today. scripts/test-engines.sh calls it from the same Java program on each engine and compares what they print.
+Int bonus = 10;
+var calls = 0;
+
+/// Points for a jump: 100 a hit, minus 25 a miss, plus the bonus.
+export fun score(hits: Int, misses: Int): Int {
+    calls += 1;
+    return hits * 100 - misses * 25 + bonus;
+}
+
+export fun ratio(hits: Int, misses: Int): Float {
+    return Float(hits) / Float(hits + misses);
+}
+
+export fun perfect(misses: Int): Bool {
+    return misses == 0;
+}
+
+export fun label(name: String, hits: Int): String {
+    return "${name}: ${hits} (${ratio(hits, 1)})";
+}
+
+export fun area(side: Int): Int {
+    return side * side;
+}
+
+export fun area(width: Int, height: Int): Int {
+    return width * height;
+}
+
+/// Overflows past Int's range: FLET2003 on both engines.
+export fun grow(start: Int): Int {
+    var value = start;
+    while (value > 0) {
+        value = value * 3;
+    }
+    return value;
+}
+
+export fun divide(a: Int, b: Int): Int {
+    return a / b;
+}
+
+export fun callCount(): Int {
+    return calls;
+}
+
+export fun sum(n: Int): Int {
+    var total = 0;
+    for (i in 0..n) {
+        total += i;
+    }
+    return total;
+}

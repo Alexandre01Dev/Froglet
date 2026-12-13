@@ -213,6 +213,7 @@ internal sealed partial class BytecodeCompiler
         PatchCapturedLoopCells();
         ValidateRealTimeClosureBytecode();
         AnalyzeReferenceAliasLifetimes();
+        ValidateWorkerTypePlacements();
         AnalyzeMoves();
         AnalyzeWorkerSpawnSites();
 
@@ -2324,13 +2325,16 @@ internal sealed partial class BytecodeCompiler
             string? parameterTypeName = function.ParameterTypeNames[index];
             if (parameterTypeName is not null && !parameter.IsReference)
                 function.DeclaredLocalTypes[index + parameterOffset] = parameterTypeName;
+            // A worker parameter holds what its caller was checked to give: it is not assigned another function.
+            WorkerFunctionShape worker = GetWorkerShape(parameter);
             VariableSymbol symbol = new(
                 index + parameterOffset,
-                false,
+                worker != WorkerFunctionShape.None,
                 VariableStorage.Local,
                 parameterTypeName,
                 parameterTypeName,
-                parameter.IsReference);
+                parameter.IsReference,
+                Worker: worker);
             if (!functionScope.TryAdd(parameter.Identifier.Text, symbol))
             {
                 Report("FLET1209",
@@ -5852,6 +5856,12 @@ internal sealed partial class BytecodeCompiler
             targetType = SubstituteParameterType(
                 ResolveVisibleTypeName(declaringModule ?? _currentModule, targetType), typeArguments);
         }
+        if (index < parameters.Count && GetWorkerShape(parameters[index]) is var worker &&
+            worker != WorkerFunctionShape.None)
+        {
+            CompileWorkerFunctionArgument(argument, parameters[index], worker, targetType);
+            return;
+        }
         CompileValueArgument(argument, targetType);
     }
 
@@ -7194,7 +7204,8 @@ internal sealed partial class BytecodeCompiler
         bool IsReference = false,
         LengthUnit? KnownLengthUnit = null,
         FunctionBuilder? Owner = null,
-        string? MarkupType = null);
+        string? MarkupType = null,
+        WorkerFunctionShape Worker = WorkerFunctionShape.None);
 
     private sealed record ConditionBinding(string Name, VariableSymbol Symbol);
 

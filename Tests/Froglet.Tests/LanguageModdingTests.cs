@@ -602,8 +602,8 @@ public sealed class LanguageModdingTests
             """,
             extraPackageJson: conflicting);
 
-        // Two packages claiming one keyword is an error as soon as both are installed, whether or not a module
-        // activates both: which syntax a line means must never depend on the 'use' lines around it.
+        // Two packages claiming one keyword is an error where a module turns both on: which syntax a line means must
+        // never be a guess. Installed side by side, each used by its own files, they are no conflict.
         Assert.False(result.IsSuccess);
         Diagnostic diagnostic = Assert.Single(result.Diagnostics, d => d.Code == "FLET1745");
         Assert.Contains("example.shortcuts", diagnostic.Message, StringComparison.Ordinal);
