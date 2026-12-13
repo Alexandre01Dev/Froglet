@@ -9,7 +9,8 @@
 // call, a closure, a try) refuses the function, and the functions that call it.
 //
 // The C does what the machine does (FletVirtualMachine.executeBinary, executeComparison, valuesEqual): Int arithmetic
-// is checked, a division or a remainder by zero (Int or Float) fails, Ints compare as doubles, Float equality holds
+// is checked, a division or a remainder by zero (Int or Float) fails, two Ints compare exactly (as int64), an Int and
+// a Float as doubles, Float equality holds
 // for two NaNs. A failure returns 1 and the machine runs the call again, which reports the error. The library has the
 // ABI and the manifest of `frog tier` (FletModuleTier.cs, ABI 2), so loading it is the same.
 import Bytecode.BytecodeModule.{BytecodeModule};
@@ -173,14 +174,15 @@ export fun elementKindOf(kind: Int): Int {
 }
 
 /// The kind of an object of class `classId` the JIT keeps native: 3000 plus the id, for a class that is neither an
-/// interface, abstract, a struct nor the base of another, whose fields are Ints, Floats or Bools (by their runtime type)
-/// with a default of that kind; 0 otherwise. Such an object lives as a list of one element of its fields.
+/// interface, abstract nor the base of another, whose fields are Ints, Floats or Bools (by their runtime type) with a
+/// default of that kind; 0 otherwise. Such an object lives as a list of one element of its fields; a struct's is
+/// copied where the machine copies it (CopyValue), taking an identity as the machine's copy does.
 export fun objectClassKind(module: BytecodeModule, classId: Int): Int {
     if (classId < 0 || classId >= module.classes.length || classId >= 7000) {
         return 0;
     }
     FletClass definition = module.classes[classId];
-    if (definition.id != classId || definition.isInterface || definition.isAbstract || definition.isStruct ||
+    if (definition.id != classId || definition.isInterface || definition.isAbstract ||
         definition.fields.length == 0 || definition.fields.length > 64) {
         return 0;
     }
@@ -1300,6 +1302,9 @@ fun instructionText(flow: TierFlow, ip: Int): String {
             symbol = ">";
         } else if (op == 29) {
             symbol = ">=";
+        }
+        if (left == 2 && top == 2) {
+            return "    si${a} = si${a} ${symbol} si${t};\n";
         }
         return "    si${a} = ${asDouble(a, left)} ${symbol} ${asDouble(t, top)};\n";
     }
