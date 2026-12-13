@@ -275,6 +275,8 @@ typedef struct JitList {
     int64_t seq;
     struct JitList *prev, *next;
     int64_t small; /* 1 when data is the SMALL_WORDS values right after the list, in the same block */
+    int64_t *index; /* a map's: positions + 1 of its keys, open addressing (NULL for a list) */
+    int64_t index_size; /* slots of `index`, a power of two */
 } JitList;
 
 /* The offsets the stencils read (stencils.py's JitList has the same layout). */
@@ -324,6 +326,8 @@ static JIT_SYSV int64_t jit_list_new(int64_t stride, int64_t capacity, int64_t u
         list->small = 0;
     }
     list->length = 0;
+    list->index = NULL;
+    list->index_size = 0;
     list->refs = 1;
     list->version = 0;
     list->capacity = capacity;
@@ -368,6 +372,8 @@ static void jit_list_unlink_free(JitList *list) {
         jit_lists = list->next;
     if (list->next != NULL)
         list->next->prev = list->prev;
+    free(list->index);
+    list->index = NULL;
     if (!list->small) {
         free(list->data);
         free(list);
@@ -446,6 +452,84 @@ static JIT_SYSV int64_t jit_list_remove_at(int64_t handle, int64_t index, int64_
     list->length--;
     list->version++;
     return value;
+}
+
+/*
+ * Maps of Int keys (JitTier.flet's mapKindOf): a list of [key, value] elements in the order the keys came, as
+ * FletMap's entries, and an index of the keys (positions + 1, linear probing). No entry is ever removed.
+ */
+static uint64_t map_hash(int64_t key) {
+    uint64_t x = (uint64_t)key + 0x9e3779b97f4a7c15ULL;
+    x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
+    return x ^ (x >> 31);
+}
+
+static int64_t map_find(JitList *map, int64_t key) {
+    if (map->index == NULL)
+        return -1;
+    uint64_t mask = (uint64_t)map->index_size - 1;
+    for (uint64_t h = map_hash(key) & mask;; h = (h + 1) & mask) {
+        int64_t at = map->index[h];
+        if (at == 0)
+            return -1;
+        if (map->data[2 * (at - 1)] == key)
+            return at - 1;
+    }
+}
+
+static int map_file(JitList *map, int64_t key, int64_t position) {
+    if (map->index == NULL || 2 * (map->length + 1) > map->index_size) {
+        int64_t size = map->index_size < 16 ? 16 : map->index_size * 2;
+        int64_t *index = (int64_t *)calloc((size_t)size, sizeof(int64_t));
+        if (index == NULL)
+            return 0;
+        free(map->index);
+        map->index = index;
+        map->index_size = size;
+        for (int64_t p = 0; p < map->length; p++)
+            if (p != position)
+                map_file(map, map->data[2 * p], p);
+    }
+    uint64_t mask = (uint64_t)map->index_size - 1;
+    uint64_t h = map_hash(key) & mask;
+    while (map->index[h] != 0)
+        h = (h + 1) & mask;
+    map->index[h] = position + 1;
+    return 1;
+}
+
+/* The address of the value of `key`, or 0 when the map has no such key (a GetIndex then fails, as the machine's). */
+static JIT_SYSV int64_t jit_map_get(int64_t handle, int64_t key, int64_t u2, int64_t u3, int64_t u4) {
+    (void)u2, (void)u3, (void)u4;
+    JitList *map = (JitList *)(intptr_t)handle;
+    int64_t at = map_find(map, key);
+    return at < 0 ? 0 : (int64_t)(intptr_t)(map->data + 2 * at + 1);
+}
+
+static JIT_SYSV int64_t jit_map_has(int64_t handle, int64_t key, int64_t u2, int64_t u3, int64_t u4) {
+    (void)u2, (void)u3, (void)u4;
+    return map_find((JitList *)(intptr_t)handle, key) >= 0;
+}
+
+/* The address of the value of `key`, a new entry at the end when the map has none; the version moves, as
+ * FletVirtualMachine.mapSet's. 0 when memory runs out. */
+static JIT_SYSV int64_t jit_map_put(int64_t handle, int64_t key, int64_t u2, int64_t u3, int64_t u4) {
+    (void)u2, (void)u3, (void)u4;
+    JitList *map = (JitList *)(intptr_t)handle;
+    int64_t at = map_find(map, key);
+    if (at < 0) {
+        if (map->length == map->capacity && !jit_list_grow(handle, 0, 0, 0, 0))
+            return 0;
+        at = map->length;
+        map->data[2 * at] = key;
+        map->data[2 * at + 1] = 0;
+        if (!map_file(map, key, at))
+            return 0;
+        map->length++;
+    }
+    map->version++;
+    return (int64_t)(intptr_t)(map->data + 2 * at + 1);
 }
 
 /* Frees the thread's lists made since `seq` (a call that bailed out, or one that left some): how many. */
@@ -1732,6 +1816,79 @@ static void lower_function(Unit *unit, Function *fn) {
                     check->a = vreg_opnd(t);
                 }
                 push(&lw, values[bb + 1]);
+                break;
+            }
+            /* Maps (jit_map_*): a = 1 when the values are Floats. */
+            case 230: { /* CreateMap: a [key, value] pairs on the stack, b 1 when the values are Floats */
+                if (a < 0 || a > 16 || 2 * a > lw.depth) {
+                    fn->failed = 1;
+                    break;
+                }
+                Opnd pairs[32];
+                for (int j = (int)(2 * a) - 1; j >= 0; j--)
+                    pairs[j] = pop(&lw);
+                Opnd args[2] = {int_opnd(2), int_opnd(a)};
+                Opnd map = vreg_opnd(emit_hcall(fn, jit_list_new, 1, 1, args, 2));
+                for (int j = 0; j < a; j++) {
+                    Opnd put[2] = {map, pairs[2 * j]};
+                    int addr = emit_hcall(fn, jit_map_put, 1, 1, put, 2);
+                    Opnd v = bb ? to_float(fn, pairs[2 * j + 1]) : pairs[2 * j + 1];
+                    emit_list(fn, IR_STM, -1, vreg_opnd(addr), null_opnd(), &v)->imm = 0;
+                }
+                map.list = 1;
+                push(&lw, map);
+                break;
+            }
+            case 231: { /* GetIndex, LoadReference: [map, key] -> the value */
+                Opnd key = pop(&lw);
+                Opnd map = pop(&lw);
+                Opnd args[2] = {map, key};
+                args[0].list = 0;
+                args[0].borrow = 0;
+                int addr = emit_hcall(fn, jit_map_get, 1, 1, args, 2);
+                int t = new_vreg(fn, a ? C_FLOAT : C_INT);
+                emit_list(fn, IR_LDM, t, vreg_opnd(addr), null_opnd(), NULL)->imm = 0;
+                drop(&lw, map);
+                push(&lw, vreg_opnd(t));
+                break;
+            }
+            case 232: { /* SetIndex, StoreReference: [map, key, value]; b 1 when the value stays */
+                Opnd value = pop(&lw);
+                Opnd key = pop(&lw);
+                Opnd map = pop(&lw);
+                Opnd args[2] = {map, key};
+                args[0].list = 0;
+                args[0].borrow = 0;
+                int addr = emit_hcall(fn, jit_map_put, 1, 1, args, 2);
+                Opnd v = a ? to_float(fn, value) : value;
+                emit_list(fn, IR_STM, -1, vreg_opnd(addr), null_opnd(), &v)->imm = 0;
+                drop(&lw, map);
+                if (bb)
+                    push(&lw, v);
+                break;
+            }
+            case 233: { /* containsKey: [map, key] -> Bool */
+                Opnd key = pop(&lw);
+                Opnd map = pop(&lw);
+                Opnd args[2] = {map, key};
+                args[0].list = 0;
+                args[0].borrow = 0;
+                int t = emit_hcall(fn, jit_map_has, 0, 1, args, 2);
+                drop(&lw, map);
+                push(&lw, vreg_opnd(t));
+                break;
+            }
+            case 234: { /* GetIterationItem of a map: [map, index, version] -> the key */
+                Opnd version = pop(&lw);
+                Opnd index = pop(&lw);
+                Opnd map = pop(&lw);
+                emit_list(fn, IR_LITCNT, new_vreg(fn, C_INT), map, version, NULL);
+                int addr = new_vreg(fn, C_INT);
+                emit_list(fn, IR_LADDR, addr, map, index, NULL)->imm = 2;
+                int t = new_vreg(fn, C_INT);
+                emit_list(fn, IR_LDM, t, vreg_opnd(addr), null_opnd(), NULL)->imm = 0;
+                drop(&lw, map);
+                push(&lw, vreg_opnd(t));
                 break;
             }
             case 212: { /* CopyValue of a struct: a copy of the list of one element */

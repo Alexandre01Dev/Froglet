@@ -285,7 +285,39 @@ export fun enumIdKind(module: BytecodeModule, enumId: Int): Int {
 }
 
 export fun isEnumKind(kind: Int): Bool {
-    return kind >= 500000;
+    return kind >= 500000 && kind < 600000;
+}
+
+/// The kind of a `Map<Int, X>` whose values are Ints, Floats or Bools, for the JIT: 600000 plus the values' kind; 0
+/// for any other type. A map made empty, before the CheckType that names its type, is 600000, and a reference to one
+/// of its entries (CreateIndexReference) 610000 plus the values' kind (flattened as the map and the key). The JIT's map
+/// is a list of [key, value] elements in the order the keys came, as FletMap's, with an index of the keys.
+export fun mapKindOf(name: String?): Int {
+    if (name == null) {
+        return 0;
+    }
+    String text = name ?? "";
+    if (text.length < 12 || !text.startsWith("Map<Int, ") || !text.endsWith(">")) {
+        return 0;
+    }
+    Int kind = kindOfTypeName(text.substring(9, text.length - 10));
+    if (kind >= 1 && kind <= 3) {
+        return 600000 + kind;
+    }
+    return 0;
+}
+
+export fun isMapKind(kind: Int): Bool {
+    return kind > 600000 && kind < 600004;
+}
+
+export fun isMapReference(kind: Int): Bool {
+    return kind > 610000 && kind < 610004;
+}
+
+/// The kind of the values of a map kind or of a reference into one.
+export fun mapValueKind(kind: Int): Int {
+    return kind % 10;
 }
 
 /// The kind of the enum named `name` (enumIdKind), 0 when it names none.
@@ -478,6 +510,10 @@ export class TierFlow {
             if (enumKind != 0) {
                 return enumKind;
             }
+            Int mapKind = mapKindOf(name);
+            if (mapKind != 0) {
+                return mapKind;
+            }
             return objectKindOf(this.module, name);
         }
         return kind;
@@ -573,7 +609,7 @@ export class TierFlow {
             if (top == 4) {
                 return this.refuse("a null stored in a local");
             }
-            if (top == 1000 || (top >= 2000 && top < 3000) || (top >= 10000 && top < 500000)) {
+            if (top == 1000 || (top >= 2000 && top < 3000) || (top >= 10000 && top < 500000) || top == 600000 || top > 610000) {
                 return this.refuse("a list of unknown elements or an element reference stored in a local");
             }
             List<Int> after = this.pop(state, 1);
@@ -589,7 +625,7 @@ export class TierFlow {
         if (op == 15) {
             // CopyValue: a scalar is its own copy, and so is a record (a value nothing changes in place); a list or
             // an object of a class is shared (only a struct is copied).
-            if (depth < 1 || ((top < 1 || top > 3) && top < 100) || (top >= 2000 && top < 3000) || (top >= 10000 && top < 500000)) {
+            if (depth < 1 || ((top < 1 || top > 3) && top < 100) || (top >= 2000 && top < 3000) || (top >= 10000 && top < 500000) || top > 610000) {
                 return this.refuse("a copy of a value that is not an Int, a Float or a Bool");
             }
             return this.next(ip + 1, state);
@@ -613,6 +649,11 @@ export class TierFlow {
                 if (top >= 100) {
                     Int wanted = this.kindOfType(text);
                     if (wanted == top) {
+                        return this.next(ip + 1, state);
+                    }
+                    if (top == 600000 && isMapKind(wanted)) {
+                        // An empty map takes the type its declaration names.
+                        state[depth] = wanted;
                         return this.next(ip + 1, state);
                     }
                     if (top == 1000 && wanted > 1000 && wanted < 2000) {
@@ -744,6 +785,9 @@ export class TierFlow {
         if (this.records && (op == 7 || (op == 10 && depth >= 1 && top >= 10000 && top < 500000) ||
             ((op == 11 || op == 12) && depth >= 2 && state[depth - 1] >= 10000 && state[depth - 1] < 500000))) {
             return this.fieldReferenceStep(ip, op, operand, operand2, state);
+        }
+        if (this.records && this.touchesMap(op, operand2, state)) {
+            return this.mapStep(ip, op, operand, operand2, state);
         }
         if (this.records && (op == 9 || op == 10 || op == 11 || op == 12 || op == 41 || (op >= 43 && op <= 48) || op == 54 || op == 55)) {
             return this.listStep(ip, op, operand, operand2, state);
@@ -1052,6 +1096,118 @@ export class TierFlow {
             return this.next(ip + 1, this.push(after, field));
         }
         return this.next(ip + 1, after);
+    }
+
+    /// Whether instruction `op` makes a map or works on one, or through a reference into one (mapKindOf).
+    fun touchesMap(op: Int, operand2: Int, state: List<Int>): Bool {
+        Int depth = state[0];
+        var below = -1;
+        if (op == 42) {
+            return true;
+        }
+        if (op == 9 || op == 43 || op == 47 || op == 11 || op == 12) {
+            below = 1;
+        } else if (op == 10 || op == 46 || op == 54) {
+            below = 0;
+        } else if (op == 44 || op == 48) {
+            below = 2;
+        } else if (op == 55) {
+            below = operand2;
+        }
+        if (below < 0 || depth < below + 1) {
+            return false;
+        }
+        Int kind = state[depth - below];
+        return isMapKind(kind) || isMapReference(kind) || kind == 600000;
+    }
+
+    /// Maps of Int keys and scalar values (mapKindOf): CreateMap, an index into one (to read, write or reference an
+    /// entry), containsKey, length, and a for over its keys.
+    fun mapStep(ip: Int, op: Int, operand: Int, operand2: Int, state: List<Int>): Bool {
+        Int depth = state[0];
+        Int top = 0;
+        if (depth > 0) {
+            top = state[depth];
+        }
+        if (op == 42) {
+            if (operand < 0 || 2 * operand > depth) {
+                return this.refuse("a map of more entries than the stack holds");
+            }
+            if (operand == 0) {
+                return this.next(ip + 1, this.push(state, 600000));
+            }
+            Int value = state[depth];
+            for (k in 0..operand) {
+                if (state[depth - 2 * k - 1] != 2 || state[depth - 2 * k] != value || value < 1 || value > 3) {
+                    return this.refuse("a map literal that is not of Int keys and values of one scalar kind");
+                }
+            }
+            return this.next(ip + 1, this.push(this.pop(state, 2 * operand), 600000 + value));
+        }
+        if (op == 10) {
+            if (!isMapReference(top)) {
+                return this.refuse("a load through a reference into an unknown map");
+            }
+            return this.next(ip + 1, this.push(this.pop(state, 1), mapValueKind(top)));
+        }
+        if (op == 11 || op == 12) {
+            Int reference = state[depth - 1];
+            if (!isMapReference(reference) || !this.fits(top, mapValueKind(reference))) {
+                return this.refuse("a store through a reference into a map of another kind");
+            }
+            List<Int> after = this.pop(state, 2);
+            if (op == 11) {
+                return this.next(ip + 1, this.push(after, mapValueKind(reference)));
+            }
+            return this.next(ip + 1, after);
+        }
+        if (op == 54 || op == 46) {
+            if (!isMapKind(top)) {
+                return this.refuse("a map of unknown values");
+            }
+            return this.next(ip + 1, this.push(this.pop(state, 1), 2));
+        }
+        if (op == 47 || op == 48) {
+            Int below = op - 45;
+            if (!isMapKind(state[depth - below + 1])) {
+                return this.refuse("a for over a map of unknown values");
+            }
+            for (k in 0..(below - 1)) {
+                if (state[depth - k] != 2) {
+                    return this.refuse("a for whose position or version is not an Int");
+                }
+            }
+            return this.next(ip + 1, this.push(this.pop(state, below), 2));
+        }
+        if (op == 55) {
+            Any? name = this.module.constants[operand];
+            if (name is String text) {
+                if (text == "containsKey" && operand2 == 1 && isMapKind(state[depth - 1]) && top == 2) {
+                    return this.next(ip + 1, this.push(this.pop(state, 2), 1));
+                }
+                return this.refuse("the map method ${text}");
+            }
+            return this.refuse("a method without a name");
+        }
+        // GetIndex, CreateIndexReference, SetIndex: a map and an Int key under the rest.
+        Int receiver = 1;
+        if (op == 44) {
+            receiver = 2;
+        }
+        Int map = state[depth - receiver];
+        if (!isMapKind(map) || state[depth - receiver + 1] != 2) {
+            return this.refuse("an index into a map of unknown values, or not by an Int");
+        }
+        if (op == 43) {
+            return this.next(ip + 1, this.push(this.pop(state, 2), mapValueKind(map)));
+        }
+        if (op == 9) {
+            return this.next(ip + 1, this.push(this.pop(state, 2), 610000 + mapValueKind(map)));
+        }
+        if (op == 44 && this.fits(top, mapValueKind(map))) {
+            return this.next(ip + 1, this.push(this.pop(state, 3), mapValueKind(map)));
+        }
+        return this.refuse("instruction ${opCodeName(op)} on a map");
     }
 
     /// Enums the JIT flattens (enumIdKind): MakeEnum, IsEnumVariant, GetEnumPayload.
