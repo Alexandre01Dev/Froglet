@@ -1706,8 +1706,14 @@ internal sealed partial class CFunctionEmitter(
 
         // The elements go straight into the cell's inline items, then the count: one block, from the pool.
         string scratch = Scratch(resultDepth);
-        _body.Append("    froglet_move(&").Append(scratch).Append(", froglet_list_new(&").Append(element.DefinitionName)
-            .Append(", ").Append(count).AppendLine(", status));");
+        // An empty literal stored over a list local may take that list back, emptied (CFunctionEmitter.ListReuse).
+        if (count == 0 && !builtBare &&
+            ListLocalReusedAt(index, fusesCheck ? index + 2 : index + 1) is { } reusedLocal)
+            _body.Append("    froglet_move(&").Append(scratch).Append(", froglet_list_new_over(&").Append(reusedLocal)
+                .Append(", &").Append(element.DefinitionName).AppendLine(", status));");
+        else
+            _body.Append("    froglet_move(&").Append(scratch).Append(", froglet_list_new(&").Append(element.DefinitionName)
+                .Append(", ").Append(count).AppendLine(", status));");
         EmitStatusCheck();
         for (int item = 0; item < count; item++)
         {
