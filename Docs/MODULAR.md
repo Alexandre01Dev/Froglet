@@ -131,6 +131,34 @@ Operands are recursive expressions. The compiler checks conditions and return
 types. The sample prints 13, 20 and 22. This language is a subset of JSON,
 with identifier keys and fixed operators. Use std.json for general data.
 
+## A client without a JSON grammar
+
+```sh
+frog run Examples/modular/json-client/main.flet
+```
+
+The client imports the library's ordinary api.flet. Only the library maps JSON.
+Its private path include uses its own project.pad, including when a package owns
+the include. The client denies `return` in its own code. The library may still
+use it. Both clients print 13, 20 and 22.
+
+## Call the JSON program from Java
+
+From the repository root in PowerShell with a JDK 22 or newer and frog on PATH, run the following commands.
+
+```powershell
+$javaOut = "build/modular-java"
+frog build --java Examples/modular/json/api.flet --java-package demo --class Skills --engine jvm -o $javaOut
+$runtime = (Get-ChildItem Tools/FrogJava/runtime/src/main/java -Recurse -Filter *.java).FullName
+javac -encoding UTF-8 -cp "$javaOut/classes" -d "$javaOut/classes" $runtime "$javaOut/src/demo/Skills.java" Examples/modular/json/Main.java
+java -Xverify:all -cp "$javaOut/classes" Main
+```
+
+The .flet entry exposes applyHeal and applyBonus with Froglet Int signatures.
+These public names must differ from the generated heal and bonus functions
+because this JVM engine puts them on the same implementation class.
+Java calls the compiled program and prints 13, 20 and 22.
+
 ## Editor support
 
 Open Examples/modular/json as the workspace root with the Froglet language
