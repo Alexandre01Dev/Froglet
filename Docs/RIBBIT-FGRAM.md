@@ -1,6 +1,6 @@
 # Fgram for Ribbit
 
-This extension adds a visual language designer and action chooser to Ribbit's classic web workbench. Its compiler runs in a browser worker. It needs no separate editor or compiler service. The web host must serve WebAssembly and ES modules over HTTP. Native FrogLight is outside this integration.
+This extension adds a visual language designer and action chooser to Ribbit's classic web workbench. Its compiler runs in a browser worker. It needs no separate editor or compiler service. The web host must serve WebAssembly and ES modules over HTTP. FrogLight uses a Froglet action chooser and a native starter for reward grammars.
 
 ## Install or remove the extension
 
@@ -19,7 +19,37 @@ The installer saves the original demo/src/demo.fletx and demo/src/ribbit.html in
 .\Install.ps1 -Ribbit $ribbit -Frog $frog -Uninstall
 ```
 
-## From examples to a grammar
+## Native FrogLight
+
+Use a Ribbit checkout with persistent docks (3ab64d6 or later). After installing
+the extension, run this from the Ribbit checkout.
+
+```powershell
+.\demo\ouvrir.ps1 -Natif
+```
+
+Open the title bar action button or press F1. Choose a category or type part
+of a title without a prefix. Search matches shortcuts and French titles with or
+without accents. Use the arrows and Enter to choose, or Escape to close. Recent
+actions are kept in memory for the current session. Ctrl+P retains its file list.
+
+Choose **Create a language** to start a reward syntax. Select a block to move
+it, add punctuation or keywords, or change the sample name and number. **Open
+the designer** resumes the current draft. The preview illustrates the fixed
+name-to-integer lowering template. The native starter does not execute the
+browser worker or support arbitrary grammar imports.
+
+**Create files in Ribbit** opens a new in-memory folder under `languages/`
+with a grammar, a sample and a manifest. The demo has no disk persistence.
+The same starter and a Froglet caller are checked into the Froglet repository.
+Run the following there to inspect the lowering and print `25`.
+
+```powershell
+frog lower Examples/modular/native-rewards/example.loot
+frog run Examples/modular/native-rewards/main.flet
+```
+
+## From examples to a grammar in the browser
 
 Press **F1** or click the action button in the title bar. Choose **Create a language** (Créer un langage). Search by title, or browse by category. Arrow keys, Enter and Escape work without command prefixes. Ctrl+P opens the file picker. Action IDs pass through Ribbit's command dispatcher. There is no VSIX runtime.
 
