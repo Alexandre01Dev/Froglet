@@ -87,6 +87,26 @@ defaults, modifiers, return types and overloads matter. Method bodies and
 private fields may differ. Both providers must be readable Froglet source.
 The project deny list outranks local selections.
 
+### Import and block restrictions
+
+```sh
+frog run Examples/modular/scopes/main.flet
+frog check Examples/modular/mini-c/math.monc
+frog build --bytecode Examples/modular/mini-c/math.monc -o build/math.fletbc
+```
+
+The program prints 40 and 1. Its local std/collections.flet declares a factory
+named Map. The import selects an implementation written with a keyword alias.
+Both factories return the same built-in Map type. The compiler checks the
+exported signatures after translating the aliases.
+
+An import or include ending in `without syntax` declines the library syntax in
+that file, including recommended syntax. Its functions remain available.
+`with disable(while) { ... }` restricts just the enclosed source, including
+nested blocks. The outer while is legal again after the closing brace. A block
+can also restrict an extension keyword, allocation or recursion. An inner
+scope cannot lift an enclosing restriction.
+
 ## Styles and game rules
 
 ```sh
