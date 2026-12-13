@@ -6,4 +6,4 @@ area 49 12
 grow FLET2003
 divide FLET2002
 calls 1
-sums 166666500
+sums 166167000

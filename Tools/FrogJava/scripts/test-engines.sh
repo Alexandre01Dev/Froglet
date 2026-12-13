@@ -29,7 +29,10 @@ for engine in embedded jvm; do
     sources=()
     while IFS= read -r file; do sources+=("$file"); done < <(find "$out/src" -name '*.java')
     mkdir -p "$out/bin"
-    javac --release 22 -Xlint:all,-restricted -Werror -cp "$(winpath "$runtime")" -d "$out/bin" \
+    # The jvm engine's wrapper calls <Class>$Impl, which FletJvm wrote under classes/.
+    compile="$(winpath "$runtime")"
+    [ "$engine" = jvm ] && compile="$compile$sep$(winpath "$out/classes")"
+    javac --release 22 -Xlint:all,-restricted -Werror -cp "$compile" -d "$out/bin" \
         "${sources[@]}" "$here/sample/java/scalar/Main.java"
     classpath="$(winpath "$out/bin")$sep$(winpath "$runtime")"
     flags=()
