@@ -1,0 +1,5 @@
+// Disambiguate numeric overloads at the Froglet boundary.
+fun abs(value: Int): Int as "abs(J)J"
+fun absFloat(value: Float): Float as "abs(D)D"
+fun hypot(x: Float, y: Float): Float as "hypot(DD)D"
+fun max(a: Int, b: Int): Int as "max(JJ)J"

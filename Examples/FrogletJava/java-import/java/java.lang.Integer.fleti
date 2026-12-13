@@ -1,0 +1,3 @@
+// Keep the sample's Java surface explicit. Math supplies max, Integer supplies bit operations.
+fun bitCount(value: Int): Int as "bitCount(I)I"
+fun toHexString(value: Int): String as "toHexString(I)Ljava/lang/String;"
