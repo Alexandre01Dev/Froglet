@@ -1,0 +1,6 @@
+// Refused: the text of an object is `<Point #7>`, its identity a counter of the virtual machine.
+class Point {
+    var x: Int = 1;
+}
+
+print(Point());

@@ -4,13 +4,23 @@ import Jvm.Code.{Code};
 
 /// Class file version 61.0: Java 17, the oldest long-term release whose verifier requires StackMapTable frames
 /// (DESIGN.md, "Class files").
-export fun classMajorVersion(): Int { return 61; }
+/// 61 (Java 17) by default, 52 (Java 8) with FLETJVM_RELEASE=8 (setJavaRelease).
+var majorVersion: Int = 61;
+
+export fun setJavaRelease(release: Int) {
+    majorVersion = if (release == 8) 52 else 61;
+}
+
+export fun classMajorVersion(): Int { return majorVersion; }
 
 export fun accPublic(): Int { return 1; }
-export fun accPrivate(): Int { return 2; }
+/// Private, but package access below Java 11 (version 55), where classes are not nestmates: the classes of a module
+/// reach its helpers and globals by being in its package.
+export fun accPrivate(): Int { return if (majorVersion >= 55) 2 else 0; }
 export fun accStatic(): Int { return 8; }
 export fun accFinal(): Int { return 16; }
 export fun accSuper(): Int { return 32; }
+export fun accProtected(): Int { return 4; }
 export fun accSynthetic(): Int { return 4096; }
 
 export fun jvmError(code: String, message: String): Error {
@@ -269,9 +279,15 @@ export class ConstantPool {
     }
 }
 
-/// One class: a public final class with static members only, extending java.lang.Object.
+/// One class: by default a public final class extending java.lang.Object. Classes of one module are nestmates (JVMS
+/// 4.7.28): the module's class is the host, so that the others reach its private helpers and globals.
 export class ClassWriter {
     var name: String;
+    var superName: String = "java/lang/Object";
+    var access: Int = 49;
+    /// The nest host of a member class, or "".
+    var nestHost: String = "";
+    var nestMembers: List<String> = [];
     var pool: ConstantPool;
     var fields: Bytes;
     var fieldCount: Int = 0;
@@ -354,14 +370,31 @@ export class ClassWriter {
 
     fun toBytes(): List<UInt8> {
         Int thisClass = this.pool.classRef(this.name);
-        Int superClass = this.pool.classRef("java/lang/Object");
+        Int superClass = this.pool.classRef(this.superName);
+        Bytes attributes = Bytes();
+        var attributeCount = 0;
+        if (this.nestHost.length > 0 && majorVersion >= 55) {
+            attributes.u2(this.pool.utf8("NestHost"));
+            attributes.u4(2);
+            attributes.u2(this.pool.classRef(this.nestHost));
+            attributeCount += 1;
+        }
+        if (this.nestMembers.length > 0 && majorVersion >= 55) {
+            attributes.u2(this.pool.utf8("NestMembers"));
+            attributes.u4(2 + 2 * this.nestMembers.length);
+            attributes.u2(this.nestMembers.length);
+            for (member in this.nestMembers) {
+                attributes.u2(this.pool.classRef(member));
+            }
+            attributeCount += 1;
+        }
         Bytes out = Bytes();
         out.u4(3405691582);
         out.u2(0);
         out.u2(classMajorVersion());
         out.u2(this.pool.next);
         out.append(this.pool.bytes.data);
-        out.u2(accPublic() + accFinal() + accSuper());
+        out.u2(this.access);
         out.u2(thisClass);
         out.u2(superClass);
         out.u2(0);
@@ -369,7 +402,8 @@ export class ClassWriter {
         out.append(this.fields.data);
         out.u2(this.methodCount);
         out.append(this.methods.data);
-        out.u2(0);
+        out.u2(attributeCount);
+        out.append(attributes.data);
         return out.data;
     }
 }

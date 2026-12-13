@@ -26,5 +26,15 @@ public final class ScoringCheck {
         } catch (FrogletException failure) {
             System.out.println(failure.code() + " " + failure.getMessage());
         }
+        // Classes and records (DESIGN.md, "Class ABI").
+        Scoring$Impl$Card card = new Scoring$Impl$Card("frog");
+        card.add(2);
+        System.out.println(card.player + " " + card.points);
+        Scoring$Impl$Card named = Scoring$Impl$Card.named("toad", 5);
+        System.out.println(named.player + " " + named.add(1));
+        System.out.println(Scoring$Impl$Card.blank().player);
+        Scoring$Impl$Jump jump = new Scoring$Impl$Jump(3, 1.5);
+        System.out.println(Scoring$Impl.best(jump, new Scoring$Impl$Jump(2, 9.0)) + " " + jump.height);
+        System.out.println(jump.equals(new Scoring$Impl$Jump(3, 1.5)) + " " + jump.equals(new Scoring$Impl$Jump(3, -1.5)));
     }
 }

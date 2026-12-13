@@ -9,6 +9,7 @@
 # FROG: the command that runs frog (default: the repository's Release build of Tools/FrogCli when there is one, else
 # frog); it needs `frog build --bytecode`. JAVA, JAVAC: the JDK's tools (default: java, javac; JDK 17 or later).
 # FLETJVM_ITERATIONS: the iteration count of the benchmark suite's kernels (default 2000).
+# FLETJVM_RELEASE=8: FletJvm writes Java 8 class files (version 52); each kernel's class is checked to be one.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 project="$(cd "$here/.." && pwd)"
@@ -71,6 +72,15 @@ for source in "$work"/src/*.flet; do
     if ! fletjvm "$work/$name.fletbc" "$work/out/$name" "$work/$name.fletjvm.log" ||
         [[ ! -f "$work/out/$name/$class.class" ]]; then
         echo "FAIL $name: FletJvm refused it: $(grep -m1 'error' "$work/$name.fletjvm.log")"
+        fail=$((fail + 1))
+        continue
+    fi
+    # The class file's major version (bytes 6 and 7): 52 for Java 8, 61 for Java 17.
+    major="$(od -An -tu1 -j6 -N2 "$work/out/$name/$class.class" | awk '{print $1 * 256 + $2}')"
+    wanted=61
+    [[ "${FLETJVM_RELEASE:-17}" == 8 ]] && wanted=52
+    if [[ "$major" != "$wanted" ]]; then
+        echo "FAIL $name: class file version $major, not $wanted"
         fail=$((fail + 1))
         continue
     fi

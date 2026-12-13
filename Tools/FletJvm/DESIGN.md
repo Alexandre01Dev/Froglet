@@ -12,8 +12,10 @@ java -cp <runtime>;…/classes …            (the runtime: dev.froglet.FrogletE
 ```
 
 `FLETJVM_CLASS` is the binary name, with `/` or `.` (default `FrogletModule$Impl`); the class goes to
-`FLETJVM_OUT/<package folders>/<name>.class`. `FLETJVM_DUMP=1` prints the bytecode as read, then each method with
-its size, max_stack, max_locals and frame count. No jar is written: `jar cf m.jar -C classes .` makes one.
+`FLETJVM_OUT/<package folders>/<name>.class`, and the classes of its Froglet classes and records beside it.
+`FLETJVM_DUMP=1` prints the bytecode as read (classes and records too), then each method with its size, max_stack,
+max_locals and frame count. `FLETJVM_RELEASE=8` writes Java 8 class files (below). No jar is written:
+`jar cf m.jar -C classes .` makes one.
 
 ## ABI (Docs/froglet/java.md)
 
@@ -24,7 +26,7 @@ its size, max_stack, max_locals and frame count. No jar is written: `jar cf m.ja
   (`f(List<Int>)` is `f$List_Int_`). In a plain name `.`, `;`, `[`, `/`, `<` and `>` become `_`. Two functions that
   end up with the same name and descriptor are refused (FLETJVM1005). A Froglet name never holds `$`, so the
   helpers (`$add`, `$fmt`, …) never meet a function.
-- `<clinit>` runs the top-level code; globals are `private static` fields. Loading the class runs the program, so
+- `<clinit>` runs the top-level code; globals are `private static` fields (static fields of classes are globals too). Loading the class runs the program, so
   `Class.forName(name)` is `frog run`. A failure there reaches the caller as `ExceptionInInitializerError` whose cause
   is the `FrogletException`, and the class is then unusable (JVM rule); a failure in a method call is the
   `FrogletException` itself.
@@ -36,7 +38,10 @@ its size, max_stack, max_locals and frame count. No jar is written: `jar cf m.ja
 ## Class files
 
 Version 61 (Java 17): the oldest long-term release, with the StackMapTable frames the type-checking verifier
-requires. Every method is checked by `java -Xverify:all` in the kernel run. Frames are always `full_frame`: the
+requires. With `FLETJVM_RELEASE=8`, version 52 (Java 8), which reads the same frames: no Java 9 API is called (`$mul`
+checks overflow with `Math.multiplyExact` and its `ArithmeticException` instead of `Math.multiplyHigh`), and since
+classes are nestmates only from version 55 on, the helpers and globals lose `private` (package access: every class
+of a module is in its package). Unset or `17` is version 61. Every method is checked by `java -Xverify:all` in the kernel run. Frames are always `full_frame`: the
 analysis knows every local's and every stack slot's type at each jump target, and the prologue sets every local
 that is not a parameter to its type's zero, so one list of locals is true everywhere. An exception table only for
 try/catch (below), no `jsr`, 16-bit branches (a branch farther than 32 KB, or a method over 64 KB, is refused: FLETJVM1003).
@@ -68,12 +73,29 @@ The Froglet operand stack maps onto the JVM's; `null` (what `print` and a Void c
   tries and catches every instruction runs in), innermost first; a catch keeps its exception in a local of its own
   for a bare `throw`. A call unwinds through the JVM's frames, as the virtual machine pops its own.
 
+- Classes (the ABI below): fields with their defaults, inits (named ones too, `super(...)`), instance methods
+  dispatched by name as JVM virtual methods, overrides, `super.method()`, static methods, objects as locals,
+  globals, parameters, results and fields, `==` and `!=` of objects (identity) and with null, nullable class types.
+  A field read, a field store and a method call on a null object fail with the virtual machine's FLET2401 and
+  FLET2404, a CheckType of a class that is not nullable with FLET2005 (`$nn`, skipped on `this` and on an object
+  just made).
+- Records: `Name(field: value)`, field reads, `with`, `==` by value (a Float field as the virtual machine's
+  double.Equals), `print` and `str` (`Point(1, 2)`), records inside records. Their fields are Int, Float, Bool,
+  String or records, none nullable.
+
 ## What is refused
 
 Everything else, at compile time, with `FLETJVM1001: <what> at <function> (instruction <ip>)` and a non-zero
-status, and no class written: classes and objects, maps and other collections, list methods but `add`, lists of
-anything but Int, Float, Bool and String, an Int stored into a `List<Float>` (the virtual machine keeps it an Int,
-SPEC.md 2026-12-12), records, enums, closures and function values, `ref` parameters and references but `xs[i] = v`,
+status, and no class written: maps and other collections, list methods but `add`, lists of anything but Int, Float,
+Bool and String (lists of objects or records too), an Int stored into a `List<Float>` (the virtual machine keeps it an
+Int, SPEC.md 2026-12-12), the text of an object (`<Point #7>`: its number is the virtual machine's identity counter,
+which lists and maps advance too), interfaces, abstract methods, structs, `==` of objects when a class of the module
+has an `equals` method (the virtual machine's `==` calls it), a downcast (CheckType of a base class value against a
+subclass), a field of a value type (Int, Float, Bool, String, List, Error) whose default is null and that an init may
+read before setting it (the virtual machine reads null there; only the straight code an init starts with, through
+`super(...)`, is checked), an override whose JVM descriptor differs from the base class's, a method named `wait`,
+`notify`, `notifyAll` or `getClass`, record fields of other types, enums, closures and function values, `ref`
+parameters and references but `xs[i] = v` and field references,
 a catch of another type than `Error`, a try entered with values on the operand stack (the JVM empties it on a catch,
 the virtual machine goes back to it), a jump out of a try or a catch that skips its LeaveTry or LeaveCatch (`break`
 and `continue` inside a try: the virtual machine keeps that try's handler, which later failures would reach), the
@@ -102,27 +124,42 @@ Java (`ScoringCheck.java`). FROG names frog (default: this checkout's Release bu
 2026-12-13, Windows, JDK 25: 24 kernels identical to the virtual machine (21 kernels of this folder, 3 of the suite),
 the ABI check, and 6 refusals.
 
-## Class ABI (planned: classes are refused today)
+## Class ABI
 
-How an exported Froglet class is meant to appear to Java once FletJvm compiles classes, so the wrapper of
-`frog build --java` can map FletJavaClass onto it:
+How a Froglet class and a record appear to Java (Jvm/Classes.flet, Jvm/Emitter.flet), for the wrapper of
+`frog build --java` to map FletJavaClass onto:
 
-- Class `Point` of the module class `pkg/Mod$Impl` is `pkg/Mod$Impl$Point`, `public final` (a class with subclasses
-  is `public`, an abstract one `public abstract`, an interface a JVM interface), extending its base class's class.
-- Fields are `public` JVM fields of the type table above (a field of a class type is that class, nullable).
-- `init(x: Int, y: Int)` is a constructor `<init>(JJ)V` that sets the field defaults and runs the init's body;
-  overloads follow the method naming rule (`init$Int$Int`-style descriptors differ, so they stay `<init>`).
-- A method `fun len(): Float` is a `public` instance method `len()D`; a static method is `public static`. Methods
-  are virtual, as `CallObjectMethod` dispatches by name on the receiver's class.
-- A null receiver or a null field access throws the virtual machine's code as a `FrogletException`.
-- A record is a `final` class with `equals`/`hashCode` from its fields, matching the virtual machine's `==`.
+- Class `Point` of the module class `pkg/Mod$Impl` is `pkg/Mod$Impl$Point`, `public final` (`public` when a class
+  of the module extends it), extending its base class's class (else `java/lang/Object`). The classes of a module are
+  nestmates of the module class (NestHost/NestMembers), which keeps its helpers and globals private.
+- Fields are `public` JVM fields of the type table above, declared by the class that declares them (a field of a class
+  or record type is that class, nullable). The defaults are set by a synthetic `protected <init>(Ljava/lang/Void;)V`
+  ("blank"), the base class's first: what the virtual machine's CreateObject does.
+- An init is a `public final synthetic` instance method `$<Class>_<name>(parameters)LClass;` that runs its body on a
+  blank object and returns it; the bytecode's `Point(1, 2)` is `new`, the blank constructor and that method, and
+  `super(...)` a call of the base class's on `this`. So an init sees every field at its default, code before
+  `super(...)` runs, and an init needs no JVM constructor rules. For Java, `init(x: Int, y: Int)` is also a public
+  constructor `<init>(JJ)V` (blank, then the init), and a named init `init onAxis(x: Float)` a public static factory
+  `onAxis(D)LPoint;`. Two inits with one JVM descriptor are refused (FLETJVM1005).
+- A method `fun len(): Float` is a `public` instance method `len()D` (an overload `add(Int)` is `add$Int`, the method
+  naming rule); a static method is `public static` in the class. CallObjectMethod is `invokevirtual` on the static
+  class of the receiver: the JVM finds the override the virtual machine's dispatch by name finds, since an override
+  must keep the descriptor; `super.m()` is `invokespecial`.
+- A null object fails with the virtual machine's code as a `FrogletException`: FLET2401 for a field, FLET2404 for a
+  method call, FLET2005 for a CheckType of a class that is not nullable (`Expected a value of type 'Box', found
+  'Null'.`), FLET2005 `Expected record 'Pair'.` for a record.
+- A record `Pair` is `public final` `pkg/Mod$Impl$Pair` with `public final` fields, a constructor of all of them in
+  order, `equals(Object)` (the virtual machine's `==`), a `hashCode()` that agrees with it, `toString()` (the virtual
+  machine's text) and a static synthetic `$with<i>(Pair, value)` per field for `with`. `==` of records is
+  `java.util.Objects.equals`.
 
 ## Next steps
 
 1. The other List methods (`removeAt`, `contains`, `insert`, …) with the virtual machine's codes, unboxed storage
    per element type (`long[]`, `double[]`), lists of lists.
-2. Classes with fields and methods as JVM classes (the ABI above); records as final classes with value equality.
-   The class section (8) of the bytecode is written by Froglet/Bytecode/Serialization/FletBytecodeWriter.cs
-   (WriteClasses); Bytecode/Module.flet skips it today.
+2. The rest of classes: interfaces as JVM interfaces, abstract classes and methods, lists of objects and records
+   (the list class already holds Objects: the element type needs a checkcast), the text of an object (needs the
+   virtual machine's identity counter, advanced by every object, list and map it makes), `equals`/`hashCode`/
+   `toString` methods as the virtual machine's hooks, downcasts (`checkcast` with FLET2005).
 3. Maps (String and Int keys, insertion order, FLET2504 on a change during iteration); a jar written by FletJvm.
 4. Closures as `invokedynamic`-free inner classes.

@@ -32,4 +32,38 @@ fun area(width: Int, height: Int): Int {
     return width * height;
 }
 
+/// A class: a public constructor per unnamed init, a static factory per named one, public fields and methods.
+class Card {
+    var player: String;
+    var points: Int = 0;
+
+    init(player: String) {
+        this.player = player;
+    }
+
+    init named(player: String, points: Int) {
+        this.player = player;
+        this.points = points;
+    }
+
+    fun add(hits: Int): Int {
+        this.points += score(hits, 0);
+        return this.points;
+    }
+
+    static fun blank(): Card {
+        return Card("nobody");
+    }
+}
+
+/// A record: final fields, its constructor, equals and toString.
+record Jump { distance: Int, height: Float }
+
+fun best(a: Jump, b: Jump): Jump {
+    if (a.distance >= b.distance) {
+        return a;
+    }
+    return b;
+}
+
 print("Scoring loaded");

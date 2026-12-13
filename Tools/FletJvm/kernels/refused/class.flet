@@ -1,14 +1,11 @@
-// Classes are not compiled yet: refused with FLETJVM1001, no class written.
-class Counter {
-    var count: Int = 0;
-
-    init() {}
-
-    fun bump() {
-        this.count += 1;
-    }
+// Refused: an interface (a JVM interface is not written yet), here as the type of a value.
+interface Named {
+    fun name(): String
 }
 
-Counter c = Counter();
-c.bump();
-print(c.count);
+class Frog : Named {
+    fun name(): String { return "frog"; }
+}
+
+Named n = Frog();
+print(n.name());
