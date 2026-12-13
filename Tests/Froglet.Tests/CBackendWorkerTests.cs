@@ -236,6 +236,16 @@ public sealed class CBackendWorkerTests(ITestOutputHelper log)
         }
         main();
         """)]
+    // A worker function whose capture turns out mutable does not cross: FLET2046.
+    [InlineData("mutablecapture", """
+        fun apply(f: worker fun(Int): Int, x: Int): Int { return f(x); }
+        fun onWorker(f: worker fun(Int): Int, x: Int): Int { return Worker.spawn(apply, f, x).joinBlocking(); }
+        fun main() {
+            const values: Any = [10, 20, 30];
+            print(onWorker(fun(i: Int): Int { List<Int> list = values; return list[i]; }, 1));
+        }
+        main();
+        """)]
     // Where a worker runs: a core, or a core that does not exist.
     [InlineData("affinity", """
         import std.workers.{ Affinity }
