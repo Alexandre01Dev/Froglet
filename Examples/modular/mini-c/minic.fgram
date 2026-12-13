@@ -1,0 +1,25 @@
+language minic {
+    forms = module
+    start = File
+}
+tokens {
+    skip ws = /[ \t\r\n]+/
+    skip comment = /\/\/[^\n]*/ as comment
+    token INT = "int" as keyword
+    token RETURN = "return" as keyword push froglet.expression until ";"
+    token ID = /[a-zA-Z_][a-zA-Z_0-9]*/ as variable
+    token LP = "("
+    token RP = ")"
+    token OPEN = "{"
+    token CLOSE = "}"
+    token END = ";"
+}
+rules {
+    File = functions:Function+ EOF
+    Function = INT name:ID LP INT arg:ID RP OPEN RETURN body:froglet.expression END CLOSE
+               @node(outline: name, symbol: function, fold)
+}
+lower {
+    File = """{each functions sep "\n"}"""
+    Function = """export fun {name}({arg}: Int): Int { return {body}; }"""
+}

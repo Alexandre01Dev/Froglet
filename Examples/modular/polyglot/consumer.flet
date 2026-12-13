@@ -1,0 +1,2 @@
+include "library.sum" as math;
+print(math.answer());

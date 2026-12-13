@@ -25,3 +25,40 @@ including when a caller already uses the generated spelling. JSON name
 templates and name expressions, and generated Froglet code, use the reserved
 prefix `__local_` for temporaries. Keep public names literal or captured.
 Public declaration collisions still report FLET1716.
+
+## Files, aliases and embedded languages
+
+```sh
+frog run Examples/modular/polyglot/main.flet
+frog run Examples/modular/polyglot/consumer.flet
+frog lower Examples/modular/polyglot/library.sum --map
+```
+
+Both programs print 42. The first uses French spellings, an arithmetic declaration
+and a small SELECT expression language. The second calls a .sum library using
+ordinary Froglet. The .sum file and the inline sum use one arithmetic grammar.
+There is no SQL connection. SELECT evaluates its Froglet expression and prints it.
+
+In project.pad, `languages { sum = "arithmetic.fgram" }` maps a suffix without
+its dot to a grammar under the project root. The language server uses the same
+mapping. `rename { retourner = return }` adds a spelling in project code.
+Strings, comments and qualified member names keep their spelling. A header such
+as `disable async` adds a file restriction. Project `syntax.deny = [for, while]`
+also rejects aliases. It checks user spellings in .flet files, leaving generated
+loops and dependency implementations alone.
+
+The compiler accepts embedded forms at the positions the package pattern
+declares. Use a separate extension for a different expression grammar. All
+generated declarations and calls are checked by Froglet.
+
+## A C-like language
+
+```sh
+frog lower Examples/modular/mini-c/math.monc
+frog run Examples/modular/mini-c/main.flet
+```
+
+Mini C accepts a sequence of one-argument int functions. The return expression
+is a Froglet hole. The grammar exports normal typed functions and the caller
+prints 42. Here int means Froglet Int. The example implements neither C pointer
+semantics nor a C ABI.

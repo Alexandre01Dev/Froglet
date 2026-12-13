@@ -29,11 +29,32 @@ public sealed class ModularTests
 
     [Theory]
     [InlineData("counting", "42")]
+    [InlineData("polyglot", "42")]
+    [InlineData("mini-c", "42")]
     public void Example(string name, string expected)
     {
         var result = Run(Path.Combine(Root, "Examples", "modular", name, "main.flet"), out string output);
         Assert.True(result.IsSuccess, string.Join("\n", result.Diagnostics));
         Assert.Equal(expected, output);
+    }
+
+    [Theory]
+    [InlineData("loop", "FLET1759")]
+    [InlineData("async", "FLET1759")]
+    [InlineData("alias", "FLET1759")]
+    public void Refusal(string name, string expected)
+    {
+        var result = Run(Path.Combine(Root, "Tests", "Froglet.Conformance", "modular", name, "main.flet"), out _);
+        Assert.False(result.IsSuccess);
+        Assert.Contains(result.Diagnostics, d => d.Code == expected);
+    }
+
+    [Fact]
+    public void LanguageModulesExposeOrdinaryFrogletExports()
+    {
+        var result = Run(Path.Combine(Root, "Examples", "modular", "polyglot", "consumer.flet"), out string output);
+        Assert.True(result.IsSuccess, string.Join("\n", result.Diagnostics));
+        Assert.Equal("42", output);
     }
 
     [Fact]

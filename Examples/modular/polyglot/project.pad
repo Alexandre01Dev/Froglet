@@ -1,0 +1,10 @@
+project polyglot {
+    include std
+    extensions = ["froglet-package.json"]
+    syntax = [demo.languages]
+    languages { sum = "arithmetic.fgram" }
+    rename {
+        fonction = fun
+        retourner = return
+    }
+}

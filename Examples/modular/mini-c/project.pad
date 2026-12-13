@@ -1,0 +1,4 @@
+project minic {
+    include std
+    languages { monc = "minic.fgram" }
+}

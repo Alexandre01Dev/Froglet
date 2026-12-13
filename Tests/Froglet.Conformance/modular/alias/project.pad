@@ -1,0 +1,4 @@
+project restricted {
+    syntax.deny = [while]
+    rename { tantque = while }
+}

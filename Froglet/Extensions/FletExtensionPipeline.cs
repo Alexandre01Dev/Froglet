@@ -28,6 +28,8 @@ internal sealed class FletExtensionPipeline(
     /// <summary>The <c>froglet</c> lowering of these packages, made when a construct first needs it.</summary>
     private FletFrogletLowering Froglet => _froglet ??= FletFrogletLowering.For(Packages);
 
+    public FletModulePolicy Modules { get; } = new(projectSettings.Manifest);
+
     public FletPackageSet Packages { get; } = packages;
 
     public IReadOnlyList<FletExtensionMetadataRecord> Metadata => _metadata;
@@ -123,7 +125,7 @@ internal sealed class FletExtensionPipeline(
 
         FletSyntaxActivation activation = FletSyntaxPolicy.Decide(
             Packages,
-            projectSettings.Manifest?.Syntax ?? FletSyntaxSettings.None,
+            Modules.Settings(source),
             FletUseScanner.ScanDirectives(source),
             feature => TryGetGrantedPermissions(feature.Feature.Name, feature.Manifest, out _),
             diagnostics,

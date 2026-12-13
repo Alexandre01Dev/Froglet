@@ -1,3 +1,6 @@
+using Froglet.ProjectSystem;
+using Froglet.Workbench;
+
 namespace Froglet.LanguageServer.Registry;
 
 /// <summary>A manifest the registry could not take, and why.</summary>
@@ -343,6 +346,26 @@ public sealed class LanguageRegistry
     public ResolvedLanguage? Resolve(string filePath, string? clientLanguageId = null)
     {
         string fileName = Path.GetFileName(filePath);
+        if (Path.IsPathFullyQualified(filePath) && Path.GetExtension(fileName).ToLowerInvariant() is not (".flet" or ".fletx" or ".pad"))
+        {
+            try
+            {
+                if (FletModularity.LanguageFor(filePath, FletProjectManifest.Discover(filePath).Manifest) is { } mapped)
+                {
+                    LanguageManifest entry = new()
+                    {
+                        Id = mapped.Id, Kind = "language", DisplayName = mapped.Id, EditorIdentity = "own",
+                        Extensions = mapped.Extensions, WorkbenchGrammar = Path.GetFileName(mapped.GrammarPath),
+                        Analyzer = "workbench", Source = LanguageSource.Workspace, ManifestPath = mapped.GrammarPath
+                    };
+                    return new ResolvedLanguage(entry, entry, "workbench", new Dictionary<string, string>(), []);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                // A missing or unreadable project must not take down editor requests.
+            }
+        }
         List<(LanguageManifest Entry, int Specificity)> matches = Entries
             .Select(entry => (entry, Specificity(entry, fileName)))
             .Where(match => match.Item2 >= 0)

@@ -139,9 +139,6 @@ public sealed class FletCompilation
         if (packageDiagnostics.Count > 0)
             return new FletCompilationResult(null, packageDiagnostics.ToArray());
 
-        if (SyntaxTree.Diagnostics.Count > 0 && packageSet.Features.Count == 0)
-            return new FletCompilationResult(null, SyntaxTree.Diagnostics);
-
         FletCompilationResult compiled = CompilePlatforms(
             host, manifest, projectSettings, packageSet, validationPolicy, ref providerModules);
         if (installed is not null)
@@ -245,25 +242,28 @@ public sealed class FletCompilation
             if (!string.Equals(resolved, Path.GetFullPath(entryPath), StringComparison.Ordinal) && File.Exists(resolved))
                 entryText = SourceText.From(File.ReadAllText(resolved, System.Text.Encoding.UTF8), resolved);
         }
+        entryText = pipeline.Modules.Prepare(entryText, loweringDiagnostics);
+        if (loweringDiagnostics.Count > 0)
+            return new FletCompilationResult(null, loweringDiagnostics.ToArray());
         SourceText selectedEntry = selection.Select(entryText, pipeline.ParseWithSyntaxes);
         SyntaxTree entryTree = ReferenceEquals(selectedEntry, SyntaxTree.Text)
             ? pipeline.ReparseAndLowerEntry(SyntaxTree, loweringDiagnostics)
             : pipeline.ParseAndLower(selectedEntry, loweringDiagnostics);
         if (entryTree.Diagnostics.Count > 0)
-            return new FletCompilationResult(null, entryTree.Diagnostics);
+            return new FletCompilationResult(null, pipeline.Modules.Remap(entryTree.Diagnostics));
         if (loweringDiagnostics.Count > 0)
-            return new FletCompilationResult(null, loweringDiagnostics.ToArray());
+            return new FletCompilationResult(null, pipeline.Modules.Remap(loweringDiagnostics.ToArray()));
 
         // json.decode<T>: the entry again, with the decoders it asks for appended (FletJsonDecodeSynthesis).
         if (FletSourceSynthesis.GenerateForEntry(entryTree, host.BuildTarget) is { } decoders)
         {
             entryTree = pipeline.ParseAndLower(entryTree.Text.Append("\n" + decoders), loweringDiagnostics);
             if (loweringDiagnostics.Count > 0)
-                return new FletCompilationResult(null, loweringDiagnostics.ToArray());
+                return new FletCompilationResult(null, pipeline.Modules.Remap(loweringDiagnostics.ToArray()));
         }
 
         if (entryTree.Diagnostics.Count > 0)
-            return new FletCompilationResult(null, entryTree.Diagnostics);
+            return new FletCompilationResult(null, pipeline.Modules.Remap(entryTree.Diagnostics));
 
         SyntaxTree validationEntryTree = validationPolicy.IsEmpty ? entryTree : pipeline.ParseWithSyntaxes(selectedEntry);
         SourceModuleGraphResult graphResult = SourceModuleGraphBuilder.Build(

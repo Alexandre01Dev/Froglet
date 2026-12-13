@@ -1,0 +1,2 @@
+disable async
+async fun work(): Int { return 1; }

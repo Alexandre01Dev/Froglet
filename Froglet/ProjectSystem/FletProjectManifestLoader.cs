@@ -111,6 +111,7 @@ internal static class FletProjectManifestLoader
             SiteFolder = state.Folders.GetValueOrDefault("site"),
             PublicFolder = state.Folders.GetValueOrDefault("public"),
             ApiModules = apiModules,
+            Modularity = state.Modularity,
             Syntax = state.Syntax.Count == 0 ? FletSyntaxSettings.None : new FletSyntaxSettings(state.Syntax, source)
         };
         return new FletProjectManifestResult(
@@ -169,6 +170,7 @@ internal static class FletProjectManifestLoader
         public FletProjectStartup? Startup;
         public Dictionary<string, string> Folders { get; } = new(StringComparer.Ordinal);
         public List<FletManifestWord>? ApiModules;
+        public FletModularity Modularity { get; } = new();
         public List<FletSyntaxSetting> Syntax { get; } = [];
     }
 
@@ -231,6 +233,7 @@ internal static class FletProjectManifestLoader
         // FROGLET_SPEC.md §15.1.2: the modules a package's dependents may import.
         ApiKeyword,
         // FROGLET_SPEC.md §15.1, "Library syntax": the syntaxes the project turns on, and those it refuses.
+        "languages", "rename", "replace", "profile",
         FletSyntaxSettings.EnableKey, FletSyntaxSettings.DenyKey
     };
 
@@ -461,6 +464,12 @@ internal static class FletProjectManifestLoader
         if (string.Equals(keyword, ApiKeyword, StringComparison.Ordinal))
         {
             ParseApi(state, entry);
+            return;
+        }
+
+        if (keyword is "languages" or "rename" or "replace" or "profile")
+        {
+            state.Modularity.Read(parts, source, span, diagnostics);
             return;
         }
 

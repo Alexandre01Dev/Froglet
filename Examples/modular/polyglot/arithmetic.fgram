@@ -1,0 +1,18 @@
+language arithmetic {
+    forms = module, embedded
+    start = Sum
+}
+tokens {
+    skip ws = /[ \t\r\n]+/
+    token NAME = /[a-z]+/
+    token NUMBER = /[0-9]+/
+    token EQUALS = "="
+    token PLUS = "+"
+}
+rules {
+    Sum = name:NAME EQUALS left:NUMBER PLUS right:NUMBER EOF
+          @node(outline: name, symbol: function)
+}
+lower {
+    Sum = """export fun {name}(): Int { return {left} + {right}; }"""
+}

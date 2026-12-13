@@ -1,0 +1,15 @@
+language select {
+    forms = embedded
+    start = Query
+}
+tokens {
+    skip ws = /[ \t\n\r]+/
+    token SELECT = "SELECT" push froglet.expression until ";"
+    token END = ";"
+}
+rules {
+    Query = SELECT value:froglet.expression END EOF
+}
+lower {
+    Query = "print({value});"
+}

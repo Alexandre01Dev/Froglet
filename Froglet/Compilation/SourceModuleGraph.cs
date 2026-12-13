@@ -231,6 +231,8 @@ internal sealed class SourceModuleGraphBuilder
         _host = host;
         _projectSettings = projectSettings;
         _extensions = extensions;
+        if (extensions is not null)
+            _sourceMaps = extensions.Modules.Maps;
         _platforms = platforms;
         string entryPath = entryTree.Text.FilePath;
         // Dotted paths resolve from the manifest's sources folder when it names one (FROGLET_SPEC.md §15.1.3), so a
@@ -787,7 +789,8 @@ internal sealed class SourceModuleGraphBuilder
             return;
         }
         string extension = Path.GetExtension(fullPath);
-        if (string.Equals(extension, ".flet", StringComparison.OrdinalIgnoreCase) ||
+        if (module.Package is null && _projectSettings.Manifest?.Modularity.Maps(fullPath) == true ||
+            string.Equals(extension, ".flet", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(extension, ".fletx", StringComparison.OrdinalIgnoreCase))
         {
             SourceModule? target = LoadIncludedModule(fullPath, module, include, module.Package);
@@ -1782,7 +1785,7 @@ internal sealed class SourceModuleGraphBuilder
             return null;
         }
 
-        SyntaxTree tree = ParseModuleTree(source, modulePath);
+        SyntaxTree tree = ParseModuleTree(source, modulePath, own: package is null);
         if (tree.Diagnostics.Count > 0)
         {
             _diagnostics.AddRange(tree.Diagnostics);
@@ -1795,11 +1798,13 @@ internal sealed class SourceModuleGraphBuilder
         return module;
     }
 
-    private SyntaxTree ParseModuleTree(string source, string modulePath)
+    private SyntaxTree ParseModuleTree(string source, string modulePath, bool own = false)
     {
         // The program of the platform being checked (FROGLET_SPEC.md §15.4.3): the same text, its other platforms'
         // declarations and arms blanked out, its lines the file's.
         SourceText text = SourceText.From(source, modulePath);
+        if (own && _extensions is not null)
+            text = _extensions.Modules.Prepare(text, _diagnostics);
         if (_platforms is not null)
             text = _platforms.Select(text, ParseForPlatforms);
         SyntaxTree tree = _extensions is null
@@ -1844,7 +1849,7 @@ internal sealed class SourceModuleGraphBuilder
             return null;
         }
 
-        SyntaxTree tree = ParseModuleTree(source, modulePath);
+        SyntaxTree tree = ParseModuleTree(source, modulePath, own: package is null);
         if (tree.Diagnostics.Count > 0)
         {
             _diagnostics.AddRange(tree.Diagnostics);

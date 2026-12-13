@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "id": "demo.languages",
+  "version": "1.0.0",
+  "features": [
+    {
+      "name": "demo.languages",
+      "syntaxes": [
+        {
+          "id": "sql",
+          "category": "statement",
+          "pattern": [
+            {
+              "kind": "keyword",
+              "text": "sql"
+            },
+            {
+              "kind": "tokens",
+              "capture": "body"
+            }
+          ],
+          "lowering": {
+            "declarations": [
+              {
+                "kind": "grammar",
+                "module": "select.fgram",
+                "passthroughCapture": "body"
+              }
+            ]
+          }
+        },
+        {
+          "id": "sum",
+          "category": "topLevelDeclaration",
+          "pattern": [
+            {
+              "kind": "keyword",
+              "text": "sum"
+            },
+            {
+              "kind": "tokens",
+              "capture": "body"
+            }
+          ],
+          "lowering": {
+            "declarations": [
+              {
+                "kind": "grammar",
+                "module": "arithmetic.fgram",
+                "passthroughCapture": "body"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
