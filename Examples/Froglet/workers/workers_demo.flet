@@ -1,0 +1,7 @@
+fun square(n: Int): Int { return n * n; }
+fun main() {
+    var a = Worker.spawn(square, 12);
+    var b = Worker.spawn(square, 30);
+    print(a.joinBlocking() + b.joinBlocking());
+}
+main();

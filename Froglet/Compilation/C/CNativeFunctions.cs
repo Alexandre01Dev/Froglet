@@ -57,6 +57,27 @@ internal static class CNativeFunctions
         Register("std.sleep", 1, new Native([IlValueType.FromNumeric(seconds!)],
             IlValueType.FromDynamic(Runtime.FletTypeFacts.MakeFutureType(Runtime.FletTypeFacts.Void)), "froglet_std_sleep",
             TakesStatus: true));
+        // std.workers (froglet-rt-workers.h): Worker.spawn as the compiler calls it — entry, affinity, the moved and
+        // trusted masks, the arguments' list — and the WorkerChannel constructor. Emitted only in a program the
+        // compiler built with FROGLET_RT_WORKERS (FletCCompiler.RefuseWorkers). cpuCount needs no worker.
+        Register("std.Worker", 5, new Native(
+            [IlValueType.Dynamic, IlValueType.Dynamic, Integer(), Integer(), IlValueType.Dynamic],
+            IlValueType.FromDynamic(Runtime.FletTypeFacts.Worker), "froglet_worker_spawn", TakesStatus: true));
+        Register("std.WorkerChannel", 0, new Native([], IlValueType.FromDynamic(Runtime.FletTypeFacts.WorkerChannel),
+            "flet_channel_new_unbounded", TakesStatus: true,
+            "static FrogletValue flet_channel_new_unbounded(FrogletStatus *status) {\n" +
+            "    return froglet_channel_new(0, status);\n}\n"));
+        Register("std.WorkerChannel", 1, new Native([Integer()],
+            IlValueType.FromDynamic(Runtime.FletTypeFacts.WorkerChannel), "froglet_channel_new", TakesStatus: true));
+        Register("std.WorkerChannel", 2, new Native([Integer(), IlValueType.Boolean],
+            IlValueType.FromDynamic(Runtime.FletTypeFacts.WorkerChannel), "froglet_channel_new_idle", TakesStatus: true));
+        Register("std.cpuCount", 0, new Native([], Integer(), "froglet_cpu_count", TakesStatus: false));
+    }
+
+    private static IlValueType Integer()
+    {
+        Runtime.FletTypeFacts.TryGetNumericType(Runtime.FletTypeFacts.Int, out Runtime.FletNumericType? integer);
+        return IlValueType.FromNumeric(integer!);
     }
 
     /// <summary>

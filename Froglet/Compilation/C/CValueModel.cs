@@ -228,6 +228,9 @@ internal static partial class CValueModel
         // entry point: a C caller cannot await one (FletCLibrary refuses an async export for that reason).
         if (FletTypeFacts.IsFutureTypeName(typeName.TrimEnd('?')))
             return !atBoundary;
+        // std.workers' handles (CFunctionEmitter.Workers.cs): proxy cells of the runtime's classes, inside the unit only.
+        if (FletTypeFacts.IsSharedWorkerTypeName(typeName.TrimEnd('?')) || typeName.TrimEnd('?') == FletTypeFacts.WorkerStep)
+            return !atBoundary;
 
         // A list is representable inside the unit. At the entry point it is not: a host could hand over a
         // list whose elements are not the type the signature names, and nothing native could tell.
@@ -756,6 +759,20 @@ internal static partial class CValueModel
         if (FletTypeFacts.IsFutureTypeName(contract.EndsWith('?') ? contract[..^1] : contract))
         {
             rendered = $"{{ FROGLET_CHECK_FUTURE, 0, {(contract.EndsWith('?') ? "true" : "false")}, NULL }}";
+            return true;
+        }
+
+        // A Worker<T>, a WorkerChannel<T> or a WorkerStep: a proxy cell of the runtime's class (froglet-rt-workers.h),
+        // T erased as the virtual machine erases it.
+        string workerBare = contract.EndsWith('?') ? contract[..^1] : contract;
+        string? workerSet = workerBare == FletTypeFacts.WorkerStep ? "froglet_worker_step_class_set"
+            : !FletTypeFacts.IsSharedWorkerTypeName(workerBare) ? null
+            : FletTypeFacts.IsWorkerChannelTypeName(workerBare) ? "froglet_channel_class_set"
+            : "froglet_worker_class_set";
+        if (workerSet is not null)
+        {
+            rendered = $"{{ FROGLET_CHECK_CLASS, 0, {(contract.EndsWith('?') ? "true" : "false")}, " +
+                $"(const FrogletRecordDef *)(const void *)&{workerSet} }}";
             return true;
         }
 

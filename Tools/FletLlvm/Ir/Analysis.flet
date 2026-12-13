@@ -39,6 +39,12 @@ export class Analysis {
     var regionOf: List<Int> = [];
     var globalTypes: List<Int> = [];
     var changed: Bool = false;
+    /// Function mode (analyseFunction): no global and no print may be reached, so the code has no effect but its
+    /// result, and a caller that sees it fail can run another version of the function instead.
+    var pure: Bool = false;
+    /// Library mode (emitLibrary): every function is external, named fletllvm_aot_<id>, with the C ABI's zeroext Bools,
+    /// so the C backend's program calls it in place of its own C.
+    var aotNames: Bool = false;
     /// The parameterless function named main, run after the top-level code, or -1.
     var entryFunction: Int;
 
@@ -85,6 +91,28 @@ export fun analyse(module: Module): Analysis {
     if (analysis.entryFunction >= 0) {
         addFunctionRegion(analysis, analysis.entryFunction);
     }
+    settleAnalysis(analysis);
+    return analysis;
+}
+
+/// The analysis of one function and the functions it calls, without the top-level code: what the hybrid mode's
+/// LLVM tier compiles (DESIGN.md, "Function mode"). Refuses globals and print.
+export fun analyseFunction(module: Module, function: Int): Analysis {
+    Analysis analysis = Analysis(module);
+    analysis.pure = true;
+    for (i in 0..module.globalNames.length) {
+        analysis.globalTypes.add(0);
+    }
+    for (i in 0..module.functions.length) {
+        analysis.regionOf.add(-1);
+    }
+    addFunctionRegion(analysis, function);
+    settleAnalysis(analysis);
+    return analysis;
+}
+
+fun settleAnalysis(analysis: Analysis) {
+    Module module = analysis.module;
     // Regions are added as calls to them are found, so the list grows while it is walked.
     var pass = 0;
     analysis.changed = true;
@@ -103,7 +131,6 @@ export fun analyse(module: Module): Analysis {
     for (region in analysis.regions) {
         markLeaders(module, region);
     }
-    return analysis;
 }
 
 fun addFunctionRegion(analysis: Analysis, function: Int) {
@@ -200,6 +227,8 @@ fun analyseRegion(analysis: Analysis, region: Region) {
             } else {
                 stack.add(9);
             }
+        } else if ((op == 1 || op == 2) && analysis.pure) {
+            throw refusal(region, ip, "it uses the global ${module.globalNames[operand]}.");
         } else if (op == 1) {
             stack.add(analysis.globalTypes[operand]);
         } else if (op == 2) {
@@ -279,7 +308,9 @@ fun analyseRegion(analysis: Analysis, region: Region) {
             for (k in 0..operand2) {
                 pop(region, ip, stack);
             }
-            if (name == "std.print" && operand2 == 1) {
+            if (name == "std.print" && analysis.pure) {
+                throw refusal(region, ip, "it prints.");
+            } else if (name == "std.print" && operand2 == 1) {
                 stack.add(4);
             } else if ((name == "std.Float" || name == "std.sqrt") && operand2 == 1) {
                 stack.add(3);

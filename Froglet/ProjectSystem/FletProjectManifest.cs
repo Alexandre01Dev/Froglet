@@ -102,6 +102,15 @@ public sealed class FletProjectManifest
     /// </summary>
     public IReadOnlyList<string> Targets { get; internal init; } = ["vm"];
 
+    /// <summary>The languages whose runtime the program may embed, <c>interop python</c> (Docs/froglet/interop.md).</summary>
+    public static IReadOnlyList<string> InteropLanguages { get; } = ["python"];
+
+    /// <summary>
+    /// The languages the project turns on with <c>interop python</c>: only then may a file headed <c>interop python</c>
+    /// import Python modules, and the program embeds that runtime. None without the setting.
+    /// </summary>
+    public IReadOnlyList<string> Interop { get; internal init; } = [];
+
     /// <summary>
     /// Whether this reader knows <paramref name="key"/> as a first word or top-level key of a manifest, so that a tool
     /// writing it (<c>frog config</c>) does not write a setting the compiler would refuse.
@@ -114,6 +123,12 @@ public sealed class FletProjectManifest
     /// <c>--malloc</c> and <c>FROGLET_MIMALLOC</c> win over it (<see cref="Froglet.Compilation.C.FletCMimalloc.Choose"/>).
     /// </summary>
     public FletNativeAllocator Allocator { get; internal init; } = FletNativeAllocator.Auto;
+
+    /// <summary>
+    /// Hybrid mode of the project's native programs from <c>hybrid off|on|llvm</c>; <see cref="FletNativeHybrid.Off"/>
+    /// without a line (Docs/froglet/hybrid.md). The command line's <c>--hybrid</c> and <c>--llvm-jit</c> win over it.
+    /// </summary>
+    public FletNativeHybrid Hybrid { get; internal init; } = FletNativeHybrid.Off;
 
     /// <summary>
     /// What the manifest says of platforms (FROGLET_SPEC.md §15.4): the <c>platforms</c> line, the application's

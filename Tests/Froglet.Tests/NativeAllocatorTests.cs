@@ -183,4 +183,38 @@ public sealed class NativeAllocatorTests
     [InlineData(null, null)]
     public void TheManifestSpellsThreeValues(string? value, FletNativeAllocator? expected) =>
         Assert.Equal(expected, FletCMimalloc.ParseManifestValue(value));
+
+    [Theory]
+    [InlineData("include std", FletNativeHybrid.Off)]
+    [InlineData("hybrid off", FletNativeHybrid.Off)]
+    [InlineData("hybrid on", FletNativeHybrid.On)]
+    [InlineData("hybrid llvm", FletNativeHybrid.Llvm)]
+    [InlineData("project demo {\n    hybrid = on\n}", FletNativeHybrid.On)]
+    [InlineData("project demo {\n    include std\n    hybrid = llvm\n}", FletNativeHybrid.Llvm)]
+    public void TheManifestNamesTheHybridModeInBothFormats(string text, FletNativeHybrid expected)
+    {
+        FletProjectManifestResult result = FletProjectManifest.Parse(text);
+        Assert.True(result.IsSuccess, string.Join("\n", result.Diagnostics.Select(diagnostic => diagnostic.Message)));
+        Assert.Equal(expected, result.Manifest!.Hybrid);
+    }
+
+    [Theory]
+    [InlineData("hybrid jit", "'jit' is not a hybrid mode")]
+    [InlineData("hybrid", "No hybrid mode is named")]
+    [InlineData("hybrid on llvm", "'on llvm' is not a hybrid mode")]
+    [InlineData("hybrid on\nhybrid llvm", "already declares its hybrid mode")]
+    [InlineData("project demo {\n    hybrid = LLVM\n}", "'LLVM' is not a hybrid mode")]
+    public void AnyOtherHybridModeIsFlet1532(string text, string message)
+    {
+        FletProjectManifestResult result = FletProjectManifest.Parse(text);
+        Assert.False(result.IsSuccess);
+        Diagnostic diagnostic = Assert.Single(result.Diagnostics, candidate => candidate.Severity == FletDiagnosticSeverity.Error);
+        Assert.Equal("FLET1532", diagnostic.Code);
+        Assert.Contains(message, diagnostic.Message);
+    }
+
+    [Fact]
+    public void TheFingerprintTellsHybridModesApart() =>
+        Assert.NotEqual(FletManifestMigration.Fingerprint(FletProjectManifest.Parse("hybrid on").Manifest!),
+            FletManifestMigration.Fingerprint(FletProjectManifest.Parse("hybrid llvm").Manifest!));
 }

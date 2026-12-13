@@ -1,0 +1,19 @@
+// Storing a null into a place declared with a class that is not nullable fails as the virtual machine's CheckType.
+class Box {
+    var v: Int = 1;
+}
+
+class Node {
+    var next: Box;
+    var other: Box? = null;
+
+    init() {
+        Box? maybe = this.other;
+        print(maybe == null);
+        Box sure = this.next;
+        print(sure.v);
+        this.next = Box();
+    }
+}
+
+Node n = Node();

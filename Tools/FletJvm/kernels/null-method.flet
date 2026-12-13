@@ -1,0 +1,17 @@
+// A method call on a null object fails with the virtual machine's FLET2404.
+class Box {
+    var v: Int = 1;
+    fun get(add: Int): Int { return this.v + add; }
+}
+
+class Node {
+    var next: Box;
+
+    init() {
+        print("before");
+        print(this.next.get(2));
+        this.next = Box();
+    }
+}
+
+Node n = Node();

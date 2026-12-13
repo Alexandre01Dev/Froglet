@@ -1,0 +1,30 @@
+// Slices read in place: a slice that is only read at indices (negative ones too) and measured, in the code that makes
+// it, while nothing changes the list it comes from, is never copied. The JIT computes where it starts and how long it
+// is, checks each index against that length, and reads the list itself. A slice that is changed, kept past a change
+// of its list, iterated over with `for` or passed to a call is still copied. FLETVM_JIT_VIEWS=off copies every one.
+
+fun kernel(passes: Int): Int {
+    List<Int> values = [];
+    Int index = 0;
+    while (index < 256) {
+        values.add(index * 7 % 31);
+        index += 1;
+    }
+    Int checksum = 0;
+    Int pass = 0;
+    while (pass < passes) {
+        Int start = pass % 64;
+        List<Int> window = values[start:start + 128];
+        List<Int> tail = values[-(pass % 50 + 1):];
+        checksum += window[0] + window[-1] + window[pass % 128] + window.length;
+        checksum += tail[0] * tail.length;
+        if (pass % 1000 == 0) {
+            // The list changes here: the next slices see the new value.
+            values[pass % 256] = pass % 31;
+        }
+        pass += 1;
+    }
+    return checksum;
+}
+
+print(kernel(200000));

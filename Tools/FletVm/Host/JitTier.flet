@@ -19,9 +19,9 @@
 import Host.Files.{environmentVariable};
 import Runtime.FletVirtualMachine.{FletVirtualMachine, FletCallRedirect};
 import Bytecode.BytecodeModule.{BytecodeModule};
-import Bytecode.FletFunction.{FletFunction, FletParameterInfo};
+import Bytecode.FletFunction.{FletFunction, FletParameterInfo, FletCapture};
 import Bytecode.OpCode.{opCodeName};
-import Host.TierEmitter.{TierFlow, scalarCandidate, kindOfTypeName, recordKindOf, recordFieldKinds, flatKinds, listKindOf, elementKindOf, objectKindOf, objectFieldKinds, fieldReferenceClass, fieldReferenceSlot, isEnumKind, enumKindOf, enumIdKind, enumSlotKinds, enumPayloadCount, enumVariantCount, mapKindOf, isMapKind, isMapReference, mapValueKind, mapKeyKind, stringKind, stringMethodCode, dequeKindOf, isDequeKind, dequeMethodCode, setKindOf, setMethodCode, nullableKindOf, resultKindOf, isNullableKind, nullableBase, localRefKind, isLocalRefKind, paramRefKind, isParamRefKind, refBase, refIndex, hasRefParameters, isResultKind, resultOkKind, resultErrKind, resultEnumId, resultVariant, resultMadeKind, resultPayloadSide};
+import Host.TierEmitter.{TierFlow, scalarCandidate, kindOfTypeName, recordKindOf, recordFieldKinds, flatKinds, listKindOf, elementKindOf, objectKindOf, objectFieldKinds, fieldReferenceClass, fieldReferenceSlot, isEnumKind, enumKindOf, enumIdKind, enumSlotKinds, enumPayloadCount, enumVariantCount, mapKindOf, isMapKind, isMapReference, mapValueKind, mapKeyKind, stringKind, stringMethodCode, dequeKindOf, isDequeKind, dequeMethodCode, setKindOf, setMethodCode, nullableKindOf, resultKindOf, isNullableKind, nullableBase, localRefKind, isLocalRefKind, paramRefKind, isParamRefKind, refBase, refIndex, hasRefParameters, captureKind, isResultKind, resultOkKind, resultErrKind, resultEnumId, resultVariant, resultMadeKind, resultPayloadSide, closureKindOf, isClosureKind, closureResultKind, closureParameterKinds, closureKindOfFunction, cellKind, isCellKind, isCapturedLocal, isObjectListKind, interfaceKindOf, isInterfaceKind, implementsKind, interfaceClasses, methodFunction, interfaceDispatchKind, isInterfaceDispatchKind, errorKind, functionThrowsOut};
 import Bytecode.FletClass.{FletClass, FletField, FletMethod};
 
 extern "fletvm_jit" fun fletvm_jit_version(): Int
@@ -204,6 +204,12 @@ export fun prepareJitTier(vm: FletVirtualMachine): FletJitTier? {
         }
     }
     List<Int> program = [1, 0, functionCount];
+    // The function value kinds a CallValue calls: one dispatcher each, after the module's functions.
+    List<Int> dispatchKinds = [];
+    List<Bool> written = [];
+    for (id in 0..functionCount) {
+        written.add(false);
+    }
     List<Float> floatConstants = [];
     List<String> strings = [];
     var count = 0;
@@ -215,8 +221,9 @@ export fun prepareJitTier(vm: FletVirtualMachine): FletJitTier? {
         TierFlow flow = TierFlow(module, id, states, targets);
         flow.records = true;
         flow.run(writable);
-        if (writeFunctionWith(module, flow, program, floatConstants, strings)) {
+        if (writeFunctionShared(module, flow, program, floatConstants, strings, dispatchKinds)) {
             count += 1;
+            written[id] = true;
             for (ip in flow.visited) {
                 if (module.ops[ip] == 41 || module.ops[ip] == 45 || module.ops[ip] == 36 || module.ops[ip] == 42 || module.ops[ip] == 15 || module.ops[ip] == 75) {
                     makesLists = true;
@@ -228,7 +235,12 @@ export fun prepareJitTier(vm: FletVirtualMachine): FletJitTier? {
     if (count == 0) {
         return null;
     }
+    for (k in 0..dispatchKinds.length) {
+        writeDispatcher(module, functionCount + k, dispatchKinds[k], written, program, floatConstants);
+        count += 1;
+    }
     program[1] = count;
+    program[2] = functionCount + dispatchKinds.length;
     addStringSection(program, strings);
     Int length = program.length;
     Int floatCount = floatConstants.length;
@@ -283,13 +295,17 @@ export fun jitCandidate(module: BytecodeModule, id: Int): Bool {
         return true;
     }
     FletFunction function = module.functions[id];
-    if (function.captures.length != 0 || function.entryPoint < 0) {
+    Bool lambda = isLambda(module, id);
+    if ((function.captures.length != 0 && !lambda) || function.entryPoint < 0) {
         return false;
     }
-    // Not a lambda; a method only of a class the JIT keeps (its `this` an object kind).
+    if (lambda && closureKindOfFunction(module, id) == 0) {
+        return false;
+    }
+    // A lambda only through a function value; a method only of a class the JIT keeps (its `this` an object kind).
     var method = false;
     for (code in toUtf8(function.name)) {
-        if (code == 36) {
+        if (code == 36 && !lambda) {
             return false;
         }
         if (code == 46) {
@@ -377,6 +393,9 @@ fun kindOfDeclared(module: BytecodeModule, name: String?): Int {
         kind = resultKindOf(name);
     }
     if (kind == 0) {
+        kind = closureKindOf(name);
+    }
+    if (kind == 0) {
         kind = mapKindOf(name);
     }
     if (kind == 0 && name == "String") {
@@ -391,12 +410,25 @@ fun kindOfDeclared(module: BytecodeModule, name: String?): Int {
     if (kind == 0) {
         kind = objectKindOf(module, name);
     }
+    if (kind == 0) {
+        kind = interfaceKindOf(module, name);
+    }
     return kind;
 }
 
 /// The values of a list element of kind `element`, once flattened.
 fun strideOf(module: BytecodeModule, element: Int): Int {
     return flatKinds(module, element).length;
+}
+
+/// floatMaskOf, plus 2^40 when the elements are objects: lists the list holds a reference of (fletvm_jit.c's
+/// LIST_OWNS_ELEMENTS).
+fun elementFlags(module: BytecodeModule, element: Int): Int {
+    Int mask = floatMaskOf(module, element);
+    if (element >= 3000 && element < 10000) {
+        return mask + 1099511627776;
+    }
+    return mask;
 }
 
 /// Which of a list element's flattened values are Floats, one bit each from the first.
@@ -447,17 +479,25 @@ class FlatWriter {
     var flags: Int = 0;
     var ok: Bool = true;
     var functionId: Int = 0;
+    /// The unit's function value kinds with a dispatcher (writeDispatcher), shared by its functions; [-1] when there is
+    /// none (CallValue refused).
+    var dispatchKinds: List<Int> = [];
 
     init(module: BytecodeModule) {
         this.module = module;
     }
 
     /// The first JIT local of local `local` holding a value of `kind`.
-    fun localOf(local: Int, kind: Int): Int {
+    fun localOf(local: Int, given: Int): Int {
+        var kind = given;
+        if (isCellKind(kind)) {
+            // A captured local keeps one JIT local for its cell, whatever the cell holds.
+            kind = 2100000;
+        }
         if (local < this.paramCount && this.paramKinds[local] == kind) {
             return this.paramBases[local];
         }
-        Int key = local * 4096 + kind;
+        Int key = local * 10000000000 + kind;
         for (k in 0..this.localKeys.length) {
             if (this.localKeys[k] == key) {
                 return this.localSlots[k];
@@ -551,6 +591,12 @@ export fun writeFunction(module: BytecodeModule, flow: TierFlow, program: List<I
 
 /// writeFunction, with the unit's String constants in `strings` (the section after the functions, stringSection).
 export fun writeFunctionWith(module: BytecodeModule, flow: TierFlow, program: List<Int>, floatConstants: List<Float>, strings: List<String>): Bool {
+    List<Int> none = [-1];
+    return writeFunctionShared(module, flow, program, floatConstants, strings, none);
+}
+
+/// writeFunctionWith, with the unit's dispatchers in `dispatchKinds` (a CallValue adds the kind it calls).
+export fun writeFunctionShared(module: BytecodeModule, flow: TierFlow, program: List<Int>, floatConstants: List<Float>, strings: List<String>, dispatchKinds: List<Int>): Bool {
     FletFunction function = module.functions[flow.id];
     List<Int> ips = [];
     for (ip in flow.visited) {
@@ -562,9 +608,14 @@ export fun writeFunctionWith(module: BytecodeModule, flow: TierFlow, program: Li
     }
     FlatWriter w = FlatWriter(module);
     w.functionId = flow.id;
+    w.dispatchKinds = dispatchKinds;
     Int returnKind = kindOfDeclared(module, function.returnTypeName);
     // Parameters first: the JIT's locals 0.. are the flattened parameters.
     List<Int> flatParams = [];
+    if (isLambda(module, flow.id)) {
+        // The closure, its first JIT local.
+        flatParams.add(6);
+    }
     w.paramCount = function.parameters.length;
     for (k in 0..function.parameters.length) {
         Int kind = kindOfDeclared(module, function.parameters[k].typeName);
@@ -596,7 +647,7 @@ export fun writeFunctionWith(module: BytecodeModule, flow: TierFlow, program: Li
         }
         w.begin(state, flow.targets[ip]);
         firstRecord[ip] = w.count;
-        Int shaped = writeShapedRecords(module, w, state, ip, op, a, b, returnKind, floatConstants);
+        Int shaped = writeErrorRecords(module, w, flow, state, ip, op, a, b, returnKind, floatConstants, jumpRecords);
         if (shaped < 0) {
             return false;
         }
@@ -814,14 +865,14 @@ export fun writeFunctionWith(module: BytecodeModule, flow: TierFlow, program: Li
             if (element == 0) {
                 return false;
             }
-            w.add(41, a, strideOf(module, element), floatMaskOf(module, element));
+            w.add(41, a, strideOf(module, element), elementFlags(module, element));
         } else if (op == 43 || op == 48) {
             Int below = 2;
             if (op == 48) {
                 below = 3;
             }
             Int element = elementKindOf(state[depth - below + 1]);
-            w.add(op, strideOf(module, element), floatMaskOf(module, element), 0);
+            w.add(op, strideOf(module, element), elementFlags(module, element), 0);
         } else if (op == 10 && top < 10000) {
             Int element = top - 2000;
             w.add(43, strideOf(module, element), floatMaskOf(module, element), 0);
@@ -837,7 +888,7 @@ export fun writeFunctionWith(module: BytecodeModule, flow: TierFlow, program: Li
             w.add(op, 0, 0, 0);
         } else if (op == 55) {
             Int element = elementKindOf(state[depth - b]);
-            w.add(55, listMethodCode(module.constants[a]), strideOf(module, element), floatMaskOf(module, element));
+            w.add(55, listMethodCode(module.constants[a]), strideOf(module, element), elementFlags(module, element));
         } else if (op == 45) {
             Int element = elementKindOf(state[depth - 3]);
             w.add(45, 0, strideOf(module, element), floatMaskOf(module, element));
@@ -877,6 +928,9 @@ export fun writeFunctionWith(module: BytecodeModule, flow: TierFlow, program: Li
                 jumpRecords.add(w.count);
             }
             w.add(op, a, b, 0);
+        }
+        if (flow.throwing && !writeErrorCheck(module, w, flow, state, ip, op, a, b, jumpRecords)) {
+            return false;
         }
         if (!w.ok) {
             return false;
@@ -924,6 +978,128 @@ export fun writeFunctionWith(module: BytecodeModule, flow: TierFlow, program: Li
     return true;
 }
 
+/// The records of the instructions on Errors (TierFlow.errorStep's cases), else writeShapedRecords'. A Throw in a try
+/// region jumps to its catch; one out of any leaves the Error pending for the caller and returns a value of nothing
+/// (a scalar or Void function), or the JIT refuses the function.
+fun writeErrorRecords(module: BytecodeModule, w: FlatWriter, flow: TierFlow, state: List<Int>, ip: Int, op: Int, a: Int, b: Int, returnKind: Int, floatConstants: List<Float>, jumpRecords: List<Int>): Int {
+    Int depth = state[0];
+    Int top = 0;
+    if (depth > 0) {
+        top = state[depth];
+    }
+    Bool unitless = w.dispatchKinds.length == 1 && w.dispatchKinds[0] == -1;
+    if (op == 50 || op == 51 || op == 52) {
+        if (unitless) {
+            return -1;
+        }
+        w.add(205, 0, 0, 0);
+        return 1;
+    }
+    if (op == 37) {
+        w.add(220, 0, 0, 0);
+        return 1;
+    }
+    if (op == 14 && top == errorKind()) {
+        w.add(57, 0, 0, 0);
+        w.popKinds(1);
+        w.add(0, 1, 0, 1);
+        return 1;
+    }
+    if (op == 54 && top == errorKind()) {
+        var field = 0;
+        if (constantName(module, a) == "message") {
+            field = 1;
+        }
+        w.add(226, field, 0, 0);
+        return 1;
+    }
+    if (op == 53) {
+        Int handler = flow.handlers[ip];
+        if (unitless) {
+            return -1;
+        }
+        if (handler >= 0) {
+            jumpRecords.add(w.count);
+            w.add(31, handler, 0, 0);
+            return 1;
+        }
+        if (returnKind < 1 || returnKind > 4 || hasRefParameters(module, flow.id)) {
+            return -1;
+        }
+        if (a == 1) {
+            // A rethrow: CheckRangeStep of 0 bails out.
+            w.add(0, 2, 0, 0);
+            w.pushKind(2);
+            w.add(49, 0, 0, 0);
+            w.add(57, 0, 0, 0);
+            w.popKinds(1);
+        } else {
+            w.add(219, 0, 0, 0);
+            w.popKinds(1);
+        }
+        if (returnKind == 3) {
+            w.add(0, 3, 0, floatConstants.length);
+            addFloat(floatConstants, 0.0);
+        } else {
+            w.add(0, returnKind, 0, 0);
+        }
+        w.pushKind(returnKind);
+        w.add(56, 0, 0, 0);
+        return 1;
+    }
+    return writeShapedRecords(module, w, state, ip, op, a, b, returnKind, floatConstants);
+}
+
+/// After a call that may come back with an Error pending (its callee throws out of it, or a dynamic call): in a try
+/// region, the path with one drops the stack, takes the Error and jumps to the catch; out of any, the call bails out
+/// (the machine runs it again, and throws).
+fun writeErrorCheck(module: BytecodeModule, w: FlatWriter, flow: TierFlow, state: List<Int>, ip: Int, op: Int, a: Int, b: Int, jumpRecords: List<Int>): Bool {
+    if (op != 33 && op != 34 && op != 64) {
+        return true;
+    }
+    Int depth = state[0];
+    var callee = -1;
+    if (op == 33) {
+        callee = a;
+    } else if (op == 34 && !isInterfaceKind(module, state[depth - b])) {
+        callee = methodFunction(module, state[depth - b] - 3000, constantName(module, a) ?? "");
+    }
+    if (callee >= 0 && !functionThrowsOut(module, callee, flow.handlers)) {
+        return true;
+    }
+    if (w.dispatchKinds.length == 1 && w.dispatchKinds[0] == -1) {
+        return false;
+    }
+    List<Int> after = flow.states[ip + 1];
+    w.begin(after, 0);
+    Int handler = flow.handlers[ip];
+    if (handler < 0) {
+        w.add(218, 0, 0, 0);
+        return true;
+    }
+    w.add(216, 0, 0, 0);
+    w.pushKind(1);
+    jumpRecords.add(w.count);
+    w.add(32, ip + 1, 0, 0);
+    w.popKinds(1);
+    var k = after[0];
+    while (k >= 1) {
+        Int width = stackKinds(module, after[k]).length;
+        if (width == 1) {
+            w.add(57, 0, 0, 0);
+        } else if (width > 1) {
+            w.add(203, width, 0, 0);
+        }
+        w.popKinds(width);
+        k -= 1;
+    }
+    w.add(217, 0, 0, 0);
+    w.pushKind(6);
+    jumpRecords.add(w.count);
+    w.add(31, handler, 0, 0);
+    return true;
+}
+
 /// The records of an instruction on values of a shape of their own (`Int?` and the like, enums, objects of classes
 /// the JIT keeps): 1 when written, 0 when the instruction is not one of those, -1 when the JIT cannot take it. Out of
 /// writeFunctionWith, which the C backend refuses past a size.
@@ -933,6 +1109,10 @@ fun writeShapedRecords(module: BytecodeModule, w: FlatWriter, state: List<Int>, 
     if (depth > 0) {
         top = state[depth];
     }
+    Int closures = writeClosureRecords(module, w, state, op, a, b);
+    if (closures != 0) {
+        return closures;
+    }
     Int refs = writeRefRecords(module, w, state, op, a, b, returnKind);
     if (refs != 0) {
         return refs;
@@ -940,6 +1120,13 @@ fun writeShapedRecords(module: BytecodeModule, w: FlatWriter, state: List<Int>, 
     Int resultId = resultEnumId(module);
     if (resultId >= 0 && (((op == 67 || op == 68) && a == resultId) || (op == 69 && isResultKind(top)))) {
         return writeResultRecords(module, w, state, ip, op, a, b, returnKind);
+    }
+    if (top >= 3000 && top < 10000 && (((op == 13 || op == 80) && implementsKind(module, top, kindOfDeclared(module, constantName(module, a)))) ||
+        (op == 55 && listMethodCode(module.constants[a]) == 2 && depth >= 2 && top != elementKindOf(state[depth - 1]) &&
+         isInterfaceKind(module, elementKindOf(state[depth - 1]))))) {
+        // An object becomes a value of an interface (checked as one, or added to a list of them): tagged with its
+        // class, which dispatch compares. The instruction itself is written after (0).
+        w.add(214, top - 3000, 0, 0);
     }
     if ((op == 13 || op == 80) && (isNullableKind(top) || nullableKindOf(constantName(module, a)) != 0)) {
         // A check to or from `Int?` and the like (TierFlow's cases).
@@ -1038,6 +1225,8 @@ fun writeShapedRecords(module: BytecodeModule, w: FlatWriter, state: List<Int>, 
             w.stack[w.stack.length - 1] = 3;
         }
         w.add(211, a, field, 0);
+    } else if (op == 34 && isInterfaceKind(module, state[depth - b])) {
+        return writeInterfaceCall(module, w, state, depth, a, b);
     } else if (op == 34) {
         // CallObjectMethod: a call of the method the receiver's class has (TierFlow checked it).
         Int classId = state[depth - b] - 3000;
@@ -1253,6 +1442,328 @@ fun writeRefRecords(module: BytecodeModule, w: FlatWriter, state: List<Int>, op:
         return 1;
     }
     return 0;
+}
+
+/// Whether function `id` is a lambda (`$lambda:N`): compiled code calls it through a function value only, the closure
+/// its first argument.
+export fun isLambda(module: BytecodeModule, id: Int): Bool {
+    List<UInt8> name = toUtf8(module.functions[id].name);
+    return name.length > 7 && name[0] == 36 && name[1] == 108 && name[2] == 97 && name[3] == 109 && name[4] == 98 &&
+        name[5] == 100 && name[6] == 97;
+}
+
+/// The records of closures (TierFlow.closureStep's cases): cells of captured locals (fletvm_jit.c's 261 makes one,
+/// 210/213 read and write its value), MakeClosure (260), LoadUpvalue and StoreUpvalue through the closure (the
+/// lambda's first JIT local), CallValue as a call of the dispatcher of its signature. 1 when written, 0 when the
+/// instruction is not one of those, -1 when the JIT cannot take it.
+fun writeClosureRecords(module: BytecodeModule, w: FlatWriter, state: List<Int>, op: Int, a: Int, b: Int): Int {
+    Int depth = state[0];
+    Int locals = depth + 1;
+    Int top = 0;
+    if (depth > 0) {
+        top = state[depth];
+    }
+    if (op == 65) {
+        Int old = state[locals + a];
+        if (isCellKind(old) && old != cellKind(0)) {
+            // A new cell holding the old one's value.
+            Int value = old - 2100000;
+            Int slot = w.localOf(a, old);
+            w.add(3, slot, 0, 6);
+            w.pushKind(6);
+            w.add(210, 0, value, 0);
+            w.popKinds(1);
+            w.pushKind(value);
+            w.add(261, 0, value, 0);
+            w.popKinds(1);
+            w.pushKind(6);
+            w.add(4, slot, 0, 0);
+            w.popKinds(1);
+        } else {
+            w.add(205, 0, 0, 0);
+        }
+        return 1;
+    }
+    if ((op == 3 || op == 4) && a >= 0 && isCellKind(state[locals + a])) {
+        Int cell = state[locals + a];
+        Int slot = w.localOf(a, cell);
+        Int value = cell - 2100000;
+        if (op == 3) {
+            w.add(3, slot, 0, 6);
+            w.pushKind(6);
+            w.add(210, 0, value, 0);
+            w.popKinds(1);
+            w.pushKind(value);
+            return 1;
+        }
+        if (value == 3 && top == 2) {
+            w.add(204, 0, 0, 0);
+            w.stack[w.stack.length - 1] = 3;
+        }
+        if (value == 0) {
+            // The first value of a fresh cell: the cell is made now (nothing could see it before).
+            w.add(261, 0, top, 0);
+            w.popKinds(1);
+            w.pushKind(6);
+            w.add(4, slot, 0, 0);
+            w.popKinds(1);
+            return 1;
+        }
+        w.add(3, slot, 0, 6);
+        w.pushKind(6);
+        w.add(213, 0, value, 0);
+        w.popKinds(1);
+        w.add(57, 0, 0, 0);
+        w.popKinds(1);
+        return 1;
+    }
+    if (op == 60) {
+        List<FletCapture> captures = module.functions[a].captures;
+        for (capture in captures) {
+            w.add(3, w.localOf(capture.slot, state[locals + capture.slot]), 0, 6);
+            w.pushKind(6);
+        }
+        w.add(260, a, captures.length, 0);
+        w.popKinds(captures.length);
+        w.pushKind(6);
+        return 1;
+    }
+    if (op == 61 || op == 62) {
+        Int value = captureKindOf(module, w.functionId, a);
+        if (value == 0) {
+            return -1;
+        }
+        if (op == 62 && value == 3 && top == 2) {
+            w.add(204, 0, 0, 0);
+            w.stack[w.stack.length - 1] = 3;
+        }
+        // The closure is the lambda's first JIT local; its value 1 + a is the cell.
+        w.add(3, 0, 0, 6);
+        w.pushKind(6);
+        w.add(210, 1 + a, 2, 0);
+        w.popKinds(1);
+        w.pushKind(2);
+        if (op == 61) {
+            w.add(210, 0, value, 0);
+            w.popKinds(1);
+            w.pushKind(value);
+            return 1;
+        }
+        w.add(213, 0, value, 0);
+        w.popKinds(1);
+        w.add(57, 0, 0, 0);
+        w.popKinds(1);
+        return 1;
+    }
+    if (op == 64) {
+        if (w.dispatchKinds.length == 1 && w.dispatchKinds[0] == -1) {
+            // Not compiled with the unit's dispatchers (writeFunctionWith).
+            return -1;
+        }
+        Int kind = state[depth - b];
+        var index = -1;
+        for (k in 0..w.dispatchKinds.length) {
+            if (w.dispatchKinds[k] == kind) {
+                index = k;
+            }
+        }
+        if (index < 0) {
+            index = w.dispatchKinds.length;
+            w.dispatchKinds.add(kind);
+        }
+        w.add(33, module.functions.length + index, b + 1, 0);
+        return 1;
+    }
+    return 0;
+}
+
+/// CallObjectMethod on a value of an interface: a call of the unit's dispatcher of that interface's method, added to
+/// `dispatchKinds` (interfaceDispatchKind) the first time.
+fun writeInterfaceCall(module: BytecodeModule, w: FlatWriter, state: List<Int>, depth: Int, a: Int, b: Int): Int {
+    if (w.dispatchKinds.length == 1 && w.dispatchKinds[0] == -1) {
+        return -1;
+    }
+    Int kind = interfaceDispatchKind(state[depth - b], a);
+    var index = -1;
+    for (k in 0..w.dispatchKinds.length) {
+        if (w.dispatchKinds[k] == kind) {
+            index = k;
+        }
+    }
+    if (index < 0) {
+        index = w.dispatchKinds.length;
+        w.dispatchKinds.add(kind);
+    }
+    Int width = 0;
+    for (k in 0..(b + 1)) {
+        width += flatKinds(module, state[depth - b + k]).length;
+    }
+    w.add(33, module.functions.length + index, width, 0);
+    return 1;
+}
+
+/// The dispatcher of method `name` of an interface (isInterfaceDispatchKind), function `id` of the unit: [receiver,
+/// arguments]; it compares the receiver's tag with each class that implements the interface and calls that class's
+/// compiled method, and bails out on another.
+fun writeInterfaceDispatcher(module: BytecodeModule, id: Int, kind: Int, written: List<Bool>, program: List<Int>, floatConstants: List<Float>) {
+    FlatWriter w = FlatWriter(module);
+    Int interfaceKind = 3000 + (kind - 5000000000) / 1000000;
+    String text = constantName(module, (kind - 5000000000) % 1000000) ?? "";
+    List<Int> classes = interfaceClasses(module, interfaceKind);
+    FletFunction signature = module.functions[methodFunction(module, classes[0], text)];
+    List<Int> parameters = [];
+    for (k in 1..signature.parameters.length) {
+        parameters.add(kindOfDeclared(module, signature.parameters[k].typeName));
+    }
+    Int result = kindOfDeclared(module, signature.returnTypeName);
+    Int width = parameters.length + 1;
+    List<Int> jumps = [];
+    for (classId in classes) {
+        Int callee = methodFunction(module, classId, text);
+        if (callee < 0 || !written[callee]) {
+            continue;
+        }
+        if (jumps.length > 0) {
+            w.out[jumps[jumps.length - 1] * 11 + 2] = w.count;
+            w.flags = 1;
+        }
+        w.add(3, 0, 0, 6);
+        w.pushKind(6);
+        w.add(215, 0, 0, 0);
+        w.popKinds(1);
+        w.pushKind(2);
+        w.add(0, 2, 0, classId);
+        w.pushKind(2);
+        w.add(24, 0, 0, 0);
+        w.popKinds(2);
+        w.pushKind(1);
+        jumps.add(w.count);
+        w.add(32, 0, 0, 0);
+        w.popKinds(1);
+        w.add(3, 0, 0, 6);
+        w.pushKind(6);
+        for (k in 0..parameters.length) {
+            w.add(3, k + 1, 0, parameters[k]);
+            w.pushKind(parameters[k]);
+        }
+        w.add(33, callee, width, 0);
+        w.popKinds(width);
+        w.pushKind(result);
+        w.add(56, 0, 0, 0);
+        w.popKinds(1);
+    }
+    if (jumps.length > 0) {
+        w.out[jumps[jumps.length - 1] * 11 + 2] = w.count;
+        w.flags = 1;
+    }
+    // No compiled method of the receiver's class: CheckRangeStep of 0 bails out to the machine.
+    w.add(0, 2, 0, 0);
+    w.pushKind(2);
+    w.add(49, 0, 0, 0);
+    w.add(57, 0, 0, 0);
+    w.popKinds(1);
+    if (result == 3) {
+        w.add(0, 3, 0, floatConstants.length);
+        addFloat(floatConstants, 0.0);
+    } else {
+        w.add(0, result, 0, 0);
+    }
+    w.pushKind(result);
+    w.add(56, 0, 0, 0);
+    program.add(id);
+    program.add(width);
+    program.add(6);
+    for (parameter in parameters) {
+        program.add(parameter);
+    }
+    program.add(result);
+    program.add(width);
+    program.add(w.count);
+    for (value in w.out) {
+        program.add(value);
+    }
+}
+
+/// The dispatcher of function value kind `kind`, function `id` of the unit: [closure, arguments]; it calls the lambda
+/// whose id the closure holds, among the compiled lambdas of that signature, and bails out on another.
+fun writeDispatcher(module: BytecodeModule, id: Int, kind: Int, written: List<Bool>, program: List<Int>, floatConstants: List<Float>) {
+    if (isInterfaceDispatchKind(kind)) {
+        writeInterfaceDispatcher(module, id, kind, written, program, floatConstants);
+        return;
+    }
+    FlatWriter w = FlatWriter(module);
+    List<Int> parameters = closureParameterKinds(kind);
+    Int result = closureResultKind(kind);
+    Int width = parameters.length + 1;
+    List<Int> jumps = [];
+    for (lambda in 0..module.functions.length) {
+        if (!written[lambda] || !isLambda(module, lambda) || closureKindOfFunction(module, lambda) != kind) {
+            continue;
+        }
+        if (jumps.length > 0) {
+            w.out[jumps[jumps.length - 1] * 11 + 2] = w.count;
+            w.flags = 1;
+        }
+        w.add(3, 0, 0, 6);
+        w.pushKind(6);
+        w.add(210, 0, 2, 0);
+        w.popKinds(1);
+        w.pushKind(2);
+        w.add(0, 2, 0, lambda);
+        w.pushKind(2);
+        w.add(24, 0, 0, 0);
+        w.popKinds(2);
+        w.pushKind(1);
+        jumps.add(w.count);
+        w.add(32, 0, 0, 0);
+        w.popKinds(1);
+        w.add(3, 0, 0, 6);
+        w.pushKind(6);
+        for (k in 0..parameters.length) {
+            w.add(3, k + 1, 0, parameters[k]);
+            w.pushKind(parameters[k]);
+        }
+        w.add(33, lambda, width, 0);
+        w.popKinds(width);
+        w.pushKind(result);
+        w.add(56, 0, 0, 0);
+        w.popKinds(1);
+    }
+    if (jumps.length > 0) {
+        w.out[jumps[jumps.length - 1] * 11 + 2] = w.count;
+        w.flags = 1;
+    }
+    // No lambda of this signature took the closure: CheckRangeStep of 0 bails out to the machine.
+    w.add(0, 2, 0, 0);
+    w.pushKind(2);
+    w.add(49, 0, 0, 0);
+    w.add(57, 0, 0, 0);
+    w.popKinds(1);
+    if (result == 3) {
+        w.add(0, 3, 0, floatConstants.length);
+        addFloat(floatConstants, 0.0);
+    } else {
+        w.add(0, result, 0, 0);
+    }
+    w.pushKind(result);
+    w.add(56, 0, 0, 0);
+    program.add(id);
+    program.add(width);
+    program.add(6);
+    for (parameter in parameters) {
+        program.add(parameter);
+    }
+    program.add(result);
+    program.add(width);
+    program.add(w.count);
+    for (value in w.out) {
+        program.add(value);
+    }
+}
+
+/// captureKind for the lambda being written (TierFlow checked it is known).
+fun captureKindOf(module: BytecodeModule, lambda: Int, index: Int): Int {
+    return captureKind(module, lambda, index);
 }
 
 /// The String constant `index` names, or null.

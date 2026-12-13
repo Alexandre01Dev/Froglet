@@ -1,0 +1,14 @@
+// Version 1 of the player plugin. Its state is three store fields: a reload carries them to the next version.
+//   frog build --bytecode player_v1.flet -o build/player_v1.fletbc
+import game.api.{Player};
+
+store var coins: Int = 0;
+store var name: String = "Ada";
+store var bonus: Int = 5;
+
+export class Hero : Player {
+    fun earn(amount: Int): String {
+        coins = coins + amount + bonus;
+        return "${name} has ${coins} coins";
+    }
+}

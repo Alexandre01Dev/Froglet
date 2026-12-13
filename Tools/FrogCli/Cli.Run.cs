@@ -130,7 +130,7 @@ internal sealed partial class Cli
             PrintDiagnostics(compilation.Diagnostics);
 
         RunContext run = new(entry, compilation.Module!, host, budget, entryFunction, startupEvent, http, loop, invocations,
-            project?.Manifest.Allocator ?? FletNativeAllocator.Auto);
+            project?.Manifest.Allocator ?? FletNativeAllocator.Auto, project?.Manifest.Hybrid ?? FletNativeHybrid.Off);
         if (_diagnosing)
             return await DiagnoseNative(run);
         return tier switch
@@ -170,7 +170,8 @@ internal sealed partial class Cli
         HttpFletModule Http,
         FletEventLoop Loop,
         IReadOnlyList<EventInvocation> Invocations,
-        FletNativeAllocator Allocator = FletNativeAllocator.Auto);
+        FletNativeAllocator Allocator = FletNativeAllocator.Auto,
+        FletNativeHybrid Hybrid = FletNativeHybrid.Off);
 
     /// <summary>An event to dispatch after initialization: <c>--invoke name --arg value…</c>.</summary>
     internal sealed record EventInvocation(string EventName, IReadOnlyList<FletValue> Arguments);
@@ -445,8 +446,22 @@ internal sealed partial class Cli
         }
         // Windows finds a DLL a program links in the program's folder or on the PATH, and the packages' libraries
         // stay in .frog/native: their folders go first on the PATH the program starts with.
-        if (OperatingSystem.IsWindows() && NativeLibraryFolders(ProjectOf(run.Entry)) is { Count: > 0 } folders)
-            environment["PATH"] = string.Join(';', folders) + ";" + Environment.GetEnvironmentVariable("PATH");
+        // The host's own library folders too (an `interop python` project's python3.dll, which the program links).
+        List<string> folders = NativeLibraryFolders(ProjectOf(run.Entry));
+        if (run.Host.NativeLibraries is { } libraries)
+        {
+            folders.AddRange(libraries.SearchDirectories);
+            folders.AddRange(libraries.Mappings.Values.Select(Path.GetDirectoryName).OfType<string>());
+        }
+        folders = folders.Where(folder => folder.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        string searchVariable = OperatingSystem.IsWindows() ? "PATH"
+            : OperatingSystem.IsMacOS() ? "DYLD_LIBRARY_PATH" : "LD_LIBRARY_PATH";
+        if (folders.Count > 0)
+        {
+            string? current = Environment.GetEnvironmentVariable(searchVariable);
+            environment[searchVariable] = string.Join(Path.PathSeparator, folders) +
+                                          (string.IsNullOrEmpty(current) ? "" : Path.PathSeparator + current);
+        }
         return RunBinary(binary, environment);
     }
 
@@ -484,16 +499,56 @@ internal sealed partial class Cli
             }
         }
 
-        // --hybrid (HybridBuild.cs, Docs/froglet/hybrid.md): the module's JIT program goes into the binary.
+        // --hybrid (HybridBuild.cs, Docs/froglet/hybrid.md): the module's JIT program goes into the binary. --llvm-jit
+        // (or `hybrid = llvm` in project.pad) adds the optional LLVM tier: FletLlvm's IR of the hooked functions.
         FletCHybridPlan? hybrid = null;
         string? hybridJit = null;
-        if (_args.Flag("hybrid") && tracy is null)
+        bool llvmTier = (_args.Flag("llvm-jit") || run.Hybrid == FletNativeHybrid.Llvm) && tracy is null;
+        // Asked for on the command line, a missing piece stops the build; asked for by project.pad, the program is
+        // built without it and a line says why (a project must still build on a machine without FletVm or FletLlvm).
+        bool fromManifest = !_args.Flag("hybrid") && !_args.Flag("llvm-jit");
+        if ((_args.Flag("hybrid") || llvmTier || run.Hybrid == FletNativeHybrid.On) && tracy is null)
         {
+            string? why = null;
             hybridJit = HybridBuild.JitDirectory();
-            hybrid = hybridJit is null ? null : HybridBuild.Prepare(run.Module, run.Host, _args.Value("hybrid-profile"), out string? hybridError)
-                ?? throw new CliUsageException("--hybrid: " + hybridError);
             if (hybridJit is null)
-                throw new CliUsageException("--hybrid: fletvm_jit.c was not found (FROGLET_HYBRID_JIT_DIR names its folder).");
+                why = "--hybrid: fletvm_jit.c was not found (FROGLET_HYBRID_JIT_DIR names its folder).";
+            else
+            {
+                hybrid = HybridBuild.Prepare(run.Module, run.Host, _args.Value("hybrid-profile"), out string? hybridError);
+                why = hybrid is null ? "--hybrid: " + hybridError : null;
+            }
+            if (hybrid is not null && llvmTier)
+            {
+                FletCHybridPlan? withLlvm = HybridBuild.PrepareLlvm(hybrid, run.Module, run.Host, out string? llvmError);
+                if (withLlvm is null)
+                {
+                    why = "--llvm-jit: " + llvmError;
+                    llvmTier = false;
+                    if (!fromManifest)
+                        hybrid = null;
+                }
+                else
+                    hybrid = withLlvm;
+            }
+            if (why is not null && !fromManifest)
+                throw new CliUsageException(why);
+            if (why is not null)
+                _out.Error(_out.Dim($"  project.pad asks for hybrid mode, built without it: {why}"));
+            if (hybrid is null)
+            {
+                hybridJit = null;
+                llvmTier = false;
+            }
+        }
+        // --llvm (Docs/froglet/hybrid.md, "LLVM builds"): every function FletLlvm's library mode compiles is built
+        // from its IR, the others from the C; with --hybrid or --llvm-jit too, the hooks wrap the LLVM-built code.
+        string? llvmLibrary = null;
+        if (_args.Flag("llvm") && tracy is null)
+        {
+            FletCHybridPlan? withLibrary = HybridBuild.PrepareLlvmLibrary(hybrid ?? FletCHybridPlan.Empty, run.Module, run.Host,
+                Path.Combine(FrogPaths.Cache, "hybrid"), out llvmLibrary, out string? libraryError);
+            hybrid = withLibrary ?? throw new CliUsageException("--llvm: " + libraryError);
         }
         FletCCompilationResult emitted = new FletCCompiler(run.Module, run.Host) { InstrumentFunctions = tracy is not null, Hybrid = hybrid }
             .CompileProgram(function);
@@ -558,7 +613,8 @@ internal sealed partial class Cli
         IReadOnlyList<string> mimalloc = allocator.UsesMimalloc ? FletCMimalloc.CompilerArguments() : [];
         // release (-O2) unless --dev (-O1): NativeProfile says what each costs.
         NativeProfile profile = _args.Flag("dev") ? NativeProfile.Dev : NativeProfile.Release;
-        string[] flags = [.. profile.Flags, "-DFROGLET_STANDALONE=1", .. mimalloc.Take(Math.Max(0, mimalloc.Count - 1))];
+        string[] flags = [.. profile.Flags, "-DFROGLET_STANDALONE=1", .. mimalloc.Take(Math.Max(0, mimalloc.Count - 1)),
+            .. emitted.ExtraCompilerArguments];
         string[] extraSources = mimalloc.Count > 0 ? [mimalloc[^1]] : [];
         Dictionary<string, string> extraFiles = [];
         // clang's profile-guided optimisation (Docs/froglet/hybrid.md): --pgo-generate <file> builds a program that
@@ -568,11 +624,31 @@ internal sealed partial class Cli
         if (_args.Value("pgo-use") is { Length: > 0 } pgoIn)
             flags = [.. flags, "-fprofile-instr-use=" + await PgoProfile(compiler, Path.GetFullPath(pgoIn)), "-Wno-profile-instr-out-of-date",
                 "-Wno-profile-instr-unprofiled"];
+        if (llvmLibrary is not null)
+        {
+            extraSources = [.. extraSources, llvmLibrary];
+            extraFiles["froglet-hybrid.h"] = FletCCompiler.HybridHeaderSource;
+            // FROGLET_LLVM_LTO=1: clang's ThinLTO over the C and FletLlvm's IR, so either side inlines the other.
+            if (Environment.GetEnvironmentVariable("FROGLET_LLVM_LTO") is "1" or "on")
+            {
+                flags = [.. flags, "-flto=thin"];
+                if (FletCMimalloc.IsWindowsTarget(target))
+                    linkerArguments = [.. linkerArguments, "-fuse-ld=lld"];
+            }
+        }
         if (hybrid is not null && hybridJit is not null)
         {
-            extraSources = [.. extraSources, .. HybridBuild.Sources(Path.Combine(FrogPaths.Cache, "hybrid"), hybridJit)];
+            extraSources = [.. extraSources, .. HybridBuild.Sources(Path.Combine(FrogPaths.Cache, "hybrid"), hybridJit, llvmTier)];
             extraFiles["froglet-hybrid.h"] = FletCCompiler.HybridHeaderSource;
             flags = [.. flags, "-I", Path.Combine(FrogPaths.Cache, "hybrid")];
+            if (llvmTier)
+            {
+                // The LLVM tier loads LLVM's library at run time (dlopen, a thread of its own): nothing of LLVM is linked.
+                extraFiles["froglet-llvmjit.h"] = FletCCompiler.LlvmJitHeaderSource;
+                flags = [.. flags, FletCHybridPlan.LlvmTierDefine];
+                if (!FletCMimalloc.IsWindowsTarget(target))
+                    linkerArguments = [.. linkerArguments, "-ldl", "-lpthread"];
+            }
         }
         if (tracy is not null)
         {
@@ -586,6 +662,7 @@ internal sealed partial class Cli
         }
         // A hybrid build's runtime and JIT are units of their own, which the cache knows by path: their text goes in the key.
         string keyed = hybridJit is null ? source : source + '\0' + FletCCompiler.HybridRuntimeSource + '\0' +
+            (llvmTier ? FletCCompiler.LlvmJitRuntimeSource + '\0' : "") +
             File.GetLastWriteTimeUtc(Path.Combine(hybridJit, "fletvm_jit.c")).Ticks + '\0' +
             File.GetLastWriteTimeUtc(Path.Combine(hybridJit, "fletvm_jit_stencils.h")).Ticks;
         string key = NativeCacheKey(compiler, [.. flags, .. extraSources], linkerArguments,
@@ -806,8 +883,26 @@ internal sealed partial class Cli
         }
         if (error.Length > 0)
             Console.Error.Write(error);
+        // Windows stops a program whose DLL it cannot load before its first line, and says nothing.
+        if (OperatingSystem.IsWindows() && process.ExitCode is DllNotFound or DllEntryPointNotFound)
+        {
+            Fail("The native program did not start",
+                process.ExitCode == DllNotFound
+                    ? "Windows did not find a DLL it links (STATUS_DLL_NOT_FOUND): a library of a 'native' line, or " +
+                      "python3.dll for 'interop python', is neither beside the program nor on the PATH."
+                    : "A DLL it links lacks a function it calls (STATUS_ENTRYPOINT_NOT_FOUND): an older version of the " +
+                      "library is first on the PATH.",
+                "The VM loads the same libraries and names the missing one: frog run --vm.");
+            return FailureExitCode;
+        }
         return process.ExitCode;
     }
+
+    /// <summary>STATUS_DLL_NOT_FOUND, 0xC0000135, as a process exit code.</summary>
+    private const int DllNotFound = unchecked((int)0xC0000135);
+
+    /// <summary>STATUS_ENTRYPOINT_NOT_FOUND, 0xC0000139, as a process exit code.</summary>
+    private const int DllEntryPointNotFound = unchecked((int)0xC0000139);
 
     /// <summary>
     /// The C compiler, found as every frog command finds it (<see cref="FrogNativeTools.FindCCompiler"/>): <c>--cc</c>,

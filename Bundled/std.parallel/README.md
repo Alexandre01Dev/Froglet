@@ -79,9 +79,45 @@ a pool worker therefore never starts more threads than the pool has.
 same, which makes a parallel program easy to debug (a call in sequence crosses nothing, so it also accepts a mutable
 result that the pool would refuse). Any other number sizes the shared pool.
 
+## The `pool` syntax
+
+The package also ships a syntax, on in every project unless `project.pad` says `syntax.deny = [std.parallel]`:
+
+```froglet
+fun report(paths: List<String>) {
+    pool for (path in paths) {              // forEachBlocking: waits here; awaits in an async function
+        compress(path)
+    }
+    pool(4, chunk: 16) for (y in 0..height) { renderRow(y) }   // rangeBlocking, on a pool of 4 workers
+    pool together {                         // allBlocking: each statement is a task
+        var low = countPrimes(0, 50000)
+        var high = countPrimes(50000, 100000)
+    }
+    print(low + high);                      // the vars are there once the block ends
+}
+
+async fun squares(xs: List<Int>): List<Int> {
+    return await pool for (x in xs) { x * x };   // as an expression: a Future of the values
+}
+```
+
+The body runs on another worker: it reads consts and its own values and never changes a variable outside
+(FLET1982, reported at the body). The first failure is raised at the end of the construct. `pool(x)` with no `for` or
+`together` after it is a call, so a function or variable named `pool` keeps working. `pool for await` is refused:
+`for await` reads a stream one value at a time. `lower.flet` is the lowering, written in Froglet;
+`FROGLET_SPEC.md` §10.6.1 has the table of what each form becomes.
+
+## Examples to run
+
+`Examples/Froglet/workers/README.md` has an example and the exact command for each part: the syntax policy, the
+functions and their options, `FROGLET_THREADS=1`, the `pool` syntax and what `syntax.deny` does, and
+`Future.all` / `Future.any`, with the output of each run.
+
 ## Not here
 
 - `chunks(move buffer, rows, f)`, which would hand bands of a mutable buffer to the workers and back, is not written:
   `Worker.spawn` with `move` and `bands` from std.workers does it (`Examples/Froglet/workers/noise.flet`).
 - `parallel off` in `project.pad` is not read; `FROGLET_THREADS=1` does the same.
-- The C backend does not run workers yet (FLETC1530).
+- Natively (`frog run --native`), `map` over a list stored by type (`List<Int>`, a list of records of numbers) is
+  refused (FLETC1510), and so is reading a result into a typed `List<...>` variable; `sum`, `range`, `all` and `map`
+  over a list of strings or objects run as on the VM.

@@ -1,0 +1,82 @@
+// The `pool` syntax of std.parallel: a loop or a block whose parts run on a pool of workers.
+//
+//   frog run Examples/Froglet/workers/pool_syntax.flet
+//
+// It is on in every project (syntax.deny = [std.parallel] turns it off); the functions of std.parallel do the same
+// without it. A body runs on another worker: it may read consts and its own values, never change a variable outside.
+
+fun collatzSteps(start: Int): Int {
+    var n = start;
+    var steps = 0;
+    while (n != 1) {
+        n = if (n % 2 == 0) n / 2 else 3 * n + 1;
+        steps = steps + 1;
+    }
+    return steps;
+}
+
+fun isPrime(n: Int): Bool {
+    if (n < 2) {
+        return false;
+    }
+    var d = 2;
+    while (d * d <= n) {
+        if (n % d == 0) {
+            return false;
+        }
+        d = d + 1;
+    }
+    return true;
+}
+
+fun countPrimes(from: Int, to: Int): Int {
+    var count = 0;
+    for (n in from..to) {
+        if (isPrime(n)) {
+            count = count + 1;
+        }
+    }
+    return count;
+}
+
+// Not async: each `pool` statement waits where it stands.
+fun report() {
+    List<Int> starts = [27, 97, 871, 6171];
+
+    // A statement runs the body for every value and waits for all of them.
+    pool for (start in starts) {
+        collatzSteps(start)
+    }
+    const offset = 1000;
+    pool(2, chunk: 1) for (i in 0..4) {
+        var shifted = i + offset
+    }
+
+    // Each statement of the block is a task; a `var` is there once the block ends.
+    pool together {
+        var low = countPrimes(0, 50000)
+        var high = countPrimes(50000, 100000)
+    }
+    print("primes below 100000:", low + high);
+}
+
+// Async: the same statements await instead of blocking, and an expression gives a Future.
+async fun main() {
+    report();
+    List<Int> starts = [27, 97, 871, 6171];
+    // As an expression, the loop is a Future of the bodies' values, in order.
+    var steps = await pool for (start in starts) { collatzSteps(start) };
+    print("steps:", steps);
+    var squares = await pool(sequential: false) for (i in 1..6) { i * i };
+    print("squares:", squares);
+    try {
+        pool together {
+            collatzSteps(27)
+            throw Error("Late", "the second task failed")
+        }
+    } catch (e) {
+        print("together failed:", e.code);
+    }
+}
+
+main().detach();

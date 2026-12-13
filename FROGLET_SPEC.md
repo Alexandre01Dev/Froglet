@@ -1051,8 +1051,9 @@ arguments are checked against `T` with `FLET1226`, and every member that returns
 backend emits every one of them with the virtual machine's observable behaviour — iteration and display order, the
 version rules behind `FLET2504`, the handles a `SlotMap` issues, the order ties pop from a `PriorityQueue` — and holds
 their elements by type, as it holds a List's. It refuses, with `FLETC1513`, the bare gradual forms and an element it has
-no layout for; sorted and persistent keys other than `Int` or `String`; and a persistent collection whose type can lead
-back to itself, because its nodes are shared between versions and the cycle collector could not count those edges.
+no layout for; and sorted and persistent keys other than `Int` or `String`. A persistent collection whose type can lead
+back to itself is emitted, but the cycle collector does not look into it (its nodes are shared between versions, so
+their edges cannot be counted per cell): a cycle that runs through one is never collected, and nothing is freed early.
 
 Linked lists are deliberately absent. A contiguous array beats a linked list for iteration and for almost every
 update on current hardware, and under the reference-counted native memory model a doubly linked list forms cycles
@@ -2125,12 +2126,15 @@ A .NET thread cannot take a QoS class once it runs, so on macOS a worker that as
 (`FletHostBuilder.RunWorkersOn`): on the worker's VM, the default, or on typed IL whenever the function lowers there —
 typed, no capture, no await, no static read — each worker compiling an IL artifact of its own so that its statics stay
 its own; `worker.tier()` says which, and why typed IL refused. Code on typed IL uses the blocking channel operations. The
-native C backend keeps one cell pool, cycle-collector state and set of counters per thread when its runtime is built with
-`FROGLET_RT_WORKERS`, so each worker thread could own a runtime's worth of native state with plain (non-atomic) counts —
-tested with one function on four threads under ThreadSanitizer — but it has no worker threads, channels or moves yet: a
-program that spawns a worker or makes a channel is refused whole with `FLETC1530`.
+native C backend runs a whole program that spawns workers: it builds the runtime with `FROGLET_RT_WORKERS`, each worker
+is an OS thread with a runtime of its own (cell pool, collector, counters, globals, Futures and timers, all
+thread-local, counts never atomic), and every value that crosses is written by the sender into plain bytes and read
+back by the receiver into its own heap — copy and move alike; `worker.tier()` says `"native"`. Its failure codes are
+the VM's, FLET2041 and the FLET2042 deadlock included; worker functions (FLET2046), `closeWhenIdle` channels and
+`FROGLET_THREADS` behave as on the VM. A single function, a module's native tier or a library that uses
+workers is refused with `FLETC1530`: a worker's runtime is started by the program's entry point.
 
-**Not yet.** Spawning from typed IL or native code; a `server (shards: Auto)` shape for thread-per-core servers (the
+**Not yet.** Spawning from typed IL; a `server (shards: Auto)` shape for thread-per-core servers (the
 networking DSL's); `own` on fields and parameters (LILYFRAME_PLAN.md Part F1 says what it would add); cancelling a
 worker; moving a class instance built by typed IL.
 
@@ -2172,6 +2176,28 @@ The shared pool has `cpuCount()` workers, started on its first call and reused; 
 call made inside a pool worker always does — runs in sequence where it is, so nested calls never oversubscribe the
 cores. `FROGLET_THREADS=n` in the environment replaces what `cpuCount()` reports; `FROGLET_THREADS=1` makes every call
 run in sequence, with the same output.
+
+**The `pool` syntax.** std.parallel ships it as a `recommended` syntax, on in every project unless
+`syntax.deny = [std.parallel]` (then `pool for` is `FLET1759`, and the functions remain):
+
+| Written | Lowered to |
+|---|---|
+| `pool for (x in xs) { body }` | `parallel.forEachBlocking(xs, fun(x) { body })`; `await parallel.forEach(…)` in an async function |
+| `pool for (i in a..b) { body }` | `parallel.rangeBlocking(b, fun(i: Int) { body }, from: a)`, or `await parallel.range(…)` |
+| `pool together { s1; var y = e2 }` | `const __pool_y = parallel.allBlocking([fun(): Any? { s1; return null; }, fun(): Any? { return e2; }]);` then `var y = …[1];`, or `await parallel.all(…)` |
+| `var f = pool for (x in xs) { e }` | `parallel.map(xs, fun(x) { return e; })`: a Future of the values, in order |
+| `pool(4, chunk: 8, order: Order.Completion) for …` | the same call with `on: parallel.poolOf(4), chunk: 8, order: …` |
+
+A statement waits: it blocks in a function that is not async, so that writing one never makes a function async, and
+awaits in one that is. As an expression the loop is a Future: `var squares = await pool for (x in xs) { x * x };`.
+The body's value is its last statement when that is an expression (or what it `return`s). The body is a lambda given
+to a `worker fun` parameter, so the checks of §10.6 apply to it, at the user's text: it reads consts and its own
+values, never changes a variable outside (`FLET1982`). A `var`, `const` or `name = value` statement of `pool together`
+is a task whose value is bound once the block ends, in the code that owns the variable. The first failure is raised
+once the running tasks end; tasks not started do not run. The positional option is a `Pool` or a number of workers
+(`poolOf` makes one pool per size and reuses it); the named ones are those of the functions. `pool for await` is
+refused (`FLET1752`): `for await` reads a stream one value at a time. `pool(x)` with no `for` or `together` after it
+is a call, and a variable `pool` stays one.
 
 ### 10.7 `compute fun`: WebAssembly in the web build
 
@@ -3461,6 +3487,20 @@ A bundled package ships an extension by naming its file in its manifest (`Bundle
 `implementation { lowering = ... }`, or a `froglet` lowering whose module is a file of the package folder, read from
 the toolchain's embedded files). `FletBundledCatalog.LanguagePackages` lists them; every compilation installs them,
 `FletHostBuilder.UseBundledCatalog` substitutes another catalog (tests, a toolchain under construction).
+std.parallel ships one: `pool for` and `pool together` (§10.6.1).
+
+**A `froglet` lowering** is `export fun lower(text: String, file: String): String`, or with a third parameter
+`where: String`: `"async"` for a statement in a function that is async (declared so, or awaiting), `"sync"` for one
+elsewhere, `"expression"` for an expression syntax (`expressionHead`), whose answer is one expression. The answer is
+parsed with the syntax the module has on, so a construct nested in copied code is lowered too. Its `include`s move
+to module scope, once each, so a construct inside a function can name its package's library. A source marker
+`/*@N*/` before text copied from offset N of the construct (up to the next marker; `/*@*/` ends one) keeps that
+text's place in the file, so what the compiler says about the user's own code points at it. An answer that starts
+with `!` is the package's own diagnostics, `!line:column: message`, reported as `FLET1752` there.
+
+**Pattern elements** are those of `Docs/PACKAGES.md`, plus `parentheses`: a balanced `( … )` kept as text for a
+`froglet` lowering; with `"followedBy": ["for", "together"]` it only matches when one of those words follows the
+closing parenthesis, so a syntax `pool(4) for …` leaves the call `pool(4)` alone.
 
 Declarative project validation is available through [Flint](Packages/flint/README.md).
 A JSON feature may select `validationRules` and `forbiddenSyntax` from the supported catalogues;
@@ -3614,6 +3654,11 @@ recorded on the compilation result and the syntax tree. Either form requires `Bo
 project's native builds (Docs/froglet/memory.md). `auto`, the default, is mimalloc for a program built for Windows and
 the C library's `malloc` for a `frog build --lib` library and on every other system; `--malloc malloc|mimalloc` and
 `FROGLET_MIMALLOC=1|0` win over the line. Any other value, or a second line, reports `FLET1530`.
+
+**Hybrid mode.** `hybrid off|on|llvm` (block: `hybrid = llvm`) chooses how `frog run --native` builds the project's
+program (Docs/froglet/hybrid.md): `off`, the default, is a plain native build; `on` embeds the copy-and-patch JIT that
+swaps hot functions measured faster; `llvm` adds the LLVM tier. `--hybrid` and `--llvm-jit` win over the line. Any
+other value, or a second line, reports `FLET1532`.
 
 **Black box.** `blackbox on|off [hitch <ms>]` turns the engine's black box on or off for the project's program: the
 last 30 s of every thread's spans, markers, counters and logs, written as a report folder (`resume.md`, `logs.txt`,

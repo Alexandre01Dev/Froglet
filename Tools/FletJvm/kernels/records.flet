@@ -1,0 +1,42 @@
+// Records: immutable values with == by value, their text, `with`, records inside records.
+import std.math.{sqrt};
+record Point { x: Int, y: Int }
+record Sample { label: String, value: Float, valid: Bool }
+record Segment { from: Point, to: Point, weight: Float }
+
+fun mid(s: Segment): Point {
+    return Point(x: (s.from.x + s.to.x) / 2, y: (s.from.y + s.to.y) / 2);
+}
+
+fun shift(p: Point, dx: Int): Point {
+    return p with { x: p.x + dx };
+}
+
+Point a = Point(x: 1, y: 2);
+Point b = Point(x: 1, y: 2);
+print(a);
+print(a == b);
+print(a != b);
+print(a == shift(b, 1));
+print(shift(a, 10));
+print("point ${a} and ${shift(a, -1)}");
+
+Sample s = Sample(label: "t", value: 2, valid: true);
+print(s);
+print(s.value);
+Sample zero = Sample(label: "z", value: 0.0, valid: false);
+Sample negativeZero = Sample(label: "z", value: -0.0, valid: false);
+print(zero == negativeZero);
+Sample nan = Sample(label: "n", value: sqrt(-1.0), valid: false);
+print(nan);
+print(nan == nan with { valid: false });
+print(s == s with { label: "u" });
+
+Segment seg = Segment(from: a, to: Point(x: 5, y: 8), weight: 1.25);
+print(seg);
+print(mid(seg));
+print(seg == Segment(from: Point(x: 1, y: 2), to: Point(x: 5, y: 8), weight: 1.25));
+print(seg.to.y);
+Segment moved = seg with { to: shift(seg.to, 3) };
+print(moved);
+print(str(moved.weight));

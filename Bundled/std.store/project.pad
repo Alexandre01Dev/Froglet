@@ -1,0 +1,9 @@
+project std.store {
+    bundled
+    description = "The policy and the migration hook of store var fields, the state a reload carries over"
+    license     = "Froglet"
+    modules       std.store
+    implementation {
+        generated = "Froglet.StandardLibrary.Store.StandardStoreModule"
+    }
+}

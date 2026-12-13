@@ -4,8 +4,12 @@
 #
 #   scalar-embedded.jar   Tools/FrogJava/sample/scalar.flet on FletVm, embedded through FFM (native library inside)
 #   scalar-jvm.jar        the same library compiled to JVM class files by Tools/FletJvm
+#   classes-embedded.jar  Tools/FrogJava/sample/classes.flet (exported classes) on FletVm
+#   classes-jvm.jar       the same classes compiled to JVM class files by Tools/FletJvm
 #   greet-embedded.jar    targets/greet.flet on FletVm: its native variants (@target(native), when target native)
 #   greet-jvm.jar         targets/greet.flet as class files: its jvm variants
+#   program-jvm.jar       program/main.flet, a Froglet program that is the Java program (frog build --target jvm)
+#   program-embedded.jar  the same program run by FletVm inside the jar (--target jvm --engine embedded)
 #
 # Needs a JDK 22+, clang (FletVm's native library, about a minute; FROGLET_EMBED_NATIVE reuses a build) and the
 # .NET SDK. Builds and uses the frog of this checkout.
@@ -73,8 +77,18 @@ jar_of() {
 
 jar_of scalar-embedded "$frogjava/sample/scalar.flet" com.acme.scalar Scalar embedded scalar.Main "$frogjava/sample/java/scalar/Main.java"
 jar_of scalar-jvm "$frogjava/sample/scalar.flet" com.acme.scalar Scalar jvm scalar.Main "$frogjava/sample/java/scalar/Main.java"
+jar_of classes-embedded "$frogjava/sample/classes.flet" com.acme.classes Classes embedded classes.Main "$frogjava/sample/java/classes/Main.java"
+jar_of classes-jvm "$frogjava/sample/classes.flet" com.acme.classes Classes jvm classes.Main "$frogjava/sample/java/classes/Main.java"
 jar_of greet-embedded "$here/targets/greet.flet" com.acme.greet Greet embedded greet.Main "$here/targets/java/greet/Main.java"
 jar_of greet-jvm "$here/targets/greet.flet" com.acme.greet Greet jvm greet.Main "$here/targets/java/greet/Main.java"
+
+# A Froglet program as the Java program: no Java written, frog writes the whole jar.
+echo "== program-jvm.jar"
+(cd "$here/program" && frog build --target jvm main.flet -o "$(winpath "$out/program-jvm.jar")") > "$out/program-jvm.log" 2>&1 \
+    || { cat "$out/program-jvm.log"; exit 1; }
+echo "== program-embedded.jar"
+(cd "$here/program" && frog build --target jvm --engine embedded --embed-native "$(winpath "$native")" main.flet \
+    -o "$(winpath "$out/program-embedded.jar")") > "$out/program-embedded.log" 2>&1 || { cat "$out/program-embedded.log"; exit 1; }
 
 echo "== done: run one with java -jar $(winpath "$out")$( [ "$sep" = ';' ] && echo '\' || echo /)scalar-jvm.jar"
 ls -1 "$out"/*.jar

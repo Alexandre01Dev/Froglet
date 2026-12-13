@@ -114,6 +114,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             "bind" => await Bind(),
             "lower" => Lower(),
             "tier" => Tier(),
+            "python" => PythonCommand(),
             // `frog tools …` reads as people say it (`frog tools install hyla`).
             "tool" or "tools" => await Tool(),
             "x" => await X(),
@@ -132,7 +133,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     [
         "new", "init", "config", "extension", "migrate", "run", "build", "check", "facts", "test", "examples", "explain", "bind", "add", "remove", "install", "update", "publish",
         "search", "info", "list", "registry", "login", "logout", "mcp", "ai", "debug", "trace", "diagnose", "doc", "api", "bundled", "key", "yank", "setup", "doctor",
-        "help", "lower", "tier", "tool", "x"
+        "help", "lower", "tier", "python", "tool", "x"
     ];
 
     public static bool IsCommand(string name) => Commands.Contains(name) || name is "fmt" or "format" or "project" or "ext" or "tools";
@@ -1027,6 +1028,8 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         // (net, fs, fs-read and env the compiler knows itself: frog grants them at run time, FletRuntimeGrants).
         foreach (string capability in Froglet.ProjectSystem.FletDeviceCapabilities.LilyFrameHostCapabilities)
             builder.AddCapability(capability);
+        // interop.jvm: Java's parameters, on the jvm target only (its module info says so; Docs/froglet/java.md).
+        builder.AddModule(new Froglet.StandardLibrary.Jvm.InteropJvmModule());
         return builder
             .UseGrants(grants ?? FletRuntimeGrants.None)
             .AddStandardLoweringHandlers()
@@ -1042,6 +1045,8 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             .AddModule(new Froglet.StandardLibrary.Files.StandardEnvModule())
             // std.cli: the arguments, standard error and input of a command-line program (frog tool, frog x).
             .AddModule(cli ?? new Froglet.StandardLibrary.Cli.StandardCliModule())
+            // std.plugins: Froglet code loaded at run time (Docs/froglet/plugins.md), over these natives.
+            .AddModule(new Froglet.StandardLibrary.Plugins.PluginHostModule())
             .AddForyModules()
             .AddSourceModuleProviders(SourceModuleProviders())
             .AllowNativeLibraries(options =>
@@ -1051,6 +1056,8 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
                     if (library.Platform == FletNativeLibrary.CurrentPlatform && File.Exists(library.Path))
                         options.Map(library.Name, library.Path);
                 }
+                // extern "python3" of froglet.python, in a project whose project.pad says 'interop python'.
+                AddPythonRuntime(options, projectRoot);
             })
             .Build();
     }

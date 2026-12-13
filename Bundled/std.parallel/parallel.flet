@@ -85,6 +85,16 @@ const DONE = Chunk(start: -1, end: -1);
 
 const sharedPool = Pool(lease: newLease(0));
 
+// The pools `poolOf(n)` made, by size: taken from the channel while one is looked up.
+record SizedPool { size: Int, pool: Pool }
+const sizedPools = newPoolList();
+
+fun newPoolList(): WorkerChannel<Any> {
+    WorkerChannel<Any> list = WorkerChannel<Any>(capacity: 1);
+    var put = list.trySend(PersistentList<SizedPool>());
+    return list;
+}
+
 // ───────────────────────────── pools ─────────────────────────────
 
 /// A dedicated pool of `size` workers, started on its first call. Its workers end when the program has nothing left
@@ -97,6 +107,40 @@ export fun pool(size: Int): Pool {
         throw Error("WorkerError", "A pool has at least one worker.");
     }
     return Pool(lease: newLease(size));
+}
+
+/// What `pool(x) for` and `pool(x) together` run on: `x` itself when it is a Pool, else a pool of `x` workers, made
+/// once for each size and reused.
+///
+///     parallel.map(xs, f, on: parallel.poolOf(4));
+export fun poolOf(value: Any): Pool {
+    if (value is Pool) {
+        return value;
+    }
+    Int size = value;
+    PersistentList<SizedPool> known = sizedPools.receiveBlocking();
+    for (entry in known) {
+        if (entry.size == size) {
+            var put = sizedPools.trySend(known);
+            return entry.pool;
+        }
+    }
+    Pool made = pool(size);
+    List<SizedPool> grown = [];
+    for (entry in known) {
+        grown.add(entry);
+    }
+    grown.add(SizedPool(size: size, pool: made));
+    var put = sizedPools.trySend(PersistentList<SizedPool>(grown));
+    return made;
+}
+
+/// What task `index` of a `pool together` block gave, for the `var` it binds: left unannotated, as Channel.receive
+/// is, so that it is what the task returned, whatever the variable's type.
+///
+///     var low = parallel.taskResult(results, 0);
+export fun taskResult(results: List<Any?>, index: Int) {
+    return untyped(results)[index];
 }
 
 /// Sizes the shared pool: `n` workers from its next call on (0: cpuCount()). A pool already started stops first.
@@ -319,13 +363,16 @@ fun options(on: Pool?, limit: Int, chunk: Int, order: Order?, timeout: Duration?
     if (cancel != null) {
         signal = cancel.signal;
     }
+    // Null first: the C backend reads a null Bool? or Order? compared with a value as that type (FLET9031).
     var mode = 0;
-    if (sequential == true) {
-        mode = 1;
-    } else if (sequential == false) {
-        mode = 2;
+    if (sequential != null) {
+        mode = if (sequential) 1 else 2;
     }
-    return Options(pool: pool, limit: limit, chunk: chunk, completion: order == Order.Completion, timed: timed,
+    var completion = false;
+    if (order != null) {
+        completion = order == Order.Completion;
+    }
+    return Options(pool: pool, limit: limit, chunk: chunk, completion: completion, timed: timed,
         deadline: deadline, cancel: signal, sequential: mode);
 }
 
@@ -471,6 +518,11 @@ fun untyped(value) {
     return value;
 }
 
+// One result, null included (a function that returns nothing): left unannotated too, so it is whatever R is.
+fun untypedItem(value: Any?) {
+    return value;
+}
+
 fun upTo(a: Int, b: Int): Int {
     return if (a < b) a else b;
 }
@@ -602,10 +654,12 @@ fun sequentialTasks<R>(tasks: List<worker fun(): R>, task: Task): List<Reply> {
 fun gather<R>(replies: List<Reply>, completion: Bool, what: String): List<R> {
     raise(replies, what);
     List<Reply> ordered = if (completion) replies else byStart(replies);
+    // The values are what f returned, null included where f returns nothing. Taken one by one rather than the whole
+    // list as a List<R>: the C backend checks an element against R, not yet a list against List.
     List<R> values = [];
     for (reply in ordered) {
         for (value in reply.values) {
-            R item = untyped(value);
+            R item = untypedItem(value);
             values.add(item);
         }
     }

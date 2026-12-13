@@ -491,6 +491,22 @@ final class FletVmNative {
     }
 
     /** The failure the last export recorded in Embed.flet: its code and message. */
+    /**
+     * Embed.flet's {@code flushOutput}: what the program printed, out of the C runtime's buffer. Optional: a native
+     * library older than it has no such export, and then nothing happens.
+     */
+    static void flushOutput() {
+        java.util.Optional<MemorySegment> address = LIBRARY.find(NativeLibrary.NAME + "_flushOutput");
+        if (address.isEmpty()) {
+            return;
+        }
+        try {
+            int ignored = (int) LINKER.downcallHandle(address.get(), FunctionDescriptor.of(JAVA_INT, ADDRESS)).invokeExact(RUNTIME);
+        } catch (Throwable error) {
+            throw wrap(error);
+        }
+    }
+
     static FrogletException lastFailure() {
         try {
             String code = stringResult((int) ERROR_CODE_EXPORT.invokeExact(RUNTIME, SCRATCH));

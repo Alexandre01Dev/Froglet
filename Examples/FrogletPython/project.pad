@@ -1,0 +1,9 @@
+// Python and Froglet, both ways (Docs/froglet/python.md).
+project python_tour {
+    version     = "1.0.0"
+    froglet     = "0.1"
+    description = "Python modules called from Froglet, and a Froglet library used from Python"
+    include std
+    // Embeds CPython in this project's programs: without this line, 'import python' does not compile (FLET1872).
+    interop python
+}

@@ -1,0 +1,46 @@
+// Structs in the JIT: a value type copied on assignment and on a by-value call, changed by a mutating method. Each
+// copy is a new object whose fields the JIT copies register to register; nothing is allocated once the callees are
+// inlined (scalar replacement). FLETVM_JIT_SCALARS=off keeps every copy allocated.
+
+struct Vec2 {
+    Int x = 0;
+    Int y = 0;
+
+    fun translate(dx: Int, dy: Int): Void {
+        this.x += dx;
+        this.y += dy;
+    }
+
+    fun length2(): Int {
+        return this.x * this.x + this.y * this.y;
+    }
+}
+
+fun moved(value: Vec2, dx: Int): Vec2 {
+    value.translate(dx, 2);
+    return value;
+}
+
+fun kernel(iterations: Int): Int {
+    Vec2 position = Vec2();
+    Int checksum = 0;
+    Int index = 0;
+    while (index < iterations) {
+        Vec2 copy = position;
+        copy.translate(index % 3, 1);
+        position = moved(copy, 1);
+        if (position.x > 1000) {
+            position.x = 0;
+        }
+        if (position.y > 1000) {
+            position.y = 0;
+        }
+        // `copy` is a copy: changing it again does not change `position`.
+        copy.translate(5, 5);
+        checksum += position.length2() % 1000 + copy.x;
+        index += 1;
+    }
+    return checksum;
+}
+
+print(kernel(70000));

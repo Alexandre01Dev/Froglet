@@ -1,0 +1,22 @@
+// A Froglet library used from Python: 'frog build --python' turns its exports into a typed package.
+
+/// The area of a width by height rectangle.
+export fun area(width: Float, height: Float): Float {
+    return width * height
+}
+
+/// A point on the plane.
+export class Point {
+    var x: Float = 0.0
+    var y: Float = 0.0
+
+    init(x: Float, y: Float) {
+        this.x = x
+        this.y = y
+    }
+
+    /// The point moved by (dx, dy).
+    fun moved(dx: Float, dy: Float): Point {
+        return Point(this.x + dx, this.y + dy)
+    }
+}

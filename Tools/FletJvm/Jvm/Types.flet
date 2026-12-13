@@ -12,6 +12,8 @@ export fun typeFloat(): Int { return 3; }
 /// no slot on the JVM's operand stack.
 export fun typeNull(): Int { return 4; }
 export fun typeString(): Int { return 5; }
+/// An Error value (code and message): a dev.froglet.FrogletException on the JVM, the object `throw` throws.
+export fun typeError(): Int { return 6; }
 /// A value outside the subset (an object, a map): only CheckType may look at it, nothing may use it.
 export fun typeOther(): Int { return 9; }
 
@@ -24,11 +26,123 @@ export fun elementOf(list: Int): Int { return list - 10; }
 export fun referenceOf(element: Int): Int { return 20 + element; }
 export fun isReference(type: Int): Bool { return type == 21 || type == 22 || type == 23 || type == 25; }
 
+/// An object of class k of the module (its index in Module.classes), null or not: 1000 + k. A JVM reference to the
+/// class `<module class>$<name>`.
+export fun objectOf(k: Int): Int { return 1000 + k; }
+export fun isObject(type: Int): Bool { return type >= 1000 && type < 2000; }
+export fun classOf(type: Int): Int { return type - 1000; }
+/// A record value of record r (its index in Module.records): 2000 + r, a JVM reference to `<module class>$<name>`.
+export fun recordOf(r: Int): Int { return 2000 + r; }
+export fun isRecord(type: Int): Bool { return type >= 2000 && type < 3000; }
+export fun recordIndexOf(type: Int): Int { return type - 2000; }
+/// What CreateObjectFieldReference leaves: field i of an object of class k, 100000 + 1000 k + i. On the JVM, the
+/// object alone (the field is known statically); LoadReference, StoreReference and Duplicate take it.
+export fun fieldRefOf(k: Int, i: Int): Int { return 100000 + 1000 * k + i; }
+export fun isFieldRef(type: Int): Bool { return type >= 100000; }
+export fun fieldRefClass(type: Int): Int { return (type - 100000) / 1000; }
+export fun fieldRefIndex(type: Int): Int { return (type - 100000) % 1000; }
+/// A JVM reference that may be null: an object or a record.
+export fun isNullableRef(type: Int): Bool { return isObject(type) || isRecord(type); }
+
+// The classes and records of the module being compiled, by index (registerTypes, before the analysis).
+var classNames: List<String> = [];
+var classBinaries: List<String> = [];
+/// The index of each class's base class, -1 for none.
+var classBases: List<Int> = [];
+var recordNames: List<String> = [];
+var recordKeys: List<String> = [];
+var recordBinaries: List<String> = [];
+
+/// Names the module's classes and records: a class compiles to `<moduleClass>$<name>` (a class `usable` false, an
+/// interface, keeps its name out of the subset).
+export fun registerTypes(moduleClass: String, names: List<String>, bases: List<Int>, usable: List<Bool>, records: List<String>, keys: List<String>) {
+    classNames.clear();
+    classBinaries.clear();
+    classBases.clear();
+    recordNames.clear();
+    recordKeys.clear();
+    recordBinaries.clear();
+    for (k in 0..names.length) {
+        classNames.add(if (usable[k]) names[k] else "");
+        classBinaries.add("${moduleClass}\$${names[k]}");
+        classBases.add(bases[k]);
+    }
+    for (r in 0..records.length) {
+        recordNames.add(records[r]);
+        recordKeys.add(keys[r]);
+        recordBinaries.add("${moduleClass}\$${records[r]}");
+    }
+}
+
+/// The JVM binary name of an object's or a record's class (or of the object a field reference holds).
+export fun binaryNameOf(type: Int): String {
+    if (isObject(type)) {
+        return classBinaries[classOf(type)];
+    }
+    if (isFieldRef(type)) {
+        return classBinaries[fieldRefClass(type)];
+    }
+    return recordBinaries[recordIndexOf(type)];
+}
+
+export fun classBaseOf(k: Int): Int {
+    return classBases[k];
+}
+
+/// Whether a value of type `from` may go where `to` is declared as it is: the same type, or an object of a subclass
+/// where its base class is declared.
+export fun isAssignable(from: Int, to: Int): Bool {
+    if (from == to) {
+        return true;
+    }
+    if (!isObject(from) || !isObject(to)) {
+        return false;
+    }
+    var k = classOf(from);
+    while (k >= 0) {
+        if (k == classOf(to)) {
+            return true;
+        }
+        k = classBases[k];
+    }
+    return false;
+}
+
+/// The class or record a type name (`Point`, `Point?`, `record:0:0Pair`) names, or 9.
+fun namedReferenceType(name: String): Int {
+    var bare = name;
+    if (name.endsWith("?")) {
+        bare = name.substring(0, name.length - 1);
+    }
+    for (k in 0..classNames.length) {
+        if (classNames[k].length > 0 && classNames[k] == bare) {
+            return objectOf(k);
+        }
+    }
+    for (r in 0..recordNames.length) {
+        // CheckType names a record by its key, a separator and its name ("\u{1F}record:0:0\u{1E}Pair").
+        String key = recordKeys[r];
+        if (recordNames[r] == bare || key == bare || (bare.length == key.length + 1 + recordNames[r].length &&
+            bare.startsWith(key) && bare.endsWith(recordNames[r]))) {
+            return recordOf(r);
+        }
+    }
+    return 9;
+}
+
 /// The type a declared type name gives; typeOther for a name outside the subset, typeUnknown for none.
 export fun typeOfName(name: String?): Int {
     if (name == null) {
         return 0;
     }
+    Int basic = basicTypeOfName(name);
+    if (basic != 9) {
+        return basic;
+    }
+    return namedReferenceType(name);
+}
+
+fun basicTypeOfName(name: String): Int {
     return match (name) {
         "Int" => 2,
         "Int64" => 2,
@@ -36,6 +150,7 @@ export fun typeOfName(name: String?): Int {
         "Float64" => 3,
         "Bool" => 1,
         "String" => 5,
+        "Error" => 6,
         "Void" => 4,
         "List<Bool>" => 11,
         "List<Int>" => 12,
@@ -52,6 +167,15 @@ export fun typeName(type: Int): String {
     if (isReference(type)) {
         return "a reference into a List<${typeName(type - 20)}>";
     }
+    if (isObject(type)) {
+        return classNames[classOf(type)];
+    }
+    if (isRecord(type)) {
+        return recordNames[recordIndexOf(type)];
+    }
+    if (isFieldRef(type)) {
+        return "a reference to a field of ${classNames[fieldRefClass(type)]}";
+    }
     return match (type) {
         0 => "unknown",
         1 => "Bool",
@@ -59,13 +183,14 @@ export fun typeName(type: Int): String {
         3 => "Float",
         4 => "null",
         5 => "String",
+        6 => "Error",
         _ => "a value outside the subset this backend compiles"
     };
 }
 
-/// A value the JVM holds: Bool, Int, Float, String, or a List of them.
+/// A value the JVM holds: Bool, Int, Float, String, Error, a List of Bool, Int, Float or String, an object or a record.
 export fun isValueType(type: Int): Bool {
-    return type == 1 || type == 2 || type == 3 || type == 5 || isList(type);
+    return type == 1 || type == 2 || type == 3 || type == 5 || type == 6 || isList(type) || isNullableRef(type);
 }
 
 export fun isNumber(type: Int): Bool {
@@ -77,11 +202,15 @@ export fun descriptorOf(type: Int, listClass: String): String {
     if (isList(type)) {
         return "L${listClass};";
     }
+    if (isNullableRef(type)) {
+        return "L${binaryNameOf(type)};";
+    }
     return match (type) {
         1 => "Z",
         2 => "J",
         3 => "D",
         5 => "Ljava/lang/String;",
+        6 => "Ldev/froglet/FrogletException;",
         _ => "V"
     };
 }
