@@ -319,13 +319,16 @@ fun options(on: Pool?, limit: Int, chunk: Int, order: Order?, timeout: Duration?
     if (cancel != null) {
         signal = cancel.signal;
     }
+    // Null first: the C backend reads a null Bool? or Order? compared with a value as that type (FLET9031).
     var mode = 0;
-    if (sequential == true) {
-        mode = 1;
-    } else if (sequential == false) {
-        mode = 2;
+    if (sequential != null) {
+        mode = if (sequential) 1 else 2;
     }
-    return Options(pool: pool, limit: limit, chunk: chunk, completion: order == Order.Completion, timed: timed,
+    var completion = false;
+    if (order != null) {
+        completion = order == Order.Completion;
+    }
+    return Options(pool: pool, limit: limit, chunk: chunk, completion: completion, timed: timed,
         deadline: deadline, cancel: signal, sequential: mode);
 }
 
