@@ -88,7 +88,8 @@ internal sealed partial class SourceModuleGraphBuilder
         }
 
         if (language.RequiredTarget is { } target &&
-            !(Platforms.FletPlatformFile.FileTargets(module.SyntaxTree) is { } targets && targets.Contains(target, StringComparer.Ordinal)))
+            !((Platforms.FletPlatformFile.FileTargets(module.SyntaxTree) ?? _platforms?.FileTargetsOf(module.SyntaxTree.Text.FilePath))
+                is { } targets && targets.Contains(target, StringComparer.Ordinal)))
         {
             Report("FLET4130",
                 $"{Display(language)} code runs only in the {target} program: start this file with the line " +
