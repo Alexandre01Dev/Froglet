@@ -91,6 +91,14 @@ FROGLET_BENCH_HYBRID=1 FROGLET_HYBRID_FLETVM=<FletVm binary> FROGLET_HYBRID_PROF
 own profile, which says what went JIT. A kernel whose JIT program holds no hookable function compiles to the same C
 as the native column. On Windows clang needs the INCLUDE and LIB of `vcvars64.bat`.
 
+First figures (2026-12-13, Windows PC shared with other builds, 39 kernels, 5 rounds): hybrid over native has a
+geometric mean of 0.993. Kernels with no hook, whose C is identical, still moved by up to ±50% between columns, so
+the machine's noise is far above the hybrid's own cost. Of 79 processes' profiles, 6 kept the JIT for the hooked
+function (measured 10–15% faster than clang -O2, on call-heavy kernels such as `calls`); the 73 others stayed native,
+where the JIT code was 1.5–20× slower. An in-process A/B of `calls` (best of 180 runs) gives 0.730 ms both ways: the
+trial picks the JIT only where the two are close, and the worst case stays native. Measure again on a quiet machine
+(the agents VM) before reading anything finer than that.
+
 ## Known gaps
 
 - No on-stack replacement: a function called once, whose loop runs the whole program, is never swapped. A kernel
