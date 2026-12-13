@@ -1,0 +1,4 @@
+[
+    {"id":"scout","speed":20},
+    {"id":"healer","speed":10}
+]

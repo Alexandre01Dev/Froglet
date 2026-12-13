@@ -98,6 +98,14 @@ public sealed class ModularTests
     }
 
     [Fact]
+    public void StringIdLookup()
+    {
+        var result = Run(Path.Combine(Root, "Examples", "modular", "data", "roles.flet"), out string output);
+        Assert.True(result.IsSuccess, string.Join("\n", result.Diagnostics));
+        Assert.Equal("20", output);
+    }
+
+    [Fact]
     public void ExperimentalInteropJsonCoexistsWithStandardJson()
     {
         var result = Run(Path.Combine(Root, "Examples", "modular", "interop.json", "coexist.flet"), out string output);

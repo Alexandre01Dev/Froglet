@@ -49,7 +49,7 @@ public sealed class BundledCatalogTests
         Assert.Equal(
             [
                 "froglet.lowering", "froglet.workbench",
-                "std.actors", "std.cli", "std.codec", "std.core", "std.csv", "std.dom", "std.env", "std.fory", "std.fs", "std.http", "std.ini", "std.json", "std.kdl",
+                "std.actors", "std.cli", "std.codec", "std.core", "std.csv", "std.dataset", "std.dom", "std.env", "std.fory", "std.fs", "std.http", "std.ini", "std.json", "std.kdl",
                 "std.math", "std.memory", "std.parallel", "std.permissions", "std.platform", "std.plugins", "std.process", "std.project", "std.store", "std.streams", "std.sync", "std.system", "std.toml", "std.trace", "std.unbound", "std.workers", "std.xml", "std.yaml",
             ],
             Catalog.Packages.Select(package => package.Name));

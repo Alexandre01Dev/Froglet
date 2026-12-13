@@ -1,5 +1,7 @@
 using System.Text.Json;
 using Froglet.StandardLibrary.Data;
+using Froglet.Text;
+using Froglet.Workbench;
 using Xunit;
 
 namespace Froglet.Tests;
@@ -26,6 +28,10 @@ public sealed class DataFormatTests
     }
 
     [Theory]
+    [InlineData("json", "{\"x\":1,\"x\":2}")]
+    [InlineData("dataset", "[{\"id\":1},{\"id\":1}]")]
+    [InlineData("dataset", "[{\"id\":\"1\"},{\"id\":2}]")]
+    [InlineData("dataset", "[{\"name\":\"potion\"}]")]
     [InlineData("csv", "a,a\nx,y")]
     [InlineData("csv", "a,b\nx")]
     [InlineData("csv", "a\n\"x")]
@@ -38,4 +44,36 @@ public sealed class DataFormatTests
     [InlineData("toml", "a = [")]
     public void RefuseInvalidData(string format, string text) =>
         Assert.ThrowsAny<Exception>(() => DataFormats.Read(format, text));
+
+    private static LoweredDocument Lower(string format, string text)
+    {
+        string id = "interop." + format;
+        var entry = new WorkbenchLanguageEntry(id, AppContext.BaseDirectory, Path.Combine(AppContext.BaseDirectory, id), ["." + format]);
+        return WorkbenchEngine.Lower(WorkbenchCatalog.Load(entry), SourceText.From(text, "test." + format));
+    }
+
+    [Theory]
+    [InlineData("json", "{\"a_b\":1,\"a\":{\"b\":2}}")]
+    [InlineData("json", "{\"list\":[1,\"two\"]}")]
+    [InlineData("json", "{\"bad();\":1}")]
+    [InlineData("json", "{\"for\":true}")]
+    [InlineData("csv", "a,b\n1,2\ntrue,3")]
+    [InlineData("csv", "id,price")]
+    public void AmbiguousModulesFailBeforeParsingFroglet(string format, string text)
+    {
+        var doc = Lower(format, text);
+        Assert.Null(doc.Froglet);
+        Assert.Equal("FLW1002", Assert.Single(doc.Diagnostics).Code);
+    }
+
+    [Fact]
+    public void DataStringsStayLiteralAndMapToTheKey()
+    {
+        var doc = Lower("json", """{"name":"$amount\";print(0);","values":[1,2]}""");
+        Assert.True(doc.IsClean, string.Join("\n", doc.Diagnostics));
+        Assert.Contains("export const name = \"\\$amount\\\";print(0);\";", doc.Froglet);
+        Assert.Contains("export fun values(): List<Int>", doc.Froglet);
+        Assert.True(doc.Map!.TryMapToSource(new(doc.Froglet!.IndexOf("name", StringComparison.Ordinal), 4), out var span));
+        Assert.Equal("name", doc.Source.GetText(span));
+    }
 }

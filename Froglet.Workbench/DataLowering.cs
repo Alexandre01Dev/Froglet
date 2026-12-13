@@ -112,7 +112,8 @@ internal sealed class DataLowering(SourceText source)
             throw new FormatException("Expected 1 to 128 dataset columns.");
         string[] types = fields.Select(f => Literal(f.Value).Type).ToArray();
         int id = Array.FindIndex(fields, p => p.Name == "id");
-        HashSet<string> ids = new(StringComparer.Ordinal);
+        if (id >= 0)
+            StandardDatasetModule.ById(rows);
         Emit("export record Row { ");
         for (int i = 0; i < fields.Length; i++)
         {
@@ -136,8 +137,6 @@ internal sealed class DataLowering(SourceText source)
                 var literal = Literal(item);
                 if (literal.Type != types[i])
                     throw new FormatException($"Expected {types[i]} in row {index}, column '{name}'.");
-                if (i == id && !ids.Add(literal.Code))
-                    throw new FormatException($"Duplicate id in row {index}.");
                 Emit((i == 0 ? "" : ", ") + name + ": " + literal.Code);
             }
             Emit(")");
@@ -145,8 +144,6 @@ internal sealed class DataLowering(SourceText source)
         Emit("\n    ];\n    return rows;\n}\n");
         if (id >= 0)
         {
-            if (types[id] is not ("Int" or "String"))
-                throw new FormatException("Expected String or Int ids.");
             Emit($"export fun byId(key: {types[id]}): Row? {{\n    for (row in all()) {{ if (row.id == key) {{ return row; }} }}\n    return null;\n}}\n");
         }
     }

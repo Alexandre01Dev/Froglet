@@ -1,0 +1,2 @@
+include "roles.dataset" as roles;
+print(roles.byId("scout")?.speed ?? 0);

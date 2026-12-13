@@ -175,6 +175,7 @@ public sealed class FrogletAnalyzer
             .AddModule(new Froglet.StandardLibrary.Dom.StandardDomModule())
             .AddModule(new Froglet.StandardLibrary.Dom.StandardJsonModule())
             .AddModule(new Froglet.StandardLibrary.Data.StandardCsvModule())
+            .AddModule(new Froglet.StandardLibrary.Data.StandardDatasetModule())
             .AddModule(new Froglet.StandardLibrary.Data.StandardIniModule())
             .AddModule(new Froglet.StandardLibrary.Data.StandardKdlModule())
             .AddModule(new Froglet.StandardLibrary.Data.StandardTomlModule())
@@ -189,7 +190,7 @@ public sealed class FrogletAnalyzer
     private static readonly string[] RegisteredByEveryHost =
     [
         "std", Froglet.StandardLibrary.Dom.DomApi.ModuleName, Froglet.StandardLibrary.Dom.StandardJsonModule.ModuleName,
-        "std.csv", "std.ini", "std.kdl", "std.toml", "std.xml", "std.yaml",
+        "std.csv", "std.dataset", "std.ini", "std.kdl", "std.toml", "std.xml", "std.yaml",
         Froglet.StandardLibrary.Trace.TraceApi.ModuleName,
         Froglet.StandardLibrary.Platform.StandardPlatformModule.WebHostModule,
         Froglet.StandardLibrary.Platform.StandardPlatformModule.NativeHostModule,

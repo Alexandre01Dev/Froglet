@@ -1,0 +1,10 @@
+project std.dataset {
+    bundled
+    description = "Index data rows by their unique id"
+    license     = "Froglet"
+    tiers         vm
+    modules       std.dataset
+    implementation {
+        module = "Froglet.StandardLibrary.Data.StandardDatasetModule"
+    }
+}
