@@ -481,7 +481,18 @@ internal sealed partial class Cli
             }
         }
 
-        FletCCompilationResult emitted = new FletCCompiler(run.Module, run.Host) { InstrumentFunctions = tracy is not null }
+        // --hybrid (HybridBuild.cs, Docs/froglet/hybrid.md): the module's JIT program goes into the binary.
+        FletCHybridPlan? hybrid = null;
+        string? hybridJit = null;
+        if (_args.Flag("hybrid") && tracy is null)
+        {
+            hybridJit = HybridBuild.JitDirectory();
+            hybrid = hybridJit is null ? null : HybridBuild.Prepare(run.Module, run.Host, _args.Value("hybrid-profile"), out string? hybridError)
+                ?? throw new CliUsageException("--hybrid: " + hybridError);
+            if (hybridJit is null)
+                throw new CliUsageException("--hybrid: fletvm_jit.c was not found (FROGLET_HYBRID_JIT_DIR names its folder).");
+        }
+        FletCCompilationResult emitted = new FletCCompiler(run.Module, run.Host) { InstrumentFunctions = tracy is not null, Hybrid = hybrid }
             .CompileProgram(function);
         if (!emitted.IsSuccess)
         {
@@ -547,6 +558,12 @@ internal sealed partial class Cli
         string[] flags = [.. profile.Flags, "-DFROGLET_STANDALONE=1", .. mimalloc.Take(Math.Max(0, mimalloc.Count - 1))];
         string[] extraSources = mimalloc.Count > 0 ? [mimalloc[^1]] : [];
         Dictionary<string, string> extraFiles = [];
+        if (hybrid is not null && hybridJit is not null)
+        {
+            extraSources = [.. extraSources, .. HybridBuild.Sources(Path.Combine(FrogPaths.Cache, "hybrid"), hybridJit)];
+            extraFiles["froglet-hybrid.h"] = FletCCompiler.HybridHeaderSource;
+            flags = [.. flags, "-I", Path.Combine(FrogPaths.Cache, "hybrid")];
+        }
         if (tracy is not null)
         {
             // Debug information and frame pointers, for the call stacks of memory events; the profiler's header in
@@ -557,8 +574,12 @@ internal sealed partial class Cli
             extraFiles[TracyHeaderFileName] = FletCCompiler.TracyHeaderSource;
             linkerArguments = [.. linkerArguments, tracy.ClientObject, .. FrogTracy.LinkerArguments(clang: IsClangDriver(compiler))];
         }
+        // A hybrid build's runtime and JIT are units of their own, which the cache knows by path: their text goes in the key.
+        string keyed = hybridJit is null ? source : source + '\0' + FletCCompiler.HybridRuntimeSource + '\0' +
+            File.GetLastWriteTimeUtc(Path.Combine(hybridJit, "fletvm_jit.c")).Ticks + '\0' +
+            File.GetLastWriteTimeUtc(Path.Combine(hybridJit, "fletvm_jit_stencils.h")).Ticks;
         string key = NativeCacheKey(compiler, [.. flags, .. extraSources], linkerArguments,
-            tracy is null ? source : source + '\0' + FletCCompiler.TracyHeaderSource + '\0' + tracy.ClientKey);
+            tracy is null ? keyed : keyed + '\0' + FletCCompiler.TracyHeaderSource + '\0' + tracy.ClientKey);
         string directory = Path.Combine(FrogPaths.Cache, "native", key);
         string binary = Path.Combine(directory, OperatingSystem.IsWindows() ? "program.exe" : "program");
 

@@ -9,6 +9,7 @@ import Host.Files.{environmentVariable};
 import Driver.{runFileWithSetup, runFileTimedWithSetup, FletVmSetup};
 import Host.NativeTier.{prepareNativeTier};
 import Host.JitTier.{prepareJitTier};
+import Host.HybridExport.{exportJitProgram};
 import Runtime.FletVirtualMachine.{FletVirtualMachine};
 
 /// Gives each machine its native tier and its JIT, in front of it.
@@ -24,6 +25,11 @@ fun start(): Int {
     if (path == null) {
         print("FLETVM_FILE is not set.");
         return 2;
+    }
+    // A native build in hybrid mode asks for the module's JIT program instead of a run (Host/HybridExport.flet).
+    String? exportTo = environmentVariable("FLETVM_JIT_EXPORT");
+    if (exportTo != null && exportTo.length > 0) {
+        return exportJitProgram(path, exportTo);
     }
     String? repeat = environmentVariable("FLETVM_REPEAT");
     if (repeat != null && repeat.length > 0) {

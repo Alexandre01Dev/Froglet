@@ -34,6 +34,8 @@ internal sealed class CliArguments
         "no-open", "catalog", "ides", "trust-generator", "trusted-form", "no-pond",
         // frog build --bytecode (Cli.BuildBytecode.cs).
         "bytecode",
+        // frog run/build --native --hybrid (HybridBuild.cs).
+        "hybrid",
         // frog tier --serve (Cli.Tier.cs).
         "serve"
     };
