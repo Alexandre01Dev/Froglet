@@ -155,10 +155,20 @@ internal sealed class FletPlatformSelection
             // A file that does not parse is left as it is: its errors are reported where it is compiled.
             if (tree.Diagnostics.Count == 0)
                 file = FletPlatformFile.Analyze(tree, Targeted, Diagnostics);
+            if (FletPlatformFile.FileTargets(tree) is { } targets)
+                _fileTargets[text.FilePath] = targets;
         }
         _files[key] = file;
         return file;
     }
+
+    /// <summary>
+    /// The targets a file's <c>target</c> header names, as written (the selected text has the line blanked); null
+    /// without the line or for a file not seen.
+    /// </summary>
+    public IReadOnlyList<string>? FileTargetsOf(string filePath) => _fileTargets.GetValueOrDefault(filePath);
+
+    private readonly Dictionary<string, IReadOnlyList<string>> _fileTargets = new(StringComparer.Ordinal);
 
     /// <summary>The value-form <c>when platform</c> arms the passes chose, with the platforms each served.</summary>
     public IReadOnlyDictionary<int, FletPlatformSet>? ChosenArms(string filePath, int whenStart) =>

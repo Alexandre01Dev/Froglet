@@ -106,6 +106,16 @@ public static class FletBytecodeFile
     /// <summary>The layout of <see cref="SectionLocalTypes"/>, its first number.</summary>
     internal const int LocalTypesLayout = 1;
 
+    /// <summary>
+    /// The Java methods a jvm program's <c>extern "java:…"</c> functions call, in the order of
+    /// <see cref="BytecodeModule.Externs"/> (the operand of <c>CallExtern</c>): optional, since only Tools/FletJvm runs
+    /// such a program. Each is its class's binary name (<c>java/lang/Math</c>), the method's name and its descriptor.
+    /// </summary>
+    internal const byte SectionJavaExterns = 0x80 | 4;
+
+    /// <summary>The layout of <see cref="SectionJavaExterns"/>, its first number.</summary>
+    internal const int JavaExternsLayout = 1;
+
     /// <summary>A section whose tag has this bit may be skipped by a reader that does not know it.</summary>
     internal const byte OptionalSectionBit = 0x80;
 

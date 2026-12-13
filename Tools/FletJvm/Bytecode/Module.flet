@@ -191,6 +191,11 @@ export class Module {
     var classes: List<ClassInfo> = [];
     var records: List<RecordInfo> = [];
     var hasSourceText: Bool = false;
+    /// The Java methods the module's `extern "java:…"` functions call, by the operand of CallExtern: the class's binary
+    /// name (java/lang/Math), the method and its descriptor ((JJ)J). Section 0x84 of the file.
+    var javaOwners: List<String> = [];
+    var javaMethods: List<String> = [];
+    var javaDescriptors: List<String> = [];
     /// Sections the reader skipped but that hold something (classes, enums, records, events), by tag.
     var skippedSections: List<Int> = [];
 }
@@ -242,6 +247,8 @@ export fun readModule(bytes: List<UInt8>): Module {
             readFunctions(module, section);
         } else if (tag == 131) {
             readLocalTypes(module, section);
+        } else if (tag == 132) {
+            readJavaExterns(module, section);
         } else if (tag == 8) {
             readClasses(module, section);
         } else if (tag == 10) {
@@ -296,6 +303,20 @@ fun readConstant(module: Module, source: ByteSource): Constant {
         throw formatError("unknown constant tag ${tag}.", source.position);
     }
     return Constant(tag, 0, "");
+}
+
+/// Section 0x84: its layout (1), then each Java extern's class, method and descriptor.
+fun readJavaExterns(module: Module, source: ByteSource) {
+    Int layout = source.readIndex();
+    if (layout != 1) {
+        throw formatError("Java externs of layout ${layout}; this backend reads layout 1.", source.position);
+    }
+    Int count = source.readCount();
+    for (i in 0..count) {
+        module.javaOwners.add(str(module, source));
+        module.javaMethods.add(str(module, source));
+        module.javaDescriptors.add(str(module, source));
+    }
 }
 
 fun readCode(module: Module, source: ByteSource) {

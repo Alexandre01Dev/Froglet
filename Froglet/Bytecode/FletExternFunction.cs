@@ -376,6 +376,12 @@ public sealed record FletExternFunction(
     /// <summary>The Kotlin method or Swift function a foreign extern calls: its <c>as</c> name, else its own.</summary>
     public string? ForeignMethod { get; init; }
 
+    /// <summary>
+    /// A Java method's JVM descriptor when its <c>as</c> names one (<c>as "abs(I)I"</c>: an Int crosses as an int);
+    /// null when the Froglet types give it (<see cref="Compilation.Foreign.FletForeignLanguages.JavaDescriptor"/>).
+    /// </summary>
+    public string? ForeignDescriptor { get; init; }
+
         /// <summary>The parameters' names, which a Swift call writes as its argument labels.</summary>
     public IReadOnlyList<string> ParameterNames { get; init; } = [];
 

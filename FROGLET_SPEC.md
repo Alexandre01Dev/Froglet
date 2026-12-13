@@ -4731,6 +4731,26 @@ export fun vibrate(milliseconds: Int32): Bool { return swiftVibrate(milliseconds
   the run-time error `FLET3106`, whose message names the function and what happened
   (`dev.froglet.haptics.FrogletHaptics.vibrate threw java.lang.SecurityException: …`).
 
+**Java on the jvm target.** `extern "java:<class>"` calls a public static method of a Java class from the program's
+own class files (Tools/FletJvm emits `invokestatic`), with no glue: `extern "java:java.lang.Math" fun max(a: Int,
+b: Int): Int`. It belongs to the jvm program (`FLET1859` elsewhere, fixed by `@target(jvm)` or a file headed
+`target jvm`). `as` may name the method and give its JVM descriptor, `as "abs(I)I"`, when the Java method's types
+are narrower than Froglet's: `I`, `S` and `B` take an `Int` (narrowed at the call, widened back), `F` a `Float`;
+without a descriptor the method is looked up with the descriptor of the extern's own types (`Int` is `J`, `Float`
+is `D`, `String` is `Ljava/lang/String;`). A descriptor that does not parse or whose types do not fit the extern's
+is `FLET1853`. Overloads of one Java name are one Froglet overload set, each with its descriptor. The types that
+cross are the Kotlin and Swift ones above; a `free` clause is `FLET1858`. A module with Java externs is written to a
+bytecode file (§15.5.1) with an optional section (`0x84`) listing each extern's class, method and descriptor; any
+other extern is still `FLET6004`. The embedded engine and the native backends do not run a Java extern yet.
+
+**`import java`.** With `interop java` in project.pad and as the file's header, `import java "java.lang.Math" as math`
+generates the module `java.java.lang.Math`: every public static method of the class whose types cross, as Java
+externs. Its interface comes from `java/<class>.fleti` in the project when present (`frog java stubs <class>`
+writes it), otherwise from the JDK's `javap` (`JAVA_HOME`, then `PATH`; cached by JDK and class). Methods that would
+differ only in numeric types (`FLET1442`) keep the name for the one with more `Int`s and take the differing types
+as a suffix for the other (`abs(Float)` is `absFloat`). Only the jvm target runs Java, so a file that imports Java
+without a `target jvm` header is `FLET4130` (§15.4.16); a class `javap` cannot read is `FLET1876`.
+
 #### 15.4.16 Targets: `@target`, `when target` and file headers
 
 > Stage: decided on 2026-12-13 (the user, in the Java thread); being implemented. Extends the target axis of the
@@ -4848,7 +4868,8 @@ const), which a stripped file keeps and FletVm's reader reads; a file of format 
 Natives are written by qualified name and bound to the reading host's functions when read (`FLET6003` for a name the
 host lacks or of another kind), so a file does not depend on module registration order. A reader checks every count
 against the bytes left, accepts canonical LEB128 integers and strict UTF-8 only, and checks every index and span
-(`FLET6001`). A module with an `extern` function cannot be written (`FLET6004`). A stripped file has no sources,
+(`FLET6001`). A module with an `extern` function cannot be written (`FLET6004`), unless every one is a Java extern
+(§15.4.15, section `0x84`). A stripped file has no sources,
 spans or debug information. Writing the same module twice gives the same bytes.
 
 #### 15.5.2 The verifier

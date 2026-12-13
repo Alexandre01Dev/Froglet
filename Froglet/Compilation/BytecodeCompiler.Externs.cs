@@ -90,11 +90,17 @@ internal sealed partial class BytecodeCompiler
         if (foreign && !Foreign.FletForeignLanguages.IsValidOwner(foreignLanguage, foreignOwner))
         {
             Report("FLET1853",
-                foreignLanguage == Foreign.FletForeignLanguages.Kotlin
-                    ? $"'{foreignOwner}' is not a class name: extern \"kotlin:com.example.Haptics\" names the class whose " +
-                      "static method is called."
-                    : $"'{foreignOwner}' is not a type name: extern \"swift:Haptics\" names the type whose static " +
-                      "function is called.",
+                foreignLanguage switch
+                {
+                    Foreign.FletForeignLanguages.Kotlin =>
+                        $"'{foreignOwner}' is not a class name: extern \"kotlin:com.example.Haptics\" names the class whose " +
+                        "static method is called.",
+                    Foreign.FletForeignLanguages.Java =>
+                        $"'{foreignOwner}' is not a class name: extern \"java:java.lang.Math\" names the class whose " +
+                        "static method is called.",
+                    _ => $"'{foreignOwner}' is not a type name: extern \"swift:Haptics\" names the type whose static " +
+                         "function is called.",
+                },
                 function.ExternLibrary!.Span);
             valid = false;
         }
@@ -102,17 +108,25 @@ internal sealed partial class BytecodeCompiler
             !Foreign.FletForeignLanguages.PlatformsOf(foreignLanguage).Contains(selected))
         {
             Report("FLET1859",
-                $"A {(foreignLanguage == Foreign.FletForeignLanguages.Kotlin ? "Kotlin" : "Swift")} function exists only in " +
+                $"A {Foreign.FletForeignLanguages.DisplayName(foreignLanguage)} function exists only in " +
                 $"the program of {Foreign.FletForeignLanguages.PlatformsOf(foreignLanguage)}: put " +
-                $"'@platform({(foreignLanguage == Foreign.FletForeignLanguages.Kotlin ? "android" : FletPlatforms.Apple)})' " +
-                $"before '{name}', or declare it in a per-platform file.",
+                $"'{Foreign.FletForeignLanguages.PlacementAnnotation(foreignLanguage)}' " +
+                $"before '{name}', or declare it in a " +
+                (foreignLanguage == Foreign.FletForeignLanguages.Java ? "file headed 'target jvm'." : "per-platform file."),
                 headerSpan);
             valid = false;
         }
 
         // A foreign extern's 'as' names the Kotlin or Swift function (extern "kotlin:a.B" fun tap(): Bool as "vibrate");
         // its C symbol is always the glue's.
+        // A Java extern's 'as' may add the method's JVM descriptor: as "abs(I)I" calls Math.abs(int) with an Int.
         string foreignMethod = function.ExternSymbolName ?? name;
+        string? javaDescriptor = null;
+        if (foreign && foreignLanguage == Foreign.FletForeignLanguages.Java && foreignMethod.IndexOf('(') is var paren and > 0)
+        {
+            javaDescriptor = foreignMethod[paren..];
+            foreignMethod = foreignMethod[..paren];
+        }
         string symbol = foreign
             ? Foreign.FletForeignLanguages.GlueSymbol(foreignLanguage, foreignOwner, foreignMethod)
             : function.ExternSymbolName ?? name;
@@ -273,7 +287,7 @@ internal sealed partial class BytecodeCompiler
                 {
                     Report("FLET1858",
                         $"Parameter '{function.Parameters[index].Identifier.Text}' cannot cross to " +
-                        $"{(foreignLanguage == Foreign.FletForeignLanguages.Kotlin ? "Kotlin" : "Swift")}: the generated glue " +
+                        $"{Foreign.FletForeignLanguages.DisplayName(foreignLanguage)}: the generated glue " +
                         "carries Bool, Int32, Int64 (Int), Float32, Float64 (Float) and String, by value.",
                         function.Parameters[index].Span);
                     valid = false;
@@ -283,7 +297,7 @@ internal sealed partial class BytecodeCompiler
             {
                 Report("FLET1858",
                     $"'{name}' cannot return '{function.ReturnType?.Name}' from " +
-                    $"{(foreignLanguage == Foreign.FletForeignLanguages.Kotlin ? "Kotlin" : "Swift")}: the generated glue " +
+                    $"{Foreign.FletForeignLanguages.DisplayName(foreignLanguage)}: the generated glue " +
                     "returns Void, Bool, Int32, Int64 (Int), Float32, Float64 (Float) or String.",
                     function.ReturnType?.Span ?? function.Identifier.Span);
                 valid = false;
@@ -291,13 +305,16 @@ internal sealed partial class BytecodeCompiler
             if (function.ExternFreeSymbol is not null)
             {
                 Report("FLET1858",
-                    "A Kotlin or Swift function's string is released by the generated glue: drop the 'free' clause.",
+                    $"A {Foreign.FletForeignLanguages.DisplayName(foreignLanguage)} function's string is released by " +
+                    "the generated glue: drop the 'free' clause.",
                     function.ExternFreeKeyword!.Span);
                 valid = false;
             }
         }
 
-        string? freeSymbol = foreign && returnType.Scalar == FletExternScalar.String && !returnType.IsList &&
+        // A Java method's String is a java.lang.String on the JVM: nothing to release.
+        string? freeSymbol = foreign && foreignLanguage != Foreign.FletForeignLanguages.Java &&
+                             returnType.Scalar == FletExternScalar.String && !returnType.IsList &&
                              !returnType.IsRecord
             ? Foreign.FletForeignBindings.FreeSymbol
             : function.ExternFreeSymbolName;
@@ -322,8 +339,22 @@ internal sealed partial class BytecodeCompiler
             }
         }
 
+        if (javaDescriptor is not null &&
+            Foreign.FletForeignLanguages.CheckJavaDescriptor(javaDescriptor, parameters, returnType) is { } descriptorProblem)
+        {
+            Report("FLET1853", $"'{foreignMethod}{javaDescriptor}': {descriptorProblem}", function.ExternSymbol?.Span ?? headerSpan);
+            valid = false;
+        }
+
         if (!valid)
             return false;
+
+        // Java overloads are one name with several descriptors: each its own symbol, so they form an overload set.
+        if (foreign && foreignLanguage == Foreign.FletForeignLanguages.Java)
+        {
+            symbol += "_" + Foreign.FletForeignLanguages.MangleDescriptor(
+                javaDescriptor ?? Foreign.FletForeignLanguages.JavaDescriptor(parameters, returnType));
+        }
 
         declaration = new FletExternFunction(
             name,
@@ -338,6 +369,7 @@ internal sealed partial class BytecodeCompiler
             ForeignLanguage = foreign ? foreignLanguage : null,
             ForeignOwner = foreign ? foreignOwner : null,
             ForeignMethod = foreign ? foreignMethod : null,
+            ForeignDescriptor = javaDescriptor,
             ParameterNames = function.Parameters.Select(parameter => parameter.Identifier.Text).ToArray()
         };
         return true;

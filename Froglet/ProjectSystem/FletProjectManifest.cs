@@ -103,7 +103,7 @@ public sealed class FletProjectManifest
     public IReadOnlyList<string> Targets { get; internal init; } = ["vm"];
 
     /// <summary>The languages whose runtime the program may embed, <c>interop python</c> (Docs/froglet/interop.md).</summary>
-    public static IReadOnlyList<string> InteropLanguages { get; } = ["python"];
+    public static IReadOnlyList<string> InteropLanguages { get; } = ["python", "java"];
 
     /// <summary>
     /// The languages the project turns on with <c>interop python</c>: only then may a file headed <c>interop python</c>

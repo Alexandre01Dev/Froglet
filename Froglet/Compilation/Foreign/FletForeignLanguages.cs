@@ -10,7 +10,10 @@ namespace Froglet.Compilation.Foreign;
 /// and where the function lives — <c>extern "kotlin:com.example.Haptics" fun vibrate(ms: Int32): Bool</c> calls the
 /// static method <c>vibrate</c> of the class <c>com.example.Haptics</c>; <c>extern "swift:Haptics" fun …</c> the
 /// static function of the Swift type <c>Haptics</c> — and Froglet generates the glue (<see cref="FletForeignBindings"/>),
-/// so the author of a pack never writes JNI nor a C shim.
+/// so the author of a pack never writes JNI nor a C shim. On the jvm target (FROGLET_SPEC.md §15.4.16),
+/// <c>extern "java:java.lang.Math" fun max(a: Int, b: Int): Int</c> calls the static method of a Java class directly:
+/// Tools/FletJvm compiles the call to an <c>invokestatic</c> whose descriptor the Froglet types give (<see cref="JniSignature"/>),
+/// with no glue at all.
 /// </summary>
 /// <example>
 /// <code>
@@ -28,6 +31,9 @@ public static class FletForeignLanguages
 
     /// <summary>Swift on macos and ios, through a shim exported to the C ABI.</summary>
     public const string Swift = "swift";
+
+    /// <summary>Java on the jvm target: a static method called by the program's own class files.</summary>
+    public const string Java = "java";
 
     /// <summary>The run-time error of a Kotlin exception or a Swift error, or of a string that is not UTF-8.</summary>
     public const string FailureCode = "FLET3106";
@@ -52,7 +58,7 @@ public static class FletForeignLanguages
         if (colon <= 0)
             return false;
         string prefix = library[..colon];
-        if (prefix is not (Kotlin or Swift))
+        if (prefix is not (Kotlin or Swift or Java))
             return false;
         language = prefix;
         owner = library[(colon + 1)..];
@@ -61,18 +67,106 @@ public static class FletForeignLanguages
 
     /// <summary>Whether <paramref name="owner"/> is a class (Kotlin) or a type (Swift) name the glue can reach.</summary>
     public static bool IsValidOwner(string language, string owner) =>
-        owner.Length is > 0 and <= 256 && (language == Kotlin ? KotlinClass : SwiftType).IsMatch(owner);
+        owner.Length is > 0 and <= 256 && (language == Swift ? SwiftType : KotlinClass).IsMatch(owner);
+
+    /// <summary>The language's name in a message: Kotlin, Swift, Java.</summary>
+    public static string DisplayName(string language) => language switch
+    {
+        Kotlin => "Kotlin",
+        Swift => "Swift",
+        _ => "Java",
+    };
+
+    /// <summary>The annotation that puts a declaration in the language's program: @platform(android), @target(jvm)…</summary>
+    public static string PlacementAnnotation(string language) => language switch
+    {
+        Kotlin => "@platform(android)",
+        Swift => "@platform(" + FletPlatforms.Apple + ")",
+        _ => "@target(jvm)",
+    };
+
+    /// <summary>
+    /// Why <paramref name="descriptor"/> cannot be the method an extern of these types calls, or null when it can: one
+    /// letter per parameter, each of a type the Froglet one converts to (an Int to J, I, S or B; a Float to D or F; a
+    /// Bool to Z; a String to Ljava/lang/String;), and a result Froglet's converts from (V for Void).
+    /// </summary>
+    public static string? CheckJavaDescriptor(string descriptor, IReadOnlyList<FletExternType> parameters, FletExternType result)
+    {
+        if (!TrySplitJavaDescriptor(descriptor, out List<string> arguments, out string returned))
+            return "not a JVM method descriptor such as (JI)J or (Ljava/lang/String;)Z.";
+        if (arguments.Count != parameters.Count)
+            return $"the descriptor takes {arguments.Count} argument(s), the extern {parameters.Count}.";
+        for (int index = 0; index < arguments.Count; index++)
+        {
+            if (!JavaLetterFits(arguments[index], parameters[index].Scalar))
+                return $"argument {index + 1} is {arguments[index]}, which a {parameters[index].Scalar} does not convert to.";
+        }
+        return JavaLetterFits(returned, result.Scalar)
+            ? null
+            : $"the result is {returned}, which does not convert to {result.Scalar}.";
+    }
+
+    /// <summary>A descriptor as letters, digits and underscores, for a symbol: <c>(JJ)J</c> is <c>JJ_J</c>.</summary>
+    public static string MangleDescriptor(string descriptor) =>
+        new(descriptor.Replace("Ljava/lang/String;", "T", StringComparison.Ordinal).Replace(")", "_", StringComparison.Ordinal)
+            .Where(character => char.IsAsciiLetterOrDigit(character) || character == '_').ToArray());
+
+    /// <summary>The argument types and the result type of a JVM method descriptor of the types Java externs carry.</summary>
+    public static bool TrySplitJavaDescriptor(string descriptor, out List<string> arguments, out string result)
+    {
+        arguments = [];
+        result = string.Empty;
+        if (descriptor.Length < 3 || descriptor[0] != '(')
+            return false;
+        int index = 1;
+        while (index < descriptor.Length && descriptor[index] != ')')
+        {
+            if (descriptor.AsSpan(index).StartsWith("Ljava/lang/String;"))
+            {
+                arguments.Add("Ljava/lang/String;");
+                index += "Ljava/lang/String;".Length;
+            }
+            else if ("JISBDFZ".Contains(descriptor[index]))
+                arguments.Add(descriptor[index++].ToString());
+            else
+                return false;
+        }
+        if (index >= descriptor.Length)
+            return false;
+        result = descriptor[(index + 1)..];
+        return result is "J" or "I" or "S" or "B" or "D" or "F" or "Z" or "V" or "Ljava/lang/String;";
+    }
+
+    private static bool JavaLetterFits(string letter, FletExternScalar scalar) => letter switch
+    {
+        "J" or "I" or "S" or "B" => scalar is FletExternScalar.Int64 or FletExternScalar.Int32,
+        "D" or "F" => scalar is FletExternScalar.Float64 or FletExternScalar.Float32,
+        "Z" => scalar == FletExternScalar.Bool,
+        "V" => scalar == FletExternScalar.Void,
+        _ => scalar == FletExternScalar.String,
+    };
+
+    /// <summary>
+    /// The JVM method descriptor of a Java extern: <c>(JJ)J</c> for <c>(a: Int, b: Int): Int</c>,
+    /// <c>(Ljava/lang/String;)I</c> for <c>(s: String): Int32</c>.
+    /// </summary>
+    public static string JavaDescriptor(IEnumerable<FletExternType> parameters, FletExternType result) =>
+        "(" + string.Concat(parameters.Select(parameter => JniSignature(parameter.Scalar))) + ")" + JniSignature(result.Scalar);
 
     /// <summary>The platforms whose programs may call the language: android for Kotlin, macos and ios for Swift.</summary>
-    public static FletPlatformSet PlatformsOf(string language) =>
-        language == Kotlin ? FletPlatformSet.Of("android") : FletPlatforms.Expand(FletPlatforms.Apple);
+    public static FletPlatformSet PlatformsOf(string language) => language switch
+    {
+        Kotlin => FletPlatformSet.Of("android"),
+        Java => FletPlatforms.ExpandTarget(FletPlatforms.Jvm),
+        _ => FletPlatforms.Expand(FletPlatforms.Apple),
+    };
 
     /// <summary>
     /// The C symbol of the glue function for <paramref name="name"/> of <paramref name="owner"/>:
     /// <c>fletkt_com_example_Haptics_vibrate</c>, <c>fletsw_Haptics_vibrate</c>.
     /// </summary>
     public static string GlueSymbol(string language, string owner, string name) =>
-        (language == Kotlin ? "fletkt_" : "fletsw_") + owner.Replace('.', '_').Replace('$', '_') + "_" + name;
+        (language switch { Kotlin => "fletkt_", Java => "fletjv_", _ => "fletsw_" }) + owner.Replace('.', '_').Replace('$', '_') + "_" + name;
 
     /// <summary>
     /// Whether a type crosses to Kotlin or Swift: Bool, the Int and Float types, String; anything else is refused

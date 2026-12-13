@@ -24,7 +24,10 @@ max_locals and frame count. `FLETJVM_RELEASE=8` writes Java 8 class files (below
 - Names: an overload `area(Int,Int)` is `area$Int$Int`, `area()` is `area$`. Inside the parentheses each comma
   becomes `$`, spaces and `)` go, and every other character but a letter, a digit or `_` becomes `_`
   (`f(List<Int>)` is `f$List_Int_`). In a plain name `.`, `;`, `[`, `/`, `<` and `>` become `_`. Two functions that
-  end up with the same name and descriptor are refused (FLETJVM1005). A Froglet name never holds `$`, so the
+  end up with the same name and descriptor are refused (FLETJVM1005). The exception is generated Java
+  bridges from different classes. For example, Integer.max and Math.max both use (JJ)J on the Froglet
+  side. Later bridges get a `$java$<function id>` suffix. Each still calls its original Java descriptor.
+  A Froglet name never holds `$`, so the
   helpers (`$add`, `$fmt`, …) never meet a function.
 - `<clinit>` runs the top-level code; globals are `private static` fields (static fields of classes are globals too). Loading the class runs the program, so
   `Class.forName(name)` is `frog run`. A failure there reaches the caller as `ExceptionInInitializerError` whose cause
