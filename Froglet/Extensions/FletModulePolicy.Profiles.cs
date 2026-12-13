@@ -11,7 +11,8 @@ internal sealed partial class FletModulePolicy
     // overloads and module boundaries. An indirect call has no statically provable target here.
     public IReadOnlyList<Diagnostic> CheckEffects(BytecodeModule module)
     {
-        if (!_options.Shader && !_settings.Values.Any(s => s.Denied.Any(d => d.Name is "allocation" or "recursion")))
+        if (!_options.Shader && project?.Syntax.Denied.Any(d => d.Name is "allocation" or "recursion") != true &&
+            !_settings.Values.Any(s => s.Denied.Any(d => d.Name is "allocation" or "recursion")))
             return [];
 
         var diagnostics = new DiagnosticBag();

@@ -38,7 +38,8 @@ internal sealed partial class FletModulePolicy(FletProjectManifest? project)
         while (i + 1 < tokens.Length)
         {
             if (tokens[i].Text == "use" && i + 2 < tokens.Length &&
-                tokens[i + 1].Kind == SyntaxKind.IdentifierToken && tokens[i + 2].Kind == SyntaxKind.IdentifierToken)
+                tokens[i + 1].Kind == SyntaxKind.IdentifierToken && tokens[i + 2].Kind == SyntaxKind.IdentifierToken &&
+                !EndsDirective(source, tokens, i + 1) && !EndsDirective(source, tokens, i + 2))
             {
                 int first = i;
                 string role = tokens[i + 1].Text;
@@ -89,7 +90,9 @@ internal sealed partial class FletModulePolicy(FletProjectManifest? project)
                 edits.Add(new Edit(token.Span, keyword));
                 word = keyword;
             }
-            if (FletCoreKeywords.IsKeyword(word) && denied.TryGetValue(word, out var deny))
+            if (FletCoreKeywords.IsKeyword(word) &&
+                (denied.TryGetValue(word, out var deny) || denied.TryGetValue(token.Text, out deny) ||
+                 word == "await" && denied.TryGetValue("async", out deny)))
                 errors.Report("FLET1759", $"'{word}' is disabled by {deny.Origin}.", source, token.Span);
         }
         ApplyScopes(source, errors, edits, tokens, firstToken, file, denied, forEditor);

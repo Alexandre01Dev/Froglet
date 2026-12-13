@@ -49,6 +49,7 @@ public sealed class ModularTests
     [InlineData("allocation", "FLET1765")]
     [InlineData("recursion", "FLET1766")]
     [InlineData("async", "FLET1759")]
+    [InlineData("await", "FLET1759")]
     [InlineData("alias", "FLET1759")]
     public void Refusal(string name, string expected)
     {

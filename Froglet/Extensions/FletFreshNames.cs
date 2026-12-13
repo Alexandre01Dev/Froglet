@@ -1,5 +1,4 @@
-using Froglet.Lexing;
-using Froglet.Syntax;
+using System.Text.RegularExpressions;
 using Froglet.Text;
 
 namespace Froglet.Extensions;
@@ -13,9 +12,9 @@ internal sealed class FletFreshNames
 
     public FletFreshNames(SourceText source)
     {
-        foreach (SyntaxToken token in new Lexer(source).LexAll())
-            if (token.Kind == SyntaxKind.IdentifierToken)
-                _reserved.Add(token.Text);
+        // A caller can use another lexer or hide a name in a string interpolation.
+        foreach (Match match in Regex.Matches(source.ToString(), @"__fl[0-9]+", RegexOptions.NonBacktracking))
+            _reserved.Add(match.Value);
     }
 
     public string Local(object scope, string key)
