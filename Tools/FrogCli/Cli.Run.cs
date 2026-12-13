@@ -442,8 +442,22 @@ internal sealed partial class Cli
         }
         // Windows finds a DLL a program links in the program's folder or on the PATH, and the packages' libraries
         // stay in .frog/native: their folders go first on the PATH the program starts with.
-        if (OperatingSystem.IsWindows() && NativeLibraryFolders(ProjectOf(run.Entry)) is { Count: > 0 } folders)
-            environment["PATH"] = string.Join(';', folders) + ";" + Environment.GetEnvironmentVariable("PATH");
+        // The host's own library folders too (an `interop python` project's python3.dll, which the program links).
+        List<string> folders = NativeLibraryFolders(ProjectOf(run.Entry));
+        if (run.Host.NativeLibraries is { } libraries)
+        {
+            folders.AddRange(libraries.SearchDirectories);
+            folders.AddRange(libraries.Mappings.Values.Select(Path.GetDirectoryName).OfType<string>());
+        }
+        folders = folders.Where(folder => folder.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        string searchVariable = OperatingSystem.IsWindows() ? "PATH"
+            : OperatingSystem.IsMacOS() ? "DYLD_LIBRARY_PATH" : "LD_LIBRARY_PATH";
+        if (folders.Count > 0)
+        {
+            string? current = Environment.GetEnvironmentVariable(searchVariable);
+            environment[searchVariable] = string.Join(Path.PathSeparator, folders) +
+                                          (string.IsNullOrEmpty(current) ? "" : Path.PathSeparator + current);
+        }
         return RunBinary(binary, environment);
     }
 
@@ -803,8 +817,26 @@ internal sealed partial class Cli
         }
         if (error.Length > 0)
             Console.Error.Write(error);
+        // Windows stops a program whose DLL it cannot load before its first line, and says nothing.
+        if (OperatingSystem.IsWindows() && process.ExitCode is DllNotFound or DllEntryPointNotFound)
+        {
+            Fail("The native program did not start",
+                process.ExitCode == DllNotFound
+                    ? "Windows did not find a DLL it links (STATUS_DLL_NOT_FOUND): a library of a 'native' line, or " +
+                      "python3.dll for 'interop python', is neither beside the program nor on the PATH."
+                    : "A DLL it links lacks a function it calls (STATUS_ENTRYPOINT_NOT_FOUND): an older version of the " +
+                      "library is first on the PATH.",
+                "The VM loads the same libraries and names the missing one: frog run --vm.");
+            return FailureExitCode;
+        }
         return process.ExitCode;
     }
+
+    /// <summary>STATUS_DLL_NOT_FOUND, 0xC0000135, as a process exit code.</summary>
+    private const int DllNotFound = unchecked((int)0xC0000135);
+
+    /// <summary>STATUS_ENTRYPOINT_NOT_FOUND, 0xC0000139, as a process exit code.</summary>
+    private const int DllEntryPointNotFound = unchecked((int)0xC0000139);
 
     /// <summary>
     /// The C compiler, found as every frog command finds it (<see cref="FrogNativeTools.FindCCompiler"/>): <c>--cc</c>,

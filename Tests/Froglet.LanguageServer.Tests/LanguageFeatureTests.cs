@@ -135,6 +135,27 @@ public sealed class LanguageFeatureTests : IDisposable
     }
 
     [Fact]
+    public async Task Completion_offers_python_only_where_a_file_allows_it()
+    {
+        const string headed = "interop python\n\nvar x = 1\n";
+        (LspTestClient client, string uri) = await OpenAsync(headed);
+        await using LspTestClient _ = client;
+        string[] labels = Labels(await client.RequestAsync(
+            "textDocument/completion", PositionParams(uri, After(headed, "var x = "))));
+        Assert.Contains("import python", labels);
+        Assert.Contains("froglet.python", labels);
+
+        const string plain = "var y = 1\nvar z = 2\n";
+        (LspTestClient other, string otherUri) = await OpenAsync(plain);
+        await using LspTestClient __ = other;
+        string[] plainLabels = Labels(await other.RequestAsync(
+            "textDocument/completion", PositionParams(otherUri, After(plain, "var z = "))));
+        Assert.DoesNotContain("import python", plainLabels);
+        Assert.DoesNotContain("interop python", plainLabels);
+        Assert.DoesNotContain("froglet.python", plainLabels);
+    }
+
+    [Fact]
     public async Task Completion_offers_the_standard_library()
     {
         (LspTestClient client, string uri) = await OpenAsync(Sample);

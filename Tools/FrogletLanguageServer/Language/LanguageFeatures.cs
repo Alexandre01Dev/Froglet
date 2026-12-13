@@ -150,7 +150,30 @@ public sealed class LanguageFeatures
                 entries.Add(new CompletionEntry(module.Name, CompletionEntryKind.Module, null, null));
         }
 
+        entries.AddRange(InteropEntries(tree, offset));
         return Deduplicate(entries);
+    }
+
+    /// <summary>
+    /// Python (Docs/froglet/python.md, "Python from Froglet") only where the compiler allows it: `interop python` is
+    /// offered before a file's first statement, and `import python` and the bridge only in a file it heads.
+    /// </summary>
+    private static IEnumerable<CompletionEntry> InteropEntries(SyntaxTree tree, int offset)
+    {
+        IReadOnlyList<StatementSyntax> statements = tree.Root.Statements;
+        bool headed = statements.OfType<InteropDirectiveSyntax>().Any(directive => directive.Language.Text == "python");
+        if (!headed && statements.All(statement => statement.Span.End >= offset))
+        {
+            yield return new CompletionEntry("interop python", CompletionEntryKind.Keyword, "interop python",
+                "This file uses Python: `import python \"m\"` and `include froglet.python` (project.pad needs `interop python` too).");
+            yield break;
+        }
+        if (!headed)
+            yield break;
+        yield return new CompletionEntry("import python", CompletionEntryKind.Keyword, "import python \"module\" as name",
+            "A Python module, typed by python/<module>.fleti (`frog python stubs <module>` writes it).");
+        yield return new CompletionEntry("froglet.python", CompletionEntryKind.Module, "include froglet.python",
+            "Python values in Froglet: PyObject, pyInt, pyList, pyEval, pyImport.");
     }
 
     /// <summary>

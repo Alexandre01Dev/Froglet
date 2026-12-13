@@ -231,6 +231,13 @@ internal sealed partial class Cli
             "comes from which source text. Languages are found in the project's",
             ".froglet/languages, its packages' languages, FROGLET_LANGUAGES and beside frog.",
         ]),
+        ["python"] = ("python stubs <module> [-o <file.fleti>] [--force]",
+        [
+            "Writes python/<module>.fleti, the types `import python \"<module>\"` gives a file headed",
+            "`interop python` (Docs/froglet/python.md): from the module's .pyi stub when it has one,",
+            "else from the signatures Python reads, with PyObject where it finds no type. Read by the",
+            "interpreter FROGLET_PYTHON names, else py -3 on Windows and python3 elsewhere.",
+        ]),
         ["tier"] = ("tier <file.fletbc> [-o <folder>] [--cc <compiler>] [--json] | tier --serve [--cc <compiler>]",
         [
             "FletVm's native tier for one module (Docs/froglet/tiered-loading.md): every function",
