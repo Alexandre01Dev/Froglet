@@ -41,6 +41,7 @@
 #include <windows.h>
 #else
 #include <time.h>
+#include <unistd.h>
 #endif
 #if defined(__x86_64__) || defined(_M_X64)
 #include <x86intrin.h>
@@ -695,6 +696,18 @@ static const char *phase_name(int phase) {
  * back (FletCHybrid.cs): a function that stayed C is not hooked again, and the hottest functions are named to clang.
  */
 int froglet_hybrid_write_profile(const char *path) {
+    /* "%p" in the path becomes the process id: one profile per process when many run (a benchmark suite). */
+    char expanded[1024];
+    const char *mark = path == NULL ? NULL : strstr(path, "%p");
+    if (mark != NULL && strlen(path) < 1000) {
+#if defined(_WIN32)
+        unsigned long pid = (unsigned long)GetCurrentProcessId();
+#else
+        unsigned long pid = (unsigned long)getpid();
+#endif
+        snprintf(expanded, sizeof expanded, "%.*s%lu%s", (int)(mark - path), path, pid, mark + 2);
+        path = expanded;
+    }
     FILE *out = path == NULL ? NULL : fopen(path, "w");
     if (out == NULL)
         return -1;

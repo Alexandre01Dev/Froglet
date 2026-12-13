@@ -50,9 +50,14 @@ internal static class HybridColumn
             return (measurement, null);
         }
         string work = Path.Combine(Path.GetTempPath(), "froglet-bench-hybrid");
-        IReadOnlyList<string> sources = FletCHybridPlan.Sources(work, jit);
+        string[]? objects = Objects(compiler, work, jit, out string? objectFailure);
+        if (objects is null)
+        {
+            measurement.Fail("CC", objectFailure ?? "the hybrid runtime did not compile");
+            return (measurement, null);
+        }
         NativeBinary? binary = NativeBinary.TryBuild(compiler, emitted.Source!, emitted.EntryPointName!, kernel.ResultKind,
-            out string? failure, [.. sources, "-I", work]);
+            out string? failure, [.. objects, "-I", work]);
         if (binary is null)
         {
             measurement.Fail("CC", (failure ?? "").Split('\n')[0]);
@@ -60,5 +65,34 @@ internal static class HybridColumn
         }
         binary.Label = kernel.Name + "\t" + Name;
         return (measurement, binary);
+    }
+
+    private static readonly Dictionary<string, string[]> s_objects = new(StringComparer.Ordinal);
+
+    /// <summary>The runtime and the JIT compiled once per compiler: the JIT's stencils are 1.3 MB of C.</summary>
+    private static string[]? Objects(string compiler, string work, string jit, out string? failure)
+    {
+        failure = null;
+        lock (s_objects)
+        {
+            if (s_objects.TryGetValue(compiler, out string[]? known))
+                return known;
+            IReadOnlyList<string> sources = FletCHybridPlan.Sources(work, jit);
+            List<string> objects = [];
+            foreach (string source in sources)
+            {
+                string objectFile = Path.Combine(work, Path.GetFileNameWithoutExtension(source) + ".o");
+                (int exitCode, _, string error) = NativeCRunner.Execute(compiler,
+                    ["-std=c11", "-O2", "-I", work, "-c", source, "-o", objectFile], work);
+                if (exitCode != 0)
+                {
+                    failure = error.Split('\n')[0];
+                    return null;
+                }
+                objects.Add(objectFile);
+            }
+            s_objects[compiler] = [.. objects];
+            return s_objects[compiler];
+        }
     }
 }
