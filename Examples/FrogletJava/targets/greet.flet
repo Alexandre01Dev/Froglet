@@ -9,9 +9,6 @@ fun engineName(): String { return "the JVM, as class files" }
 @target(native)
 fun engineName(): String { return "FletVm" }
 
-@target(web)
-fun engineName(): String { return "the browser" }
-
 export fun hello(name: String): String {
     return "Hello ${name}, from ${engineName()}";
 }

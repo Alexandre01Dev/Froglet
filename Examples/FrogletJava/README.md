@@ -92,9 +92,6 @@ fun engineName(): String { return "the JVM, as class files" }
 @target(native)
 fun engineName(): String { return "FletVm" }
 
-@target(web)
-fun engineName(): String { return "the browser" }
-
 export fun batch(): Int {
     return when target {
         jvm => 4
