@@ -1,0 +1,54 @@
+# FletVm JIT examples
+
+One small program per feature of the copy-and-patch JIT (`Host/native/fletvm_jit.c`, `Host/JitTier.flet`). Each one
+prints a single number: the same with the JIT on and off. Times below are medians on the Windows PC (noisy, ×2);
+the agents VM gives the real numbers (`~/fvx/jitcmp.sh`).
+
+| Example | Feature | JIT off | JIT on |
+|---|---|---|---|
+| `nullable.flet` | `Int?`, `Float?`, `Bool?`: returned, `??`, `== null`, `!= null`, nullable locals | ~300 ms | ~3 ms |
+| `refs.flet` | `ref` parameters of `Int`, `Float`, `Bool` (Void and non-Void functions) | ~420 ms | ~0.7 ms |
+
+## Run one
+
+From Git Bash, at the repository root. Build FletVm natively once (the path of the binary is printed by frog, under
+`$FROG_HOME/cache/native/<hash>/program.exe`), then compile an example to bytecode and run it:
+
+```bash
+cd Tools/FletVm
+export PATH="$PWD/.frog/native/_project/fletvm_jit:$PWD/.frog/native/_project/fletvm_tier:$PATH"
+mkdir -p build
+frog build --bytecode Host/jit/examples/nullable.flet -o build/nullable.fletbc
+# Builds FletVm natively (about a minute the first time) and runs the example; `ls -t` finds the binary afterwards:
+FLETVM_TIER=off FLETVM_FILE=build/nullable.fletbc frog run --native main.flet
+exe=$(ls -t "${FROG_HOME:-$HOME/.frog}"/cache/native/*/program* | head -1)
+
+# JIT on (the default), with what it compiled and what it refused:
+FLETVM_TIER=off FLETVM_JIT_VERBOSE=2 FLETVM_FILE=build/nullable.fletbc "$exe"
+# The interpreter alone, for comparison:
+FLETVM_JIT=off FLETVM_TIER=off FLETVM_FILE=build/nullable.fletbc "$exe"
+# Timing: five runs in one process, each prints `#fletvm-time <ms>`:
+FLETVM_TIER=off FLETVM_REPEAT=5 FLETVM_FILE=build/nullable.fletbc "$exe"
+```
+
+## Switches
+
+| Variable | Effect |
+|---|---|
+| `FLETVM_JIT=off` | the interpreter only |
+| `FLETVM_JIT_VERBOSE=1` | how many functions were compiled, in how long |
+| `FLETVM_JIT_VERBOSE=2` | also why each refused function stays on the interpreter |
+| `FLETVM_JIT_VERBOSE=3` | also the bytecode of each refused function |
+| `FLETVM_JIT_DUMP=1` | the IR and the machine code of each compiled function |
+| `FLETVM_JIT_INLINE=off` | no inlining of small callees |
+| `FLETVM_JIT_LEAKS=1` | lists, objects and strings the JIT made and did not free |
+| `FLETVM_TIER=off` | no native C tier in front of the JIT (bench the JIT alone) |
+
+## How each feature is kept native
+
+- **Nullable scalars** (`TierEmitter.nullableKindOf`, kind 800000 + the scalar's kind): `[present, value]`, like an
+  enum of two variants. A null or a value checked as `Int?` is wrapped (MakeEnum), a check as `Int` unwraps it (the
+  JIT bails out to the interpreter on a null, which reports the error), `== null` / `!= null` test the variant.
+- **`ref` parameters** (`localRefKind` 900000 + local × 4 + kind, `paramRefKind` 910000 + parameter × 4 + kind):
+  copy in, copy out. The caller passes the local's value; the callee returns the value it ends with after its
+  result; the caller stores it back. A store to that local while its reference is on the stack is refused.
