@@ -21,6 +21,13 @@ public sealed class FletSelfHostParityTests
     /// <summary>Inputs that exercise the lexer's and the parser's error paths, beside the repository's own files.</summary>
     public static TheoryData<string, string> MalformedSources => new()
     {
+        { "syntax-import", "import units.{one} with syntax\nimport other.* with syntax\n" },
+        { "syntax-include", "include units as u with syntax\nprint(u.one());" },
+        { "syntax-split", "import units.one\nwith syntax\n" },
+        { "selection-headers", "strict;\ntarget jvm\nplatform android, ios\nprint(7);" },
+        { "selection-bad", "target jvm extra\n" },
+        { "worker-type", "fun apply(f: worker fun(Int): Int, n: Int): Int { return f(n); }" },
+        { "named-on", "fun f(on: Int): Int { return on; }\nprint(f(on: 9));" },
         { "unterminated-string", "var a = \"unterminated\nvar b = 1;" },
         { "bad-escapes", "var b = \"bad \\q escape and \\$ dollar and \\\\ back \\\" quote \\t tab\";" },
         { "nested-interpolation", "var c = \"interp ${x + \"inner ${y}\"} end ${ {a: 1}[\"a\"] } done\";" },

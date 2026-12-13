@@ -225,6 +225,22 @@ export class EmptyExtensionPipeline {
         SyntaxTree tree = SyntaxTree.parse(source);
         // FletAllowAnnotationProcessor.Collect(tree) is not ported: an @allow is an annotation statement, below.
         for (statement in tree.root.statements) {
+            // This pipeline has no installed syntax owner. A plain import still resolves through the graph.
+            String? requested = null;
+            if (statement is ImportDeclarationSyntax imported) {
+                if (imported.syntaxKeyword != null) {
+                    requested = imported.qualifiedName();
+                }
+            }
+            if (statement is IncludeDeclarationSyntax included) {
+                if (included.syntaxKeyword != null) {
+                    requested = included.moduleQualifiedName();
+                }
+            }
+            if (requested != null) {
+                loweringDiagnostics.report("FLET1761", "'${requested}' belongs to no installed library that brings syntax, so " +
+                    "'with syntax' has nothing to turn on. Remove it, or install the library whose syntax you want.", source, statement.span());
+            }
             if (EmptyExtensionPipeline.containsExtensionNodes(statement)) {
                 loweringDiagnostics.report("FLETSH01", "This module has an extension declaration or an annotation (@...), which the extension lowering pass handles; that pass is not ported to the self-hosted compiler.", source, statement.span());
                 return tree;

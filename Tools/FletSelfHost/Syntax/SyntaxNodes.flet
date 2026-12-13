@@ -146,6 +146,8 @@ export class UseDeclarationSyntax extends StatementSyntax {
 }
 
 export class IncludeDeclarationSyntax extends StatementSyntax {
+    var withKeyword: SyntaxToken?;
+    var syntaxKeyword: SyntaxToken?;
     var includeKeyword: SyntaxToken;
     /// The dotted module name segments; empty for the string-path form.
     var pathSegments: List<SyntaxToken>;
@@ -189,17 +191,19 @@ export class IncludeDeclarationSyntax extends StatementSyntax {
     }
 
     override fun span(): TextSpan {
-        SyntaxToken last = this.alias ?? this.pathLiteral ??
+        SyntaxToken last = this.syntaxKeyword ?? this.alias ?? this.pathLiteral ??
             (if (this.pathSegments.length > 0) this.pathSegments[this.pathSegments.length - 1] else this.includeKeyword);
         return TextSpan.fromBounds(this.includeKeyword.span().start, last.span().end());
     }
 
     override fun properties(): List<SyntaxProperty> {
-        return [property("IncludeKeyword", this.includeKeyword), property("PathSegments", this.pathSegments), property("DotTokens", this.dotTokens), property("AsKeyword", this.asKeyword), property("Alias", this.alias), property("PathLiteral", this.pathLiteral), property("IsPathInclude", this.isPathInclude()), property("FilePath", this.filePath()), property("ModuleQualifiedName", this.moduleQualifiedName()), property("IsAliased", this.isAliased())];
+        return [property("IncludeKeyword", this.includeKeyword), property("PathSegments", this.pathSegments), property("DotTokens", this.dotTokens), property("AsKeyword", this.asKeyword), property("Alias", this.alias), property("PathLiteral", this.pathLiteral), property("IsPathInclude", this.isPathInclude()), property("FilePath", this.filePath()), property("ModuleQualifiedName", this.moduleQualifiedName()), property("IsAliased", this.isAliased()), property("WithKeyword", this.withKeyword), property("SyntaxKeyword", this.syntaxKeyword)];
     }
 }
 
 export class ImportDeclarationSyntax extends StatementSyntax {
+    var withKeyword: SyntaxToken?;
+    var syntaxKeyword: SyntaxToken?;
     var importKeyword: SyntaxToken;
     var pathSegments: List<SyntaxToken>;
     var dotTokens: List<SyntaxToken>;
@@ -253,13 +257,13 @@ export class ImportDeclarationSyntax extends StatementSyntax {
     }
 
     override fun span(): TextSpan {
-        Int end = tokenEnd(this.closeBraceToken) ?? tokenEnd(this.starToken) ??
+        Int end = tokenEnd(this.syntaxKeyword) ?? tokenEnd(this.closeBraceToken) ?? tokenEnd(this.starToken) ??
             (if (this.pathSegments.length == 0) this.importKeyword.span().end() else this.pathSegments[this.pathSegments.length - 1].span().end());
         return TextSpan.fromBounds(this.importKeyword.span().start, end);
     }
 
     override fun properties(): List<SyntaxProperty> {
-        return [property("ImportKeyword", this.importKeyword), property("PathSegments", this.pathSegments), property("DotTokens", this.dotTokens), property("OpenBraceToken", this.openBraceToken), property("ImportedNames", this.importedNames), property("CommaTokens", this.commaTokens), property("CloseBraceToken", this.closeBraceToken), property("StarToken", this.starToken), property("IsGrouped", this.isGrouped()), property("IsWildcard", this.isWildcard()), property("QualifiedName", this.qualifiedName()), property("ModuleQualifiedName", this.moduleQualifiedName()), property("ImportedName", this.importedName())];
+        return [property("ImportKeyword", this.importKeyword), property("PathSegments", this.pathSegments), property("DotTokens", this.dotTokens), property("OpenBraceToken", this.openBraceToken), property("ImportedNames", this.importedNames), property("CommaTokens", this.commaTokens), property("CloseBraceToken", this.closeBraceToken), property("StarToken", this.starToken), property("IsGrouped", this.isGrouped()), property("IsWildcard", this.isWildcard()), property("QualifiedName", this.qualifiedName()), property("ModuleQualifiedName", this.moduleQualifiedName()), property("ImportedName", this.importedName()), property("WithKeyword", this.withKeyword), property("SyntaxKeyword", this.syntaxKeyword)];
     }
 }
 
@@ -393,7 +397,24 @@ export class InterfaceDeclarationSyntax extends StatementSyntax {
     }
 }
 
+export class FileSelectionHeader {
+    var keyword: SyntaxToken;
+    var names: List<SyntaxToken>;
+
+    init(keyword: SyntaxToken, names: List<SyntaxToken>) {
+        this.keyword = keyword;
+        this.names = names;
+    }
+
+    fun isTarget(): Bool { return this.keyword.text == "target"; }
+    fun span(): TextSpan {
+        SyntaxToken last = if (this.names.length == 0) this.keyword else this.names[this.names.length - 1];
+        return TextSpan.fromBounds(this.keyword.span().start, last.span().end());
+    }
+}
+
 export class CompilationUnitSyntax extends SyntaxNode {
+    var selectionHeaders: List<FileSelectionHeader> = [];
     var statements: List<StatementSyntax>;
     var endOfFileToken: SyntaxToken;
     /// The `strict` word of a `strict;` file header, when present.
@@ -420,7 +441,7 @@ export class CompilationUnitSyntax extends SyntaxNode {
     }
 
     override fun properties(): List<SyntaxProperty> {
-        return [property("Statements", this.statements), property("EndOfFileToken", this.endOfFileToken), property("StrictDirective", this.strictDirective), property("IsStrict", this.isStrict())];
+        return [property("SelectionHeaders", this.selectionHeaders), property("Statements", this.statements), property("EndOfFileToken", this.endOfFileToken), property("StrictDirective", this.strictDirective), property("IsStrict", this.isStrict())];
     }
 }
 
@@ -822,6 +843,8 @@ export class RangeExpressionSyntax extends ExpressionSyntax {
 }
 
 export class TypeReferenceSyntax extends SyntaxNode {
+    var workerToken: SyntaxToken?;
+    fun isWorker(): Bool { return this.workerToken != null; }
     var nameToken: SyntaxToken;
     var pathSegments: List<SyntaxToken>;
     var dotTokens: List<SyntaxToken>;
@@ -878,11 +901,11 @@ export class TypeReferenceSyntax extends SyntaxNode {
     override fun span(): TextSpan {
         Int end = nodeEnd(this.functionReturnType) ?? tokenEnd(this.questionToken) ?? tokenEnd(this.greaterToken) ??
             this.pathSegments[this.pathSegments.length - 1].span().end();
-        return TextSpan.fromBounds(this.nameToken.span().start, end);
+        return TextSpan.fromBounds((this.workerToken ?? this.nameToken).span().start, end);
     }
 
     override fun properties(): List<SyntaxProperty> {
-        return [property("NameToken", this.nameToken), property("PathSegments", this.pathSegments), property("DotTokens", this.dotTokens), property("LessToken", this.lessToken), property("TypeArguments", this.typeArguments), property("CommaTokens", this.commaTokens), property("GreaterToken", this.greaterToken), property("QuestionToken", this.questionToken), property("FunctionOpenToken", this.functionOpenToken), property("FunctionCloseToken", this.functionCloseToken), property("FunctionColonToken", this.functionColonToken), property("FunctionReturnType", this.functionReturnType), property("IsFunction", this.isFunction()), property("IsNullable", this.isNullable()), property("BaseName", this.baseName()), property("Name", this.name())];
+        return [property("WorkerToken", this.workerToken), property("IsWorker", this.isWorker()), property("NameToken", this.nameToken), property("PathSegments", this.pathSegments), property("DotTokens", this.dotTokens), property("LessToken", this.lessToken), property("TypeArguments", this.typeArguments), property("CommaTokens", this.commaTokens), property("GreaterToken", this.greaterToken), property("QuestionToken", this.questionToken), property("FunctionOpenToken", this.functionOpenToken), property("FunctionCloseToken", this.functionCloseToken), property("FunctionColonToken", this.functionColonToken), property("FunctionReturnType", this.functionReturnType), property("IsFunction", this.isFunction()), property("IsNullable", this.isNullable()), property("BaseName", this.baseName()), property("Name", this.name())];
     }
 }
 

@@ -113,10 +113,41 @@ public sealed class FletSelfHostBytecodeTests(ITestOutputHelper log)
         AssertParity(files, run: true);
     }
 
-    /// <summary>
-    /// The contextual <c>compute</c> (wasm-compute): <c>compute fun</c>, <c>export compute fun</c>, the <c>@compute</c>
-    /// they stand for, and <c>compute</c> as an ordinary name, compiled and run as the C# compiler does.
-    /// </summary>
+    [Fact]
+    public void LiteralArgumentsAndLibrarySyntaxCompileAsInCSharp()
+    {
+        string directory = Directory.CreateTempSubdirectory("froglet-selfhost-arguments").FullName;
+        try
+        {
+            string[] programs =
+            [
+                "fun f(xs: List<Int>?) { print(xs); }\nf([1, 2]);\nf([]);",
+                "fun f(xs: Map<String, Int>?) { print(xs); }\nf({\"k\": 3});\nf({});",
+                "fun f(xs: List<Int>) { print(xs); }\nf([\"wrong\"]);",
+                "extern \"kotlin:a.B\" fun f(): String free \"release\"\n",
+                "import units.* with syntax\n",
+                "import units.one with syntax\n",
+                "import units.{one} with syntax\nprint(one());",
+                "include units as u with syntax\n",
+                "fun f(on: Int): Int { return on; }\nprint(f(on: 9));",
+                "fun keep(f: Map<String, worker fun(): Int>) { }",
+                "fun make(): worker fun(): Int { return fun(): Int { return 1; }; }"
+            ];
+            List<string> files = [];
+            foreach (string source in programs)
+            {
+                string path = Path.Combine(directory, $"argument-{files.Count}.flet");
+                File.WriteAllText(path, source, new UTF8Encoding(false));
+                files.Add(path);
+            }
+            AssertParity(files, run: false);
+        }
+        finally
+        {
+            FletSelfHostPaths.DeleteDirectory(directory);
+        }
+    }
+
     /// <summary>A Float sum() adds in eight lanes: the same instructions from both compilers, and the same Float.</summary>
     [Fact]
     public void FloatSumLanesCompileAsInCSharp()
@@ -143,6 +174,10 @@ public sealed class FletSelfHostBytecodeTests(ITestOutputHelper log)
         }
     }
 
+    /// <summary>
+    /// The contextual <c>compute</c> (wasm-compute): <c>compute fun</c>, <c>export compute fun</c>, the <c>@compute</c>
+    /// they stand for, and <c>compute</c> as an ordinary name, compiled and run as the C# compiler does.
+    /// </summary>
     [Fact]
     public void TheComputeModifierCompilesAsInCSharp()
     {

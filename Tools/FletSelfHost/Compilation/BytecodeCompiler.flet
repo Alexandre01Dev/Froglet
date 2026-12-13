@@ -248,6 +248,7 @@ export class BytecodeCompiler {
         this.patchCapturedLoopCells();
         this.validateRealTimeClosureBytecode();
         this.analyzeReferenceAliasLifetimes();
+        this.validateWorkerTypePlacements();
         this.analyzeMoves();
         this.analyzeWorkerSpawnSites();
 
@@ -5491,7 +5492,7 @@ export class BytecodeCompiler {
             // The parameter as written, unless another module wrote it: its spelling may mean nothing here.
             Bool writtenInThisModule = declaringModule == null || declaringModule == this.currentModule;
             String declaredParameterType = if (writtenInThisModule && (typeArguments == null || typeArguments.length == 0)) parameterTypeSyntax.name() else parameterType;
-            Bool isCompatible = if (parameter.isReference()) argumentType == FletTypeFacts.any || parameterType == FletTypeFacts.any || argumentType == parameterType else this.isTypeAssignableTo(argumentType, parameterType);
+            Bool isCompatible = if (parameter.isReference()) argumentType == FletTypeFacts.any || parameterType == FletTypeFacts.any || argumentType == parameterType else this.isTypeAssignableTo(argumentType, parameterType) || this.isCollectionLiteralAssignableTo(valueExpression, parameterType);
             if (isCompatible) {
                 continue;
             }
@@ -5596,6 +5597,36 @@ export class BytecodeCompiler {
         this.compileValueArgument(argument, targetType);
     }
 
+    /// Literal elements have no aliases yet. Check them against the parameter one by one.
+    fun isCollectionLiteralAssignableTo(expression: ExpressionSyntax, targetType: String): Bool {
+        if (expression is ParenthesizedExpressionSyntax nested) {
+            return this.isCollectionLiteralAssignableTo(nested.expression, targetType);
+        }
+        String target = FletTypeFacts.getNonNullableTypeName(targetType);
+        if (expression is ListExpressionSyntax list) {
+            String? elementType = FletTypeFacts.tryGetListElementType(target);
+            if (elementType == null) { return false; }
+            for (element in list.elements) {
+                if (!this.isTypeAssignableTo(this.inferExpressionType(element), elementType)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (expression is MapExpressionSyntax map) {
+            List<String>? types = FletTypeFacts.tryGetMapTypes(target);
+            if (types == null) { return false; }
+            for (entry in map.entries) {
+                if (!this.isTypeAssignableTo(this.inferExpressionType(entry.key), types[0]) ||
+                    !this.isTypeAssignableTo(this.inferExpressionType(entry.value), types[1])) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        return false;
+    }
+
     fun compileValueArgument(argument: ExpressionSyntax, targetType: String? = null) {
         if (argument is ReferenceExpressionSyntax reference) {
             this.report("FLET1233", "A ref argument can only be passed to a ref parameter.", reference.refKeyword.span());
@@ -5605,6 +5636,10 @@ export class BytecodeCompiler {
 
         this.compileExpression(argument, targetType);
         this.emitCopyIfStruct(BytecodeCompiler.selectCopyType(targetType, this.inferExpressionType(argument)), argument.span());
+        if (targetType != null && (argument is ListExpressionSyntax || argument is MapExpressionSyntax) &&
+            this.inferExpressionType(argument) != targetType && this.isCollectionLiteralAssignableTo(argument, targetType)) {
+            this.emitTypeCheck(FletTypeFacts.getNonNullableTypeName(targetType), argument.span());
+        }
     }
 
     /// C#'s two overloads CompileNativeArguments(call, FletNativeFunctionInterface?) and
@@ -11385,7 +11420,7 @@ export class BytecodeCompiler {
                 valid = false;
             }
             if (function.externFreeSymbol != null) {
-                this.report("FLET1858", "A Kotlin or Swift function's string is released by the generated glue: drop the 'free' clause.", (function.externFreeKeyword as SyntaxToken).span());
+                this.report("FLET1858", "A ${languageName} function's string is released by the generated glue: drop the 'free' clause.", (function.externFreeKeyword as SyntaxToken).span());
                 valid = false;
             }
         }
@@ -17623,6 +17658,37 @@ export class BytecodeCompiler {
         }
         throw Error("InvalidOperation", "Unknown unit dimension '${literal.dimension}'.");
     }
+    /// Only a parameter or its immediate List element can carry a worker function.
+    fun validateWorkerTypePlacements() {
+        ModuleState saved = this.currentModule;
+        for (sourceModule in this.sourceGraph.modules) {
+            if (!sourceModule.syntaxTree.text.toString().contains("worker")) { continue; }
+            this.setCurrentModule(this.moduleStateOf(sourceModule));
+            Map<Int, Bool> allowed = {};
+            for (node in sourceModule.syntaxTree.root.descendantsAndSelf()) {
+                if (node is ParameterSyntax parameter) {
+                    TypeReferenceSyntax? type = parameter.type;
+                    if (type != null && !type.isNullable()) {
+                        if (type.isWorker()) {
+                            allowed[type.span().start] = true;
+                        } else if (type.baseName() == FletTypeFacts.list && type.typeArguments.length == 1 && type.typeArguments[0].isWorker()) {
+                            allowed[type.typeArguments[0].span().start] = true;
+                        }
+                    }
+                }
+                if (node is TypeReferenceSyntax reference) {
+                    SyntaxToken? token = reference.workerToken;
+                    if (token != null && !allowed.containsKey(token.span().start)) {
+                        this.report("FLET1992", "'worker' marks the type of a parameter that takes a function another worker may run: " +
+                            "'f: worker fun(Int): Int' or 'tasks: List<worker fun(): Int>'. A variable, a field, a result or " +
+                            "another type argument cannot hold one.", token.span());
+                    }
+                }
+            }
+        }
+        this.setCurrentModule(saved);
+    }
+
     // ==== Froglet/Compilation/BytecodeCompiler.WorkerChecks.cs ====
 
     // The checks on workers that need the whole program compiled (FROGLET_SPEC.md §10.6):
