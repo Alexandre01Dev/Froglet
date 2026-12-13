@@ -211,7 +211,7 @@ public sealed class WorkbenchLanguageTests : IDisposable
             include stock as items;
             include "settings.toml" as display;
             include std.csv as tableReader;
-            print(display.window_width);
+            print(display.window.width);
             print(dis);
             print(tableReader.parse("id"));
             print(items.all());
@@ -230,7 +230,7 @@ public sealed class WorkbenchLanguageTests : IDisposable
         Assert.Contains("as", await Complete("as display", 1));
         Assert.Contains("parse", await Complete("tableReader.parse", 12));
         Assert.Contains("all", await Complete("items.all", 6));
-        Assert.Contains("window_width", await Complete("display.window", 8));
+        Assert.DoesNotContain("window_width", await Complete("display.window", 8));
         Assert.Contains("window", await Complete("display.)", 8));
     }
 
@@ -262,7 +262,7 @@ public sealed class WorkbenchLanguageTests : IDisposable
         await using LspTestClient _ = client;
         var roots = Labels(await client.RequestAsync("textDocument/completion", PositionParams(uri, At(text, "player"))));
         Assert.Contains("player", roots);
-        Assert.Contains("player_speed", roots);
+        Assert.DoesNotContain("player_speed", roots);
         var fields = Labels(await client.RequestAsync("textDocument/completion", PositionParams(uri, At(text, "speed"))));
         Assert.Equal(["speed"], fields);
         var result = await client.RequestAsync("textDocument/definition", PositionParams(uri, At(text, "speed", 2)));

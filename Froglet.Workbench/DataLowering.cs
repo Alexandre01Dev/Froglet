@@ -17,7 +17,6 @@ internal sealed class DataLowering(SourceText source)
     private readonly List<FletSourceMapSegment> _segments = [];
     private readonly List<WorkbenchToken> _tokens = [];
     private readonly List<FletConstantExport> _objects = [];
-    private readonly HashSet<string> _exports = new(StringComparer.Ordinal);
     private TextSpan _location;
     private int _cursor;
 
@@ -32,7 +31,7 @@ internal sealed class DataLowering(SourceText source)
                 root[0].ValueKind == JsonValueKind.Object)
                 writer.Rows(root, requireId: format == "dataset");
             else
-                writer.Properties(root, root.ValueKind == JsonValueKind.Object ? "" : "value", "value");
+                writer.Properties(root, "value", 0);
             writer._tokens.Add(new("EOF", WorkbenchTokenKind.EndOfFile, new(source.Length, 0), "", null));
             return new LoweredDocument
             {
@@ -50,11 +49,11 @@ internal sealed class DataLowering(SourceText source)
         }
     }
 
-    private void Locate(string key, string name)
+    private void Locate(string key, string name, HashSet<string> siblings)
     {
         int position = _text.IndexOf(key, _cursor, StringComparison.Ordinal);
         _location = position < 0 ? default : new(position, key.Length);
-        if (!FletPackageNames.IsIdentifier(name) || FletCoreKeywords.IsKeyword(name) || !_exports.Add(name))
+        if (!FletPackageNames.IsIdentifier(name) || FletCoreKeywords.IsKeyword(name) || !siblings.Add(name))
             throw new FormatException($"Invalid or duplicate Froglet field '{name}'.");
         if (position < 0)
             return;
@@ -70,12 +69,13 @@ internal sealed class DataLowering(SourceText source)
         _output.Append(text);
     }
 
-    private FletConstantExport Properties(JsonElement value, string name, string memberName)
+    private FletConstantExport Properties(JsonElement value, string name, int depth)
     {
         TextSpan span = _location;
         if (value.ValueKind == JsonValueKind.Object)
         {
             List<FletConstantExport> members = [];
+            HashSet<string> siblings = new(StringComparer.Ordinal);
             foreach (var member in value.EnumerateObject())
             {
                 string key = member.Name switch
@@ -84,34 +84,33 @@ internal sealed class DataLowering(SourceText source)
                     ['@', ..] => "attr_" + member.Name[1..],
                     _ => member.Name
                 };
-                string field = name.Length == 0 ? key : name + "_" + key;
-                Locate(member.Name.TrimStart('@'), field);
-                var child = Properties(member.Value, field, key);
-                if (name.Length == 0 && member.Value.ValueKind == JsonValueKind.Object)
+                Locate(member.Name.TrimStart('@'), key, siblings);
+                var child = Properties(member.Value, key, depth + 1);
+                if (depth == 0 && member.Value.ValueKind == JsonValueKind.Object)
                     _objects.Add(child);
                 members.Add(child);
             }
-            return new(memberName, members.Count == 0 ? FletConstantValue.FromMap([]) : null, null, span, members);
+            return new(name, members.Count == 0 ? FletConstantValue.FromMap([]) : null, null, span, members);
         }
         if (value.ValueKind == JsonValueKind.Array)
         {
             if (value.GetArrayLength() == 0)
                 throw new FormatException($"Cannot infer a type for empty list '{name}'.");
             string type = Literal(value[0]).Type;
-            Emit($"export fun {name}(): List<{type}> {{ List<{type}> values = [");
+            if (depth <= 1) Emit($"export fun {name}(): List<{type}> {{ List<{type}> values = [");
             int index = 0;
             foreach (var item in value.EnumerateArray())
             {
                 var literal = Literal(item);
                 if (literal.Type != type)
                     throw new FormatException($"Inconsistent list types for '{name}'.");
-                Emit((index++ == 0 ? "" : ", ") + literal.Code);
+                if (depth <= 1) Emit((index++ == 0 ? "" : ", ") + literal.Code);
             }
-            Emit("]; return values; }\n");
-            return new(memberName, FletConstantValue.FromList(value.EnumerateArray().Select(Constant)), $"List<{type}>", span);
+            if (depth <= 1) Emit("]; return values; }\n");
+            return new(name, FletConstantValue.FromList(value.EnumerateArray().Select(Constant)), $"List<{type}>", span);
         }
-        Emit($"export const {name} = {Literal(value).Code};\n");
-        return new(memberName, Constant(value), null, span);
+        if (depth <= 1) Emit($"export const {name} = {Literal(value).Code};\n");
+        return new(name, Constant(value), null, span);
     }
 
     private static FletConstantValue Constant(JsonElement value) => value.ValueKind switch
@@ -134,10 +133,11 @@ internal sealed class DataLowering(SourceText source)
         int id = Array.FindIndex(fields, p => p.Name == "id");
         if (requireId || id >= 0)
             StandardDatasetModule.ById(rows);
+        HashSet<string> columns = new(StringComparer.Ordinal);
         Emit("export record Row { ");
         for (int i = 0; i < fields.Length; i++)
         {
-            Locate(fields[i].Name, fields[i].Name);
+            Locate(fields[i].Name, fields[i].Name, columns);
             Emit((i == 0 ? "" : ", ") + fields[i].Name + ": " + types[i]);
         }
         _location = _tokens.FirstOrDefault()?.Span ?? default;

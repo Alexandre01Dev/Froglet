@@ -3486,8 +3486,8 @@ The generated module exports Froglet types. A caller needs no syntax activation 
 A path include may select a data reader directly, as in
 `include "settings.yaml" using interop.yaml as movement;`. The selection overrides the suffix mapping
 for this file, subject to project and file denials. One source path uses one reader per compilation.
-An object exports nested compile-time fields such as `movement.player.speed` alongside the flat name
-`movement.player_speed`. See [Data in Froglet](Docs/DATA.md) for the formats and runtime readers.
+Objects preserve key boundaries. Use `movement.player.speed` for a nested field. Only a literal key
+named `player_speed` exports `movement.player_speed`. See [Data in Froglet](Docs/DATA.md) for the formats and runtime readers.
 
 `rename { retourner = return }` adds project spellings. A file header such as `disable async` restricts the file.
 A project denial also applies to alternate spellings of a disabled keyword in its own source. A source module

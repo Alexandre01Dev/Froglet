@@ -3,4 +3,3 @@ include "settings.yaml" as movement;
 
 print(display.window.width);
 print(movement.player.speed);
-print(movement.player.speed == movement.player_speed);

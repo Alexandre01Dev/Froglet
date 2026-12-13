@@ -130,10 +130,11 @@ completion of aliased exports and navigation. Data maps point to matching key te
 available. A reader error without a key points to the start of the document.
 
 * Objects export structured constants. With `include "settings.toml" as display;`,
-  both `display.window.width` and the existing `display.window_width` read the same value.
+  read the width with `display.window.width`.
   YAML, JSON, INI sections, KDL and XML support the same dot notation. The compiler resolves
   a complete path to its leaf at compile time. The editor offers children and navigates to keys.
-  Flat names are retained for existing clients and for the output of `frog lower`.
+  No flattened aliases are generated. Use `movement.player.speed` for nested YAML keys.
+  A key written as `APP_NAME` or `player_speed` in the input keeps its underscores.
   XML @name becomes attr_name and #text becomes text. Name collisions fail the build.
   Keys must produce unique non-keyword Froglet identifiers. A scalar root exports value.
 * A nonempty array of scalars becomes a function returning a fresh typed List.
