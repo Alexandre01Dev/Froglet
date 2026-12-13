@@ -311,6 +311,45 @@ FROGLET_DEFINE_CHECKED_TRY(u32, uint32_t)
 FROGLET_DEFINE_CHECKED_TRY(u64, uint64_t)
 
 /*
+ * Guards of a versioned counted loop: `for (i = start; i < bound; i += 1)` whose body reads `i + k` for constants k in
+ * [lo, hi] (lo <= 0 <= hi). When the guard holds, the generated code runs a copy of the loop without the overflow
+ * checks of `i + k` and without the bounds checks of the lists it indexes with them, which clang can vectorize; when
+ * it does not, the checked loop runs, so the failure, if there is one, is the same. A loop that runs no turn passes.
+ */
+static inline bool froglet_counted_bound(int64_t base, int64_t k, int64_t *bound) {
+    return !__builtin_add_overflow(base, k, bound);
+}
+static inline bool froglet_counted_offsets_fit(int64_t start, int64_t bound, int64_t lo, int64_t hi) {
+    int64_t first, last;
+    return start >= bound ||
+        (!__builtin_add_overflow(start, lo, &first) && !__builtin_add_overflow(bound - 1, hi, &last));
+}
+static inline bool froglet_counted_within(int64_t start, int64_t bound, int64_t lo, int64_t hi, int64_t count) {
+    int64_t first, last;
+    return start >= bound ||
+        (!__builtin_add_overflow(start, lo, &first) && first >= 0 &&
+         !__builtin_add_overflow(bound - 1, hi, &last) && last < count);
+}
+/*
+ * Fuel of a versioned counted loop built with FROGLET_FUEL: whether the tick's fuel covers every back edge the loop can
+ * take, at most `bound - start` of `cost` each, so no charge in it can run out. The fast copy then adds its charges up
+ * in a local and takes them from the tick's fuel on every way out, which leaves the same fuel as charging each back
+ * edge. Without FROGLET_FUEL there is nothing to charge.
+ */
+#ifdef FROGLET_FUEL
+static inline bool froglet_counted_fuel_fits(int64_t start, int64_t bound, int64_t cost) {
+    int64_t turns, need;
+    return start >= bound ||
+        (!__builtin_sub_overflow(bound, start, &turns) && !__builtin_mul_overflow(turns, cost, &need) &&
+         froglet_fuel_left >= need);
+}
+#define FROGLET_FUEL_SETTLE(SPENT) (froglet_fuel_left -= (SPENT))
+#else
+#define froglet_counted_fuel_fits(START, BOUND, COST) true
+#define FROGLET_FUEL_SETTLE(SPENT) ((void)0)
+#endif
+
+/*
  * Floating point. Division by zero is an error in Froglet rather than an infinity, on both backends, which
  * is why these are helpers and not bare operators. Remainder is `fmod`, which is what .NET's `%` computes
  * for doubles.
