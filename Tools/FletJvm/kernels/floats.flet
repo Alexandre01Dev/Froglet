@@ -1,0 +1,53 @@
+// The text of Floats: the shortest digits that read back, in the virtual machine's layout.
+include std.math as math;
+fun show(x: Float) {
+    print(x);
+    print(-x);
+}
+
+show(0.0);
+show(1.0);
+show(0.1);
+show(0.1 + 0.2);
+show(1.0 / 3.0);
+show(2.0 / 3.0);
+show(100.0);
+show(123456789.0);
+show(1234567890123456.7);
+show(12345678901234567.0);
+show(10000000000000000.0);
+show(100000000000000000.0);
+show(123456789012345678.0);
+show(0.0001);
+show(0.00012345);
+show(0.00001);
+show(0.000012345);
+show(0.00000025);
+var x = 1.0;
+for (i in 0..40) {
+    x = x * 7.0 / 3.0;
+    print(x);
+}
+var y = 1.0;
+for (i in 0..40) {
+    y = y / 11.0;
+    print(y);
+}
+var t = 1.0;
+for (i in 0..1074) {
+    t = t / 2.0;
+}
+print(t);
+print(t * 3.0);
+print(t * 7.0);
+Float big = 10000000000000000000000000000000000000000.0;
+var inf = big;
+for (i in 0..10) {
+    inf = inf * big;
+}
+print(inf);
+print(-inf);
+print(inf - inf);
+for (i in 1..30) {
+    print(math.sqrt(Float(i)));
+}

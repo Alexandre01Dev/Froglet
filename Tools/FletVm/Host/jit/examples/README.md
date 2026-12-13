@@ -1,0 +1,67 @@
+# FletVm JIT examples
+
+One small program per feature of the copy-and-patch JIT (`Host/native/fletvm_jit.c`, `Host/JitTier.flet`). Each one
+prints a single number: the same with the JIT on and off. Times below are medians on the Windows PC (noisy, ×2);
+the agents VM gives the real numbers (`~/fvx/jitcmp.sh`).
+
+| Example | Feature | JIT off | JIT on |
+|---|---|---|---|
+| `nullable.flet` | `Int?`, `Float?`, `Bool?`: returned, `??`, `== null`, `!= null`, nullable locals | ~300 ms | ~3 ms |
+| `refs.flet` | `ref` parameters of `Int`, `Float`, `Bool` (Void and non-Void functions) | ~420 ms | ~0.7 ms |
+| `result.flet` | `Result<A, B>` of `Bool`, `Int`, `Float`, `String`: `Ok`, `Err`, `?`, `match` | ~470 ms | ~1.2 ms |
+| `closures.flet` | lambdas, captured locals changed by a lambda, a fresh capture per iteration, higher-order calls | ~220 ms | ~4 ms |
+
+## Run one
+
+From Git Bash, at the repository root. Build FletVm natively once (the path of the binary is printed by frog, under
+`$FROG_HOME/cache/native/<hash>/program.exe`), then compile an example to bytecode and run it:
+
+```bash
+cd Tools/FletVm
+export PATH="$PWD/.frog/native/_project/fletvm_jit:$PWD/.frog/native/_project/fletvm_tier:$PATH"
+out=$(mktemp -d)   # outside the repository
+frog build --bytecode Host/jit/examples/nullable.flet -o "$out"/nullable.fletbc
+# Builds FletVm natively (about a minute the first time) and runs the example; `ls -t` finds the binary afterwards:
+FLETVM_TIER=off FLETVM_FILE="$out"/nullable.fletbc frog run --native main.flet
+exe=$(ls -t "${FROG_HOME:-$HOME/.frog}"/cache/native/*/program* | head -1)
+
+# JIT on (the default), with what it compiled and what it refused:
+FLETVM_TIER=off FLETVM_JIT_VERBOSE=2 FLETVM_FILE="$out"/nullable.fletbc "$exe"
+# The interpreter alone, for comparison:
+FLETVM_JIT=off FLETVM_TIER=off FLETVM_FILE="$out"/nullable.fletbc "$exe"
+# Timing: five runs in one process, each prints `#fletvm-time <ms>`:
+FLETVM_TIER=off FLETVM_REPEAT=5 FLETVM_FILE="$out"/nullable.fletbc "$exe"
+```
+
+## Switches
+
+| Variable | Effect |
+|---|---|
+| `FLETVM_JIT=off` | the interpreter only |
+| `FLETVM_JIT_VERBOSE=1` | how many functions were compiled, in how long |
+| `FLETVM_JIT_VERBOSE=2` | also why each refused function stays on the interpreter |
+| `FLETVM_JIT_VERBOSE=3` | also the bytecode of each refused function |
+| `FLETVM_JIT_DUMP=1` | the IR and the machine code of each compiled function |
+| `FLETVM_JIT_INLINE=off` | no inlining of small callees |
+| `FLETVM_JIT_LEAKS=1` | lists, objects and strings the JIT made and did not free |
+| `FLETVM_TIER=off` | no native C tier in front of the JIT (bench the JIT alone) |
+
+## How each feature is kept native
+
+- **Nullable scalars** (`TierEmitter.nullableKindOf`, kind 800000 + the scalar's kind): `[present, value]`, like an
+  enum of two variants. A null or a value checked as `Int?` is wrapped (MakeEnum), a check as `Int` unwraps it (the
+  JIT bails out to the interpreter on a null, which reports the error), `== null` / `!= null` test the variant.
+- **`ref` parameters** (`localRefKind` 900000 + local × 4 + kind, `paramRefKind` 910000 + parameter × 4 + kind):
+  copy in, copy out. The caller passes the local's value; the callee returns the value it ends with after its
+  result; the caller stores it back. A store to that local while its reference is on the stack is refused.
+- **Results** (`resultKindOf`, kind 820000 + code(A) × 8 + code(B)): `[variant, A's value, B's value]`, or
+  `[variant, value]` when A and B are the same type. Ok and Err take their type from the check or the Return after
+  them; a payload is taken from the side the check after it names (the JIT bails out on the other variant). The
+  String of the variant not taken is let go (its place holds a null otherwise).
+- **Closures** (`closureKindOf`, kind 2000000 + a code of the signature; cells 2100000 + kind): a captured local lives
+  in a cell (a list of one value). A closure is a list of one element: the lambda's id, then its cells, which it holds
+  a reference of. A lambda takes the closure as its first argument and reads and writes its upvalues through it. A
+  call of a function value calls the dispatcher of its signature, written after the module's functions, which
+  compares the id with each compiled lambda of that signature (it bails out on another). Lambdas taking up to three
+  Int, Float or Bool parameters, with any of those or Void as the result, capturing locals of the function that makes
+  them.

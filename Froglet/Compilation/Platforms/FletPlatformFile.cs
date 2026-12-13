@@ -28,7 +28,10 @@ namespace Froglet.Compilation.Platforms;
 internal sealed class FletPlatformFile
 {
     private readonly SourceText _text;
-    private readonly FletPlatformSet _targeted;
+    private FletPlatformSet _targeted;
+    // The pairs the file's 'target' and 'platform' header lines leave it in (§15.4.16): every pair without one.
+    private FletPlatformSet _headerSet = FletPlatformSet.All;
+    private readonly List<(string Name, TextPosition Position)> _declarations = [];
     private readonly List<Group> _groups = [];
     private readonly List<Member> _types = [];
     private readonly List<IWhenPlatformSyntax> _whens = [];
@@ -48,13 +51,36 @@ internal sealed class FletPlatformFile
     public IEnumerable<IWhenPlatformSyntax> ValueWhens => _whens.Where(when => when.IsValue);
 
     /// <summary>
+    /// The targets a file's <c>target</c> header names (FROGLET_SPEC.md §15.4.16), as written: <c>["jvm"]</c> for
+    /// <c>target jvm</c>; null without the line. A foreign import checks it (Java only in a <c>target jvm</c> file).
+    /// </summary>
+    public static IReadOnlyList<string>? FileTargets(SyntaxTree tree) =>
+        tree.Root.SelectionHeaders.FirstOrDefault(header => header.IsTarget) is { } header
+            ? header.Names.Select(name => name.Text).ToArray()
+            : null;
+
+    /// <summary>The platforms a file's <c>platform</c> header names, as written; null without the line.</summary>
+    public static IReadOnlyList<string>? FilePlatforms(SyntaxTree tree) =>
+        tree.Root.SelectionHeaders.FirstOrDefault(header => !header.IsTarget) is { } header
+            ? header.Names.Select(name => name.Text).ToArray()
+            : null;
+
+    /// <summary>
     /// Whether the text may hold a construct of §15.4 at all: a cheap test that keeps files without one on the path
     /// they always took.
     /// </summary>
     public static bool MayHaveConstructs(string text) =>
         text.Contains("@platform", StringComparison.Ordinal) ||
+        text.Contains("@target", StringComparison.Ordinal) ||
         text.Contains("abstract", StringComparison.Ordinal) ||
-        (text.Contains("when", StringComparison.Ordinal) && text.Contains("platform", StringComparison.Ordinal));
+        (text.Contains("when", StringComparison.Ordinal) &&
+         (text.Contains("platform", StringComparison.Ordinal) || text.Contains("target", StringComparison.Ordinal))) ||
+        HeaderStart.IsMatch(text);
+
+    // A 'target' or 'platform' header line (§15.4.16) after the file's opening comments and blank lines.
+    private static readonly Regex HeaderStart = new(
+        @"\A(?:\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/|strict\s*;)*(?:target|platform)[ \t]+[A-Za-z_]",
+        RegexOptions.CultureInvariant);
 
     /// <summary>
     /// Analyses <paramref name="tree"/>, the file parsed with its own syntaxes, against the targeted platforms, and
@@ -63,6 +89,7 @@ internal sealed class FletPlatformFile
     public static FletPlatformFile Analyze(SyntaxTree tree, FletPlatformSet targeted, FletPlatformDiagnostics diagnostics)
     {
         FletPlatformFile file = new(tree.Text, targeted);
+        file.ReadHeaders(tree.Root.SelectionHeaders, diagnostics);
         file.CollectModuleScope(tree.Root.Statements, diagnostics);
         file.CollectNested(tree.Root, diagnostics, atModuleScope: true, targeted);
         file.CheckGroups(diagnostics);
@@ -81,6 +108,19 @@ internal sealed class FletPlatformFile
         HashSet<string> missing = new(StringComparer.Ordinal);
         Dictionary<int, int> chosenArms = [];
 
+        // A file whose header leaves out this pair is not in its program (§15.4.16): every declaration is gone, so a
+        // use of one from a file that is is FLET4123, naming where it is.
+        if (!_headerSet.Contains(platform))
+        {
+            foreach ((string name, TextPosition position) in _declarations)
+                removed.Add(new FletRemovedDeclaration(name, _targeted, position, _text.FilePath));
+            return new FletPlatformFileSelection(
+                SourceText.WithLinesOf(Blank(_text.ToString(), [new TextSpan(0, _text.Length)]), _text.FilePath, _text),
+                removed,
+                missing,
+                chosenArms);
+        }
+
         foreach (Group group in _groups)
         {
             Member? chosen = Choose(group, platform, out _);
@@ -90,7 +130,7 @@ internal sealed class FletPlatformFile
             {
                 if (ReferenceEquals(member, chosen))
                 {
-                    blanks.AddRange(member.Annotations.Where(annotation => annotation.IsPlatform).Select(a => a.Span));
+                    blanks.AddRange(member.Annotations.Where(annotation => annotation.IsSelection).Select(a => a.Span));
                     if (member.AbstractKeyword is { } keyword)
                         blanks.Add(keyword.Span);
                     continue;
@@ -105,7 +145,7 @@ internal sealed class FletPlatformFile
         {
             if (type.Covers.IsEmpty || type.Covers.Contains(platform))
             {
-                blanks.AddRange(type.Annotations.Where(annotation => annotation.IsPlatform).Select(a => a.Span));
+                blanks.AddRange(type.Annotations.Where(annotation => annotation.IsSelection).Select(a => a.Span));
                 continue;
             }
             blanks.Add(type.Region);
@@ -142,6 +182,54 @@ internal sealed class FletPlatformFile
 
     // ---- Collection --------------------------------------------------------------------------------------------
 
+    /// <summary>
+    /// The file's <c>target</c> and <c>platform</c> lines (§15.4.16): the pairs they leave the file in narrow what it
+    /// is checked for, and the lines themselves are in no program.
+    /// </summary>
+    private void ReadHeaders(IReadOnlyList<FileSelectionHeader> headers, FletPlatformDiagnostics diagnostics)
+    {
+        bool sawTarget = false, sawPlatform = false;
+        foreach (FileSelectionHeader header in headers)
+        {
+            _alwaysBlank.Add(header.Span);
+            if (header.IsTarget ? sawTarget : sawPlatform)
+            {
+                diagnostics.Report("FLET4131", $"A file has one '{header.Keyword.Text}' line: list every name in the first one.",
+                    _text, header.Keyword.Span);
+                continue;
+            }
+            if (header.IsTarget)
+                sawTarget = true;
+            else
+                sawPlatform = true;
+            FletPlatformSet set = FletPlatformSet.Empty;
+            bool allKnown = true;
+            foreach (SyntaxToken name in header.Names)
+            {
+                bool known = header.IsTarget ? FletPlatforms.IsTargetName(name.Text) : FletPlatforms.IsName(name.Text);
+                if (!known)
+                {
+                    allKnown = false;
+                    diagnostics.Report("FLET4101",
+                        header.IsTarget ? FletPlatforms.UnknownTargetMessage(name.Text) : FletPlatforms.UnknownNameMessage(name.Text),
+                        _text, name.Span);
+                    continue;
+                }
+                set = set.Union(header.IsTarget ? FletPlatforms.ExpandTarget(name.Text) : FletPlatforms.Expand(name.Text));
+            }
+            if (allKnown)
+                _headerSet = _headerSet.Intersect(set);
+        }
+        if (headers.Count > 0 && _headerSet.Intersect(_targeted).IsEmpty)
+        {
+            diagnostics.ReportWarning("FLET4110",
+                $"This file is for {Describe(_headerSet)}, which the project does not target ('targets' and 'platforms' " +
+                "lines): it is not checked and not compiled.",
+                _text, headers[0].Keyword.Span);
+        }
+        _targeted = _targeted.Intersect(_headerSet);
+    }
+
     private void CollectModuleScope(IReadOnlyList<StatementSyntax> statements, FletPlatformDiagnostics diagnostics)
     {
         List<Annotation> pending = [];
@@ -156,9 +244,11 @@ internal sealed class FletPlatformFile
 
             Annotation[] annotations = [.. pending];
             pending.Clear();
-            Annotation[] platformAnnotations = annotations.Where(annotation => annotation.IsPlatform).ToArray();
+            Annotation[] platformAnnotations = annotations.Where(annotation => annotation.IsSelection).ToArray();
             StatementSyntax declaration = statement is ExportDeclarationSyntax export ? export.Declaration : statement;
             string? kind = KindOf(declaration);
+            if (NameOf(declaration) is { } declared)
+                _declarations.Add((declared.Text, _text.GetPosition(declared.Span.Start)));
             FunctionDeclarationSyntax? function = declaration as FunctionDeclarationSyntax;
             bool moduleAbstract = function is { AbstractKeyword: not null };
 
@@ -174,37 +264,46 @@ internal sealed class FletPlatformFile
                 foreach (Annotation annotation in platformAnnotations)
                 {
                     diagnostics.Report("FLET4126",
-                        "'@platform' goes before a function, an extern, a variable or a type at module scope.",
+                        $"'@{annotation.Word}' goes before a function, an extern, a variable or a type at module scope.",
                         _text, annotation.AtSpan);
                     _alwaysBlank.Add(annotation.Span);
                 }
                 continue;
             }
 
-            for (int index = 1; index < platformAnnotations.Length; index++)
+            foreach (Annotation[] same in new[] { platformAnnotations.Where(a => a.IsPlatform).ToArray(),
+                         platformAnnotations.Where(a => a.IsTarget).ToArray() })
             {
-                diagnostics.Report("FLET4126",
-                    "A declaration has one '@platform': list every platform name in it.",
-                    _text, platformAnnotations[index].AtSpan);
-                _alwaysBlank.Add(platformAnnotations[index].Span);
+                for (int index = 1; index < same.Length; index++)
+                {
+                    diagnostics.Report("FLET4126",
+                        $"A declaration has one '@{same[index].Word}': list every name in it.",
+                        _text, same[index].AtSpan);
+                    _alwaysBlank.Add(same[index].Span);
+                }
             }
 
             Member member = new(statement, declaration, annotations, kind, _text, _targeted);
-            if (member.PlatformAnnotation is not null)
+            if (member.IsVariant)
                 _memberContexts[statement] = member.Covers;
             foreach (SyntaxToken name in member.PlatformNames)
             {
                 if (!FletPlatforms.IsName(name.Text))
                     diagnostics.Report("FLET4101", FletPlatforms.UnknownNameMessage(name.Text), _text, name.Span);
             }
+            foreach (SyntaxToken name in member.TargetNames)
+            {
+                if (!FletPlatforms.IsTargetName(name.Text))
+                    diagnostics.Report("FLET4101", FletPlatforms.UnknownTargetMessage(name.Text), _text, name.Span);
+            }
+            CheckWiderThanHeader(member, diagnostics);
 
-            if (member.PlatformAnnotation is { } platformAnnotation && member.Covers.Intersect(_targeted).IsEmpty &&
-                member.PlatformNames.All(name => FletPlatforms.IsName(name.Text)))
+            if (member.IsVariant && member.Covers.Intersect(_targeted).IsEmpty && member.NamesAreKnown)
             {
                 diagnostics.ReportWarning("FLET4110",
                     $"This declaration is for {Describe(member.Covers)}, which the project does not target " +
-                    "('platforms' line): it is not checked and not compiled.",
-                    _text, platformAnnotation.AtSpan);
+                    "('targets' and 'platforms' lines): it is not checked and not compiled.",
+                    _text, member.VariantAt);
             }
 
             if (kind == "type")
@@ -217,27 +316,27 @@ internal sealed class FletPlatformFile
 
             if (moduleAbstract)
             {
-                if (member.PlatformAnnotation is not null)
+                if (member.IsVariant)
                 {
                     diagnostics.Report("FLET4127",
-                        "Only the base of a group is abstract: a variant with '@platform' implements it, with a body.",
+                        "Only the base of a group is abstract: a variant with '@platform' or '@target' implements it, with a body.",
                         _text, function!.AbstractKeyword!.Span);
                 }
                 else if (function!.Body is not null)
                 {
                     diagnostics.Report("FLET4127",
                         $"'abstract fun {function.Identifier.Text}' at module scope declares the contract its " +
-                        "'@platform' variants implement: it has no body. Remove 'abstract' to give a default.",
+                        "'@platform' and '@target' variants implement: it has no body. Remove 'abstract' to give a default.",
                         _text, function.AbstractKeyword!.Span);
                 }
             }
             AddToGroup(groups, member);
         }
 
-        foreach (Annotation orphan in pending.Where(annotation => annotation.IsPlatform))
+        foreach (Annotation orphan in pending.Where(annotation => annotation.IsSelection))
         {
             diagnostics.Report("FLET4126",
-                "'@platform' goes before a function, an extern, a variable or a type at module scope.",
+                $"'@{orphan.Word}' goes before a function, an extern, a variable or a type at module scope.",
                 _text, orphan.AtSpan);
             _alwaysBlank.Add(orphan.Span);
         }
@@ -252,7 +351,7 @@ internal sealed class FletPlatformFile
     /// </summary>
     private IEnumerable<Group> SplitOverloads(Group group, FletPlatformDiagnostics diagnostics)
     {
-        Member[] bases = group.Members.Where(member => member.PlatformAnnotation is null).ToArray();
+        Member[] bases = group.Members.Where(member => !member.IsVariant).ToArray();
         if (group.Kind != "function" || bases.Length < 2)
         {
             yield return group;
@@ -269,7 +368,7 @@ internal sealed class FletPlatformFile
             }
             overload.Members.Add(baseMember);
         }
-        foreach (Member variant in group.Members.Where(member => member.PlatformAnnotation is not null))
+        foreach (Member variant in group.Members.Where(member => member.IsVariant))
         {
             if (byTypes.TryGetValue(variant.ParameterTypes, out Group? overload))
             {
@@ -298,6 +397,36 @@ internal sealed class FletPlatformFile
     }
 
     /// <summary>
+    /// FLET4129 (§15.4.16): a <c>@target</c> naming a target the file's <c>target</c> line leaves out, so the declaration
+    /// would widen its file.
+    /// </summary>
+    private void CheckWiderThanHeader(Member member, FletPlatformDiagnostics diagnostics)
+    {
+        if (member.TargetAnnotation is not { } target || !member.NamesAreKnown)
+            return;
+        FletPlatformSet headerTargets = HeaderTargets();
+        if (!headerTargets.ContainsAll(FletPlatforms.ExpandTargets(member.TargetNames.Select(name => name.Text))))
+        {
+            diagnostics.Report("FLET4129",
+                "This '@target' names a target the file's 'target' line leaves out: a declaration narrows its file, never widens it.",
+                _text, target.AtSpan);
+        }
+    }
+
+    // The pairs of the targets the file's header keeps, on every platform (every target without a header).
+    private FletPlatformSet HeaderTargets()
+    {
+        FletPlatformSet set = FletPlatformSet.Empty;
+        foreach (string target in FletPlatforms.Targets)
+        {
+            FletPlatformSet pairs = FletPlatforms.ExpandTarget(target);
+            if (pairs.Overlaps(_headerSet))
+                set = set.Union(pairs);
+        }
+        return set;
+    }
+
+    /// <summary>
     /// Finds <c>@platform</c> where it cannot be, and every <c>when platform</c>, anywhere in the file, each with the
     /// targeted platforms whose programs reach it: inside a variant or an arm, only the platforms they cover.
     /// </summary>
@@ -308,11 +437,11 @@ internal sealed class FletPlatformFile
             FletPlatformSet childContext = context;
             if (atModuleScope && _memberContexts.TryGetValue(child, out FletPlatformSet covered))
                 childContext = context.Intersect(covered);
-            if (child is AnnotationStatementSyntax { QualifiedName: "platform" } annotation && !atModuleScope)
+            if (child is AnnotationStatementSyntax { QualifiedName: "platform" or "target" } annotation && !atModuleScope)
             {
                 diagnostics.Report("FLET4126",
-                    "'@platform' goes before a declaration at module scope, not inside a class, a function or a block: " +
-                    "use 'when platform' there.",
+                    $"'@{annotation.QualifiedName}' goes before a declaration at module scope, not inside a class, a " +
+                    $"function or a block: use 'when {annotation.QualifiedName}' there.",
                     _text, annotation.AtToken.Span);
                 _alwaysBlank.Add(annotation.Span);
             }
@@ -322,12 +451,12 @@ internal sealed class FletPlatformFile
                 _whenContexts[when] = childContext;
                 FletPlatformSet named = FletPlatformSet.Empty;
                 foreach (WhenPlatformArmSyntax arm in when.Arms.Where(arm => arm.Wildcard is null))
-                    named = named.Union(FletPlatforms.Expand(arm.Names.Select(name => name.Text)));
+                    named = named.Union(ArmNames(when, arm));
                 foreach (WhenPlatformArmSyntax arm in when.Arms)
                 {
                     FletPlatformSet armSet = arm.Wildcard is not null
                         ? FletPlatformSet.All.Except(named)
-                        : FletPlatforms.Expand(arm.Names.Select(name => name.Text));
+                        : ArmNames(when, arm);
                     CollectNested(arm, diagnostics, atModuleScope: false, childContext.Intersect(armSet));
                 }
                 continue;
@@ -372,26 +501,24 @@ internal sealed class FletPlatformFile
                 diagnostics.Report("FLET4124",
                     $"'{group.Name}' has two variants for {platforms} at the same level: the one at line " +
                     $"{first.NamePosition(_text).Line} and this one. Name the platform in one of them only.",
-                    _text, later.PlatformAnnotation!.AtSpan, platforms);
+                    _text, later.VariantAt, platforms);
             }
 
             foreach (((Member first, Member later), FletPlatformSet platforms) in ambiguities)
             {
-                string firstNames = string.Join(", ", first.PlatformNames.Select(name => name.Text));
-                string laterNames = string.Join(", ", later.PlatformNames.Select(name => name.Text));
                 diagnostics.Report("FLET4128",
-                    $"'{group.Name}' has two variants for {platforms} and neither is more precise: @platform({firstNames}) " +
-                    $"at line {first.NamePosition(_text).Line} and @platform({laterNames}) here. Add a variant for " +
+                    $"'{group.Name}' has two variants for {platforms} and neither is more precise: {first.AnnotationText} " +
+                    $"at line {first.NamePosition(_text).Line} and {later.AnnotationText} here. Add a variant for " +
                     $"{platforms} itself, or name it in only one of them.",
-                    _text, later.PlatformAnnotation!.AtSpan, platforms);
+                    _text, later.VariantAt, platforms);
             }
 
             foreach ((string name, FletPlatformSet platforms) in missing)
             {
                 Member abstractBase = group.Base!;
                 diagnostics.Report("FLET4122",
-                    $"'{name}' has no implementation for {platforms}: add a variant '@platform({string.Join(", ", platforms.Names)})', " +
-                    $"a per-platform file, or remove {string.Join(", ", platforms.Names)} from 'platforms'.",
+                    $"'{name}' has no implementation for {platforms}: add a variant '{VariantFor(platforms)}', " +
+                    $"a per-platform file, or remove {platforms} from the 'targets' or 'platforms' line.",
                     _text, abstractBase.NameSpan, platforms);
             }
         }
@@ -400,8 +527,8 @@ internal sealed class FletPlatformFile
     private void CheckSignatures(Group group, FletPlatformDiagnostics diagnostics)
     {
         // After SplitOverloads a group has at most one base; without one, its first variant is the reference.
-        Member reference = group.Base ?? group.Members.First(member => member.PlatformAnnotation is not null);
-        foreach (Member variant in group.Members.Where(member => member.PlatformAnnotation is not null))
+        Member reference = group.Base ?? group.Members.First(member => member.IsVariant);
+        foreach (Member variant in group.Members.Where(member => member.IsVariant))
         {
 
             if (ReferenceEquals(reference, variant) || reference.Signature == variant.Signature)
@@ -434,8 +561,8 @@ internal sealed class FletPlatformFile
         rival = null;
         ambiguous = null;
         IReadOnlyList<Member> best = FletPlatforms.MostPrecise(
-            group.Members.Where(member => member.PlatformAnnotation is not null),
-            member => FletPlatforms.CoverSet(member.PlatformNames.Select(name => name.Text), platform));
+            group.Members.Where(member => member.IsVariant),
+            member => member.CoverSet(platform));
         if (best.Count > 0)
         {
             Member chosen = best[0];
@@ -452,8 +579,32 @@ internal sealed class FletPlatformFile
         return group.Base is { } baseMember && (!baseMember.IsAbstract || baseMember.HasBody) ? baseMember : null;
     }
 
-    private static FletPlatformSet SetOf(Member member, string platform) =>
-        FletPlatforms.CoverSet(member.PlatformNames.Select(name => name.Text), platform);
+    private static FletPlatformSet SetOf(Member member, string platform) => member.CoverSet(platform);
+
+    /// <summary>
+    /// The annotations of a variant for <paramref name="pairs"/>, for a FLET4122 fix: <c>@target(jvm)</c> when they are
+    /// one target's targeted pairs, <c>@platform(linux)</c> when they are native or web pairs, else both.
+    /// </summary>
+    private string VariantFor(FletPlatformSet pairs)
+    {
+        string[] targets = pairs.Names.Select(FletPlatforms.TargetOfSlot).Distinct(StringComparer.Ordinal).ToArray();
+        string[] platforms = pairs.Names.Select(FletPlatforms.PlatformOfSlot).Distinct(StringComparer.Ordinal).ToArray();
+        if (targets.Length == 1 && targets[0] != FletPlatforms.Native && targets[0] != FletPlatforms.Web &&
+            FletPlatforms.ExpandTarget(targets[0]).Intersect(_targeted) == pairs)
+            return $"@target({targets[0]})";
+        if (targets.All(target => target is FletPlatforms.Native or FletPlatforms.Web))
+            return $"@platform({string.Join(", ", platforms)})";
+        return $"@target({string.Join(", ", targets)}) @platform({string.Join(", ", platforms)})";
+    }
+
+    /// <summary>The pairs a <c>when</c> arm's names stand for: targets for <c>when target</c>, else platforms.</summary>
+    private static FletPlatformSet ArmNames(IWhenPlatformSyntax when, WhenPlatformArmSyntax arm) =>
+        when.IsTarget
+            ? FletPlatforms.ExpandTargets(arm.Names.Select(name => name.Text))
+            : FletPlatforms.Expand(arm.Names.Select(name => name.Text));
+
+    private static bool IsArmName(IWhenPlatformSyntax when, string name) =>
+        when.IsTarget ? FletPlatforms.IsTargetName(name) : FletPlatforms.IsName(name);
 
     // ---- when platform -----------------------------------------------------------------------------------------
 
@@ -472,28 +623,30 @@ internal sealed class FletPlatformFile
                 FletPlatformSet armSet = FletPlatformSet.Empty;
                 foreach (SyntaxToken name in arm.Names)
                 {
-                    if (!FletPlatforms.IsName(name.Text))
+                    if (!IsArmName(when, name.Text))
                     {
-                        diagnostics.Report("FLET4101", FletPlatforms.UnknownNameMessage(name.Text), _text, name.Span);
+                        diagnostics.Report("FLET4101",
+                            when.IsTarget ? FletPlatforms.UnknownTargetMessage(name.Text) : FletPlatforms.UnknownNameMessage(name.Text),
+                            _text, name.Span);
                         continue;
                     }
-                    FletPlatformSet set = FletPlatforms.Expand(name.Text);
+                    FletPlatformSet set = when.IsTarget ? FletPlatforms.ExpandTarget(name.Text) : FletPlatforms.Expand(name.Text);
                     FletPlatformSet twice = set.Intersect(named).Intersect(reached);
                     if (!twice.IsEmpty)
                     {
                         diagnostics.Report("FLET4141",
-                            $"{twice} is already covered by an earlier arm: the arms of 'when platform' do not overlap.",
+                            $"{twice} is already covered by an earlier arm: the arms of 'when {when.PlatformToken.Text}' do not overlap.",
                             _text, name.Span, twice);
                     }
                     armSet = armSet.Union(set);
                     named = named.Union(set);
                 }
                 if (!reached.IsEmpty && armSet.Intersect(_targeted).IsEmpty &&
-                    arm.Names.All(name => FletPlatforms.IsName(name.Text)))
+                    arm.Names.All(name => IsArmName(when, name.Text)))
                 {
                     diagnostics.ReportWarning("FLET4110",
-                        $"This arm is for {Describe(armSet)}, which the project does not target ('platforms' line): it " +
-                        "is not checked and not compiled.",
+                        $"This arm is for {Describe(armSet)}, which the project does not target ('targets' and 'platforms' " +
+                        "lines): it is not checked and not compiled.",
                         _text, arm.Names[0].Span);
                 }
             }
@@ -512,7 +665,7 @@ internal sealed class FletPlatformFile
             else if (!uncovered.IsEmpty)
             {
                 diagnostics.Report("FLET4140",
-                    $"'when platform' has no arm for {uncovered}: add one, or '_'.",
+                    $"'when {when.PlatformToken.Text}' has no arm for {uncovered}: add one, or '_'.",
                     _text, when.WhenToken.Span, uncovered);
             }
         }
@@ -523,7 +676,9 @@ internal sealed class FletPlatformFile
     {
         foreach (WhenPlatformArmSyntax arm in when.Arms)
         {
-            if (arm.Names.Any(name => FletPlatforms.Covers(name.Text, platform)))
+            if (arm.Names.Any(name => when.IsTarget
+                    ? FletPlatforms.ExpandTarget(name.Text).Contains(platform)
+                    : FletPlatforms.Covers(name.Text, platform)))
                 return arm;
         }
         return when.Arms.FirstOrDefault(arm => arm.Wildcard is not null);
@@ -678,6 +833,9 @@ internal sealed class FletPlatformFile
     {
         public AnnotationStatementSyntax Syntax { get; } = syntax;
         public bool IsPlatform { get; } = syntax.QualifiedName == "platform";
+        public bool IsTarget { get; } = syntax.QualifiedName == "target";
+        public bool IsSelection => IsPlatform || IsTarget;
+        public string Word => Syntax.QualifiedName;
         public TextSpan Span { get; } = syntax.Span;
         public TextSpan AtSpan { get; } = syntax.AtToken.Span;
         public IReadOnlyList<SyntaxToken> Names { get; } = syntax.Arguments.Select(argument => argument.NameToken).ToArray();
@@ -701,7 +859,13 @@ internal sealed class FletPlatformFile
             Kind = kind;
             PlatformAnnotation = annotations.FirstOrDefault(annotation => annotation.IsPlatform);
             PlatformNames = PlatformAnnotation?.Names ?? [];
-            Covers = FletPlatforms.Expand(PlatformNames.Select(name => name.Text));
+            TargetAnnotation = annotations.FirstOrDefault(annotation => annotation.IsTarget);
+            TargetNames = TargetAnnotation?.Names ?? [];
+            // Both annotations: the pairs both name (§15.4.16, '@target(native) @platform(android)').
+            Covers = !IsVariant
+                ? FletPlatformSet.Empty
+                : (PlatformAnnotation is null ? FletPlatformSet.All : FletPlatforms.Expand(PlatformNames.Select(n => n.Text)))
+                    .Intersect(TargetAnnotation is null ? FletPlatformSet.All : FletPlatforms.ExpandTargets(TargetNames.Select(n => n.Text)));
             SyntaxToken name = NameOf(declaration)!;
             Name = name.Text;
             NameSpan = name.Span;
@@ -725,7 +889,42 @@ internal sealed class FletPlatformFile
         public string Kind { get; }
         public Annotation? PlatformAnnotation { get; }
         public IReadOnlyList<SyntaxToken> PlatformNames { get; }
+        public Annotation? TargetAnnotation { get; }
+        public IReadOnlyList<SyntaxToken> TargetNames { get; }
         public FletPlatformSet Covers { get; }
+
+        /// <summary>Whether it carries <c>@platform</c> or <c>@target</c>: a variant of its group, not its base.</summary>
+        public bool IsVariant => PlatformAnnotation is not null || TargetAnnotation is not null;
+
+        /// <summary>Whether every name its annotations give is known (FLET4101 reports the others).</summary>
+        public bool NamesAreKnown =>
+            PlatformNames.All(name => FletPlatforms.IsName(name.Text)) && TargetNames.All(name => FletPlatforms.IsTargetName(name.Text));
+
+        /// <summary>Where a diagnostic about the variant points: the '@' of its first selection annotation.</summary>
+        public TextSpan VariantAt => (PlatformAnnotation ?? TargetAnnotation)!.AtSpan;
+
+        /// <summary>Its annotations as written, for a message: <c>@target(jvm) @platform(linux)</c>.</summary>
+        public string AnnotationText => string.Join(" ", new[]
+        {
+            TargetAnnotation is null ? null : $"@target({string.Join(", ", TargetNames.Select(name => name.Text))})",
+            PlatformAnnotation is null ? null : $"@platform({string.Join(", ", PlatformNames.Select(name => name.Text))})"
+        }.Where(text => text is not null));
+
+        /// <summary>
+        /// How precisely the variant covers <paramref name="slot"/>: on each axis it names, the most precise of its names
+        /// covering the pair; the pairs both axes keep. Empty when it does not cover the pair.
+        /// </summary>
+        public FletPlatformSet CoverSet(string slot)
+        {
+            if (!IsVariant)
+                return FletPlatformSet.Empty;
+            FletPlatformSet set = FletPlatformSet.All;
+            if (PlatformAnnotation is not null)
+                set = set.Intersect(FletPlatforms.CoverSet(PlatformNames.Select(name => name.Text), slot));
+            if (TargetAnnotation is not null)
+                set = set.Intersect(FletPlatforms.TargetCoverSet(TargetNames.Select(name => name.Text), slot));
+            return set.Contains(slot) ? set : FletPlatformSet.Empty;
+        }
         public string Name { get; }
         public TextSpan NameSpan { get; }
         public SyntaxToken? AbstractKeyword { get; }
@@ -748,14 +947,14 @@ internal sealed class FletPlatformFile
         public string Name { get; } = name;
         public List<Member> Members { get; } = [];
 
-        public bool HasPlatformMembers => Members.Any(member => member.PlatformAnnotation is not null || member.IsAbstract);
+        public bool HasPlatformMembers => Members.Any(member => member.IsVariant || member.IsAbstract);
 
         /// <summary>The declaration without <c>@platform</c>, when there is exactly one.</summary>
         public Member? Base
         {
             get
             {
-                Member[] bases = Members.Where(member => member.PlatformAnnotation is null).ToArray();
+                Member[] bases = Members.Where(member => !member.IsVariant).ToArray();
                 return bases.Length == 1 ? bases[0] : null;
             }
         }

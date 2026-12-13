@@ -94,13 +94,22 @@ public sealed class FletProjectManifest
     public FletSyntaxSettings Syntax { get; internal init; } = FletSyntaxSettings.None;
 
     /// <summary>Every target the <c>targets</c> setting allows: the VM, .NET IL, native code (C), the web (JavaScript).</summary>
-    public static IReadOnlyList<string> AllTargets { get; } = ["vm", "il", "native", "web"];
+    public static IReadOnlyList<string> AllTargets { get; } = ["vm", "il", "native", "web", "jvm"];
 
     /// <summary>
     /// Where the project is meant to run, from <c>targets vm, native</c>: what <c>frog new</c> and <c>frog config</c>
     /// chose, read by tools (a build still takes its target from the command line). <c>vm</c> without the setting.
     /// </summary>
     public IReadOnlyList<string> Targets { get; internal init; } = ["vm"];
+
+    /// <summary>The languages whose runtime the program may embed, <c>interop python</c> (Docs/froglet/interop.md).</summary>
+    public static IReadOnlyList<string> InteropLanguages { get; } = ["python"];
+
+    /// <summary>
+    /// The languages the project turns on with <c>interop python</c>: only then may a file headed <c>interop python</c>
+    /// import Python modules, and the program embeds that runtime. None without the setting.
+    /// </summary>
+    public IReadOnlyList<string> Interop { get; internal init; } = [];
 
     /// <summary>
     /// Whether this reader knows <paramref name="key"/> as a first word or top-level key of a manifest, so that a tool

@@ -1,0 +1,7 @@
+// Negating the smallest Int overflows.
+fun negate(x: Int): Int {
+    return -x;
+}
+
+print(negate(5));
+print(negate(-9223372036854775807 - 1));

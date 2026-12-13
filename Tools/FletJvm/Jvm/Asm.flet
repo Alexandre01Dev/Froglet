@@ -1,0 +1,140 @@
+// Instructions that need the constant pool: invocations (their stack effect read from the descriptor), constants,
+// and the throw of a Froglet failure.
+import Jvm.Code.{Code};
+import Jvm.ClassFile.{ConstantPool};
+
+/// The binary name of the exception every Froglet failure throws (Docs/froglet/java.md).
+export fun frogletException(): String {
+    return "dev/froglet/FrogletException";
+}
+
+/// The verification type of an object of class `name`.
+export fun objectType(pool: ConstantPool, name: String): Int {
+    return 1000 + pool.classRef(name);
+}
+
+/// The stack slots of a field descriptor starting at `at`, and where it ends: [slots, next index].
+fun descriptorItem(descriptor: String, at: Int): List<Int> {
+    String first = descriptor.substring(at, 1);
+    if (first == "J" || first == "D") {
+        return pair(2, at + 1);
+    }
+    if (first == "L") {
+        var end = at;
+        while (descriptor.substring(end, 1) != ";") {
+            end += 1;
+        }
+        return pair(1, end + 1);
+    }
+    if (first == "[") {
+        List<Int> element = descriptorItem(descriptor, at + 1);
+        return pair(1, element[1]);
+    }
+    if (first == "V") {
+        return pair(0, at + 1);
+    }
+    return pair(1, at + 1);
+}
+
+fun pair(a: Int, b: Int): List<Int> {
+    List<Int> both = [a, b];
+    return both;
+}
+
+/// How a call with this method descriptor changes the stack depth.
+export fun invocationDelta(descriptor: String, hasReceiver: Bool): Int {
+    var at = 1;
+    var arguments = 0;
+    while (descriptor.substring(at, 1) != ")") {
+        List<Int> item = descriptorItem(descriptor, at);
+        arguments += item[0];
+        at = item[1];
+    }
+    List<Int> result = descriptorItem(descriptor, at + 1);
+    Int receiver = if (hasReceiver) 1 else 0;
+    return result[0] - arguments - receiver;
+}
+
+export fun invokeStatic(c: Code, pool: ConstantPool, owner: String, name: String, descriptor: String) {
+    c.op(184, invocationDelta(descriptor, false));
+    c.u2(pool.method(owner, name, descriptor));
+}
+
+export fun invokeVirtual(c: Code, pool: ConstantPool, owner: String, name: String, descriptor: String) {
+    c.op(182, invocationDelta(descriptor, true));
+    c.u2(pool.method(owner, name, descriptor));
+}
+
+export fun invokeSpecial(c: Code, pool: ConstantPool, owner: String, name: String, descriptor: String) {
+    c.op(183, invocationDelta(descriptor, true));
+    c.u2(pool.method(owner, name, descriptor));
+}
+
+export fun newObject(c: Code, pool: ConstantPool, name: String) {
+    c.op(187, 1);
+    c.u2(pool.classRef(name));
+}
+
+export fun getStatic(c: Code, pool: ConstantPool, owner: String, name: String, descriptor: String, slots: Int) {
+    c.op(178, slots);
+    c.u2(pool.field(owner, name, descriptor));
+}
+
+export fun putStatic(c: Code, pool: ConstantPool, owner: String, name: String, descriptor: String, slots: Int) {
+    c.op(179, 0 - slots);
+    c.u2(pool.field(owner, name, descriptor));
+}
+
+export fun ldcString(c: Code, pool: ConstantPool, text: String) {
+    Int index = pool.string(text);
+    if (index <= 255) {
+        c.op(18, 1);
+        c.u1(index);
+    } else {
+        c.op(19, 1);
+        c.u2(index);
+    }
+}
+
+export fun ldcLong(c: Code, pool: ConstantPool, value: Int) {
+    if (value == 0) {
+        c.op(9, 2);
+    } else if (value == 1) {
+        c.op(10, 2);
+    } else {
+        c.op(20, 2);
+        c.u2(pool.long(value));
+    }
+}
+
+/// A double given as `0x` and sixteen hex digits.
+export fun ldcDouble(c: Code, pool: ConstantPool, hex: String) {
+    if (hex == "0x0000000000000000") {
+        c.op(14, 2);
+    } else if (hex == "0x3FF0000000000000") {
+        c.op(15, 2);
+    } else {
+        c.op(20, 2);
+        c.u2(pool.double(hex));
+    }
+}
+
+/// bipush: an int from -128 to 127.
+export fun pushSmallInt(c: Code, value: Int) {
+    if (value >= -1 && value <= 5) {
+        c.op(3 + value, 1);
+        return;
+    }
+    c.op(16, 1);
+    c.u1(if (value < 0) value + 256 else value);
+}
+
+/// throw new dev.froglet.FrogletException(code, message), the virtual machine's code and message.
+export fun throwFroglet(c: Code, pool: ConstantPool, code: String, message: String) {
+    newObject(c, pool, frogletException());
+    c.op(89, 1);
+    ldcString(c, pool, code);
+    ldcString(c, pool, message);
+    invokeSpecial(c, pool, frogletException(), "<init>", "(Ljava/lang/String;Ljava/lang/String;)V");
+    c.op(191, -1);
+}

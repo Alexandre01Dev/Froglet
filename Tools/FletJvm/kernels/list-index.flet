@@ -1,0 +1,6 @@
+// An index outside the list fails with FLET2501, from either end.
+List<Int> xs = [1, 2, 3];
+print(xs[-3]);
+print(xs[2]);
+print(xs[3]);
+print("not reached");

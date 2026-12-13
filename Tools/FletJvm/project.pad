@@ -1,0 +1,10 @@
+// FletJvm: a Froglet backend that writes JVM class files from Froglet bytecode, written in Froglet (DESIGN.md).
+project fletjvm {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "Compiles Froglet bytecode (.fletbc) to JVM class files (Java 17, verified)"
+    license     = "MPL-2.0"
+    include std
+    // The C runtime: the bytes of a file (fopen, fread, fwrite), folders and the environment, as Tools/FletLlvm.
+    native c
+}

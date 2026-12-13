@@ -1,0 +1,13 @@
+// The ends of Int: the largest and smallest values, negation, and MIN / -1, which overflows.
+Int max = 9223372036854775807;
+Int min = -9223372036854775807 - 1;
+print(max);
+print(min);
+print(-max);
+print(max - 1 + 1);
+print(min + 1);
+print(min / 2);
+print(min % 7);
+print(-(-5));
+print(min / -1);
+print("not reached");

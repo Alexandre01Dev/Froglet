@@ -1,0 +1,29 @@
+// Code at the top level: loops, nested blocks and their locals, globals read by functions.
+Int base = 10;
+var total = 0;
+
+fun addBase(x: Int): Int {
+    return x + base;
+}
+
+for (i in 0..5) {
+    for (j in 0..i) {
+        total += addBase(j);
+    }
+}
+print(total);
+if (total > 100) {
+    Int doubled = total * 2;
+    String label = "big";
+    print("${label} ${doubled}");
+} else {
+    print("small");
+}
+var k = 10;
+while (k > 0) {
+    k -= 3;
+}
+print(k);
+for (i in 10..0 step -2) {
+    print(i);
+}

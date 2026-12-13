@@ -7,7 +7,7 @@ does not change when the engine does:
 | Engine | What runs the Froglet code | Hot reload | Needs |
 |---|---|---|---|
 | `embedded` (default) | FletVm, the Froglet virtual machine, compiled natively and loaded through Java's FFM API | yes (dev option) | Java 22+, a native lib per OS, bundled in the jar |
-| `jvm` | JVM bytecode compiled from the Froglet bytecode (`Tools/FletJvm`) | no (restart) | any Java 17+, pure Java jar |
+| `jvm` | JVM bytecode compiled from the Froglet bytecode (`Tools/FletJvm`) | no (restart) | any Java 17+ (Java 8+ with `--java-release 8`), pure Java jar |
 
 `frog build --java` writes the classes; `--engine embedded|jvm` picks what their bodies call.
 
@@ -123,3 +123,55 @@ module function becomes a `public static` method of the implementation class `<p
 (`FLETJVM_CLASS`), with the JVM descriptor of the table above (`Int` → `J`, `Float` → `D`, `Bool` → `Z`, `String` →
 `Ljava/lang/String;`, `Void` → `V`). The generated wrapper's bodies call those methods. Whatever FletJvm cannot compile
 exactly is refused at compile time (FLETJVM codes), never emitted wrong; class files pass the JVM verifier.
+
+```
+frog build --java scalar.flet --java-package com.acme.scalar --class Scalar --engine jvm -o build/java
+javac -cp froglet-runtime.jar -d bin build/java/src/com/acme/scalar/Scalar.java Main.java
+java -cp bin:build/java/classes:froglet-runtime.jar Main
+```
+
+`--engine jvm` writes the wrapper sources under `src/` and the implementation class under
+`classes/<package folders>/<Class>$Impl.class`; no native library and no `.fletbc` are shipped. frog runs FletJvm
+itself: the binary `FROGLET_FLETJVM` names (a native build of `Tools/FletJvm/main.flet`, faster), or
+else `Tools/FletJvm/main.flet` of the checkout frog was built from. Overloads keep FletJvm's names
+(`area(Int,Int)` is `area$Int$Int`); the wrapper hides them. Loading the class runs the module's top-level code once.
+What FletJvm compiles today and what it refuses is in `Tools/FletJvm/DESIGN.md`; `frog build --java --engine jvm`
+also refuses exported classes and types other than Int, Float, Bool and String (FLETJ1003) before FletJvm runs.
+
+`Tools/FrogJava/scripts/test-engines.sh` builds `sample/scalar.flet` for both engines, runs the same Java program on
+each (the jvm one under `-Xverify:all`) and checks both print `sample/expected-scalar.txt`.
+
+## A program on the JVM
+
+A Froglet program can be the Java program itself, with no Java written by hand:
+
+```bash
+frog run --target jvm main.flet [-- arguments]          # builds the jar, then runs java -jar on it
+frog build --target jvm main.flet -o build/hello.jar    # writes the jar
+java -jar build/hello.jar                               # Java 17+ (Java 8+ with --java-release 8)
+```
+
+The program is the jvm target's (`@target(jvm)` variants, `when target` jvm arms, FROGLET_SPEC.md §15.4.16),
+compiled to class files by Tools/FletJvm. The jar holds them, the runtime's core (`dev.froglet`, compiled once from
+Tools/FrogJava with the JDK's `javac`, then cached) and a manifest whose `Main-Class` is `dev.froglet.jvm.Launcher`
+and whose `Froglet-Main` names the program's class. Loading that class runs the top-level code. A Froglet failure
+prints `error CODE: message` on stderr and exits with status 2, as `frog run` does. What FletJvm cannot compile yet
+is refused at build time (FLETJVM1001), never run wrongly. Example: `Examples/FrogletJava/program`.
+
+## Java's parameters: `interop.jvm`
+
+A jvm program reads what the Java side hands it through the native module `interop.jvm`, which exists on the jvm
+target only (from a `target jvm` file, an `@target(jvm)` variant or a `when target` jvm arm):
+
+```froglet
+target jvm
+include interop.jvm as jvm;
+
+export fun mode(): String { return jvm.property("app.mode", "dev"); }   // java -Dapp.mode=prod -jar app.jar
+export fun arguments(): List<String> { return jvm.args(); }             // java -jar app.jar one two
+```
+
+`args()`, `property(name, fallback)`, `env(name, fallback)`, `version()`, `vendor()` and `maxMemory()` are the
+static methods of `dev.froglet.jvm.JvmHost`. Example: `Examples/FrogletJava/params`
+(`frog run --target jvm main.flet -- one two`). Status (13/12): the module and its Java side are in; FletJvm's
+compilation of the calls is in progress, and until then it refuses them with FLETJVM1001.

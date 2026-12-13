@@ -139,7 +139,8 @@ internal sealed partial class BytecodeCompiler
         // authorized by the project's manifest.
         FletProjectManifest? governing = _currentModule.Source.Package?.Manifest ?? _sourceGraph.ProjectSettings.Manifest;
         if (library is not null && governing is not null && !foreign &&
-            !governing.NativeLibraries.Contains(library, StringComparer.Ordinal))
+            !governing.NativeLibraries.Contains(library, StringComparer.Ordinal) &&
+            !InteropBridgeBinds(governing, library))
         {
             Report("FLET1851",
                 _currentModule.Source.Package is { } package
@@ -512,4 +513,14 @@ internal sealed partial class BytecodeCompiler
         };
         return true;
     }
+
+    /// <summary>
+    /// Whether the module being compiled is the bridge of a language the project's <c>interop</c> line embeds, binding
+    /// that language's library: <c>interop python</c> authorizes <c>python3</c> for <c>froglet.python</c>, and nothing else.
+    /// </summary>
+    private bool InteropBridgeBinds(FletProjectManifest governing, string library) =>
+        _currentModule.Source.GeneratedName is { } generated &&
+        Froglet.Interop.FletForeignLanguages.FindByBridge(generated) is { } language &&
+        language.NativeLibrary == library &&
+        governing.Interop.Contains(language.Name, StringComparer.Ordinal);
 }
