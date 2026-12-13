@@ -261,7 +261,9 @@ public static class FgramReader
                         }
                         if (words.Count == 0)
                             Fail(lineAt, "keywords lists quoted words");
-                        string? type = ReadTokenOptions(lineAt, out ModeAction action, out string? target, out string? until);
+                        string? type = ReadTokenOptions(lineAt, out ModeAction action, out string? target, out string? until, out string? completion);
+                        if (completion is not null)
+                            Problem(lineAt, "Only a token can declare completion.");
                         if (action != ModeAction.None)
                             Problem(lineAt, "keywords cannot change the mode");
                         foreach (string keyword in words)
@@ -303,7 +305,9 @@ public static class FgramReader
                         {
                             Fail(patternAt, "a token is a quoted text or a /pattern/");
                         }
-                        string? type = ReadTokenOptions(lineAt, out ModeAction action, out string? target, out string? until);
+                        string? type = ReadTokenOptions(lineAt, out ModeAction action, out string? target, out string? until, out string? completion);
+                        if (word == "skip" && completion is not null)
+                            Problem(lineAt, "A skipped token cannot declare completion.");
                         if (word == "skip" && action != ModeAction.None)
                             Problem(lineAt, "a skipped token cannot change the mode");
                         if (action == ModeAction.Push)
@@ -315,6 +319,7 @@ public static class FgramReader
                             Pattern = pattern,
                             Skip = word == "skip",
                             SemanticType = type,
+                            CompletionLanguage = completion,
                             Action = action,
                             Target = target,
                             Until = until,
@@ -330,9 +335,11 @@ public static class FgramReader
             }
         }
 
-        /// <summary><c>as type</c>, <c>push mode</c>, <c>pop</c>, <c>push froglet.entry until "x"</c>, up to the end of the line.</summary>
-        private string? ReadTokenOptions(int lineAt, out ModeAction action, out string? target, out string? until)
+        /// <summary><c>as type</c>, <c>complete language</c>, <c>push mode</c>, <c>pop</c>, <c>push froglet.entry until "x"</c>, up to the end of the line.</summary>
+        private string? ReadTokenOptions(int lineAt, out ModeAction action, out string? target, out string? until,
+            out string? completion)
         {
+            completion = null;
             string? type = null;
             action = ModeAction.None;
             target = null;
@@ -343,10 +350,15 @@ public static class FgramReader
                 if (AtEnd || Current is '\n' or '\r' or '}' || (Current == '/' && Peek(1) == '/'))
                     return type;
                 int optionAt = _position;
-                string option = Identifier("as, push or pop");
+                string option = Identifier("as, complete, push or pop");
                 SkipInlineSpace();
                 switch (option)
                 {
+                    case "complete":
+                        if (completion is not null)
+                            Problem(optionAt, "A token can only select one completion language.");
+                        completion = Identifier("a completion language");
+                        break;
                     case "as":
                         int typeAt = _position;
                         type = QualifiedIdentifier("a semantic token type");
@@ -383,7 +395,7 @@ public static class FgramReader
                         }
                         break;
                     default:
-                        Fail(optionAt, $"unknown token option '{option}' (as, push, pop)");
+                        Fail(optionAt, $"unknown token option '{option}' (as, complete, push, pop)");
                         break;
                 }
             }

@@ -78,6 +78,9 @@ public sealed class TokenDeclaration
     /// <summary>The semantic-token type (<c>as keyword</c>).</summary>
     public string? SemanticType { get; init; }
 
+    /// <summary>Optional editor completion vocabulary for this token. Does not affect matching or lowering.</summary>
+    public string? CompletionLanguage { get; init; }
+
     public ModeAction Action { get; init; }
 
     /// <summary>The mode pushed (<see cref="ModeAction.Push"/>) or the Froglet entry (<see cref="ModeAction.PushFroglet"/>).</summary>

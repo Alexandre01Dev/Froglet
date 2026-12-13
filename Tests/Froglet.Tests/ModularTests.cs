@@ -51,6 +51,7 @@ public sealed class ModularTests
     [Theory]
     [InlineData("duplicate-id", "FLW1002")]
     [InlineData("bad-env", "FLW1002")]
+    [InlineData("bad-completion", "FLW1000")]
     [InlineData("bad-column", "FLW1002")]
     [InlineData("flat-alias", "FLET1213")]
     [InlineData("reader-denied", "FLET1759")]
@@ -109,6 +110,14 @@ public sealed class ModularTests
         var result = Run(Path.Combine(Root, "Examples", "modular", "data", "nested.flet"), out string output);
         Assert.True(result.IsSuccess, string.Join("\n", result.Diagnostics));
         Assert.Equal("1280\n12", output);
+    }
+
+    [Fact]
+    public void CompletionVocabularyDoesNotChangeTheOwningGrammarsOutput()
+    {
+        var result = Run(Path.Combine(Root, "Examples", "modular", "game", "tooltip.flet"), out string output);
+        Assert.True(result.IsSuccess, string.Join("\n", result.Diagnostics));
+        Assert.Equal("drop ruby at level 5 chance 20%", output);
     }
 
     [Fact]

@@ -133,7 +133,7 @@ public static class WorkbenchEditor
     /// that matches nothing, so that every alternative is tried there (a parse that succeeded tried only the first
     /// that matched).
     /// </summary>
-    public static IReadOnlyList<WorkbenchCompletion> Complete(LoweredDocument document, int offset)
+    public static IReadOnlyList<ExpectedTerminal> ExpectedAt(LoweredDocument document, int offset)
     {
         if (document.Language.DataFormat is not null)
             return [];
@@ -147,11 +147,14 @@ public static class WorkbenchEditor
         prefix.Add(new WorkbenchToken(CursorToken, WorkbenchTokenKind.Declared, new TextSpan(offset, 0), CursorToken, null));
         prefix.Add(new WorkbenchToken("EOF", WorkbenchTokenKind.EndOfFile, new TextSpan(offset, 0), "", null));
         (_, IReadOnlyList<IReadOnlyList<ExpectedTerminal>> tried) = WorkbenchParser.Parse(document.Language, prefix, [], recover: false);
-        if (index >= tried.Count)
-            return [];
+        return index < tried.Count ? tried[index] : [];
+    }
+
+    public static IReadOnlyList<WorkbenchCompletion> Complete(LoweredDocument document, int offset)
+    {
         List<WorkbenchCompletion> result = [];
         HashSet<string> seen = new(StringComparer.Ordinal);
-        foreach (ExpectedTerminal terminal in tried[index])
+        foreach (ExpectedTerminal terminal in ExpectedAt(document, offset))
         {
             string? spelling = terminal.IsLiteral ? terminal.Terminal
                 : document.Language.TokensByName.GetValueOrDefault(terminal.Terminal)?.Literal;

@@ -1,0 +1,2 @@
+include "reward.hint" as hint;
+print(hint.description);

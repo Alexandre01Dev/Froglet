@@ -65,6 +65,18 @@ public sealed class FletActiveSyntaxSet
 
     public IReadOnlyList<FletActiveAnnotation> Annotations { get; }
 
+    private FletPackageSet? Packages { get; init; }
+
+    /// <summary>Resolve an inline grammar from the same package as the active syntax, as during lowering.</summary>
+    public Workbench.LanguageDeclaration? EmbeddedGrammar(string featureName, FletDeclarationTemplate template)
+    {
+        if (Packages is null || template is not { Kind: "grammar", Module: { } module } ||
+            !Syntaxes.Any(s => s.FeatureName == featureName && s.Definition.Lowering.Declarations.Contains(template)))
+            return null;
+        var grammar = FletFrogletLowering.For(Packages).Grammar(featureName, module);
+        return grammar.Embedded ? grammar : null;
+    }
+
     public bool IsEmpty => Syntaxes.Count == 0 && Annotations.Count == 0 && _inactiveKeywords.Count == 0;
 
     public bool TryGetSyntaxes(string keyword, out IReadOnlyList<FletActiveSyntax> syntaxes)
@@ -240,7 +252,7 @@ public sealed class FletActiveSyntaxSet
             }
         }
 
-        return new FletActiveSyntaxSet(syntaxes, annotations, inactiveKeywords);
+        return new FletActiveSyntaxSet(syntaxes, annotations, inactiveKeywords) { Packages = installedPackages };
     }
 }
 
