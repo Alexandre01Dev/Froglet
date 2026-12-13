@@ -331,6 +331,25 @@ public sealed class WorkbenchLanguageTests : IDisposable
     }
 
     [Fact]
+    public async Task LoweringTemplatesSwitchBetweenFrogletAndCaptureNames()
+    {
+        InstallProject("moss", "styles.fgram");
+        string source = File.ReadAllText(Path.Combine(_workspace, "styles.fgram"));
+        (LspTestClient client, string uri) = await OpenAsync(source, "styles.fgram", "froglet-workbench");
+        await using LspTestClient _ = client;
+        async Task<string[]> Complete(string marker, int delta) => Labels(await client.RequestAsync(
+            "textDocument/completion", PositionParams(uri, At(source, marker, delta))));
+        Assert.Contains("export", await Complete("export fun", 5));
+        Assert.Contains("fun", await Complete("export fun", 9));
+        Assert.Contains("return", await Complete("return {local", 4));
+        var fields = await Complete("{each options}", 8);
+        Assert.Contains("options", fields);
+        Assert.Contains("props", fields);
+        Assert.DoesNotContain("export", fields);
+        Assert.DoesNotContain("styles", fields);
+    }
+
+    [Fact]
     public async Task NestedProjectClaimsLootWithSemanticColoursAndGrammarCompletions()
     {
         string game = Directory.CreateDirectory(Path.Combine(_workspace, "game")).FullName;

@@ -70,7 +70,7 @@ public sealed class LanguageAnalyzers
     /// <summary>The analyzers of the server other than Froglet's.</summary>
     public static IEnumerable<IDocumentLanguageAnalyzer> DefaultAnalyzers(FrogletAnalyzer froglet) =>
         [new MossDocumentAnalyzer(), new DeclarativeDocumentAnalyzer(), new ManifestDocumentAnalyzer(),
-         new FgramDocumentAnalyzer(), new WorkbenchDocumentAnalyzer(froglet)];
+         new FgramDocumentAnalyzer(froglet), new WorkbenchDocumentAnalyzer(froglet)];
 
     /// <summary>What a file is, from the registry; null when the registry does not know it.</summary>
     public ResolvedLanguage? Resolve(string filePath, string? clientLanguageId = null) =>

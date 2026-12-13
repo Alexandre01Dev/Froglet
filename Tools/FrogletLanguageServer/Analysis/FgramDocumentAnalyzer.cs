@@ -4,12 +4,13 @@ using Froglet.LanguageServer.Documents;
 using Froglet.LanguageServer.Language;
 using Froglet.LanguageServer.Registry;
 using Froglet.Text;
+using Froglet.Syntax;
 using Froglet.Workbench;
 
 namespace Froglet.LanguageServer.Analysis;
 
 /// <summary>Editing the declaration itself. The workbench reader validates the unsaved buffer.</summary>
-public sealed class FgramDocumentAnalyzer : IDocumentLanguageAnalyzer
+public sealed class FgramDocumentAnalyzer(FrogletAnalyzer froglet) : IDocumentLanguageAnalyzer
 {
     public string Id => "fgram";
 
@@ -24,6 +25,9 @@ public sealed class FgramDocumentAnalyzer : IDocumentLanguageAnalyzer
     private static readonly Regex Lexemes = new(
         """//[^\r\n]*|"{3}|"(?:\\[^\r\n]|[^"\\\r\n])*"?|/(?:\\[^\r\n]|[^/\\\r\n])+/|@?[a-zA-Z_]\w*|\d+|[=+*?:!&|%<>]""",
         RegexOptions.NonBacktracking | RegexOptions.CultureInvariant);
+
+    private static readonly Regex SplicePrefix = new(@"^(each[ \t]+)?[\w.:]*\z", RegexOptions.NonBacktracking);
+    private static readonly Regex Splice = new(@"\{[a-zA-Z_][^{}\r\n]*\}", RegexOptions.NonBacktracking);
 
     public IReadOnlyList<Diagnostic> Diagnose(TextDocumentState document, ResolvedLanguage language, CancellationToken cancellationToken)
     {
@@ -77,6 +81,7 @@ public sealed class FgramDocumentAnalyzer : IDocumentLanguageAnalyzer
         // Keep working while a template or a rule is incomplete.
         string block = "", previous = "", section = "", owner = "", rule = "", last = "", before = "";
         bool annotation = false, template = false;
+        int templateStart = -1;
         HashSet<string> names = new(StringComparer.Ordinal);
         Dictionary<string, Dictionary<string, string>> captures = new(StringComparer.Ordinal);
         foreach (Match match in Lexemes.Matches(document.Content))
@@ -85,7 +90,13 @@ public sealed class FgramDocumentAnalyzer : IDocumentLanguageAnalyzer
             if (word.StartsWith("//", StringComparison.Ordinal))
                 continue;
             if (word == "\"\"\"")
+            {
                 template = !template;
+                if (match.Index < offset && section == "lower")
+                    templateStart = template ? match.Index + 3 : -1;
+            }
+            else if (!template && section == "lower" && word[0] == '"' && match.Index < offset && offset < match.Index + match.Length)
+                templateStart = match.Index + 1;
             if (!template && Blocks.Contains(word) && last != ":")
             {
                 section = word;
@@ -123,6 +134,22 @@ public sealed class FgramDocumentAnalyzer : IDocumentLanguageAnalyzer
         int start = offset;
         while (start > 0 && char.IsAsciiLetter(document.Content[start - 1]))
             start--;
+        if (block == "lower" && templateStart >= 0 && templateStart <= offset)
+        {
+            string body = document.Content[templateStart..offset];
+            // A splice starts immediately after a brace. A statement block has whitespace or a newline.
+            int brace = body.LastIndexOf('{');
+            if (brace < 0 || !SplicePrefix.IsMatch(body[(brace + 1)..]))
+            {
+                string code = Splice.Replace(body, match => new string('_', match.Length));
+                var tree = SyntaxTree.Parse(SourceText.From(code, document.FilePath));
+                var features = new LanguageFeatures(froglet.LibraryFor(document.FilePath));
+                return features.Complete(tree, code.Length)
+                    .Where(entry => !entry.Label.All(c => c == '_'))
+                    .Select(entry => new LanguageCompletion(entry.Label, entry.Kind, entry.Detail, entry.Documentation))
+                    .ToArray();
+            }
+        }
         IEnumerable<string> options = (start > 0 && document.Content[start - 1] == '@', previous, block) switch
         {
             (true, _, _) => Annotations,
