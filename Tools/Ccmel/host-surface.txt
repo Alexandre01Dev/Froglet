@@ -1069,6 +1069,7 @@ bundledModule	nativeplatform	std.platform	0
 bundledModule	nativeproject	std.project	0
 bundledModule	nativesystem	std.system	0
 bundledModule	nativeunbound	std.unbound	0
+bundledModule	pluginhost	std.plugins	0
 bundledModule	std	std.core	0
 bundledModule	std.actors	std.actors	0
 bundledModule	std.cli	std.cli	3	windows	macos	linux
@@ -1084,8 +1085,10 @@ bundledModule	std.memory	std.memory	0
 bundledModule	std.parallel	std.parallel	0
 bundledModule	std.permissions	std.permissions	0
 bundledModule	std.platform	std.platform	0
+bundledModule	std.plugins	std.plugins	0
 bundledModule	std.process	std.process	4	windows	macos	linux	android
 bundledModule	std.project	std.project	0
+bundledModule	std.store	std.store	0
 bundledModule	std.streams	std.streams	0
 bundledModule	std.sync	std.sync	0
 bundledModule	std.system	std.system	0
