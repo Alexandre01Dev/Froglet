@@ -223,6 +223,24 @@ public sealed class WorkbenchLanguageTests : IDisposable
         Assert.Equal(At(source, "unknown"), (start.GetProperty("line").GetInt32(), start.GetProperty("character").GetInt32()));
     }
 
+    [Fact]
+    public async Task CompletionUsesProjectAliasesAndTheBuffersRestrictions()
+    {
+        string root = Path.Combine(RepositoryLayout.Root, "Examples", "modular", "polyglot");
+        foreach (string file in Directory.GetFiles(root))
+            File.Copy(file, Path.Combine(_workspace, Path.GetFileName(file)));
+        string manifest = Path.Combine(_workspace, "project.pad");
+        File.WriteAllText(manifest, File.ReadAllText(manifest).Replace("include std", "include std\n    syntax.deny = [for]"));
+        const string text = "disable while\nfonction lire(): Int {\n    \n}";
+        (LspTestClient client, string uri) = await OpenAsync(text, "main.flet", "froglet");
+        await using LspTestClient _ = client;
+        string[] labels = Labels(await client.RequestAsync("textDocument/completion", PositionParams(uri, (2, 4))));
+        Assert.Contains("retourner", labels);
+        Assert.Contains("sql", labels);
+        Assert.DoesNotContain("while", labels);
+        Assert.DoesNotContain("for", labels);
+    }
+
     private static string[] Labels(JsonElement completion)
     {
         JsonElement items = completion.ValueKind == JsonValueKind.Array ? completion : completion.GetProperty("items");

@@ -16,6 +16,7 @@ public sealed class FletParseResult
         IReadOnlyList<Diagnostic> diagnostics,
         IReadOnlyList<Diagnostic> projectDiagnostics,
         FletActiveSyntaxSet activeSyntax,
+        FletSyntaxSettings settings,
         FletProjectManifest? manifest,
         IReadOnlyList<FletAppliedSuppression> appliedSuppressions)
     {
@@ -23,6 +24,7 @@ public sealed class FletParseResult
         Diagnostics = diagnostics;
         ProjectDiagnostics = projectDiagnostics;
         ActiveSyntax = activeSyntax;
+        Settings = settings;
         Manifest = manifest;
         AppliedSuppressions = appliedSuppressions;
     }
@@ -46,6 +48,9 @@ public sealed class FletParseResult
 
     /// <summary>The syntax extensions that were active for this parse.</summary>
     public FletActiveSyntaxSet ActiveSyntax { get; }
+
+    /// <summary>Project syntax choices and restrictions in this buffer's header.</summary>
+    public FletSyntaxSettings Settings { get; }
 
     /// <summary>The project manifest that governed the parse, when one was found.</summary>
     public FletProjectManifest? Manifest { get; }
@@ -116,7 +121,7 @@ public static class FletSyntaxAnalysis
         List<Diagnostic> diagnostics =
             [.. tree.Diagnostics, .. project, .. allows.Diagnostics, .. analysis.Diagnostics];
         return new FletParseResult(
-            tree, diagnostics, project, activeSyntax, manifest, analysis.AppliedSuppressions);
+            tree, diagnostics, project, activeSyntax, modules.Settings(source), manifest, analysis.AppliedSuppressions);
     }
 
     private static FletProjectManifest? TryDiscoverManifest(

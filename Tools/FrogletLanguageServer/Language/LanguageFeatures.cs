@@ -1,3 +1,4 @@
+using Froglet.Compilation;
 using Froglet.Compilation.Semantics;
 using Froglet.LanguageServer.Documents;
 using Froglet.LanguageServer.Workspace;
@@ -63,7 +64,8 @@ public sealed class LanguageFeatures
         int offset,
         StandardLibraryIndex? library = null,
         WorkspaceIndex? workspace = null,
-        string? filePath = null)
+        string? filePath = null,
+        FletParseResult? parse = null)
     {
         // The index is per document, not per server: two projects open at once may expose
         // different native surfaces, and offering one project's engine functions inside the
@@ -75,8 +77,8 @@ public sealed class LanguageFeatures
             CompletionPosition.Member => CompleteMembers(tree, offset, library, workspace, filePath),
             CompletionPosition.Type => CompleteTypes(tree, library),
             // `Float x = 1` begins with a type, so a statement's first word may be one.
-            CompletionPosition.StatementStart => CompleteNames(tree, offset, library, includeBuiltInTypes: true),
-            _ => CompleteNames(tree, offset, library, includeBuiltInTypes: false),
+            CompletionPosition.StatementStart => CompleteNames(tree, offset, library, includeBuiltInTypes: true, parse),
+            _ => CompleteNames(tree, offset, library, includeBuiltInTypes: false, parse),
         };
     }
 
@@ -104,12 +106,22 @@ public sealed class LanguageFeatures
         library.ModuleAliases.TryGetValue(name, out string? canonical) ? canonical : name;
 
     private static IReadOnlyList<CompletionEntry> CompleteNames(
-        SyntaxTree tree, int offset, StandardLibraryIndex library, bool includeBuiltInTypes)
+        SyntaxTree tree, int offset, StandardLibraryIndex library, bool includeBuiltInTypes, FletParseResult? parse)
     {
         List<CompletionEntry> entries = [];
 
+        var denied = parse?.Settings.Denied.Select(d => d.Name).ToHashSet(StringComparer.Ordinal);
         foreach ((string word, string description) in FrogletKeywords.All)
-            entries.Add(new CompletionEntry(word, CompletionEntryKind.Keyword, null, description));
+            if (denied?.Contains(word) != true)
+                entries.Add(new CompletionEntry(word, CompletionEntryKind.Keyword, null, description));
+        if (parse is not null)
+        {
+            foreach (var (alias, keyword) in parse.Manifest?.Modularity.KeywordAliases ?? [])
+                if (!denied!.Contains(keyword) && !denied.Contains(alias))
+                    entries.Add(new(alias, CompletionEntryKind.Keyword, keyword, $"Project spelling of `{keyword}`."));
+            foreach (var syntax in parse.ActiveSyntax.Syntaxes)
+                entries.Add(new(syntax.Definition.Pattern[0].Text!, CompletionEntryKind.Keyword, syntax.FeatureName, null));
+        }
 
         if (includeBuiltInTypes)
             entries.AddRange(FrogletBuiltInTypes.Entries);

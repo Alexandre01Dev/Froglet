@@ -44,6 +44,9 @@ public sealed class FletModularity
     /// <summary>File suffixes to advertise to editors of this project.</summary>
     public IEnumerable<string> LanguageExtensions => Languages.Keys;
 
+    /// <summary>Additional spellings and the core keywords they stand for.</summary>
+    public IEnumerable<KeyValuePair<string, string>> KeywordAliases => Keywords;
+
     public bool Maps(string path) => Languages.ContainsKey(Path.GetExtension(path));
 
     /// <summary>Resolve the project mapping without searching the process's language registry.</summary>
