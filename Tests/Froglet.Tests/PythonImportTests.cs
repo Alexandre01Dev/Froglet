@@ -66,7 +66,7 @@ public sealed class PythonImportTests
     {
         FletCompilationResult result = CompileIn(
             "include std\ninterop python\n",
-            Header + "import python \"os.path\"\ninclude froglet.python\nList<PyObject> parts = [];\nPyObject joined = path.pyCall(\"join\", parts);\nPyObject module = path.pyModule();\n");
+            Header + "import python \"os.path\"\ninclude froglet.python\nPyObject joined = path.pyCall(\"join\", []);\nPyObject module = path.pyModule();\n");
         Assert.True(result.IsSuccess, string.Join(Environment.NewLine, result.Diagnostics));
     }
 
@@ -129,6 +129,19 @@ public sealed class PythonImportTests
         Assert.True(declared.Declarations[1].IsAttribute);
         Assert.Equal("Void", declared.Declarations[2].Result.Name);
         Assert.Contains(declared.Diagnostics, diagnostic => diagnostic.Message.Contains("'pyModule'"));
+    }
+
+    [Fact]
+    public void Collection_literal_arguments_fit_typed_parameters()
+    {
+        FletCompilationResult result = CompileIn(
+            "include std\ninterop python\n",
+            Header + "import python \"os.path\"\ninclude froglet.python\n" +
+            "PyObject joined = path.pyCall(\"join\", []);\n" +
+            "fun count(xs: List<Int>, m: Map<String, Int>, o: List<Int>?): Int { return xs.length + m.length; }\n" +
+            "Int n = count([], {}, []);\n");
+        Assert.True(result.IsSuccess, string.Join(Environment.NewLine, result.Diagnostics));
+        Assert.Equal("FLET1216", Codes(CompileIn(null, "fun f(xs: List<Int>): Int { return xs.length; }\nInt n = f([\"x\"]);\n")));
     }
 
     [Fact]

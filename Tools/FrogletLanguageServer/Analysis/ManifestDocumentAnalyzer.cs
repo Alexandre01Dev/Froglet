@@ -374,6 +374,7 @@ public sealed class ManifestDocumentAnalyzer : IDocumentLanguageAnalyzer
         new("tools", CompletionEntryKind.Module, "tool alice.fmt ^1.4", "the tools this project runs with `frog x`, each in an environment of its own and locked in frog.lock: `tools { alice.fmt = \"^1.4\" }`."),
         new("native", CompletionEntryKind.Keyword, "native m", "the C libraries the package may call (`native m, kernel32`), or where one comes from (`native lib { osx-arm64 = \"…\" }`)."),
         new("blackbox", CompletionEntryKind.Module, "blackbox on hitch 50", "the black box recorder: `blackbox { enabled = true, hitch = 50 }`."),
+        new("interop", CompletionEntryKind.Keyword, "interop python", "the languages this project's programs embed and import from: `interop python` lets a file headed `interop python` write `import python \"numpy\"`."),
         new("platforms", CompletionEntryKind.Keyword, "platforms desktop mobile", "the platforms the application targets: `platforms desktop, mobile`."),
         new("capability", CompletionEntryKind.Keyword, "capability camera \"Why.\"", "a device capability and the reason shown to the user: `capability camera \"Scans receipts.\"`."),
     ];

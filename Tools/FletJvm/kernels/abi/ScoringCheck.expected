@@ -4,3 +4,8 @@ report for toad after 1 call(s)
 25 6
 FLET2003 Integer arithmetic overflow.
 FLET2002 Division by zero.
+frog 210
+toad 115
+nobody
+Jump(3, 1.5) 1.5
+true false

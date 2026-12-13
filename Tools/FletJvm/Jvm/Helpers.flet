@@ -3,9 +3,9 @@
 // range step test, printing, and the virtual machine's text of a Float. Their names start with '$', which no Froglet
 // name holds.
 import Jvm.Code.{Code, vInt, vLong, vDouble};
-import Jvm.ClassFile.{ClassWriter, ConstantPool, accPrivate, accStatic, accSynthetic};
+import Jvm.ClassFile.{ClassWriter, ConstantPool, accPrivate, accStatic, accSynthetic, classMajorVersion};
 import Jvm.Asm.{invokeStatic, invokeVirtual, invokeSpecial, newObject, getStatic, ldcString, ldcLong, ldcDouble,
-    pushSmallInt, throwFroglet, objectType};
+    pushSmallInt, throwFroglet, objectType, frogletException};
 
 export fun overflowCode(): String { return "FLET2003"; }
 export fun overflowMessage(): String { return "Integer arithmetic overflow."; }
@@ -41,6 +41,28 @@ export fun emitHelpers(cw: ClassWriter) {
     emitFloatEquals(cw);
     emitPrint(cw);
     emitFloatText(cw);
+    emitNullCheck(cw);
+}
+
+/// $nn(value, code, message): throws the virtual machine's failure when an object or a record is null (a field read,
+/// a method call, a CheckType of a class that is not nullable).
+fun emitNullCheck(cw: ClassWriter) {
+    Code c = Code(3);
+    Int present = c.newLabel();
+    c.local(25, 0, 1);
+    c.jump(199, present, -1);
+    newObject(c, cw.pool, frogletException());
+    c.op(89, 1);
+    c.local(25, 1, 1);
+    c.local(25, 2, 1);
+    invokeSpecial(c, cw.pool, frogletException(), "<init>", "(Ljava/lang/String;Ljava/lang/String;)V");
+    c.op(191, -1);
+    c.bind(present);
+    List<Int> locals = [objectType(cw.pool, "java/lang/Object"), objectType(cw.pool, "java/lang/String"),
+        objectType(cw.pool, "java/lang/String")];
+    c.frame(locals, noStack());
+    c.op(177, 0);
+    cw.addMethod(helperAccess(), "$nn", "(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;)V", c);
 }
 
 /// Float ==, as the virtual machine's double.Equals: IEEE equality (-0.0 equals 0.0), and NaN equals NaN.
@@ -159,6 +181,10 @@ fun emitAddOrSubtract(cw: ClassWriter, name: String, add: Bool) {
 
 /// r = a * b overflows when the high 64 bits of the 128-bit product are not the sign of r.
 fun emitMultiply(cw: ClassWriter) {
+    if (classMajorVersion() < 53) {
+        emitMultiplyJava8(cw);
+        return;
+    }
     Code c = Code(6);
     Int fail = c.newLabel();
     c.local(22, 0, 2);
@@ -178,6 +204,28 @@ fun emitMultiply(cw: ClassWriter) {
     c.bind(fail);
     c.frame([vLong(), vLong(), vLong()], noStack());
     throwFroglet(c, cw.pool, overflowCode(), overflowMessage());
+    cw.addMethod(helperAccess(), "$mul", "(JJ)J", c);
+}
+
+/// $mul for Java 8, which has no Math.multiplyHigh: Math.multiplyExact, its ArithmeticException turned into FLET2003.
+fun emitMultiplyJava8(cw: ClassWriter) {
+    Code c = Code(4);
+    Int overflow = c.newLabel();
+    Int start = c.offset();
+    c.local(22, 0, 2);
+    c.local(22, 2, 2);
+    invokeStatic(c, cw.pool, "java/lang/Math", "multiplyExact", "(JJ)J");
+    Int end = c.offset();
+    c.op(173, -2);
+    c.bind(overflow);
+    List<Int> thrown = [objectType(cw.pool, "java/lang/ArithmeticException")];
+    c.frame([vLong(), vLong()], thrown);
+    c.op(87, -1);
+    throwFroglet(c, cw.pool, overflowCode(), overflowMessage());
+    c.tryStart.add(start);
+    c.tryEnd.add(end);
+    c.tryHandler.add(overflow);
+    c.tryType.add(cw.pool.classRef("java/lang/ArithmeticException"));
     cw.addMethod(helperAccess(), "$mul", "(JJ)J", c);
 }
 
