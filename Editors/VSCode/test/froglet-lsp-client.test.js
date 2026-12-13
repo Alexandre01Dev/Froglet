@@ -6,25 +6,32 @@ const fs = require("node:fs");
 const vm = require("node:vm");
 const { createRequire } = require("node:module");
 
-function fixture(version, discover = false) {
+function fixture(version, discover = false, documents = null) {
   const file = require.resolve("../src/froglet-lsp-client");
   const local = createRequire(file);
-  const state = { active: 0, peak: 0, warnings: [], logs: [], starts: 0 };
+  const state = { active: 0, peak: 0, warnings: [], logs: [], starts: 0, modes: [], listeners: new Set() };
   class Client {
     async start() {
       state.starts++;
       state.peak = Math.max(state.peak, ++state.active);
       await new Promise(setImmediate);
-      this.initializeResult = { serverInfo: { version }, capabilities: { experimental: { frogletLanguages: discover } } };
+      this.initializeResult = { serverInfo: { version }, capabilities: { experimental: { frogletLanguages: discover, frogletDocumentLanguage: !!documents } } };
     }
     async stop() { state.active--; }
-    async sendRequest() {
+    async sendRequest(method, request) {
+      if (method === "froglet/documentLanguage") return { workbench: request.uri.endsWith(".loot") };
       return { languages: [{ editorLanguage: "project-loot", analyzer: "workbench", match: { extensions: [".loot"] } }] };
     }
   }
+  function listen(callback) {
+    state.listeners.add(callback);
+    return { dispose: () => state.listeners.delete(callback) };
+  }
   const mocks = {
     vscode: {
-      workspace: { isTrusted: true, getConfiguration: () => ({ get: (_, value) => value }),
+      languages: { setTextDocumentLanguage: (document, id) => state.modes.push([document.uri.fsPath, id]) },
+      workspace: { textDocuments: documents, onDidOpenTextDocument: listen, onDidSaveTextDocument: listen,
+        isTrusted: true, getConfiguration: () => ({ get: (_, value) => value }),
         createFileSystemWatcher: () => ({ dispose() {} }) },
       window: { showWarningMessage: message => state.warnings.push(message) },
     },
@@ -62,6 +69,18 @@ test("discovery can replace the selector inside a start", async () => {
   assert.equal(state.peak, 1);
   await api.stop();
   assert.equal(state.active, 0);
+});
+
+test("project discovery changes only mapped plain text and disposes listeners", async () => {
+  const doc = (file, languageId) => ({ languageId, uri: { scheme: "file", fsPath: file, toString: () => "file:///" + file } });
+  const { api, args, state } = fixture("0.2.0", false, [
+    doc("game/rewards.loot", "plaintext"), doc("game/custom.loot", "other"), doc("notes.txt", "plaintext"),
+  ]);
+  await api.start(...args);
+  assert.deepEqual(state.modes, [["game/rewards.loot", "froglet-workbench"]]);
+  assert.equal(state.listeners.size, 2);
+  await api.stop();
+  assert.equal(state.listeners.size, 0);
 });
 
 test("only known outdated versions trigger a warning", async () => {

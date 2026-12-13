@@ -304,6 +304,60 @@ public sealed class WorkbenchLanguageTests : IDisposable
     }
 
     [Fact]
+    public async Task GrammarDeclarationsHaveTokensAndCompletion()
+    {
+        InstallProject("game", "drops.fgram");
+        string source = File.ReadAllText(Path.Combine(_workspace, "drops.fgram"));
+        (LspTestClient client, string uri) = await OpenAsync(source, "drops.fgram", "froglet-workbench");
+        await using LspTestClient _ = client;
+        var tokens = await client.RequestAsync("textDocument/semanticTokens/full", new JsonObject
+        {
+            ["textDocument"] = new JsonObject { ["uri"] = uri }
+        });
+        Assert.NotEmpty(tokens.GetProperty("data").EnumerateArray());
+        var kinds = Labels(await client.RequestAsync("textDocument/completion", PositionParams(uri, At(source, "as number", 3))));
+        Assert.Contains("number", kinds);
+        var annotations = Labels(await client.RequestAsync("textDocument/completion", PositionParams(uri, At(source, "@define", 1))));
+        Assert.Contains("define", annotations);
+    }
+
+    [Fact]
+    public async Task NestedProjectClaimsLootWithSemanticColoursAndGrammarCompletions()
+    {
+        string game = Directory.CreateDirectory(Path.Combine(_workspace, "game")).FullName;
+        foreach (var file in new[] { "project.pad", "drops.fgram" })
+            File.Copy(Path.Combine(RepositoryLayout.Root, "Examples", "modular", "game", file), Path.Combine(game, file));
+        const string text = "drop ruby at level 5 chance 20%";
+        (LspTestClient client, string uri) = await OpenAsync(text, Path.Combine(game, "rewards.loot"), "froglet-workbench");
+        await using LspTestClient _ = client;
+        var match = await client.RequestAsync("froglet/documentLanguage", new JsonObject { ["uri"] = uri });
+        Assert.True(match.GetProperty("workbench").GetBoolean());
+        var other = await client.RequestAsync("froglet/documentLanguage", new JsonObject
+        {
+            ["uri"] = DocumentUri.FromPath(Path.Combine(_workspace, "other.loot"))
+        });
+        Assert.False(other.GetProperty("workbench").GetBoolean());
+        var tokens = await client.RequestAsync("textDocument/semanticTokens/full", new JsonObject
+        {
+            ["textDocument"] = new JsonObject { ["uri"] = uri }
+        });
+        Assert.True(tokens.GetProperty("data").GetArrayLength() >= 7 * 5);
+        foreach (string word in new[] { "drop", "at", "level", "chance", "%" })
+            Assert.Contains(word, Labels(await client.RequestAsync("textDocument/completion", PositionParams(uri, At(text, word)))));
+    }
+
+    [Fact]
+    public async Task RealUnderscoresAndNestedKeysAreDistinct()
+    {
+        File.WriteAllText(Path.Combine(_workspace, "settings.json"), """{"player":{"speed":12},"player_speed":13,"APP_NAME":"Frog"}""");
+        const string text = "include \"settings.json\" using interop.json as data;\nprint(data.player.speed);";
+        (LspTestClient client, string uri) = await OpenAsync(text, "main.flet", "froglet");
+        await using LspTestClient _ = client;
+        var labels = Labels(await client.RequestAsync("textDocument/completion", PositionParams(uri, At(text, "player"))));
+        Assert.Equal(["APP_NAME", "player", "player_speed"], labels.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public async Task CompleteNamedDataset()
     {
         InstallProject("data", "items.csv");

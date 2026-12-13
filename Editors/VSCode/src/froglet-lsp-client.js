@@ -21,6 +21,7 @@ const EXTRA_LANGUAGES_KEY = "froglet.lsp.extraLanguages";
 
 let client = null;
 let guardActiveContract;
+let workbenchListeners = [];
 let lifecycle = Promise.resolve();
 
 // Activation, explicit restarts and shutdown can overlap while we are still locating dotnet.
@@ -230,7 +231,32 @@ async function startClient(context, output) {
       output.appendLine(`froglet-lsp: froglet/languages failed: ${error.message}`);
     }
   }
+  if (client.initializeResult?.capabilities?.experimental?.frogletDocumentLanguage) {
+    bindWorkbench(client, output);
+  }
   return client;
+}
+
+// A nested project may define suffixes that were unknown when VS Code registered the client.
+// Ask only about local plain text. Keep existing modes (JSON, YAML, etc.) and unsaved buffers.
+function bindWorkbench(running, output) {
+  async function identify(document) {
+    if (document.uri.scheme !== "file" || document.isClosed || document.languageId !== "plaintext"
+        || !path.extname(document.uri.fsPath)) return;
+    try {
+      const match = await running.sendRequest("froglet/documentLanguage", { uri: document.uri.toString() });
+      if (match?.workbench && running === client && !document.isClosed && document.languageId === "plaintext") {
+        await vscode.languages.setTextDocumentLanguage(document, "froglet-workbench");
+      }
+    } catch (error) {
+      if (running === client) output.appendLine(`froglet-lsp: language detection failed: ${error.message}`);
+    }
+  }
+  workbenchListeners.push(vscode.workspace.onDidOpenTextDocument(identify));
+  workbenchListeners.push(vscode.workspace.onDidSaveTextDocument(document => {
+    if (path.basename(document.uri.fsPath) === "project.pad") vscode.workspace.textDocuments.forEach(identify);
+  }));
+  vscode.workspace.textDocuments.forEach(identify);
 }
 
 /**
@@ -248,6 +274,7 @@ function restartWhenTrusted(context, output) {
 
 /** Stops the client, if it runs. */
 async function stopClient() {
+  for (const listener of workbenchListeners.splice(0)) listener.dispose();
   if (client) {
     const running = client;
     client = null;

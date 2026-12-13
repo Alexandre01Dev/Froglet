@@ -1,5 +1,23 @@
 namespace Froglet.LanguageServer.Registry;
 
+/// <summary>Resolve the nearest project before an editor has assigned a language id to a file.</summary>
+public sealed class DocumentLanguageParams
+{
+    public string Uri { get; set; } = "";
+}
+
+public sealed class DocumentLanguageResult
+{
+    public bool Workbench { get; set; }
+
+    public static DocumentLanguageResult Resolve(LanguageRegistry registry, string uri)
+    {
+        if (!System.Uri.TryCreate(uri, UriKind.Absolute, out var file) || !file.IsFile || file.IsUnc)
+            return new();
+        return new() { Workbench = registry.Resolve(file.LocalPath)?.AnalyzerId == "workbench" };
+    }
+}
+
 /// <summary>Request payload for <c>froglet/languages</c> (none needed).</summary>
 public sealed class LanguagesParams
 {

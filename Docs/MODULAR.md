@@ -200,6 +200,25 @@ Java calls the compiled program and prints 13, 20 and 22.
 
 ## Editor support
 
+Open the game example in VS Code with the Froglet extension installed.
+
+```sh
+code Examples/modular/game
+frog run Examples/modular/game/main.flet
+```
+
+Open `drops.fgram` for declaration diagnostics, highlighting and suggestions after
+`as ` or `@`. Open `rewards.loot` and press Ctrl+Space at the start of a line,
+after `drop ruby ` or after `drop ruby at level 5 `. The grammar supplies
+`drop`, `at` and `chance` respectively. The nearest saved project.pad supplies the
+extension mapping, including for projects in subfolders. The client assigns the
+Froglet Workbench mode to matching plain text files. Existing modes such as JSON
+remain in place. Save the grammar and edit a source file to refresh its tokens.
+
+In `Examples/modular/interop.json/main.flet`, completion inside `combat.{...}`
+and in `print(damage(10))` uses the exported signature in `combat.flet`.
+Run `frog run Examples/modular/interop.json/main.flet` to exercise the provider.
+
 The editor indexes `include ... as alias` names as modules. For example, type `dis` in
 `Examples/modular/data/main.flet` to complete `display`, then `display.window.` for `width`.
 Engine functions from bundled `core` and `studio` contracts require an active module,

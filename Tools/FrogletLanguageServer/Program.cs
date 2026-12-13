@@ -126,6 +126,9 @@ try
         .OnRequest<ContractAccessParams, ContractAccessResult>(
             ContractAccessEndpoint.Method,
             request => Task.FromResult(ContractAccessEndpoint.Describe(request)))
+        .OnRequest<DocumentLanguageParams, DocumentLanguageResult>(
+            "froglet/documentLanguage",
+            request => Task.FromResult(DocumentLanguageResult.Resolve(ServedLanguages.Registry, request.Uri)))
         .OnRequest<LanguagesParams, LanguagesResult>(
             LanguagesEndpoint.Method,
             _ => Task.FromResult(LanguagesEndpoint.Describe(ServedLanguages.Registry, SemanticTokensRequestHandler.Legend())))
@@ -174,6 +177,7 @@ try
             response.Capabilities.Experimental[ContractAccessEndpoint.Capability] = true;
             // Tells clients they may ask for the language registry (froglet/languages).
             response.Capabilities.Experimental[LanguagesEndpoint.Capability] = true;
+            response.Capabilities.Experimental["frogletDocumentLanguage"] = true;
 
             ServerLog.Information("initialized");
             return Task.CompletedTask;
