@@ -86,3 +86,22 @@ FLET1764 identifies a missing or incompatible signature. Parameter names, types,
 defaults, modifiers, return types and overloads matter. Method bodies and
 private fields may differ. Both providers must be readable Froglet source.
 The project deny list outranks local selections.
+
+## Styles and game rules
+
+```sh
+frog lower Examples/modular/moss/card.moss
+frog run Examples/modular/moss/main.flet
+frog lower Examples/modular/game/rewards.loot
+frog run Examples/modular/game/main.flet
+```
+
+The styles project overrides .moss only in that project. Its grammar handles
+style declarations and one optional boolean variant, including inline
+`moss { ... }`. It returns declaration strings. Production MOSS uses LilyFrame
+for token resolution, typed Style values and CSS emission. That provider remains
+available in projects without an override.
+
+The loot grammar turns each item into a typed predicate. The game supplies a
+uniform roll from 0 to 99. For a 20% chance, 19 succeeds and 20 fails. A level
+below the minimum always fails. The sample prints true, false and false.

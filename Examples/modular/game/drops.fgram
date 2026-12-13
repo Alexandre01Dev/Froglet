@@ -1,0 +1,25 @@
+language drops {
+    forms = module
+    start = Table
+}
+tokens {
+    skip ws = /[ \t\r\n]+/
+    keywords "drop" "at" "level" "chance" as keyword
+    token ID = /[a-zA-Z]+/ as variable
+    token NUMBER = /[0-9]+/ as number
+    token PERCENT = "%"
+}
+rules {
+    Table = entries:Drop+ EOF
+    Drop = "drop" name:ID "at" "level" minimum:NUMBER "chance" probability:NUMBER PERCENT
+           @define(item, name, unique)
+           @node(outline: name, symbol: function)
+}
+lower {
+    Table = """{each entries sep "\n"}"""
+    Drop = """
+        export fun {name}(level: Int, roll: Int): Bool {
+            return level >= {minimum} && roll >= 0 && roll < 100 && roll < {probability};
+        }
+    """
+}

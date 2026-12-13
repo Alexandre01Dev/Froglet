@@ -1,0 +1,11 @@
+include "card.moss" as theme;
+moss {
+    style item {
+        padding: 4px 8px
+        variant selected {
+            font-weight: 600
+        }
+    }
+}
+print(theme.card());
+print(item(selected: true));

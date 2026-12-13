@@ -1,0 +1,6 @@
+project styles {
+    include std
+    languages { moss = "styles.fgram" }
+    extensions = ["froglet-package.json"]
+    syntax = [demo.moss]
+}
