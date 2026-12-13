@@ -2984,6 +2984,9 @@ internal sealed partial class CFunctionEmitter(
         // native-objects: a loop counter's `i += 1` under its own `i < bound` test cannot overflow.
         if (instruction.OpCode == OpCode.Add && suffix == "i64" && IsSafeIncrement(index))
             return TryStore(index, depth - 2, $"({leftValue} + {rightValue})", pushed, owned: false, out reason);
+        // An operation whose operands' intervals keep the result inside Int64 needs no overflow test (CRangeFacts).
+        if (suffix == "i64" && UncheckedIntegerOperator(index, instruction.OpCode) is { } plain)
+            return TryStore(index, depth - 2, $"({leftValue} {plain} {rightValue})", pushed, owned: false, out reason);
         return TryEmitCheckedInteger(index, depth, helper, suffix, pushedCType!, leftValue!, rightValue!, pushed,
             out reason);
     }
