@@ -101,6 +101,7 @@ public static class FletPackageJsonReader
             }
             Version minimumFroglet = ReadFrogletCompatibility(root, errors);
             string? documentation = ReadString(root, "documentation", errors, required: false);
+            FletSyntaxLevel syntaxLevel = ReadSyntaxLevel(root, errors);
             List<FletPackageDependency> dependencies = ReadDependencies(root, errors);
             List<FletPackageFeature> features = ReadFeatures(root, errors);
             if (features.Count == 0 && !errors.HasLimitIssue)
@@ -131,8 +132,37 @@ public static class FletPackageJsonReader
                     features,
                     sourcePath,
                     contentHash,
-                    documentation) { SemanticVersion = semanticVersion?.ToString() ?? versionText! },
+                    documentation)
+                {
+                    SemanticVersion = semanticVersion?.ToString() ?? versionText!,
+                    SyntaxLevel = syntaxLevel
+                },
                 []) { Issues = [] };
+        }
+    }
+
+    /// <summary>The words of <c>"syntaxLevel"</c>, as <see cref="FletSyntaxLevel"/> spells them in lower case.</summary>
+    public static string SyntaxLevelName(FletSyntaxLevel level) => level switch
+    {
+        FletSyntaxLevel.Recommended => "recommended",
+        FletSyntaxLevel.Required => "required",
+        _ => "optional"
+    };
+
+    private static FletSyntaxLevel ReadSyntaxLevel(JsonElement root, Issues errors)
+    {
+        string? text = ReadString(root, "syntaxLevel", errors, required: false, maxLength: FletPackageLimits.MaxIdentifierLength);
+        switch (text)
+        {
+            case null or "optional":
+                return FletSyntaxLevel.Optional;
+            case "recommended":
+                return FletSyntaxLevel.Recommended;
+            case "required":
+                return FletSyntaxLevel.Required;
+            default:
+                errors.Add($"'syntaxLevel' is '{text}'; expected 'optional', 'recommended' or 'required'");
+                return FletSyntaxLevel.Optional;
         }
     }
 

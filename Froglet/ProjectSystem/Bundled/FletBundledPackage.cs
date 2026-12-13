@@ -112,6 +112,18 @@ public sealed class FletBundledPackage
     /// <summary>The paths of its files relative to its folder, with <c>/</c>, in ordinal order.</summary>
     public IReadOnlyList<string> Files { get; }
 
+    /// <summary>
+    /// The package's language extension, a file of its folder (<c>extension = "froglet-package.json"</c>), or null: the
+    /// keywords and lowering it brings, with its <c>"syntaxLevel"</c> (FROGLET_SPEC.md §15.1, "Library syntax").
+    /// </summary>
+    public string? Extension { get; init; }
+
+    /// <summary>
+    /// The extension read by the catalog: installed in every compilation, its syntax active as its level and the
+    /// project's <c>syntax</c> lists say. Null without <see cref="Extension"/>.
+    /// </summary>
+    public Extensions.FletPackage? LanguagePackage { get; internal set; }
+
     /// <summary>The C# types playing one role, or none.</summary>
     public IReadOnlyList<string> TypesFor(string role) =>
         Implementation.TryGetValue(role, out IReadOnlyList<string>? types) ? types : [];

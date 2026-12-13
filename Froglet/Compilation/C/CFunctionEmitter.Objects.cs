@@ -101,7 +101,8 @@ internal sealed partial class CFunctionEmitter
                 _borrowItemAt = index;
                 return null;
 
-            case OpCode.StoreLocal when objects.IsFrameLocal(functionId, instruction.Operand) || IsItemLocal(instruction.Operand):
+            case OpCode.StoreLocal when objects.IsFrameLocal(functionId, instruction.Operand) || IsItemLocal(instruction.Operand) ||
+                                        IsFieldLocal(instruction.Operand):
                 return TryEmitStoreFrameLocal(instruction.Operand, state, depth, out reason);
 
             case OpCode.StoreLocal when StructReceiver >= 0 && instruction.Operand == 0:
@@ -339,11 +340,13 @@ internal sealed partial class CFunctionEmitter
     private HashSet<int>? _lentParameters;
 
     /// <summary>
-    /// A local whose value is never counted here: a lent parameter, a local holding only frame cells, or a loop
-    /// variable lent its items by a list that cannot change during the loop.
+    /// A local whose value is never counted here: a lent parameter, a local holding only frame cells, a loop
+    /// variable lent its items by a list that cannot change during the loop, or a local lent its value by a field
+    /// (<see cref="IsFieldLocal"/>).
     /// </summary>
     private bool IsUncountedLocal(int slot) =>
-        IsLentParameter(slot) || objects?.IsFrameLocal(functionId, slot) == true || IsItemLocal(slot);
+        IsLentParameter(slot) || objects?.IsFrameLocal(functionId, slot) == true || IsItemLocal(slot) ||
+        IsFieldLocal(slot);
 
     /// <summary>The GetIterationItem whose item is pushed lent, set for the length of its emission.</summary>
     private int _borrowItemAt = -1;
@@ -1017,7 +1020,8 @@ internal sealed partial class CFunctionEmitter
         // operations only look at it: `this.tokens[i]`, `this.tokens.length`, `this.parts.add(text)`. Counting
         // it cost an increment and a decrement per read, and the decrement made a cell that may be in a cycle
         // a candidate for the cycle collector each time.
-        if (cType == "FrogletValue" && IsBorrowed(depth - 1) && FieldValueIsUsedAtOnce(index, depth - 1))
+        if (cType == "FrogletValue" && IsBorrowed(depth - 1) &&
+            (FieldValueIsUsedAtOnce(index, depth - 1) || IsFieldLocalRead(index)))
         {
             // The receiver's loan root becomes the field's: overwriting that local gives the field a count first.
             int? root = _loanRoots.TryGetValue(depth - 1, out int owner) ? owner : null;

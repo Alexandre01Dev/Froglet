@@ -114,6 +114,11 @@ internal sealed class SuiteRunner(SuiteSettings settings, TextWriter log)
                 contenders.Add(PrepareIl(kernel, module, host, iterations));
             if (settings.Includes("c"))
                 contenders.Add(PrepareNativeC(kernel, module, host));
+            if (settings.Includes("c") && HybridColumn.Enabled)
+            {
+                (BackendMeasurement hybrid, NativeBinary? hybridBinary) = HybridColumn.Prepare(kernel, module, host, _compiler);
+                contenders.Add(hybridBinary is null ? Contender.Declined(hybrid) : Contender.Native(hybrid, hybridBinary, countsAllocation: false));
+            }
             if (settings.Includes("hand"))
                 contenders.AddRange(kernel.HandWritten.Select(counterpart => PrepareHandWritten(kernel, counterpart)));
             if (kernel.Rust is { } rust && settings.Includes("rust"))

@@ -9,6 +9,7 @@ public sealed class FletHostBuilder
     private readonly List<ModuleRegistration> _modules = [];
     private readonly List<FletFeatureManifest> _features = [];
     private readonly List<Froglet.Extensions.FletPackage> _packages = [];
+    private IReadOnlyList<Froglet.Extensions.FletPackage>? _bundledLanguagePackages;
     private readonly Dictionary<string, Froglet.Extensions.IFletLoweringHandler> _loweringHandlers =
         new(StringComparer.Ordinal);
     private readonly Dictionary<string, IFletSourceModuleProvider> _sourceModuleProviders =
@@ -243,6 +244,23 @@ public sealed class FletHostBuilder
         return this;
     }
 
+    /// <summary>
+    /// Takes the bundled language extensions from <paramref name="catalog"/> instead of the toolchain's own catalog: how
+    /// a test, or a toolchain under construction, installs a bundled package that does not ship yet.
+    /// </summary>
+    /// <example>
+    /// <code>
+    /// FletBundledCatalog catalog = FletBundledCatalog.Load(files); // "std.fixture/project.pad", "std.fixture/froglet-package.json"
+    /// FletHost host = new FletHostBuilder().UseBundledCatalog(catalog).Build();
+    /// </code>
+    /// </example>
+    public FletHostBuilder UseBundledCatalog(ProjectSystem.Bundled.FletBundledCatalog catalog)
+    {
+        ArgumentNullException.ThrowIfNull(catalog);
+        _bundledLanguagePackages = catalog.LanguagePackages;
+        return this;
+    }
+
     /// <summary>Registers the first-party lowering handlers shipped with Froglet, explicitly.</summary>
     public FletHostBuilder AddStandardLoweringHandlers() => this
         .AddLoweringHandler(new Froglet.Extensions.FletLazyInstanceLoweringHandler())
@@ -463,6 +481,8 @@ public sealed class FletHostBuilder
         host.Platform = _platform ?? FletPlatforms.DefaultFor(_buildTarget);
         host.HostCapabilities = _capabilities.ToArray();
         host.Packages = _packages.ToArray();
+        if (_bundledLanguagePackages is not null)
+            host.BundledLanguagePackages = _bundledLanguagePackages;
         host.SourceModuleProviders = new Dictionary<string, IFletSourceModuleProvider>(
             _sourceModuleProviders,
             StringComparer.OrdinalIgnoreCase);

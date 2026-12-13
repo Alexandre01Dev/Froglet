@@ -110,7 +110,8 @@ internal static class FletProjectManifestLoader
             SourcesFolder = state.Folders.GetValueOrDefault("sources"),
             SiteFolder = state.Folders.GetValueOrDefault("site"),
             PublicFolder = state.Folders.GetValueOrDefault("public"),
-            ApiModules = apiModules
+            ApiModules = apiModules,
+            Syntax = state.Syntax.Count == 0 ? FletSyntaxSettings.None : new FletSyntaxSettings(state.Syntax, source)
         };
         return new FletProjectManifestResult(
             manifest,
@@ -168,6 +169,7 @@ internal static class FletProjectManifestLoader
         public FletProjectStartup? Startup;
         public Dictionary<string, string> Folders { get; } = new(StringComparer.Ordinal);
         public List<FletManifestWord>? ApiModules;
+        public List<FletSyntaxSetting> Syntax { get; } = [];
     }
 
     private static Dictionary<string, IFletManifestDirectiveProvider> IndexProviders(
@@ -227,7 +229,9 @@ internal static class FletProjectManifestLoader
         // FROGLET_SPEC.md §15.1.3: the project's folders.
         "sources", "site", "public",
         // FROGLET_SPEC.md §15.1.2: the modules a package's dependents may import.
-        ApiKeyword
+        ApiKeyword,
+        // FROGLET_SPEC.md §15.1, "Library syntax": the syntaxes the project turns on, and those it refuses.
+        FletSyntaxSettings.EnableKey, FletSyntaxSettings.DenyKey
     };
 
     private static Dictionary<string, object?> RunDirectiveProviders(
@@ -457,6 +461,12 @@ internal static class FletProjectManifestLoader
         if (string.Equals(keyword, ApiKeyword, StringComparison.Ordinal))
         {
             ParseApi(state, entry);
+            return;
+        }
+
+        if (keyword is FletSyntaxSettings.EnableKey or FletSyntaxSettings.DenyKey)
+        {
+            FletSyntaxSettings.Read(entry.Words, entry.Line, source, state.Syntax, diagnostics);
             return;
         }
 
