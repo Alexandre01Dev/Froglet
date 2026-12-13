@@ -90,7 +90,8 @@ public sealed class CBackendWorkerTests(ITestOutputHelper log)
         if (CBackendTests.FindCCompiler() is not { } compiler)
             return;
         (string _, string path, string expected, string? errorCode) = CorpusTests.Programs().Single(program => program.Id == id);
-        Assert.Equal("ok", BackendParityMatrixTests.RunC(path, expected + $"status {errorCode ?? "ok"}", compiler));
+        string result = BackendParityMatrixTests.RunC(path, expected + $"status {errorCode ?? "ok"}", compiler);
+        Assert.True(result == "ok", result);
     });
 
     [Theory(Timeout = Timeout)]
@@ -100,8 +101,8 @@ public sealed class CBackendWorkerTests(ITestOutputHelper log)
         const greeting = "hello";
         var scale = 10;
         fun describe(p: Point, label: String): String { return label + " " + str(p.x * scale + p.y) + " " + greeting; }
-        fun nested(n: Int): Int { return Worker.spawn(fun(k: Int): Int => k + 1, n).joinBlocking() * 2; }
-        async fun twice(n: Int): Int { await sleep(0.01); return n * 2; }
+        fun nested(n: Int): Int { return Worker.spawn(fun(k: Int): Int { return k + 1; }, n).joinBlocking() * 2; }
+        async fun twice(n: Int): Int { await sleep(0s); return n * 2; }
         async fun main(): Void {
             var a = Worker.spawn(describe, Point(x: 4, y: 2), "point");
             print(await a.join());
@@ -152,7 +153,12 @@ public sealed class CBackendWorkerTests(ITestOutputHelper log)
         """)]
     // A failure crosses back to whoever joins it, with its code and message.
     [InlineData("failure", """
-        fun fail(n: Int): Int { if (n > 0) { throw Error("Broken", "worker " + str(n)); } return n; }
+        fun fail(n: Int): Int {
+            if (n > 0) {
+                throw Error("Broken", "worker " + str(n));
+            }
+            return n;
+        }
         async fun main(): Void {
             try { await Worker.spawn(fail, 3).join(); } catch (error) { print(error.code, error.message); }
             try { Worker.spawn(fail, 4).joinBlocking(); } catch (error) { print(error.code, error.message); }
@@ -177,14 +183,70 @@ public sealed class CBackendWorkerTests(ITestOutputHelper log)
         }
         main().detach();
         """)]
-    // A mutable value crosses only by move: FLET2040 otherwise.
+    // A mutable value crosses only by move: FLET2040 when one hides behind Any.
     [InlineData("share", """
         async fun main(): Void {
-            var channel = WorkerChannel<List<Int>>();
+            var channel = WorkerChannel<Any>();
             List<Int> values = [1, 2];
-            try { await channel.send(values); } catch (error) { print(error.code); }
-            await channel.send(move values);
+            Any hidden = values;
+            try { await channel.send(hidden); } catch (error) { print(error.code); }
+            List<Int> fresh = [3, 4];
+            var moved = WorkerChannel<List<Int>>();
+            await moved.send(move fresh);
+            print(await moved.receive());
+            await channel.send(PersistentList<Int>([5, 6]));
             print(await channel.receive());
+        }
+        main().detach();
+        """)]
+    // Worker functions (a library's `worker fun` parameter) as an argument, an entry and a channel value, and a
+    // closeWhenIdle channel whose worker ends with the program.
+    [InlineData("workerfun", """
+        fun apply(f: worker fun(Int): Int, x: Int): Int { return f(x); }
+        fun onWorker(f: worker fun(Int): Int, x: Int): Int { return Worker.spawn(apply, f, x).joinBlocking(); }
+        fun asEntry(f: worker fun(Int): Int, x: Int): Int { return Worker.spawn(f, x).joinBlocking(); }
+        fun viaChannel(f: worker fun(Int): Int, x: Int): Int {
+            WorkerChannel<Any> channel = WorkerChannel<Any>();
+            channel.sendBlocking(f);
+            return Worker.spawn(fun(c: WorkerChannel<Any>, v: Int): Int { Any g = c.receiveBlocking(); return g(v); },
+                channel, x).joinBlocking();
+        }
+        fun double(n: Int): Int { return n * 2; }
+        const offset = 10;
+        const table = PersistentList<Int>([1, 2, 3]);
+        async fun serve(inbox: WorkerChannel<Int>, outbox: WorkerChannel<Int>): Int {
+            var served = 0;
+            for await (n in inbox) {
+                await outbox.send(n * n);
+                served = served + 1;
+            }
+            return served;
+        }
+        fun main() {
+            const local = 7;
+            print(onWorker(double, 21));
+            print(onWorker(fun(n: Int): Int { return n * local + table[1]; }, 3));
+            print(asEntry(fun(n: Int): Int { return n + offset; }, 1));
+            print(viaChannel(fun(n: Int): Int { return n - offset; }, 50));
+            WorkerChannel<Int> inbox = WorkerChannel<Int>(closeWhenIdle: true);
+            WorkerChannel<Int> outbox = WorkerChannel<Int>();
+            var worker = Worker.spawn(serve, inbox, outbox);
+            inbox.sendBlocking(3);
+            print(outbox.receiveBlocking());
+        }
+        main();
+        """)]
+    // std.parallel, written in Froglet over workers, runs natively unchanged.
+    [InlineData("parallel", """
+        include std.parallel as parallel;
+        fun square(n: Int): Int { return n * n; }
+        async fun main() {
+            print(await parallel.map([1, 2, 3, 4, 5], square, sequential: false, chunk: 1));
+            print(await parallel.range(8, fun(i: Int): Int { return i * 10; }, from: 4, sequential: false));
+            print(parallel.sumBlocking(1000, square, sequential: false));
+            const pool = parallel.pool(2);
+            print(parallel.rangeBlocking(6, square, on: pool, sequential: false));
+            parallel.shutdown(pool);
         }
         main().detach();
         """)]
@@ -212,7 +274,8 @@ public sealed class CBackendWorkerTests(ITestOutputHelper log)
             File.WriteAllText(path, source);
             string expected = RunOnVirtualMachine(path);
             log.WriteLine(expected);
-            Assert.Equal("ok", BackendParityMatrixTests.RunC(path, expected, compiler));
+            string result = BackendParityMatrixTests.RunC(path, expected, compiler);
+            Assert.True(result == "ok", result);
         }
         finally
         {
@@ -229,7 +292,8 @@ public sealed class CBackendWorkerTests(ITestOutputHelper log)
         string path = ExamplePath("scaling.flet");
         const string expected = "sum 1001576 in 4 bands\nsame as one thread true\nstatus ok";
         Assert.Equal(expected, RunOnVirtualMachine(path));
-        Assert.Equal("ok", BackendParityMatrixTests.RunC(path, expected, compiler));
+        string result = BackendParityMatrixTests.RunC(path, expected, compiler);
+        Assert.True(result == "ok", result);
     });
 
     /// <summary>
@@ -334,14 +398,16 @@ public sealed class CBackendWorkerTests(ITestOutputHelper log)
     }
 
     /// <summary>What the parity matrix expects of a program: its output, then "status" and its failure code or ok.</summary>
-    private static string RunOnVirtualMachine(string path)
+    private string RunOnVirtualMachine(string path)
     {
         StringWriter output = new();
         FletHost host = ProgramHost(output);
         FletCompilationResult compilation = FletCompilation.Create(File.ReadAllText(path), path).Compile(host);
         Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
         using FletVirtualMachine vm = new(compilation.Module!, host);
-        FletExecutionResult execution = vm.Execute();
+        FletExecutionResult execution = vm.Execute(new FletExecutionOptions { InstructionBudget = 1_000_000_000 });
+        if (execution.Error is { } error)
+            log.WriteLine($"virtual machine: {error.Code}: {error.Message}");
         return output.ToString().ReplaceLineEndings("\n") + $"status {execution.Error?.Code ?? "ok"}";
     }
 

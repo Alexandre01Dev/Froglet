@@ -2749,7 +2749,16 @@ FROGLET_MAYBE_UNUSED FROGLET_UNIT_STATE FROGLET_RT_TLS int64_t froglet_caught_ca
  * runtime message carries something the interpreter adds — a type it found, an index, a name — so reading it
  * is refused at run time (froglet_error_message) rather than answered with different text.
  */
+#ifdef FROGLET_RT_WORKERS
+/* Defined in froglet-rt.c's std.workers section: whether this thread's worker failure with this text is exact. */
+FROGLET_RT_API bool froglet_workers_message_exact(const char *message);
+#endif
+
 static inline bool froglet_message_is_exact(const char *code, const char *message) {
+#ifdef FROGLET_RT_WORKERS
+    if (froglet_workers_message_exact(message))
+        return true;
+#endif
     return (strcmp(code, FROGLET_DIVIDE_BY_ZERO) == 0 && strcmp(message, "Division by zero.") == 0) ||
         (strcmp(code, FROGLET_OVERFLOW) == 0 && strcmp(message, "Integer arithmetic overflow.") == 0) ||
         (strcmp(code, FROGLET_ENUM_PAYLOAD) == 0 &&

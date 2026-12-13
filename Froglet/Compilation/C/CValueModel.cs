@@ -762,6 +762,20 @@ internal static partial class CValueModel
             return true;
         }
 
+        // A Worker<T>, a WorkerChannel<T> or a WorkerStep: a proxy cell of the runtime's class (froglet-rt-workers.h),
+        // T erased as the virtual machine erases it.
+        string workerBare = contract.EndsWith('?') ? contract[..^1] : contract;
+        string? workerSet = workerBare == FletTypeFacts.WorkerStep ? "froglet_worker_step_class_set"
+            : !FletTypeFacts.IsSharedWorkerTypeName(workerBare) ? null
+            : FletTypeFacts.IsWorkerChannelTypeName(workerBare) ? "froglet_channel_class_set"
+            : "froglet_worker_class_set";
+        if (workerSet is not null)
+        {
+            rendered = $"{{ FROGLET_CHECK_CLASS, 0, {(contract.EndsWith('?') ? "true" : "false")}, " +
+                $"(const FrogletRecordDef *)(const void *)&{workerSet} }}";
+            return true;
+        }
+
         // A page value or a Json value: a handle (FletCDom.cs); its tag is the host's to check, at its next call.
         if (FletCDom.IsHandleTypeName(contract))
         {

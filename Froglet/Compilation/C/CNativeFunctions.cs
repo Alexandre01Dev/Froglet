@@ -69,6 +69,8 @@ internal static class CNativeFunctions
             "    return froglet_channel_new(0, status);\n}\n"));
         Register("std.WorkerChannel", 1, new Native([Integer()],
             IlValueType.FromDynamic(Runtime.FletTypeFacts.WorkerChannel), "froglet_channel_new", TakesStatus: true));
+        Register("std.WorkerChannel", 2, new Native([Integer(), IlValueType.Boolean],
+            IlValueType.FromDynamic(Runtime.FletTypeFacts.WorkerChannel), "froglet_channel_new_idle", TakesStatus: true));
         Register("std.cpuCount", 0, new Native([], Integer(), "froglet_cpu_count", TakesStatus: false));
     }
 

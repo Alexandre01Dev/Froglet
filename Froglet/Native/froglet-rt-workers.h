@@ -48,6 +48,9 @@ FROGLET_RT_API void froglet_parcel_put_global(FrogletParcel *parcel, int32_t ind
 FROGLET_RT_DATA const FrogletClassDef froglet_worker_class;
 FROGLET_RT_DATA const FrogletClassDef froglet_channel_class;
 FROGLET_RT_DATA const FrogletClassDef froglet_worker_step_class;
+FROGLET_RT_DATA const FrogletClassSet froglet_worker_class_set;
+FROGLET_RT_DATA const FrogletClassSet froglet_channel_class_set;
+FROGLET_RT_DATA const FrogletClassSet froglet_worker_step_class_set;
 
 /* Worker.spawn(entry, affinity, moved mask, trusted mask, [arguments]): every value borrowed. */
 FROGLET_RT_API FrogletValue froglet_worker_spawn(FrogletValue entry, FrogletValue affinity, int64_t moved,
@@ -60,6 +63,7 @@ FROGLET_RT_API FrogletValue froglet_worker_tier(FrogletValue worker, FrogletStat
 
 /* WorkerChannel<T>(capacity:), 0 for no bound. */
 FROGLET_RT_API FrogletValue froglet_channel_new(int64_t capacity, FrogletStatus *status);
+FROGLET_RT_API FrogletValue froglet_channel_new_idle(int64_t capacity, bool close_when_idle, FrogletStatus *status);
 /* send and sendBlocking take the compiler's flags: bit 0 the value was written `move x`, bit 1 its contents are
    proved shareable. */
 FROGLET_RT_API FrogletValue froglet_channel_send(FrogletValue channel, FrogletValue value, int64_t flags,

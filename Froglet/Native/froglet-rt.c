@@ -2574,7 +2574,17 @@ FROGLET_RT_API const char *froglet_runtime_version(void) {
 #include <unistd.h>
 #endif
 
+/* The logical cores, unless FROGLET_THREADS, a number of 1 or more, says how many threads the program may use. */
 FROGLET_RT_API int64_t froglet_cpu_count(void) {
+    const char *threads = getenv("FROGLET_THREADS");
+    if (threads != NULL) {
+        char *end = NULL;
+        long long wanted = strtoll(threads, &end, 10);
+        while (end != NULL && (*end == ' ' || *end == '\t'))
+            end++;
+        if (end != threads && end != NULL && *end == '\0' && wanted > 0 && wanted <= INT32_MAX)
+            return (int64_t)wanted;
+    }
 #if defined(_WIN32)
     DWORD count = GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
     return count > 0 ? (int64_t)count : 1;
@@ -2783,6 +2793,14 @@ FROGLET_RT_API const FrogletClassDef froglet_worker_step_class = {
     NULL, 0, 0, NULL, NULL, 0
 };
 
+/* What a contract naming Worker<T>, WorkerChannel<T> or WorkerStep accepts (FROGLET_CHECK_CLASS); T is erased. */
+static const FrogletClassDef *const froglet_worker_class_members[] = { &froglet_worker_class };
+static const FrogletClassDef *const froglet_channel_class_members[] = { &froglet_channel_class };
+static const FrogletClassDef *const froglet_worker_step_class_members[] = { &froglet_worker_step_class };
+FROGLET_RT_API const FrogletClassSet froglet_worker_class_set = { 1, froglet_worker_class_members };
+FROGLET_RT_API const FrogletClassSet froglet_channel_class_set = { 1, froglet_channel_class_members };
+FROGLET_RT_API const FrogletClassSet froglet_worker_step_class_set = { 1, froglet_worker_step_class_members };
+
 static FrogletInbox *froglet_inbox_new(void) {
     FrogletInbox *inbox = (FrogletInbox *)calloc(1, sizeof *inbox);
     if (inbox == NULL)
@@ -2911,7 +2929,10 @@ static void *froglet_proxy_shared(FrogletValue value, const FrogletClassDef *kla
 enum {
     /* SHARE: only what is immutable all the way down (IsShareable). ANY: a worker's result (CanHandBack). */
     FROGLET_CROSS_SHARE = 0,
-    FROGLET_CROSS_ANY = 1
+    FROGLET_CROSS_ANY = 1,
+    /* A function value at the top of what crosses: a spawn's entry, or a worker function (FLET2046). Its captures
+       cross shareable; a function anywhere else does not cross, as on the virtual machine. */
+    FROGLET_CROSS_FUNCTION = 2
 };
 
 #define FROGLET_TAG_BACK 0xFEu
@@ -3040,8 +3061,6 @@ static void froglet_describe_crossing(FrogletValue value, char *out, size_t size
                 snprintf(out, size, "an instance of the class '%s'", klass->name);
             return;
         }
-        case FROGLET_PERSISTENT_LIST: snprintf(out, size, "a PersistentList (not carried natively yet)"); return;
-        case FROGLET_PERSISTENT_MAP: snprintf(out, size, "a PersistentMap (not carried natively yet)"); return;
         default: snprintf(out, size, "a value of kind %d", (int)value.kind); return;
     }
 }
@@ -3102,11 +3121,12 @@ static bool froglet_write_value(FrogletWriter *writer, FrogletValue value, int m
     switch (value.kind) {
         case FROGLET_STRING: case FROGLET_RECORD: case FROGLET_ENUM: case FROGLET_ERROR: case FROGLET_LIST:
         case FROGLET_MAP: case FROGLET_SET: case FROGLET_OBJECT: case FROGLET_FUNCTION:
+        case FROGLET_PERSISTENT_LIST: case FROGLET_PERSISTENT_MAP:
             break;
         default:
             return froglet_writer_refuse(writer, value);
     }
-    if (value.kind == FROGLET_FUNCTION && mode == FROGLET_CROSS_ANY)
+    if (value.kind == FROGLET_FUNCTION && mode != FROGLET_CROSS_FUNCTION)
         return froglet_writer_refuse(writer, value);
     /* What a reader refuses is refused before anything of it is written. */
     if (value.kind == FROGLET_OBJECT) {
@@ -3187,6 +3207,55 @@ static bool froglet_write_value(FrogletWriter *writer, FrogletValue value, int m
             }
             return true;
         }
+        case FROGLET_PERSISTENT_LIST: {
+            const FrogletPersistentList *list = froglet_as_vector(value);
+            const FrogletListDef *definition = list->definition;
+            if (!froglet_write_pointer(writer, definition) || !froglet_write_i64(writer, list->count))
+                return false;
+            for (int64_t index = 0; index < list->count; index++) {
+                const char *at = froglet_vector_at(list, definition, index);
+                if (!definition->holds_references) {
+                    if (!froglet_write(writer, at, definition->element_size))
+                        return false;
+                    continue;
+                }
+                FrogletValue element;
+                memcpy(&element, at, sizeof element);
+                if (!froglet_write_value(writer, element, mode))
+                    return false;
+            }
+            return true;
+        }
+        case FROGLET_PERSISTENT_MAP: {
+            FrogletPersistentMap *map = froglet_as_champ(value);
+            const FrogletChampDef *definition = map->definition;
+            if (!froglet_write_pointer(writer, definition) || !froglet_write_i64(writer, map->count))
+                return false;
+            bool keys = froglet_champ_counted_keys(definition);
+            bool values = froglet_champ_counted_values(definition);
+            for (int64_t index = 0; index < map->count; index++) {
+                FrogletStatus ignored = FROGLET_OK;
+                const char *entry = froglet_champ_entry_at(map, definition, index, &ignored);
+                if (entry == NULL) {
+                    writer->out_of_memory = true;
+                    return false;
+                }
+                if (!froglet_write(writer, entry, definition->entry_size))
+                    return false;
+                FrogletValue part;
+                if (keys) {
+                    memcpy(&part, entry + definition->key_offset, sizeof part);
+                    if (!froglet_write_value(writer, part, mode))
+                        return false;
+                }
+                if (values) {
+                    memcpy(&part, entry + definition->value_offset, sizeof part);
+                    if (!froglet_write_value(writer, part, mode))
+                        return false;
+                }
+            }
+            return true;
+        }
         case FROGLET_FUNCTION: {
             const FrogletClosure *closure = froglet_as_closure(value);
             if (!froglet_write_pointer(writer, closure->definition))
@@ -3206,7 +3275,7 @@ static bool froglet_write_value(FrogletWriter *writer, FrogletValue value, int m
                 if (writer->out_of_memory || !froglet_write_u8(writer, capture->dynamic ? 1u : 0u))
                     return false;
                 if (capture->dynamic) {
-                    if (!froglet_write_value(writer, capture->as.value, mode))
+                    if (!froglet_write_value(writer, capture->as.value, FROGLET_CROSS_SHARE))
                         return false;
                 } else if (!froglet_write(writer, &capture->as.i64, sizeof capture->as.i64)) {
                     return false;
@@ -3286,12 +3355,14 @@ static char *froglet_read_text_copy(FrogletReader *reader, bool *ok) {
 /* The texts of the Errors this thread rebuilt or was told of: kept until the thread ends, as a status may name them. */
 typedef struct FrogletKeptText {
     struct FrogletKeptText *next;
+    /* Whether the virtual machine words this failure the same: a handler may then read its message. */
+    bool exact;
     char text[];
 } FrogletKeptText;
 
 static FROGLET_RT_TLS FrogletKeptText *froglet_kept_texts;
 
-static const char *froglet_keep_text(const char *text) {
+static const char *froglet_keep_text_as(const char *text, bool exact) {
     if (text == NULL)
         return NULL;
     size_t length = strlen(text);
@@ -3299,9 +3370,21 @@ static const char *froglet_keep_text(const char *text) {
     if (kept == NULL)
         return "(the text could not be kept)";
     memcpy(kept->text, text, length + 1);
+    kept->exact = exact;
     kept->next = froglet_kept_texts;
     froglet_kept_texts = kept;
     return kept->text;
+}
+
+static const char *froglet_keep_text(const char *text) { return froglet_keep_text_as(text, true); }
+
+/* froglet_message_is_exact's answer for a failure std.workers raised in this thread: the texts it keeps are its own. */
+FROGLET_RT_API bool froglet_workers_message_exact(const char *message) {
+    for (const FrogletKeptText *kept = froglet_kept_texts; kept != NULL; kept = kept->next) {
+        if (kept->text == message)
+            return kept->exact;
+    }
+    return false;
 }
 
 static void froglet_kept_texts_free(void) {
@@ -3556,6 +3639,101 @@ static FrogletValue froglet_read_value(FrogletReader *reader, FrogletStatus *sta
             }
             return value;
         }
+        case FROGLET_PERSISTENT_LIST: {
+            const FrogletListDef *definition;
+            int64_t count;
+            if (!froglet_read(reader, &definition, sizeof definition) || !froglet_read(reader, &count, sizeof count) ||
+                    count < 0)
+                goto malformed;
+            FrogletValue value = froglet_vector_new(definition, status);
+            if (froglet_failed(status))
+                return froglet_null();
+            if (!froglet_reader_note(reader, value.payload.reference, value.kind, value.auxiliary)) {
+                froglet_release(&value);
+                froglet_reader_out_of_memory(status);
+                return froglet_null();
+            }
+            char *element = (char *)malloc(definition->element_size);
+            if (element == NULL) {
+                froglet_release(&value);
+                froglet_reader_out_of_memory(status);
+                return froglet_null();
+            }
+            for (int64_t index = 0; index < count; index++) {
+                if (definition->holds_references) {
+                    FrogletValue item = froglet_read_value(reader, status);
+                    if (froglet_failed(status))
+                        break;
+                    memcpy(element, &item, sizeof item);
+                } else if (!froglet_read(reader, element, definition->element_size)) {
+                    froglet_fail(status, "FLET9041", "A value crossing between workers arrived malformed.");
+                    break;
+                }
+                if (!froglet_vector_append_owned(froglet_as_vector(value), definition, element, status)) {
+                    froglet_element_drop_count(definition, element);
+                    break;
+                }
+            }
+            free(element);
+            if (froglet_failed(status)) {
+                froglet_release(&value);
+                return froglet_null();
+            }
+            return value;
+        }
+        case FROGLET_PERSISTENT_MAP: {
+            const FrogletChampDef *definition;
+            int64_t count;
+            if (!froglet_read(reader, &definition, sizeof definition) || !froglet_read(reader, &count, sizeof count) ||
+                    count < 0)
+                goto malformed;
+            FrogletValue value = froglet_champ_new(definition, status);
+            if (froglet_failed(status))
+                return froglet_null();
+            /* Each entry makes a new map: the number given now is pointed at the last one when it is done. */
+            size_t number = reader->count;
+            char *entry = (char *)malloc(definition->entry_size);
+            if (entry == NULL || !froglet_reader_note(reader, value.payload.reference, value.kind, value.auxiliary)) {
+                free(entry);
+                froglet_release(&value);
+                froglet_reader_out_of_memory(status);
+                return froglet_null();
+            }
+            bool keys = froglet_champ_counted_keys(definition);
+            bool values = froglet_champ_counted_values(definition);
+            for (int64_t index = 0; index < count && !froglet_failed(status); index++) {
+                if (!froglet_read(reader, entry, definition->entry_size)) {
+                    froglet_fail(status, "FLET9041", "A value crossing between workers arrived malformed.");
+                    break;
+                }
+                FrogletValue key = froglet_null();
+                FrogletValue item = froglet_null();
+                if (keys) {
+                    key = froglet_read_value(reader, status);
+                    if (froglet_failed(status))
+                        break;
+                    memcpy(entry + definition->key_offset, &key, sizeof key);
+                }
+                if (values) {
+                    item = froglet_read_value(reader, status);
+                    if (froglet_failed(status)) {
+                        froglet_release(&key);
+                        break;
+                    }
+                    memcpy(entry + definition->value_offset, &item, sizeof item);
+                }
+                FrogletValue next = froglet_champ_set(froglet_as_champ(value), definition, entry, status);
+                froglet_release(&value);
+                value = next;
+            }
+            free(entry);
+            if (froglet_failed(status)) {
+                froglet_release(&value);
+                return froglet_null();
+            }
+            reader->cells[number].pointer = value.payload.reference;
+            return value;
+        }
         case FROGLET_OBJECT: {
             const FrogletClassDef *klass;
             if (!froglet_read(reader, &klass, sizeof klass))
@@ -3797,6 +3975,41 @@ static void froglet_skip_value(FrogletReader *reader, bool release) {
             }
             bool keys = froglet_map_counted(definition->key_kind);
             bool values = froglet_map_counted(definition->value_kind);
+            for (int64_t index = 0; index < count && reader->at < reader->end; index++) {
+                reader->at = (size_t)(reader->end - reader->at) >= definition->entry_size
+                    ? reader->at + definition->entry_size : reader->end;
+                if (keys)
+                    froglet_skip_value(reader, release);
+                if (values)
+                    froglet_skip_value(reader, release);
+            }
+            return;
+        }
+        case FROGLET_PERSISTENT_LIST: {
+            const FrogletListDef *definition = NULL;
+            int64_t count = 0;
+            if (!froglet_read(reader, &definition, sizeof definition) || !froglet_read(reader, &count, sizeof count)) {
+                reader->at = reader->end;
+                return;
+            }
+            for (int64_t index = 0; index < count && reader->at < reader->end; index++) {
+                if (definition->holds_references)
+                    froglet_skip_value(reader, release);
+                else
+                    reader->at = (size_t)(reader->end - reader->at) >= definition->element_size
+                        ? reader->at + definition->element_size : reader->end;
+            }
+            return;
+        }
+        case FROGLET_PERSISTENT_MAP: {
+            const FrogletChampDef *definition = NULL;
+            int64_t count = 0;
+            if (!froglet_read(reader, &definition, sizeof definition) || !froglet_read(reader, &count, sizeof count)) {
+                reader->at = reader->end;
+                return;
+            }
+            bool keys = froglet_champ_counted_keys(definition);
+            bool values = froglet_champ_counted_values(definition);
             for (int64_t index = 0; index < count && reader->at < reader->end; index++) {
                 reader->at = (size_t)(reader->end - reader->at) >= definition->entry_size
                     ? reader->at + definition->entry_size : reader->end;
@@ -4056,15 +4269,34 @@ static struct {
     size_t blocked;
     bool deadlocked;
     int64_t next_number;
-} froglet_family = { FROGLET_LOCK_STATIC, NULL, 0, 0, 0, false, 0 };
+    /* The channels made with closeWhenIdle: closed, instead of a deadlock, once every member waits. One count each. */
+    FrogletChannelShared **idle;
+    size_t idle_count;
+    size_t idle_capacity;
+} froglet_family = { FROGLET_LOCK_STATIC, NULL, 0, 0, 0, false, 0, NULL, 0, 0 };
 
-/* Under the family's lock. A post before this check is in an inbox and seen; one after it needs a member that runs. */
-static void froglet_family_check(void) {
+static void froglet_channel_shared_close(FrogletChannelShared *channel);
+
+/*
+ * Under the family's lock. A post before this check is in an inbox and seen; one after it needs a member that runs.
+ * When the family would be stuck and closeWhenIdle channels are open, hands them back (with their counts) to be closed
+ * outside the lock instead, and sets *idle_count; otherwise returns NULL.
+ */
+static FrogletChannelShared **froglet_family_check(size_t *idle_count) {
+    *idle_count = 0;
     if (froglet_family.deadlocked || froglet_family.count == 0 || froglet_family.blocked < froglet_family.count)
-        return;
+        return NULL;
     for (size_t index = 0; index < froglet_family.count; index++) {
         if (froglet_inbox_count(froglet_family.members[index]) > 0)
-            return;
+            return NULL;
+    }
+    if (froglet_family.idle_count > 0) {
+        FrogletChannelShared **idle = froglet_family.idle;
+        *idle_count = froglet_family.idle_count;
+        froglet_family.idle = NULL;
+        froglet_family.idle_count = 0;
+        froglet_family.idle_capacity = 0;
+        return idle;
     }
     froglet_family.deadlocked = true;
     for (size_t index = 0; index < froglet_family.count; index++) {
@@ -4074,6 +4306,43 @@ static void froglet_family_check(void) {
         froglet_cond_broadcast(&member->wake);
         froglet_unlock(&member->lock);
     }
+    return NULL;
+}
+
+/*
+ * Closing wakes the runtimes waiting on the channels; when none was waiting, nothing would check again, so the family
+ * looks once more, now without them. Called without the family's lock.
+ */
+static void froglet_family_close_idle(FrogletChannelShared **idle, size_t count) {
+    while (idle != NULL) {
+        for (size_t index = 0; index < count; index++) {
+            froglet_channel_shared_close(idle[index]);
+            froglet_channel_shared_release(idle[index]);
+        }
+        free(idle);
+        froglet_lock(&froglet_family.lock);
+        idle = froglet_family_check(&count);
+        froglet_unlock(&froglet_family.lock);
+    }
+}
+
+static bool froglet_family_add_idle(FrogletChannelShared *channel) {
+    froglet_lock(&froglet_family.lock);
+    if (froglet_family.idle_count == froglet_family.idle_capacity) {
+        size_t capacity = froglet_family.idle_capacity == 0 ? 4 : froglet_family.idle_capacity * 2;
+        FrogletChannelShared **grown =
+            (FrogletChannelShared **)realloc(froglet_family.idle, capacity * sizeof *grown);
+        if (grown == NULL) {
+            froglet_unlock(&froglet_family.lock);
+            return false;
+        }
+        froglet_family.idle = grown;
+        froglet_family.idle_capacity = capacity;
+    }
+    froglet_channel_shared_retain(channel);
+    froglet_family.idle[froglet_family.idle_count++] = channel;
+    froglet_unlock(&froglet_family.lock);
+    return true;
 }
 
 static bool froglet_family_join(FrogletInbox *inbox) {
@@ -4103,8 +4372,10 @@ static void froglet_family_leave(FrogletInbox *inbox) {
             break;
         }
     }
-    froglet_family_check();
+    size_t idle_count;
+    FrogletChannelShared **idle = froglet_family_check(&idle_count);
     froglet_unlock(&froglet_family.lock);
+    froglet_family_close_idle(idle, idle_count);
 }
 
 /* Waits until this runtime's inbox has work: false when the family deadlocked instead. */
@@ -4124,8 +4395,10 @@ static bool froglet_family_wait(FrogletInbox *inbox) {
         return true;
     }
     froglet_family.blocked++;
-    froglet_family_check();
+    size_t idle_count;
+    FrogletChannelShared **idle = froglet_family_check(&idle_count);
     froglet_unlock(&froglet_family.lock);
+    froglet_family_close_idle(idle, idle_count);
 
     froglet_lock(&inbox->lock);
     /* Woken by a post or by the deadlock; the timeout only bounds a missed wake. */
@@ -4182,7 +4455,7 @@ static FrogletValue froglet_worker_take_result(FrogletWorkerShared *worker, Frog
     froglet_lock(&worker->lock);
     if (worker->failed) {
         const char *code = froglet_keep_text(worker->failure_code);
-        const char *message = froglet_keep_text(worker->failure_message);
+        const char *message = froglet_keep_text_as(worker->failure_message, worker->failure_exact);
         froglet_unlock(&worker->lock);
         froglet_fail(status, code, message);
         return froglet_null();
@@ -4327,7 +4600,7 @@ static FrogletChannelShared *froglet_as_channel(FrogletValue value, FrogletStatu
 
 FROGLET_RT_API FrogletValue froglet_channel_new(int64_t capacity, FrogletStatus *status) {
     if (capacity < 0 || capacity > INT32_MAX) {
-        froglet_fail(status, "SyncError", "A WorkerChannel's capacity is 0, for unbounded, or more.");
+        froglet_fail(status, "SyncError", froglet_keep_text("A WorkerChannel's capacity is 0, for unbounded, or more."));
         return froglet_null();
     }
     FrogletChannelShared *channel = (FrogletChannelShared *)calloc(1, sizeof *channel);
@@ -4342,6 +4615,19 @@ FROGLET_RT_API FrogletValue froglet_channel_new(int64_t capacity, FrogletStatus 
     FrogletValue proxy = froglet_proxy_new(&froglet_channel_class, channel, status);
     if (froglet_failed(status))
         froglet_channel_shared_release(channel);
+    return proxy;
+}
+
+/* `WorkerChannel<T>(capacity, closeWhenIdle: b)`: with b, the family closes it instead of a deadlock. */
+FROGLET_RT_API FrogletValue froglet_channel_new_idle(int64_t capacity, bool close_when_idle, FrogletStatus *status) {
+    FrogletValue proxy = froglet_channel_new(capacity, status);
+    if (froglet_failed(status) || !close_when_idle)
+        return proxy;
+    if (!froglet_family_add_idle((FrogletChannelShared *)((FrogletProxy *)proxy.payload.reference)->shared)) {
+        froglet_release(&proxy);
+        froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A WorkerChannel could not be allocated.");
+        return froglet_null();
+    }
     return proxy;
 }
 
@@ -4448,20 +4734,29 @@ static void froglet_channel_admit(FrogletChannelShared *channel) {
 static bool froglet_channel_parcel(FrogletValue value, int64_t flags, FrogletParcel *parcel, FrogletStatus *status) {
     FrogletWriter writer;
     bool moved = (flags & 1) != 0;
-    bool ok = moved
+    /* Flag 4: the compiler proved the value a worker function, which crosses with its captures. */
+    bool function = (flags & 4) != 0 && value.kind == FROGLET_FUNCTION;
+    bool ok = function
+        ? froglet_parcel_write(parcel, value, FROGLET_CROSS_FUNCTION, &writer)
+        : moved
         ? froglet_parcel_write_moved(parcel, value, (flags & 2) != 0, &writer)
         : froglet_parcel_write(parcel, value, FROGLET_CROSS_SHARE, &writer);
     if (ok)
         return true;
-    if (moved) {
+    if (function) {
+        snprintf(froglet_worker_message, sizeof froglet_worker_message,
+            "The worker function sent on a WorkerChannel cannot cross: it captures %s.", writer.refused);
+        froglet_fail(status, writer.out_of_memory ? FROGLET_OUT_OF_MEMORY : "FLET2046",
+            froglet_keep_text_as(froglet_worker_message, false));
+    } else if (moved) {
         snprintf(froglet_worker_message, sizeof froglet_worker_message,
             "The value sent on a WorkerChannel cannot move: %s.", writer.refused);
-        froglet_fail(status, "FLET2043", froglet_keep_text(froglet_worker_message));
+        froglet_fail(status, "FLET2043", froglet_keep_text_as(froglet_worker_message, false));
     } else {
         snprintf(froglet_worker_message, sizeof froglet_worker_message,
             "The value sent on a WorkerChannel is %s, which cannot cross to another worker: give it up with 'move', "
             "or send an immutable value (a record, a PersistentList).", writer.refused);
-        froglet_fail(status, "FLET2040", froglet_keep_text(froglet_worker_message));
+        froglet_fail(status, "FLET2040", froglet_keep_text_as(froglet_worker_message, false));
     }
     return false;
 }
@@ -4540,7 +4835,7 @@ FROGLET_RT_API void froglet_channel_send_blocking(FrogletValue channel_value, Fr
     froglet_unlock(&channel->lock);
     froglet_parcel_discard(&parcel);
     if (outcome == FROGLET_SEND_CLOSED)
-        froglet_fail(status, "ChannelClosed", "This WorkerChannel is closed.");
+        froglet_fail(status, "ChannelClosed", froglet_keep_text("This WorkerChannel is closed."));
     else if (outcome == FROGLET_SEND_FAILED)
         froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A WorkerChannel could not grow.");
 }
@@ -4608,7 +4903,7 @@ FROGLET_RT_API FrogletValue froglet_channel_receive_blocking(FrogletValue channe
     }
     froglet_unlock(&channel->lock);
     if (!received) {
-        froglet_fail(status, "ChannelClosed", "This WorkerChannel is closed and empty.");
+        froglet_fail(status, "ChannelClosed", froglet_keep_text("This WorkerChannel is closed and empty."));
         return froglet_null();
     }
     return froglet_parcel_take(&parcel, status);
@@ -4618,6 +4913,10 @@ FROGLET_RT_API void froglet_channel_close(FrogletValue channel_value, FrogletSta
     FrogletChannelShared *channel = froglet_as_channel(channel_value, status);
     if (channel == NULL)
         return;
+    froglet_channel_shared_close(channel);
+}
+
+static void froglet_channel_shared_close(FrogletChannelShared *channel) {
     froglet_lock(&channel->lock);
     if (!channel->closed) {
         channel->closed = true;
@@ -4680,7 +4979,7 @@ static bool froglet_read_affinity(FrogletValue value, int *kind, int64_t *core, 
         return true;
     const char *name = value.kind == FROGLET_ENUM ? froglet_as_record(value)->header.definition->name : NULL;
     if (name == NULL || strncmp(name, "Affinity.", 9) != 0) {
-        froglet_fail(status, "WorkerAffinity", "Worker.spawn's affinity is an Affinity from std.workers.");
+        froglet_fail(status, "WorkerAffinity", froglet_keep_text("Worker.spawn's affinity is an Affinity from std.workers."));
         return false;
     }
     name += 9;
@@ -4695,7 +4994,7 @@ static bool froglet_read_affinity(FrogletValue value, int *kind, int64_t *core, 
         return true;
     }
     if (strcmp(name, "Core") != 0) {
-        froglet_fail(status, "WorkerAffinity", "This Affinity is not a placement this runtime knows.");
+        froglet_fail(status, "WorkerAffinity", froglet_keep_text("This Affinity is not a placement this runtime knows."));
         return false;
     }
     FrogletValue index = froglet_enum_payload(value, 0);
@@ -4704,8 +5003,8 @@ static bool froglet_read_affinity(FrogletValue value, int *kind, int64_t *core, 
     if (*core < -1)
         *core = -1;
 #if defined(__APPLE__)
-    froglet_fail(status, "WorkerAffinity", "macOS cannot pin a thread to a core: the kernel offers no API for it. Ask "
-        "for a tier instead, Affinity.Performance or Affinity.Efficiency, which it does honour.");
+    froglet_fail(status, "WorkerAffinity", froglet_keep_text("macOS cannot pin a thread to a core: the kernel offers no API for it. Ask "
+        "for a tier instead, Affinity.Performance or Affinity.Efficiency, which it does honour."));
     return false;
 #elif !defined(_WIN32) && !defined(__linux__)
     froglet_fail(status, "WorkerAffinity",
@@ -4883,11 +5182,11 @@ static bool froglet_thread_start(FrogletWorkerShared *worker) {
 FROGLET_RT_API FrogletValue froglet_worker_spawn(FrogletValue entry, FrogletValue affinity, int64_t moved,
         int64_t trusted, FrogletValue arguments, FrogletStatus *status) {
     if (entry.kind != FROGLET_FUNCTION) {
-        froglet_fail(status, "FLET2028", "Worker.spawn needs a function of this runtime to run.");
+        froglet_fail(status, "FLET2028", froglet_keep_text("Worker.spawn needs a function of this runtime to run."));
         return froglet_null();
     }
     if (froglet_worker_program == NULL) {
-        froglet_fail(status, "WorkerError", "Worker.spawn runs in a whole native program, built with its entry point.");
+        froglet_fail(status, "WorkerError", froglet_keep_text("Worker.spawn runs in a whole native program, built with its entry point."));
         return froglet_null();
     }
     const FrogletFunctionDef *function = froglet_as_closure(entry)->definition;
@@ -4924,11 +5223,11 @@ FROGLET_RT_API FrogletValue froglet_worker_spawn(FrogletValue entry, FrogletValu
 
     /* The start: the function, its arguments, then the statics the program lets a worker read. */
     FrogletWriter writer;
-    if (!froglet_parcel_write(&worker->start, entry, FROGLET_CROSS_SHARE, &writer)) {
+    if (!froglet_parcel_write(&worker->start, entry, FROGLET_CROSS_FUNCTION, &writer)) {
         snprintf(froglet_worker_message, sizeof froglet_worker_message,
             "The function given to Worker.spawn captures %s, which cannot cross to a worker.", writer.refused);
         froglet_fail(status, writer.out_of_memory ? FROGLET_OUT_OF_MEMORY : "FLET2040",
-            froglet_keep_text(froglet_worker_message));
+            froglet_keep_text_as(froglet_worker_message, false));
         froglet_worker_shared_release(worker);
         return froglet_null();
     }
@@ -4936,12 +5235,24 @@ FROGLET_RT_API FrogletValue froglet_worker_spawn(FrogletValue entry, FrogletValu
         FrogletValue argument = froglet_list_item_value(list, index);
         bool is_moved = index < 63 && ((moved >> index) & 1) != 0;
         bool is_trusted = index < 63 && ((trusted >> index) & 1) != 0;
+        /* Trusted without a move: the compiler proved the argument a worker function. */
+        bool is_function = !is_moved && is_trusted && argument.kind == FROGLET_FUNCTION;
         bool ok = is_moved
             ? froglet_parcel_write_moved(&worker->start, argument, is_trusted, &writer)
-            : froglet_parcel_write(&worker->start, argument, FROGLET_CROSS_SHARE, &writer);
+            : froglet_parcel_write(&worker->start, argument,
+                is_function ? FROGLET_CROSS_FUNCTION : FROGLET_CROSS_SHARE, &writer);
         froglet_release(&argument);
         if (ok)
             continue;
+        if (is_function) {
+            snprintf(froglet_worker_message, sizeof froglet_worker_message,
+                "Argument %lld of Worker.spawn is a worker function that cannot cross: it captures %s.",
+                (long long)index + 1, writer.refused);
+            froglet_fail(status, writer.out_of_memory ? FROGLET_OUT_OF_MEMORY : "FLET2046",
+                froglet_keep_text_as(froglet_worker_message, false));
+            froglet_worker_shared_release(worker);
+            return froglet_null();
+        }
         if (is_moved)
             snprintf(froglet_worker_message, sizeof froglet_worker_message,
                 "Argument %lld of Worker.spawn cannot move to a worker: %s.", (long long)index + 1, writer.refused);
@@ -4949,7 +5260,7 @@ FROGLET_RT_API FrogletValue froglet_worker_spawn(FrogletValue entry, FrogletValu
             snprintf(froglet_worker_message, sizeof froglet_worker_message,
                 "Argument %lld of Worker.spawn is %s, which cannot cross to a worker: give it up with 'move', or pass "
                 "an immutable value (a record, a PersistentList).", (long long)index + 1, writer.refused);
-        froglet_fail(status, is_moved ? "FLET2043" : "FLET2040", froglet_keep_text(froglet_worker_message));
+        froglet_fail(status, is_moved ? "FLET2043" : "FLET2040", froglet_keep_text_as(froglet_worker_message, false));
         froglet_worker_shared_release(worker);
         return froglet_null();
     }
@@ -5011,7 +5322,7 @@ FROGLET_RT_API FrogletValue froglet_worker_spawn(FrogletValue entry, FrogletValu
         worker->parent = NULL;
         worker->references -= 2;
         froglet_release(&proxy);
-        froglet_fail(status, "WorkerError", "The worker's thread could not start.");
+        froglet_fail(status, "WorkerError", froglet_keep_text("The worker's thread could not start."));
         return froglet_null();
     }
     return proxy;
@@ -5321,7 +5632,7 @@ FROGLET_RT_API FrogletValue froglet_worker_join_blocking(FrogletValue worker_val
     if (worker == NULL)
         return froglet_null();
     if (worker == froglet_running_as) {
-        froglet_fail(status, "FLET2045", "A worker cannot join itself: it would wait for its own end.");
+        froglet_fail(status, "FLET2045", froglet_keep_text("A worker cannot join itself: it would wait for its own end."));
         return froglet_null();
     }
     froglet_lock(&worker->lock);
