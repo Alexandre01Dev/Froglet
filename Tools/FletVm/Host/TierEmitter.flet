@@ -140,10 +140,55 @@ export fun recordFieldKinds(module: BytecodeModule, kind: Int): List<Int> {
     return kinds;
 }
 
+/// The kind of a `List<X>` whose elements are Ints, Floats, Bools or records of those (recordKindOf), for the JIT:
+/// 1000 plus the elements' kind; 0 for any other type. A reference to one of its elements (CreateIndexReference) is
+/// 2000 plus the elements' kind, and a list made empty, before the CheckType that names its type, 1000.
+export fun listKindOf(module: BytecodeModule, name: String?): Int {
+    if (name == null) {
+        return 0;
+    }
+    String text = name ?? "";
+    if (text.length < 7 || !text.startsWith("List<") || !text.endsWith(">")) {
+        return 0;
+    }
+    String inner = text.substring(5, text.length - 6);
+    Int kind = kindOfTypeName(inner);
+    if (kind >= 1 && kind <= 3) {
+        return 1000 + kind;
+    }
+    Int record = recordKindOf(module, inner);
+    if (record != 0) {
+        return 1000 + record;
+    }
+    return 0;
+}
+
+/// The kind of a list's elements, or 0 when `kind` is not a list of known elements.
+export fun elementKindOf(kind: Int): Int {
+    if (kind > 1000 && kind < 2000) {
+        return kind - 1000;
+    }
+    return 0;
+}
+
+/// The flattened kind of a list of the JIT: a pointer, in an Int register (fletvm_jit.c's K_LIST).
+export fun listFlatKind(): Int {
+    return 6;
+}
+
 /// The scalar kinds a value of `kind` takes once flattened: a scalar's own, a record's fields' (records inside it
-/// flattened in place).
+/// flattened in place), a list's pointer, an element reference's list and index.
 export fun flatKinds(module: BytecodeModule, kind: Int): List<Int> {
     List<Int> flat = [];
+    if (kind >= 2000) {
+        flat.add(listFlatKind());
+        flat.add(2);
+        return flat;
+    }
+    if (kind >= 1000) {
+        flat.add(listFlatKind());
+        return flat;
+    }
     if (kind < 100) {
         flat.add(kind);
         return flat;
@@ -234,11 +279,15 @@ export class TierFlow {
         return false;
     }
 
-    /// The kind of a declared type: a scalar's, or with `records` a record of scalars'.
+    /// The kind of a declared type: a scalar's, or with `records` a record of scalars' or a list of those.
     fun kindOfType(name: String?): Int {
         Int kind = kindOfTypeName(name);
         if (kind == 0 && this.records) {
-            return recordKindOf(this.module, name);
+            Int record = recordKindOf(this.module, name);
+            if (record != 0) {
+                return record;
+            }
+            return listKindOf(this.module, name);
         }
         return kind;
     }
@@ -333,6 +382,9 @@ export class TierFlow {
             if (top == 4) {
                 return this.refuse("a null stored in a local");
             }
+            if (top == 1000 || top >= 2000) {
+                return this.refuse("a list of unknown elements or an element reference stored in a local");
+            }
             List<Int> after = this.pop(state, 1);
             after[after[0] + 1 + operand] = top;
             return this.next(ip + 1, after);
@@ -344,8 +396,9 @@ export class TierFlow {
             return this.next(ip + 1, this.push(state, top));
         }
         if (op == 15) {
-            // CopyValue: a scalar is its own copy, and so is a record (a value nothing changes in place).
-            if (depth < 1 || ((top < 1 || top > 3) && top < 100)) {
+            // CopyValue: a scalar is its own copy, and so is a record (a value nothing changes in place); a list is
+            // shared (only a struct is copied).
+            if (depth < 1 || ((top < 1 || top > 3) && top < 100) || top >= 2000) {
                 return this.refuse("a copy of a value that is not an Int, a Float or a Bool");
             }
             return this.next(ip + 1, state);
@@ -367,10 +420,16 @@ export class TierFlow {
                     return this.next(ip + 1, state);
                 }
                 if (top >= 100) {
-                    if (this.kindOfType(text) == top) {
+                    Int wanted = this.kindOfType(text);
+                    if (wanted == top) {
                         return this.next(ip + 1, state);
                     }
-                    return this.refuse("a check of a record against ${text}");
+                    if (top == 1000 && wanted > 1000 && wanted < 2000) {
+                        // An empty list takes the type its declaration names.
+                        state[depth] = wanted;
+                        return this.next(ip + 1, state);
+                    }
+                    return this.refuse("a check of a record or a list against ${text}");
                 }
                 Int kind = kindOfTypeName(text);
                 if (kind >= 1 && kind <= 3 && kind == top) {
@@ -485,6 +544,9 @@ export class TierFlow {
         if (this.records && op >= 70 && op <= 73) {
             return this.recordStep(ip, op, operand, operand2, state);
         }
+        if (this.records && (op == 9 || op == 10 || op == 11 || op == 12 || op == 41 || (op >= 43 && op <= 48) || op == 54 || op == 55)) {
+            return this.listStep(ip, op, operand, operand2, state);
+        }
         if (op == 56) {
             // An Int returned as a Float is its Float, as returnFromFunction stores it.
             if (depth < 1 || (top != returnKind && !(top == 2 && returnKind == 3))) {
@@ -493,6 +555,11 @@ export class TierFlow {
             return true;
         }
         if (op == 35 && operand >= 0 && operand < module.nativeNames.length) {
+            if (this.records && module.nativeNames[operand] == "std.Float" && operand2 == 1 && depth >= 1 && isNumberKind(top)) {
+                // Float(x) of an Int or a Float is its Float (StandardFletModule.toFloat).
+                state[depth] = 3;
+                return this.next(ip + 1, state);
+            }
             return this.refuse("a call to the native ${module.nativeNames[operand]}");
         }
         return this.refuse("instruction ${opCodeName(op)}");
@@ -544,6 +611,141 @@ export class TierFlow {
             return this.refuse("a field update of another record or kind");
         }
         return this.next(ip + 1, this.push(this.pop(state, 2), kind));
+    }
+
+    /// Lists of Ints, Floats, Bools or records of those, in JIT mode: making one (CreateList), reading and writing its
+    /// elements (GetIndex, SetIndex, CreateIndexReference then LoadReference or StoreReference), its length, add, pop,
+    /// removeAt and clear, a slice, and a `for` over it. A value stored must be of the elements' kind exactly (the
+    /// machine keeps an Int an Int in a List<Float>).
+    fun listStep(ip: Int, op: Int, operand: Int, operand2: Int, state: List<Int>): Bool {
+        Int depth = state[0];
+        if (op == 41) {
+            if (operand < 0 || operand > depth) {
+                return this.refuse("a list of more values than the stack holds");
+            }
+            if (operand == 0) {
+                return this.next(ip + 1, this.push(state, 1000));
+            }
+            Int first = state[depth - operand + 1];
+            if (!((first >= 1 && first <= 3) || (first >= 100 && first < 1000))) {
+                return this.refuse("a list of values that are not Ints, Floats, Bools or records of those");
+            }
+            for (k in 1..operand) {
+                if (state[depth - operand + 1 + k] != first) {
+                    return this.refuse("a list of values of several kinds");
+                }
+            }
+            return this.next(ip + 1, this.push(this.pop(state, operand), 1000 + first));
+        }
+        if (op == 54) {
+            Any? name = this.module.constants[operand];
+            if (name is String text) {
+                if (text == "length" && depth >= 1 && elementKindOf(state[depth]) != 0) {
+                    return this.next(ip + 1, this.push(this.pop(state, 1), 2));
+                }
+                return this.refuse("the property ${text}");
+            }
+            return this.refuse("a property without a name");
+        }
+        if (op == 55) {
+            Any? name = this.module.constants[operand];
+            Int count = operand2;
+            if (count < 0 || depth < count + 1) {
+                return this.refuse("a method call without its receiver");
+            }
+            Int element = elementKindOf(state[depth - count]);
+            if (element == 0) {
+                return this.refuse("a method of a value that is not a list of known elements");
+            }
+            if (name is String text) {
+                if (text == "add" && count == 1 && state[depth] == element) {
+                    return this.next(ip + 1, this.push(this.pop(state, 2), 4));
+                }
+                if (text == "clear" && count == 0) {
+                    return this.next(ip + 1, this.push(this.pop(state, 1), 4));
+                }
+                if (text == "pop" && count == 0 && element <= 3) {
+                    return this.next(ip + 1, this.push(this.pop(state, 1), element));
+                }
+                if (text == "removeAt" && count == 1 && state[depth] == 2 && (element == 1 || element == 2)) {
+                    return this.next(ip + 1, this.push(this.pop(state, 2), element));
+                }
+                return this.refuse("the list method ${text}");
+            }
+            return this.refuse("a method without a name");
+        }
+        if (op == 45) {
+            if (depth < 4 || elementKindOf(state[depth - 3]) == 0) {
+                return this.refuse("a slice of a value that is not a list of known elements");
+            }
+            for (k in 0..3) {
+                Int bound = state[depth - k];
+                if (bound != 2 && bound != 4) {
+                    return this.refuse("a slice bound that is not an Int");
+                }
+            }
+            return this.next(ip + 1, this.push(this.pop(state, 4), state[depth - 3]));
+        }
+        if (op == 46) {
+            if (depth < 1 || elementKindOf(state[depth]) == 0) {
+                return this.refuse("a for over a value that is not a list of known elements");
+            }
+            return this.next(ip + 1, this.push(this.pop(state, 1), 2));
+        }
+        if (op == 47 || op == 48) {
+            Int below = op - 45;
+            if (depth < below || elementKindOf(state[depth - below + 1]) == 0) {
+                return this.refuse("a for over a value that is not a list of known elements");
+            }
+            for (k in 0..(below - 1)) {
+                if (state[depth - k] != 2) {
+                    return this.refuse("a for whose position or version is not an Int");
+                }
+            }
+            Int result = 2;
+            if (op == 48) {
+                result = elementKindOf(state[depth - below + 1]);
+            }
+            return this.next(ip + 1, this.push(this.pop(state, below), result));
+        }
+        if (op == 10) {
+            if (depth < 1 || state[depth] < 2001) {
+                return this.refuse("a load through a reference that is not to a list element");
+            }
+            return this.next(ip + 1, this.push(this.pop(state, 1), state[depth] - 2000));
+        }
+        if (op == 11 || op == 12) {
+            if (depth < 2 || state[depth - 1] < 2001 || state[depth] != state[depth - 1] - 2000) {
+                return this.refuse("a store through a reference that is not to a list element of its kind");
+            }
+            List<Int> after = this.pop(state, 2);
+            if (op == 11) {
+                return this.next(ip + 1, this.push(after, state[depth]));
+            }
+            return this.next(ip + 1, after);
+        }
+        // GetIndex, CreateIndexReference, SetIndex: a list of known elements and an Int under the rest.
+        Int receiver = 1;
+        if (op == 44) {
+            receiver = 2;
+        }
+        if (depth < receiver + 1) {
+            return this.refuse("an index without its list");
+        }
+        Int element = elementKindOf(state[depth - receiver]);
+        if (element == 0 || state[depth - receiver + 1] != 2) {
+            return this.refuse("an index into a value that is not a list of known elements, or not by an Int");
+        }
+        if (op == 43) {
+            return this.next(ip + 1, this.push(this.pop(state, 2), element));
+        }
+        if (op == 9) {
+            return this.next(ip + 1, this.push(this.pop(state, 2), 2000 + element));
+        }
+        if (op == 44 && state[depth] == element) {
+            return this.next(ip + 1, this.push(this.pop(state, 3), element));
+        }
+        return this.refuse("instruction ${opCodeName(op)} on a list");
     }
 
     fun next(ip: Int, state: List<Int>): Bool {
