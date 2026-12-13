@@ -1,0 +1,219 @@
+/// Host extension for the classic Ribbit workbench. The web designer mounts in the panel's shadow root.
+include std.dom;
+include std.ui;
+include std.json as json;
+import frogengine.ribbit.core.editor.{EditorModel, TextChange};
+import frogengine.ribbit.core.buffer.{Pos, Range};
+import frogengine.ribbit.lang.providers.{Features, Diagnostic};
+import frogengine.ribbit.lang.language.{LanguageDef, LanguageRegistry, languageFromJson};
+import frogengine.ribbit.ui.workbench.{Workbench};
+import frogengine.ribbit.ui.i18n.{currentLocale};
+import frogengine.ribbit.ui.pick.{PickItem};
+import frogengine.ribbit.ui.editor.{EditorView, EditorOptions};
+import frogengine.ribbit.lang.tokenizer.{Tokenizer};
+
+fun field(obj: Json, name: String): String {
+    const value = obj.get(name);
+    if (value == null) { return ""; }
+    const v: Json = value;
+    return v.text;
+}
+
+fun number(obj: Json, name: String): Int {
+    const value = obj.get(name);
+    if (value == null) { return 1; }
+    const v: Json = value;
+    return v.int;
+}
+
+fun configureDesigner(opts: EditorOptions) {
+    opts.registerCommand("fgram.show", "Fgram: Open language workspace", "ctrl+shift+g");
+    opts.registerCommand("fgram.new", "Fgram: New language project", "");
+    opts.registerCommand("fgram.preview", "Fgram: Refresh preview", "ctrl+enter");
+    const grammar = LanguageDef("fgram", "Fgram");
+    grammar.extensions = [".fgram"];
+    grammar.quotes = ["\""];
+    grammar.lineComment = "//";
+    grammar.capitalTypes = true;
+    for (word in ["language", "tokens", "rules", "lower", "skip", "keywords", "token", "as", "mode", "push", "until", "start", "forms", "recover"]) {
+        grammar.keywords.set(word, true);
+    }
+    opts.languages.register(grammar);
+}
+
+/// Register on the existing workbench. A host without the web assets keeps its built-in action picker.
+export fun installFgram(wb: Workbench) {
+    configureDesigner(wb.opts);
+    const extension = FgramPanel(wb);
+    wb.actionHandlers.add(fun(id: String): Bool { return extension.command(id); });
+    const actions = document.createElement("div");
+    actions.setAttribute("id", "ribbit-actions");
+    actions.setAttribute("lang", currentLocale());
+    actions.style.setProperty("display", "contents");
+    document.body.append(actions);
+    actions.addEventListener("ribbit-pick", fun(e: Event) {
+        const id = actions.getAttribute("data-picked") ?? "";
+        wb.refocus();
+        if (id != "") { wb.runPicked(id); }
+    });
+    wb.actionPicker = fun(items: List<PickItem>): Bool {
+        if (actions.getAttribute("data-ready") != "true") { return false; }
+        var text = "";
+        for (item in items) {
+            if (text != "") { text = text + ","; }
+            text = text + "[" + json.quote(item.id) + "," + json.quote(item.label) + "," + json.quote(item.key) + "]";
+        }
+        actions.setAttribute("lang", currentLocale());
+        actions.setAttribute("data-items", "[" + text + "]");
+        return true;
+    };
+}
+
+class FgramPanel {
+    var wb: Workbench;
+    var panel: Element;
+    var indices: List<Int> = [];
+    var watched: List<Int> = [];
+    var vocabulary: String = "";
+    var serial: Int = 0;
+
+    init(wb: Workbench) {
+        this.wb = wb;
+        this.panel = document.createElement("div");
+        this.panel.setAttribute("id", "fgram-designer");
+        this.panel.style.setProperty("flex", "1");
+        this.panel.style.setProperty("min-height", "0");
+        wb.rightDock.setAttribute("data-fgram-dock", "true");
+        const self = this;
+        this.panel.addEventListener("fgram-request", fun(e: Event) {
+            const parsed = json.tryParse(self.panel.getAttribute("data-request") ?? "");
+            if (parsed != null) {
+                const request: Json = parsed;
+                self.handle(request);
+            }
+        });
+        wb.addPanel("fgram", "Fgram", "right", this.panel);
+    }
+
+    fun announce(action: String) {
+        this.serial = this.serial + 1;
+        this.panel.setAttribute("data-state", str(this.serial) + ":" + action);
+    }
+
+    fun command(id: String): Bool {
+        if (id != "fgram.show" && id != "fgram.new" && id != "fgram.preview") { return false; }
+        if (this.wb.layout == "code-only") { this.wb.setLayout("full"); }
+        this.wb.maximizePanel("fgram");
+        this.announce(id);
+        return true;
+    }
+
+    fun watch(index: Int) {
+        if (this.watched.contains(index)) { return; }
+        this.watched.add(index);
+        const model = this.wb.models[index];
+        const self = this;
+        model.onTextChange(fun(changes: List<TextChange>) {
+            if (self.indices.length < 2) { return; }
+            if (self.indices[0] == index || self.indices[1] == index) { self.snapshot(); }
+        });
+    }
+
+    fun snapshot() {
+        this.panel.setAttribute("data-grammar", this.wb.models[this.indices[0]].text());
+        this.panel.setAttribute("data-sample", this.wb.models[this.indices[1]].text());
+        this.announce("change");
+    }
+
+    fun existing(path: String, text: String): Int {
+        const index = this.wb.paths.indexOf(path);
+        if (index >= 0) { return index; }
+        return this.wb.addFile(path, text);
+    }
+
+    fun select(o: Json) {
+        const grammar: Int = this.existing(field(o, "grammarFile"), field(o, "grammar"));
+        const sample: Int = this.existing(field(o, "sampleFile"), field(o, "sample"));
+        const output: Int = this.existing(field(o, "outputFile"), "");
+        this.indices = List<Int>();
+        this.indices.add(grammar);
+        this.indices.add(sample);
+        this.indices.add(output);
+        this.wb.models[grammar].languageId = "fgram";
+        this.wb.models[output].readOnly = true;
+        this.vocabulary = "";
+        this.watch(grammar);
+        this.watch(sample);
+        this.wb.open(grammar);
+        this.snapshot();
+    }
+
+    fun handle(o: Json) {
+        const op = field(o, "op");
+        if (op == "actions") { this.wb.showCommands(); return; }
+        if (op == "open") { this.select(o); return; }
+        if (op == "files") {
+            var names = "";
+            for (p in this.wb.paths) {
+                if (names != "") { names = names + ","; }
+                names = names + json.quote(p);
+            }
+            this.panel.setAttribute("data-files", "[" + names + "]");
+            return;
+        }
+        if (op == "design") { this.wb.maximizePanel("fgram"); return; }
+        if (op == "split" || op == "classic") {
+            this.wb.showRight = op == "split";
+            this.wb.restorePanels();
+            return;
+        }
+        const slot = number(o, "slot");
+        if (slot < 0 || slot >= this.indices.length) { return; }
+        const index = this.indices[slot];
+        const m = this.wb.models[index];
+        if (op == "undo") { m.undo(); return; }
+        if (op == "redo") { m.redo(); return; }
+        if (op == "reveal") {
+            this.wb.restorePanels();
+            this.wb.openAt(this.wb.paths[index], number(o, "line"), number(o, "column"));
+        } else if (op == "output" && slot == 2) {
+            const text = field(o, "text");
+            if (m.text() != text) { m.setText(text); }
+        } else if (op == "edit" && slot < 2) {
+            if (m.text() != field(o, "before")) {
+                this.snapshot();
+                return;
+            }
+            m.replaceAll(field(o, "text"), "designer");
+            if (this.wb.maximized == "") {
+                this.wb.openAt(this.wb.paths[index], number(o, "line"), number(o, "column"));
+            }
+        } else if (op == "language") {
+            const source = field(o, "text");
+            if (source == this.vocabulary) { return; }
+            this.vocabulary = source;
+            const parsed = languageFromJson(source);
+            if (parsed != null) {
+                const lang: LanguageDef = parsed;
+                this.wb.opts.languages.register(lang);
+                m.languageId = lang.id;
+                this.wb.tokenizers[index].setLanguage(lang);
+                if (this.wb.active == index) { this.wb.view.setLanguage(lang.id); }
+            }
+        } else if (op == "diagnostics") {
+            var list: List<Diagnostic> = [];
+            const items = o.get("items");
+            if (items == null) { return; }
+            const values: Json = items;
+            for (d in values.items()) {
+                const line = number(d, "line") - 1;
+                const col = number(d, "column") - 1;
+                if (line >= 0 && col >= 0) {
+                    const span = Range(start: Pos(line: line, col: col), end: Pos(line: line, col: col + number(d, "length")));
+                    list.add(Diagnostic(range: span, severity: 1, message: field(d, "message"), code: field(d, "code"), source: "Fgram"));
+                }
+            }
+            this.wb.opts.features.publish(m.uri, list);
+        }
+    }
+}
