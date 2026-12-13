@@ -1,0 +1,20 @@
+include std.dom;
+
+interface System { fun run(): Int; }
+
+model Inventory {
+    component Int prices;
+}
+
+system Checkout {
+    fun run(): Int {
+        var stock = Inventory();
+        stock.prices = [42];
+        return stock.prices[0];
+    }
+}
+
+export fun App(): Node {
+    var checkout = Checkout();
+    return <main><h1>Inventory</h1><p>{checkout.run()}</p></main>;
+}

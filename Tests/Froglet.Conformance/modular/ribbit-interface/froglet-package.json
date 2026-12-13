@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "id": "demo.declarations",
+  "version": "0.1.0",
+  "froglet": {
+    "minimumVersion": "0.1"
+  },
+  "documentation": "Froglet declarations",
+  "features": [
+    {
+      "name": "demo.declarations",
+      "permissions": [
+        "declarative"
+      ],
+      "documentation": "Types, systems and list fields",
+      "syntaxes": [
+        {
+          "id": "system",
+          "category": "typeDeclaration",
+          "contexts": [
+            "topLevel"
+          ],
+          "pattern": [
+            {
+              "kind": "keyword",
+              "text": "system"
+            },
+            {
+              "kind": "identifier",
+              "capture": "name"
+            },
+            {
+              "kind": "classBody",
+              "capture": "body"
+            }
+          ],
+          "lowering": {
+            "declarations": [
+              {
+                "kind": "class",
+                "name": {
+                  "capture": "name"
+                },
+                "body": {
+                  "capture": "body"
+                },
+                "interfaces": [
+                  "System"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

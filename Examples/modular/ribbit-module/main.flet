@@ -1,0 +1,16 @@
+interface System { fun run(): Int; }
+
+model Inventory {
+    component Int prices;
+}
+
+system Checkout {
+    fun run(): Int {
+        var stock = Inventory();
+        stock.prices = [42];
+        return stock.prices[0];
+    }
+}
+
+var checkout = Checkout();
+print(checkout.run());

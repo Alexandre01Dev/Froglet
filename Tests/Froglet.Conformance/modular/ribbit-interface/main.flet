@@ -1,0 +1,2 @@
+interface System { fun run(): Int; }
+system Checkout {}
