@@ -19,6 +19,9 @@ import Runtime.Values.{FletClosure, FletReferenceCell, FletRuntimeError, FletLis
 import StandardLibrary.StandardFletModule.{StandardFletModule};
 import Host.JitTier.{prepareJitTier};
 
+/// C's fflush, for `flushOutput`.
+extern "c" fun fflush(stream: Pointer?): Int32
+
 /// The kinds `resultKind`, `handleKind` and `listKind` answer.
 fun kindNull(): Int { return 0; }
 fun kindBool(): Int { return 1; }
@@ -597,4 +600,10 @@ export fun listHandle(number: Int, handle: Int, index: Int): Int {
 /// The ABI version of this library: the Java runtime refuses a library whose version it does not know.
 export fun abiVersion(): Int {
     return 1;
+}
+
+/// Writes out what the programs printed and the C runtime still holds: a host calls it before printing on its own
+/// streams (a launcher reporting a failure), so that the two come out in order when the output is a file or a pipe.
+export fun flushOutput() {
+    fflush(null);
 }

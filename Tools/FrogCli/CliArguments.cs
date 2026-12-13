@@ -17,7 +17,7 @@ internal sealed class CliArguments
         "from", "only", "owner", "tiers",
         "kind", "targets", "platforms", "forbid", "license", "description", "to", "open", "expect-integrity", "base-dir",
         // frog build --java (Cli.BuildJava.cs).
-        "java-package", "class", "engine", "java-release",
+        "java-package", "class", "engine", "java-release", "embed-native",
         // frog build --python (Cli.BuildPython.cs).
         "python-package", "wheel-version"
     };
