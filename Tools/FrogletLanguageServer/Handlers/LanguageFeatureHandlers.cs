@@ -230,6 +230,10 @@ public sealed class CompletionRequestHandler(
             ? features.Complete(tree, offset, context.LibraryFor(document), workspace, document.FilePath, parse)
             : engine.Complete(slot, engine.ProjectFor(document.FilePath));
 
+        if (slot is null && ProjectExports.At(parse, offset, context.ReadText) is { } exports)
+            entries = exports.Members.Select(d => new CompletionEntry(d.Name, LanguageFeatures.ToCompletionKind(d.Kind),
+                d.Detail, null)).DistinctBy(e => e.Label).ToArray();
+
         List<CompletionItem> items = entries
             .Select(entry => new CompletionItem
             {
@@ -387,16 +391,25 @@ public sealed class DefinitionRequestHandler(RequestContext context, NativeNavig
                 })));
         }
 
-        if (!context.TryResolve(request.TextDocument.Uri, request.Position,
-                out TextDocumentState document, out SyntaxTree tree, out int offset))
+        if (!context.TryParse(request.TextDocument.Uri, request.Position,
+                out TextDocumentState document, out FletParseResult parse, out int offset))
         {
             return Task.FromResult<LocationOrLocationLinks?>(new LocationOrLocationLinks());
         }
 
         cancellationToken.ThrowIfCancellationRequested();
+        if (ProjectExports.At(parse, offset, context.ReadText) is { } exports &&
+            exports.Members.FirstOrDefault(d => d.Name == exports.Member.Text) is { } member)
+        {
+            return Task.FromResult<LocationOrLocationLinks?>(new LocationOrLocationLinks(new LocationOrLocationLink(new Location
+            {
+                Uri = DocumentUri.FromFileSystemPath(exports.Source.FilePath),
+                Range = context.ToRange(exports.Source, member.NameSpan)
+            })));
+        }
 
         return Task.FromResult<LocationOrLocationLinks?>(
-            TypeDefinitionRequestHandler.Links(navigator.Definition(document, tree, offset)));
+            TypeDefinitionRequestHandler.Links(navigator.Definition(document, parse.SyntaxTree, offset)));
     }
 }
 

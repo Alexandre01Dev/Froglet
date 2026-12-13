@@ -241,6 +241,27 @@ public sealed class WorkbenchLanguageTests : IDisposable
         Assert.DoesNotContain("for", labels);
     }
 
+    [Fact]
+    public async Task FrogletCallersCompleteAndNavigateToJsonExports()
+    {
+        InstallProject("json", "rules.fgram");
+        string path = Path.Combine(_workspace, "skills.json");
+        const string functions = "{\n    \"heal\": 3,\n    \"bonus\": 7\n}";
+        File.WriteAllText(path, functions);
+        const string source = "include \"skills.json\" as skills;\nprint(skills.heal(1));";
+        File.WriteAllText(Path.Combine(_workspace, "program.flet"), source);
+        (LspTestClient client, string uri) = await OpenAsync(source, "program.flet", "froglet");
+        await using LspTestClient _ = client;
+        string[] labels = Labels(await client.RequestAsync("textDocument/completion", PositionParams(uri, At(source, "heal"))));
+        Assert.Contains("heal", labels);
+        Assert.Contains("bonus", labels);
+        var result = await client.RequestAsync("textDocument/definition", PositionParams(uri, At(source, "heal", 2)));
+        var location = result.ValueKind == JsonValueKind.Array ? Assert.Single(result.EnumerateArray()) : result;
+        Assert.Equal(DocumentUri.FromPath(path), location.GetProperty("uri").GetString(), ignoreCase: true);
+        var start = location.GetProperty("range").GetProperty("start");
+        Assert.Equal(At(functions, "heal"), (start.GetProperty("line").GetInt32(), start.GetProperty("character").GetInt32()));
+    }
+
     private static string[] Labels(JsonElement completion)
     {
         JsonElement items = completion.ValueKind == JsonValueKind.Array ? completion : completion.GetProperty("items");

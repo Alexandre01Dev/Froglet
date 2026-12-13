@@ -43,7 +43,7 @@ In project.pad, `languages { sum = "arithmetic.fgram" }` maps a suffix without
 its dot to a grammar under the project root. The language server uses the same
 mapping. `rename { retourner = return }` adds a spelling in project code.
 Strings, comments and qualified member names keep their spelling. A header such
-as `disable async` adds a file restriction. Project `syntax.deny = [for, while]`
+as `disable async` rejects both async declarations and await expressions. Project `syntax.deny = [for, while]`
 also rejects aliases. It checks user spellings in .flet files, leaving generated
 loops and dependency implementations alone.
 
@@ -138,7 +138,11 @@ server running. Restart the server after adding an extension to project.pad.
 The `froglet/languages` response advertises `.json` for this workspace. The
 nearest project.pad selects the grammar on each request. Unmapped projects
 keep their existing file handlers. In skills.json the outline lists heal and
-bonus, and semantic tokens come from rules.fgram. In Examples/modular/mini-c,
+bonus, and semantic tokens come from rules.fgram. In program.flet, complete
+`skills.` or go to the definition of `skills.heal` to navigate to its JSON key.
+This navigation supports aliased path includes within the project. Completion
+in .flet buffers also offers active extension keywords and project aliases,
+omitting disabled core words. In Examples/modular/mini-c,
 replace x in a return expression with an undefined name to see a diagnostic
 on the original .monc expression. The server reads unsaved source buffers and
 the saved project and grammar files.

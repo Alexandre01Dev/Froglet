@@ -49,6 +49,17 @@ public sealed class FletModularity
 
     public bool Maps(string path) => Languages.ContainsKey(Path.GetExtension(path));
 
+    /// <summary>Resolve a mapped path include for tools, confined to regular files under the project.</summary>
+    public static string? ProjectInclude(string importer, string relative, FletProjectManifest project)
+    {
+        if (Path.IsPathRooted(relative) || relative.Contains(':') || !project.Modularity.Maps(relative))
+            return null;
+        string root = Path.GetDirectoryName(Path.GetFullPath(project.FilePath))!;
+        string path = Path.GetFullPath(relative, Path.GetDirectoryName(Path.GetFullPath(importer))!);
+        FletPackageResolver.EnsureNoLinks(root, path);
+        return path;
+    }
+
     /// <summary>Resolve the project mapping without searching the process's language registry.</summary>
     public static WorkbenchLanguageEntry? LanguageFor(string path, FletProjectManifest? manifest)
     {
