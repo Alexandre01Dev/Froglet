@@ -57,8 +57,16 @@ public readonly record struct FletPlatformSet(int Mask)
         }
     }
 
-    /// <summary>The platforms, comma-separated in the canonical order: <c>macos, linux</c>.</summary>
-    public override string ToString() => string.Join(", ", Names);
+    /// <summary>
+    /// The pairs, comma-separated in the canonical order, as people read them: a platform's name for its native pair,
+    /// standing also for its jvm pair (<c>windows</c> for both), and <c>jvm:windows</c> only for a jvm pair alone.
+    /// </summary>
+    public override string ToString()
+    {
+        FletPlatformSet set = this;
+        return string.Join(", ", Names.Where(name =>
+            FletPlatforms.TargetOfSlot(name) != FletPlatforms.Jvm || !set.Contains(FletPlatforms.PlatformOfSlot(name))));
+    }
 }
 
 /// <summary>

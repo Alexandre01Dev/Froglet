@@ -4718,14 +4718,15 @@ error, an abstract base needs an implementation for every targeted pair, arms ne
 **The project's targets.**
 
 ```text
-targets native jvm
+targets vm, native, jvm
 platforms desktop
 ```
 
-`targets` lists target names on one line; the **targeted pairs** are the pairs of a listed target and a targeted
-platform (§15.4.2) that the table allows. Without a `targets` line, the targets are `native` and `web`, as before
-this section, and the compilation target when it is `jvm`: a project written before this section compiles as before. Errors and warnings mirror `platforms`: an
-unknown name is `FLET4101`, a second line `FLET4102`, compiling for an unlisted target `FLET4103`.
+The project's existing `targets` setting (where it runs: `vm`, `il`, `native`, `web`) gains `jvm`. Listing it makes
+the jvm pairs of the targeted platforms (§15.4.2) targeted: their programs are checked by every compilation, and an
+abstract function needs an implementation for them. The native and web pairs keep their §15.4.2 meaning, whatever
+the line says, so a project written before this section compiles as before. A compilation for the jvm
+(`frog build --java --engine jvm`) checks the jvm pairs even when the line does not list `jvm`.
 
 **`@target`.** Like `@platform` (§15.4.5): one or more target names, at module scope, before a function, an extern,
 a variable or a type; it may come before or after `@platform`. Groups, bases, variants, `abstract fun` and one
@@ -4779,10 +4780,9 @@ targetAnnotation = "@", "target", "(", targetName, {",", targetName}, ")" ;
 whenTarget       = "when", "target", "{", separators, targetArm, {matchSeparator, targetArm}, [matchSeparator], "}" ;
 targetArm        = (targetName, {",", targetName} | "_"), "=>", (block | expression) ;
 fileHeader       = ["target", targetName, {",", targetName}, NEWLINE], ["platform", platformName, {",", platformName}, NEWLINE] ;
-targetsLine      = "targets", targetName, {targetName} ;      (* project.pad *)
 ```
 
-`targets` becomes a built-in manifest word.
+`targets` was already a built-in manifest word (§15.1); `jvm` is a new value of it.
 
 ### 15.5 Bytecode Files and Mods
 
