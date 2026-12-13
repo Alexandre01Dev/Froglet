@@ -351,6 +351,8 @@ public sealed class FrogSupplyChainTests : IDisposable
             [nameof(Froglet.StandardLibrary.Unbound.NativeUnboundModule)] = FletCapabilities.Process,
             // std.plugins' natives read plugin files; what a plugin reaches is bounded by the caps it is given.
             [nameof(Froglet.StandardLibrary.Plugins.PluginHostModule)] = FletCapabilities.Fs,
+            // interop.jvm hands a jvm program its arguments, system properties and environment variables.
+            [nameof(Froglet.StandardLibrary.Jvm.InteropJvmModule)] = FletCapabilities.Env,
         };
         string[] modules = typeof(StandardFletModule).Assembly.GetTypes()
             .Where(type => typeof(IFletModule).IsAssignableFrom(type) && type is { IsClass: true, IsAbstract: false })
@@ -371,6 +373,8 @@ public sealed class FrogSupplyChainTests : IDisposable
             new Froglet.StandardLibrary.Projects.NativeProjectModule().Info.Capability);
         Assert.Equal(expected[nameof(Froglet.StandardLibrary.Unbound.NativeUnboundModule)],
             new Froglet.StandardLibrary.Unbound.NativeUnboundModule().Info.Capability);
+        Assert.Equal(expected[nameof(Froglet.StandardLibrary.Jvm.InteropJvmModule)],
+            new Froglet.StandardLibrary.Jvm.InteropJvmModule().Info.Capability);
     });
 
     // ───────────────────────────── cooldown ─────────────────────────────

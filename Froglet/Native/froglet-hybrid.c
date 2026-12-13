@@ -22,6 +22,13 @@
  * (the profile, at exit), FROGLET_HYBRID_OBSERVE, FROGLET_HYBRID_TRIAL, FROGLET_HYBRID_MIN_NS, FROGLET_HYBRID_MARGIN.
  * A program built with FROGLET_HYBRID_NO_JIT (a platform without writable-then-executable memory, iOS) keeps the
  * hooks and the swap API, never the JIT.
+ *
+ * The LLVM tier (built in with FROGLET_HYBRID_LLVM_TIER, froglet-llvmjit.c): once a function has been observed, its
+ * FletLlvm IR goes to a background thread that compiles it with LLVM (O3, this CPU), specialised on the same constant
+ * arguments and guarded on the observed range of the others. When the code is ready, it is timed against whatever
+ * serves the function then (its C or its copy-and-patch code) and kept only when measured faster. FROGLET_HYBRID_LLVM:
+ * on (the default in such a build), off, only (no copy-and-patch: LLVM against the C), force (compiled at once and
+ * used wherever it compiles, no trial: for parity tests); FROGLET_HYBRID_LLVM_SYNC=1 compiles on the calling thread.
  */
 #if defined(_WIN32) && !defined(_CRT_SECURE_NO_WARNINGS)
 #define _CRT_SECURE_NO_WARNINGS
@@ -48,6 +55,11 @@
 #define HY_TSC 1
 #endif
 
+#if defined(FROGLET_HYBRID_LLVM_TIER) && !defined(FROGLET_HYBRID_NO_JIT)
+#include "froglet-llvmjit.h"
+#define HY_LLVM 1
+#endif
+
 #if !defined(FROGLET_HYBRID_NO_JIT)
 int64_t fletvm_jit_version(void);
 void *fletvm_jit_compile(const int64_t *program, int64_t length, const double *floats, int64_t float_count);
@@ -56,7 +68,10 @@ int64_t fletvm_jit_call(void *handle, int64_t id, int64_t *ints, double *floats)
 int64_t fletvm_jit_set_exact_ints(int64_t on);
 #endif
 
-enum { PH_OBSERVE, PH_TRIAL, PH_JIT, PH_NATIVE, PH_SWAPPED };
+enum { PH_OBSERVE, PH_TRIAL, PH_JIT, PH_NATIVE, PH_SWAPPED, PH_LLVM_TRIAL, PH_LLVM };
+/* The LLVM tier's progress for one function. */
+enum { LV_NONE, LV_QUEUED, LV_READY, LV_FAILED, LV_TRIAL, LV_KEPT, LV_REJECTED, LV_REFUSED };
+enum { LLVM_OFF, LLVM_ON, LLVM_ONLY, LLVM_FORCE };
 #define MAX_SAMPLES 16
 
 typedef struct HyFunction {
@@ -73,6 +88,21 @@ typedef struct HyFunction {
     int64_t jit_calls, native_calls, misses, bails, deopts;
     FrogletHybridImpl impl;
     void *context;
+    /* Observed range of each Int parameter. */
+    int64_t low[FROGLET_HYBRID_MAX_PARAMS], high[FROGLET_HYBRID_MAX_PARAMS];
+#if defined(HY_LLVM)
+    int llvm;                       /* LV_* */
+    int llvm_done;                  /* set by the worker (atomic) once job.result or job.error is final */
+    int llvm_seen;                  /* set here once llvm_done was read */
+    int llvm_generic;               /* the job was the generic code (after the specialised one missed) */
+    int incumbent;                  /* the phase the LLVM code competes against: PH_NATIVE or PH_JIT */
+    uint64_t llvm_best, incumbent_best;
+    int llvm_samples, incumbent_samples;
+    int64_t llvm_calls, llvm_misses, llvm_bails;
+    struct HyModule *owner;
+    int index;
+    FrogletLlvmJob job;
+#endif
 } HyFunction;
 
 typedef struct HyModule {
@@ -95,6 +125,11 @@ static int observe_calls = 3;
 static int trial_calls = 3;
 static double min_ns = 2000.0;
 static int margin_percent = 3;
+#if defined(HY_LLVM)
+static int llvm_mode = LLVM_OFF;
+static int llvm_sync;
+static long llvm_serial;
+#endif
 static double ns_per_tick;
 static const char *profile_path;
 static volatile long lock_word;
@@ -221,6 +256,19 @@ void froglet_hybrid_register(FrogletHybridModule *module) {
         trial_calls = MAX_SAMPLES;
     min_ns = (double)env_int("FROGLET_HYBRID_MIN_NS", (int)min_ns);
     margin_percent = env_int("FROGLET_HYBRID_MARGIN", margin_percent);
+#if defined(HY_LLVM)
+    if (module->llvm_ir != NULL && mode != FROGLET_HYBRID_MODE_OFF) {
+        const char *text = getenv("FROGLET_HYBRID_LLVM");
+        llvm_mode = LLVM_ON;
+        if (text != NULL && (strcmp(text, "off") == 0 || strcmp(text, "0") == 0))
+            llvm_mode = LLVM_OFF;
+        else if (text != NULL && strcmp(text, "only") == 0)
+            llvm_mode = LLVM_ONLY;
+        else if (text != NULL && strcmp(text, "force") == 0)
+            llvm_mode = LLVM_FORCE;
+        llvm_sync = env_int("FROGLET_HYBRID_LLVM_SYNC", 0) != 0 || llvm_mode == LLVM_FORCE;
+    }
+#endif
     HyModule *m = (HyModule *)calloc(1, sizeof(HyModule));
     if (m == NULL)
         return;
@@ -244,9 +292,18 @@ void froglet_hybrid_register(FrogletHybridModule *module) {
     if (!off)
         fletvm_jit_set_exact_ints(1);
 #endif
+#if defined(HY_LLVM)
+    /* The LLVM tier alone keeps the runtime useful where the copy-and-patch JIT does not run. */
+    if (off && mode != FROGLET_HYBRID_MODE_OFF && llvm_mode != LLVM_OFF)
+        off = 0;
+#endif
     for (int k = 0; k < module->function_count; k++) {
         m->fns[k].phase = off ? PH_NATIVE : PH_OBSERVE;
         module->state[k] = off ? INT32_MAX : 0;
+#if defined(HY_LLVM)
+        m->fns[k].owner = m;
+        m->fns[k].index = k;
+#endif
     }
     lock();
     m->next = modules;
@@ -419,6 +476,17 @@ static int run_jit(HyFunction *h, const FrogletHybridFunction *fn, const int64_t
  * The slow path
  * ---------------------------------------------------------------------------------------------------------------- */
 
+#if !defined(FROGLET_HYBRID_NO_JIT)
+/* 0 when the LLVM tier is forced (parity tests): then even short functions get LLVM code. */
+static int llvm_force_off(void) {
+#if defined(HY_LLVM)
+    return llvm_mode != LLVM_FORCE;
+#else
+    return 1;
+#endif
+}
+#endif
+
 static void say(const FrogletHybridFunction *fn, const HyFunction *h, const char *what) {
     if (!verbose)
         return;
@@ -432,8 +500,164 @@ static void go_native(HyModule *m, int k, const char *why) {
     HyFunction *h = &m->fns[k];
     h->phase = PH_NATIVE;
     m->module->state[k] = INT32_MAX;
+#if defined(HY_LLVM)
+    /* LLVM code that is ready must reach its trial at the next call: keep the counter at 0. */
+    if (h->llvm == LV_READY || (h->llvm == LV_QUEUED && __atomic_load_n(&h->llvm_done, __ATOMIC_ACQUIRE)))
+        m->module->state[k] = 0;
+#endif
     say(&m->module->functions[k], h, why);
 }
+
+#if defined(HY_LLVM)
+/* ------------------------------------------------------------------------------------------------------------------
+ * The LLVM tier
+ * ---------------------------------------------------------------------------------------------------------------- */
+
+static void pause_ms(int n) {
+#if defined(_WIN32)
+    Sleep((DWORD)n);
+#else
+    struct timespec t = {0, (long)n * 1000000L};
+    nanosleep(&t, NULL);
+#endif
+}
+
+static void say_llvm(const FrogletHybridFunction *fn, const HyFunction *h, const char *what) {
+    if (!verbose)
+        return;
+    double scale = tick_ns();
+    fprintf(stderr,
+        "#froglet-hybrid %s: %s (C %.0f ns, JIT %.0f ns, LLVM %.0f ns against %.0f ns, compiled in %.1f ms%s%s)\n",
+        fn->name, what, (double)h->native_best * scale, (double)h->jit_best * scale, (double)h->llvm_best * scale,
+        (double)h->incumbent_best * scale, h->job.compile_ms, h->job.error[0] ? ": " : "", h->job.error);
+}
+
+/* Runs on the worker thread once the job is compiled (or refused). */
+static void llvm_finished(FrogletLlvmJob *job) {
+    HyFunction *h = (HyFunction *)job->context;
+    __atomic_store_n(&h->llvm_done, 1, __ATOMIC_RELEASE);
+    if (llvm_sync)
+        return;
+    /* A function that settled on its C skips the runtime (its counter is INT32_MAX): bring its next call here. The
+     * program's own decrement may overwrite one store, so store again until a call has seen the code. */
+    for (int tries = 0; tries < 4000 && !__atomic_load_n(&h->llvm_seen, __ATOMIC_ACQUIRE); tries++) {
+        __atomic_store_n(&h->owner->module->state[h->index], 0, __ATOMIC_RELAXED);
+        pause_ms(1);
+    }
+}
+
+/* The LLVM name of the function a section of FletLlvm's IR is about: `; fletllvm-function id=K root=@"..."`. */
+static int llvm_root(const char *ir, char *root, size_t size) {
+    const char *at = strstr(ir, " root=");
+    if (at == NULL)
+        return 0;
+    at += 6;
+    size_t n = strcspn(at, "\r\n");
+    if (n == 0 || n >= size)
+        return 0;
+    memcpy(root, at, n);
+    root[n] = 0;
+    return 1;
+}
+
+/* Hands function `k`'s IR to LLVM, specialised on its observed constants and ranges unless `generic`. */
+static void llvm_submit(HyModule *m, int k, int generic) {
+    HyFunction *h = &m->fns[k];
+    const FrogletHybridFunction *fn = &m->module->functions[k];
+    const char *ir = m->module->llvm_ir != NULL ? m->module->llvm_ir[k] : NULL;
+    if (llvm_mode == LLVM_OFF || ir == NULL) {
+        h->llvm = ir == NULL ? LV_REFUSED : LV_FAILED; /* refused: FletLlvm wrote no IR for it */
+        return;
+    }
+    char root[256];
+    if (!llvm_root(ir, root, sizeof root)) {
+        h->llvm = LV_FAILED;
+        return;
+    }
+    uint32_t const_mask = 0, range_mask = 0;
+    int64_t low[FROGLET_HYBRID_MAX_PARAMS], high[FROGLET_HYBRID_MAX_PARAMS];
+    for (int p = 0; p < fn->param_count && p < FROGLET_HYBRID_MAX_PARAMS; p++) {
+        low[p] = high[p] = 0;
+        if (generic || fn->param_kinds[p] == FROGLET_HYBRID_FLOAT)
+            continue;
+        if (h->const_mask & (1u << p)) {
+            const_mask |= 1u << p;
+        } else if (fn->param_kinds[p] == FROGLET_HYBRID_INT && h->low[p] >= -2147483647LL - 1 &&
+                   h->high[p] <= 2147483647LL) {
+            /* Every observed value fits 32 bits: guard that, and LLVM knows sums and products of them stay small. */
+            range_mask |= 1u << p;
+            low[p] = -2147483647LL - 1;
+            high[p] = 2147483647LL;
+        }
+    }
+    char entry[64];
+    snprintf(entry, sizeof entry, "froglet_llvm_entry_%ld", __atomic_add_fetch(&llvm_serial, 1, __ATOMIC_RELAXED));
+    char *tail = froglet_llvmjit_entry_text(entry, root, fn->param_count, fn->param_kinds, fn->return_kind,
+        const_mask, h->const_value, range_mask, low, high);
+    size_t a = strlen(ir), b = tail != NULL ? strlen(tail) : 0;
+    char *text = tail != NULL ? (char *)malloc(a + b + 1) : NULL;
+    if (text == NULL) {
+        free(tail);
+        h->llvm = LV_FAILED;
+        return;
+    }
+    memcpy(text, ir, a);
+    memcpy(text + a, tail, b + 1);
+    free(tail);
+    memset(&h->job, 0, sizeof h->job);
+    memcpy(h->job.entry, entry, strlen(entry) + 1);
+    h->job.ir = text;
+    h->job.context = h;
+    h->job.done = llvm_finished;
+    h->llvm = LV_QUEUED;
+    h->llvm_generic = generic;
+    h->llvm_samples = h->incumbent_samples = 0;
+    __atomic_store_n(&h->llvm_seen, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&h->llvm_done, 0, __ATOMIC_RELEASE);
+    if (llvm_sync) {
+        h->job.result = froglet_llvmjit_compile(text, a + b, entry, h->job.error, sizeof h->job.error,
+            &h->job.compile_ms);
+        free(text);
+        h->job.ir = NULL;
+        llvm_finished(&h->job);
+    } else if (froglet_llvmjit_submit(&h->job) != 0) {
+        free(text);
+        h->job.ir = NULL;
+        h->llvm = LV_FAILED;
+    }
+}
+
+/* Back to what served the function before the LLVM code. */
+static void llvm_back(HyModule *m, int k, const char *why) {
+    HyFunction *h = &m->fns[k];
+    if (h->incumbent == PH_JIT) {
+        h->phase = PH_JIT;
+        m->module->state[k] = 0;
+        say_llvm(&m->module->functions[k], h, why);
+    } else {
+        go_native(m, k, why);
+    }
+}
+
+/* The LLVM code missed its guards or failed: the generic code next when it was specialised, else no LLVM. */
+static void llvm_give_up(HyModule *m, int k, int32_t result, const char *why) {
+    HyFunction *h = &m->fns[k];
+    if (result == FROGLET_LLVM_MISS)
+        h->llvm_misses++;
+    else
+        h->llvm_bails++;
+    if (result == FROGLET_LLVM_MISS && !h->llvm_generic) {
+        h->llvm = LV_NONE;
+        llvm_back(m, k, why);
+        llvm_submit(m, k, 1);
+        if (h->phase == PH_NATIVE && h->llvm == LV_QUEUED && !llvm_sync)
+            m->module->state[k] = INT32_MAX;
+        return;
+    }
+    h->llvm = LV_REJECTED;
+    llvm_back(m, k, why);
+}
+#endif
 
 static void run_native(HyFunction *h, FrogletHybridThunk native, const int64_t *ints, const double *floats,
     int64_t *result_int, double *result_float, struct FrogletStatus *status, int timed) {
@@ -464,6 +688,28 @@ void froglet_hybrid_call(FrogletHybridModule *module, int32_t k, const int64_t *
     }
     HyFunction *h = &m->fns[k];
     const FrogletHybridFunction *fn = &module->functions[k];
+    (void)fn; /* unused when the runtime is built without the JIT */
+#if defined(HY_LLVM)
+    if (h->llvm == LV_QUEUED && __atomic_load_n(&h->llvm_done, __ATOMIC_ACQUIRE)) {
+        __atomic_store_n(&h->llvm_seen, 1, __ATOMIC_RELEASE);
+        h->llvm = h->job.result != NULL ? LV_READY : LV_FAILED;
+        say_llvm(fn, h, h->llvm == LV_READY ? "LLVM code ready" : "LLVM did not compile it");
+        if (h->llvm == LV_FAILED && h->phase == PH_NATIVE)
+            module->state[k] = INT32_MAX;
+    }
+    if (h->llvm == LV_READY && (h->phase == PH_NATIVE || h->phase == PH_JIT)) {
+        h->incumbent = h->phase;
+        h->llvm_samples = h->incumbent_samples = 0;
+        if (llvm_mode == LLVM_FORCE) {
+            h->phase = PH_LLVM;
+            h->llvm = LV_KEPT;
+            say_llvm(fn, h, "LLVM (forced)");
+        } else {
+            h->phase = PH_LLVM_TRIAL;
+            h->llvm = LV_TRIAL;
+        }
+    }
+#endif
     switch (h->phase) {
     case PH_SWAPPED:
         module->state[k] = 0;
@@ -507,8 +753,14 @@ void froglet_hybrid_call(FrogletHybridModule *module, int32_t k, const int64_t *
                 if (h->observed == 0) {
                     h->const_mask |= 1u << p;
                     h->const_value[p] = ints[p];
-                } else if (h->const_value[p] != ints[p]) {
-                    h->const_mask &= ~(1u << p);
+                    h->low[p] = h->high[p] = ints[p];
+                } else {
+                    if (h->const_value[p] != ints[p])
+                        h->const_mask &= ~(1u << p);
+                    if (ints[p] < h->low[p])
+                        h->low[p] = ints[p];
+                    if (ints[p] > h->high[p])
+                        h->high[p] = ints[p];
                 }
             }
             h->observed++;
@@ -516,11 +768,22 @@ void froglet_hybrid_call(FrogletHybridModule *module, int32_t k, const int64_t *
             ran = 1;
             if (h->observed < observe_calls)
                 return;
-            if (mode != FROGLET_HYBRID_MODE_JIT && (double)h->native_best * tick_ns() < min_ns) {
+            if (mode != FROGLET_HYBRID_MODE_JIT && llvm_force_off() && (double)h->native_best * tick_ns() < min_ns) {
                 go_native(m, k, "stays C: too short for the JIT to pay");
                 return;
             }
         }
+#if defined(HY_LLVM)
+        if (h->llvm == LV_NONE)
+            llvm_submit(m, k, 0);
+        if (llvm_mode == LLVM_ONLY || llvm_mode == LLVM_FORCE) {
+            int none = h->llvm == LV_FAILED || h->llvm == LV_REFUSED;
+            go_native(m, k, none ? "stays C: LLVM did not take it" : "C until its LLVM code is ready");
+            if (!ran)
+                native(ints, floats, result_int, result_float, status);
+            return;
+        }
+#endif
         lock();
         int ready = prepare_jit(m, k);
         unlock();
@@ -584,6 +847,71 @@ void froglet_hybrid_call(FrogletHybridModule *module, int32_t k, const int64_t *
         }
         return;
     }
+#if defined(HY_LLVM)
+    case PH_LLVM_TRIAL: {
+        module->state[k] = 0;
+        if (h->llvm_samples <= h->incumbent_samples) {
+            uint64_t t0 = ticks();
+            int32_t result = h->job.result(ints, floats, result_int, result_float);
+            uint64_t spent = ticks() - t0;
+            if (result != FROGLET_LLVM_OK) {
+                run_native(h, native, ints, floats, result_int, result_float, status, 0);
+                llvm_give_up(m, k, result,
+                    result == FROGLET_LLVM_MISS ? "LLVM code missed its guards during the trial"
+                                                : "LLVM code failed during the trial");
+                return;
+            }
+            h->llvm_calls++;
+            if (h->llvm_samples == 0 || spent < h->llvm_best)
+                h->llvm_best = spent;
+            h->llvm_samples++;
+        } else {
+            uint64_t t0 = ticks();
+            if (h->incumbent == PH_JIT && run_jit(h, fn, ints, floats, result_int, result_float) == 0) {
+                h->jit_calls++;
+            } else {
+                h->native_calls++;
+                native(ints, floats, result_int, result_float, status);
+            }
+            uint64_t spent = ticks() - t0;
+            if (h->incumbent_samples == 0 || spent < h->incumbent_best)
+                h->incumbent_best = spent;
+            h->incumbent_samples++;
+        }
+        if (h->llvm_samples >= trial_calls && h->incumbent_samples >= trial_calls) {
+            if ((double)h->llvm_best * (100.0 + margin_percent) < (double)h->incumbent_best * 100.0) {
+                h->phase = PH_LLVM;
+                h->llvm = LV_KEPT;
+                say_llvm(fn, h, h->incumbent == PH_JIT ? "LLVM: measured faster than the JIT code"
+                                                       : "LLVM: measured faster than the C");
+            } else {
+                h->llvm = LV_REJECTED;
+                llvm_back(m, k, h->incumbent == PH_JIT ? "stays JIT: measured faster than the LLVM code"
+                                                       : "stays C: measured faster than the LLVM code");
+            }
+        }
+        return;
+    }
+    case PH_LLVM: {
+        module->state[k] = 0;
+        int32_t result = h->job.result(ints, floats, result_int, result_float);
+        if (result == FROGLET_LLVM_OK) {
+            h->llvm_calls++;
+            return;
+        }
+        run_native(h, native, ints, floats, result_int, result_float, status, 0);
+        if (result == FROGLET_LLVM_MISS)
+            h->llvm_misses++;
+        else
+            h->llvm_bails++;
+        if ((h->llvm_misses > 16 && h->llvm_misses * 8 > h->llvm_calls) ||
+            (h->llvm_bails > 8 && h->llvm_bails * 8 > h->llvm_calls)) {
+            h->llvm_misses = h->llvm_bails = 0;
+            llvm_give_up(m, k, result, "LLVM code deoptimised: its guards keep missing or it keeps failing");
+        }
+        return;
+    }
+#endif
 #endif
     default:
         go_native(m, k, "stays C");
@@ -633,6 +961,10 @@ int froglet_hybrid_restore(const char *name) {
     h->context = NULL;
     h->phase = mode == FROGLET_HYBRID_MODE_OFF ? PH_NATIVE : PH_OBSERVE;
     h->observed = 0;
+#if defined(HY_LLVM)
+    if (h->llvm == LV_KEPT || h->llvm == LV_TRIAL)
+        h->llvm = LV_READY;
+#endif
     h->const_mask = 0;
     h->native_samples = h->jit_samples = 0;
     m->module->state[k] = h->phase == PH_NATIVE ? INT32_MAX : 0;
@@ -670,6 +1002,10 @@ int froglet_hybrid_reload(const int64_t *program, int64_t length, const double *
             h->guard_mask = 0;
             h->no_specialize = 1;
             h->phase = PH_JIT;
+#if defined(HY_LLVM)
+            /* Its LLVM code (queued or compiled) is of the old source. */
+            h->llvm = LV_REJECTED;
+#endif
             m->module->state[k] = 0;
             taken++;
         }
@@ -686,6 +1022,8 @@ static const char *phase_name(int phase) {
     case PH_JIT: return "jit";
     case PH_NATIVE: return "native";
     case PH_SWAPPED: return "swapped";
+    case PH_LLVM_TRIAL: return "llvm-trial";
+    case PH_LLVM: return "llvm";
     default: return "?";
     }
 }
@@ -729,7 +1067,15 @@ int froglet_hybrid_write_profile(const char *path) {
                     any = 1;
                 }
             }
-            fprintf(out, "%s misses=%lld bails=%lld\n", any ? "" : "-", (long long)h->misses, (long long)h->bails);
+            fprintf(out, "%s misses=%lld bails=%lld", any ? "" : "-", (long long)h->misses, (long long)h->bails);
+#if defined(HY_LLVM)
+            static const char *const llvm_names[] = {"none", "queued", "ready", "failed", "trial", "kept", "rejected",
+                "refused"};
+            fprintf(out, " llvm=%s llvm_ns=%.0f against_ns=%.0f llvm_ms=%.1f llvm_calls=%lld llvm_misses=%lld",
+                llvm_names[h->llvm], (double)h->llvm_best * scale, (double)h->incumbent_best * scale,
+                h->job.compile_ms, (long long)(h->llvm_calls), (long long)h->llvm_misses);
+#endif
+            fputc('\n', out);
         }
     }
     fclose(out);

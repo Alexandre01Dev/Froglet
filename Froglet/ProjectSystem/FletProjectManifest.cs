@@ -127,6 +127,12 @@ public sealed class FletProjectManifest
     public FletNativeAllocator Allocator { get; internal init; } = FletNativeAllocator.Auto;
 
     /// <summary>
+    /// Hybrid mode of the project's native programs from <c>hybrid off|on|llvm</c>; <see cref="FletNativeHybrid.Off"/>
+    /// without a line (Docs/froglet/hybrid.md). The command line's <c>--hybrid</c> and <c>--llvm-jit</c> win over it.
+    /// </summary>
+    public FletNativeHybrid Hybrid { get; internal init; } = FletNativeHybrid.Off;
+
+    /// <summary>
     /// What the manifest says of platforms (FROGLET_SPEC.md §15.4): the <c>platforms</c> line, the application's
     /// <c>capability</c> lines, its <c>app</c> lines and each platform's settings.
     /// </summary>
