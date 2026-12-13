@@ -65,14 +65,17 @@ public static class FletBytecodeVerifier
     /// <summary>
     /// Verifies <paramref name="module"/> against <paramref name="host"/>, whose native functions its calls name.
     /// <paramref name="allowedModules"/> lists the native modules the code may call; null allows every module of
-    /// the host that declares no capability.
+    /// the host that declares no capability. <paramref name="grantedCapabilities"/> names the capabilities the code was
+    /// given (a plugin's <c>caps</c>, std.plugins): a module that declares one of them is allowed; null gives none, as for
+    /// a mod.
     /// </summary>
     public static IReadOnlyList<FletVerificationError> Verify(
-        BytecodeModule module, FletHost host, IReadOnlyCollection<string>? allowedModules = null)
+        BytecodeModule module, FletHost host, IReadOnlyCollection<string>? allowedModules = null,
+        IReadOnlyCollection<string>? grantedCapabilities = null)
     {
         ArgumentNullException.ThrowIfNull(module);
         ArgumentNullException.ThrowIfNull(host);
-        Verifier verifier = new(module, host, allowedModules);
+        Verifier verifier = new(module, host, allowedModules, grantedCapabilities);
         verifier.Run();
         return verifier.Errors;
     }
@@ -85,7 +88,9 @@ public static class FletBytecodeVerifier
             throw new FletVerificationException(errors);
     }
 
-    private sealed class Verifier(BytecodeModule module, FletHost host, IReadOnlyCollection<string>? allowedModules)
+    private sealed class Verifier(
+        BytecodeModule module, FletHost host, IReadOnlyCollection<string>? allowedModules,
+        IReadOnlyCollection<string>? grantedCapabilities)
     {
         public List<FletVerificationError> Errors { get; } = [];
 
@@ -697,6 +702,13 @@ public static class FletBytecodeVerifier
         {
             if (host.TryGetModuleInfo(native.ModuleName, out FletModuleInfo? info) && info?.Capability is { } capability)
             {
+                if (grantedCapabilities is not null)
+                {
+                    return grantedCapabilities.Contains(capability)
+                        ? null
+                        : $"the code calls '{native.QualifiedName}', of module '{native.ModuleName}', which needs the " +
+                          $"'{capability}' capability, and it was not given that capability.";
+                }
                 return $"the code calls '{native.QualifiedName}', of module '{native.ModuleName}', which needs the " +
                        $"'{capability}' capability: a mod reaches the world only through the game's API.";
             }

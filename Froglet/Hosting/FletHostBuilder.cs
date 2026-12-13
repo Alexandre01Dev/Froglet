@@ -527,6 +527,11 @@ public sealed class FletHostBuilder
             generatedModules.TryAdd(
                 StandardLibrary.Permissions.StandardPermissionsModule.Name,
                 new StandardLibrary.Permissions.StandardPermissionsModule());
+            // (std.plugins is written over pluginhost's natives: a host that does not register them offers no std.plugins.)
+            if (moduleNames.Contains(StandardLibrary.Plugins.PluginHostModule.Name))
+                generatedModules.TryAdd(
+                    StandardLibrary.Plugins.StandardPluginsModule.Name,
+                    new StandardLibrary.Plugins.StandardPluginsModule());
         }
         host.GeneratedModuleProviders = generatedModules;
         host.ManifestDirectiveProviders = _manifestDirectiveProviders.ToArray();
