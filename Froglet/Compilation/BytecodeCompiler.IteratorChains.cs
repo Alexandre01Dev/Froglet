@@ -1215,7 +1215,7 @@ internal sealed partial class BytecodeCompiler
     /// <summary>Drops the warnings from <paramref name="start"/> on that repeat one reported before them.</summary>
     private void RemoveRepeatedWarnings(int start)
     {
-        HashSet<Diagnostic> seen = [.. _warnings.Take(start)];
+        HashSet<Froglet.Diagnostics.Diagnostic> seen = [.. _warnings.Take(start)];
         int kept = start;
         for (int at = start; at < _warnings.Count; at++)
         {
