@@ -57,6 +57,24 @@ public sealed class ModularTests
         Assert.Contains(result.Diagnostics, d => d.Code == expected);
     }
 
+    [Theory]
+    [InlineData("polyglot")]
+    [InlineData("providers")]
+    public void EditorKeepsOriginalNamesAndPositions(string example)
+    {
+        string path = Path.Combine(Root, "Examples", "modular", example, "main.flet");
+        string source = File.ReadAllText(path);
+        var result = FletSyntaxAnalysis.Parse(source, path);
+        Assert.Empty(result.Diagnostics);
+        Assert.Equal(source, result.SyntaxTree.Text.ToString());
+        if (example == "polyglot")
+        {
+            var function = Assert.Single(result.SyntaxTree.Root.Statements.OfType<Syntax.FunctionDeclarationSyntax>());
+            Assert.Equal("fonction", function.FunKeyword.Text);
+            Assert.Equal(source.IndexOf("lire", StringComparison.Ordinal), function.Identifier.Position);
+        }
+    }
+
     [Fact]
     public void JsonProgramBranchesAndComposesExpressions()
     {

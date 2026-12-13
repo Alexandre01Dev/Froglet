@@ -106,6 +106,27 @@ internal sealed partial class Parser
         return anchored.Length > 0 ? null : unit.Statements;
     }
 
+    // The editor keeps user-facing names. Only keyword aliases and erased directives change this token stream.
+    internal static SyntaxTree ParseProjectBuffer(SourceText prepared, FletSourceMap map, FletActiveSyntaxSet syntax)
+    {
+        SourceText original = map.Source;
+        Lexer lexer = new(prepared);
+        List<SyntaxToken> tokens = [];
+        int Anchor(int position) => map.TryMapToSource(new(position, 0), out var span) ? span.Start : original.Length;
+        foreach (var token in lexer.LexAll())
+        {
+            if (token.Kind != SyntaxKind.IdentifierToken && map.TryMapToSource(token.Span, out var span) &&
+                span.Length != token.Span.Length)
+                tokens.Add(new SyntaxToken(token.Kind, span.Start, original.GetText(span), token.Value));
+            else
+                tokens.Add(Place(token, original.Length, Anchor) ?? new SyntaxToken(token.Kind, Anchor(token.Position), ""));
+        }
+        Parser parser = new(original, tokens, syntax);
+        parser.InitializeStates();
+        CompilationUnitSyntax root = parser.ParseCompilationUnit();
+        return SyntaxTree.FromLoweredRoot(original, root, [.. lexer.Diagnostics.Select(map.Remap), .. parser.Diagnostics]);
+    }
+
     private static string Locate(SourceText text, Diagnostic diagnostic, string origin)
     {
         TextPosition position = text.GetPosition(Math.Min(diagnostic.Span.Start, text.Length));

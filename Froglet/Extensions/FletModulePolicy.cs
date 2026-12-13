@@ -20,10 +20,10 @@ internal sealed partial class FletModulePolicy(FletProjectManifest? project)
     public FletSyntaxSettings Settings(SourceText source) =>
         _settings.GetValueOrDefault(source.FilePath) ?? project?.Syntax ?? FletSyntaxSettings.None;
 
-    public SourceText Prepare(SourceText source, DiagnosticBag errors)
+    public SourceText Prepare(SourceText source, DiagnosticBag errors, bool forEditor = false)
     {
         if (_options.Maps(source.FilePath))
-            return LowerFile(source, errors);
+            return forEditor ? source : LowerFile(source, errors);
         if (_options.Keywords.Count == 0 && _options.Replacements.Count == 0 &&
             project?.Syntax.Denied.Any() != true && !source.ToString().Contains("disable", StringComparison.Ordinal) &&
             !source.ToString().Contains("with", StringComparison.Ordinal) &&
@@ -92,8 +92,8 @@ internal sealed partial class FletModulePolicy(FletProjectManifest? project)
             if (FletCoreKeywords.IsKeyword(word) && denied.TryGetValue(word, out var deny))
                 errors.Report("FLET1759", $"'{word}' is disabled by {deny.Origin}.", source, token.Span);
         }
-        ApplyScopes(source, errors, edits, tokens, firstToken, file, denied);
-        return errors.Count == 0 ? Rewrite(source, edits) : source;
+        ApplyScopes(source, errors, edits, tokens, firstToken, file, denied, forEditor);
+        return forEditor || errors.Count == 0 ? Rewrite(source, edits) : source;
     }
 
     private static bool EndsDirective(SourceText source, SyntaxToken[] tokens, int i) =>

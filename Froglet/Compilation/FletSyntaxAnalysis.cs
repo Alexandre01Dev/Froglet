@@ -2,6 +2,7 @@ using Froglet.Diagnostics;
 using Froglet.Extensions;
 using Froglet.Hosting;
 using Froglet.ProjectSystem;
+using Froglet.Parsing;
 using Froglet.Syntax;
 using Froglet.Text;
 
@@ -95,15 +96,20 @@ public static class FletSyntaxAnalysis
         DiagnosticBag projectDiagnostics = new();
 
         FletProjectManifest? manifest = TryDiscoverManifest(filePath, projectDiagnostics, source, host);
-        FletActiveSyntaxSet activeSyntax = TryBuildActiveSyntax(source, manifest, host, projectDiagnostics);
+        FletModulePolicy modules = new(manifest);
+        SourceText prepared = modules.Prepare(source, projectDiagnostics, forEditor: true);
+        FletActiveSyntaxSet activeSyntax = TryBuildActiveSyntax(prepared, manifest, modules.Settings(source), host, projectDiagnostics);
 
-        SyntaxTree tree = SyntaxTree.Parse(source, activeSyntax);
+        SyntaxTree ParseBuffer() => modules.Maps.TryGetValue(filePath, out var map)
+            ? Parser.ParseProjectBuffer(prepared, map, activeSyntax)
+            : SyntaxTree.Parse(source, activeSyntax);
+        SyntaxTree tree = ParseBuffer();
         FletAllowProcessingResult allows = FletAllowAnnotationProcessor.Collect(tree);
         FletAnalyzerRunResult analysis = FletAnalyzerRunner.Run(
             host?.Analyzers ?? Array.Empty<IFletAnalyzer>(),
             [tree],
             allows.Suppressions,
-            _ => SyntaxTree.Parse(source, activeSyntax),
+            _ => ParseBuffer(),
             isLinkedSyntax: false);
 
         Diagnostic[] project = projectDiagnostics.ToArray();
@@ -143,6 +149,7 @@ public static class FletSyntaxAnalysis
     private static FletActiveSyntaxSet TryBuildActiveSyntax(
         SourceText source,
         FletProjectManifest? manifest,
+        FletSyntaxSettings syntax,
         FletHost? host,
         DiagnosticBag diagnostics)
     {
@@ -180,7 +187,7 @@ public static class FletSyntaxAnalysis
             // at its word here, its authorization being the compilation's to check.
             FletSyntaxActivation activation = FletSyntaxPolicy.Decide(
                 packageSet,
-                manifest?.Syntax ?? ProjectSystem.FletSyntaxSettings.None,
+                syntax,
                 FletUseScanner.ScanDirectives(source),
                 _ => true,
                 diagnostics,

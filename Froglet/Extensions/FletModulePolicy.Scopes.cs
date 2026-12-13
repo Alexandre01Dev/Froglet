@@ -23,7 +23,7 @@ internal sealed partial class FletModulePolicy
     }
 
     private void ApplyScopes(SourceText source, DiagnosticBag errors, List<Edit> edits, SyntaxToken[] tokens,
-        int first, Dictionary<string, string> file, Dictionary<string, FletSyntaxSetting> denied)
+        int first, Dictionary<string, string> file, Dictionary<string, FletSyntaxSetting> denied, bool forEditor)
     {
         var scopes = new Stack<(int Depth, string Role, string Provider)>();
         Dictionary<(string Role, string Provider), string> aliases = [];
@@ -98,13 +98,13 @@ internal sealed partial class FletModulePolicy
                     }
                     edits.Add(new(TextSpan.FromBounds(tokens[from].Position, tokens[end - 1].Span.End), ""));
                 }
-                if (provider is not null && provider != module && Allowed(module, provider, token))
+                if (!forEditor && provider is not null && provider != module && Allowed(module, provider, token))
                     edits.Add(new(TextSpan.FromBounds(tokens[path].Position, tokens[pathEnd - 1].Span.End), provider, module));
                 i = end - 1;
                 continue;
             }
 
-            if (tokens[i + 1].Text != "." || i > 0 && tokens[i - 1].Text == ".")
+            if (forEditor || tokens[i + 1].Text != "." || i > 0 && tokens[i - 1].Text == ".")
                 continue;
             string key = token.Text;
             string? selected = scopes.FirstOrDefault(s => s.Role == key).Provider ?? Default(key);
