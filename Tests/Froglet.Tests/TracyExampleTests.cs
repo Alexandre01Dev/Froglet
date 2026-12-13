@@ -129,12 +129,16 @@ public sealed class TracyExampleTests
     [Fact]
     public void TheReaderPrintsTheSampleTraceAsTheExampleSays()
     {
-        string? python = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator)
-            .Select(folder => Path.Combine(folder, OperatingSystem.IsWindows() ? "python3.exe" : "python3"))
-            .FirstOrDefault(File.Exists);
+        // A Windows Store python3.exe alias can exist even with no Store Python installed.
+        // Prefer the Python launcher in that case, and request a Python 3 interpreter.
+        string[] names = OperatingSystem.IsWindows() ? ["py.exe", "python3.exe", "python.exe"] : ["python3"];
+        string[] folders = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
+        string? python = names.SelectMany(name => folders.Select(folder => Path.Combine(folder, name))).FirstOrDefault(File.Exists);
         if (python is null)
             return;   // no Python on this machine: the reader is not run
         ProcessStartInfo start = new(python) { RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = ExampleDirectory };
+        if (Path.GetFileName(python) == "py.exe")
+            start.ArgumentList.Add("-3");
         foreach (string argument in (string[])["-I", "read_trace.py", "sample-trace.json"])
             start.ArgumentList.Add(argument);
         using Process process = Process.Start(start)!;

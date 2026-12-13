@@ -169,12 +169,12 @@ FROGLET_TRACY_UNUSED static const char *froglet_tracy_intern(const char *text) {
 FROGLET_TRACY_UNUSED static TracyCZoneCtx froglet_tracy_measures[FROGLET_TRACY_MAX_MEASURES];
 FROGLET_TRACY_UNUSED static int froglet_tracy_measure_depth;
 
-FROGLET_TRACY_UNUSED static void froglet_tracy_measure_begin(const char *name, const char *file) {
+FROGLET_TRACY_UNUSED static void froglet_tracy_measure_begin(const char *name, const char *file, uint32_t line) {
     int depth = froglet_tracy_measure_depth++;
     if (depth >= FROGLET_TRACY_MAX_MEASURES)
         return;
     static const char function[] = "trace.measure";
-    uint64_t location = ___tracy_alloc_srcloc_name(0, file, strlen(file), function, sizeof function - 1,
+    uint64_t location = ___tracy_alloc_srcloc_name(line, file, strlen(file), function, sizeof function - 1,
         name, strlen(name), 0x4caf50);
     froglet_tracy_measures[depth] = ___tracy_emit_zone_begin_alloc(location, 1);
 }

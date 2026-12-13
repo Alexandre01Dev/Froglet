@@ -219,7 +219,7 @@ A zone's `cat` says what it is:
 | `cat` | Zone |
 |---|---|
 | `froglet` | a Froglet function: `args.file` is a `.flet` file, `args.line` the line of its declaration |
-| `measure` | a `trace.measure`: `name` is the measure's name, `args.function` is `trace.measure`, `args.line` is 0 |
+| `measure` | a `trace.measure`: `name` is the measure's name, `args.function` is `trace.measure`, `args.line` is the call line when available |
 | `runtime` | Froglet's runtime (`collect cycles`) |
 | `zone` | anything else a Tracy client sent (a native library's own zones) |
 
@@ -347,8 +347,8 @@ native converter. On the sample's capture the output is the native converter's, 
   library are not built yet; `trace.plot` and `trace.frame` do nothing in a library until the page host has
   operations for them (c-abi.md).
 - **Windows and macOS** are written for (link flags, no tee of standard output there) but were only run on Linux.
-- **A `trace.measure` zone has its file but no line** (line 0): a click on it in the viewer opens the file's top.
-  The functions' zones have their lines.
+- **Named measures** open at the call to `trace.measure`, even when the closure begins on the next line.
+  A measure with no source location keeps the program file and line 0.
 - **Printed lines as messages** need glibc (`fopencookie`); elsewhere they are in `logs.txt` only.
 
 ## Checking it

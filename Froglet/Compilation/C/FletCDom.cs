@@ -775,6 +775,14 @@ internal static class FletCDom
         #ifndef FROGLET_TRACE_RT
         #define FROGLET_TRACE_RT 1
         #ifdef FROGLET_TRACY
+        /* A pending site belongs to the calling worker and crosses the generated helper boundary.
+           The name's lifetime is the program's: the compiler emits file names as string literals. */
+        FROGLET_UNIT_STATE FROGLET_RT_TLS const char *froglet_trace_file;
+        FROGLET_UNIT_STATE FROGLET_RT_TLS uint32_t froglet_trace_line;
+        FROGLET_MAYBE_UNUSED static void froglet_trace_measure_site(const char *file, uint32_t line) {
+            froglet_trace_file = file;
+            froglet_trace_line = line;
+        }
         /* An instrumented build (froglet-tracy.h): a String as UTF-8 in a buffer, cut on a code point when it is full. */
         FROGLET_MAYBE_UNUSED static void froglet_trace_utf8(FrogletValue value, char *out, size_t capacity) {
             size_t at = 0;
@@ -878,7 +886,10 @@ internal static class FletCDom
         #ifdef FROGLET_TRACY
             char name_text[121];
             froglet_trace_utf8(name, name_text, sizeof name_text);
-            froglet_tracy_measure_begin(name_text, FROGLET_TRACY_PROGRAM_FILE);
+            froglet_tracy_measure_begin(name_text,
+                froglet_trace_file != NULL ? froglet_trace_file : FROGLET_TRACY_PROGRAM_FILE, froglet_trace_line);
+            froglet_trace_file = NULL;
+            froglet_trace_line = 0;
         #endif
         #ifndef FROGLET_STANDALONE
             int64_t depth = froglet_trace_depth++;

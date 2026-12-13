@@ -90,6 +90,7 @@ public sealed class TracyInstrumentationTests
         line == FletCCompiler.TracyInclude ||
         line == "#define FROGLET_TRACY_PROGRAM_FILE \"" + FileName + "\"" ||
         line.StartsWith("FROGLET_ZONE_DECLARE(", StringComparison.Ordinal) ||
+        line.StartsWith("    froglet_trace_measure_site(", StringComparison.Ordinal) ||
         line.StartsWith("    FROGLET_ZONE_ENTER(", StringComparison.Ordinal) ||
         line == "    FROGLET_ZONE_LEAVE();" ||
         line.StartsWith("#line ", StringComparison.Ordinal);
@@ -156,6 +157,24 @@ public sealed class TracyInstrumentationTests
         Assert.NotEqual(off, on);
         string[] kept = on.Split('\n').Where(line => !IsInstrumentationLine(line.TrimEnd('\r'))).ToArray();
         Assert.Equal(off, string.Join('\n', kept));
+    }
+
+    [Fact]
+    public void NamedMeasuresCarryTheCallSiteEvenWhenTheBodyStartsLater()
+    {
+        BytecodeModule module = Compile("""
+            include std.trace as trace;
+            fun main(): Int {
+                trace.measure("first",
+                    fun() { });
+                trace.measure("second", fun() { });
+                return 0;
+            }
+            """);
+        string source = Emit(module, instrument: true).Source!;
+        Assert.Contains($"    froglet_trace_measure_site(\"{FileName}\", 3);", source);
+        Assert.Contains($"    froglet_trace_measure_site(\"{FileName}\", 5);", source);
+        Assert.DoesNotContain("    froglet_trace_measure_site(", Emit(module, instrument: false).Source!);
     }
 
     // ───────────────────────────── the zones ─────────────────────────────
@@ -321,7 +340,9 @@ public sealed class TracyInstrumentationTests
         {
             WorkingDirectory = directory,
             RedirectStandardOutput = true,
-            RedirectStandardError = true
+            RedirectStandardError = true,
+            StandardOutputEncoding = System.Text.Encoding.UTF8,
+            StandardErrorEncoding = System.Text.Encoding.UTF8
         };
         foreach (string argument in Froglet.Tiering.FletMsvcEnvironment.ArgumentsFor(file, arguments))
             info.ArgumentList.Add(argument);
@@ -356,7 +377,7 @@ public sealed class TracyInstrumentationTests
             "zone-",
             $"zone+ |main|{FileName}:23",
             "message 2 start: 3 frogs",
-            $"zone+ think|trace.measure|{FileName}:0"
+            $"zone+ think|trace.measure|{FileName}:26"
         ];
         int at = Array.IndexOf(timeline, fib);
         // The measure's block is a function too (a lambda), with the line it is written on: a zone inside the measure's.
@@ -504,7 +525,9 @@ public sealed class TracyInstrumentationTests
             Assert.True(depth >= 0);
         }
         Assert.Equal(0, depth);
-        Assert.Contains(events, line => line.StartsWith("zone+ after|trace.measure|", StringComparison.Ordinal));
+        Assert.Contains($"zone+ outer|trace.measure|{FileName}:10", events);
+        Assert.Contains($"zone+ level|trace.measure|{FileName}:5", events);
+        Assert.Contains($"zone+ after|trace.measure|{FileName}:11", events);
     }
 
     /// <summary>
@@ -527,7 +550,7 @@ public sealed class TracyInstrumentationTests
                 int main(void) {
                     froglet_tracy_program_start();
                     froglet_tracy_measure_end();
-                    froglet_tracy_measure_begin("only", "p.flet");
+                    froglet_tracy_measure_begin("only", "p.flet", 17);
                     froglet_tracy_measure_end();
                     froglet_tracy_measure_end();
                     char *block = malloc(8);
@@ -551,11 +574,13 @@ public sealed class TracyInstrumentationTests
             Assert.True(build.exitCode == 0, build.error);
             (int exitCode, string output, string error) run = Execute(binary, [], work);
             Assert.True(run.exitCode == 0, run.error);
-            Assert.Equal("first\nno line break", run.output);
-            string[] events = run.error.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => line[2..]).ToArray();
+            Assert.Equal("first\nno line break", run.output.ReplaceLineEndings("\n"));
+            string[] events = run.error.ReplaceLineEndings("\n").Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                .Select(line => line[2..]).ToArray();
 
-            Assert.Equal(["zone+ only|trace.measure|p.flet:0", "zone-"], events.Where(line => line.StartsWith("zone", StringComparison.Ordinal)));
-            Assert.Equal(["message 2 first", "message 2 no line break"], events.Where(line => line.StartsWith("message ", StringComparison.Ordinal)));
+            Assert.Equal(["zone+ only|trace.measure|p.flet:17", "zone-"], events.Where(line => line.StartsWith("zone", StringComparison.Ordinal)));
+            string[] messages = OperatingSystem.IsLinux() ? ["message 2 first", "message 2 no line break"] : [];
+            Assert.Equal(messages, events.Where(line => line.StartsWith("message ", StringComparison.Ordinal)));
 
             string[][] memory = events.Where(line => line.StartsWith("alloc ", StringComparison.Ordinal) || line.StartsWith("free ", StringComparison.Ordinal))
                 .Select(line => line.Split(' ')).ToArray();

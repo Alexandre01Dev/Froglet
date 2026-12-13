@@ -1569,6 +1569,19 @@ internal sealed partial class CFunctionEmitter
         name = SpecialisedCallee(callee, first, name);
         if (!TryRenderArguments(callee, state, first, 0, out string? arguments, out reason))
             return false;
+        // The helper is shared by all measures in this module. Report the user's call, not the
+        // generated helper or the first line of the closure. Argument evaluation is complete here.
+        if (Zone is not null && module.Functions[callee].Name == FletTraceSynthesis.MeasureName)
+        {
+            Instruction call = module.Instructions[index];
+            if ((uint)call.SourceIndex < (uint)module.Sources.Count)
+            {
+                Text.SourceText source = module.Sources[call.SourceIndex];
+                int line = source.GetPosition(Math.Clamp(call.Span.Start, 0, source.Length)).Line;
+                _body.Append("    froglet_trace_measure_site(").Append(CStringLiteral(source.FilePath))
+                    .Append(", ").Append(line).AppendLine(");");
+            }
+        }
         return TryEmitCallResult(index, state, first, callee, $"{name}({arguments}status)", out reason);
     }
 
