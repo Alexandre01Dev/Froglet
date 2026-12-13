@@ -1,0 +1,33 @@
+// Field loans: in a method that never writes a counted field, a local read from a field of `this`
+// borrows the field's value. The method does no retain at the read and no release at its end.
+// In the emitted C of `insert`, the local is a plain copy (`v2 = b0_FrogletValue;`), not `froglet_assign`.
+
+class Column {
+    List<Int> members = [];
+    List<Int> positions = [];
+    Int changes = 0;
+
+    fun insert(index: Int): Bool {
+        List<Int> positions = this.positions;
+        while (positions.length <= index) {
+            positions.add(0);
+        }
+        if (positions[index] != 0) {
+            return false;
+        }
+        List<Int> members = this.members;
+        members.add(index);
+        positions[index] = members.length;
+        this.changes += 1;
+        return true;
+    }
+}
+
+Column column = Column();
+Int index = 0;
+while (index < 100000) {
+    column.insert(index % 1000);
+    index += 1;
+}
+print(column.members.length);
+print(column.changes);

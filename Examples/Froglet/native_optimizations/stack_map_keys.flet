@@ -1,0 +1,24 @@
+// Stack map keys: a key built just before a lookup lives in a stack buffer, not on the heap.
+// The map copies it into the heap only when it adds a new entry: 256 keys are kept, not one per iteration.
+// The emitted C builds `key` in a `froglet_text_buffer_value`, and the counted native build reports `born` near 0.
+
+fun kernel(iterations: Int): Int {
+    Map<String, Int> totals = Map<String, Int>();
+    Int index = 0;
+    while (index < iterations) {
+        String key = "k" + str(index % 256);
+        if (totals.containsKey(key)) {
+            totals[key] = totals[key] + index % 7;
+        } else {
+            totals[key] = index % 7;
+        }
+        index += 1;
+    }
+    Int checksum = 0;
+    for (key in totals) {
+        checksum += totals[key] * key.length;
+    }
+    return checksum + totals.length;
+}
+
+print(kernel(200000));
