@@ -52,7 +52,9 @@ public sealed record FletCHybridPlan(
     public static FletCHybridPlan Empty { get; } = new([0, 0, 0], [], 8, []);
 
     /// <summary>
-    /// FletLlvm's library mode on <paramref name="module"/>: the module text and, per function it compiled, its symbol.
+    /// FletLlvm's library mode on <paramref name="module"/>: the module text and, per function it compiled that has a
+    /// loop, its symbol. A function without one keeps its C: called from C, it would cost a call clang cannot inline
+    /// (without LTO), and called from FletLlvm's code, the library's own copy is inlined there anyway.
     /// Throws <see cref="InvalidOperationException"/> with the reason.
     /// </summary>
     public static (string Library, IReadOnlyDictionary<int, string> Symbols) ExportLlvmLibrary(BytecodeModule module,
@@ -63,10 +65,34 @@ public sealed record FletCHybridPlan(
         foreach (string line in text.Replace("\r", "", StringComparison.Ordinal).Split('\n'))
         {
             Match match = AotLine.Match(line);
-            if (match.Success)
-                symbols[int.Parse(match.Groups["id"].Value, CultureInfo.InvariantCulture)] = match.Groups["symbol"].Value;
+            if (!match.Success)
+                continue;
+            int id = int.Parse(match.Groups["id"].Value, CultureInfo.InvariantCulture);
+            if (HasLoop(module, id))
+                symbols[id] = match.Groups["symbol"].Value;
         }
         return (text, symbols);
+    }
+
+    /// <summary>Whether function <paramref name="id"/>'s code jumps backwards (up to the next function's entry).</summary>
+    public static bool HasLoop(BytecodeModule module, int id)
+    {
+        if (id < 0 || id >= module.Functions.Count)
+            return false;
+        int start = module.Functions[id].EntryPoint;
+        int end = module.Instructions.Count;
+        foreach (FletFunction other in module.Functions)
+        {
+            if (other.EntryPoint > start && other.EntryPoint < end)
+                end = other.EntryPoint;
+        }
+        for (int index = start; index < end; index++)
+        {
+            Instruction instruction = module.Instructions[index];
+            if (instruction.OpCode is OpCode.Jump or OpCode.JumpIfFalse && instruction.Operand <= index)
+                return true;
+        }
+        return false;
     }
 
     private static readonly Regex AotLine = new(@"^; fletllvm-aot id=(?<id>\d+) symbol=(?<symbol>\w+)$", RegexOptions.CultureInvariant);

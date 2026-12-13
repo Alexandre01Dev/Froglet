@@ -125,6 +125,15 @@ public sealed class CHybridTests
     }
 
     [Fact]
+    public void OnlyAFunctionWithALoopIsWorthForwarding()
+    {
+        BytecodeModule module = CBackendTests.Compile(Source);
+        Assert.True(FletCHybridPlan.HasLoop(module, IdOf(module, "kernel")));
+        Assert.False(FletCHybridPlan.HasLoop(module, IdOf(module, "step")));
+        Assert.False(FletCHybridPlan.HasLoop(module, module.Functions.Count));
+    }
+
+    [Fact]
     public void AnLlvmBuildForwardsTheFunctionsFletLlvmCompiled()
     {
         BytecodeModule module = CBackendTests.Compile(Source);
