@@ -1,0 +1,91 @@
+/// Scores of a jumping contest: the sample library of Froglet's Java integration (Docs/froglet/java.md).
+
+/// How many calls this module answered since it was loaded (kept across a reload).
+var calls: Int = 0;
+
+/// Ten points a hit, three off a miss.
+export fun score(hits: Int, misses: Int): Int {
+    calls += 1;
+    return hits * 10 - misses * 3;
+}
+
+/// A line naming the player and the points.
+export fun banner(name: String, points: Int): String {
+    calls += 1;
+    return "${name}: ${points} points";
+}
+
+/// The average of the jumps, or null without any.
+export fun average(jumps: List<Float>): Float? {
+    if (jumps.length == 0) {
+        return null;
+    }
+    var total = 0.0;
+    for (jump in jumps) {
+        total += jump;
+    }
+    return total / Float(jumps.length);
+}
+
+/// Each name in capitals.
+export fun shout(names: List<String>): List<String> {
+    List<String> loud = [];
+    for (name in names) {
+        loud.add(name.toUpper());
+    }
+    return loud;
+}
+
+/// Whether a jump of that length counts.
+export fun valid(length: Float): Bool {
+    return length > 0.5;
+}
+
+/// Fails with the program's own code.
+export fun disqualify(name: String) {
+    throw Error("JUMP_FOUL", "${name} stepped over the line");
+}
+
+/// The calls answered so far.
+export fun callCount(): Int {
+    return calls;
+}
+
+/// The version of the scoring rules.
+export fun rules(): String {
+    return "v1";
+}
+
+/// A player's running total.
+export class Counter {
+    var name: String;
+    var total: Int = 0;
+
+    init(name: String) {
+        this.name = name;
+    }
+
+    /// Adds the points of one jump and answers the total.
+    fun add(points: Int): Int {
+        this.total += points;
+        return this.total;
+    }
+
+    /// A counter starting with some points.
+    static fun withPoints(name: String, points: Int): Counter {
+        Counter counter = Counter(name);
+        counter.total = points;
+        return counter;
+    }
+}
+
+/// The best of the counters, or null for none.
+export fun best(counters: List<Counter>): Counter? {
+    var top: Counter? = null;
+    for (counter in counters) {
+        if (top == null || counter.total > top.total) {
+            top = counter;
+        }
+    }
+    return top;
+}

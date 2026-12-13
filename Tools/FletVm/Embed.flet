@@ -1,0 +1,600 @@
+// FletVm embedded in another program: the native library the Java runtime (Tools/FrogJava, Docs/froglet/java.md)
+// loads through FFM, and any host that wants to call a Froglet library's functions by their bytecode, reloading it
+// while it runs. Built with `frog build --lib Tools/FletVm/Embed.flet --shared --name fletvm_embed`; its C ABI is
+// Docs/froglet/c-abi.md's, so every export below takes and answers only Int, Float, Bool and String.
+//
+// A host opens a module (`load`), finds its functions by name (`lookup`), pushes the arguments of one call (`argInt`
+// …), calls (`invoke`) and reads the result (`resultKind`, `resultInt` …). A value that is not a scalar or a String —
+// an object, a list — stays in this library and crosses as a handle, an Int: `handleKind`, the `list*` functions and
+// `release` work on it. `reload` replaces a module's code under the same module number: its top level runs again,
+// and a handle made before is refused afterwards (FLETJ2001).
+//
+// One runtime per process (CCMEL's rule), and no export is safe to call from two threads at once: the host serialises.
+import Host.Files.{readAllBytes};
+import Bytecode.Serialization.FletBytecodeReader.{readBytecode};
+import Bytecode.BytecodeModule.{BytecodeModule};
+import Bytecode.FletFunction.{FletFunction};
+import Runtime.FletVirtualMachine.{FletVirtualMachine, FletExecutionResult};
+import Runtime.Values.{FletClosure, FletReferenceCell, FletRuntimeError, FletList, FletObject, FletEnumValue};
+import StandardLibrary.StandardFletModule.{StandardFletModule};
+import Host.JitTier.{prepareJitTier};
+
+/// The kinds `resultKind`, `handleKind` and `listKind` answer.
+fun kindNull(): Int { return 0; }
+fun kindBool(): Int { return 1; }
+fun kindInt(): Int { return 2; }
+fun kindFloat(): Int { return 3; }
+fun kindString(): Int { return 4; }
+fun kindObject(): Int { return 5; }
+fun kindList(): Int { return 6; }
+fun kindOther(): Int { return 7; }
+
+/// One opened module: its machine (null once unloaded) and how many times its code was replaced.
+class EmbeddedModule {
+    var machine: FletVirtualMachine? = null;
+    var generation: Int = 0;
+    var path: String = "";
+}
+
+/// A value kept for the host, with the module and the generation it belongs to.
+class Kept {
+    var value: Any?;
+    var module: Int;
+    var generation: Int;
+
+    init(value: Any?, module: Int, generation: Int) {
+        this.value = value;
+        this.module = module;
+        this.generation = generation;
+    }
+}
+
+/// Module n is modules[n - 1].
+var modules: List<EmbeddedModule> = [];
+/// Handle n is kept[n - 1]; a released handle is null there, and its number is reused.
+var kept: List<Kept?> = [];
+var freeHandles: List<Int> = [];
+/// The arguments of the next `invoke`.
+var pending: List<Any?> = [];
+/// The last call's result, and why the last call failed.
+var result: Any? = null;
+var lastCode = "";
+var lastMessage = "";
+
+fun fail(code: String, message: String): Int {
+    lastCode = code;
+    lastMessage = message;
+    return 0;
+}
+
+fun failWith(error: FletRuntimeError?): Int {
+    if (error == null) {
+        return fail("FLETJ2000", "the Froglet code failed");
+    }
+    return fail(error.code, error.message);
+}
+
+/// The code of the last failure: a Froglet code (FLET2003, a program's own), or FLETJ for this library's refusals.
+export fun errorCode(): String {
+    return lastCode;
+}
+
+/// The message of the last failure.
+export fun errorMessage(): String {
+    return lastMessage;
+}
+
+/// A machine running the bytecode at `path`, its top level run, or null with the failure recorded.
+fun start(path: String): FletVirtualMachine? {
+    List<UInt8>? bytes = readAllBytes(path);
+    if (bytes == null) {
+        fail("FLETJ1003", "cannot read " + path);
+        return null;
+    }
+    var module: BytecodeModule? = null;
+    try {
+        module = readBytecode(bytes);
+    } catch (error: Error) {
+        fail(error.code, error.message);
+        return null;
+    }
+    if (module == null) {
+        fail("FLETJ1004", path + " is not a Froglet bytecode file");
+        return null;
+    }
+    FletVirtualMachine machine = FletVirtualMachine(module, StandardFletModule());
+    prepareJitTier(machine);
+    FletExecutionResult run = machine.execute();
+    if (!run.isSuccess) {
+        failWith(run.error);
+        return null;
+    }
+    return machine;
+}
+
+/// Opens the bytecode at `path` and runs its top level. Answers the module's number, 1 or more, or 0 when it could not
+/// (errorCode, errorMessage).
+export fun load(path: String): Int {
+    FletVirtualMachine? machine = start(path);
+    if (machine == null) {
+        return 0;
+    }
+    EmbeddedModule opened = EmbeddedModule();
+    opened.machine = machine;
+    opened.path = path;
+    modules.add(opened);
+    return modules.length;
+}
+
+fun moduleOf(number: Int): EmbeddedModule? {
+    if (number < 1 || number > modules.length) {
+        fail("FLETJ1005", "no module ${number} is open");
+        return null;
+    }
+    return modules[number - 1];
+}
+
+/// Replaces module `number`'s code with the bytecode at `path` and runs its top level. Answers 1, or 0 with the old
+/// code kept when the new one cannot be read or its top level fails. Handles made before are refused from now on.
+export fun reload(number: Int, path: String): Int {
+    EmbeddedModule? opened = moduleOf(number);
+    if (opened == null) {
+        return 0;
+    }
+    FletVirtualMachine? machine = start(path);
+    if (machine == null) {
+        return 0;
+    }
+    FletVirtualMachine? previous = opened.machine;
+    if (previous != null) {
+        keepState(previous, machine);
+    }
+    opened.machine = machine;
+    opened.path = path;
+    opened.generation = opened.generation + 1;
+    return 1;
+}
+
+/// After a reload: each global of the new code whose name the old code had, holding a Bool, an Int, a Float or a
+/// String of the same kind in both, takes the old value, so that the state a developer reached survives an edit. A
+/// global that changed kind, or holds anything else (an object of the old code), starts over from its initialiser.
+fun keepState(old: FletVirtualMachine, fresh: FletVirtualMachine) {
+    List<String> oldNames = old.module.globalNames;
+    List<String> newNames = fresh.module.globalNames;
+    for (slot in 0..newNames.length) {
+        var found = -1;
+        for (candidate in 0..oldNames.length) {
+            if (found < 0 && oldNames[candidate] == newNames[slot]) {
+                found = candidate;
+            }
+        }
+        if (found >= 0) {
+            Any? before = old.loadGlobal(found);
+            Any? now = fresh.loadGlobal(slot);
+            Int kind = kindOf(before);
+            if (kind >= kindBool() && kind <= kindString() && kind == kindOf(now)) {
+                fresh.storeGlobal(slot, before);
+            }
+        }
+    }
+}
+
+/// How many times module `number`'s code was replaced (0 before any reload), or -1 when there is no such module.
+export fun generation(number: Int): Int {
+    EmbeddedModule? opened = moduleOf(number);
+    if (opened == null) {
+        return -1;
+    }
+    return opened.generation;
+}
+
+/// Lets module `number` go, and every handle it made.
+export fun unload(number: Int) {
+    EmbeddedModule? opened = moduleOf(number);
+    if (opened == null) {
+        return;
+    }
+    opened.machine = null;
+    opened.generation = opened.generation + 1;
+    for (index in 0..kept.length) {
+        Kept? entry = kept[index];
+        if (entry != null && entry.module == number) {
+            kept[index] = null;
+            freeHandles.add(index + 1);
+        }
+    }
+}
+
+/// The number of module `number`'s function called `name` (its bytecode name: an overload's carries its parameter
+/// types), or -1 when it has none.
+export fun lookup(number: Int, name: String): Int {
+    EmbeddedModule? opened = moduleOf(number);
+    if (opened == null) {
+        return -1;
+    }
+    FletVirtualMachine? machine = opened.machine;
+    if (machine == null) {
+        return -1;
+    }
+    Int count = machine.module.functions.length;
+    var index = 0;
+    while (index < count) {
+        FletFunction candidate = machine.module.functions[index];
+        if (candidate.name == name) {
+            return index;
+        }
+        index = index + 1;
+    }
+    return -1;
+}
+
+// ── Arguments ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/// Forgets the arguments pushed so far.
+export fun argClear() {
+    pending.clear();
+}
+
+export fun argInt(value: Int) {
+    pending.add(value);
+}
+
+export fun argFloat(value: Float) {
+    pending.add(value);
+}
+
+export fun argBool(value: Bool) {
+    pending.add(value);
+}
+
+export fun argString(value: String) {
+    pending.add(value);
+}
+
+export fun argNull() {
+    pending.add(null);
+}
+
+/// Pushes the value handle `handle` holds; answers 0 (and pushes nothing) when the handle is not alive in module
+/// `number`'s current code.
+export fun argHandle(number: Int, handle: Int): Int {
+    Kept? entry = keptOf(number, handle);
+    if (entry == null) {
+        return 0;
+    }
+    pending.add(entry.value);
+    return 1;
+}
+
+// ── Calls ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/// Calls function `function` of module `number` with the arguments pushed since the last call, which are then
+/// forgotten. Answers 1 when it returned (resultKind …), 0 when it failed or was refused (errorCode, errorMessage).
+/// A function that answers `Result.Err(e)` fails with e's code and message.
+export fun invoke(number: Int, function: Int): Int {
+    List<Any?> arguments = pending;
+    List<Any?> fresh = [];
+    pending = fresh;
+    result = null;
+    EmbeddedModule? opened = moduleOf(number);
+    if (opened == null) {
+        return 0;
+    }
+    FletVirtualMachine? machine = opened.machine;
+    if (machine == null) {
+        return fail("FLETJ1005", "module ${number} was unloaded");
+    }
+    if (function < 0 || function >= machine.module.functions.length) {
+        return fail("FLETJ2002", "module ${number} has no function ${function}");
+    }
+    FletFunction target = machine.module.functions[function];
+    if (target.parameters.length != arguments.length) {
+        return fail("FLETJ2003", target.name + " takes ${target.parameters.length} arguments, not ${arguments.length}");
+    }
+    List<FletReferenceCell> cells = [];
+    FletExecutionResult outcome = machine.invokeClosure(FletClosure(function, cells, 0), arguments);
+    if (!outcome.isSuccess) {
+        return failWith(outcome.error);
+    }
+    Any? value = outcome.value;
+    if (value is FletEnumValue answer) {
+        if (answer.enumName == "Result" && answer.variantName == "Err") {
+            return failErr(answer);
+        }
+        if (answer.enumName == "Result" && answer.variantName == "Ok") {
+            if (answer.payload.length > 0) {
+                result = answer.payload[0];
+            }
+            return 1;
+        }
+    }
+    result = value;
+    return 1;
+}
+
+/// A `Result.Err(e)`: e's code and message when it is an Error, its text otherwise.
+fun failErr(answer: FletEnumValue): Int {
+    if (answer.payload.length == 0) {
+        return fail("", "Err");
+    }
+    Any? payload = answer.payload[0];
+    if (payload is FletRuntimeError error) {
+        return fail(error.code, error.message);
+    }
+    if (payload is String text) {
+        return fail("", text);
+    }
+    return fail("", "${payload}");
+}
+
+fun kindOf(value: Any?): Int {
+    if (value == null) {
+        return kindNull();
+    }
+    if (value is Bool) {
+        return kindBool();
+    }
+    if (value is Int) {
+        return kindInt();
+    }
+    if (value is Float) {
+        return kindFloat();
+    }
+    if (value is String) {
+        return kindString();
+    }
+    if (value is FletList) {
+        return kindList();
+    }
+    if (value is FletObject) {
+        return kindObject();
+    }
+    return kindOther();
+}
+
+/// The kind of the last call's result: 0 null (or nothing), 1 Bool, 2 Int, 3 Float, 4 String, 5 object, 6 list,
+/// 7 any other value (a handle still holds it).
+export fun resultKind(): Int {
+    return kindOf(result);
+}
+
+export fun resultInt(): Int {
+    return intOf(result);
+}
+
+export fun resultFloat(): Float {
+    return floatOf(result);
+}
+
+export fun resultBool(): Bool {
+    return boolOf(result);
+}
+
+export fun resultString(): String {
+    return stringOf(result);
+}
+
+/// A handle on the last call's result, for module `number`: an object, a list or any other value the host passes
+/// back later. Answers 0 for a null result.
+export fun resultHandle(number: Int): Int {
+    return keep(number, result);
+}
+
+fun intOf(value: Any?): Int {
+    if (value is Int number) {
+        return number;
+    }
+    if (value is Float real) {
+        return Int(real);
+    }
+    return 0;
+}
+
+fun floatOf(value: Any?): Float {
+    if (value is Float real) {
+        return real;
+    }
+    if (value is Int number) {
+        return Float(number);
+    }
+    return 0.0;
+}
+
+fun boolOf(value: Any?): Bool {
+    if (value is Bool flag) {
+        return flag;
+    }
+    return false;
+}
+
+fun stringOf(value: Any?): String {
+    if (value is String text) {
+        return text;
+    }
+    if (value == null) {
+        return "";
+    }
+    return "${value}";
+}
+
+// ── Handles ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+fun keep(number: Int, value: Any?): Int {
+    if (value == null) {
+        return 0;
+    }
+    EmbeddedModule? opened = moduleOf(number);
+    if (opened == null) {
+        return 0;
+    }
+    Kept entry = Kept(value, number, opened.generation);
+    if (freeHandles.length > 0) {
+        Int reused = freeHandles[freeHandles.length - 1];
+        freeHandles.removeAt(freeHandles.length - 1);
+        kept[reused - 1] = entry;
+        return reused;
+    }
+    kept.add(entry);
+    return kept.length;
+}
+
+/// The entry of a handle that is alive in module `number`'s current code, or null with the failure recorded.
+fun keptOf(number: Int, handle: Int): Kept? {
+    if (handle < 1 || handle > kept.length) {
+        fail("FLETJ2004", "no value has the handle ${handle}");
+        return null;
+    }
+    Kept? entry = kept[handle - 1];
+    if (entry == null) {
+        fail("FLETJ2004", "the handle ${handle} was released");
+        return null;
+    }
+    EmbeddedModule? opened = moduleOf(number);
+    if (opened == null) {
+        return null;
+    }
+    if (entry.module != number || entry.generation != opened.generation) {
+        fail("FLETJ2001", "this value was made by code that was reloaded since: make it again");
+        return null;
+    }
+    return entry;
+}
+
+/// Lets the value of `handle` go; the number may be given to another value. A released handle is ignored.
+export fun release(handle: Int) {
+    if (handle < 1 || handle > kept.length) {
+        return;
+    }
+    if (kept[handle - 1] == null) {
+        return;
+    }
+    kept[handle - 1] = null;
+    freeHandles.add(handle);
+}
+
+/// The kind of the value `handle` holds (resultKind's), or -1 when it is not alive in module `number`.
+export fun handleKind(number: Int, handle: Int): Int {
+    Kept? entry = keptOf(number, handle);
+    if (entry == null) {
+        return -1;
+    }
+    return kindOf(entry.value);
+}
+
+// ── Lists ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/// A new empty list made by module `number`'s machine, as a handle; listAdd* fill it, argHandle passes it.
+export fun listNew(number: Int): Int {
+    EmbeddedModule? opened = moduleOf(number);
+    if (opened == null) {
+        return 0;
+    }
+    FletVirtualMachine? machine = opened.machine;
+    if (machine == null) {
+        return fail("FLETJ1005", "module ${number} was unloaded");
+    }
+    List<Any?> items = [];
+    return keep(number, machine.newList(items));
+}
+
+fun listOf(number: Int, handle: Int): FletList? {
+    Kept? entry = keptOf(number, handle);
+    if (entry == null) {
+        return null;
+    }
+    Any? value = entry.value;
+    if (value is FletList list) {
+        return list;
+    }
+    fail("FLETJ2005", "the handle ${handle} is not a list");
+    return null;
+}
+
+fun listAdd(number: Int, handle: Int, value: Any?): Int {
+    FletList? list = listOf(number, handle);
+    if (list == null) {
+        return 0;
+    }
+    list.append(value);
+    return 1;
+}
+
+export fun listAddInt(number: Int, handle: Int, value: Int): Int {
+    return listAdd(number, handle, value);
+}
+
+export fun listAddFloat(number: Int, handle: Int, value: Float): Int {
+    return listAdd(number, handle, value);
+}
+
+export fun listAddBool(number: Int, handle: Int, value: Bool): Int {
+    return listAdd(number, handle, value);
+}
+
+export fun listAddString(number: Int, handle: Int, value: String): Int {
+    return listAdd(number, handle, value);
+}
+
+export fun listAddNull(number: Int, handle: Int): Int {
+    return listAdd(number, handle, null);
+}
+
+/// Appends the value `item` holds to the list `handle` holds.
+export fun listAddHandle(number: Int, handle: Int, item: Int): Int {
+    Kept? entry = keptOf(number, item);
+    if (entry == null) {
+        return 0;
+    }
+    return listAdd(number, handle, entry.value);
+}
+
+/// The number of items of the list `handle` holds, or -1 when it holds none.
+export fun listLength(number: Int, handle: Int): Int {
+    FletList? list = listOf(number, handle);
+    if (list == null) {
+        return -1;
+    }
+    return list.items.length;
+}
+
+fun itemOf(number: Int, handle: Int, index: Int): Any? {
+    FletList? list = listOf(number, handle);
+    if (list == null) {
+        return null;
+    }
+    if (index < 0 || index >= list.items.length) {
+        fail("FLETJ2006", "index ${index} is outside the list of ${list.items.length} items");
+        return null;
+    }
+    return list.items[index];
+}
+
+export fun listKind(number: Int, handle: Int, index: Int): Int {
+    return kindOf(itemOf(number, handle, index));
+}
+
+export fun listInt(number: Int, handle: Int, index: Int): Int {
+    return intOf(itemOf(number, handle, index));
+}
+
+export fun listFloat(number: Int, handle: Int, index: Int): Float {
+    return floatOf(itemOf(number, handle, index));
+}
+
+export fun listBool(number: Int, handle: Int, index: Int): Bool {
+    return boolOf(itemOf(number, handle, index));
+}
+
+export fun listString(number: Int, handle: Int, index: Int): String {
+    return stringOf(itemOf(number, handle, index));
+}
+
+/// A handle on item `index` (an object, a list), 0 for a null item.
+export fun listHandle(number: Int, handle: Int, index: Int): Int {
+    return keep(number, itemOf(number, handle, index));
+}
+
+/// The ABI version of this library: the Java runtime refuses a library whose version it does not know.
+export fun abiVersion(): Int {
+    return 1;
+}
