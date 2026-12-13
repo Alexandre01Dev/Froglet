@@ -933,6 +933,11 @@ FROGLET_RT_API void froglet_leak_born(void *cell, const char *type);
 FROGLET_RT_API void froglet_leak_died(void *cell);
 #define FROGLET_ON_BORN(CELL, TYPE) froglet_leak_born((void *)(CELL), (TYPE))
 #define FROGLET_ON_DIED(CELL) froglet_leak_died((void *)(CELL))
+/* Reference-count traffic and cells born, for profiling which optimization a kernel would gain from. */
+FROGLET_RT_DATA FROGLET_RT_TLS uint64_t froglet_profile_retains;
+FROGLET_RT_DATA FROGLET_RT_TLS uint64_t froglet_profile_releases;
+FROGLET_RT_DATA FROGLET_RT_TLS uint64_t froglet_profile_born;
+#define FROGLET_ON_RC(COUNTER) do { (COUNTER)++; } while (0)
 #else
 #define FROGLET_ON_ALLOCATE(SIZE) ((void)0)
 #define FROGLET_ON_REUSE() ((void)0)
@@ -940,6 +945,7 @@ FROGLET_RT_API void froglet_leak_died(void *cell);
 #define FROGLET_ON_DEAD() ((void)0)
 #define FROGLET_ON_BORN(CELL, TYPE) ((void)0)
 #define FROGLET_ON_DIED(CELL) ((void)0)
+#define FROGLET_ON_RC(COUNTER) ((void)0)
 #endif
 
 /* ------------------------------------------------------------------------------------------------------
@@ -1070,8 +1076,10 @@ static inline FrogletRecord *froglet_as_record(FrogletValue value) {
 /* Retains a value that is about to be stored in a second place. A scalar has nothing to retain. */
 static inline FROGLET_ALWAYS_INLINE FrogletValue froglet_retain(FrogletValue value) {
     /* native-objects: a frame cell is not counted; see FROGLET_AUX_FRAME. */
-    if (froglet_is_reference(value) && !(value.auxiliary & FROGLET_AUX_FRAME))
+    if (froglet_is_reference(value) && !(value.auxiliary & FROGLET_AUX_FRAME)) {
+        FROGLET_ON_RC(froglet_profile_retains);
         (*froglet_references_of(value))++;
+    }
     return value;
 }
 
@@ -1098,6 +1106,7 @@ static inline FROGLET_ALWAYS_INLINE void froglet_release(FrogletValue *slot) {
     *slot = froglet_null();
     if (!froglet_is_reference(value) || (value.auxiliary & FROGLET_AUX_FRAME))
         return;
+    FROGLET_ON_RC(froglet_profile_releases);
     if (--*froglet_references_of(value) > 0) {
         /* native-objects: a count that dropped without reaching zero may have left a cycle behind. Only a
          * cell that can be on one is remembered, and only those carry the mark. */

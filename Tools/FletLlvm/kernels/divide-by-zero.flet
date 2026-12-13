@@ -1,0 +1,11 @@
+// Division by zero ends the program with FLET2002, for an Int and for a Float.
+fun ratio(a: Int, b: Int): Int {
+    return a / b;
+}
+
+fun main(): Int {
+    print(ratio(7, 2));
+    print(ratio(-7, 2));
+    print(-7 % 3);
+    return ratio(1, 0);
+}

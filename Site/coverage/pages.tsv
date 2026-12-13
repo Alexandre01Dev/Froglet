@@ -321,6 +321,9 @@ workbench/translators	advanced	Translators
 workbench/tutorial	advanced	Tutorial: a dialogue language
 workbench/extension-packages	advanced	Language-extension packages: froglet-package.json, features and use
 perf/index	advanced	Performance and memory
+perf/automatic	advanced	How Froglet speeds up your code
+perf/fast-code	advanced	Code that stays fast
+perf/tier-benchmarks	advanced	Benchmarks of the tiers
 perf/memory	advanced	Memory in practice
 perf/allocators	advanced	Allocators
 perf/native	advanced	Fast native code

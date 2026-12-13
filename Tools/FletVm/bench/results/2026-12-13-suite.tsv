@@ -1,0 +1,289 @@
+kernel	iterations	column	state	code	median_ms	low_ms	high_ms	bytes	blocks	reused
+integer	1000000	C#	Measured		0.8135	0.775	0.8273	0		
+integer	1000000	Froglet VM	Measured		36.9628	34.2403	37.2556	0		
+integer	1000000	Froglet IL	Measured		1.1574	1.1075	1.2365	0		
+integer	1000000	Froglet native C	Measured		0.76484	0.755052	0.791378	0	0	0
+integer	1000000	C by hand	Measured		0.986077	0.952586	1.271684			
+integer	1000000	Rust (overflow-checks on)	Measured		0.768086	0.763377	0.794214			
+integer	1000000	Rust (overflow-checks off)	Measured		0.892796	0.878199	0.946535			
+control	32000	C#	Measured		0.0632	0.0599	0.1099	0		
+control	32000	Froglet VM	Measured		12.5162	12.2893	12.6557	0		
+control	32000	Froglet IL	Measured		0.0773	0.0765	0.1088	0		
+control	32000	Froglet native C	Measured		0.028131	0.027831	0.041968	0	0	0
+control	32000	C by hand	Measured		0.03764	0.037248	0.065932			
+control	32000	Rust (overflow-checks on)	Measured		0.042979	0.042749	0.064118			
+control	32000	Rust (overflow-checks off)	Measured		0.038682	0.038481	0.058017			
+calls	300	C#	Measured		0.3045	0.2997	0.3198	0		
+calls	300	Froglet VM	Measured		19.3761	18.3354	21.3266	0		
+calls	300	Froglet IL	Measured		0.3525	0.3492	0.3688	0		
+calls	300	Froglet native C	Measured		0.582544	0.575922	0.592202	0	0	0
+calls	300	C by hand	Measured		0.529126	0.525338	0.535808			
+calls	300	Rust (overflow-checks on)	Measured		0.482209	0.475988	0.497487			
+calls	300	Rust (overflow-checks off)	Measured		0.314299	0.308709	0.318588			
+widths	400000	C#	Measured		1.5371	1.5306	1.5632	0		
+widths	400000	Froglet VM	Measured		55.4739	55.0725	56.8538	0		
+widths	400000	Froglet IL	Measured		1.8681	1.8585	1.8864	0		
+widths	400000	Froglet native C	Measured		0.811366	0.804132	0.828717	0	0	0
+widths	400000	C by hand	Measured		0.818248	0.81381	0.830531			
+widths	400000	Rust (overflow-checks on)	Measured		0.692236	0.685904	0.698467			
+widths	400000	Rust (overflow-checks off)	Measured		0.858833	0.843625	0.865055			
+float	300000	C#	Measured		2.2306	2.2171	2.2391	0		
+float	300000	Froglet VM	Measured		53.4311	52.6903	55.8989	0		
+float	300000	Froglet IL	Measured		2.2714	2.2502	2.3363	0		
+float	300000	Froglet native C	Measured		2.248505	2.223247	2.277828	0	0	0
+float	300000	C by hand	Measured		2.238877	2.208139	2.294499			
+float	300000	Rust (overflow-checks on)	Measured		2.264985	2.233516	2.287527			
+float	300000	Rust (overflow-checks off)	Measured		2.262901	2.228618	2.277718			
+units	800000	C#	Measured		0.6291	0.6252	0.6481	0		
+units	800000	Froglet VM	Measured		29.0863	29.0181	29.341	0		
+units	800000	Froglet IL	Measured		0.6378	0.6274	0.6486	0		
+units	800000	Froglet native C	Measured		0.622708	0.61835	0.627626	0	0	0
+units	800000	C by hand	Measured		0.721359	0.720709	0.736838			
+units	800000	Rust (overflow-checks on)	Measured		0.617739	0.615395	0.627697			
+units	800000	Rust (overflow-checks off)	Measured		1.349698	1.347353	1.36185			
+closures	40000	C#	Measured		0.3706	0.3598	0.3735	3520024		
+closures	40000	Froglet VM	Measured		17.2369	17.2154	17.3865	4800384		
+closures	40000	Froglet IL	Measured		1.228	1.2009	1.3477	4800248		
+closures	40000	Froglet native C	Measured		0.061062	0.048089	0.061073	0	0	0
+closures	40000	C by hand, heap environments	Measured		0.220556	0.217101	0.30374			
+closures	40000	C by hand, optimised	Measured		0.07054	0.07053	0.07091			
+closures	40000	Rust (overflow-checks on)	Measured		0.061132	0.045944	0.068907			
+closures	40000	Rust (overflow-checks off)	Measured		0.050674	0.050673	0.076			
+refs	200000	C#	Measured		0.1687	0.1636	0.1761	0		
+refs	200000	Froglet VM	Measured		41.4354	40.2927	41.956	0		
+refs	200000	Froglet IL	Measured		0.1672	0.1646	0.1699	0		
+refs	200000	Froglet native C	Measured		0.154705	0.153072	0.156448	0	0	0
+refs	200000	C by hand	Measured		0.168761	0.166998	0.168811			
+refs	200000	Rust (overflow-checks on)	Measured		0.143605	0.142132	0.143645			
+refs	200000	Rust (overflow-checks off)	Measured		0.137123	0.136402	0.204607			
+record	300000	C#	Measured		2.897	2.6654	3.0415	19200000		
+record	300000	Froglet VM	Measured		80.9039	79.4924	82.0178	43200000		
+record	300000	Froglet IL	Measured		0.4541	0.4505	0.4768	0		
+record	300000	Froglet native C	Measured		0.383967	0.377696	0.387905	0	0	0
+record	300000	C by hand, heap records	Measured		0.848735	0.822356	0.97692			
+record	300000	C by hand, optimised	Measured		0.520589	0.519667	0.553219			
+record	300000	Rust (overflow-checks on)	Measured		0.37975	0.377696	0.548521			
+record	300000	Rust (overflow-checks off)	Measured		0.413572	0.411389	0.432677			
+state	300000	C#	Measured		1.6488	1.5206	1.8638	12012000		
+state	300000	Froglet VM	Measured		80.9173	78.2083	83.0985	57628800		
+state	300000	Froglet IL	Measured		0.192	0.191	0.1931	0		
+state	300000	Froglet native C	Measured		0.190391	0.189379	0.192525	0	0	0
+state	300000	C by hand, optimised	Measured		0.315652	0.287339	0.317365			
+state	300000	Rust (overflow-checks on)	Measured		0.255822	0.250492	0.300053			
+state	300000	Rust (overflow-checks off)	Measured		0.206601	0.205509	0.212141			
+step	300000	C#	Measured		1.5847	1.4809	1.6593	12012000		
+step	300000	Froglet VM	Measured		92.0499	91.4164	94.9497	57628800		
+step	300000	Froglet IL	Measured		0.191	0.1905	0.1922	0		
+step	300000	Froglet native C	Measured		0.189509	0.189419	0.190511	0	0	0
+step	300000	C by hand, optimised	Measured		0.382404	0.380752	0.420275			
+step	300000	Rust (overflow-checks on)	Measured		0.18986	0.188848	0.283272			
+step	300000	Rust (overflow-checks off)	Measured		0.191363	0.189359	0.285537			
+nested	100000	C#	Measured		1.3934	1.3374	1.44	7235888		
+nested	100000	Froglet VM	Measured		52.1637	51.8836	53.9071	16883736		
+nested	100000	Froglet IL	Measured		0.1085	0.1085	0.1262	0		
+nested	100000	Froglet native C	Measured		0.106085	0.106036	0.155767	0	0	0
+nested	100000	C by hand	Measured		0.188848	0.1246	0.219164			
+nested	100000	Rust (overflow-checks on)	Measured		0.105485	0.10331	0.111024			
+nested	100000	Rust (overflow-checks off)	Measured		0.074848	0.064449	0.0977			
+allocation	300000	C#	Measured		4.5184	4.388	4.8585	33600000		
+allocation	300000	Froglet VM	Measured		120.4908	118.4082	122.2998	86400000		
+allocation	300000	Froglet IL	Measured		5.2979	5.0905	5.3473	28800000		
+allocation	300000	Froglet native C	Measured		0.383708	0.37967	0.38576	0	0	0
+allocation	300000	C by hand, optimised	Measured		0.444459	0.431726	0.516342			
+allocation	300000	Rust (overflow-checks on)	Measured		0.505351	0.498279	0.519408			
+allocation	300000	Rust (overflow-checks off)	Measured		0.572495	0.561846	0.576643			
+list	300000	C#	Measured		3.0348	2.9022	3.0721	8389040		
+list	300000	Froglet VM	Measured		87.7558	87.3669	90.741	8389056		
+list	300000	Froglet IL	Measured		4.1924	4.0729	4.4651	8389080		
+list	300000	Froglet native C	Measured		0.38554	0.380401	0.39104	8388576	18	1
+list	300000	C by hand	Measured		0.41724	0.405367	0.494331			
+list	300000	Rust (overflow-checks on)	Measured		0.377566	0.375091	0.388146			
+list	300000	Rust (overflow-checks off)	Measured		0.295665	0.283001	0.341699			
+particles	300000	C#	Measured		1.9894	1.8531	2.173	9648600		
+particles	300000	Froglet VM	Measured		73.7929	72.8388	74.7548	21721376		
+particles	300000	Froglet IL	Measured		3.5792	3.4276	3.8649	9681400		
+particles	300000	Froglet native C	Measured		0.134879	0.130641	0.164904	32704	9	1
+particles	300000	C by hand, struct array	Measured		0.083504	0.081501	0.121934			
+particles	300000	Rust (overflow-checks on)	Measured		0.083574	0.08116	0.102759			
+particles	300000	Rust (overflow-checks off)	Measured		0.067735	0.065671	0.099023			
+record-list	150000	C#	Measured		1.3427	1.2527	1.6761	8484840		
+record-list	150000	Froglet VM	Measured		53.2938	51.6143	54.3916	21668400		
+record-list	150000	Froglet IL	Measured		2.8358	2.6407	3.2234	13295880		
+record-list	150000	Froglet native C	Measured		0.326923	0.323055	0.377205	7132320	4095	585
+record-list	150000	C by hand	Measured		0.32009	0.317625	0.324187			
+record-list	150000	Rust (overflow-checks on)	Measured		0.332543	0.327694	0.458966			
+record-list	150000	Rust (overflow-checks off)	Measured		0.321753	0.317335	0.424583			
+sort	20000	C#	Measured		0.9831	0.9006	1.015	524624		
+sort	20000	Froglet VM	Measured		61.3792	60.7093	62.7398	524640		
+sort	20000	Froglet IL	Measured		3.4148	3.3993	3.5486	524664		
+sort	20000	Froglet native C	Measured		0.789655	0.776411	0.801407	524256	14	1
+sort	20000	C by hand	Measured		0.702435	0.685103	0.708946			
+sort	20000	Rust (overflow-checks on)	Measured		0.750614	0.723934	0.76488			
+sort	20000	Rust (overflow-checks off)	Measured		0.733993	0.729554	0.746326			
+sort	20000	C++ (STL)	Measured		0.813309	0.800846	0.821133			
+slices	70000	C#	Measured		2.198	2.1188	2.6405	21841144		
+slices	70000	Froglet VM	Measured		16.1298	16.0877	16.5141	22961160		
+slices	70000	Froglet IL	Measured		4.1723	3.7833	4.2711	22961184		
+slices	70000	Froglet native C	Measured		0.068967	0.06472	0.084907	992	5	1
+slices	70000	C by hand, copying slice	Measured		0.523004	0.520219	0.567567			
+slices	70000	C by hand, optimised	Measured		0.079296	0.060371	0.084897			
+slices	70000	Rust (overflow-checks on)	Measured		0.047317	0.036868	0.055292			
+slices	70000	Rust (overflow-checks off)	Measured		0.046546	0.036858	0.055583			
+map-int	200000	C#	Measured		1.2056	1.178	1.2926	102216		
+map-int	200000	Froglet VM	Measured		38.3397	37.7546	39.6664	131848		
+map-int	200000	Froglet IL	Measured		1.6311	1.5749	1.7059	131872		
+map-int	200000	Froglet native C	Measured		0.317626	0.304391	0.335779	65280	8	1
+map-int	200000	C by hand, hash table	Measured		0.306535	0.300304	0.318477			
+map-int	200000	C by hand, optimised	Measured		0.256172	0.253708	0.282901			
+map-int	200000	Rust (overflow-checks on)	Measured		1.423273	1.418214	1.471092			
+map-int	200000	Rust (overflow-checks off)	Measured		1.4053	1.355769	1.46477			
+map-int	200000	C++ (STL)	Measured		0.46689	0.464466	0.516312			
+map-string	150000	C#	Measured		5.161	4.8127	5.4028	4822312		
+map-string	150000	Froglet VM	Measured		45.5456	45.2101	46.0087	14434112		
+map-string	150000	Froglet IL	Measured		6.5981	6.5345	6.8856	4834136		
+map-string	150000	Froglet native C	Measured		2.698424	2.67481	2.753505	20256	8	149999
+map-string	150000	C by hand, hash table	Measured		4.237941	3.942517	4.285028			
+map-string	150000	Rust (overflow-checks on)	Measured		7.351831	7.175997	7.597794			
+map-string	150000	Rust (overflow-checks off)	Measured		7.196965	7.042069	7.247088			
+map-string	150000	C++ (STL)	Measured		4.704501	4.634743	4.780041			
+deque	300000	C#	Measured		1.0994	1.0611	1.1394	2192		
+deque	300000	Froglet VM	Measured		78.5501	78.3775	79.8951	2216		
+deque	300000	Froglet IL	Measured		1.1297	1.074	1.205	2216		
+deque	300000	Froglet native C	Measured		0.619151	0.617118	0.626655	2016	6	1
+deque	300000	C by hand, ring buffer	Measured		0.578967	0.54773	0.591711			
+deque	300000	Rust (overflow-checks on)	Measured		0.606989	0.59656	0.620934			
+deque	300000	Rust (overflow-checks off)	Measured		0.608131	0.583606	0.614202			
+priority-queue	200000	C#	Measured		6.9732	6.8615	7.0155	12408		
+priority-queue	200000	Froglet VM	Measured		51.7191	51.0052	53.1134	12416		
+priority-queue	200000	Froglet IL	Measured		5.9572	5.8576	6.0158	12416		
+priority-queue	200000	Froglet native C	Measured		3.686545	3.65125	3.71633	12192	7	1
+priority-queue	200000	C by hand, binary heap	Measured		3.379729	3.376453	3.436945			
+priority-queue	200000	Rust (overflow-checks on)	Measured		7.28089	7.205411	7.347854			
+priority-queue	200000	Rust (overflow-checks off)	Measured		7.309762	7.268838	7.343245			
+set-int	200000	C#	Measured		1.1762	1.1005	1.2629	154184		
+set-int	200000	Froglet VM	Measured		43.642	43.0968	45.6307	395824		
+set-int	200000	Froglet IL	Measured		1.708	1.6854	1.8131	395824		
+set-int	200000	Froglet native C	Measured		1.098204	1.070503	1.14475	393024	11	1
+set-int	200000	C by hand, hash set	Measured		0.55334	0.513406	0.5587			
+set-int	200000	Rust (overflow-checks on)	Measured		3.264156	3.214545	3.313488			
+set-int	200000	Rust (overflow-checks off)	Measured		3.260469	3.223892	3.283082			
+set-int	200000	C++ (STL)	Measured		1.739767	1.633722	1.759232			
+sorted-map	50000	C#	Measured		22.3774	21.5538	22.6981	6017496		
+sorted-map	50000	Froglet VM	Measured		37.3134	37.0904	38.3406	3662512		
+sorted-map	50000	Froglet IL	Measured		19.3213	19.0895	19.5963	462512		
+sorted-map	50000	Froglet native C	Measured		7.621388	7.578278	7.715761	155904	144	1
+sorted-map	50000	C by hand, treap	Measured		8.980743	8.936501	9.116513			
+sorted-map	50000	Rust (overflow-checks on)	Measured		6.540185	6.487588	6.592531			
+sorted-map	50000	Rust (overflow-checks off)	Measured		6.535155	6.459366	6.543541			
+persistent-list	100000	C#	Measured		33.3997	32.9352	35.2155	57673968		
+persistent-list	100000	Froglet VM	Measured		48.0575	47.2522	49.5015	88435352		
+persistent-list	100000	Froglet IL	Measured		20.4911	19.7625	22.2678	88435352		
+persistent-list	100000	Froglet native C	Measured		1.968929	1.876518	2.941321	9170568	34737	1693
+persistent-list	100000	C by hand, persistent trie	Measured		14.590843	14.235088	14.889775			
+persistent-list	100000	Rust (overflow-checks on)	Measured		14.623704	14.449493	15.496433			
+persistent-list	100000	Rust (overflow-checks off)	Measured		14.988326	13.992971	15.085826			
+persistent-map	100000	C#	Measured		50.7346	49.6311	53.8177	86060544		
+persistent-map	100000	Froglet VM	Measured		91.7747	83.4148	95.9515	105746872		
+persistent-map	100000	Froglet IL	Measured		44.3616	41.1566	48.6555	105746872		
+persistent-map	100000	Froglet native C	Measured		16.493881	16.132635	17.267206	25847176	167091	1565
+persistent-map	100000	C by hand, HAMT	Measured		29.91066	29.442828	31.492697			
+persistent-map	100000	Rust (overflow-checks on)	Measured		27.579925	27.113836	28.353491			
+persistent-map	100000	Rust (overflow-checks off)	Measured		28.099373	27.985202	29.916892			
+slot-map	200000	C#	Measured		4.0041	3.7389	22.4396	4294192		
+slot-map	200000	Froglet VM	Measured		179.1135	95.2829	197.3757	4294536		
+slot-map	200000	Froglet IL	Measured		10.763	5.1491	17.3952	4294560		
+slot-map	200000	Froglet native C	Measured		2.134224	1.206404	2.353478	4292480	67	2
+slot-map	200000	C by hand, slot map	Measured		1.504443	0.856719	1.696086			
+slot-map	200000	Rust (overflow-checks on)	Measured		2.408218	1.463328	2.673238			
+slot-map	200000	Rust (overflow-checks off)	Measured		2.128703	1.408976	2.568363			
+ecs	40	C#	Measured		0.2286	0.2226	0.2752	685328		
+ecs	40	Froglet VM	Measured		16.9985	16.6228	17.9816	1507936		
+ecs	40	Froglet IL	Measured		0.6357	0.6124	0.6536	753536		
+ecs	40	Froglet native C	Measured		0.109171	0.100856	0.113389	62188	106	30
+ecs	40	C by hand	Measured		0.070069	0.068546	0.071241			
+ecs	40	Rust (overflow-checks on)	Measured		0.076892	0.072273	0.099113			
+ecs	40	Rust (overflow-checks off)	Measured		0.073626	0.069498	0.089475			
+methods	200000	C#	Measured		0.3648	0.3578	0.3693	0		
+methods	200000	Froglet VM	Measured		42.3729	42.2118	43.3946	120		
+methods	200000	Froglet IL	Measured		0.1863	0.1726	0.1909	0		
+methods	200000	Froglet native C	Measured		0.168351	0.156819	0.173229	0	0	0
+methods	200000	C by hand	Measured		0.233741	0.224594	0.283903			
+methods	200000	Rust (overflow-checks on)	Measured		0.165746	0.159484	0.172538			
+methods	200000	Rust (overflow-checks off)	Measured		0.170905	0.161588	0.221509			
+objects	70000	C#	Measured		0.8415	0.7975	0.8571	4480000		
+objects	70000	Froglet VM	Measured		39.2391	38.7761	40.4301	16800000		
+objects	70000	Froglet IL	Measured		0.8986	0.8881	0.9777	5600000		
+objects	70000	Froglet native C	Measured		0.180993	0.177187	0.226237	0	0	0
+objects	70000	C by hand, heap objects	Measured		0.786118	0.74877	0.821424			
+objects	70000	C by hand	Measured		0.150106	0.146891	0.174201			
+objects	70000	Rust (overflow-checks on)	Measured		0.135831	0.132204	0.142753			
+objects	70000	Rust (overflow-checks off)	Measured		0.163281	0.161568	0.167709			
+objects	70000	C++ (STL)	Measured		0.148504	0.146941	0.185532			
+dispatch	200000	C#	Measured		0.2402	0.233	0.3127	2936		
+dispatch	200000	Froglet VM	Measured		35.1189	34.7186	35.7235	10112		
+dispatch	200000	Froglet IL	Measured		0.6284	0.6146	0.6645	5528		
+dispatch	200000	Froglet native C	Measured		0.26603	0.242697	0.280357	1984	5	65
+dispatch	200000	C by hand	Measured		1.216042	1.19348	1.266364			
+dispatch	200000	Rust (overflow-checks on)	Measured		0.745805	0.695051	0.761203			
+dispatch	200000	Rust (overflow-checks off)	Measured		0.329598	0.321242	0.344485			
+dispatch	200000	C++ (STL)	Measured		0.745654	0.699469	0.836651			
+structs	70000	C#	Measured		0.0662	0.0655	0.094	0		
+structs	70000	Froglet VM	Measured		59.5248	59.0198	62.3556	33600240		
+structs	70000	Froglet IL	Measured		0.6453	0.6416	0.6472	0		
+structs	70000	Froglet native C	Measured		0.08131	0.080879	0.102179	0	0	0
+structs	70000	C by hand	Measured		0.090567	0.088203	0.130931			
+structs	70000	Rust (overflow-checks on)	Measured		0.088133	0.087281	0.119841			
+structs	70000	Rust (overflow-checks off)	Measured		0.066723	0.064429	0.095657			
+enums	80000	C#	Measured		0.6732	0.6656	0.7004	2133336		
+enums	80000	Froglet VM	Measured		34.9949	34.5276	35.5242	5333400		
+enums	80000	Froglet IL	Measured		0.8314	0.825	0.8461	1493352		
+enums	80000	Froglet native C	Measured		0.174511	0.172388	0.241295	0	0	0
+enums	80000	C by hand	Measured		0.179781	0.178118	0.223512			
+enums	80000	Rust (overflow-checks on)	Measured		0.152802	0.150297	0.15732			
+enums	80000	Rust (overflow-checks off)	Measured		0.15189	0.151089	0.191853			
+optional	300000	C#	Measured		0.3597	0.3456	0.4018	0		
+optional	300000	Froglet VM	Measured		40.3568	39.9321	42.1572	0		
+optional	300000	Froglet IL	Measured		0.4138	0.4047	0.4435	0		
+optional	300000	Froglet native C	Measured		0.34749	0.319769	0.348112	0	0	0
+optional	300000	C by hand	Measured		0.364211	0.350105	0.39588			
+optional	300000	Rust (overflow-checks on)	Measured		0.319488	0.302778	0.329578			
+optional	300000	Rust (overflow-checks off)	Measured		0.356567	0.330099	0.358711			
+result	60000	C#	Measured		0.7072	0.5586	0.7794	3892464		
+result	60000	Froglet VM	Measured		47.8649	46.9677	48.5121	15295632		
+result	60000	Froglet IL	Measured		1.0983	1.0579	1.1052	4171536		
+result	60000	Froglet native C	Measured		0.195781	0.185291	0.242036	0	0	0
+result	60000	C by hand	Measured		0.209235	0.206811	0.214044			
+result	60000	Rust (overflow-checks on)	Measured		0.171927	0.16794	0.178619			
+result	60000	Rust (overflow-checks off)	Measured		0.183187	0.172548	0.190582			
+exceptions	400000	C#	Measured		10.3158	10.233	10.6245	1602080		
+exceptions	400000	Froglet VM	Measured		42.2769	41.2486	42.6875	448000		
+exceptions	400000	Froglet IL	Measured		11.3956	10.9739	12.2658	3328000		
+exceptions	400000	Froglet native C	Measured		0.869874	0.825602	0.919054	0	0	0
+exceptions	400000	C by hand, setjmp/longjmp	Measured		1.273867	1.253831	1.300036			
+exceptions	400000	C by hand, error codes	Measured		0.786119	0.747047	0.819811			
+exceptions	400000	Rust (overflow-checks on)	Measured		0.538743	0.511132	0.581311			
+exceptions	400000	Rust (overflow-checks off)	Measured		0.375092	0.362969	0.402702			
+strings	200000	C#	Measured		7.3366	7.1347	7.519	20464000		
+strings	200000	Froglet VM	Measured		64.8514	63.7571	67.9037	28464000		
+strings	200000	Froglet IL	Measured		9.0138	8.8226	9.0713	28464000		
+strings	200000	Froglet native C	Measured		3.847481	3.797739	4.016363	0	0	200000
+strings	200000	C by hand, heap strings	Measured		15.892443	15.778072	18.623086			
+strings	200000	C by hand	Measured		8.96832	8.823744	9.150055			
+strings	200000	Rust (overflow-checks on)	Measured		14.121067	13.755033	15.135047			
+strings	200000	Rust (overflow-checks off)	Measured		13.828348	13.5258	14.886689			
+string-build	500000	C#	Measured		7.2294	6.9215	7.675	44811464		
+string-build	500000	Froglet VM	Measured		59.79	58.2442	62.4451	44811464		
+string-build	500000	Froglet IL	Measured		8.2969	7.981	10.3628	44811464		
+string-build	500000	Froglet native C	Measured		1.143016	1.021803	1.162914	0	0	23438
+string-build	500000	C by hand, heap strings	Measured		20.853497	20.237742	22.02733			
+string-build	500000	C by hand	Measured		11.272788	11.137799	12.289361			
+string-build	500000	Rust (overflow-checks on)	Measured		6.586871	6.440311	6.712692			
+string-build	500000	Rust (overflow-checks off)	Measured		6.918802	6.902793	7.144198			
+text	200000	C#	Measured		17.2685	16.73	17.8591	54400000		
+text	200000	Froglet VM	Measured		135.2523	133.0224	138.3232	54400000		
+text	200000	Froglet IL	Measured		19.5407	19.0903	20.2489	54400000		
+text	200000	Froglet native C	Measured		9.151317	8.958132	9.707362	0	0	0
+text	200000	C by hand, heap strings	Measured		9.675464	9.148983	9.87979			
+text	200000	C by hand, optimised	Measured		4.760324	4.536501	5.062872			
+text	200000	Rust (overflow-checks on)	Measured		13.929615	13.711994	14.407466			
+text	200000	Rust (overflow-checks off)	Measured		13.474866	13.364353	14.579021			

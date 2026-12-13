@@ -17,6 +17,9 @@
 FROGLET_RT_API FROGLET_RT_TLS uint64_t froglet_allocated_bytes = 0;
 FROGLET_RT_API FROGLET_RT_TLS uint64_t froglet_live_cells = 0;
 FROGLET_RT_API FROGLET_RT_TLS uint64_t froglet_reused_cells = 0;
+FROGLET_RT_API FROGLET_RT_TLS uint64_t froglet_profile_retains = 0;
+FROGLET_RT_API FROGLET_RT_TLS uint64_t froglet_profile_releases = 0;
+FROGLET_RT_API FROGLET_RT_TLS uint64_t froglet_profile_born = 0;
 #endif
 
 /*
@@ -1043,6 +1046,7 @@ static bool froglet_leak_grow(FrogletWorld *world) {
 }
 
 FROGLET_RT_API void froglet_leak_born(void *cell, const char *type) {
+    froglet_profile_born++;
     FrogletWorld *world = froglet_world_now;
     if (world == NULL || cell == NULL)
         return;

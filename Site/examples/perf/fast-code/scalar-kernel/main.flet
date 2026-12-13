@@ -1,0 +1,16 @@
+// Every parameter and the result are declared Int, Float or Bool, and the body only computes:
+// FletVm's JIT and its native tier both take this function.
+fun escapeTime(cx: Float, cy: Float, limit: Int): Int {
+    var x = 0.0
+    var y = 0.0
+    var steps = 0
+    while (steps < limit && x * x + y * y <= 4.0) {
+        const nextX = x * x - y * y + cx
+        y = 2.0 * x * y + cy
+        x = nextX
+        steps += 1
+    }
+    return steps
+}
+
+print(escapeTime(0.0, 0.0, 50), escapeTime(1.0, 1.0, 50), escapeTime(-0.75, 0.1, 50))

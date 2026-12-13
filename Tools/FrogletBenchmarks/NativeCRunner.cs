@@ -125,7 +125,8 @@ internal sealed class NativeBinary : IDisposable
     internal const string HandWrittenEntryPoint = "hand_written_kernel";
 
     /// <summary>The allocation counters of one counted run.</summary>
-    internal sealed record Counters(long AllocatedBytes, long LiveCells, long ReusedCells, long Blocks = 0);
+    internal sealed record Counters(long AllocatedBytes, long LiveCells, long ReusedCells, long Blocks = 0,
+        long Retains = 0, long Releases = 0, long Born = 0);
 
     /// <summary>The samples of one timed run, and the checksum it ended with.</summary>
     internal sealed record Timings(IReadOnlyList<double> Elapsed, long Checksum);
@@ -303,7 +304,7 @@ internal sealed class NativeBinary : IDisposable
         foreach (string line in RunBinary(_counted, iterations, warmups, repeats: 0))
         {
             string[] parts = line.Split(' ');
-            if (parts.Length == 2 && parts[0] is "bytes" or "live" or "reused" or "blocks" &&
+            if (parts.Length == 2 && parts[0] is "bytes" or "live" or "reused" or "blocks" or "retains" or "releases" or "born" &&
                 long.TryParse(parts[1], CultureInfo.InvariantCulture, out long value))
             {
                 counters[parts[0]] = value;
@@ -314,7 +315,10 @@ internal sealed class NativeBinary : IDisposable
             counters.GetValueOrDefault("bytes"),
             counters.GetValueOrDefault("live"),
             counters.GetValueOrDefault("reused"),
-            counters.GetValueOrDefault("blocks"));
+            counters.GetValueOrDefault("blocks"),
+            counters.GetValueOrDefault("retains"),
+            counters.GetValueOrDefault("releases"),
+            counters.GetValueOrDefault("born"));
     }
 
     /// <summary>Runs the timed build once: its own warm-ups, then one sample per repeat.</summary>
@@ -394,6 +398,9 @@ internal sealed class NativeBinary : IDisposable
                    filling the cell pool cost once. */
                 froglet_allocated_bytes = 0;
                 froglet_reused_cells = 0;
+                froglet_profile_retains = 0;
+                froglet_profile_releases = 0;
+                froglet_profile_born = 0;
                 /* Blocks: what the pass took from the allocator (the world's count), pool reuse apart. */
                 FrogletMemoryStats before_stats, after_stats;
                 before_stats.size = sizeof before_stats;
@@ -405,6 +412,9 @@ internal sealed class NativeBinary : IDisposable
                 printf("blocks %llu\n", (unsigned long long)(after_stats.allocations - before_stats.allocations));
                 printf("live %llu\n", (unsigned long long)froglet_live_cells);
                 printf("reused %llu\n", (unsigned long long)froglet_reused_cells);
+                printf("retains %llu\n", (unsigned long long)froglet_profile_retains);
+                printf("releases %llu\n", (unsigned long long)froglet_profile_releases);
+                printf("born %llu\n", (unsigned long long)froglet_profile_born);
             #endif
 
                 for (int repeat = 0; repeat < repeats; repeat++) {
@@ -494,9 +504,10 @@ internal sealed class NativeBinary : IDisposable
         {
             Directory.Delete(directory, recursive: true);
         }
-        catch (IOException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            // A leftover temporary directory is not a benchmark failure.
+            // A leftover temporary directory is not a benchmark failure: on Windows a binary that just exited can
+            // stay locked for a moment while it is scanned.
         }
     }
 }

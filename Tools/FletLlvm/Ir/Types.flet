@@ -1,0 +1,69 @@
+// The static types of the scalar subset, and what each is in LLVM IR.
+//
+// Bytecode values are dynamic; this backend gives every stack slot and local one of these types before it emits
+// anything, and refuses a program where it cannot (DESIGN.md, "Types").
+
+/// Not known yet: the analysis runs again once a store or a return has given it a type.
+export fun typeUnknown(): Int { return 0; }
+export fun typeBool(): Int { return 1; }
+export fun typeInt(): Int { return 2; }
+export fun typeFloat(): Int { return 3; }
+/// null: what a function without a result returns, and what print pushes. Only Pop and Return take it.
+export fun typeNull(): Int { return 4; }
+/// A value outside the subset (a String, an object): only CheckType may look at it, nothing may use it.
+export fun typeOther(): Int { return 9; }
+
+/// The type a declared type name gives; typeOther for a name outside the subset, typeUnknown for none.
+export fun typeOfName(name: String?): Int {
+    if (name == null) {
+        return 0;
+    }
+    return match (name) {
+        "Int" => 2,
+        "Float" => 3,
+        "Bool" => 1,
+        "Void" => 4,
+        _ => 9
+    };
+}
+
+export fun typeName(type: Int): String {
+    return match (type) {
+        0 => "unknown",
+        1 => "Bool",
+        2 => "Int",
+        3 => "Float",
+        4 => "null",
+        _ => "a value outside the scalar subset"
+    };
+}
+
+/// The LLVM type of a value of `type`; void for null.
+export fun llvmType(type: Int): String {
+    return match (type) {
+        1 => "i1",
+        2 => "i64",
+        3 => "double",
+        _ => "void"
+    };
+}
+
+/// The zero of an LLVM type, what a failed function returns (its caller only reads the status).
+export fun llvmZero(type: Int): String {
+    return match (type) {
+        1 => "false",
+        2 => "0",
+        3 => "0.0",
+        _ => ""
+    };
+}
+
+/// A short suffix for names that depend on a type (stack spill slots, runtime print functions).
+export fun typeSuffix(type: Int): String {
+    return match (type) {
+        1 => "bool",
+        2 => "i64",
+        3 => "f64",
+        _ => "null"
+    };
+}
