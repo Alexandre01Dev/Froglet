@@ -509,6 +509,10 @@ public sealed class LanguageFeatures
     /// <summary>The declarations of a document, as a tree.</summary>
     public IReadOnlyList<Declaration> Symbols(SyntaxTree tree) => DeclarationIndex.Build(tree.Root);
 
+    private static readonly IReadOnlyList<Declaration> ReflectionMembers =
+        DeclarationIndex.Build(SyntaxTree.Parse(Froglet.Compilation.FletReflectionSynthesis.Schema +
+            "\nfun typeByName(fullName: String): TypeInfo? { return null; }").Root);
+
     private static IReadOnlyList<CompletionEntry> CompleteMembers(
         SyntaxTree tree,
         int offset,
@@ -522,6 +526,11 @@ public sealed class LanguageFeatures
         MemberAccessExpressionSyntax? access = SyntaxNavigator.NearestAncestor<MemberAccessExpressionSyntax>(path);
 
         IReadOnlyList<Declaration> fileDeclarations = DeclarationIndex.Build(tree.Root);
+        if (tree.Text.ToString().Contains("typeOf", StringComparison.Ordinal) &&
+            !fileDeclarations.Any(d => d.Kind == DeclarationKind.Function && d.Name == "typeOf") &&
+            tree.Root.DescendantsAndSelf().OfType<GenericConstructionExpressionSyntax>().Any(c => c.Type.BaseName == "typeOf"))
+            fileDeclarations = [.. fileDeclarations, .. ReflectionMembers];
+
         if (access?.Receiver is NameExpressionSyntax receiverName)
         {
             string receiver = receiverName.IdentifierToken.Text;

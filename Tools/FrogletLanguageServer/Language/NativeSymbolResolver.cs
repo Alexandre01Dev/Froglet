@@ -485,6 +485,8 @@ public static class NativeSymbolResolver
                 InterpolatedStringExpressionSyntax => "String",
                 ListExpressionSyntax => "List",
                 MapExpressionSyntax => "Map",
+                GenericConstructionExpressionSyntax { Type.BaseName: "typeOf" } when
+                    !declarations.Any(d => d.Kind == DeclarationKind.Function && d.Name == "typeOf") => "TypeInfo",
                 GenericConstructionExpressionSyntax construction => construction.Type.Name,
                 CastExpressionSyntax cast => cast.IsSafe && !cast.Type.Name.EndsWith('?')
                     ? cast.Type.Name + "?"

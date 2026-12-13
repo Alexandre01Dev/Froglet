@@ -254,6 +254,20 @@ public sealed class WorkbenchLanguageTests : IDisposable
     }
 
     [Fact]
+    public async Task CompleteTypeDescriptors()
+    {
+        const string text = "var info = typeOf<List<Int>>();\nprint(info.arguments[0].fields[0].typeName);\nprint(typeByName(\"Int\")?.kind);";
+        (LspTestClient client, string uri) = await OpenAsync(text, "main.flet", "froglet");
+        await using LspTestClient _ = client;
+        async Task<string[]> Complete(string marker) => Labels(await client.RequestAsync(
+            "textDocument/completion", PositionParams(uri, At(text, marker))));
+        Assert.Contains("fullName", await Complete("arguments"));
+        Assert.Contains("methods", await Complete("fields"));
+        Assert.Contains("isReadOnly", await Complete("typeName"));
+        Assert.Contains("isNullable", await Complete("kind"));
+    }
+
+    [Fact]
     public async Task CompleteAndNavigateNestedData()
     {
         InstallProject("data", "settings.yaml");
