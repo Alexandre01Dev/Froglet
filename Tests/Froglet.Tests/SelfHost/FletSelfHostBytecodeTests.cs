@@ -27,7 +27,7 @@ namespace Froglet.Tests.SelfHost;
 /// </summary>
 /// <remarks>
 /// A file is skipped, and counted as such, when it needs what the port leaves out: the Froglet side reports one of the
-/// FLETSH diagnostics (extension lowering, platform constructs, synthesized source, module providers). Left out on
+/// FLETSH diagnostics (extension lowering, component markup, unsupported module providers). Left out on
 /// both sides: the manifest, the other targeted platforms' passes and their merge, and host analyzers (the host has
 /// none).
 /// </remarks>
@@ -114,6 +114,64 @@ public sealed class FletSelfHostBytecodeTests(ITestOutputHelper log)
     }
 
     [Fact]
+    public void StandaloneAnnotationsCompileAsInCSharp() =>
+        AssertStandalonePrograms("annotations",
+        [
+            "@allow(FLET2801, reason: \"explicit\")\nInt number = 1;",
+            "@allow(FLET1215, reason: \"core error\")\nString number = 1;",
+            "@allow(FLET2801)\nInt number = 1;",
+            "@allow(FLET2801, reason: \" \")\nInt number = 1;",
+            "@allow(FLET2801, reason: \"no target\")\nprint(1);",
+            "@symbol(\"lib_twice\") export fun twice(n: Int): Int { return n * 2; }",
+            "class Box { @symbol(\"lib_size\") var size: Int = 0; }",
+            "@Category class Beta { }",
+            "@Category @Other print(1);",
+            "@x.setter"
+        ]);
+
+    [Fact]
+    public void BundledDomHelpersCompileAsInCSharp() =>
+        AssertStandalonePrograms("dom",
+        [
+            "include std.dom as d;\nfun view(e: Element, value: Json) { d.bind(e, value); }",
+            "include std.dom;\nrecord Item { id: Int, note: String?, tags: List<String>, fields: Map<String, Bool> }\nfun view(e: Element, value: Item) { bind(e, value); }",
+            "include std.dom as d;\nfun view(e: Element, rows: List<Int>) { d.list(e, rows, fun(i: Int): String => str(i), fun(i: Int): Element => e); }",
+            "include std.dom as d;\nrecord Row { id: String, kids: List<Row> }\nfun view(e: Element, rows: List<Row>) { d.bind(e, rows[0]); d.list(e, rows, fun(r: Row): String => r.id, fun(r: Row): Element => e); }"
+        ]);
+
+    [Fact]
+    public void BundledJsonAndTraceHelpersCompileAsInCSharp() =>
+        AssertStandalonePrograms("helpers",
+        [
+            "include std.json as j;\nprint(j.decode<Int>(\"1\"));",
+            "include std.json as j;\nrecord Item { id: Int, note: String? }\nprint(j.encode(j.decode<Item>(\"{}\")));",
+            "include std.json as j;\nprint(j.encode<Map<String, List<Int?>>>(j.decode<Map<String, List<Int?>>>(\"{}\")));",
+            "include std.json as j;\nrecord Tree { name: String, kids: List<Tree> }\nprint(j.encode<Tree>(j.decode<Tree>(\"{}\")));",
+            "include std.json as j;\ninclude std.json as second;\nprint(second.decode<Int>(j.parse(\"1\")));",
+            "include std.trace as t;\nt.measure(\"sample\", fun() { print(1); });",
+            "include std.trace;\nmeasure(\"sample\", fun() { print(1); });",
+            "include std.trace as t;\ninclude std.json as j;\nt.measure(\"sample\", fun() { print(j.encode(1)); });"
+        ]);
+
+    [Fact]
+    public void BundledStandardSourcesCompileAsInCSharp() =>
+        AssertStandalonePrograms("bundled",
+        [
+            "include std.system as system;",
+            "include std.project as project;",
+            "include std.sync as sync;",
+            "include std.unbound as unbound;",
+            "include std.ui as ui;",
+            "include std.workers as workers;",
+            "include std.memory as memory;",
+            "include std.math as math;",
+            "include std.permissions as permissions;",
+            "include std.actors as actors;",
+            "include std.streams as streams;",
+            "include std.store as store;"
+        ]);
+
+    [Fact]
     public void BundledParallelSourceCompilesAsInCSharp() =>
         AssertStandalonePrograms("parallel",
         [
@@ -137,9 +195,136 @@ public sealed class FletSelfHostBytecodeTests(ITestOutputHelper log)
         ]);
 
     [Fact]
+    public void CopyHelpersCompileAndRunAsInCSharp()
+    {
+        string root = FletSelfHostPaths.RepositoryRoot();
+        string examples = Path.Combine(root, "Site", "examples", "book", "16-clone-and-readonly");
+        string corpus = Path.Combine(root, "Tests", "Froglet.Corpus", "programs");
+        AssertParity([
+            Path.Combine(examples, "copies", "main.flet"),
+            Path.Combine(examples, "clone-parameter", "main.flet"),
+            Path.Combine(corpus, "copy-clone-classes.flet"),
+            Path.Combine(corpus, "copy-clone-collections.flet"),
+            Path.Combine(corpus, "copy-read-views.flet"),
+            Path.Combine(corpus, "copy-deepclone-cycle.flet")
+        ], run: true, requireAll: true);
+        const string prefix = """
+            class Item {
+                var hits: Int = 0;
+                fun change() { this.hits = 3; }
+                fun read(): Int { return this.hits; }
+            }
+            class Box { var items: List<Item> = []; }
+
+            """;
+        AssertStandalonePrograms("views", [
+            prefix + "fun show(readonly value: Item) { print(value.hits); value.hits = 0; }",
+            prefix + "fun show(readonly box: Box) { box.items.add(Item()); }",
+            prefix + "fun show(readonly box: Box) { box.items[0].change(); }",
+            prefix + "fun show(readonly box: Box) { box.items[0].hits = 7; }",
+            prefix + "fun show(readonly box: Box) { Box writable = box; }",
+            prefix + "fun show(readonly box: Box) { var copy = box.clone(); }",
+            prefix + "fun show(readonly box: Box) { print(box.items[0].read()); }",
+            prefix + "fun show(clone n: Int) { }",
+            prefix + "fun show(ref clone box: Box) { }",
+            prefix + "fun show(readonly box: Box): Box { return box; }",
+            prefix + "fun show(box: Box) { for (i in 0..3) { box.deepClone(); } }"
+        ]);
+    }
+
+    [Fact]
+    public void ImportedSourceExamplesCompileAsInCSharp()
+    {
+        string examples = Path.Combine(FletSelfHostPaths.RepositoryRoot(), "Examples");
+        AssertParity([
+            Path.Combine(examples, "FrogletJava", "params", "main.flet"),
+            Path.Combine(examples, "modular", "json-client", "main.flet")
+        ], run: true, requireAll: true);
+        AssertStandalonePrograms("mapped",
+        [
+            "include \"../library/math.flet\" as math;\nprint(math.total());",
+            "include \"../library/items.flet\" as items;\nprint(items.gem(5, 2));"
+        ], directory =>
+        {
+            string library = Directory.CreateDirectory(Path.Combine(directory, "library")).FullName;
+            File.WriteAllText(Path.Combine(library, "project.pad"), """
+                project library {
+                    include std
+                    languages {
+                        totals = "arithmetic.fgram"
+                        drops = "drops.fgram"
+                    }
+                }
+                """);
+            File.Copy(Path.Combine(examples, "modular", "polyglot", "arithmetic.fgram"), Path.Combine(library, "arithmetic.fgram"));
+            File.Copy(Path.Combine(examples, "modular", "game", "drops.fgram"), Path.Combine(library, "drops.fgram"));
+            File.WriteAllText(Path.Combine(library, "prices.totals"), "order = 16 + 7");
+            File.WriteAllText(Path.Combine(library, "table.drops"), "drop pearl at level 3 chance 10%\ndrop quartz at level 5 chance 1%");
+            File.WriteAllText(Path.Combine(library, "math.flet"), """
+                include "prices.totals" as prices;
+                export fun total(): Int { return prices.order(); }
+                """);
+            File.WriteAllText(Path.Combine(library, "items.flet"), """
+                include "table.drops" as table;
+                export fun gem(level: Int, roll: Int): Bool { return table.pearl(level, roll); }
+                """);
+        }, run: true);
+    }
+
+    [Fact]
+    public void PlatformModuleFilesCompileAsInCSharp()
+    {
+        string root = FletSelfHostPaths.RepositoryRoot();
+        string cases = Path.Combine(root, "Tests", "Froglet.Conformance", "platforms", "cases");
+        string site = Path.Combine(root, "Site", "examples");
+        List<string> files =
+        [
+            Path.Combine(root, "Editors", "Languages", "froglet-web", "corpus", "page.native.flet"),
+            Path.Combine(root, "Editors", "Languages", "froglet-web", "corpus", "page.web.flet"),
+            Path.Combine(root, "Examples", "FrogletForeignGlue", "greeting.flet"),
+            Path.Combine(root, "Examples", "FrogletMobileHaptics", "main.flet"),
+            Path.Combine(site, "notes", "several-platforms", "per-platform-file", "main.flet")
+        ];
+        foreach (string name in new[] { "file-contract", "file-missing", "files" })
+            files.Add(Path.Combine(site, "reference", "platforms", name, "main.flet"));
+        foreach (string folder in Directory.EnumerateDirectories(cases, "files-*").Order(StringComparer.Ordinal))
+            files.Add(Path.Combine(folder, "main.flet"));
+        AssertParity(files, run: false, requireAll: true);
+        AssertParity([
+            Path.Combine(site, "book", "24-web-and-compute", "platform", "main.flet"),
+            Path.Combine(site, "std", "permissions", "platform", "main.flet"),
+            Path.Combine(site, "std", "permissions", "platform-branch", "main.flet")
+        ], run: true, requireAll: true);
+        AssertStandalonePrograms("variant",
+        [
+            "include widget;\nprint(View().size());",
+            "include invalid;\nprint(View().size());",
+            "include preferred;\nprint(count());",
+            "include dropped;\nprint(getValue());"
+        ], directory =>
+        {
+            string client = Directory.CreateDirectory(Path.Combine(directory, "client")).FullName;
+            void Module(string name, string content) =>
+                File.WriteAllText(Path.Combine(client, name + ".flet"), content, new UTF8Encoding(false));
+
+            const string view = "export class View { fun size(): Int { return 7; } }";
+            Module("widget", view);
+            Module("widget.desktop", "export class View { fun size():Int { return 9; }\n fun _helper() {} }");
+            Module("invalid", view);
+            Module("invalid.desktop", "export class View { fun size(): String { return \"bad\"; } }");
+            Module("preferred.native", "export fun count(): Int { return 1; }");
+            Module("preferred.desktop", "export fun count(): Int { return 2; }");
+            Module("dropped.native", "export fun getValue(): Int { return 3; }");
+            Module("dropped.desktop", "export fun other(): Int { return 4; }");
+        }, run: true);
+    }
+
+    [Fact]
     public void PlatformAndTargetSelectionsCompileAsInCSharp() =>
         AssertStandalonePrograms("selection",
         [
+            "fun main() {\n    @platform(windows)\n    var x = 1\n    print(x)\n}\nmain()",
+            "class Pad {\n    @target(jvm)\n    fun size(): Int { return 1 }\n}\nprint(Pad().size())",
             "@target(jvm)\nextern \"java:java.lang.Math\" fun abs(a: Int): Int\n",
             "abstract fun engine(): String\n\n@target(jvm)\nfun engine(): String { return \"jvm\" }\n\n@target(native)\nfun engine(): String { return \"native\" }\nprint(engine())",
             "target jvm\n\nexport fun where(): String { return \"jvm only\" }",
@@ -168,19 +353,21 @@ public sealed class FletSelfHostBytecodeTests(ITestOutputHelper log)
             "interop java\nimport java \"java.lang.Math\" as math\n"
         ]);
 
-    private void AssertStandalonePrograms(string name, string[] programs)
+    private void AssertStandalonePrograms(string name, string[] programs, Action<string>? prepare = null, bool run = false)
     {
         string directory = Directory.CreateTempSubdirectory($"froglet-selfhost-{name}").FullName;
         try
         {
             List<string> files = [];
+            prepare?.Invoke(directory);
+            string client = prepare is null ? directory : Directory.CreateDirectory(Path.Combine(directory, "client")).FullName;
             foreach (string source in programs)
             {
-                string path = Path.Combine(directory, $"{name}-{files.Count}.flet");
+                string path = Path.Combine(client, $"{name}-{files.Count}.flet");
                 File.WriteAllText(path, source, new UTF8Encoding(false));
                 files.Add(path);
             }
-            AssertParity(files, run: false, requireAll: true);
+            AssertParity(files, run: run, requireAll: true);
         }
         finally
         {
@@ -498,7 +685,7 @@ public sealed class FletSelfHostBytecodeTests(ITestOutputHelper log)
                 // As it reads back from UTF-8, as the port's dump does (FletSelfHostParityTests.ThroughUtf8).
                 string expected = FletSelfHostParityTests.ThroughUtf8(Reference(files[index], host));
                 string actual = File.ReadAllText(Path.Combine(directory, $"compile-{index}.txt"), Encoding.UTF8);
-                string? portSkip = NotYetPorted(files[index]) ?? actual.Split('\n').FirstOrDefault(line => line.StartsWith("diag FLETSH", StringComparison.Ordinal));
+                string? portSkip = actual.Split('\n').FirstOrDefault(line => line.StartsWith("diag FLETSH", StringComparison.Ordinal));
                 if (portSkip is not null)
                 {
                     skipped.Add($"{files[index]}: {portSkip}");
@@ -506,10 +693,17 @@ public sealed class FletSelfHostBytecodeTests(ITestOutputHelper log)
                 }
                 if (expected != actual)
                 {
-                    differences.Add(FletSelfHostParityTests.FirstDifference(files[index], expected, actual));
+                    string first = FletSelfHostParityTests.FirstDifference(files[index], expected, actual);
+                    if (expected.StartsWith("nomodule\n", StringComparison.Ordinal))
+                        first += "\n  " + expected.Split('\n').FirstOrDefault(line => line.StartsWith("diag ", StringComparison.Ordinal));
+                    differences.Add(actual.StartsWith("nomodule\n", StringComparison.Ordinal)
+                        ? first + "\n  " + actual.Split('\n').FirstOrDefault(line => line.StartsWith("diag ", StringComparison.Ordinal))
+                        : first);
                     continue;
                 }
                 same++;
+                if (run && requireAll)
+                    Assert.True(!actual.StartsWith("nomodule", StringComparison.Ordinal), files[index] + "\n" + actual);
                 if (run && FletSelfHostModuleDump.Read(actual) is { } module)
                 {
                     string? mismatch = CompareRuns(files[index], module);
@@ -533,17 +727,6 @@ public sealed class FletSelfHostBytecodeTests(ITestOutputHelper log)
             FletSelfHostPaths.DeleteDirectory(directory);
         }
     }
-
-    /// <summary>
-    /// Why the port is not compared on a file that uses a feature only the C# compiler has so far, or null. The copy
-    /// control programs (clone(), deepClone(), clone and readonly parameters, Read&lt;T&gt;) wait for their port
-    /// (Docs/froglet/copy-control.md §6).
-    /// </summary>
-    private static string? NotYetPorted(string path) =>
-        Path.GetFileName(path).StartsWith("copy-", StringComparison.Ordinal) &&
-        path.Replace('\\', '/').Contains("Froglet.Corpus/programs/", StringComparison.Ordinal)
-            ? "copy control is not in the port yet"
-            : null;
 
     /// <summary>Runs the port's module and the C# compiler's module of the same file; null when they print the same.</summary>
     private static string? CompareRuns(string path, BytecodeModule portModule)

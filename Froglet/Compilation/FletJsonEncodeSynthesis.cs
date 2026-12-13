@@ -231,7 +231,7 @@ internal static class FletJsonEncodeSynthesis
                     return j.text;
                 }
 
-                """);
+                """.ReplaceLineEndings("\n"));
         }
     }
 }

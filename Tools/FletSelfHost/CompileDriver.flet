@@ -11,9 +11,7 @@ import Hosting.FletHost.{FletHost, NativeMemberDescriptor};
 import ProjectSystem.FletEdition.{FletEdition};
 import ProjectSystem.FletProjectSettings.{FletProjectSettings};
 import Compilation.SourceModuleGraph.{SourceModuleGraph, SourceModuleGraphBuilder, SourceModuleGraphResult, EmptyExtensionPipeline, DefaultPlatformSelection};
-import Compilation.FletSourceSynthesisDetection.{FletSourceSynthesisDetection};
-import Compilation.FletExternGlueSynthesis.{FletExternGlueSynthesis};
-import Compilation.FletFutureSynthesis.{FletFutureSynthesis};
+import Compilation.FletSourceSynthesis.{FletSourceSynthesis};
 import Text.TextSpan.{TextSpan};
 import Hosting.FletHost.{FletBuildTarget};
 import Compilation.BytecodeCompiler.{BytecodeCompiler, FletCompilationResult};
@@ -72,12 +70,7 @@ fun compileSourceOnce(entrySource: SourceText, host: FletHost): CompiledSource {
     if (loweringDiagnostics.count() > 0) {
         return CompiledSource(null, loweringDiagnostics.toArray());
     }
-    if (FletSourceSynthesisDetection.isNeeded(entryTree, host.buildTarget)) {
-        DiagnosticBag unported = DiagnosticBag();
-        unported.report("FLETSH03", "This module needs source the compiler writes for it (json.decode<T>, std.dom's bind or list, std.trace's measure); that synthesis is not ported to the self-hosted compiler.", source, TextSpan(0, 0));
-        return CompiledSource(null, unported.toArray());
-    }
-    String? glue = FletFutureSynthesis.appendBeforeGlue(entryTree, FletExternGlueSynthesis.generate(entryTree));
+    String? glue = FletSourceSynthesis.generate(entryTree, host.buildTarget);
     if (glue != null) {
         entryTree = pipeline.parseAndLower(entryTree.text.append("\n" + (glue as String)), loweringDiagnostics);
         if (loweringDiagnostics.count() > 0) {
@@ -90,12 +83,12 @@ fun compileSourceOnce(entrySource: SourceText, host: FletHost): CompiledSource {
 
     SourceModuleGraphResult graph = SourceModuleGraphBuilder.build(entryTree, host, settings, pipeline, selection);
     if (!graph.isSuccess()) {
-        return CompiledSource(null, graph.diagnostics);
+        return CompiledSource(null, pipeline.withAllows(graph.diagnostics));
     }
     BytecodeCompiler compiler = BytecodeCompiler(graph.graph as SourceModuleGraph, host, FletEdition.Gradual);
     compiler.selectedPlatform = selection.platform;
     FletCompilationResult result = compiler.compile();
-    return CompiledSource(result.module, result.diagnostics);
+    return CompiledSource(result.module, pipeline.withAllows(result.diagnostics));
 }
 
 /// The compile stage over a list file (Driver.processList), against the host whose native surface

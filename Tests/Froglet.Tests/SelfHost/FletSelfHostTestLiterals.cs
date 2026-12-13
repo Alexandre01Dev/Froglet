@@ -12,12 +12,6 @@ namespace Froglet.Tests.SelfHost;
 /// </summary>
 internal static class FletSelfHostTestLiterals
 {
-    /// <summary>
-    /// Test files whose programs use a feature the port does not have yet, left out until it does: copy control
-    /// (clone(), deepClone(), clone and readonly parameters, Read&lt;T&gt;; Docs/froglet/copy-control.md §6).
-    /// </summary>
-    private static readonly HashSet<string> NotYetPorted = new(StringComparer.Ordinal) { "CopyControlTests.cs" };
-
     public static List<string> Extract(string testsDirectory)
     {
         string selfHost = Path.Combine(testsDirectory, "SelfHost") + Path.DirectorySeparatorChar;
@@ -28,8 +22,7 @@ internal static class FletSelfHostTestLiterals
         {
             if (file.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}") ||
                 file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") ||
-                file.StartsWith(selfHost, StringComparison.OrdinalIgnoreCase) ||
-                NotYetPorted.Contains(Path.GetFileName(file)))
+                file.StartsWith(selfHost, StringComparison.OrdinalIgnoreCase))
                 continue;
             foreach (string literal in Literals(File.ReadAllText(file)))
             {

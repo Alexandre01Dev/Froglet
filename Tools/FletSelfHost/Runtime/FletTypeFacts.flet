@@ -152,7 +152,7 @@ export class FletTypeFacts {
 
     /// NamedBuiltInTypes: the non-numeric names IsBuiltIn accepts written bare.
     static fun namedBuiltInTypes(): List<String> {
-        return ["Any", "Null", "Bool", "Number", "String", "List", "Map", "Optional", "Void", "Error", "Disposable", "Duration", "Angle", "Length", "LengthUnit", "ReadList", "ReadMap", "Pointer"];
+        return ["Any", "Null", "Bool", "Number", "String", "List", "Map", "Optional", "Void", "Error", "Disposable", "Duration", "Angle", "Length", "LengthUnit", "ReadList", "ReadMap", "Read", "Pointer"];
     }
 
     /// Every built-in type name a source file can write in a type position without declaring it.
@@ -189,6 +189,7 @@ export class FletTypeFacts {
             "SortedSet" => 1,
             "SlotMap" => 1,
             "ReadList" => 1,
+            "Read" => 1,
             "Future" => 1,
             "Worker" => 1,
             "WorkerChannel" => 1,
