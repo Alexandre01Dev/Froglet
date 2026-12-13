@@ -331,6 +331,53 @@ static inline bool froglet_counted_within(int64_t start, int64_t bound, int64_t 
          !__builtin_add_overflow(bound - 1, hi, &last) && last < count);
 }
 /*
+ * Element ranges of a versioned counted loop: the lowest and highest Int the loop can read at `i + base` over its turns
+ * (0 and 0 when it runs none), once the guard has put those indices inside the list. The interval helpers carry ranges
+ * through + - *, false when an end overflows: every value between the ends then fits too, so the fast copy can drop
+ * the overflow checks of those operations. A sum `s += term` fits on every turn when its extreme partial sums do.
+ */
+static inline bool froglet_counted_range_i64(const int64_t *items, int64_t start, int64_t bound, int64_t base,
+                                             int64_t *low, int64_t *high) {
+    int64_t lo = 0, hi = 0;
+    if (start < bound) {
+        const int64_t *first = items + (start + base);
+        int64_t turns = bound - start;
+        lo = hi = first[0];
+        for (int64_t at = 1; at < turns; at++) {
+            int64_t value = first[at];
+            lo = value < lo ? value : lo;
+            hi = value > hi ? value : hi;
+        }
+    }
+    *low = lo;
+    *high = hi;
+    return true;
+}
+static inline bool froglet_range_add_i64(int64_t alo, int64_t ahi, int64_t blo, int64_t bhi, int64_t *lo, int64_t *hi) {
+    return !__builtin_add_overflow(alo, blo, lo) && !__builtin_add_overflow(ahi, bhi, hi);
+}
+static inline bool froglet_range_sub_i64(int64_t alo, int64_t ahi, int64_t blo, int64_t bhi, int64_t *lo, int64_t *hi) {
+    return !__builtin_sub_overflow(alo, bhi, lo) && !__builtin_sub_overflow(ahi, blo, hi);
+}
+static inline bool froglet_range_mul_i64(int64_t alo, int64_t ahi, int64_t blo, int64_t bhi, int64_t *lo, int64_t *hi) {
+    int64_t c0, c1, c2, c3;
+    if (__builtin_mul_overflow(alo, blo, &c0) || __builtin_mul_overflow(alo, bhi, &c1) ||
+        __builtin_mul_overflow(ahi, blo, &c2) || __builtin_mul_overflow(ahi, bhi, &c3))
+        return false;
+    int64_t l01 = c0 < c1 ? c0 : c1, l23 = c2 < c3 ? c2 : c3, h01 = c0 > c1 ? c0 : c1, h23 = c2 > c3 ? c2 : c3;
+    *lo = l01 < l23 ? l01 : l23;
+    *hi = h01 > h23 ? h01 : h23;
+    return true;
+}
+static inline bool froglet_counted_sum_fits(int64_t sum, int64_t start, int64_t bound, int64_t lo, int64_t hi) {
+    int64_t turns, down, up, lowest, highest;
+    return start >= bound ||
+        (!__builtin_sub_overflow(bound, start, &turns) &&
+         !__builtin_mul_overflow(turns, lo < 0 ? lo : 0, &down) && !__builtin_add_overflow(sum, down, &lowest) &&
+         !__builtin_mul_overflow(turns, hi > 0 ? hi : 0, &up) && !__builtin_add_overflow(sum, up, &highest));
+}
+
+/*
  * Fuel of a versioned counted loop built with FROGLET_FUEL: whether the tick's fuel covers every back edge the loop can
  * take, at most `bound - start` of `cost` each, so no charge in it can run out. The fast copy then adds its charges up
  * in a local and takes them from the tick's fuel on every way out, which leaves the same fuel as charging each back
