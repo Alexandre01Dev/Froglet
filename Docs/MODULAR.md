@@ -37,7 +37,7 @@ frog lower Examples/modular/polyglot/library.sum --map
 Both programs print 42. The first uses French spellings, an arithmetic declaration
 and a small SELECT expression language. The second calls a .sum library using
 ordinary Froglet. The .sum file and the inline sum use one arithmetic grammar.
-There is no SQL connection. SELECT evaluates its Froglet expression and prints it.
+There is no SQL connection. SELECT yields the expression and the caller prints it.
 
 In project.pad, `languages { sum = "arithmetic.fgram" }` maps a suffix without
 its dot to a grammar under the project root. The language server uses the same

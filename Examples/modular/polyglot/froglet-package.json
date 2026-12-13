@@ -8,7 +8,7 @@
       "syntaxes": [
         {
           "id": "sql",
-          "category": "statement",
+          "category": "expressionHead",
           "pattern": [
             {
               "kind": "keyword",

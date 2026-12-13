@@ -283,11 +283,8 @@ public sealed class FletExtensionLowerer
         FletSyntaxContexts context,
         int depth)
     {
-        if (template.Kind == "grammar")
-            return ExpandGrammar(node, template, context, depth,
-                $"The Froglet that syntax '{node.Definition.Id}' of feature '{node.FeatureName}' lowers to");
-        IReadOnlyList<StatementSyntax>? statements = RunFroglet(node.Definition.Id, node.FeatureName,
-            node.KeywordToken.Span, node.Span, template, _inAsyncFunction ? "async" : "sync");
+        var statements = RunLowering(node.Definition.Id, node.FeatureName, node.KeywordToken.Span,
+            node.Span, node.Captures, template, _inAsyncFunction ? "async" : "sync");
         return statements is null ? [] : LowerStatements(statements, context, depth + 1);
     }
 
@@ -302,8 +299,8 @@ public sealed class FletExtensionLowerer
     {
         if (!Spend(1, node.KeywordToken.Span))
             return null;
-        IReadOnlyList<StatementSyntax>? statements = RunFroglet(node.Definition.Id, node.FeatureName,
-            node.KeywordToken.Span, node.Span, template, "expression");
+        var statements = RunLowering(node.Definition.Id, node.FeatureName, node.KeywordToken.Span,
+            node.Span, node.Captures, template, "expression");
         if (statements is null)
             return null;
         if (statements is not [ExpressionStatementSyntax { Expression: { } expression }])
@@ -326,15 +323,18 @@ public sealed class FletExtensionLowerer
     /// a third parameter where the construct stands: "async" in a function that is async (declared so, or awaiting),
     /// "sync" elsewhere in statements, "expression" for an expression syntax.
     /// </summary>
-    private IReadOnlyList<StatementSyntax>? RunFroglet(
+    private IReadOnlyList<StatementSyntax>? RunLowering(
         string syntaxId,
         string featureName,
         TextSpan keyword,
         TextSpan span,
+        IReadOnlyList<FletSyntaxCapture> captures,
         FletDeclarationTemplate template,
         string where)
     {
         string origin = $"The Froglet that syntax '{syntaxId}' of feature '{featureName}' lowers to";
+        if (template.Kind == "grammar")
+            return RunGrammar(featureName, keyword, span, captures, template, origin);
         if (!_grantedPermissions.TryGetValue(featureName, out FletFeaturePermission granted) ||
             (granted & FletFeaturePermission.LoweringCode) == 0)
         {
@@ -393,20 +393,19 @@ public sealed class FletExtensionLowerer
         return ParseExpansion(output, span, origin, null);
     }
 
-    private List<StatementSyntax> ExpandGrammar(ExtensionDeclarationSyntax node, FletDeclarationTemplate template,
-        FletSyntaxContexts context, int depth, string origin)
+    private IReadOnlyList<StatementSyntax>? RunGrammar(string featureName, TextSpan keyword, TextSpan span,
+        IReadOnlyList<FletSyntaxCapture> captures, FletDeclarationTemplate template, string origin)
     {
-        TextSpan span = node.Span;
         try
         {
             if (_froglet is null || template.Module is null)
                 throw new IOException("No package grammar resolver.");
-            LanguageDeclaration grammar = _froglet.Grammar(node.FeatureName, template.Module);
+            LanguageDeclaration grammar = _froglet.Grammar(featureName, template.Module);
             if (!grammar.Embedded)
                 throw new IOException("Declare forms = embedded to use this grammar inline.");
             if (template.PassthroughCapture is { } key)
             {
-                if (node.FindCapture(key) is not { Value: string, Span: var body } || body.Length < 2)
+                if (captures.FirstOrDefault(c => c.Name == key) is not { Kind: FletPatternElementKind.Tokens, Span: var body } || body.Length < 2)
                     throw new IOException($"Expected a tokens capture '{key}'.");
                 span = TextSpan.FromBounds(body.Start + 1, body.End - 1);
             }
@@ -416,14 +415,13 @@ public sealed class FletExtensionLowerer
                 _diagnostics.Report(error.Code, error.Message, _source,
                     new TextSpan(span.Start + error.Span.Start, error.Span.Length));
             if (!result.IsClean || !Spend(1 + result.Froglet!.Length / 64, span))
-                return [];
-            var statements = ParseExpansion(result.Froglet, span, origin, result.Map);
-            return statements is null ? [] : LowerStatements(statements, context, depth + 1);
+                return null;
+            return ParseExpansion(result.Froglet, span, origin, result.Map);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FgramException or ArgumentException)
         {
-            _diagnostics.Report(WorkbenchCodes.Declaration, $"{origin}: {ex.Message}", _source, node.KeywordToken.Span);
-            return [];
+            _diagnostics.Report(WorkbenchCodes.Declaration, $"{origin}: {ex.Message}", _source, keyword);
+            return null;
         }
     }
 
@@ -1618,7 +1616,7 @@ public sealed class FletExtensionLowerer
                         anonymous.ReturnType, body, anonymous.ArrowToken, value, anonymous.AsyncKeyword);
             }
             case ExtensionExpressionSyntax extension when extension.Definition.Lowering.Declarations
-                .FirstOrDefault(candidate => candidate.Kind == "froglet") is { } froglet:
+                .FirstOrDefault(candidate => candidate.Kind is "froglet" or "grammar") is { } froglet:
                 return ExpandFrogletExpression(extension, froglet, depth) ?? new LiteralExpressionSyntax(
                     new SyntaxToken(SyntaxKind.NullKeyword, extension.Span.Start, "null"));
             case ExtensionExpressionSyntax extension:

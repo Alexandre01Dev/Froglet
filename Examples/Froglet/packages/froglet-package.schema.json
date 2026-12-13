@@ -208,10 +208,10 @@
       "required": ["kind"],
       "properties": {
         "kind": {
-          "enum": ["class", "struct", "enum", "global", "function", "expressionStatement", "passthrough", "froglet"]
+          "enum": ["class", "struct", "enum", "global", "function", "expressionStatement", "passthrough", "froglet", "grammar"]
         },
         "module": {
-          "description": "For kind 'froglet': a .flet file of the package (a relative path without '.' or '..') whose function lowers the construct. The feature lists 'lowering-code' in its permissions, and runs only where the project grants it.",
+          "description": "For kind 'grammar', a package-relative embedded .fgram declaration. For kind 'froglet', a .flet file of the package (a relative path without '.' or '..') whose function lowers the construct. The feature lists 'lowering-code' in its permissions, and runs only where the project grants it.",
           "type": "string",
           "maxLength": 256
         },

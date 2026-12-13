@@ -11,5 +11,5 @@ rules {
     Query = SELECT value:froglet.expression END EOF
 }
 lower {
-    Query = "print({value});"
+    Query = "({value});"
 }
