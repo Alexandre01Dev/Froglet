@@ -120,9 +120,10 @@ public static class FletJavaStubs
                      .ThenBy(method => method.Line, StringComparer.Ordinal))
         {
             string chosenName = name;
-            (string Name, List<string> Types)? clash = kept.FirstOrDefault(other => other.Name == chosenName && Overlap(other.Types, types));
-            if (clash is { } other)
+            int clash = kept.FindIndex(other => other.Name == chosenName && Overlap(other.Types, types));
+            if (clash >= 0)
             {
+                (string Name, List<string> Types) other = kept[clash];
                 string suffix = string.Concat(types.Where((type, index) => type != other.Types[index]).Distinct());
                 chosenName = name + suffix;
                 for (int counter = 2; kept.Any(existing => existing.Name == chosenName && Overlap(existing.Types, types)); counter++)
