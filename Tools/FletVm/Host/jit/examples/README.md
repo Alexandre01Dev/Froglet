@@ -16,6 +16,7 @@ the agents VM gives the real numbers (`~/fvx/jitcmp.sh`).
 | `objectlists.flet` | Indexed writes, forward and reverse slices, shared objects after clear (43000) | — | — |
 | `interfaceargs.flet` | Interface and concrete arguments, nested calls and shared mutation (42064) | — | — |
 | `exceptions.flet` | `throw Error(code, message)`, `try`/`catch`, `error.code`, a try in the function that throws | ~480 ms | ~7 ms |
+| `propagate.flet` | An Error crosses a Float, Bool and Void caller before a catch (111000) | — | — |
 | `slices.flet` | slices read at indices (negative too) and measured, not copied | ~635 ms | ~27 ms (43 ms with `FLETVM_JIT_VIEWS=off`) |
 
 ## Run one
@@ -96,9 +97,11 @@ FLETVM_TIER=off FLETVM_REPEAT=5 FLETVM_FILE="$out"/nullable.fletbc "$exe"
 - **Exceptions** (`errorKind` 720000: a list holding the code and the message, op 220): a `throw` in a try region
   jumps to its catch with the Error alone on the stack. One out of any try region leaves the Error pending
   (`jit_error`) and returns a value of nothing (a function returning an Int, a Float, a Bool or Void). After a call to
-  a function that may do that (or a dynamic call), a call in a try region checks for it and goes to the catch; a call
-  out of any bails out, and so does `fletvm_jit_call` when an Error is left: the interpreter runs the call again and
-  throws it itself, with its message and its place. Catches of `Error`; a try inside another stays on the interpreter.
+  a function that may do that (or a dynamic call), a caller with a local handler takes the Error and goes to the
+  catch. Without a local handler, a scalar or Void caller drops its temporary values and returns with the Error
+  pending. Ref parameters and multi-value returns still use interpreter fallback on this path. An Error left at
+  the boundary of `fletvm_jit_call` also triggers fallback so the interpreter reports the original message and place.
+  A try inside another stays on the interpreter.
 - **Slices as views** (`replace_views` in `fletvm_jit.c`, after scalar replacement): a slice of step 1 that is only
   read at indices and measured, through the vregs it is copied to, after it is made in the same block, with nothing
   that could change or free the list sliced in between (no store, append, call or release), is never made: two

@@ -582,7 +582,7 @@ class FlatWriter {
     }
 }
 
-/// Appends function `flow.id`'s header and its records of ten Ints (fletvm_jit.c's format), records flattened into
+/// Appends function `flow.id`'s header and its records of eleven Ints (fletvm_jit.c's format), records flattened into
 /// their fields: false, and nothing appended, when the JIT cannot take it.
 export fun writeFunction(module: BytecodeModule, flow: TierFlow, program: List<Int>, floatConstants: List<Float>): Bool {
     List<String> strings = [];
@@ -929,7 +929,7 @@ export fun writeFunctionShared(module: BytecodeModule, flow: TierFlow, program: 
             }
             w.add(op, a, b, 0);
         }
-        if (flow.throwing && !writeErrorCheck(module, w, flow, state, ip, op, a, b, jumpRecords)) {
+        if (flow.throwing && !writeErrorCheck(module, w, flow, state, ip, op, a, b, jumpRecords, returnKind, floatConstants)) {
             return false;
         }
         if (!w.ok) {
@@ -1037,23 +1037,26 @@ fun writeErrorRecords(module: BytecodeModule, w: FlatWriter, flow: TierFlow, sta
             w.add(219, 0, 0, 0);
             w.popKinds(1);
         }
-        if (returnKind == 3) {
-            w.add(0, 3, 0, floatConstants.length);
-            addFloat(floatConstants, 0.0);
-        } else {
-            w.add(0, returnKind, 0, 0);
-        }
-        w.pushKind(returnKind);
-        w.add(56, 0, 0, 0);
+        writePendingReturn(w, returnKind, floatConstants);
         return 1;
     }
     return writeShapedRecords(module, w, state, ip, op, a, b, returnKind, floatConstants);
 }
 
-/// After a call that may come back with an Error pending (its callee throws out of it, or a dynamic call): in a try
-/// region, the path with one drops the stack, takes the Error and jumps to the catch; out of any, the call bails out
-/// (the machine runs it again, and throws).
-fun writeErrorCheck(module: BytecodeModule, w: FlatWriter, flow: TierFlow, state: List<Int>, ip: Int, op: Int, a: Int, b: Int, jumpRecords: List<Int>): Bool {
+/// The caller checks the pending error before consuming this placeholder.
+fun writePendingReturn(w: FlatWriter, returnKind: Int, floatConstants: List<Float>) {
+    if (returnKind == 3) {
+        w.add(0, 3, 0, floatConstants.length);
+        addFloat(floatConstants, 0.0);
+    } else {
+        w.add(0, returnKind, 0, 0);
+    }
+    w.pushKind(returnKind);
+    w.add(56, 0, 0, 0);
+}
+
+/// Drop temporaries on the exceptional edge. A catch consumes the error, a scalar relay leaves it pending.
+fun writeErrorCheck(module: BytecodeModule, w: FlatWriter, flow: TierFlow, state: List<Int>, ip: Int, op: Int, a: Int, b: Int, jumpRecords: List<Int>, returnKind: Int, floatConstants: List<Float>): Bool {
     if (op != 33 && op != 34 && op != 64) {
         return true;
     }
@@ -1073,7 +1076,7 @@ fun writeErrorCheck(module: BytecodeModule, w: FlatWriter, flow: TierFlow, state
     List<Int> after = flow.states[ip + 1];
     w.begin(after, 0);
     Int handler = flow.handlers[ip];
-    if (handler < 0) {
+    if (handler < 0 && (returnKind < 1 || returnKind > 4 || hasRefParameters(module, flow.id))) {
         w.add(218, 0, 0, 0);
         return true;
     }
@@ -1092,6 +1095,10 @@ fun writeErrorCheck(module: BytecodeModule, w: FlatWriter, flow: TierFlow, state
         }
         w.popKinds(width);
         k -= 1;
+    }
+    if (handler < 0) {
+        writePendingReturn(w, returnKind, floatConstants);
+        return true;
     }
     w.add(217, 0, 0, 0);
     w.pushKind(6);

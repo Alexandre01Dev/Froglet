@@ -1,0 +1,45 @@
+// A caller with no local try region must leave a pending Error for its caller.
+// The first caller has a live temporary below the call result, and a division which must not run on error.
+fun inner(n: Int): Int {
+    if (n == 0) {
+        throw Error("ZERO", "division skipped");
+    }
+    return n;
+}
+
+fun relay(n: Int): Float {
+    return 40.0 / inner(n);
+}
+
+fun positive(n: Int): Bool {
+    return relay(n) > 0.0;
+}
+
+fun require(n: Int): Void {
+    if (positive(n)) {
+        return;
+    }
+    throw Error("NEGATIVE", "expected a positive value");
+}
+
+fun kernel(count: Int): Int {
+    Int score = 0;
+    Int index = 0;
+    while (index < count) {
+        try {
+            require(index % 3 - 1);
+            score += 1;
+        }
+        catch (error: Error) {
+            if (error.code == "ZERO") {
+                score += 100;
+            } else {
+                score += 10;
+            }
+        }
+        index += 1;
+    }
+    return score;
+}
+
+print(kernel(3000));

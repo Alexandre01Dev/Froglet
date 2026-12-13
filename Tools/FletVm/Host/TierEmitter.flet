@@ -335,8 +335,8 @@ export fun tryHandlers(module: BytecodeModule): List<Int> {
     return handlers;
 }
 
-/// Whether function `id` may leave an Error to its caller: a Throw out of any try region of its own, reached from
-/// its entry (its compiled code returns with the Error pending, JitTier.writeErrorRecords).
+/// Walk reachable instructions and direct callees without a local catch. Use the same visited set for recursion.
+/// A dynamic call without a catch can also return with an Error pending.
 export fun functionThrowsOut(module: BytecodeModule, id: Int, handlers: List<Int>): Bool {
     if (id < 0 || id >= module.functions.length) {
         return true;
@@ -363,6 +363,18 @@ export fun functionThrowsOut(module: BytecodeModule, id: Int, handlers: List<Int
         }
         if (op == 56) {
             continue;
+        }
+        if (handlers[ip] == -1) {
+            if (op == 34 || op == 64) {
+                return true;
+            }
+            if (op == 33) {
+                Int callee = module.operands[ip];
+                if (callee < 0 || callee >= module.functions.length) {
+                    return true;
+                }
+                work.add(module.functions[callee].entryPoint);
+            }
         }
         if (op == 31) {
             work.add(module.operands[ip]);
@@ -2074,6 +2086,10 @@ export class TierFlow {
     fun callErrorEdge(ip: Int, op: Int, operand: Int, state: List<Int>): Bool {
         Int handler = this.handlers[ip];
         if (handler == -1) {
+            // A compiled relay branches past the early return on the normal path.
+            if (ip + 1 < this.targets.length) {
+                this.targets[ip + 1] = 1;
+            }
             return true;
         }
         if (handler == -2 || (op == 33 && hasRefParameters(this.module, operand))) {
