@@ -796,7 +796,30 @@ public static class FrogDiagnosticCatalog
             "Keep the name in one list only.",
             SharedExample("syntax = [acme.shared]\n    syntax.deny = [acme.shared]", "print(42);\n"),
             SharedExample("syntax.deny = [acme.shared]", "print(42);\n"));
+        yield return Compile("FLET1763", Families.Packages,
+            "A language mapping, provider selection or restriction is malformed or ambiguous.",
+            "Use one valid setting per name and one source per module.",
+            "disable ;\nprint(1);\n", "disable async\nprint(1);\n");
+        yield return Compile("FLET1764", Families.Packages,
+            "The replacement does not satisfy the public contract of the requested module.",
+            "Match the exported signatures or select the original implementation.",
+            ProviderExample("String"), ProviderExample("Int"));
+        yield return Compile("FLET1765", Families.Packages,
+            "The current profile forbids allocation or cannot prove an operation allocation-free.",
+            "Use scalar values or move the allocation outside the restricted code.",
+            "disable allocation\nfun size(): List<Int> { return [1]; }\n",
+            "disable allocation\nfun size(): Int { return 1; }\n");
+        yield return Compile("FLET1766", Families.Packages,
+            "A restricted function calls itself directly, through a cycle or through an unverified target.",
+            "Use a bounded loop or a direct call with an acyclic call graph.",
+            "disable recursion\nfun size(): Int { return size(); }\n",
+            "disable recursion\nfun size(): Int { return 1; }\n");
     }
+
+    private static string ProviderExample(string type) => Files(
+        ("costs.flet", "export fun cost(n: Int): Int { return n; }\n"),
+        ("alternate.flet", $"export fun cost(n: {type}): Int {{ return 1; }}\n"),
+        ("main.flet", "import costs.{cost} from alternate;\nprint(cost(2));\n"));
 
     /// <summary>A project with one package whose syntax <c>shared Int x = v</c> declares a global, and a syntax setting.</summary>
     private static string SharedExample(string setting, string main) => Files(
