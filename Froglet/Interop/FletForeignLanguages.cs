@@ -31,6 +31,12 @@ public interface IFletForeignLanguage
 
     /// <summary>The generated module that stands for <paramref name="module"/> of the language.</summary>
     IFletGeneratedModuleProvider Module(string module);
+
+    /// <summary>
+    /// The target whose programs alone run the language (<c>jvm</c> for Java), or null when any program may embed it:
+    /// a file that imports it starts with <c>target</c> naming it (FLET4130), so it is in that target's program only.
+    /// </summary>
+    string? RequiredTarget => null;
 }
 
 /// <summary>The languages Froglet imports from, by name.</summary>
@@ -38,7 +44,8 @@ public static class FletForeignLanguages
 {
     private static readonly Dictionary<string, IFletForeignLanguage> ByName = new(StringComparer.Ordinal)
     {
-        [FletPythonLanguage.Instance.Name] = FletPythonLanguage.Instance
+        [FletPythonLanguage.Instance.Name] = FletPythonLanguage.Instance,
+        [Java.FletJavaLanguage.Instance.Name] = Java.FletJavaLanguage.Instance,
     };
 
     public static IReadOnlyCollection<IFletForeignLanguage> All => ByName.Values;

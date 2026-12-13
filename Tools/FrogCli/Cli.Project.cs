@@ -238,6 +238,13 @@ internal sealed partial class Cli
             "else from the signatures Python reads, with PyObject where it finds no type. Read by the",
             "interpreter FROGLET_PYTHON names, else py -3 on Windows and python3 elsewhere.",
         ]),
+        ["java"] = ("java stubs <class> [-o <file.fleti>] [--force]",
+        [
+            "Writes java/<class>.fleti, the methods `import java \"<class>\"` gives a file headed",
+            "`target jvm` and `interop java` (Docs/froglet/java.md): the class's static methods whose",
+            "types cross (Int, Float, Bool, String), read by the JDK's javap (JAVA_HOME or the PATH),",
+            "one extern member a line. Without the file, a build asks javap itself, once per class.",
+        ]),
         ["tier"] = ("tier <file.fletbc> [-o <folder>] [--cc <compiler>] [--json] | tier --serve [--cc <compiler>]",
         [
             "FletVm's native tier for one module (Docs/froglet/tiered-loading.md): every function",

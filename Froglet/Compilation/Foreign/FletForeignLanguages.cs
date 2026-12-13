@@ -106,6 +106,11 @@ public static class FletForeignLanguages
             : $"the result is {returned}, which does not convert to {result.Scalar}.";
     }
 
+    /// <summary>A descriptor as letters, digits and underscores, for a symbol: <c>(JJ)J</c> is <c>JJ_J</c>.</summary>
+    public static string MangleDescriptor(string descriptor) =>
+        new(descriptor.Replace("Ljava/lang/String;", "T", StringComparison.Ordinal).Replace(")", "_", StringComparison.Ordinal)
+            .Where(character => char.IsAsciiLetterOrDigit(character) || character == '_').ToArray());
+
     /// <summary>The argument types and the result type of a JVM method descriptor of the types Java externs carry.</summary>
     public static bool TrySplitJavaDescriptor(string descriptor, out List<string> arguments, out string result)
     {

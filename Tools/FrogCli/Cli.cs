@@ -115,6 +115,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             "lower" => Lower(),
             "tier" => Tier(),
             "python" => PythonCommand(),
+            "java" => JavaCommand(),
             // `frog tools …` reads as people say it (`frog tools install hyla`).
             "tool" or "tools" => await Tool(),
             "x" => await X(),
@@ -133,7 +134,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     [
         "new", "init", "config", "extension", "migrate", "run", "build", "check", "facts", "test", "examples", "explain", "bind", "add", "remove", "install", "update", "publish",
         "search", "info", "list", "registry", "login", "logout", "mcp", "ai", "debug", "trace", "diagnose", "doc", "api", "bundled", "key", "yank", "setup", "doctor",
-        "help", "lower", "tier", "python", "tool", "x"
+        "help", "lower", "tier", "python", "java", "tool", "x"
     ];
 
     public static bool IsCommand(string name) => Commands.Contains(name) || name is "fmt" or "format" or "project" or "ext" or "tools";

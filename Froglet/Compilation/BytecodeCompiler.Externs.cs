@@ -349,6 +349,13 @@ internal sealed partial class BytecodeCompiler
         if (!valid)
             return false;
 
+        // Java overloads are one name with several descriptors: each its own symbol, so they form an overload set.
+        if (foreign && foreignLanguage == Foreign.FletForeignLanguages.Java)
+        {
+            symbol += "_" + Foreign.FletForeignLanguages.MangleDescriptor(
+                javaDescriptor ?? Foreign.FletForeignLanguages.JavaDescriptor(parameters, returnType));
+        }
+
         declaration = new FletExternFunction(
             name,
             library!,
