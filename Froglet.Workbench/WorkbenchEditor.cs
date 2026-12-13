@@ -140,6 +140,9 @@ public static class WorkbenchEditor
         int index = TokenIndexAt(document, offset);
         if (index < 0)
             return [];
+        // A numeric literal can be immediately followed by a unit or punctuation, as in "20%".
+        if (document.Tokens[index] is { SemanticType: "number" } number && number.Span.End == offset)
+            index++;
         List<WorkbenchToken> prefix = [.. document.Tokens.Take(index)];
         prefix.Add(new WorkbenchToken(CursorToken, WorkbenchTokenKind.Declared, new TextSpan(offset, 0), CursorToken, null));
         prefix.Add(new WorkbenchToken("EOF", WorkbenchTokenKind.EndOfFile, new TextSpan(offset, 0), "", null));
@@ -150,10 +153,12 @@ public static class WorkbenchEditor
         HashSet<string> seen = new(StringComparer.Ordinal);
         foreach (ExpectedTerminal terminal in tried[index])
         {
-            if (terminal.IsLiteral)
+            string? spelling = terminal.IsLiteral ? terminal.Terminal
+                : document.Language.TokensByName.GetValueOrDefault(terminal.Terminal)?.Literal;
+            if (spelling is { Length: > 0 })
             {
-                if (seen.Add("literal:" + terminal.Terminal))
-                    result.Add(new WorkbenchCompletion(terminal.Terminal, false, null));
+                if (seen.Add("literal:" + spelling))
+                    result.Add(new WorkbenchCompletion(spelling, false, null));
                 continue;
             }
             if (terminal.Label is null || !document.Language.Rules.TryGetValue(terminal.Rule, out RuleDeclaration? rule))

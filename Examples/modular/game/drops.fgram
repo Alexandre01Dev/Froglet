@@ -7,7 +7,7 @@ tokens {
     keywords "drop" "at" "level" "chance" as keyword
     token ID = /[a-zA-Z]+/ as variable
     token NUMBER = /[0-9]+/ as number
-    token PERCENT = "%"
+    token PERCENT = "%" as operator
 }
 rules {
     Table = entries:Drop+ EOF
