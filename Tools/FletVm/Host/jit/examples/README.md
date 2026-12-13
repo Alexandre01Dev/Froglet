@@ -14,6 +14,7 @@ the agents VM gives the real numbers (`~/fvx/jitcmp.sh`).
 | `structs.flet` | structs copied on assignment and by-value calls, mutating methods: copies register to register | ~840 ms | ~1.5 ms (18 ms with `FLETVM_JIT_SCALARS=off`) |
 | `dispatch.flet` | `List<Shape>` of three classes, methods called through the interface | ~500 ms | ~2.6 ms |
 | `exceptions.flet` | `throw Error(code, message)`, `try`/`catch`, `error.code`, a try in the function that throws | ~480 ms | ~7 ms |
+| `slices.flet` | slices read at indices (negative too) and measured, not copied | ~635 ms | ~27 ms (43 ms with `FLETVM_JIT_VIEWS=off`) |
 
 ## Run one
 
@@ -48,6 +49,7 @@ FLETVM_TIER=off FLETVM_REPEAT=5 FLETVM_FILE="$out"/nullable.fletbc "$exe"
 | `FLETVM_JIT_DUMP=1` | the IR and the machine code of each compiled function |
 | `FLETVM_JIT_INLINE=off` | no inlining of small callees |
 | `FLETVM_JIT_SCALARS=off` | no scalar replacement: every object is allocated |
+| `FLETVM_JIT_VIEWS=off` | every slice is copied |
 | `FLETVM_JIT_LEAKS=1` | lists, objects and strings the JIT made and did not free |
 | `FLETVM_TIER=off` | no native C tier in front of the JIT (bench the JIT alone) |
 
@@ -93,3 +95,8 @@ FLETVM_TIER=off FLETVM_REPEAT=5 FLETVM_FILE="$out"/nullable.fletbc "$exe"
   a function that may do that (or a dynamic call), a call in a try region checks for it and goes to the catch; a call
   out of any bails out, and so does `fletvm_jit_call` when an Error is left: the interpreter runs the call again and
   throws it itself, with its message and its place. Catches of `Error`; a try inside another stays on the interpreter.
+- **Slices as views** (`replace_views` in `fletvm_jit.c`, after scalar replacement): a slice of step 1 that is only
+  read at indices and measured, through the vregs it is copied to, after it is made in the same block, with nothing
+  that could change or free the list sliced in between (no store, append, call or release), is never made: two
+  helpers give its first position and its length (the identity is still taken), a constant index is checked against
+  the length inline, another through `jit_view_index`, and the read goes to the list sliced.
