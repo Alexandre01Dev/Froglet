@@ -276,22 +276,16 @@ public sealed class PluginTests : IDisposable
         File.WriteAllText(path, source);
         FletCompilationResult compiled = FletCompilation.Create(source, path).Compile(host);
         Assert.True(compiled.IsSuccess, string.Join("\n", compiled.Diagnostics));
-        string current = Directory.GetCurrentDirectory();
-        Directory.SetCurrentDirectory(_folder);
-        try
-        {
-            using FletVirtualMachine vm = new(compiled.Module!, host);
-            FletExecutionResult run = vm.Execute(new FletExecutionOptions { InstructionBudget = 10_000_000 });
-            Assert.True(run.IsSuccess, run.Error?.ToString() + "\n" + output);
-        }
-        finally
-        {
-            Directory.SetCurrentDirectory(current);
-        }
+        using FletVirtualMachine vm = new(compiled.Module!, host);
+        FletExecutionResult run = vm.Execute(new FletExecutionOptions { InstructionBudget = 10_000_000 });
+        Assert.True(run.IsSuccess, run.Error?.ToString() + "\n" + output);
         return output.ToString();
     }
 
-    private static FletHost Host(TextWriter output) => new FletHostBuilder()
+    // Paths resolve from the test's folder through the host's grants, never through the process's current directory,
+    // which tests running in parallel would share.
+    private FletHost Host(TextWriter output) => new FletHostBuilder()
+        .UseGrants(FletRuntimeGrants.Create(_folder, writeFolders: [_folder], readFolders: [_folder]))
         .AddModule(new StandardFletModule(output), exposeGlobally: true)
         .AddModule(new StandardFsModule())
         .AddModule(new PluginHostModule())

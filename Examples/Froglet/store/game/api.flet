@@ -1,0 +1,4 @@
+/// The contract the game and its player plugin are both compiled with.
+export interface Player {
+    fun earn(amount: Int): String;
+}

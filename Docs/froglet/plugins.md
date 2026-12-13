@@ -127,8 +127,11 @@ A plugin has no ambient authority. It uses the same capabilities as a program (F
 | `"net"`, `"net:api.example.com:443"` | every endpoint the host may reach, or this one |
 | `"fs:saves"`, `"fs-read:assets"` | a folder to read and write, or to read, relative to the host's manifest |
 | `"env"`, `"env:HOME"`, `"env:FROG_*"` | variables |
-| `"process"` | `std.process` |
-| `"plugin"` | `std.plugins`: loading plugins of its own |
+| `"process"` | `std.process`, only from a host that is not itself under its project's grants |
+| `"plugin"` | `std.plugins`: loading plugins of its own, read under the grants it was given |
+
+`std.plugins` stands for the `fs` capability (it reads plugin files): a library package that loads plugins declares
+`capabilities fs`, like one that reads files.
 
 A plugin whose code calls a module that stands for a capability it was not given is refused at load (`FLET3112`); so
 is a cap its host does not hold. `extern` is never given: the verifier refuses any `CallExtern`. The plugin's file is
@@ -142,8 +145,11 @@ running and `reload` throws the failure.
 
 Once swapped:
 
-- globals of the new code whose name the old code had, holding a Bool, an Int, a Float or a String of the same kind in
-  both, keep their value; any other global starts from its initialiser;
+- a plugin that declares `store var` fields keeps them by std.store's rules, under the policy the host gave at load
+  (`removed:`, `retyped:`) and the hooks it registered with `p.onReload` ([store.md](store.md)); `p.report()` says
+  what each field became;
+- a plugin without store fields keeps its globals whose name the old code had, holding a Bool, an Int, a Float or a
+  String of the same kind in both; any other global starts from its initialiser;
 - every object of the old version is stale: a call on it fails with `FLET3113`, and `plugins.alive(obj)` is false.
   Ask the plugin for new ones (`p.main()`).
 

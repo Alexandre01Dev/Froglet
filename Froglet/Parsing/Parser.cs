@@ -64,6 +64,12 @@ internal sealed partial class Parser
             }
             RefuseAnnotatedExternBlock(statements, statement);
             AddModuleStatement(statements, statement);
+            if (_pendingStoreMarker is { } storeMarker)
+            {
+                // store var x: T = v: the marker __store__x = "T" after it, which reload reads (Docs/froglet/store.md).
+                statements.Add(storeMarker);
+                _pendingStoreMarker = null;
+            }
 
             if (Current.Kind is SyntaxKind.NewLineToken or SyntaxKind.SemicolonToken)
             {
@@ -138,6 +144,9 @@ internal sealed partial class Parser
 
         if (Current.Kind == SyntaxKind.AtToken)
             return ParseAnnotationStatement();
+
+        if (IsStoreVariableStart())
+            return ParseStoreVariable();
 
         if (IsComputeFunctionStart())
         {
@@ -371,6 +380,51 @@ internal sealed partial class Parser
         Current.Text == ComputeWord && Peek(1).Kind == SyntaxKind.FunKeyword;
 
     private const string ComputeWord = "compute";
+
+    /// <summary>
+    /// <c>store</c> is contextual too: before <c>var</c> at the top of a module (<c>store var score: Int = 0</c>,
+    /// <c>export store var …</c>) it makes the variable a store field, the state a reload carries over
+    /// (Docs/froglet/store.md); anywhere else it is an ordinary name.
+    /// </summary>
+    private bool IsStoreVariableStart() =>
+        Current.Position == _computeModifierAt && Current.Kind == SyntaxKind.IdentifierToken &&
+        Current.Text == StoreWord && Peek(1).Kind == SyntaxKind.VarKeyword;
+
+    private const string StoreWord = "store";
+
+    /// <summary>The name of the variable that marks the global <paramref name="field"/> as a store field.</summary>
+    public const string StoreMarkerPrefix = "__store__";
+
+    /// <summary>
+    /// <c>store var name: Type = value</c>: the variable as written, and the marker <c>var __store__name = "Type"</c>
+    /// the module's statement loop adds after it. The marker is an ordinary global, so every backend keeps it and a
+    /// reload finds each field's name and declared type in the bytecode, stripped of its debug section or not.
+    /// </summary>
+    private StatementSyntax ParseStoreVariable()
+    {
+        SyntaxToken store = NextToken();
+        VariableDeclarationSyntax declaration = ParseVariableDeclaration();
+        if (declaration.Type is null || declaration.Initializer is null)
+        {
+            Diagnostics.Report("FLET1945",
+                $"A store field is written with its type and its first value: store var {declaration.Identifier.Text}: Type = value.",
+                _source, TextSpan.FromBounds(store.Position, declaration.Identifier.Span.End));
+            return declaration;
+        }
+        string typeText = _source.GetText(declaration.Type.Span).Replace(" ", "").Replace("\t", "");
+        int at = declaration.Identifier.Position;
+        _pendingStoreMarker = new VariableDeclarationSyntax(
+            new SyntaxToken(SyntaxKind.VarKeyword, at, string.Empty),
+            new SyntaxToken(SyntaxKind.IdentifierToken, at, StoreMarkerPrefix + declaration.Identifier.Text),
+            null,
+            null,
+            new SyntaxToken(SyntaxKind.EqualsToken, at, string.Empty),
+            new LiteralExpressionSyntax(new SyntaxToken(SyntaxKind.StringToken, at, string.Empty, typeText)));
+        return declaration;
+    }
+
+    /// <summary>The marker of the <c>store var</c> just read, which the module's statement loop adds after it.</summary>
+    private VariableDeclarationSyntax? _pendingStoreMarker;
 
     /// <summary>Where a module-level statement (or the declaration after its <c>export</c>) starts: the one place <c>compute</c> is a modifier.</summary>
     private int _computeModifierAt = -1;

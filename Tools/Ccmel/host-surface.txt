@@ -20,7 +20,7 @@ function	15	std	assert	std.assert	1	2	1	1	\N	0	Assert	1	Void	0	0	2	condition	Boo
 function	16	std	now	std.now	0	0	1	0	\N	0	None	1	Duration	0	0	0
 function	17	std	sleep	std.sleep	1	1	0	1	\N	0	None	1	Future<Void>	0	0	1	duration	Duration	0	0
 function	18	std	Worker	std.Worker	5	5	0	1	Worker	0	None	1	Worker	0	0	5	entry	Any	0	0	affinity	Any	0	0	moved	Int	0	0	trusted	Int	0	0	arguments	List	0	0
-function	19	std	WorkerChannel	std.WorkerChannel	0	1	0	1	WorkerChannel	0	None	1	WorkerChannel	0	0	1	capacity	Int	1	0
+function	19	std	WorkerChannel	std.WorkerChannel	0	2	0	1	WorkerChannel	0	None	1	WorkerChannel	0	0	2	capacity	Int	1	0	closeWhenIdle	Bool	1	0
 function	20	std.http	HttpServer	std.http.HttpServer	0	0	0	1	HttpServer	0	None	1	HttpServer	0	0	0
 function	21	std.http	escapeHtml	std.http.escapeHtml	1	1	0	1	\N	0	None	1	String	0	0	1	text	String	0	0
 function	22	std.dom	document	std.dom.document	0	0	0	1	\N	1	None	1	Document	0	0	0
@@ -1046,13 +1046,15 @@ module	nativeunbound	nativeunbound	process	\N	63
 module	nativemath	nativemath	\N	\N	63
 moduleAlias	http	std.http
 sourceModuleProviders	0
-generatedModuleProviders	11
+generatedModuleProviders	13
 generatedModule	std.actors
 generatedModule	std.math
 generatedModule	std.memory
+generatedModule	std.parallel
 generatedModule	std.permissions
 generatedModule	std.platform
 generatedModule	std.project
+generatedModule	std.store
 generatedModule	std.streams
 generatedModule	std.sync
 generatedModule	std.system
@@ -1079,6 +1081,7 @@ bundledModule	std.http	std.http	0
 bundledModule	std.json	std.json	0
 bundledModule	std.math	std.math	0
 bundledModule	std.memory	std.memory	0
+bundledModule	std.parallel	std.parallel	0
 bundledModule	std.permissions	std.permissions	0
 bundledModule	std.platform	std.platform	0
 bundledModule	std.process	std.process	4	windows	macos	linux	android

@@ -32,6 +32,7 @@ public sealed class StandardPluginsModule : IFletGeneratedModuleProvider
     /// <summary>The Froglet source of the module, over the natives of <see cref="PluginHostModule"/>.</summary>
     public const string Text = """
         include pluginhost as host;
+        include std.store as store;
 
         /// How a plugin's code runs. `auto` and `vm` run it on a virtual machine of its own; `jit` and `native` (FletVm's
         /// tiers) are refused until std.plugins hosts them.
@@ -67,9 +68,25 @@ public sealed class StandardPluginsModule : IFletGeneratedModuleProvider
 
             /// Replaces the plugin's code with the file at `path` (its own file when empty). The new code is read,
             /// verified and started before the old one is let go: when any step fails, the old version keeps running
-            /// and the reload fails. Globals holding a Bool, an Int, a Float or a String keep their value. Objects of
-            /// the old version are stale afterwards: ask `main()` again.
+            /// and the reload fails. The plugin's `store var` fields carry over by std.store's rules and the policy
+            /// given at load (Docs/froglet/store.md); a plugin without store fields keeps its globals holding a Bool,
+            /// an Int, a Float or a String. Objects of the old version are stale afterwards: ask `main()` again.
             fun reload(path: String = "") { host.reload(this.runtime, path); }
+
+            /// Runs `action` during each reload, after the new code started and before the store policy decides: it
+            /// sees the old fields and the new ones, and may set new values or accept a conflict (a migration).
+            fun onReload(action: fun(store.Change): Void) {
+                Any runtime = this.runtime;
+                host.onReload(this.runtime, fun(): Void {
+                    List<store.Field> old = store.fieldsOf(host.storeOld(runtime));
+                    List<store.Field> incoming = store.fieldsOf(host.storeIncoming(runtime));
+                    action(store.Change(old, incoming, host.storeConflicts(runtime), fun(name: String, value: Any?): Void { host.storeSet(runtime, name, value); }, fun(name: String): Void { host.storeAccept(runtime, name); }));
+                });
+            }
+
+            /// What the last reload did with the plugin's state, one line a field: "kept score", "added level",
+            /// "dropped bonus (Int)", "reset hp (String -> Int)", "converted speed (Int -> Float)", "migrated hearts".
+            fun report(): List<String> { return host.report(this.runtime); }
 
             /// Lets the plugin go: the functions given to `onUnload` run, and every object of the plugin is stale.
             fun unload() { host.unload(this.runtime); }
@@ -90,15 +107,16 @@ public sealed class StandardPluginsModule : IFletGeneratedModuleProvider
         /// Loads the plugin at `path` (Froglet bytecode, `frog build --bytecode`). `fuel` bounds each call into it in
         /// instructions (-1: no bound; past it the call fails with FLET5001); `caps` are the capabilities it is given,
         /// each one its host holds: "net", "net:host:port", "fs:folder", "fs-read:folder", "env:NAME", "process",
-        /// "plugin". `main` names its main class when it has several candidates.
-        export fun open(path: String, engine: Engine? = null, fuel: Int = -1, caps: List<String>? = null, main: String = ""): Plugin {
-            return Plugin(host.open(path, engineName(engine), fuel, caps, main));
+        /// "plugin". `main` names its main class when it has several candidates. `removed` and `retyped` are what a
+        /// reload does with a store field the new code removed or retyped: drop or reset it (the default), or refuse.
+        export fun open(path: String, engine: Engine? = null, fuel: Int = -1, caps: List<String>? = null, main: String = "", removed: store.OnRemoved? = null, retyped: store.OnRetyped? = null): Plugin {
+            return Plugin(host.open(path, engineName(engine), fuel, caps, main, removed == store.OnRemoved.refuse, retyped == store.OnRetyped.refuse));
         }
 
         /// Loads the plugin at `path`, as `open` does, and answers its main object, typed by the interface the host and
         /// the plugin share. `of(instance)` gives back the plugin, to reload or unload it.
-        export fun load<T>(path: String, engine: Engine? = null, fuel: Int = -1, caps: List<String>? = null, main: String = ""): T {
-            Plugin plugin = open(path, engine, fuel, caps, main);
+        export fun load<T>(path: String, engine: Engine? = null, fuel: Int = -1, caps: List<String>? = null, main: String = "", removed: store.OnRemoved? = null, retyped: store.OnRetyped? = null): T {
+            Plugin plugin = open(path, engine, fuel, caps, main, removed, retyped);
             return plugin.main();
         }
 
@@ -135,7 +153,7 @@ public sealed class PluginHostModule : IFletModule
     private const string RuntimeType = "PluginRuntime";
 
     /// <inheritdoc />
-    public FletModuleInfo Info { get; } = new(Name, new Version(1, 0, 0), FletApiVersion.V1, Capability: "plugin");
+    public FletModuleInfo Info { get; } = new(Name, new Version(1, 0, 0), FletApiVersion.V1, Capability: Froglet.ProjectSystem.FletCapabilities.Fs);
 
     /// <inheritdoc />
     public void Register(FletModuleBuilder module)
@@ -145,7 +163,8 @@ public sealed class PluginHostModule : IFletModule
         FletNativeParameterInfo list = new("arguments", "Any?");
         Function(module, "open", Open, "Loads a plugin.", "Any",
             [new("path", FletTypeFacts.String), new("engine", FletTypeFacts.String), new("fuel", FletTypeFacts.Int),
-             new("caps", "List<String>?"), new("main", FletTypeFacts.String)]);
+             new("caps", "List<String>?"), new("main", FletTypeFacts.String), new("refuseRemovals", FletTypeFacts.Bool),
+             new("refuseTypeChanges", FletTypeFacts.Bool)]);
         Function(module, "instance", Instance, "The plugin's main object.", "Any", [runtime]);
         Function(module, "create", Create, "A new object of a class of the plugin.", "Any",
             [runtime, new("className", FletTypeFacts.String), list]);
@@ -156,6 +175,18 @@ public sealed class PluginHostModule : IFletModule
         Function(module, "unload", Unload, "Lets the plugin go.", FletTypeFacts.Void, [runtime]);
         Function(module, "onUnload", OnUnload, "Runs a function when the plugin is unloaded.", FletTypeFacts.Void,
             [runtime, new("action", "fun(): Void")]);
+        Function(module, "onReload", OnReload, "Runs a function during each reload.", FletTypeFacts.Void,
+            [runtime, new("action", "fun(): Void")]);
+        Function(module, "report", Report, "What the last reload did with the plugin's state.", "List<String>", [runtime]);
+        Function(module, "storeOld", StoreOld, "The old version's store fields, during a reload.", "List<Any?>", [runtime]);
+        Function(module, "storeIncoming", StoreIncoming, "The new version's store fields, during a reload.", "List<Any?>",
+            [runtime]);
+        Function(module, "storeConflicts", StoreConflicts, "The conflicts the store policy will decide.", "List<String>",
+            [runtime]);
+        Function(module, "storeSet", StoreSet, "Writes a new store field, during a reload.", FletTypeFacts.Void,
+            [runtime, new("name", FletTypeFacts.String), new("value", "Any?")]);
+        Function(module, "storeAccept", StoreAccept, "Lets a store conflict through, during a reload.", FletTypeFacts.Void,
+            [runtime, new("name", FletTypeFacts.String)]);
         Function(module, "loaded", Loaded, "Whether the plugin is loaded.", FletTypeFacts.Bool, [runtime]);
         Function(module, "generation", Generation, "How many times the plugin's code was replaced.", FletTypeFacts.Int,
             [runtime]);
@@ -212,7 +243,10 @@ public sealed class PluginHostModule : IFletModule
                 arguments[1].AsString(),
                 arguments[2].AsInteger(),
                 ListOf(arguments[3]).Select(cap => cap.Kind == FletValueKind.String ? cap.AsString() : "").ToArray(),
-                arguments[4].AsString());
+                arguments[4].AsString())
+            {
+                Store = new Froglet.StandardLibrary.Store.FletStorePolicy(arguments[5].AsBoolean(), arguments[6].AsBoolean())
+            };
             if (options.Fuel == 0 || options.Fuel < -1)
                 throw new FletPluginException(FletPluginRuntime.MainCode, "fuel is a number of instructions above 0, or -1 for no bound.");
             FletPluginRuntime runtime = FletPluginRuntime.Load(host, context.Host, options);
@@ -251,6 +285,49 @@ public sealed class PluginHostModule : IFletModule
         Guard(ref context, arguments, static (ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
         {
             RuntimeOf(ref context, arguments[0]).OnUnload(arguments[1]);
+            return FletValue.Null;
+        });
+
+    private static FletCallResult OnReload(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        Guard(ref context, arguments, static (ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        {
+            RuntimeOf(ref context, arguments[0]).OnReload(arguments[1]);
+            return FletValue.Null;
+        });
+
+    private static FletCallResult Report(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        Guard(ref context, arguments, static (ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        {
+            IFletObjectRuntime runtime = (FletVirtualMachine)context.Runtime;
+            FletValue list = runtime.CreateDefaultList(FletListForm.General);
+            foreach (string line in RuntimeOf(ref context, arguments[0]).LastReport)
+                list.AsList().Add(FletValue.FromString(line));
+            return list;
+        });
+
+    private static FletCallResult StoreOld(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        Guard(ref context, arguments, static (ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+            RuntimeOf(ref context, arguments[0]).PendingOld());
+
+    private static FletCallResult StoreIncoming(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        Guard(ref context, arguments, static (ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+            RuntimeOf(ref context, arguments[0]).PendingIncoming());
+
+    private static FletCallResult StoreConflicts(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        Guard(ref context, arguments, static (ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+            RuntimeOf(ref context, arguments[0]).PendingConflicts());
+
+    private static FletCallResult StoreSet(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        Guard(ref context, arguments, static (ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        {
+            RuntimeOf(ref context, arguments[0]).PendingSet(arguments[1].AsString(), arguments[2]);
+            return FletValue.Null;
+        });
+
+    private static FletCallResult StoreAccept(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        Guard(ref context, arguments, static (ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        {
+            RuntimeOf(ref context, arguments[0]).PendingAccept(arguments[1].AsString());
             return FletValue.Null;
         });
 

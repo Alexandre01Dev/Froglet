@@ -4,6 +4,7 @@ using Froglet.Bytecode.Serialization;
 using Froglet.Hosting;
 using Froglet.Mods;
 using Froglet.Runtime;
+using Froglet.StandardLibrary.Store;
 
 namespace Froglet.StandardLibrary.Plugins;
 
@@ -51,6 +52,8 @@ internal sealed class FletPluginRuntime : IFletForeignInvoker
     private readonly ConditionalWeakTable<FletObject, FletForeignObject> _proxiesInPlugin = new();
     private readonly Dictionary<FletClass, FletClass> _proxyClasses = new(ReferenceEqualityComparer.Instance);
     private readonly List<FletValue> _unloadActions = [];
+    private readonly List<FletValue> _reloadHooks = [];
+    private (FletStoreReload Plan, FletVirtualMachine Old, FletVirtualMachine Fresh)? _pending;
     private FletValue? _main;
 
     private FletPluginRuntime(FletVirtualMachine host, FletHost hostEnvironment, FletPluginOptions options)
@@ -73,6 +76,9 @@ internal sealed class FletPluginRuntime : IFletForeignInvoker
 
     public bool IsLoaded => Plugin is not null;
 
+    /// <summary>What the last reload did with the plugin's state, one line a field (empty before any reload).</summary>
+    public IReadOnlyList<string> LastReport { get; private set; } = [];
+
     /// <summary>Loads the plugin <paramref name="options"/> names for the program running on <paramref name="host"/>.</summary>
     public static FletPluginRuntime Load(FletVirtualMachine host, FletHost hostEnvironment, FletPluginOptions options)
     {
@@ -86,7 +92,15 @@ internal sealed class FletPluginRuntime : IFletForeignInvoker
     {
         FletVirtualMachine? old = Plugin ?? throw new FletPluginException(StaleCode, $"the plugin '{Options.Path}' was unloaded.");
         FletVirtualMachine fresh = Start(options);
-        KeepScalarGlobals(old, fresh);
+        try
+        {
+            LastReport = CarryState(old, fresh, options.Store);
+        }
+        catch
+        {
+            fresh.Dispose();
+            throw;
+        }
         Plugin = fresh;
         Options = options;
         Generation++;
@@ -112,6 +126,85 @@ internal sealed class FletPluginRuntime : IFletForeignInvoker
 
     /// <summary>Registers a function of the host to call when the plugin is unloaded.</summary>
     public void OnUnload(FletValue action) => _unloadActions.Add(action);
+
+    /// <summary>Registers a function of the host to call during each reload, before the store policy decides.</summary>
+    public void OnReload(FletValue action) => _reloadHooks.Add(action);
+
+    /// <summary>The reload a migration hook is looking at; outside a hook, a refusal.</summary>
+    private (FletStoreReload Plan, FletVirtualMachine Old, FletVirtualMachine Fresh) Pending =>
+        _pending ?? throw new FletPluginException(FletStoreReload.RefusedCode,
+            "a store change is read and written only inside the plugin's onReload hook, while the reload runs.");
+
+    /// <summary>The old version's store fields, flat (name, type, value, …), their values as the host holds them.</summary>
+    public FletValue PendingOld()
+    {
+        (FletStoreReload plan, FletVirtualMachine old, _) = Pending;
+        List<FletValue> flat = [];
+        foreach ((FletStoreField field, FletValue value) in plan.Old)
+        {
+            flat.Add(FletValue.FromString(field.Name));
+            flat.Add(FletValue.FromString(field.Type));
+            flat.Add(Carry(value, old, _host));
+        }
+        return ListIn(_host, flat);
+    }
+
+    /// <summary>The new version's store fields, flat (name, type, initial value, …).</summary>
+    public FletValue PendingIncoming()
+    {
+        (FletStoreReload plan, _, FletVirtualMachine fresh) = Pending;
+        List<FletValue> flat = [];
+        foreach (FletStoreField field in plan.Incoming)
+        {
+            flat.Add(FletValue.FromString(field.Name));
+            flat.Add(FletValue.FromString(field.Type));
+            flat.Add(Carry(fresh.ReadGlobalFor(field.Slot), fresh, _host));
+        }
+        return ListIn(_host, flat);
+    }
+
+    /// <summary>The conflicts the policy will decide, as text: <c>removed bonus (Int)</c>, <c>retyped hp (String -> Int)</c>.</summary>
+    public FletValue PendingConflicts()
+    {
+        (FletStoreReload plan, _, FletVirtualMachine fresh) = Pending;
+        return ListIn(_host, plan.Conflicts((value, from, to) => FletStoreReload.CarryData(value, from, to, fresh))
+            .Select(FletValue.FromString).ToList());
+    }
+
+    /// <summary>A migration hook writes <paramref name="value"/> of the host into the new version's field.</summary>
+    public void PendingSet(string name, FletValue value)
+    {
+        (FletStoreReload plan, _, FletVirtualMachine fresh) = Pending;
+        FletValue carried = FletStoreReload.CarryData(value, "Any", "Any", fresh) ?? throw new FletPluginException(
+            FletStoreReload.RefusedCode,
+            $"the store field '{name}' is given data a reload can carry: numbers, Bools, Strings, null, lists, maps, " +
+            "records and enums of these, not an object of a class or a function.");
+        Run(() => plan.Set(name, carried));
+    }
+
+    /// <summary>A migration hook lets the conflict on <paramref name="name"/> through.</summary>
+    public void PendingAccept(string name) => Pending.Plan.Accept(name);
+
+    private static FletValue ListIn(FletVirtualMachine machine, List<FletValue> items)
+    {
+        IFletObjectRuntime runtime = machine;
+        FletValue list = runtime.CreateDefaultList(FletListForm.General);
+        foreach (FletValue item in items)
+            list.AsList().Add(item);
+        return list;
+    }
+
+    private static void Run(System.Action action)
+    {
+        try
+        {
+            action();
+        }
+        catch (FletStoreException failure)
+        {
+            throw new FletPluginException(failure.Code, failure.Message);
+        }
+    }
 
     /// <summary>The plugin's main object, made once per version, as the host sees it.</summary>
     public FletValue Main()
@@ -320,6 +413,8 @@ internal sealed class FletPluginRuntime : IFletForeignInvoker
                     env.Add(word);
                 break;
             case "process":
+                refusal = host.IsUnrestricted ? null : "the host itself runs under its project's grants";
+                break;
             case "plugin":
                 refusal = null;
                 break;
@@ -360,6 +455,8 @@ internal sealed class FletPluginRuntime : IFletForeignInvoker
                 kinds.Add("fs");
             if (kind == "net")
                 kinds.Add("http");
+            if (kind == "plugin")
+                kinds.Add("fs");
         }
         return kinds;
     }
@@ -553,12 +650,42 @@ internal sealed class FletPluginRuntime : IFletForeignInvoker
     // ── Reload ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
     /// <summary>
+    /// The state the new version starts with. A plugin that declares store fields (<c>store var</c>, either version)
+    /// goes through std.store: its fields carried, its hooks run, its policy held (Docs/froglet/store.md). One that
+    /// declares none keeps the older rule, <see cref="KeepScalarGlobals"/>.
+    /// </summary>
+    private List<string> CarryState(FletVirtualMachine old, FletVirtualMachine fresh, FletStorePolicy policy)
+    {
+        IReadOnlyList<FletStoreField> before = FletStoreReload.FieldsOf(old.LoadedModule, old.ReadGlobalFor);
+        FletStoreReload plan = new(
+            before.Select(field => (field, old.ReadGlobalFor(field.Slot))).ToList(),
+            FletStoreReload.FieldsOf(fresh.LoadedModule, fresh.ReadGlobalFor),
+            policy);
+        if (!plan.UsesStore)
+            return KeepScalarGlobals(old, fresh);
+        _pending = (plan, old, fresh);
+        try
+        {
+            IFletObjectRuntime host = _host;
+            foreach (FletValue hook in _reloadHooks.ToArray())
+                host.CallFunction(hook, []);
+            Run(() => plan.Apply((value, from, to) => FletStoreReload.CarryData(value, from, to, fresh), fresh.WriteGlobalFor));
+            return plan.Report;
+        }
+        finally
+        {
+            _pending = null;
+        }
+    }
+
+    /// <summary>
     /// The state a developer reached survives an edit: each global of the new code whose name the old code had, holding
     /// a Bool, an Int, a Float or a String of the same kind in both, takes the old value (Embed.flet's rule). Anything else
     /// starts over from its initialiser.
     /// </summary>
-    private static void KeepScalarGlobals(FletVirtualMachine old, FletVirtualMachine fresh)
+    private static List<string> KeepScalarGlobals(FletVirtualMachine old, FletVirtualMachine fresh)
     {
+        List<string> report = [];
         Dictionary<string, int> before = new(StringComparer.Ordinal);
         for (int slot = 0; slot < old.LoadedModule.GlobalNames.Count; slot++)
             before.TryAdd(old.LoadedModule.GlobalNames[slot], slot);
@@ -572,13 +699,19 @@ internal sealed class FletPluginRuntime : IFletForeignInvoker
                     or FletValueKind.String)
             {
                 fresh.WriteGlobalFor(slot, kept);
+                report.Add("kept " + fresh.LoadedModule.GlobalNames[slot]);
             }
         }
+        return report;
     }
 }
 
 /// <summary>How a plugin is loaded: its file, its engine, its fuel per call, its capabilities, its main class.</summary>
-internal sealed record FletPluginOptions(string Path, string Engine, long Fuel, IReadOnlyList<string> Caps, string Main);
+internal sealed record FletPluginOptions(string Path, string Engine, long Fuel, IReadOnlyList<string> Caps, string Main)
+{
+    /// <summary>What a reload does with removed and retyped store fields (std.store).</summary>
+    public FletStorePolicy Store { get; init; } = FletStorePolicy.Default;
+}
 
 /// <summary>A refusal of std.plugins, reported to the program as a Froglet error with <see cref="Code"/>.</summary>
 internal sealed class FletPluginException(string code, string message) : Exception(message)
