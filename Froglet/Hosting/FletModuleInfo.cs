@@ -29,5 +29,8 @@ public sealed record FletModuleInfo(
     /// <summary>The platforms <see cref="Platforms"/> stands for: every platform when it is null.</summary>
     public FletPlatformSet AvailableOn => Platforms is null
         ? FletPlatformSet.All
-        : FletPlatforms.Expand(Platforms.Split([',', ' ', '\t'], StringSplitOptions.RemoveEmptyEntries));
+        : Platforms.Split([',', ' ', '\t'], StringSplitOptions.RemoveEmptyEntries)
+            .Aggregate(FletPlatformSet.Empty, (set, name) => set.Union(FletPlatforms.IsTargetName(name) && !FletPlatforms.IsName(name)
+                ? FletPlatforms.ExpandTarget(name)
+                : FletPlatforms.Expand(name)));
 }

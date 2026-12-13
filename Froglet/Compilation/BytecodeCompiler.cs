@@ -443,6 +443,8 @@ internal sealed partial class BytecodeCompiler
             case ImportDeclarationSyntax:
             case IncludeDeclarationSyntax:
             case UseDeclarationSyntax:
+            case InteropDirectiveSyntax:
+            case ForeignImportDeclarationSyntax:
                 if (_currentFunction is not null || _scopes.Count != 1)
                 {
                     Report(

@@ -1,0 +1,17 @@
+module math;
+
+/// The square root of x; ValueError for a negative x.
+native fun sqrt(x: Float): Float;
+
+/// The square root of x, or the ValueError as an Err.
+/// @python sqrt
+native fun checkedSqrt(x: Float): Result<Float, Error>;
+
+/// The greatest common divisor of a and b.
+native fun gcd(a: Int, b: Int): Int;
+
+/// The exact sum of the values.
+native fun fsum(values: List<Float>): Float;
+
+/// pi, to the precision of a float.
+native let pi: Float;

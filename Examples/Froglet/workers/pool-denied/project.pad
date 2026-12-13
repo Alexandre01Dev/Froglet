@@ -1,0 +1,5 @@
+// syntax.deny turns the `pool` syntax of std.parallel off in every file of this project; its functions stay.
+project {
+    include std
+    syntax.deny = [std.parallel]
+}
