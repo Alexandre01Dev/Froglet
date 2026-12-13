@@ -157,3 +157,21 @@ Tools/FrogJava with the JDK's `javac`, then cached) and a manifest whose `Main-C
 and whose `Froglet-Main` names the program's class. Loading that class runs the top-level code. A Froglet failure
 prints `error CODE: message` on stderr and exits with status 2, as `frog run` does. What FletJvm cannot compile yet
 is refused at build time (FLETJVM1001), never run wrongly. Example: `Examples/FrogletJava/program`.
+
+## Java's parameters: `interop.jvm`
+
+A jvm program reads what the Java side hands it through the native module `interop.jvm`, which exists on the jvm
+target only (from a `target jvm` file, an `@target(jvm)` variant or a `when target` jvm arm):
+
+```froglet
+target jvm
+include interop.jvm as jvm;
+
+export fun mode(): String { return jvm.property("app.mode", "dev"); }   // java -Dapp.mode=prod -jar app.jar
+export fun arguments(): List<String> { return jvm.args(); }             // java -jar app.jar one two
+```
+
+`args()`, `property(name, fallback)`, `env(name, fallback)`, `version()`, `vendor()` and `maxMemory()` are the
+static methods of `dev.froglet.jvm.JvmHost`. Example: `Examples/FrogletJava/params`
+(`frog run --target jvm main.flet -- one two`). Status (13/12): the module and its Java side are in; FletJvm's
+compilation of the calls is in progress, and until then it refuses them with FLETJVM1001.
