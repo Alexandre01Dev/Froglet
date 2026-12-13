@@ -1,0 +1,51 @@
+// A game that loads plugins at run time. Build the plugins, then run it:
+//   frog build --bytecode greeter.flet -o build/greeter.fletbc
+//   frog build --bytecode greeter_v2.flet -o build/greeter_v2.fletbc
+//   frog build --bytecode spinner.flet -o build/spinner.fletbc
+//   frog run host.flet
+include std.plugins as plugins;
+import game.api.{HostApi, Mod};
+
+class Console : HostApi {
+    fun log(text: String) {
+        print("[plugin] " + text);
+    }
+
+    fun playerName(): String {
+        return "Ada";
+    }
+}
+
+Mod mod = plugins.load<Mod>("build/greeter.fletbc", fuel: 100000);
+mod.onEnable(Console());
+print("score:", mod.score(21));
+print("score:", mod.score(21));
+
+plugins.Plugin greeter = plugins.of(mod);
+print("version: ${greeter.call("version")}");
+
+// Hot reload: the new code runs, `calls` (an Int global) kept its value, the old object is stale.
+greeter.reload("build/greeter_v2.fletbc");
+print("old object alive:", plugins.alive(mod));
+Mod fresh = greeter.main();
+fresh.onEnable(Console());
+print("score:", fresh.score(21));
+print("version: ${greeter.call("version")} generation: ${greeter.generation()}");
+
+// A plugin that loops forever runs out of fuel; the game catches the error and goes on.
+Mod spinner = plugins.load<Mod>("build/spinner.fletbc", fuel: 10000);
+try {
+    spinner.score(1);
+}
+catch (error: Error) {
+    print("spinner stopped:", error.code);
+}
+
+greeter.onUnload(fun() { print("greeter unloaded"); });
+greeter.unload();
+try {
+    fresh.score(1);
+}
+catch (error: Error) {
+    print("after unload:", error.code);
+}

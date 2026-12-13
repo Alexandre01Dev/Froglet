@@ -90,6 +90,8 @@ export class Parser {
     private var computeModifierAt: Int = 0;
     /// The `@compute` a `compute fun` stands for, which the module's statement loop adds before the function.
     private var pendingComputeAnnotation: AnnotationStatementSyntax? = null;
+    /// The marker of the `store var` just read, which the module's statement loop adds after it.
+    private var pendingStoreMarker: VariableDeclarationSyntax? = null;
 
     init(source: SourceText, extensions: FletActiveSyntaxSet? = null) {
         this.diagnostics = DiagnosticBag();
@@ -148,6 +150,12 @@ export class Parser {
             }
             this.refuseAnnotatedExternBlock(statements, statement);
             Parser.addModuleStatement(statements, statement);
+            VariableDeclarationSyntax? storeMarker = this.pendingStoreMarker;
+            if (storeMarker != null) {
+                // store var x: T = v: the marker __store__x = "T" after it, which reload reads (Docs/froglet/store.md).
+                statements.add(storeMarker);
+                this.pendingStoreMarker = null;
+            }
 
             if (this.current().kind == SyntaxKind.NewLineToken || this.current().kind == SyntaxKind.SemicolonToken) {
                 this.skipSeparators();
@@ -233,6 +241,10 @@ export class Parser {
 
         if (this.current().kind == SyntaxKind.AtToken) {
             return this.parseAnnotationStatement();
+        }
+
+        if (this.isStoreVariableStart()) {
+            return this.parseStoreVariable();
         }
 
         if (this.isComputeFunctionStart()) {
@@ -439,6 +451,35 @@ export class Parser {
             closeBraceToken);
         grouped.renames = renames;
         return grouped;
+    }
+
+    /// `store` before `var` at the top of a module: a store field (C#: IsStoreVariableStart).
+    fun isStoreVariableStart(): Bool {
+        return this.current().position == this.computeModifierAt && this.current().kind == SyntaxKind.IdentifierToken &&
+            this.current().text == "store" && this.peek(1).kind == SyntaxKind.VarKeyword;
+    }
+
+    /// `store var name: Type = value` and its marker `var __store__name = "Type"` (C#: ParseStoreVariable).
+    fun parseStoreVariable(): StatementSyntax {
+        SyntaxToken store = this.nextToken();
+        VariableDeclarationSyntax declaration = this.parseVariableDeclaration();
+        TypeReferenceSyntax? type = declaration.type;
+        if (type == null || declaration.initializer == null) {
+            this.diagnostics.report("FLET1945",
+                "A store field is written with its type and its first value: store var " + declaration.identifier.text + ": Type = value.",
+                this.source, TextSpan.fromBounds(store.position, declaration.identifier.span().end()));
+            return declaration;
+        }
+        String typeText = this.source.getText(type.span()).replace(" ", "").replace("\t", "");
+        Int at = declaration.identifier.position;
+        this.pendingStoreMarker = VariableDeclarationSyntax(
+            SyntaxToken(SyntaxKind.VarKeyword, at, ""),
+            SyntaxToken(SyntaxKind.IdentifierToken, at, "__store__" + declaration.identifier.text),
+            null,
+            null,
+            SyntaxToken(SyntaxKind.EqualsToken, at, ""),
+            LiteralExpressionSyntax(SyntaxToken(SyntaxKind.StringToken, at, "", typeText)));
+        return declaration;
     }
 
     fun isComputeFunctionStart(): Bool {

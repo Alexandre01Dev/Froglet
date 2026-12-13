@@ -349,6 +349,8 @@ public sealed class FrogSupplyChainTests : IDisposable
             [nameof(Froglet.StandardLibrary.Projects.NativeProjectModule)] = FletCapabilities.Process,
             // std.unbound's natives have FrogLight run unbound-electron (node and an Electron app's main process).
             [nameof(Froglet.StandardLibrary.Unbound.NativeUnboundModule)] = FletCapabilities.Process,
+            // std.plugins' natives read plugin files; what a plugin reaches is bounded by the caps it is given.
+            [nameof(Froglet.StandardLibrary.Plugins.PluginHostModule)] = FletCapabilities.Fs,
         };
         string[] modules = typeof(StandardFletModule).Assembly.GetTypes()
             .Where(type => typeof(IFletModule).IsAssignableFrom(type) && type is { IsClass: true, IsAbstract: false })

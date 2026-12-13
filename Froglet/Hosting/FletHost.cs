@@ -84,6 +84,37 @@ public sealed class FletHost
         WorkerTier = WorkerTier
     };
 
+    /// <summary>
+    /// The host a plugin's machine runs on (std.plugins, Docs/froglet/plugins.md): the same natives and modules, the
+    /// plugin's own <paramref name="grants"/>, no native library (a plugin never reaches <c>extern</c>), no scheduler
+    /// and a registry of native objects of its own.
+    /// </summary>
+    internal FletHost CreatePluginHost(FletRuntimeGrants grants) => new(
+        _functionsByName,
+        _functionsById,
+        _membersByType,
+        _membersByName,
+        _nativeTypes,
+        _eventsByName,
+        _modules.Values.ToArray(),
+        _features,
+        _moduleAliases,
+        _globalModules)
+    {
+        Packages = Packages,
+        LoweringHandlers = LoweringHandlers,
+        SourceModuleProviders = SourceModuleProviders,
+        GeneratedModuleProviders = GeneratedModuleProviders,
+        NativeLibraries = null,
+        Scheduler = null,
+        Clock = Clock,
+        BuildTarget = BuildTarget,
+        Platform = Platform,
+        HostCapabilities = HostCapabilities,
+        WorkerTier = WorkerTier,
+        Grants = grants
+    };
+
     /// <summary>The platform programs compiled on this host are built for (<see cref="FletHostBuilder.ForTarget"/>).</summary>
     public FletBuildTarget BuildTarget { get; internal set; } = FletBuildTarget.Native;
 

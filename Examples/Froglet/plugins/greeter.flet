@@ -1,0 +1,21 @@
+// A plugin: `frog build --bytecode greeter.flet -o build/greeter.fletbc` turns it into the file the game loads.
+import game.api.{HostApi, Mod};
+
+/// Kept across a reload: a global holding an Int keeps its value when the plugin's code is replaced.
+var calls = 0;
+
+export class Greeter : Mod {
+    fun onEnable(api: HostApi) {
+        api.log("hello, " + api.playerName() + "!");
+    }
+
+    fun score(points: Int): Int {
+        calls = calls + 1;
+        return points * 2 + calls;
+    }
+}
+
+/// A function no interface names, reached with plugin.call("version").
+export fun version(): String {
+    return "greeter 1";
+}
