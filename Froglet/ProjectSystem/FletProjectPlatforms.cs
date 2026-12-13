@@ -58,10 +58,14 @@ public sealed class FletProjectPlatforms
         TextSpan? platformsWord,
         IReadOnlyList<FletCapabilityRequest> capabilities,
         IReadOnlyList<FletSettingLine> settings,
-        IReadOnlyList<Diagnostic> warnings)
+        IReadOnlyList<Diagnostic> warnings,
+        FletPlatformSet? targetedTargets = null,
+        TextSpan? targetsWord = null)
     {
         Source = source;
         Targeted = targeted;
+        TargetedTargets = targetedTargets;
+        TargetsWord = targetsWord;
         PlatformsWord = platformsWord;
         Capabilities = capabilities;
         Settings = settings;
@@ -81,6 +85,15 @@ public sealed class FletProjectPlatforms
     /// <summary>Where the word <c>platforms</c> is, when the line exists.</summary>
     public TextSpan? PlatformsWord { get; }
 
+    /// <summary>
+    /// The pairs the <c>targets</c> line's targets run on (FROGLET_SPEC.md §15.4.16), on every platform; null without
+    /// the line.
+    /// </summary>
+    public FletPlatformSet? TargetedTargets { get; }
+
+    /// <summary>Where the word <c>targets</c> is, when the line exists.</summary>
+    public TextSpan? TargetsWord { get; }
+
     /// <summary>The capabilities requested, in manifest order; a line withdrawn by <c>capability &lt;name&gt; off</c> is not here.</summary>
     public IReadOnlyList<FletCapabilityRequest> Capabilities { get; }
 
@@ -91,11 +104,20 @@ public sealed class FletProjectPlatforms
     public IReadOnlyList<Diagnostic> Warnings { get; }
 
     /// <summary>
-    /// The targeted platforms of a compilation for <paramref name="compilationPlatform"/>: the <c>platforms</c> line's,
-    /// or that platform alone without a line (§15.4.2).
+    /// The targeted (target, platform) pairs of a compilation for the pair <paramref name="compilationPlatform"/>
+    /// (§15.4.2, §15.4.16): the platforms of the <c>platforms</c> line, or that pair's platform alone without one, on
+    /// the targets of the <c>targets</c> line, or without one native and web plus the compilation's own target.
     /// </summary>
-    public FletPlatformSet TargetedFor(string compilationPlatform) =>
-        Targeted ?? FletPlatformSet.Of(compilationPlatform);
+    public FletPlatformSet TargetedFor(string compilationPlatform)
+    {
+        FletPlatformSet platforms = Targeted ?? FletPlatforms.Expand(FletPlatforms.PlatformOfSlot(compilationPlatform));
+        FletPlatformSet targets = TargetedTargets ?? (Targeted is null
+            ? FletPlatformSet.Of(compilationPlatform)
+            : FletPlatforms.ExpandTarget(FletPlatforms.Native)
+                .Union(FletPlatforms.ExpandTarget(FletPlatforms.Web))
+                .Union(FletPlatforms.ExpandTarget(FletPlatforms.TargetOfSlot(compilationPlatform))));
+        return platforms.Intersect(targets);
+    }
 
     /// <summary>The device capability request named <paramref name="name"/>, or null.</summary>
     public FletCapabilityRequest? FindCapability(string name) =>
@@ -119,6 +141,7 @@ internal sealed class FletProjectPlatformsReader
 {
     private readonly SourceText _source;
     private readonly List<(FletManifestWord Word, List<FletManifestWord> Names)> _platformsLines = [];
+    private readonly List<(FletManifestWord Word, List<FletManifestWord> Names)> _targetsLines = [];
     private readonly List<List<FletManifestWord>> _capabilityLines = [];
     private readonly List<List<FletManifestWord>> _settingLines = [];
 
@@ -133,7 +156,7 @@ internal sealed class FletProjectPlatformsReader
     /// <summary>The first words this reader takes: no host may claim them.</summary>
     public static readonly IReadOnlySet<string> Keywords = new HashSet<string>(StringComparer.Ordinal)
     {
-        "platforms", "capability", "app", "windows", "macos", "linux", "android", "ios"
+        "platforms", "targets", "capability", "app", "windows", "macos", "linux", "android", "ios"
     };
 
     /// <summary>Takes one line whose first word is one of <see cref="Keywords"/>.</summary>
@@ -154,6 +177,9 @@ internal sealed class FletProjectPlatformsReader
             case "platforms":
                 _platformsLines.Add((words[0], words.Skip(1).ToList()));
                 break;
+            case "targets":
+                _targetsLines.Add((words[0], words.Skip(1).ToList()));
+                break;
             case "capability":
                 _capabilityLines.Add(words);
                 break;
@@ -168,6 +194,7 @@ internal sealed class FletProjectPlatformsReader
     {
         DiagnosticBag warnings = new();
         (FletPlatformSet? targeted, TextSpan? platformsWord) = ReadPlatforms(diagnostics, warnings);
+        (FletPlatformSet? targets, TextSpan? targetsWord) = ReadTargets(diagnostics, warnings);
         List<FletSettingLine> settings = ReadSettings(targeted, diagnostics, warnings);
         List<FletCapabilityRequest> capabilities = ReadCapabilities(targeted, settings, diagnostics, warnings);
         return new FletProjectPlatforms(
@@ -176,7 +203,44 @@ internal sealed class FletProjectPlatformsReader
             platformsWord,
             capabilities,
             settings,
-            warnings.Select(warning => warning with { Severity = FletDiagnosticSeverity.Warning }).ToArray());
+            warnings.Select(warning => warning with { Severity = FletDiagnosticSeverity.Warning }).ToArray(),
+            targets,
+            targetsWord);
+    }
+
+    /// <summary>The <c>targets</c> line (FROGLET_SPEC.md §15.4.16), checked as the <c>platforms</c> line is.</summary>
+    private (FletPlatformSet?, TextSpan?) ReadTargets(DiagnosticBag diagnostics, DiagnosticBag warnings)
+    {
+        if (_targetsLines.Count == 0)
+            return (null, null);
+        for (int index = 1; index < _targetsLines.Count; index++)
+        {
+            diagnostics.Report("FLET4102", "A project has one 'targets' line: list every target on the first one.",
+                _source, _targetsLines[index].Word.Span);
+        }
+        (FletManifestWord word, List<FletManifestWord> names) = _targetsLines[0];
+        if (names.Count == 0)
+        {
+            diagnostics.Report("FLET4102",
+                $"'targets' lists the backends the project builds for: targets {FletPlatforms.Native} {FletPlatforms.Jvm} " +
+                $"{FletPlatforms.Web}.",
+                _source, word.Span);
+            return (FletPlatformSet.Empty, word.Span);
+        }
+        FletPlatformSet set = FletPlatformSet.Empty;
+        HashSet<string> seen = new(StringComparer.Ordinal);
+        foreach (FletManifestWord name in names)
+        {
+            if (!FletPlatforms.IsTargetName(name.Text))
+            {
+                diagnostics.Report("FLET4101", FletPlatforms.UnknownTargetMessage(name.Text), _source, name.Span);
+                continue;
+            }
+            if (!seen.Add(name.Text))
+                warnings.Report("FLET4111", $"'{name.Text}' is already on this line.", _source, name.Span);
+            set = set.Union(FletPlatforms.ExpandTarget(name.Text));
+        }
+        return (set, word.Span);
     }
 
     private (FletPlatformSet?, TextSpan?) ReadPlatforms(DiagnosticBag diagnostics, DiagnosticBag warnings)

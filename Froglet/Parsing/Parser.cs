@@ -50,6 +50,7 @@ internal sealed partial class Parser
         List<StatementSyntax> statements = [];
         SkipSeparators();
         SyntaxToken? strictDirective = TryParseStrictHeader();
+        List<FileSelectionHeader> selectionHeaders = ParseSelectionHeaders();
 
         while (Current.Kind != SyntaxKind.EndOfFileToken)
         {
@@ -80,7 +81,7 @@ internal sealed partial class Parser
         }
 
         ReportUnwrappedStateAssignments();
-        return new CompilationUnitSyntax(statements, MatchToken(SyntaxKind.EndOfFileToken), strictDirective);
+        return new CompilationUnitSyntax(statements, MatchToken(SyntaxKind.EndOfFileToken), strictDirective, selectionHeaders);
     }
 
     private StatementSyntax ParseStatement()

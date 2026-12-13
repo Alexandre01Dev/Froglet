@@ -294,8 +294,12 @@ public sealed class InterfaceDeclarationSyntax(
 public sealed class CompilationUnitSyntax(
     IReadOnlyList<StatementSyntax> statements,
     SyntaxToken endOfFileToken,
-    SyntaxToken? strictDirective = null) : SyntaxNode
+    SyntaxToken? strictDirective = null,
+    IReadOnlyList<FileSelectionHeader>? selectionHeaders = null) : SyntaxNode
 {
+    /// <summary>The file's <c>target</c> and <c>platform</c> header lines, in order (FROGLET_SPEC.md 15.4.16).</summary>
+    public IReadOnlyList<FileSelectionHeader> SelectionHeaders { get; } = selectionHeaders ?? [];
+
     public override SyntaxKind Kind => SyntaxKind.CompilationUnit;
 
     public IReadOnlyList<StatementSyntax> Statements { get; } = statements;

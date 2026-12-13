@@ -163,9 +163,22 @@ public sealed class FletCompilation
         ref IReadOnlyList<FletProviderModuleInfo>? providerModules)
     {
         FletProjectPlatforms platforms = manifest?.Platforms ?? FletProjectPlatforms.None(SyntaxTree.Text.FilePath);
-        string compilationPlatform = host.Platform;
+        // The (target, platform) pair code is generated for (§15.4.16): the platform itself on the native and web
+        // targets, jvm:<platform> on the jvm.
+        string compilationPlatform = host.Slot;
         FletPlatformSet targeted = platforms.TargetedFor(compilationPlatform);
         List<Diagnostic> manifestDiagnostics = [.. platforms.Warnings];
+        if (platforms.TargetedTargets is { } listedTargets && !listedTargets.Contains(compilationPlatform))
+        {
+            DiagnosticBag untargeted = new();
+            untargeted.Report(
+                "FLET4103",
+                $"This compilation is for the {FletPlatforms.TargetOfSlot(compilationPlatform)} target, which the " +
+                "'targets' line does not list: add it, or build for a listed target.",
+                platforms.Source,
+                platforms.TargetsWord ?? new TextSpan(0, 0));
+            return new FletCompilationResult(null, [.. manifestDiagnostics, .. untargeted]);
+        }
         if (platforms.Targeted is { } listed && !listed.Contains(compilationPlatform))
         {
             DiagnosticBag untargeted = new();
