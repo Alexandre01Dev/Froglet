@@ -1,0 +1,3 @@
+project restricted {
+    languages { csv = "interop.csv" }
+}

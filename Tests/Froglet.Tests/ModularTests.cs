@@ -29,6 +29,7 @@ public sealed class ModularTests
     }
 
     [Theory]
+    [InlineData("data", "potion\ntea, green\n25\n0\n80\n1280\n12\n8080\n3\nfr")]
     [InlineData("counting", "42")]
     [InlineData("polyglot", "42")]
     [InlineData("mini-c", "42")]
@@ -47,6 +48,9 @@ public sealed class ModularTests
     }
 
     [Theory]
+    [InlineData("duplicate-id", "FLW1002")]
+    [InlineData("bad-column", "FLW1002")]
+    [InlineData("blocked-data", "FLET1759")]
     [InlineData("loop", "FLET1759")]
     [InlineData("block", "FLET1759")]
     [InlineData("import", "FLET1759")]

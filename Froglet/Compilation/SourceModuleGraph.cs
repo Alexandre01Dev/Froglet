@@ -615,6 +615,26 @@ internal sealed partial class SourceModuleGraphBuilder
         if (alias is not null && !ReserveModuleAlias(module, include.Span, alias, importedNames))
             return;
 
+        if (!include.IsPathInclude)
+        {
+            FletProjectManifest? project = module.Package?.Manifest ?? _projectSettings.Manifest;
+            try
+            {
+                if (FletModularity.DatasetPath(project, moduleName) is { } data)
+                {
+                    SourceModule? dataset = LoadIncludedModule(data, module, include, module.Package, project);
+                    if (dataset is not null)
+                        AddSourceModuleExports(module, include.Span, alias, dataset, importedNames);
+                    return;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException)
+            {
+                Report("FLET1763", ex.Message, module, include.Span);
+                return;
+            }
+        }
+
         if (include.IsPathInclude)
         {
             ResolvePathInclude(module, include, alias, importedNames);

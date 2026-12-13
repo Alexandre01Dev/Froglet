@@ -134,6 +134,14 @@ public static class WorkbenchCatalog
     public static LanguageDeclaration Load(WorkbenchLanguageEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
+        string id = Path.GetFileName(entry.GrammarPath);
+        if (StandardLibrary.Data.DataFormats.IsLanguage(id))
+            return new LanguageDeclaration
+            {
+                Id = id, Folder = entry.Folder, Extensions = entry.Extensions, DataFormat = id["interop.".Length..],
+                Start = "Data", Modes = new Dictionary<string, ModeDeclaration>(), Rules = new Dictionary<string, RuleDeclaration>(),
+                Recovers = new Dictionary<string, string>(), Lowerings = new Dictionary<string, Template>()
+            };
         FileInfo file = new(entry.GrammarPath);
         if (!file.Exists)
             throw new FgramException(entry.GrammarPath, [new FgramProblem(1, 1, "the declaration file does not exist")]);

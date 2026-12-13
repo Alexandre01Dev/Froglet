@@ -1,0 +1,4 @@
+project restricted {
+    languages { csv = "interop.csv" }
+    syntax.deny = [interop.csv]
+}

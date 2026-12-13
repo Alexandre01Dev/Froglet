@@ -70,6 +70,8 @@ public static class WorkbenchEngine
     {
         ArgumentNullException.ThrowIfNull(language);
         ArgumentNullException.ThrowIfNull(source);
+        if (language.DataFormat is { } format)
+            return DataLowering.Lower(language, source, format);
         List<WorkbenchDiagnostic> diagnostics = [];
         (IReadOnlyList<WorkbenchToken> tokens, IReadOnlyList<WorkbenchToken> trivia) = WorkbenchLexer.Lex(language, source, diagnostics);
         (CstNode? root, IReadOnlyList<IReadOnlyList<ExpectedTerminal>> tried) = WorkbenchParser.Parse(language, tokens, diagnostics);

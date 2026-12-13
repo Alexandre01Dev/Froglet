@@ -1,6 +1,7 @@
 using Froglet.Diagnostics;
 using Froglet.Extensions;
 using Froglet.Text;
+using Froglet.StandardLibrary.Data;
 using Froglet.Workbench;
 
 namespace Froglet.ProjectSystem;
@@ -9,6 +10,19 @@ namespace Froglet.ProjectSystem;
 public sealed class FletModularity
 {
     internal Dictionary<string, string> Languages { get; } = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> _datasets = new(StringComparer.Ordinal);
+
+    /// <summary>A named data module is rooted at the manifest and only resolves to a data language.</summary>
+    public static string? DatasetPath(FletProjectManifest? project, string name)
+    {
+        if (project is null || !project.Modularity._datasets.TryGetValue(name, out string? relative))
+            return null;
+        if (!project.Modularity.Languages.TryGetValue(Path.GetExtension(relative), out var language) ||
+            !DataFormats.IsLanguage(language))
+            throw new ArgumentException($"Dataset '{name}' requires a mapped data language.");
+        return ProjectInclude(project.FilePath, relative, project);
+    }
+
     internal Dictionary<string, string> Keywords { get; } = new(StringComparer.Ordinal);
     internal Dictionary<string, string> Replacements { get; } = new(StringComparer.Ordinal);
     internal bool Shader { get; private set; }
@@ -24,8 +38,11 @@ public sealed class FletModularity
         {
             bool valid = kind switch
             {
+                "datasets" => FletPackageNames.IsIdentifier(key) && !FletCoreKeywords.IsKeyword(key) &&
+                    !Path.IsPathRooted(value) && !value.Contains(':') && value.Split('/', '\\').All(p => p is not ("" or "." or "..")) &&
+                    _datasets.TryAdd(key, value),
                 "languages" => FletPackageNames.IsIdentifier(key) && key.ToLowerInvariant() is not ("flet" or "fletx" or "fletproj" or "fleti" or "pad") &&
-                    value.EndsWith(".fgram", StringComparison.Ordinal) && !Path.IsPathRooted(value) &&
+                    (DataFormats.IsLanguage(value) || value.EndsWith(".fgram", StringComparison.Ordinal)) && !Path.IsPathRooted(value) &&
                     !value.Contains(':') && value.Split('/', '\\').All(p => p is not ("" or "." or "..")) &&
                     Languages.TryAdd("." + key, value),
                 "rename" => FletPackageNames.IsIdentifier(key) && !FletCoreKeywords.IsKeyword(key) &&
@@ -68,6 +85,8 @@ public sealed class FletModularity
             return null;
         string root = Path.GetDirectoryName(Path.GetFullPath(manifest.FilePath))!;
         string file = Path.GetFullPath(grammar, root);
+        if (DataFormats.IsLanguage(grammar))
+            return new WorkbenchLanguageEntry(grammar, root, file, [extension]);
         FletPackageResolver.EnsureNoLinks(root, file);
         return new WorkbenchLanguageEntry(Path.GetFileNameWithoutExtension(file), Path.GetDirectoryName(file)!, file, [extension]);
     }

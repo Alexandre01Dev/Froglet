@@ -13,6 +13,7 @@ public sealed class LanguageDeclaration
 
     public required string Id { get; init; }
 
+    internal string? DataFormat { get; init; }
     public bool Embedded { get; init; }
     public bool Module { get; init; } = true;
 

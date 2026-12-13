@@ -239,7 +239,7 @@ internal static class FletProjectManifestLoader
         // FROGLET_SPEC.md §15.1.2: the modules a package's dependents may import.
         ApiKeyword,
         // FROGLET_SPEC.md §15.1, "Library syntax": the syntaxes the project turns on, and those it refuses.
-        "languages", "rename", "replace", "profile",
+        "languages", "datasets", "rename", "replace", "profile",
         FletSyntaxSettings.EnableKey, FletSyntaxSettings.DenyKey
     };
 
@@ -485,7 +485,7 @@ internal static class FletProjectManifestLoader
             return;
         }
 
-        if (keyword is "languages" or "rename" or "replace" or "profile")
+        if (keyword is "languages" or "datasets" or "rename" or "replace" or "profile")
         {
             state.Modularity.Read(parts, source, span, diagnostics);
             return;
