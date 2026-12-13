@@ -42,7 +42,9 @@ internal sealed partial class Cli
             await InstallBeforeRun(project);
 
         using HttpFletModule http = new(new FletEventLoop(), TextWriter.Null);
-        FletHost host = CreateHost(TextWriter.Null, InstalledNativeLibraries(project), http, null, project?.Directory);
+        // The jvm engine's program is the jvm target's (FROGLET_SPEC.md §15.4.16): @target(jvm) variants, jvm arms.
+        FletHost host = CreateHost(TextWriter.Null, InstalledNativeLibraries(project), http, null, project?.Directory,
+            configure: engine == FletJavaEngine.Jvm ? builder => builder.ForJvm() : null);
         FletJavaApi? api = FletJavaLibrary.Compile(await File.ReadAllTextAsync(entry, Encoding.UTF8), entry, host,
             out FletCompilationResult compiled);
         if (api is null)

@@ -53,7 +53,11 @@ public interface IWhenPlatformSyntax
 {
     SyntaxToken WhenToken { get; }
 
+    /// <summary>The word after <c>when</c>: <c>platform</c>, or <c>target</c> (§15.4.16), whose arms name targets.</summary>
     SyntaxToken PlatformToken { get; }
+
+    /// <summary>Whether the arms name targets (<c>when target</c>) rather than platforms.</summary>
+    bool IsTarget => PlatformToken.Text == "target";
 
     SyntaxToken OpenBrace { get; }
 

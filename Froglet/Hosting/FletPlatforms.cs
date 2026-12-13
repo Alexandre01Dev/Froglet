@@ -1,9 +1,12 @@
 namespace Froglet.Hosting;
 
 /// <summary>
-/// A set of platforms (FROGLET_SPEC.md §15.4.1): <c>windows</c>, <c>macos</c>, <c>linux</c>, <c>android</c>,
-/// <c>ios</c>, <c>web</c>, held as six bits. It is what a <c>platforms</c> line targets, what an <c>@platform(...)</c>
-/// annotation or a <c>when platform</c> arm covers, and where a declaration is available.
+/// A set of (target, platform) pairs (FROGLET_SPEC.md §15.4.1, §15.4.16), held as one bit per pair of
+/// <see cref="FletPlatforms.Slots"/>: the native target on <c>windows</c>, <c>macos</c>, <c>linux</c>, <c>android</c>,
+/// <c>ios</c>; <c>web</c>; the jvm target on <c>windows</c>, <c>macos</c>, <c>linux</c>. A native or web pair is named
+/// by its platform alone (<c>linux</c>), a jvm pair <c>jvm:linux</c>. It is what the <c>platforms</c> and
+/// <c>targets</c> lines target, what <c>@platform(...)</c> and <c>@target(...)</c> or a <c>when</c> arm cover, and
+/// where a declaration is available.
 /// </summary>
 public readonly record struct FletPlatformSet(int Mask)
 {
@@ -13,7 +16,7 @@ public readonly record struct FletPlatformSet(int Mask)
     /// <summary>Every platform.</summary>
     public static FletPlatformSet All => new((1 << FletPlatforms.Count) - 1);
 
-    /// <summary>The set holding only <paramref name="platform"/>, a level-3 name.</summary>
+    /// <summary>The set holding only <paramref name="platform"/>, a pair of <see cref="FletPlatforms.Slots"/>.</summary>
     public static FletPlatformSet Of(string platform) => new(1 << FletPlatforms.IndexOf(platform));
 
     /// <summary>Whether the set is empty.</summary>
@@ -22,7 +25,7 @@ public readonly record struct FletPlatformSet(int Mask)
     /// <summary>How many platforms the set holds.</summary>
     public int Count => System.Numerics.BitOperations.PopCount((uint)Mask);
 
-    /// <summary>Whether the set holds <paramref name="platform"/>, a level-3 name.</summary>
+    /// <summary>Whether the set holds <paramref name="platform"/>, a pair of <see cref="FletPlatforms.Slots"/>.</summary>
     public bool Contains(string platform)
     {
         int index = FletPlatforms.IndexOf(platform);
@@ -41,7 +44,7 @@ public readonly record struct FletPlatformSet(int Mask)
 
     public FletPlatformSet Except(FletPlatformSet other) => new(Mask & ~other.Mask);
 
-    /// <summary>The platforms of the set, in the order of <see cref="FletPlatforms.Platforms"/>.</summary>
+    /// <summary>The pairs of the set, in the order of <see cref="FletPlatforms.Slots"/>.</summary>
     public IEnumerable<string> Names
     {
         get
@@ -49,13 +52,21 @@ public readonly record struct FletPlatformSet(int Mask)
             for (int index = 0; index < FletPlatforms.Count; index++)
             {
                 if ((Mask & (1 << index)) != 0)
-                    yield return FletPlatforms.Platforms[index];
+                    yield return FletPlatforms.Slots[index];
             }
         }
     }
 
-    /// <summary>The platforms, comma-separated in the canonical order: <c>macos, linux</c>.</summary>
-    public override string ToString() => string.Join(", ", Names);
+    /// <summary>
+    /// The pairs, comma-separated in the canonical order, as people read them: a platform's name for its native pair,
+    /// standing also for its jvm pair (<c>windows</c> for both), and <c>jvm:windows</c> only for a jvm pair alone.
+    /// </summary>
+    public override string ToString()
+    {
+        FletPlatformSet set = this;
+        return string.Join(", ", Names.Where(name =>
+            FletPlatforms.TargetOfSlot(name) != FletPlatforms.Jvm || !set.Contains(FletPlatforms.PlatformOfSlot(name))));
+    }
 }
 
 /// <summary>
@@ -102,14 +113,30 @@ public static class FletPlatforms
     /// <summary>The platforms, in the canonical order diagnostics list them in.</summary>
     public static IReadOnlyList<string> Platforms { get; } = ["windows", "macos", "linux", "android", "ios", "web"];
 
+    /// <summary>The jvm target (FROGLET_SPEC.md §15.4.16): JVM class files, on the desktop systems.</summary>
+    public const string Jvm = "jvm";
+
+    /// <summary>The web target, also the name of its only platform.</summary>
+    public const string Web = "web";
+
+    /// <summary>The targets of §15.4.16: <c>native</c>, <c>web</c>, <c>jvm</c>.</summary>
+    public static IReadOnlyList<string> Targets { get; } = [Native, Web, Jvm];
+
+    /// <summary>
+    /// The (target, platform) pairs a program is selected for, in canonical order: a native or web pair is named by
+    /// its platform (the names of §15.4.1 before targets were an axis), a jvm pair <c>jvm:&lt;platform&gt;</c>.
+    /// </summary>
+    public static IReadOnlyList<string> Slots { get; } =
+        ["windows", "macos", "linux", "android", "ios", "web", "jvm:windows", "jvm:macos", "jvm:linux"];
+
     /// <summary>The families, by device then by kernel.</summary>
     public static IReadOnlyList<string> Families { get; } = [Desktop, Mobile, Apple, Unix];
 
     /// <summary>The names of the device's form that are not platform names: decided at run time.</summary>
     public static IReadOnlyList<string> FormNames { get; } = ["tablet"];
 
-    /// <summary>How many platforms there are.</summary>
-    public const int Count = 6;
+    /// <summary>How many (target, platform) pairs there are: the bits of a <see cref="FletPlatformSet"/>.</summary>
+    public const int Count = 9;
 
     /// <summary>The level of a platform name.</summary>
     public const int PlatformLevel = 3;
@@ -122,17 +149,28 @@ public static class FletPlatforms
 
     private static readonly Dictionary<string, (int Level, FletPlatformSet Set)> Names = new(StringComparer.Ordinal)
     {
-        ["windows"] = (PlatformLevel, new FletPlatformSet(1 << 0)),
-        ["macos"] = (PlatformLevel, new FletPlatformSet(1 << 1)),
-        ["linux"] = (PlatformLevel, new FletPlatformSet(1 << 2)),
-        ["android"] = (PlatformLevel, new FletPlatformSet(1 << 3)),
-        ["ios"] = (PlatformLevel, new FletPlatformSet(1 << 4)),
-        ["web"] = (PlatformLevel, new FletPlatformSet(1 << 5)),
-        [Desktop] = (FamilyLevel, new FletPlatformSet(0b000111)),
-        [Mobile] = (FamilyLevel, new FletPlatformSet(0b011000)),
-        [Apple] = (FamilyLevel, new FletPlatformSet(0b010010)),
-        [Unix] = (FamilyLevel, new FletPlatformSet(0b011110)),
-        [Native] = (TargetLevel, new FletPlatformSet(0b011111))
+        // A platform stands for itself on every target that runs on it (bits 6 to 8 are the jvm's).
+        ["windows"] = (PlatformLevel, new FletPlatformSet(0b001_000001)),
+        ["macos"] = (PlatformLevel, new FletPlatformSet(0b010_000010)),
+        ["linux"] = (PlatformLevel, new FletPlatformSet(0b100_000100)),
+        ["android"] = (PlatformLevel, new FletPlatformSet(0b000_001000)),
+        ["ios"] = (PlatformLevel, new FletPlatformSet(0b000_010000)),
+        ["web"] = (PlatformLevel, new FletPlatformSet(0b000_100000)),
+        [Desktop] = (FamilyLevel, new FletPlatformSet(0b111_000111)),
+        [Mobile] = (FamilyLevel, new FletPlatformSet(0b000_011000)),
+        [Apple] = (FamilyLevel, new FletPlatformSet(0b010_010010)),
+        [Unix] = (FamilyLevel, new FletPlatformSet(0b110_011110)),
+        [Native] = (TargetLevel, new FletPlatformSet(0b111_011111))
+    };
+
+    // What a target name stands for in @target, when target, a 'targets' line and a 'target' header (§15.4.16):
+    // that target on each of its platforms. As a platform name, 'native' keeps its meaning above (every platform but
+    // web, whatever the target).
+    private static readonly Dictionary<string, FletPlatformSet> TargetSets = new(StringComparer.Ordinal)
+    {
+        [Native] = new FletPlatformSet(0b000_011111),
+        [Web] = new FletPlatformSet(0b000_100000),
+        [Jvm] = new FletPlatformSet(0b111_000000)
     };
 
     // The spellings people reach for first; the edit distance finds the rest.
@@ -161,21 +199,99 @@ public static class FletPlatforms
     /// <summary>Whether <paramref name="name"/> is a name of §15.4.1, of any level.</summary>
     public static bool IsName(string name) => Names.ContainsKey(name);
 
-    /// <summary>Whether <paramref name="name"/> is a platform (level 3).</summary>
-    public static bool IsPlatform(string name) => IndexOf(name) >= 0;
+    /// <summary>Whether <paramref name="name"/> is a platform (level 3): one of <see cref="Platforms"/>, not a pair.</summary>
+    public static bool IsPlatform(string name) => Platforms.Contains(name, StringComparer.Ordinal);
 
     /// <summary>Whether <paramref name="name"/> names a form of the device that is no platform name (<c>tablet</c>).</summary>
     public static bool IsFormName(string name) => FormNames.Contains(name, StringComparer.Ordinal);
 
-    /// <summary>The index of a platform in <see cref="Platforms"/>, or -1.</summary>
+    /// <summary>The index of a pair in <see cref="Slots"/> (a platform name is its native or web pair), or -1.</summary>
     public static int IndexOf(string platform)
     {
         for (int index = 0; index < Count; index++)
         {
-            if (string.Equals(Platforms[index], platform, StringComparison.Ordinal))
+            if (string.Equals(Slots[index], platform, StringComparison.Ordinal))
                 return index;
         }
         return -1;
+    }
+
+    /// <summary>Whether <paramref name="name"/> is a target of §15.4.16: <c>native</c>, <c>web</c> or <c>jvm</c>.</summary>
+    public static bool IsTargetName(string name) => TargetSets.ContainsKey(name);
+
+    /// <summary>The pairs a target name stands for; empty for a name that is not a target.</summary>
+    public static FletPlatformSet ExpandTarget(string name) =>
+        TargetSets.TryGetValue(name, out FletPlatformSet set) ? set : FletPlatformSet.Empty;
+
+    /// <summary>The pairs several target names stand for together.</summary>
+    public static FletPlatformSet ExpandTargets(IEnumerable<string> names)
+    {
+        FletPlatformSet set = FletPlatformSet.Empty;
+        foreach (string name in names)
+            set = set.Union(ExpandTarget(name));
+        return set;
+    }
+
+    /// <summary>
+    /// The pair a compilation for <paramref name="target"/> on <paramref name="platform"/> is selected for:
+    /// <c>jvm:linux</c> for the jvm, the platform itself otherwise (the web target's platform is <c>web</c>).
+    /// </summary>
+    public static string SlotOf(string target, string platform)
+    {
+        if (string.Equals(target, Web, StringComparison.Ordinal))
+            return Web;
+        if (string.Equals(target, Jvm, StringComparison.Ordinal))
+            return Jvm + ":" + (string.Equals(platform, Web, StringComparison.Ordinal) ? "linux" : platform);
+        return platform;
+    }
+
+    /// <summary>The platform of a pair: <c>linux</c> for <c>jvm:linux</c>.</summary>
+    public static string PlatformOfSlot(string slot)
+    {
+        int colon = slot.IndexOf(':', StringComparison.Ordinal);
+        return colon < 0 ? slot : slot[(colon + 1)..];
+    }
+
+    /// <summary>The target of a pair: <c>jvm</c> for <c>jvm:linux</c>, <c>web</c> for web, else <c>native</c>.</summary>
+    public static string TargetOfSlot(string slot)
+    {
+        int colon = slot.IndexOf(':', StringComparison.Ordinal);
+        if (colon >= 0)
+            return slot[..colon];
+        return string.Equals(slot, Web, StringComparison.Ordinal) ? Web : Native;
+    }
+
+    /// <summary>
+    /// How precisely some target names cover <paramref name="slot"/>: the pairs of the smallest of them that stands for
+    /// it, or the empty set when none does (as <see cref="CoverSet"/> for platform names).
+    /// </summary>
+    public static FletPlatformSet TargetCoverSet(IEnumerable<string> names, string slot)
+    {
+        FletPlatformSet best = FletPlatformSet.Empty;
+        foreach (string name in names)
+        {
+            FletPlatformSet set = ExpandTarget(name);
+            if (!set.Contains(slot))
+                continue;
+            if (best.IsEmpty || set.Count < best.Count || (set.Count == best.Count && set.Mask < best.Mask))
+                best = set;
+        }
+        return best;
+    }
+
+    /// <summary>What an unknown name in place of a target name gets told (FLET4101).</summary>
+    public static string UnknownTargetMessage(string name)
+    {
+        string? suggestion = Nearest(name, TargetSets.Keys, maximumDistance: Math.Max(1, name.Length / 3));
+        if (string.Equals(name, "c", StringComparison.OrdinalIgnoreCase) || string.Equals(name, "llvm", StringComparison.OrdinalIgnoreCase))
+            suggestion = Native;
+        else if (string.Equals(name, "java", StringComparison.OrdinalIgnoreCase))
+            suggestion = Jvm;
+        else if (string.Equals(name, "js", StringComparison.OrdinalIgnoreCase) || string.Equals(name, "browser", StringComparison.OrdinalIgnoreCase))
+            suggestion = Web;
+        return suggestion is null
+            ? $"'{name}' is not a target name: use {Native}, {Web} or {Jvm}."
+            : $"'{name}' is not a target name; did you mean '{suggestion}'?";
     }
 
     /// <summary>The level of a name: 3 a platform, 2 a family, 1 <c>native</c>; 0 for anything else.</summary>
@@ -324,6 +440,8 @@ public static class FletPlatforms
     /// </summary>
     public static string ResolveSourceFile(string path, string platform)
     {
+        // A jvm pair reads the files of its platform: there are no target file suffixes (§15.4.16).
+        platform = PlatformOfSlot(platform);
         ArgumentNullException.ThrowIfNull(path);
         string extension = path.EndsWith(".fletx", StringComparison.OrdinalIgnoreCase) ? ".fletx"
             : path.EndsWith(".flet", StringComparison.OrdinalIgnoreCase) ? ".flet"
@@ -339,7 +457,7 @@ public static class FletPlatforms
 
     /// <summary>The names covering <paramref name="platform"/>, the most precise first: ios, apple, mobile, unix, native.</summary>
     internal static IEnumerable<string> CoveringNames(string platform) =>
-        Names.Where(entry => entry.Value.Set.Contains(platform))
+        Names.Where(entry => entry.Value.Set.Contains(PlatformOfSlot(platform)))
             .OrderBy(entry => entry.Value.Set.Count)
             .ThenBy(entry => entry.Value.Set.Mask)
             .Select(entry => entry.Key);

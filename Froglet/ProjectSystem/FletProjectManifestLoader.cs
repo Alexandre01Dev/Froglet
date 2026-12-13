@@ -74,7 +74,7 @@ internal static class FletProjectManifestLoader
         }
 
         state.Package.Finish(source, state.Diagnostics);
-        FletProjectPlatforms platformSettings = state.Platforms.Finish(state.Diagnostics);
+        FletProjectPlatforms platformSettings = state.Platforms.Finish(state.Diagnostics).WithTargets(state.Targets);
         Dictionary<string, object?> directives = RunDirectiveProviders(
             source,
             state.ProvidersByKeyword,
