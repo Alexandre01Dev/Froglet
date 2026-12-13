@@ -20,7 +20,13 @@ internal sealed record NativeProfile(string Name, IReadOnlyList<string> Flags)
 {
     public static NativeProfile Dev { get; } = new("dev", ["-std=c11", "-O1"]);
 
-    public static NativeProfile Release { get; } = new("release", ["-std=c11", "-O2"]);
+    /// <summary>
+    /// <c>-O2</c> for this machine's processor: the program is built, cached and run here, so its loops may use the
+    /// widest vectors the processor has (AVX2 doubled the Int sums of the numeric bench over SSE2). Contraction stays
+    /// off: an <c>a * b + c</c> fused into one rounding would give a Float the virtual machine does not.
+    /// </summary>
+    public static NativeProfile Release { get; } =
+        new("release", ["-std=c11", "-O2", "-march=native", "-ffp-contract=off"]);
 }
 
 /// <summary>What one native build did, for the line frog prints after it.</summary>

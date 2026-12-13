@@ -47,6 +47,8 @@ internal sealed class FletExtensionPipeline(
     {
         FletActiveSyntaxSet activeSet = CreateModuleSyntaxSet(source, loweringDiagnostics);
         SyntaxTree tree = SyntaxTree.Parse(source, activeSet);
+        if (!HasInstalledExtensions)
+            ReportStraySyntaxImports(tree, loweringDiagnostics);
         FletAllowProcessingResult allows = FletAllowAnnotationProcessor.Collect(tree);
         _suppressions.AddRange(allows.Suppressions);
         _allowDiagnostics.AddRange(allows.Diagnostics);
@@ -62,8 +64,36 @@ internal sealed class FletExtensionPipeline(
     public SyntaxTree ReparseAndLowerEntry(SyntaxTree entryTree, DiagnosticBag loweringDiagnostics)
     {
         if (!HasInstalledExtensions && !FletExtensionLowerer.ContainsExtensionNodes(entryTree))
+        {
+            ReportStraySyntaxImports(entryTree, loweringDiagnostics);
             return entryTree;
+        }
         return ParseAndLower(entryTree.Text, loweringDiagnostics);
+    }
+
+    /// <summary>
+    /// Without any installed syntax the directives are never scanned, so a <c>with syntax</c> is checked on the parsed
+    /// tree: it has nothing to turn on (FLET1761).
+    /// </summary>
+    private static void ReportStraySyntaxImports(SyntaxTree tree, DiagnosticBag diagnostics)
+    {
+        foreach (StatementSyntax statement in tree.Root.Statements)
+        {
+            (string? name, TextSpan span) = statement switch
+            {
+                ImportDeclarationSyntax { SyntaxKeyword: not null } import => (import.QualifiedName, import.Span),
+                IncludeDeclarationSyntax { SyntaxKeyword: not null } include => (include.ModuleQualifiedName, include.Span),
+                _ => ((string?)null, default(TextSpan))
+            };
+            if (name is null)
+                continue;
+            diagnostics.Report(
+                FletSyntaxPolicy.NoSyntaxLibraryCode,
+                $"'{name}' belongs to no installed library that brings syntax, so 'with syntax' has nothing to turn on. " +
+                "Remove it, or install the library whose syntax you want.",
+                tree.Text,
+                span);
+        }
     }
 
     /// <summary>
@@ -91,18 +121,15 @@ internal sealed class FletExtensionPipeline(
         if (!HasInstalledExtensions)
             return FletActiveSyntaxSet.Empty;
 
-        IReadOnlyList<string> useNames = FletUseScanner.ScanUseDirectives(source);
-        List<FletResolvedFeature> active = [];
-        foreach (string useName in useNames.Distinct(StringComparer.Ordinal))
-        {
-            if (!Packages.TryGetFeature(useName, out FletResolvedFeature? feature))
-                continue;
-            if (!TryGetGrantedPermissions(useName, feature!.Manifest, out _))
-                continue;
-            active.Add(feature);
-        }
-
-        return FletActiveSyntaxSet.Create(active, Packages, diagnostics, source, new TextSpan(0, 0));
+        FletSyntaxActivation activation = FletSyntaxPolicy.Decide(
+            Packages,
+            projectSettings.Manifest?.Syntax ?? FletSyntaxSettings.None,
+            FletUseScanner.ScanDirectives(source),
+            feature => TryGetGrantedPermissions(feature.Feature.Name, feature.Manifest, out _),
+            diagnostics,
+            source);
+        return FletActiveSyntaxSet.Create(
+            activation.Active, Packages, diagnostics, source, new TextSpan(0, 0), activation.Denied);
     }
 
     private SyntaxTree LowerTree(
@@ -137,11 +164,16 @@ internal sealed class FletExtensionPipeline(
     {
         if (granted.ContainsKey(featureName))
             return;
-        if (Packages.TryGetFeature(featureName, out FletResolvedFeature? feature) &&
-            TryGetGrantedPermissions(featureName, feature!.Manifest, out FletFeaturePermission permissions))
-        {
-            granted[featureName] = permissions;
-        }
+        if (!Packages.TryGetFeature(featureName, out FletResolvedFeature? feature))
+            return;
+        // An active feature came through `use` (held to the project's grant) or through the syntax policy, which adds
+        // `declarative`, or everything a bundled package declares (FletSyntaxPolicy.Grant).
+        FletFeaturePermission authorized = TryGetGrantedPermissions(featureName, feature!.Manifest, out FletFeaturePermission permissions)
+            ? permissions
+            : FletFeaturePermission.None;
+        granted[featureName] = FletPackage.BringsSyntax(feature.Feature)
+            ? FletSyntaxPolicy.Grant(feature, authorized)
+            : authorized;
     }
 
     private bool TryGetGrantedPermissions(

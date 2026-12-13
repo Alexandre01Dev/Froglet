@@ -2051,6 +2051,17 @@ static inline int64_t froglet_map_store_slot(FrogletMap *map, const FrogletMapDe
 }
 
 /*
+ * The count a map keeps of a key it adds. A string built in a frame's buffer (froglet_text_allocate_in) is copied
+ * to the heap instead: the compiler builds a key there when the map is the only place it could escape to, so the
+ * copy is paid once per new key rather than an allocation per lookup. NULL with `status` set when the copy fails.
+ */
+static inline FrogletValue froglet_map_keep_key(FrogletValue key, FrogletStatus *status) {
+    if (key.kind == FROGLET_STRING && froglet_as_text(key)->on_stack)
+        return froglet_text_share(key, NULL, status);
+    return froglet_retain(key);
+}
+
+/*
  * Adds a key a probe did not find: at the end of the entries, with its value zeroed. Its index slot is the
  * first marker or empty slot on its probe sequence — `free_position`, when the probe that missed passed it and
  * no room has to be made, which then leaves the index as that probe saw it; else the probe is redone. -1 on
@@ -2060,10 +2071,18 @@ static inline int64_t froglet_map_insert_at(FrogletMap *map, const FrogletMapDef
         int64_t integer_key, FrogletValue text_key, size_t free_position, FrogletStatus *status) {
     bool text = definition->key_kind == FROGLET_STRING;
     bool any = definition->key_kind == FROGLET_MAP_ANY;
+    FrogletValue kept = froglet_null();
+    if (text || any) {
+        kept = froglet_map_keep_key(text_key, status);
+        if (froglet_failed(status))
+            return -1;
+    }
     bool roomy = map->used < map->capacity && (map->index_filled + 1) * 4 < (map->index_mask + 1) * 3;
     if (!roomy || free_position == SIZE_MAX) {
-        if (!froglet_map_reserve_one(map, status))
+        if (!froglet_map_reserve_one(map, status)) {
+            froglet_release(&kept);
             return -1;
+        }
         free_position = hash & (size_t)map->index_mask;
         while (map->index[free_position] >= 0)
             free_position = (free_position + 1) & (size_t)map->index_mask;
@@ -2077,8 +2096,7 @@ static inline int64_t froglet_map_insert_at(FrogletMap *map, const FrogletMapDef
     memset(entry, 0, definition->entry_size);
     memcpy(entry, &hash, sizeof hash);
     if (text || any) {
-        FrogletValue retained = froglet_retain(text_key);
-        memcpy(entry + definition->key_offset, &retained, sizeof retained);
+        memcpy(entry + definition->key_offset, &kept, sizeof kept);
     } else {
         memcpy(entry + definition->key_offset, &integer_key, sizeof integer_key);
     }

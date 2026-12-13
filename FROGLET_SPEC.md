@@ -3338,8 +3338,54 @@ deterministic: duplicate packages or features (`FLET1705`), incompatible Froglet
 outdated dependencies (`FLET1703`), dependency cycles (`FLET1704`), and unsafe or unreadable package paths
 (`FLET1706`, `FLET1701`) are stable diagnostics. `use vendor.feature` activates an installed, authorized feature;
 before parsing, the compiler scans the module's `use` directives so activated keywords parse through controlled
-pattern shapes compiled from the JSON. An installed-but-unactivated keyword reports `FLET1709` with the exact `use`
-line to add. Keyword conflicts between two active features of one package name both features (`FLET1707`).
+pattern shapes compiled from the JSON. An installed-but-unactivated keyword reports `FLET1709` with the three ways to
+turn it on (below). Keyword conflicts between two active features of one package name both features (`FLET1707`).
+
+**Library syntax.** A library may offer its syntax, never impose it silently, and the project has the last word.
+A language-extension package declares one level for its syntax, `"syntaxLevel"` in its `froglet-package.json`:
+
+- `optional` (the default): off until the project or a file turns it on;
+- `recommended`: `frog add` asks "Enable the syntax <keywords> of <lib>? [Y/n]" and writes a yes into `project.pad`
+  (`--syntax` / `--no-syntax` answer for it; without a terminal the answer is yes, printed). A **bundled** package
+  (`std.*`, `froglet.*`) declaring `recommended` is on in every project without that line;
+- `required`: on in each file that imports or includes the library, and only there, never project-wide; `frog add`
+  says so.
+
+The *library* of a package is what a file imports to reach it: a library package's name (a dependency shipping
+`froglet-package.json` at its root), a bundled package's modules; a package installed by path has none, so only
+`use` and the project's list reach it. A syntax feature (one with syntaxes or annotations) is on in a module when:
+
+```froglet
+project game {
+    syntax      = [pool, acme.units]   // on in every file of the project
+    syntax.deny = [legacy.macros]      // off everywhere, whatever a file or a library asks
+}
+```
+
+the project's `syntax` list names it; or the file imports its library with `with syntax` (`import units.* with
+syntax`, `import units.{meter} with syntax`, `include units with syntax`: the words on the import's line); or the
+file says `use vendor.feature`, the long form, still held to the project's `features` authorization; or its library
+is `required` and the file imports it; or it is a bundled `recommended` one. A name of either list is a package id,
+a feature name, a library (module) name or a syntax keyword. `syntax.deny` always wins: a denied syntax is off in
+every file, a `required` library under deny compiles as API only, writing one of its keywords is `FLET1759` naming
+the `project.pad` line that denies it, and a `use` or a `with syntax` asking for it is `FLET1760`. A feature turned
+on by the policy rather than by `use` is granted `declarative` plus what the project's `features` line grants it;
+a bundled package's feature gets every permission it declares (it ships with the toolchain that runs it). A keyword
+of an off syntax reports `FLET1709` naming the three ways: `syntax = [<package>]` in `project.pad`,
+`import <library>.* with syntax`, `use <feature>;`.
+
+Diagnostics: `FLET1756` a malformed `syntax` or `syntax.deny` (a quoted or invalid name, a name twice); `FLET1757`
+a `syntax` name matching no installed syntax (an error, listing what is installed); `FLET1758` a `syntax.deny` name
+matching none (a warning: a project may refuse a syntax before any library brings it); `FLET1759` a denied keyword
+written; `FLET1760` a denied syntax asked for; `FLET1761` `with syntax` on a module no installed library brings
+syntax for; `FLET1762` a name in both lists (a warning: the deny wins).
+
+A bundled package ships an extension by naming its file in its manifest (`Bundled/<owner>.<name>/project.pad`,
+`extension = "froglet-package.json"`): the extension's id is the package's name and every feature is named
+`<package>.<feature>`; any lowering kind works (declarative templates, a registered handler the package names in
+`implementation { lowering = ... }`, or a `froglet` lowering whose module is a file of the package folder, read from
+the toolchain's embedded files). `FletBundledCatalog.LanguagePackages` lists them; every compilation installs them,
+`FletHostBuilder.UseBundledCatalog` substitutes another catalog (tests, a toolchain under construction).
 
 Declarative project validation is available through [Flint](Packages/flint/README.md).
 A JSON feature may select `validationRules` and `forbiddenSyntax` from the supported catalogues;
@@ -3366,8 +3412,9 @@ are ASCII letters, digits, `.`, `_` and `-`; punctuation is one to three ASCII s
 start with a core Froglet keyword (every lexer keyword and the contextual words `async await extern match record step
 strict type with native module package feature new let yield case default switch do`), and an annotation may not be
 named like one or like `@allow` or `@platform` (§15.4.5) (`FLET1744`); the reader refuses such a package and activation refuses one a host
-built in C#. Two installed packages claiming the same leading keyword or annotation name is `FLET1745`, naming both
-packages and features, whether or not both are activated. Lowering a module spends at most 100 000 units plus 16 per
+built in C#. Two packages claiming the same leading keyword or annotation name is `FLET1745`, naming both packages
+and features, in a module that turns both on; installed side by side, each on in its own files, they are no
+conflict. Lowering a module spends at most 100 000 units plus 16 per
 source character (a node visited inside an expansion, a declaration produced, 64 characters of generated text); a
 generated name or type over 1 024 characters or string over 64 KB, or an exhausted budget, is `FLET1746`. A `repeat`
 iteration that consumes no token ends the repeat, and extension constructs nest at most 16 deep in the source and in

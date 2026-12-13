@@ -12,11 +12,12 @@ namespace Froglet.Compilation.C;
 /// <para>
 /// "Only reads it" is a short list, and each item on it was checked against the runtime: a String member
 /// receiver or argument, an equality, either side of a concatenation, a key looked up in a map,
-/// <c>print</c>. None of them keeps the string — a member builds a new one, a lookup compares and forgets —
-/// and the ones that could hand the same string back (a substring of all of it, a trim with nothing to trim)
-/// copy a string that is on the stack rather than share it. Storing it anywhere else, passing it to a function,
-/// returning it, putting it in a map or copying it on the stack all count as escaping, and the string is then
-/// built on the heap as before.
+/// <c>print</c>, and the key of <c>map[key] = value</c>. None of them keeps the string — a member builds a new
+/// one, a lookup compares and forgets, a map copies a key off the stack when it adds it (froglet_map_keep_key),
+/// so a key built per lookup costs an allocation per new key only — and the ones that could hand the same string
+/// back (a substring of all of it, a trim with nothing to trim) copy a string that is on the stack rather than
+/// share it. Storing it anywhere else, passing it to a function, returning it, putting it in a map as a value or
+/// copying it on the stack all count as escaping, and the string is then built on the heap as before.
 /// </para>
 /// <para>
 /// "Cannot run again while it is alive" holds because the string's one holder is the local the operation's
@@ -56,10 +57,7 @@ internal sealed partial class CFunctionEmitter
             if (ConsumerOf(cursor, depth) is not { } consumer)
                 return false;
             Instruction instruction = module.Instructions[consumer];
-            // A check of a String against String, and str of a String, hand the same value on at the same depth.
-            if ((instruction.OpCode == OpCode.CheckType && MemberName(instruction) == "String") ||
-                (instruction.OpCode == OpCode.CallNative && instruction.Operand2 == 1 &&
-                 nativeFunctionName?.Invoke(instruction.Operand) == "std.str"))
+            if (PassesTextOn(instruction))
             {
                 cursor = consumer;
                 continue;
@@ -98,13 +96,9 @@ internal sealed partial class CFunctionEmitter
             Instruction instruction = module.Instructions[scan];
             if (instruction.OpCode == OpCode.StoreLocal && instruction.Operand == local)
                 continue;
-            if (instruction.OpCode == OpCode.LoadLocal && instruction.Operand == local)
-            {
-                if (ConsumerOf(scan, state.Stack.Count) is not { } consumer ||
-                    !ReadsTextOnly(consumer, state.Stack.Count) ||
-                    (producer > scan && producer <= consumer))
-                    return false;
-            }
+            if (instruction.OpCode == OpCode.LoadLocal && instruction.Operand == local &&
+                !LoadReadsTextOnly(producer, scan, state.Stack.Count))
+                return false;
             switch (instruction.OpCode)
             {
                 case OpCode.Jump:
@@ -126,6 +120,51 @@ internal sealed partial class CFunctionEmitter
         }
         return true;
     }
+
+    /// <summary>A check of a String against String, and str of a String: the same value handed on at the same depth.</summary>
+    private bool PassesTextOn(Instruction instruction) =>
+        (instruction.OpCode == OpCode.CheckType && MemberName(instruction) == "String") ||
+        (instruction.OpCode == OpCode.CallNative && instruction.Operand2 == 1 &&
+         nativeFunctionName?.Invoke(instruction.Operand) == "std.str");
+
+    /// <summary>
+    /// Whether the string a load at <paramref name="load"/> pushes at <paramref name="depth"/> is only read, through
+    /// any checks and <c>str</c> that hand it on — the interpolation <c>"${name}:"</c> is a str of name, then a
+    /// concatenation — and the operation at <paramref name="producer"/> does not run again while it is on the stack.
+    /// </summary>
+    private bool LoadReadsTextOnly(int producer, int load, int depth)
+    {
+        int cursor = load;
+        for (int hop = 0; hop < 16; hop++)
+        {
+            if (ConsumerOf(cursor, depth) is not { } consumer)
+                return false;
+            if (producer > load && producer <= consumer)
+                return false;
+            if (PassesTextOn(module.Instructions[consumer]))
+            {
+                cursor = consumer;
+                continue;
+            }
+            if (IsTextMapKeyReference(consumer, depth))
+            {
+                // `map[key] = value` written through a reference: the key is held until the store that
+                // consumes the reference, which must come before the operation runs again.
+                return StateAt(consumer) is { } state && ConsumerOf(consumer, state.Stack.Count - 2) is { } store &&
+                    module.Instructions[store].OpCode is OpCode.StoreReference or OpCode.StoreReferenceDiscard &&
+                    !(producer > load && producer <= store);
+            }
+            return ReadsTextOnly(consumer, depth);
+        }
+        return false;
+    }
+
+    /// <summary>The key of a reference into a map of String keys, which the map copies when it adds it.</summary>
+    private bool IsTextMapKeyReference(int consumer, int depth) =>
+        module.Instructions[consumer].OpCode == OpCode.CreateIndexReference && StateAt(consumer) is { } state &&
+        depth == state.Stack.Count - 1 &&
+        CValueModel.TryGetMapLayout(module, state.Stack[state.Stack.Count - 2].DynamicTypeName) is
+            { TextKeys: true, NoValues: false };
 
     /// <summary>
     /// The instruction that consumes the value at <paramref name="depth"/> after <paramref name="after"/>,
@@ -169,6 +208,10 @@ internal sealed partial class CFunctionEmitter
             case OpCode.GetIndex:
                 return depth == count - 1 &&
                     CValueModel.TryGetMapLayout(module, state.Stack[count - 2].DynamicTypeName) is not null;
+            // The key of `map[key] = value`: a key the map adds is copied off the stack (froglet_map_keep_key).
+            case OpCode.SetIndex:
+                return depth == count - 2 &&
+                    CValueModel.TryGetMapLayout(module, state.Stack[count - 3].DynamicTypeName) is { TextKeys: true, NoValues: false };
             case OpCode.CallNative:
                 return nativeFunctionName?.Invoke(instruction.Operand) == "std.print";
             case OpCode.CallNativeMethod:

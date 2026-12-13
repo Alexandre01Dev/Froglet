@@ -21,7 +21,7 @@ import Runtime.FletVirtualMachine.{FletVirtualMachine, FletCallRedirect};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.FletFunction.{FletFunction, FletParameterInfo};
 import Bytecode.OpCode.{opCodeName};
-import Host.TierEmitter.{TierFlow, scalarCandidate, kindOfTypeName, recordKindOf, recordFieldKinds, flatKinds, listKindOf, elementKindOf, objectKindOf, objectFieldKinds, fieldReferenceClass, fieldReferenceSlot};
+import Host.TierEmitter.{TierFlow, scalarCandidate, kindOfTypeName, recordKindOf, recordFieldKinds, flatKinds, listKindOf, elementKindOf, objectKindOf, objectFieldKinds, fieldReferenceClass, fieldReferenceSlot, isEnumKind, enumKindOf, enumIdKind, enumSlotKinds, enumPayloadCount, enumVariantCount, mapKindOf, isMapKind, isMapReference, mapValueKind};
 import Bytecode.FletClass.{FletClass, FletField, FletMethod};
 
 extern "fletvm_jit" fun fletvm_jit_version(): Int
@@ -217,7 +217,7 @@ export fun prepareJitTier(vm: FletVirtualMachine): FletJitTier? {
         if (writeFunction(module, flow, program, floatConstants)) {
             count += 1;
             for (ip in flow.visited) {
-                if (module.ops[ip] == 41 || module.ops[ip] == 45 || module.ops[ip] == 36) {
+                if (module.ops[ip] == 41 || module.ops[ip] == 45 || module.ops[ip] == 36 || module.ops[ip] == 42 || module.ops[ip] == 15) {
                     makesLists = true;
                 }
             }
@@ -308,6 +308,14 @@ export fun jitCandidate(module: BytecodeModule, id: Int): Bool {
     return kindOfDeclared(module, function.returnTypeName) >= 1;
 }
 
+/// 1 for a Float kind, else 0.
+fun floatBit(kind: Int): Int {
+    if (kind == 3) {
+        return 1;
+    }
+    return 0;
+}
+
 /// Where field `field` of a record kind starts among its flattened values, and how many it takes.
 fun fieldOffset(module: BytecodeModule, kind: Int, field: Int): Int {
     List<Int> fields = recordFieldKinds(module, kind);
@@ -325,6 +333,12 @@ fun kindOfDeclared(module: BytecodeModule, name: String?): Int {
     }
     if (kind == 0) {
         kind = listKindOf(module, name);
+    }
+    if (kind == 0) {
+        kind = enumKindOf(module, name);
+    }
+    if (kind == 0) {
+        kind = mapKindOf(name);
     }
     if (kind == 0) {
         kind = objectKindOf(module, name);
@@ -557,6 +571,39 @@ export fun writeFunction(module: BytecodeModule, flow: TierFlow, program: List<I
                 w.popKinds(1);
                 k -= 1;
             }
+        } else if (op == 42) {
+            // CreateMap: a list of [key, value] elements and its index (fletvm_jit.c's 230..234).
+            var floats = 0;
+            if (depth > 0 && a > 0 && top == 3) {
+                floats = 1;
+            }
+            w.add(230, a, floats, 0);
+        } else if ((op == 43 && isMapKind(state[depth - 1])) || (op == 10 && isMapReference(top))) {
+            Int value = mapValueKind(state[depth - 1]);
+            if (op == 10) {
+                value = mapValueKind(top);
+            }
+            w.add(231, floatBit(value), 0, 0);
+        } else if ((op == 44 && isMapKind(state[depth - 2])) || ((op == 11 || op == 12) && isMapReference(state[depth - 1]))) {
+            Int value = mapValueKind(state[depth - 1]);
+            if (op == 44) {
+                value = mapValueKind(state[depth - 2]);
+            }
+            if (value == 3 && top == 2) {
+                w.add(204, 0, 0, 0);
+                w.stack[w.stack.length - 1] = 3;
+            }
+            var keep = 1;
+            if (op == 12) {
+                keep = 0;
+            }
+            w.add(232, floatBit(value), keep, 0);
+        } else if (op == 9 && isMapKind(state[depth - 1])) {
+            w.add(205, 0, 0, 0);
+        } else if (op == 55 && isMapKind(state[depth - b])) {
+            w.add(233, 0, 0, 0);
+        } else if (op == 48 && isMapKind(state[depth - 2])) {
+            w.add(234, 0, 0, 0);
         } else if (op == 15 && top >= 3000 && top < 10000 && module.classes[top - 3000].isStruct) {
             // CopyValue of a struct: a new object with the same fields.
             w.add(212, 0, 0, 0);
@@ -693,6 +740,44 @@ export fun writeFunction(module: BytecodeModule, flow: TierFlow, program: List<I
                 w.pushKind(field);
                 w.add(57, 0, 0, 0);
             }
+        } else if ((op == 24 || op == 25) && isEnumKind(top)) {
+            // Two values of one enum: equal when their variant and every payload position are (the positions a
+            // variant does not use hold zeros).
+            List<Int> slots = enumSlotKinds(module, top);
+            var mask = 0;
+            var bit = 1;
+            for (kind in slots) {
+                if (kind == 3) {
+                    mask += bit;
+                }
+                bit = bit * 2;
+            }
+            w.add(224, slots.length, mask, op - 24);
+        } else if (op == 67) {
+            // MakeEnum: the variant, the payload, zeros for the other positions.
+            List<Int> slots = enumSlotKinds(module, 500000 + a);
+            var mask = 0;
+            var bit = 1;
+            for (kind in slots) {
+                if (kind == 3) {
+                    mask += bit;
+                }
+                bit = bit * 2;
+            }
+            w.add(221, b, enumPayloadCount(module, 500000 + a, b), mask * 64 + slots.length);
+        } else if (op == 68) {
+            w.add(222, flatKinds(module, top).length, b, 0);
+        } else if (op == 69) {
+            // GetEnumPayload: the machine fails on a variant without that payload; the JIT bails out.
+            var invalid = 0;
+            var bit = 1;
+            for (v in 0..enumVariantCount(module, top)) {
+                if (enumPayloadCount(module, top, v) <= a) {
+                    invalid += bit;
+                }
+                bit = bit * 2;
+            }
+            w.add(223, flatKinds(module, top).length, a, invalid);
         } else if (op == 36) {
             // CreateObject: its fields' defaults, then a list of one element of them.
             Int kind = 3000 + a;
@@ -783,7 +868,7 @@ export fun writeFunction(module: BytecodeModule, flow: TierFlow, program: List<I
         program.add(kind);
     }
     Int result = kindOfDeclared(module, function.returnTypeName);
-    if (result >= 1000) {
+    if (result >= 1000 && !isEnumKind(result)) {
         program.add(6);
     } else if (result >= 100) {
         List<Int> fields = flatKinds(module, result);

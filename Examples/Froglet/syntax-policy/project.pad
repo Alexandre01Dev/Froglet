@@ -1,0 +1,9 @@
+// The library syntax policy (FROGLET_SPEC.md 15.1, "Library syntax"): a library offers its syntax, the project decides.
+project {
+    include std
+    extensions = ["acme-tally", "acme-legacy"]
+    // On in every file of the project.
+    syntax = [acme.tally]
+    // Refused in every file, whatever a file or a library asks: writing `legacy` anywhere is FLET1759.
+    syntax.deny = [acme.legacy]
+}

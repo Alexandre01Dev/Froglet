@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "id": "acme.tally",
+  "version": "1.0.0",
+  "syntaxLevel": "optional",
+  "documentation": "tally Type name = value declares a global: an example of a syntax a project turns on.",
+  "features": [
+    {
+      "name": "acme.tally",
+      "syntaxes": [
+        {
+          "id": "tally",
+          "category": "topLevelDeclaration",
+          "pattern": [
+            { "kind": "keyword", "text": "tally" },
+            { "kind": "typeReference", "capture": "type" },
+            { "kind": "identifier", "capture": "name" },
+            { "kind": "punctuation", "text": "=" },
+            { "kind": "expression", "capture": "value" }
+          ],
+          "lowering": {
+            "declarations": [
+              { "kind": "global", "type": { "capture": "type" }, "name": { "capture": "name" }, "initializer": { "capture": "value" } }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
