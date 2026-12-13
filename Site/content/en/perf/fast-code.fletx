@@ -47,12 +47,15 @@ export fun App(): Node {
         </p>
         <Example id="perf/fast-code/pure-core"/>
         <p>
-            One global write is enough to keep a function on the machine. A function that takes a list is not a
-            candidate either, but the functions it calls still are:
+            One global write is enough to keep a function on the machine, and so is any work on strings. A function
+            that takes a list of numbers is compiled by the JIT, but the machine enters compiled code only through
+            functions of Int, Float and Bool: called from the top level, as here, it runs on the machine, and its
+            calls to <code>square</code> are compiled.
         </p>
         <Example id="perf/fast-code/stays-on-the-machine"/>
         <p>
-            With the native tier on, FletVm asks frog to write the C of such modules, and frog's C also takes lists,
+            So let the outermost hot function take and return plain numbers, and build or receive its lists inside.
+            With the native tier on, FletVm also asks frog to write the C of such modules, and frog's C takes lists,
             maps, objects and strings made inside a pure call. What must stay scalar is what goes in and out.
         </p>
 
@@ -65,8 +68,8 @@ export fun App(): Node {
         </p>
         <Example id="perf/fast-code/records"/>
         <p>
-            An object of a class is a shared reference: the JIT refuses it, and only the native tier, through frog,
-            takes one made inside a pure call.
+            Lists of such records are taken too. An object of a class is a shared reference: the JIT refuses it,
+            and only the native tier, through frog, takes one made inside a pure call.
         </p>
 
         <h2>Let Float places be Floats</h2>

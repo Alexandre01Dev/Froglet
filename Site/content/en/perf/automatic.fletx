@@ -41,7 +41,7 @@ export fun App(): Node {
             <tbody>
                 <tr><td>Interpreter (the slow loop)</td><td>always there</td><td>everything</td><td>main</td></tr>
                 <tr><td>Superinstructions and register code</td><td>once, when the module loads</td><td>every function whose stack it can follow</td><td>main</td></tr>
-                <tr><td>Copy-and-patch JIT</td><td>when the module loads, in microseconds</td><td>functions of Int, Float, Bool and small records of them</td><td>main, x86-64 only</td></tr>
+                <tr><td>Copy-and-patch JIT</td><td>when the module loads, in microseconds</td><td>functions of Int, Float, Bool, small records of them, and lists of those</td><td>main, x86-64 only</td></tr>
                 <tr><td>Native tier (one C library per module)</td><td>in the background, then cached</td><td>scalar functions that touch no shared state</td><td>main</td></tr>
                 <tr><td>Native C ahead of time (<code>frog run --native</code>)</td><td>before the program starts</td><td>the whole program, or nothing</td><td>main, the native build path</td></tr>
                 <tr><td>LLVM IR (<code>Tools/FletLlvm</code>)</td><td>by hand, as a tool</td><td>Int, Float and Bool functions</td><td>started</td></tr>
@@ -82,8 +82,8 @@ export fun App(): Node {
         <h2>At load: the JIT</h2>
         <p>
             The JIT (<code>Host/JitTier.flet</code>, <code>Host/native/fletvm_jit.c</code>) turns every function it
-            takes into x86-64 machine code when the module loads, in a fraction of a millisecond, so that code just
-            changed by a hot reload runs compiled from its first call.
+            takes into x86-64 machine code when the module loads, in about a millisecond or less for a small module,
+            so that code just changed by a hot reload runs compiled from its first call.
         </p>
         <Margin kind="hood">
             Copy-and-patch: each operation is a small piece of machine code, a stencil, compiled once by clang ahead
@@ -100,8 +100,16 @@ export fun App(): Node {
                 comparison of Ints that provably stay below 2<sup>53</sup> is exact instead of going through
                 doubles.</li>
             <li>A record of Ints, Floats and Bools is flattened into its fields, each in a register or a slot of its
-                own, up to 16 values and four levels of nesting. A function that takes or returns such a record is
-                called only from compiled code.</li>
+                own, up to 16 values and four levels of nesting.</li>
+            <li>A <code>{"List<Int>"}</code>, <code>{"List<Float>"}</code>, <code>{"List<Bool>"}</code> or list of
+                such records stays native: its values sit eight bytes apart in one block, and indexing, storing, the
+                calls <code>add</code>, <code>pop</code>, <code>removeAt</code> and <code>clear</code>, slices and the
+                loops over it all run in compiled code. Such a list counts its references, so one that
+                is only borrowed costs nothing.</li>
+            <li>A function that takes or returns such a record or list is called only from compiled code; the
+                machine enters compiled code through functions of Int, Float and Bool.</li>
+            <li>A call to a small function that calls nothing (at most 64 instructions) is replaced by a copy of
+                its body, and <code>Float(x)</code> of an Int is compiled.</li>
             <li>Compiled frames live on a shadow stack of 1 MiB per thread. A frame that does not fit makes the
                 function bail out to the interpreter.</li>
         </ul>
@@ -266,7 +274,8 @@ export fun App(): Node {
             <thead><tr><th>Variable</th><th>Values</th></tr></thead>
             <tbody>
                 <tr><td><code>FLETVM_JIT</code></td><td><code>on</code> (default) or <code>off</code></td></tr>
-                <tr><td><code>FLETVM_JIT_VERBOSE</code></td><td><code>1</code>: how many functions were compiled, refused, and how long it took; <code>2</code>: also why each refused function stays on the machine</td></tr>
+                <tr><td><code>FLETVM_JIT_VERBOSE</code></td><td><code>1</code>: how many functions were compiled, refused, and how long it took; <code>2</code>: also why each refused function stays on the machine; <code>3</code>: also the code of each refused function</td></tr>
+                <tr><td><code>FLETVM_JIT_INLINE</code></td><td><code>off</code>: no inlining of small functions</td></tr>
                 <tr><td><code>FLETVM_JIT_DUMP</code></td><td><code>1</code>: every compiled function's code</td></tr>
                 <tr><td><code>FLETVM_TIER</code></td><td><code>auto</code> (default: a cached library at once, else a build in the background), <code>eager</code> (build before the program starts), <code>off</code></td></tr>
                 <tr><td><code>FLETVM_TIER_EMIT</code></td><td>who writes the C: <code>auto</code> (default), <code>self</code> (FletVm), <code>frog</code></td></tr>

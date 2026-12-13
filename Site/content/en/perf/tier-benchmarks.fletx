@@ -46,7 +46,9 @@ export fun App(): Node {
             <li><strong>The JIT alone is close to the interpreter on average</strong> because it takes only Int,
                 Float and Bool functions and records of them, and most kernels work on lists, maps, objects or
                 strings. Where it applies it is near native: integer 1.41x, control 2.12x, calls 2.13x, against
-                28x, 122x and 64x interpreted.</li>
+                28x, 122x and 64x interpreted. The run predates the JIT's support for lists of numbers and its
+                inlining of small functions, both merged later the same night, so this column is low for the
+                kernels over lists.</li>
             <li><strong>Where FletVm is slower than C#</strong>: dispatch 6.10x, calls 2.55x, structs 1.20x, integer
                 1.19x, units 1.17x, optional 1.04x, refs 1.03x. On calls, structs, integer and units, Froglet's
                 ahead-of-time C is not faster than C# either.</li>
