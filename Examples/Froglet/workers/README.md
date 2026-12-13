@@ -1,0 +1,231 @@
+# Workers, std.parallel and the `pool` syntax: examples to run
+
+Every command runs from the repository root in Git Bash on Windows, with the `frog` built from this tree:
+
+```bash
+dotnet build Tools/FrogCli/FrogCli.csproj -m:4 -v q --nologo
+```
+
+The output under each command is what it printed here.
+
+## (a) The syntax policy: which library syntax a project allows
+
+A library can ship syntax. The project decides in `project.pad`: `syntax = [...]` turns a syntax on in every file,
+and `syntax.deny = [...]` refuses it in every file, whatever a file or a library asks. The full example is
+`Examples/Froglet/syntax-policy`:
+
+```froglet
+project {
+    include std
+    extensions = ["acme-tally", "acme-legacy"]
+    syntax = [acme.tally]          // `tally Int apples = 3;` works in every file
+    syntax.deny = [acme.legacy]    // writing `legacy` anywhere is FLET1759
+}
+```
+
+```bash
+Tools/FrogCli/bin/Debug/net10.0/frog.exe run Examples/Froglet/syntax-policy/main.flet
+```
+```
+apples 3
+pears 5
+```
+
+`frog add` asks about the syntax of a `recommended` library. `--no-syntax` leaves it off, and `--syntax` writes
+`syntax = [lib]` into `project.pad`. `import lib.* with syntax` turns it on for one file only. The run below uses a
+throwaway folder as an offline registry:
+
+```bash
+FROG="$PWD/Tools/FrogCli/bin/Debug/net10.0/frog.exe"
+SRC="$PWD/Examples/Froglet/syntax-policy/acme-tally/froglet-package.json"
+DEMO="$(mktemp -d)" && mkdir "$DEMO/registry" && cd "$DEMO"
+export FROG_REGISTRY="$DEMO/registry"
+"$FROG" new acme.tally --kind lib > /dev/null && cd tally
+sed 's/"optional"/"recommended"/' "$SRC" > froglet-package.json
+"$FROG" publish --no-sign > /dev/null 2>&1 && cd ..
+"$FROG" new acme.shop > /dev/null && cd shop
+"$FROG" add acme.tally --no-syntax
+"$FROG" add acme.tally --syntax
+printf 'tally Int apples = 3;\nprint("apples ${apples}");\n' > tally.flet && "$FROG" run tally.flet
+```
+```
+· Resolving dependencies…
+· Downloading…
+· Installing…
+Added acme.tally ^0.1.0
+  + acme.tally 0.1.0
+  1 package in 98 ms
+The syntax of acme.tally stays off; enable it later with syntax = [acme.tally] in project.pad.
+· Resolving dependencies…
+· Downloading…
+· Installing…
+Added acme.tally ^0.1.0
+  1 package, all up to date
+Enabled the syntax tally of acme.tally: wrote syntax = [acme.tally] into project.pad (remove it there to turn the syntax off).
+apples 3
+```
+
+Without the `syntax` line, one file can still ask for it:
+
+```bash
+sed -i '/syntax = /d' project.pad
+printf 'import acme.tally.* with syntax\ntally Int apples = 3;\nprint("apples ${apples}");\n' > one.flet
+"$FROG" run one.flet
+```
+```
+apples 3
+```
+
+## (b) std.parallel: loops spread over the cores
+
+`map`, `forEach`, `range`, `sum` and `all`, each with a `...Blocking` form for code that does not await
+(`Bundled/std.parallel/README.md` has the full table):
+
+```froglet
+include std.parallel as parallel;
+
+List<Int> steps = parallel.mapBlocking(starts, collatzSteps);
+var primes = parallel.sumBlocking(100000, fun(i: Int): Int { return if (isPrime(i)) 1 else 0; });
+List<Int> both = parallel.allBlocking([fun(): Int { return collatzSteps(27); }, fun(): Int { return collatzSteps(97); }]);
+```
+
+```bash
+Tools/FrogCli/bin/Debug/net10.0/frog.exe run Examples/Froglet/workers/parallel_map.flet
+```
+```
+longest Collatz run below 2001 starts at 1161 with 181 steps
+primes below 100000: 9592
+range: [12, 15, 18, 21]
+all: [111, 118]
+failed: FLET2002
+results: [Ok(2), Err(Error(FLET2002): Division by zero.), Ok(4)]
+```
+
+The options are `on:` (a pool), `limit:`, `chunk:`, `order:`, `timeout:`, `cancel:` and `sequential:`:
+
+```froglet
+const io = parallel.pool(2);
+parallel.mapBlocking(xs, slowSquare, on: io, chunk: 2, sequential: false);
+parallel.forEachBlocking(xs, slowSquare, limit: 2, sequential: false);
+parallel.mapBlocking([8, 1, 4], slowSquare, order: parallel.Order.Completion, chunk: 1, sequential: false);
+parallel.mapBlocking([50, 50, 50, 50], slowSquare, timeout: 10ms, chunk: 4, sequential: false);  // throws Timeout
+parallel.allBlocking([fun(): Int { return 1; }], cancel: token, sequential: false);             // throws Cancelled
+```
+
+```bash
+Tools/FrogCli/bin/Debug/net10.0/frog.exe run Examples/Froglet/workers/parallel_options.flet
+```
+```
+map: [1, 4, 9, 16, 25, 36, 49, 64]
+forEach: done
+range: [4, 9, 16, 25]
+sum: 500500
+completion order: 3 results, total 81
+timeout: Timeout
+cancel: Cancelled
+```
+
+`FROGLET_THREADS=1` runs every call in sequence on the calling thread, and the output stays the same:
+
+```bash
+FROGLET_THREADS=1 Tools/FrogCli/bin/Debug/net10.0/frog.exe run Examples/Froglet/workers/parallel_map.flet
+```
+```
+longest Collatz run below 2001 starts at 1161 with 181 steps
+primes below 100000: 9592
+range: [12, 15, 18, 21]
+all: [111, 118]
+failed: FLET2002
+results: [Ok(2), Err(Error(FLET2002): Division by zero.), Ok(4)]
+```
+
+The same in PowerShell:
+
+```powershell
+$env:FROGLET_THREADS = '1'; .\Tools\FrogCli\bin\Debug\net10.0\frog.exe run Examples/Froglet/workers/parallel_options.flet; Remove-Item Env:FROGLET_THREADS
+```
+```
+map: [1, 4, 9, 16, 25, 36, 49, 64]
+forEach: done
+range: [4, 9, 16, 25]
+sum: 500500
+completion order: 3 results, total 81
+timeout: Timeout
+cancel: Cancelled
+```
+
+## (c) The `pool` syntax: `pool for`, `pool together`, `pool(...)`
+
+std.parallel ships this syntax as `recommended`, so it is on in every project. In a function that is not async, the
+statement blocks until it is done. In an async function it awaits instead, and as an expression it gives a Future.
+
+```froglet
+pool for (start in starts) { collatzSteps(start) }               // forEachBlocking
+pool(2, chunk: 1) for (i in 0..4) { var shifted = i + offset }   // on a pool of 2, chunks of 1
+pool together {                                                  // allBlocking: each statement is a task
+    var low = countPrimes(0, 50000)
+    var high = countPrimes(50000, 100000)
+}
+var squares = await pool(sequential: false) for (i in 1..6) { i * i };   // a Future of the values
+```
+
+```bash
+Tools/FrogCli/bin/Debug/net10.0/frog.exe run Examples/Froglet/workers/pool_syntax.flet
+```
+```
+primes below 100000: 9592
+steps: [111, 118, 178, 261]
+squares: [1, 4, 9, 16, 25]
+together failed: Late
+```
+
+`syntax.deny = [std.parallel]` in `project.pad` turns the syntax off in every file of the project.
+`Examples/Froglet/workers/pool-denied` is such a project. Writing `pool` there is FLET1759, and asking for the syntax
+with `with syntax` is FLET1760. The functions still work:
+
+```bash
+Tools/FrogCli/bin/Debug/net10.0/frog.exe run Examples/Froglet/workers/pool-denied/main.flet
+Tools/FrogCli/bin/Debug/net10.0/frog.exe run Examples/Froglet/workers/pool-denied/asks.flet
+Tools/FrogCli/bin/Debug/net10.0/frog.exe run Examples/Froglet/workers/pool-denied/functions.flet
+```
+```
+error FLET1759: Syntax 'pool' of 'std.parallel' is denied by line 4 of project.pad ('syntax.deny = [std.parallel]'): the project refuses it in every file. Write it in plain Froglet, or remove 'std.parallel' from syntax.deny.
+  --> Examples\Froglet\workers\pool-denied\main.flet:3:5
+  |
+3 |     pool for (i in 0..4) {
+  |     ^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1759 shows why, with an example and its fix.
+error FLET1760: The syntax of 'std.parallel' is denied by line 4 of project.pad ('syntax.deny = [std.parallel]'): the project refuses it in every file, whatever a file asks. Drop 'with syntax' or remove 'std.parallel' from syntax.deny.
+  --> Examples\Froglet\workers\pool-denied\asks.flet:2:1
+  |
+2 | include std.parallel as parallel with syntax;
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1760 shows why, with an example and its fix.
+[0, 1, 4, 9]
+```
+
+## (d) `Future.all` and `Future.any`
+
+`Future.all` waits for every Future and gives the values in the order of the list. It fails with the first failure.
+`Future.any` gives the first value that arrives, and fails only when every Future failed.
+
+```froglet
+var both = await Future.all([Worker.spawn(collatzSteps, 27).join(), Worker.spawn(collatzSteps, 97).join()]);
+print("any:", await Future.any([answer("slow mirror", 50ms), answer("fast mirror", 5ms)]));
+```
+
+```bash
+Tools/FrogCli/bin/Debug/net10.0/frog.exe run Examples/Froglet/workers/future_all_any.flet
+```
+```
+all: [111, 118]
+any: fast mirror
+all failed: Lost
+any after a failure: backup
+```
+
+## (e) Native (C backend)
+
+> **TO FILL:** native workers (commands and output from the native agent's report).

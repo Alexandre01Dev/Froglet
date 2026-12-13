@@ -107,6 +107,12 @@ The body runs on another worker: it reads consts and its own values and never ch
 `for await` reads a stream one value at a time. `lower.flet` is the lowering, written in Froglet;
 `FROGLET_SPEC.md` §10.6.1 has the table of what each form becomes.
 
+## Examples to run
+
+`Examples/Froglet/workers/README.md` has an example and the exact command for each part: the syntax policy, the
+functions and their options, `FROGLET_THREADS=1`, the `pool` syntax and what `syntax.deny` does, and
+`Future.all` / `Future.any`, with the output of each run.
+
 ## Not here
 
 - `chunks(move buffer, rows, f)`, which would hand bands of a mutable buffer to the workers and back, is not written:
