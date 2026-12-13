@@ -385,7 +385,8 @@ public static partial class FletManifestMigration
                 or "site" or "public":
                 yield return new OutLine(1, keyword, Quote(line.Rest), comment);
                 yield break;
-            case "edition" or FletProjectManifestLoader.AllocatorKeyword or FletProjectManifestLoader.HybridKeyword:
+            case "edition" or FletProjectManifestLoader.AllocatorKeyword or FletProjectManifestLoader.HybridKeyword
+                or FletProjectManifestLoader.ParallelKeyword:
                 yield return new OutLine(1, keyword, Bare(words[1].Text), comment);
                 yield break;
             case "keywords":
@@ -717,6 +718,7 @@ public static partial class FletManifestMigration
         Line("edition", manifest.Edition);
         Line("allocator", manifest.Allocator);
         Line("hybrid", manifest.Hybrid);
+        Line("parallel", manifest.ParallelEnabled);
         Line("blackbox", $"{manifest.Blackbox.Enabled} {manifest.Blackbox.HitchMs?.ToString(CultureInfo.InvariantCulture)}");
 
         FletPackageMetadata package = manifest.Package;

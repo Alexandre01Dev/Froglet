@@ -1,0 +1,8 @@
+// The project caps cpuCount() at one in user code and in std.parallel, including calls inside the callback.
+include std.parallel as parallel;
+fun square(n: Int): Int { return n * n; }
+fun capacity(n: Int): Int { return cpuCount(); }
+print(cpuCount());
+List<Int> input = [3, 5, 2];
+print(parallel.mapBlocking(input, square));
+print(parallel.mapBlocking(input, capacity));

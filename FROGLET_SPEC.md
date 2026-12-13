@@ -2175,7 +2175,10 @@ The shared pool has `cpuCount()` workers, started on its first call and reused; 
 `closeWhenIdle: true`, so they end with the program. A pool serves one call at a time: a call that finds it busy — a
 call made inside a pool worker always does — runs in sequence where it is, so nested calls never oversubscribe the
 cores. `FROGLET_THREADS=n` in the environment replaces what `cpuCount()` reports; `FROGLET_THREADS=1` makes every call
-run in sequence, with the same output.
+run in sequence, with the same output. A project can require this behavior with `parallel = off` in the project
+block or `parallel off` in a line manifest. Calls to `std.cpuCount()` compiled in that project then report one,
+even with a larger environment setting. This does not disable explicit `Worker.spawn`. With `parallel = on`
+(the default), the environment and hardware determine the count. Invalid or repeated settings report FLET1533.
 
 **The `pool` syntax.** std.parallel ships it as a `recommended` syntax, on in every project unless
 `syntax.deny = [std.parallel]` (then `pool for` is `FLET1759`, and the functions remain):

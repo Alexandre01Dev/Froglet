@@ -124,6 +124,11 @@ internal sealed class FletManifestLowering
                     RequireWord(allocator, "allocator") is { } name)
                     Add([KeyWord(entry), name], allocator.Span);
                 return;
+            case FletProjectManifestLoader.ParallelKeyword:
+                if (RequireProperty(entry, "parallel = off") is { } parallel &&
+                    RequireWord(parallel, "parallel") is { } enabled)
+                    Add([KeyWord(entry), enabled], parallel.Span);
+                return;
             case FletProjectManifestLoader.HybridKeyword:
                 if (RequireProperty(entry, "hybrid = llvm") is { } hybrid &&
                     RequireWord(hybrid, "hybrid") is { } mode)

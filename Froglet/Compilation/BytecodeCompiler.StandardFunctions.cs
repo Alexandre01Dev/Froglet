@@ -16,6 +16,8 @@ namespace Froglet.Compilation;
 /// </summary>
 internal sealed partial class BytecodeCompiler
 {
+    internal bool ParallelEnabled { get; init; } = true;
+
     /// <summary>
     /// Compiles the call of a standard function that does not take the plain native path. Returns false for the
     /// others, and for a call with the wrong number of arguments, which has already been reported.
@@ -25,6 +27,14 @@ internal sealed partial class BytecodeCompiler
         int count = call.Arguments.Count;
         if (count < function.MinimumArguments || count > function.MaximumArguments)
             return false;
+
+        // Embed the project's limit in its bytecode, including the generated std.parallel module.
+        // Do not change process-wide thread settings shared with other compilations.
+        if (!ParallelEnabled && count == 0 && function.QualifiedName == "std.cpuCount")
+        {
+            Emit(OpCode.LoadConstant, AddConstant(FletValue.FromInteger(1)), call.Span);
+            return true;
+        }
 
         switch (function.StandardFunction)
         {

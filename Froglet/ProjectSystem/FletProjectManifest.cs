@@ -132,6 +132,9 @@ public sealed class FletProjectManifest
     /// </summary>
     public FletNativeHybrid Hybrid { get; internal init; } = FletNativeHybrid.Off;
 
+    /// <summary>When false, std.cpuCount reports one and std.parallel uses its sequential path.</summary>
+    public bool ParallelEnabled { get; internal init; } = true;
+
     /// <summary>
     /// What the manifest says of platforms (FROGLET_SPEC.md §15.4): the <c>platforms</c> line, the application's
     /// <c>capability</c> lines, its <c>app</c> lines and each platform's settings.
