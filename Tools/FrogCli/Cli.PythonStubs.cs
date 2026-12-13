@@ -158,7 +158,7 @@ internal sealed partial class Cli
             throw new CliUsageException(problem);
 
         string root = FrogProject.FindRoot(Environment.CurrentDirectory) ?? Environment.CurrentDirectory;
-        string output = Path.GetFullPath(_args.Value("o") ?? Path.Combine(root, "python", module + ".fleti"));
+        string output = Path.GetFullPath(_args.Value("output") ?? Path.Combine(root, "python", module + ".fleti"));
         if (File.Exists(output) && !_args.Flag("force"))
             throw new FrogPackageException($"'{DisplayPath(output)}' exists: --force writes over it.");
 
