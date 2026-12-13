@@ -23,6 +23,9 @@ export function createWorkspace(root, send, process) {
     const fr = document.getElementById('ribbit-actions')?.lang === 'fr';
     const tr = (en, french) => fr ? french : en;
     $('quick-new').textContent = tr('＋ New language','＋ Nouveau langage');
+    $('edit-design').hidden=!draft.design;
+    $('edit-design').textContent=tr('Edit design','Modifier le design');
+    $('edit-design').onclick=()=>builder(surface,process,project,extend,fr,draft.design);
     $('advanced').textContent = tr('Advanced editor ↗','Éditeur avancé ↗');
     $('quick-title').textContent = tr('Try your language','Teste ton langage');
     $('quick-help').textContent = tr('Edit the sample to see which values Ribbit recognizes.','Modifie ton exemple pour voir les valeurs reconnues par Ribbit.');
@@ -102,10 +105,10 @@ export function createWorkspace(root, send, process) {
     projects.set(outputFile,{...data,outputFile});
     select(outputFile);
   }
-  function project(title, grammar, sample, file, grammarName, auto = false) {
+  function project(title, grammar, sample, file, grammarName, auto = false, design) {
     const [filename, extension] = file.split('.');
     const folder = 'languages/' + title.replace(/[^a-zA-Z0-9_-]/g,'_') + '-' + crypto.randomUUID().slice(0,5) + '/';
-    add({title, auto, grammar, sample, filename, extension, grammarFile:folder + grammarName, sampleFile:folder + file});
+    add({title, auto, design, grammar, sample, filename, extension, grammarFile:folder + grammarName, sampleFile:folder + file});
   }
   async function example(file) {
     const response = await fetch(new URL('samples/' + file,import.meta.url));

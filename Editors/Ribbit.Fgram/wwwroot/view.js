@@ -21,7 +21,7 @@ export const view = `
   </header>
   <div class="quick" hidden>
     <div class="quick-body">
-      <div class="row"><button id="quick-new"></button><span class="space"></span><button id="advanced"></button></div>
+      <div class="row"><button id="quick-new"></button><button id="edit-design" hidden></button><span class="space"></span><button id="advanced"></button></div>
       <h1 id="quick-title"></h1><p id="quick-help"></p>
       <div class="examples">
         <label><span id="quick-label"></span><textarea id="try" spellcheck="false"></textarea></label>

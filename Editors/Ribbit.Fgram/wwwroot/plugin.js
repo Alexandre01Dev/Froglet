@@ -48,7 +48,10 @@ function discover() {
   const sheet = document.createElement('link');
   sheet.rel = 'stylesheet';
   sheet.href = new URL('./designer.css',import.meta.url);
-  root.append(sheet);
+  const canvasStyle=document.createElement('link');
+  canvasStyle.rel='stylesheet';
+  canvasStyle.href=new URL('./canvas.css',import.meta.url);
+  root.append(sheet,canvasStyle);
   const app = createWorkspace(root, send, process);
   const state = () => {
     const action = panel.dataset.state?.split(':')[1];

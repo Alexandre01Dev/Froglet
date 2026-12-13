@@ -155,41 +155,29 @@ dialog h2 {font-size:18px}
 .builder.module {z-index:7}
 .builder {position:absolute;inset:0;overflow:auto;z-index:6;background:#131419;color:#eef0f5;padding:clamp(16px,4cqw,52px);display:flex}
 .build-inner {width:min(840px,100%);margin:auto}
-.build-head,#presets,.launch {display:flex;align-items:center;gap:8px}
+.build-head,.launch {display:flex;align-items:center;gap:8px}
 .build-head {color:#adaebb;margin-bottom:clamp(18px,4vh,44px);font-size:13px}
 #leave {font-size:15px;padding-left:0}
 .builder h1 {font-size:clamp(25px,3.3cqw,42px);line-height:1.13;letter-spacing:-.04em;margin:0;font-weight:600}
 .builder p {font-size:17px;color:#b8bbc9;margin:12px 0 25px}
-#presets {flex-wrap:wrap;margin-bottom:15px}
-#presets button {font-size:14px;color:#acafc1;border-radius:20px;padding:7px 15px}
-#presets [aria-pressed=true] {background:#294637;color:#97f3bd}
 .examples {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-radius:16px;border:1px solid #3c3e4c;overflow:hidden;background:#1c1e26}
 .examples label {margin:0;padding:16px 21px;font-size:13px;color:#aaaec4}
 .examples label+label {border-left:1px solid #3c3e4c}
 .examples textarea {padding:10px 0 0;background:transparent;color:#e3e7fb;font:17px/1.6 var(--mono);resize:vertical;min-height:110px;border:0}
 .examples textarea:focus {outline:0}
 .examples label:focus-within {box-shadow:inset 0 -2px var(--green)}
-#deduced {text-align:center;white-space:pre-wrap;overflow-wrap:anywhere;max-height:210px;overflow:auto;font:18px/1.9 var(--mono);color:#9197ae;margin:24px auto 10px}
-#deduced button {font:inherit;padding:0 6px}
-#deduced .fixed {color:#e6e9f1}
 .capture.String {color:#ccb0ff;background:#352a4b}
 .capture.Int {color:#9edbff;background:#213c51}
-#explain {font-size:14px;color:#a8adc2;text-align:center;min-height:26px}
-#explain.bad {color:var(--red)}
 .launch {margin:25px 0 0;border-top:1px solid #323440;padding-top:24px}
-.launch input {width:210px;font:16px "Segoe UI",sans-serif;margin:0;background:#1c1e26;padding:11px 15px;border-radius:10px}
 .launch .primary {font:600 16px "Segoe UI",sans-serif;padding:12px 22px;border-radius:12px;margin-left:auto}
-.suffix {font:14px var(--mono);color:#a7abbe;overflow-wrap:anywhere}
 @container(max-width:620px){
   .examples {grid-template-columns:1fr}
   .examples label+label {border:0;border-top:1px solid #40404b}
   .examples textarea {min-height:75px}
   .launch {flex-wrap:wrap}
-  #presets button {padding:5px 8px}
 }
 
 .examples textarea {display:block;width:100%;margin-top:7px}
-#deduced {text-align:left;width:fit-content;max-width:100%;padding:0 12px}
 .quick {position:absolute;inset:0;display:flex;overflow:auto;background:#131419;padding:24px;z-index:5}
 .quick-body {width:min(820px,100%);margin:auto}
 .quick-body h1 {font-weight:600;letter-spacing:-.04em;font-size:clamp(27px,3cqw,42px);margin:38px 0 10px}
