@@ -4411,7 +4411,9 @@ static bool froglet_family_wait(FrogletInbox *inbox) {
     froglet_family.blocked--;
     bool deadlocked = froglet_family.deadlocked;
     froglet_unlock(&froglet_family.lock);
-    return work || !deadlocked;
+    /* The deadlock first, as on the virtual machine: a worker it failed may have posted its news already. */
+    (void)work;
+    return !deadlocked;
 }
 
 /* ---- completing this runtime's Futures ---------------------------------------------------------------------- */
@@ -5419,25 +5421,7 @@ static void froglet_workers_wait(double seconds) {
     froglet_unlock(&inbox->lock);
 }
 
-/* Whether a worker this runtime spawned is still running. */
-static bool froglet_children_running(void) {
-    for (size_t index = 0; index < froglet_spawned_count; index++) {
-        FrogletWorkerShared *worker = froglet_spawned[index];
-        froglet_lock(&worker->lock);
-        bool running = !worker->ended;
-        froglet_unlock(&worker->lock);
-        if (running)
-            return true;
-    }
-    return false;
-}
-
 FROGLET_RT_API void froglet_workers_settle(FrogletStatus *status) {
-    /*
-     * Once the family is deadlocked, every worker of it fails and ends; their news is let in first, so that a join
-     * the deadlock failed is what this runtime reports, as the virtual machine does when it hears of it in time.
-     */
-    bool deadlocked = false;
     for (;;) {
         froglet_inbox_drain();
         double wait = froglet_futures_run();
@@ -5453,18 +5437,11 @@ FROGLET_RT_API void froglet_workers_settle(FrogletStatus *status) {
             continue;
         if (froglet_pending_external <= 0)
             break;
-        if (deadlocked && froglet_children_running()) {
-            froglet_workers_wait(0.05);
-            continue;
-        }
-        /* A child that ended since the drain above has its news in the inbox already. */
-        if (deadlocked && froglet_inbox_now != NULL && froglet_inbox_count(froglet_inbox_now) > 0)
-            continue;
-        if (!deadlocked && !froglet_family_wait(froglet_inbox_of_this_thread())) {
-            deadlocked = true;
-            continue;
-        }
-        if (deadlocked) {
+        /*
+         * The deadlock itself, as the virtual machine reports it: the news a worker posts when the deadlock fails it
+         * (a join's FLET2032) is not let in first, or the error would depend on timing.
+         */
+        if (!froglet_family_wait(froglet_inbox_of_this_thread())) {
             froglet_workers_note_failure(&(FrogletStatus){ "FLET2042",
                 "Deadlock: every runtime of this program waits \xE2\x80\x94 for a WorkerChannel value or a worker's "
                 "end \xE2\x80\x94 and none of them can make progress. Close the channels a 'for await' reads once "

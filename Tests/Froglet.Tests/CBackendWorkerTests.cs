@@ -271,15 +271,9 @@ public sealed class CBackendWorkerTests(ITestOutputHelper log)
             string expected = RunOnVirtualMachine(path);
             log.WriteLine(expected);
             string result = BackendParityMatrixTests.RunC(path, expected, compiler);
-            // A deadlock reaches the parent two ways on either backend, by a race: as the join it failed, which leaves
-            // main's Future failed (FLET2032), or as the parent's own wait (FLET2042). Either is the same program.
-            if (result != "ok" && name == "deadlock")
-            {
-                string other = expected.EndsWith("status FLET2032", StringComparison.Ordinal)
-                    ? expected[..^"FLET2032".Length] + "FLET2042"
-                    : expected[..^"FLET2042".Length] + "FLET2032";
-                result = BackendParityMatrixTests.RunC(path, other, compiler);
-            }
+            // Both backends report the deadlock itself, never the FLET2032 of the join it failed.
+            if (name == "deadlock")
+                Assert.EndsWith("status FLET2042", expected, StringComparison.Ordinal);
             Assert.True(result == "ok", result);
         }
         finally
