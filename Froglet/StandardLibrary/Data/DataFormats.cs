@@ -18,7 +18,7 @@ internal static partial class DataFormats
 
     internal static readonly IReadOnlyList<string> Languages = Array.AsReadOnly(new[]
     {
-        "interop.csv", "interop.dataset", "interop.ini", "interop.json",
+        "interop.csv", "interop.dataset", "interop.env", "interop.ini", "interop.json",
         "interop.kdl", "interop.toml", "interop.xml", "interop.yaml"
     });
 
@@ -32,6 +32,7 @@ internal static partial class DataFormats
         {
             "json" or "dataset" => JsonSerializer.Deserialize<JsonElement>(text, StrictJson),
             "csv" => Csv(text),
+            "env" or "dotenv" => DotEnv(text),
             "ini" => Ini(text),
             "xml" => Xml(text),
             "yaml" => Yaml(text),

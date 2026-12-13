@@ -1,0 +1,13 @@
+include "defaults.env.example" using interop.env as defaults;
+include std.dotenv as dotenv;
+include std.fs as fs;
+include std.json as json;
+
+var text = "";
+if (fs.exists("config/local.env")) {
+    text = fs.readText("config/local.env");
+}
+var config = dotenv.parse(text);
+print(defaults.APP_NAME);
+print(config.get("REGION")?.text ?? defaults.REGION);
+print(config.get("PORT")?.text ?? defaults.PORT);

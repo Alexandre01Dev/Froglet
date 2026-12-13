@@ -1,0 +1,2 @@
+include "defaults.env.example" using interop.env as defaults;
+print(defaults.PORT);

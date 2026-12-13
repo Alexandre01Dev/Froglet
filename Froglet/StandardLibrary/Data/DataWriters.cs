@@ -12,6 +12,7 @@ internal static partial class DataFormats
     internal static string Write(string format, JsonElement value) => format switch
     {
         "csv" => WriteCsv(value),
+        "dotenv" => WriteDotEnv(value),
         "ini" => WriteIni(value),
         "yaml" => new SerializerBuilder().WithQuotingNecessaryStrings().Build().Serialize(Model(value)),
         "toml" => TomlSerializer.Serialize((TomlTable)Toml(value)),

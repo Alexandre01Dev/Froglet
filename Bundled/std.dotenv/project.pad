@@ -1,0 +1,10 @@
+project std.dotenv {
+    bundled
+    description = "Read and write dotenv text without environment expansion"
+    license     = "Froglet"
+    tiers         vm
+    modules       std.dotenv
+    implementation {
+        module = "Froglet.StandardLibrary.Data.StandardDotEnvModule"
+    }
+}

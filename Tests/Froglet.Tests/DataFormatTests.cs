@@ -5,6 +5,8 @@ using Froglet.Runtime;
 using Froglet.StandardLibrary;
 using Froglet.StandardLibrary.Data;
 using Froglet.StandardLibrary.Dom;
+using Froglet.StandardLibrary.Files;
+using Froglet.ProjectSystem;
 using Froglet.Text;
 using Froglet.Workbench;
 using Xunit;
@@ -15,6 +17,7 @@ public sealed class DataFormatTests
 {
     [Theory]
     [InlineData("csv", "id,name,price\n1,potion,25\n2,\"tea, green\",5")]
+    [InlineData("dotenv", "export A='001' # value\nB=\"a # b\\n\\\"c\\\"\"\nEMPTY=\nURL=a=b\n")]
     [InlineData("ini", "[audio]\nvolume=80")]
     [InlineData("toml", "[window]\nwidth = 1280")]
     [InlineData("kdl", "server port=8080")]
@@ -34,6 +37,9 @@ public sealed class DataFormatTests
 
     [Theory]
     [InlineData("json", "{\"x\":1,\"x\":2}")]
+    [InlineData("dotenv", "A=x\nA=y")]
+    [InlineData("dotenv", "A='unterminated")]
+    [InlineData("dotenv", "1A=no")]
     [InlineData("csv", "a,a\nx,y")]
     [InlineData("csv", "a,b\nx")]
     [InlineData("csv", "a\n\"x")]
@@ -62,6 +68,59 @@ public sealed class DataFormatTests
         using var vm = new FletVirtualMachine(result.Module!, host);
         Assert.True(vm.Execute().IsSuccess);
         Assert.EndsWith("25\nfr\n", output.ToString().ReplaceLineEndings("\n"));
+    }
+
+    [Fact]
+    public void DotEnvKeepsStringsAndDoesNotExpandReferences()
+    {
+        var doc = DataFormats.Read("dotenv", "PORT=080\nVALUE=$PORT\nKEY='a#b'\nHASH=x # ignore");
+        Assert.Equal("080", doc.GetProperty("PORT").GetString());
+        Assert.Equal("$PORT", doc.GetProperty("VALUE").GetString());
+        Assert.Equal("a#b", doc.GetProperty("KEY").GetString());
+        Assert.Equal("x", doc.GetProperty("HASH").GetString());
+    }
+
+    [Fact]
+    public void SameBytecodeReadsExternalSettingsOnEveryStart()
+    {
+        string example = Path.GetFullPath("../../../../../Examples/modular/environment", AppContext.BaseDirectory);
+        string root = Directory.CreateTempSubdirectory("froglet-data-").FullName;
+        try
+        {
+            foreach (string file in new[] { "main.flet", "project.pad", "defaults.env.example" })
+                File.Copy(Path.Combine(example, file), Path.Combine(root, file));
+            string path = Path.Combine(root, "main.flet");
+            string config = Directory.CreateDirectory(Path.Combine(root, "config")).FullName;
+            string local = Path.Combine(config, "local.env");
+            var manifest = FletProjectManifest.Discover(path).Manifest!;
+            var grants = FletRuntimeGrants.FromManifest(manifest, out var errors);
+            Assert.Empty(errors);
+            var output = new StringWriter();
+            var host = new FletHostBuilder().UseGrants(grants)
+                .AddModule(new StandardFletModule(output), exposeGlobally: true)
+                .AddModule(new StandardDotEnvModule()).AddModule(new StandardJsonModule())
+                .AddModule(new StandardFsModule()).Build();
+            var result = FletCompilation.Create(File.ReadAllText(path), path).Compile(host);
+            Assert.True(result.IsSuccess, string.Join("\n", result.Diagnostics));
+            File.Delete(Path.Combine(root, "defaults.env.example"));
+
+            string Start()
+            {
+                output.GetStringBuilder().Clear();
+                using var vm = new FletVirtualMachine(result.Module!, host);
+                Assert.True(vm.Execute().IsSuccess);
+                return output.ToString().ReplaceLineEndings("\n").Trim();
+            }
+            Assert.Equal("Froglet demo\neu\n8080", Start());
+            File.WriteAllText(local, "PORT=9090");
+            Assert.Equal("Froglet demo\neu\n9090", Start());
+            File.WriteAllText(local, "PORT=5000\nREGION=us");
+            Assert.Equal("Froglet demo\nus\n5000", Start());
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
     }
 
     private static LoweredDocument Lower(string format, string text)

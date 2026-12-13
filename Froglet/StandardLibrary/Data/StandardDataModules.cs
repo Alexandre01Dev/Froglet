@@ -5,6 +5,7 @@ using Froglet.StandardLibrary.Dom;
 namespace Froglet.StandardLibrary.Data;
 
 public sealed class StandardCsvModule() : StandardDataModule("csv");
+public sealed class StandardDotEnvModule() : StandardDataModule("dotenv");
 public sealed class StandardIniModule() : StandardDataModule("ini");
 public sealed class StandardKdlModule() : StandardDataModule("kdl");
 public sealed class StandardTomlModule() : StandardDataModule("toml");

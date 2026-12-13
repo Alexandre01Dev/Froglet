@@ -16,7 +16,7 @@ print(csv.stringify(rows));
 ```
 
 Each new module provides `parse(text: String): Json` and `stringify(value: Json): String`.
-The CLI and language server register the six VM modules with the standard Json type.
+The CLI and language server register these VM modules with the standard Json type.
 Custom VM hosts can register StandardJsonModule followed by the desired modules from
 `Froglet.StandardLibrary.Data`. The bound on input is 4,194,304 UTF-16 code units.
 Invalid input and unsupported output shapes report FLET3309. Writers produce normalized
@@ -35,6 +35,26 @@ text and do not preserve layout, comments, quoting or distinctions lost in the J
 CSV, INI, XML and plain YAML scalars infer lowercase booleans, canonical signed decimal
 integers and finite floating-point values. Leading-zero integer identifiers such as 001
 stay strings. In CSV, quoting protects delimiters and line breaks. It does not force the type.
+
+## Dotenv defaults and external configuration
+
+Run `frog run Examples/modular/environment/main.flet`. It prints `Froglet demo`, `eu` and `9090`.
+
+* `include "defaults.env.example" using interop.env as defaults;` embeds the declared
+  strings at build time. It works without a manifest. Use only public values here.
+  Changing the example file after compilation has no effect on a built artifact.
+* `include std.dotenv as dotenv;` provides `parse` and `stringify` for text. The program
+  explicitly reads `config/local.env` via `std.fs` at startup, under the manifest grant
+  `capability fs-read "config"`. If the file or a key is absent the example uses the
+  embedded default. Change PORT in that file and run the program again.
+* `std.env` is separate and still checks the process environment grant.
+  No reader automatically opens .env, changes process variables, executes commands or
+  substitutes references. Treat secrets as external input and keep local secret files out of Git.
+
+Use NAME=value lines with an optional export prefix and ASCII variable names.
+All values stay strings, including 001, false and empty values. A # starts a comment
+outside quotes. Single quotes are literal. Double quotes use JSON escapes. Duplicate names
+and malformed lines fail. The sample config/local.env contains public demonstration data only.
 
 ## Select a reader on one include
 
@@ -66,6 +86,7 @@ and maps the compiler generates.
 frog run Examples/modular/data/main.flet
 frog run Examples/modular/data/roles.flet
 frog run Examples/modular/data/query.flet
+frog run Examples/modular/data/nested.flet
 frog lower Examples/modular/data/items.csv --map
 frog lower Examples/modular/data/roles.dataset --map
 frog lower Examples/modular/data/settings.ini --map

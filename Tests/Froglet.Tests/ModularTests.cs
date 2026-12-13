@@ -50,6 +50,7 @@ public sealed class ModularTests
 
     [Theory]
     [InlineData("duplicate-id", "FLW1002")]
+    [InlineData("bad-env", "FLW1002")]
     [InlineData("bad-column", "FLW1002")]
     [InlineData("reader-denied", "FLET1759")]
     [InlineData("blocked-data", "FLET1759")]
@@ -99,6 +100,14 @@ public sealed class ModularTests
         var host = new FletHostBuilder().AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true).Build();
         var result = FletCompilation.Create($"with disable({restriction}) {{ {body} }}", path).Compile(host);
         Assert.Contains(result.Diagnostics, d => d.Code == expected);
+    }
+
+    [Fact]
+    public void BothNestedAndFlatSettingsWork()
+    {
+        var result = Run(Path.Combine(Root, "Examples", "modular", "data", "nested.flet"), out string output);
+        Assert.True(result.IsSuccess, string.Join("\n", result.Diagnostics));
+        Assert.Equal("1280\n12\ntrue", output);
     }
 
     [Fact]
