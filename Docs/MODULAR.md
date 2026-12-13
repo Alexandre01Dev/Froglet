@@ -126,6 +126,11 @@ The loot grammar turns each item into a typed predicate. The game supplies a
 uniform roll from 0 to 99. For a 20% chance, 19 succeeds and 20 fails. A level
 below the minimum always fails. The sample prints true, false and false.
 
+## Compiled data
+
+See [Data in Froglet](DATA.md) for ordinary data files, optional dataset aliases, runtime
+readers and the commands to run the examples.
+
 ## Experimental interop.json
 
 The interop.json example is an opt-in language experiment with no stability

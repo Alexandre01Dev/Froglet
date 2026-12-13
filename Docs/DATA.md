@@ -35,3 +35,77 @@ text and do not preserve layout, comments, quoting or distinctions lost in the J
 CSV, INI, XML and plain YAML scalars infer lowercase booleans, canonical signed decimal
 integers and finite floating-point values. Leading-zero integer identifiers such as 001
 stay strings. In CSV, quoting protects delimiters and line breaks. It does not force the type.
+
+## Compile files into a module
+
+From the repository root, run any of the following commands. The first example consumes all
+seven files. The second looks up a string id. The lower commands show the exact source
+and maps the compiler generates.
+
+```sh
+frog run Examples/modular/data/main.flet
+frog run Examples/modular/data/roles.flet
+frog lower Examples/modular/data/items.csv --map
+frog lower Examples/modular/data/roles.dataset --map
+frog lower Examples/modular/data/settings.ini --map
+frog lower Examples/modular/data/settings.toml --map
+frog lower Examples/modular/data/settings.kdl --map
+frog lower Examples/modular/data/settings.xml --map
+frog lower Examples/modular/data/settings.yaml --map
+frog lower Examples/modular/data/settings.json --map
+frog build --bytecode Examples/modular/data/main.flet -o build/data.fletbc
+```
+
+The example opts in by suffix in project.pad. The suffix may be project-specific.
+A dataset name is a project-relative alias for a data module and remains an explicit include.
+
+```pad
+project data {
+    include std
+    languages {
+        csv = "interop.csv"
+        json = "interop.json"
+        dataset = "interop.dataset"
+    }
+    datasets { stock = "items.csv" }
+}
+```
+
+```flet
+include stock as items;
+include "settings.json" as ui;
+print(items.byId(1)?.price ?? 0);
+for (item in items.all()) { print(item.name); }
+print(ui.language);
+```
+
+The workbench lowers these files at compile time. The compiler sees only ordinary Froglet
+types, record constructors, literals and functions. There is no runtime file read.
+Changing a file requires rebuilding. Embedded values can be recovered from the compiled
+program, so keep secrets out of the input. Project syntax.deny applies to the mapped
+language or suffix. The language server uses project mappings for outlines, diagnostics,
+completion of aliased exports and navigation. Data maps point to matching key text where
+available. A reader error without a key points to the start of the document.
+
+* Objects export constants. A nested path such as window.width becomes window_width.
+  XML @name becomes attr_name and #text becomes text. Name collisions fail the build.
+  Keys must produce unique non-keyword Froglet identifiers. A scalar root exports value.
+* A nonempty array of scalars becomes a function returning a fresh typed List.
+  Elements must have the same type. Null and nested arrays cannot be inferred.
+* A top-level array of flat objects exports Row and all(). Rows must agree on field names
+  and types, with 1 to 128 fields. If there is an id column it also exports byId(key): Row?.
+  This convenience function scans a fresh list and returns null for an unknown key.
+* The experimental interop.json mapping treats JSON as data only. The separate
+  [JSON programming example](MODULAR.md#experimental-interopjson) maps the suffix to
+  a project grammar for arithmetic and control flow. Neither mapping changes std.json.
+* interop.dataset reads a JSON array with a required, unique id on each row.
+  All ids must be Int or all must be String. CSV and JSON rows use the same id rule
+  when an id column is present. For runtime input, use `include std.dataset as dataset;`
+  and `dataset.index(rows)` once to build a Json object. Look up integer keys by
+  decimal spelling, e.g. `index.get("1")`. See runtime.flet for an example.
+
+The generated module is subject to the workbench expansion budget. These examples target
+small project resources and configuration. Use the runtime modules for data
+that changes independently of a build. Invalid data fails lowering with FLW1002.
+Check the negative fixtures with `frog check Tests/Froglet.Conformance/modular/duplicate-id/main.flet`
+and `frog check Tests/Froglet.Conformance/modular/bad-column/main.flet`.
