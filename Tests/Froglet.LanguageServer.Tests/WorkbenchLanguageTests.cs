@@ -388,6 +388,56 @@ public sealed class WorkbenchLanguageTests : IDisposable
         Assert.Equal(["APP_NAME", "player", "player_speed"], labels.Order(StringComparer.Ordinal));
     }
 
+    [Theory]
+    [InlineData(true, "display: flex")]
+    [InlineData(false, "display: flex")]
+    [InlineData(false, "disp")]
+    [InlineData(true, "disp")]
+    [InlineData(false, "display: ")]
+    public async Task StyleCompletionWorksInFilesAndInlineBlocks(bool inline, string property)
+    {
+        InstallProject("moss", "styles.fgram");
+        File.Copy(Path.Combine(RepositoryLayout.Root, "Examples", "modular", "moss", "froglet-package.json"),
+            Path.Combine(_workspace, "froglet-package.json"));
+        string text = "style card {\n  " + property + "\n}";
+        if (inline)
+            text = "moss {\n" + text + "\n}";
+        (LspTestClient client, string uri) = await OpenAsync(text, inline ? "main.flet" : "card.moss", inline ? "froglet" : "moss");
+        await using LspTestClient _ = client;
+        async Task<string[]> Complete(string marker, int delta) => Labels(await client.RequestAsync(
+            "textDocument/completion", PositionParams(uri, At(text, marker, delta))));
+        var keys = await Complete("disp", 4);
+        Assert.Contains("display", keys);
+        Assert.Contains("padding", keys);
+        Assert.DoesNotContain("return", keys);
+        Assert.DoesNotContain("display", await Complete("style card", 1));
+        if (property.Contains(':'))
+        {
+            var values = await Complete("display: ", 9);
+            Assert.Contains("flex", values);
+            Assert.Contains("grid", values);
+            Assert.DoesNotContain("display", values);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ProjectCompletionVocabularyHonorsDenials(bool denied)
+    {
+        InstallProject("game", "tooltip.fgram");
+        File.Copy(Path.Combine(RepositoryLayout.Root, "Examples", "modular", "game", "drops.fgram"),
+            Path.Combine(_workspace, "drops.fgram"));
+        string manifest = Path.Combine(_workspace, "project.pad");
+        if (denied)
+            File.WriteAllText(manifest, File.ReadAllText(manifest).Replace("include std", "include std\n    syntax.deny = [loot]"));
+        const string text = "drop ruby at level 5 chance 20%";
+        (LspTestClient client, string uri) = await OpenAsync(text, "reward.hint", "froglet-workbench");
+        await using LspTestClient _ = client;
+        var labels = Labels(await client.RequestAsync("textDocument/completion", PositionParams(uri, At(text, "chance"))));
+        Assert.Equal(!denied, labels.Contains("chance"));
+    }
+
     [Fact]
     public async Task CompleteNamedDataset()
     {

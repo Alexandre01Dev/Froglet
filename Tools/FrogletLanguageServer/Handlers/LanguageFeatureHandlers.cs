@@ -185,8 +185,8 @@ public sealed class CompletionRequestHandler(
         new()
         {
             DocumentSelector = DocumentSyncHandler.Selector,
-            // The dot is what makes member completion appear without the user asking.
-            TriggerCharacters = new Container<string>("."),
+            // A colon starts a property value or a capture type.
+            TriggerCharacters = new Container<string>(".", ":"),
             ResolveProvider = false,
         };
 
@@ -226,7 +226,9 @@ public sealed class CompletionRequestHandler(
         // Inside a string argument the engine understands, the scene's own names are the only
         // useful answer — keywords and locals there would be noise.
         EngineSlot? slot = engine.SlotAt(tree, offset);
-        var options = slot is null ? ProjectExports.IncludeOptions(parse, offset) : null;
+        var options = slot is null
+            ? EmbeddedCompletions.Inline(parse, offset) ?? ProjectExports.IncludeOptions(parse, offset)
+            : null;
         bool inImport = tree.Root.Statements.OfType<ImportDeclarationSyntax>()
             .Any(i => i.Span.Start <= offset && offset <= i.Span.End);
         IReadOnlyList<CompletionEntry> entries = slot is null

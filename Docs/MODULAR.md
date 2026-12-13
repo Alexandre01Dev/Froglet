@@ -198,6 +198,34 @@ These public names must differ from the generated heal and bonus functions
 because this JVM engine puts them on the same implementation class.
 Java calls the compiled program and prints 13, 20 and 22.
 
+## Combining completion languages
+
+A grammar can use another vocabulary for one token. The editor asks the outer
+parser which terminals are legal at the start of the current declaration. A
+`complete` option on a candidate token supplies extra suggestions. It has no
+effect on matching, type checking or generated code. Only one provider is allowed
+per regular token. Skipped tokens and keyword groups cannot declare a provider.
+
+```sh
+code Examples/modular
+frog run Examples/modular/moss/main.flet
+frog run Examples/modular/game/tooltip.flet
+```
+
+* Open `moss/card.moss`. In `moss/styles.fgram`, the property token ends in
+  `as property complete css`. Type `disp` for `display`, then `display: ` for
+  `flex`, `grid` and other values. Try the same in the `moss { ... }` block
+  in `moss/main.flet`. The client uses the active syntax package's grammar for
+  token captures inside the block. The built-in CSS vocabulary covers common
+  properties and simple values, including MOSS shorthand. The owner still defines
+  which declarations compile. This example does not validate full CSS.
+* Open `game/reward.hint`. The token in `game/tooltip.fgram` declares
+  `complete loot`. The editor reads the `loot` mapping from the nearest
+  project.pad and offers `chance` after `drop ruby at level 5 `. The tooltip
+  module exports the text as a string. The same words in `game/rewards.loot`
+  generate a function. Delegation uses the current declaration prefix, respects
+  project denials and stops after one level to avoid cycles.
+
 ## Editor support
 
 Open the game example in VS Code with the Froglet extension installed.
@@ -208,7 +236,8 @@ frog run Examples/modular/game/main.flet
 ```
 
 Open `drops.fgram` for declaration diagnostics, highlighting and suggestions after
-`as ` or `@`. Open `rewards.loot` and press Ctrl+Space at the start of a line,
+`as ` or `@`. In a lowering template, complete Froglet keywords such as `export` and
+`fun`. Inside a splice such as `{probability}`, completion uses captures from that rule. Open `rewards.loot` and press Ctrl+Space at the start of a line,
 after `drop ruby ` or after `drop ruby at level 5 `. The grammar supplies
 `drop`, `at` and `chance` respectively. The nearest saved project.pad supplies the
 extension mapping, including for projects in subfolders. The client assigns the

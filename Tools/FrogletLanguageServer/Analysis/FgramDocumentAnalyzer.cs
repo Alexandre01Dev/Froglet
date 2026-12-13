@@ -16,7 +16,7 @@ public sealed class FgramDocumentAnalyzer(FrogletAnalyzer froglet) : IDocumentLa
 
     private static readonly string[] Blocks = ["language", "tokens", "mode", "rules", "lower"];
     private static readonly string[] Header = ["version", "froglet", "forms", "start", "runtime"];
-    private static readonly string[] Lexer = ["skip", "token", "keywords", "as", "push", "pop"];
+    private static readonly string[] Lexer = ["skip", "token", "keywords", "as", "complete", "push", "pop"];
     private static readonly string[] Annotations = ["node", "scope", "define", "ref"];
     private static readonly HashSet<string> Keywords = [.. Blocks, .. Header, .. Lexer,
         "module", "embedded", "recover", "until", "EOF", "each", "sep", "export", "fun", "return", "var", "if", "else"];
@@ -154,6 +154,7 @@ public sealed class FgramDocumentAnalyzer(FrogletAnalyzer froglet) : IDocumentLa
         {
             (true, _, _) => Annotations,
             (_, "as", _) => LanguageManifest.StandardTokenTypes,
+            (_, "complete", _) => ["css"],
             (_, _, "language") => [.. Header, "module", "embedded", .. Blocks],
             (_, _, "tokens" or "mode") => [.. Lexer, .. Blocks],
             (_, _, "rules") => [.. names, "EOF", "recover", "until", .. Blocks],

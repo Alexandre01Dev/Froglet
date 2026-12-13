@@ -244,10 +244,7 @@ public sealed class WorkbenchDocumentAnalyzer(FrogletAnalyzer froglet) : IDocume
                 .Select(entry => new LanguageCompletion(entry.Label, entry.Kind, entry.Detail, entry.Documentation))
                 .ToArray();
         }
-        return WorkbenchEditor.Complete(lowered, offset)
-            .Select(completion => new LanguageCompletion(completion.Label,
-                completion.IsName ? CompletionEntryKind.Variable : CompletionEntryKind.Keyword, completion.Detail))
-            .ToArray();
+        return EmbeddedCompletions.ForGrammar(lowered, offset, language.Entry.Project);
     }
 
     public IReadOnlyList<LanguageSymbol> Symbols(TextDocumentState document, ResolvedLanguage language)
