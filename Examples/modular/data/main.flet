@@ -12,9 +12,9 @@ for (item in items.all()) {
 var potion = items.byId(1);
 print(potion?.price ?? 0);
 print(items.byId(3)?.price ?? 0);
-print(audio.audio.volume);
-print(display.window.width);
-print(movement.player.speed);
-print(network.server.port);
-print(game.game.lives);
+print(audio.audio_volume);
+print(display.window_width);
+print(movement.player_speed);
+print(network.server_port);
+print(game.game_lives);
 print(ui.language);
