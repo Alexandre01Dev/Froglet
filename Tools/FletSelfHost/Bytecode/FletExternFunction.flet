@@ -270,6 +270,7 @@ export class FletExternFunction {
     var foreignLanguage: String? = null;
     var foreignOwner: String? = null;
     var foreignMethod: String? = null;
+    var foreignDescriptor: String? = null;
     var parameterNames: List<String> = [];
 
     init(name: String, library: String, symbol: String, parameters: List<FletExternType>, returnType: FletExternType, sourceIndex: Int, span: TextSpan, freeSymbol: String?) {

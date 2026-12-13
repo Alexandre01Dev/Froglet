@@ -114,6 +114,20 @@ public sealed class FletSelfHostBytecodeTests(ITestOutputHelper log)
     }
 
     [Fact]
+    public void JavaExternsCompileAsInCSharp() =>
+        AssertStandalonePrograms("java",
+        [
+            "extern \"java:java.lang.Math\" fun abs(a: Int): Int as \"abs(I)I\"",
+            "extern \"java:java.lang.Math\" fun abs(a: Int): Int as \"abs(Q)I\"",
+            "extern \"java:java.lang.Math\" fun abs(a: Int): Int as \"abs(D)D\"",
+            "extern \"java:java.lang.Math\" fun abs(a: Int): Int as \"abs(I)D\"",
+            "extern \"java:java.lang.Math\" fun abs(a: Int): Int as \"abs(II)I\"",
+            "extern \"java:java.lang.Integer\" fun parse(a: String): Int as \"parseInt(Ljava/lang/String;)I\"",
+            "extern \"java:1bad\" fun f(): Void",
+            "extern \"java:a.B\" fun f(a: Bool): Void as \"f(Z)V\""
+        ]);
+
+    [Fact]
     public void PlatformAndTargetSelectionsCompileAsInCSharp() =>
         AssertStandalonePrograms("selection",
         [

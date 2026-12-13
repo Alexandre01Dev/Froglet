@@ -11245,7 +11245,8 @@ export class BytecodeCompiler {
         String foreignLanguage = if (parsed != null) parsed.language else "";
         String foreignOwner = if (parsed != null) parsed.owner else "";
         if (foreign && !FletForeignLanguages.isValidOwner(foreignLanguage, foreignOwner)) {
-            String ownerMessage = if (foreignLanguage == FletForeignLanguages.kotlin) "'${foreignOwner}' is not a class name: extern \"kotlin:com.example.Haptics\" names the class whose " +
+            String ownerMessage = if (foreignLanguage == FletForeignLanguages.java) "'${foreignOwner}' is not a class name: extern \"java:java.lang.Math\" names the class whose static method is called."
+                else if (foreignLanguage == FletForeignLanguages.kotlin) "'${foreignOwner}' is not a class name: extern \"kotlin:com.example.Haptics\" names the class whose " +
                 "static method is called." else "'${foreignOwner}' is not a type name: extern \"swift:Haptics\" names the type whose static " +
                 "function is called.";
             this.report("FLET1853", ownerMessage, externLibrary.span());
@@ -11254,12 +11255,14 @@ export class BytecodeCompiler {
         String? selected = this.selectedPlatform;
         if (foreign && selected != null) {
             if (!FletForeignLanguages.platformsOf(foreignLanguage).contains(selected)) {
-                String languageName = if (foreignLanguage == FletForeignLanguages.kotlin) "Kotlin" else "Swift";
+                String languageName = FletForeignLanguages.displayName(foreignLanguage);
                 String platformName = if (foreignLanguage == FletForeignLanguages.kotlin) "android" else FletForeignLanguages.applePlatforms;
+                Bool jvm = foreignLanguage == FletForeignLanguages.java;
+                String placement = if (jvm) "@target(jvm)" else "@platform(${platformName})";
+                String fileHint = if (jvm) "file headed 'target jvm'." else "per-platform file.";
                 this.report("FLET1859", "A ${languageName} function exists only in " +
                     "the program of ${FletForeignLanguages.platformSetToString(FletForeignLanguages.platformsOf(foreignLanguage))}: put " +
-                    "'@platform(${platformName})' " +
-                    "before '${name}', or declare it in a per-platform file.", headerSpan);
+                    "'${placement}' before '${name}', or declare it in a ${fileHint}", headerSpan);
                 valid = false;
             }
         }
@@ -11267,6 +11270,14 @@ export class BytecodeCompiler {
         // A foreign extern's 'as' names the Kotlin or Swift function (extern "kotlin:a.B" fun tap(): Bool as "vibrate");
         // its C symbol is always the glue's.
         String foreignMethod = function.externSymbolName() ?? name;
+        String? javaDescriptor = null;
+        if (foreignLanguage == FletForeignLanguages.java) {
+            Int paren = foreignMethod.indexOf("(");
+            if (paren > 0) {
+                javaDescriptor = foreignMethod.substring(paren);
+                foreignMethod = foreignMethod.substring(0, paren);
+            }
+        }
         String symbol = if (foreign) FletForeignLanguages.glueSymbol(foreignLanguage, foreignOwner, foreignMethod) else function.externSymbolName() ?? name;
         if (!BytecodeCompiler.isCIdentifier(symbol)) {
             SyntaxToken? externSymbol = function.externSymbol;
@@ -11409,7 +11420,7 @@ export class BytecodeCompiler {
         }
 
         if (foreign) {
-            String languageName = if (foreignLanguage == FletForeignLanguages.kotlin) "Kotlin" else "Swift";
+            String languageName = FletForeignLanguages.displayName(foreignLanguage);
             var index = 0;
             while (index < parameters.length && index < function.parameters.length) {
                 if (!FletForeignLanguages.crosses(parameters[index], false)) {
@@ -11434,7 +11445,7 @@ export class BytecodeCompiler {
             }
         }
 
-        String? freeSymbol = if (foreign && returnType.scalar == FletExternScalar.String && !returnType.isList && !returnType.isRecord()) FletForeignBindings.freeSymbol else function.externFreeSymbolName();
+        String? freeSymbol = if (foreign && foreignLanguage != FletForeignLanguages.java && returnType.scalar == FletExternScalar.String && !returnType.isList && !returnType.isRecord()) FletForeignBindings.freeSymbol else function.externFreeSymbolName();
         SyntaxToken? externFreeSymbol = function.externFreeSymbol;
         if (externFreeSymbol != null && !foreign) {
             if (returnType.scalar != FletExternScalar.String || returnType.isList || returnType.isRecord()) {
@@ -11450,11 +11461,22 @@ export class BytecodeCompiler {
             }
         }
 
-        if (!valid) {
-            return null;
+        if (javaDescriptor != null) {
+            String? problem = FletForeignLanguages.checkJavaDescriptor(javaDescriptor, parameters, returnType);
+            if (problem != null) {
+                SyntaxToken? explicitName = function.externSymbol;
+                this.report("FLET1853", "'${foreignMethod}${javaDescriptor}': ${problem}", if (explicitName != null) explicitName.span() else headerSpan);
+                valid = false;
+            }
+        }
+        if (!valid) { return null; }
+        if (foreignLanguage == FletForeignLanguages.java) {
+            String descriptor = javaDescriptor ?? FletForeignLanguages.javaDescriptor(parameters, returnType);
+            symbol += "_" + descriptor.substring(1).replace("Ljava/lang/String;", "T").replace(")", "_");
         }
 
         FletExternFunction declaration = FletExternFunction(name, library as String, symbol, parameters, returnType, this.currentModule.source.sourceIndex, this.mapGlueSpan(function.span()), freeSymbol);
+        declaration.foreignDescriptor = javaDescriptor;
         declaration.foreignLanguage = if (foreign) foreignLanguage else null;
         declaration.foreignOwner = if (foreign) foreignOwner else null;
         declaration.foreignMethod = if (foreign) foreignMethod else null;
@@ -22103,6 +22125,72 @@ class ParseResult {
 /// The languages an `extern` may bind besides C (FROGLET_SPEC.md §15.4.15): Kotlin (or Java) on android, through
 /// JNI, and Swift on the apple systems, through a shim exported to the C ABI.
 class FletForeignLanguages {
+    static var java: String = "java";
+
+    static fun displayName(language: String): String {
+        if (language == FletForeignLanguages.kotlin) { return "Kotlin"; }
+        if (language == FletForeignLanguages.swift) { return "Swift"; }
+        return "Java";
+    }
+
+    static fun javaLetterFits(letter: String, scalar: FletExternScalar): Bool {
+        if ("JISB".contains(letter)) { return scalar == FletExternScalar.Int64 || scalar == FletExternScalar.Int32; }
+        if ("DF".contains(letter)) { return scalar == FletExternScalar.Float64 || scalar == FletExternScalar.Float32; }
+        if (letter == "Z") { return scalar == FletExternScalar.Bool; }
+        if (letter == "V") { return scalar == FletExternScalar.Void; }
+        return scalar == FletExternScalar.String;
+    }
+
+    /// Reject arrays, arbitrary reference types and trailing text before checking conversions.
+    static fun checkJavaDescriptor(descriptor: String, parameters: List<FletExternType>, result: FletExternType): String? {
+        String invalid = "not a JVM method descriptor such as (JI)J or (Ljava/lang/String;)Z.";
+        String stringType = "Ljava/lang/String;";
+        if (descriptor.length < 3 || !descriptor.startsWith("(")) { return invalid; }
+        List<String> arguments = [];
+        var index = 1;
+        while (index < descriptor.length && descriptor.substring(index, 1) != ")") {
+            String letter = descriptor.substring(index, 1);
+            if (letter == "L" && descriptor.substring(index).startsWith(stringType)) {
+                arguments.add(stringType);
+                index += stringType.length;
+            } else if ("JISBDFZ".contains(letter)) {
+                arguments.add(letter);
+                index += 1;
+            } else { return invalid; }
+        }
+        if (index >= descriptor.length) { return invalid; }
+        String returned = descriptor.substring(index + 1);
+        if (returned != stringType && (returned.length != 1 || !"JISBDFZV".contains(returned))) { return invalid; }
+        if (arguments.length != parameters.length) {
+            return "the descriptor takes ${arguments.length} argument(s), the extern ${parameters.length}.";
+        }
+        for (i in 0..arguments.length) {
+            if (!FletForeignLanguages.javaLetterFits(arguments[i], parameters[i].scalar)) {
+                return "argument ${i + 1} is ${arguments[i]}, which a ${FletExternType.scalarTypeName(parameters[i].scalar)} does not convert to.";
+            }
+        }
+        if (!FletForeignLanguages.javaLetterFits(returned, result.scalar)) {
+            return "the result is ${returned}, which does not convert to ${FletExternType.scalarTypeName(result.scalar)}.";
+        }
+        return null;
+    }
+
+    static fun javaType(scalar: FletExternScalar): String {
+        if (scalar == FletExternScalar.Void) { return "V"; }
+        if (scalar == FletExternScalar.Bool) { return "Z"; }
+        if (scalar == FletExternScalar.Int32) { return "I"; }
+        if (scalar == FletExternScalar.Int64) { return "J"; }
+        if (scalar == FletExternScalar.Float32) { return "F"; }
+        if (scalar == FletExternScalar.Float64) { return "D"; }
+        return "Ljava/lang/String;";
+    }
+
+    static fun javaDescriptor(parameters: List<FletExternType>, result: FletExternType): String {
+        var descriptor = "(";
+        for (parameter in parameters) { descriptor = descriptor + FletForeignLanguages.javaType(parameter.scalar); }
+        return descriptor + ")" + FletForeignLanguages.javaType(result.scalar);
+    }
+
     /// Kotlin or Java on android, through JNI.
     static var kotlin: String = "kotlin";
 
@@ -22125,7 +22213,7 @@ class FletForeignLanguages {
             return null;
         }
         String prefix = library.substring(0, colon);
-        if (prefix != FletForeignLanguages.kotlin && prefix != FletForeignLanguages.swift) {
+        if (prefix != FletForeignLanguages.kotlin && prefix != FletForeignLanguages.swift && prefix != FletForeignLanguages.java) {
             return null;
         }
         return ParseResult(prefix, library.substring(colon + 1));
@@ -22134,7 +22222,7 @@ class FletForeignLanguages {
     /// Whether `owner` is a class (Kotlin) or a type (Swift) name the glue can reach: KotlinClass is
     /// `^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_$]*)*$`, SwiftType the same without `$`, matched by hand.
     static fun isValidOwner(language: String, owner: String): Bool {
-        return owner.length > 0 && owner.length <= 256 && FletForeignLanguages.matchesOwnerPattern(owner, language == FletForeignLanguages.kotlin);
+        return owner.length > 0 && owner.length <= 256 && FletForeignLanguages.matchesOwnerPattern(owner, language != FletForeignLanguages.swift);
     }
 
     static fun matchesOwnerPattern(owner: String, allowDollar: Bool): Bool {
@@ -22185,6 +22273,10 @@ class FletForeignLanguages {
     /// The platforms whose programs may call the language: android for Kotlin, macos and ios for Swift. C# returns a
     /// FletPlatformSet; Hosting/FletPlatforms.cs is not ported, so this is the set's Names, in canonical order.
     static fun platformsOf(language: String): List<String> {
+        if (language == FletForeignLanguages.java) {
+            List<String> jvm = ["jvm:windows", "jvm:macos", "jvm:linux"];
+            return jvm;
+        }
         if (language == FletForeignLanguages.kotlin) {
             List<String> android = ["android"];
             return android;
@@ -22209,7 +22301,7 @@ class FletForeignLanguages {
     /// The C symbol of the glue function for `name` of `owner`: `fletkt_com_example_Haptics_vibrate`,
     /// `fletsw_Haptics_vibrate`.
     static fun glueSymbol(language: String, owner: String, name: String): String {
-        String prefix = if (language == FletForeignLanguages.kotlin) "fletkt_" else "fletsw_";
+        String prefix = if (language == FletForeignLanguages.kotlin) "fletkt_" else if (language == FletForeignLanguages.java) "fletjv_" else "fletsw_";
         return prefix + owner.replace(".", "_").replace("$", "_") + "_" + name;
     }
 
