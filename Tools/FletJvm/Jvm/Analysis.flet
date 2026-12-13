@@ -9,7 +9,7 @@
 // function and the instruction that needs it.
 import Bytecode.Module.{Module, Function, Constant, Parameter};
 import Bytecode.OpCode.{opCodeName};
-import Jvm.Types.{typeOfName, typeName, isValueType, isNumber};
+import Jvm.Types.{typeOfName, typeName, isValueType, isNumber, isList, listOf, elementOf, referenceOf, isReference};
 
 /// One compiled body: the top-level code (function -1) or a function, from `start` to before `end`.
 export class Region {
@@ -229,6 +229,9 @@ fun analyseRegion(analysis: Analysis, region: Region) {
             }
         } else if (op == 16) {
             Int top = pop(region, ip, stack);
+            if (isReference(top)) {
+                throw refusal(region, ip, "a Duplicate of ${typeName(top)}");
+            }
             stack.add(top);
             stack.add(top);
         } else if (op >= 17 && op <= 21) {
@@ -307,10 +310,96 @@ fun analyseRegion(analysis: Analysis, region: Region) {
                 throw refusal(region, ip, "the native function ${name}(${names.join(", ")})");
             }
             stack.add(result);
+        } else if (op == 9) {
+            // CreateIndexReference, for `xs[i] = v` only: the list and the index stay on the stack.
+            Int index = pop(region, ip, stack);
+            Int list = pop(region, ip, stack);
+            requireIndex(region, ip, index);
+            if (list == 0) {
+                stack.add(0);
+            } else if (isList(list)) {
+                stack.add(referenceOf(elementOf(list)));
+            } else {
+                throw refusal(region, ip, "an index reference into ${typeName(list)}");
+            }
+        } else if (op == 12) {
+            // StoreReferenceDiscard
+            Int value = pop(region, ip, stack);
+            Int reference = pop(region, ip, stack);
+            if (reference != 0 && !isReference(reference)) {
+                throw refusal(region, ip, "a store through ${typeName(reference)}");
+            }
+            if (reference != 0 && value != 0 && value != reference - 20) {
+                // The virtual machine keeps an Int stored into a List<Float> as an Int (SPEC.md, 2026-12-12).
+                throw refusal(region, ip, "${typeName(value)} stored into a List<${typeName(reference - 20)}>");
+            }
+        } else if (op == 41) {
+            // CreateList: `operand` elements (`operand2` is only a storage hint); an empty list takes its type from the
+            // CheckType that follows it.
+            var element = 0;
+            for (k in 0..operand) {
+                Int item = pop(region, ip, stack);
+                if (item != 0 && element != 0 && item != element) {
+                    throw refusal(region, ip, "a list of ${typeName(element)} and ${typeName(item)}");
+                }
+                if (item != 0) {
+                    element = item;
+                }
+            }
+            if (operand == 0) {
+                Int declared = if (ip + 1 < region.end && module.ops[ip + 1] == 13) typeOfName(module.constants[module.operands[ip + 1]].text) else 9;
+                if (!isList(declared)) {
+                    throw refusal(region, ip, "an empty list whose type is not a List of Bool, Int, Float or String");
+                }
+                stack.add(declared);
+            } else if (element == 0) {
+                stack.add(0);
+            } else if (element == 1 || element == 2 || element == 3 || element == 5) {
+                stack.add(listOf(element));
+            } else {
+                throw refusal(region, ip, "a list of ${typeName(element)}");
+            }
+        } else if (op == 43) {
+            // GetIndex
+            Int index = pop(region, ip, stack);
+            Int list = pop(region, ip, stack);
+            requireIndex(region, ip, index);
+            stack.add(elementOfList(region, ip, list));
+        } else if (op == 46) {
+            // GetIterationVersion
+            elementOfList(region, ip, pop(region, ip, stack));
+            stack.add(2);
+        } else if (op == 47) {
+            // GetIterationCount: the list and its version.
+            requireIndex(region, ip, pop(region, ip, stack));
+            elementOfList(region, ip, pop(region, ip, stack));
+            stack.add(2);
+        } else if (op == 48) {
+            // GetIterationItem: the list, the index and the version.
+            requireIndex(region, ip, pop(region, ip, stack));
+            requireIndex(region, ip, pop(region, ip, stack));
+            stack.add(elementOfList(region, ip, pop(region, ip, stack)));
+        } else if (op == 55) {
+            // CallNativeMethod: only List.add.
+            String method = module.constants[operand].text;
+            List<Int> arguments = [];
+            for (k in 0..operand2) {
+                arguments.add(pop(region, ip, stack));
+            }
+            Int receiver = pop(region, ip, stack);
+            if (method == "add" && operand2 == 1 && (receiver == 0 || isList(receiver))) {
+                Int value = arguments[0];
+                if (receiver != 0 && value != 0 && value != elementOf(receiver)) {
+                    throw refusal(region, ip, "${typeName(value)} added to a ${typeName(receiver)}");
+                }
+                stack.add(4);
+            } else {
+                throw refusal(region, ip, "the method ${method} of ${typeName(receiver)}");
+            }
         } else if (op == 54) {
             Int value = pop(region, ip, stack);
             String property = module.constants[operand].text;
-            if (property == "length" && (value == 5 || value == 0)) {
+            if (property == "length" && (value == 5 || value == 0 || isList(value))) {
                 stack.add(2);
             } else {
                 throw refusal(region, ip, "the property ${property} of ${typeName(value)}");
@@ -326,7 +415,10 @@ fun analyseRegion(analysis: Analysis, region: Region) {
             region.returnType = settle(analysis, region, ip, region.returnType, value, "the result");
             fallsThrough = false;
         } else if (op == 57) {
-            pop(region, ip, stack);
+            Int top = pop(region, ip, stack);
+            if (isReference(top)) {
+                throw refusal(region, ip, "a Pop of ${typeName(top)}");
+            }
         } else if (op == 58) {
             fallsThrough = false;
         } else {
@@ -390,8 +482,26 @@ fun pop(region: Region, ip: Int, stack: List<Int>): Int {
     return top;
 }
 
+/// An index, a count or a version: an Int.
+fun requireIndex(region: Region, ip: Int, type: Int) {
+    if (type != 0 && type != 2) {
+        throw refusal(region, ip, "an index of ${typeName(type)}");
+    }
+}
+
+/// The element type of a list on the stack, unknown while the list's type is.
+fun elementOfList(region: Region, ip: Int, list: Int): Int {
+    if (list == 0) {
+        return 0;
+    }
+    if (!isList(list)) {
+        throw refusal(region, ip, "an index or iteration of ${typeName(list)}");
+    }
+    return elementOf(list);
+}
+
 fun requireValue(region: Region, ip: Int, type: Int, what: String) {
-    if (type == 4 || type == 9) {
+    if (type == 4 || type == 9 || isReference(type)) {
         throw refusal(region, ip, "${what} holding ${typeName(type)}");
     }
 }

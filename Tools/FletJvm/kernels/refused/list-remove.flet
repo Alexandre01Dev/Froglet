@@ -1,0 +1,4 @@
+// Only add of the List methods is compiled yet.
+List<Int> xs = [1, 2, 3];
+xs.removeAt(0);
+print(xs);

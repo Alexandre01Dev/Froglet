@@ -1,6 +1,7 @@
 // The entry point of FletJvm. Froglet gives a program no arguments (Tools/FletVm/GAPS.md §2), so the environment
 // names the files: FLETJVM_FILE the .fletbc to read, FLETJVM_OUT the folder of the .class to write, FLETJVM_CLASS the
-// binary name of the class (default FrogletModule$Impl), FLETJVM_DUMP=1 for a listing.
+// binary name of the class (default FrogletModule$Impl), FLETJVM_DUMP=1 for a listing. A module with lists also gets
+// the list class, <class>$List, beside it.
 //
 // A program that cannot be compiled is refused with an uncaught Error, so that frog run prints its code and message
 // ("error FLETJVM1001: ...") and ends with a non-zero status; no class file is written then.
@@ -34,21 +35,27 @@ fun start() {
     if (dump) {
         print(dumpModule(module));
     }
-    ClassWriter cw = compileModule(module, className);
-    List<UInt8> classBytes = cw.toBytes();
-    if (dump) {
-        print("class ${className}: ${classBytes.length} bytes, ${cw.constantCount()} constants");
-        print(cw.listing.join("\n"));
+    List<ClassWriter> classes = compileModule(module, className);
+    List<List<UInt8>> files = [];
+    for (cw in classes) {
+        List<UInt8> classBytes = cw.toBytes();
+        files.add(classBytes);
+        if (dump) {
+            print("class ${cw.name}: ${classBytes.length} bytes, ${cw.constantCount()} constants");
+            print(cw.listing.join("\n"));
+        }
     }
-    List<String> parts = splitText(className, "/");
-    var folder = out;
-    for (i in 0..parts.length - 1) {
-        folder = "${folder}/${parts[i]}";
-    }
-    makeFolders(folder);
-    String file = "${folder}/${parts[parts.length - 1]}.class";
-    if (!writeAllBytes(file, classBytes)) {
-        throw Error("FLETJVM2003", "cannot write ${file}.");
+    for (i in 0..classes.length) {
+        List<String> parts = splitText(classes[i].name, "/");
+        var folder = out;
+        for (k in 0..parts.length - 1) {
+            folder = "${folder}/${parts[k]}";
+        }
+        makeFolders(folder);
+        String file = "${folder}/${parts[parts.length - 1]}.class";
+        if (!writeAllBytes(file, files[i])) {
+            throw Error("FLETJVM2003", "cannot write ${file}.");
+        }
     }
 }
 

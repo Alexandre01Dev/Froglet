@@ -56,13 +56,20 @@ The Froglet operand stack maps onto the JVM's; `null` (what `print` and a Void c
   writes (`\r\n` on Windows). Float text is .NET's "G" (Froglet/Runtime/FletFloatText.cs): the shortest digits that
   read back, plain from 1E-04 to below 1E+17, else `1.2345E-05`; built from `Double.toString` and `BigDecimal`.
 - `Float(x)` and std.math (`sqrt`, `sin`, …, `round` half away from zero, `isNaN`, `isFinite`).
+- Lists of Int, Float, Bool or String (`Jvm/Lists.flet`): literals, empty lists typed by their declaration, `add`,
+  `xs[i]` and `xs[i] = v` (a negative index counts from the end; FLET2501 outside), `length`, `for (x in xs)` with the
+  virtual machine's version check (FLET2504 when the loop's list changes), lists as locals, globals, parameters and
+  results, and their text (`[1, 2.5]`). A module with lists gets a second class, `<class>$List` (an `Object[]` of
+  boxed elements, its size, its version), written beside the first; the operations are helpers of the module's class.
 
 ## What is refused
 
 Everything else, at compile time, with `FLETJVM1001: <what> at <function> (instruction <ip>)` and a non-zero
-status, and no class written: classes and objects, lists, maps and other collections, records, enums, closures and
-function values, `ref` parameters and references, try/catch and throw, async, String ordering, other natives. One
-refused function refuses the module, since every function is part of the class.
+status, and no class written: classes and objects, maps and other collections, list methods but `add`, lists of
+anything but Int, Float, Bool and String, an Int stored into a `List<Float>` (the virtual machine keeps it an Int,
+SPEC.md 2026-12-12), records, enums, closures and function values, `ref` parameters and references but `xs[i] = v`,
+try/catch and throw, async, String ordering, other natives. One refused function refuses the module, since every
+function is part of the class.
 
 ## Known differences
 
@@ -83,12 +90,13 @@ for byte, the status and the failure code with `frog run` of the same source. It
 Java (`ScoringCheck.java`). FROG names frog (default: this checkout's Release build of Tools/FrogCli, which has
 `build --bytecode`).
 
-2026-12-13, Windows, JDK 25: 19 kernels identical to the virtual machine and the ABI check, 3 refusals.
+2026-12-13, Windows, JDK 25: 22 kernels identical to the virtual machine (19 kernels of this folder, 3 of the suite),
+the ABI check, and 5 refusals.
 
 ## Next steps
 
-1. Lists of scalars: a list class emitted beside the module class (items, size, the version the iteration opcodes
-   check), with the virtual machine's index and iteration codes, and `print` of a list.
+1. The other List methods (`removeAt`, `contains`, `insert`, …) with the virtual machine's codes, unboxed storage
+   per element type (`long[]`, `double[]`), lists of lists.
 2. Classes with fields and methods as JVM classes; records as final classes with value equality.
 3. `frog build --java` running FletJvm for the JVM engine, and a jar written by FletJvm itself.
 4. Try/catch on an exception table; closures as `invokedynamic`-free inner classes.
