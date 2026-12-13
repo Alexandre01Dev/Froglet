@@ -70,6 +70,16 @@ public sealed partial class FletVirtualMachine : IFletWorkerRuntime
             FletValue argument = arguments[index];
             bool moved = index < 63 && (moveMask >> index & 1) != 0;
             bool trusted = index < 63 && (trustedMask >> index & 1) != 0;
+            // Trusted without a move: the compiler proved the argument a worker function.
+            if (!moved && trusted && argument.Kind == FletValueKind.Function)
+            {
+                if (!TryPackWorkerFunction(argument, out crossed[index], out string? functionProblem))
+                {
+                    return FletCallResult.Failure("FLET2046",
+                        $"Argument {index + 1} of Worker.spawn is a worker function that cannot cross: {functionProblem}.");
+                }
+                continue;
+            }
             if (moved && !FletWorkerTransfer.IsMovable(argument, trusted, out string? moveProblem))
             {
                 return FletCallResult.Failure("FLET2043",
@@ -138,6 +148,71 @@ public sealed partial class FletVirtualMachine : IFletWorkerRuntime
         }
         return FletCallResult.Success(FletValue.FromShared(worker));
     }
+
+    /// <summary>
+    /// A function the compiler proved a worker function (a <c>worker fun</c> parameter's value), made ready to cross:
+    /// its function's identity, its captures and the consts its code reads (<see cref="FletWorkerFunction"/>).
+    /// </summary>
+    internal bool TryPackWorkerFunction(FletValue value, out FletValue packed, out string? problem)
+    {
+        packed = value;
+        if (value.Kind != FletValueKind.Function || !ReferenceEquals(value.AsClosure().Owner, this))
+        {
+            problem = value.Kind == FletValueKind.Function
+                ? "a function of another runtime"
+                : FletWorkerTransfer.Describe(value);
+            return false;
+        }
+        FletClosure closure = value.AsClosure();
+        FletValue[] captures = new FletValue[closure.Cells.Length];
+        for (int index = 0; index < captures.Length; index++)
+        {
+            captures[index] = closure.Cells[index].Value;
+            if (!FletWorkerTransfer.IsShareable(captures[index], out string? captureProblem))
+            {
+                problem = $"it captures {captureProblem}";
+                return false;
+            }
+        }
+        List<(int Slot, FletValue Value)> statics = [];
+        foreach (int slot in WorkerGlobalSlots(closure.FunctionId))
+        {
+            FletValue global = LoadGlobal(slot);
+            if (FletWorkerTransfer.IsShareable(global, out _))
+                statics.Add((slot, global));
+        }
+        packed = FletValue.FromShared(new FletWorkerFunction(_module, closure.FunctionId,
+            DisplayFunctionName(closure.Function), captures, [.. statics]));
+        problem = null;
+        return true;
+    }
+
+    /// <summary>
+    /// A value that crossed into this runtime, with a worker function made a closure of this runtime: the consts its
+    /// code reads installed first when this runtime is a worker (the root has its own), then its captures in fresh
+    /// cells. Any other value is returned as it is.
+    /// </summary>
+    internal FletValue AdoptWorkerFunction(FletValue crossed)
+    {
+        if (crossed.Kind != FletValueKind.Shared || crossed.AsShared() is not FletWorkerFunction function)
+            return crossed;
+        if (!ReferenceEquals(function.Module, _module))
+            throw new InvalidOperationException("A worker function crossed into a runtime of another program.");
+        if (_runningAsWorker is not null)
+        {
+            foreach ((int slot, FletValue value) in function.Statics)
+                StoreGlobal(slot, value);
+        }
+        FletReferenceCell[] cells = new FletReferenceCell[function.Captures.Length];
+        for (int index = 0; index < cells.Length; index++)
+            cells[index] = new FletReferenceCell(function.Captures[index]);
+        return FletValue.FromClosure(new FletClosure(
+            this, function.FunctionId, _module.Functions[function.FunctionId], cells));
+    }
+
+    /// <summary>A WorkerChannel made with <c>closeWhenIdle: true</c>, which the family closes once nothing else can happen.</summary>
+    internal void RegisterIdleChannel(FletWorkerChannel channel) =>
+        (_workerFamily ??= CreateWorkerFamily()).AddIdleChannel(channel);
 
     /// <summary><c>worker.join()</c>: a Future of what the worker returns, failed with the error it failed with.</summary>
     internal FletValue JoinWorker(FletWorker worker)
@@ -430,8 +505,11 @@ public sealed partial class FletVirtualMachine : IFletWorkerRuntime
         FletReferenceCell[] cells = new FletReferenceCell[start.Captures.Length];
         for (int index = 0; index < cells.Length; index++)
             cells[index] = new FletReferenceCell(start.Captures[index]);
-        foreach (FletValue argument in start.Arguments)
-            FletWorkerTransfer.Adopt(argument, this, deep: false);
+        for (int index = 0; index < start.Arguments.Length; index++)
+        {
+            start.Arguments[index] = AdoptWorkerFunction(start.Arguments[index]);
+            FletWorkerTransfer.Adopt(start.Arguments[index], this, deep: false);
+        }
         FletValue entry = FletValue.FromClosure(new FletClosure(
             this, start.FunctionId, _module.Functions[start.FunctionId], cells));
 
@@ -485,6 +563,8 @@ public sealed partial class FletVirtualMachine : IFletWorkerRuntime
         Compilation.Il.FletIlCompilationResult? compiled = null;
         if (start.Captures.Length > 0)
             refusal = "it captures values";
+        else if (start.Arguments.Any(argument => argument.Kind == FletValueKind.Function))
+            refusal = "it takes a function";
         else if (_module.Functions.Count(candidate => candidate.Name == function.Name) != 1)
             refusal = "its name is not unique";
         else
@@ -558,7 +638,10 @@ public sealed partial class FletVirtualMachine : IFletWorkerRuntime
         public FletValue Resolve(FletValue crossed, bool received)
         {
             if (received)
+            {
+                crossed = runtime.AdoptWorkerFunction(crossed);
                 FletWorkerTransfer.Adopt(crossed, runtime, deep: false);
+            }
             if (forAwait)
                 return MakeResult(false, FletValue.FromShared(new FletWorkerStep(crossed, !received)));
             return received

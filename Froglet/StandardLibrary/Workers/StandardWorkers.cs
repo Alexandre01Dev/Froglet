@@ -58,12 +58,17 @@ internal static class StandardWorkers
 
         module.NativeType(FletTypeFacts.WorkerChannel,
             "A queue between workers, with std.sync Channel's surface: values cross it by copy or by move.");
-        module.NativeConstructor(FletTypeFacts.WorkerChannel, 0, 1, CreateChannel, false, true,
+        module.NativeConstructor(FletTypeFacts.WorkerChannel, 0, 2, CreateChannel, false, true,
             new FletNativeFunctionInterface(
                 "A channel between workers: WorkerChannel<T>() is unbounded, WorkerChannel<T>(capacity: n) holds " +
                 "at most n values and makes send wait while full.",
                 FletTypeFacts.WorkerChannel,
-                [Parameter("capacity", FletTypeFacts.Int, "At most this many values wait; 0 for no bound.", true)]));
+                [
+                    Parameter("capacity", FletTypeFacts.Int, "At most this many values wait; 0 for no bound.", true),
+                    Parameter("closeWhenIdle", FletTypeFacts.Bool,
+                        "Closed once every runtime of the program waits and nothing can wake one: a pool's queue, " +
+                        "whose workers then end with the program.", true)
+                ]));
         module.NativeMethod(FletTypeFacts.WorkerChannel, "send", 1, 2, Send, false, true,
             Method("Puts a value in: at once while there is room or a receiver waiting, otherwise once a receiver " +
                 "makes room. A mutable value crosses only as 'send(move x)'. Fails with ChannelClosed once closed.",
@@ -107,7 +112,7 @@ internal static class StandardWorkers
     // The second argument of send and sendBlocking, which the compiler writes for `send(move x)`.
     private static readonly FletNativeParameterInfo MoveFlags = Parameter("moved", FletTypeFacts.Int,
         "Written by the compiler: 1 when the value was given up with 'move', 3 when its contents are also proved " +
-        "immutable.", isOptional: true);
+        "immutable, 4 when it is a worker function.", isOptional: true);
 
     private static FletCallResult Spawn(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
     {
@@ -148,7 +153,14 @@ internal static class StandardWorkers
             : -1;
         if (capacity < 0 || capacity > int.MaxValue)
             return FletCallResult.Failure("SyncError", "A WorkerChannel's capacity is 0, for unbounded, or more.");
-        return FletCallResult.Success(FletValue.FromShared(new FletWorkerChannel((int)capacity)));
+        FletWorkerChannel channel = new((int)capacity);
+        if (arguments.Length > 1 && arguments[1].Kind == FletValueKind.Bool && arguments[1].AsBoolean())
+        {
+            if (context.Runtime is not FletVirtualMachine runtime)
+                return OnVirtualMachineOnly("WorkerChannel(closeWhenIdle: true)");
+            runtime.RegisterIdleChannel(channel);
+        }
+        return FletCallResult.Success(FletValue.FromShared(channel));
     }
 
     private static FletCallResult Send(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
@@ -156,7 +168,28 @@ internal static class StandardWorkers
         if (context.Runtime is not FletVirtualMachine runtime)
             return OnVirtualMachineOnly("send");
         (bool moved, bool trusted) = ReadFlags(arguments);
-        return runtime.SendToChannel(AsChannel(arguments[0]), arguments[1], moved, trusted);
+        if (!TryPackWorkerFunction(context.Runtime, arguments, out FletValue value, out FletCallResult refused))
+            return refused;
+        return runtime.SendToChannel(AsChannel(arguments[0]), value, moved, trusted);
+    }
+
+    // Flag 0b100 of send and sendBlocking: the compiler proved the value a worker function, which crosses packed.
+    private static bool TryPackWorkerFunction(object? runtime, ReadOnlySpan<FletValue> arguments, out FletValue value,
+        out FletCallResult refused)
+    {
+        value = arguments[1];
+        refused = default;
+        if (arguments.Length < 3 || arguments[2].Kind != FletValueKind.Integer || (arguments[2].AsInteger() & 4) == 0 ||
+            value.Kind != FletValueKind.Function)
+        {
+            return true;
+        }
+        string? problem = "a worker function crosses from the virtual machine only";
+        if (runtime is FletVirtualMachine machine && machine.TryPackWorkerFunction(arguments[1], out value, out problem))
+            return true;
+        refused = FletCallResult.Failure("FLET2046",
+            $"The worker function sent on a WorkerChannel cannot cross: {problem}.");
+        return false;
     }
 
     // These three need no scheduler, so a worker's function running on typed IL calls them too.
@@ -166,7 +199,9 @@ internal static class StandardWorkers
     private static FletCallResult SendBlocking(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
     {
         (bool moved, bool trusted) = ReadFlags(arguments);
-        return FletWorkerChannelOperations.SendBlocking(AsChannel(arguments[0]), arguments[1], moved, trusted);
+        if (!TryPackWorkerFunction(context.Runtime, arguments, out FletValue value, out FletCallResult refused))
+            return refused;
+        return FletWorkerChannelOperations.SendBlocking(AsChannel(arguments[0]), value, moved, trusted);
     }
 
     private static FletCallResult Receive(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>

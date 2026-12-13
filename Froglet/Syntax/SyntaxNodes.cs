@@ -655,9 +655,19 @@ public sealed class TypeReferenceSyntax(
     SyntaxToken? functionOpenToken = null,
     SyntaxToken? functionCloseToken = null,
     SyntaxToken? functionColonToken = null,
-    TypeReferenceSyntax? functionReturnType = null) : SyntaxNode
+    TypeReferenceSyntax? functionReturnType = null,
+    SyntaxToken? workerToken = null) : SyntaxNode
 {
     public override SyntaxKind Kind => SyntaxKind.TypeReference;
+
+    /// <summary>
+    /// The contextual <c>worker</c> before a function type (<c>f: worker fun(Int): Int</c>): a function that may cross
+    /// to another worker, checked where it is given (FROGLET_SPEC.md §10.6). <see cref="Name"/> leaves it out: to the
+    /// type system it is the function type. Null otherwise.
+    /// </summary>
+    public SyntaxToken? WorkerToken { get; } = workerToken;
+
+    public bool IsWorker => WorkerToken is not null;
 
     public SyntaxToken NameToken { get; } = nameToken;
 
@@ -692,7 +702,7 @@ public sealed class TypeReferenceSyntax(
             (IsNullable ? "?" : string.Empty);
 
     public override TextSpan Span => TextSpan.FromBounds(
-        NameToken.Span.Start,
+        WorkerToken?.Span.Start ?? NameToken.Span.Start,
         FunctionReturnType?.Span.End ?? QuestionToken?.Span.End ?? GreaterToken?.Span.End ?? PathSegments[^1].Span.End);
 }
 

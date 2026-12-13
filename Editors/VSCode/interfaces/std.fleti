@@ -31,7 +31,7 @@ native fun assert(condition: Bool, message?: String): Void;
 /// Real-time: safe. Allocation: none.
 native fun clamp(value: Number, minimum: Number, maximum: Number): Number;
 
-/// Returns how many logical cores this machine has: how many workers keep every core busy.
+/// Returns how many logical cores this machine has: how many workers keep every core busy. FROGLET_THREADS in the environment, a number of 1 or more, replaces it.
 /// Real-time: safe. Allocation: none.
 native fun cpuCount(): Int;
 
@@ -656,8 +656,9 @@ native type WorkerChannel {
 
     /// A channel between workers: WorkerChannel<T>() is unbounded, WorkerChannel<T>(capacity: n) holds at most n values and makes send wait while full.
     /// @param capacity At most this many values wait; 0 for no bound.
+    /// @param closeWhenIdle Closed once every runtime of the program waits and nothing can wake one: a pool's queue, whose workers then end with the program.
     /// Real-time: unsafe. Allocation: possible.
-    native init(capacity?: Int);
+    native init(capacity?: Int, closeWhenIdle?: Bool);
 
     /// Ends the channel: receivers see the end once it is empty, waiting senders fail.
     /// Real-time: safe. Allocation: none.
@@ -681,13 +682,13 @@ native type WorkerChannel {
 
     /// Puts a value in: at once while there is room or a receiver waiting, otherwise once a receiver makes room. A mutable value crosses only as 'send(move x)'. Fails with ChannelClosed once closed.
     /// @param value The value; a mutable one written 'move x'.
-    /// @param moved Written by the compiler: 1 when the value was given up with 'move', 3 when its contents are also proved immutable.
+    /// @param moved Written by the compiler: 1 when the value was given up with 'move', 3 when its contents are also proved immutable, 4 when it is a worker function.
     /// Real-time: unsafe. Allocation: possible.
     native fun send(value: Any, moved?: Int): Future;
 
     /// Blocks this thread until the value is in; fails with ChannelClosed once closed.
     /// @param value The value; a mutable one written 'move x'.
-    /// @param moved Written by the compiler: 1 when the value was given up with 'move', 3 when its contents are also proved immutable.
+    /// @param moved Written by the compiler: 1 when the value was given up with 'move', 3 when its contents are also proved immutable, 4 when it is a worker function.
     /// Real-time: unsafe. Allocation: possible.
     native fun sendBlocking(value: Any, moved?: Int): Void;
 

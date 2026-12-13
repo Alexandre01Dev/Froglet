@@ -20,6 +20,7 @@ internal sealed partial class BytecodeCompiler
         BlockStatementSyntax body = syntax.Body ?? MakeExpressionBody(syntax.ExpressionBody!);
         FunctionBuilder builder = CreateClosureBuilder($"$lambda:{_functionBuilders.Count}", syntax.Parameters,
             syntax.ReturnType, body, parameterTypeNames, syntax.IsAsync);
+        _lambdaBuilders[syntax] = builder;
         Emit(OpCode.MakeClosure, builder.Id, syntax.Span);
     }
 
