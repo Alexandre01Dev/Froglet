@@ -1,0 +1,58 @@
+// Objects that never leave the function: once the constructor and the methods are inlined, the JIT keeps each field
+// in a register and allocates nothing (scalar replacement). An object passed to another function that is not inlined,
+// stored in a list or returned stays a real object. FLETVM_JIT_SCALARS=off turns the replacement off.
+
+class Point {
+    var x: Int = 0;
+    var y: Int = 0;
+
+    init(x: Int, y: Int) {
+        this.x = x;
+        this.y = y;
+    }
+
+    fun dot(other: Point): Int {
+        return this.x * other.x + this.y * other.y;
+    }
+
+    fun moveBy(dx: Int, dy: Int): Void {
+        this.x += dx;
+        this.y += dy;
+    }
+}
+
+class Body {
+    var mass: Float = 1.0;
+    var speed: Float = 0.0;
+
+    init(mass: Float) {
+        this.mass = mass;
+    }
+
+    fun energy(): Float {
+        return 0.5 * this.mass * this.speed * this.speed;
+    }
+}
+
+fun kernel(iterations: Int): Int {
+    Int checksum = 0;
+    Float total = 0.0;
+    Int index = 0;
+    while (index < iterations) {
+        Point a = Point(index % 97, index % 13);
+        Point b = Point(index % 7, 3);
+        a.moveBy(1, 2);
+        checksum += a.dot(b);
+        Body body = Body(2.0);
+        body.speed = (index % 10) * 1.0;
+        total += body.energy();
+        if (total > 1000.0) {
+            checksum += 1;
+            total = 0.0;
+        }
+        index += 1;
+    }
+    return checksum;
+}
+
+print(kernel(70000));
