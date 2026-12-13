@@ -466,6 +466,36 @@ static JIT_SYSV int64_t jit_list_grow(int64_t handle, int64_t u1, int64_t u2, in
 /* Set while a call that bailed out frees every list it made: a map's String keys are among them. */
 static JIT_THREAD int jit_freeing_all;
 
+static void jit_list_unlink_free(JitList *list);
+
+static void jit_release_slot(int64_t value) {
+    JitList *held = (JitList *)(intptr_t)value;
+    if (held != NULL && --held->refs == 0)
+        jit_list_unlink_free(held);
+}
+
+/* The index has already been checked and normalized by LIDX. Retain before releasing for self-assignment. */
+static JIT_SYSV int64_t jit_list_store_owned(int64_t handle, int64_t at, int64_t value, int64_t u3, int64_t u4) {
+    (void)u3, (void)u4;
+    JitList *list = (JitList *)(intptr_t)handle;
+    int64_t old = list->data[at];
+    ((JitList *)(intptr_t)value)->refs++;
+    list->data[at] = value;
+    list->version++;
+    jit_release_slot(old);
+    return 1;
+}
+
+static JIT_SYSV int64_t jit_list_clear_owned(int64_t handle, int64_t u1, int64_t u2, int64_t u3, int64_t u4) {
+    (void)u1, (void)u2, (void)u3, (void)u4;
+    JitList *list = (JitList *)(intptr_t)handle;
+    for (int64_t p = 0; p < list->length; p++)
+        jit_release_slot(list->data[p]);
+    list->length = 0;
+    list->version++;
+    return 1;
+}
+
 static void jit_list_unlink_free(JitList *list) {
     if (list->string_keys && !jit_freeing_all) {
         for (int64_t p = 0; p < list->length; p++) {
@@ -479,9 +509,7 @@ static void jit_list_unlink_free(JitList *list) {
             for (int64_t j = 0; j < list->stride && j < 63; j++) {
                 if (!((list->owned >> j) & 1))
                     continue;
-                JitList *held = (JitList *)(intptr_t)list->data[p * list->stride + j];
-                if (held != NULL && --held->refs == 0)
-                    jit_list_unlink_free(held);
+                jit_release_slot(list->data[p * list->stride + j]);
             }
     }
     if (list->prev != NULL)
@@ -542,9 +570,9 @@ static JIT_SYSV int64_t jit_list_slice(int64_t handle, int64_t start, int64_t en
     }
     int64_t taken = 0;
     if (step > 0 && from < to)
-        taken = (to - from + step - 1) / step;
+        taken = 1 + (to - from - 1) / step;
     else if (step < 0 && from > to)
-        taken = (from - to + (-step) - 1) / (-step);
+        taken = 1 + (to - from + 1) / step;
     int64_t made = jit_list_new(s, taken, 0, 0, 0);
     if (made == 0)
         return 0;
@@ -553,11 +581,24 @@ static JIT_SYSV int64_t jit_list_slice(int64_t handle, int64_t start, int64_t en
         if (taken > 0)
             memcpy(list->data, source->data + from * s, (size_t)(taken * s) * sizeof(int64_t));
     } else {
-        int64_t at = from;
-        for (int64_t k = 0; k < taken; k++, at += step)
+        for (int64_t k = 0; k < taken; k++) {
+            int64_t at = from + k * step;
             memcpy(list->data + k * s, source->data + at * s, (size_t)s * sizeof(int64_t));
+        }
     }
     list->length = taken;
+    return made;
+}
+
+/* Keep this helper distinct: replace_views may only elide slices of plain values. */
+static JIT_SYSV int64_t jit_list_slice_owned(int64_t handle, int64_t start, int64_t end, int64_t step, int64_t nulls) {
+    int64_t made = jit_list_slice(handle, start, end, step, nulls);
+    if (!made)
+        return 0;
+    JitList *list = (JitList *)(intptr_t)made;
+    list->owned = 1;
+    for (int64_t k = 0; k < list->length; k++)
+        ((JitList *)(intptr_t)list->data[k])->refs++;
     return made;
 }
 
@@ -1421,7 +1462,14 @@ static int lower_list(Lowering *lw, int op, int64_t a, int64_t b, int64_t extra)
             values[k] = pop(lw);
         Opnd index = pop(lw);
         Opnd list = pop(lw);
-        if (stride == 1) {
+        if (stride == 1 && (b & LIST_OWNS_ELEMENTS)) {
+            int position = new_vreg(fn, C_INT);
+            emit_list(fn, IR_LIDX, position, list, index, NULL);
+            Opnd args[3] = {list, vreg_opnd(position), values[0]};
+            emit_hcall(fn, jit_list_store_owned, 0, 0, args, 3);
+            if (op == 12)
+                drop(lw, values[0]);
+        } else if (stride == 1) {
             Opnd v = (b & 1) ? to_float(fn, values[0]) : values[0];
             emit_list(fn, IR_LSET, -1, list, index, &v);
         } else {
@@ -1487,7 +1535,10 @@ static int lower_list(Lowering *lw, int op, int64_t a, int64_t b, int64_t extra)
             push(lw, vreg_opnd(t));
         } else if (a == 27) {
             Opnd list = pop(lw);
-            emit_list(fn, IR_LCLEAR, -1, list, null_opnd(), NULL);
+            if (extra & LIST_OWNS_ELEMENTS)
+                emit_hcall(fn, jit_list_clear_owned, 0, 0, &list, 1);
+            else
+                emit_list(fn, IR_LCLEAR, -1, list, null_opnd(), NULL);
             drop(lw, list);
             push(lw, null_opnd());
         } else {
@@ -1501,7 +1552,8 @@ static int lower_list(Lowering *lw, int op, int64_t a, int64_t b, int64_t extra)
         Opnd args[5] = {list, start, end, step, int_opnd(nulls)};
         args[0].list = 0;
         args[0].borrow = 0;
-        Opnd made = vreg_opnd(emit_hcall(fn, jit_list_slice, 1, 1, args, 5));
+        Opnd made = vreg_opnd(emit_hcall(fn, (extra & LIST_OWNS_ELEMENTS) ? jit_list_slice_owned : jit_list_slice,
+            1, 1, args, 5));
         drop(lw, list);
         made.list = 1;
         push(lw, made);
@@ -5890,7 +5942,7 @@ static int int_params(const JitFunctionInput *in, int *floats) {
 
 /*
  * Compiles a module's program (JitTier.flet writes it: a header [1, function count, id count], then per function
- * [id, parameter count, parameter kinds..., return kind, local count, record count, records of ten Ints]), whose Float
+ * [id, parameter count, parameter kinds..., return kind, local count, record count, records of eleven Ints]), whose Float
  * constants are in `floats`. A unit,
  * or NULL when nothing could be compiled. A function that calls one that failed fails too.
  */
@@ -6191,8 +6243,11 @@ FLETVM_JIT_API int64_t fletvm_jit_call(void *handle, int64_t id, int64_t *ints, 
         }
         if (jit_lists_free_since(mark) != 0 && status == 0 && getenv("FLETVM_JIT_LEAKS") != NULL)
             fprintf(stderr, "#fletvm-jit lists left behind by function %d\n", in->id);
-        if (status != 0)
+        if (status != 0) {
+            if (getenv("FLETVM_JIT_BAILS") != NULL)
+                fprintf(stderr, "#fletvm-jit fallback in function %d\n", in->id);
             return 1;
+        }
         floats[0] = out;
         return 0;
     }
@@ -6205,8 +6260,11 @@ FLETVM_JIT_API int64_t fletvm_jit_call(void *handle, int64_t id, int64_t *ints, 
     }
     if (jit_lists_free_since(mark) != 0 && status == 0 && getenv("FLETVM_JIT_LEAKS") != NULL)
         fprintf(stderr, "#fletvm-jit lists left behind by function %d\n", in->id);
-    if (status != 0)
+    if (status != 0) {
+        if (getenv("FLETVM_JIT_BAILS") != NULL)
+            fprintf(stderr, "#fletvm-jit fallback in function %d\n", in->id);
         return 1;
+    }
     if (in->return_kind == K_BOOL)
         ints[0] = out != 0;
     else if (in->return_kind == K_NULL)

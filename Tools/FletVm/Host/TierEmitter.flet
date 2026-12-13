@@ -193,6 +193,17 @@ export fun isObjectListKind(kind: Int): Bool {
     return kind >= 4103000 && kind < 4110000;
 }
 
+/// Keep object list references separate from class ids. Both kinds of index reference occupy [list, index].
+export fun referencedElement(kind: Int): Int {
+    if (kind >= 2001 && kind < 3000) {
+        return kind - 2000;
+    }
+    if (kind >= 4203000 && kind < 4210000) {
+        return kind - 4200000;
+    }
+    return 0;
+}
+
 /// The kind of a value of the interface named `name`, for the JIT: 3000 plus the interface's id, like an object's (it
 /// is the object of one of the interface's classes, whose tag names that class); 0 when `name` names no interface.
 export fun interfaceKindOf(module: BytecodeModule, name: String?): Int {
@@ -1031,12 +1042,7 @@ export fun flatKinds(module: BytecodeModule, kind: Int): List<Int> {
         }
         return flat;
     }
-    if (kind >= 3000) {
-        // An object, or a reference to one of its fields (the field is in the kind).
-        flat.add(listFlatKind());
-        return flat;
-    }
-    if (kind >= 2000) {
+    if (referencedElement(kind) != 0) {
         flat.add(listFlatKind());
         flat.add(2);
         return flat;
@@ -1349,7 +1355,7 @@ export class TierFlow {
         if (op == 15) {
             // CopyValue: a scalar is its own copy, and so is a record (a value nothing changes in place); a list or
             // an object of a class is shared (only a struct is copied).
-            if (depth < 1 || ((top < 1 || top > 3) && top < 100) || (top >= 2000 && top < 3000) || (top >= 10000 && top < 500000) || isMapReference(top)) {
+            if (depth < 1 || ((top < 1 || top > 3) && top < 100) || referencedElement(top) != 0 || (top >= 10000 && top < 500000) || isMapReference(top)) {
                 return this.refuse("a copy of a value that is not an Int, a Float or a Bool");
             }
             return this.next(ip + 1, state);
@@ -1844,7 +1850,7 @@ export class TierFlow {
                 if (text == "add" && count == 1 && (state[depth] == element || implementsKind(this.module, state[depth], element))) {
                     return this.next(ip + 1, this.push(this.pop(state, 2), 4));
                 }
-                if (text == "clear" && count == 0 && !isObjectListKind(state[depth])) {
+                if (text == "clear" && count == 0) {
                     return this.next(ip + 1, this.push(this.pop(state, 1), 4));
                 }
                 if (text == "pop" && count == 0 && element <= 3) {
@@ -1858,7 +1864,7 @@ export class TierFlow {
             return this.refuse("a method without a name");
         }
         if (op == 45) {
-            if (depth < 4 || elementKindOf(state[depth - 3]) == 0 || isObjectListKind(state[depth - 3])) {
+            if (depth < 4 || elementKindOf(state[depth - 3]) == 0) {
                 return this.refuse("a slice of a value that is not a list of known elements");
             }
             for (k in 0..3) {
@@ -1892,13 +1898,14 @@ export class TierFlow {
             return this.next(ip + 1, this.push(this.pop(state, below), result));
         }
         if (op == 10) {
-            if (depth < 1 || state[depth] < 2001 || state[depth] >= 3000) {
+            if (depth < 1 || referencedElement(state[depth]) == 0) {
                 return this.refuse("a load through a reference that is not to a list element");
             }
-            return this.next(ip + 1, this.push(this.pop(state, 1), state[depth] - 2000));
+            return this.next(ip + 1, this.push(this.pop(state, 1), referencedElement(state[depth])));
         }
         if (op == 11 || op == 12) {
-            if (depth < 2 || state[depth - 1] < 2001 || state[depth - 1] >= 3000 || state[depth] != state[depth - 1] - 2000) {
+            if (depth < 2 || referencedElement(state[depth - 1]) == 0 ||
+                (state[depth] != referencedElement(state[depth - 1]) && !implementsKind(this.module, state[depth], referencedElement(state[depth - 1])))) {
                 return this.refuse("a store through a reference that is not to a list element of its kind");
             }
             List<Int> after = this.pop(state, 2);
@@ -1922,13 +1929,13 @@ export class TierFlow {
         if (op == 43) {
             return this.next(ip + 1, this.push(this.pop(state, 2), element));
         }
-        if (isObjectListKind(state[depth - receiver]) && op != 43) {
-            return this.refuse("a reference into, or a store to, a list of objects");
-        }
         if (op == 9) {
+            if (isObjectListKind(state[depth - receiver])) {
+                return this.next(ip + 1, this.push(this.pop(state, 2), 4200000 + element));
+            }
             return this.next(ip + 1, this.push(this.pop(state, 2), 2000 + element));
         }
-        if (op == 44 && state[depth] == element) {
+        if (op == 44 && (state[depth] == element || implementsKind(this.module, state[depth], element))) {
             return this.next(ip + 1, this.push(this.pop(state, 3), element));
         }
         return this.refuse("instruction ${opCodeName(op)} on a list");
