@@ -9,7 +9,7 @@ The contract behind them is `Docs/froglet/java.md`; the target axis is `FROGLET_
 
 ## Runnable jars, in one command
 
-`build-jars.sh` builds frog, FletVm's native library and the runtime, then six jars that each hold everything
+`build-jars.sh` builds frog, FletVm's native library and the runtime, then eight jars that each hold everything
 (`java -jar` is enough, no class path, no flag). From PowerShell on Windows, in the repository's root:
 
 ```powershell
@@ -20,6 +20,8 @@ java -jar C:\lf-build\frogjava-demo\classes-jvm.jar       # exported classes as 
 java -jar C:\lf-build\frogjava-demo\classes-embedded.jar  # the same classes on FletVm
 java -jar C:\lf-build\frogjava-demo\greet-jvm.jar         # Hello Ada, from the JVM, as class files / 4
 java -jar C:\lf-build\frogjava-demo\greet-embedded.jar    # Hello Ada, from FletVm / 8
+java -jar C:\lf-build\frogjava-demo\program-jvm.jar       # a Froglet program as the Java program: Hello from the JVM
+java -jar C:\lf-build\frogjava-demo\program-embedded.jar  # the same program on FletVm inside the jar: Hello from FletVm
 ```
 
 Both `scalar` jars print the same nine lines (`score 460` … `sums 166167000`), both `classes` jars the same twenty
@@ -39,6 +41,19 @@ frog build --target jvm main.flet -o build\hello.jar
 java -jar build\hello.jar
 frog run main.flet
 #   Hello from FletVm   (the same file on Froglet's own VM)
+```
+
+The same program with FletVm itself inside the jar (`--engine embedded`, Java 22+): it runs what `frog run` runs, so
+its `when target` takes the `_` arm. The first build also builds FletVm's native library with clang (about a minute)
+and keeps it; later builds take a second.
+
+```powershell
+cd Examples\FrogletJava\program
+frog run --target jvm --engine embedded main.flet
+#   Hello from FletVm
+#   fib(30) = 832040
+frog build --target jvm --engine embedded main.flet -o build\hello-embedded.jar
+java -jar build\hello-embedded.jar
 ```
 
 ## 1. A Froglet library in a Java program, embedded engine (FletVm through FFM)
