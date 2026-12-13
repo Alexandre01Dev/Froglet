@@ -38,8 +38,9 @@ fi
 
 rm -rf "$work/rt" "$work/out" "$work/src"
 mkdir -p "$work/rt" "$work/out" "$work/src/refused"
+# dev.froglet.jvm.JvmHost: what a call of interop.jvm calls (the jar of frog build --target jvm holds it too).
 if ! "$javac" -d "$work/rt" "$project/runtime/dev/froglet/FrogletException.java" "$project/runtime/FletJvmMain.java" \
-    > "$work/javac.log" 2>&1; then
+    "$repo/Tools/FrogJava/runtime/src/main/java/dev/froglet/jvm/JvmHost.java" > "$work/javac.log" 2>&1; then
     echo "javac failed: $(head -n 5 "$work/javac.log")"
     exit 2
 fi
@@ -138,6 +139,23 @@ if (cd "$project/kernels/abi" && "${frog[@]}" build --bytecode scoring.flet -o "
 else
     echo "FAIL abi: see $abiLog"
     diff <(tr -d '\r' < "$project/kernels/abi/ScoringCheck.expected") <(tr -d '\r' < "$work/abi.actual" 2> /dev/null) | head -n 10
+    fail=$((fail + 1))
+fi
+
+# interop.jvm, which the virtual machine does not run: Examples/FrogletJava/params as a jar of frog build --target jvm
+# (FletJvm compiles it, FLETJVM_RELEASE included), run with a system property and arguments.
+params="$repo/Examples/FrogletJava/params"
+paramsLog="$work/params.log"
+release="${FLETJVM_RELEASE:-17}"
+if (cd "$params" && "${frog[@]}" build --target jvm --java-release "$release" main.flet -o "$work/params.jar" \
+        > "$paramsLog" 2>&1) &&
+    "$java" -Xverify:all -Dapp.mode=prod -jar "$(native "$work/params.jar")" one two > "$work/params.actual" 2>> "$paramsLog" &&
+    grep -q '^mode: prod' "$work/params.actual" && grep -q '^args: \[one, two\]' "$work/params.actual"; then
+    echo "ok   interop.jvm: Examples/FrogletJava/params as a jar"
+    pass=$((pass + 1))
+else
+    echo "FAIL interop.jvm: see $paramsLog"
+    head -n 5 "$work/params.actual" 2> /dev/null
     fail=$((fail + 1))
 fi
 

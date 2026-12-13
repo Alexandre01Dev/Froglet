@@ -51,6 +51,21 @@ class Vec {
     }
 }
 
+/// A String field without a default, set by the init before anything reads it (a plain call may compute it).
+class Tag {
+    var text: String;
+    var size: Int;
+
+    init(text: String) {
+        this.text = shout(text);
+        this.size = this.text.length;
+    }
+}
+
+fun shout(text: String): String {
+    return text + "!";
+}
+
 fun total(counters: Int, step: Int): Int {
     Counter c = Counter(step);
     var sum = 0;
@@ -88,6 +103,8 @@ print(a == b);
 if (none != null) {
     print(none.count);
 }
+Tag tag = Tag("ribbit");
+print("${tag.text} ${tag.size}");
 Counter same = a;
 same.tick();
 print(a.count);

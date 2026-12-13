@@ -7,7 +7,7 @@
 // prologue so that each one has its type everywhere, and the stack at that instruction.
 import Bytecode.Module.{Module, Function, Constant, ClassInfo, Field, Method, Constructor, RecordInfo, RecordField, Parameter};
 import Bytecode.OpCode.{opCodeName};
-import Jvm.Analysis.{Analysis, Region, analyse, refusal, isFloatName, methodNamed, fieldOf};
+import Jvm.Analysis.{Analysis, Region, analyse, refusal, isFloatName, methodNamed, fieldOf, jvmHostMethod};
 import Jvm.Types.{typeName, typeOfName, descriptorOf, slotsOf, isValueType, isList, isReference, elementOf,
     registerTypes, objectOf, isObject, classOf, recordOf, isRecord, recordIndexOf, isFieldRef, fieldRefClass,
     fieldRefIndex, isNullableRef, isAssignable, binaryNameOf, classBaseOf};
@@ -379,8 +379,9 @@ fun nullValueFields(info: ClassInfo): List<Int> {
 }
 
 /// The fields of `needed` that the init `f` surely sets before `this` can be seen: its straight code (no jump, no
-/// jump target) of field stores into `this` whose values do not read `this` but for fields already set, and of a
-/// call of a base class's init with `this`, which adds what that init surely sets.
+/// jump target) of field stores into `this` whose values do not read `this` but for fields already set, calls of
+/// plain functions and static methods (which cannot see `this` before it escapes), and a call of a base class's init
+/// with `this`, which adds what that init surely sets when it lets `this` reach no method (thisStaysIn).
 fun fieldsSetBy(m: ModuleState, f: Int, needed: List<Int>): List<Int> {
     Module module = m.analysis.module;
     Region region = m.analysis.regions[m.analysis.regionOf[f]];
@@ -418,10 +419,15 @@ fun fieldsSetBy(m: ModuleState, f: Int, needed: List<Int>): List<Int> {
             set.add(pendingField);
             pendingField = -1;
         } else if (op == 33 && superReceiver && m.analysis.functionKind[operand] == 1) {
+            if (!thisStaysIn(m, operand)) {
+                return set;
+            }
             for (i in fieldsSetBy(m, operand, needed)) {
                 set.add(i);
             }
             superReceiver = false;
+        } else if (op == 33 && !superReceiver && (m.analysis.functionKind[operand] == 0 || m.analysis.functionKind[operand] == 3)) {
+            // A plain function or a static method: `this` has not escaped.
         } else if (op == 31 || op == 32 || op == 34 || op == 50 || op == 53 || op == 56 || op == 58 || op == 33 ||
             op == 4 || op == 2 || op == 10 || op == 11 || op == 39 || op == 40) {
             // A jump, a call, a return, a store (of `this` perhaps): what follows may see `this`.
@@ -430,6 +436,35 @@ fun fieldsSetBy(m: ModuleState, f: Int, needed: List<Int>): List<Int> {
         ip += 1;
     }
     return set;
+}
+
+/// Whether the init `f` uses `this` only to read and set its fields and to run base class inits that do the same: then
+/// no method can read a field before the init that calls it sets it.
+fun thisStaysIn(m: ModuleState, f: Int): Bool {
+    Module module = m.analysis.module;
+    Region region = m.analysis.regions[m.analysis.regionOf[f]];
+    for (ip in region.start..region.end) {
+        Int op = module.ops[ip];
+        if (op == 34) {
+            return false;
+        }
+        if (op == 3 && module.operands[ip] == 0 && ip + 1 < region.end) {
+            Int next = module.ops[ip + 1];
+            if (next == 7 || next == 38) {
+                continue;
+            }
+            Int call = superCallFrom(m, region, ip);
+            if (call >= 0 && thisStaysIn(m, module.operands[call])) {
+                continue;
+            }
+            // `return this` ends an init.
+            if (next == 56) {
+                continue;
+            }
+            return false;
+        }
+    }
+    return true;
 }
 
 /// When the LoadLocal 0 at `ip` is the receiver of a call of a base class's init with no other use of `this` before
@@ -1388,6 +1423,11 @@ fun emitMakeRecord(w: Writer, ip: Int, record: Int, count: Int) {
 }
 
 fun emitNative(w: Writer, ip: Int, name: String, argumentCount: Int) {
+    String host = jvmHostMethod(name);
+    if (host.length > 0) {
+        emitJvmHost(w, host);
+        return;
+    }
     if (name == "std.print" || name == "std.str") {
         w.toText(w.typeAt(ip, 0));
         if (name == "std.print") {
@@ -1415,6 +1455,48 @@ fun emitNative(w: Writer, ip: Int, name: String, argumentCount: Int) {
         invokeStatic(w.code, w.pool, "java/lang/Math", method, "(DD)D");
     } else {
         invokeStatic(w.code, w.pool, "java/lang/Math", method, "(D)D");
+    }
+}
+
+/// A native of interop.jvm: the static method of dev.froglet.jvm.JvmHost. `args()` gives a java.util.List<String>,
+/// copied into a list of the module (its array, with room for eight more).
+fun emitJvmHost(w: Writer, method: String) {
+    Code c = w.code;
+    String host = "dev/froglet/jvm/JvmHost";
+    if (method == "property" || method == "env") {
+        invokeStatic(c, w.pool, host, method, "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
+    } else if (method == "version" || method == "vendor") {
+        invokeStatic(c, w.pool, host, method, "()Ljava/lang/String;");
+    } else if (method == "maxMemory") {
+        invokeStatic(c, w.pool, host, method, "()J");
+    } else {
+        invokeStatic(c, w.pool, host, "args", "()Ljava/util/List;");
+        // invokeinterface java/util/List.toArray()[Ljava/lang/Object;
+        c.op(185, 0);
+        c.u2(w.pool.member(11, "java/util/List", "toArray", "()[Ljava/lang/Object;"));
+        c.u1(1);
+        c.u1(0);
+        Int array = w.scratch;
+        if (array + 1 > c.maxLocals) {
+            c.maxLocals = array + 1;
+        }
+        c.local(58, array, -1);
+        newObject(c, w.pool, w.m.listClass);
+        c.op(89, 1);
+        invokeSpecial(c, w.pool, w.m.listClass, "<init>", "()V");
+        c.op(89, 1);
+        c.local(25, array, 1);
+        c.local(25, array, 1);
+        c.op(190, 0);
+        c.op(16, 1);
+        c.u1(8);
+        c.op(96, -1);
+        invokeStatic(c, w.pool, "java/util/Arrays", "copyOf", "([Ljava/lang/Object;I)[Ljava/lang/Object;");
+        putField(c, w.pool, w.m.listClass, "items", "[Ljava/lang/Object;", 1);
+        c.op(89, 1);
+        c.local(25, array, 1);
+        c.op(190, 0);
+        putField(c, w.pool, w.m.listClass, "size", "I", 1);
     }
 }
 

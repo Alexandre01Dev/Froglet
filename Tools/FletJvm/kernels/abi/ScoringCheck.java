@@ -1,4 +1,6 @@
 import com.acme.scoring.Scoring$Impl;
+import com.acme.scoring.Scoring$Impl$Card;
+import com.acme.scoring.Scoring$Impl$Jump;
 import dev.froglet.FrogletException;
 
 /** Calls a module compiled by FletJvm through its public static methods, as the Java wrapper does. */

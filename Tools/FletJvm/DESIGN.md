@@ -79,6 +79,10 @@ The Froglet operand stack maps onto the JVM's; `null` (what `print` and a Void c
   A field read, a field store and a method call on a null object fail with the virtual machine's FLET2401 and
   FLET2404, a CheckType of a class that is not nullable with FLET2005 (`$nn`, skipped on `this` and on an object
   just made).
+- interop.jvm (Froglet/StandardLibrary/Jvm/InteropJvmModule.cs): each native is `invokestatic` of
+  `dev.froglet.jvm.JvmHost` (Tools/FrogJava/runtime), which the jar of `frog build --target jvm` holds: `property`,
+  `env`, `version`, `vendor` give a String, `maxMemory` an Int, `args` a `java.util.List<String>` copied into a list
+  of the module. Any other native module is refused.
 - Records: `Name(field: value)`, field reads, `with`, `==` by value (a Float field as the virtual machine's
   double.Equals), `print` and `str` (`Point(1, 2)`), records inside records. Their fields are Int, Float, Bool,
   String or records, none nullable.
@@ -92,8 +96,9 @@ Int, SPEC.md 2026-12-12), the text of an object (`<Point #7>`: its number is the
 which lists and maps advance too), interfaces, abstract methods, structs, `==` of objects when a class of the module
 has an `equals` method (the virtual machine's `==` calls it), a downcast (CheckType of a base class value against a
 subclass), a field of a value type (Int, Float, Bool, String, List, Error) whose default is null and that an init may
-read before setting it (the virtual machine reads null there; only the straight code an init starts with, through
-`super(...)`, is checked), an override whose JVM descriptor differs from the base class's, a method named `wait`,
+read before setting it (the virtual machine reads null there; only the straight code an init starts with is checked:
+field stores, calls of plain functions and static methods, and `super(...)` when the base init lets `this` reach no
+method), an override whose JVM descriptor differs from the base class's, a method named `wait`,
 `notify`, `notifyAll` or `getClass`, record fields of other types, enums, closures and function values, `ref`
 parameters and references but `xs[i] = v` and field references,
 a catch of another type than `Error`, a try entered with values on the operand stack (the JVM empties it on a catch,
@@ -116,13 +121,15 @@ function is part of the class.
 
 `scripts/run-kernels.sh [work folder]` compiles each `kernels/*.flet` and the benchmark suite's `calls`, `control`
 and `float` kernels, runs them with `java -Xverify:all` through `runtime/FletJvmMain.java`, and compares stdout byte
-for byte, the status and the failure code with `frog run` of the same source. It checks that each
+for byte, the status and the failure code with `frog run` of the same source; with `FLETJVM_RELEASE=8` it also
+checks that each class is version 52. JvmHost is on the class path beside FrogletException. It checks that each
 `kernels/refused/*.flet` is refused with a FLETJVM1xxx code and no class, and calls `kernels/abi/scoring.flet` from
 Java (`ScoringCheck.java`). FROG names frog (default: this checkout's Release build of Tools/FrogCli, which has
 `build --bytecode`).
 
-2026-12-13, Windows, JDK 25: 24 kernels identical to the virtual machine (21 kernels of this folder, 3 of the suite),
-the ABI check, and 6 refusals.
+2026-12-13, Windows, JDK 25: 30 kernels identical to the virtual machine (27 kernels of this folder, 3 of the suite),
+the ABI check (classes and records included), Examples/FrogletJava/params as a jar, and 11 refusals; the same with
+`FLETJVM_RELEASE=8` (every class version 52).
 
 ## Class ABI
 

@@ -738,6 +738,10 @@ fun nativeResult(name: String, arguments: List<Int>): Int {
         }
         return if (name == "std.print") 4 else 5;
     }
+    Int host = jvmHostResult(name, arguments);
+    if (host != 0) {
+        return host;
+    }
     Int arity = if (name == "std.Float") 1 else mathArity(name);
     if (arity == 0 || arguments.length != arity) {
         return 9;
@@ -751,6 +755,37 @@ fun nativeResult(name: String, arguments: List<Int>): Int {
         return 1;
     }
     return 3;
+}
+
+/// The JvmHost method a native of interop.jvm calls (`interop.jvm.property` is `property`), or "" for another native.
+export fun jvmHostMethod(name: String): String {
+    if (!name.startsWith("interop.jvm.")) {
+        return "";
+    }
+    return name.substring(12, name.length - 12);
+}
+
+/// The type a call of interop.jvm leaves (0 when the native is not one, 9 when the arguments do not fit):
+/// dev.froglet.jvm.JvmHost's static methods, which the jar of `frog build --target jvm` holds.
+fun jvmHostResult(name: String, arguments: List<Int>): Int {
+    String method = jvmHostMethod(name);
+    if (method.length == 0) {
+        return 0;
+    }
+    for (a in arguments) {
+        if (a != 0 && a != 5) {
+            return 9;
+        }
+    }
+    return match (method) {
+        "args" => if (arguments.length == 0) 15 else 9,
+        "property" => if (arguments.length == 2) 5 else 9,
+        "env" => if (arguments.length == 2) 5 else 9,
+        "version" => if (arguments.length == 0) 5 else 9,
+        "vendor" => if (arguments.length == 0) 5 else 9,
+        "maxMemory" => if (arguments.length == 0) 2 else 9,
+        _ => 9
+    };
 }
 
 export fun isFloatName(name: String): Bool {
