@@ -281,6 +281,7 @@ typedef struct JitList {
     int64_t *index; /* a map's: positions + 1 of its keys, open addressing (NULL for a list) */
     int64_t index_size; /* slots of `index`, a power of two */
     int64_t head; /* a deque's: the position of its first value in `data`, a ring of `capacity` */
+    int64_t string_keys; /* a map's whose keys are Strings it holds a reference of */
 } JitList;
 
 /* The offsets the stencils read (stencils.py's JitList has the same layout). */
@@ -333,6 +334,7 @@ static JIT_SYSV int64_t jit_list_new(int64_t stride, int64_t capacity, int64_t u
     list->index = NULL;
     list->index_size = 0;
     list->head = 0;
+    list->string_keys = 0;
     list->refs = 1;
     list->version = 0;
     list->capacity = capacity;
@@ -370,7 +372,17 @@ static JIT_SYSV int64_t jit_list_grow(int64_t handle, int64_t u1, int64_t u2, in
     return 1;
 }
 
+/* Set while a call that bailed out frees every list it made: a map's String keys are among them. */
+static JIT_THREAD int jit_freeing_all;
+
 static void jit_list_unlink_free(JitList *list) {
+    if (list->string_keys && !jit_freeing_all) {
+        for (int64_t p = 0; p < list->length; p++) {
+            JitList *key = (JitList *)(intptr_t)list->data[2 * p];
+            if (--key->refs == 0)
+                jit_list_unlink_free(key);
+        }
+    }
     if (list->prev != NULL)
         list->prev->next = list->next;
     else
@@ -470,15 +482,36 @@ static uint64_t map_hash(int64_t key) {
     return x ^ (x >> 31);
 }
 
+/* A key's hash and equality: an Int's own, or a String's text (a map of String keys). */
+static uint64_t key_hash(const JitList *map, int64_t key) {
+    if (!map->string_keys)
+        return map_hash(key);
+    const JitList *text = (const JitList *)(intptr_t)key;
+    const unsigned char *bytes = (const unsigned char *)text->data;
+    uint64_t h = 0xcbf29ce484222325ULL;
+    for (int64_t k = 0; k < text->length; k++)
+        h = (h ^ bytes[k]) * 0x100000001b3ULL;
+    return map_hash((int64_t)h);
+}
+
+static int key_equal(const JitList *map, int64_t a, int64_t b) {
+    if (a == b)
+        return 1;
+    if (!map->string_keys)
+        return 0;
+    const JitList *x = (const JitList *)(intptr_t)a, *y = (const JitList *)(intptr_t)b;
+    return x->length == y->length && memcmp(x->data, y->data, (size_t)x->length) == 0;
+}
+
 static int64_t map_find(JitList *map, int64_t key) {
     if (map->index == NULL)
         return -1;
     uint64_t mask = (uint64_t)map->index_size - 1;
-    for (uint64_t h = map_hash(key) & mask;; h = (h + 1) & mask) {
+    for (uint64_t h = key_hash(map, key) & mask;; h = (h + 1) & mask) {
         int64_t at = map->index[h];
         if (at == 0)
             return -1;
-        if (map->data[2 * (at - 1)] == key)
+        if (key_equal(map, map->data[2 * (at - 1)], key))
             return at - 1;
     }
 }
@@ -497,7 +530,7 @@ static int map_file(JitList *map, int64_t key, int64_t position) {
                 map_file(map, map->data[2 * p], p);
     }
     uint64_t mask = (uint64_t)map->index_size - 1;
-    uint64_t h = map_hash(key) & mask;
+    uint64_t h = key_hash(map, key) & mask;
     while (map->index[h] != 0)
         h = (h + 1) & mask;
     map->index[h] = position + 1;
@@ -505,23 +538,27 @@ static int map_file(JitList *map, int64_t key, int64_t position) {
 }
 
 /* The address of the value of `key`, or 0 when the map has no such key (a GetIndex then fails, as the machine's). */
-static JIT_SYSV int64_t jit_map_get(int64_t handle, int64_t key, int64_t u2, int64_t u3, int64_t u4) {
-    (void)u2, (void)u3, (void)u4;
+static JIT_SYSV int64_t jit_map_get(int64_t handle, int64_t key, int64_t strings, int64_t u3, int64_t u4) {
+    (void)u3, (void)u4;
     JitList *map = (JitList *)(intptr_t)handle;
+    map->string_keys |= strings;
     int64_t at = map_find(map, key);
     return at < 0 ? 0 : (int64_t)(intptr_t)(map->data + 2 * at + 1);
 }
 
-static JIT_SYSV int64_t jit_map_has(int64_t handle, int64_t key, int64_t u2, int64_t u3, int64_t u4) {
-    (void)u2, (void)u3, (void)u4;
-    return map_find((JitList *)(intptr_t)handle, key) >= 0;
+static JIT_SYSV int64_t jit_map_has(int64_t handle, int64_t key, int64_t strings, int64_t u3, int64_t u4) {
+    (void)u3, (void)u4;
+    JitList *map = (JitList *)(intptr_t)handle;
+    map->string_keys |= strings;
+    return map_find(map, key) >= 0;
 }
 
 /* The address of the value of `key`, a new entry at the end when the map has none; the version moves, as
  * FletVirtualMachine.mapSet's. 0 when memory runs out. */
-static JIT_SYSV int64_t jit_map_put(int64_t handle, int64_t key, int64_t u2, int64_t u3, int64_t u4) {
-    (void)u2, (void)u3, (void)u4;
+static JIT_SYSV int64_t jit_map_put(int64_t handle, int64_t key, int64_t strings, int64_t u3, int64_t u4) {
+    (void)u3, (void)u4;
     JitList *map = (JitList *)(intptr_t)handle;
+    map->string_keys |= strings;
     int64_t at = map_find(map, key);
     if (at < 0) {
         if (map->length == map->capacity && !jit_list_grow(handle, 0, 0, 0, 0))
@@ -532,6 +569,8 @@ static JIT_SYSV int64_t jit_map_put(int64_t handle, int64_t key, int64_t u2, int
         if (!map_file(map, key, at))
             return 0;
         map->length++;
+        if (map->string_keys)
+            ((JitList *)(intptr_t)key)->refs++;
     }
     map->version++;
     return (int64_t)(intptr_t)(map->data + 2 * at + 1);
@@ -901,10 +940,12 @@ static JIT_SYSV int64_t jit_str_method(int64_t code, int64_t receiver, int64_t a
 /* Frees the thread's lists made since `seq` (a call that bailed out, or one that left some): how many. */
 static int64_t jit_lists_free_since(int64_t seq) {
     int64_t freed = 0;
+    jit_freeing_all = 1;
     while (jit_lists != NULL && jit_lists->seq >= seq) {
         jit_list_unlink_free(jit_lists);
         freed++;
     }
+    jit_freeing_all = 0;
     return freed;
 }
 
@@ -2353,8 +2394,8 @@ static void lower_function(Unit *unit, Function *fn) {
                 Opnd args[2] = {int_opnd(2), int_opnd(a)};
                 Opnd map = vreg_opnd(emit_hcall(fn, jit_list_new, 1, 1, args, 2));
                 for (int j = 0; j < a; j++) {
-                    Opnd put[2] = {map, pairs[2 * j]};
-                    int addr = emit_hcall(fn, jit_map_put, 1, 1, put, 2);
+                    Opnd put[3] = {map, pairs[2 * j], int_opnd(0)};
+                    int addr = emit_hcall(fn, jit_map_put, 1, 1, put, 3);
                     Opnd v = bb ? to_float(fn, pairs[2 * j + 1]) : pairs[2 * j + 1];
                     emit_list(fn, IR_STM, -1, vreg_opnd(addr), null_opnd(), &v)->imm = 0;
                 }
@@ -2362,42 +2403,52 @@ static void lower_function(Unit *unit, Function *fn) {
                 push(&lw, map);
                 break;
             }
-            case 231: { /* GetIndex, LoadReference: [map, key] -> the value */
+            case 231: { /* GetIndex, LoadReference: [map, key] -> the value; b 1 for String keys */
                 Opnd key = pop(&lw);
                 Opnd map = pop(&lw);
-                Opnd args[2] = {map, key};
-                args[0].list = 0;
-                args[0].borrow = 0;
-                int addr = emit_hcall(fn, jit_map_get, 1, 1, args, 2);
+                Opnd args[3] = {map, key, int_opnd(bb)};
+                for (int j = 0; j < 2; j++) {
+                    args[j].list = 0;
+                    args[j].borrow = 0;
+                }
+                int addr = emit_hcall(fn, jit_map_get, 1, 1, args, 3);
                 int t = new_vreg(fn, a ? C_FLOAT : C_INT);
                 emit_list(fn, IR_LDM, t, vreg_opnd(addr), null_opnd(), NULL)->imm = 0;
                 drop(&lw, map);
+                drop(&lw, key);
                 push(&lw, vreg_opnd(t));
                 break;
             }
-            case 232: { /* SetIndex, StoreReference: [map, key, value]; b 1 when the value stays */
+            case 232: { /* SetIndex, StoreReference: [map, key, value]; b 1 when the value stays, extra 1 for String
+                         * keys (a new one takes a reference of the map's) */
                 Opnd value = pop(&lw);
                 Opnd key = pop(&lw);
                 Opnd map = pop(&lw);
-                Opnd args[2] = {map, key};
-                args[0].list = 0;
-                args[0].borrow = 0;
-                int addr = emit_hcall(fn, jit_map_put, 1, 1, args, 2);
+                Opnd args[3] = {map, key, int_opnd(extra)};
+                for (int j = 0; j < 2; j++) {
+                    args[j].list = 0;
+                    args[j].borrow = 0;
+                }
+                int addr = emit_hcall(fn, jit_map_put, 1, 1, args, 3);
                 Opnd v = a ? to_float(fn, value) : value;
                 emit_list(fn, IR_STM, -1, vreg_opnd(addr), null_opnd(), &v)->imm = 0;
                 drop(&lw, map);
+                drop(&lw, key);
                 if (bb)
                     push(&lw, v);
                 break;
             }
-            case 233: { /* containsKey: [map, key] -> Bool */
+            case 233: { /* containsKey: [map, key] -> Bool; a 1 for String keys */
                 Opnd key = pop(&lw);
                 Opnd map = pop(&lw);
-                Opnd args[2] = {map, key};
-                args[0].list = 0;
-                args[0].borrow = 0;
-                int t = emit_hcall(fn, jit_map_has, 0, 1, args, 2);
+                Opnd args[3] = {map, key, int_opnd(a)};
+                for (int j = 0; j < 2; j++) {
+                    args[j].list = 0;
+                    args[j].borrow = 0;
+                }
+                int t = emit_hcall(fn, jit_map_has, 0, 1, args, 3);
                 drop(&lw, map);
+                drop(&lw, key);
                 push(&lw, vreg_opnd(t));
                 break;
             }
@@ -2411,7 +2462,13 @@ static void lower_function(Unit *unit, Function *fn) {
                 int t = new_vreg(fn, C_INT);
                 emit_list(fn, IR_LDM, t, vreg_opnd(addr), null_opnd(), NULL)->imm = 0;
                 drop(&lw, map);
-                push(&lw, vreg_opnd(t));
+                Opnd key = vreg_opnd(t);
+                if (a) {
+                    /* A String key of the map's: the stack takes a reference of its own. */
+                    emit_rc(fn, IR_RETAIN, key);
+                    key.list = 1;
+                }
+                push(&lw, key);
                 break;
             }
             case 212: { /* CopyValue of a struct: a copy of the list of one element */

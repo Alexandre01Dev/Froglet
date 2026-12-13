@@ -297,22 +297,39 @@ export fun mapKindOf(name: String?): Int {
         return 0;
     }
     String text = name ?? "";
-    if (text.length < 12 || !text.startsWith("Map<Int, ") || !text.endsWith(">")) {
+    if (!text.endsWith(">")) {
         return 0;
     }
-    Int kind = kindOfTypeName(text.substring(9, text.length - 10));
-    if (kind >= 1 && kind <= 3) {
-        return 600000 + kind;
+    if (text.length > 12 && text.startsWith("Map<Int, ")) {
+        Int kind = kindOfTypeName(text.substring(9, text.length - 10));
+        if (kind >= 1 && kind <= 3) {
+            return 600000 + kind;
+        }
+    }
+    if (text.length > 15 && text.startsWith("Map<String, ")) {
+        // String keys: 640000 plus the values' kind, a reference into one 650000 plus it.
+        Int kind = kindOfTypeName(text.substring(12, text.length - 13));
+        if (kind >= 1 && kind <= 3) {
+            return 640000 + kind;
+        }
     }
     return 0;
 }
 
 export fun isMapKind(kind: Int): Bool {
-    return kind > 600000 && kind < 600004;
+    return (kind > 600000 && kind < 600004) || (kind > 640000 && kind < 640004);
 }
 
 export fun isMapReference(kind: Int): Bool {
-    return kind > 610000 && kind < 610004;
+    return (kind > 610000 && kind < 610004) || (kind > 650000 && kind < 650004);
+}
+
+/// The kind of the keys of a map kind or of a reference into one: an Int or a String.
+export fun mapKeyKind(kind: Int): Int {
+    if (kind >= 640000 && kind < 660000) {
+        return stringKind();
+    }
+    return 2;
 }
 
 /// The kind of a String in JIT mode: an ASCII string of the JIT's own (fletvm_jit.c's jit_str_*), a list of bytes.
@@ -475,6 +492,16 @@ export fun flatKinds(module: BytecodeModule, kind: Int): List<Int> {
     List<Int> flat = [];
     if (isEnumKind(kind)) {
         return enumSlotKinds(module, kind);
+    }
+    if (isMapReference(kind)) {
+        // The map and the key.
+        flat.add(listFlatKind());
+        if (mapKeyKind(kind) == 2) {
+            flat.add(2);
+        } else {
+            flat.add(listFlatKind());
+        }
+        return flat;
     }
     if (kind >= 3000) {
         // An object, or a reference to one of its fields (the field is in the kind).
@@ -1513,12 +1540,16 @@ export class TierFlow {
                     return this.refuse("a for whose position or version is not an Int");
                 }
             }
-            return this.next(ip + 1, this.push(this.pop(state, below), 2));
+            var result = 2;
+            if (op == 48) {
+                result = mapKeyKind(state[depth - below + 1]);
+            }
+            return this.next(ip + 1, this.push(this.pop(state, below), result));
         }
         if (op == 55) {
             Any? name = this.module.constants[operand];
             if (name is String text) {
-                if (text == "containsKey" && operand2 == 1 && isMapKind(state[depth - 1]) && top == 2) {
+                if (text == "containsKey" && operand2 == 1 && isMapKind(state[depth - 1]) && top == mapKeyKind(state[depth - 1])) {
                     return this.next(ip + 1, this.push(this.pop(state, 2), 1));
                 }
                 return this.refuse("the map method ${text}");
@@ -1531,14 +1562,14 @@ export class TierFlow {
             receiver = 2;
         }
         Int map = state[depth - receiver];
-        if (!isMapKind(map) || state[depth - receiver + 1] != 2) {
-            return this.refuse("an index into a map of unknown values, or not by an Int");
+        if (!isMapKind(map) || state[depth - receiver + 1] != mapKeyKind(map)) {
+            return this.refuse("an index into a map of unknown values, or not by a key of its kind");
         }
         if (op == 43) {
             return this.next(ip + 1, this.push(this.pop(state, 2), mapValueKind(map)));
         }
         if (op == 9) {
-            return this.next(ip + 1, this.push(this.pop(state, 2), 610000 + mapValueKind(map)));
+            return this.next(ip + 1, this.push(this.pop(state, 2), map + 10000));
         }
         if (op == 44 && this.fits(top, mapValueKind(map))) {
             return this.next(ip + 1, this.push(this.pop(state, 3), mapValueKind(map)));
