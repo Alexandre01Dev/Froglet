@@ -165,7 +165,8 @@ public sealed class FletCCompiler
         ReadEmbedded("Froglet.Native.froglet-rt-text.h").Replace(
             "#include \"froglet-rt-collections.h\"", ReadEmbedded("Froglet.Native.froglet-rt-collections.h"),
             StringComparison.Ordinal),
-        StringComparison.Ordinal);
+        StringComparison.Ordinal).Replace(
+        "#include \"froglet-rt-workers.h\"", ReadEmbedded("Froglet.Native.froglet-rt-workers.h"), StringComparison.Ordinal);
 
     /// <summary>
     /// The native runtime's translation unit. Nearly all of the runtime is <c>static inline</c> in the

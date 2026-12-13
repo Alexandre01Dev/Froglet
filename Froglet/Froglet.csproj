@@ -29,6 +29,7 @@
     <EmbeddedResource Include="Native/froglet-rt-mem.h" LogicalName="Froglet.Native.froglet-rt-mem.h" />
     <EmbeddedResource Include="Native/froglet-rt-text.h" LogicalName="Froglet.Native.froglet-rt-text.h" />
     <EmbeddedResource Include="Native/froglet-rt-collections.h" LogicalName="Froglet.Native.froglet-rt-collections.h" />
+    <EmbeddedResource Include="Native/froglet-rt-workers.h" LogicalName="Froglet.Native.froglet-rt-workers.h" />
     <!-- The boundary of a library that frog build with the lib option makes (FletCLibrary.cs). -->
     <EmbeddedResource Include="Native/froglet-rt-lib.h" LogicalName="Froglet.Native.froglet-rt-lib.h" />
     <!-- The Tracy side of an instrumented native program (frog run with the tracy option, frog diagnose). -->
