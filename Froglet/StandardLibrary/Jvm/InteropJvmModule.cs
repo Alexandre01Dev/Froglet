@@ -23,7 +23,9 @@ public sealed class InteropJvmModule : IFletModule
     public InteropJvmModule(IReadOnlyList<string>? arguments = null) => _arguments = arguments ?? [];
 
     /// <inheritdoc />
-    public FletModuleInfo Info { get; } = new(Name, new Version(1, 0, 0), FletApiVersion.V1, Platforms: FletPlatforms.Jvm);
+    /// <remarks>It reads environment variables (<c>env</c>), so it declares <c>env</c>: a package reaches it only with that grant.</remarks>
+    public FletModuleInfo Info { get; } = new(Name, new Version(1, 0, 0), FletApiVersion.V1,
+        Capability: Froglet.ProjectSystem.FletCapabilities.Env, Platforms: FletPlatforms.Jvm);
 
     /// <inheritdoc />
     public void Register(FletModuleBuilder module)
