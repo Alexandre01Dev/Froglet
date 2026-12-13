@@ -5480,6 +5480,22 @@ FROGLET_RT_API void froglet_workers_settle(FrogletStatus *status) {
     froglet_futures_release();
 }
 
+/*
+ * The handles a start parcel names: the entry and the arguments are values, but each static after them is an int32
+ * index before its value, up to -1, which froglet_parcel_release_handles would read as a value's kind.
+ */
+static void froglet_start_release_handles(FrogletParcel *start, int32_t count) {
+    if (start->bytes == NULL || memchr(start->bytes, FROGLET_TAG_HANDLE, start->length) == NULL)
+        return;
+    FrogletReader reader = { start->bytes, start->bytes + start->length, NULL, 0, 0 };
+    for (int32_t index = 0; index <= count && reader.at < reader.end; index++)
+        froglet_skip_value(&reader, true);
+    int32_t global = -1;
+    while (froglet_read(&reader, &global, sizeof global) && global >= 0)
+        froglet_skip_value(&reader, true);
+    froglet_reader_end(&reader);
+}
+
 /* The thread of one worker: its own runtime, from the start parcel to the end it records. */
 static void froglet_worker_main(FrogletWorkerShared *worker) {
     char placement[160];
@@ -5518,7 +5534,7 @@ static void froglet_worker_main(FrogletWorkerShared *worker) {
         }
         froglet_reader_end(&reader);
     }
-    froglet_parcel_release_handles(&worker->start);
+    froglet_start_release_handles(&worker->start, count);
     froglet_parcel_drop(&worker->start);
 
     if (!froglet_failed(&status)) {
