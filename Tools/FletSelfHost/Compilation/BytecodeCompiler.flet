@@ -2068,7 +2068,9 @@ export class BytecodeCompiler {
             if (parameterTypeName != null && !parameter.isReference()) {
                 function.declaredLocalTypes[index + parameterOffset] = parameterTypeName;
             }
-            VariableSymbol symbol = VariableSymbol(index + parameterOffset, false, VariableStorage.Local, parameterTypeName, parameterTypeName, parameter.isReference());
+            WorkerFunctionShape shape = BytecodeCompiler.workerShape(parameter);
+            VariableSymbol symbol = VariableSymbol(index + parameterOffset, shape != WorkerFunctionShape.None, VariableStorage.Local, parameterTypeName, parameterTypeName, parameter.isReference());
+            symbol.worker = shape;
             // Dictionary.TryAdd.
             if (functionScope.containsKey(parameter.identifier.text)) {
                 this.report("FLET1209", "Parameter '${parameter.identifier.text}' is already declared.", parameter.identifier.span());
@@ -5595,6 +5597,10 @@ export class BytecodeCompiler {
         if (targetType != null) {
             targetType = this.substituteParameterType(this.resolveVisibleTypeName(declaringModule ?? this.currentModule, targetType), typeArguments);
         }
+        if (index < parameters.length && BytecodeCompiler.workerShape(parameters[index]) != WorkerFunctionShape.None) {
+            this.compileWorkerFunctionArgument(argument, parameters[index], targetType);
+            return;
+        }
         this.compileValueArgument(argument, targetType);
     }
 
@@ -8248,6 +8254,7 @@ export class BytecodeCompiler {
     fun compileAnonymousFunction(syntax: AnonymousFunctionExpressionSyntax, parameterTypeNames: List<String?>? = null) {
         BlockStatementSyntax body = syntax.body ?? BytecodeCompiler.makeExpressionBody(syntax.expressionBody as ExpressionSyntax);
         FunctionBuilder builder = this.createClosureBuilder("\$lambda:${this.functionBuilders.length}", syntax.parameters, syntax.returnType, body, parameterTypeNames, syntax.isAsync());
+        this.workerLambdaBuilders["${this.currentModule.source.sourceIndex}:${syntax.span().start}"] = builder;
         this.emitOp(OpCode.MakeClosure, builder.id, syntax.span());
     }
 
@@ -17688,6 +17695,93 @@ export class BytecodeCompiler {
         }
         throw Error("InvalidOperation", "Unknown unit dimension '${literal.dimension}'.");
     }
+    static fun workerShape(parameter: ParameterSyntax): WorkerFunctionShape {
+        TypeReferenceSyntax? type = parameter.type;
+        if (type != null && !type.isNullable()) {
+            if (type.isWorker()) { return WorkerFunctionShape.Function; }
+            if (type.baseName() == FletTypeFacts.list && type.typeArguments.length == 1 && type.typeArguments[0].isWorker()) {
+                return WorkerFunctionShape.FunctionList;
+            }
+        }
+        return WorkerFunctionShape.None;
+    }
+
+    fun workerBinding(value: ExpressionSyntax): WorkerFunctionShape {
+        if (value is NameExpressionSyntax name) {
+            VariableSymbol? symbol = this.tryLookupVariable(name.identifierToken.text);
+            if (symbol != null) { return symbol.worker; }
+        }
+        return WorkerFunctionShape.None;
+    }
+
+    /// A function crosses only at a declaration, a lambda or a parameter checked at its own call site.
+    fun workerFunctionKind(value: ExpressionSyntax): WorkerFunctionKind {
+        if (value is ParenthesizedExpressionSyntax grouped) { return this.workerFunctionKind(grouped.expression); }
+        if (value is AnonymousFunctionExpressionSyntax) { return WorkerFunctionKind.Lambda; }
+        if (value is NameExpressionSyntax name) {
+            VariableSymbol? variable = this.tryLookupVariable(name.identifierToken.text);
+            if (variable != null) {
+                return if (variable.worker == WorkerFunctionShape.Function) WorkerFunctionKind.Parameter else WorkerFunctionKind.None;
+            }
+            FunctionBuilder? fn = this.tryResolveFunction(name.identifierToken.text);
+            if (fn != null && fn.declaringClass == null) { return WorkerFunctionKind.ModuleFunction; }
+        }
+        if (value is IndexExpressionSyntax element) {
+            if (this.workerBinding(element.receiver) == WorkerFunctionShape.FunctionList) { return WorkerFunctionKind.Parameter; }
+        }
+        return WorkerFunctionKind.None;
+    }
+
+    fun recordWorkerFunctionSite(value: ExpressionSyntax, kind: WorkerFunctionKind, given: String) {
+        if (value is ParenthesizedExpressionSyntax grouped) {
+            this.recordWorkerFunctionSite(grouped.expression, kind, given);
+            return;
+        }
+        FunctionBuilder? fn = null;
+        if (kind == WorkerFunctionKind.ModuleFunction) {
+            fn = this.tryResolveFunction((value as NameExpressionSyntax).identifierToken.text);
+        } else if (kind == WorkerFunctionKind.Lambda) {
+            fn = this.workerLambdaBuilders.get("${this.currentModule.source.sourceIndex}:${value.span().start}");
+        }
+        if (fn == null) { return; }
+        this.workerSpawnSites.add(WorkerSpawnSite(fn, this.currentModule, value.span(), kind == WorkerFunctionKind.Lambda, given));
+        for (parameter in fn.parameters) {
+            if (parameter.isReference()) {
+                this.report("FLET1982", "The function given to ${given} cannot take a ref parameter: a reference would reach " +
+                    "into the memory of the runtime that wrote it.", value.span());
+                break;
+            }
+        }
+    }
+
+    fun compileWorkerFunctionArgument(argument: ExpressionSyntax, parameter: ParameterSyntax, targetType: String?) {
+        String name = parameter.identifier.text;
+        List<ExpressionSyntax> values = [];
+        if (BytecodeCompiler.workerShape(parameter) == WorkerFunctionShape.Function) {
+            values.add(argument);
+        } else if (argument is ListExpressionSyntax list) {
+            values = list.elements;
+        } else if (this.workerBinding(argument) != WorkerFunctionShape.FunctionList) {
+            this.report("FLET1981", "Parameter '${name}' takes a list written in the call, '[fun() { ... }, …]', of functions declared " +
+                "at module scope or lambdas, so the compiler can check what each one captures; a list held in a " +
+                "variable could hold any function.", argument.span());
+        }
+        List<WorkerFunctionKind> kinds = [];
+        for (value in values) {
+            WorkerFunctionKind kind = this.workerFunctionKind(value);
+            kinds.add(kind);
+            if (kind == WorkerFunctionKind.None) {
+                this.report("FLET1981", "Parameter '${name}' runs on another worker: it takes a function declared at module scope or a lambda " +
+                    "written in the call, so the compiler can check what it captures and which statics it reaches; a " +
+                    "function held in a variable, or a method, could carry anything.", value.span());
+            }
+        }
+        this.compileValueArgument(argument, targetType);
+        for (k in 0..values.length) {
+            this.recordWorkerFunctionSite(values[k], kinds[k], "parameter '${name}'");
+        }
+    }
+
     /// Only a parameter or its immediate List element can carry a worker function.
     fun validateWorkerTypePlacements() {
         ModuleState saved = this.currentModule;
@@ -17752,13 +17846,13 @@ export class BytecodeCompiler {
             VariableSymbol symbol = site.entry.capturedSymbols[index];
             String name = site.entry.captureNames.get(index) ?? "a variable";
             if (!symbol.isReadOnly) {
-                this.report("FLET1982", "The function given to Worker.spawn captures '${name}', a variable the spawning code can still " + "change: the worker would run on a copy that silently diverges. Copy it into a const first " + "('const ${name}Now = ${name};'), or pass it as an argument.", site.span);
+                this.report("FLET1982", "The function given to ${site.given} captures '${name}', a variable the spawning code can still " + "change: the worker would run on a copy that silently diverges. Copy it into a const first " + "('const ${name}Now = ${name};'), or pass it as an argument.", site.span);
                 continue;
             }
             String type = symbol.typeName ?? symbol.inferredTypeName ?? FletTypeFacts.any;
             ClassifyCrossingResult crossing = this.classifyCrossing(type);
             if (crossing.value == CrossingKind.Refused) {
-                this.report("FLET1982", "The function given to Worker.spawn captures '${name}', which is '${type}': ${crossing.reason ?? ""}. A worker " + "shares nothing mutable with its parent; pass the value as an argument, with 'move' if the worker " + "should own it.", site.span);
+                this.report("FLET1982", "The function given to ${site.given} captures '${name}', which is '${type}': ${crossing.reason ?? ""}. A worker " + "shares nothing mutable with its parent; pass the value as an argument, with 'move' if the worker " + "should own it.", site.span);
             }
         }
     }
@@ -17828,7 +17922,7 @@ export class BytecodeCompiler {
     static fun describeWorkerFunction(function: FletFunction, site: WorkerSpawnSite): String {
         if (function.name == site.entry.name) {
             if (site.isLambda) {
-                return "The function given to Worker.spawn";
+                return "The function given to ${site.given}";
             }
             return "The worker's function '${function.name}'";
         }
@@ -18050,6 +18144,7 @@ export class BytecodeCompiler {
     static var affinityArgument: String = "affinity";
 
     var workerSpawnSites: List<WorkerSpawnSite> = [];
+    var workerLambdaBuilders: Map<String, FunctionBuilder> = {};
 
     /// The modules that wrote `move`, whose functions the move flow analysis walks. C#'s HashSet<SourceModule>,
     /// keyed by SourceModule.sourceIndex; a Map because a field default must be a literal (GAPS.md §10).
@@ -18281,19 +18376,37 @@ export class BytecodeCompiler {
                 this.report("FLET1980", "A WorkerChannel cannot carry '${elementType}': ${crossing.reason ?? ""}. A channel carries immutable values, and " + "mutable collections or objects given up with 'move'.", span);
             }
         }
-        var namedOtherThanCapacity = false;
-        if (arguments.length == 1) {
-            if (arguments[0] is NamedArgumentSyntax named) {
-                namedOtherThanCapacity = named.nameToken.text != "capacity";
-            }
-        }
-        if (arguments.length > 1 || namedOtherThanCapacity) {
-            this.report("FLET1205", "WorkerChannel takes one argument, its capacity: WorkerChannel<T>(capacity: 8).", span);
-        }
+        ExpressionSyntax? capacity = null;
+        ExpressionSyntax? closeWhenIdle = null;
         for (argument in arguments) {
-            ExpressionSyntax value = BytecodeCompiler.unwrapNamedArgument(argument);
-            this.validateTypeCompatibility(this.inferExpressionType(value), FletTypeFacts.int, "parameter", "capacity", value.span());
-            this.compileExpression(value, null);
+            if (argument is NamedArgumentSyntax named) {
+                if (named.nameToken.text == "capacity" && capacity == null) {
+                    capacity = named.expression;
+                    continue;
+                }
+                if (named.nameToken.text == "closeWhenIdle" && closeWhenIdle == null) {
+                    closeWhenIdle = named.expression;
+                    continue;
+                }
+            } else if (capacity == null && closeWhenIdle == null) {
+                capacity = argument;
+                continue;
+            }
+            this.report("FLET1205", "WorkerChannel takes its capacity and 'closeWhenIdle:': " +
+                "WorkerChannel<T>(capacity: 8, closeWhenIdle: true).", argument.span());
+        }
+        Int constructorArguments = 0;
+        if (capacity != null) {
+            this.validateTypeCompatibility(this.inferExpressionType(capacity), FletTypeFacts.int, "parameter", "capacity", capacity.span());
+            this.compileExpression(capacity, null);
+            constructorArguments = 1;
+        } else if (closeWhenIdle != null) {
+            this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.fromInteger(0)), span);
+        }
+        if (closeWhenIdle != null) {
+            this.validateTypeCompatibility(this.inferExpressionType(closeWhenIdle), FletTypeFacts.bool, "parameter", "closeWhenIdle", closeWhenIdle.span());
+            this.compileExpression(closeWhenIdle, null);
+            constructorArguments = 2;
         }
         NativeFunctionDescriptor? constructor = this.host.tryResolveFunction(FletTypeFacts.workerChannel);
         if (constructor == null) {
@@ -18301,7 +18414,6 @@ export class BytecodeCompiler {
             this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), span);
             return;
         }
-        Int constructorArguments = if (arguments.length < 1) arguments.length else 1;
         this.instructions.add(Instruction(OpCode.CallNative, constructor.id, constructorArguments, span, this.currentModule.source.sourceIndex));
     }
 
@@ -18333,12 +18445,20 @@ export class BytecodeCompiler {
             if (!this.isTypeAssignableTo(valueType, elementType)) {
                 this.report("FLET1216", "This WorkerChannel carries '${elementType}', but the value sent is '${valueType}'.", value.span());
             }
-            this.reportRefusedCrossing(valueType, value.span(), "The value sent on a WorkerChannel");
+            WorkerFunctionKind kind = if (memberName == "trySend") WorkerFunctionKind.None else this.workerFunctionKind(value);
+            if (kind == WorkerFunctionKind.None) {
+                this.reportRefusedCrossing(valueType, value.span(), "The value sent on a WorkerChannel");
+            } else {
+                flags = 4;
+            }
             String? valueExpectation = null;
             if (elementType != FletTypeFacts.any) {
                 valueExpectation = elementType;
             }
             this.compileExpression(value, valueExpectation);
+            if (kind != WorkerFunctionKind.None) {
+                this.recordWorkerFunctionSite(value, kind, "'${memberName}'");
+            }
         }
 
         var argumentCount = 1;
@@ -18423,6 +18543,18 @@ export class BytecodeCompiler {
                 lambdaReturn = lambdaReturnType.name();
             }
             this.reportUnreturnableResult(lambdaReturn, entryExpression.span());
+        } else if (this.workerFunctionKind(entryExpression) == WorkerFunctionKind.Parameter) {
+            List<String>? signature = FletTypeFacts.tryGetFunctionType(this.inferExpressionType(entryExpression));
+            if (signature != null) {
+                List<String?> types = [];
+                for (i in 1..signature.length) { types.add(signature[i]); }
+                parameterTypes = types;
+                if (types.length != arguments.length) {
+                    this.report("FLET1205", "The worker's function expects ${types.length} argument(s), but Worker.spawn passes " +
+                        "${arguments.length}.", call.span());
+                }
+                this.reportUnreturnableResult(signature[0], entryExpression.span());
+            }
         } else {
             this.report("FLET1981", "Worker.spawn needs a function declared at module scope or a lambda written in the call, so the " + "compiler can check what the worker captures and which statics it reaches; a function held in a " + "variable could capture anything.", entryExpression.span());
         }
@@ -18496,12 +18628,20 @@ export class BytecodeCompiler {
             String argumentType = this.inferExpressionType(argument);
             if (parameterType != null) {
                 if (!this.isTypeAssignableTo(argumentType, parameterType)) {
-                    ParameterSyntax parameter = (parameters as List<ParameterSyntax>)[index];
-                    this.report("FLET1216", "Parameter '${parameter.identifier.text}' of the worker's function expects " + "'${parameterType}', but received '${argumentType}'.", argument.span());
+                    String shown = if (parameters == null) str(index + 1) else "'${parameters[index].identifier.text}'";
+                    this.report("FLET1216", "Parameter ${shown} of the worker's function expects " + "'${parameterType}', but received '${argumentType}'.", argument.span());
                 }
             }
-            this.reportRefusedCrossing(argumentType, argument.span(), "Argument ${index + 1} of Worker.spawn");
+            WorkerFunctionKind kind = this.workerFunctionKind(argument);
+            if (kind == WorkerFunctionKind.None) {
+                this.reportRefusedCrossing(argumentType, argument.span(), "Argument ${index + 1} of Worker.spawn");
+            } else if (index < 62) {
+                trustedMask += BytecodeCompiler.workerMaskBit(index);
+            }
             this.compileExpression(argument, parameterType);
+            if (kind != WorkerFunctionKind.None) {
+                this.recordWorkerFunctionSite(argument, kind, "argument ${index + 1} of Worker.spawn");
+            }
         }
 
         // The masks are known only now; patch the two constants loaded before the arguments.
@@ -21023,6 +21163,7 @@ export class BytecodeCompiler {
 enum VariableStorage { Global, Local, Upvalue }
 
 class VariableSymbol {
+    var worker: WorkerFunctionShape;
     var slot: Int = 0;
     var isReadOnly: Bool = false;
     var storage: VariableStorage;
@@ -21033,6 +21174,7 @@ class VariableSymbol {
     var owner: FunctionBuilder? = null;
 
     init(slot: Int, isReadOnly: Bool, storage: VariableStorage, typeName: String?, inferredTypeName: String?, isReference: Bool = false, knownLengthUnit: FletLengthUnit? = null, owner: FunctionBuilder? = null) {
+        this.worker = WorkerFunctionShape.None;
         this.slot = slot;
         this.isReadOnly = isReadOnly;
         this.storage = storage;
@@ -21045,7 +21187,9 @@ class VariableSymbol {
 
     /// `symbol with { ... }`.
     fun copy(): VariableSymbol {
-        return VariableSymbol(this.slot, this.isReadOnly, this.storage, this.typeName, this.inferredTypeName, this.isReference, this.knownLengthUnit, this.owner);
+        VariableSymbol result = VariableSymbol(this.slot, this.isReadOnly, this.storage, this.typeName, this.inferredTypeName, this.isReference, this.knownLengthUnit, this.owner);
+        result.worker = this.worker;
+        return result;
     }
 }
 
@@ -24283,13 +24427,18 @@ class FletLoweredModule {
 // ==== Froglet/Compilation/BytecodeCompiler.Workers.cs (nested types) ====
 
 /// A spawn site whose captures and reachable statics are checked once every function is compiled.
+enum WorkerFunctionKind { None, ModuleFunction, Lambda, Parameter }
+enum WorkerFunctionShape { None, Function, FunctionList }
+
 class WorkerSpawnSite {
+    var given: String;
     var entry: FunctionBuilder;
     var module: ModuleState;
     var span: TextSpan;
     var isLambda: Bool = false;
 
-    init(entry: FunctionBuilder, module: ModuleState, span: TextSpan, isLambda: Bool) {
+    init(entry: FunctionBuilder, module: ModuleState, span: TextSpan, isLambda: Bool, given: String = "Worker.spawn") {
+        this.given = given;
         this.entry = entry;
         this.module = module;
         this.span = span;

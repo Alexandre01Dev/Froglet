@@ -114,6 +114,41 @@ public sealed class FletSelfHostBytecodeTests(ITestOutputHelper log)
     }
 
     [Fact]
+    public void WorkerFunctionAndChannelOptionsCompileAsInCSharp()
+    {
+        string directory = Directory.CreateTempSubdirectory("froglet-selfhost-workers").FullName;
+        try
+        {
+            const string Apply = "fun apply(f: worker fun(Int): Int, n: Int): Int { return Worker.spawn(f, n).joinBlocking(); }\n";
+            string[] programs =
+            [
+                Apply + "fun twice(n: Int): Int { return n * 2; }\nprint(apply(twice, 2));",
+                Apply + "fun test() { var x = 1; print(apply(fun(n: Int): Int { return n + x; }, 3)); }",
+                Apply + "fun test() { var f = fun(n: Int): Int { return n; }; print(apply(f, 3)); }",
+                "fun first(tasks: List<worker fun(): Int>): Int { return Worker.spawn(tasks[0]).joinBlocking(); }",
+                "fun send(f: worker fun(): Int, c: WorkerChannel<Any>) { c.sendBlocking(f); }",
+                "var c = WorkerChannel<Int>(closeWhenIdle: true);",
+                "var c = WorkerChannel<Int>(closeWhenIdle: false, capacity: 8);",
+                "var c = WorkerChannel<Int>(8, closeWhenIdle: true);",
+                "var c = WorkerChannel<Int>(closeWhenIdle: false, closeWhenIdle: true);",
+                "var c = WorkerChannel<Int>(closeWhenIdle: 3);"
+            ];
+            List<string> files = [];
+            foreach (string source in programs)
+            {
+                string path = Path.Combine(directory, $"worker-{files.Count}.flet");
+                File.WriteAllText(path, source, new UTF8Encoding(false));
+                files.Add(path);
+            }
+            AssertParity(files, run: false);
+        }
+        finally
+        {
+            FletSelfHostPaths.DeleteDirectory(directory);
+        }
+    }
+
+    [Fact]
     public void FutureCombinatorsCompileAsInCSharp()
     {
         string directory = Directory.CreateTempSubdirectory("froglet-selfhost-combinators").FullName;
