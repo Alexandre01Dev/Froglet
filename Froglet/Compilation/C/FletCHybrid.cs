@@ -32,6 +32,9 @@ public sealed record FletCHybridPlan(
     /// </summary>
     public IReadOnlySet<string> StayNative { get; init; } = new HashSet<string>(StringComparer.Ordinal);
 
+    /// <summary>Decisions for this exact module. Overloads may have different costs.</summary>
+    public IReadOnlySet<int> StayNativeIds { get; init; } = new HashSet<int>();
+
     /// <summary>
     /// The optional LLVM tier (Docs/froglet/hybrid.md, "The LLVM tier"): per bytecode function id, FletLlvm's IR of it
     /// (Tools/FletLlvm, function mode), which the runtime compiles with LLVM in the background. Empty without the tier.
@@ -373,7 +376,7 @@ internal static class FletCHybridEmitter
         List<Hooked> hooked = [];
         foreach (FletCHybridFunction function in plan.Functions)
         {
-            if (!function.Scalar || !function.Loop || plan.StayNative.Contains(function.Name) ||
+            if (!function.Scalar || !function.Loop || plan.StayNative.Contains(function.Name) || plan.StayNativeIds.Contains(function.Id) ||
                 !names.TryGetValue(function.Id, out string? name) ||
                 name != CTypeNames.FunctionName(function.Name, function.Id))
                 continue;

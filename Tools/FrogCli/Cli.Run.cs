@@ -434,7 +434,14 @@ internal sealed partial class Cli
             if (tracy is null)
                 return FailureExitCode;
         }
-        (string? binary, int refused) = await BuildNativeProgram(run, tracy);
+        HybridFeedback? feedback = null;
+        if (Environment.GetEnvironmentVariable("FROGLET_HYBRID_REUSE") == "1" &&
+            (_args.Flag("hybrid") || run.Hybrid == FletNativeHybrid.On) && tracy is null &&
+            !_args.Flag("llvm") && !_args.Flag("llvm-jit") && run.Hybrid != FletNativeHybrid.Llvm &&
+            _args.Value("hybrid-profile") is null &&
+            Environment.GetEnvironmentVariable("FROGLET_HYBRID") is null or "" or "on")
+            feedback = new HybridFeedback();
+        (string? binary, int refused) = await BuildNativeProgram(run, tracy, feedback);
         if (binary is null)
             return refused;
         if (tracy is not null)
@@ -463,7 +470,7 @@ internal sealed partial class Cli
             environment[searchVariable] = string.Join(Path.PathSeparator, folders) +
                                           (string.IsNullOrEmpty(current) ? "" : Path.PathSeparator + current);
         }
-        return RunBinary(binary, environment);
+        return RunBinary(binary, environment, feedback);
     }
 
     /// <summary>The folders of the native libraries the project's last install put in place for this platform.</summary>
@@ -478,7 +485,8 @@ internal sealed partial class Cli
     /// Builds the program natively, or finds it in the cache: its path, or null and the exit code after the reason
     /// was shown. With <paramref name="tracy"/>, every function is instrumented and Tracy's client is linked in.
     /// </summary>
-    private async Task<(string? Binary, int ExitCode)> BuildNativeProgram(RunContext run, TracyBuild? tracy)
+    private async Task<(string? Binary, int ExitCode)> BuildNativeProgram(RunContext run, TracyBuild? tracy,
+        HybridFeedback? feedback = null)
     {
         // The entry is what the virtual machine and IL start from: the module's top-level code, then the function
         // --entry or the manifest's startup names, if any. A `main` is not called unless one of them names it.
@@ -551,6 +559,8 @@ internal sealed partial class Cli
                 Path.Combine(FrogPaths.Cache, "hybrid"), out llvmLibrary, out string? libraryError);
             hybrid = withLibrary ?? throw new CliUsageException("--llvm: " + libraryError);
         }
+        if (feedback is not null && hybrid is not null && hybridJit is not null)
+            hybrid = feedback.Apply(hybrid, run.Module, run.Host, function, hybridJit, _args.Value("cc"));
         FletCCompilationResult emitted = new FletCCompiler(run.Module, run.Host) { InstrumentFunctions = tracy is not null, Hybrid = hybrid }
             .CompileProgram(function);
         if (!emitted.IsSuccess)
@@ -859,10 +869,12 @@ internal sealed partial class Cli
     /// Runs the native program with its output streaming through. Its standard error is read: a Froglet error
     /// arrives there as "CODE: message" with exit code 2, and is reported the way the VM reports one.
     /// </summary>
-    private int RunBinary(string binary, IReadOnlyDictionary<string, string>? environment = null)
+    private int RunBinary(string binary, IReadOnlyDictionary<string, string>? environment = null, HybridFeedback? feedback = null)
     {
         Console.Out.Flush();
         ProcessStartInfo info = new(binary) { UseShellExecute = false, RedirectStandardError = true };
+        if (feedback?.Enabled == true)
+            info.Environment["FROGLET_HYBRID_DECISION_TAG"] = feedback.Tag;
         foreach (string argument in _args.Passthrough)
             info.ArgumentList.Add(argument);
         foreach ((string name, string value) in environment ?? new Dictionary<string, string>())
@@ -870,6 +882,8 @@ internal sealed partial class Cli
         using Process process = Process.Start(info) ?? throw new FrogPackageException($"Cannot start {binary}.");
         string error = process.StandardError.ReadToEnd();
         process.WaitForExit();
+        if (feedback?.Enabled == true)
+            error = feedback.Finish(error, process.ExitCode);
         Match failure = Regex.Match(error, @"^(?<code>FLET[A-Z]*\d+): (?<message>.*)$", RegexOptions.Multiline | RegexOptions.NonBacktracking);
         if (process.ExitCode == RuntimeErrorExitCode && failure.Success)
         {
