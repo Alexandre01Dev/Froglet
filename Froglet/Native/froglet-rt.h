@@ -1575,6 +1575,30 @@ static inline FrogletValue froglet_list_new(
     return value;
 }
 
+/*
+ * The empty literal `[]` about to be stored into a local that holds `*slot`: when that is a list of the same
+ * layout that nothing else holds, it is emptied where it is and handed back, keeping the items it grew, instead
+ * of being freed by the store while a new one is allocated (in-place reuse, as Koka's). The local is left null,
+ * so the store that follows releases nothing. A list of references, one the cycle collector may list, or a frame
+ * cell is not taken: those are freed the usual way. The caller emits this only where nothing between the literal
+ * and the store reads the local and no loan of the local is outstanding.
+ */
+static inline FrogletValue froglet_list_new_over(
+        FrogletValue *slot, const FrogletListDef *definition, FrogletStatus *status) {
+    if (slot->kind == FROGLET_LIST && slot->auxiliary == 0u && !definition->holds_references) {
+        FrogletList *list = froglet_as_list(*slot);
+        if (list->references == 1 && list->definition == definition && list->collector == 0) {
+            list->count = 0;
+            list->version = 0;
+            FROGLET_ON_REUSE();
+            FrogletValue value = *slot;
+            *slot = froglet_null();
+            return value;
+        }
+    }
+    return froglet_list_new(definition, 0, status);
+}
+
 /* Every mutation moves the version on, which is what lets iteration notice a list changing under it. The
  * arithmetic is unsigned so it wraps as .NET's unchecked `Version++` does, rather than overflowing. */
 static inline void froglet_list_touch(FrogletList *list) {
