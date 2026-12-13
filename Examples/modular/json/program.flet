@@ -1,0 +1,4 @@
+include "skills.json" as skills;
+print(skills.heal(8));
+print(skills.heal(10));
+print(skills.bonus(4));

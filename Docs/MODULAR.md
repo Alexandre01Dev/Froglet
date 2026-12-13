@@ -111,14 +111,22 @@ below the minimum always fails. The sample prints true, false and false.
 ```sh
 frog lower Examples/modular/json/balance.json
 frog run Examples/modular/json/main.flet
+frog lower Examples/modular/json/skills.json
+frog run Examples/modular/json/program.flet
 ```
 
-This project's .json grammar accepts one specific schema,
-`{ "damage": { "multiply": 3 } }`, with an unsigned integer literal.
-It emits `export fun damage(base: Int): Int { return base * 3; }`.
+This project's .json grammar treats an object as a set of named Int functions.
+`{ "damage": { "multiply": 3 } }` emits
+`export fun damage(base: Int): Int { return (base * 3); }`.
 The original combat module declares the contract. The project selects balance
 for combat, so the caller still imports combat.damage and prints 30. Changing
 the number and recompiling changes the implementation. No JSON reader is
 needed at runtime. A .flet module takes precedence over mapped suffixes.
 Two mapped files with the same module name are ambiguous. Use a path include
 to select one explicitly.
+
+In skills.json, each function takes one integer called base. Its body can use
+integer literals, "base", multiply (base times the operand), add, lt and if.
+Operands are recursive expressions. The compiler checks conditions and return
+types. The sample prints 13, 20 and 22. This language is a subset of JSON,
+with identifier keys and fixed operators. Use std.json for general data.

@@ -55,6 +55,14 @@ public sealed class ModularTests
     }
 
     [Fact]
+    public void JsonProgramBranchesAndComposesExpressions()
+    {
+        var result = Run(Path.Combine(Root, "Examples", "modular", "json", "program.flet"), out string output);
+        Assert.True(result.IsSuccess, string.Join("\n", result.Diagnostics));
+        Assert.Equal("13\n20\n22", output);
+    }
+
+    [Fact]
     public void LanguageModulesExposeOrdinaryFrogletExports()
     {
         var result = Run(Path.Combine(Root, "Examples", "modular", "polyglot", "consumer.flet"), out string output);

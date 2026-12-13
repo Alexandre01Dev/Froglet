@@ -1,19 +1,41 @@
 language balance {
     forms = module
-    start = Rules
+    start = Program
 }
 tokens {
     skip ws = /[ \t\r\n]+/
     token OPEN = "{"
     token CLOSE = "}"
-    token DAMAGE = "\"damage\"" as property
+    token LEFT = "["
+    token RIGHT = "]"
+    token QUOTE = "\""
+    token NAME = /[A-Za-z_][A-Za-z_0-9]*/ as function
+    token BASE = "\"base\"" as variable
     token MULTIPLY = "\"multiply\"" as property
+    token ADD = "\"add\"" as property
+    token LT = "\"lt\"" as property
+    token IF = "\"if\"" as keyword
     token COLON = ":"
-    token NUMBER = /0|[1-9][0-9]*/ as number
+    token COMMA = ","
+    token NUMBER = /-?(0|[1-9][0-9]*)/ as number
 }
 rules {
-    Rules = OPEN DAMAGE COLON OPEN MULTIPLY COLON factor:NUMBER CLOSE CLOSE EOF
+    Program = OPEN functions:Function (COMMA functions:Function)* CLOSE EOF
+    Function = QUOTE name:NAME QUOTE COLON value:Expr
+               @define(function, name, unique)
+               @node(outline: name, symbol: function)
+    Expr = NUMBER / BASE / Scale / Add / Less / Branch
+    Scale = OPEN MULTIPLY COLON factor:Expr CLOSE
+    Add = OPEN ADD COLON LEFT a:Expr COMMA b:Expr RIGHT CLOSE
+    Less = OPEN LT COLON LEFT a:Expr COMMA b:Expr RIGHT CLOSE
+    Branch = OPEN IF COLON LEFT test:Expr COMMA yes:Expr COMMA no:Expr RIGHT CLOSE
 }
 lower {
-    Rules = """export fun damage(base: Int): Int { return base * {factor}; }"""
+    Program = """{each functions sep "\n"}"""
+    Function = """export fun {name}(base: Int): Int { return {value}; }"""
+    BASE = "base"
+    Scale = "(base * {factor})"
+    Add = "({a} + {b})"
+    Less = "({a} < {b})"
+    Branch = "(if ({test}) {yes} else {no})"
 }
