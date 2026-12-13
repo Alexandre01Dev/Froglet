@@ -17,20 +17,15 @@ namespace Froglet.Compilation.C;
 /// </para>
 /// <para>
 /// A persistent collection whose type could be on a reference cycle — one holding an Any, or a class whose fields
-/// lead back to it — is refused: its nodes are shared between versions, and the cycle collector could not count
-/// their edges (see the runtime). Every one emitted is acyclic, and freed by its count alone.
+/// lead back to it — is emitted too, but the cycle collector never looks into it: its nodes are shared between
+/// versions, so their edges could not be counted per cell. Its value never carries FROGLET_AUX_CYCLIC, so trial
+/// deletion neither lists it nor subtracts the counts its nodes hold; whatever it holds is therefore seen as alive.
+/// That can only keep a cycle running through it from being collected (it lives until the program ends), never free
+/// a cell early.
 /// </para>
 /// </remarks>
 internal sealed partial class CFunctionEmitter
 {
-    /// <summary>Why a persistent collection is refused, or null when it can be emitted.</summary>
-    private FletCFallbackReason? PersistentRefusal(CValueModel.CollectionLayout layout) =>
-        layout.IsPersistent && objects?.IsCyclicType(layout.TypeName) == true
-            ? new FletCFallbackReason("FLETC1513",
-                $"The C backend does not emit a '{layout.TypeName}', whose elements can lead back to it: a persistent " +
-                "collection's nodes are shared between its versions, and the cycle collector cannot count those edges.")
-            : null;
-
     /// <summary>
     /// Whether the member call at <paramref name="index"/> may write into its receiver rather than copy it. The runtime's
     /// <c>_reuse</c> forms change the receiver in place when its count (and a node's) says nobody else holds it, and

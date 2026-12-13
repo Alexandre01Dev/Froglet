@@ -289,6 +289,57 @@ public sealed class CBackendWorkerTests(ITestOutputHelper log)
         }
     });
 
+    /// <summary>
+    /// std.parallel runs natively as on the virtual machine, or, while the C backend cannot pass a typed list
+    /// (<c>List&lt;Int&gt;</c>) to a generic <c>List&lt;T&gt;</c> parameter, is refused for that alone (FLETC1510).
+    /// </summary>
+    [Theory(Timeout = Timeout)]
+    [InlineData("parallel-sum", """
+        include std.parallel as parallel;
+        fun square(n: Int): Int { return n * n; }
+        fun main() {
+            print(parallel.sumBlocking(1000, square, sequential: false));
+            const pool = parallel.pool(2);
+            print(parallel.sumBlocking(100, fun(i: Int): Int { return i * 3; }, on: pool, sequential: false));
+            parallel.shutdown(pool);
+        }
+        main();
+        """)]
+    [InlineData("parallel-map", """
+        include std.parallel as parallel;
+        fun square(n: Int): Int { return n * n; }
+        async fun main() {
+            print(await parallel.map([1, 2, 3, 4, 5], square, sequential: false, chunk: 1));
+            print(await parallel.range(8, fun(i: Int): Int { return i * 10; }, from: 4, sequential: false));
+        }
+        main().detach();
+        """)]
+    [InlineData("parallel_map.flet", null)]
+    public Task AStdParallelProgramRunsNativelyOrIsRefusedForItsGenericLists(string name, string? source) =>
+        Task.Run(() =>
+        {
+            if (CBackendTests.FindCCompiler() is not { } compiler)
+                return;
+            string folder = Directory.CreateTempSubdirectory("froglet-c-parallel").FullName;
+            try
+            {
+                string path = source is null ? ExamplePath(name) : Path.Combine(folder, name + ".flet");
+                if (source is not null)
+                    File.WriteAllText(path, source);
+                string expected = RunOnVirtualMachine(path);
+                log.WriteLine(expected);
+                string result = BackendParityMatrixTests.RunC(path, expected, compiler);
+                log.WriteLine(result);
+                Assert.True(result == "ok" || result.StartsWith("refused FLETC1510: The C backend does not emit a " +
+                    "conversion from 'List<Int>' to 'List'", StringComparison.Ordinal), result);
+            }
+            finally
+            {
+                try { Directory.Delete(folder, recursive: true); }
+                catch (IOException) { }
+            }
+        });
+
     [Fact(Timeout = Timeout)]
     public Task TheScalingExampleSumsTheSameOnEveryWorkerCount() => Task.Run(() =>
     {
@@ -345,6 +396,79 @@ public sealed class CBackendWorkerTests(ITestOutputHelper log)
                 baseline ??= best;
                 log.WriteLine($"| {parts} | {best:F0} | {baseline.Value / best:F2} |");
             }
+        }
+        finally
+        {
+            try { Directory.Delete(folder, recursive: true); }
+            catch (IOException) { }
+        }
+    });
+
+    /// <summary>
+    /// FROGLET_PARALLEL_SCALING=1: parallel.mapBlocking of an expensive pure function over a list
+    /// (FROGLET_PARALLEL_SCALING_SIZE elements, 2,000,000 by default), built natively at -O2 once and run with
+    /// FROGLET_THREADS=1, 2, 4, 8 and 16, best of three runs each. Prints a table; asserts that every run sums the same.
+    /// </summary>
+    [Fact(Timeout = 900_000)]
+    public Task TheParallelMapIsTimedNatively() => Task.Run(() =>
+    {
+        if (Environment.GetEnvironmentVariable("FROGLET_PARALLEL_SCALING") != "1" ||
+            CBackendTests.FindCCompiler() is not { } compiler)
+            return;
+        int size = int.TryParse(Environment.GetEnvironmentVariable("FROGLET_PARALLEL_SCALING_SIZE"), out int wanted)
+            ? wanted
+            : 2_000_000;
+        string folder = Directory.CreateTempSubdirectory("froglet-c-parallel-scaling").FullName;
+        try
+        {
+            string path = Path.Combine(folder, "parallel-scaling.flet");
+            File.WriteAllText(path, $$"""
+                include std.parallel as parallel;
+                fun cost(n: Int): Int {
+                    var x = n;
+                    for (step in 0..300) {
+                        x = (x * 1103515245 + 12345) % 2147483648;
+                    }
+                    return x % 1000;
+                }
+                fun main() {
+                    List<Int> xs = [];
+                    for (i in 0..{{size}}) {
+                        xs.add(i);
+                    }
+                    List<Int> ys = parallel.mapBlocking(xs, cost);
+                    var total = 0;
+                    for (y in ys) {
+                        total = total + y;
+                    }
+                    print("sum", total);
+                }
+                main();
+                """);
+            string binary = BuildRelease(compiler, path, folder, "parallel-scaling");
+            double? baseline = null;
+            string? sum = null;
+            log.WriteLine("| FROGLET_THREADS | wall ms (best of 3) | speedup |");
+            log.WriteLine("|---:|---:|---:|");
+            foreach (int threads in (int[])[1, 2, 4, 8, 16])
+            {
+                double best = double.MaxValue;
+                for (int round = 0; round < 3; round++)
+                {
+                    Stopwatch clock = Stopwatch.StartNew();
+                    (int exitCode, string output, string error) = BoundedProcess.Run(binary, [], folder,
+                        TimeSpan.FromMinutes(3), new Dictionary<string, string> { ["FROGLET_THREADS"] = $"{threads}" });
+                    clock.Stop();
+                    Assert.True(exitCode == 0, error);
+                    string first = output.ReplaceLineEndings("\n").Split('\n')[0];
+                    sum ??= first;
+                    Assert.Equal(sum, first);
+                    best = Math.Min(best, clock.Elapsed.TotalMilliseconds);
+                }
+                baseline ??= best;
+                log.WriteLine($"| {threads} | {best:F0} | {baseline.Value / best:F2} |");
+            }
+            log.WriteLine(sum);
         }
         finally
         {
