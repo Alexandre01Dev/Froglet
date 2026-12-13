@@ -56,7 +56,7 @@ internal sealed partial class Parser
         {
             int start = Current.Position;
             _computeModifierAt = start;
-            StatementSyntax statement = ParseStatement();
+            StatementSyntax statement = IsInteropDirectiveStart() ? ParseInteropDirective() : ParseStatement();
             if (_pendingComputeAnnotation is { } compute)
             {
                 // compute fun f(...): the annotation @compute, placed before the function it marks.
@@ -91,6 +91,10 @@ internal sealed partial class Parser
 
     private StatementSyntax ParseStatement()
     {
+        if (Current.Kind == SyntaxKind.ImportKeyword && Peek(1).Kind == SyntaxKind.IdentifierToken &&
+            Peek(2).Kind == SyntaxKind.StringToken)
+            return ParseForeignImport();
+
         if (Current.Kind == SyntaxKind.ImportKeyword)
             return ParseImportDeclaration();
 

@@ -1,0 +1,814 @@
+// froglet.python (Docs/froglet/python.md, "Python from Froglet"): CPython embedded through its stable C ABI (python3), the bridge every `import python` module calls.
+// Every function takes the GIL for what it does (PyGILState_Ensure/Release), so any Froglet thread may call it; the
+// interpreter starts on first use, or is the one already running when the program is itself called from Python.
+
+extern "python3" {
+    fun Py_IsInitialized(): Int32
+    fun Py_InitializeEx(initsigs: Int32)
+    fun PyEval_SaveThread(): Pointer?
+    fun PyGILState_Ensure(): Int32
+    fun PyGILState_Release(state: Int32)
+    fun PyImport_ImportModule(name: String): Pointer?
+    fun PyObject_GetAttrString(target: Pointer, name: String): Pointer?
+    fun PyObject_SetAttrString(target: Pointer, name: String, value: Pointer): Int32
+    fun PyObject_HasAttrString(target: Pointer, name: String): Int32
+    fun PyObject_Call(callable: Pointer, arguments: Pointer, keywords: Pointer?): Pointer?
+    fun PyObject_Str(target: Pointer): Pointer?
+    fun PyObject_Repr(target: Pointer): Pointer?
+    fun PyObject_IsTrue(target: Pointer): Int32
+    fun PyObject_IsInstance(target: Pointer, kind: Pointer): Int32
+    fun PyObject_GetItem(target: Pointer, key: Pointer): Pointer?
+    fun PyObject_SetItem(target: Pointer, key: Pointer, value: Pointer): Int32
+    fun PyObject_Size(target: Pointer): Int
+    fun PyTuple_New(size: Int): Pointer?
+    fun PyTuple_SetItem(tuple: Pointer, index: Int, item: Pointer): Int32
+    fun PyList_New(size: Int): Pointer?
+    fun PyList_SetItem(list: Pointer, index: Int, item: Pointer): Int32
+    fun PyDict_New(): Pointer?
+    fun PyDict_SetItemString(dictionary: Pointer, key: String, value: Pointer): Int32
+    fun PySequence_GetItem(sequence: Pointer, index: Int): Pointer?
+    fun PyLong_FromLongLong(value: Int): Pointer?
+    fun PyLong_AsLongLong(target: Pointer): Int
+    fun PyFloat_FromDouble(value: Float): Pointer?
+    fun PyFloat_AsDouble(target: Pointer): Float
+    fun PyBool_FromLong(value: CLong): Pointer?
+    fun PyUnicode_FromString(text: String): Pointer?
+    fun PyUnicode_AsUTF8AndSize(target: Pointer, size: Pointer?): String?
+    fun PyErr_Occurred(): Pointer?
+    fun PyErr_Fetch(ref kind: Pointer?, ref value: Pointer?, ref traceback: Pointer?)
+    fun PyErr_NormalizeException(ref kind: Pointer?, ref value: Pointer?, ref traceback: Pointer?)
+    fun PyErr_Clear()
+    fun Py_IncRef(target: Pointer)
+    fun Py_DecRef(target: Pointer)
+    fun Py_IsNone(target: Pointer): Int32
+}
+
+var started: Bool = false;
+var builtinsModule: Pointer? = null;
+var noneObject: Pointer? = null;
+
+/// Starts the interpreter once: the one of this process when Python is already running it, else an embedded one,
+/// with FROGLET_PYTHON_PATH's folders (what frog found on the interpreter it was told to use) first on sys.path.
+fun start() {
+    if (started) {
+        return;
+    }
+    started = true;
+    if (Py_IsInitialized() != 0) {
+        return;
+    }
+    Py_InitializeEx(0);
+    Pointer? builtins = PyImport_ImportModule("builtins");
+    if (builtins != null) {
+        Pointer? exec = PyObject_GetAttrString(builtins, "exec");
+        Pointer? code = PyUnicode_FromString("import os, sys\nsys.path[:0] = [p for p in os.environ.get('FROGLET_PYTHON_PATH', '').split(os.pathsep) if p and p not in sys.path]\nfor s in (sys.stdout, sys.stderr):\n    try: s.reconfigure(line_buffering=True)\n    except Exception: pass\n");
+        Pointer? scope = PyDict_New();
+        Pointer? arguments = PyTuple_New(2);
+        if (exec != null && code != null && scope != null && arguments != null) {
+            PyTuple_SetItem(arguments, 0, code);
+            PyTuple_SetItem(arguments, 1, scope);
+            Pointer? done = PyObject_Call(exec, arguments, null);
+            if (done != null) { Py_DecRef(done); } else { PyErr_Clear(); }
+            Py_DecRef(arguments);
+        }
+        if (exec != null) { Py_DecRef(exec); }
+        Py_DecRef(builtins);
+    }
+    PyEval_SaveThread();
+}
+
+/// The Python exception now raised, as a thrown Error: its code the exception's class name (`ValueError`,
+/// `numpy.linalg.LinAlgError` outside builtins), its message `str(exception)`. Called with the GIL held.
+fun raised(): Error {
+    Pointer? kind = null;
+    Pointer? value = null;
+    Pointer? traceback = null;
+    PyErr_Fetch(ref kind, ref value, ref traceback);
+    PyErr_NormalizeException(ref kind, ref value, ref traceback);
+    String name = "PythonError";
+    String message = "";
+    if (kind != null) {
+        name = attributeText(kind, "__qualname__") ?? name;
+        String? owner = attributeText(kind, "__module__");
+        if (owner != null && owner != "builtins") {
+            name = "${owner}.${name}";
+        }
+        Py_DecRef(kind);
+    }
+    if (value != null) {
+        message = text(value) ?? "";
+        Py_DecRef(value);
+    }
+    if (traceback != null) {
+        Py_DecRef(traceback);
+    }
+    return Error(name, message);
+}
+
+fun attributeText(target: Pointer, name: String): String? {
+    Pointer? attribute = PyObject_GetAttrString(target, name);
+    if (attribute == null) {
+        PyErr_Clear();
+        return null;
+    }
+    String? result = text(attribute);
+    Py_DecRef(attribute);
+    return result;
+}
+
+/// str(target), or null when it fails (the error cleared).
+fun text(target: Pointer): String? {
+    Pointer? shown = PyObject_Str(target);
+    if (shown == null) {
+        PyErr_Clear();
+        return null;
+    }
+    String? result = PyUnicode_AsUTF8AndSize(shown, null);
+    Py_DecRef(shown);
+    if (result == null) {
+        PyErr_Clear();
+    }
+    return result;
+}
+
+/// A new reference, or the Python exception thrown. Called with the GIL held.
+fun owned(result: Pointer?): Pointer {
+    if (result != null) {
+        return result;
+    }
+    throw raised();
+}
+
+fun builtins(): Pointer {
+    Pointer? cached = builtinsModule;
+    if (cached != null) {
+        return cached;
+    }
+    Pointer module = owned(PyImport_ImportModule("builtins"));
+    builtinsModule = module;
+    return module;
+}
+
+fun builtin(name: String): Pointer {
+    return owned(PyObject_GetAttrString(builtins(), name));
+}
+
+/// A new reference to None.
+fun none(): Pointer {
+    Pointer? cached = noneObject;
+    if (cached != null) {
+        Py_IncRef(cached);
+        return cached;
+    }
+    // None is not an attribute of builtins: dict.get of a missing key answers it.
+    Pointer dictionary = owned(PyDict_New());
+    Pointer get = owned(PyObject_GetAttrString(dictionary, "get"));
+    Pointer arguments = owned(PyTuple_New(1));
+    PyTuple_SetItem(arguments, 0, owned(PyUnicode_FromString("none")));
+    Pointer found = owned(PyObject_Call(get, arguments, null));
+    Py_DecRef(arguments);
+    Py_DecRef(get);
+    Py_DecRef(dictionary);
+    noneObject = found;
+    Py_IncRef(found);
+    return found;
+}
+
+fun isInstance(target: Pointer, kind: String): Bool {
+    Pointer type = builtin(kind);
+    Int32 answer = PyObject_IsInstance(target, type);
+    Py_DecRef(type);
+    if (answer < 0) {
+        throw raised();
+    }
+    return answer == 1;
+}
+
+/// A Python object held by Froglet: one reference, given back by `dispose()` (or `using`). An object never disposed
+/// lives until the program ends.
+export class PyObject : Disposable {
+    var pointer: Pointer? = null;
+
+    /// Takes a new reference (an owner the caller hands over).
+    static fun adopt(pointer: Pointer): PyObject {
+        PyObject made = PyObject();
+        made.pointer = pointer;
+        return made;
+    }
+
+    fun live(): Pointer {
+        return this.pointer ?? throw Error("PY_DISPOSED", "This Python object was disposed.");
+    }
+
+    fun dispose() {
+        Pointer? held = this.pointer;
+        if (held == null) {
+            return;
+        }
+        this.pointer = null;
+        start();
+        Int32 gil = PyGILState_Ensure();
+        Py_DecRef(held);
+        PyGILState_Release(gil);
+    }
+
+    /// Whether it is None.
+    fun isNone(): Bool {
+        start();
+        Int32 gil = PyGILState_Ensure();
+        try {
+            return Py_IsNone(this.live()) != 0;
+        } finally {
+            PyGILState_Release(gil);
+        }
+    }
+
+    /// `getattr(object, name)`.
+    fun attr(name: String): PyObject {
+        start();
+        Int32 gil = PyGILState_Ensure();
+        try {
+            return PyObject.adopt(owned(PyObject_GetAttrString(this.live(), name)));
+        } finally {
+            PyGILState_Release(gil);
+        }
+    }
+
+    /// `hasattr(object, name)`.
+    fun hasAttr(name: String): Bool {
+        start();
+        Int32 gil = PyGILState_Ensure();
+        try {
+            return PyObject_HasAttrString(this.live(), name) == 1;
+        } finally {
+            PyGILState_Release(gil);
+        }
+    }
+
+    /// `setattr(object, name, value)`.
+    fun setAttr(name: String, value: PyObject) {
+        start();
+        Int32 gil = PyGILState_Ensure();
+        try {
+            if (PyObject_SetAttrString(this.live(), name, value.live()) != 0) {
+                throw raised();
+            }
+        } finally {
+            PyGILState_Release(gil);
+        }
+    }
+
+    /// `object()`.
+    fun invoke(): PyObject {
+        List<PyObject> none = [];
+        return this.call(none);
+    }
+
+    /// `object(*arguments)`, the arguments passed as they are (the caller keeps them).
+    fun call(arguments: List<PyObject>): PyObject {
+        start();
+        Int32 gil = PyGILState_Ensure();
+        try {
+            Pointer tuple = owned(PyTuple_New(arguments.length));
+            Int index = 0;
+            for (argument in arguments) {
+                Pointer item = argument.live();
+                Py_IncRef(item);
+                PyTuple_SetItem(tuple, index, item);
+                index += 1;
+            }
+            Pointer? result = PyObject_Call(this.live(), tuple, null);
+            Py_DecRef(tuple);
+            return PyObject.adopt(owned(result));
+        } finally {
+            PyGILState_Release(gil);
+        }
+    }
+
+    /// `object.name(*arguments)`.
+    fun callMethod(name: String, arguments: List<PyObject>): PyObject {
+        using PyObject method = this.attr(name) {
+            return method.call(arguments);
+        }
+    }
+
+    /// `object[key]`.
+    fun item(key: PyObject): PyObject {
+        start();
+        Int32 gil = PyGILState_Ensure();
+        try {
+            return PyObject.adopt(owned(PyObject_GetItem(this.live(), key.live())));
+        } finally {
+            PyGILState_Release(gil);
+        }
+    }
+
+    /// `object[index]` of a sequence.
+    fun at(index: Int): PyObject {
+        start();
+        Int32 gil = PyGILState_Ensure();
+        try {
+            return PyObject.adopt(owned(PySequence_GetItem(this.live(), index)));
+        } finally {
+            PyGILState_Release(gil);
+        }
+    }
+
+    /// `object[key] = value`.
+    fun setItem(key: PyObject, value: PyObject) {
+        start();
+        Int32 gil = PyGILState_Ensure();
+        try {
+            if (PyObject_SetItem(this.live(), key.live(), value.live()) != 0) {
+                throw raised();
+            }
+        } finally {
+            PyGILState_Release(gil);
+        }
+    }
+
+    /// `len(object)`.
+    fun length(): Int {
+        start();
+        Int32 gil = PyGILState_Ensure();
+        try {
+            Int size = PyObject_Size(this.live());
+            if (size < 0) {
+                throw raised();
+            }
+            return size;
+        } finally {
+            PyGILState_Release(gil);
+        }
+    }
+
+    /// `str(object)`.
+    fun str(): String {
+        start();
+        Int32 gil = PyGILState_Ensure();
+        try {
+            Pointer shown = owned(PyObject_Str(this.live()));
+            String? result = PyUnicode_AsUTF8AndSize(shown, null);
+            Py_DecRef(shown);
+            return result ?? throw raised();
+        } finally {
+            PyGILState_Release(gil);
+        }
+    }
+
+    /// `repr(object)`.
+    fun repr(): String {
+        start();
+        Int32 gil = PyGILState_Ensure();
+        try {
+            Pointer shown = owned(PyObject_Repr(this.live()));
+            String? result = PyUnicode_AsUTF8AndSize(shown, null);
+            Py_DecRef(shown);
+            return result ?? throw raised();
+        } finally {
+            PyGILState_Release(gil);
+        }
+    }
+
+    /// An int as an Int: a TypeError for anything else (a bool included), an OverflowError past 64 bits.
+    fun toInt(): Int {
+        start();
+        Int32 gil = PyGILState_Ensure();
+        try {
+            Pointer value = this.live();
+            if (!isInstance(value, "int") || isInstance(value, "bool")) {
+                throw Error("TypeError", "expected an int, got ${typeName(value)}");
+            }
+            Int result = PyLong_AsLongLong(value);
+            if (result == -1 && PyErr_Occurred() != null) {
+                throw raised();
+            }
+            return result;
+        } finally {
+            PyGILState_Release(gil);
+        }
+    }
+
+    /// A float, or an int, as a Float.
+    fun toFloat(): Float {
+        start();
+        Int32 gil = PyGILState_Ensure();
+        try {
+            Pointer value = this.live();
+            if (isInstance(value, "bool") || !(isInstance(value, "float") || isInstance(value, "int"))) {
+                throw Error("TypeError", "expected a float, got ${typeName(value)}");
+            }
+            Float result = PyFloat_AsDouble(value);
+            if (result == -1.0 && PyErr_Occurred() != null) {
+                throw raised();
+            }
+            return result;
+        } finally {
+            PyGILState_Release(gil);
+        }
+    }
+
+    /// A bool as a Bool.
+    fun toBool(): Bool {
+        start();
+        Int32 gil = PyGILState_Ensure();
+        try {
+            Pointer value = this.live();
+            if (!isInstance(value, "bool")) {
+                throw Error("TypeError", "expected a bool, got ${typeName(value)}");
+            }
+            return PyObject_IsTrue(value) == 1;
+        } finally {
+            PyGILState_Release(gil);
+        }
+    }
+
+    /// A str as a String.
+    fun toStr(): String {
+        start();
+        Int32 gil = PyGILState_Ensure();
+        try {
+            Pointer value = this.live();
+            if (!isInstance(value, "str")) {
+                throw Error("TypeError", "expected a str, got ${typeName(value)}");
+            }
+            return PyUnicode_AsUTF8AndSize(value, null) ?? throw raised();
+        } finally {
+            PyGILState_Release(gil);
+        }
+    }
+
+    /// `bool(object)`: Python's truth.
+    fun truthy(): Bool {
+        start();
+        Int32 gil = PyGILState_Ensure();
+        try {
+            Int32 answer = PyObject_IsTrue(this.live());
+            if (answer < 0) {
+                throw raised();
+            }
+            return answer == 1;
+        } finally {
+            PyGILState_Release(gil);
+        }
+    }
+
+    /// The items of any iterable, each a new object (`list(object)`).
+    fun items(): List<PyObject> {
+        using PyObject list = pyBuiltin("list") {
+            using PyObject listed = list.call([this]) {
+                Int count = listed.length();
+                List<PyObject> result = [];
+                Int index = 0;
+                while (index < count) {
+                    result.add(listed.at(index));
+                    index += 1;
+                }
+                return result;
+            }
+        }
+    }
+
+    /// An int as an Int, or null for None.
+    fun toIntOrNull(): Int? {
+        if (this.isNone()) {
+            return null;
+        }
+        return this.toInt();
+    }
+
+    /// A float (or an int) as a Float, or null for None.
+    fun toFloatOrNull(): Float? {
+        if (this.isNone()) {
+            return null;
+        }
+        return this.toFloat();
+    }
+
+    /// A bool as a Bool, or null for None.
+    fun toBoolOrNull(): Bool? {
+        if (this.isNone()) {
+            return null;
+        }
+        return this.toBool();
+    }
+
+    /// A str as a String, or null for None.
+    fun toStrOrNull(): String? {
+        if (this.isNone()) {
+            return null;
+        }
+        return this.toStr();
+    }
+
+    /// Itself, or null for None.
+    fun orNull(): PyObject? {
+        if (this.isNone()) {
+            this.dispose();
+            return null;
+        }
+        return this;
+    }
+
+    /// The ints of an iterable.
+    fun toIntList(): List<Int> {
+        List<Int> result = [];
+        for (item in this.items()) {
+            result.add(item.toInt());
+            item.dispose();
+        }
+        return result;
+    }
+
+    /// The floats (or ints) of an iterable.
+    fun toFloatList(): List<Float> {
+        List<Float> result = [];
+        for (item in this.items()) {
+            result.add(item.toFloat());
+            item.dispose();
+        }
+        return result;
+    }
+
+    /// The bools of an iterable.
+    fun toBoolList(): List<Bool> {
+        List<Bool> result = [];
+        for (item in this.items()) {
+            result.add(item.toBool());
+            item.dispose();
+        }
+        return result;
+    }
+
+    /// The strs of an iterable.
+    fun toStrList(): List<String> {
+        List<String> result = [];
+        for (item in this.items()) {
+            result.add(item.toStr());
+            item.dispose();
+        }
+        return result;
+    }
+
+    /// A new reference to the same object.
+    fun share(): PyObject {
+        start();
+        Int32 gil = PyGILState_Ensure();
+        Pointer value = this.live();
+        Py_IncRef(value);
+        PyGILState_Release(gil);
+        return PyObject.adopt(value);
+    }
+}
+
+fun typeName(value: Pointer): String {
+    Pointer kind = builtin("type");
+    Pointer arguments = owned(PyTuple_New(1));
+    Py_IncRef(value);
+    PyTuple_SetItem(arguments, 0, value);
+    Pointer? found = PyObject_Call(kind, arguments, null);
+    Py_DecRef(arguments);
+    Py_DecRef(kind);
+    if (found == null) {
+        PyErr_Clear();
+        return "an object";
+    }
+    String name = attributeText(found, "__name__") ?? "an object";
+    Py_DecRef(found);
+    return name;
+}
+
+/// `import name`.
+export fun pyImport(name: String): PyObject {
+    start();
+    Int32 gil = PyGILState_Ensure();
+    try {
+        return PyObject.adopt(owned(PyImport_ImportModule(name)));
+    } finally {
+        PyGILState_Release(gil);
+    }
+}
+
+/// A builtin: `pyBuiltin("len")`, `pyBuiltin("dict")`.
+export fun pyBuiltin(name: String): PyObject {
+    start();
+    Int32 gil = PyGILState_Ensure();
+    try {
+        return PyObject.adopt(builtin(name));
+    } finally {
+        PyGILState_Release(gil);
+    }
+}
+
+/// `eval(expression)` in a fresh namespace.
+export fun pyEval(expression: String): PyObject {
+    using PyObject eval = pyBuiltin("eval") {
+        using PyObject code = pyStr(expression) {
+            using PyObject scope = pyBuiltin("dict").invoke() {
+                return eval.call([code, scope]);
+            }
+        }
+    }
+}
+
+/// `exec(code)` in a fresh namespace.
+export fun pyExec(code: String) {
+    using PyObject exec = pyBuiltin("exec") {
+        using PyObject text = pyStr(code) {
+            using PyObject scope = pyBuiltin("dict").invoke() {
+                exec.call([text, scope]).dispose();
+            }
+        }
+    }
+}
+
+/// None.
+export fun pyNone(): PyObject {
+    start();
+    Int32 gil = PyGILState_Ensure();
+    try {
+        return PyObject.adopt(none());
+    } finally {
+        PyGILState_Release(gil);
+    }
+}
+
+/// An int; None for null.
+export fun pyInt(value: Int?): PyObject {
+    start();
+    Int32 gil = PyGILState_Ensure();
+    try {
+        if (value == null) {
+            return PyObject.adopt(none());
+        }
+        return PyObject.adopt(owned(PyLong_FromLongLong(value)));
+    } finally {
+        PyGILState_Release(gil);
+    }
+}
+
+/// A float; None for null.
+export fun pyFloat(value: Float?): PyObject {
+    start();
+    Int32 gil = PyGILState_Ensure();
+    try {
+        if (value == null) {
+            return PyObject.adopt(none());
+        }
+        return PyObject.adopt(owned(PyFloat_FromDouble(value)));
+    } finally {
+        PyGILState_Release(gil);
+    }
+}
+
+/// A bool; None for null.
+export fun pyBool(value: Bool?): PyObject {
+    start();
+    Int32 gil = PyGILState_Ensure();
+    try {
+        if (value == null) {
+            return PyObject.adopt(none());
+        }
+        if (value) {
+            return PyObject.adopt(owned(PyBool_FromLong(1)));
+        }
+        return PyObject.adopt(owned(PyBool_FromLong(0)));
+    } finally {
+        PyGILState_Release(gil);
+    }
+}
+
+/// A str; None for null.
+export fun pyStr(value: String?): PyObject {
+    start();
+    Int32 gil = PyGILState_Ensure();
+    try {
+        if (value == null) {
+            return PyObject.adopt(none());
+        }
+        return PyObject.adopt(owned(PyUnicode_FromString(value)));
+    } finally {
+        PyGILState_Release(gil);
+    }
+}
+
+/// A list of the objects (the caller keeps them); None for null.
+export fun pyList(items: List<PyObject>?): PyObject {
+    start();
+    Int32 gil = PyGILState_Ensure();
+    try {
+        if (items == null) {
+            return PyObject.adopt(none());
+        }
+        Pointer list = owned(PyList_New(items.length));
+        Int index = 0;
+        for (item in items) {
+            Pointer value = item.live();
+            Py_IncRef(value);
+            PyList_SetItem(list, index, value);
+            index += 1;
+        }
+        return PyObject.adopt(list);
+    } finally {
+        PyGILState_Release(gil);
+    }
+}
+
+/// A dict of the entries (the caller keeps the values); None for null.
+export fun pyDict(entries: Map<String, PyObject>?): PyObject {
+    start();
+    Int32 gil = PyGILState_Ensure();
+    try {
+        if (entries == null) {
+            return PyObject.adopt(none());
+        }
+        Pointer dictionary = owned(PyDict_New());
+        for (key, value in entries) {
+            if (PyDict_SetItemString(dictionary, key, value.live()) != 0) {
+                Py_DecRef(dictionary);
+                throw raised();
+            }
+        }
+        return PyObject.adopt(dictionary);
+    } finally {
+        PyGILState_Release(gil);
+    }
+}
+
+/// A new reference to the object, or None for null: what a generated call passes for a PyObject argument.
+export fun pyShare(value: PyObject?): PyObject {
+    if (value == null) {
+        return pyNone();
+    }
+    return value.share();
+}
+
+/// A list of ints; None for null.
+export fun pyIntList(values: List<Int>?): PyObject {
+    if (values == null) {
+        return pyNone();
+    }
+    List<PyObject> items = [];
+    for (value in values) {
+        items.add(pyInt(value));
+    }
+    return pyListTaking(items);
+}
+
+/// A list of floats; None for null.
+export fun pyFloatList(values: List<Float>?): PyObject {
+    if (values == null) {
+        return pyNone();
+    }
+    List<PyObject> items = [];
+    for (value in values) {
+        items.add(pyFloat(value));
+    }
+    return pyListTaking(items);
+}
+
+/// A list of bools; None for null.
+export fun pyBoolList(values: List<Bool>?): PyObject {
+    if (values == null) {
+        return pyNone();
+    }
+    List<PyObject> items = [];
+    for (value in values) {
+        items.add(pyBool(value));
+    }
+    return pyListTaking(items);
+}
+
+/// A list of strs; None for null.
+export fun pyStrList(values: List<String>?): PyObject {
+    if (values == null) {
+        return pyNone();
+    }
+    List<PyObject> items = [];
+    for (value in values) {
+        items.add(pyStr(value));
+    }
+    return pyListTaking(items);
+}
+
+/// A list of the objects, which it disposes.
+fun pyListTaking(items: List<PyObject>): PyObject {
+    try {
+        return pyList(items);
+    } finally {
+        for (item in items) {
+            item.dispose();
+        }
+    }
+}
+
+/// `target.name(*arguments)`, the arguments disposed after the call: what a generated wrapper calls.
+export fun pyCallTaking(target: PyObject, name: String, arguments: List<PyObject>): PyObject {
+    try {
+        return target.callMethod(name, arguments);
+    } finally {
+        for (argument in arguments) {
+            argument.dispose();
+        }
+    }
+}

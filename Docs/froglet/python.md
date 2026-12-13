@@ -5,7 +5,9 @@ Two directions:
 - **Froglet from Python** (`frog build --python`): a Froglet library becomes a typed Python package, installed with
   pip from a wheel, run by FletVm embedded in the Python process, reloaded while it runs.
 - **Python from Froglet** (`import python "numpy"`): a Froglet program calls Python modules through CPython embedded
-  in it, only in files that say so and only when the project turns it on (being built; SPEC.md, 2026-12-13).
+  in it, only in files that say so and only when the project turns it on.
+
+`Examples/FrogletPython` runs both, with the commands in its README.
 
 ## Froglet from Python
 
@@ -95,3 +97,96 @@ fails keeps the old code (`reload` raises; `watch` writes it to stderr).
 `Tools/FrogPython/scripts/test.sh` builds the native library, both wheels and the sample (the Java sample's library),
 installs them in a fresh virtual environment with `uv` (offline) and compares `sample/main.py`'s output with
 `sample/expected.txt`. The generator's own tests are `Tests/Froglet.Tests/PythonExportTests.cs`.
+`Tools/FrogPython/scripts/test-import.sh` runs `Examples/FrogletPython` on the VM and natively against its
+`expected.txt`; the compiler's side is `Tests/Froglet.Tests/PythonImportTests.cs`.
+
+## Python from Froglet
+
+```text
+project.pad          project app { ... interop python }      the project embeds CPython (off without the line)
+main.flet            interop python                           this file may use Python (its first line)
+                     import python "math"                     typed by python/math.fleti when it exists
+                     import python "statistics" as stats
+                     include froglet.python                   PyObject, pyInt, pyList, pyEval... (to name them)
+```
+
+```froglet
+interop python
+
+import python "math"
+import python "json" as pyjson
+include froglet.python
+
+print(math.sqrt(2.0))                       // 1.4142135623730951
+try {
+    math.sqrt(-1.0)
+} catch (error) {
+    print("${error.code}: ${error.message}")  // ValueError: expected a nonnegative input, got -1.0
+}
+PyObject text = pyjson.pyCall("dumps", [pyList([pyInt(1), pyNone()])])
+print(text.toStr())                         // [1, null]
+```
+
+```bash
+frog run main.flet          # from the project's folder: project.pad says 'interop python'
+FROGLET_PYTHON=.venv/Scripts/python.exe frog run main.flet   # the packages of that environment (numpy...)
+```
+
+### Where Python is allowed
+
+- **project.pad**: `interop python` embeds CPython in the project's programs. Without it, an `import python` is
+  `FLET1872`, so a project that never asked for Python never loads it.
+- **the file**: `interop python` heads every file that imports from Python or includes `froglet.python`
+  (`FLET1871` otherwise; `FLET1873` when the line is not at the top). Code shared between targets keeps Python out of
+  its common files: an `expect` declaration in common code, its `actual` in a file headed `interop python`.
+- `import python "m"` names a Python module by its dotted name (`FLET1874` for anything else) and binds it under its
+  last segment, or the name after `as`. `FLET1870` is a language Froglet does not import from.
+
+### Types: `python/<module>.fleti`
+
+A module is typed by the project's `python/<module>.fleti`, in the format of Froglet's other interface files:
+
+```froglet
+module math;
+
+/// The square root of x; ValueError for a negative x.
+native fun sqrt(x: Float): Float;
+
+/// The square root of x, or the ValueError as an Err.
+/// @python sqrt
+native fun checkedSqrt(x: Float): Result<Float, Error>;
+
+/// pi, read as an attribute: math.pi().
+native let pi: Float;
+```
+
+| Froglet | Python | |
+|---|---|---|
+| `Int`, `Float`, `Bool`, `String` | `int`, `float`, `bool`, `str` | a result of another type is a `TypeError`; an `int` past 64 bits an `OverflowError` |
+| `T?` | `None` is `null` | |
+| `List<Int>` ... `List<String>` | a `list`; any iterable as a result | |
+| `PyObject` | any object | `PyObject?`: `None` is `null` |
+| `Void` | the result is dropped | |
+| `Result<T, Error>` | an exception is the `Err` | otherwise it is thrown |
+
+`/// @python name` calls a Python function under another Froglet name. A line the reader does not understand is
+`FLET1875`, on that line. Without a `.fleti` the module has its dynamic API only, which a typed one has too:
+`pyModule()` (the module object), `pyAttr(name)` and `pyCall(name, arguments)`.
+
+### Values, errors, the GIL
+
+- `froglet.python` is the bridge, Froglet source over CPython's stable C ABI (`python3.dll`, `libpython3.x.so`):
+  `PyObject` (`attr`, `call`, `callMethod`, `item`, `at`, `items`, `str`, `repr`, `toInt`, `toFloat`, `toBool`,
+  `toStr`, the `...OrNull` and `...List` variants, `isNone`, `truthy`), and `pyImport`, `pyBuiltin`, `pyEval`,
+  `pyExec`, `pyInt`, `pyFloat`, `pyBool`, `pyStr`, `pyList`, `pyDict`, `pyNone`.
+- A `PyObject` holds one reference: `dispose()` (or `using`) gives it back; the generated functions dispose of
+  every value they convert.
+- A Python exception is a thrown `Error`: its code is the exception's class (`ValueError`, `json.decoder.JSONDecodeError`
+  outside the builtins), its message `str(exception)`.
+- Every operation takes the GIL (`PyGILState_Ensure`) and gives it back, so any Froglet thread may call Python;
+  Python code runs one thread at a time, as in Python. The interpreter starts on first use, or is the one already
+  running when the Froglet program is itself called from Python.
+- An empty argument list needs its type: `List<PyObject> none = []` then `m.pyCall("f", none)`.
+- frog finds the interpreter (`FROGLET_PYTHON`, else `py -3` on Windows, `python3` elsewhere), loads its library
+  and gives its `sys.path` to the embedded interpreter (`FROGLET_PYTHON_PATH`), so a virtual environment's packages
+  import. The bridge's `extern "python3"` needs no `native` line: `interop python` authorizes it, for the bridge only.

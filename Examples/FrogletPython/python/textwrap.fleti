@@ -1,0 +1,4 @@
+module textwrap;
+
+/// The text cut into lines of at most width characters.
+native fun wrap(text: String, width: Int): List<String>;
