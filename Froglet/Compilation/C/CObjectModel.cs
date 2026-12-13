@@ -346,6 +346,7 @@ internal sealed partial class CObjectModel
     /// <summary>The interned C name of a function signature's text, for function contracts.</summary>
     internal string Signature(string text)
     {
+        text = FletTypeFacts.CallbackIdentity(text);
         if (!_signatures.TryGetValue(text, out string? name))
         {
             name = $"flet_signature_{_signatures.Count}";
