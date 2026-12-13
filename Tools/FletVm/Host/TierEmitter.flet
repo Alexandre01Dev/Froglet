@@ -315,6 +315,39 @@ export fun isMapReference(kind: Int): Bool {
     return kind > 610000 && kind < 610004;
 }
 
+/// The kind of a String in JIT mode: an ASCII string of the JIT's own (fletvm_jit.c's jit_str_*), a list of bytes.
+/// A constant with another character keeps the function on the machine, so no string the JIT makes has one, and its
+/// length, positions and case mapping are those of the machine's UTF-16 strings.
+export fun stringKind(): Int {
+    return 700000;
+}
+
+/// Whether `text` is ASCII only.
+export fun isAscii(text: String): Bool {
+    for (b in toUtf8(text)) {
+        if (Int(b) >= 128) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// The code of a String method the JIT has (fletvm_jit.c's case 244), 0 for another.
+export fun stringMethodCode(name: String): Int {
+    match (name) {
+        "contains" => { return 1; }
+        "startsWith" => { return 2; }
+        "endsWith" => { return 3; }
+        "indexOf" => { return 4; }
+        "substring" => { return 5; }
+        "trim" => { return 6; }
+        "toUpper" => { return 7; }
+        "toLower" => { return 8; }
+        "replace" => { return 9; }
+        _ => { return 0; }
+    }
+}
+
 /// The kind of the values of a map kind or of a reference into one.
 export fun mapValueKind(kind: Int): Int {
     return kind % 10;
@@ -514,6 +547,9 @@ export class TierFlow {
             if (mapKind != 0) {
                 return mapKind;
             }
+            if (name == "String") {
+                return stringKind();
+            }
             return objectKindOf(this.module, name);
         }
         return kind;
@@ -570,6 +606,9 @@ export class TierFlow {
         }
         // The kinds of the stack sit at 1..depth, the locals' after them.
         Int locals = depth + 1;
+        if (this.records && this.touchesString(op, operand, operand2, state)) {
+            return this.stringStep(ip, op, operand, operand2, state);
+        }
         if (op == 0) {
             if (operand < 0 || operand >= module.constants.length) {
                 return this.refuse("a constant outside the pool");
@@ -584,6 +623,8 @@ export class TierFlow {
                 kind = 2;
             } else if (constant is Float) {
                 kind = 3;
+            } else if (this.records && constant is String) {
+                return this.stringStep(ip, op, operand, operand2, state);
             } else {
                 return this.refuse("a constant that is not an Int, a Float or a Bool");
             }
@@ -609,7 +650,7 @@ export class TierFlow {
             if (top == 4) {
                 return this.refuse("a null stored in a local");
             }
-            if (top == 1000 || (top >= 2000 && top < 3000) || (top >= 10000 && top < 500000) || top == 600000 || top > 610000) {
+            if (top == 1000 || (top >= 2000 && top < 3000) || (top >= 10000 && top < 500000) || top == 600000 || isMapReference(top)) {
                 return this.refuse("a list of unknown elements or an element reference stored in a local");
             }
             List<Int> after = this.pop(state, 1);
@@ -625,7 +666,7 @@ export class TierFlow {
         if (op == 15) {
             // CopyValue: a scalar is its own copy, and so is a record (a value nothing changes in place); a list or
             // an object of a class is shared (only a struct is copied).
-            if (depth < 1 || ((top < 1 || top > 3) && top < 100) || (top >= 2000 && top < 3000) || (top >= 10000 && top < 500000) || top > 610000) {
+            if (depth < 1 || ((top < 1 || top > 3) && top < 100) || (top >= 2000 && top < 3000) || (top >= 10000 && top < 500000) || isMapReference(top)) {
                 return this.refuse("a copy of a value that is not an Int, a Float or a Bool");
             }
             return this.next(ip + 1, state);
@@ -644,6 +685,10 @@ export class TierFlow {
             Any? name = module.constants[operand];
             if (name is String text) {
                 if (text == "Any" || text == "Any?") {
+                    return this.next(ip + 1, state);
+                }
+                if (this.records && (text == "Duration" || text == "Angle") && top == 3) {
+                    // A unit is a Float the check does not convert (an Int fails it: the code stays on the machine).
                     return this.next(ip + 1, state);
                 }
                 if (top >= 100) {
@@ -1096,6 +1141,113 @@ export class TierFlow {
             return this.next(ip + 1, this.push(after, field));
         }
         return this.next(ip + 1, after);
+    }
+
+    /// Whether instruction `op` loads a String constant, or works on the JIT's Strings (stringKind).
+    fun touchesString(op: Int, operand: Int, operand2: Int, state: List<Int>): Bool {
+        Int depth = state[0];
+        Int s = stringKind();
+        if (op == 0) {
+            if (operand >= 0 && operand < this.module.constants.length) {
+                Any? constant = this.module.constants[operand];
+                return constant is String;
+            }
+            return false;
+        }
+        if (depth < 1) {
+            return false;
+        }
+        Int top = state[depth];
+        if (op == 17 || op == 24 || op == 25) {
+            return depth >= 2 && (top == s || state[depth - 1] == s);
+        }
+        if (op == 54) {
+            return top == s;
+        }
+        if (op == 55) {
+            return depth >= operand2 + 1 && state[depth - operand2] == s;
+        }
+        if (op == 35 && operand >= 0 && operand < this.module.nativeNames.length) {
+            return this.module.nativeNames[operand] == "std.str" && operand2 == 1 && (top == s || top == 2 || top == 1);
+        }
+        return false;
+    }
+
+    /// The JIT's Strings: constants, +, ==, !=, str() of an Int, a Bool or a String, length, and the methods
+    /// stringMethodCode names.
+    fun stringStep(ip: Int, op: Int, operand: Int, operand2: Int, state: List<Int>): Bool {
+        Int depth = state[0];
+        Int s = stringKind();
+        if (op == 0) {
+            Any? constant = this.module.constants[operand];
+            if (constant is String text) {
+                if (!isAscii(text)) {
+                    return this.refuse("a String constant that is not ASCII");
+                }
+                return this.next(ip + 1, this.push(state, s));
+            }
+            return this.refuse("a constant that is not a String");
+        }
+        Int top = state[depth];
+        if (op == 17) {
+            if (top != s || state[depth - 1] != s) {
+                return this.refuse("a + of a String and another value");
+            }
+            return this.next(ip + 1, this.push(this.pop(state, 2), s));
+        }
+        if (op == 24 || op == 25) {
+            if (top != s || state[depth - 1] != s) {
+                return this.refuse("an equality of a String and another value");
+            }
+            return this.next(ip + 1, this.push(this.pop(state, 2), 1));
+        }
+        if (op == 54) {
+            Any? name = this.module.constants[operand];
+            if (name is String text) {
+                if (text == "length") {
+                    return this.next(ip + 1, this.push(this.pop(state, 1), 2));
+                }
+                return this.refuse("the String property ${text}");
+            }
+            return this.refuse("a property without a name");
+        }
+        if (op == 35) {
+            return this.next(ip + 1, this.push(this.pop(state, 1), s));
+        }
+        Any? name = this.module.constants[operand];
+        if (name is String text) {
+            Int code = stringMethodCode(text);
+            List<Int> args = [];
+            for (k in 0..operand2) {
+                args.add(state[depth - operand2 + 1 + k]);
+            }
+            var result = -1;
+            if (code >= 1 && code <= 4 && operand2 == 1 && args[0] == s) {
+                result = 1;
+                if (code == 4) {
+                    result = 2;
+                }
+            } else if (code == 5 && (operand2 == 1 || operand2 == 2)) {
+                var ints = true;
+                for (kind in args) {
+                    if (kind != 2) {
+                        ints = false;
+                    }
+                }
+                if (ints) {
+                    result = s;
+                }
+            } else if (code >= 6 && code <= 8 && operand2 == 0) {
+                result = s;
+            } else if (code == 9 && operand2 == 2 && args[0] == s && args[1] == s) {
+                result = s;
+            }
+            if (result < 0) {
+                return this.refuse("the String method ${text} with these arguments");
+            }
+            return this.next(ip + 1, this.push(this.pop(state, operand2 + 1), result));
+        }
+        return this.refuse("a method without a name");
     }
 
     /// Whether instruction `op` makes a map or works on one, or through a reference into one (mapKindOf).

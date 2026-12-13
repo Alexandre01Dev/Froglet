@@ -253,6 +253,9 @@ struct Unit {
     int64_t compile_micros;
     int64_t code_bytes;
     int refused;
+    /* The String constants (JitTier.flet's addStringSection), lists that are never freed. */
+    int64_t *strings;
+    int64_t string_count;
 };
 
 /* ------------------------------------------------------------------------------------------------------------------
@@ -530,6 +533,188 @@ static JIT_SYSV int64_t jit_map_put(int64_t handle, int64_t key, int64_t u2, int
     }
     map->version++;
     return (int64_t)(intptr_t)(map->data + 2 * at + 1);
+}
+
+/*
+ * Strings (JitTier.flet's stringKind): ASCII text in a list of bytes, `length` bytes at `data`; a String is no object,
+ * so making one moves no identity. Nothing changes one once made, so one is shared by reference.
+ */
+#define STR_BYTES(s) ((char *)(s)->data)
+
+static JitList *str_new(int64_t length) {
+    if (length < 0 || length > ((int64_t)1 << 40))
+        return NULL;
+    int64_t handle = jit_list_new(1, length / 8 + 1, 0, 0, 0);
+    if (handle == 0)
+        return NULL;
+    jit_lists_made--;
+    JitList *text = (JitList *)(intptr_t)handle;
+    text->length = length;
+    return text;
+}
+
+static int64_t str_handle(JitList *text) {
+    return (int64_t)(intptr_t)text;
+}
+
+static int64_t str_share(JitList *text) {
+    text->refs++;
+    return str_handle(text);
+}
+
+static JitList *str_of(int64_t handle) {
+    return (JitList *)(intptr_t)handle;
+}
+
+static JitList *str_range(JitList *text, int64_t start, int64_t length) {
+    JitList *made = str_new(length);
+    if (made != NULL && length > 0)
+        memcpy(STR_BYTES(made), STR_BYTES(text) + start, (size_t)length);
+    return made;
+}
+
+static JIT_SYSV int64_t jit_str_concat(int64_t a, int64_t b, int64_t u2, int64_t u3, int64_t u4) {
+    (void)u2, (void)u3, (void)u4;
+    JitList *x = str_of(a), *y = str_of(b);
+    if (y->length == 0)
+        return str_share(x);
+    if (x->length == 0)
+        return str_share(y);
+    JitList *made = str_new(x->length + y->length);
+    if (made == NULL)
+        return 0;
+    memcpy(STR_BYTES(made), STR_BYTES(x), (size_t)x->length);
+    memcpy(STR_BYTES(made) + x->length, STR_BYTES(y), (size_t)y->length);
+    return str_handle(made);
+}
+
+/* str() of an Int (kind 2) or a Bool (kind 1), as the machine writes them. */
+static JIT_SYSV int64_t jit_str_of_value(int64_t value, int64_t kind, int64_t u2, int64_t u3, int64_t u4) {
+    (void)u2, (void)u3, (void)u4;
+    char buffer[32];
+    int length;
+    if (kind == 1)
+        length = snprintf(buffer, sizeof buffer, "%s", value ? "true" : "false");
+    else
+        length = snprintf(buffer, sizeof buffer, "%lld", (long long)value);
+    JitList *made = str_new(length);
+    if (made == NULL)
+        return 0;
+    memcpy(STR_BYTES(made), buffer, (size_t)length);
+    return str_handle(made);
+}
+
+static JIT_SYSV int64_t jit_str_equal(int64_t a, int64_t b, int64_t u2, int64_t u3, int64_t u4) {
+    (void)u2, (void)u3, (void)u4;
+    JitList *x = str_of(a), *y = str_of(b);
+    return x == y || (x->length == y->length && memcmp(STR_BYTES(x), STR_BYTES(y), (size_t)x->length) == 0);
+}
+
+static int64_t str_find(JitList *text, JitList *search, int64_t from) {
+    int64_t n = search->length, last = text->length - n;
+    const char *bytes = STR_BYTES(text), *wanted = STR_BYTES(search);
+    for (int64_t at = from; at <= last; at++) {
+        const char *hit = memchr(bytes + at, wanted[0], (size_t)(last - at + 1));
+        if (hit == NULL)
+            return -1;
+        at = hit - bytes;
+        if (memcmp(bytes + at, wanted, (size_t)n) == 0)
+            return at;
+    }
+    return -1;
+}
+
+/* String methods (case 244): `code` as stringMethodCode, the result as `result` says, 0 for the machine to run the
+ * call again (an empty search, a range outside the string). contains, startsWith and endsWith answer 1 + their
+ * Bool, indexOf 2 + the position (1 for none), the others a String. */
+static JIT_SYSV int64_t jit_str_method(int64_t code, int64_t receiver, int64_t a, int64_t b, int64_t count) {
+    JitList *text = str_of(receiver);
+    switch (code) {
+    case 1:
+    case 4: {
+        JitList *search = str_of(a);
+        if (search->length == 0)
+            return 0;
+        int64_t at = str_find(text, search, 0);
+        return code == 1 ? 1 + (at >= 0) : at + 2;
+    }
+    case 2:
+    case 3: {
+        JitList *affix = str_of(a);
+        if (affix->length > text->length)
+            return 1;
+        int64_t from = code == 2 ? 0 : text->length - affix->length;
+        return 1 + (memcmp(STR_BYTES(text) + from, STR_BYTES(affix), (size_t)affix->length) == 0);
+    }
+    case 5: { /* substring(start), substring(start, length): FletVirtualMachine.fastStringMember's checks */
+        int64_t start = a;
+        if (start < 0 || start > INT32_MAX || start > text->length)
+            return 0;
+        int64_t length = text->length - start;
+        if (count == 2) {
+            length = b;
+            if (length < 0 || length > INT32_MAX || length > text->length - start)
+                return 0;
+        }
+        if (start == 0 && length == text->length)
+            return str_share(text);
+        JitList *made = str_range(text, start, length);
+        return made == NULL ? 0 : str_handle(made);
+    }
+    case 6: { /* trim: char.IsWhiteSpace's ASCII part */
+        int64_t start = 0, end = text->length;
+        const unsigned char *bytes = (const unsigned char *)STR_BYTES(text);
+        while (start < end && (bytes[start] == 0x20 || (bytes[start] >= 0x09 && bytes[start] <= 0x0D)))
+            start++;
+        while (end > start && (bytes[end - 1] == 0x20 || (bytes[end - 1] >= 0x09 && bytes[end - 1] <= 0x0D)))
+            end--;
+        if (start == 0 && end == text->length)
+            return str_share(text);
+        JitList *made = str_range(text, start, end - start);
+        return made == NULL ? 0 : str_handle(made);
+    }
+    case 7:
+    case 8: { /* toUpper, toLower: the invariant mapping of ASCII */
+        JitList *made = str_new(text->length);
+        if (made == NULL)
+            return 0;
+        const char *from = STR_BYTES(text);
+        char *to = STR_BYTES(made);
+        for (int64_t k = 0; k < text->length; k++) {
+            char c = from[k];
+            if (code == 7 && c >= 'a' && c <= 'z')
+                c = (char)(c - 32);
+            else if (code == 8 && c >= 'A' && c <= 'Z')
+                c = (char)(c + 32);
+            to[k] = c;
+        }
+        return str_handle(made);
+    }
+    case 9: { /* replace: every occurrence, left to right, none overlapping */
+        JitList *search = str_of(a), *replacement = str_of(b);
+        if (search->length == 0)
+            return 0;
+        int64_t matches = 0;
+        for (int64_t at = str_find(text, search, 0); at >= 0; at = str_find(text, search, at + search->length))
+            matches++;
+        if (matches == 0)
+            return str_share(text);
+        JitList *made = str_new(text->length + matches * (replacement->length - search->length));
+        if (made == NULL)
+            return 0;
+        int64_t read = 0, written = 0;
+        for (int64_t at = str_find(text, search, 0); at >= 0; at = str_find(text, search, at + search->length)) {
+            memcpy(STR_BYTES(made) + written, STR_BYTES(text) + read, (size_t)(at - read));
+            written += at - read;
+            memcpy(STR_BYTES(made) + written, STR_BYTES(replacement), (size_t)replacement->length);
+            written += replacement->length;
+            read = at + search->length;
+        }
+        memcpy(STR_BYTES(made) + written, STR_BYTES(text) + read, (size_t)(text->length - read));
+        return str_handle(made);
+    }
+    }
+    return 0;
 }
 
 /* Frees the thread's lists made since `seq` (a call that bailed out, or one that left some): how many. */
@@ -1816,6 +2001,81 @@ static void lower_function(Unit *unit, Function *fn) {
                     check->a = vreg_opnd(t);
                 }
                 push(&lw, values[bb + 1]);
+                break;
+            }
+            /* Strings (jit_str_*). */
+            case 240: { /* LoadConstant of a String: a = its place among the unit's */
+                if (a < 0 || a >= unit->string_count) {
+                    fn->failed = 1;
+                    break;
+                }
+                int t = new_vreg(fn, C_INT);
+                mov_into(fn, t, int_opnd(unit->strings[a]));
+                Opnd text = vreg_opnd(t);
+                text.list = 1;
+                push(&lw, text);
+                break;
+            }
+            case 241:   /* + of two Strings */
+            case 242: { /* == (a = 0) and != (a = 1) of two Strings */
+                Opnd right = pop(&lw);
+                Opnd left = pop(&lw);
+                Opnd args[2] = {left, right};
+                for (int j = 0; j < 2; j++) {
+                    args[j].list = 0;
+                    args[j].borrow = 0;
+                }
+                int t = emit_hcall(fn, op == 241 ? jit_str_concat : jit_str_equal, op == 241, 1, args, 2);
+                drop(&lw, left);
+                drop(&lw, right);
+                Opnd result = vreg_opnd(t);
+                if (op == 241) {
+                    result.list = 1;
+                    push(&lw, result);
+                } else if (a) {
+                    push(&lw, result);
+                    push(&lw, int_opnd(0));
+                    lower_compare(&lw, 24, K_INT, K_INT, 0, -1);
+                } else {
+                    push(&lw, result);
+                }
+                break;
+            }
+            case 243: { /* str() of an Int (a = 2) or a Bool (a = 1) */
+                Opnd value = pop(&lw);
+                Opnd args[2] = {value, int_opnd(a)};
+                Opnd made = vreg_opnd(emit_hcall(fn, jit_str_of_value, 1, 1, args, 2));
+                made.list = 1;
+                push(&lw, made);
+                break;
+            }
+            case 244: { /* a String method: a = its code (stringMethodCode), b = its arguments */
+                if (bb < 0 || bb > 2 || bb + 1 > lw.depth || a < 1 || a > 9) {
+                    fn->failed = 1;
+                    break;
+                }
+                Opnd given[2] = {int_opnd(0), int_opnd(0)};
+                for (int j = (int)bb - 1; j >= 0; j--)
+                    given[j] = pop(&lw);
+                Opnd receiver = pop(&lw);
+                Opnd args[5] = {int_opnd(a), receiver, given[0], given[1], int_opnd(bb)};
+                for (int j = 1; j < 4; j++) {
+                    args[j].list = 0;
+                    args[j].borrow = 0;
+                }
+                int t = emit_hcall(fn, jit_str_method, 1, 1, args, 5);
+                drop(&lw, receiver);
+                for (int j = 0; j < bb; j++)
+                    drop(&lw, given[j]);
+                Opnd result = vreg_opnd(t);
+                if (a <= 4) {
+                    push(&lw, result);
+                    push(&lw, int_opnd(a == 4 ? 2 : 1));
+                    lower_arith(&lw, 1, K_INT, K_INT);
+                } else {
+                    result.list = 1;
+                    push(&lw, result);
+                }
                 break;
             }
             /* Maps (jit_map_*): a = 1 when the values are Floats. */
@@ -4417,6 +4677,34 @@ FLETVM_JIT_API void *fletvm_jit_compile(const int64_t *program, int64_t length, 
         int ints = int_params(in, &floats);
         if (ints > 8 || floats > 6)
             fn->failed = 1;
+    }
+    /* The String constants: never freed, they hold a reference nothing lets go of. */
+    if (!bad && at < length) {
+        int64_t count = program[at++];
+        if (count < 0 || count > 1000000)
+            bad = 1;
+        else
+            unit->strings = (int64_t *)calloc((size_t)count + 1, sizeof(int64_t));
+        for (int64_t k = 0; k < count && !bad; k++) {
+            int64_t size = at < length ? program[at++] : -1;
+            int64_t words = (size + 6) / 7;
+            if (size < 0 || at + words > length) {
+                bad = 1;
+                break;
+            }
+            JitList *text = (JitList *)calloc(1, sizeof(JitList) + (size_t)size + 8);
+            text->data = (int64_t *)(text + 1);
+            text->length = size;
+            text->capacity = size / 8 + 1;
+            text->stride = 1;
+            text->refs = (int64_t)1 << 60;
+            text->small = 2;
+            for (int64_t b = 0; b < size; b++)
+                STR_BYTES(text)[b] = (char)((program[at + b / 7] >> (8 * (b % 7))) & 0xFF);
+            at += words;
+            unit->strings[k] = (int64_t)(intptr_t)text;
+            unit->string_count = k + 1;
+        }
     }
     if (bad) {
         free(unit->functions);
