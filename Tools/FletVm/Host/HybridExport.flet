@@ -20,7 +20,7 @@ import Bytecode.Serialization.FletBytecodeReader.{readBytecode};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.FletFunction.{FletFunction};
 import Host.TierEmitter.{TierFlow, scalarCandidate};
-import Host.JitTier.{jitCandidate, writeFunction};
+import Host.JitTier.{jitCandidate, writeFunctionWith, addStringSection};
 
 /// Writes the JIT program of the module in `path` to `out`: 0 when written (also when no function qualifies), 1 when
 /// the module cannot be read, 2 when the file cannot be written.
@@ -73,6 +73,7 @@ export fun exportJitProgram(path: String, out: String): Int {
     }
     List<Int> program = [1, 0, functionCount];
     List<Float> floatConstants = [];
+    List<String> strings = [];
     List<String> fnLines = [];
     var recordWidth = 0;
     var count = 0;
@@ -84,7 +85,7 @@ export fun exportJitProgram(path: String, out: String): Int {
         flow.records = true;
         flow.run(writable);
         Int start = program.length;
-        if (writeFunction(module, flow, program, floatConstants)) {
+        if (writeFunctionWith(module, flow, program, floatConstants, strings)) {
             count += 1;
             // The header: id, parameter count, kinds, result (5, count, kinds for several), locals, records.
             Int params = program[start + 1];
@@ -113,6 +114,8 @@ export fun exportJitProgram(path: String, out: String): Int {
         flow.reset();
     }
     program[1] = count;
+    // The String constants follow the functions (JitTier.addStringSection).
+    addStringSection(program, strings);
     List<String> lines = ["fletjit 1", "record ${recordWidth}"];
     for (each in fnLines) {
         lines.add(each);

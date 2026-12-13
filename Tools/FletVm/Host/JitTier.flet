@@ -312,7 +312,7 @@ export fun jitCandidate(module: BytecodeModule, id: Int): Bool {
 
 /// The unit's String constants after its functions: their count, then each one's length in bytes and its bytes,
 /// eight to an Int, the first in the lowest byte.
-fun addStringSection(program: List<Int>, strings: List<String>) {
+export fun addStringSection(program: List<Int>, strings: List<String>) {
     program.add(strings.length);
     for (text in strings) {
         List<UInt8> bytes = toUtf8(text);
