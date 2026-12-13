@@ -44,7 +44,8 @@ tr -d '\r' < "$work/output.txt" > "$work/output.lf"
 if [ "${FROGLET_TEST_ACCEPT:-}" = 1 ]; then
     cp "$work/output.lf" "$here/sample/expected.txt"
 fi
-if diff -u "$here/sample/expected.txt" "$work/output.lf"; then
+tr -d '\r' < "$here/sample/expected.txt" > "$work/expected.lf"
+if diff -u "$work/expected.lf" "$work/output.lf"; then
     echo "frogjava: the sample's $(wc -l < "$work/output.lf") lines are as expected (work folder $work)"
 else
     echo "frogjava: the output differs from sample/expected.txt (stderr: $work/stderr.txt)" >&2
