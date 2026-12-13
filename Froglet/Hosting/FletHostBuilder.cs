@@ -361,11 +361,11 @@ public sealed class FletHostBuilder
                 globalModules.Add(module.Info.Name);
             if (module.Info.Platforms is { } platforms &&
                 platforms.Split([',', ' ', '\t'], StringSplitOptions.RemoveEmptyEntries) is var names &&
-                (names.Length == 0 || names.Any(name => !FletPlatforms.IsName(name))))
+                (names.Length == 0 || names.Any(name => !FletPlatforms.IsName(name) && !FletPlatforms.IsTargetName(name))))
             {
                 throw new InvalidOperationException(
                     $"Module '{module.Info.Name}' names its platforms '{platforms}': use names of FROGLET_SPEC.md §15.4.1 " +
-                    "(windows, macos, linux, android, ios, web, desktop, mobile, apple, unix, native).");
+                    "(windows, macos, linux, android, ios, web, desktop, mobile, apple, unix, native) or targets of §15.4.16 (jvm).");
             }
             moduleInfos.Add(module.Info);
 

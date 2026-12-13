@@ -525,6 +525,13 @@ public static class FletPackageJsonReader
         string? capture = ReadString(element, "capture", errors, required: false, path: path, maxLength: FletPackageLimits.MaxIdentifierLength);
         string? separator = ReadString(element, "separator", errors, required: false, path: path, maxLength: FletPackageLimits.MaxIdentifierLength);
         int maxCount = ReadInt(element, "maxCount", errors, required: false);
+        if (kind == FletPatternElementKind.Parentheses)
+        {
+            // The words that must follow ')', kept in Text: "for together".
+            List<string> followedBy = ReadNameArray(element, "followedBy", errors, path, FletPackageNames.IsIdentifier,
+                "ASCII identifiers");
+            text = followedBy.Count > 0 ? string.Join(' ', followedBy) : null;
+        }
         bool composite = kind is FletPatternElementKind.Optional or FletPatternElementKind.Repeat or FletPatternElementKind.Choice;
         if (composite && nesting + 1 > FletPackageLimits.MaxPatternNesting)
         {
@@ -563,7 +570,8 @@ public static class FletPackageJsonReader
                 FletPatternElementKind.TypeReference or FletPatternElementKind.ParameterList or
                 FletPatternElementKind.Expression or FletPatternElementKind.Statement or
                 FletPatternElementKind.Block or FletPatternElementKind.ClassBody or
-                FletPatternElementKind.MemberDeclaration or FletPatternElementKind.Tokens
+                FletPatternElementKind.MemberDeclaration or FletPatternElementKind.Tokens or
+                FletPatternElementKind.Parentheses
                 when string.IsNullOrWhiteSpace(capture):
                 errors.Add($"{path} '{kindText}' elements require a 'capture' name");
                 return null;
@@ -1223,6 +1231,7 @@ public static class FletPackageJsonReader
             "repeat" => FletPatternElementKind.Repeat,
             "choice" => FletPatternElementKind.Choice,
             "tokens" => FletPatternElementKind.Tokens,
+            "parentheses" => FletPatternElementKind.Parentheses,
             _ => (FletPatternElementKind)(-1)
         };
         return Enum.IsDefined(kind);

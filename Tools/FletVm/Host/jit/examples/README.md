@@ -9,6 +9,9 @@ the agents VM gives the real numbers (`~/fvx/jitcmp.sh`).
 | `nullable.flet` | `Int?`, `Float?`, `Bool?`: returned, `??`, `== null`, `!= null`, nullable locals | ~300 ms | ~3 ms |
 | `refs.flet` | `ref` parameters of `Int`, `Float`, `Bool` (Void and non-Void functions) | ~420 ms | ~0.7 ms |
 | `result.flet` | `Result<A, B>` of `Bool`, `Int`, `Float`, `String`: `Ok`, `Err`, `?`, `match` | ~470 ms | ~1.2 ms |
+| `closures.flet` | lambdas, captured locals changed by a lambda, a fresh capture per iteration, higher-order calls | ~220 ms | ~4 ms |
+| `objects.flet` | objects that never leave the function: constructor and methods inlined, fields in registers | ~720 ms | ~1.3 ms (8 ms with `FLETVM_JIT_SCALARS=off`) |
+| `structs.flet` | structs copied on assignment and by-value calls, mutating methods: copies register to register | ~840 ms | ~1.5 ms (18 ms with `FLETVM_JIT_SCALARS=off`) |
 
 ## Run one
 
@@ -42,6 +45,7 @@ FLETVM_TIER=off FLETVM_REPEAT=5 FLETVM_FILE="$out"/nullable.fletbc "$exe"
 | `FLETVM_JIT_VERBOSE=3` | also the bytecode of each refused function |
 | `FLETVM_JIT_DUMP=1` | the IR and the machine code of each compiled function |
 | `FLETVM_JIT_INLINE=off` | no inlining of small callees |
+| `FLETVM_JIT_SCALARS=off` | no scalar replacement: every object is allocated |
 | `FLETVM_JIT_LEAKS=1` | lists, objects and strings the JIT made and did not free |
 | `FLETVM_TIER=off` | no native C tier in front of the JIT (bench the JIT alone) |
 
@@ -57,3 +61,18 @@ FLETVM_TIER=off FLETVM_REPEAT=5 FLETVM_FILE="$out"/nullable.fletbc "$exe"
   `[variant, value]` when A and B are the same type. Ok and Err take their type from the check or the Return after
   them; a payload is taken from the side the check after it names (the JIT bails out on the other variant). The
   String of the variant not taken is let go (its place holds a null otherwise).
+- **Closures** (`closureKindOf`, kind 2000000 + a code of the signature; cells 2100000 + kind): a captured local lives
+  in a cell (a list of one value). A closure is a list of one element: the lambda's id, then its cells, which it holds
+  a reference of. A lambda takes the closure as its first argument and reads and writes its upvalues through it. A
+  call of a function value calls the dispatcher of its signature, written after the module's functions, which
+  compares the id with each compiled lambda of that signature (it bails out on another). Lambdas taking up to three
+  Int, Float or Bool parameters, with any of those or Void as the result, capturing locals of the function that makes
+  them.
+- **Scalar replacement** (`replace_objects` in `fletvm_jit.c`, after inlining): the vregs an object goes through (the
+  list of one element it is made as, the locals it is stored in, its struct copies) form a group. When every
+  definition of the group is that allocation, a copy of the group or null, and every use is a copy, a retain or
+  release, the load of its data or the one append that fills it, and the data is read and written at fields only,
+  the fields live in vregs and the allocation goes away. Vregs joined by a copy of the reference share their fields
+  (a new object put in one of them needs the others dead); a struct copy (CopyValue) is a new object whose fields are
+  copied register to register. The object still takes its identity, so objects made later are numbered the same. An
+  object passed to a call that is not inlined, stored in a list, compared by identity or returned stays allocated.

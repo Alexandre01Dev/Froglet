@@ -110,6 +110,19 @@ export fun App(): Node {
             them, the run fails with <code>FLET2042</code> instead of hanging.
         </p>
 
+        <h2>A pool runs a loop on every core</h2>
+        <p>
+            Most parallel code is a loop. <code>std.parallel</code> keeps a pool of <code>cpuCount()</code> workers
+            for the whole program and hands it the elements in chunks: <code>parallel.map(xs, f)</code> gives the
+            results in order, <code>parallel.sum(n, f)</code> an exact total, <code>parallel.all([...])</code> runs
+            tasks side by side. Its syntax says the same in place:
+            <code>pool for (x in xs) {"{"} work(x) {"}"}</code> waits for every element,
+            <code>await pool for (x in xs) {"{"} x * x {"}"}</code> gives the values, and
+            <code>pool together {"{"} var a = left(); var b = right() {"}"}</code> binds both once they are done.
+            The function or body runs on another worker, so it follows the rules above: it reads consts and its own
+            values, and the compiler says so where it is written.
+        </p>
+
         <h2>An actor handles one message at a time</h2>
         <p>
             An <Term id="actor">actor</Term>, from <code>std.actors</code>, is a task with a mailbox and a state that

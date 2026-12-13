@@ -76,9 +76,12 @@ public sealed class FletFrogletLowering
 
     /// <summary>
     /// Runs <paramref name="function"/> of the package's <paramref name="module"/> on <paramref name="text"/> (the
-    /// construct, keyword to closing brace) and <paramref name="fileName"/> (the name of its file, without folder).
+    /// construct, keyword to closing brace) and <paramref name="fileName"/> (the name of its file, without folder); a
+    /// function with a third parameter also gets <paramref name="where"/>: "async" for a statement in an async function,
+    /// "sync" for one elsewhere, "expression" for an expression syntax.
     /// </summary>
-    public FletFrogletLoweringResult Run(string featureName, string module, string function, string text, string fileName)
+    public FletFrogletLoweringResult Run(string featureName, string module, string function, string text, string fileName,
+        string where = "sync")
     {
         Compiled? compiled;
         if (_shippedFilesOf?.Invoke(featureName) is { } readShipped)
@@ -115,7 +118,9 @@ public sealed class FletFrogletLowering
         }
         if (compiled.Error is not null)
             return FletFrogletLoweringResult.Failed(compiled.Error);
-        if (!compiled.Module!.Functions.Any(candidate => string.Equals(candidate.Name, function, StringComparison.Ordinal)))
+        FletFunction? lowering = compiled.Module!.Functions
+            .FirstOrDefault(candidate => string.Equals(candidate.Name, function, StringComparison.Ordinal));
+        if (lowering is null)
             return FletFrogletLoweringResult.Failed($"'{module}' has no function '{function}'");
 
         FletExecutionOptions options = new()
@@ -129,7 +134,9 @@ public sealed class FletFrogletLowering
             return FletFrogletLoweringResult.Failed($"'{module}' failed to start: {Describe(initialized.Error!)}");
         FletExecutionResult result = machine.InvokeFunction(
             function,
-            [FletValue.FromString(text), FletValue.FromString(fileName)],
+            lowering.ParameterCount >= 3
+                ? [FletValue.FromString(text), FletValue.FromString(fileName), FletValue.FromString(where)]
+                : [FletValue.FromString(text), FletValue.FromString(fileName)],
             options);
         if (!result.IsSuccess)
             return FletFrogletLoweringResult.Failed($"{function} failed: {Describe(result.Error!)}");

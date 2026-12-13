@@ -63,6 +63,122 @@ export class Function {
     }
 }
 
+/// A field of a class: its flags are 1 const, 2 readonly, 4 private; `defaultKind` is 0 for a constant default
+/// (`defaultValue`), 1 for an empty List, 2 and up for an empty Map or another collection.
+export class Field {
+    var name: String;
+    var typeName: String?;
+    var flags: Int;
+    var defaultKind: Int;
+    var defaultValue: Constant;
+
+    init(name: String, typeName: String?, flags: Int, defaultKind: Int, defaultValue: Constant) {
+        this.name = name;
+        this.typeName = typeName;
+        this.flags = flags;
+        this.defaultKind = defaultKind;
+        this.defaultValue = defaultValue;
+    }
+}
+
+/// A static field: a global of the module, `globalSlot`.
+export class StaticField {
+    var name: String;
+    var typeName: String?;
+    var globalSlot: Int;
+
+    init(name: String, typeName: String?, globalSlot: Int) {
+        this.name = name;
+        this.typeName = typeName;
+        this.globalSlot = globalSlot;
+    }
+}
+
+/// A method: `name` is what CallObjectMethod names (an overload carries its parameter types), `functionId` the
+/// function that runs it (-1 for an abstract one).
+export class Method {
+    var name: String;
+    var sourceName: String;
+    var functionId: Int;
+    var parameterCount: Int;
+    var returnTypeName: String?;
+    var isAbstract: Bool;
+
+    init(name: String, sourceName: String, functionId: Int, parameterCount: Int, returnTypeName: String?, isAbstract: Bool) {
+        this.name = name;
+        this.sourceName = sourceName;
+        this.functionId = functionId;
+        this.parameterCount = parameterCount;
+        this.returnTypeName = returnTypeName;
+        this.isAbstract = isAbstract;
+    }
+}
+
+/// A constructor: the function of its init (which takes `this` first and returns it), its name for a named one.
+export class Constructor {
+    var functionId: Int;
+    var parameters: List<Parameter>;
+    var name: String?;
+
+    init(functionId: Int, parameters: List<Parameter>, name: String?) {
+        this.functionId = functionId;
+        this.parameters = parameters;
+        this.name = name;
+    }
+}
+
+/// A class: flags 1 abstract, 2 interface, 4 struct, 8 exported; `baseId` -1 without a base class. `fields` holds
+/// the base class's fields first, as the object's slots do.
+export class ClassInfo {
+    var id: Int;
+    var name: String;
+    var flags: Int;
+    var baseId: Int;
+    var interfaceNames: List<String> = [];
+    var compatibleIds: List<Int> = [];
+    var assignableNames: List<String> = [];
+    var fields: List<Field> = [];
+    var staticFields: List<StaticField> = [];
+    var constructors: List<Constructor> = [];
+    var methods: List<Method> = [];
+    var staticMethods: List<Method> = [];
+
+    init(id: Int, name: String, flags: Int, baseId: Int) {
+        this.id = id;
+        this.name = name;
+        this.flags = flags;
+        this.baseId = baseId;
+    }
+
+    fun isAbstract(): Bool { return this.flags % 2 == 1; }
+    fun isInterface(): Bool { return (this.flags / 2) % 2 == 1; }
+    fun isStruct(): Bool { return (this.flags / 4) % 2 == 1; }
+}
+
+export class RecordField {
+    var name: String;
+    var typeName: String;
+
+    init(name: String, typeName: String) {
+        this.name = name;
+        this.typeName = typeName;
+    }
+}
+
+/// A record: `typeKey` is the name CheckType gives it (`record:0:0Pair`).
+export class RecordInfo {
+    var id: Int;
+    var name: String;
+    var typeKey: String;
+    var fields: List<RecordField> = [];
+
+    init(id: Int, name: String, typeKey: String) {
+        this.id = id;
+        this.name = name;
+        this.typeKey = typeKey;
+    }
+}
+
 export class Module {
     var strings: List<String> = [];
     var nativeNames: List<String> = [];
@@ -72,6 +188,8 @@ export class Module {
     var operands2: List<Int> = [];
     var globalNames: List<String> = [];
     var functions: List<Function> = [];
+    var classes: List<ClassInfo> = [];
+    var records: List<RecordInfo> = [];
     var hasSourceText: Bool = false;
     /// Sections the reader skipped but that hold something (classes, enums, records, events), by tag.
     var skippedSections: List<Int> = [];
@@ -124,7 +242,11 @@ export fun readModule(bytes: List<UInt8>): Module {
             readFunctions(module, section);
         } else if (tag == 131) {
             readLocalTypes(module, section);
-        } else if (tag >= 8 && tag <= 11) {
+        } else if (tag == 8) {
+            readClasses(module, section);
+        } else if (tag == 10) {
+            readRecords(module, section);
+        } else if (tag == 9 || tag == 11) {
             // An empty table is one count byte of 0.
             if (length > 1) {
                 module.skippedSections.add(tag);
@@ -246,5 +368,116 @@ fun readLocalTypes(module: Module, source: ByteSource) {
                 module.functions[index].localTypeNames.add(typeName);
             }
         }
+    }
+}
+
+fun readParameters(module: Module, source: ByteSource): List<Parameter> {
+    List<Parameter> parameters = [];
+    Int count = source.readCount();
+    for (p in 0..count) {
+        String name = str(module, source);
+        String? typeName = optStr(module, source);
+        optStr(module, source);
+        Bool isReference = source.readBool();
+        parameters.add(Parameter(name, typeName, isReference));
+    }
+    return parameters;
+}
+
+fun readConstructor(module: Module, source: ByteSource): Constructor {
+    Int functionId = source.readIndex();
+    List<Parameter> parameters = readParameters(module, source);
+    return Constructor(functionId, parameters, optStr(module, source));
+}
+
+fun readMethod(module: Module, source: ByteSource): Method {
+    String name = str(module, source);
+    String sourceName = str(module, source);
+    Int functionId = source.readLong();
+    Int parameterCount = source.readIndex();
+    String? returnType = optStr(module, source);
+    optStr(module, source);
+    Bool isAbstract = source.readBool();
+    return Method(name, sourceName, functionId, parameterCount, returnType, isAbstract);
+}
+
+fun readNames(module: Module, source: ByteSource): List<String> {
+    List<String> names = [];
+    Int count = source.readCount();
+    for (i in 0..count) {
+        names.add(str(module, source));
+    }
+    return names;
+}
+
+fun readClasses(module: Module, source: ByteSource) {
+    Int count = source.readCount();
+    for (i in 0..count) {
+        Int id = source.readIndex();
+        String name = str(module, source);
+        Int flags = source.readByte();
+        Int base = source.readIndex();
+        ClassInfo info = ClassInfo(id, name, flags, base - 1);
+        info.interfaceNames = readNames(module, source);
+        Int compatible = source.readCount();
+        for (k in 0..compatible) {
+            info.compatibleIds.add(source.readIndex());
+        }
+        info.assignableNames = readNames(module, source);
+        Int fieldCount = source.readCount();
+        for (k in 0..fieldCount) {
+            String fieldName = str(module, source);
+            String? typeName = optStr(module, source);
+            optStr(module, source);
+            Int fieldFlags = source.readByte();
+            Int defaultKind = source.readIndex();
+            Constant defaultValue = readConstant(module, source);
+            info.fields.add(Field(fieldName, typeName, fieldFlags, defaultKind, defaultValue));
+        }
+        Int staticCount = source.readCount();
+        for (k in 0..staticCount) {
+            String fieldName = str(module, source);
+            String? typeName = optStr(module, source);
+            optStr(module, source);
+            source.readByte();
+            info.staticFields.add(StaticField(fieldName, typeName, source.readIndex()));
+        }
+        Int constructorCount = source.readCount();
+        for (k in 0..constructorCount) {
+            info.constructors.add(readConstructor(module, source));
+        }
+        // The constructor `Point(...)` names: one of the list, or one outside it.
+        Int which = source.readIndex();
+        if (which == 1) {
+            source.readIndex();
+        } else if (which == 2) {
+            info.constructors.add(readConstructor(module, source));
+        }
+        Int methodCount = source.readCount();
+        for (k in 0..methodCount) {
+            info.methods.add(readMethod(module, source));
+        }
+        Int staticMethodCount = source.readCount();
+        for (k in 0..staticMethodCount) {
+            info.staticMethods.add(readMethod(module, source));
+        }
+        module.classes.add(info);
+    }
+}
+
+fun readRecords(module: Module, source: ByteSource) {
+    Int count = source.readCount();
+    for (i in 0..count) {
+        Int id = source.readIndex();
+        String name = str(module, source);
+        RecordInfo info = RecordInfo(id, name, str(module, source));
+        Int fieldCount = source.readCount();
+        for (k in 0..fieldCount) {
+            String fieldName = str(module, source);
+            String typeName = str(module, source);
+            optStr(module, source);
+            info.fields.add(RecordField(fieldName, typeName));
+        }
+        module.records.add(info);
     }
 }

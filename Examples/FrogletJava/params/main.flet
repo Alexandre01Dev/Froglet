@@ -1,0 +1,13 @@
+// Reads Java's parameters through interop.jvm: frog run --target jvm main.flet -- one two, or
+// java -Dapp.mode=prod -jar build/params.jar one two
+import settings.{mode, home, runtime, arguments};
+
+when target {
+    jvm => {
+        print("mode: ${mode()}")
+        print("home: ${home()}")
+        print("runtime: ${runtime()}")
+        print("args: ${arguments()}")
+    }
+    _ => print("run me with --target jvm")
+}

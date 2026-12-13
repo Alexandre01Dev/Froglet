@@ -1,0 +1,4 @@
+// Asking for a denied syntax on the include line is FLET1760.
+include std.parallel as parallel with syntax;
+
+print(parallel.rangeBlocking(4, fun(i: Int): Int { return i * i; }));

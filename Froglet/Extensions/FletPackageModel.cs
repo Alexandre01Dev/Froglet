@@ -57,7 +57,13 @@ public enum FletPatternElementKind
     /// A brace-balanced run of tokens, kept as source text and never parsed as Froglet: the input of a
     /// <c>froglet</c> lowering (<see cref="FletDeclarationTemplate.Module"/>), which reads it with its own grammar.
     /// </summary>
-    Tokens
+    Tokens,
+    /// <summary>
+    /// A parenthesis-balanced run of tokens, <c>( … )</c>, kept as source text like <see cref="Tokens"/>. With words
+    /// in <see cref="FletPatternElement.Text"/> (JSON <c>followedBy</c>), it only matches when one of them follows the
+    /// closing parenthesis: as a pattern's second element, <c>pool(4) for</c> is the syntax and <c>pool(4)</c> a call.
+    /// </summary>
+    Parentheses
 }
 
 /// <summary>One element of a compiled-from-JSON syntax pattern.</summary>

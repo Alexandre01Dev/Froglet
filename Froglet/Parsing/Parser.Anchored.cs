@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Froglet.Diagnostics;
 using Froglet.Extensions;
 using Froglet.Lexing;
@@ -17,7 +18,11 @@ internal sealed partial class Parser
     /// </summary>
     /// <remarks>
     /// The tokens all sit on the anchor's line: a <c>{</c> after a call's <c>)</c> opens a trailing block even where
-    /// the generated text puts it on the next line.
+    /// the generated text puts it on the next line. A source marker <c>/*@N*/</c> in the generated text says that the
+    /// text after it, up to the next marker (<c>/*@*/</c> ends one), was copied from offset N of the construct, which
+    /// is <paramref name="constructLength"/> characters long: its tokens keep their place in the module, so what the
+    /// compiler says about the user's own code points at it. <paramref name="syntax"/> is the extension syntax the text
+    /// may use, the module's own, so that a construct nested in copied code is parsed and lowered too.
     /// </remarks>
     internal static IReadOnlyList<StatementSyntax>? ParseAnchored(
         SourceText module,
@@ -26,8 +31,33 @@ internal sealed partial class Parser
         DiagnosticBag diagnostics,
         string origin,
         FletFreshNames? names,
-        object expansion)
+        FletActiveSyntaxSet syntax,
+        int constructLength,
+        FletSourceMap? grammarMap)
     {
+        object expansion = new();
+        List<(int Start, int End, int Offset)> copied = grammarMap is null
+            ? CopiedSegments(generated, constructLength)
+            : grammarMap.Segments.Where(s => s.Verbatim)
+                .Select(s => (s.Generated.Start, s.Generated.End, s.Source.Start)).ToList();
+        // Positions never go back, so that every node's span has its end after its start: a generated token after
+        // copied code sits where that code ended, and copied code written out of order sits after what precedes it.
+        int last = anchor;
+        int PositionOf(int position)
+        {
+            int placed = anchor;
+            foreach ((int start, int end, int offset) in copied)
+            {
+                if (position >= start && position < end && offset + position - start < constructLength)
+                {
+                    placed = anchor + offset + position - start;
+                    break;
+                }
+            }
+            last = Math.Max(last, placed);
+            return last;
+        }
+
         SourceText text = SourceText.From(generated, module.FilePath);
         Lexer lexer = new(text);
         IReadOnlyList<SyntaxToken> lexed = lexer.LexAll();
@@ -41,10 +71,11 @@ internal sealed partial class Parser
         foreach (SyntaxToken token in lexed)
         {
             SyntaxToken generatedToken = names is not null && token.Kind == SyntaxKind.IdentifierToken &&
-                token.Text.StartsWith("__local_", StringComparison.Ordinal)
+                token.Text.StartsWith("__local_", StringComparison.Ordinal) &&
+                !copied.Any(s => token.Position >= s.Start && token.Position < s.End)
                 ? new SyntaxToken(token.Kind, token.Position, names.Local(expansion, token.Text))
                 : token;
-            SyntaxToken? placed = Place(generatedToken, module.Length, anchor);
+            SyntaxToken? placed = Place(generatedToken, module.Length, PositionOf);
             if (placed is null)
             {
                 diagnostics.Report(
@@ -57,7 +88,7 @@ internal sealed partial class Parser
             tokens.Add(placed);
         }
 
-        Parser parser = new(module, tokens, FletActiveSyntaxSet.Empty);
+        Parser parser = new(module, tokens, syntax);
         parser.InitializeStates();
         CompilationUnitSyntax unit = parser.ParseCompilationUnit();
         // The parser's errors point at the anchor: the generated text's own position goes in the message.
@@ -81,11 +112,32 @@ internal sealed partial class Parser
         return $"{origin}, line {position.Line} column {position.Column}: {diagnostic.Message}";
     }
 
-    private static SyntaxToken? Place(SyntaxToken token, int sourceLength, int anchor)
+    /// <summary>The segments of <paramref name="generated"/> that source markers say were copied, with their offset.</summary>
+    private static List<(int Start, int End, int Offset)> CopiedSegments(string generated, int constructLength)
+    {
+        List<(int Start, int End, int Offset)> segments = [];
+        if (constructLength == 0)
+            return segments;
+        MatchCollection markers = SourceMarker().Matches(generated);
+        for (int index = 0; index < markers.Count; index++)
+        {
+            Match marker = markers[index];
+            if (marker.Groups[1].Length == 0 || !int.TryParse(marker.Groups[1].Value, out int offset))
+                continue;
+            int end = index + 1 < markers.Count ? markers[index + 1].Index : generated.Length;
+            segments.Add((marker.Index + marker.Length, end, offset));
+        }
+        return segments;
+    }
+
+    [GeneratedRegex(@"/\*@([0-9]{0,9})\*/")]
+    private static partial Regex SourceMarker();
+
+    private static SyntaxToken? Place(SyntaxToken token, int sourceLength, Func<int, int> anchorOf)
     {
         if (token.Text.Length > sourceLength)
             return null;
-        int position = Math.Max(0, Math.Min(anchor, sourceLength - token.Text.Length));
+        int position = Math.Max(0, Math.Min(anchorOf(token.Position), sourceLength - token.Text.Length));
         object? value = token.Value;
         if (value is InterpolatedStringTokenValue interpolated)
         {
@@ -101,7 +153,7 @@ internal sealed partial class Parser
                         List<SyntaxToken> inner = new(expression.Tokens.Count);
                         foreach (SyntaxToken innerToken in expression.Tokens)
                         {
-                            SyntaxToken? placedInner = Place(innerToken, sourceLength, anchor);
+                            SyntaxToken? placedInner = Place(innerToken, sourceLength, anchorOf);
                             if (placedInner is null)
                                 return null;
                             inner.Add(placedInner);

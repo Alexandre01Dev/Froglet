@@ -42,6 +42,12 @@ public sealed class FletExtensionLowerer
     private FletFreshNames? _fresh;
     private FletFreshNames Fresh => _fresh ??= new(_source);
     private bool _depthReported;
+    // Whether the statements being lowered are in an async function: a froglet lowering may await there.
+    private bool _inAsyncFunction;
+    // The includes froglet lowerings answered, moved to module scope once each: a construct in a function body can
+    // name its package's library.
+    private readonly List<StatementSyntax> _hoisted = [];
+    private readonly HashSet<string> _hoistedTexts = new(StringComparer.Ordinal);
     private readonly long _budget;
     private readonly FletFrogletLowering? _froglet;
     private long _spent;
@@ -114,6 +120,7 @@ public sealed class FletExtensionLowerer
             FletSyntaxContexts.TopLevel,
             depth: 0);
         metadata = lowerer._metadata;
+        statements.InsertRange(0, lowerer._hoisted);
         CompilationUnitSyntax root = new(statements, tree.Root.EndOfFileToken, tree.Root.StrictDirective);
         return SyntaxTree.FromLoweredRoot(tree.Text, root, tree.Diagnostics);
     }
@@ -267,8 +274,8 @@ public sealed class FletExtensionLowerer
 
     /// <summary>
     /// A <c>froglet</c> lowering (FletFrogletLowering): the package's function reads the construct's text and answers
-    /// Froglet, which is parsed here as any source is and lowered again (it may not use extension syntax). Refused
-    /// unless the project grants the feature <c>lowering-code</c>.
+    /// Froglet, which is parsed here as any source is and lowered again: it may use the syntax the module has on, so
+    /// that a construct nested in the text it copies is lowered too, within the expansion depth.
     /// </summary>
     private List<StatementSyntax> ExpandFroglet(
         ExtensionDeclarationSyntax node,
@@ -276,47 +283,97 @@ public sealed class FletExtensionLowerer
         FletSyntaxContexts context,
         int depth)
     {
-        string origin = $"The Froglet that syntax '{node.Definition.Id}' of feature '{node.FeatureName}' lowers to";
         if (template.Kind == "grammar")
-            return ExpandGrammar(node, template, context, depth, origin);
-        if (!_grantedPermissions.TryGetValue(node.FeatureName, out FletFeaturePermission granted) ||
+            return ExpandGrammar(node, template, context, depth,
+                $"The Froglet that syntax '{node.Definition.Id}' of feature '{node.FeatureName}' lowers to");
+        IReadOnlyList<StatementSyntax>? statements = RunFroglet(node.Definition.Id, node.FeatureName,
+            node.KeywordToken.Span, node.Span, template, _inAsyncFunction ? "async" : "sync");
+        return statements is null ? [] : LowerStatements(statements, context, depth + 1);
+    }
+
+    /// <summary>
+    /// A <c>froglet</c> lowering of an expression syntax: the Froglet it answers is one expression statement, whose
+    /// expression replaces the construct.
+    /// </summary>
+    private ExpressionSyntax? ExpandFrogletExpression(
+        ExtensionExpressionSyntax node,
+        FletDeclarationTemplate template,
+        int depth)
+    {
+        if (!Spend(1, node.KeywordToken.Span))
+            return null;
+        IReadOnlyList<StatementSyntax>? statements = RunFroglet(node.Definition.Id, node.FeatureName,
+            node.KeywordToken.Span, node.Span, template, "expression");
+        if (statements is null)
+            return null;
+        if (statements is not [ExpressionStatementSyntax { Expression: { } expression }])
+        {
+            _diagnostics.Report(
+                FletPackageCodes.LoweringCodeFailed,
+                $"Syntax '{node.Definition.Id}' of feature '{node.FeatureName}' is an expression: its Froglet " +
+                "lowering must answer one expression.",
+                _source,
+                node.KeywordToken.Span);
+            return null;
+        }
+        return RewriteExpression(expression, depth + 1);
+    }
+
+    /// <summary>
+    /// Runs a <c>froglet</c> lowering (FletFrogletLowering) on the construct's text and parses the Froglet it answers
+    /// as any source is, with the syntax the module has on: null once something was reported. Refused unless the
+    /// project grants the feature <c>lowering-code</c>. <paramref name="where"/> tells a lowering function that takes
+    /// a third parameter where the construct stands: "async" in a function that is async (declared so, or awaiting),
+    /// "sync" elsewhere in statements, "expression" for an expression syntax.
+    /// </summary>
+    private IReadOnlyList<StatementSyntax>? RunFroglet(
+        string syntaxId,
+        string featureName,
+        TextSpan keyword,
+        TextSpan span,
+        FletDeclarationTemplate template,
+        string where)
+    {
+        string origin = $"The Froglet that syntax '{syntaxId}' of feature '{featureName}' lowers to";
+        if (!_grantedPermissions.TryGetValue(featureName, out FletFeaturePermission granted) ||
             (granted & FletFeaturePermission.LoweringCode) == 0)
         {
             _diagnostics.Report(
                 FletPackageCodes.LoweringCodeRefused,
-                $"Syntax '{node.Definition.Id}' of feature '{node.FeatureName}' is lowered by the package's own Froglet " +
+                $"Syntax '{syntaxId}' of feature '{featureName}' is lowered by the package's own Froglet " +
                 $"({FletFrogletLowering.HandlerId}), which runs only where the project allows it: write " +
-                $"'features {{ {node.FeatureName} = [lowering-code] }}' in its manifest, or generate the code instead.",
+                $"'features {{ {featureName} = [lowering-code] }}' in its manifest, or generate the code instead.",
                 _source,
-                node.KeywordToken.Span);
-            return [];
+                keyword);
+            return null;
         }
         if (_froglet is null)
         {
             _diagnostics.Report(
                 FletPackageCodes.LoweringCodeRefused,
-                $"Syntax '{node.Definition.Id}' of feature '{node.FeatureName}' is lowered by the package's own Froglet " +
+                $"Syntax '{syntaxId}' of feature '{featureName}' is lowered by the package's own Froglet " +
                 $"({FletFrogletLowering.HandlerId}), which this host does not run.",
                 _source,
-                node.KeywordToken.Span);
-            return [];
+                keyword);
+            return null;
         }
 
-        string text = _source.GetText(node.Span);
+        string text = _source.GetText(span);
         FletFrogletLoweringResult result = _froglet.Run(
-            node.FeatureName,
+            featureName,
             template.Module!,
             template.Function!,
             text,
-            Path.GetFileName(_source.FilePath));
+            Path.GetFileName(_source.FilePath),
+            where);
         if (result.Error is not null)
         {
             _diagnostics.Report(
                 FletPackageCodes.LoweringCodeFailed,
-                $"Syntax '{node.Definition.Id}' of feature '{node.FeatureName}' could not be lowered: {result.Error}.",
+                $"Syntax '{syntaxId}' of feature '{featureName}' could not be lowered: {result.Error}.",
                 _source,
-                node.KeywordToken.Span);
-            return [];
+                keyword);
+            return null;
         }
 
         // Lines that start with '!' are the function's own diagnostics: "!line:column: message", in the construct.
@@ -328,12 +385,12 @@ public sealed class FletExtensionLowerer
             {
                 if (!line.StartsWith('!'))
                     continue;
-                ReportFromLowering(node, construct, line[1..]);
+                ReportFromLowering(featureName, keyword, span.Start, construct, line[1..]);
             }
-            return [];
+            return null;
         }
 
-        return ParseExpansion(node, output, context, depth, origin, code: true);
+        return ParseExpansion(output, span, origin, null);
     }
 
     private List<StatementSyntax> ExpandGrammar(ExtensionDeclarationSyntax node, FletDeclarationTemplate template,
@@ -360,7 +417,8 @@ public sealed class FletExtensionLowerer
                     new TextSpan(span.Start + error.Span.Start, error.Span.Length));
             if (!result.IsClean || !Spend(1 + result.Froglet!.Length / 64, span))
                 return [];
-            return ParseExpansion(node, result.Froglet, context, depth, origin, code: false);
+            var statements = ParseExpansion(result.Froglet, span, origin, result.Map);
+            return statements is null ? [] : LowerStatements(statements, context, depth + 1);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FgramException or ArgumentException)
         {
@@ -369,24 +427,35 @@ public sealed class FletExtensionLowerer
         }
     }
 
-    private List<StatementSyntax> ParseExpansion(ExtensionDeclarationSyntax node, string output,
-        FletSyntaxContexts context, int depth, string origin, bool code)
+    private IReadOnlyList<StatementSyntax>? ParseExpansion(string output, TextSpan span, string origin, FletSourceMap? map)
     {
         IReadOnlyList<StatementSyntax>? statements = Froglet.Parsing.Parser.ParseAnchored(
             _source,
             output,
-            node.Span.Start,
+            span.Start,
             _diagnostics,
-            origin, code ? Fresh : null, node);
+            origin, map is null ? Fresh : null, _activeSet, span.Length, map);
         if (statements is null)
-            return [];
-        return LowerStatements(statements, context, depth + 1);
+            return null;
+        List<StatementSyntax> kept = new(statements.Count);
+        foreach (StatementSyntax statement in statements)
+        {
+            if (statement is IncludeDeclarationSyntax include)
+            {
+                if (_hoistedTexts.Add(string.Join(".", include.PathSegments.Select(segment => segment.Text)) + " as " +
+                                       include.Alias?.Text + " " + include.PathLiteral?.Text))
+                    _hoisted.Add(include);
+                continue;
+            }
+            kept.Add(statement);
+        }
+        return kept;
     }
 
-    private void ReportFromLowering(ExtensionDeclarationSyntax node, SourceText construct, string line)
+    private void ReportFromLowering(string featureName, TextSpan keyword, int start, SourceText construct, string line)
     {
         // "line:column: message", both counted from 1 in the construct's text; anything else points at its keyword.
-        TextSpan span = node.KeywordToken.Span;
+        TextSpan span = keyword;
         string message = line.Trim();
         string[] parts = line.Split(':', 3);
         if (parts.Length == 3 &&
@@ -394,12 +463,12 @@ public sealed class FletExtensionLowerer
             lineNumber >= 1 && lineNumber <= construct.LineCount && column >= 1)
         {
             int offset = Math.Min(construct.GetLineStart(lineNumber - 1) + column - 1, construct.Length);
-            span = new TextSpan(Math.Min(node.Span.Start + offset, Math.Max(0, _source.Length - 1)), 1);
+            span = new TextSpan(Math.Min(start + offset, Math.Max(0, _source.Length - 1)), 1);
             message = parts[2].Trim();
         }
         _diagnostics.Report(
             FletPackageCodes.LoweringCodeReported,
-            $"{message} (feature '{node.FeatureName}')",
+            $"{message} (feature '{featureName}')",
             _source,
             span);
     }
@@ -1244,6 +1313,21 @@ public sealed class FletExtensionLowerer
         return null;
     }
 
+    /// <summary>A function's body, lowered knowing whether the function is async.</summary>
+    private BlockStatementSyntax RewriteBody(BlockStatementSyntax body, bool isAsync, int depth)
+    {
+        bool outer = _inAsyncFunction;
+        _inAsyncFunction = isAsync;
+        try
+        {
+            return (BlockStatementSyntax)RewriteStatement(body, depth);
+        }
+        finally
+        {
+            _inAsyncFunction = outer;
+        }
+    }
+
     private StatementSyntax RewriteStatement(StatementSyntax statement, int depth)
     {
         switch (statement)
@@ -1281,7 +1365,8 @@ public sealed class FletExtensionLowerer
             }
             case FunctionDeclarationSyntax function when function.Body is not null:
             {
-                BlockStatementSyntax body = (BlockStatementSyntax)RewriteStatement(function.Body, depth);
+                BlockStatementSyntax body = RewriteBody(function.Body,
+                    Froglet.Compilation.AsyncLowerer.IsAsyncBody(function.AsyncKeyword is not null, function.Body), depth);
                 return ReferenceEquals(body, function.Body)
                     ? function
                     : new FunctionDeclarationSyntax(
@@ -1307,7 +1392,7 @@ public sealed class FletExtensionLowerer
             }
             case ConstructorDeclarationSyntax constructor:
             {
-                BlockStatementSyntax body = (BlockStatementSyntax)RewriteStatement(constructor.Body, depth);
+                BlockStatementSyntax body = RewriteBody(constructor.Body, isAsync: false, depth);
                 return ReferenceEquals(body, constructor.Body)
                     ? constructor
                     : new ConstructorDeclarationSyntax(
@@ -1320,7 +1405,8 @@ public sealed class FletExtensionLowerer
             }
             case EventDeclarationSyntax eventDeclaration:
             {
-                BlockStatementSyntax body = (BlockStatementSyntax)RewriteStatement(eventDeclaration.Body, depth);
+                BlockStatementSyntax body = RewriteBody(eventDeclaration.Body,
+                    eventDeclaration.AsyncKeyword is not null, depth);
                 return ReferenceEquals(body, eventDeclaration.Body)
                     ? eventDeclaration
                     : new EventDeclarationSyntax(
@@ -1509,16 +1595,32 @@ public sealed class FletExtensionLowerer
         {
             case AnonymousFunctionExpressionSyntax anonymous:
             {
-                BlockStatementSyntax? body = anonymous.Body is null
-                    ? null : (BlockStatementSyntax)RewriteStatement(anonymous.Body, depth);
-                ExpressionSyntax? value = anonymous.ExpressionBody is null
-                    ? null : RewriteExpression(anonymous.ExpressionBody, depth);
+                bool outer = _inAsyncFunction;
+                _inAsyncFunction = anonymous.AsyncKeyword is not null ||
+                    Froglet.Compilation.AsyncLowerer.ContainsAwait((SyntaxNode?)anonymous.Body ?? anonymous.ExpressionBody!);
+                BlockStatementSyntax? body;
+                ExpressionSyntax? value;
+                try
+                {
+                    body = anonymous.Body is null
+                        ? null : (BlockStatementSyntax)RewriteStatement(anonymous.Body, depth);
+                    value = anonymous.ExpressionBody is null
+                        ? null : RewriteExpression(anonymous.ExpressionBody, depth);
+                }
+                finally
+                {
+                    _inAsyncFunction = outer;
+                }
                 return ReferenceEquals(body, anonymous.Body) && ReferenceEquals(value, anonymous.ExpressionBody)
                     ? anonymous
                     : new AnonymousFunctionExpressionSyntax(anonymous.FunKeyword, anonymous.OpenParenthesisToken,
                         anonymous.Parameters, anonymous.CloseParenthesisToken, anonymous.ReturnTypeColonToken,
                         anonymous.ReturnType, body, anonymous.ArrowToken, value, anonymous.AsyncKeyword);
             }
+            case ExtensionExpressionSyntax extension when extension.Definition.Lowering.Declarations
+                .FirstOrDefault(candidate => candidate.Kind == "froglet") is { } froglet:
+                return ExpandFrogletExpression(extension, froglet, depth) ?? new LiteralExpressionSyntax(
+                    new SyntaxToken(SyntaxKind.NullKeyword, extension.Span.Start, "null"));
             case ExtensionExpressionSyntax extension:
             {
                 FletDeclarationTemplate? template = extension.Definition.Lowering.Declarations

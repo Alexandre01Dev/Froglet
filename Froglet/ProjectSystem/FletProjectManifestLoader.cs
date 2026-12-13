@@ -107,6 +107,7 @@ internal static class FletProjectManifestLoader
             Allocator = state.Allocator ?? FletNativeAllocator.Auto,
             Forbids = state.Forbids.Count == 0 ? FletProjectForbids.None : new FletProjectForbids(state.Forbids),
             Targets = state.Targets ?? (IReadOnlyList<string>)["vm"],
+            Interop = state.Interop ?? (IReadOnlyList<string>)[],
             SourcesFolder = state.Folders.GetValueOrDefault("sources"),
             SiteFolder = state.Folders.GetValueOrDefault("site"),
             PublicFolder = state.Folders.GetValueOrDefault("public"),
@@ -162,6 +163,7 @@ internal static class FletProjectManifestLoader
         public FletProjectPlatformsReader Platforms { get; } = new(source);
         public List<FletForbid> Forbids { get; } = [];
         public List<string>? Targets;
+        public List<string>? Interop;
         public bool IsPack;
         public int PackMembers;
         public FletEdition? Edition;
@@ -224,6 +226,8 @@ internal static class FletProjectManifestLoader
         "include", "feature", "package", "startup", "edition", "allocator", "blackbox",
         "name", "version", "froglet", "description", "license", "author", "repository", "homepage", "keywords",
         "dependency", "native", "registry", "capabilities", "upstream", ForbidKeyword, "targets",
+        // Docs/froglet/interop.md: the languages whose runtime the program embeds.
+        InteropKeyword,
         // Docs/PACKAGES.md, "Command-line tools": the block's words and the lines they lower to.
         "commands", "sandbox", "tools", "command", "tool", "json-errors",
         // FROGLET_SPEC.md §15.4: the platforms, the application's capabilities and its settings.
@@ -444,6 +448,12 @@ internal static class FletProjectManifestLoader
         if (string.Equals(keyword, "targets", StringComparison.Ordinal))
         {
             ParseTargets(state, entry);
+            return;
+        }
+
+        if (string.Equals(keyword, InteropKeyword, StringComparison.Ordinal))
+        {
+            ParseInterop(state, entry);
             return;
         }
 
@@ -710,6 +720,35 @@ internal static class FletProjectManifestLoader
     }
 
     /// <summary><c>targets vm, native</c> (or the line <c>targets vm native</c>): one line, known targets, each once.</summary>
+    private const string InteropKeyword = "interop";
+
+    /// <summary><c>interop python</c>: the languages whose runtime the program embeds, each once.</summary>
+    private static void ParseInterop(ManifestState state, FletManifestEntry entry)
+    {
+        TextSpan where = entry.FromBlock ? entry.Words[0].Span : entry.Span;
+        string known = string.Join(", ", FletProjectManifest.InteropLanguages);
+        if (entry.Words.Count < 2)
+        {
+            state.Diagnostics.Report("FLET1501", $"'interop' needs a language: {known}.", state.Source, where);
+            return;
+        }
+        state.Interop ??= [];
+        foreach (FletManifestWord word in entry.Words.Skip(1))
+        {
+            if (!FletProjectManifest.InteropLanguages.Contains(word.Text, StringComparer.Ordinal))
+            {
+                state.Diagnostics.Report("FLET1501", $"Unknown interop language '{word.Text}': {known}.", state.Source, word.Span);
+                return;
+            }
+            if (state.Interop.Contains(word.Text, StringComparer.Ordinal))
+            {
+                state.Diagnostics.Report("FLET1501", $"Interop language '{word.Text}' is given twice.", state.Source, word.Span);
+                return;
+            }
+            state.Interop.Add(word.Text);
+        }
+    }
+
     private static void ParseTargets(ManifestState state, FletManifestEntry entry)
     {
         TextSpan where = entry.FromBlock ? entry.Words[0].Span : entry.Span;

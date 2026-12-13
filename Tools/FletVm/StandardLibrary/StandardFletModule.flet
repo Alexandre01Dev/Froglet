@@ -7,6 +7,8 @@ import Runtime.FletVirtualMachine.{FletVirtualMachine, IFletHostModule};
 import Runtime.Values.{FletList, FletMap, FletSet, FletDeque, FletPriorityQueue, FletSlotMap, FletSortedSet, FletSortedMap, FletPersistentList, FletPersistentMap, FletFuture, FletClosure, FletRuntimeError, isOrderableKey, areKeysComparable};
 import Runtime.FletTypeFacts.{typeNameOf};
 import Host.Floats.{isNaN};
+// std.math's natives (nativemath.sqrt...): compiled natively, std.math is the C library's math.h.
+include std.math as fmath;
 
 fun functionId(qualifiedName: String): Int {
     match (qualifiedName) {
@@ -27,6 +29,23 @@ fun functionId(qualifiedName: String): Int {
         "std.fromUtf8" => { return 14; }
         "std.now" => { return 15; }
         "std.sleep" => { return 16; }
+        // std.math (StandardMathModule.Natives): ids 17 to 32.
+        "nativemath.sqrt" => { return 17; }
+        "nativemath.sin" => { return 18; }
+        "nativemath.cos" => { return 19; }
+        "nativemath.tan" => { return 20; }
+        "nativemath.atan2" => { return 21; }
+        "nativemath.exp" => { return 22; }
+        "nativemath.log" => { return 23; }
+        "nativemath.log10" => { return 24; }
+        "nativemath.pow" => { return 25; }
+        "nativemath.hypot" => { return 26; }
+        "nativemath.abs" => { return 27; }
+        "nativemath.floor" => { return 28; }
+        "nativemath.ceil" => { return 29; }
+        "nativemath.round" => { return 30; }
+        "nativemath.isNaN" => { return 31; }
+        "nativemath.isFinite" => { return 32; }
         _ => { return -2; }
     }
 }
@@ -502,6 +521,22 @@ export class StandardFletModule : IFletHostModule {
             14 => { return this.fromUtf8Value(vm, arguments[0]); }
             15 => { return vm.clockNow(); }
             16 => { return vm.startSleep(arguments[0]); }
+            17 => { return fmath.sqrt(floatOf(arguments[0])); }
+            18 => { return fmath.sin(floatOf(arguments[0])); }
+            19 => { return fmath.cos(floatOf(arguments[0])); }
+            20 => { return fmath.tan(floatOf(arguments[0])); }
+            21 => { return fmath.atan2(floatOf(arguments[0]), floatOf(arguments[1])); }
+            22 => { return fmath.exp(floatOf(arguments[0])); }
+            23 => { return fmath.log(floatOf(arguments[0])); }
+            24 => { return fmath.log10(floatOf(arguments[0])); }
+            25 => { return fmath.pow(floatOf(arguments[0]), floatOf(arguments[1])); }
+            26 => { return fmath.hypot(floatOf(arguments[0]), floatOf(arguments[1])); }
+            27 => { return fmath.abs(floatOf(arguments[0])); }
+            28 => { return fmath.floor(floatOf(arguments[0])); }
+            29 => { return fmath.ceil(floatOf(arguments[0])); }
+            30 => { return fmath.round(floatOf(arguments[0])); }
+            31 => { return fmath.isNaN(floatOf(arguments[0])); }
+            32 => { return fmath.isFinite(floatOf(arguments[0])); }
             _ => { return vm.fail("FLETVM02", "Native function ${id} is not supported by this virtual machine."); }
         }
     }
