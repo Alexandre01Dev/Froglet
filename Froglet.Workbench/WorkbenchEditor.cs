@@ -33,6 +33,9 @@ public static class WorkbenchEditor
     /// <summary>The outline: nodes with <c>@node(outline: …)</c>, nested as the tree.</summary>
     public static IReadOnlyList<WorkbenchSymbol> Symbols(LoweredDocument document)
     {
+        if (document.Language.DataFormat is not null)
+            return document.Tokens.Where(t => t.Kind == WorkbenchTokenKind.Declared)
+                .Select(t => new WorkbenchSymbol(t.Text, "property", t.Name, t.Span, t.Span, [])).ToArray();
         if (document.Root is null)
             return [];
         return Collect(document.Root);
@@ -132,6 +135,8 @@ public static class WorkbenchEditor
     /// </summary>
     public static IReadOnlyList<WorkbenchCompletion> Complete(LoweredDocument document, int offset)
     {
+        if (document.Language.DataFormat is not null)
+            return [];
         int index = TokenIndexAt(document, offset);
         if (index < 0)
             return [];

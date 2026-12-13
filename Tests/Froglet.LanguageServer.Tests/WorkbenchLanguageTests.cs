@@ -191,6 +191,29 @@ public sealed class WorkbenchLanguageTests : IDisposable
     }
 
     [Fact]
+    public async Task DataDocumentsExposeUnsavedColumns()
+    {
+        InstallProject("data", "items.csv");
+        (LspTestClient client, string uri) = await OpenAsync("id,damage\n1,40", "items.csv", "plaintext");
+        await using LspTestClient _ = client;
+        JsonObject query = new() { ["textDocument"] = new JsonObject { ["uri"] = uri } };
+        var symbols = await client.RequestAsync("textDocument/documentSymbol", query);
+        Assert.Equal(["id", "damage"], symbols.EnumerateArray().Select(s => s.GetProperty("name").GetString()!).ToArray());
+    }
+
+    [Fact]
+    public async Task CompleteNamedDataset()
+    {
+        InstallProject("data", "items.csv");
+        const string source = "include stock as items;\nprint(items.all());";
+        (LspTestClient client, string uri) = await OpenAsync(source, "main.flet", "froglet");
+        await using LspTestClient _ = client;
+        var labels = Labels(await client.RequestAsync("textDocument/completion", PositionParams(uri, At(source, "all"))));
+        Assert.Contains("all", labels);
+        Assert.Contains("byId", labels);
+    }
+
+    [Fact]
     public async Task ProjectJsonUsesUnsavedTextForSymbolsAndHighlighting()
     {
         InstallProject("interop.json", "interop.json.fgram");

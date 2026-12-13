@@ -140,7 +140,8 @@ public static class FletSyntaxAnalysis
         try
         {
             string full = Path.GetFullPath(filePath);
-            if (!File.Exists(full))
+            // An editor can open a new project file before its first save.
+            if (!File.Exists(full) && (!Path.IsPathFullyQualified(filePath) || !Directory.Exists(Path.GetDirectoryName(full))))
                 return null;
 
             FletProjectManifestResult result = FletProjectManifest.Discover(full, host?.ManifestDirectiveProviders);

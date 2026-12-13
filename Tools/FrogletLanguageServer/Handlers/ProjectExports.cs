@@ -20,12 +20,15 @@ internal sealed record ProjectExports(SourceText Source, IReadOnlyList<Declarati
         if (access?.Receiver is not NameExpressionSyntax receiver || offset < access.DotToken.Span.End)
             return null;
         var include = tree.Root.Statements.OfType<IncludeDeclarationSyntax>()
-            .FirstOrDefault(i => i.IsPathInclude && i.Alias?.Text == receiver.IdentifierToken.Text);
-        if (include?.FilePath is not { } relative)
+            .FirstOrDefault(i => i.Alias?.Text == receiver.IdentifierToken.Text);
+        if (include is null)
             return null;
         try
         {
-            if (FletModularity.ProjectInclude(tree.Text.FilePath, relative, project) is not { } path ||
+            string? path = include.FilePath is { } relative
+                ? FletModularity.ProjectInclude(tree.Text.FilePath, relative, project)
+                : FletModularity.DatasetPath(project, include.ModuleQualifiedName);
+            if (path is null ||
                 FletModularity.LanguageFor(path, project) is not { } entry ||
                 new FileInfo(path).Length > 4L * WorkbenchDocumentAnalyzer.MaximumLength ||
                 readText(path) is not { Length: <= WorkbenchDocumentAnalyzer.MaximumLength } text)
