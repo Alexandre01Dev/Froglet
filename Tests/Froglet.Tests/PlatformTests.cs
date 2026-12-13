@@ -131,13 +131,14 @@ public sealed class PlatformTests
     {
         FletPlatformSet set = FletPlatforms.Expand(["web", "ios", "windows"]);
         Assert.Equal("windows, ios, web", set.ToString());
-        Assert.Equal(3, set.Count);
+        // windows stands for its native and jvm pairs (FROGLET_SPEC.md §15.4.16).
+        Assert.Equal(4, set.Count);
         Assert.True(set.ContainsAll(FletPlatformSet.Of("ios")));
         Assert.False(set.ContainsAll(FletPlatforms.Expand("mobile")));
         Assert.True(set.Overlaps(FletPlatforms.Expand("mobile")));
         Assert.Equal("ios", set.Intersect(FletPlatforms.Expand("mobile")).ToString());
         Assert.Equal("windows, web", set.Except(FletPlatforms.Expand("mobile")).ToString());
-        Assert.Equal(6, FletPlatformSet.All.Count);
+        Assert.Equal(9, FletPlatformSet.All.Count);
     }
 
     [Fact]
@@ -158,7 +159,7 @@ public sealed class PlatformTests
     [Fact]
     public void ModuleInfo_Platforms_SayWhereTheModuleExists()
     {
-        Assert.Equal(6, new FletModuleInfo("m", new Version(1, 0), FletApiVersion.V1).AvailableOn.Count);
+        Assert.Equal(FletPlatformSet.All, new FletModuleInfo("m", new Version(1, 0), FletApiVersion.V1).AvailableOn);
         Assert.Equal("android, ios",
             new FletModuleInfo("m", new Version(1, 0), FletApiVersion.V1, Platforms: "mobile").AvailableOn.ToString());
         Assert.Equal("windows, macos",

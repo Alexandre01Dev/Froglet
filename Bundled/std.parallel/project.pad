@@ -5,6 +5,7 @@ project std.parallel {
     license     = "Froglet"
     tiers         vm
     modules       std.parallel
+    extension     = "froglet-package.json"
     implementation {
         generated = "Froglet.StandardLibrary.Parallel.StandardParallelModule"
     }

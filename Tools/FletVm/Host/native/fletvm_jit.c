@@ -34,6 +34,7 @@
 #if !defined(_WIN32) && !defined(_XOPEN_SOURCE)
 #define _XOPEN_SOURCE 700
 #endif
+#include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -282,12 +283,17 @@ typedef struct JitList {
     int64_t index_size; /* slots of `index`, a power of two */
     int64_t head; /* a deque's: the position of its first value in `data`, a ring of `capacity` */
     int64_t string_keys; /* a map's whose keys are Strings it holds a reference of */
+    int64_t owned; /* the positions of an element (bit k: value k) that hold a list it has a reference of */
+    int64_t tag; /* an object's class, set when it becomes a value of an interface (pseudo-op 214) */
 } JitList;
 
 /* The offsets the stencils read (stencils.py's JitList has the same layout). */
 #define LIST_LENGTH 0
 #define LIST_DATA 8
 #define LIST_VERSION 24
+#define LIST_TAG ((int)offsetof(JitList, tag))
+/* In the Floats mask of a list instruction (JitTier.elementFlags): the elements are objects the list holds. */
+#define LIST_OWNS_ELEMENTS ((int64_t)1 << 40)
 
 #define JIT_SYSV __attribute__((sysv_abi))
 
@@ -335,6 +341,8 @@ static JIT_SYSV int64_t jit_list_new(int64_t stride, int64_t capacity, int64_t u
     list->index_size = 0;
     list->head = 0;
     list->string_keys = 0;
+    list->owned = 0;
+    list->tag = 0;
     list->refs = 1;
     list->version = 0;
     list->capacity = capacity;
@@ -347,6 +355,45 @@ static JIT_SYSV int64_t jit_list_new(int64_t stride, int64_t capacity, int64_t u
     jit_lists = list;
     jit_lists_made++;
     return (int64_t)(intptr_t)list;
+}
+
+/* A closure: a list of one element of `stride` values, the function's id then a cell (a list of one value) for each
+ * capture, which it holds a reference of. */
+static JIT_SYSV int64_t jit_closure_new(int64_t stride, int64_t u1, int64_t u2, int64_t u3, int64_t u4) {
+    (void)u1, (void)u2, (void)u3, (void)u4;
+    int64_t made = jit_list_new(stride, 1, 0, 0, 0);
+    if (made != 0) {
+        JitList *list = (JitList *)(intptr_t)made;
+        list->owned = ((stride >= 63 ? (int64_t)0 : ((int64_t)1 << stride)) - 1) & ~(int64_t)1;
+        /* The machine's closures take no object identity. */
+        jit_lists_made--;
+    }
+    return made;
+}
+
+/* A list of objects (List<Shape>): it holds a reference of each element, released when it is freed. */
+static JIT_SYSV int64_t jit_list_new_owned(int64_t stride, int64_t capacity, int64_t u2, int64_t u3, int64_t u4) {
+    (void)u2, (void)u3, (void)u4;
+    int64_t made = jit_list_new(stride, capacity, 0, 0, 0);
+    if (made != 0)
+        ((JitList *)(intptr_t)made)->owned = 1;
+    return made;
+}
+
+/* An object replace_objects keeps in vregs still takes its object identity, as the list it stands for would. */
+static JIT_SYSV int64_t jit_count_made(int64_t u0, int64_t u1, int64_t u2, int64_t u3, int64_t u4) {
+    (void)u0, (void)u1, (void)u2, (void)u3, (void)u4;
+    jit_lists_made++;
+    return 1;
+}
+
+/* A cell of a captured local: a list of one value, which takes no object identity either. */
+static JIT_SYSV int64_t jit_cell_new(int64_t u0, int64_t u1, int64_t u2, int64_t u3, int64_t u4) {
+    (void)u0, (void)u1, (void)u2, (void)u3, (void)u4;
+    int64_t made = jit_list_new(1, 1, 0, 0, 0);
+    if (made != 0)
+        jit_lists_made--;
+    return made;
 }
 
 static JIT_SYSV int64_t jit_list_grow(int64_t handle, int64_t u1, int64_t u2, int64_t u3, int64_t u4) {
@@ -382,6 +429,16 @@ static void jit_list_unlink_free(JitList *list) {
             if (--key->refs == 0)
                 jit_list_unlink_free(key);
         }
+    }
+    if (list->owned && !jit_freeing_all) {
+        for (int64_t p = 0; p < list->length; p++)
+            for (int64_t j = 0; j < list->stride && j < 63; j++) {
+                if (!((list->owned >> j) & 1))
+                    continue;
+                JitList *held = (JitList *)(intptr_t)list->data[p * list->stride + j];
+                if (held != NULL && --held->refs == 0)
+                    jit_list_unlink_free(held);
+            }
     }
     if (list->prev != NULL)
         list->prev->next = list->next;
@@ -1236,9 +1293,17 @@ static int lower_list(Lowering *lw, int op, int64_t a, int64_t b, int64_t extra)
         for (int k = count - 1; k >= 0; k--)
             items[k] = pop(lw);
         Opnd args[2] = {int_opnd(stride), int_opnd(a)};
-        Opnd list = vreg_opnd(emit_hcall(fn, jit_list_new, 1, 1, args, 2));
-        for (int e = 0; e < a; e++)
+        int owns = (extra & LIST_OWNS_ELEMENTS) != 0;
+        if (owns && stride != 1) {
+            fn->failed = 1;
+            return 1;
+        }
+        Opnd list = vreg_opnd(emit_hcall(fn, owns ? jit_list_new_owned : jit_list_new, 1, 1, args, 2));
+        for (int e = 0; e < a; e++) {
+            if (owns)
+                items[e] = own(lw, items[e]);
             append_element(fn, list, items + e * stride, stride, extra);
+        }
         list.list = 1;
         push(lw, list);
         return 1;
@@ -1258,7 +1323,13 @@ static int lower_list(Lowering *lw, int op, int64_t a, int64_t b, int64_t extra)
         if (stride == 1) {
             int t = new_vreg(fn, (b & 1) ? C_FLOAT : C_INT);
             emit_list(fn, IR_LGET, t, list, index, NULL);
-            push(lw, vreg_opnd(t));
+            Opnd element = vreg_opnd(t);
+            if (b & LIST_OWNS_ELEMENTS) {
+                /* An object: a reference of its own, the list may let it go. */
+                emit_rc(fn, IR_RETAIN, element);
+                element.list = 1;
+            }
+            push(lw, element);
         } else {
             int addr = new_vreg(fn, C_INT);
             emit_list(fn, IR_LADDR, addr, list, index, NULL)->imm = stride;
@@ -1321,6 +1392,8 @@ static int lower_list(Lowering *lw, int op, int64_t a, int64_t b, int64_t extra)
         if (a == 2) {
             for (int k = stride - 1; k >= 0; k--)
                 values[k] = pop(lw);
+            if (extra & LIST_OWNS_ELEMENTS)
+                values[0] = own(lw, values[0]); /* the list takes the reference */
             Opnd list = pop(lw);
             append_element(fn, list, values, stride, extra);
             drop(lw, list);
@@ -2156,6 +2229,85 @@ static void lower_function(Unit *unit, Function *fn) {
                 }
                 break;
             }
+            case 214: { /* Tag: the object on top becomes a value of an interface; its class a goes in its tag */
+                Opnd object = pop(&lw);
+                Opnd tag = int_opnd(a);
+                emit_list(fn, IR_STM, -1, object, null_opnd(), &tag)->imm = LIST_TAG;
+                push(&lw, object);
+                break;
+            }
+            case 215: { /* the tag of the object on top (an interface's dispatcher compares it with each class) */
+                Opnd object = pop(&lw);
+                int t = new_vreg(fn, C_INT);
+                emit_list(fn, IR_LDM, t, object, null_opnd(), NULL)->imm = LIST_TAG;
+                drop(&lw, object);
+                push(&lw, vreg_opnd(t));
+                break;
+            }
+            case 213: { /* SETF under: [value, object] -> the value, stored in field a (of kind b) of the object */
+                Opnd object = pop(&lw);
+                Opnd v = pop(&lw);
+                if (bb == K_FLOAT)
+                    v = to_float(fn, v);
+                if (v.kind == O_NULL || a < 0 || a > 63) {
+                    fn->failed = 1;
+                    break;
+                }
+                int data = new_vreg(fn, C_INT);
+                emit_list(fn, IR_LDM, data, object, null_opnd(), NULL)->imm = LIST_DATA;
+                emit_list(fn, IR_STM, -1, vreg_opnd(data), null_opnd(), &v)->imm = 8 * a;
+                drop(&lw, object);
+                push(&lw, v);
+                break;
+            }
+            case 260: { /* MakeClosure: a = the function's id, b = its cells on the stack (lists of one value) */
+                if (bb < 0 || bb > 15 || bb > lw.depth) {
+                    fn->failed = 1;
+                    break;
+                }
+                Opnd items[16];
+                for (int j = (int)bb; j >= 1; j--)
+                    items[j] = own(&lw, pop(&lw));
+                items[0] = int_opnd(a);
+                Opnd args[1] = {int_opnd(bb + 1)};
+                Opnd closure = vreg_opnd(emit_hcall(fn, jit_closure_new, 1, 1, args, 1));
+                append_element(fn, closure, items, (int)bb + 1, 0);
+                closure.list = 1;
+                push(&lw, closure);
+                break;
+            }
+            case 261: { /* MakeCell: the top value (of kind b) becomes the one value of a new cell */
+                if (lw.depth < 1) {
+                    fn->failed = 1;
+                    break;
+                }
+                Opnd v = pop(&lw);
+                if (bb == K_FLOAT)
+                    v = to_float(fn, v);
+                Opnd cell = vreg_opnd(emit_hcall(fn, jit_cell_new, 1, 1, NULL, 0));
+                append_element(fn, cell, &v, 1, bb == K_FLOAT ? 1 : 0);
+                cell.list = 1;
+                push(&lw, cell);
+                break;
+            }
+            case 225: { /* MakeEnum of one payload value at position b: a = the variant, extra = Floats mask * 64 + values */
+                int total = (int)(extra % 64);
+                int64_t mask = extra / 64;
+                if (bb < 1 || bb >= total || total > 16 || lw.depth < 1) {
+                    fn->failed = 1;
+                    break;
+                }
+                Opnd payload = pop(&lw);
+                push(&lw, int_opnd(a));
+                for (int j = 1; j < total; j++) {
+                    int is_float = (int)((mask >> j) & 1);
+                    if (j == bb)
+                        push(&lw, is_float ? to_float(fn, payload) : payload);
+                    else
+                        push(&lw, is_float ? float_opnd(0.0) : int_opnd(0));
+                }
+                break;
+            }
             case 224: { /* Equality of two enum values: a = values each, b = Floats mask, extra 1 for != */
                 if (a < 1 || a > 16 || 2 * a > lw.depth) {
                     fn->failed = 1;
@@ -2222,6 +2374,10 @@ static void lower_function(Unit *unit, Function *fn) {
                     Ir *check = emit(fn, IR_CHECKNZ);
                     check->a = vreg_opnd(t);
                 }
+                /* The values not taken (a String of the other variant of a Result) are let go. */
+                for (int j = 1; j < a; j++)
+                    if (j != bb + 1)
+                        drop(&lw, values[j]);
                 push(&lw, values[bb + 1]);
                 break;
             }
@@ -3215,6 +3371,446 @@ static void simplify(Function *fn) {
     free(repl);
     free(reach);
     free(work);
+}
+
+/* ------------------------------------------------------------------------------------------------------------------
+ * Scalar replacement: an object (a list of one element, jit_list_new) that never leaves the function, once small
+ * callees are inlined, lives in vregs, one per field, and takes no memory.
+ *
+ * The vregs an object goes through (the list made, the locals it is stored in) form a group, joined by MOVs. A group
+ * is replaced when every definition of its vregs is an allocation of one element of the same stride, a MOV of one of
+ * them or a MOV of 0, and every use is a MOV into another, a retain or release, the load of its data, or the one
+ * append that fills it; the data is only read and written at fields, in the block that loads it. Each vreg of the
+ * group gets its own fields, and a MOV copies them: that is the object itself only when the vreg copied from, or the
+ * one copied to, is dead after the MOV, which is checked, so no two live vregs ever stand for one object. Its identity is still taken
+ * (jit_count_made), so the machine numbers the objects it makes after the call the same.
+ * ------------------------------------------------------------------------------------------------------------------ */
+/* A copy of a struct: jit_list_slice of a whole list of one element (CopyValue, pseudo-op 212). */
+static int is_struct_copy(Function *fn, const Ir *ir) {
+    if (ir->op != IR_HCALL || ir->imm != helper_bits(jit_list_slice) || ir->arg_count != 5 || ir->dst < 0)
+        return 0;
+    const Opnd *a = &fn->args.items[ir->arg_start];
+    return a[0].kind == O_VREG && a[0].vreg >= 0 && a[1].kind == O_INT && a[1].i == 0 && a[2].kind == O_INT &&
+           a[2].i == 0 && a[3].kind == O_INT && a[3].i == 0 && a[4].kind == O_INT && a[4].i == 7;
+}
+
+static int uf_find(int *parent, int v) {
+    while (parent[v] != v) {
+        parent[v] = parent[parent[v]];
+        v = parent[v];
+    }
+    return v;
+}
+
+static int replace_group(Function *fn, int root, int *parent, const int *defs, int *data_base, int *field_class);
+
+static Opnd old_ir_arg(Function *fn, Ir ir, int k) {
+    return fn->args.items[ir.arg_start + k];
+}
+
+static int replace_objects_once(Function *fn);
+
+/* One group per round: a replacement adds vregs, which the tables of the next round must cover. */
+static int replace_objects(Function *fn) {
+    const char *mode = getenv("FLETVM_JIT_SCALARS");
+    if (fn->failed || fn->blocks.count == 0 || (mode != NULL && strcmp(mode, "off") == 0))
+        return 0;
+    int changed = 0;
+    for (int round = 0; round < 16 && !fn->failed && replace_objects_once(fn); round++)
+        changed = 1;
+    return changed;
+}
+
+static int replace_objects_once(Function *fn) {
+    int n = fn->vclass.count;
+    fn->vreg_count = n;
+    int any = 0;
+    for (int i = 0; i < fn->ir.count && !any; i++)
+        if (fn->ir.items[i].op == IR_HCALL && fn->ir.items[i].imm == helper_bits(jit_list_new))
+            any = 1;
+    if (!any)
+        return 0;
+    int *parent = (int *)malloc(sizeof(int) * (size_t)n);
+    int *defs = (int *)calloc((size_t)n, sizeof(int));
+    int *data_base = (int *)malloc(sizeof(int) * (size_t)n);
+    int *field_class = (int *)malloc(sizeof(int) * 16);
+    for (int v = 0; v < n; v++) {
+        parent[v] = v;
+        data_base[v] = -1;
+    }
+    for (int i = 0; i < fn->ir.count; i++) {
+        Ir *ir = &fn->ir.items[i];
+        if (ir->dst >= 0)
+            defs[ir->dst]++;
+        int from = ir->op == IR_MOV && ir->dst >= 0 && ir->a.kind == O_VREG ? ir->a.vreg
+                   : is_struct_copy(fn, ir)                                 ? fn->args.items[ir->arg_start].vreg
+                                                                            : -1;
+        if (from >= 0) {
+            int x = uf_find(parent, ir->dst), y = uf_find(parent, from);
+            if (x != y)
+                parent[x] = y;
+        }
+    }
+    int changed = 0;
+    uint8_t *tried = (uint8_t *)calloc((size_t)n, 1);
+    for (int i = 0; i < fn->ir.count; i++) {
+        Ir *ir = &fn->ir.items[i];
+        if (ir->op != IR_HCALL || ir->imm != helper_bits(jit_list_new) || ir->dst < 0)
+            continue;
+        int root = uf_find(parent, ir->dst);
+        if (tried[root])
+            continue;
+        tried[root] = 1;
+        if (replace_group(fn, root, parent, defs, data_base, field_class)) {
+            changed = 1;
+            break;
+        }
+        if (fn->failed)
+            break;
+    }
+    free(tried);
+    free(parent);
+    free(defs);
+    free(data_base);
+    free(field_class);
+    fn->vreg_count = fn->vclass.count;
+    return changed;
+}
+
+static int replace_group(Function *fn, int root, int *parent, const int *defs, int *data_base, int *field_class) {
+    int n = fn->vreg_count;
+    /* The group's vregs, numbered for bit sets. */
+    int members[64], count = 0;
+    int *ordinal = (int *)malloc(sizeof(int) * (size_t)n);
+    for (int v = 0; v < n; v++) {
+        ordinal[v] = -1;
+        if (uf_find(parent, v) == root) {
+            if (count == 64 || fn->vclass.items[v] != C_INT) {
+                free(ordinal);
+                return 0;
+            }
+            ordinal[v] = count;
+            members[count++] = v;
+        }
+    }
+    int ok = 1, stride = -1;
+    int fills[64], made[64];
+    for (int k = 0; k < count; k++)
+        fills[k] = made[k] = 0;
+    for (int k = 0; k < 16; k++)
+        field_class[k] = -1;
+    int data_vregs[256], data_count = 0;
+    /* Definitions and uses of the group. */
+    for (int i = 0; i < fn->ir.count && ok; i++) {
+        Ir *ir = &fn->ir.items[i];
+        if (ir->op == IR_NOP)
+            continue;
+        if (ir->dst >= 0 && ordinal[ir->dst] >= 0) {
+            if (ir->op == IR_HCALL && ir->imm == helper_bits(jit_list_new) && ir->arg_count == 2 &&
+                fn->args.items[ir->arg_start].kind == O_INT && fn->args.items[ir->arg_start + 1].kind == O_INT) {
+                int64_t s = fn->args.items[ir->arg_start].i;
+                if (s < 1 || s > 16 || fn->args.items[ir->arg_start + 1].i != 1 || (stride >= 0 && stride != s))
+                    ok = 0;
+                stride = (int)s;
+                made[ordinal[ir->dst]] = 1;
+            } else if (is_struct_copy(fn, ir) && ordinal[fn->args.items[ir->arg_start].vreg] >= 0) {
+                /* A copy of an object of the group: a new object, its fields copied. */
+            } else if (ir->op == IR_MOV && ((ir->a.kind == O_VREG && ir->a.vreg >= 0 && ordinal[ir->a.vreg] >= 0) ||
+                       (ir->a.kind == O_INT && ir->a.i == 0))) {
+                /* A MOV of the group or of 0. */
+            } else {
+                ok = 0;
+            }
+        }
+        /* Uses. */
+        int used = 0;
+        FOR_USES(fn, ir, v, if (v >= 0 && ordinal[v] >= 0) used = 1);
+        if (!used)
+            continue;
+        if (is_struct_copy(fn, ir) && ordinal[ir->dst] >= 0)
+            continue;
+        int base = ir->a.kind == O_VREG && ir->a.vreg >= 0 ? ir->a.vreg : -1;
+        int base_in = base >= 0 && ordinal[base] >= 0;
+        int others = 0; /* a use of the group anywhere but as `a` */
+        if (ir->b.kind == O_VREG && ir->b.vreg >= 0 && ordinal[ir->b.vreg] >= 0)
+            others = 1;
+        for (int u = 0; u < ir->arg_count; u++) {
+            Opnd o = fn->args.items[ir->arg_start + u];
+            if (o.kind == O_VREG && o.vreg >= 0 && ordinal[o.vreg] >= 0)
+                others = 1;
+        }
+        if (others || !base_in) {
+            ok = 0;
+            break;
+        }
+        switch (ir->op) {
+        case IR_MOV:
+            if (ir->dst < 0 || ordinal[ir->dst] < 0)
+                ok = 0;
+            break;
+        case IR_RETAIN:
+        case IR_RELEASE:
+            break;
+        case IR_LDM:
+            if (ir->imm != LIST_DATA || ir->dst < 0 || defs[ir->dst] != 1 || data_count == 256)
+                ok = 0;
+            else {
+                data_base[ir->dst] = base;
+                data_vregs[data_count++] = ir->dst;
+            }
+            break;
+        case IR_LPUSH:
+            if (ir->dst < 0 || defs[ir->dst] != 1 || data_count == 256 || !made[ordinal[base]] || fills[ordinal[base]]++ > 0)
+                ok = 0;
+            else {
+                if (stride >= 0 && ir->imm != stride)
+                    ok = 0;
+                data_base[ir->dst] = base;
+                data_vregs[data_count++] = ir->dst;
+            }
+            break;
+        case IR_LADD:
+            if (!made[ordinal[base]] || fills[ordinal[base]]++ > 0 || ir->arg_count != 1)
+                ok = 0;
+            else {
+                int cls = opnd_class(fn, fn->args.items[ir->arg_start]);
+                if (field_class[0] >= 0 && field_class[0] != cls)
+                    ok = 0;
+                field_class[0] = cls;
+            }
+            break;
+        default:
+            ok = 0;
+        }
+    }
+    if (ok && stride < 1)
+        ok = 0;
+    /* Every allocation is filled once (its one element). */
+    for (int i = 0; i < fn->ir.count && ok; i++) {
+        Ir *ir = &fn->ir.items[i];
+        if (ir->op == IR_HCALL && ir->imm == helper_bits(jit_list_new) && ir->dst >= 0 && ordinal[ir->dst] >= 0 &&
+            fills[ordinal[ir->dst]] != 1)
+            ok = 0;
+        if ((ir->op == IR_LADD && stride != 1 && ir->a.kind == O_VREG && ir->a.vreg >= 0 && ordinal[ir->a.vreg] >= 0))
+            ok = 0;
+    }
+    /* The data: read and written at fields only, in the block that loads it, its object not changed meanwhile. */
+    for (int b = 0; b < fn->blocks.count && ok; b++) {
+        Block *block = &fn->blocks.items[b];
+        for (int i = block->first_ir; i < block->end_ir && ok; i++) {
+            Ir *ir = &fn->ir.items[i];
+            if (ir->dst < 0 || data_base[ir->dst] < 0 || ordinal[data_base[ir->dst]] < 0)
+                continue;
+            int d = ir->dst, owner = data_base[d], open = 1;
+            for (int j = i + 1; j < fn->ir.count && ok; j++) {
+                Ir *u = &fn->ir.items[j];
+                int uses_d = 0;
+                FOR_USES(fn, u, v, if (v == d) uses_d = 1);
+                if (uses_d) {
+                    if (j >= block->end_ir || !open)
+                        ok = 0;
+                    else if (!((u->op == IR_LDM || u->op == IR_STM) && u->a.kind == O_VREG && u->a.vreg == d &&
+                               u->imm >= 0 && u->imm < 8 * stride && u->imm % 8 == 0 &&
+                               (u->b.kind != O_VREG || u->b.vreg != d)))
+                        ok = 0;
+                    else {
+                        for (int a = 0; a < u->arg_count; a++) {
+                            Opnd o = fn->args.items[u->arg_start + a];
+                            if (o.kind == O_VREG && o.vreg >= 0 && (o.vreg == d || ordinal[o.vreg] >= 0))
+                                ok = 0;
+                        }
+                        int k = (int)(u->imm / 8);
+                        int cls = u->op == IR_LDM ? (u->dst >= 0 ? fn->vclass.items[u->dst] : C_INT)
+                                                  : opnd_class(fn, fn->args.items[u->arg_start]);
+                        if (field_class[k] >= 0 && field_class[k] != cls)
+                            ok = 0;
+                        field_class[k] = cls;
+                    }
+                }
+                if (u->dst == owner && j < block->end_ir)
+                    open = 0;
+            }
+        }
+    }
+    if (!ok) {
+        for (int k = 0; k < data_count; k++)
+            data_base[data_vregs[k]] = -1;
+        free(ordinal);
+        return 0;
+    }
+    /* Liveness of the group's objects (retains and releases left out; a use of the data is a use of its object). */
+    compute_succ(fn);
+    int bc = fn->blocks.count;
+    uint64_t *gen = (uint64_t *)calloc((size_t)bc, sizeof(uint64_t));
+    uint64_t *kill = (uint64_t *)calloc((size_t)bc, sizeof(uint64_t));
+    uint64_t *in = (uint64_t *)calloc((size_t)bc, sizeof(uint64_t));
+    uint64_t *out = (uint64_t *)calloc((size_t)bc, sizeof(uint64_t));
+#define GROUP_USES(ir, MASK)     do {         MASK = 0;         if ((ir)->op != IR_RETAIN && (ir)->op != IR_RELEASE)             FOR_USES(fn, (ir), v, if (v >= 0) {                 int o_ = ordinal[v] >= 0 ? v : (data_base[v] >= 0 ? data_base[v] : -1);                 if (o_ >= 0 && ordinal[o_] >= 0) MASK |= (uint64_t)1 << ordinal[o_];             });     } while (0)
+    for (int b = 0; b < bc; b++) {
+        Block *block = &fn->blocks.items[b];
+        for (int i = block->first_ir; i < block->end_ir; i++) {
+            Ir *ir = &fn->ir.items[i];
+            uint64_t use;
+            GROUP_USES(ir, use);
+            gen[b] |= use & ~kill[b];
+            if (ir->dst >= 0 && ordinal[ir->dst] >= 0)
+                kill[b] |= (uint64_t)1 << ordinal[ir->dst];
+        }
+    }
+    int moving = 1;
+    while (moving) {
+        moving = 0;
+        for (int b = bc - 1; b >= 0; b--) {
+            Block *block = &fn->blocks.items[b];
+            uint64_t o = 0;
+            for (int k = 0; k < block->succ_count; k++)
+                o |= in[block->succ[k]];
+            uint64_t ni = gen[b] | (o & ~kill[b]);
+            if (o != out[b] || ni != in[b]) {
+                out[b] = o;
+                in[b] = ni;
+                moving = 1;
+            }
+        }
+    }
+    if (in[0] != 0)
+        ok = 0;
+    /* Vregs joined by MOVs share their fields (a MOV copies a reference, not the object). That holds while every live
+     * vreg of a class stands for the same object, which a MOV keeps; a new object (an allocation or a copy) put in
+     * one of them must find the others dead. */
+    int slot[64];
+    for (int k = 0; k < count; k++)
+        slot[k] = k;
+    for (int i = 0; i < fn->ir.count; i++) {
+        Ir *ir = &fn->ir.items[i];
+        if (ir->op == IR_MOV && ir->dst >= 0 && ordinal[ir->dst] >= 0 && ir->a.kind == O_VREG) {
+            int x = uf_find(slot, ordinal[ir->dst]), y = uf_find(slot, ordinal[ir->a.vreg]);
+            if (x != y)
+                slot[x] = y;
+        }
+    }
+    uint64_t class_mask[64];
+    for (int k = 0; k < count; k++)
+        class_mask[k] = 0;
+    for (int k = 0; k < count; k++)
+        class_mask[uf_find(slot, k)] |= (uint64_t)1 << k;
+    for (int b = 0; b < bc && ok; b++) {
+        Block *block = &fn->blocks.items[b];
+        uint64_t live = out[b];
+        for (int i = block->end_ir - 1; i >= block->first_ir && ok; i--) {
+            Ir *ir = &fn->ir.items[i];
+            if (ir->op == IR_HCALL && ir->dst >= 0 && ordinal[ir->dst] >= 0) {
+                int k = ordinal[ir->dst];
+                if (live & class_mask[uf_find(slot, k)] & ~((uint64_t)1 << k))
+                    ok = 0;
+            }
+            if (ir->dst >= 0 && ordinal[ir->dst] >= 0)
+                live &= ~((uint64_t)1 << ordinal[ir->dst]);
+            uint64_t use;
+            GROUP_USES(ir, use);
+            live |= use;
+        }
+    }
+#undef GROUP_USES
+    free(gen);
+    free(kill);
+    free(in);
+    free(out);
+    if (!ok) {
+        for (int k = 0; k < data_count; k++)
+            data_base[data_vregs[k]] = -1;
+        free(ordinal);
+        return 0;
+    }
+    /* The fields of each vreg of the group. */
+    int *fields = (int *)malloc(sizeof(int) * (size_t)(count * stride));
+    for (int m = 0; m < count; m++)
+        for (int k = 0; k < stride; k++)
+            fields[m * stride + k] = uf_find(slot, m) == m ? new_vreg(fn, field_class[k] == C_FLOAT ? C_FLOAT : C_INT) : -1;
+#define FIELD_OF(vreg, k) fields[uf_find(slot, ordinal[vreg]) * stride + (k)]
+    free_block_sets(fn);
+    Ir *old_ir = fn->ir.items;
+    int old_count = fn->ir.count;
+    memset(&fn->ir, 0, sizeof fn->ir);
+    for (int b = 0; b < fn->blocks.count; b++) {
+        Block *block = &fn->blocks.items[b];
+        int first = fn->ir.count;
+        for (int i = block->first_ir; i < block->end_ir; i++) {
+            Ir ir = old_ir[i];
+            int d = ir.dst;
+            if (ir.op == IR_HCALL && d >= 0 && ordinal[d] >= 0) {
+                /* The allocation or the copy: only its identity is taken, and a copy copies the fields. */
+                int from = is_struct_copy(fn, &ir) ? old_ir_arg(fn, ir, 0).vreg : -1;
+                ir.imm = helper_bits(jit_count_made);
+                ir.dst = -1;
+                ir.arg_count = 0;
+                ir.cc = 0;
+                VEC_PUSH(fn->ir, ir);
+                for (int k = 0; from >= 0 && FIELD_OF(from, 0) != FIELD_OF(d, 0) && k < stride; k++) {
+                    Ir m;
+                    memset(&m, 0, sizeof m);
+                    m.op = IR_MOV;
+                    m.dst = FIELD_OF(d, k);
+                    m.a = vreg_opnd(FIELD_OF(from, k));
+                    m.b = null_opnd();
+                    m.target = TARGET_NONE_IR;
+                    m.callee = -1;
+                    VEC_PUSH(fn->ir, m);
+                }
+                continue;
+            }
+            if ((ir.op == IR_LDM || ir.op == IR_LPUSH) && d >= 0 && data_base[d] >= 0 && ordinal[data_base[d]] >= 0)
+                continue;
+            if ((ir.op == IR_RETAIN || ir.op == IR_RELEASE) && ir.a.kind == O_VREG && ir.a.vreg >= 0 &&
+                ordinal[ir.a.vreg] >= 0)
+                continue;
+            if (ir.op == IR_LADD && ir.a.kind == O_VREG && ir.a.vreg >= 0 && ordinal[ir.a.vreg] >= 0) {
+                Ir m;
+                memset(&m, 0, sizeof m);
+                m.op = IR_MOV;
+                m.dst = FIELD_OF(ir.a.vreg, 0);
+                m.a = old_ir_arg(fn, ir, 0);
+                m.b = null_opnd();
+                m.target = TARGET_NONE_IR;
+                m.callee = -1;
+                VEC_PUSH(fn->ir, m);
+                continue;
+            }
+            if ((ir.op == IR_LDM || ir.op == IR_STM) && ir.a.kind == O_VREG && ir.a.vreg >= 0 &&
+                data_base[ir.a.vreg] >= 0 && ordinal[data_base[ir.a.vreg]] >= 0) {
+                int field = FIELD_OF(data_base[ir.a.vreg], (int)(ir.imm / 8));
+                Ir m;
+                memset(&m, 0, sizeof m);
+                m.op = IR_MOV;
+                m.b = null_opnd();
+                m.target = TARGET_NONE_IR;
+                m.callee = -1;
+                if (ir.op == IR_LDM) {
+                    m.dst = ir.dst;
+                    m.a = vreg_opnd(field);
+                } else {
+                    m.dst = field;
+                    m.a = old_ir_arg(fn, ir, 0);
+                }
+                VEC_PUSH(fn->ir, m);
+                continue;
+            }
+            if (ir.op == IR_MOV && d >= 0 && ordinal[d] >= 0)
+                continue; /* the class shares its fields; a null is never read through */
+            VEC_PUSH(fn->ir, ir);
+        }
+        block->first_ir = first;
+        block->end_ir = fn->ir.count;
+    }
+#undef FIELD_OF
+    (void)old_count;
+    free(old_ir);
+    free(fields);
+    for (int k = 0; k < data_count; k++)
+        data_base[data_vregs[k]] = -1;
+    free(ordinal);
+    fn->vreg_count = fn->vclass.count;
+    return 1;
 }
 
 /* Two Ints compare as doubles on the machine. When one of them stays below 2^53 in magnitude its double is exact, and
@@ -5051,6 +5647,11 @@ FLETVM_JIT_API void *fletvm_jit_compile(const int64_t *program, int64_t length, 
             if (inline_calls(unit, fn) && !fn->failed)
                 simplify(fn);
         }
+    for (int f = 0; f < unit->function_count; f++) {
+        Function *fn = &unit->functions[f];
+        if (!fn->failed && replace_objects(fn) && !fn->failed)
+            simplify(fn);
+    }
     for (int f = 0; f < unit->function_count; f++) {
         Function *fn = &unit->functions[f];
         if (fn->failed)

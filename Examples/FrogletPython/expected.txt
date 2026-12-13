@@ -1,0 +1,12 @@
+1.4142135623730951
+12
+0.6
+3.141592653589793
+3
+Froglet calls
+Python, and Python
+calls Froglet.
+ValueError: expected a nonnegative input, got -1.0
+Err ValueError
+[1, "two", null]
+45

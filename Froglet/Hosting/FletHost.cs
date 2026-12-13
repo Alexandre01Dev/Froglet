@@ -78,6 +78,7 @@ public sealed class FletHost
         Scheduler = null,
         Clock = Clock.IsVirtual ? new FletTestClock(Clock.Now) : Clock,
         BuildTarget = BuildTarget,
+        Target = Target,
         Platform = Platform,
         HostCapabilities = HostCapabilities,
         WorkerTier = WorkerTier
@@ -123,6 +124,16 @@ public sealed class FletHost
     /// checked.
     /// </summary>
     public string Platform { get; internal set; } = FletPlatforms.DefaultFor(FletBuildTarget.Native);
+
+    /// <summary>
+    /// The target programs compiled on this host are selected for (FROGLET_SPEC.md §15.4.16): <c>native</c>,
+    /// <c>web</c>, or <c>jvm</c> (<see cref="FletHostBuilder.ForJvm"/>, whose bytecode Tools/FletJvm compiles; the
+    /// build target stays native).
+    /// </summary>
+    public string Target { get; internal set; } = FletPlatforms.Native;
+
+    /// <summary>The (target, platform) pair of <see cref="FletPlatforms.Slots"/> this host's programs are selected for.</summary>
+    public string Slot => FletPlatforms.SlotOf(Target, Platform);
 
     /// <summary>The host capabilities a project's <c>capability</c> lines may request (<see cref="FletHostBuilder.AddCapability"/>).</summary>
     public IReadOnlyList<string> HostCapabilities { get; internal set; } = Array.Empty<string>();

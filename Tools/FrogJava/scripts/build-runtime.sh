@@ -13,9 +13,15 @@ native="${2:-}"
 mkdir -p "$out"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-sources=()
-while IFS= read -r file; do sources+=("$file"); done < <(find "$here/runtime/src/main/java" -name '*.java')
-javac --release 22 -Xlint:all -d "$work/classes" "${sources[@]}"
+# The core (dev.froglet, dev.froglet.jvm) targets Java 8, so that the jvm engine's classes run there; the embedded
+# engine (dev.froglet.embed) calls FletVm through FFM, final in Java 22, and is only loaded when it is used.
+root="$here/runtime/src/main/java"
+core=()
+while IFS= read -r file; do core+=("$file"); done < <(find "$root/dev/froglet" -name '*.java' -not -path '*/embed/*')
+embed=()
+while IFS= read -r file; do embed+=("$file"); done < <(find "$root/dev/froglet/embed" -name '*.java')
+javac --release 8 -Xlint:all,-options -d "$work/classes" "${core[@]}"
+javac --release 22 -Xlint:all -cp "$work/classes" -d "$work/classes" "${embed[@]}"
 
 platform() {
     local os arch

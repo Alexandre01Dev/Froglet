@@ -2173,6 +2173,28 @@ call made inside a pool worker always does — runs in sequence where it is, so 
 cores. `FROGLET_THREADS=n` in the environment replaces what `cpuCount()` reports; `FROGLET_THREADS=1` makes every call
 run in sequence, with the same output.
 
+**The `pool` syntax.** std.parallel ships it as a `recommended` syntax, on in every project unless
+`syntax.deny = [std.parallel]` (then `pool for` is `FLET1759`, and the functions remain):
+
+| Written | Lowered to |
+|---|---|
+| `pool for (x in xs) { body }` | `parallel.forEachBlocking(xs, fun(x) { body })`; `await parallel.forEach(…)` in an async function |
+| `pool for (i in a..b) { body }` | `parallel.rangeBlocking(b, fun(i: Int) { body }, from: a)`, or `await parallel.range(…)` |
+| `pool together { s1; var y = e2 }` | `const __pool_y = parallel.allBlocking([fun(): Any? { s1; return null; }, fun(): Any? { return e2; }]);` then `var y = …[1];`, or `await parallel.all(…)` |
+| `var f = pool for (x in xs) { e }` | `parallel.map(xs, fun(x) { return e; })`: a Future of the values, in order |
+| `pool(4, chunk: 8, order: Order.Completion) for …` | the same call with `on: parallel.poolOf(4), chunk: 8, order: …` |
+
+A statement waits: it blocks in a function that is not async, so that writing one never makes a function async, and
+awaits in one that is. As an expression the loop is a Future: `var squares = await pool for (x in xs) { x * x };`.
+The body's value is its last statement when that is an expression (or what it `return`s). The body is a lambda given
+to a `worker fun` parameter, so the checks of §10.6 apply to it, at the user's text: it reads consts and its own
+values, never changes a variable outside (`FLET1982`). A `var`, `const` or `name = value` statement of `pool together`
+is a task whose value is bound once the block ends, in the code that owns the variable. The first failure is raised
+once the running tasks end; tasks not started do not run. The positional option is a `Pool` or a number of workers
+(`poolOf` makes one pool per size and reuses it); the named ones are those of the functions. `pool for await` is
+refused (`FLET1752`): `for await` reads a stream one value at a time. `pool(x)` with no `for` or `together` after it
+is a call, and a variable `pool` stays one.
+
 ### 10.7 `compute fun`: WebAssembly in the web build
 
 `compute fun f(...)` (or `@compute` on the line above) marks a numeric function that the web build compiles to
@@ -3461,6 +3483,20 @@ A bundled package ships an extension by naming its file in its manifest (`Bundle
 `implementation { lowering = ... }`, or a `froglet` lowering whose module is a file of the package folder, read from
 the toolchain's embedded files). `FletBundledCatalog.LanguagePackages` lists them; every compilation installs them,
 `FletHostBuilder.UseBundledCatalog` substitutes another catalog (tests, a toolchain under construction).
+std.parallel ships one: `pool for` and `pool together` (§10.6.1).
+
+**A `froglet` lowering** is `export fun lower(text: String, file: String): String`, or with a third parameter
+`where: String`: `"async"` for a statement in a function that is async (declared so, or awaiting), `"sync"` for one
+elsewhere, `"expression"` for an expression syntax (`expressionHead`), whose answer is one expression. The answer is
+parsed with the syntax the module has on, so a construct nested in copied code is lowered too. Its `include`s move
+to module scope, once each, so a construct inside a function can name its package's library. A source marker
+`/*@N*/` before text copied from offset N of the construct (up to the next marker; `/*@*/` ends one) keeps that
+text's place in the file, so what the compiler says about the user's own code points at it. An answer that starts
+with `!` is the package's own diagnostics, `!line:column: message`, reported as `FLET1752` there.
+
+**Pattern elements** are those of `Docs/PACKAGES.md`, plus `parentheses`: a balanced `( … )` kept as text for a
+`froglet` lowering; with `"followedBy": ["for", "together"]` it only matches when one of those words follows the
+closing parenthesis, so a syntax `pool(4) for …` leaves the call `pool(4)` alone.
 
 Declarative project validation is available through [Flint](Packages/flint/README.md).
 A JSON feature may select `validationRules` and `forbiddenSyntax` from the supported catalogues;
@@ -4685,6 +4721,104 @@ export fun vibrate(milliseconds: Int32): Bool { return swiftVibrate(milliseconds
 - **Errors**: a Java exception, a Swift error, a string that is not UTF-8, or a `null` where a `String` is declared, is
   the run-time error `FLET3106`, whose message names the function and what happened
   (`dev.froglet.haptics.FrogletHaptics.vibrate threw java.lang.SecurityException: …`).
+
+#### 15.4.16 Targets: `@target`, `when target` and file headers
+
+> Stage: decided on 2026-12-13 (the user, in the Java thread); being implemented. Extends the target axis of the
+> table at the top of §15.4 with `jvm` (Docs/froglet/java.md) and gives it the platform axis's machinery.
+
+The target says which backend runs the program: `native` (the virtual machine, typed IL and C, what `frog run` and
+`frog build --lib` produce), `web` (JavaScript), `jvm` (JVM class files, `frog build --java --engine jvm`). The
+platform says which system it runs on. The two axes combine: the program is selected for one **(target, platform)
+pair**.
+
+| Target | Its platforms |
+|---|---|
+| `native` | `windows`, `macos`, `linux`, `android`, `ios` |
+| `web` | `web` |
+| `jvm` | `windows`, `macos`, `linux` |
+
+`web` names both a target and its only platform, as before. `native` keeps its §15.4.1 meaning as a platform name
+(every platform but web, on any target); as a target name, in `@target`, `when target`, `targets` and a `target`
+header, it is the native backend only.
+
+**Sets of pairs.** Every construct of §15.4 now stands for a set of pairs, and every rule of §15.4.3 to §15.4.6 holds
+for those sets unchanged — the most precise covering declaration wins, two equally precise or incomparable ones are an
+error, an abstract base needs an implementation for every targeted pair, arms never overlap:
+
+- a platform name stands for its platforms on every target that has them (`android` is (native, android));
+- a target name stands for that target on all its platforms (`jvm` is (jvm, windows), (jvm, macos), (jvm, linux));
+- a declaration with both `@target(...)` and `@platform(...)` stands for their intersection, so
+  `@target(native) @platform(android)` is (native, android) only, more precise than either annotation alone.
+
+**The project's targets.**
+
+```text
+targets vm native jvm
+platforms desktop
+```
+
+The project's existing `targets` setting (where it runs: `vm`, `il`, `native`, `web`) gains `jvm`. Listing it makes
+the jvm pairs of the targeted platforms (§15.4.2) targeted: their programs are checked by every compilation, and an
+abstract function needs an implementation for them. The native and web pairs keep their §15.4.2 meaning, whatever
+the line says, so a project written before this section compiles as before. A compilation for the jvm
+(`frog build --java --engine jvm`) checks the jvm pairs even when the line does not list `jvm`.
+
+**`@target`.** Like `@platform` (§15.4.5): one or more target names, at module scope, before a function, an extern,
+a variable or a type; it may come before or after `@platform`. Groups, bases, variants, `abstract fun` and one
+signature per group are those of §15.4.5. An `abstract fun` is the way common code reaches target-specific code
+("expect/actual"): it must be implemented for every targeted pair, and `FLET4122` names the missing ones
+(`… has no implementation for jvm on linux`; for a whole target, `for jvm`).
+
+```flet
+export abstract fun httpGet(url: String): String
+
+@target(jvm)
+export fun httpGet(url: String): String { return javaHttp.get(url) }
+
+@target(native)
+export fun httpGet(url: String): String { return curl.get(url) }
+
+@target(web)
+export fun httpGet(url: String): String { return fetchText(url) }
+```
+
+**`when target`.** As `when platform` (§15.4.6), with target names in the arms:
+`when target { jvm => … native, web => … }`. Every targeted target is covered once, or by `_`.
+
+**File headers.** A file may start, before its first `include` or `import`, with a `target` line, a `platform`
+line, or both:
+
+```flet
+target jvm
+platform desktop
+
+import java "java.net.http.HttpClient";
+```
+
+The file then belongs to the programs of those pairs only: it is the same as giving every module-scope declaration
+of the file the corresponding annotations. A declaration's own `@target` or `@platform` narrows the file's, never
+widens it (a wider one is `FLET4129`). There are no target file suffixes: `name.jvm.flet` is not a target file
+(platform suffixes of §15.4.4 are unchanged). A header is never inferred: a file that imports a foreign language
+whose code only one target can run (`import java …` without the JVM embedded in native builds) and has no `target`
+header naming that target is `FLET4130`, whose fix adds the header. A file outside the targeted pairs is `FLET4110`,
+as a platform file is.
+
+**Diagnostics.** New codes: `FLET4129` (an annotation wider than the file's header), `FLET4130` (a foreign import
+without the `target` header it needs), `FLET4131` (a `target` or `platform` header after a declaration, an `include`
+or an `import`, or twice). A use of a declaration absent from a pair is `FLET4123` as before, whose message now names
+the pair (`javaHttp is not available on native: it is declared for jvm (net.flet:3)`).
+
+**Grammar.**
+
+```ebnf
+targetAnnotation = "@", "target", "(", targetName, {",", targetName}, ")" ;
+whenTarget       = "when", "target", "{", separators, targetArm, {matchSeparator, targetArm}, [matchSeparator], "}" ;
+targetArm        = (targetName, {",", targetName} | "_"), "=>", (block | expression) ;
+fileHeader       = ["target", targetName, {",", targetName}, NEWLINE], ["platform", platformName, {",", platformName}, NEWLINE] ;
+```
+
+`targets` was already a built-in manifest word (§15.1); `jvm` is a new value of it.
 
 ### 15.5 Bytecode Files and Mods
 

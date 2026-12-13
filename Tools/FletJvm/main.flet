@@ -8,7 +8,7 @@
 import Host.Files.{readAllBytes, writeAllBytes, makeFolders, environmentVariable, splitText};
 import Bytecode.Module.{Module, readModule};
 import Dump.{dumpModule};
-import Jvm.ClassFile.{ClassWriter};
+import Jvm.ClassFile.{ClassWriter, setJavaRelease};
 import Jvm.Emitter.{compileModule};
 
 fun setting(name: String, fallback: String): String {
@@ -26,6 +26,12 @@ fun start() {
         throw Error("FLETJVM2001", "FLETJVM_FILE (the .fletbc to read) and FLETJVM_OUT (the output folder) must be set.");
     }
     String className = setting("FLETJVM_CLASS", "FrogletModule\$Impl").replace(".", "/");
+    // FLETJVM_RELEASE: 17 (class files of version 61, the default) or 8 (version 52, no Java 9 API).
+    String release = setting("FLETJVM_RELEASE", "17");
+    if (release != "17" && release != "8") {
+        throw Error("FLETJVM2004", "FLETJVM_RELEASE is ${release}; FletJvm writes Java 17 (17) or Java 8 (8) class files.");
+    }
+    setJavaRelease(if (release == "8") 8 else 17);
     List<UInt8>? bytes = readAllBytes(path);
     if (bytes == null) {
         throw Error("FLETJVM2002", "cannot read ${path}.");

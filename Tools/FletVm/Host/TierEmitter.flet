@@ -14,7 +14,7 @@
 // for two NaNs. A failure returns 1 and the machine runs the call again, which reports the error. The library has the
 // ABI and the manifest of `frog tier` (FletModuleTier.cs, ABI 2), so loading it is the same.
 import Bytecode.BytecodeModule.{BytecodeModule};
-import Bytecode.FletFunction.{FletFunction, FletParameterInfo};
+import Bytecode.FletFunction.{FletFunction, FletParameterInfo, FletCapture};
 import Bytecode.FletEnum.{FletRecordDefinition, FletRecordFieldDefinition, FletEnumDefinition, FletEnumVariantDefinition};
 import Bytecode.FletClass.{FletClass, FletField, FletMethod};
 import Host.Floats.{isNaN, isFiniteFloat};
@@ -162,6 +162,13 @@ export fun listKindOf(module: BytecodeModule, name: String?): Int {
     if (record != 0) {
         return 1000 + record;
     }
+    Int object = objectKindOf(module, inner);
+    if (object == 0) {
+        object = interfaceKindOf(module, inner);
+    }
+    if (object != 0) {
+        return objectListKind(object);
+    }
     return 0;
 }
 
@@ -170,7 +177,96 @@ export fun elementKindOf(kind: Int): Int {
     if (kind > 1000 && kind < 2000) {
         return kind - 1000;
     }
+    if (isObjectListKind(kind)) {
+        return kind - 4100000;
+    }
     return 0;
+}
+
+/// A list of objects (objectClassKind) or of values of an interface (interfaceKindOf): 4100000 plus the elements'
+/// kind. Its elements are lists the list holds a reference of; it is made empty, added to, read and iterated over.
+export fun objectListKind(element: Int): Int {
+    return 4100000 + element;
+}
+
+export fun isObjectListKind(kind: Int): Bool {
+    return kind >= 4103000 && kind < 4110000;
+}
+
+/// The kind of a value of the interface named `name`, for the JIT: 3000 plus the interface's id, like an object's (it
+/// is the object of one of the interface's classes, whose tag names that class); 0 when `name` names no interface.
+export fun interfaceKindOf(module: BytecodeModule, name: String?): Int {
+    if (name == null) {
+        return 0;
+    }
+    for (k in 0..module.classes.length) {
+        FletClass definition = module.classes[k];
+        if (definition.name == name && definition.isInterface && definition.id == k && k < 7000) {
+            return 3000 + k;
+        }
+    }
+    return 0;
+}
+
+export fun isInterfaceKind(module: BytecodeModule, kind: Int): Bool {
+    Int id = objectClassOf(kind);
+    return id >= 0 && id < module.classes.length && module.classes[id].isInterface;
+}
+
+/// Whether an object of kind `kind` (objectClassKind) is a value of the interface of kind `wanted`.
+export fun implementsKind(module: BytecodeModule, kind: Int, wanted: Int): Bool {
+    if (!isInterfaceKind(module, wanted)) {
+        return false;
+    }
+    Int id = objectClassOf(kind);
+    if (id < 0 || objectClassKind(module, id) != kind) {
+        return false;
+    }
+    FletClass definition = module.classes[id];
+    String name = module.classes[wanted - 3000].name;
+    if (definition.isCompatibleWithClassId(wanted - 3000) || definition.isAssignableTo(name)) {
+        return true;
+    }
+    for (given in definition.interfaceNames) {
+        if (given == name) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// The classes the JIT keeps (objectClassKind) that implement the interface of kind `kind`.
+export fun interfaceClasses(module: BytecodeModule, kind: Int): List<Int> {
+    List<Int> classes = [];
+    for (k in 0..module.classes.length) {
+        if (objectClassKind(module, k) != 0 && implementsKind(module, 3000 + k, kind)) {
+            classes.add(k);
+        }
+    }
+    return classes;
+}
+
+/// The function of method `name` of class `classId`, or -1.
+export fun methodFunction(module: BytecodeModule, classId: Int, name: String): Int {
+    FletMethod? method = module.classes[classId].findMethod(name);
+    if (method == null || method.isAbstract) {
+        return -1;
+    }
+    Int callee = method.functionId;
+    if (callee < 0 || callee >= module.functions.length) {
+        return -1;
+    }
+    return callee;
+}
+
+/// A call of a method of an interface, for the JIT: a dispatcher function of the unit compares the receiver's tag with
+/// each class (JitTier.writeInterfaceDispatcher). 5000000000 + the interface's id * 1000000 + the name's constant.
+export fun interfaceDispatchKind(interfaceKind: Int, nameConstant: Int): Int {
+    return 5000000000 + (interfaceKind - 3000) * 1000000 + nameConstant;
+}
+
+export fun isInterfaceDispatchKind(kind: Int): Bool {
+    return kind >= 5000000000;
 }
 
 /// The kind of an object of class `classId` the JIT keeps native: 3000 plus the id, for a class that is neither an
@@ -286,6 +382,320 @@ export fun enumIdKind(module: BytecodeModule, enumId: Int): Int {
 
 export fun isEnumKind(kind: Int): Bool {
     return kind >= 500000 && kind < 600000;
+}
+
+/// The kind of `Bool?`, `Int?` or `Float?` for the JIT: 800000 plus the scalar's kind, flattened as [present, value]
+/// (a Bool, then the value or a zero), like an enum of two variants whose second carries the value; 0 for another type.
+export fun nullableKindOf(name: String?): Int {
+    if (name == "Bool?") { return 800001; }
+    if (name == "Int?") { return 800002; }
+    if (name == "Float?") { return 800003; }
+    return 0;
+}
+
+export fun isNullableKind(kind: Int): Bool {
+    return kind > 800000 && kind < 800004;
+}
+
+/// The scalar kind a nullable kind holds when it is present.
+export fun nullableBase(kind: Int): Int {
+    return kind - 800000;
+}
+
+/// `Result<A, B>` of Bools, Ints, Floats or Strings, for the JIT: 820000 + code(A) * 8 + code(B), the codes 1 Bool,
+/// 2 Int, 3 Float, 4 String; 0 for another type. Flattened as [variant, A's value, B's value], or [variant, value]
+/// when A and B are the same (one place serves both variants).
+export fun resultKindOf(name: String?): Int {
+    if (name == null) {
+        return 0;
+    }
+    List<String> names = ["Bool", "Int", "Float", "String"];
+    for (a in 0..4) {
+        for (b in 0..4) {
+            if (name == "Result<${names[a]}, ${names[b]}>") {
+                return 820000 + (a + 1) * 8 + b + 1;
+            }
+        }
+    }
+    return 0;
+}
+
+export fun isResultKind(kind: Int): Bool {
+    return kind > 820000 && kind < 820040;
+}
+
+fun resultCodeKind(code: Int): Int {
+    if (code == 4) {
+        return stringKind();
+    }
+    return code;
+}
+
+/// The kind of an `Ok` payload of a Result kind.
+export fun resultOkKind(kind: Int): Int {
+    return resultCodeKind((kind - 820000) / 8);
+}
+
+/// The kind of an `Err` payload of a Result kind.
+export fun resultErrKind(kind: Int): Int {
+    return resultCodeKind((kind - 820000) % 8);
+}
+
+/// The id of the module's `Result` enum, or -1.
+export fun resultEnumId(module: BytecodeModule): Int {
+    for (definition in module.enums) {
+        if (definition.name == "Result") {
+            return definition.id;
+        }
+    }
+    return -1;
+}
+
+/// The index of variant `name` (`Ok`, `Err`) of the module's Result enum, or -1.
+export fun resultVariant(module: BytecodeModule, name: String): Int {
+    Int id = resultEnumId(module);
+    if (id < 0 || id >= module.enums.length) {
+        return -1;
+    }
+    List<FletEnumVariantDefinition> variants = module.enums[id].variants;
+    for (k in 0..variants.length) {
+        if (variants[k].name == name && variants[k].payloadTypes.length == 1) {
+            return k;
+        }
+    }
+    return -1;
+}
+
+/// The Result kind a MakeEnum of Result at `ip` makes: the type the CheckType after it names, or the function's
+/// result when a Return follows; 0 when neither says.
+export fun resultMadeKind(module: BytecodeModule, ip: Int, returnKind: Int): Int {
+    if (ip + 1 >= module.ops.length) {
+        return 0;
+    }
+    Int next = module.ops[ip + 1];
+    if ((next == 13 || next == 80) && module.operands[ip + 1] >= 0 && module.operands[ip + 1] < module.constants.length) {
+        Any? name = module.constants[module.operands[ip + 1]];
+        if (name is String text) {
+            return resultKindOf(text);
+        }
+    }
+    if (next == 56 && isResultKind(returnKind)) {
+        return returnKind;
+    }
+    return 0;
+}
+
+/// Which payload a GetEnumPayload of Result `kind` at `ip` takes: 0 the Ok one, 1 the Err one, from the check after
+/// it (when both have one kind, 0); -1 when nothing says.
+export fun resultPayloadSide(module: BytecodeModule, kind: Int, ip: Int): Int {
+    Int ok = resultOkKind(kind);
+    Int err = resultErrKind(kind);
+    if (ok == err) {
+        return 0;
+    }
+    if (ip + 1 >= module.ops.length || (module.ops[ip + 1] != 13 && module.ops[ip + 1] != 80)) {
+        return -1;
+    }
+    Int index = module.operands[ip + 1];
+    if (index < 0 || index >= module.constants.length) {
+        return -1;
+    }
+    Any? name = module.constants[index];
+    if (name is String text) {
+        Int checked = kindOfTypeName(text);
+        if (text == "String") {
+            checked = stringKind();
+        }
+        if (checked == ok) {
+            return 0;
+        }
+        if (checked == err) {
+            return 1;
+        }
+    }
+    return -1;
+}
+
+/// A function value whose parameters (five at most) and result are Ints, Floats or Bools (the result Void too), for the
+/// JIT: 2000000 + result + 8 * count + 64 * (the parameters' kinds, two bits each from the first). Flattened as one
+/// list: the function's id, then a cell for each capture (fletvm_jit.c's 260).
+export fun closureKindOf(name: String?): Int {
+    String text = name ?? "";
+    List<UInt8> bytes = toUtf8(text);
+    if (bytes.length < 9 || bytes[0] != 102 || bytes[1] != 117 || bytes[2] != 110 || bytes[3] != 40) {
+        return 0;
+    }
+    List<String> names = ["Bool", "Int", "Float"];
+    List<String> results = ["Bool", "Int", "Float", "Void"];
+    for (r in 0..4) {
+        if (name == "fun(): ${results[r]}") {
+            return 2000000 + r + 1;
+        }
+        for (a in 0..3) {
+            if (name == "fun(${names[a]}): ${results[r]}") {
+                return 2000000 + r + 1 + 8 + 64 * (a + 1);
+            }
+            for (b in 0..3) {
+                if (name == "fun(${names[a]}, ${names[b]}): ${results[r]}") {
+                    return 2000000 + r + 1 + 16 + 64 * (a + 1 + 4 * (b + 1));
+                }
+                for (c in 0..3) {
+                    if (name == "fun(${names[a]}, ${names[b]}, ${names[c]}): ${results[r]}") {
+                        return 2000000 + r + 1 + 24 + 64 * (a + 1 + 4 * (b + 1) + 16 * (c + 1));
+                    }
+                }
+            }
+        }
+    }
+    return 0;
+}
+
+export fun isClosureKind(kind: Int): Bool {
+    return kind >= 2000000 && kind < 2100000;
+}
+
+/// The kind of what a function value of `kind` returns (4 for Void).
+export fun closureResultKind(kind: Int): Int {
+    return (kind - 2000000) % 8;
+}
+
+/// The kinds of a function value's parameters.
+export fun closureParameterKinds(kind: Int): List<Int> {
+    Int code = kind - 2000000;
+    Int count = (code / 8) % 8;
+    var kinds = code / 64;
+    List<Int> found = [];
+    for (k in 0..count) {
+        found.add(kinds % 4);
+        kinds = kinds / 4;
+    }
+    return found;
+}
+
+/// The function value kind of function `id` (a lambda), or 0 when its signature has none.
+export fun closureKindOfFunction(module: BytecodeModule, id: Int): Int {
+    FletFunction function = module.functions[id];
+    List<String> names = [];
+    for (parameter in function.parameters) {
+        if (parameter.isReference || parameter.typeName == null) {
+            return 0;
+        }
+        names.add(parameter.typeName ?? "");
+    }
+    var text = "fun(";
+    for (k in 0..names.length) {
+        if (k > 0) {
+            text = text + ", ";
+        }
+        text = text + names[k];
+    }
+    return closureKindOf(text + "): " + (function.returnTypeName ?? "Void"));
+}
+
+/// The cell of a captured local, for the JIT: 2100000 + the kind of its value, 2100000 alone before a value is known
+/// (nothing reads it then). A list of one value.
+export fun cellKind(value: Int): Int {
+    return 2100000 + value;
+}
+
+export fun isCellKind(kind: Int): Bool {
+    return kind >= 2100000 && kind < 2100004;
+}
+
+/// Whether local `slot` of function `id` lives in a cell (a closure captures it).
+export fun isCapturedLocal(module: BytecodeModule, id: Int, slot: Int): Bool {
+    for (captured in module.functions[id].capturedLocals) {
+        if (captured == slot) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// The function whose code makes the closure of function `lambda` (MakeClosure), or -1 (none, or more than one).
+export fun enclosingFunction(module: BytecodeModule, lambda: Int): Int {
+    var found = -1;
+    for (ip in 0..module.ops.length) {
+        if (module.ops[ip] == 60 && module.operands[ip] == lambda) {
+            var owner = -1;
+            var best = -1;
+            for (k in 0..module.functions.length) {
+                Int entry = module.functions[k].entryPoint;
+                if (entry >= 0 && entry <= ip && entry > best) {
+                    best = entry;
+                    owner = k;
+                }
+            }
+            if (found >= 0 && found != owner) {
+                return -1;
+            }
+            found = owner;
+        }
+    }
+    return found;
+}
+
+/// The kind of the value capture `index` of function `lambda` holds: the declared type of the local it captures in the
+/// function that makes it, a scalar's; 0 when that is not known.
+export fun captureKind(module: BytecodeModule, lambda: Int, index: Int): Int {
+    List<FletCapture> captures = module.functions[lambda].captures;
+    if (index < 0 || index >= captures.length || captures[index].source != 0) {
+        return 0;
+    }
+    Int owner = enclosingFunction(module, lambda);
+    if (owner < 0) {
+        return 0;
+    }
+    Int kind = kindOfTypeName(module.functions[owner].declaredLocalType(captures[index].slot));
+    if (kind < 1 || kind > 3) {
+        return 0;
+    }
+    return kind;
+}
+
+/// A reference to local `local` of scalar kind `base` (CreateLocalReference), for the JIT: 900000 + local * 4 + base.
+/// Only a call's `ref` argument takes it: it carries a copy of the value in, the callee returns the value it ends with
+/// after its result, and the caller stores that back (nothing else sees the local meanwhile: TierFlow refuses a store
+/// to it while the reference is on the stack, and a closure capturing it refuses the function).
+export fun localRefKind(local: Int, base: Int): Int {
+    return 900000 + local * 4 + base;
+}
+
+export fun isLocalRefKind(kind: Int): Bool {
+    return kind >= 900000 && kind < 910000;
+}
+
+/// A `ref` parameter `parameter` of scalar kind `base`, inside its function: 910000 + parameter * 4 + base. Its local
+/// holds the value; the reference itself takes no place on the JIT's stack.
+export fun paramRefKind(parameter: Int, base: Int): Int {
+    return 910000 + parameter * 4 + base;
+}
+
+export fun isParamRefKind(kind: Int): Bool {
+    return kind >= 910000 && kind < 920000;
+}
+
+/// The scalar kind behind a reference kind.
+export fun refBase(kind: Int): Int {
+    return kind % 4;
+}
+
+/// The local (or parameter) a reference kind names.
+export fun refIndex(kind: Int): Int {
+    if (isParamRefKind(kind)) {
+        return (kind - 910000) / 4;
+    }
+    return (kind - 900000) / 4;
+}
+
+/// Whether function `id` has a `ref` parameter.
+export fun hasRefParameters(module: BytecodeModule, id: Int): Bool {
+    for (parameter in module.functions[id].parameters) {
+        if (parameter.isReference) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /// The kind of a `Map<Int, X>` whose values are Ints, Floats or Bools, for the JIT: 600000 plus the values' kind; 0
@@ -493,6 +903,28 @@ export fun flatKinds(module: BytecodeModule, kind: Int): List<Int> {
     if (isEnumKind(kind)) {
         return enumSlotKinds(module, kind);
     }
+    if (isNullableKind(kind)) {
+        flat.add(1);
+        flat.add(nullableBase(kind));
+        return flat;
+    }
+    if (isResultKind(kind)) {
+        flat.add(2);
+        for (inner in flatKinds(module, resultOkKind(kind))) {
+            flat.add(inner);
+        }
+        if (resultErrKind(kind) != resultOkKind(kind)) {
+            for (inner in flatKinds(module, resultErrKind(kind))) {
+                flat.add(inner);
+            }
+        }
+        return flat;
+    }
+    if (isLocalRefKind(kind) || isParamRefKind(kind)) {
+        // The value (a parameter's local holds it; on the stack, a ref parameter takes no place: JitTier.stackKinds).
+        flat.add(refBase(kind));
+        return flat;
+    }
     if (isMapReference(kind)) {
         // The map and the key.
         flat.add(listFlatKind());
@@ -623,6 +1055,18 @@ export class TierFlow {
             if (enumKind != 0) {
                 return enumKind;
             }
+            Int nullable = nullableKindOf(name);
+            if (nullable != 0) {
+                return nullable;
+            }
+            Int result = resultKindOf(name);
+            if (result != 0) {
+                return result;
+            }
+            Int closure = closureKindOf(name);
+            if (closure != 0) {
+                return closure;
+            }
             Int mapKind = mapKindOf(name);
             if (mapKind != 0) {
                 return mapKind;
@@ -638,7 +1082,11 @@ export class TierFlow {
             if (set != 0) {
                 return set;
             }
-            return objectKindOf(this.module, name);
+            Int object = objectKindOf(this.module, name);
+            if (object != 0) {
+                return object;
+            }
+            return interfaceKindOf(this.module, name);
         }
         return kind;
     }
@@ -652,13 +1100,26 @@ export class TierFlow {
     /// a call may go to.
     fun run(writable: List<Bool>): Bool {
         FletFunction function = this.module.functions[this.id];
-        if (function.capturedLocals.length != 0) {
+        if (function.capturedLocals.length != 0 && !this.records) {
             return this.refuse("a local a closure captures");
+        }
+        for (captured in function.capturedLocals) {
+            if (captured < function.parameters.length) {
+                return this.refuse("a parameter a closure captures");
+            }
         }
         List<Int> entry = [0];
         for (k in 0..this.localCount) {
-            if (k < function.parameters.length) {
+            if (k < function.parameters.length && function.parameters[k].isReference) {
+                Int base = kindOfTypeName(function.parameters[k].typeName);
+                if (!this.records || base < 1 || base > 3) {
+                    return this.refuse("a ref parameter that is not an Int, a Float or a Bool");
+                }
+                entry.add(paramRefKind(k, base));
+            } else if (k < function.parameters.length) {
                 entry.add(this.kindOfType(function.parameters[k].typeName));
+            } else if (isCapturedLocal(this.module, this.id, k)) {
+                entry.add(cellKind(0));
             } else {
                 entry.add(0);
             }
@@ -694,6 +1155,14 @@ export class TierFlow {
         }
         // The kinds of the stack sit at 1..depth, the locals' after them.
         Int locals = depth + 1;
+        if (this.records && (op == 60 || op == 61 || op == 62 || op == 64 || op == 65 ||
+            ((op == 3 || op == 4) && operand >= 0 && operand < this.localCount && isCellKind(state[depth + 1 + operand])))) {
+            return this.closureStep(ip, op, operand, operand2, state, writable);
+        }
+        if (this.records && (op == 5 || ((op == 10 || op == 15) && depth >= 1 && (isParamRefKind(top) || isLocalRefKind(top))) ||
+            ((op == 11 || op == 12) && depth >= 2 && (isParamRefKind(state[depth - 1]) || isLocalRefKind(state[depth - 1]))))) {
+            return this.refStep(ip, op, operand, state);
+        }
         if (this.records && this.touchesString(op, operand, operand2, state)) {
             return this.stringStep(ip, op, operand, operand2, state);
         }
@@ -741,6 +1210,17 @@ export class TierFlow {
             if (top == 1000 || (top >= 2000 && top < 3000) || (top >= 10000 && top < 500000) || top == 600000 || top == 620000 || top == 630000 || isMapReference(top)) {
                 return this.refuse("a list of unknown elements or an element reference stored in a local");
             }
+            if (this.records && isCapturedLocal(module, this.id, operand)) {
+                return this.refuse("a captured local whose cell is not known here");
+            }
+            if (isLocalRefKind(top) || isParamRefKind(top) || isParamRefKind(state[locals + operand])) {
+                return this.refuse("a reference stored in a local, or a ref parameter's local replaced");
+            }
+            for (k in 1..(depth + 1)) {
+                if (isLocalRefKind(state[k]) && refIndex(state[k]) == operand) {
+                    return this.refuse("a store to a local a reference on the stack names");
+                }
+            }
             List<Int> after = this.pop(state, 1);
             after[after[0] + 1 + operand] = top;
             return this.next(ip + 1, after);
@@ -779,6 +1259,20 @@ export class TierFlow {
                     // A unit is a Float the check does not convert (an Int fails it: the code stays on the machine).
                     return this.next(ip + 1, state);
                 }
+                if (this.records) {
+                    // `Int?` and the like: a null or a value becomes [present, value]; a check of the scalar
+                    // unwraps it (the JIT bails out on a null, the machine reports the failed check).
+                    Int nullable = nullableKindOf(text);
+                    if (nullable != 0 && (top == nullable || top == 4 || top == nullableBase(nullable) ||
+                        (op == 13 && top == 2 && nullable == 800003))) {
+                        state[depth] = nullable;
+                        return this.next(ip + 1, state);
+                    }
+                    if (isNullableKind(top) && kindOfTypeName(text) == nullableBase(top)) {
+                        state[depth] = nullableBase(top);
+                        return this.next(ip + 1, state);
+                    }
+                }
                 if (top >= 100) {
                     Int wanted = this.kindOfType(text);
                     if (wanted == top) {
@@ -799,7 +1293,12 @@ export class TierFlow {
                         state[depth] = wanted;
                         return this.next(ip + 1, state);
                     }
-                    if (top == 1000 && wanted > 1000 && wanted < 2000) {
+                    if (implementsKind(module, top, wanted)) {
+                        // An object becomes a value of an interface its class implements (JitTier tags it).
+                        state[depth] = wanted;
+                        return this.next(ip + 1, state);
+                    }
+                    if (top == 1000 && ((wanted > 1000 && wanted < 2000) || isObjectListKind(wanted))) {
                         // An empty list takes the type its declaration names.
                         state[depth] = wanted;
                         return this.next(ip + 1, state);
@@ -866,6 +1365,10 @@ export class TierFlow {
             if (this.records && left == top && isEnumKind(top)) {
                 return this.next(ip + 1, this.push(this.pop(state, 2), 1));
             }
+            if (this.records && top == 4 && isNullableKind(left)) {
+                // `x == null`, `x != null`: whether the value is there.
+                return this.next(ip + 1, this.push(this.pop(state, 2), 1));
+            }
             if (left < 1 || left > 3 || top < 1 || top > 3) {
                 return this.refuse("an equality of a value that is not an Int, a Float or a Bool");
             }
@@ -910,6 +1413,12 @@ export class TierFlow {
             }
             for (k in 0..operand2) {
                 Int argument = state[depth - operand2 + 1 + k];
+                if (callee.parameters[k].isReference) {
+                    if (!isLocalRefKind(argument) || refBase(argument) != kindOfTypeName(callee.parameters[k].typeName)) {
+                        return this.refuse("a ref argument that is not a local of the parameter's kind");
+                    }
+                    continue;
+                }
                 Int parameter = this.kindOfType(callee.parameters[k].typeName);
                 // An Int argument of a Float parameter is its Float, as enterFunction stores it.
                 if (argument != parameter && !(argument == 2 && parameter == 3)) {
@@ -946,7 +1455,10 @@ export class TierFlow {
         }
         if (op == 56) {
             // An Int returned as a Float is its Float, as returnFromFunction stores it.
-            if (depth < 1 || (top != returnKind && !(top == 2 && returnKind == 3))) {
+            // A null or a value returned as `Int?` and the like is wrapped, as the CheckType of that type does.
+            Bool wraps = isNullableKind(returnKind) && (top == 4 || top == nullableBase(returnKind) ||
+                (top == 2 && returnKind == 800003));
+            if (depth < 1 || (top != returnKind && !(top == 2 && returnKind == 3) && !wraps)) {
                 return this.refuse("a return of another kind than the function's");
             }
             return true;
@@ -960,6 +1472,165 @@ export class TierFlow {
             return this.refuse("a call to the native ${module.nativeNames[operand]}");
         }
         return this.refuse("instruction ${opCodeName(op)}");
+    }
+
+    /// Result<A, B> of scalars or Strings: Ok and Err made (the kind from the check or the Return after them), their
+    /// variant tested, their payload taken (which one, from the check after it).
+    fun resultStep(ip: Int, op: Int, operand: Int, operand2: Int, state: List<Int>): Bool {
+        Int depth = state[0];
+        if (op == 67) {
+            Int kind = resultMadeKind(this.module, ip, this.kindOfType(this.module.functions[this.id].returnTypeName));
+            if (kind == 0 || depth < 1) {
+                return this.refuse("a Result whose type nothing names");
+            }
+            Int wanted = 0;
+            if (operand2 == resultVariant(this.module, "Ok")) {
+                wanted = resultOkKind(kind);
+            } else if (operand2 == resultVariant(this.module, "Err")) {
+                wanted = resultErrKind(kind);
+            }
+            if (wanted == 0 || !this.fits(state[depth], wanted)) {
+                return this.refuse("a Result payload of another kind");
+            }
+            return this.next(ip + 1, this.push(this.pop(state, 1), kind));
+        }
+        if (op == 68) {
+            if (depth < 1 || !isResultKind(state[depth])) {
+                return this.refuse("a variant test of another value");
+            }
+            return this.next(ip + 1, this.push(this.pop(state, 1), 1));
+        }
+        Int kind = state[depth];
+        Int side = resultPayloadSide(this.module, kind, ip);
+        if (operand != 0 || side < 0) {
+            return this.refuse("a Result payload no check names");
+        }
+        Int payload = resultOkKind(kind);
+        if (side == 1) {
+            payload = resultErrKind(kind);
+        }
+        return this.next(ip + 1, this.push(this.pop(state, 1), payload));
+    }
+
+    /// Closures in JIT mode: a captured local lives in a cell (FreshLocalCell, LoadLocal, StoreLocal), MakeClosure takes
+    /// the cells of the locals it captures, a lambda reads and writes them (LoadUpvalue, StoreUpvalue), CallValue calls
+    /// a function value of a known signature.
+    fun closureStep(ip: Int, op: Int, operand: Int, operand2: Int, state: List<Int>, writable: List<Bool>): Bool {
+        Int depth = state[0];
+        Int locals = depth + 1;
+        if (op == 65) {
+            if (operand < 0 || operand >= this.localCount || !isCapturedLocal(this.module, this.id, operand)) {
+                return this.refuse("a fresh cell of a local no closure captures");
+            }
+            // A new cell with the value the old one had (or none known yet).
+            if (!isCellKind(state[locals + operand])) {
+                state[locals + operand] = cellKind(0);
+            }
+            return this.next(ip + 1, state);
+        }
+        if (op == 3) {
+            Int kind = state[locals + operand] - 2100000;
+            if (kind < 1) {
+                return this.refuse("a captured local read before it is set");
+            }
+            return this.next(ip + 1, this.push(state, kind));
+        }
+        if (op == 4) {
+            if (depth < 1) {
+                return this.refuse("an empty stack");
+            }
+            Int top = state[depth];
+            Int kind = state[locals + operand] - 2100000;
+            if (top < 1 || top > 3 || (kind > 0 && !this.fits(top, kind))) {
+                return this.refuse("a captured local given a value that is not of its kind");
+            }
+            List<Int> after = this.pop(state, 1);
+            if (kind == 0) {
+                after[after[0] + 1 + operand] = cellKind(top);
+            }
+            return this.next(ip + 1, after);
+        }
+        if (op == 60) {
+            if (operand < 0 || operand >= this.module.functions.length || !writable[operand]) {
+                return this.refuse("a closure of a function written elsewhere");
+            }
+            Int kind = closureKindOfFunction(this.module, operand);
+            List<FletCapture> captures = this.module.functions[operand].captures;
+            if (kind == 0 || captures.length > 15) {
+                return this.refuse("a closure whose signature the JIT does not keep");
+            }
+            for (k in 0..captures.length) {
+                FletCapture capture = captures[k];
+                if (capture.source != 0 || capture.slot < 0 || capture.slot >= this.localCount) {
+                    return this.refuse("a closure capturing what is not a local of this function");
+                }
+                Int cell = state[locals + capture.slot];
+                if (!isCellKind(cell) || cell == cellKind(0) || cell - 2100000 != captureKind(this.module, operand, k)) {
+                    return this.refuse("a closure capturing a local of an unknown kind");
+                }
+            }
+            return this.next(ip + 1, this.push(state, kind));
+        }
+        if (op == 61 || op == 62) {
+            Int kind = captureKind(this.module, this.id, operand);
+            if (kind == 0) {
+                return this.refuse("an upvalue of an unknown kind");
+            }
+            if (op == 61) {
+                return this.next(ip + 1, this.push(state, kind));
+            }
+            if (depth < 1 || !this.fits(state[depth], kind)) {
+                return this.refuse("an upvalue given a value that is not of its kind");
+            }
+            return this.next(ip + 1, this.pop(state, 1));
+        }
+        // CallValue: [function value, arguments].
+        if (operand2 < 0 || depth < operand2 + 1 || !isClosureKind(state[depth - operand2])) {
+            return this.refuse("a call of a value that is not a function value the JIT keeps");
+        }
+        Int closure = state[depth - operand2];
+        List<Int> parameters = closureParameterKinds(closure);
+        if (parameters.length != operand2) {
+            return this.refuse("a function value called with another number of arguments");
+        }
+        for (k in 0..operand2) {
+            if (!this.fits(state[depth - operand2 + 1 + k], parameters[k])) {
+                return this.refuse("a function value called with an argument of another kind");
+            }
+        }
+        return this.next(ip + 1, this.push(this.pop(state, operand2 + 1), closureResultKind(closure)));
+    }
+
+    /// References in JIT mode: CreateLocalReference of a scalar local (only a call's ref argument may take it), and
+    /// LoadReference, StoreReference of a ref parameter.
+    fun refStep(ip: Int, op: Int, operand: Int, state: List<Int>): Bool {
+        Int depth = state[0];
+        if (op == 5) {
+            if (operand < 0 || operand >= this.localCount || operand >= 2500) {
+                return this.refuse("a reference outside the frame");
+            }
+            Int kind = state[depth + 1 + operand];
+            if (kind < 1 || kind > 3) {
+                return this.refuse("a reference to a local that is not an Int, a Float or a Bool");
+            }
+            return this.next(ip + 1, this.push(state, localRefKind(operand, kind)));
+        }
+        if (op == 10 && isParamRefKind(state[depth])) {
+            Int base = refBase(state[depth]);
+            return this.next(ip + 1, this.push(this.pop(state, 1), base));
+        }
+        if ((op == 11 || op == 12) && isParamRefKind(state[depth - 1])) {
+            Int base = refBase(state[depth - 1]);
+            if (!this.fits(state[depth], base)) {
+                return this.refuse("a store through a reference of another kind");
+            }
+            List<Int> after = this.pop(state, 2);
+            if (op == 11) {
+                after = this.push(after, base);
+            }
+            return this.next(ip + 1, after);
+        }
+        return this.refuse("a reference used otherwise than as a ref argument");
     }
 
     /// MakeRecord (record id, field count), CopyRecord (record id), GetRecordField and UpdateRecordField (field
@@ -1055,10 +1726,10 @@ export class TierFlow {
                 return this.refuse("a method of a value that is not a list of known elements");
             }
             if (name is String text) {
-                if (text == "add" && count == 1 && state[depth] == element) {
+                if (text == "add" && count == 1 && (state[depth] == element || implementsKind(this.module, state[depth], element))) {
                     return this.next(ip + 1, this.push(this.pop(state, 2), 4));
                 }
-                if (text == "clear" && count == 0) {
+                if (text == "clear" && count == 0 && !isObjectListKind(state[depth])) {
                     return this.next(ip + 1, this.push(this.pop(state, 1), 4));
                 }
                 if (text == "pop" && count == 0 && element <= 3) {
@@ -1072,7 +1743,7 @@ export class TierFlow {
             return this.refuse("a method without a name");
         }
         if (op == 45) {
-            if (depth < 4 || elementKindOf(state[depth - 3]) == 0) {
+            if (depth < 4 || elementKindOf(state[depth - 3]) == 0 || isObjectListKind(state[depth - 3])) {
                 return this.refuse("a slice of a value that is not a list of known elements");
             }
             for (k in 0..3) {
@@ -1136,6 +1807,9 @@ export class TierFlow {
         if (op == 43) {
             return this.next(ip + 1, this.push(this.pop(state, 2), element));
         }
+        if (isObjectListKind(state[depth - receiver]) && op != 43) {
+            return this.refuse("a reference into, or a store to, a list of objects");
+        }
         if (op == 9) {
             return this.next(ip + 1, this.push(this.pop(state, 2), 2000 + element));
         }
@@ -1164,6 +1838,9 @@ export class TierFlow {
             }
             Int receiver = state[depth - count];
             Int classId = objectClassOf(receiver);
+            if (classId >= 0 && operand >= 0 && operand < this.module.constants.length && isInterfaceKind(this.module, receiver)) {
+                return this.interfaceCallStep(ip, operand, count, state);
+            }
             if (classId < 0 || operand < 0 || operand >= this.module.constants.length) {
                 return this.refuse("a method of a value that is not an object the JIT keeps");
             }
@@ -1184,7 +1861,7 @@ export class TierFlow {
                 for (k in 0..(count + 1)) {
                     Int argument = state[depth - count + k];
                     Int parameter = this.kindOfType(function.parameters[k].typeName);
-                    if (argument != parameter && !(argument == 2 && parameter == 3)) {
+                    if ((argument != parameter && !(argument == 2 && parameter == 3)) || function.parameters[k].isReference) {
                         return this.refuse("a method call whose argument ${k} is not of its parameter's kind");
                     }
                 }
@@ -1214,6 +1891,49 @@ export class TierFlow {
         }
         // The field holds, and the instruction leaves, the value as its declared kind.
         return this.next(ip + 1, this.push(this.pop(state, 2), fields[operand]));
+    }
+
+    /// CallObjectMethod on a value of an interface: every class the JIT keeps that implements it has the method, taking
+    /// and returning the same kinds (Ints, Floats, Bools); JitTier calls the interface's dispatcher of that method.
+    fun interfaceCallStep(ip: Int, operand: Int, count: Int, state: List<Int>): Bool {
+        Int depth = state[0];
+        Int receiver = state[depth - count];
+        Any? name = this.module.constants[operand];
+        String text = "";
+        if (name is String given) {
+            text = given;
+        } else {
+            return this.refuse("a method without a name");
+        }
+        List<Int> classes = interfaceClasses(this.module, receiver);
+        if (classes.length == 0) {
+            return this.refuse("an interface no class the JIT keeps implements");
+        }
+        var result = -1;
+        for (classId in classes) {
+            Int callee = methodFunction(this.module, classId, text);
+            if (callee < 0) {
+                return this.refuse("an interface method a class does not have");
+            }
+            FletFunction function = this.module.functions[callee];
+            if (function.parameters.length != count + 1) {
+                return this.refuse("an interface method with another number of arguments");
+            }
+            for (k in 1..(count + 1)) {
+                Int argument = state[depth - count + k];
+                Int parameter = this.kindOfType(function.parameters[k].typeName);
+                if (parameter < 1 || parameter > 3 || (argument != parameter && !(argument == 2 && parameter == 3)) ||
+                    function.parameters[k].isReference) {
+                    return this.refuse("an interface method whose argument ${k} is not of its parameter's kind");
+                }
+            }
+            Int returned = this.kindOfType(function.returnTypeName);
+            if (returned < 1 || returned > 4 || (result >= 0 && returned != result)) {
+                return this.refuse("an interface method whose classes return other kinds");
+            }
+            result = returned;
+        }
+        return this.next(ip + 1, this.push(this.pop(state, count + 1), result));
     }
 
     /// A reference to a field of an object the JIT keeps (`this.x = v`, `this.x += v`): made, read, written.
@@ -1580,6 +2300,10 @@ export class TierFlow {
     /// Enums the JIT flattens (enumIdKind): MakeEnum, IsEnumVariant, GetEnumPayload.
     fun enumStep(ip: Int, op: Int, operand: Int, operand2: Int, state: List<Int>): Bool {
         Int depth = state[0];
+        Int resultId = resultEnumId(this.module);
+        if (resultId >= 0 && ((op != 69 && operand == resultId) || (op == 69 && depth >= 1 && isResultKind(state[depth])))) {
+            return this.resultStep(ip, op, operand, operand2, state);
+        }
         if (op == 69) {
             if (depth < 1 || !isEnumKind(state[depth])) {
                 return this.refuse("a payload of a value that is not an enum the JIT keeps");

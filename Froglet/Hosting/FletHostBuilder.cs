@@ -21,6 +21,7 @@ public sealed class FletHostBuilder
     private FletNativeLibraryOptions? _nativeLibraries;
     private FletBuildTarget _buildTarget = FletBuildTarget.Native;
     private string? _platform;
+    private bool _jvm;
     private readonly List<string> _capabilities = [];
 
     /// <summary>
@@ -131,6 +132,19 @@ public sealed class FletHostBuilder
     {
         _buildTarget = target;
         _platform = null;
+        _jvm = false;
+        return this;
+    }
+
+    /// <summary>
+    /// Selects programs for the jvm target (FROGLET_SPEC.md §15.4.16) on this machine's platform, or the one
+    /// <see cref="ForPlatform"/> chose after: <c>@target(jvm)</c> variants, <c>when target</c>'s jvm arm, files whose
+    /// <c>target</c> header names jvm. The bytecode is the native target's, which Tools/FletJvm compiles to class files.
+    /// </summary>
+    public FletHostBuilder ForJvm()
+    {
+        _buildTarget = FletBuildTarget.Native;
+        _jvm = true;
         return this;
     }
 
@@ -160,6 +174,8 @@ public sealed class FletHostBuilder
         }
         _buildTarget = FletPlatforms.TargetOf(platform);
         _platform = platform;
+        if (_buildTarget == FletBuildTarget.Web)
+            _jvm = false;
         return this;
     }
 
@@ -345,11 +361,11 @@ public sealed class FletHostBuilder
                 globalModules.Add(module.Info.Name);
             if (module.Info.Platforms is { } platforms &&
                 platforms.Split([',', ' ', '\t'], StringSplitOptions.RemoveEmptyEntries) is var names &&
-                (names.Length == 0 || names.Any(name => !FletPlatforms.IsName(name))))
+                (names.Length == 0 || names.Any(name => !FletPlatforms.IsName(name) && !FletPlatforms.IsTargetName(name))))
             {
                 throw new InvalidOperationException(
                     $"Module '{module.Info.Name}' names its platforms '{platforms}': use names of FROGLET_SPEC.md §15.4.1 " +
-                    "(windows, macos, linux, android, ios, web, desktop, mobile, apple, unix, native).");
+                    "(windows, macos, linux, android, ios, web, desktop, mobile, apple, unix, native) or targets of §15.4.16 (jvm).");
             }
             moduleInfos.Add(module.Info);
 
@@ -479,6 +495,7 @@ public sealed class FletHostBuilder
         host.WorkerTier = _workerTier;
         host.BuildTarget = _buildTarget;
         host.Platform = _platform ?? FletPlatforms.DefaultFor(_buildTarget);
+        host.Target = _jvm ? FletPlatforms.Jvm : _buildTarget == FletBuildTarget.Web ? FletPlatforms.Web : FletPlatforms.Native;
         host.HostCapabilities = _capabilities.ToArray();
         host.Packages = _packages.ToArray();
         if (_bundledLanguagePackages is not null)

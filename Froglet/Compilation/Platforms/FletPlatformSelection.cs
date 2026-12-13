@@ -72,6 +72,10 @@ internal sealed class FletPlatformSelection
     private readonly HashSet<string> _checkedModules = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _brokenContracts = new(StringComparer.Ordinal);
     private readonly List<FletRemovedDeclaration> _removed = [];
+
+    /// <summary>Whether this program's selection removed <paramref name="name"/>, declared in <paramref name="filePath"/>.</summary>
+    public bool WasRemoved(string name, string filePath) =>
+        _removed.Any(removed => removed.Name == name && string.Equals(removed.FilePath, filePath, StringComparison.Ordinal));
     private readonly HashSet<string> _missing = new(StringComparer.Ordinal);
     private readonly Dictionary<string, FletPlatformSet> _absentModules = new(StringComparer.Ordinal);
     private readonly Dictionary<(string File, int When), Dictionary<int, FletPlatformSet>> _chosenArms = [];

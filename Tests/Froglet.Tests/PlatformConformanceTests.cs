@@ -218,7 +218,8 @@ public sealed partial class PlatformConformanceTests
             .Select(candidate => candidate.Trim())
             .FirstOrDefault(candidate => candidate.StartsWith("platforms ", StringComparison.Ordinal));
         Assert.True(line is not null, $"{entry["id"]}: 'targeted' needs a platforms entry");
-        return FletPlatforms.Expand(line!.Split([' ', ','], StringSplitOptions.RemoveEmptyEntries).Skip(1)).Names.ToArray();
+        return FletPlatforms.Expand(line!.Split([' ', ','], StringSplitOptions.RemoveEmptyEntries).Skip(1)).Names
+            .Where(FletPlatforms.IsPlatform).ToArray();
     }
 
     /// <summary>The diagnostics as expected.txt writes them, sorted by file (the manifest first), line, column and code.</summary>

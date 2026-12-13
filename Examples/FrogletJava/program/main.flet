@@ -1,0 +1,16 @@
+// A Froglet program that is the Java program: frog run --target jvm main.flet, or
+// frog build --target jvm main.flet -o build/hello.jar then java -jar build/hello.jar.
+
+fun fib(n: Int): Int {
+    if (n < 2) {
+        return n;
+    }
+    return fib(n - 1) + fib(n - 2);
+}
+
+var where = when target {
+    jvm => "the JVM"
+    _ => "FletVm"
+};
+print("Hello from ${where}")
+print("fib(30) = ${fib(30)}")

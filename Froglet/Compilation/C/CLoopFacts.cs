@@ -45,6 +45,12 @@ internal sealed class CLoopFacts
         /// <summary>Nothing in the loop calls, iterates or changes a list's structure.</summary>
         internal bool Calm { get; set; }
 
+        /// <summary>
+        /// Calm but for iterating collections: nothing else calls or changes a list's structure, so the count of a
+        /// list it iterates and does not write cannot change while it runs.
+        /// </summary>
+        internal bool CalmButIterations { get; set; }
+
         /// <summary>The loop is entered only by falling into its header, so code can run once before it.</summary>
         internal bool HasPreheader { get; set; }
 
@@ -339,6 +345,7 @@ internal sealed class CLoopFacts
         }
 
         loop.Calm = calm;
+        loop.CalmButIterations = calmButIterations;
         foreach (int local in loadedLists)
         {
             if (!written.Contains(local))

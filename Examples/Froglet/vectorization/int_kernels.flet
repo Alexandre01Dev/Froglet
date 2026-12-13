@@ -1,0 +1,45 @@
+// Int loops that native code runs eight lanes at a time.
+//
+// At the entry of each loop the guard reads the smallest and the largest element and proves that no
+// multiplication, addition or sum can overflow. When the proof holds, the loop runs without a check per
+// element and clang vectorizes it; when it does not, the checked copy runs and reports the same error the
+// virtual machine reports (FLET2003), at the same element.
+
+fun scale(ys: List<Int>, xs: List<Int>, k: Int) {
+    Int i = 0;
+    while (i < xs.length) {
+        ys[i] = xs[i] * k + 1;
+        i += 1;
+    }
+}
+
+fun total(xs: List<Int>): Int {
+    Int s = 0;
+    for (x in xs) {
+        s += x;
+    }
+    return s;
+}
+
+fun filled(n: Int): List<Int> {
+    List<Int> xs = [];
+    Int i = 0;
+    while (i < n) {
+        xs.add(i % 97);
+        i += 1;
+    }
+    return xs;
+}
+
+List<Int> xs = filled(1000000);
+List<Int> ys = filled(1000000);
+scale(ys, xs, 3);
+print(total(xs));
+print(total(ys));
+
+// Proof fails: the checked copy reports the overflow, as the virtual machine does.
+try {
+    print(total([9223372036854775000, 900]));
+} catch (e: Error) {
+    print(e.code);
+}

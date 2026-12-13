@@ -1,0 +1,329 @@
+// The JVM classes of a module's Froglet classes and records (DESIGN.md, "Class ABI"), besides the methods
+// Jvm/Emitter.flet compiles from their functions.
+//
+// A class gets a synthetic constructor `<init>(Ljava/lang/Void;)V` that does what the virtual machine's CreateObject
+// does: every field at its default, the base class's first (through the base class's own). CreateObject is `new`
+// and that constructor; an init is the instance method `$<Class>_<name>` that the bytecode calls next with `this` and
+// that returns it, so a constructor runs on an object whose fields are all set, as on the virtual machine, and
+// `super(...)` is a plain call of the base class's init. For Java, each unnamed init is also a public constructor
+// and each named one a public static factory.
+//
+// A record is a final class with final fields, a constructor of every field, and `equals`, `hashCode` and `toString`
+// that are the virtual machine's `==` and text of a record.
+import Bytecode.Module.{Module, Constant, ClassInfo, Field, RecordInfo, RecordField};
+import Jvm.Code.{Code, vInt, vLong, vDouble};
+import Jvm.ClassFile.{ClassWriter, ConstantPool, accPublic, accStatic, accFinal, accSuper, accProtected, accSynthetic};
+import Jvm.Asm.{invokeStatic, invokeVirtual, invokeSpecial, newObject, ldcString, ldcLong, ldcDouble, objectType};
+import Jvm.Types.{typeOfName, typeName, descriptorOf, slotsOf, isList, isRecord, recordIndexOf, binaryNameOf};
+
+fun classRefusal(what: String): Error {
+    return Error("FLETJVM1001", what);
+}
+
+fun noFrameStack(): List<Int> {
+    List<Int> none = [];
+    return none;
+}
+
+/// The load opcode of a local of this type.
+export fun loadOpcode(type: Int): Int {
+    return match (type) {
+        1 => 21,
+        2 => 22,
+        3 => 24,
+        _ => 25
+    };
+}
+
+/// The blank constructor of class `info`: the base class's (or Object's), then the defaults of the fields this class
+/// adds (from `firstOwn` on). A default that is null is the JVM's own (null, 0, 0.0, false); a field that holds a value
+/// type there was checked to be set by every init before anything reads it (Jvm/Emitter.flet).
+export fun emitBlankConstructor(cw: ClassWriter, info: ClassInfo, firstOwn: Int, superBinary: String, listClass: String) {
+    Code c = Code(2);
+    c.local(25, 0, 1);
+    if (superBinary == "java/lang/Object") {
+        invokeSpecial(c, cw.pool, superBinary, "<init>", "()V");
+    } else {
+        c.op(1, 1);
+        invokeSpecial(c, cw.pool, superBinary, "<init>", "(Ljava/lang/Void;)V");
+    }
+    for (i in firstOwn..info.fields.length) {
+        Field f = info.fields[i];
+        Int type = typeOfName(f.typeName);
+        String descriptor = descriptorOf(type, listClass);
+        String name = jvmFieldNameOf(f.name);
+        if (f.defaultKind == 1) {
+            if (!isList(type)) {
+                throw classRefusal("the default of the field ${info.name}.${f.name} of type ${f.typeName ?? ""}");
+            }
+            c.local(25, 0, 1);
+            newObject(c, cw.pool, listClass);
+            c.op(89, 1);
+            invokeSpecial(c, cw.pool, listClass, "<init>", "()V");
+            putField(c, cw.pool, cw.name, name, descriptor, 1);
+            continue;
+        }
+        if (f.defaultKind != 0) {
+            throw classRefusal("the default of the field ${info.name}.${f.name} of type ${f.typeName ?? ""}");
+        }
+        Constant value = f.defaultValue;
+        if (value.kind == 0 || (value.kind == 1 && type == 1) || (value.kind == 3 && value.intValue == 0 && type == 2) ||
+            (value.kind == 4 && value.text == "0x0000000000000000" && type == 3)) {
+            // The JVM's zero already.
+            continue;
+        }
+        c.local(25, 0, 1);
+        if (value.kind == 2 && type == 1) {
+            c.op(4, 1);
+        } else if (value.kind == 3 && (type == 2 || type == 3)) {
+            ldcLong(c, cw.pool, value.intValue);
+            if (type == 3) {
+                c.op(138, 0);
+            }
+        } else if (value.kind == 4 && type == 3) {
+            ldcDouble(c, cw.pool, value.text);
+        } else if (value.kind == 5 && type == 5) {
+            ldcString(c, cw.pool, value.text);
+        } else {
+            throw classRefusal("the default of the field ${info.name}.${f.name} of type ${f.typeName ?? ""}");
+        }
+        putField(c, cw.pool, cw.name, name, descriptor, slotsOf(type));
+    }
+    c.op(177, 0);
+    cw.addMethod(accProtected() + accSynthetic(), "<init>", "(Ljava/lang/Void;)V", c);
+}
+
+export fun putField(c: Code, pool: ConstantPool, owner: String, name: String, descriptor: String, slots: Int) {
+    c.op(181, -1 - slots);
+    c.u2(pool.field(owner, name, descriptor));
+}
+
+export fun getField(c: Code, pool: ConstantPool, owner: String, name: String, descriptor: String, slots: Int) {
+    c.op(180, slots - 1);
+    c.u2(pool.field(owner, name, descriptor));
+}
+
+/// A field's name on the JVM: '.', ';', '[', '/', '<' and '>' become '_' (a Froglet field name holds none of them).
+export fun jvmFieldNameOf(name: String): String {
+    List<UInt8> out = [];
+    for (b in toUtf8(name)) {
+        Int c = b;
+        if (c == 46 || c == 59 || c == 91 || c == 47 || c == 60 || c == 62) {
+            out.add(95);
+        } else {
+            out.add(b);
+        }
+    }
+    return fromUtf8(out);
+}
+
+/// Loads parameters `types` from local `first` on; the local after them.
+fun loadParameters(c: Code, types: List<Int>, first: Int): Int {
+    var local = first;
+    for (t in types) {
+        c.local(loadOpcode(t), local, slotsOf(t));
+        local += slotsOf(t);
+    }
+    return local;
+}
+
+/// For Java: the public constructor `<init>(parameters)V` of an unnamed init, or (named) the public static factory
+/// `name(parameters)`: a blank object, then the init method on it.
+export fun emitConstructorEntry(cw: ClassWriter, initName: String, initDescriptor: String, parameters: List<Int>, factoryName: String?) {
+    Bool factory = factoryName != null;
+    var slots = if (factory) 0 else 1;
+    for (t in parameters) {
+        slots += slotsOf(t);
+    }
+    Code c = Code(slots);
+    if (factory) {
+        newObject(c, cw.pool, cw.name);
+        c.op(89, 1);
+    } else {
+        c.local(25, 0, 1);
+    }
+    c.op(1, 1);
+    invokeSpecial(c, cw.pool, cw.name, "<init>", "(Ljava/lang/Void;)V");
+    if (!factory) {
+        c.local(25, 0, 1);
+    }
+    loadParameters(c, parameters, if (factory) 0 else 1);
+    invokeVirtual(c, cw.pool, cw.name, initName, initDescriptor);
+    String descriptor = initDescriptor.substring(0, initDescriptor.indexOf(")") + 1);
+    if (factory) {
+        c.op(176, -1);
+        cw.addMethod(accPublic() + accStatic(), factoryName ?? "", "${descriptor}L${cw.name};", c);
+    } else {
+        c.op(87, -1);
+        c.op(177, 0);
+        cw.addMethod(accPublic(), "<init>", "${descriptor}V", c);
+    }
+}
+
+/// The type of each field of a record: Int, Float, Bool, String or another record, none of them nullable (the types
+/// whose `==` and text FletJvm writes as the virtual machine's).
+export fun recordFieldTypes(info: RecordInfo): List<Int> {
+    List<Int> types = [];
+    for (f in info.fields) {
+        Int type = typeOfName(f.typeName);
+        if (f.typeName.endsWith("?") || !(type == 1 || type == 2 || type == 3 || type == 5 || isRecord(type))) {
+            throw classRefusal("the record ${info.name}, whose field ${f.name} is of type ${f.typeName}");
+        }
+        types.add(type);
+    }
+    return types;
+}
+
+/// The class of a record: final fields, the constructor of all of them, equals, hashCode, toString, and `$with<i>`
+/// for `with { field: value }`.
+export fun recordClassWriter(info: RecordInfo, binary: String, moduleClass: String, listClass: String): ClassWriter {
+    ClassWriter cw = ClassWriter(binary);
+    cw.nestHost = moduleClass;
+    List<Int> types = recordFieldTypes(info);
+    List<String> names = [];
+    List<String> descriptors = [];
+    for (k in 0..types.length) {
+        names.add(jvmFieldNameOf(info.fields[k].name));
+        descriptors.add(descriptorOf(types[k], listClass));
+        cw.addField(accPublic() + accFinal(), names[k], descriptors[k]);
+    }
+    String all = "(${descriptors.join("")})V";
+    String self = "L${binary};";
+
+    // <init>(fields)
+    var slots = 1;
+    for (t in types) {
+        slots += slotsOf(t);
+    }
+    Code ctor = Code(slots);
+    ctor.local(25, 0, 1);
+    invokeSpecial(ctor, cw.pool, "java/lang/Object", "<init>", "()V");
+    var local = 1;
+    for (k in 0..types.length) {
+        ctor.local(25, 0, 1);
+        ctor.local(loadOpcode(types[k]), local, slotsOf(types[k]));
+        local += slotsOf(types[k]);
+        putField(ctor, cw.pool, binary, names[k], descriptors[k], slotsOf(types[k]));
+    }
+    ctor.op(177, 0);
+    cw.addMethod(accPublic(), "<init>", all, ctor);
+
+    // equals(Object): the same record and every field equal (a Float as the virtual machine's double.Equals).
+    Code eq = Code(2);
+    Int no = eq.newLabel();
+    eq.local(25, 1, 1);
+    eq.op(193, 0);
+    eq.u2(cw.pool.classRef(binary));
+    eq.jump(153, no, -1);
+    for (k in 0..types.length) {
+        Int t = types[k];
+        eq.local(25, 0, 1);
+        getField(eq, cw.pool, binary, names[k], descriptors[k], slotsOf(t));
+        eq.local(25, 1, 1);
+        eq.op(192, 0);
+        eq.u2(cw.pool.classRef(binary));
+        getField(eq, cw.pool, binary, names[k], descriptors[k], slotsOf(t));
+        if (t == 2) {
+            eq.op(148, -3);
+            eq.jump(154, no, -1);
+        } else if (t == 1) {
+            eq.jump(160, no, -2);
+        } else if (t == 3) {
+            invokeStatic(eq, cw.pool, moduleClass, "$feq", "(DD)Z");
+            eq.jump(153, no, -1);
+        } else {
+            invokeVirtual(eq, cw.pool, if (t == 5) "java/lang/String" else binaryNameOf(t), "equals", "(Ljava/lang/Object;)Z");
+            eq.jump(153, no, -1);
+        }
+    }
+    eq.op(4, 1);
+    eq.op(172, -1);
+    eq.bind(no);
+    List<Int> eqLocals = [objectType(cw.pool, binary), objectType(cw.pool, "java/lang/Object")];
+    eq.frame(eqLocals, noFrameStack());
+    eq.op(3, 1);
+    eq.op(172, -1);
+    cw.addMethod(accPublic(), "equals", "(Ljava/lang/Object;)Z", eq);
+
+    // hashCode(): agrees with equals (a Float's -0.0 hashes as 0.0).
+    Code hash = Code(1);
+    hash.op(16, 1);
+    hash.u1(17);
+    for (k in 0..types.length) {
+        Int t = types[k];
+        hash.op(16, 1);
+        hash.u1(31);
+        hash.op(104, -1);
+        hash.local(25, 0, 1);
+        getField(hash, cw.pool, binary, names[k], descriptors[k], slotsOf(t));
+        if (t == 2) {
+            invokeStatic(hash, cw.pool, "java/lang/Long", "hashCode", "(J)I");
+        } else if (t == 3) {
+            hash.op(14, 2);
+            hash.op(99, -2);
+            invokeStatic(hash, cw.pool, "java/lang/Double", "hashCode", "(D)I");
+        } else if (t == 1) {
+            invokeStatic(hash, cw.pool, "java/lang/Boolean", "hashCode", "(Z)I");
+        } else {
+            invokeVirtual(hash, cw.pool, if (t == 5) "java/lang/String" else binaryNameOf(t), "hashCode", "()I");
+        }
+        hash.op(96, -1);
+    }
+    hash.op(172, -1);
+    cw.addMethod(accPublic(), "hashCode", "()I", hash);
+
+    // toString(): `Name(1, text, 2.5)`, the virtual machine's text of a record.
+    Code text = Code(1);
+    ldcString(text, cw.pool, "${info.name}(");
+    for (k in 0..types.length) {
+        Int t = types[k];
+        if (k > 0) {
+            ldcString(text, cw.pool, ", ");
+            concat(text, cw.pool);
+        }
+        text.local(25, 0, 1);
+        getField(text, cw.pool, binary, names[k], descriptors[k], slotsOf(t));
+        if (t == 2) {
+            invokeStatic(text, cw.pool, "java/lang/Long", "toString", "(J)Ljava/lang/String;");
+        } else if (t == 3) {
+            invokeStatic(text, cw.pool, moduleClass, "$fmt", "(D)Ljava/lang/String;");
+        } else if (t == 1) {
+            invokeStatic(text, cw.pool, "java/lang/String", "valueOf", "(Z)Ljava/lang/String;");
+        } else if (t != 5) {
+            invokeVirtual(text, cw.pool, binaryNameOf(t), "toString", "()Ljava/lang/String;");
+        }
+        concat(text, cw.pool);
+    }
+    ldcString(text, cw.pool, ")");
+    concat(text, cw.pool);
+    text.op(176, -1);
+    cw.addMethod(accPublic(), "toString", "()Ljava/lang/String;", text);
+
+    // $with<k>(record, value): `record with { field: value }`, the virtual machine's failure on a null record.
+    for (k in 0..types.length) {
+        Int t = types[k];
+        Code update = Code(1 + slotsOf(t));
+        update.local(25, 0, 1);
+        ldcString(update, cw.pool, "FLET2005");
+        ldcString(update, cw.pool, "Expected record '${info.name}'.");
+        invokeStatic(update, cw.pool, moduleClass, "$nn", "(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;)V");
+        newObject(update, cw.pool, binary);
+        update.op(89, 1);
+        for (j in 0..types.length) {
+            if (j == k) {
+                update.local(loadOpcode(t), 1, slotsOf(t));
+            } else {
+                update.local(25, 0, 1);
+                getField(update, cw.pool, binary, names[j], descriptors[j], slotsOf(types[j]));
+            }
+        }
+        invokeSpecial(update, cw.pool, binary, "<init>", all);
+        update.op(176, -1);
+        cw.addMethod(accPublic() + accStatic() + accSynthetic(), "$with${k}", "(${self}${descriptors[k]})${self}", update);
+    }
+    return cw;
+}
+
+fun concat(c: Code, pool: ConstantPool) {
+    invokeVirtual(c, pool, "java/lang/String", "concat", "(Ljava/lang/String;)Ljava/lang/String;");
+}

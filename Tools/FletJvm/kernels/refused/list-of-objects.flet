@@ -1,0 +1,7 @@
+// Refused: a List of objects (lists hold Bool, Int, Float or String so far).
+class Item {
+    var n: Int = 1;
+}
+
+List<Item> items = [Item(), Item()];
+print(items.length);

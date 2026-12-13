@@ -1,0 +1,40 @@
+// Closures in the JIT: lambdas passed to a higher-order function, a lambda that changes a captured local, a fresh
+// capture per iteration, a Float capture and a Void lambda. Captured locals live in cells, a closure holds its
+// lambda's id and the cells, and a call of a function value goes through a dispatcher of its signature.
+
+fun apply(f: fun(Int): Int, value: Int): Int {
+    return f(value);
+}
+
+fun twice(f: fun(Float): Float, value: Float): Float {
+    return f(f(value));
+}
+
+fun kernel(iterations: Int): Int {
+    Int total = 0;
+    Float scale = 1.5;
+    Int calls = 0;
+    var accumulate = fun(amount: Int): Int {
+        total += amount;
+        return total;
+    };
+    var count = fun(step: Int): Void {
+        calls += step;
+    };
+    var triple = fun(x: Int): Int => x * 3;
+    var grow = fun(x: Float): Float => x * scale;
+    Int index = 0;
+    while (index < iterations) {
+        Int bias = index % 5;
+        var shift = fun(x: Int): Int => x + bias;
+        accumulate(apply(shift, apply(triple, index % 97)));
+        count(1);
+        if (twice(grow, 2.0) > 4.0) {
+            total += 1;
+        }
+        index += 1;
+    }
+    return total + calls;
+}
+
+print(kernel(40000));
