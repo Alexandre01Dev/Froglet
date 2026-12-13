@@ -9,6 +9,7 @@ the agents VM gives the real numbers (`~/fvx/jitcmp.sh`).
 | `nullable.flet` | `Int?`, `Float?`, `Bool?`: returned, `??`, `== null`, `!= null`, nullable locals | ~300 ms | ~3 ms |
 | `refs.flet` | `ref` parameters of `Int`, `Float`, `Bool` (Void and non-Void functions) | ~420 ms | ~0.7 ms |
 | `result.flet` | `Result<A, B>` of `Bool`, `Int`, `Float`, `String`: `Ok`, `Err`, `?`, `match` | ~470 ms | ~1.2 ms |
+| `closures.flet` | lambdas, captured locals changed by a lambda, a fresh capture per iteration, higher-order calls | ~220 ms | ~4 ms |
 
 ## Run one
 
@@ -57,3 +58,10 @@ FLETVM_TIER=off FLETVM_REPEAT=5 FLETVM_FILE="$out"/nullable.fletbc "$exe"
   `[variant, value]` when A and B are the same type. Ok and Err take their type from the check or the Return after
   them; a payload is taken from the side the check after it names (the JIT bails out on the other variant). The
   String of the variant not taken is let go (its place holds a null otherwise).
+- **Closures** (`closureKindOf`, kind 2000000 + a code of the signature; cells 2100000 + kind): a captured local lives
+  in a cell (a list of one value). A closure is a list of one element: the lambda's id, then its cells, which it holds
+  a reference of. A lambda takes the closure as its first argument and reads and writes its upvalues through it. A
+  call of a function value calls the dispatcher of its signature, written after the module's functions, which
+  compares the id with each compiled lambda of that signature (it bails out on another). Lambdas taking up to three
+  Int, Float or Bool parameters, with any of those or Void as the result, capturing locals of the function that makes
+  them.
