@@ -14,6 +14,7 @@ the agents VM gives the real numbers (`~/fvx/jitcmp.sh`).
 | `structs.flet` | structs copied on assignment and by-value calls, mutating methods: copies register to register | ~840 ms | ~1.5 ms (18 ms with `FLETVM_JIT_SCALARS=off`) |
 | `dispatch.flet` | `List<Shape>` of three classes, methods called through the interface | ~500 ms | ~2.6 ms |
 | `objectlists.flet` | Indexed writes, forward and reverse slices, shared objects after clear (43000) | — | — |
+| `interfaceargs.flet` | Interface and concrete arguments, nested calls and shared mutation (42064) | — | — |
 | `exceptions.flet` | `throw Error(code, message)`, `try`/`catch`, `error.code`, a try in the function that throws | ~480 ms | ~7 ms |
 | `slices.flet` | slices read at indices (negative too) and measured, not copied | ~635 ms | ~27 ms (43 ms with `FLETVM_JIT_VIEWS=off`) |
 
@@ -88,7 +89,8 @@ FLETVM_TIER=off FLETVM_REPEAT=5 FLETVM_FILE="$out"/nullable.fletbc "$exe"
   interface goes to the dispatcher of that interface's method, a function written after the module's functions
   (`writeInterfaceDispatcher`), which reads the tag (215), compares it with each class the JIT keeps that implements
   the interface and calls that class's compiled method (inlined when small); it bails out on another class. Methods
-  taking and returning Ints, Floats and Bools. Object lists support append, indexed reads and writes, iteration,
+  taking scalars, supported objects and interface values by value, with scalar or Void results. All implementations
+  have to agree on the signature. Object lists support append, indexed reads and writes, iteration,
   length, slicing and `clear`. Slices own their own slots and keep each referenced object alive. Set
   `FLETVM_JIT_LEAKS=1` to report leftover lists and `FLETVM_JIT_BAILS=1` to report runtime fallback to the interpreter.
 - **Exceptions** (`errorKind` 720000: a list holding the code and the message, op 220): a `throw` in a try region

@@ -1596,11 +1596,17 @@ fun writeInterfaceCall(module: BytecodeModule, w: FlatWriter, state: List<Int>, 
         index = w.dispatchKinds.length;
         w.dispatchKinds.add(kind);
     }
-    Int width = 0;
-    for (k in 0..(b + 1)) {
-        width += flatKinds(module, state[depth - b + k]).length;
+    // Each admitted parameter occupies one slot. Tag a concrete object in place, even below later arguments.
+    List<Int> classes = interfaceClasses(module, state[depth - b]);
+    FletFunction signature = module.functions[methodFunction(module, classes[0], constantName(module, a) ?? "")];
+    for (k in 1..(b + 1)) {
+        Int given = state[depth - b + k];
+        Int wanted = kindOfDeclared(module, signature.parameters[k].typeName);
+        if (given != wanted && implementsKind(module, given, wanted)) {
+            w.add(214, given - 3000, b - k, 0);
+        }
     }
-    w.add(33, module.functions.length + index, width, 0);
+    w.add(33, module.functions.length + index, b + 1, 0);
     return 1;
 }
 
@@ -1615,7 +1621,8 @@ fun writeInterfaceDispatcher(module: BytecodeModule, id: Int, kind: Int, written
     FletFunction signature = module.functions[methodFunction(module, classes[0], text)];
     List<Int> parameters = [];
     for (k in 1..signature.parameters.length) {
-        parameters.add(kindOfDeclared(module, signature.parameters[k].typeName));
+        Int parameter = kindOfDeclared(module, signature.parameters[k].typeName);
+        parameters.add(flatKinds(module, parameter)[0]);
     }
     Int result = kindOfDeclared(module, signature.returnTypeName);
     Int width = parameters.length + 1;

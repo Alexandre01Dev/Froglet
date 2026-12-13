@@ -2092,7 +2092,7 @@ export class TierFlow {
     }
 
     /// CallObjectMethod on a value of an interface: every class the JIT keeps that implements it has the method, taking
-    /// and returning the same kinds (Ints, Floats, Bools); JitTier calls the interface's dispatcher of that method.
+    /// the same scalar or object parameters and returning the same scalar kind. The dispatcher has one signature.
     fun interfaceCallStep(ip: Int, operand: Int, count: Int, state: List<Int>): Bool {
         Int depth = state[0];
         Int receiver = state[depth - count];
@@ -2108,6 +2108,7 @@ export class TierFlow {
             return this.refuse("an interface no class the JIT keeps implements");
         }
         var result = -1;
+        List<Int> signature = [];
         for (classId in classes) {
             Int callee = methodFunction(this.module, classId, text);
             if (callee < 0) {
@@ -2120,9 +2121,16 @@ export class TierFlow {
             for (k in 1..(count + 1)) {
                 Int argument = state[depth - count + k];
                 Int parameter = this.kindOfType(function.parameters[k].typeName);
-                if (parameter < 1 || parameter > 3 || (argument != parameter && !(argument == 2 && parameter == 3)) ||
-                    function.parameters[k].isReference) {
+                Bool scalar = parameter >= 1 && parameter <= 3;
+                Bool object = objectClassOf(parameter) >= 0;
+                if ((!scalar && !object) || function.parameters[k].isReference ||
+                    (argument != parameter && !(argument == 2 && parameter == 3) && !implementsKind(this.module, argument, parameter))) {
                     return this.refuse("an interface method whose argument ${k} is not of its parameter's kind");
+                }
+                if (result < 0) {
+                    signature.add(parameter);
+                } else if (signature[k - 1] != parameter) {
+                    return this.refuse("an interface method whose implementations take different parameter kinds");
                 }
             }
             Int returned = this.kindOfType(function.returnTypeName);

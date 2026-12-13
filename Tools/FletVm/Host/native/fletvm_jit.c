@@ -2394,11 +2394,14 @@ static void lower_function(Unit *unit, Function *fn) {
                 push(&lw, text);
                 break;
             }
-            case 214: { /* Tag: the object on top becomes a value of an interface; its class a goes in its tag */
-                Opnd object = pop(&lw);
+            case 214: { /* Tag: the object b slots below the top becomes a value of an interface. */
+                if (bb < 0 || bb >= lw.depth) {
+                    fn->failed = 1;
+                    break;
+                }
+                Opnd object = lw.stack[lw.depth - 1 - bb];
                 Opnd tag = int_opnd(a);
                 emit_list(fn, IR_STM, -1, object, null_opnd(), &tag)->imm = LIST_TAG;
-                push(&lw, object);
                 break;
             }
             case 215: { /* the tag of the object on top (an interface's dispatcher compares it with each class) */
