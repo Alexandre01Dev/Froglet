@@ -193,6 +193,36 @@ and whose `Froglet-Main` names the program's class. Loading that class runs the 
 prints `error CODE: message` on stderr and exits with status 2, as `frog run` does. What FletJvm cannot compile yet
 is refused at build time (FLETJVM1001), never run wrongly. Example: `Examples/FrogletJava/program`.
 
+### The embedded engine in the jar
+
+`--engine embedded` puts FletVm itself in the jar instead of class files: the program runs as `frog run` runs it,
+with everything the language has (what FletJvm still refuses included), on Java 22 or newer (FFM).
+
+```bash
+frog run --target jvm --engine embedded main.flet                         # builds the jar, then java -jar
+frog build --target jvm --engine embedded main.flet -o build/hello.jar   # writes the jar
+java -jar build/hello.jar                                                 # Java 22+, no flag, no class path
+```
+
+The jar holds the program's bytecode (`froglet/app/<name>.fletbc`, named by the manifest's `Froglet-Program`), the
+runtime with its FFM engine and FletVm's embedding library (Tools/FletVm/Embed.flet as a shared C library, with the
+libraries it loads) under `dev/froglet/native/<os>-<arch>/`, which the runtime copies once to
+`~/.froglet/native/<os>-<arch>-<hash>/` and loads. `Main-Class` is `dev.froglet.embed.ProgramLauncher`, and
+`Enable-Native-Access: ALL-UNNAMED` spares `java` its `--enable-native-access` flag. A Froglet failure prints
+`error CODE: message` on stderr after the program's own output and exits with status 2.
+
+- **Which program.** The one FletVm runs for `frog run`: `when target` takes its `_` arm, `@target(jvm)` variants are
+  not selected and `interop.jvm` is not there (it needs a JVM-side body). FletVm gives a program no arguments
+  (Tools/FletVm/GAPS.md §2): what follows the jar on `java`'s command line is ignored.
+- **Which native library.** By default this machine's platform only: frog builds Embed.flet from its own checkout with
+  clang once (about a minute), keyed by FletVm's sources and frog's build, and keeps it in its temp folder
+  (`froglet-fletvm-embed-<os>-<arch>-<hash>`). `--embed-native <dir>` (or `FROGLET_EMBED_NATIVE`) takes libraries
+  built elsewhere: a folder holding `fletvm_embed.dll` / `libfletvm_embed.so` / `libfletvm_embed.dylib` for this
+  platform, and/or `<os>-<arch>` subfolders (`windows-x86_64`, `linux-x86_64`, `macos-aarch64`…), one per platform,
+  each built there with `frog build --lib Tools/FletVm/Embed.flet --shared --name fletvm_embed -o <dir>`. A jar run
+  on a platform it does not carry says so (`UnsatisfiedLinkError`, naming the platform).
+- `--java-release` is 22 with this engine (the default); 8 and 17 are the jvm engine's.
+
 ## Java's parameters: `interop.jvm`
 
 A jvm program reads what the Java side hands it through the native module `interop.jvm`, which exists on the jvm

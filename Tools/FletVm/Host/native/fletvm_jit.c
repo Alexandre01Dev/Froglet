@@ -371,6 +371,50 @@ static JIT_SYSV int64_t jit_closure_new(int64_t stride, int64_t u1, int64_t u2, 
     return made;
 }
 
+/* Errors (CreateError of a code and a message, pseudo-op 220): a list of one element, the two Strings, which it holds
+ * a reference of. One thrown out of a compiled function waits in jit_error for its caller: a call in a try region takes
+ * it (217) and goes to the catch, one out of any bails out (218), and so does fletvm_jit_call when one is left. */
+static JIT_THREAD int64_t jit_error;
+
+static JIT_SYSV int64_t jit_error_new(int64_t code, int64_t message, int64_t u2, int64_t u3, int64_t u4) {
+    (void)u2, (void)u3, (void)u4;
+    int64_t made = jit_list_new(2, 1, 0, 0, 0);
+    if (made == 0)
+        return 0;
+    JitList *list = (JitList *)(intptr_t)made;
+    list->owned = 3;
+    list->data[0] = code;
+    list->data[1] = message;
+    list->length = 1;
+    /* The machine's errors take no object identity. */
+    jit_lists_made--;
+    return made;
+}
+
+static JIT_SYSV int64_t jit_error_throw(int64_t error, int64_t u1, int64_t u2, int64_t u3, int64_t u4) {
+    (void)u1, (void)u2, (void)u3, (void)u4;
+    jit_error = error;
+    return 1;
+}
+
+static JIT_SYSV int64_t jit_error_pending(int64_t u0, int64_t u1, int64_t u2, int64_t u3, int64_t u4) {
+    (void)u0, (void)u1, (void)u2, (void)u3, (void)u4;
+    return jit_error != 0;
+}
+
+static JIT_SYSV int64_t jit_error_take(int64_t u0, int64_t u1, int64_t u2, int64_t u3, int64_t u4) {
+    (void)u0, (void)u1, (void)u2, (void)u3, (void)u4;
+    int64_t error = jit_error;
+    jit_error = 0;
+    return error;
+}
+
+/* 0 (a bail) when an Error is pending. */
+static JIT_SYSV int64_t jit_error_none(int64_t u0, int64_t u1, int64_t u2, int64_t u3, int64_t u4) {
+    (void)u0, (void)u1, (void)u2, (void)u3, (void)u4;
+    return jit_error == 0;
+}
+
 /* A list of objects (List<Shape>): it holds a reference of each element, released when it is freed. */
 static JIT_SYSV int64_t jit_list_new_owned(int64_t stride, int64_t capacity, int64_t u2, int64_t u3, int64_t u4) {
     (void)u2, (void)u3, (void)u4;
@@ -2227,6 +2271,47 @@ static void lower_function(Unit *unit, Function *fn) {
                     else
                         push(&lw, is_float ? float_opnd(0.0) : int_opnd(0));
                 }
+                break;
+            }
+            case 216: /* whether an Error is pending (after a call in a try region) */
+                push(&lw, vreg_opnd(emit_hcall(fn, jit_error_pending, 0, 1, NULL, 0)));
+                break;
+            case 217: { /* the pending Error, taken (the catch's value) */
+                Opnd error = vreg_opnd(emit_hcall(fn, jit_error_take, 0, 1, NULL, 0));
+                error.list = 1;
+                push(&lw, error);
+                break;
+            }
+            case 218: /* a bail when an Error is pending (a call out of any try region) */
+                emit_hcall(fn, jit_error_none, 1, 0, NULL, 0);
+                break;
+            case 219: { /* Throw out of any try region: the Error waits for the caller */
+                Opnd error = own(&lw, pop(&lw));
+                error.list = 0;
+                emit_hcall(fn, jit_error_throw, 0, 0, &error, 1);
+                break;
+            }
+            case 220: { /* CreateError: [code, message] -> an Error holding both */
+                Opnd args[2];
+                args[1] = own(&lw, pop(&lw));
+                args[0] = own(&lw, pop(&lw));
+                args[0].list = args[1].list = 0;
+                Opnd error = vreg_opnd(emit_hcall(fn, jit_error_new, 1, 1, args, 2));
+                error.list = 1;
+                push(&lw, error);
+                break;
+            }
+            case 226: { /* an Error's code (a = 0) or message (1): a String of its own */
+                Opnd error = pop(&lw);
+                int data = new_vreg(fn, C_INT);
+                emit_list(fn, IR_LDM, data, error, null_opnd(), NULL)->imm = LIST_DATA;
+                int t = new_vreg(fn, C_INT);
+                emit_list(fn, IR_LDM, t, vreg_opnd(data), null_opnd(), NULL)->imm = 8 * (int)a;
+                Opnd text = vreg_opnd(t);
+                emit_rc(fn, IR_RETAIN, text);
+                text.list = 1;
+                drop(&lw, error);
+                push(&lw, text);
                 break;
             }
             case 214: { /* Tag: the object on top becomes a value of an interface; its class a goes in its tag */
@@ -5819,7 +5904,13 @@ FLETVM_JIT_API int64_t fletvm_jit_call(void *handle, int64_t id, int64_t *ints, 
     jit_lists_made = 0;
     if (in->return_kind == K_FLOAT) {
         double out = 0.0;
+        jit_error = 0;
         int64_t status = ((JitEnterFloat)(void *)unit->enter_f)(entry, a, b, &out, fp0);
+        if (jit_error != 0) {
+            /* An Error thrown out of the call: the machine runs it again and throws it. */
+            jit_error = 0;
+            status = 1;
+        }
         if (jit_lists_free_since(mark) != 0 && status == 0 && getenv("FLETVM_JIT_LEAKS") != NULL)
             fprintf(stderr, "#fletvm-jit lists left behind by function %d\n", in->id);
         if (status != 0)
@@ -5828,7 +5919,12 @@ FLETVM_JIT_API int64_t fletvm_jit_call(void *handle, int64_t id, int64_t *ints, 
         return 0;
     }
     int64_t out = 0;
+    jit_error = 0;
     int64_t status = ((JitEnterInt)(void *)unit->enter_i)(entry, a, b, &out, fp0);
+    if (jit_error != 0) {
+        jit_error = 0;
+        status = 1;
+    }
     if (jit_lists_free_since(mark) != 0 && status == 0 && getenv("FLETVM_JIT_LEAKS") != NULL)
         fprintf(stderr, "#fletvm-jit lists left behind by function %d\n", in->id);
     if (status != 0)

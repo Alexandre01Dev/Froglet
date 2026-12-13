@@ -269,6 +269,102 @@ export fun isInterfaceDispatchKind(kind: Int): Bool {
     return kind >= 5000000000;
 }
 
+/// The kind of an Error the JIT makes (CreateError of a code and a message): a list holding the two Strings.
+export fun errorKind(): Int {
+    return 720000;
+}
+
+/// The String constant `index` names, or "".
+export fun constantText(module: BytecodeModule, index: Int): String {
+    if (index < 0 || index >= module.constants.length) {
+        return "";
+    }
+    Any? constant = module.constants[index];
+    if (constant is String text) {
+        return text;
+    }
+    return "";
+}
+
+/// Per instruction, the catch of the try region it is in (from the instruction after EnterTry to its LeaveTry), -1
+/// out of any, -2 in a try inside another (the JIT refuses a throw or a call there).
+export fun tryHandlers(module: BytecodeModule): List<Int> {
+    List<Int> handlers = [];
+    Int count = module.ops.length;
+    for (k in 0..count) {
+        handlers.add(-1);
+    }
+    for (enter in 0..count) {
+        if (module.ops[enter] != 50) {
+            continue;
+        }
+        var nesting = 0;
+        var k = enter + 1;
+        while (k < count) {
+            Int inner = module.ops[k];
+            if (inner == 50) {
+                nesting += 1;
+            }
+            if (inner == 51) {
+                if (nesting == 0) {
+                    break;
+                }
+                nesting -= 1;
+            }
+            k += 1;
+        }
+        for (j in (enter + 1)..k) {
+            if (handlers[j] == -1) {
+                handlers[j] = module.operands[enter];
+            } else {
+                handlers[j] = -2;
+            }
+        }
+    }
+    return handlers;
+}
+
+/// Whether function `id` may leave an Error to its caller: a Throw out of any try region of its own, reached from
+/// its entry (its compiled code returns with the Error pending, JitTier.writeErrorRecords).
+export fun functionThrowsOut(module: BytecodeModule, id: Int, handlers: List<Int>): Bool {
+    if (id < 0 || id >= module.functions.length) {
+        return true;
+    }
+    Int count = module.ops.length;
+    List<Bool> seen = [];
+    for (k in 0..count) {
+        seen.add(false);
+    }
+    List<Int> work = [module.functions[id].entryPoint];
+    while (work.length > 0) {
+        Int ip = work[work.length - 1];
+        work.removeAt(work.length - 1);
+        if (ip < 0 || ip >= count || seen[ip]) {
+            continue;
+        }
+        seen[ip] = true;
+        Int op = module.ops[ip];
+        if (op == 53) {
+            if (handlers[ip] == -1) {
+                return true;
+            }
+            continue;
+        }
+        if (op == 56) {
+            continue;
+        }
+        if (op == 31) {
+            work.add(module.operands[ip]);
+            continue;
+        }
+        if (op == 32 || op == 50) {
+            work.add(module.operands[ip]);
+        }
+        work.add(ip + 1);
+    }
+    return false;
+}
+
 /// The kind of an object of class `classId` the JIT keeps native: 3000 plus the id, for a class that is neither an
 /// interface, abstract nor the base of another, whose fields are Ints, Floats or Bools (by their runtime type) with a
 /// default of that kind; 0 otherwise. Such an object lives as a list of one element of its fields; a struct's is
@@ -976,6 +1072,10 @@ export class TierFlow {
     var targets: List<Int>;
     /// Records of scalars as kinds of their own (100 + record id): the JIT takes them, the C writer does not.
     var records: Bool = false;
+    /// Per instruction, the catch of the try region it is in (tryHandlers), with `records`.
+    var handlers: List<Int> = [];
+    /// Whether the module throws anywhere: calls then check for an Error their callee left (JitTier.writeErrorCheck).
+    var throwing: Bool = false;
 
     init(module: BytecodeModule, id: Int, states: List<List<Int>>, targets: List<Int>) {
         this.module = module;
@@ -1108,6 +1208,14 @@ export class TierFlow {
                 return this.refuse("a parameter a closure captures");
             }
         }
+        if (this.records && this.handlers.length == 0) {
+            this.handlers = tryHandlers(this.module);
+            for (op in this.module.ops) {
+                if (op == 53) {
+                    this.throwing = true;
+                }
+            }
+        }
         List<Int> entry = [0];
         for (k in 0..this.localCount) {
             if (k < function.parameters.length && function.parameters[k].isReference) {
@@ -1162,6 +1270,13 @@ export class TierFlow {
         if (this.records && (op == 5 || ((op == 10 || op == 15) && depth >= 1 && (isParamRefKind(top) || isLocalRefKind(top))) ||
             ((op == 11 || op == 12) && depth >= 2 && (isParamRefKind(state[depth - 1]) || isLocalRefKind(state[depth - 1]))))) {
             return this.refStep(ip, op, operand, state);
+        }
+        if (this.records && (op == 50 || op == 51 || op == 52 || op == 53 || op == 37 ||
+            ((op == 14 || op == 54) && depth >= 1 && top == errorKind()))) {
+            return this.errorStep(ip, op, operand, operand2, state);
+        }
+        if (this.records && this.throwing && (op == 33 || op == 34 || op == 64) && !this.callErrorEdge(ip, op, operand, state)) {
+            return false;
         }
         if (this.records && this.touchesString(op, operand, operand2, state)) {
             return this.stringStep(ip, op, operand, operand2, state);
@@ -1891,6 +2006,82 @@ export class TierFlow {
         }
         // The field holds, and the instruction leaves, the value as its declared kind.
         return this.next(ip + 1, this.push(this.pop(state, 2), fields[operand]));
+    }
+
+    /// Errors, with `records`: CreateError of a code and a message (errorKind), Throw, try regions whose catch takes
+    /// an Error (EnterTry with nothing on the stack, LeaveTry, LeaveCatch), `is Error` and the code and the message
+    /// of one. A Throw in a try region goes to its catch with the Error alone on the stack; one out of any leaves the
+    /// function (JitTier: the Error pending for the caller, or a bail).
+    fun errorStep(ip: Int, op: Int, operand: Int, operand2: Int, state: List<Int>): Bool {
+        Int depth = state[0];
+        Int top = 0;
+        if (depth > 0) {
+            top = state[depth];
+        }
+        Int handler = this.handlers[ip];
+        if (op == 50) {
+            if (depth != 0 || constantText(this.module, operand2) != "Error" || operand < 0 || operand >= this.module.ops.length) {
+                return this.refuse("a try with values on the stack, or whose catch takes another type than Error");
+            }
+            return this.next(ip + 1, state);
+        }
+        if (op == 51 || op == 52) {
+            return this.next(ip + 1, state);
+        }
+        if (op == 37) {
+            if (operand != 2 || depth < 2 || top != stringKind() || state[depth - 1] != stringKind()) {
+                return this.refuse("an Error made of something else than a code and a message");
+            }
+            return this.next(ip + 1, this.push(this.pop(state, 2), errorKind()));
+        }
+        if (op == 53 && operand == 1) {
+            // A rethrow of the Error being caught, out of a catch whose type did not take it: the JIT's catches take
+            // every Error it makes, so it bails out (JitTier) and the machine runs the call.
+            if (depth != 0 || handler != -1) {
+                return this.refuse("a rethrow in a try region or with values on the stack");
+            }
+            return true;
+        }
+        if (op == 53) {
+            if (depth != 1 || top != errorKind() || handler == -2) {
+                return this.refuse("a throw of a value that is not an Error made here, or in a try inside another");
+            }
+            if (handler >= 0) {
+                this.targets[handler] = 1;
+                return this.next(handler, state);
+            }
+            return true;
+        }
+        if (op == 14 && constantText(this.module, operand) == "Error") {
+            return this.next(ip + 1, this.push(this.pop(state, 1), 1));
+        }
+        String member = constantText(this.module, operand);
+        if (op == 54 && (member == "code" || member == "message")) {
+            return this.next(ip + 1, this.push(this.pop(state, 1), stringKind()));
+        }
+        return this.refuse("instruction ${opCodeName(op)} on an Error");
+    }
+
+    /// A call in a try region may come back with an Error its callee threw: an edge to the catch, the Error alone on
+    /// the stack, and the next instruction starts a block (the path without one).
+    fun callErrorEdge(ip: Int, op: Int, operand: Int, state: List<Int>): Bool {
+        Int handler = this.handlers[ip];
+        if (handler == -1) {
+            return true;
+        }
+        if (handler == -2 || (op == 33 && hasRefParameters(this.module, operand))) {
+            return this.refuse("a call in a try inside another, or with ref arguments in a try");
+        }
+        Int depth = state[0];
+        List<Int> caught = [1, errorKind()];
+        for (k in (depth + 1)..state.length) {
+            caught.add(state[k]);
+        }
+        this.targets[handler] = 1;
+        if (ip + 1 < this.targets.length) {
+            this.targets[ip + 1] = 1;
+        }
+        return this.next(handler, caught);
     }
 
     /// CallObjectMethod on a value of an interface: every class the JIT keeps that implements it has the method, taking
