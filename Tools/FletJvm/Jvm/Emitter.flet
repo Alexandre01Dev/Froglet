@@ -519,8 +519,9 @@ fun emitArithmetic(w: Writer, ip: Int, op: Int) {
 }
 
 /// A comparison leaves 0 or 1 without a branch: lcmp, dcmpl or dcmpg give -1, 0 or 1, and `c >>> 31` is c < 0,
-/// `-c >>> 31` is c > 0, `c & 1` is c != 0. dcmpg for < and <=, dcmpl for the others, so that NaN makes each false
-/// but !=. Followed by its JumpIfFalse (and no jump landing on that), it becomes one conditional branch.
+/// `-c >>> 31` is c > 0, `c & 1` is c != 0. dcmpg for < and <=, dcmpl for > and >=, so that NaN makes each false.
+/// Float == and != are $feq, where NaN equals NaN as on the virtual machine. Followed by its JumpIfFalse (and no jump
+/// landing on that), a comparison becomes one conditional branch.
 fun emitComparison(w: Writer, ip: Int, op: Int): Int {
     Code c = w.code;
     Int right = w.typeAt(ip, 0);
@@ -548,6 +549,19 @@ fun emitComparison(w: Writer, ip: Int, op: Int): Int {
         }
         c.op(130, -1);
         if (op == 24) {
+            c.op(4, 1);
+            c.op(130, -1);
+        }
+        return 1;
+    }
+    if ((left == 3 || right == 3) && (op == 24 || op == 25)) {
+        w.convert(ip, [left, right], [3, 3]);
+        w.helper("$feq", "(DD)Z");
+        if (fuse) {
+            c.jump(if (op == 24) 153 else 154, target, -1);
+            return 2;
+        }
+        if (op == 25) {
             c.op(4, 1);
             c.op(130, -1);
         }

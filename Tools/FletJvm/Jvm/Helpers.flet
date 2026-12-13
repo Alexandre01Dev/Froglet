@@ -38,8 +38,40 @@ export fun emitHelpers(cw: ClassWriter) {
     emitFloatDivide(cw, "$frem", 115);
     emitStep(cw);
     emitRound(cw);
+    emitFloatEquals(cw);
     emitPrint(cw);
     emitFloatText(cw);
+}
+
+/// Float ==, as the virtual machine's double.Equals: IEEE equality (-0.0 equals 0.0), and NaN equals NaN.
+fun emitFloatEquals(cw: ClassWriter) {
+    Code c = Code(4);
+    Int different = c.newLabel();
+    Int no = c.newLabel();
+    List<Int> locals = [vDouble(), vDouble()];
+    c.local(24, 0, 2);
+    c.local(24, 2, 2);
+    c.op(151, -3);
+    c.jump(154, different, -1);
+    c.op(4, 1);
+    c.op(172, -1);
+    c.bind(different);
+    c.frame(locals, noStack());
+    c.local(24, 0, 2);
+    c.local(24, 0, 2);
+    c.op(151, -3);
+    c.jump(153, no, -1);
+    c.local(24, 2, 2);
+    c.local(24, 2, 2);
+    c.op(151, -3);
+    c.jump(153, no, -1);
+    c.op(4, 1);
+    c.op(172, -1);
+    c.bind(no);
+    c.frame(locals, noStack());
+    c.op(3, 1);
+    c.op(172, -1);
+    cw.addMethod(helperAccess(), "$feq", "(DD)Z", c);
 }
 
 /// std.math.round: half away from zero (.NET's MidpointRounding.AwayFromZero). x - t is exact, so the test is too;
