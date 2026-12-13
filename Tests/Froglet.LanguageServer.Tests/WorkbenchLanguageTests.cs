@@ -319,6 +319,15 @@ public sealed class WorkbenchLanguageTests : IDisposable
         Assert.Contains("number", kinds);
         var annotations = Labels(await client.RequestAsync("textDocument/completion", PositionParams(uri, At(source, "@define", 1))));
         Assert.Contains("define", annotations);
+        foreach (var (marker, delta) in new[] { ("probability:NUMBER", 5), ("{probability}", 4), ("outline: name", 9) })
+        {
+            var fields = Labels(await client.RequestAsync("textDocument/completion", PositionParams(uri, At(source, marker, delta))));
+            Assert.Single(fields, word => word == "probability");
+            Assert.Contains("minimum", fields);
+            Assert.Contains("name", fields);
+            Assert.DoesNotContain("entries", fields);
+            Assert.DoesNotContain("outline", fields);
+        }
     }
 
     [Fact]

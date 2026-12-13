@@ -73,20 +73,52 @@ public sealed class FgramDocumentAnalyzer : IDocumentLanguageAnalyzer
     {
         if (document.Content.Length > FgramReader.MaximumBytes)
             return [];
-        string block = "", previous = "";
+        // Index the whole buffer so a cursor inside a label can see the rest of its declaration.
+        // Keep working while a template or a rule is incomplete.
+        string block = "", previous = "", section = "", owner = "", rule = "", last = "", before = "";
+        bool annotation = false, template = false;
         HashSet<string> names = new(StringComparer.Ordinal);
+        Dictionary<string, Dictionary<string, string>> captures = new(StringComparer.Ordinal);
         foreach (Match match in Lexemes.Matches(document.Content))
         {
             string word = match.Value;
-            if (previous is "token" or "skip" || word == "=" && block == "rules" && previous.Length > 0)
-                names.Add(previous is "token" or "skip" ? word : previous);
-            if (match.Index >= offset)
-                break;
-            if (match.Index + match.Length == offset && char.IsAsciiLetterOrDigit(word[^1]))
-                break;
-            if (Blocks.Contains(word))
-                block = word;
-            previous = word;
+            if (word.StartsWith("//", StringComparison.Ordinal))
+                continue;
+            if (word == "\"\"\"")
+                template = !template;
+            if (!template && Blocks.Contains(word) && last != ":")
+            {
+                section = word;
+                rule = "";
+            }
+            if (!template && last is "token" or "skip")
+                names.Add(word);
+            if (!template && word == "=" && section is "rules" or "lower" && last.Length > 0 && char.IsAsciiLetterUpper(last[0]))
+            {
+                rule = last;
+                annotation = false;
+                names.Add(rule);
+            }
+            if (section == "rules" && rule.Length > 0)
+            {
+                if (word[0] == '@')
+                    annotation = true;
+                if (!annotation && last == ":" && before.Length > 0 && char.IsAsciiLetter(before[0]))
+                {
+                    if (!captures.TryGetValue(rule, out var fields))
+                        captures[rule] = fields = new(StringComparer.Ordinal);
+                    fields[before] = word;
+                }
+            }
+            if (match.Index < offset)
+            {
+                block = section;
+                owner = rule;
+                if (match.Index + match.Length < offset || !char.IsAsciiLetterOrDigit(word[^1]))
+                    previous = word;
+            }
+            before = last;
+            last = word;
         }
         int start = offset;
         while (start > 0 && char.IsAsciiLetter(document.Content[start - 1]))
@@ -101,7 +133,13 @@ public sealed class FgramDocumentAnalyzer : IDocumentLanguageAnalyzer
             (_, _, "lower") => [.. names, "each", "sep", .. Blocks],
             _ => Blocks
         };
-        return options.Distinct(StringComparer.Ordinal).Select(word => new LanguageCompletion(word,
-            names.Contains(word) ? CompletionEntryKind.Class : CompletionEntryKind.Keyword)).ToArray();
+        var labels = captures.GetValueOrDefault(owner);
+        var suggestions = labels?.Select(field => new LanguageCompletion(
+            field.Key, CompletionEntryKind.Field, $"{owner} · {field.Key}:{field.Value}")) ?? [];
+        if (previous == "as" || start > 0 && document.Content[start - 1] == '@')
+            suggestions = [];
+        return suggestions.Concat(options.Select(word => new LanguageCompletion(word,
+            names.Contains(word) ? CompletionEntryKind.Class : CompletionEntryKind.Keyword)))
+            .DistinctBy(item => item.Label, StringComparer.Ordinal).ToArray();
     }
 }
