@@ -80,8 +80,10 @@ public sealed class AutoImportTests : IDisposable
         return [.. items.EnumerateArray().Select(item => item.Clone())];
     }
 
-    [Fact]
-    public async Task Completion_offers_exported_functions_and_types_with_auto_import_edits()
+    [Theory]
+    [InlineData("\n")]
+    [InlineData("\r\n")]
+    public async Task Completion_offers_exported_functions_and_types_with_auto_import_edits(string newline)
     {
         const string greeting = """
             export fun greet(name: String): String {
@@ -114,11 +116,11 @@ public sealed class AutoImportTests : IDisposable
             }
             """;
 
-        const string mainWithMarker = """
+        string mainWithMarker = """
             // entry
             Map<|GreetingKey, String> greetings = {};
             var msg = |greet("world");
-            """;
+            """.ReplaceLineEndings(newline);
         string main = mainWithMarker.Replace("|", "", StringComparison.Ordinal);
 
         (LspTestClient client, string mainUri, _) = await SetupAsync(greeting, main);
@@ -149,7 +151,7 @@ public sealed class AutoImportTests : IDisposable
         JsonElement enumItem = typeItems.First(item => item.GetProperty("label").GetString() == "GreetingKey");
         Assert.Equal("greeting", enumItem.GetProperty("labelDetails").GetProperty("description").GetString());
         JsonElement enumEdit = Assert.Single(enumItem.GetProperty("additionalTextEdits").EnumerateArray());
-        Assert.Equal("import greeting.{GreetingKey};\n\n", enumEdit.GetProperty("newText").GetString());
+        Assert.Equal("import greeting.{GreetingKey};" + newline + newline, enumEdit.GetProperty("newText").GetString());
 
         // Expression position: greet("world")
         int exprOffset = main.IndexOf("greet(", StringComparison.Ordinal);
