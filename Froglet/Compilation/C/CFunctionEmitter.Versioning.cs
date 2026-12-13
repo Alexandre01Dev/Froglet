@@ -41,8 +41,40 @@ internal sealed partial class CFunctionEmitter
 
     private sealed record SymAffine(Sym Base) : Sym;
 
-    private sealed class VersionedLoop(CLoopFacts.Loop loop, int counter, int incrementStore)
+    /// <summary>An element of an Int list read at counter + base: its value is anywhere between the list's min and max.</summary>
+    private sealed record SymElement(int List, Sym Base) : Sym;
+
+    /// <summary>The count of a list a for loop iterates: it cannot change while a loop calm but for iterations runs.</summary>
+    private sealed record SymIterationCount(int List) : Sym;
+
+    /// <summary>Whether a value depends on elements: the guard bounds it by intervals rather than knowing it.</summary>
+    private static bool IsRanged(Sym sym) => sym switch
     {
+        SymElement => true,
+        SymOp op => IsRanged(op.Left) || IsRanged(op.Right),
+        _ => false
+    };
+
+    private sealed class VersionedLoop(CLoopFacts.Loop loop, int counter, int incrementStore, bool allowElements)
+    {
+        /// <summary>Whether Int elements may be bounded by the guard: false on the retry after their writes did not allow it.</summary>
+        internal bool AllowElements { get; } = allowElements;
+
+        /// <summary>Checked + - * whose operands depend on elements, which the guard bounds by interval arithmetic.</summary>
+        internal Dictionary<int, Sym> RangedOps { get; } = [];
+
+        /// <summary>Element reads bounded by the guard, with their list local and index base.</summary>
+        internal Dictionary<int, (int List, Sym Base)> ElementReads { get; } = [];
+
+        /// <summary>Items a for loop reads at counter + base: no bounds check to drop, but elements the guard can bound.</summary>
+        internal Dictionary<int, (int List, Sym Base)> IterationReads { get; } = [];
+
+        /// <summary>Locals the loop only adds to, <c>s += term</c>, with the term the guard bounds.</summary>
+        internal List<(int Local, Sym Term)> Accumulators { get; } = [];
+
+        /// <summary>Pairs of list locals the guard checks are not the same list: one is read for its bounds, the other written.</summary>
+        internal HashSet<(int Read, int Written)> DistinctLists { get; } = [];
+
         internal CLoopFacts.Loop Loop { get; } = loop;
 
         /// <summary>The local the header tests below the bound, and that only <c>i += 1</c> writes in the loop.</summary>
@@ -157,6 +189,37 @@ internal sealed partial class CFunctionEmitter
             if (checks.Add(check))
                 conditions.Add(check);
         }
+        foreach ((int list, Sym @base) in versioned.IterationReads.Values)
+        {
+            // The loop reads these items itself; the guard reads them too, for their bounds, so they must exist.
+            string value = GuardValue(versioned, @base, values, conditions);
+            string check = $"froglet_counted_within({start}, {bound}, {value}, {value}, {GuardCount(list)})";
+            if (checks.Add(check))
+                conditions.Add(check);
+        }
+        if (versioned.ElementReads.Count > 0 || versioned.Accumulators.Count > 0 || versioned.RangedOps.Count > 0)
+        {
+            foreach ((int read, int written) in versioned.DistinctLists)
+            {
+                if (_loops.CountHolder(header, read) is not { } readHolder ||
+                    _loops.CountHolder(header, written) is not { } writtenHolder)
+                    return;
+                conditions.Add($"{HoistedItemsName(readHolder, read)} != {HoistedItemsName(writtenHolder, written)}");
+            }
+            Dictionary<Sym, (string Low, string High)> ranges = [];
+            foreach (int op in versioned.RangedOps.Keys.Order())
+            {
+                if (GuardRange(versioned, versioned.RangedOps[op], start, bound, values, ranges, conditions) is null)
+                    return;
+            }
+            foreach ((int local, Sym term) in versioned.Accumulators)
+            {
+                if (GuardRange(versioned, term, start, bound, values, ranges, conditions) is not { } range)
+                    return;
+                conditions.Add($"froglet_counted_sum_fits({CTypeNames.LocalName(local)}, {start}, {bound}, " +
+                    $"{range.Low}, {range.High})");
+            }
+        }
         if (versioned.FuelCost is { } cost)
             conditions.Add($"froglet_counted_fuel_fits({start}, {bound}, {cost}LL)");
         versioned.Guard = string.Join(" &&\n        ", conditions);
@@ -177,6 +240,8 @@ internal sealed partial class CFunctionEmitter
                 return CTypeNames.LocalName(local.Local);
             case SymCount count:
                 return count.Variable;
+            case SymIterationCount iterated:
+                return GuardCount(iterated.List);
         }
         if (values.TryGetValue(sym, out string? known))
             return known;
@@ -194,6 +259,64 @@ internal sealed partial class CFunctionEmitter
         conditions.Add($"!__builtin_{builtin}_overflow({left}, {right}, &{name})");
         values[sym] = name;
         return name;
+    }
+
+    /// <summary>
+    /// The C names of the lowest and highest values <paramref name="sym"/> can take on any turn, computed at the guard
+    /// with every overflow check its turns would make: an element's from its list's min and max over the indices the
+    /// loop reads, an operation's from its operands' ends. Null when a list is not held.
+    /// </summary>
+    private (string Low, string High)? GuardRange(VersionedLoop versioned, Sym sym, string start, string bound,
+        Dictionary<Sym, string> values, Dictionary<Sym, (string Low, string High)> ranges, List<string> conditions)
+    {
+        if (!IsRanged(sym))
+        {
+            string value = GuardValue(versioned, sym, values, conditions);
+            return (value, value);
+        }
+        if (ranges.TryGetValue(sym, out (string Low, string High) known))
+            return known;
+        int header = versioned.Loop.Header;
+        string low = "", high = "";
+        void Name()
+        {
+            // Named once the operands' own ranges are: every range adds a condition, so the count is unique.
+            low = $"flet_low{header}_{conditions.Count}";
+            high = $"flet_high{header}_{conditions.Count}";
+            Declare(low, "int64_t", owned: false);
+            Declare(high, "int64_t", owned: false);
+        }
+        switch (sym)
+        {
+            case SymElement element:
+            {
+                string @base = GuardValue(versioned, element.Base, values, conditions);
+                Name();
+                conditions.Add($"froglet_counted_range_i64((const int64_t *){GuardItems(header, element.List)}, " +
+                    $"{start}, {bound}, {@base}, &{low}, &{high})");
+                break;
+            }
+            case SymOp op:
+            {
+                if (GuardRange(versioned, op.Left, start, bound, values, ranges, conditions) is not { } left ||
+                    GuardRange(versioned, op.Right, start, bound, values, ranges, conditions) is not { } right)
+                    return null;
+                string helper = op.Op switch
+                {
+                    OpCode.Add => "add",
+                    OpCode.Subtract => "sub",
+                    _ => "mul"
+                };
+                Name();
+                conditions.Add($"froglet_range_{helper}_i64({left.Low}, {left.High}, {right.Low}, {right.High}, " +
+                    $"&{low}, &{high})");
+                break;
+            }
+            default:
+                return null;
+        }
+        ranges[sym] = (low, high);
+        return (low, high);
     }
 
     /// <summary>
@@ -255,15 +378,15 @@ internal sealed partial class CFunctionEmitter
         Dictionary<int, VersionedLoop> result = [];
         foreach (CLoopFacts.Loop loop in _loops.Loops)
         {
-            if (TryVersion(loop) is { } versioned)
+            if ((TryVersion(loop, allowElements: true) ?? TryVersion(loop, allowElements: false)) is { } versioned)
                 result[loop.Header] = versioned;
         }
         return result;
     }
 
-    private VersionedLoop? TryVersion(CLoopFacts.Loop loop)
+    private VersionedLoop? TryVersion(CLoopFacts.Loop loop, bool allowElements)
     {
-        if (!loop.Calm || !loop.HasPreheader || loop.End - loop.Header > MaxVersionedLoopLength ||
+        if (!(loop.Calm || (allowElements && loop.CalmButIterations)) || !loop.HasPreheader || loop.End - loop.Header > MaxVersionedLoopLength ||
             _loops.Loops.Any(other => other != loop && loop.Contains(other.Header)))
             return null;
         IReadOnlyList<Instruction> code = module.Instructions;
@@ -303,8 +426,8 @@ internal sealed partial class CFunctionEmitter
             less++;
         if (code[less].OpCode != OpCode.Less || typed.States[less - entry] is not { } lessState)
             return null;
-        VersionedLoop versioned = new(loop, counter, incrementStore);
-        if (SymOf(versioned, less, lessState.Stack.Count - 1) is not { } bound || bound is SymAffine)
+        VersionedLoop versioned = new(loop, counter, incrementStore, allowElements);
+        if (SymOf(versioned, less, lessState.Stack.Count - 1) is not { } bound || bound is SymAffine || IsRanged(bound))
             return null;
         versioned.Bound = bound;
 
@@ -326,8 +449,34 @@ internal sealed partial class CFunctionEmitter
                 versioned.Accesses[at] = (list.Operand, affine.Base);
             }
         }
-        if (versioned.Accesses.Count == 0)
+        if (!loop.Calm)
+        {
+            // A for loop over a list: its items, read at the counter, are what the guard can bound.
+            for (int at = less + 2; at <= loop.End; at++)
+            {
+                if (code[at].OpCode == OpCode.GetIterationItem && typed.States[at - entry] is { } item)
+                    SymOfProducer(versioned, at, item.Stack.Count - 3);
+            }
+            if (versioned.IterationReads.Count == 0)
+                return null;
+        }
+        else if (versioned.Accesses.Count == 0)
             return null;
+        if (allowElements)
+        {
+            // Every Int + - * of the loop, not only those that make indices: one on elements is bounded by the guard.
+            for (int at = loop.Header; at <= loop.End; at++)
+            {
+                if (code[at].OpCode is OpCode.Add or OpCode.Subtract or OpCode.Multiply && IsIntegerArithmetic(at) &&
+                    typed.States[at - entry] is { } arithmetic)
+                    SymOfProducer(versioned, at, arithmetic.Stack.Count - 2);
+            }
+            FindAccumulators(versioned);
+            if (versioned.ElementReads.Count > 0 && !ElementsStayPut(versioned))
+                return null;
+            if (versioned.ElementReads.Count == 0 && versioned.Accumulators.Count == 0 && versioned.RangedOps.Count == 0)
+                return null;
+        }
         versioned.FuelCost = EveryTurnIncrements(loop, incrementStore) ? loop.End - loop.Header + 1 : null;
         return versioned;
     }
@@ -386,6 +535,31 @@ internal sealed partial class CFunctionEmitter
                     ? SymOf(versioned, producer, depth)
                     : null;
 
+            case OpCode.GetIndex when versioned.AllowElements:
+                // An Int element at counter + base, inside its list by the guard: bounded by the list's min and max.
+                if (!versioned.Accesses.TryGetValue(producer, out (int List, Sym Base) element) ||
+                    typed.States[producer + 1 - _function.EntryPoint] is not { } read || read.Stack.Count <= depth ||
+                    CValueModel.TryGetCType(module, read.Stack[depth]) != "int64_t")
+                    return null;
+                versioned.ElementReads[producer] = element;
+                return new SymElement(element.List, element.Base);
+
+            case OpCode.GetIterationCount:
+                // A for loop's `index < count` over a list local it does not write.
+                return IteratedList(versioned, producer, depth) is { } counted ? new SymIterationCount(counted) : null;
+
+            case OpCode.GetIterationItem when versioned.AllowElements:
+            {
+                // An Int item of a list at counter + base, as a for loop reads it: collection, position, version.
+                if (IteratedList(versioned, producer, depth) is not { } iterated ||
+                    SymOf(versioned, producer, depth + 1) is not SymAffine position ||
+                    typed.States[producer + 1 - _function.EntryPoint] is not { } item || item.Stack.Count <= depth ||
+                    CValueModel.TryGetCType(module, item.Stack[depth]) != "int64_t")
+                    return null;
+                versioned.IterationReads[producer] = (iterated, position.Base);
+                return new SymElement(iterated, position.Base);
+            }
+
             case OpCode.GetNativeProperty:
                 // A held count, as the header's `i < list.length` reads it.
                 return _loops.LengthReadLocal(producer) is { } list && _loops.CountHolder(producer, list) is { } holder
@@ -395,6 +569,8 @@ internal sealed partial class CFunctionEmitter
             case OpCode.Add or OpCode.Subtract or OpCode.Multiply when IsIntegerArithmetic(producer):
             {
                 if (SymOf(versioned, producer, depth) is not { } left || SymOf(versioned, producer, depth + 1) is not { } right)
+                    return null;
+                if ((IsRanged(left) && right is SymAffine) || (left is SymAffine && IsRanged(right)))
                     return null;
                 Sym? result = (left, right, instruction.OpCode) switch
                 {
@@ -410,6 +586,8 @@ internal sealed partial class CFunctionEmitter
                 versioned.FastOps.Add(producer);
                 if (result is SymAffine produced)
                     versioned.AffineBases[producer] = produced.Base;
+                else if (IsRanged(result))
+                    versioned.RangedOps[producer] = result;
                 else
                     versioned.InvariantOps[producer] = result;
                 return result;
@@ -457,6 +635,120 @@ internal sealed partial class CFunctionEmitter
             ? SymOf(versioned, written, state.Stack.Count - 1)
             : null;
     }
+
+    /// <summary>
+    /// Locals the loop only adds to: one <c>s = s + term</c>, the only read and the only write of <c>s</c> in the loop,
+    /// with a term that does not move with the counter. The guard proves no partial sum can overflow, from the term's
+    /// interval and the number of turns, so the fast copy adds without a check and clang can vectorize the sum.
+    /// </summary>
+    private void FindAccumulators(VersionedLoop versioned)
+    {
+        CLoopFacts.Loop loop = versioned.Loop;
+        IReadOnlyList<Instruction> code = module.Instructions;
+        int entry = _function.EntryPoint;
+        for (int store = loop.Header; store <= loop.End; store++)
+        {
+            if (code[store] is not { OpCode: OpCode.StoreLocal } instruction || instruction.Operand == versioned.Counter ||
+                IsCapturedSlot(instruction.Operand) || typed.States[store - entry] is not { } state ||
+                state.Stack.Count == 0 || CValueModel.TryGetCType(module, state.Stack[^1]) != "int64_t")
+                continue;
+            int local = instruction.Operand;
+            int stores = 0, loads = 0;
+            bool referenced = false;
+            for (int at = entry; at < typed.EndPoint; at++)
+            {
+                if (code[at].Operand != local)
+                    continue;
+                if (code[at].OpCode == OpCode.CreateLocalReference)
+                    referenced = true;
+                else if (loop.Contains(at) && code[at].OpCode == OpCode.StoreLocal)
+                    stores++;
+                else if (loop.Contains(at) && code[at].OpCode == OpCode.LoadLocal)
+                    loads++;
+            }
+            if (referenced || stores != 1 || loads != 1)
+                continue;
+            int depth = state.Stack.Count - 1;
+            int? sum = Producer(loop, store, depth);
+            if (sum is { } checkedAt && code[checkedAt].OpCode == OpCode.CheckType)
+                sum = Producer(loop, checkedAt, depth);
+            if (sum is not { } add || code[add].OpCode != OpCode.Add || !IsIntegerArithmetic(add) ||
+                Producer(loop, add, depth) is not { } left || code[left] is not { OpCode: OpCode.LoadLocal } load ||
+                load.Operand != local || SymOf(versioned, add, depth + 1) is not { } term || term is SymAffine)
+                continue;
+            versioned.FastOps.Add(add);
+            versioned.Accumulators.Add((local, term));
+        }
+    }
+
+    /// <summary>
+    /// Whether the elements the guard bounds keep their values while the loop runs: a list read for its bounds is
+    /// written only at the same index, after every read of it in the turn, and any other list written is a different
+    /// list, which the guard checks.
+    /// </summary>
+    private bool ElementsStayPut(VersionedLoop versioned)
+    {
+        CLoopFacts.Loop loop = versioned.Loop;
+        IReadOnlyList<Instruction> code = module.Instructions;
+        int entry = _function.EntryPoint;
+        for (int at = loop.Header; at <= loop.End; at++)
+        {
+            int fromTop = code[at].OpCode switch
+            {
+                OpCode.CreateIndexReference => 2,
+                OpCode.SetIndex => 3,
+                _ => 0
+            };
+            if (fromTop == 0)
+                continue;
+            if (typed.States[at - entry] is not { } state ||
+                Producer(loop, at, state.Stack.Count - fromTop) is not { } listLoad ||
+                code[listLoad] is not { OpCode: OpCode.LoadLocal } written ||
+                _loops.CountHolder(at, written.Operand) is null)
+                return false;
+            foreach ((int read, (int list, Sym @base)) in versioned.ElementReads)
+            {
+                if (list != written.Operand)
+                    versioned.DistinctLists.Add((list, written.Operand));
+                else if (read > at || !versioned.Accesses.TryGetValue(at, out (int List, Sym Base) write) ||
+                         write.Base != @base)
+                    return false;
+            }
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// The list local an iteration instruction at <paramref name="at"/> reads, its collection at stack slot
+    /// <paramref name="depth"/>: a local the loop does not write, holding a list of a known element layout. In a loop
+    /// calm but for iterations nothing changes a list's structure, so its count and items stay where they are.
+    /// </summary>
+    private int? IteratedList(VersionedLoop versioned, int at, int depth)
+    {
+        if (Producer(versioned.Loop, at, depth) is not { } load || module.Instructions[load] is not
+                { OpCode: OpCode.LoadLocal } local || IsCapturedSlot(local.Operand) ||
+            typed.States[at - _function.EntryPoint] is not { } state || state.Stack.Count <= depth ||
+            CValueModel.TryGetListElement(module, state.Stack[depth].DynamicTypeName) is null)
+            return null;
+        for (int other = _function.EntryPoint; other < typed.EndPoint; other++)
+        {
+            Instruction instruction = module.Instructions[other];
+            if (instruction.Operand == local.Operand && (instruction.OpCode == OpCode.CreateLocalReference ||
+                    (instruction.OpCode == OpCode.StoreLocal && versioned.Loop.Contains(other))))
+                return null;
+        }
+        return local.Operand;
+    }
+
+    /// <summary>The C expression of a list's items at the guard: the hoisted pointer, or the list's own.</summary>
+    private string GuardItems(int header, int list) =>
+        _loops.CountHolder(header, list) is { } holder
+            ? HoistedItemsName(holder, list)
+            : $"(froglet_is_reference({CTypeNames.LocalName(list)}) ? froglet_as_list({CTypeNames.LocalName(list)})->items : NULL)";
+
+    /// <summary>The C expression of a list's count at the guard.</summary>
+    private static string GuardCount(int list) =>
+        $"(froglet_is_reference({CTypeNames.LocalName(list)}) ? froglet_as_list({CTypeNames.LocalName(list)})->count : 0)";
 
     /// <summary>Whether the arithmetic at <paramref name="at"/> takes two Ints.</summary>
     private bool IsIntegerArithmetic(int at)

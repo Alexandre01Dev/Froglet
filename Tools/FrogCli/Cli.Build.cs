@@ -29,6 +29,8 @@ internal sealed partial class Cli
             return await BuildBytecode();
         if (_args.Flag("java"))
             return await BuildJava();
+        if (_args.Flag("python"))
+            return await BuildPython();
         if (_args.Flag("mod"))
         {
             if (_args.Flag("lib") || platform is not null)

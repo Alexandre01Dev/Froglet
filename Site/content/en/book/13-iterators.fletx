@@ -55,7 +55,7 @@ export fun App(): Node {
             <thead><tr><th>Terminals, which run the chain</th><th>Result</th></tr></thead>
             <tbody>
                 <tr><td><code>collect()</code>, <code>toList()</code>, <code>toSet()</code></td><td>a <code>List</code> (a <code>Map</code> for two values), a <code>Set</code></td></tr>
-                <tr><td><code>sum()</code>, <code>count()</code></td><td>a number; <code>0</code> when empty</td></tr>
+                <tr><td><code>sum()</code>, <code>count()</code></td><td>a number; <code>0</code> when empty; a <code>Float</code> sum adds in eight lanes, in a fixed order (below)</td></tr>
                 <tr><td><code>min()</code>, <code>max()</code>, <code>reduce(f)</code></td><td><code>T?</code>: null when empty</td></tr>
                 <tr><td><code>fold(init, f)</code></td><td>the type of <code>init</code></td></tr>
                 <tr><td><code>any(p)</code>, <code>all(p)</code>, <code>find(p)</code></td><td><code>Bool</code>, <code>Bool</code>, <code>T?</code>; they stop early</td></tr>
@@ -64,6 +64,13 @@ export fun App(): Node {
         </table>
         <p>
             A <code>Map</code> flows two values, its key and its value, as <code>for (key, value in map)</code> does. <code>range(start, end)</code> counts without building a list.
+        </p>
+        <p>
+            Adding Floats in another order can give another Float, so the order of a <code>Float</code> <code>sum()</code> is
+            part of the language: the k-th value goes to lane k mod 8, each lane adds its values in turn, and the lanes
+            meet as ((0 + 4) + (2 + 6)) + ((1 + 5) + (3 + 7)). Every backend and every processor gives the same bits, and
+            native code adds eight values at a time instead of waiting on each addition. A loop you write yourself adds
+            in the order you wrote.
         </p>
 
         <h2>Changing a list in place</h2>

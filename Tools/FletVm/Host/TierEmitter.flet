@@ -288,6 +288,69 @@ export fun isEnumKind(kind: Int): Bool {
     return kind >= 500000 && kind < 600000;
 }
 
+/// The kind of `Bool?`, `Int?` or `Float?` for the JIT: 800000 plus the scalar's kind, flattened as [present, value]
+/// (a Bool, then the value or a zero), like an enum of two variants whose second carries the value; 0 for another type.
+export fun nullableKindOf(name: String?): Int {
+    if (name == "Bool?") { return 800001; }
+    if (name == "Int?") { return 800002; }
+    if (name == "Float?") { return 800003; }
+    return 0;
+}
+
+export fun isNullableKind(kind: Int): Bool {
+    return kind > 800000 && kind < 800004;
+}
+
+/// The scalar kind a nullable kind holds when it is present.
+export fun nullableBase(kind: Int): Int {
+    return kind - 800000;
+}
+
+/// A reference to local `local` of scalar kind `base` (CreateLocalReference), for the JIT: 900000 + local * 4 + base.
+/// Only a call's `ref` argument takes it: it carries a copy of the value in, the callee returns the value it ends with
+/// after its result, and the caller stores that back (nothing else sees the local meanwhile: TierFlow refuses a store
+/// to it while the reference is on the stack, and a closure capturing it refuses the function).
+export fun localRefKind(local: Int, base: Int): Int {
+    return 900000 + local * 4 + base;
+}
+
+export fun isLocalRefKind(kind: Int): Bool {
+    return kind >= 900000 && kind < 910000;
+}
+
+/// A `ref` parameter `parameter` of scalar kind `base`, inside its function: 910000 + parameter * 4 + base. Its local
+/// holds the value; the reference itself takes no place on the JIT's stack.
+export fun paramRefKind(parameter: Int, base: Int): Int {
+    return 910000 + parameter * 4 + base;
+}
+
+export fun isParamRefKind(kind: Int): Bool {
+    return kind >= 910000 && kind < 920000;
+}
+
+/// The scalar kind behind a reference kind.
+export fun refBase(kind: Int): Int {
+    return kind % 4;
+}
+
+/// The local (or parameter) a reference kind names.
+export fun refIndex(kind: Int): Int {
+    if (isParamRefKind(kind)) {
+        return (kind - 910000) / 4;
+    }
+    return (kind - 900000) / 4;
+}
+
+/// Whether function `id` has a `ref` parameter.
+export fun hasRefParameters(module: BytecodeModule, id: Int): Bool {
+    for (parameter in module.functions[id].parameters) {
+        if (parameter.isReference) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// The kind of a `Map<Int, X>` whose values are Ints, Floats or Bools, for the JIT: 600000 plus the values' kind; 0
 /// for any other type. A map made empty, before the CheckType that names its type, is 600000, and a reference to one
 /// of its entries (CreateIndexReference) 610000 plus the values' kind (flattened as the map and the key). The JIT's map
@@ -297,22 +360,39 @@ export fun mapKindOf(name: String?): Int {
         return 0;
     }
     String text = name ?? "";
-    if (text.length < 12 || !text.startsWith("Map<Int, ") || !text.endsWith(">")) {
+    if (!text.endsWith(">")) {
         return 0;
     }
-    Int kind = kindOfTypeName(text.substring(9, text.length - 10));
-    if (kind >= 1 && kind <= 3) {
-        return 600000 + kind;
+    if (text.length > 12 && text.startsWith("Map<Int, ")) {
+        Int kind = kindOfTypeName(text.substring(9, text.length - 10));
+        if (kind >= 1 && kind <= 3) {
+            return 600000 + kind;
+        }
+    }
+    if (text.length > 15 && text.startsWith("Map<String, ")) {
+        // String keys: 640000 plus the values' kind, a reference into one 650000 plus it.
+        Int kind = kindOfTypeName(text.substring(12, text.length - 13));
+        if (kind >= 1 && kind <= 3) {
+            return 640000 + kind;
+        }
     }
     return 0;
 }
 
 export fun isMapKind(kind: Int): Bool {
-    return kind > 600000 && kind < 600004;
+    return (kind > 600000 && kind < 600004) || (kind > 640000 && kind < 640004);
 }
 
 export fun isMapReference(kind: Int): Bool {
-    return kind > 610000 && kind < 610004;
+    return (kind > 610000 && kind < 610004) || (kind > 650000 && kind < 650004);
+}
+
+/// The kind of the keys of a map kind or of a reference into one: an Int or a String.
+export fun mapKeyKind(kind: Int): Int {
+    if (kind >= 640000 && kind < 660000) {
+        return stringKind();
+    }
+    return 2;
 }
 
 /// The kind of a String in JIT mode: an ASCII string of the JIT's own (fletvm_jit.c's jit_str_*), a list of bytes.
@@ -476,6 +556,26 @@ export fun flatKinds(module: BytecodeModule, kind: Int): List<Int> {
     if (isEnumKind(kind)) {
         return enumSlotKinds(module, kind);
     }
+    if (isNullableKind(kind)) {
+        flat.add(1);
+        flat.add(nullableBase(kind));
+        return flat;
+    }
+    if (isLocalRefKind(kind) || isParamRefKind(kind)) {
+        // The value (a parameter's local holds it; on the stack, a ref parameter takes no place: JitTier.stackKinds).
+        flat.add(refBase(kind));
+        return flat;
+    }
+    if (isMapReference(kind)) {
+        // The map and the key.
+        flat.add(listFlatKind());
+        if (mapKeyKind(kind) == 2) {
+            flat.add(2);
+        } else {
+            flat.add(listFlatKind());
+        }
+        return flat;
+    }
     if (kind >= 3000) {
         // An object, or a reference to one of its fields (the field is in the kind).
         flat.add(listFlatKind());
@@ -596,6 +696,10 @@ export class TierFlow {
             if (enumKind != 0) {
                 return enumKind;
             }
+            Int nullable = nullableKindOf(name);
+            if (nullable != 0) {
+                return nullable;
+            }
             Int mapKind = mapKindOf(name);
             if (mapKind != 0) {
                 return mapKind;
@@ -630,7 +734,13 @@ export class TierFlow {
         }
         List<Int> entry = [0];
         for (k in 0..this.localCount) {
-            if (k < function.parameters.length) {
+            if (k < function.parameters.length && function.parameters[k].isReference) {
+                Int base = kindOfTypeName(function.parameters[k].typeName);
+                if (!this.records || base < 1 || base > 3) {
+                    return this.refuse("a ref parameter that is not an Int, a Float or a Bool");
+                }
+                entry.add(paramRefKind(k, base));
+            } else if (k < function.parameters.length) {
                 entry.add(this.kindOfType(function.parameters[k].typeName));
             } else {
                 entry.add(0);
@@ -667,6 +777,10 @@ export class TierFlow {
         }
         // The kinds of the stack sit at 1..depth, the locals' after them.
         Int locals = depth + 1;
+        if (this.records && (op == 5 || ((op == 10 || op == 15) && depth >= 1 && (isParamRefKind(top) || isLocalRefKind(top))) ||
+            ((op == 11 || op == 12) && depth >= 2 && (isParamRefKind(state[depth - 1]) || isLocalRefKind(state[depth - 1]))))) {
+            return this.refStep(ip, op, operand, state);
+        }
         if (this.records && this.touchesString(op, operand, operand2, state)) {
             return this.stringStep(ip, op, operand, operand2, state);
         }
@@ -714,6 +828,14 @@ export class TierFlow {
             if (top == 1000 || (top >= 2000 && top < 3000) || (top >= 10000 && top < 500000) || top == 600000 || top == 620000 || top == 630000 || isMapReference(top)) {
                 return this.refuse("a list of unknown elements or an element reference stored in a local");
             }
+            if (isLocalRefKind(top) || isParamRefKind(top) || isParamRefKind(state[locals + operand])) {
+                return this.refuse("a reference stored in a local, or a ref parameter's local replaced");
+            }
+            for (k in 1..(depth + 1)) {
+                if (isLocalRefKind(state[k]) && refIndex(state[k]) == operand) {
+                    return this.refuse("a store to a local a reference on the stack names");
+                }
+            }
             List<Int> after = this.pop(state, 1);
             after[after[0] + 1 + operand] = top;
             return this.next(ip + 1, after);
@@ -751,6 +873,20 @@ export class TierFlow {
                 if (this.records && (text == "Duration" || text == "Angle") && top == 3) {
                     // A unit is a Float the check does not convert (an Int fails it: the code stays on the machine).
                     return this.next(ip + 1, state);
+                }
+                if (this.records) {
+                    // `Int?` and the like: a null or a value becomes [present, value]; a check of the scalar
+                    // unwraps it (the JIT bails out on a null, the machine reports the failed check).
+                    Int nullable = nullableKindOf(text);
+                    if (nullable != 0 && (top == nullable || top == 4 || top == nullableBase(nullable) ||
+                        (op == 13 && top == 2 && nullable == 800003))) {
+                        state[depth] = nullable;
+                        return this.next(ip + 1, state);
+                    }
+                    if (isNullableKind(top) && kindOfTypeName(text) == nullableBase(top)) {
+                        state[depth] = nullableBase(top);
+                        return this.next(ip + 1, state);
+                    }
                 }
                 if (top >= 100) {
                     Int wanted = this.kindOfType(text);
@@ -839,6 +975,10 @@ export class TierFlow {
             if (this.records && left == top && isEnumKind(top)) {
                 return this.next(ip + 1, this.push(this.pop(state, 2), 1));
             }
+            if (this.records && top == 4 && isNullableKind(left)) {
+                // `x == null`, `x != null`: whether the value is there.
+                return this.next(ip + 1, this.push(this.pop(state, 2), 1));
+            }
             if (left < 1 || left > 3 || top < 1 || top > 3) {
                 return this.refuse("an equality of a value that is not an Int, a Float or a Bool");
             }
@@ -883,6 +1023,12 @@ export class TierFlow {
             }
             for (k in 0..operand2) {
                 Int argument = state[depth - operand2 + 1 + k];
+                if (callee.parameters[k].isReference) {
+                    if (!isLocalRefKind(argument) || refBase(argument) != kindOfTypeName(callee.parameters[k].typeName)) {
+                        return this.refuse("a ref argument that is not a local of the parameter's kind");
+                    }
+                    continue;
+                }
                 Int parameter = this.kindOfType(callee.parameters[k].typeName);
                 // An Int argument of a Float parameter is its Float, as enterFunction stores it.
                 if (argument != parameter && !(argument == 2 && parameter == 3)) {
@@ -919,7 +1065,10 @@ export class TierFlow {
         }
         if (op == 56) {
             // An Int returned as a Float is its Float, as returnFromFunction stores it.
-            if (depth < 1 || (top != returnKind && !(top == 2 && returnKind == 3))) {
+            // A null or a value returned as `Int?` and the like is wrapped, as the CheckType of that type does.
+            Bool wraps = isNullableKind(returnKind) && (top == 4 || top == nullableBase(returnKind) ||
+                (top == 2 && returnKind == 800003));
+            if (depth < 1 || (top != returnKind && !(top == 2 && returnKind == 3) && !wraps)) {
                 return this.refuse("a return of another kind than the function's");
             }
             return true;
@@ -933,6 +1082,38 @@ export class TierFlow {
             return this.refuse("a call to the native ${module.nativeNames[operand]}");
         }
         return this.refuse("instruction ${opCodeName(op)}");
+    }
+
+    /// References in JIT mode: CreateLocalReference of a scalar local (only a call's ref argument may take it), and
+    /// LoadReference, StoreReference of a ref parameter.
+    fun refStep(ip: Int, op: Int, operand: Int, state: List<Int>): Bool {
+        Int depth = state[0];
+        if (op == 5) {
+            if (operand < 0 || operand >= this.localCount || operand >= 2500) {
+                return this.refuse("a reference outside the frame");
+            }
+            Int kind = state[depth + 1 + operand];
+            if (kind < 1 || kind > 3) {
+                return this.refuse("a reference to a local that is not an Int, a Float or a Bool");
+            }
+            return this.next(ip + 1, this.push(state, localRefKind(operand, kind)));
+        }
+        if (op == 10 && isParamRefKind(state[depth])) {
+            Int base = refBase(state[depth]);
+            return this.next(ip + 1, this.push(this.pop(state, 1), base));
+        }
+        if ((op == 11 || op == 12) && isParamRefKind(state[depth - 1])) {
+            Int base = refBase(state[depth - 1]);
+            if (!this.fits(state[depth], base)) {
+                return this.refuse("a store through a reference of another kind");
+            }
+            List<Int> after = this.pop(state, 2);
+            if (op == 11) {
+                after = this.push(after, base);
+            }
+            return this.next(ip + 1, after);
+        }
+        return this.refuse("a reference used otherwise than as a ref argument");
     }
 
     /// MakeRecord (record id, field count), CopyRecord (record id), GetRecordField and UpdateRecordField (field
@@ -1157,7 +1338,7 @@ export class TierFlow {
                 for (k in 0..(count + 1)) {
                     Int argument = state[depth - count + k];
                     Int parameter = this.kindOfType(function.parameters[k].typeName);
-                    if (argument != parameter && !(argument == 2 && parameter == 3)) {
+                    if ((argument != parameter && !(argument == 2 && parameter == 3)) || function.parameters[k].isReference) {
                         return this.refuse("a method call whose argument ${k} is not of its parameter's kind");
                     }
                 }
@@ -1513,12 +1694,16 @@ export class TierFlow {
                     return this.refuse("a for whose position or version is not an Int");
                 }
             }
-            return this.next(ip + 1, this.push(this.pop(state, below), 2));
+            var result = 2;
+            if (op == 48) {
+                result = mapKeyKind(state[depth - below + 1]);
+            }
+            return this.next(ip + 1, this.push(this.pop(state, below), result));
         }
         if (op == 55) {
             Any? name = this.module.constants[operand];
             if (name is String text) {
-                if (text == "containsKey" && operand2 == 1 && isMapKind(state[depth - 1]) && top == 2) {
+                if (text == "containsKey" && operand2 == 1 && isMapKind(state[depth - 1]) && top == mapKeyKind(state[depth - 1])) {
                     return this.next(ip + 1, this.push(this.pop(state, 2), 1));
                 }
                 return this.refuse("the map method ${text}");
@@ -1531,14 +1716,14 @@ export class TierFlow {
             receiver = 2;
         }
         Int map = state[depth - receiver];
-        if (!isMapKind(map) || state[depth - receiver + 1] != 2) {
-            return this.refuse("an index into a map of unknown values, or not by an Int");
+        if (!isMapKind(map) || state[depth - receiver + 1] != mapKeyKind(map)) {
+            return this.refuse("an index into a map of unknown values, or not by a key of its kind");
         }
         if (op == 43) {
             return this.next(ip + 1, this.push(this.pop(state, 2), mapValueKind(map)));
         }
         if (op == 9) {
-            return this.next(ip + 1, this.push(this.pop(state, 2), 610000 + mapValueKind(map)));
+            return this.next(ip + 1, this.push(this.pop(state, 2), map + 10000));
         }
         if (op == 44 && this.fits(top, mapValueKind(map))) {
             return this.next(ip + 1, this.push(this.pop(state, 3), mapValueKind(map)));
