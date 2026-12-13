@@ -21,7 +21,7 @@ import Runtime.FletVirtualMachine.{FletVirtualMachine, FletCallRedirect};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.FletFunction.{FletFunction, FletParameterInfo};
 import Bytecode.OpCode.{opCodeName};
-import Host.TierEmitter.{TierFlow, scalarCandidate, kindOfTypeName, recordKindOf, recordFieldKinds, flatKinds, listKindOf, elementKindOf, objectKindOf, objectFieldKinds, fieldReferenceClass, fieldReferenceSlot};
+import Host.TierEmitter.{TierFlow, scalarCandidate, kindOfTypeName, recordKindOf, recordFieldKinds, flatKinds, listKindOf, elementKindOf, objectKindOf, objectFieldKinds, fieldReferenceClass, fieldReferenceSlot, isEnumKind, enumKindOf, enumIdKind, enumSlotKinds, enumPayloadCount, enumVariantCount};
 import Bytecode.FletClass.{FletClass, FletField, FletMethod};
 
 extern "fletvm_jit" fun fletvm_jit_version(): Int
@@ -325,6 +325,9 @@ fun kindOfDeclared(module: BytecodeModule, name: String?): Int {
     }
     if (kind == 0) {
         kind = listKindOf(module, name);
+    }
+    if (kind == 0) {
+        kind = enumKindOf(module, name);
     }
     if (kind == 0) {
         kind = objectKindOf(module, name);
@@ -693,6 +696,44 @@ export fun writeFunction(module: BytecodeModule, flow: TierFlow, program: List<I
                 w.pushKind(field);
                 w.add(57, 0, 0, 0);
             }
+        } else if ((op == 24 || op == 25) && isEnumKind(top)) {
+            // Two values of one enum: equal when their variant and every payload position are (the positions a
+            // variant does not use hold zeros).
+            List<Int> slots = enumSlotKinds(module, top);
+            var mask = 0;
+            var bit = 1;
+            for (kind in slots) {
+                if (kind == 3) {
+                    mask += bit;
+                }
+                bit = bit * 2;
+            }
+            w.add(224, slots.length, mask, op - 24);
+        } else if (op == 67) {
+            // MakeEnum: the variant, the payload, zeros for the other positions.
+            List<Int> slots = enumSlotKinds(module, 500000 + a);
+            var mask = 0;
+            var bit = 1;
+            for (kind in slots) {
+                if (kind == 3) {
+                    mask += bit;
+                }
+                bit = bit * 2;
+            }
+            w.add(221, b, enumPayloadCount(module, 500000 + a, b), mask * 64 + slots.length);
+        } else if (op == 68) {
+            w.add(222, flatKinds(module, top).length, b, 0);
+        } else if (op == 69) {
+            // GetEnumPayload: the machine fails on a variant without that payload; the JIT bails out.
+            var invalid = 0;
+            var bit = 1;
+            for (v in 0..enumVariantCount(module, top)) {
+                if (enumPayloadCount(module, top, v) <= a) {
+                    invalid += bit;
+                }
+                bit = bit * 2;
+            }
+            w.add(223, flatKinds(module, top).length, a, invalid);
         } else if (op == 36) {
             // CreateObject: its fields' defaults, then a list of one element of them.
             Int kind = 3000 + a;
@@ -783,7 +824,7 @@ export fun writeFunction(module: BytecodeModule, flow: TierFlow, program: List<I
         program.add(kind);
     }
     Int result = kindOfDeclared(module, function.returnTypeName);
-    if (result >= 1000) {
+    if (result >= 1000 && !isEnumKind(result)) {
         program.add(6);
     } else if (result >= 100) {
         List<Int> fields = flatKinds(module, result);
