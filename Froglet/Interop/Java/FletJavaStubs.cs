@@ -20,7 +20,7 @@ namespace Froglet.Interop.Java;
 public static class FletJavaStubs
 {
     /// <summary>Changes when the members written for the same class change.</summary>
-    public const int Version = 1;
+    public const int Version = 2;
 
     private static readonly HashSet<string> FrogletWords = new(StringComparer.Ordinal)
     {
@@ -97,8 +97,46 @@ public static class FletJavaStubs
             }
             member = line.EndsWith(';') ? line : null;
         }
-        return string.Concat(chosen.Values.Select(value => value.Line).Order(StringComparer.Ordinal).Select(line => line + "\n"));
+        return string.Concat(Separate(chosen).Order(StringComparer.Ordinal).Select(line => line + "\n"));
     }
+
+    /// <summary>
+    /// Froglet overloads may not differ only in numeric types (FLET1442): of two methods that would, the one with more
+    /// Ints keeps the name, the other takes the types it differs in as a suffix (<c>abs(Float)</c> is <c>absFloat</c>,
+    /// still calling Java's <c>abs(D)D</c>).
+    /// </summary>
+    private static IEnumerable<string> Separate(Dictionary<string, (string Line, int Width)> chosen)
+    {
+        List<(string Name, List<string> Types, string Line)> methods = [];
+        foreach ((string key, (string line, int _)) in chosen)
+        {
+            int paren = key.IndexOf('(');
+            string inner = key[(paren + 1)..^1];
+            methods.Add((key[..paren], inner.Length == 0 ? [] : [.. inner.Split(',')], line));
+        }
+        List<(string Name, List<string> Types)> kept = [];
+        foreach ((string name, List<string> types, string line) in methods
+                     .OrderBy(method => method.Types.Count(type => type == "Float"))
+                     .ThenBy(method => method.Line, StringComparer.Ordinal))
+        {
+            string chosenName = name;
+            (string Name, List<string> Types)? clash = kept.FirstOrDefault(other => other.Name == chosenName && Overlap(other.Types, types));
+            if (clash is { } other)
+            {
+                string suffix = string.Concat(types.Where((type, index) => type != other.Types[index]).Distinct());
+                chosenName = name + suffix;
+                for (int counter = 2; kept.Any(existing => existing.Name == chosenName && Overlap(existing.Types, types)); counter++)
+                    chosenName = name + suffix + counter;
+            }
+            kept.Add((chosenName, types));
+            yield return chosenName == name ? line : "fun " + chosenName + line["fun ".Length..][name.Length..];
+        }
+    }
+
+    /// <summary>Whether two parameter lists could take the same arguments: same length, each pair equal or both numbers.</summary>
+    private static bool Overlap(List<string> left, List<string> right) =>
+        left.Count == right.Count &&
+        left.Zip(right).All(pair => pair.First == pair.Second || (pair.First is "Int" or "Float" && pair.Second is "Int" or "Float"));
 
     /// <summary>
     /// A static method of the listing, kept when its types cross and no wider method has the same Froglet signature:
