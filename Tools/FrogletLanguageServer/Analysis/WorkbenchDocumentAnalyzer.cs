@@ -71,7 +71,7 @@ public sealed class WorkbenchDocumentAnalyzer(FrogletAnalyzer froglet) : IDocume
     public static void Configure(FletHostBuilder builder, LanguageRegistry registry)
     {
         WorkbenchLanguageEntry[] entries = registry.Entries
-            .Where(entry => entry.Analyzer == "workbench")
+            .Where(entry => entry.Analyzer == "workbench" && entry.Project is null)
             .Select(EntryOf)
             .OfType<WorkbenchLanguageEntry>()
             .ToArray();
@@ -98,6 +98,9 @@ public sealed class WorkbenchDocumentAnalyzer(FrogletAnalyzer froglet) : IDocume
             return (null, $"The declaration of the '{entry.Id}' language is refused: {string.Join("; ", refused.Problems)}");
         }
 
+        if (language.Entry.Project is { } project && !declaration.Module)
+            return (null, "The grammar must declare the module form.");
+
         // Lowered once per version of the text and of the declaration: an edit to the .fgram while the file stays
         // open gives a new declaration, and the file is lowered again.
         if (_lowered.TryGetValue(document, out LoweredHolder? holder) && ReferenceEquals(holder.Declaration, declaration))
@@ -115,6 +118,10 @@ public sealed class WorkbenchDocumentAnalyzer(FrogletAnalyzer froglet) : IDocume
             return [new FrogletDiagnostic(WorkbenchCodes.Declaration, problem, document.FilePath, new TextSpan(0, 0), document.Text.GetPosition(0))];
         if (lowered is null)
             return [];
+        if (language.Entry.Project is { } project && _lowered.TryGetValue(document, out var holder) &&
+            project.Syntax.Denied.Any(d => d.Name == holder.Declaration.Id || d.Name == language.Entry.Extensions[0][1..]))
+            return [new FrogletDiagnostic("FLET1759", $"Language '{holder.Declaration.Id}' is disabled by the project.",
+                document.FilePath, default, document.Text.GetPosition(0))];
         if (!lowered.IsClean)
         {
             return lowered.Diagnostics

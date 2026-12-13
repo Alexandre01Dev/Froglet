@@ -29,18 +29,19 @@ public sealed class WorkbenchLanguageTests : IDisposable
         }
     }
 
-    private async Task<(LspTestClient Client, string Uri)> OpenAsync(string source)
+    private async Task<(LspTestClient Client, string Uri)> OpenAsync(string source,
+        string file = "tavern.dlg", string language = "dialogue")
     {
         LspTestClient client = LspTestClient.Start();
         await client.InitializeAsync(_workspace);
 
-        string uri = DocumentUri.FromPath(Path.Combine(_workspace, "tavern.dlg"));
+        string uri = DocumentUri.FromPath(Path.Combine(_workspace, file));
         await client.NotifyAsync("textDocument/didOpen", new JsonObject
         {
             ["textDocument"] = new JsonObject
             {
                 ["uri"] = uri,
-                ["languageId"] = "dialogue",
+                ["languageId"] = language,
                 ["version"] = 1,
                 ["text"] = source,
             },
@@ -180,6 +181,46 @@ public sealed class WorkbenchLanguageTests : IDisposable
         Assert.Contains("gold", froglet);
         Assert.Contains("name", froglet);
         Assert.DoesNotContain(froglet, label => label.StartsWith("__", StringComparison.Ordinal));
+    }
+
+    private void InstallProject(string name, string grammar)
+    {
+        string root = Path.Combine(RepositoryLayout.Root, "Examples", "modular", name);
+        foreach (string file in new[] { "project.pad", grammar })
+            File.Copy(Path.Combine(root, file), Path.Combine(_workspace, file));
+    }
+
+    [Fact]
+    public async Task ProjectJsonUsesUnsavedTextForSymbolsAndHighlighting()
+    {
+        InstallProject("json", "rules.fgram");
+        const string text = """{"heal":{"multiply":2},"bonus":{"add":[1,2]}}""";
+        (LspTestClient client, string uri) = await OpenAsync(text, "skills.json", "json");
+        await using LspTestClient _ = client;
+        JsonElement list = await client.RequestAsync("froglet/languages", new JsonObject());
+        Assert.Contains(list.GetProperty("languages").EnumerateArray(), item =>
+            item.GetProperty("id").GetString() == "project-json" && item.GetProperty("analyzer").GetString() == "workbench");
+        JsonObject Document() => new() { ["textDocument"] = new JsonObject { ["uri"] = uri } };
+        JsonElement symbols = await client.RequestAsync("textDocument/documentSymbol", Document());
+        Assert.Equal(["heal", "bonus"], symbols.EnumerateArray().Select(s => s.GetProperty("name").GetString()).ToArray());
+        JsonElement tokens = await client.RequestAsync("textDocument/semanticTokens/full", Document());
+        Assert.NotEmpty(tokens.GetProperty("data").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task ProjectLanguageMapsTypeErrorsToTheOriginalExpression()
+    {
+        InstallProject("mini-c", "minic.fgram");
+        const string source = "int scale(int x) {\n    return x * unknown;\n}";
+        (LspTestClient client, string uri) = await OpenAsync(source, "math.monc", "plaintext");
+        await using LspTestClient _ = client;
+        JsonElement published = await client.WaitForNotificationAsync("textDocument/publishDiagnostics",
+            p => string.Equals(p.GetProperty("uri").GetString(), uri, StringComparison.OrdinalIgnoreCase) &&
+                 p.GetProperty("diagnostics").GetArrayLength() > 0);
+        JsonElement error = published.GetProperty("diagnostics")[0];
+        Assert.Contains("unknown", error.GetProperty("message").GetString());
+        JsonElement start = error.GetProperty("range").GetProperty("start");
+        Assert.Equal(At(source, "unknown"), (start.GetProperty("line").GetInt32(), start.GetProperty("character").GetInt32()));
     }
 
     private static string[] Labels(JsonElement completion)

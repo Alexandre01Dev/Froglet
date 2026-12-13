@@ -26,6 +26,25 @@ public sealed class LanguageRegistryTests : IDisposable
         }
     }
 
+    [Fact]
+    public void ProjectGrammarResolvesWithoutALanguageManifest()
+    {
+        string path = Path.Combine(RepositoryLayout.Root, "Examples", "modular", "mini-c", "math.monc");
+        var resolved = Assert.IsType<ResolvedLanguage>(Shipped().Resolve(path));
+        Assert.Equal("workbench", resolved.AnalyzerId);
+        Assert.Equal("minic.fgram", resolved.Entry.WorkbenchGrammar);
+    }
+
+    [Fact]
+    public void ProjectRegistrationDoesNotClaimUnrelatedJson()
+    {
+        string root = Path.Combine(RepositoryLayout.Root, "Examples", "modular", "json");
+        var registry = ServedLanguages.WithWorkspace(Shipped(), [root]);
+        Assert.Contains("**/*.json", registry.DocumentPatterns());
+        Assert.Equal("workbench", registry.Resolve(Path.Combine(root, "skills.json"), "json")?.AnalyzerId);
+        Assert.Null(registry.Resolve(Path.Combine(_folder, "settings.json"), "project-json"));
+    }
+
     private static string ShippedFolder => Path.Combine(RepositoryLayout.Root, "Editors", "Languages");
 
     private static LanguageRegistry Shipped() =>

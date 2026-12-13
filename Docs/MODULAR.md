@@ -131,6 +131,22 @@ Operands are recursive expressions. The compiler checks conditions and return
 types. The sample prints 13, 20 and 22. This language is a subset of JSON,
 with identifier keys and fixed operators. Use std.json for general data.
 
+## Editor support
+
+Open Examples/modular/json as the workspace root with the Froglet language
+server running. Restart the server after adding an extension to project.pad.
+The `froglet/languages` response advertises `.json` for this workspace. The
+nearest project.pad selects the grammar on each request. Unmapped projects
+keep their existing file handlers. In skills.json the outline lists heal and
+bonus, and semantic tokens come from rules.fgram. In Examples/modular/mini-c,
+replace x in a return expression with an undefined name to see a diagnostic
+on the original .monc expression. The server reads unsaved source buffers and
+the saved project and grammar files.
+
+```sh
+dotnet test Tests/Froglet.LanguageServer.Tests --filter "FullyQualifiedName~WorkbenchLanguageTests|FullyQualifiedName~LanguageRegistryTests"
+```
+
 ## Restricted scalar code
 
 ```sh

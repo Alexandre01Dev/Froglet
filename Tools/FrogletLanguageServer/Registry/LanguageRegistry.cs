@@ -339,6 +339,35 @@ public sealed class LanguageRegistry
         return best;
     }
 
+    // Project entries advertise selectors only. Resolve reads the nearest manifest again for each
+    // document so that two workspace roots can give the same suffix different meanings.
+    internal static FletProjectManifest? ProjectAt(string directory, bool ancestors)
+    {
+        for (string? root = directory; root != null; root = ancestors ? Path.GetDirectoryName(root) : null)
+        {
+            if (FletProjectManifest.FindIn(root) is not { } path)
+                continue;
+            using StreamReader reader = new(path);
+            char[] text = new char[(int)Math.Min(reader.BaseStream.Length, FletManifestSyntax.MaxTextLength) + 1];
+            int length = reader.ReadBlock(text, 0, text.Length);
+            return length == text.Length ? null : FletProjectManifest.ParsePackageManifest(new string(text, 0, length), path).Manifest;
+        }
+        return null;
+    }
+
+    internal static LanguageManifest? ProjectEntry(FletProjectManifest project, string path)
+    {
+        if (FletModularity.LanguageFor(path, project) is not { } mapped)
+            return null;
+        return new()
+        {
+            Id = "project-" + mapped.Extensions[0][1..].ToLowerInvariant(), Kind = "language",
+            DisplayName = mapped.Id, EditorIdentity = "own", Project = project,
+            Extensions = mapped.Extensions, WorkbenchGrammar = Path.GetFileName(mapped.GrammarPath),
+            Analyzer = "workbench", Source = LanguageSource.Workspace, ManifestPath = mapped.GrammarPath
+        };
+    }
+
     /// <summary>
     /// What a file is, from its name first and then from the language id its editor sent; null when the server does
     /// not know it.
@@ -350,16 +379,9 @@ public sealed class LanguageRegistry
         {
             try
             {
-                if (FletModularity.LanguageFor(filePath, FletProjectManifest.Discover(filePath).Manifest) is { } mapped)
-                {
-                    LanguageManifest entry = new()
-                    {
-                        Id = mapped.Id, Kind = "language", DisplayName = mapped.Id, EditorIdentity = "own",
-                        Extensions = mapped.Extensions, WorkbenchGrammar = Path.GetFileName(mapped.GrammarPath),
-                        Analyzer = "workbench", Source = LanguageSource.Workspace, ManifestPath = mapped.GrammarPath
-                    };
+                if (ProjectAt(Path.GetDirectoryName(filePath)!, ancestors: true) is { } project &&
+                    ProjectEntry(project, filePath) is { } entry)
                     return new ResolvedLanguage(entry, entry, "workbench", new Dictionary<string, string>(), []);
-                }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
             {
@@ -367,6 +389,7 @@ public sealed class LanguageRegistry
             }
         }
         List<(LanguageManifest Entry, int Specificity)> matches = Entries
+            .Where(entry => entry.Project is null)
             .Select(entry => (entry, Specificity(entry, fileName)))
             .Where(match => match.Item2 >= 0)
             .ToList();
@@ -382,7 +405,7 @@ public sealed class LanguageRegistry
             .Select(match => match.Entry)
             .FirstOrDefault();
 
-        if (primary is null && clientLanguageId is not null && _byId.TryGetValue(clientLanguageId, out LanguageManifest? named))
+        if (primary is null && clientLanguageId is not null && _byId.TryGetValue(clientLanguageId, out LanguageManifest? named) && named.Project is null)
             primary = named;
 
         // A variant that only adds options, matched with no language of its own: its base names the file.

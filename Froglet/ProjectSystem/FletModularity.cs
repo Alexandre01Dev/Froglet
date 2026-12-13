@@ -24,7 +24,7 @@ public sealed class FletModularity
         {
             bool valid = kind switch
             {
-                "languages" => FletPackageNames.IsIdentifier(key) && key.ToLowerInvariant() is not ("flet" or "fletx" or "pad") &&
+                "languages" => FletPackageNames.IsIdentifier(key) && key.ToLowerInvariant() is not ("flet" or "fletx" or "fletproj" or "fleti" or "pad") &&
                     value.EndsWith(".fgram", StringComparison.Ordinal) && !Path.IsPathRooted(value) &&
                     !value.Contains(':') && value.Split('/', '\\').All(p => p is not ("" or "." or "..")) &&
                     Languages.TryAdd("." + key, value),
@@ -40,6 +40,9 @@ public sealed class FletModularity
         diagnostics.Report("FLET1763", $"Invalid or duplicate '{parts[0]}' setting. Use languages {{ calc = \"calc.fgram\" }}, " +
             "rename { si = if }, replace { allocator = arena } or profile = shader.", source, span);
     }
+
+    /// <summary>File suffixes to advertise to editors of this project.</summary>
+    public IEnumerable<string> LanguageExtensions => Languages.Keys;
 
     public bool Maps(string path) => Languages.ContainsKey(Path.GetExtension(path));
 
