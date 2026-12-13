@@ -173,5 +173,4 @@ export fun arguments(): List<String> { return jvm.args(); }             // java 
 
 `args()`, `property(name, fallback)`, `env(name, fallback)`, `version()`, `vendor()` and `maxMemory()` are the
 static methods of `dev.froglet.jvm.JvmHost`. Example: `Examples/FrogletJava/params`
-(`frog run --target jvm main.flet -- one two`). Status (13/12): the module and its Java side are in; FletJvm's
-compilation of the calls is in progress, and until then it refuses them with FLETJVM1001.
+(`frog run --target jvm main.flet -- one two`, or `java -Dapp.mode=prod -jar params.jar one two`).
