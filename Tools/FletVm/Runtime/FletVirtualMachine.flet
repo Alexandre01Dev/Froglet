@@ -2392,28 +2392,26 @@ export class FletVirtualMachine {
                             if (stackKinds[sIdx] == 2 && stackKinds[sEnd] == 2 && stackKinds[bp] == 2) {
                                 ia = stackInts[sEnd];
                                 ib = stackInts[bp];
-                                if (ia > -9007199254740992 && ia < 9007199254740992 && ib > -9007199254740992 && ib < 9007199254740992) {
-                                    if (stackInts[sIdx] > 0) { ok = ia < ib; } else { ok = ia > ib; }
-                                    if (ok) {
-                                        lcount = fastE[ip];
-                                        if (lcount >= 0) {
-                                            if (lcount < curLocalCount) {
-                                                bp = base + lcount;
-                                                if (stackKinds[bp] >= 4) { stackRefs[bp] = null; }
-                                                stackKinds[bp] = 2;
-                                                stackInts[bp] = ia;
-                                                ip = fnext;
-                                                continue;
-                                            }
-                                            this.stackPointer = sp;
-                                            return ip;
+                                if (stackInts[sIdx] > 0) { ok = ia < ib; } else { ok = ia > ib; }
+                                if (ok) {
+                                    lcount = fastE[ip];
+                                    if (lcount >= 0) {
+                                        if (lcount < curLocalCount) {
+                                            bp = base + lcount;
+                                            if (stackKinds[bp] >= 4) { stackRefs[bp] = null; }
+                                            stackKinds[bp] = 2;
+                                            stackInts[bp] = ia;
+                                            ip = fnext;
+                                            continue;
                                         }
-                                        ip = fnext;
-                                    } else {
-                                        ip = fdOp;
+                                        this.stackPointer = sp;
+                                        return ip;
                                     }
-                                    continue;
+                                    ip = fnext;
+                                } else {
+                                    ip = fdOp;
                                 }
+                                continue;
                             }
                         }
                         this.stackPointer = sp;
@@ -2431,10 +2429,8 @@ export class FletVirtualMachine {
                             if (lk == 2 && rk == 2) {
                                 ia = stackInts[sIdx];
                                 ib = stackInts[sEnd];
-                                if (ia > -9007199254740992 && ia < 9007199254740992 && ib > -9007199254740992 && ib < 9007199254740992) {
-                                    if (ia < ib) { ip = fnext; } else { ip = fdOp; }
-                                    continue;
-                                }
+                                if (ia < ib) { ip = fnext; } else { ip = fdOp; }
+                                continue;
                             }
                         }
                         this.stackPointer = sp;
@@ -2450,10 +2446,8 @@ export class FletVirtualMachine {
                             if (lk == 2 && rk == 2) {
                                 ia = stackInts[sIdx];
                                 ib = constInts[fbOp];
-                                if (ia > -9007199254740992 && ia < 9007199254740992 && ib > -9007199254740992 && ib < 9007199254740992) {
-                                    if (ia < ib) { ip = fnext; } else { ip = fdOp; }
-                                    continue;
-                                }
+                                if (ia < ib) { ip = fnext; } else { ip = fdOp; }
+                                continue;
                             }
                         }
                         this.stackPointer = sp;
@@ -3241,15 +3235,14 @@ export class FletVirtualMachine {
         Int minusTwo = 0 - 2;
         Int addLow = 0 - 4000000000000000000;
         Int mulLow = 0 - 3000000000;
-        Int exactLow = 0 - 9007199254740992;
         Int intMin = minusOne - 9223372036854775807;
 
         while (pc >= 0) {
             q = pc * 8;
             op = code[q];
             if (op >= 30) {
-                // The ops of two Ints (30, 31 BINARY, 32, 33 BRANCH_COMPARE): any other kind, an overflow or a
-                // compare past 2^53 runs the general op.
+                // The ops of two Ints (30, 31 BINARY, 32, 33 BRANCH_COMPARE): any other kind or an overflow runs
+                // the general op.
                 sIdx = base + code[q + 1];
                 ok = false;
                 if (stackKinds[sIdx] == 2) {
@@ -3275,7 +3268,7 @@ export class FletVirtualMachine {
                             if (bop == 17) { ia = ia + ib; } else { ia = ia - ib; }
                         }
                     } else if (bop >= 26) {
-                        ok = ia > exactLow && ia < 9007199254740992 && ib > exactLow && ib < 9007199254740992;
+                        ok = true;
                         k = 0;
                         if (bop == 26) { if (ia < ib) { k = 1; } }
                         else if (bop == 27) { if (ia <= ib) { k = 1; } }
@@ -3416,16 +3409,8 @@ export class FletVirtualMachine {
                         } else if (bop == 25) {
                             if (ia != ib) { ia = 1; } else { ia = 0; }
                             ok = true;
-                        } else if (ia > exactLow && ia < 9007199254740992 && ib > exactLow && ib < 9007199254740992) {
-                            k = 0;
-                            if (bop == 26) { if (ia < ib) { k = 1; } }
-                            else if (bop == 27) { if (ia <= ib) { k = 1; } }
-                            else if (bop == 28) { if (ia > ib) { k = 1; } }
-                            else { if (ia >= ib) { k = 1; } }
-                            ia = k;
-                            ok = true;
                         } else {
-                            if (compareFloats(bop, Float(ia), Float(ib))) { ia = 1; } else { ia = 0; }
+                            if (compareInts(bop, ia, ib)) { ia = 1; } else { ia = 0; }
                             ok = true;
                         }
                     } else if ((lk == 2 || lk == 3) && (rk == 2 || rk == 3) && bop != 24 && bop != 25) {
@@ -4506,14 +4491,10 @@ export class FletVirtualMachine {
                                 ia = stackInts[sp - 2];
                                 ib = stackInts[sp - 1];
                                 fc = 0;
-                                if (ia > -9007199254740992 && ia < 9007199254740992 && ib > -9007199254740992 && ib < 9007199254740992) {
-                                    if (op == 26) { if (ia < ib) { fc = 1; } }
-                                    else if (op == 27) { if (ia <= ib) { fc = 1; } }
-                                    else if (op == 28) { if (ia > ib) { fc = 1; } }
-                                    else { if (ia >= ib) { fc = 1; } }
-                                } else {
-                                    if (compareFloats(op, Float(ia), Float(ib))) { fc = 1; }
-                                }
+                                if (op == 26) { if (ia < ib) { fc = 1; } }
+                                else if (op == 27) { if (ia <= ib) { fc = 1; } }
+                                else if (op == 28) { if (ia > ib) { fc = 1; } }
+                                else { if (ia >= ib) { fc = 1; } }
                                 stackKinds[sp - 2] = 1;
                                 stackInts[sp - 2] = fc;
                                 sp -= 1;
@@ -6252,7 +6233,13 @@ export class FletVirtualMachine {
         if (!isNumber(left) || !isNumber(right)) {
             return this.error("FLET2001", "Operator '${operatorText(op)}' requires numeric operands, found ${kindName(left)} and ${kindName(right)}.");
         }
-        // C# compares two Ints as doubles too (FletVirtualMachine.ExecuteComparison): ported as it is.
+        // Two Ints compare as 64-bit Ints, as the C# machine and C do; an Int against a Float as two doubles.
+        if (left is Int leftInt) {
+            if (right is Int rightInt) {
+                this.push(compareInts(op, leftInt, rightInt));
+                return null;
+            }
+        }
         this.push(compareFloats(op, asFloat(left), asFloat(right)));
         return null;
     }
@@ -9372,6 +9359,20 @@ fun negateFloat(value: Float): Float {
     return -value;
 }
 
+/// `<`, `<=`, `>` and `>=` (ops 26 to 29) on two Ints, exactly: two beyond 2^53 that round to one double still order.
+fun compareInts(op: Int, left: Int, right: Int): Bool {
+    if (op == 26) {
+        return left < right;
+    }
+    if (op == 27) {
+        return left <= right;
+    }
+    if (op == 28) {
+        return left > right;
+    }
+    return left >= right;
+}
+
 fun compareFloats(op: Int, left: Float, right: Float): Bool {
     if (op == 26) {
         return left < right;
@@ -9441,17 +9442,14 @@ fun fastBinary(op: Int, sp: Int, stackKinds: List<Int>, stackInts: List<Int>, st
         Int ia = stackInts[sp - 2];
         Int ib = stackInts[sp - 1];
         if (op >= 26 && op <= 29) {
-            if (ia > -9007199254740992 && ia < 9007199254740992 && ib > -9007199254740992 && ib < 9007199254740992) {
-                if (op == 26) { ok = ia < ib; }
-                else if (op == 27) { ok = ia <= ib; }
-                else if (op == 28) { ok = ia > ib; }
-                else { ok = ia >= ib; }
-                stackKinds[sp - 2] = 1;
-                if (ok) { stackInts[sp - 2] = 1; } else { stackInts[sp - 2] = 0; }
-                stackKinds[sp - 1] = 0;
-                return sp - 1;
-            }
-            return -1;
+            if (op == 26) { ok = ia < ib; }
+            else if (op == 27) { ok = ia <= ib; }
+            else if (op == 28) { ok = ia > ib; }
+            else { ok = ia >= ib; }
+            stackKinds[sp - 2] = 1;
+            if (ok) { stackInts[sp - 2] = 1; } else { stackInts[sp - 2] = 0; }
+            stackKinds[sp - 1] = 0;
+            return sp - 1;
         }
         if ((op == 17 || op == 18) && ia > -4000000000000000000 && ia < 4000000000000000000 && ib > -4000000000000000000 && ib < 4000000000000000000) {
             if (op == 17) { stackInts[sp - 2] = ia + ib; } else { stackInts[sp - 2] = ia - ib; }
