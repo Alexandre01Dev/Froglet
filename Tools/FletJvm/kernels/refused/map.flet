@@ -1,0 +1,4 @@
+// Maps are not compiled yet.
+Map<String, Int> ages = {};
+ages["frog"] = 3;
+print(ages["frog"]);

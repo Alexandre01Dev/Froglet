@@ -1,0 +1,30 @@
+// String literals, concatenation, interpolation, length, equality, and printing every scalar.
+String name = "frog";
+
+fun greet(who: String, times: Int): String {
+    var text = "";
+    for (i in 0..times) {
+        text = text + "hi " + who + "; ";
+    }
+    return text;
+}
+
+fun describe(n: Int, x: Float, b: Bool, s: String): String {
+    return "n=${n} x=${x} b=${b} s=${s} len=${s.length}";
+}
+
+print(name);
+print(name.length);
+print(greet(name, 3));
+print(describe(42, 2.5, true, name));
+print(describe(-1, 0.1 + 0.2, false, ""));
+print("a" + "b" == "ab");
+print(name != "toad");
+Bool same = name == "fr" + "og";
+print(same);
+String empty = "";
+print(empty.length);
+print("tab\tquote\" backslash\\ end");
+print("${1}${2.0}${true}");
+print("café 🐸");
+print("café 🐸".length);

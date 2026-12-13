@@ -1,0 +1,13 @@
+// A checked Int overflow ends the program with FLET2003, as on the virtual machine.
+fun grow(n: Int): Int {
+    var value = 1;
+    for (i in 0..n) {
+        value = value * 3;
+    }
+    return value;
+}
+
+print(grow(10));
+print(grow(39));
+print(grow(40));
+print("not reached");

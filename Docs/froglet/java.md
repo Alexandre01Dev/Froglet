@@ -123,3 +123,20 @@ module function becomes a `public static` method of the implementation class `<p
 (`FLETJVM_CLASS`), with the JVM descriptor of the table above (`Int` → `J`, `Float` → `D`, `Bool` → `Z`, `String` →
 `Ljava/lang/String;`, `Void` → `V`). The generated wrapper's bodies call those methods. Whatever FletJvm cannot compile
 exactly is refused at compile time (FLETJVM codes), never emitted wrong; class files pass the JVM verifier.
+
+```
+frog build --java scalar.flet --java-package com.acme.scalar --class Scalar --engine jvm -o build/java
+javac -cp froglet-runtime.jar -d bin build/java/src/com/acme/scalar/Scalar.java Main.java
+java -cp bin:build/java/classes:froglet-runtime.jar Main
+```
+
+`--engine jvm` writes the wrapper sources under `src/` and the implementation class under
+`classes/<package folders>/<Class>$Impl.class`; no native library and no `.fletbc` are shipped. frog runs FletJvm
+itself: the binary `FROGLET_FLETJVM` names (a native build of `Tools/FletJvm/main.flet`, faster), or
+else `Tools/FletJvm/main.flet` of the checkout frog was built from. Overloads keep FletJvm's names
+(`area(Int,Int)` is `area$Int$Int`); the wrapper hides them. Loading the class runs the module's top-level code once.
+What FletJvm compiles today and what it refuses is in `Tools/FletJvm/DESIGN.md`; `frog build --java --engine jvm`
+also refuses exported classes and types other than Int, Float, Bool and String (FLETJ1003) before FletJvm runs.
+
+`Tools/FrogJava/scripts/test-engines.sh` builds `sample/scalar.flet` for both engines, runs the same Java program on
+each (the jvm one under `-Xverify:all`) and checks both print `sample/expected-scalar.txt`.

@@ -1,0 +1,279 @@
+// Lists of Bool, Int, Float or String: a small class written beside the module's class, `<class>$List`, and the
+// static helpers of the module's class that work on it. The elements are boxed (Boolean, Long, Double, String) in an
+// Object[] that doubles when full; `version` counts the changes, as FletList.Version does, so that the iteration
+// opcodes fail with FLET2504 when the list changes under a for loop. An index counts from the end when negative and
+// fails with FLET2501 outside the list, as the virtual machine's TryGetListIndex.
+import Jvm.Code.{Code, vInt, vLong};
+import Jvm.ClassFile.{ClassWriter, ConstantPool, accPublic, accPrivate, accStatic, accFinal, accSynthetic};
+import Jvm.Asm.{invokeStatic, invokeVirtual, invokeSpecial, newObject, ldcString, pushSmallInt, throwFroglet,
+    objectType};
+
+fun noStack(): List<Int> {
+    List<Int> none = [];
+    return none;
+}
+
+fun helperAccess(): Int {
+    return accPrivate() + accStatic() + accSynthetic();
+}
+
+fun objectArray(): String {
+    return "[Ljava/lang/Object;";
+}
+
+fun getField(c: Code, pool: ConstantPool, owner: String, name: String, descriptor: String) {
+    c.op(180, 0);
+    c.u2(pool.field(owner, name, descriptor));
+}
+
+/// getfield of a one-slot field: the receiver is replaced by the value.
+fun getInt(c: Code, pool: ConstantPool, owner: String, name: String) {
+    getField(c, pool, owner, name, "I");
+}
+
+fun putField(c: Code, pool: ConstantPool, owner: String, name: String, descriptor: String) {
+    c.op(181, -2);
+    c.u2(pool.field(owner, name, descriptor));
+}
+
+/// this.field += 1 for an int field of the list on local `local`.
+fun increment(c: Code, pool: ConstantPool, owner: String, local: Int, name: String) {
+    c.local(25, local, 1);
+    c.op(89, 1);
+    getInt(c, pool, owner, name);
+    c.op(4, 1);
+    c.op(96, -1);
+    putField(c, pool, owner, name, "I");
+}
+
+/// The list class: fields items, size and version, and a constructor with room for eight elements.
+export fun listClassWriter(listClass: String): ClassWriter {
+    ClassWriter cw = ClassWriter(listClass);
+    cw.addField(0, "items", objectArray());
+    cw.addField(0, "size", "I");
+    cw.addField(0, "version", "I");
+    Code c = Code(1);
+    c.local(25, 0, 1);
+    invokeSpecial(c, cw.pool, "java/lang/Object", "<init>", "()V");
+    c.local(25, 0, 1);
+    pushSmallInt(c, 8);
+    c.op(189, 0);
+    c.u2(cw.pool.classRef("java/lang/Object"));
+    putField(c, cw.pool, listClass, "items", objectArray());
+    c.op(177, 0);
+    cw.addMethod(accPublic(), "<init>", "()V", c);
+    return cw;
+}
+
+/// The helpers of the module's class for lists.
+export fun emitListHelpers(cw: ClassWriter, listClass: String) {
+    ConstantPool pool = cw.pool;
+    String list = "L${listClass};";
+    Int listType = objectType(pool, listClass);
+
+    // $ladd(list, value): grows items when full, appends, counts a change.
+    Code add = Code(2);
+    Int room = add.newLabel();
+    add.local(25, 0, 1);
+    getInt(add, pool, listClass, "size");
+    add.local(25, 0, 1);
+    getField(add, pool, listClass, "items", objectArray());
+    add.op(190, 0);
+    add.jump(161, room, -2);
+    add.local(25, 0, 1);
+    add.local(25, 0, 1);
+    getField(add, pool, listClass, "items", objectArray());
+    add.local(25, 0, 1);
+    getField(add, pool, listClass, "items", objectArray());
+    add.op(190, 0);
+    add.op(5, 1);
+    add.op(104, -1);
+    invokeStatic(add, pool, "java/util/Arrays", "copyOf", "([Ljava/lang/Object;I)[Ljava/lang/Object;");
+    putField(add, pool, listClass, "items", objectArray());
+    add.bind(room);
+    add.frame([listType, objectType(pool, "java/lang/Object")], noStack());
+    add.local(25, 0, 1);
+    getField(add, pool, listClass, "items", objectArray());
+    add.local(25, 0, 1);
+    getInt(add, pool, listClass, "size");
+    add.local(25, 1, 1);
+    add.op(83, -3);
+    increment(add, pool, listClass, 0, "size");
+    increment(add, pool, listClass, 0, "version");
+    add.op(177, 0);
+    cw.addMethod(helperAccess(), "$ladd", "(${list}Ljava/lang/Object;)V", add);
+
+    // $lindex(list, index): the position of an index, from the end when negative; FLET2501 outside the list.
+    Code index = Code(3);
+    Int notNegative = index.newLabel();
+    Int bad = index.newLabel();
+    List<Int> indexLocals = [listType, vLong()];
+    index.local(22, 1, 2);
+    index.op(9, 2);
+    index.op(148, -3);
+    index.jump(156, notNegative, -1);
+    index.local(22, 1, 2);
+    index.local(25, 0, 1);
+    getInt(index, pool, listClass, "size");
+    index.op(133, 1);
+    index.op(97, -2);
+    index.local(55, 1, -2);
+    index.bind(notNegative);
+    index.frame(indexLocals, noStack());
+    index.local(22, 1, 2);
+    index.op(9, 2);
+    index.op(148, -3);
+    index.jump(155, bad, -1);
+    index.local(22, 1, 2);
+    index.local(25, 0, 1);
+    getInt(index, pool, listClass, "size");
+    index.op(133, 1);
+    index.op(148, -3);
+    index.jump(156, bad, -1);
+    index.local(22, 1, 2);
+    index.op(136, -1);
+    index.op(172, -1);
+    index.bind(bad);
+    index.frame(indexLocals, noStack());
+    throwFroglet(index, pool, "FLET2501", "List index must be an Int within bounds.");
+    cw.addMethod(helperAccess(), "$lindex", "(${list}J)I", index);
+
+    // $lget(list, index)
+    Code get = Code(3);
+    get.local(25, 0, 1);
+    getField(get, pool, listClass, "items", objectArray());
+    get.local(25, 0, 1);
+    get.local(22, 1, 2);
+    invokeStatic(get, pool, cw.name, "$lindex", "(${list}J)I");
+    get.op(50, -1);
+    get.op(176, -1);
+    cw.addMethod(helperAccess(), "$lget", "(${list}J)Ljava/lang/Object;", get);
+
+    // $lset(list, index, value): a change.
+    Code set = Code(4);
+    set.local(25, 0, 1);
+    getField(set, pool, listClass, "items", objectArray());
+    set.local(25, 0, 1);
+    set.local(22, 1, 2);
+    invokeStatic(set, pool, cw.name, "$lindex", "(${list}J)I");
+    set.local(25, 3, 1);
+    set.op(83, -3);
+    increment(set, pool, listClass, 0, "version");
+    set.op(177, 0);
+    cw.addMethod(helperAccess(), "$lset", "(${list}JLjava/lang/Object;)V", set);
+
+    // $lsize(list) and $lversion(list), as Ints.
+    for (field in ["size", "version"]) {
+        Code read = Code(1);
+        read.local(25, 0, 1);
+        getInt(read, pool, listClass, field);
+        read.op(133, 1);
+        read.op(173, -2);
+        cw.addMethod(helperAccess(), if (field == "size") "$lsize" else "$lversion", "(${list})J", read);
+    }
+
+    // $lcheck(list, version): FLET2504 when the list changed since the iteration began.
+    Code check = Code(3);
+    Int same = check.newLabel();
+    check.local(25, 0, 1);
+    getInt(check, pool, listClass, "version");
+    check.op(133, 1);
+    check.local(22, 1, 2);
+    check.op(148, -3);
+    check.jump(153, same, -1);
+    throwFroglet(check, pool, "FLET2504", "A collection cannot be modified while it is being iterated.");
+    check.bind(same);
+    check.frame([listType, vLong()], noStack());
+    check.op(177, 0);
+    cw.addMethod(helperAccess(), "$lcheck", "(${list}J)V", check);
+
+    // $lcount(list, version) and $litem(list, index, version): GetIterationCount and GetIterationItem.
+    Code count = Code(3);
+    count.local(25, 0, 1);
+    count.local(22, 1, 2);
+    invokeStatic(count, pool, cw.name, "$lcheck", "(${list}J)V");
+    count.local(25, 0, 1);
+    invokeStatic(count, pool, cw.name, "$lsize", "(${list})J");
+    count.op(173, -2);
+    cw.addMethod(helperAccess(), "$lcount", "(${list}J)J", count);
+    Code item = Code(5);
+    item.local(25, 0, 1);
+    item.local(22, 3, 2);
+    invokeStatic(item, pool, cw.name, "$lcheck", "(${list}J)V");
+    item.local(25, 0, 1);
+    item.local(22, 1, 2);
+    invokeStatic(item, pool, cw.name, "$lget", "(${list}J)Ljava/lang/Object;");
+    item.op(176, -1);
+    cw.addMethod(helperAccess(), "$litem", "(${list}JJ)Ljava/lang/Object;", item);
+
+    // $ltext(list, floats): "[1, 2]", each element as print writes it (a Float through $fmt).
+    String builder = "java/lang/StringBuilder";
+    String appendText = "(Ljava/lang/String;)Ljava/lang/StringBuilder;";
+    Code text = Code(5);
+    List<Int> textLocals = [listType, vInt(), objectType(pool, builder), vInt(), objectType(pool, "java/lang/Object")];
+    Int loop = text.newLabel();
+    Int noComma = text.newLabel();
+    Int plain = text.newLabel();
+    Int next = text.newLabel();
+    Int end = text.newLabel();
+    newObject(text, pool, builder);
+    text.op(89, 1);
+    ldcString(text, pool, "[");
+    invokeSpecial(text, pool, builder, "<init>", "(Ljava/lang/String;)V");
+    text.local(58, 2, -1);
+    text.op(3, 1);
+    text.local(54, 3, -1);
+    text.op(1, 1);
+    text.local(58, 4, -1);
+    text.bind(loop);
+    text.frame(textLocals, noStack());
+    text.local(21, 3, 1);
+    text.local(25, 0, 1);
+    getInt(text, pool, listClass, "size");
+    text.jump(162, end, -2);
+    text.local(21, 3, 1);
+    text.jump(153, noComma, -1);
+    text.local(25, 2, 1);
+    ldcString(text, pool, ", ");
+    invokeVirtual(text, pool, builder, "append", appendText);
+    text.op(87, -1);
+    text.bind(noComma);
+    text.frame(textLocals, noStack());
+    text.local(25, 0, 1);
+    getField(text, pool, listClass, "items", objectArray());
+    text.local(21, 3, 1);
+    text.op(50, -1);
+    text.local(58, 4, -1);
+    text.local(21, 1, 1);
+    text.jump(153, plain, -1);
+    text.local(25, 2, 1);
+    text.local(25, 4, 1);
+    text.op(192, 0);
+    text.u2(pool.classRef("java/lang/Double"));
+    invokeVirtual(text, pool, "java/lang/Double", "doubleValue", "()D");
+    invokeStatic(text, pool, cw.name, "$fmt", "(D)Ljava/lang/String;");
+    invokeVirtual(text, pool, builder, "append", appendText);
+    text.op(87, -1);
+    text.jump(167, next, 0);
+    text.bind(plain);
+    text.frame(textLocals, noStack());
+    text.local(25, 2, 1);
+    text.local(25, 4, 1);
+    invokeStatic(text, pool, "java/lang/String", "valueOf", "(Ljava/lang/Object;)Ljava/lang/String;");
+    invokeVirtual(text, pool, builder, "append", appendText);
+    text.op(87, -1);
+    text.bind(next);
+    text.frame(textLocals, noStack());
+    text.op(132, 0);
+    text.u1(3);
+    text.u1(1);
+    text.jump(167, loop, 0);
+    text.bind(end);
+    text.frame(textLocals, noStack());
+    text.local(25, 2, 1);
+    ldcString(text, pool, "]");
+    invokeVirtual(text, pool, builder, "append", appendText);
+    invokeVirtual(text, pool, builder, "toString", "()Ljava/lang/String;");
+    text.op(176, -1);
+    cw.addMethod(helperAccess(), "$ltext", "(${list}Z)Ljava/lang/String;", text);
+}
