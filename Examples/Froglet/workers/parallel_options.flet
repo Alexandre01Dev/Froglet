@@ -1,0 +1,50 @@
+// std.parallel options: a pool of its own, a worker limit, chunk sizes, completion order, a timeout and a cancel token.
+//
+//   frog run Examples/Froglet/workers/parallel_options.flet
+include std.parallel as parallel;
+
+fun slowSquare(n: Int): Int {
+    var spin = 0;
+    for (i in 0..(n * 20000)) {
+        spin = spin + 1;
+    }
+    return n * n;
+}
+
+fun main() {
+    const io = parallel.pool(2);
+    List<Int> xs = [1, 2, 3, 4, 5, 6, 7, 8];
+
+    // on: a pool of 2 workers; chunk: 2 elements per chunk; sequential: false even for a short list.
+    print("map:", parallel.mapBlocking(xs, slowSquare, on: io, chunk: 2, sequential: false));
+
+    // limit: at most 2 workers of the shared pool for this call.
+    parallel.forEachBlocking(xs, slowSquare, limit: 2, sequential: false);
+    print("forEach: done");
+
+    print("range:", parallel.rangeBlocking(6, fun(i: Int): Int { return i * i; }, from: 2, sequential: false));
+    print("sum:", parallel.sumBlocking(1001, fun(i: Int): Int { return i; }, chunk: 100));
+
+    // order: Order.Completion gives the results as the chunks finish, so their order varies from run to run.
+    List<Int> done = parallel.mapBlocking([8, 1, 4], slowSquare, order: parallel.Order.Completion, chunk: 1, sequential: false);
+    print("completion order:", done.length, "results, total", done[0] + done[1] + done[2]);
+
+    // timeout: the call stops between two elements once it is up and fails with Timeout.
+    try {
+        var late = parallel.mapBlocking([50, 50, 50, 50], slowSquare, timeout: 10ms, chunk: 4, sequential: false);
+    } catch (e) {
+        print("timeout:", e.code);
+    }
+
+    // cancel: a token cancelled before (or during) the call stops it; it fails with Cancelled.
+    var token = parallel.cancelToken();
+    parallel.cancel(token);
+    try {
+        var never = parallel.allBlocking([fun(): Int { return 1; }, fun(): Int { return 2; }], cancel: token, sequential: false);
+    } catch (e) {
+        print("cancel:", e.code);
+    }
+    parallel.shutdown(io);
+}
+
+main();

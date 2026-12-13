@@ -76,7 +76,8 @@ internal sealed partial class Parser
         if (_extensions.TryGetInactiveKeyword(Current.Text, out FletInactiveKeyword? inactive) &&
             (Peek(1).Kind is SyntaxKind.IdentifierToken or SyntaxKind.ClassKeyword ||
              inactive!.Definitions.Any(definition => definition.Pattern.Count > 1 &&
-                 definition.Pattern[1].Kind == FletPatternElementKind.Keyword && IsSecondElementMatch(definition))))
+                 definition.Pattern[1].Kind is FletPatternElementKind.Keyword or FletPatternElementKind.Parentheses &&
+                 IsSecondElementMatch(definition))))
         {
             Diagnostics.Report(inactive!.Code, inactive.Message, _source, Current.Span);
             statement = SkipUnactivatedExtensionConstruct();
@@ -291,6 +292,32 @@ internal sealed partial class Parser
                 end = closeEnd;
                 return true;
             }
+            case FletPatternElementKind.Parentheses:
+            {
+                // Parentheses balanced, nothing parsed, as Tokens does with braces.
+                if (!IsParenthesesMatchAt(element, 0))
+                {
+                    ReportPatternMismatch(candidate, element.Text is null
+                        ? "'(' and its closing ')'"
+                        : $"'( … )' followed by {string.Join(" or ", element.Text.Split(' ').Select(word => $"'{word}'"))}");
+                    return false;
+                }
+                SyntaxToken open = NextToken();
+                int depth = 1;
+                int closeEnd = open.Span.End;
+                while (depth > 0)
+                {
+                    if (Current.Kind == SyntaxKind.OpenParenthesisToken)
+                        depth++;
+                    else if (Current.Kind == SyntaxKind.CloseParenthesisToken)
+                        depth--;
+                    closeEnd = NextToken().Span.End;
+                }
+                TextSpan span = TextSpan.FromBounds(open.Span.Start, closeEnd);
+                captures.Add(new FletSyntaxCapture(element.Capture!, element.Kind, _source.GetText(span), span));
+                end = closeEnd;
+                return true;
+            }
             case FletPatternElementKind.Optional:
             {
                 if (!IsElementStartMatch(element.Elements![0]))
@@ -447,10 +474,37 @@ internal sealed partial class Parser
         FletPatternElementKind.ParameterList => Peek(offset).Kind == SyntaxKind.OpenParenthesisToken,
         FletPatternElementKind.Block or FletPatternElementKind.ClassBody or FletPatternElementKind.Tokens =>
             Peek(offset).Kind == SyntaxKind.OpenBraceToken,
+        FletPatternElementKind.Parentheses => IsParenthesesMatchAt(element, offset),
         FletPatternElementKind.Optional or FletPatternElementKind.Repeat or FletPatternElementKind.Choice =>
             element.Elements is { Count: > 0 } && IsElementStartMatchAt(element.Elements[0], offset),
         _ => true
     };
+
+    /// <summary>
+    /// '(' at <paramref name="offset"/>, its balancing ')', and after it one of the element's words when it names any:
+    /// a lookahead, so that a call spelled like the syntax (<c>pool(3)</c>) stays a call.
+    /// </summary>
+    private bool IsParenthesesMatchAt(FletPatternElement element, int offset)
+    {
+        if (Peek(offset).Kind != SyntaxKind.OpenParenthesisToken)
+            return false;
+        int depth = 0;
+        for (int index = offset; ; index++)
+        {
+            SyntaxToken token = Peek(index);
+            if (token.Kind == SyntaxKind.EndOfFileToken)
+                return false;
+            if (token.Kind == SyntaxKind.OpenParenthesisToken)
+                depth++;
+            else if (token.Kind == SyntaxKind.CloseParenthesisToken && --depth == 0)
+            {
+                if (element.Text is null)
+                    return true;
+                SyntaxToken next = Peek(index + 1);
+                return element.Text.Split(' ').Any(word => IsLiteralWord(next, word));
+            }
+        }
+    }
 
     private static bool IsLiteralWord(SyntaxToken token, string text) =>
         string.Equals(token.Text, text, StringComparison.Ordinal) &&
