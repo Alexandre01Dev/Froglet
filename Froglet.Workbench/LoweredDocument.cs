@@ -37,6 +37,9 @@ public sealed class LoweredDocument
 
     public FletSourceMap? Map { get; init; }
 
+    /// <summary>Structured constant exports alongside the plain source exports of a data module.</summary>
+    public IReadOnlyList<Hosting.FletConstantExport> DataObjects { get; init; } = [];
+
     /// <summary>The path the generated module is compiled under: beside the language's runtime, under <c>.lowered</c>.</summary>
     public required string GeneratedPath { get; init; }
 

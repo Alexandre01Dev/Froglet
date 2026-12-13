@@ -100,6 +100,14 @@ public sealed class ModularTests
     }
 
     [Fact]
+    public void QueryDataWithStandardListOperations()
+    {
+        var result = Run(Path.Combine(Root, "Examples", "modular", "data", "query.flet"), out string output);
+        Assert.True(result.IsSuccess, string.Join("\n", result.Diagnostics));
+        Assert.Equal("potion\n1\n30\n25", output);
+    }
+
+    [Fact]
     public void StringIdLookup()
     {
         var result = Run(Path.Combine(Root, "Examples", "modular", "data", "roles.flet"), out string output);

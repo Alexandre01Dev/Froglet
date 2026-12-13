@@ -230,8 +230,8 @@ public sealed class WorkbenchLanguageTests : IDisposable
         Assert.Contains("as", await Complete("as display", 1));
         Assert.Contains("parse", await Complete("tableReader.parse", 12));
         Assert.Contains("all", await Complete("items.all", 6));
-        Assert.Equal(["window_width"], await Complete("display.window", 8));
-        Assert.Equal(["window_width"], await Complete("display.)", 8));
+        Assert.Contains("window_width", await Complete("display.window", 8));
+        Assert.Contains("window", await Complete("display.)", 8));
     }
 
     [Theory]
@@ -251,6 +251,24 @@ public sealed class WorkbenchLanguageTests : IDisposable
         Assert.Equal(core, labels.Contains("setCameraLook"));
         Assert.Equal(studio, labels.Contains("studio.generate"));
         Assert.Contains("Set", labels);
+    }
+
+    [Fact]
+    public async Task CompleteAndNavigateNestedData()
+    {
+        InstallProject("data", "settings.yaml");
+        const string text = "include \"settings.yaml\" as movement;\nprint(movement.player.speed);";
+        (LspTestClient client, string uri) = await OpenAsync(text, "main.flet", "froglet");
+        await using LspTestClient _ = client;
+        var roots = Labels(await client.RequestAsync("textDocument/completion", PositionParams(uri, At(text, "player"))));
+        Assert.Contains("player", roots);
+        Assert.Contains("player_speed", roots);
+        var fields = Labels(await client.RequestAsync("textDocument/completion", PositionParams(uri, At(text, "speed"))));
+        Assert.Equal(["speed"], fields);
+        var result = await client.RequestAsync("textDocument/definition", PositionParams(uri, At(text, "speed", 2)));
+        var location = result.ValueKind == JsonValueKind.Array ? Assert.Single(result.EnumerateArray()) : result;
+        var start = location.GetProperty("range").GetProperty("start");
+        Assert.Equal((1, 2), (start.GetProperty("line").GetInt32(), start.GetProperty("character").GetInt32()));
     }
 
     [Fact]

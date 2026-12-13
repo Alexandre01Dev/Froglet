@@ -45,6 +45,7 @@ and maps the compiler generates.
 ```sh
 frog run Examples/modular/data/main.flet
 frog run Examples/modular/data/roles.flet
+frog run Examples/modular/data/query.flet
 frog lower Examples/modular/data/items.csv --map
 frog lower Examples/modular/data/roles.dataset --map
 frog lower Examples/modular/data/settings.ini --map
@@ -87,7 +88,11 @@ language or suffix. The language server uses project mappings for outlines, diag
 completion of aliased exports and navigation. Data maps point to matching key text where
 available. A reader error without a key points to the start of the document.
 
-* Objects export constants. A nested path such as window.width becomes window_width.
+* Objects export structured constants. With `include "settings.toml" as display;`,
+  both `display.window.width` and the existing `display.window_width` read the same value.
+  YAML, JSON, INI sections, KDL and XML support the same dot notation. The compiler resolves
+  a complete path to its leaf at compile time. The editor offers children and navigates to keys.
+  Flat names are retained for existing clients and for the output of `frog lower`.
   XML @name becomes attr_name and #text becomes text. Name collisions fail the build.
   Keys must produce unique non-keyword Froglet identifiers. A scalar root exports value.
 * A nonempty array of scalars becomes a function returning a fresh typed List.
@@ -95,6 +100,9 @@ available. A reader error without a key points to the start of the document.
 * A top-level array of flat objects exports Row and all(). Rows must agree on field names
   and types, with 1 to 128 fields. If there is an id column it also exports byId(key): Row?.
   This convenience function scans a fresh list and returns null for an unknown key.
+  Use ordinary List operations for other queries, for example
+  `items.all().filter(row -> row.price < 10).count()`. The query example prints
+  the first name, the count of low prices, the sum of prices and the price of a potion.
 * The experimental interop.json mapping treats JSON as data only. The separate
   [JSON programming example](MODULAR.md#experimental-interopjson) maps the suffix to
   a project grammar for arithmetic and control flow. Neither mapping changes std.json.

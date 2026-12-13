@@ -23,7 +23,7 @@ internal sealed partial class FletModulePolicy(FletProjectManifest? project)
     public SourceText Prepare(SourceText source, DiagnosticBag errors, bool forEditor = false)
     {
         if (_options.Maps(source.FilePath))
-            return forEditor ? source : LowerFile(source, errors, project!);
+            return forEditor ? source : LowerFile(source, errors, project!, out _);
         if (_options.Keywords.Count == 0 && _options.Replacements.Count == 0 &&
             project?.Syntax.Denied.Any() != true && !source.ToString().Contains("disable", StringComparison.Ordinal) &&
             !source.ToString().Contains("with", StringComparison.Ordinal) &&
@@ -112,8 +112,10 @@ internal sealed partial class FletModulePolicy(FletProjectManifest? project)
         i >= tokens.Length || tokens[i].Text is ";" or "" ||
         source.GetPosition(tokens[i].Position).Line != source.GetPosition(tokens[i - 1].Position).Line;
 
-    internal SourceText LowerFile(SourceText source, DiagnosticBag errors, FletProjectManifest owner)
+    internal SourceText LowerFile(SourceText source, DiagnosticBag errors, FletProjectManifest owner,
+        out IReadOnlyList<Hosting.FletConstantExport> objects)
     {
+        objects = [];
         try
         {
             WorkbenchLanguageEntry entry = FletModularity.LanguageFor(source.FilePath, owner)!;
@@ -130,6 +132,7 @@ internal sealed partial class FletModulePolicy(FletProjectManifest? project)
                 errors.Report(problem.Code, problem.Message, source, problem.Span);
             if (!result.IsClean)
                 return source;
+            objects = result.DataObjects;
             Maps[source.FilePath] = new FletSourceMap(source.FilePath, source, result.Map!.Segments);
             return SourceText.From(result.Froglet!, source.FilePath);
         }

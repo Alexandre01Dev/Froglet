@@ -1,0 +1,9 @@
+include stock as items;
+
+var rows = items.all();
+print(rows[0].name);
+print(rows.filter(row -> row.price < 10).count());
+print(rows.map(row -> row.price).sum());
+for (row in rows) {
+    if (row.name == "potion") { print(row.price); }
+}

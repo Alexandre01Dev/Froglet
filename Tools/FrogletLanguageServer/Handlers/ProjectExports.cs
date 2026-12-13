@@ -17,7 +17,16 @@ internal sealed record ProjectExports(SourceText Source, IReadOnlyList<Declarati
             return null;
         SyntaxTree tree = parse.SyntaxTree;
         var access = SyntaxNavigator.NearestAncestor<MemberAccessExpressionSyntax>(SyntaxNavigator.PathTo(tree.Root, offset));
-        if (access?.Receiver is not NameExpressionSyntax receiver || offset < access.DotToken.Span.End)
+        if (access is null || offset < access.DotToken.Span.End)
+            return null;
+        Stack<string> parts = new();
+        ExpressionSyntax root = access.Receiver;
+        while (root is MemberAccessExpressionSyntax nested)
+        {
+            parts.Push(nested.NameToken.Text);
+            root = nested.Receiver;
+        }
+        if (root is not NameExpressionSyntax receiver)
             return null;
         var include = tree.Root.Statements.OfType<IncludeDeclarationSyntax>()
             .FirstOrDefault(i => i.Alias?.Text == receiver.IdentifierToken.Text);
@@ -40,7 +49,19 @@ internal sealed record ProjectExports(SourceText Source, IReadOnlyList<Declarati
             var lowered = WorkbenchEngine.Lower(language, source);
             if (!lowered.IsClean || lowered.Map is null)
                 return null;
-            List<Declaration> members = [];
+            var children = lowered.DataObjects;
+            foreach (string part in parts)
+            {
+                var parent = children.FirstOrDefault(c => c.Name == part);
+                if (parent is null)
+                    return null;
+                children = parent.Members;
+            }
+            List<Declaration> members = children.Select(child => new Declaration(
+                child.Name, child.Members.Count > 0 ? DeclarationKind.Import : DeclarationKind.Constant,
+                child.Span, child.Span, child.TypeName, [])).ToList();
+            if (parts.Count > 0)
+                return new(source, members, access.NameToken);
             foreach (var item in DeclarationIndex.Build(SyntaxTree.Parse(lowered.Froglet!).Root))
                 if (item.IsExported && lowered.Map.TryMapToSource(item.NameSpan, out var span))
                     members.Add(item with { NameSpan = span });

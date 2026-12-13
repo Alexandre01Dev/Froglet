@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Froglet.Extensions;
 using Froglet.Lexing;
+using Froglet.Hosting;
 using Froglet.StandardLibrary.Data;
 using Froglet.Text;
 
@@ -15,6 +16,7 @@ internal sealed class DataLowering(SourceText source)
     private readonly StringBuilder _output = new();
     private readonly List<FletSourceMapSegment> _segments = [];
     private readonly List<WorkbenchToken> _tokens = [];
+    private readonly List<FletConstantExport> _objects = [];
     private readonly HashSet<string> _exports = new(StringComparer.Ordinal);
     private TextSpan _location;
     private int _cursor;
@@ -30,12 +32,12 @@ internal sealed class DataLowering(SourceText source)
                 root[0].ValueKind == JsonValueKind.Object)
                 writer.Rows(root, requireId: format == "dataset");
             else
-                writer.Properties(root, root.ValueKind == JsonValueKind.Object ? "" : "value");
+                writer.Properties(root, root.ValueKind == JsonValueKind.Object ? "" : "value", "value");
             writer._tokens.Add(new("EOF", WorkbenchTokenKind.EndOfFile, new(source.Length, 0), "", null));
             return new LoweredDocument
             {
                 Language = language, Source = source, GeneratedPath = path, Tokens = writer._tokens, Trivia = [], Tried = [],
-                Froglet = writer._output.ToString(), Map = new FletSourceMap(path, source, writer._segments), Diagnostics = []
+                DataObjects = writer._objects, Froglet = writer._output.ToString(), Map = new FletSourceMap(path, source, writer._segments), Diagnostics = []
             };
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -68,10 +70,12 @@ internal sealed class DataLowering(SourceText source)
         _output.Append(text);
     }
 
-    private void Properties(JsonElement value, string name)
+    private FletConstantExport Properties(JsonElement value, string name, string memberName)
     {
+        TextSpan span = _location;
         if (value.ValueKind == JsonValueKind.Object)
         {
+            List<FletConstantExport> members = [];
             foreach (var member in value.EnumerateObject())
             {
                 string key = member.Name switch
@@ -82,9 +86,12 @@ internal sealed class DataLowering(SourceText source)
                 };
                 string field = name.Length == 0 ? key : name + "_" + key;
                 Locate(member.Name.TrimStart('@'), field);
-                Properties(member.Value, field);
+                var child = Properties(member.Value, field, key);
+                if (name.Length == 0 && member.Value.ValueKind == JsonValueKind.Object)
+                    _objects.Add(child);
+                members.Add(child);
             }
-            return;
+            return new(memberName, members.Count == 0 ? FletConstantValue.FromMap([]) : null, null, span, members);
         }
         if (value.ValueKind == JsonValueKind.Array)
         {
@@ -101,10 +108,20 @@ internal sealed class DataLowering(SourceText source)
                 Emit((index++ == 0 ? "" : ", ") + literal.Code);
             }
             Emit("]; return values; }\n");
-            return;
+            return new(memberName, FletConstantValue.FromList(value.EnumerateArray().Select(Constant)), $"List<{type}>", span);
         }
         Emit($"export const {name} = {Literal(value).Code};\n");
+        return new(memberName, Constant(value), null, span);
     }
+
+    private static FletConstantValue Constant(JsonElement value) => value.ValueKind switch
+    {
+        JsonValueKind.String => FletConstantValue.FromString(value.GetString()!),
+        JsonValueKind.True or JsonValueKind.False => FletConstantValue.FromBoolean(value.GetBoolean()),
+        JsonValueKind.Number when value.TryGetInt64(out long n) => FletConstantValue.FromInteger(n),
+        JsonValueKind.Number => FletConstantValue.FromFloat(value.GetDouble()),
+        _ => throw new FormatException("Expected a scalar value.")
+    };
 
     private void Rows(JsonElement rows, bool requireId)
     {

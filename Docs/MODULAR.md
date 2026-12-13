@@ -200,6 +200,12 @@ Java calls the compiled program and prints 13, 20 and 22.
 
 ## Editor support
 
+The editor indexes `include ... as alias` names as modules. For example, type `dis` in
+`Examples/modular/data/main.flet` to complete `display`, then `display.window.` for `width`.
+Engine functions from bundled `core` and `studio` contracts require an active module,
+a Studio project or a generated engine contract. The data example needs only `std`.
+Run `frog run Examples/modular/data/main.flet` to check the same source.
+
 Open Examples/modular/interop.json as the workspace root with the Froglet language
 server running. Restart the server after adding an extension to project.pad.
 The `froglet/languages` response advertises `.json` for this workspace. The

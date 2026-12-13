@@ -1902,11 +1902,12 @@ internal sealed partial class SourceModuleGraphBuilder
             return null;
         }
 
+        IReadOnlyList<FletConstantExport> objects = [];
         bool mapped = grammarOwner?.Modularity.Maps(modulePath) == true;
         if (mapped && _extensions is not null)
         {
             int before = _diagnostics.Count;
-            source = _extensions.Modules.LowerFile(SourceText.From(source, modulePath), _diagnostics, grammarOwner!).ToString();
+            source = _extensions.Modules.LowerFile(SourceText.From(source, modulePath), _diagnostics, grammarOwner!, out objects).ToString();
             if (_diagnostics.Count != before)
                 return null;
         }
@@ -1918,6 +1919,8 @@ internal sealed partial class SourceModuleGraphBuilder
         }
 
         SourceModule module = CreateModule(tree, isEntry: false, package);
+        foreach (var item in objects)
+            module.ConstantExports.Add(item.Name, item);
         _modulesByPath.Add(key, module);
         VisitModule(module, key);
         return module;
