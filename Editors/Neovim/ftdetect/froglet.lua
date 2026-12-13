@@ -7,6 +7,7 @@ vim.filetype.add({
     flet = "froglet",
     fleti = "froglet",
     pad = "fletproj",
+    fgram = "froglet-workbench",
   },
   filename = {
     ["project.pad"] = "fletproj",

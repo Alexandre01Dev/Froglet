@@ -2,9 +2,9 @@
 return {
   schema_version = 1,
   -- The filetypes froglet-lsp attaches to.
-  lsp_filetypes = { "dialogue", "fletx", "froglet", "fletproj", "moss" },
+  lsp_filetypes = { "dialogue", "fletx", "froglet", "fletproj", "froglet-workbench", "moss" },
   -- Every filetype the plugin knows; a language froglet/languages reports outside it is one a package brought.
-  known_filetypes = { "dialogue", "fletx", "froglet", "fletproj", "moss" },
+  known_filetypes = { "dialogue", "fletx", "froglet", "fletproj", "froglet-workbench", "moss" },
   token_types = {
     { id = "styleName", super_type = "class" },
     { id = "designToken", super_type = "variable" },
