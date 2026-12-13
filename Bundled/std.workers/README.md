@@ -88,7 +88,8 @@ None.
 (the default) or on typed IL whenever the function lowers there; `worker.tier()` says which. Native C runs a whole
 program that spawns workers: one OS thread per worker, each with a runtime of its own, and `tier()` says `"native"`.
 What crosses is copied into the receiving runtime's heap, a move included. Worker functions, `closeWhenIdle`
-channels and `FROGLET_THREADS` behave natively as on the VM, so std.parallel runs unchanged; a worker function's
+channels and `FROGLET_THREADS` behave natively as on the VM (std.parallel itself is refused, FLETC1513: it holds
+`PersistentList<Any>`); a worker function's
 consts come with the spawn, not with each send. Natively, a Deque, PriorityQueue, SortedSet, SortedMap or SlotMap
 does not cross yet (FLET2040). A single function or a library that uses workers is refused (FLETC1530): a worker
 needs the program's entry point.
