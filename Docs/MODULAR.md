@@ -106,13 +106,27 @@ The loot grammar turns each item into a typed predicate. The game supplies a
 uniform roll from 0 to 99. For a 20% chance, 19 succeeds and 20 fails. A level
 below the minimum always fails. The sample prints true, false and false.
 
-## Compile JSON into a replacement
+## Experimental interop.json
+
+The interop.json example is an opt-in language experiment with no stability
+guarantee. It is local to this example project. Only a project that explicitly
+maps the suffix treats .json source modules as programs. Keep ordinary JSON
+data in std.json. A project can use both at once.
 
 ```sh
-frog lower Examples/modular/json/balance.json
-frog run Examples/modular/json/main.flet
-frog lower Examples/modular/json/skills.json
-frog run Examples/modular/json/program.flet
+frog run Examples/modular/interop.json/coexist.flet
+```
+
+This prints 13. At runtime, std.json parses the number 8. At compile time
+the experimental grammar supplies the heal function from skills.json.
+
+### Compile a replacement
+
+```sh
+frog lower Examples/modular/interop.json/balance.json
+frog run Examples/modular/interop.json/main.flet
+frog lower Examples/modular/interop.json/skills.json
+frog run Examples/modular/interop.json/program.flet
 ```
 
 This project's .json grammar treats an object as a set of named Int functions.
@@ -148,9 +162,9 @@ From the repository root in PowerShell with a JDK 22 or newer and frog on PATH, 
 
 ```powershell
 $javaOut = "build/modular-java"
-frog build --java Examples/modular/json/api.flet --java-package demo --class Skills --engine jvm -o $javaOut
+frog build --java Examples/modular/interop.json/api.flet --java-package demo --class Skills --engine jvm -o $javaOut
 $runtime = (Get-ChildItem Tools/FrogJava/runtime/src/main/java -Recurse -Filter *.java).FullName
-javac -encoding UTF-8 -cp "$javaOut/classes" -d "$javaOut/classes" $runtime "$javaOut/src/demo/Skills.java" Examples/modular/json/Main.java
+javac -encoding UTF-8 -cp "$javaOut/classes" -d "$javaOut/classes" $runtime "$javaOut/src/demo/Skills.java" Examples/modular/interop.json/Main.java
 java -Xverify:all -cp "$javaOut/classes" Main
 ```
 
@@ -161,12 +175,12 @@ Java calls the compiled program and prints 13, 20 and 22.
 
 ## Editor support
 
-Open Examples/modular/json as the workspace root with the Froglet language
+Open Examples/modular/interop.json as the workspace root with the Froglet language
 server running. Restart the server after adding an extension to project.pad.
 The `froglet/languages` response advertises `.json` for this workspace. The
 nearest project.pad selects the grammar on each request. Unmapped projects
 keep their existing file handlers. In skills.json the outline lists heal and
-bonus, and semantic tokens come from rules.fgram. In program.flet, complete
+bonus, and semantic tokens come from interop.json.fgram. In program.flet, complete
 `skills.` or go to the definition of `skills.heal` to navigate to its JSON key.
 This navigation supports aliased path includes within the project. Completion
 in .flet buffers also offers active extension keywords and project aliases,

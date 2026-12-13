@@ -1,5 +1,0 @@
-project balance {
-    include std
-    languages { json = "rules.fgram" }
-    replace { combat = balance }
-}

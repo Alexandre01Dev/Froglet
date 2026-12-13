@@ -193,7 +193,7 @@ public sealed class WorkbenchLanguageTests : IDisposable
     [Fact]
     public async Task ProjectJsonUsesUnsavedTextForSymbolsAndHighlighting()
     {
-        InstallProject("json", "rules.fgram");
+        InstallProject("interop.json", "interop.json.fgram");
         const string text = """{"heal":{"multiply":2},"bonus":{"add":[1,2]}}""";
         (LspTestClient client, string uri) = await OpenAsync(text, "skills.json", "json");
         await using LspTestClient _ = client;
@@ -244,7 +244,7 @@ public sealed class WorkbenchLanguageTests : IDisposable
     [Fact]
     public async Task FrogletCallersCompleteAndNavigateToJsonExports()
     {
-        InstallProject("json", "rules.fgram");
+        InstallProject("interop.json", "interop.json.fgram");
         string path = Path.Combine(_workspace, "skills.json");
         const string functions = "{\n    \"heal\": 3,\n    \"bonus\": 7\n}";
         File.WriteAllText(path, functions);

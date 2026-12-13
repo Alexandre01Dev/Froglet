@@ -1,4 +1,4 @@
-language balance {
+language json {
     forms = module
     start = Program
 }

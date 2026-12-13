@@ -16,7 +16,8 @@ public sealed class ModularTests
     {
         StringWriter writer = new();
         FletHost host = new FletHostBuilder()
-            .AddModule(new StandardFletModule(writer), exposeGlobally: true).Build();
+            .AddModule(new StandardFletModule(writer), exposeGlobally: true)
+            .AddModule(new Froglet.StandardLibrary.Dom.StandardJsonModule()).Build();
         FletCompilationResult result = FletCompilation.Create(File.ReadAllText(file), file).Compile(host);
         if (result.IsSuccess)
         {
@@ -31,7 +32,7 @@ public sealed class ModularTests
     [InlineData("counting", "42")]
     [InlineData("polyglot", "42")]
     [InlineData("mini-c", "42")]
-    [InlineData("json", "30")]
+    [InlineData("interop.json", "30")]
     [InlineData("json-client", "13\n20\n22")]
     [InlineData("shader", "")]
     [InlineData("game", "true\nfalse\nfalse")]
@@ -79,9 +80,17 @@ public sealed class ModularTests
     }
 
     [Fact]
+    public void ExperimentalInteropJsonCoexistsWithStandardJson()
+    {
+        var result = Run(Path.Combine(Root, "Examples", "modular", "interop.json", "coexist.flet"), out string output);
+        Assert.True(result.IsSuccess, string.Join("\n", result.Diagnostics));
+        Assert.Equal("13", output);
+    }
+
+    [Fact]
     public void JsonProgramBranchesAndComposesExpressions()
     {
-        var result = Run(Path.Combine(Root, "Examples", "modular", "json", "program.flet"), out string output);
+        var result = Run(Path.Combine(Root, "Examples", "modular", "interop.json", "program.flet"), out string output);
         Assert.True(result.IsSuccess, string.Join("\n", result.Diagnostics));
         Assert.Equal("13\n20\n22", output);
     }

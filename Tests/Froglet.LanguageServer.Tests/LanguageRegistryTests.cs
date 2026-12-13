@@ -38,7 +38,7 @@ public sealed class LanguageRegistryTests : IDisposable
     [Fact]
     public void ProjectRegistrationDoesNotClaimUnrelatedJson()
     {
-        string root = Path.Combine(RepositoryLayout.Root, "Examples", "modular", "json");
+        string root = Path.Combine(RepositoryLayout.Root, "Examples", "modular", "interop.json");
         var registry = ServedLanguages.WithWorkspace(Shipped(), [root]);
         Assert.Contains("**/*.json", registry.DocumentPatterns());
         Assert.Equal("workbench", registry.Resolve(Path.Combine(root, "skills.json"), "json")?.AnalyzerId);
