@@ -41,9 +41,34 @@ internal static class HybridBuild
         }
     }
 
+    /// <summary>
+    /// <paramref name="plan"/> with FletLlvm's IR of the module's functions, for the optional LLVM tier, or null and why.
+    /// <c>FROGLET_HYBRID_FLETLLVM</c> names the FletLlvm binary (<c>frog run --native Tools/FletLlvm/main.flet</c>).
+    /// </summary>
+    public static FletCHybridPlan? PrepareLlvm(FletCHybridPlan plan, BytecodeModule module, FletHost host, out string? error)
+    {
+        error = null;
+        string? fletllvm = Environment.GetEnvironmentVariable("FROGLET_HYBRID_FLETLLVM");
+        if (string.IsNullOrEmpty(fletllvm))
+        {
+            error = "FROGLET_HYBRID_FLETLLVM must name a FletLlvm binary (frog run --native Tools/FletLlvm/main.flet builds one).";
+            return null;
+        }
+        try
+        {
+            return plan with { LlvmIr = FletCHybridPlan.ExportLlvm(module, host, fletllvm) };
+        }
+        catch (InvalidOperationException exception)
+        {
+            error = exception.Message;
+            return null;
+        }
+    }
+
     /// <summary>The folder of fletvm_jit.c and its stencils, or null.</summary>
     public static string? JitDirectory() => FletCHybridPlan.JitDirectory(AppContext.BaseDirectory);
 
     /// <summary>The extra C units of a hybrid build: the runtime, written into <paramref name="work"/>, and the JIT.</summary>
-    public static IReadOnlyList<string> Sources(string work, string jitDirectory) => FletCHybridPlan.Sources(work, jitDirectory);
+    public static IReadOnlyList<string> Sources(string work, string jitDirectory, bool llvm = false) =>
+        FletCHybridPlan.Sources(work, jitDirectory, llvm);
 }

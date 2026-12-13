@@ -33,6 +33,94 @@ public sealed record FletCHybridPlan(
     public IReadOnlySet<string> StayNative { get; init; } = new HashSet<string>(StringComparer.Ordinal);
 
     /// <summary>
+    /// The optional LLVM tier (Docs/froglet/hybrid.md, "The LLVM tier"): per bytecode function id, FletLlvm's IR of it
+    /// (Tools/FletLlvm, function mode), which the runtime compiles with LLVM in the background. Empty without the tier.
+    /// </summary>
+    public IReadOnlyDictionary<int, string> LlvmIr { get; init; } = new Dictionary<int, string>();
+
+    /// <summary>
+    /// FletLlvm's IR of every function of <paramref name="module"/> it compiles in function mode, written by the
+    /// FletLlvm binary <paramref name="fletllvm"/> (<c>frog run --native Tools/FletLlvm/main.flet</c> builds one).
+    /// Throws <see cref="InvalidOperationException"/> with the reason.
+    /// </summary>
+    public static IReadOnlyDictionary<int, string> ExportLlvm(BytecodeModule module, FletHost host, string fletllvm)
+    {
+        if (!File.Exists(fletllvm))
+            throw new InvalidOperationException($"there is no FletLlvm binary at {fletllvm}");
+        string work = Directory.CreateTempSubdirectory("froglet-hybrid-llvm").FullName;
+        try
+        {
+            string bytecode = Path.Combine(work, "module.fletbc");
+            string exported = Path.Combine(work, "module.ll");
+            File.WriteAllBytes(bytecode, FletBytecodeFile.Write(module, host, new FletBytecodeWriteOptions()));
+            ProcessStartInfo info = new(fletllvm)
+            {
+                WorkingDirectory = work,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            };
+            info.Environment["FLETLLVM_FILE"] = bytecode;
+            info.Environment["FLETLLVM_OUT"] = exported;
+            info.Environment["FLETLLVM_MODE"] = "functions";
+            using Process process = Process.Start(info) ?? throw new InvalidOperationException("FletLlvm did not start");
+            Task<string> errors = process.StandardError.ReadToEndAsync();
+            string output = process.StandardOutput.ReadToEnd();
+            if (!process.WaitForExit(120_000))
+            {
+                process.Kill(entireProcessTree: true);
+                throw new InvalidOperationException("FletLlvm took more than two minutes to write the IR");
+            }
+            if (process.ExitCode != 0 || !File.Exists(exported))
+                throw new InvalidOperationException($"FletLlvm could not write the IR (exit {process.ExitCode}): {(output + errors.Result).Trim()}");
+            return ParseLlvmFunctions(File.ReadAllText(exported));
+        }
+        catch (Exception exception) when (exception is IOException or FletBytecodeFormatException
+            or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
+        {
+            throw new InvalidOperationException(exception.Message, exception);
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(work, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+        }
+    }
+
+    /// <summary>
+    /// The sections of FletLlvm's function mode: each <c>; fletllvm-function id=K root=...</c> line, up to its
+    /// <c>; fletllvm-end</c>, is the whole module of function K (the header line included: the runtime reads the root
+    /// from it). Refused functions (<c>; fletllvm-refused</c>) have none.
+    /// </summary>
+    public static IReadOnlyDictionary<int, string> ParseLlvmFunctions(string text)
+    {
+        Dictionary<int, string> sections = [];
+        string[] lines = text.Replace("\r", "", StringComparison.Ordinal).Split('\n');
+        for (int at = 0; at < lines.Length; at++)
+        {
+            const string header = "; fletllvm-function id=";
+            if (!lines[at].StartsWith(header, StringComparison.Ordinal))
+                continue;
+            string rest = lines[at][header.Length..];
+            int space = rest.IndexOf(' ', StringComparison.Ordinal);
+            if (space <= 0 || !int.TryParse(rest[..space], NumberStyles.None, CultureInfo.InvariantCulture, out int id))
+                continue;
+            StringBuilder section = new();
+            int end = at;
+            for (; end < lines.Length && lines[end] != "; fletllvm-end"; end++)
+                section.Append(lines[end]).Append('\n');
+            if (end < lines.Length)
+                sections[id] = section.ToString();
+            at = end;
+        }
+        return sections;
+    }
+
+    /// <summary>
     /// The JIT program of <paramref name="module"/>, written by the FletVm binary <paramref name="fletvm"/>
     /// (FLETVM_JIT_EXPORT, Tools/FletVm/Host/HybridExport.flet): FletVm computes it because the JIT's front end
     /// (TierFlow, JitTier's flattening) is Froglet code. Throws <see cref="InvalidOperationException"/> with the reason.
@@ -103,13 +191,21 @@ public sealed record FletCHybridPlan(
     /// The extra C units of a hybrid build, the runtime written into <paramref name="work"/> beside its header and the
     /// JIT, and the compiler arguments that build them.
     /// </summary>
-    public static IReadOnlyList<string> Sources(string work, string jitDirectory)
+    public static IReadOnlyList<string> Sources(string work, string jitDirectory, bool llvm = false)
     {
         Directory.CreateDirectory(work);
         WriteIfChanged(Path.Combine(work, "froglet-hybrid.c"), FletCCompiler.HybridRuntimeSource);
         WriteIfChanged(Path.Combine(work, "froglet-hybrid.h"), FletCCompiler.HybridHeaderSource);
-        return [Path.Combine(work, "froglet-hybrid.c"), Path.Combine(jitDirectory, "fletvm_jit.c")];
+        if (!llvm)
+            return [Path.Combine(work, "froglet-hybrid.c"), Path.Combine(jitDirectory, "fletvm_jit.c")];
+        WriteIfChanged(Path.Combine(work, "froglet-llvmjit.c"), FletCCompiler.LlvmJitRuntimeSource);
+        WriteIfChanged(Path.Combine(work, "froglet-llvmjit.h"), FletCCompiler.LlvmJitHeaderSource);
+        return [Path.Combine(work, "froglet-hybrid.c"), Path.Combine(jitDirectory, "fletvm_jit.c"),
+            Path.Combine(work, "froglet-llvmjit.c")];
     }
+
+    /// <summary>The compiler flag that builds the LLVM tier into the hybrid runtime.</summary>
+    public const string LlvmTierDefine = "-DFROGLET_HYBRID_LLVM_TIER";
 
     private static void WriteIfChanged(string path, string text)
     {
@@ -363,12 +459,25 @@ internal static class FletCHybridEmitter
         text.Append($"FROGLET_MAYBE_UNUSED static const double froglet_hybrid_floats[{floatCount}] = {{");
         text.Append(plan.Floats.Count == 0 ? "0.0" : string.Join(", ", plan.Floats.Select(FloatLiteral)));
         text.Append("};\n");
+        bool llvm = hooked.Any(hook => plan.LlvmIr.ContainsKey(hook.Function.Id));
+        if (llvm)
+        {
+            // The LLVM tier's IR, per hooked function (FletLlvm's function mode), NULL where FletLlvm refused it.
+            text.Append($"FROGLET_MAYBE_UNUSED static const char *const froglet_hybrid_llvm[{hooked.Count}] = {{\n");
+            foreach (Hooked hook in hooked)
+            {
+                text.Append("    ").Append(plan.LlvmIr.TryGetValue(hook.Function.Id, out string? ir)
+                    ? CFunctionEmitter.CStringLiteral(ir) : "NULL").Append(",\n");
+            }
+            text.Append("};\n");
+        }
         text.Append("FROGLET_MAYBE_UNUSED static FrogletHybridModule froglet_hybrid_module = {")
             .Append("FROGLET_HYBRID_VERSION, ").Append(hooked.Count.ToString(CultureInfo.InvariantCulture))
             .Append(", froglet_hybrid_functions, froglet_hybrid_state, froglet_hybrid_program, ")
             .Append(plan.Program.Count.ToString(CultureInfo.InvariantCulture)).Append(", froglet_hybrid_floats, ")
             .Append(plan.Floats.Count.ToString(CultureInfo.InvariantCulture)).Append(", ")
-            .Append(plan.RecordWidth.ToString(CultureInfo.InvariantCulture)).Append(", NULL};\n\n");
+            .Append(plan.RecordWidth.ToString(CultureInfo.InvariantCulture)).Append(", NULL, ")
+            .Append(llvm ? "froglet_hybrid_llvm" : "NULL").Append("};\n\n");
         return text.ToString();
     }
 

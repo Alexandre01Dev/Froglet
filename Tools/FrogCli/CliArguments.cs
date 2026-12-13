@@ -38,8 +38,8 @@ internal sealed class CliArguments
         "bytecode",
         // frog build --java (Cli.BuildJava.cs).
         "java",
-        // frog run/build --native --hybrid (HybridBuild.cs).
-        "hybrid",
+        // frog run/build --native --hybrid, and its optional LLVM tier --llvm-jit (HybridBuild.cs).
+        "hybrid", "llvm-jit",
         // frog tier --serve (Cli.Tier.cs).
         "serve",
         // frog add: the answer to a library's recommended syntax (Cli.Syntax.cs).

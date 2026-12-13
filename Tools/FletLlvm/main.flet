@@ -1,9 +1,10 @@
 // The entry point of FletLlvm. Froglet gives a program no arguments (Tools/FletVm/GAPS.md §2), so the environment
-// names the files: FLETLLVM_FILE the .fletbc to read, FLETLLVM_OUT the .ll to write, FLETLLVM_DUMP=1 for a listing.
+// names the files: FLETLLVM_FILE the .fletbc to read, FLETLLVM_OUT the .ll to write, FLETLLVM_DUMP=1 for a listing,
+// FLETLLVM_MODE=functions for one module per function (the hybrid mode's LLVM tier) instead of a program.
 import Host.Files.{readAllBytes, writeAllText, environmentVariable};
 import Bytecode.Module.{Module, readModule};
 import Dump.{dumpModule};
-import Ir.Emitter.{emitModule};
+import Ir.Emitter.{emitModule, emitFunctions};
 
 fun start(): Int {
     String? path = environmentVariable("FLETLLVM_FILE");
@@ -32,7 +33,12 @@ fun start(): Int {
     }
     var ir = "";
     try {
-        ir = emitModule(module);
+        String? mode = environmentVariable("FLETLLVM_MODE");
+        if (mode != null && mode == "functions") {
+            ir = emitFunctions(module);
+        } else {
+            ir = emitModule(module);
+        }
     } catch (error: Error) {
         print("#fletllvm-error ${error.code}: ${error.message}");
         return 1;

@@ -35,6 +35,8 @@
     <EmbeddedResource Include="Native/froglet-tracy.h" LogicalName="Froglet.Native.froglet-tracy.h" />
     <EmbeddedResource Include="Native/froglet-hybrid.h" LogicalName="Froglet.Native.froglet-hybrid.h" />
     <EmbeddedResource Include="Native/froglet-hybrid.c" LogicalName="Froglet.Native.froglet-hybrid.c" />
+    <EmbeddedResource Include="Native/froglet-llvmjit.h" LogicalName="Froglet.Native.froglet-llvmjit.h" />
+    <EmbeddedResource Include="Native/froglet-llvmjit.c" LogicalName="Froglet.Native.froglet-llvmjit.c" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="../Bundled/std.core/interfaces/std.fleti;../Bundled/std.http/interfaces/http.fleti" Pack="true"

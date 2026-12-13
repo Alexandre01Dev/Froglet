@@ -29,7 +29,7 @@
 #define FROGLET_HYBRID_UNLIKELY(x) (x)
 #endif
 
-#define FROGLET_HYBRID_VERSION 1
+#define FROGLET_HYBRID_VERSION 2
 #define FROGLET_HYBRID_MAX_PARAMS 16
 
 /* Kinds, as FletVm's TierFlow has them. */
@@ -63,6 +63,9 @@ typedef struct FrogletHybridModule {
     int64_t float_count;
     int32_t record_width;
     void *runtime; /* the runtime's own data, made on registration */
+    /* Per hooked function, FletLlvm's IR of it (Tools/FletLlvm, function mode) or NULL: what the optional LLVM tier
+     * compiles (FROGLET_HYBRID_LLVM, built in with -DFROGLET_HYBRID_LLVM_TIER). NULL when the build has no LLVM IR. */
+    const char *const *llvm_ir;
 } FrogletHybridModule;
 
 /* Called by the program's constructor. */
@@ -91,7 +94,7 @@ int froglet_hybrid_reload(const int64_t *program, int64_t length, const double *
     int32_t record_width);
 
 /* What the runtime does: FROGLET_HYBRID=on (the default), off (the C only), jit (JIT code wherever it compiles, no
- * trial: for parity tests). */
+ * trial: for parity tests). The LLVM tier has its own switch, FROGLET_HYBRID_LLVM (Docs/froglet/hybrid.md). */
 enum { FROGLET_HYBRID_MODE_OFF = 0, FROGLET_HYBRID_MODE_ON = 1, FROGLET_HYBRID_MODE_JIT = 2 };
 void froglet_hybrid_configure(int mode);
 int froglet_hybrid_mode(void);

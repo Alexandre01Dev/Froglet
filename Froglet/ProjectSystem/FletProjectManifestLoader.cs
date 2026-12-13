@@ -105,6 +105,7 @@ internal static class FletProjectManifestLoader
         {
             Format = format,
             Allocator = state.Allocator ?? FletNativeAllocator.Auto,
+            Hybrid = state.Hybrid ?? FletNativeHybrid.Off,
             Forbids = state.Forbids.Count == 0 ? FletProjectForbids.None : new FletProjectForbids(state.Forbids),
             Targets = state.Targets ?? (IReadOnlyList<string>)["vm"],
             SourcesFolder = state.Folders.GetValueOrDefault("sources"),
@@ -165,6 +166,7 @@ internal static class FletProjectManifestLoader
         public int PackMembers;
         public FletEdition? Edition;
         public FletNativeAllocator? Allocator;
+        public FletNativeHybrid? Hybrid;
         public FletBlackboxSetting? Blackbox;
         public FletProjectStartup? Startup;
         public Dictionary<string, string> Folders { get; } = new(StringComparer.Ordinal);
@@ -219,7 +221,7 @@ internal static class FletProjectManifestLoader
         "project", "dependencies", "registries", "features", "extensions", "authors",
         // A pack's block (Docs/DESIGN-PACKS.md): its header and the list of what it brings.
         FletManifestSyntax.PackHeader, FletPackManifest.PackagesKey,
-        "include", "feature", "package", "startup", "edition", "allocator", "blackbox",
+        "include", "feature", "package", "startup", "edition", "allocator", "hybrid", "blackbox",
         "name", "version", "froglet", "description", "license", "author", "repository", "homepage", "keywords",
         "dependency", "native", "registry", "capabilities", "upstream", ForbidKeyword, "targets",
         // Docs/PACKAGES.md, "Command-line tools": the block's words and the lines they lower to.
@@ -411,6 +413,12 @@ internal static class FletProjectManifestLoader
         if (string.Equals(keyword, AllocatorKeyword, StringComparison.Ordinal))
         {
             ParseAllocator(parts, source, span, ref state.Allocator, diagnostics);
+            return;
+        }
+
+        if (string.Equals(keyword, HybridKeyword, StringComparison.Ordinal))
+        {
+            ParseHybrid(parts, source, span, ref state.Hybrid, diagnostics);
             return;
         }
 
@@ -766,6 +774,45 @@ internal static class FletProjectManifestLoader
 
     /// <summary>The keyword of the native allocator line, <c>allocator auto|malloc|mimalloc</c>.</summary>
     internal const string AllocatorKeyword = "allocator";
+
+    /// <summary>The keyword of the hybrid mode line, <c>hybrid off|on|llvm</c>.</summary>
+    internal const string HybridKeyword = "hybrid";
+
+    /// <summary>
+    /// Reads <c>hybrid off|on|llvm</c> (block: <c>hybrid = llvm</c>), the hybrid mode of the project's native programs.
+    /// Any other value, a missing or extra word, or a second line reports FLET1532.
+    /// </summary>
+    private static void ParseHybrid(
+        IReadOnlyList<string> parts,
+        SourceText source,
+        TextSpan span,
+        ref FletNativeHybrid? hybrid,
+        DiagnosticBag diagnostics)
+    {
+        if (hybrid is not null)
+        {
+            diagnostics.Report("FLET1532", "The project already declares its hybrid mode.", source, span);
+            return;
+        }
+
+        FletNativeHybrid? parsed = parts.Count == 2
+            ? parts[1] switch
+            {
+                "off" => FletNativeHybrid.Off,
+                "on" => FletNativeHybrid.On,
+                "llvm" => FletNativeHybrid.Llvm,
+                _ => null
+            }
+            : null;
+        if (parsed is null)
+        {
+            string written = parts.Count > 1 ? $"'{string.Join(' ', parts.Skip(1))}' is not a hybrid mode" : "No hybrid mode is named";
+            diagnostics.Report("FLET1532",
+                $"{written}: the hybrid mode of native programs is off, on or llvm (hybrid = llvm).", source, span);
+            return;
+        }
+        hybrid = parsed;
+    }
 
     /// <summary>
     /// Reads <c>allocator auto|malloc|mimalloc</c> (block: <c>allocator = mimalloc</c>), the allocator of the project's
