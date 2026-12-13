@@ -18,7 +18,7 @@ namespace Froglet.StandardLibrary.Plugins;
 /// <code>
 /// include std.plugins as plugins;
 ///
-/// Mod mod = plugins.load&lt;Mod&gt;("mods/hello.fletbc", fuel: 1_000_000);
+/// Mod mod = plugins.load&lt;Mod&gt;("mods/hello.fletbc", fuel: 1000000);
 /// mod.onEnable(MyHostApi());
 /// print(mod.score(42));
 /// plugins.of(mod).reload();      // the new code, the plugin's scalar globals kept
@@ -37,7 +37,8 @@ public sealed class StandardPluginsModule : IFletGeneratedModuleProvider
         /// tiers) are refused until std.plugins hosts them.
         export enum Engine { auto, vm, jit, native }
 
-        fun engineName(engine: Engine): String {
+        fun engineName(engine: Engine?): String {
+            if (engine == null) { return "auto"; }
             if (engine == Engine.vm) { return "vm"; }
             if (engine == Engine.jit) { return "jit"; }
             if (engine == Engine.native) { return "native"; }
@@ -55,12 +56,12 @@ public sealed class StandardPluginsModule : IFletGeneratedModuleProvider
             fun main(): Any { return host.instance(this.runtime); }
 
             /// A new object of the plugin's exported class `className`, its constructor given `arguments`.
-            fun create(className: String, arguments: List<Any?> = []): Any {
+            fun create(className: String, arguments: Any? = null): Any {
                 return host.create(this.runtime, className, arguments);
             }
 
             /// Calls the plugin's top-level function `name`: the dynamic way, for a function no interface names.
-            fun call(name: String, arguments: List<Any?> = []): Any? {
+            fun call(name: String, arguments: Any? = null): Any? {
                 return host.call(this.runtime, name, arguments);
             }
 
@@ -90,15 +91,13 @@ public sealed class StandardPluginsModule : IFletGeneratedModuleProvider
         /// instructions (-1: no bound; past it the call fails with FLET5001); `caps` are the capabilities it is given,
         /// each one its host holds: "net", "net:host:port", "fs:folder", "fs-read:folder", "env:NAME", "process",
         /// "plugin". `main` names its main class when it has several candidates.
-        export fun open(path: String, engine: Engine = Engine.auto, fuel: Int = -1, caps: List<String> = [],
-                main: String = ""): Plugin {
+        export fun open(path: String, engine: Engine? = null, fuel: Int = -1, caps: List<String>? = null, main: String = ""): Plugin {
             return Plugin(host.open(path, engineName(engine), fuel, caps, main));
         }
 
         /// Loads the plugin at `path`, as `open` does, and answers its main object, typed by the interface the host and
         /// the plugin share. `of(instance)` gives back the plugin, to reload or unload it.
-        export fun load<T>(path: String, engine: Engine = Engine.auto, fuel: Int = -1, caps: List<String> = [],
-                main: String = ""): T {
+        export fun load<T>(path: String, engine: Engine? = null, fuel: Int = -1, caps: List<String>? = null, main: String = ""): T {
             Plugin plugin = open(path, engine, fuel, caps, main);
             return plugin.main();
         }
@@ -143,10 +142,10 @@ public sealed class PluginHostModule : IFletModule
     {
         module.NativeObjectType<FletPluginRuntime>(RuntimeType, "A plugin std.plugins loaded.");
         FletNativeParameterInfo runtime = new("runtime", FletTypeFacts.Any);
-        FletNativeParameterInfo list = new("arguments", "List<Any?>");
+        FletNativeParameterInfo list = new("arguments", "Any?");
         Function(module, "open", Open, "Loads a plugin.", "Any",
             [new("path", FletTypeFacts.String), new("engine", FletTypeFacts.String), new("fuel", FletTypeFacts.Int),
-             new("caps", "List<String>"), new("main", FletTypeFacts.String)]);
+             new("caps", "List<String>?"), new("main", FletTypeFacts.String)]);
         Function(module, "instance", Instance, "The plugin's main object.", "Any", [runtime]);
         Function(module, "create", Create, "A new object of a class of the plugin.", "Any",
             [runtime, new("className", FletTypeFacts.String), list]);

@@ -69,7 +69,7 @@ The host loads it and calls it as any `Mod`:
 include std.plugins as plugins;
 import game.api.{HostApi, Mod};
 
-Mod mod = plugins.load<Mod>("build/greeter.fletbc", fuel: 100_000);
+Mod mod = plugins.load<Mod>("build/greeter.fletbc", fuel: 100000);
 mod.onEnable(Console());        // Console is the host's class implementing HostApi
 print(mod.score(21));
 ```
@@ -95,7 +95,7 @@ include std.plugins as plugins;
 | `plugins.alive(instance)` | Whether the object belongs to its plugin's current, loaded version |
 | `p.main()` | The main object (made once per version) |
 | `p.create("Enemy", [10])` | A new object of the plugin's exported class `Enemy` |
-| `p.call("version", [])` | Calls a top-level function by name: the dynamic way, for what no interface names |
+| `p.call("version")`, `p.call("total", [items])` | Calls a top-level function by name and answers its result as `Any?`: the dynamic way, for what no interface names |
 | `p.reload(path)` | Replaces the code ([Reload](#reload)); an empty path reloads the same file |
 | `p.unload()` | Runs the `onUnload` actions, then lets the plugin go |
 | `p.onUnload(fun() { … })` | Where the host drops what the plugin registered through its `HostApi` |
@@ -106,14 +106,14 @@ include std.plugins as plugins;
 
 ## Fuel
 
-Fuel is an instruction budget. `fuel: 100_000` gives each call into the plugin (a method, a constructor, its top level
+Fuel is an instruction budget. `fuel: 100000` gives each call into the plugin (a method, a constructor, its top level
 at load) 100,000 instructions; past it the call fails with `FLET5001`, the host catches it like any error, and the
 plugin is still loaded and usable. A loop that never ends cannot freeze the host. `fuel: -1`, the default, is no limit.
 A call back from the plugin into the host does not spend the plugin's fuel; a call from there into the plugin again
 spends what is left of the outer call's.
 
 ```flet
-Mod spinner = plugins.load<Mod>("build/spinner.fletbc", fuel: 10_000);
+Mod spinner = plugins.load<Mod>("build/spinner.fletbc", fuel: 10000);
 try { spinner.score(1); } catch (error: Error) { print(error.code); }   // FLET5001
 ```
 

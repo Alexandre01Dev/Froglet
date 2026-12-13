@@ -90,6 +90,9 @@ public sealed partial class FletVirtualMachine
         }
     }
 
+    /// <summary>The module this machine runs.</summary>
+    internal BytecodeModule LoadedModule => _module;
+
     /// <summary>A new object of <paramref name="classDefinition"/>, fields defaulted, its constructor not run.</summary>
     internal FletObject NewObjectFor(FletClass classDefinition) =>
         FletObject.Create(this, classDefinition, _nextObjectIdentity++);

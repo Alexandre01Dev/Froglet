@@ -119,7 +119,7 @@ internal sealed class FletPluginRuntime : IFletForeignInvoker
         if (_main is { } made)
             return made;
         FletVirtualMachine plugin = Alive();
-        FletClass main = FindMain(plugin.Module, Options.Main);
+        FletClass main = FindMain(plugin.LoadedModule, Options.Main);
         _main = Construct(main, []);
         return _main.Value;
     }
@@ -128,14 +128,14 @@ internal sealed class FletPluginRuntime : IFletForeignInvoker
     public FletValue Create(string className, IReadOnlyList<FletValue> arguments)
     {
         FletVirtualMachine plugin = Alive();
-        FletClass? found = plugin.Module.Classes.FirstOrDefault(candidate =>
+        FletClass? found = plugin.LoadedModule.Classes.FirstOrDefault(candidate =>
             string.Equals(candidate.Name, className, StringComparison.Ordinal) ||
             candidate.Name.EndsWith("." + className, StringComparison.Ordinal));
         if (found is null || found.IsInterface || found.IsAbstract)
         {
             throw new FletPluginException(MainCode,
                 $"the plugin '{Options.Path}' has no class '{className}' that can be made (its classes: " +
-                $"{string.Join(", ", ConcreteClasses(plugin.Module).Select(candidate => candidate.Name))}).");
+                $"{string.Join(", ", ConcreteClasses(plugin.LoadedModule).Select(candidate => candidate.Name))}).");
         }
         return Construct(found, arguments);
     }
@@ -145,9 +145,9 @@ internal sealed class FletPluginRuntime : IFletForeignInvoker
     {
         FletVirtualMachine plugin = Alive();
         int id = -1;
-        for (int index = 0; index < plugin.Module.Functions.Count; index++)
+        for (int index = 0; index < plugin.LoadedModule.Functions.Count; index++)
         {
-            if (string.Equals(plugin.Module.Functions[index].Name, name, StringComparison.Ordinal))
+            if (string.Equals(plugin.LoadedModule.Functions[index].Name, name, StringComparison.Ordinal))
             {
                 id = index;
                 break;
@@ -371,7 +371,7 @@ internal sealed class FletPluginRuntime : IFletForeignInvoker
     /// </summary>
     private void CheckSharedInterfaces(BytecodeModule plugin, string path)
     {
-        Dictionary<string, FletClass> hostInterfaces = _host.Module.Classes
+        Dictionary<string, FletClass> hostInterfaces = _host.LoadedModule.Classes
             .Where(candidate => candidate.IsInterface)
             .GroupBy(candidate => candidate.Name, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
@@ -422,7 +422,7 @@ internal sealed class FletPluginRuntime : IFletForeignInvoker
                        $"the plugin '{Options.Path}' has no class '{mainName}' to start (its classes: " +
                        $"{string.Join(", ", ConcreteClasses(module).Select(candidate => candidate.Name))}).");
         }
-        HashSet<string> shared = new(_host.Module.Classes.Where(candidate => candidate.IsInterface)
+        HashSet<string> shared = new(_host.LoadedModule.Classes.Where(candidate => candidate.IsInterface)
             .Select(candidate => candidate.Name), StringComparer.Ordinal);
         FletClass[] candidates = ConcreteClasses(module)
             .Where(candidate => candidate.AssignableTypeNames.Any(shared.Contains) || candidate.InterfaceNames.Any(shared.Contains))
@@ -560,11 +560,11 @@ internal sealed class FletPluginRuntime : IFletForeignInvoker
     private static void KeepScalarGlobals(FletVirtualMachine old, FletVirtualMachine fresh)
     {
         Dictionary<string, int> before = new(StringComparer.Ordinal);
-        for (int slot = 0; slot < old.Module.GlobalNames.Count; slot++)
-            before.TryAdd(old.Module.GlobalNames[slot], slot);
-        for (int slot = 0; slot < fresh.Module.GlobalNames.Count; slot++)
+        for (int slot = 0; slot < old.LoadedModule.GlobalNames.Count; slot++)
+            before.TryAdd(old.LoadedModule.GlobalNames[slot], slot);
+        for (int slot = 0; slot < fresh.LoadedModule.GlobalNames.Count; slot++)
         {
-            if (!before.TryGetValue(fresh.Module.GlobalNames[slot], out int oldSlot))
+            if (!before.TryGetValue(fresh.LoadedModule.GlobalNames[slot], out int oldSlot))
                 continue;
             FletValue kept = old.ReadGlobalFor(oldSlot);
             FletValue now = fresh.ReadGlobalFor(slot);

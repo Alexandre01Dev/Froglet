@@ -16,13 +16,13 @@ class Console : HostApi {
     }
 }
 
-Mod mod = plugins.load<Mod>("build/greeter.fletbc", fuel: 100_000);
+Mod mod = plugins.load<Mod>("build/greeter.fletbc", fuel: 100000);
 mod.onEnable(Console());
 print("score:", mod.score(21));
 print("score:", mod.score(21));
 
 plugins.Plugin greeter = plugins.of(mod);
-print("version:", greeter.call("version"));
+print("version: ${greeter.call("version")}");
 
 // Hot reload: the new code runs, `calls` (an Int global) kept its value, the old object is stale.
 greeter.reload("build/greeter_v2.fletbc");
@@ -30,10 +30,10 @@ print("old object alive:", plugins.alive(mod));
 Mod fresh = greeter.main();
 fresh.onEnable(Console());
 print("score:", fresh.score(21));
-print("version:", greeter.call("version"), "generation:", greeter.generation());
+print("version: ${greeter.call("version")} generation: ${greeter.generation()}");
 
 // A plugin that loops forever runs out of fuel; the game catches the error and goes on.
-Mod spinner = plugins.load<Mod>("build/spinner.fletbc", fuel: 10_000);
+Mod spinner = plugins.load<Mod>("build/spinner.fletbc", fuel: 10000);
 try {
     spinner.score(1);
 }

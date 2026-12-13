@@ -41,6 +41,7 @@ public sealed class PluginTests : IDisposable
             fun log(text: String) { print("[plugin] " + text); }
             fun playerName(): String { return "Ada"; }
         }
+
         """;
 
     private readonly string _folder = Path.Combine(Path.GetTempPath(), "froglet-plugins-" + Guid.NewGuid().ToString("N"));
@@ -117,9 +118,11 @@ public sealed class PluginTests : IDisposable
             Mod mod = plugins.load<Mod>("greeter.fletbc");
             mod.score(1); mod.score(1);
             plugins.Plugin p = plugins.of(mod);
-            print(p.call("state"));
+            Any? before = p.call("state");
+            print("${before}");
             p.reload("greeter2.fletbc");
-            print(p.call("state"), p.generation(), plugins.alive(mod));
+            Any? after = p.call("state");
+            print("${after}", p.generation(), plugins.alive(mod));
             try { mod.score(1); } catch (error: Error) { print(error.code); }
             Mod fresh = p.main();
             print(fresh.score(1), plugins.alive(fresh));
@@ -171,7 +174,12 @@ public sealed class PluginTests : IDisposable
             import game.api.{HostApi, Mod};
             export class Reader : Mod {
                 fun onEnable(api: HostApi) { }
-                fun score(points: Int): Int { return fs.exists("nothing-here") ? 1 : 0; }
+                fun score(points: Int): Int {
+                    if (fs.exists("nothing-here")) {
+                        return 1;
+                    }
+                    return 0;
+                }
             }
             """, "reader.fletbc");
 
@@ -192,14 +200,20 @@ public sealed class PluginTests : IDisposable
             import game.api.{HostApi, Mod};
             export class Spinner : Mod {
                 fun onEnable(api: HostApi) { }
-                fun score(points: Int): Int { var total = 0; while (true) { total = total + points; } return total; }
+                fun score(points: Int): Int {
+                    var total = 0;
+                    while (true) {
+                        total = total + points;
+                    }
+                    return total;
+                }
             }
             """, "spinner.fletbc");
 
         string output = RunHost(HostPrelude + """
-            Mod spinner = plugins.load<Mod>("spinner.fletbc", fuel: 5_000);
+            Mod spinner = plugins.load<Mod>("spinner.fletbc", fuel: 5000);
             try { spinner.score(1); } catch (error: Error) { print(error.code); }
-            print(plugins.of(spinner).fuelSpent() >= 5_000, plugins.alive(spinner));
+            print(plugins.of(spinner).fuelSpent() >= 5000, plugins.alive(spinner));
             """);
 
         Assert.Equal("FLET5001\ntrue true\n", output.ReplaceLineEndings("\n"));
@@ -220,13 +234,21 @@ public sealed class PluginTests : IDisposable
                 fun onEnable(api: HostApi) { }
                 fun score(points: Int): Int { return this.hp - points; }
             }
-            export fun total(items: List<Int>): Int { var sum = 0; for (item in items) { sum = sum + item; } items.add(99); return sum; }
+            export fun total(items: List<Int>): Int {
+                var sum = 0;
+                for (item in items) {
+                    sum = sum + item;
+                }
+                items.add(99);
+                return sum;
+            }
             """, "shop.fletbc");
 
         string output = RunHost(HostPrelude + """
             plugins.Plugin p = plugins.open("shop.fletbc", main: "Shop");
             List<Int> items = [1, 2, 3];
-            print(p.call("total", [items]), items.length);
+            Any? total = p.call("total", [items]);
+            print("${total}", items.length);
             Mod goblin = p.create("Goblin", [10]);
             print(goblin.score(3));
             """);
