@@ -15,6 +15,7 @@
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.FletFunction.{FletFunction, FletParameterInfo};
 import Bytecode.FletEnum.{FletRecordDefinition, FletRecordFieldDefinition};
+import Bytecode.FletClass.{FletClass, FletField, FletMethod};
 import Host.Floats.{isNaN, isFiniteFloat};
 import Bytecode.OpCode.{opCodeName};
 
@@ -171,6 +172,98 @@ export fun elementKindOf(kind: Int): Int {
     return 0;
 }
 
+/// The kind of an object of class `classId` the JIT keeps native: 3000 plus the id, for a class that is neither an
+/// interface, abstract, a struct nor the base of another, whose fields are Ints, Floats or Bools (by their runtime type)
+/// with a default of that kind; 0 otherwise. Such an object lives as a list of one element of its fields.
+export fun objectClassKind(module: BytecodeModule, classId: Int): Int {
+    if (classId < 0 || classId >= module.classes.length || classId >= 7000) {
+        return 0;
+    }
+    FletClass definition = module.classes[classId];
+    if (definition.id != classId || definition.isInterface || definition.isAbstract || definition.isStruct ||
+        definition.fields.length == 0 || definition.fields.length > 64) {
+        return 0;
+    }
+    for (k in 0..module.classes.length) {
+        FletClass other = module.classes[k];
+        Int? base = other.baseClassId;
+        if (base != null && base == classId) {
+            return 0;
+        }
+    }
+    for (k in 0..definition.fields.length) {
+        FletField field = definition.fields[k];
+        Int kind = objectFieldKind(field);
+        if (kind == 0 || field.defaultKind != 0) {
+            return 0;
+        }
+        Any? value = field.defaultValue;
+        if (!((kind == 1 && value is Bool) || (kind == 2 && value is Int) || (kind == 3 && value is Float))) {
+            return 0;
+        }
+    }
+    return 3000 + classId;
+}
+
+/// A field's kind by the type the machine checks it against: 1 Bool, 2 Int, 3 Float, 0 any other.
+export fun objectFieldKind(field: FletField): Int {
+    var name = field.runtimeTypeName;
+    if (name == null) {
+        name = field.typeName;
+    }
+    Int kind = kindOfTypeName(name);
+    if (kind >= 1 && kind <= 3) {
+        return kind;
+    }
+    return 0;
+}
+
+/// The kind of the class named `name` (objectClassKind), 0 when it names none.
+export fun objectKindOf(module: BytecodeModule, name: String?): Int {
+    if (name == null) {
+        return 0;
+    }
+    for (k in 0..module.classes.length) {
+        FletClass definition = module.classes[k];
+        if (definition.name == name) {
+            return objectClassKind(module, definition.id);
+        }
+    }
+    return 0;
+}
+
+/// The class of an object kind, or -1. Object kinds run from 3000 to 9999; from 10000 on, a reference to a field of
+/// one (CreateObjectFieldReference) is 10000 + class * 64 + field.
+export fun objectClassOf(kind: Int): Int {
+    if (kind >= 3000 && kind < 10000) {
+        return kind - 3000;
+    }
+    return -1;
+}
+
+export fun fieldReferenceKind(classId: Int, field: Int): Int {
+    return 10000 + classId * 64 + field;
+}
+
+export fun fieldReferenceClass(kind: Int): Int {
+    return (kind - 10000) / 64;
+}
+
+export fun fieldReferenceSlot(kind: Int): Int {
+    return (kind - 10000) % 64;
+}
+
+/// The kinds of an object kind's fields, in order.
+export fun objectFieldKinds(module: BytecodeModule, kind: Int): List<Int> {
+    List<Int> kinds = [];
+    List<FletField> fields = module.classes[kind - 3000].fields;
+    for (k in 0..fields.length) {
+        FletField field = fields[k];
+        kinds.add(objectFieldKind(field));
+    }
+    return kinds;
+}
+
 /// The flattened kind of a list of the JIT: a pointer, in an Int register (fletvm_jit.c's K_LIST).
 export fun listFlatKind(): Int {
     return 6;
@@ -180,6 +273,11 @@ export fun listFlatKind(): Int {
 /// flattened in place), a list's pointer, an element reference's list and index.
 export fun flatKinds(module: BytecodeModule, kind: Int): List<Int> {
     List<Int> flat = [];
+    if (kind >= 3000) {
+        // An object, or a reference to one of its fields (the field is in the kind).
+        flat.add(listFlatKind());
+        return flat;
+    }
     if (kind >= 2000) {
         flat.add(listFlatKind());
         flat.add(2);
@@ -287,7 +385,11 @@ export class TierFlow {
             if (record != 0) {
                 return record;
             }
-            return listKindOf(this.module, name);
+            Int list = listKindOf(this.module, name);
+            if (list != 0) {
+                return list;
+            }
+            return objectKindOf(this.module, name);
         }
         return kind;
     }
@@ -382,7 +484,7 @@ export class TierFlow {
             if (top == 4) {
                 return this.refuse("a null stored in a local");
             }
-            if (top == 1000 || top >= 2000) {
+            if (top == 1000 || (top >= 2000 && top < 3000) || top >= 10000) {
                 return this.refuse("a list of unknown elements or an element reference stored in a local");
             }
             List<Int> after = this.pop(state, 1);
@@ -396,9 +498,9 @@ export class TierFlow {
             return this.next(ip + 1, this.push(state, top));
         }
         if (op == 15) {
-            // CopyValue: a scalar is its own copy, and so is a record (a value nothing changes in place); a list is
-            // shared (only a struct is copied).
-            if (depth < 1 || ((top < 1 || top > 3) && top < 100) || top >= 2000) {
+            // CopyValue: a scalar is its own copy, and so is a record (a value nothing changes in place); a list or
+            // an object of a class is shared (only a struct is copied).
+            if (depth < 1 || ((top < 1 || top > 3) && top < 100) || (top >= 2000 && top < 3000) || top >= 10000) {
                 return this.refuse("a copy of a value that is not an Int, a Float or a Bool");
             }
             return this.next(ip + 1, state);
@@ -544,8 +646,15 @@ export class TierFlow {
         if (this.records && op >= 70 && op <= 73) {
             return this.recordStep(ip, op, operand, operand2, state);
         }
+        if (this.records && (op == 7 || (op == 10 && depth >= 1 && top >= 10000) ||
+            ((op == 11 || op == 12) && depth >= 2 && state[depth - 1] >= 10000))) {
+            return this.fieldReferenceStep(ip, op, operand, operand2, state);
+        }
         if (this.records && (op == 9 || op == 10 || op == 11 || op == 12 || op == 41 || (op >= 43 && op <= 48) || op == 54 || op == 55)) {
             return this.listStep(ip, op, operand, operand2, state);
+        }
+        if (this.records && (op == 34 || op == 36 || op == 38 || op == 39 || op == 40)) {
+            return this.objectStep(ip, op, operand, operand2, state, writable);
         }
         if (op == 56) {
             // An Int returned as a Float is its Float, as returnFromFunction stores it.
@@ -709,13 +818,13 @@ export class TierFlow {
             return this.next(ip + 1, this.push(this.pop(state, below), result));
         }
         if (op == 10) {
-            if (depth < 1 || state[depth] < 2001) {
+            if (depth < 1 || state[depth] < 2001 || state[depth] >= 3000) {
                 return this.refuse("a load through a reference that is not to a list element");
             }
             return this.next(ip + 1, this.push(this.pop(state, 1), state[depth] - 2000));
         }
         if (op == 11 || op == 12) {
-            if (depth < 2 || state[depth - 1] < 2001 || state[depth] != state[depth - 1] - 2000) {
+            if (depth < 2 || state[depth - 1] < 2001 || state[depth - 1] >= 3000 || state[depth] != state[depth - 1] - 2000) {
                 return this.refuse("a store through a reference that is not to a list element of its kind");
             }
             List<Int> after = this.pop(state, 2);
@@ -746,6 +855,108 @@ export class TierFlow {
             return this.next(ip + 1, this.push(this.pop(state, 3), element));
         }
         return this.refuse("instruction ${opCodeName(op)} on a list");
+    }
+
+    /// Objects of classes the JIT keeps native (objectClassKind), in JIT mode: CreateObject, GetObjectField,
+    /// SetObjectField and InitializeObjectField on an object of exactly the class the instruction names, and
+    /// CallObjectMethod, which goes to the method the class has (no class derives from it).
+    fun objectStep(ip: Int, op: Int, operand: Int, operand2: Int, state: List<Int>, writable: List<Bool>): Bool {
+        Int depth = state[0];
+        if (op == 36) {
+            Int kind = objectClassKind(this.module, operand);
+            if (kind == 0) {
+                return this.refuse("an object of a class the JIT does not keep");
+            }
+            return this.next(ip + 1, this.push(state, kind));
+        }
+        if (op == 34) {
+            Int count = operand2;
+            if (count < 0 || depth < count + 1) {
+                return this.refuse("a method call without its receiver");
+            }
+            Int receiver = state[depth - count];
+            Int classId = objectClassOf(receiver);
+            if (classId < 0 || operand < 0 || operand >= this.module.constants.length) {
+                return this.refuse("a method of a value that is not an object the JIT keeps");
+            }
+            Any? name = this.module.constants[operand];
+            if (name is String text) {
+                FletMethod? method = this.module.classes[classId].findMethod(text);
+                if (method == null) {
+                    return this.refuse("a method the class does not have");
+                }
+                Int callee = method.functionId;
+                if (method.isAbstract || callee < 0 || callee >= this.module.functions.length || !writable[callee]) {
+                    return this.refuse("a method written elsewhere");
+                }
+                FletFunction function = this.module.functions[callee];
+                if (function.parameters.length != count + 1) {
+                    return this.refuse("a method call with another number of arguments");
+                }
+                for (k in 0..(count + 1)) {
+                    Int argument = state[depth - count + k];
+                    Int parameter = this.kindOfType(function.parameters[k].typeName);
+                    if (argument != parameter && !(argument == 2 && parameter == 3)) {
+                        return this.refuse("a method call whose argument ${k} is not of its parameter's kind");
+                    }
+                }
+                return this.next(ip + 1, this.push(this.pop(state, count + 1), this.kindOfType(function.returnTypeName)));
+            }
+            return this.refuse("a method without a name");
+        }
+        Int kind = 3000 + operand2;
+        if (objectClassKind(this.module, operand2) != kind) {
+            return this.refuse("a field of a class the JIT does not keep");
+        }
+        List<Int> fields = objectFieldKinds(this.module, kind);
+        if (operand < 0 || operand >= fields.length) {
+            return this.refuse("a field outside the object");
+        }
+        if (op == 38) {
+            if (depth < 1 || state[depth] != kind) {
+                return this.refuse("a field read of another object");
+            }
+            return this.next(ip + 1, this.push(this.pop(state, 1), fields[operand]));
+        }
+        if (op == 39 && this.module.classes[operand2].fields[operand].isConst) {
+            return this.refuse("an assignment to a constant field");
+        }
+        if (depth < 2 || state[depth - 1] != kind || !this.fits(state[depth], fields[operand])) {
+            return this.refuse("a field write of another object or kind");
+        }
+        // The field holds, and the instruction leaves, the value as its declared kind.
+        return this.next(ip + 1, this.push(this.pop(state, 2), fields[operand]));
+    }
+
+    /// A reference to a field of an object the JIT keeps (`this.x = v`, `this.x += v`): made, read, written.
+    fun fieldReferenceStep(ip: Int, op: Int, operand: Int, operand2: Int, state: List<Int>): Bool {
+        Int depth = state[0];
+        if (op == 7) {
+            Int kind = 3000 + operand2;
+            if (depth < 1 || state[depth] != kind || objectClassKind(this.module, operand2) != kind) {
+                return this.refuse("a field reference into another object");
+            }
+            if (operand < 0 || operand >= this.module.classes[operand2].fields.length ||
+                this.module.classes[operand2].fields[operand].isConst) {
+                return this.refuse("a reference to a constant field or one outside the object");
+            }
+            return this.next(ip + 1, this.push(this.pop(state, 1), fieldReferenceKind(operand2, operand)));
+        }
+        if (op == 10) {
+            Int reference = state[depth];
+            Int field = objectFieldKinds(this.module, 3000 + fieldReferenceClass(reference))[fieldReferenceSlot(reference)];
+            return this.next(ip + 1, this.push(this.pop(state, 1), field));
+        }
+        Int reference = state[depth - 1];
+        Int field = objectFieldKinds(this.module, 3000 + fieldReferenceClass(reference))[fieldReferenceSlot(reference)];
+        if (!this.fits(state[depth], field)) {
+            return this.refuse("a field write of another kind");
+        }
+        List<Int> after = this.pop(state, 2);
+        if (op == 11) {
+            return this.next(ip + 1, this.push(after, field));
+        }
+        return this.next(ip + 1, after);
     }
 
     fun next(ip: Int, state: List<Int>): Bool {
