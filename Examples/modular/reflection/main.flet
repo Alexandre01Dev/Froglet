@@ -1,0 +1,25 @@
+record Player { name: String, score: Int }
+record Box<T> { value: T }
+enum Rank { Bronze, Silver, Gold }
+class Counter {
+    var count: Int = 0;
+    private var offset: Int = 40;
+    fun get(): Int { return this.count + this.offset; }
+}
+
+var players = typeOf<List<Player>>();
+print(players.name);
+var player = players.arguments[0];
+print(player.name);
+for (field in player.fields) {
+    print(field.name + " = " + field.typeName);
+}
+print(typeOf<Box<Player>>().fields[0].typeName);
+print(typeOf<Rank>().variants[2]);
+print(typeByName("Player")?.name ?? "missing");
+print(typeByName("Unknown") == null);
+var counter = typeOf<Counter>();
+print(counter.fields.length);
+print(counter.methods[0]);
+print(typeOf<List<Int?>>().arguments[0].isNullable);
+print(typeOf(42));

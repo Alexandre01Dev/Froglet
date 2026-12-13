@@ -1,0 +1,4 @@
+fun describe<T>(x: T): String {
+    return typeOf<List<T>>().name;
+}
+print(describe(1));

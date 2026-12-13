@@ -17,6 +17,7 @@ internal static class FletSourceSynthesis
     {
         string?[] parts =
         [
+            FletReflectionSynthesis.Generate(tree),
             FletJsonDecodeSynthesis.Generate(tree),
             FletJsonEncodeSynthesis.Generate(tree),
             FletDomSynthesis.Generate(tree),

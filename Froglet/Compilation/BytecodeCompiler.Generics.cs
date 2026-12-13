@@ -676,6 +676,28 @@ internal sealed partial class BytecodeCompiler
                 CreateExplicitTypeArguments(parameters, type.TypeArguments));
             return true;
         }
+        if (type.BaseName == "typeOf")
+        {
+            if (type.TypeArguments.Count != 1 || construction.Arguments.Count != 0)
+                Report("FLET3310", "Use typeOf<T>() for a descriptor or typeOf(value) for a runtime name.", construction.Span);
+            else
+            {
+                TypeReferenceSyntax target = type.TypeArguments[0];
+                ValidateTypeReference(target);
+                string entry = FletReflectionSynthesis.Entry(target.Name);
+                if (target.DescendantsAndSelf().OfType<TypeReferenceSyntax>().Any(t => IsTypeParameterInScope(t.BaseName)))
+                    Report("FLET3310", "An erased type parameter has no runtime descriptor. Pass typeOf<Concrete>() from the caller.", target.Span);
+                else if (TryResolveFunction(entry, out var factory) && factory is not null)
+                {
+                    CompileFletFunctionCall(call, factory, entry, NoTypeArguments);
+                    return true;
+                }
+                else
+                    Report("FLET3310", $"Cannot generate the descriptor for '{target.Name}'.", target.Span);
+            }
+            Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), construction.Span);
+            return true;
+        }
         if (TryCompileJsonDecode(construction))
             return true;
         if (TryCompileJsonEncode(construction))
@@ -717,6 +739,11 @@ internal sealed partial class BytecodeCompiler
                 ? FletTypeFacts.Any
                 : GenericTypeNames.Substitute(ResolveVisibleTypeName(function.Module, function.ReturnType.Name),
                     CreateExplicitTypeArguments(_functionTypeParameters[function], type.TypeArguments));
+            return true;
+        }
+        if (type.BaseName == "typeOf")
+        {
+            typeName = "TypeInfo";
             return true;
         }
         return TryInferReifiedNativeConstructionType(construction, out typeName);
