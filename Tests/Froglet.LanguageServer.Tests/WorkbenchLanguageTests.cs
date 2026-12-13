@@ -202,7 +202,7 @@ public sealed class WorkbenchLanguageTests : IDisposable
             item.GetProperty("id").GetString() == "project-json" && item.GetProperty("analyzer").GetString() == "workbench");
         JsonObject Document() => new() { ["textDocument"] = new JsonObject { ["uri"] = uri } };
         JsonElement symbols = await client.RequestAsync("textDocument/documentSymbol", Document());
-        Assert.Equal(["heal", "bonus"], symbols.EnumerateArray().Select(s => s.GetProperty("name").GetString()).ToArray());
+        Assert.Equal(["heal", "bonus"], symbols.EnumerateArray().Select(s => s.GetProperty("name").GetString()!).ToArray());
         JsonElement tokens = await client.RequestAsync("textDocument/semanticTokens/full", Document());
         Assert.NotEmpty(tokens.GetProperty("data").EnumerateArray());
     }
