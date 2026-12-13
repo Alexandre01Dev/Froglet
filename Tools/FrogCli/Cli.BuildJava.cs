@@ -126,7 +126,7 @@ internal sealed partial class Cli
 
     /// <summary>
     /// Compiles <paramref name="bytecode"/> to <c>&lt;classes&gt;/&lt;binaryName&gt;.class</c> with Tools/FletJvm:
-    /// the binary <c>FROGLET_FLETJVM</c> names (<c>frog build --native Tools/FletJvm/main.flet</c> builds one), or else
+    /// the binary <c>FROGLET_FLETJVM</c> names (a native build of <c>Tools/FletJvm/main.flet</c>), or else
     /// <c>Tools/FletJvm/main.flet</c> of frog's own checkout, run by this frog. Null when it worked, else what it said.
     /// </summary>
     private static async Task<string?> RunFletJvm(byte[] bytecode, string classes, string binaryName)
