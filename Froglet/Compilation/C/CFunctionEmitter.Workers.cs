@@ -18,6 +18,60 @@ internal sealed partial class CFunctionEmitter
     /// </summary>
     internal bool WorkersEnabled { get; init; }
 
+    // The generated parallel API immediately snapshots its input into a persistent list.
+    // A user function with the same spelling can mutate its input, so it must never get a copy.
+    private string? TryParallelSnapshot(int index, int function, string value, IlValueType source, IlValueType target)
+    {
+        if (module.Functions[function] is not { GeneratedModuleName: "std.parallel",
+                Name: "map" or "mapBlocking" or "mapResults" or "mapResultsBlocking" or "forEach" or "forEachBlocking" } ||
+            !CValueModel.IsBareList(CValueModel.TryGetListElement(module, target.DynamicTypeName)) ||
+            CValueModel.TryGetListElement(module, source.DynamicTypeName) is not { CType: "int64_t" or "bool" or "double" })
+            return null;
+
+        UseList(CValueModel.BareListElement);
+        string snapshot = $"flet_snapshot{index}";
+        Declare(snapshot, "FrogletValue", owned: true);
+        _body.Append("    froglet_move(&").Append(snapshot).Append(", froglet_parallel_snapshot(")
+            .Append(ListOf(value)).Append(", &").Append(CValueModel.BareListElement.DefinitionName)
+            .AppendLine(", status));");
+        EmitStatusCheck();
+        return snapshot;
+    }
+
+    // The blocking gather creates a new list. Only convert a direct result, before it can have aliases.
+    private bool IsFreshParallelList(int index) =>
+        index > _function.EntryPoint && !_labels.Contains(index) &&
+        module.Instructions[index - 1] is { OpCode: OpCode.CallFlet } call &&
+        module.Functions[call.Operand] is { GeneratedModuleName: "std.parallel",
+            Name: "mapBlocking" or "rangeBlocking" or "allBlocking" };
+
+    // An await receives Result<List<R>, Error> in a generated continuation. The generic
+    // body only knows List. Recover R before the result is posted to any continuation.
+    private void EmitParallelFutureLayout(int index, int function, string future)
+    {
+        if (module.Functions[function] is not { GeneratedModuleName: "std.parallel", Name: "map" or "range" or "all" } ||
+            index + 1 >= typed.EndPoint || _labels.Contains(index + 1))
+            return;
+
+        Instruction next = module.Instructions[index + 1];
+        string? list = null;
+        if (next.OpCode == OpCode.MakeClosure && index + 2 < typed.EndPoint &&
+            module.Instructions[index + 2].OpCode == OpCode.FutureThen &&
+            module.Functions[next.Operand].Parameters is [{ TypeName: { } result }] &&
+            FletTypeFacts.TryGetResultTypes(result, out string success, out _))
+            list = success;
+        else if (next.OpCode == OpCode.CheckType &&
+                 FletTypeFacts.TryGetFutureType(module.Constants[next.Operand].AsString(), out string awaited))
+            list = awaited;
+
+        if (CValueModel.TryGetListElement(module, list) is not { CType: "int64_t" or "bool" or "double" } element)
+            return;
+        UseList(element);
+        _body.Append("    froglet_parallel_future_layout(").Append(future).Append(", &")
+            .Append(element.DefinitionName).AppendLine(", status);");
+        EmitStatusCheck();
+    }
+
     private static readonly IlValueType WorkerIntType = IntType();
 
     private static IlValueType IntType()

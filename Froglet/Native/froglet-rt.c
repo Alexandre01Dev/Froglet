@@ -2270,11 +2270,49 @@ FROGLET_RT_API FrogletValue froglet_future_new(FrogletStatus *status) {
         return froglet_null();
     FrogletFuture *future = froglet_as_future(value);
     future->last = NULL;
+    future->parallel_layout = NULL;
     future->identity = froglet_next_future_identity++;
     future->completed = false;
     future->observed = false;
     future->timer = false;
     return value;
+}
+
+/* Normalize a successful gather once, before any observer can retain a copy.
+ * The generic Result may be shared. Build a fresh Ok and leave errors untouched. */
+static void froglet_parallel_adapt(FrogletFuture *future, FrogletStatus *status) {
+    const FrogletListDef *layout = future->parallel_layout;
+    if (layout == NULL || !future->completed)
+        return;
+    future->parallel_layout = NULL;
+    if (froglet_as_record(future->result)->header.definition != &froglet_result_variants[froglet_result_ok])
+        return;
+    FrogletValue payload = froglet_record_field(future->result, 0);
+    if (payload.kind != FROGLET_LIST) {
+        froglet_release(&payload);
+        froglet_fail(status, FROGLET_FIELD_CONTRACT, "A parallel operation must return a list.");
+        return;
+    }
+    FrogletValue list = froglet_parallel_result(froglet_as_list(payload), layout, status);
+    froglet_release(&payload);
+    if (!froglet_failed(status)) {
+        FrogletValue ok = froglet_enum_new(&froglet_result_variants[froglet_result_ok], status);
+        if (!froglet_failed(status) && froglet_record_init_field(ok, 0, list, status))
+            froglet_move(&future->result, ok);
+        else
+            froglet_release(&ok);
+    }
+    froglet_release(&list);
+}
+
+FROGLET_RT_API void froglet_parallel_future_layout(FrogletValue value, const FrogletListDef *layout, FrogletStatus *status) {
+    if (!froglet_is_future(value)) {
+        froglet_fail(status, "FLET9040", "A parallel call must return a Future.");
+        return;
+    }
+    FrogletFuture *future = froglet_as_future(value);
+    future->parallel_layout = layout;
+    froglet_parallel_adapt(future, status);
 }
 
 /* Completes a pending Future and posts what waited for it, in the order it was attached. */
@@ -2283,6 +2321,11 @@ static void froglet_future_settle_with(FrogletValue value, FrogletValue result, 
     future->completed = true;
     future->timer = false;
     future->result = froglet_retain(result);
+    if (future->parallel_layout != NULL) {
+        froglet_parallel_adapt(future, status);
+        if (froglet_failed(status))
+            return;
+    }
     if (froglet_as_record(result)->header.definition == &froglet_result_variants[froglet_result_err]) {
         if (froglet_failed_count == froglet_failed_capacity) {
             size_t capacity = froglet_failed_capacity == 0 ? 8 : froglet_failed_capacity * 2;
@@ -2301,7 +2344,7 @@ static void froglet_future_settle_with(FrogletValue value, FrogletValue result, 
     for (FrogletValue link = chain; link.kind == FROGLET_OBJECT;
          link = ((FrogletFutureLink *)link.payload.reference)->next) {
         FrogletFutureLink *cell = (FrogletFutureLink *)link.payload.reference;
-        if (!froglet_post(froglet_retain(cell->callback), froglet_retain(result), status))
+        if (!froglet_post(froglet_retain(cell->callback), froglet_retain(future->result), status))
             break;
     }
     froglet_release(&chain);
@@ -2550,6 +2593,18 @@ FROGLET_RT_API void froglet_futures_release(void) {
     }
     froglet_failed_futures_clear();
     froglet_has_continuation_failure = false;
+    /* Each worker owns these buffers. Draining the values alone leaves the
+     * allocation behind when the thread exits. A new run can grow them again. */
+    free(froglet_posted);
+    froglet_posted = NULL;
+    froglet_posted_head = 0;
+    froglet_posted_capacity = 0;
+    free(froglet_timers);
+    froglet_timers = NULL;
+    froglet_timer_capacity = 0;
+    free(froglet_failed_futures);
+    froglet_failed_futures = NULL;
+    froglet_failed_capacity = 0;
 }
 
 /* ==== end of Futures ======================================================================================= */
@@ -2852,6 +2907,7 @@ static size_t froglet_inbox_count(FrogletInbox *inbox) {
 }
 
 static void froglet_parcel_drop(FrogletParcel *parcel);
+static void froglet_parcel_discard(FrogletParcel *parcel);
 
 static void froglet_worker_shared_retain(FrogletWorkerShared *worker) {
     froglet_lock(&worker->lock);
@@ -2865,7 +2921,7 @@ static void froglet_worker_shared_release(FrogletWorkerShared *worker) {
     froglet_unlock(&worker->lock);
     if (!last)
         return;
-    froglet_parcel_drop(&worker->result);
+    froglet_parcel_discard(&worker->result);
     froglet_parcel_drop(&worker->start);
     free(worker->failure_code);
     free(worker->failure_message);
@@ -2886,8 +2942,9 @@ static void froglet_channel_shared_release(FrogletChannelShared *channel) {
     froglet_unlock(&channel->lock);
     if (!last)
         return;
+    /* Unread messages can own channel handles, including a pool's inboxes and outbox. */
     for (size_t index = 0; index < channel->count; index++)
-        froglet_parcel_drop(&channel->items[(channel->head + index) % channel->slots]);
+        froglet_parcel_discard(&channel->items[(channel->head + index) % channel->slots]);
     free(channel->items);
     froglet_cond_destroy(&channel->changed);
     froglet_lock_destroy(&channel->lock);

@@ -82,6 +82,22 @@ public sealed class CBackendWorkerTests(ITestOutputHelper log)
         Assert.Contains("-DFROGLET_RT_WORKERS", whole.ExtraCompilerArguments);
     });
 
+    [Fact]
+    public void AUserMapCannotSilentlyReceiveACopyOfAMutableList()
+    {
+        BytecodeModule program = CompileProgram("""
+            fun map<T>(items: List<T>) { items.clear(); }
+            fun run() {
+                List<Int> inputs = [1, 2, 3];
+                map(inputs);
+                print(inputs.length);
+            }
+            run();
+            """);
+        FletCCompilationResult native = new FletCCompiler(program, CBackendTests.Host).CompileProgram();
+        Assert.Equal("FLETC1510", native.FailureReason?.Code);
+    }
+
     [Theory(Timeout = Timeout)]
     [InlineData("workers-channels")]
     [InlineData("example-workers-move")]
@@ -115,6 +131,21 @@ public sealed class CBackendWorkerTests(ITestOutputHelper log)
             print(await sorter.join());
         }
         main().detach();
+        """)]
+    // Both the unread message and the worker's stored result retain the same channel.
+    // Leak sanitizers check that releasing either owner also releases its parcel's handles.
+    [InlineData("queued-handles", """
+        fun echo(channel: WorkerChannel<Int>): WorkerChannel<Int> { return channel; }
+        fun main() {
+            var values = WorkerChannel<Int>();
+            var inbox = WorkerChannel<Any>();
+            inbox.sendBlocking(values);
+            var worker = Worker.spawn(echo, values);
+            var returned = worker.joinBlocking();
+            returned.sendBlocking(13);
+            print(values.receiveBlocking(), inbox.size());
+        }
+        main();
         """)]
     // Channels: unbounded and bounded, trySend, size, close, the ChannelClosed failures, receive and for await.
     [InlineData("channels", """
@@ -284,9 +315,8 @@ public sealed class CBackendWorkerTests(ITestOutputHelper log)
     });
 
     /// <summary>
-    /// std.parallel runs natively as on the virtual machine: sum, range and all without a list of the caller's, and
-    /// map over one, which the C backend still refuses (FLETC1510) for a list stored by type, such as a List&lt;Int&gt;,
-    /// passed to the generic List&lt;T&gt; parameter.
+    /// std.parallel runs natively as on the virtual machine. Typed inputs and gathered results use
+    /// distinct storage. A failed operation must still reach the caller as the original error.
     /// </summary>
     [Theory(Timeout = Timeout)]
     [InlineData("parallel-sum", """
@@ -318,8 +348,48 @@ public sealed class CBackendWorkerTests(ITestOutputHelper log)
         }
         main().detach();
         """)]
+    [InlineData("parallel-typed-map", """
+        include std.parallel as parallel;
+        fun square(n: Int): Int { return n * n; }
+        async fun main() {
+            List<Int> numbers = [8, 3, 5, 2, 1];
+            List<Int> results = await parallel.map(numbers, square, sequential: false, chunk: 2);
+            print(results, results[1], numbers);
+            Future<List<Int>> pending = parallel.map(numbers, square, sequential: false, chunk: 3);
+            List<Int> first = await pending;
+            first[1] = 77;
+            List<Int> again = await pending;
+            print(again[1], numbers[1]);
+            List<Int> empty = [];
+            List<Int> none = await parallel.map(empty, square, sequential: true);
+            print(none.length);
+            const token = parallel.cancelToken();
+            parallel.cancel(token);
+            try {
+                List<Int> stopped = await parallel.map(numbers, square, cancel: token, sequential: false);
+                print(stopped);
+            } catch (e) { print(e.code); }
+        }
+        main().detach();
+        """)]
+    [InlineData("parallel-typed-blocking", """
+        include std.parallel as parallel;
+        fun half(n: Int): Float { return Float(n) * 0.5; }
+        fun enabled(x: Float): Bool { return x >= 2.0; }
+        fun flip(x: Bool): Bool { return !x; }
+        fun main() {
+            List<Int> numbers = [1, 4, 9];
+            List<Float> halves = parallel.mapBlocking(numbers, half, sequential: false, chunk: 2);
+            List<Bool> flags = parallel.mapBlocking(halves, enabled, sequential: false);
+            List<Bool> reverse = parallel.mapBlocking(flags, flip, sequential: true);
+            print(halves, flags, reverse, numbers[2]);
+        }
+        main();
+        """)]
     [InlineData("parallel_map.flet", null)]
-    public Task AStdParallelProgramRunsNativelyOrIsRefusedForItsGenericLists(string name, string? source) =>
+    [InlineData("parallel_options.flet", null)]
+    [InlineData("pool_syntax.flet", null)]
+    public Task AStdParallelProgramRunsNatively(string name, string? source) =>
         Task.Run(() =>
         {
             if (CBackendTests.FindCCompiler() is not { } compiler)
@@ -334,9 +404,7 @@ public sealed class CBackendWorkerTests(ITestOutputHelper log)
                 log.WriteLine(expected);
                 string result = BackendParityMatrixTests.RunC(path, expected, compiler);
                 log.WriteLine(result);
-                bool typedList = name is "parallel-map" or "parallel_map.flet";
-                Assert.True(result == "ok" || (typedList && result.StartsWith("refused FLETC1510: The C backend does " +
-                    "not emit a conversion from 'List<", StringComparison.Ordinal)), result);
+                Assert.Equal("ok", result);
             }
             finally
             {

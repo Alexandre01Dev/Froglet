@@ -3935,6 +3935,24 @@ static inline FrogletValue froglet_element_owned(const FrogletListDef *definitio
     return froglet_retain(froglet_element_boxed(definition, at));
 }
 
+/* The input to std.parallel is read once and never mutated. A copy owns each boxed element.
+ * The count advances only after initialization so cleanup also works on a partial failure. */
+static inline FrogletValue froglet_parallel_snapshot(const FrogletList *source,
+        const FrogletListDef *boxed, FrogletStatus *status) {
+    FrogletValue result = froglet_list_new(boxed, source->count, status);
+    if (froglet_failed(status))
+        return result;
+    FrogletList *copy = froglet_as_list(result);
+    for (int64_t index = 0; index < source->count; index++) {
+        const char *at = (const char *)source->items + (size_t)index * source->definition->element_size;
+        FrogletValue element = froglet_element_owned(source->definition, at, status);
+        if (froglet_failed(status))
+            break;
+        ((FrogletValue *)copy->items)[copy->count++] = element;
+    }
+    return result;
+}
+
 /*
  * `receiver[index]` where the receiver is only known at run time (a value typed Any, a gradual collection): the
  * virtual machine's TryReadIndex, same codes and messages. A List and a Deque are read here; a receiver that
@@ -4007,6 +4025,24 @@ static inline bool froglet_element_store_dynamic(const FrogletListDef *definitio
     }
     froglet_fail(status, "FLETC1510", "The native runtime cannot store this value into a typed collection reached as Any yet.");
     return false;
+}
+
+/* Gather produces a fresh list of boxed results. Restore a scalar layout before the
+ * first typed read. Never reinterpret the source buffer as an array of numbers. */
+static inline FrogletValue froglet_parallel_result(const FrogletList *source,
+        const FrogletListDef *target, FrogletStatus *status) {
+    FrogletValue result = froglet_list_new(target, source->count, status);
+    if (froglet_failed(status))
+        return result;
+    FrogletList *copy = froglet_as_list(result);
+    for (int64_t index = 0; index < source->count; index++) {
+        const char *at = (const char *)source->items + (size_t)index * source->definition->element_size;
+        char *slot = (char *)copy->items + (size_t)index * target->element_size;
+        if (!froglet_element_store_dynamic(target, slot, froglet_element_boxed(source->definition, at), status))
+            break;
+        copy->count++;
+    }
+    return result;
 }
 
 /*
@@ -4380,6 +4416,8 @@ typedef struct FrogletFuture {
     /* The first link of the continuations waiting, or null; `last` is the chain's end, not counted. */
     FrogletValue waiting;
     FrogletFutureLink *last;
+    /* A fresh scalar list produced by a generic parallel operation, otherwise NULL. */
+    const FrogletListDef *parallel_layout;
     int64_t identity;
     bool completed;
     /* Whether a continuation was ever attached: a failed Future nothing observed is reported. */
@@ -4406,6 +4444,7 @@ static inline bool froglet_is_future(FrogletValue value) {
 FROGLET_RT_API void froglet_futures_bind(const FrogletRecordDef *result_variants, int32_t ok, int32_t err);
 /* CreateFuture: a pending Future. */
 FROGLET_RT_API FrogletValue froglet_future_new(FrogletStatus *status);
+FROGLET_RT_API void froglet_parallel_future_layout(FrogletValue value, const FrogletListDef *layout, FrogletStatus *status);
 /* CompletedFuture: Future.resolved(payload), or Future.failed(payload) when is_error. The payload is borrowed. */
 FROGLET_RT_API FrogletValue froglet_future_completed(FrogletValue payload, bool is_error, FrogletStatus *status);
 /* CompleteFuture: completes a pending Future with a Result; both borrowed. FLET2031 when it is already complete. */

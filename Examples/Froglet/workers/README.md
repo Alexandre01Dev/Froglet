@@ -262,8 +262,15 @@ Tools/FrogCli/bin/Debug/net10.0/frog.exe run Examples/Froglet/workers/parallel_d
 131434272
 ```
 
-Both print the same on the VM. `move.flet` runs natively too; `parallel_map.flet`, `parallel_options.flet` and
-`pool_syntax.flet` are refused natively (FLETC1510, see the limits below) and run on the VM.
+Both print the same on the VM. `move.flet`, `parallel_map.flet`, `parallel_options.flet` and
+`pool_syntax.flet` also run natively. To exercise typed input, incomplete chunks, timeouts and cancellation,
+run the following from the repository root.
+
+```powershell
+foreach ($example in 'parallel_map', 'parallel_options', 'pool_syntax') {
+    dotnet Tools/FrogCli/bin/Debug/net10.0/frog.dll run --native "Examples/Froglet/workers/$example.flet"
+}
+```
 
 Scaling, on a Ryzen 7 5700X3D (8 cores, 16 threads) with the session capped at 50% CPU, best of 3, the same result on
 every run. `parallel.sumBlocking` over 2,000,000 elements of a 300-step pure function, chunked by the library
@@ -290,9 +297,13 @@ per chunk:
 
 Known native limits:
 
-- `parallel.map` (and `pool for`) over a list stored by type — `List<Int>`, a list of records of numbers — is refused
-  with FLETC1510, and so is reading a std.parallel result into a typed `List<...>`; lists of strings or objects work.
+- Direct `std.parallel` calls compiled from source can snapshot lists of Int, Float and Bool. A typed assignment
+  from a blocking gather or a typed await restores scalar storage. A stored Future shares its result across awaits.
+  Lists of inline records and narrower number types still lack this conversion. A general conversion of a mutable
+  typed list to a gradual List could break aliases and is still refused.
 - A Deque, PriorityQueue, SortedSet, SortedMap or SlotMap does not cross to a worker natively.
-- Only the Windows (Win32 threads) path has been compiled and run; the Linux and macOS (pthreads) paths have not.
+- The Win32 examples were checked on Windows. The generated C for typed map and the options example
+  was also compiled with Clang and run under address and undefined behavior sanitizers on Debian in WSL.
+  macOS remains untested.
 - A persistent collection whose type could be on a reference cycle now compiles, outside the cycle collector: a real
   cycle through one is never freed.
