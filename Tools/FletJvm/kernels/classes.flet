@@ -1,0 +1,110 @@
+// Classes: fields with defaults, an init, instance and static methods, objects as values.
+import std.math.{sqrt};
+class Counter {
+    var count: Int = 0;
+    var step: Int;
+    var scale: Float = 1.5;
+    var label: String = "counter";
+    var active: Bool = true;
+    var history: List<Int> = [];
+
+    init(step: Int) {
+        this.step = step;
+    }
+
+    fun tick(): Int {
+        this.count += this.step;
+        this.history.add(this.count);
+        return this.count;
+    }
+
+    fun scaled(): Float {
+        return this.count * this.scale;
+    }
+
+    fun describe(): String {
+        return "${this.label} at ${this.count} (${this.history.length} ticks, active ${this.active})";
+    }
+
+    static fun withStep(step: Int): Counter {
+        Counter c = Counter(step);
+        c.label = "stepped";
+        return c;
+    }
+}
+
+class Vec {
+    var x: Float;
+    var y: Float;
+
+    init(x: Float, y: Float) {
+        this.x = x;
+        this.y = y;
+    }
+
+    fun plus(other: Vec): Vec {
+        return Vec(this.x + other.x, this.y + other.y);
+    }
+
+    fun length(): Float {
+        return sqrt(this.x * this.x + this.y * this.y);
+    }
+}
+
+/// A String field without a default, set by the init before anything reads it (a plain call may compute it).
+class Tag {
+    var text: String;
+    var size: Int;
+
+    init(text: String) {
+        this.text = shout(text);
+        this.size = this.text.length;
+    }
+}
+
+fun shout(text: String): String {
+    return text + "!";
+}
+
+fun total(counters: Int, step: Int): Int {
+    Counter c = Counter(step);
+    var sum = 0;
+    for (i in 0..counters) {
+        sum += c.tick();
+    }
+    return sum;
+}
+
+Counter a = Counter(2);
+a.tick();
+a.tick();
+print(a.count);
+print(a.scaled());
+print(a.describe());
+Counter b = Counter.withStep(5);
+b.tick();
+print(b.describe());
+b.scale = 2;
+print(b.scaled());
+print(total(10, 3));
+
+Vec v = Vec(3, 4.0);
+Vec w = v.plus(Vec(1.5, -2.0));
+print(w.x);
+print(w.y);
+print(v.length());
+
+Counter? none = null;
+print(none == null);
+print(none != null);
+none = a;
+print(none == a);
+print(a == b);
+if (none != null) {
+    print(none.count);
+}
+Tag tag = Tag("ribbit");
+print("${tag.text} ${tag.size}");
+Counter same = a;
+same.tick();
+print(a.count);

@@ -1,0 +1,14 @@
+// Version 2: coins became a Float (a widening, the value is kept), bonus is gone (dropped), level is new (its default).
+//   frog build --bytecode player_v2.flet -o build/player_v2.fletbc
+import game.api.{Player};
+
+store var coins: Float = 0.0;
+store var name: String = "Ada";
+store var level: Int = 1;
+
+export class Hero : Player {
+    fun earn(amount: Int): String {
+        coins = coins + Float(amount) * 1.5;
+        return "${name} has ${coins} coins at level ${level}";
+    }
+}

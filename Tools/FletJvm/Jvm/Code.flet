@@ -29,6 +29,12 @@ export class Code {
     var frameOffsets: List<Int> = [];
     var frameLocals: List<List<Int>> = [];
     var frameStacks: List<List<Int>> = [];
+    /// The exception table, in the order the JVM searches it: the code from `tryStart` to before `tryEnd` (byte
+    /// offsets) goes to the label `tryHandler` when it throws an instance of the class `tryType` (a pool index).
+    var tryStart: List<Int> = [];
+    var tryEnd: List<Int> = [];
+    var tryHandler: List<Int> = [];
+    var tryType: List<Int> = [];
 
     init(maxLocals: Int) {
         this.maxLocals = maxLocals;

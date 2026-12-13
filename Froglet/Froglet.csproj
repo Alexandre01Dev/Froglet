@@ -37,6 +37,8 @@
     <EmbeddedResource Include="Native/froglet-hybrid.c" LogicalName="Froglet.Native.froglet-hybrid.c" />
     <EmbeddedResource Include="Native/froglet-llvmjit.h" LogicalName="Froglet.Native.froglet-llvmjit.h" />
     <EmbeddedResource Include="Native/froglet-llvmjit.c" LogicalName="Froglet.Native.froglet-llvmjit.c" />
+    <!-- froglet.python, the bridge every `import python` module calls (Froglet/Interop/Python/FletPythonLanguage.cs). -->
+    <EmbeddedResource Include="Interop/Python/python.flet" LogicalName="Froglet.Interop.Python.python.flet" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="../Bundled/std.core/interfaces/std.fleti;../Bundled/std.http/interfaces/http.fleti" Pack="true"

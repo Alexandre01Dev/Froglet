@@ -1,0 +1,19 @@
+// The same plugin, edited: the game reloads it while it runs (plugins.of(mod).reload("build/greeter_v2.fletbc")).
+import game.api.{HostApi, Mod};
+
+var calls = 0;
+
+export class Greeter : Mod {
+    fun onEnable(api: HostApi) {
+        api.log("welcome back, " + api.playerName() + "!");
+    }
+
+    fun score(points: Int): Int {
+        calls = calls + 1;
+        return points * 10 + calls;
+    }
+}
+
+export fun version(): String {
+    return "greeter 2";
+}

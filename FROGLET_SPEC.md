@@ -2173,6 +2173,28 @@ call made inside a pool worker always does — runs in sequence where it is, so 
 cores. `FROGLET_THREADS=n` in the environment replaces what `cpuCount()` reports; `FROGLET_THREADS=1` makes every call
 run in sequence, with the same output.
 
+**The `pool` syntax.** std.parallel ships it as a `recommended` syntax, on in every project unless
+`syntax.deny = [std.parallel]` (then `pool for` is `FLET1759`, and the functions remain):
+
+| Written | Lowered to |
+|---|---|
+| `pool for (x in xs) { body }` | `parallel.forEachBlocking(xs, fun(x) { body })`; `await parallel.forEach(…)` in an async function |
+| `pool for (i in a..b) { body }` | `parallel.rangeBlocking(b, fun(i: Int) { body }, from: a)`, or `await parallel.range(…)` |
+| `pool together { s1; var y = e2 }` | `const __pool_y = parallel.allBlocking([fun(): Any? { s1; return null; }, fun(): Any? { return e2; }]);` then `var y = …[1];`, or `await parallel.all(…)` |
+| `var f = pool for (x in xs) { e }` | `parallel.map(xs, fun(x) { return e; })`: a Future of the values, in order |
+| `pool(4, chunk: 8, order: Order.Completion) for …` | the same call with `on: parallel.poolOf(4), chunk: 8, order: …` |
+
+A statement waits: it blocks in a function that is not async, so that writing one never makes a function async, and
+awaits in one that is. As an expression the loop is a Future: `var squares = await pool for (x in xs) { x * x };`.
+The body's value is its last statement when that is an expression (or what it `return`s). The body is a lambda given
+to a `worker fun` parameter, so the checks of §10.6 apply to it, at the user's text: it reads consts and its own
+values, never changes a variable outside (`FLET1982`). A `var`, `const` or `name = value` statement of `pool together`
+is a task whose value is bound once the block ends, in the code that owns the variable. The first failure is raised
+once the running tasks end; tasks not started do not run. The positional option is a `Pool` or a number of workers
+(`poolOf` makes one pool per size and reuses it); the named ones are those of the functions. `pool for await` is
+refused (`FLET1752`): `for await` reads a stream one value at a time. `pool(x)` with no `for` or `together` after it
+is a call, and a variable `pool` stays one.
+
 ### 10.7 `compute fun`: WebAssembly in the web build
 
 `compute fun f(...)` (or `@compute` on the line above) marks a numeric function that the web build compiles to
@@ -3461,6 +3483,20 @@ A bundled package ships an extension by naming its file in its manifest (`Bundle
 `implementation { lowering = ... }`, or a `froglet` lowering whose module is a file of the package folder, read from
 the toolchain's embedded files). `FletBundledCatalog.LanguagePackages` lists them; every compilation installs them,
 `FletHostBuilder.UseBundledCatalog` substitutes another catalog (tests, a toolchain under construction).
+std.parallel ships one: `pool for` and `pool together` (§10.6.1).
+
+**A `froglet` lowering** is `export fun lower(text: String, file: String): String`, or with a third parameter
+`where: String`: `"async"` for a statement in a function that is async (declared so, or awaiting), `"sync"` for one
+elsewhere, `"expression"` for an expression syntax (`expressionHead`), whose answer is one expression. The answer is
+parsed with the syntax the module has on, so a construct nested in copied code is lowered too. Its `include`s move
+to module scope, once each, so a construct inside a function can name its package's library. A source marker
+`/*@N*/` before text copied from offset N of the construct (up to the next marker; `/*@*/` ends one) keeps that
+text's place in the file, so what the compiler says about the user's own code points at it. An answer that starts
+with `!` is the package's own diagnostics, `!line:column: message`, reported as `FLET1752` there.
+
+**Pattern elements** are those of `Docs/PACKAGES.md`, plus `parentheses`: a balanced `( … )` kept as text for a
+`froglet` lowering; with `"followedBy": ["for", "together"]` it only matches when one of those words follows the
+closing parenthesis, so a syntax `pool(4) for …` leaves the call `pool(4)` alone.
 
 Declarative project validation is available through [Flint](Packages/flint/README.md).
 A JSON feature may select `validationRules` and `forbiddenSyntax` from the supported catalogues;

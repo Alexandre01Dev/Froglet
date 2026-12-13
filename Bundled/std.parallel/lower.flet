@@ -1,0 +1,478 @@
+// The `pool` syntax of std.parallel, lowered to calls of the package (FROGLET_SPEC.md §15.1, §10.6.1).
+//
+// The compiler hands `lower` the construct as written, from `pool` to its closing brace, and where it stands: "async"
+// in a function that is async, "sync" elsewhere, "expression" when its value is used. The answer is Froglet:
+//
+//     pool for (x in xs) { body }            forEach (map as an expression), awaited in an async function
+//     pool for (i in a..b) { body }          range, with from: a
+//     pool together { s1; var y = e2 }       all, each statement a task; `var y` is bound once the block ends
+//     pool(opts) for ... / pool(opts) together ...    the options as named arguments
+//
+// Every piece of the user's text is copied behind a source marker /*@offset*/, so that what the compiler says about
+// it points at the user's own code. The library is reached through `include std.parallel as __parallel`, which the
+// compiler moves to module scope.
+
+const ALIAS = "__parallel";
+const SPACES = " \t\r\n";
+const WORD = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_";
+const OPENERS = "([{";
+const CLOSERS = ")]}";
+
+// Statements that are no value: the last statement of a body that starts with one of these is not returned.
+const STATEMENT_WORDS = " return var const if for while throw try defer break continue print ";
+
+/// Lowers one `pool` construct; see the head of this file.
+///
+///     lower("pool for (x in xs) { print(x) }", "main.flet", "sync")
+export fun lower(text: String, file: String, where: String): String {
+    var i = skipSpace(text, 4);
+    var options = "";
+    if (at(text, i) == "(") {
+        var close = closing(text, i);
+        if (close < 0) {
+            return report(text, i, "This '(' of the pool options is never closed.");
+        }
+        options = loweredOptions(text, i + 1, close);
+        i = skipSpace(text, close + 1);
+    }
+    var word = wordAt(text, i);
+    if (word == "for") {
+        return lowerFor(text, skipSpace(text, i + 3), options, where);
+    }
+    if (word == "together") {
+        return lowerTogether(text, skipSpace(text, i + 8), options, where);
+    }
+    return report(text, i, "'pool' is followed by 'for (x in xs) { ... }' or 'together { ... }'.");
+}
+
+// ───────────────────────────── pool for ─────────────────────────────
+
+fun lowerFor(text: String, start: Int, options: String, where: String): String {
+    var i = start;
+    if (wordAt(text, i) == "await") {
+        return report(text, i, "'pool for await' is not a loop of std.parallel: 'for await' reads an async stream one " +
+            "value at a time, as it comes. Read it with 'for await', then hand the values to 'pool for'.");
+    }
+    if (at(text, i) != "(") {
+        return report(text, i, "'pool for' is followed by '(name in values)'.");
+    }
+    var headEnd = closing(text, i);
+    if (headEnd < 0) {
+        return report(text, i, "This '(' is never closed.");
+    }
+    var inAt = findWord(text, i + 1, headEnd, "in");
+    if (inAt < 0) {
+        return report(text, i + 1, "'pool for' reads '(name in values)': write the 'in'.");
+    }
+    var binder = text.substring(i + 1, inAt - i - 1).trim();
+    if (binder == "" || wordAt(text, skipSpace(text, i + 1)) == "await") {
+        return report(text, skipSpace(text, i + 1), "'pool for' names each value before 'in': '(x in xs)'.");
+    }
+    var binderAt = skipSpace(text, i + 1);
+    var sourceAt = skipSpace(text, inAt + 2);
+    var bodyAt = skipSpace(text, headEnd + 1);
+    if (at(text, bodyAt) != "{") {
+        return report(text, bodyAt, "'pool for (...)' is followed by its body, '{ ... }'.");
+    }
+    var bodyEnd = closing(text, bodyAt);
+    if (bodyEnd < 0) {
+        return report(text, bodyAt, "This '{' is never closed.");
+    }
+
+    var expression = where == "expression";
+    var rangeAt = findRange(text, sourceAt, headEnd);
+    var parameter = copy(binderAt, binder);
+    var call = "";
+    if (rangeAt >= 0) {
+        // i in a..b: the indices from a up to b, excluded, as Int.
+        if (!binder.contains(":")) {
+            parameter = parameter + ": Int";
+        }
+        var from = copy(sourceAt, text.substring(sourceAt, rangeAt - sourceAt).trim());
+        var toAt = skipSpace(text, rangeAt + 2);
+        var to = copy(toAt, text.substring(toAt, headEnd - toAt).trim());
+        call = "range" + mode(where) + "(" + to + ", fun(" + parameter + ") " + body(text, bodyAt, bodyEnd, expression) +
+            ", from: " + from + options + ")";
+    } else {
+        var values = copy(sourceAt, text.substring(sourceAt, headEnd - sourceAt).trim());
+        var name = if (expression) "map" else "forEach";
+        call = name + mode(where) + "(" + values + ", fun(" + parameter + ") " +
+            body(text, bodyAt, bodyEnd, expression) + options + ")";
+    }
+    return library() + wait(where) + ALIAS + "." + call + ending(where);
+}
+
+// The body, copied; as an expression, its last statement is the element's value unless it is no value.
+fun body(text: String, open: Int, close: Int, returnsLast: Bool): String {
+    if (!returnsLast) {
+        return copy(open, text.substring(open, close - open + 1));
+    }
+    var last = lastStatement(text, open + 1, close);
+    if (last < 0 || isStatementWord(wordAt(text, last))) {
+        return copy(open, text.substring(open, close - open + 1));
+    }
+    return copy(open, text.substring(open, last - open)) + "return " + copy(last, text.substring(last, close - last + 1));
+}
+
+// ───────────────────────────── pool together ─────────────────────────────
+
+fun lowerTogether(text: String, start: Int, options: String, where: String): String {
+    if (at(text, start) != "{") {
+        return report(text, start, "'pool together' is followed by its tasks, '{ a(); b() }'.");
+    }
+    var close = closing(text, start);
+    if (close < 0) {
+        return report(text, start, "This '{' is never closed.");
+    }
+    List<Int> starts = statementStarts(text, start + 1, close);
+    if (starts.length == 0) {
+        return report(text, start, "'pool together' runs the statements of its block side by side: write at least one.");
+    }
+    List<String> tasks = [];
+    List<String> bindings = [];
+    List<String> names = [];
+    for (index in 0..starts.length) {
+        var from = starts[index];
+        var to = if (index + 1 < starts.length) starts[index + 1] else close;
+        var statement = trimStatement(text.substring(from, to - from));
+        var word = wordAt(text, from);
+        var equals = topLevelAssignment(text, from, from + statement.length);
+        if ((word == "var" || word == "const") && equals > 0) {
+            // var name[: Type] = value: the task computes the value, the name is bound once the block ends.
+            var declared = text.substring(from, equals - from).trim();
+            var valueAt = skipSpace(text, equals + 1);
+            tasks.add("fun(): Any? { return " + copy(valueAt, text.substring(valueAt, from + statement.length - valueAt)) +
+                "; }");
+            bindings.add(copy(from, declared) + " = ${ALIAS}.taskResult(${ALIAS}_RESULTS, ${index});");
+            names.add(wordAt(text, skipSpace(text, from + word.length)));
+        } else if (equals > 0 && wordLength(text, from) == equals - from - spacesBefore(text, equals)) {
+            // name = value: assigned once the block ends, in the code that owns the variable.
+            var valueAt = skipSpace(text, equals + 1);
+            tasks.add("fun(): Any? { return " + copy(valueAt, text.substring(valueAt, from + statement.length - valueAt)) +
+                "; }");
+            bindings.add(copy(from, wordAt(text, from)) + " = ${ALIAS}.taskResult(${ALIAS}_RESULTS, ${index});");
+            names.add(wordAt(text, from));
+        } else if (where == "expression" && !isStatementWord(word)) {
+            tasks.add("fun(): Any? { return " + copy(from, statement) + "; }");
+        } else {
+            tasks.add("fun(): Any? { " + copy(from, statement) + "\nreturn null; }");
+        }
+    }
+    var call = ALIAS + ".all" + mode(where) + "([" + join(tasks, ", ") + "]" + options + ")";
+    if (where == "expression") {
+        return library() + call;
+    }
+    if (bindings.length == 0) {
+        return library() + wait(where) + call + ";";
+    }
+    var results = "__pool_" + join(names, "_");
+    var lines = "const " + results + " = " + wait(where) + call + ";\n";
+    for (binding in bindings) {
+        lines = lines + binding.replace("${ALIAS}_RESULTS", results) + "\n";
+    }
+    return library() + lines;
+}
+
+// ───────────────────────────── options ─────────────────────────────
+
+// `pool(4, chunk: 8)`: named options as they are, a positional one as `on:` (a Pool, or a pool of that many workers).
+fun loweredOptions(text: String, start: Int, end: Int): String {
+    var lowered = "";
+    var from = start;
+    var depth = 0;
+    var i = start;
+    while (i <= end) {
+        var c = if (i < end) at(text, i) else ",";
+        if (i < end && isQuote(c)) {
+            i = stringEnd(text, i);
+        } else if (OPENERS.contains(c)) {
+            depth = depth + 1;
+        } else if (CLOSERS.contains(c)) {
+            depth = depth - 1;
+        } else if (c == "," && depth == 0) {
+            var argument = text.substring(from, i - from).trim();
+            if (argument != "") {
+                var argumentAt = skipSpace(text, from);
+                var name = wordAt(text, argumentAt);
+                var afterName = skipSpace(text, argumentAt + name.length);
+                if (name != "" && at(text, afterName) == ":") {
+                    var valueAt = skipSpace(text, afterName + 1);
+                    lowered = lowered + ", " + name + ": " + qualifyOrder(copy(valueAt, text.substring(valueAt, i - valueAt).trim()));
+                } else {
+                    lowered = lowered + ", on: " + ALIAS + ".poolOf(" + copy(argumentAt, argument) + ")";
+                }
+            }
+            from = i + 1;
+        }
+        i = i + 1;
+    }
+    return lowered;
+}
+
+// `order: Order.Completion` names the package's enum without the user having to qualify it.
+fun qualifyOrder(value: String): String {
+    var marked = value.indexOf("*/") + 2;
+    if (value.substring(marked).startsWith("Order.")) {
+        return value.substring(0, marked) + "/*@*/" + ALIAS + "." + value.substring(marked);
+    }
+    return value;
+}
+
+fun isStatementWord(word: String): Bool {
+    return word != "" && STATEMENT_WORDS.contains(" " + word + " ");
+}
+
+fun library(): String {
+    return "include std.parallel as " + ALIAS + ";\n";
+}
+
+fun mode(where: String): String {
+    return if (where == "sync") "Blocking" else "";
+}
+
+fun wait(where: String): String {
+    return if (where == "async") "await " else "";
+}
+
+fun ending(where: String): String {
+    return if (where == "expression") "" else ";";
+}
+
+// ───────────────────────────── reading the text ─────────────────────────────
+
+fun copy(offset: Int, code: String): String {
+    return "/*@${offset}*/" + code + "/*@*/";
+}
+
+fun at(text: String, i: Int): String {
+    return if (i >= 0 && i < text.length) text.substring(i, 1) else "";
+}
+
+fun isQuote(c: String): Bool {
+    return c == "\"" || c == "'";
+}
+
+// The index after a string literal that starts at `i`.
+fun stringEnd(text: String, i: Int): Int {
+    var quote = at(text, i);
+    var j = i + 1;
+    while (j < text.length) {
+        var c = at(text, j);
+        if (c == "\\") {
+            j = j + 1;
+        } else if (c == quote) {
+            return j;
+        }
+        j = j + 1;
+    }
+    return j;
+}
+
+fun skipSpace(text: String, start: Int): Int {
+    var i = start;
+    while (i < text.length) {
+        var c = at(text, i);
+        if (SPACES.contains(c)) {
+            i = i + 1;
+        } else if (c == "/" && at(text, i + 1) == "/") {
+            while (i < text.length && at(text, i) != "\n") {
+                i = i + 1;
+            }
+        } else if (c == "/" && at(text, i + 1) == "*") {
+            var end = text.substring(i + 2).indexOf("*/");
+            i = if (end < 0) text.length else i + 2 + end + 2;
+        } else {
+            return i;
+        }
+    }
+    return i;
+}
+
+fun wordAt(text: String, i: Int): String {
+    return text.substring(i, wordLength(text, i));
+}
+
+fun wordLength(text: String, i: Int): Int {
+    var j = i;
+    while (j < text.length && WORD.contains(at(text, j))) {
+        j = j + 1;
+    }
+    return j - i;
+}
+
+fun spacesBefore(text: String, i: Int): Int {
+    var j = i;
+    while (j > 0 && SPACES.contains(at(text, j - 1))) {
+        j = j - 1;
+    }
+    return i - j;
+}
+
+// The index of the bracket that closes the one at `open`; -1 when none does.
+fun closing(text: String, open: Int): Int {
+    var depth = 0;
+    var i = open;
+    while (i < text.length) {
+        var c = at(text, i);
+        if (isQuote(c)) {
+            i = stringEnd(text, i);
+        } else if (c == "/" && (at(text, i + 1) == "/" || at(text, i + 1) == "*")) {
+            i = skipSpace(text, i) - 1;
+        } else if (OPENERS.contains(c)) {
+            depth = depth + 1;
+        } else if (CLOSERS.contains(c)) {
+            depth = depth - 1;
+            if (depth == 0) {
+                return i;
+            }
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+// The index of `word`, standing alone outside brackets and strings, between start and end; -1 when absent.
+fun findWord(text: String, start: Int, end: Int, word: String): Int {
+    var depth = 0;
+    var i = start;
+    while (i < end) {
+        var c = at(text, i);
+        if (isQuote(c)) {
+            i = stringEnd(text, i);
+        } else if (OPENERS.contains(c)) {
+            depth = depth + 1;
+        } else if (CLOSERS.contains(c)) {
+            depth = depth - 1;
+        } else if (depth == 0 && WORD.contains(c) && !WORD.contains(at(text, i - 1))) {
+            if (wordAt(text, i) == word) {
+                return i;
+            }
+            i = i + wordLength(text, i) - 1;
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+// The index of a top-level `..` between start and end; -1 when the values are not a range.
+fun findRange(text: String, start: Int, end: Int): Int {
+    var depth = 0;
+    var i = start;
+    while (i + 1 < end) {
+        var c = at(text, i);
+        if (isQuote(c)) {
+            i = stringEnd(text, i);
+        } else if (OPENERS.contains(c)) {
+            depth = depth + 1;
+        } else if (CLOSERS.contains(c)) {
+            depth = depth - 1;
+        } else if (depth == 0 && c == "." && at(text, i + 1) == ".") {
+            return i;
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+// The index of a top-level `=` that assigns (not `==`, `<=`, `>=`, `!=`, `=>`) between start and end; -1 when none.
+fun topLevelAssignment(text: String, start: Int, end: Int): Int {
+    var depth = 0;
+    var i = start;
+    while (i < end) {
+        var c = at(text, i);
+        if (isQuote(c)) {
+            i = stringEnd(text, i);
+        } else if (OPENERS.contains(c)) {
+            depth = depth + 1;
+        } else if (CLOSERS.contains(c)) {
+            depth = depth - 1;
+        } else if (depth == 0 && c == "=" && at(text, i + 1) != "=" && at(text, i + 1) != ">" &&
+            !"=<>!+-*/%".contains(at(text, i - 1))) {
+            return i;
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+// Where each statement of a block starts, between its braces: after a top-level ';' or line break.
+fun statementStarts(text: String, start: Int, end: Int): List<Int> {
+    List<Int> starts = [];
+    var depth = 0;
+    var fresh = true;
+    var i = start;
+    while (i < end) {
+        var c = at(text, i);
+        if (c == "/" && (at(text, i + 1) == "/" || at(text, i + 1) == "*")) {
+            i = skipSpace(text, i);
+            if (depth == 0) {
+                fresh = true;
+            }
+            continue;
+        }
+        if (depth == 0 && (c == ";" || c == "\n")) {
+            fresh = true;
+        } else if (!SPACES.contains(c)) {
+            if (fresh && depth == 0) {
+                starts.add(i);
+                fresh = false;
+            }
+            if (isQuote(c)) {
+                i = stringEnd(text, i);
+            } else if (OPENERS.contains(c)) {
+                depth = depth + 1;
+            } else if (CLOSERS.contains(c)) {
+                depth = depth - 1;
+            }
+        }
+        i = i + 1;
+    }
+    return starts;
+}
+
+fun lastStatement(text: String, start: Int, end: Int): Int {
+    List<Int> starts = statementStarts(text, start, end);
+    return if (starts.length == 0) -1 else starts[starts.length - 1];
+}
+
+// A statement without its separator and trailing spaces or comment.
+fun trimStatement(statement: String): String {
+    var end = statement.length;
+    var cut = statement.indexOf("//");
+    if (cut >= 0) {
+        end = cut;
+    }
+    var trimmed = statement.substring(0, end).trim();
+    while (trimmed.endsWith(";")) {
+        trimmed = trimmed.substring(0, trimmed.length - 1).trim();
+    }
+    return trimmed;
+}
+
+fun join(parts: List<String>, separator: String): String {
+    var joined = "";
+    for (index in 0..parts.length) {
+        if (index > 0) {
+            joined = joined + separator;
+        }
+        joined = joined + parts[index];
+    }
+    return joined;
+}
+
+// "!line:column: message", the position counted from 1 in the construct: the compiler reports it there.
+fun report(text: String, offset: Int, message: String): String {
+    var line = 1;
+    var column = 1;
+    var i = 0;
+    while (i < offset && i < text.length) {
+        if (at(text, i) == "\n") {
+            line = line + 1;
+            column = 1;
+        } else {
+            column = column + 1;
+        }
+        i = i + 1;
+    }
+    return "!${line}:${column}: ${message}";
+}

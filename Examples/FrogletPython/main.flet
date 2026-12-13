@@ -1,0 +1,35 @@
+interop python
+
+// Typed: python/math.fleti says what Froglet sees of each module.
+import python "math"
+import python "statistics" as stats
+import python "textwrap"
+// Not typed (no python/json.fleti): the module's attributes, called dynamically.
+import python "json" as pyjson
+// The bridge: Python values in Froglet (PyObject, pyInt, pyList, pyEval...).
+include froglet.python
+
+print(math.sqrt(2.0))
+print(math.gcd(84, 36))
+print(math.fsum([0.1, 0.2, 0.3]))
+print(math.pi())
+print(stats.mean([1.0, 2.0, 4.0, 5.0]))
+for (line in textwrap.wrap("Froglet calls Python, and Python calls Froglet.", 20)) {
+    print(line)
+}
+
+// A Python exception is a Froglet error: its code is the exception's class.
+try {
+    math.sqrt(-1.0)
+} catch (error) {
+    print("${error.code}: ${error.message}")
+}
+match (math.checkedSqrt(-4.0)) {
+    Ok(root) => print(root),
+    Err(error) => print("Err ${error.code}")
+}
+
+// Dynamically: any module, any attribute.
+PyObject text = pyjson.pyCall("dumps", [pyList([pyInt(1), pyStr("two"), pyNone()])])
+print(text.toStr())
+print(pyEval("sum(range(10))").toInt())

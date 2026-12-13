@@ -1,0 +1,4 @@
+// Under syntax.deny = [std.parallel], the functions of std.parallel still work: only the syntax is off.
+include std.parallel as parallel;
+
+print(parallel.rangeBlocking(4, fun(i: Int): Int { return i * i; }));

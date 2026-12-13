@@ -1,0 +1,20 @@
+add 7 21
+names Ada Linus Grace
+totals 21 40 12
+best 9.0 0.0
+share 0.3442622950819672
+label Ada: 21 (best 9, active false)
+label Grace: 100 (best 0, active true)
+leader Linus Ada
+better Grace
+named Linus null
+totalOf 40 0
+made 3
+team Frogs without a captain / no captain
+team Frogs led by Grace / Grace
+captain total 101
+team Toads without a captain
+boost FLET2003
+foul JUMP_FOUL JUMP_FOUL: Ada stepped over the line
+null NullPointerException
+sums 1000000

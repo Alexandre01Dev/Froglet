@@ -443,6 +443,8 @@ internal sealed partial class BytecodeCompiler
             case ImportDeclarationSyntax:
             case IncludeDeclarationSyntax:
             case UseDeclarationSyntax:
+            case InteropDirectiveSyntax:
+            case ForeignImportDeclarationSyntax:
                 if (_currentFunction is not null || _scopes.Count != 1)
                 {
                     Report(
@@ -5763,7 +5765,8 @@ internal sealed partial class BytecodeCompiler
                 ? argumentType == FletTypeFacts.Any ||
                   parameterType == FletTypeFacts.Any ||
                   argumentType == parameterType
-                : IsTypeAssignableTo(argumentType, parameterType);
+                : IsTypeAssignableTo(argumentType, parameterType) ||
+                  IsCollectionLiteralAssignableTo(valueExpression, parameterType);
             if (isCompatible)
                 continue;
 
@@ -5879,6 +5882,17 @@ internal sealed partial class BytecodeCompiler
 
         CompileExpression(argument, targetType);
         EmitCopyIfStruct(SelectCopyType(targetType, InferExpressionType(argument)), argument.Span);
+        // A literal that fits the parameter only element by element (`f([])` for a List<Int>) is checked against
+        // the parameter's type, as a typed declaration's is: the native backends read the list's type there.
+        if (targetType is not null &&
+            argument is ListExpressionSyntax or MapExpressionSyntax &&
+            InferExpressionType(argument) != targetType &&
+            (FletTypeFacts.IsListType(FletTypeFacts.GetNonNullableTypeName(targetType)) ||
+             FletTypeFacts.IsMapType(FletTypeFacts.GetNonNullableTypeName(targetType))) &&
+            IsCollectionLiteralAssignableTo(argument, targetType))
+        {
+            EmitTypeCheck(FletTypeFacts.GetNonNullableTypeName(targetType), argument.Span);
+        }
     }
 
     private void CompileNativeArguments(

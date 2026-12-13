@@ -4,6 +4,8 @@
 #
 #   scalar-embedded.jar   Tools/FrogJava/sample/scalar.flet on FletVm, embedded through FFM (native library inside)
 #   scalar-jvm.jar        the same library compiled to JVM class files by Tools/FletJvm
+#   classes-embedded.jar  Tools/FrogJava/sample/classes.flet (exported classes) on FletVm
+#   classes-jvm.jar       the same classes compiled to JVM class files by Tools/FletJvm
 #   greet-embedded.jar    targets/greet.flet on FletVm: its native variants (@target(native), when target native)
 #   greet-jvm.jar         targets/greet.flet as class files: its jvm variants
 #
@@ -73,6 +75,8 @@ jar_of() {
 
 jar_of scalar-embedded "$frogjava/sample/scalar.flet" com.acme.scalar Scalar embedded scalar.Main "$frogjava/sample/java/scalar/Main.java"
 jar_of scalar-jvm "$frogjava/sample/scalar.flet" com.acme.scalar Scalar jvm scalar.Main "$frogjava/sample/java/scalar/Main.java"
+jar_of classes-embedded "$frogjava/sample/classes.flet" com.acme.classes Classes embedded classes.Main "$frogjava/sample/java/classes/Main.java"
+jar_of classes-jvm "$frogjava/sample/classes.flet" com.acme.classes Classes jvm classes.Main "$frogjava/sample/java/classes/Main.java"
 jar_of greet-embedded "$here/targets/greet.flet" com.acme.greet Greet embedded greet.Main "$here/targets/java/greet/Main.java"
 jar_of greet-jvm "$here/targets/greet.flet" com.acme.greet Greet jvm greet.Main "$here/targets/java/greet/Main.java"
 
