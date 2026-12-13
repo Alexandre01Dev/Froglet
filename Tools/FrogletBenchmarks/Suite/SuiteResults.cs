@@ -77,6 +77,13 @@ internal sealed class BackendMeasurement(string runtime, BackendKind kind, CStyl
     /// <summary>Native C: blocks the counted pass took from the allocator, pool reuse apart.</summary>
     public long? Blocks { get; set; }
 
+    /// <summary>Reference counts raised, dropped, and cells born in the counted run: what a profile of the kernel weighs.</summary>
+    public long? Retains { get; set; }
+
+    public long? Releases { get; set; }
+
+    public long? Born { get; set; }
+
     public bool IsMeasured => State == MeasurementState.Measured && Runs.Count > 0;
 
     /// <summary>The median of each run's samples.</summary>
