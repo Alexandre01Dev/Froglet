@@ -81,8 +81,18 @@ static void on_done(FrogletLlvmJob *job) {
     async_done = 1;
 }
 
-int main(void) {
+int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
+    /* `llvmjit_selftest exit`: a job is queued and the program exits at once, while the worker compiles it. */
+    if (argc > 1 && strcmp(argv[1], "exit") == 0) {
+        static FrogletLlvmJob early;
+        int64_t zero[2] = {0, 0};
+        early.ir = module_with_entry("early", 0, zero, 0, zero, zero);
+        memcpy(early.entry, "early", 6);
+        froglet_llvmjit_submit(&early);
+        printf("exiting while it compiles\n");
+        return 0;
+    }
     if (!froglet_llvmjit_available()) {
         char error[256];
         froglet_llvmjit_compile("", 0, "x", error, sizeof error, NULL);

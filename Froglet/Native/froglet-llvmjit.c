@@ -378,6 +378,9 @@ FrogletLlvmEntry froglet_llvmjit_compile(const char *ir, size_t length, const ch
 
 static FrogletLlvmJob *queue_head, *queue_tail;
 static int worker_started;
+/* The program is exiting: the worker takes no new job. While it compiles one, exit waits (wait_for_worker), so LLVM's
+ * own destructors never run under a compile. */
+static volatile int stopping, busy;
 #if defined(_WIN32)
 static CRITICAL_SECTION queue_lock;
 static CONDITION_VARIABLE queue_ready;
@@ -393,6 +396,7 @@ static BOOL CALLBACK init_queue(PINIT_ONCE once, PVOID parameter, PVOID *context
 #define QUEUE_UNLOCK() LeaveCriticalSection(&queue_lock)
 #define QUEUE_WAIT() SleepConditionVariableCS(&queue_ready, &queue_lock, INFINITE)
 #define QUEUE_SIGNAL() WakeConditionVariable(&queue_ready)
+#define QUEUE_BROADCAST() WakeAllConditionVariable(&queue_ready)
 #else
 static pthread_mutex_t queue_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t queue_ready = PTHREAD_COND_INITIALIZER;
@@ -401,25 +405,62 @@ static pthread_cond_t queue_ready = PTHREAD_COND_INITIALIZER;
 #define QUEUE_UNLOCK() pthread_mutex_unlock(&queue_lock)
 #define QUEUE_WAIT() pthread_cond_wait(&queue_ready, &queue_lock)
 #define QUEUE_SIGNAL() pthread_cond_signal(&queue_ready)
+#define QUEUE_BROADCAST() pthread_cond_broadcast(&queue_ready)
 #endif
 
+static void pause_ms(int n) {
+#if defined(_WIN32)
+    Sleep((DWORD)n);
+#else
+    struct timespec t = {0, (long)n * 1000000L};
+    nanosleep(&t, NULL);
+#endif
+}
+
+/* At exit: no new job, and the one being compiled finishes first (a few milliseconds; at most five seconds). */
+static void wait_for_worker(void) {
+    stopping = 1;
+    QUEUE_LOCK();
+    QUEUE_BROADCAST();
+    QUEUE_UNLOCK();
+    for (int waited = 0; waited < 5000 && __atomic_load_n(&busy, __ATOMIC_ACQUIRE); waited++)
+        pause_ms(1);
+}
+
 static void run_jobs(void) {
+    int registered = 0;
     for (;;) {
         QUEUE_LOCK();
-        while (queue_head == NULL)
+        while (queue_head == NULL && !stopping)
             QUEUE_WAIT();
+        if (stopping) {
+            QUEUE_UNLOCK();
+            return;
+        }
         FrogletLlvmJob *job = queue_head;
         queue_head = job->next;
         if (queue_head == NULL)
             queue_tail = NULL;
+        __atomic_store_n(&busy, 1, __ATOMIC_RELEASE);
         QUEUE_UNLOCK();
         job->next = NULL;
         job->error[0] = 0;
+        /* Registered once LLVM is loaded, and again after its first compile: exit handlers run last registered first,
+         * so this one runs before the destructors LLVM registered while loading and compiling. */
+        if (registered == 0 && load()) {
+            registered = 1;
+            atexit(wait_for_worker);
+        }
         job->result = froglet_llvmjit_compile(job->ir, strlen(job->ir), job->entry, job->error, sizeof job->error,
             &job->compile_ms);
         free(job->ir);
         job->ir = NULL;
-        if (job->done != NULL)
+        if (registered == 1) {
+            registered = 2;
+            atexit(wait_for_worker);
+        }
+        __atomic_store_n(&busy, 0, __ATOMIC_RELEASE);
+        if (job->done != NULL && !stopping)
             job->done(job);
     }
 }
