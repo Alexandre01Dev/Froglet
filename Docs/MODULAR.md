@@ -105,3 +105,20 @@ available in projects without an override.
 The loot grammar turns each item into a typed predicate. The game supplies a
 uniform roll from 0 to 99. For a 20% chance, 19 succeeds and 20 fails. A level
 below the minimum always fails. The sample prints true, false and false.
+
+## Compile JSON into a replacement
+
+```sh
+frog lower Examples/modular/json/balance.json
+frog run Examples/modular/json/main.flet
+```
+
+This project's .json grammar accepts one specific schema,
+`{ "damage": { "multiply": 3 } }`, with an unsigned integer literal.
+It emits `export fun damage(base: Int): Int { return base * 3; }`.
+The original combat module declares the contract. The project selects balance
+for combat, so the caller still imports combat.damage and prints 30. Changing
+the number and recompiling changes the implementation. No JSON reader is
+needed at runtime. A .flet module takes precedence over mapped suffixes.
+Two mapped files with the same module name are ambiguous. Use a path include
+to select one explicitly.

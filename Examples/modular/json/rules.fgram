@@ -1,0 +1,19 @@
+language balance {
+    forms = module
+    start = Rules
+}
+tokens {
+    skip ws = /[ \t\r\n]+/
+    token OPEN = "{"
+    token CLOSE = "}"
+    token DAMAGE = "\"damage\"" as property
+    token MULTIPLY = "\"multiply\"" as property
+    token COLON = ":"
+    token NUMBER = /0|[1-9][0-9]*/ as number
+}
+rules {
+    Rules = OPEN DAMAGE COLON OPEN MULTIPLY COLON factor:NUMBER CLOSE CLOSE EOF
+}
+lower {
+    Rules = """export fun damage(base: Int): Int { return base * {factor}; }"""
+}

@@ -31,6 +31,7 @@ public sealed class ModularTests
     [InlineData("counting", "42")]
     [InlineData("polyglot", "42")]
     [InlineData("mini-c", "42")]
+    [InlineData("json", "30")]
     [InlineData("game", "true\nfalse\nfalse")]
     [InlineData("moss", "display: flex; direction: column; gap: 6px; padding: 12px; radius: 8px; background: color.panel\npadding: 4px 8px; font-weight: 600")]
     [InlineData("providers", "11\n12\n13\n11\n13\n11\n12")]

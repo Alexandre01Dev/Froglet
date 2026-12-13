@@ -1908,6 +1908,24 @@ internal sealed partial class SourceModuleGraphBuilder
             return false;
         if (File.Exists(path))
             return true;
+        // Project mappings may supply the same API as a .flet module. Never select one by directory order.
+        if (owner is null && _projectSettings.Manifest?.Modularity is { Languages.Count: > 0 } options)
+        {
+            string stem = Path.Combine(root, Path.Combine(segments));
+            string[] matches = options.Languages.Keys.Select(ext => stem + ext).Where(File.Exists)
+                .Order(StringComparer.Ordinal).ToArray();
+            if (matches.Length > 1)
+            {
+                Report("FLET1763", $"Ambiguous module '{string.Join('.', segments)}': {string.Join(", ", matches)}.",
+                    module, span);
+                return false;
+            }
+            if (matches.Length == 1)
+            {
+                path = matches[0];
+                return true;
+            }
+        }
         // A package (or the project, when it is one) may import its own modules by its full name, owner first:
         // frogengine.paged_list's files import frogengine.paged_list.codecs from <root>/paged_list/codecs.flet.
         string? ownName = owner?.Name ?? _projectSettings.Manifest?.Package.Name;
