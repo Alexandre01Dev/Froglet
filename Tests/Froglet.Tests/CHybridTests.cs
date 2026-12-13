@@ -90,4 +90,57 @@ public sealed class CHybridTests
         string source = new FletCCompiler(module) { Hybrid = plan }.CompileFunction("kernel").Source!;
         Assert.DoesNotContain("froglet-hybrid.h", source, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void ReadsTheSectionsOfFletLlvmsFunctionMode()
+    {
+        IReadOnlyDictionary<int, string> sections = FletCHybridPlan.ParseLlvmFunctions(
+            "; fletllvm-refused id=0 main: it prints.\r\n" +
+            "; fletllvm-function id=2 root=@\"fl.2.kernel\"\r\n" +
+            "define i64 @\"fl.2.kernel\"(i64 %a) {\r\n  ret i64 %a\r\n}\r\n" +
+            "; fletllvm-end\r\n" +
+            "; fletllvm-function id=3 root=@\"fl.3.cut\"\n" +
+            "define i64 @\"fl.3.cut\"() {\n");
+        // Function 0 was refused, function 3 has no end: only function 2 has a module, its header line included.
+        Assert.Equal([2], sections.Keys);
+        Assert.StartsWith("; fletllvm-function id=2 root=@\"fl.2.kernel\"\n", sections[2], StringComparison.Ordinal);
+        Assert.EndsWith("}\n", sections[2], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheLlvmTierCarriesTheIrOfEachHookedFunction()
+    {
+        BytecodeModule module = CBackendTests.Compile(Source);
+        FletCHybridPlan plan = Plan(module) with
+        {
+            LlvmIr = new Dictionary<int, string> { [IdOf(module, "kernel")] = "; fletllvm-function id=1 root=@\"k\"\n" }
+        };
+        string source = new FletCCompiler(module) { Hybrid = plan }.CompileFunction("kernel").Source!;
+        Assert.Contains("froglet_hybrid_llvm[1] = {", source, StringComparison.Ordinal);
+        Assert.Contains("fletllvm-function id=1", source, StringComparison.Ordinal);
+        Assert.Contains("froglet_hybrid_llvm};", source, StringComparison.Ordinal);
+
+        string without = new FletCCompiler(module) { Hybrid = Plan(module) }.CompileFunction("kernel").Source!;
+        Assert.DoesNotContain("froglet_hybrid_llvm", without, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnLlvmBuildForwardsTheFunctionsFletLlvmCompiled()
+    {
+        BytecodeModule module = CBackendTests.Compile(Source);
+        int kernel = IdOf(module, "kernel");
+        FletCHybridPlan plan = FletCHybridPlan.Empty with
+        {
+            LlvmAot = new Dictionary<int, string> { [kernel] = $"fletllvm_aot_{kernel}" }
+        };
+        FletCCompilationResult result = new FletCCompiler(module) { Hybrid = plan }.CompileFunction("kernel");
+        Assert.True(result.IsSuccess);
+        string source = result.Source!;
+        string name = CTypeNames.FunctionName("kernel", kernel);
+        Assert.Contains($"extern int64_t fletllvm_aot_{kernel}(int64_t ", source, StringComparison.Ordinal);
+        Assert.Contains($"return fletllvm_aot_{kernel}(", source, StringComparison.Ordinal);
+        Assert.Contains($" {name}(int64_t ", source, StringComparison.Ordinal);
+        // Nothing hooked: no runtime, no state.
+        Assert.DoesNotContain("froglet_hybrid_state", source, StringComparison.Ordinal);
+    }
 }
