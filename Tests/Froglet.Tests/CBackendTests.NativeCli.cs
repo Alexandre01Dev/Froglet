@@ -202,4 +202,28 @@ public sealed partial class CBackendTests
             """;
         AssertVmAndNativeAgree(source, "true\ntrue\ntrue\nell\ntrue\nfalse\ntrue\na-b\nstatus ok");
     }
+
+    [Fact]
+    public void DequeOfRecordInClassFieldWorksNatively()
+    {
+        const string source = """
+            record Item { name: String, value: Int }
+            class Queue {
+                var items: Deque<Item>;
+                init() {
+                    this.items = Deque<Item>();
+                }
+                fun push(item: Item): Void {
+                    this.items.pushBack(item);
+                }
+                fun popName(): String {
+                    return this.items.popFront().name;
+                }
+            }
+            var q = Queue();
+            q.push(Item(name: "ok", value: 7));
+            print(q.popName());
+            """;
+        AssertVmAndNativeAgree(source, "ok\nstatus ok");
+    }
 }

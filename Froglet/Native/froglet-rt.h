@@ -1781,9 +1781,9 @@ static inline FROGLET_ALWAYS_INLINE bool froglet_check_accepts(const FrogletFiel
                 return false;
             if (froglet_collection_definition(value) == (const void *)check->record)
                 return true;
-            /* Two lists laid out alike under two names (a literal's List<Item> and a field's List<record:..Item>) fit. */
-            if (value.kind == FROGLET_LIST) {
-                const FrogletListDef *have = froglet_as_list(value)->definition;
+            /* Two lists or deques laid out alike under two names (List<Item> and List<record:..Item>) fit. */
+            if (value.kind == FROGLET_LIST || value.kind == FROGLET_DEQUE) {
+                const FrogletListDef *have = (const FrogletListDef *)froglet_collection_definition(value);
                 const FrogletListDef *want = (const FrogletListDef *)(const void *)check->record;
                 return have != NULL && have->element_kind == want->element_kind &&
                     have->element_size == want->element_size && have->record == want->record &&
