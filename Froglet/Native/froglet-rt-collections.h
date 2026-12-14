@@ -2810,6 +2810,15 @@ static inline const void *froglet_collection_definition(FrogletValue value) {
     }
 }
 
+static inline bool froglet_map_def_matches(FrogletValue value, const void *expected) {
+    const FrogletMapDef *have = froglet_as_map(value)->definition;
+    const FrogletMapDef *want = (const FrogletMapDef *)expected;
+    return have != NULL && want != NULL &&
+        have->key_kind == want->key_kind && have->value_kind == want->value_kind &&
+        have->entry_size == want->entry_size && have->key_offset == want->key_offset &&
+        have->value_offset == want->value_offset;
+}
+
 /*
  * Reading a collection out of a dynamic value: the kind and the layout are checked, as froglet_expect_map
  * checks a map's, and the value is the collection itself, borrowed from the slot it was read from.

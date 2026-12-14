@@ -1211,7 +1211,7 @@ fun emitModuleInitAndEntry(module: Module, pool: StringPool, entryFuncName: Stri
             }
             String ro = if (fl.isReadOnly) "true" else "false";
             Constant dc = fl.defaultConstant;
-            Int dKind = dc.kind;
+            Int dKind = if (fl.defaultKind != 0) 100 + fl.defaultKind else dc.kind;
             Int dI64 = if (dKind == 3) dc.intValue else 0;
             String dF64 = if (dKind == 4) dc.text else "0.0";
             String dStr = "null";

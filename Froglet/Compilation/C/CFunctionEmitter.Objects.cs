@@ -1437,7 +1437,16 @@ internal sealed partial class CFunctionEmitter
             string bare = expected.EndsWith('?') ? expected[..^1] : expected;
             if (IsStructType(source) && CValueModel.TryGetCType(module, source) ==
                 CValueModel.TryGetCType(module, IlValueType.FromDynamic(bare)))
+            {
+                if (TryGetPushedType(index, out IlValueType pushedStruct, out _) &&
+                    CValueModel.TryGetCType(module, pushedStruct) != CValueModel.TryGetCType(module, source))
+                {
+                    if (!TryPeek(state, depth - 1, out string? structValue, out reason))
+                        return false;
+                    return TryStore(index, depth - 1, structValue!, source, owned: false, out reason);
+                }
                 return true;
+            }
             // A dynamic value holds a struct as its boxed cell (CObjectModel.IsBoxedValue): checked as an object
             // of the struct's class, as below.
             if (!IsDynamicValue(source) || !CObjectModel.IsBoxedValue(module, bare))
@@ -1466,6 +1475,11 @@ internal sealed partial class CFunctionEmitter
             .Append(expected.Replace("\"", "\\\"", StringComparison.Ordinal)).AppendLine("'.\");");
         _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
         _body.AppendLine("    }");
+        if (TryGetPushedType(index, out IlValueType pushedChecked, out _) &&
+            CValueModel.TryGetCType(module, pushedChecked) != CValueModel.TryGetCType(module, source))
+        {
+            return TryStore(index, depth - 1, value!, source, owned: false, out reason);
+        }
         return true;
     }
 

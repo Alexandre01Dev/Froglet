@@ -1482,12 +1482,15 @@ internal sealed partial class CObjectModel
         if (TryResolveClass(_module, contract) is { } definition)
         {
             string orNull = contract.EndsWith('?') ? $"{value}.kind == FROGLET_NULL || " : string.Empty;
-            IReadOnlyList<FletClass> members = definition.IsStruct ? [] : ConcreteClassesOf(definition);
+            IReadOnlyList<FletClass> members = ConcreteClassesOf(definition);
             if (members.Count == 0)
                 return $"({orNull}false)";
             if (members.Count == 1)
             {
-                UseClass(members[0].Id);
+                if (members[0].IsStruct)
+                    UseBoxedStruct(members[0].Id);
+                else
+                    UseClass(members[0].Id);
                 return $"({orNull}froglet_is_object_of({value}, &{ClassDefinitionName(members[0].Id)}))";
             }
             return $"({orNull}froglet_is_instance({value}, &{UseClassSet(definition)}))";
