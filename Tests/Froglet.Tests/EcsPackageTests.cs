@@ -62,6 +62,44 @@ public sealed class EcsPackageTests
         """;
 
     [Fact]
+    public void InvalidSlotsDoNotAccessColumnOrWorldStorage()
+    {
+        string output = AssertAgrees(Prelude + """
+            fun kernel(iterations: Int): Int {
+                Bench bench = Bench();
+                bench.make(10, 0);
+                Query tags = bench.query([bench.tagged]);
+                tags.begin();
+                print(bench.tagged.insert(-1), bench.tagged.erase(-1), tags.matches(-1));
+                print(tags.live(-1), tags.live(bench.capacity));
+                bench.spawn();
+                print(tags.live(-1), tags.live(bench.capacity));
+                return bench.tagged.count();
+            }
+            """, 1);
+
+        AssertPrinted("""
+            false false false
+            false false
+            false false
+            ok 1
+            """.ReplaceLineEndings("\n"), output);
+    }
+
+    [Fact]
+    public void PackedLabelsAndIndependentSnapshotsSurviveDespawnAndSlotReuse()
+    {
+        string demo = File.ReadAllText(Path.Combine(EcsDirectory, "sparse.flet"));
+        string program = demo.Replace("print(kernel(80));", "", StringComparison.Ordinal);
+        AssertPrinted("""
+            packed 2 frog
+            new 2 old 2
+            original survivors 1
+            ok 0
+            """.ReplaceLineEndings("\n"), AssertAgrees(program, 80));
+    }
+
+    [Fact]
     public void AQueryWalksItsSmallestColumnAndVisitsExactlyTheEntitiesHoldingEveryComponent()
     {
         string output = AssertAgrees(Prelude + """

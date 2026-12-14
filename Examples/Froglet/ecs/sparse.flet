@@ -1,0 +1,109 @@
+// Run from this directory with frog run sparse.flet --vm
+import ecs.*;
+
+// For worlds with many columns and few components per entity. Mutate membership via attach and detach.
+class IndexedWorld extends World {
+    List<List<Column>> owned = [];
+
+    override fun attach(entity: Entity, column: Column): Bool {
+        if (!super.attach(entity, column)) {
+            return false;
+        }
+        while (this.owned.length <= entity.index) {
+            List<Column> empty = [];
+            this.owned.add(empty);
+        }
+        this.owned[entity.index].add(column);
+        return true;
+    }
+
+    override fun detach(entity: Entity, column: Column): Bool {
+        if (!super.detach(entity, column)) {
+            return false;
+        }
+        List<Column> held = this.owned[entity.index];
+        Int i = 0;
+        while (held[i] != column) {
+            i += 1;
+        }
+        Column last = held.pop();
+        if (i < held.length) {
+            held[i] = last;
+        }
+        return true;
+    }
+
+    override fun eraseComponents(index: Int): Void {
+        if (index < this.owned.length) {
+            List<Column> held = this.owned[index];
+            for (column in held) {
+                column.erase(index);
+            }
+            held.clear();
+        }
+    }
+}
+
+// One label per member, in the same order as the packed slot list.
+class Labels extends Column {
+    List<String> values = [];
+
+    init() {
+        super("Label");
+    }
+
+    override fun insert(index: Int): Bool {
+        if (!super.insert(index)) {
+            return false;
+        }
+        this.values.add("");
+        return true;
+    }
+
+    override fun erase(index: Int): Bool {
+        if (!this.holds(index)) {
+            return false;
+        }
+        Int at = this.positions[index] - 1;
+        String last = this.values.pop();
+        if (at < this.values.length) {
+            this.values[at] = last;
+        }
+        return super.erase(index);
+    }
+}
+
+fun kernel(size: Int): Int {
+    IndexedWorld world = IndexedWorld();
+    Labels labels = Labels();
+    Column visible = world.column("Visible");
+    Entity first = world.spawn();
+    for (i in 0..size) {
+        world.spawn();
+        world.column("Unused" + str(i));
+    }
+    Entity last = world.spawn();
+    world.attach(first, labels);
+    world.attach(first, visible);
+    world.attach(last, labels);
+    labels.values[labels.positions[last.index] - 1] = "frog";
+    Query outer = world.query([labels]);
+    outer.begin();
+    world.detach(first, visible);
+    world.despawn(first);
+    Entity replacement = world.spawn();
+    world.attach(replacement, labels);
+    Query inner = outer.snapshot();
+    print("packed", labels.values.length, labels.values[0]);
+    print("new", inner.rows.length, "old", outer.rows.length);
+    Int visits = 0;
+    while (outer.next()) {
+        visits += 1;
+    }
+    print("original survivors", visits);
+    world.despawn(replacement);
+    world.despawn(last);
+    return labels.values.length;
+}
+
+print(kernel(80));

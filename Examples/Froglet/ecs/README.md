@@ -26,6 +26,23 @@ frog run main.flet --native
 The three print the same five lines (`--native` compiles `main` and prints what it returns; the VM and IL run the
 file, whose last line prints it).
 
+## Sparse components and nested queries
+
+Run `frog run sparse.flet --vm` from this directory, or use `--il` or `--native`.
+The example registers 80 unused columns and keeps only two strings in `Labels.values`.
+It uses `positions[slot] - 1` to find a packed value. Erasing moves the last value
+into the hole, exactly as `Column.erase` does for membership. Recompute the packed
+index after structural changes. The slot-to-position table is still sparse.
+
+`IndexedWorld` keeps an extra list of column references per slot. Despawn visits only
+the attached columns. Detach now scans the slot's list, so this tradeoff suits worlds
+with many columns and few components per entity. Use `attach` and `detach` on the world
+for every membership change. Direct `insert` and `erase` bypass the index.
+
+`query.begin()` reuses the query's row buffer. Use `var inner = query.snapshot()` and
+`while (inner.next())` to walk independently while keeping the outer cursor and its
+original generation check. A replacement in a reused slot belongs only to the new snapshot.
+
 ## Using it
 
 ```text

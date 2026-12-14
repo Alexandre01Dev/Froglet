@@ -64,6 +64,9 @@ class Column {
     }
 
     fun insert(index: Int): Bool {
+        if (index < 0) {
+            return false;
+        }
         List<Int> positions = this.positions;
         while (positions.length <= index) {
             positions.add(0);
@@ -79,7 +82,7 @@ class Column {
 
     fun erase(index: Int): Bool {
         List<Int> positions = this.positions;
-        if (index >= positions.length || positions[index] == 0) {
+        if (index < 0 || index >= positions.length || positions[index] == 0) {
             return false;
         }
         List<Int> members = this.members;
@@ -136,6 +139,13 @@ class Query {
             }
         }
         return smallest;
+    }
+
+    /// Take an independent snapshot for a nested walk. The outer cursor and generation stay unchanged.
+    fun snapshot(): Query {
+        Query nested = Query(this.world, this.columns);
+        nested.begin();
+        return nested;
     }
 
     /// Takes the snapshot of the entities that match now and returns their slots (the query's own list,
@@ -206,6 +216,9 @@ class Query {
     /// query. Always true until something in the world is spawned, despawned, attached or detached.
     fun live(index: Int): Bool {
         World world = this.world;
+        if (index < 0 || index >= world.capacity) {
+            return false;
+        }
         if (world.changes == this.seen) {
             return true;
         }
@@ -216,7 +229,7 @@ class Query {
     fun matches(index: Int): Bool {
         for (column in this.columns) {
             List<Int> positions = column.positions;
-            if (index >= positions.length || positions[index] == 0) {
+            if (index < 0 || index >= positions.length || positions[index] == 0) {
                 return false;
             }
         }
@@ -340,15 +353,20 @@ class World {
             return false;
         }
         Int index = entity.index;
-        for (column in this.columns) {
-            column.erase(index);
-        }
+        this.eraseComponents(index);
         this.changes += 1;
         this.generations[index] += 1;
         this.living[index] = false;
         this.vacant.add(index);
         this.population -= 1;
         return true;
+    }
+
+    /// Override when a world keeps an index of the columns held by each entity.
+    fun eraseComponents(index: Int): Void {
+        for (column in this.columns) {
+            column.erase(index);
+        }
     }
 
     /// Gives a live entity the component; write its value at `entity.index` in the typed column. False for a
