@@ -24,13 +24,27 @@ internal sealed partial class CFunctionEmitter
             reason = FletCFallbackReason.UnsupportedType(expected, $"cast from a native '{source.DisplayName}'");
             return false;
         }
-        if (CObjectModel.TryResolveClass(module, expected) is { IsStruct: true })
-        {
-            reason = ObjectsUnsupported($"a cast to the struct '{expected}'");
-            return false;
-        }
         if (!TryPeek(state, depth - 1, out string? value, out reason))
             return false;
+        if (CObjectModel.TryResolveClass(module, expected) is { IsStruct: true } structDef)
+        {
+            if (objects is null || !CObjectModel.IsBoxedValue(module, structDef.Name))
+            {
+                reason = ObjectsUnsupported($"a cast to the struct '{expected}'");
+                return false;
+            }
+            objects.UseBoxedStruct(structDef.Id);
+            string isStruct = $"froglet_is_object_of({value}, &{CObjectModel.ClassDefinitionName(structDef.Id)})";
+            string structAccepts = expected.EndsWith('?') ? $"({value}.kind == FROGLET_NULL || {isStruct})" : isStruct;
+            _body.Append("    if (!").Append(structAccepts).AppendLine(") {");
+            _body.Append("        froglet_fail(status, FROGLET_CAST_FAILED, \"Cannot cast this value to '")
+                .Append(module.GetDisplayTypeName(expected).Replace("\\", "\\\\", StringComparison.Ordinal)
+                    .Replace("\"", "\\\"", StringComparison.Ordinal))
+                .AppendLine("'.\");");
+            _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
+            _body.AppendLine("    }");
+            return true;
+        }
         if (!TryRenderCastTest(expected, value!, out string? accepts, out reason))
             return false;
         // Every Int is a Float at run time (FletNumericType.Contains), which the native Float contract does not

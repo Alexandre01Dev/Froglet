@@ -32,7 +32,7 @@ internal static class FunctionCensus
         Dictionary<string, FunctionFact> facts = new(StringComparer.Ordinal);
         List<(string Program, string State, string? Reason)> programs = [];
         foreach (string root in roots)
-        foreach (string file in Directory.EnumerateFiles(root, "*.flet", SearchOption.AllDirectories).Order())
+        foreach (string file in (File.Exists(root) ? (IEnumerable<string>)new[] { root } : Directory.EnumerateFiles(root, "*.flet", SearchOption.AllDirectories).Order()))
         {
             // Installed copies of packages (.frog/packages) are counted where they are published from.
             if (file.Replace('\\', '/').Contains("/.frog/", StringComparison.Ordinal))
@@ -58,7 +58,7 @@ internal static class FunctionCensus
                 if (text.Contains("iterationCount", StringComparison.Ordinal) && !Regex.IsMatch(text, @"^Int iterationCount =", RegexOptions.Multiline))
                     text = "Int iterationCount = 1;\n" + text;
                 Task<FletCompilationResult> task = Task.Run(() => FletCompilation.Create(text, full).Compile(host));
-                if (!task.Wait(TimeSpan.FromSeconds(20))) { programs.Add((program, "skipped", "compiler hang")); continue; }
+                if (!task.Wait(TimeSpan.FromSeconds(File.Exists(root) ? 300 : 20))) { programs.Add((program, "skipped", "compiler hang")); continue; }
                 result = task.Result;
             }
             catch (Exception exception) { programs.Add((program, "skipped", "compiler threw " + exception.GetType().Name)); continue; }

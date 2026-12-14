@@ -50,7 +50,8 @@ internal static partial class CValueModel
     /// <summary>Whether a dynamic type is a string or a map the runtime can hold, or null when it is neither.</summary>
     private static bool? IsRepresentableTextOrMap(BytecodeModule module, string typeName, bool atBoundary)
     {
-        if (TryGetMapLayout(module, typeName) is not null)
+        string bare = typeName.EndsWith('?') ? typeName[..^1] : typeName;
+        if (TryGetMapLayout(module, bare) is not null)
             return !atBoundary;
         FletRuntimeTypeCheck resolved = module.GetRuntimeTypeCheck(typeName);
         if (resolved.Shape is FletRuntimeTypeCheck.Kind.ExactKind && resolved.ValueKind == FletValueKind.String)

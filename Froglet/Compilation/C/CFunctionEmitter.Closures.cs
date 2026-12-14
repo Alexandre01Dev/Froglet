@@ -117,6 +117,19 @@ internal sealed partial class CFunctionEmitter
                     .Append("    if (status->code != NULL) goto ").Append(EpilogueLabel).AppendLine(";");
                 continue;
             }
+            // A struct parameter passed by value is boxed into the cell, which holds a dynamic value.
+            if (cellType is null && CValueModel.TryGetCType(module, typed.ParameterTypes[slot]) is { } structCType &&
+                CObjectModel.StructIdOfValueName(structCType) is >= 0 and var structId)
+            {
+                objects.UseBoxedStruct(structId);
+                builder.Append("    {\n        FrogletValue boxed = ").Append(structCType).Append("_box(").Append(parameter)
+                    .AppendLine(", status);")
+                    .Append("        froglet_cell_assign(").Append(cell).AppendLine(", boxed);")
+                    .AppendLine("        froglet_release(&boxed);")
+                    .AppendLine("    }")
+                    .Append("    if (status->code != NULL) goto ").Append(EpilogueLabel).AppendLine(";");
+                continue;
+            }
             // An Error parameter is boxed the same way: the cell holds the boxed Error, or the instance it is.
             if (cellType is null && CValueModel.TryGetCType(module, typed.ParameterTypes[slot]) == CValueModel.ErrorCType)
             {

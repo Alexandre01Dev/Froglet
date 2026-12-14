@@ -5810,3 +5810,1351 @@ FROGLET_RT_API bool froglet_workers_dynamic_member(FrogletValue receiver, const 
 #endif /* FROGLET_RT_WORKERS */
 
 /* ==== end of std.workers ================================================================================== */
+
+/* ==== OS & CLI standard library (std.cli, std.env, std.fs, std.process) ==================================== */
+
+#if !defined(_WIN32)
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
+
+#define FROGLET_OS_MAX_READ_BYTES ((size_t)64u * 1024u * 1024u)
+#define FROGLET_OS_MAX_INPUT_BYTES ((size_t)16u * 1024u * 1024u)
+
+static int froglet_os_argc = 0;
+static char **froglet_os_argv = NULL;
+
+FROGLET_RT_API void froglet_os_set_args(int argc, char **argv) {
+    froglet_os_argc = argc;
+    froglet_os_argv = argv;
+#if defined(_WIN32)
+    SetConsoleOutputCP(65001u);
+    SetConsoleCP(65001u);
+#endif
+}
+
+static char *froglet_os_strdup(const char *s) {
+    size_t len = strlen(s);
+    char *copy = (char *)malloc(len + 1u);
+    if (copy != NULL)
+        memcpy(copy, s, len + 1u);
+    return copy;
+}
+
+static bool froglet_os_string_has_nul(const FrogletString *text) {
+    if (!text->wide) {
+        const uint8_t *bytes = froglet_text_bytes(text);
+        return memchr(bytes, 0, (size_t)text->length) != NULL;
+    }
+    const uint16_t *units = froglet_text_wide_units(text);
+    for (int64_t i = 0; i < text->length; i++) {
+        if (units[i] == 0)
+            return true;
+    }
+    return false;
+}
+
+static char *froglet_os_validate_path(FrogletValue path_value, FrogletStatus *status) {
+    if (path_value.kind != FROGLET_STRING) {
+        froglet_fail(status, "FLET3002", "A path is a non-empty String without NUL characters.");
+        return NULL;
+    }
+    const FrogletString *text = froglet_as_text(path_value);
+    if (text->length == 0 || froglet_os_string_has_nul(text)) {
+        froglet_fail(status, "FLET3002", "A path is a non-empty String without NUL characters.");
+        return NULL;
+    }
+    char *cstr = froglet_text_to_cstr(text);
+    if (cstr == NULL) {
+        froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory encoding path.");
+        return NULL;
+    }
+    return cstr;
+}
+
+static uint8_t *froglet_os_encode_utf8(const FrogletString *text, size_t *out_len) {
+    size_t cap = (size_t)text->length * 3u + 1u;
+    uint8_t *buf = (uint8_t *)malloc(cap);
+    if (buf == NULL)
+        return NULL;
+    size_t at = 0;
+    if (!text->wide) {
+        const uint8_t *units = froglet_text_bytes(text);
+        for (int64_t i = 0; i < text->length; i++) {
+            uint8_t u = units[i];
+            if (u < 0x80u) {
+                buf[at++] = u;
+            } else {
+                buf[at++] = (uint8_t)(0xC0u | (u >> 6));
+                buf[at++] = (uint8_t)(0x80u | (u & 0x3Fu));
+            }
+        }
+    } else {
+        const uint16_t *units = froglet_text_wide_units(text);
+        for (int64_t i = 0; i < text->length; i++) {
+            uint32_t cp = units[i];
+            if (cp >= 0xD800u && cp <= 0xDBFFu && i + 1 < text->length) {
+                uint32_t lo = units[i + 1];
+                if (lo >= 0xDC00u && lo <= 0xDFFFu) {
+                    cp = 0x10000u + ((cp - 0xD800u) << 10) + (lo - 0xDC00u);
+                    i++;
+                }
+            }
+            if (cp >= 0xD800u && cp <= 0xDFFFu)
+                cp = 0xFFFDu;
+            if (cp < 0x80u) {
+                buf[at++] = (uint8_t)cp;
+            } else if (cp < 0x800u) {
+                buf[at++] = (uint8_t)(0xC0u | (cp >> 6));
+                buf[at++] = (uint8_t)(0x80u | (cp & 0x3Fu));
+            } else if (cp < 0x10000u) {
+                buf[at++] = (uint8_t)(0xE0u | (cp >> 12));
+                buf[at++] = (uint8_t)(0x80u | ((cp >> 6) & 0x3Fu));
+                buf[at++] = (uint8_t)(0x80u | (cp & 0x3Fu));
+            } else {
+                buf[at++] = (uint8_t)(0xF0u | (cp >> 18));
+                buf[at++] = (uint8_t)(0x80u | ((cp >> 12) & 0x3Fu));
+                buf[at++] = (uint8_t)(0x80u | ((cp >> 6) & 0x3Fu));
+                buf[at++] = (uint8_t)(0x80u | (cp & 0x3Fu));
+            }
+        }
+    }
+    buf[at] = '\0';
+    *out_len = at;
+    return buf;
+}
+
+#if defined(_WIN32)
+static wchar_t *froglet_win_to_wide(const char *utf8) {
+    int needed = MultiByteToWideChar(CP_UTF8, 0, utf8, -1, NULL, 0);
+    if (needed <= 0)
+        return NULL;
+    wchar_t *wide = (wchar_t *)malloc((size_t)needed * sizeof(wchar_t));
+    if (wide == NULL)
+        return NULL;
+    if (MultiByteToWideChar(CP_UTF8, 0, utf8, -1, wide, needed) <= 0) {
+        free(wide);
+        return NULL;
+    }
+    return wide;
+}
+
+static char *froglet_win_from_wide(const wchar_t *wide, int wlen) {
+    int needed = WideCharToMultiByte(CP_UTF8, 0, wide, wlen, NULL, 0, NULL, NULL);
+    if (needed <= 0)
+        return NULL;
+    char *utf8 = (char *)malloc((size_t)needed + 1u);
+    if (utf8 == NULL)
+        return NULL;
+    int written = WideCharToMultiByte(CP_UTF8, 0, wide, wlen, utf8, needed, NULL, NULL);
+    if (written <= 0) {
+        free(utf8);
+        return NULL;
+    }
+    if (wlen >= 0)
+        utf8[written] = '\0';
+    return utf8;
+}
+
+/* Parses GetCommandLineW() using Microsoft C runtime rules (no shell32 dependency). */
+static char **froglet_win_parse_cmdline(const wchar_t *cmd, int *out_argc) {
+    size_t cap = 8, count = 0;
+    char **argv = (char **)malloc(cap * sizeof(char *));
+    if (argv == NULL)
+        return NULL;
+    const wchar_t *p = cmd;
+    while (*p != 0) {
+        while (*p == L' ' || *p == L'\t')
+            p++;
+        if (*p == 0)
+            break;
+        size_t wcap = 64, wlen = 0;
+        wchar_t *wbuf = (wchar_t *)malloc(wcap * sizeof(wchar_t));
+        if (wbuf == NULL)
+            goto fail;
+        bool in_quotes = false;
+        while (*p != 0) {
+            if (count == 0) {
+                /* Program name: simpler quoting rules. */
+                if (*p == L'"') {
+                    in_quotes = !in_quotes;
+                    p++;
+                    continue;
+                }
+                if (!in_quotes && (*p == L' ' || *p == L'\t'))
+                    break;
+                if (wlen + 2 >= wcap) {
+                    wcap *= 2;
+                    wchar_t *g = (wchar_t *)realloc(wbuf, wcap * sizeof(wchar_t));
+                    if (g == NULL) { free(wbuf); goto fail; }
+                    wbuf = g;
+                }
+                wbuf[wlen++] = *p++;
+                continue;
+            }
+            if (*p == L'\\') {
+                size_t slashes = 0;
+                while (*p == L'\\') { slashes++; p++; }
+                if (*p == L'"') {
+                    size_t half = slashes / 2;
+                    while (wlen + half + 2 >= wcap) {
+                        wcap *= 2;
+                        wchar_t *g = (wchar_t *)realloc(wbuf, wcap * sizeof(wchar_t));
+                        if (g == NULL) { free(wbuf); goto fail; }
+                        wbuf = g;
+                    }
+                    for (size_t s = 0; s < half; s++) wbuf[wlen++] = L'\\';
+                    if ((slashes & 1u) != 0) {
+                        wbuf[wlen++] = L'"';
+                        p++;
+                    } else {
+                        if (in_quotes && p[1] == L'"') {
+                            wbuf[wlen++] = L'"';
+                            p += 2;
+                        } else {
+                            in_quotes = !in_quotes;
+                            p++;
+                        }
+                    }
+                } else {
+                    while (wlen + slashes + 2 >= wcap) {
+                        wcap *= 2;
+                        wchar_t *g = (wchar_t *)realloc(wbuf, wcap * sizeof(wchar_t));
+                        if (g == NULL) { free(wbuf); goto fail; }
+                        wbuf = g;
+                    }
+                    for (size_t s = 0; s < slashes; s++) wbuf[wlen++] = L'\\';
+                }
+            } else if (*p == L'"') {
+                if (in_quotes && p[1] == L'"') {
+                    if (wlen + 2 >= wcap) {
+                        wcap *= 2;
+                        wchar_t *g = (wchar_t *)realloc(wbuf, wcap * sizeof(wchar_t));
+                        if (g == NULL) { free(wbuf); goto fail; }
+                        wbuf = g;
+                    }
+                    wbuf[wlen++] = L'"';
+                    p += 2;
+                } else {
+                    in_quotes = !in_quotes;
+                    p++;
+                }
+            } else if (!in_quotes && (*p == L' ' || *p == L'\t')) {
+                break;
+            } else {
+                if (wlen + 2 >= wcap) {
+                    wcap *= 2;
+                    wchar_t *g = (wchar_t *)realloc(wbuf, wcap * sizeof(wchar_t));
+                    if (g == NULL) { free(wbuf); goto fail; }
+                    wbuf = g;
+                }
+                wbuf[wlen++] = *p++;
+            }
+        }
+        wbuf[wlen] = 0;
+        char *arg = (wlen == 0) ? froglet_os_strdup("") : froglet_win_from_wide(wbuf, -1);
+        free(wbuf);
+        if (arg == NULL)
+            goto fail;
+        if (count == cap) {
+            cap *= 2;
+            char **grown = (char **)realloc(argv, cap * sizeof(char *));
+            if (grown == NULL) { free(arg); goto fail; }
+            argv = grown;
+        }
+        argv[count++] = arg;
+    }
+    *out_argc = (int)count;
+    return argv;
+fail:
+    for (size_t i = 0; i < count; i++) free(argv[i]);
+    free(argv);
+    return NULL;
+}
+#endif
+
+FROGLET_RT_API FrogletValue froglet_os_cli_args(const FrogletListDef *string_list_def, FrogletStatus *status) {
+#if defined(_WIN32)
+    int wargc = 0;
+    char **wargv = froglet_win_parse_cmdline(GetCommandLineW(), &wargc);
+    if (wargv != NULL) {
+        int64_t count = wargc > 1 ? (int64_t)(wargc - 1) : 0;
+        FrogletValue list_val = froglet_list_new(string_list_def, count, status);
+        if (froglet_failed(status)) {
+            for (int i = 0; i < wargc; i++) free(wargv[i]);
+            free(wargv);
+            return froglet_null();
+        }
+        FrogletList *list = froglet_as_list(list_val);
+        FrogletValue *items = (FrogletValue *)list->items;
+        for (int64_t i = 0; i < count; i++) {
+            FrogletValue s = froglet_text_from_cstr(wargv[i + 1], status);
+            if (froglet_failed(status)) {
+                list->count = i;
+                froglet_release(&list_val);
+                for (int j = 0; j < wargc; j++) free(wargv[j]);
+                free(wargv);
+                return froglet_null();
+            }
+            items[i] = s;
+        }
+        list->count = count;
+        for (int i = 0; i < wargc; i++) free(wargv[i]);
+        free(wargv);
+        return list_val;
+    }
+#endif
+    int64_t count = (froglet_os_argc > 1 && froglet_os_argv != NULL) ? (int64_t)(froglet_os_argc - 1) : 0;
+    FrogletValue list_val = froglet_list_new(string_list_def, count, status);
+    if (froglet_failed(status))
+        return froglet_null();
+    FrogletList *list = froglet_as_list(list_val);
+    FrogletValue *items = (FrogletValue *)list->items;
+    for (int64_t i = 0; i < count; i++) {
+        FrogletValue s = froglet_text_from_cstr(froglet_os_argv[i + 1], status);
+        if (froglet_failed(status)) {
+            list->count = i;
+            froglet_release(&list_val);
+            return froglet_null();
+        }
+        items[i] = s;
+    }
+    list->count = count;
+    return list_val;
+}
+
+FROGLET_RT_API void froglet_os_cli_eprint(FrogletValue value, FrogletStatus *status) {
+    FrogletValue str = value.kind == FROGLET_STRING ? froglet_retain(value) : froglet_text_display(value, status);
+    if (froglet_failed(status))
+        return;
+    size_t len = 0;
+    uint8_t *utf8 = froglet_os_encode_utf8(froglet_as_text(str), &len);
+    froglet_release(&str);
+    if (utf8 == NULL) {
+        froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory in eprint.");
+        return;
+    }
+    if (len > 0)
+        fwrite(utf8, 1, len, stderr);
+    fputc('\n', stderr);
+    fflush(stderr);
+    free(utf8);
+}
+
+FROGLET_RT_API FrogletValue froglet_os_cli_read_line(FrogletStatus *status) {
+    size_t cap = 128, len = 0;
+    uint8_t *buf = (uint8_t *)malloc(cap);
+    if (buf == NULL) {
+        froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory reading stdin.");
+        return froglet_null();
+    }
+    int c;
+    while ((c = fgetc(stdin)) != EOF) {
+        if (c == '\n')
+            break;
+        if (len >= FROGLET_OS_MAX_INPUT_BYTES) {
+            free(buf);
+            froglet_fail(status, "FLET3007", "A line of the input is longer than 16777216 bytes.");
+            return froglet_null();
+        }
+        if (len + 1 >= cap) {
+            cap *= 2;
+            uint8_t *grown = (uint8_t *)realloc(buf, cap);
+            if (grown == NULL) {
+                free(buf);
+                froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory reading stdin.");
+                return froglet_null();
+            }
+            buf = grown;
+        }
+        buf[len++] = (uint8_t)c;
+    }
+    if (c == EOF && len == 0) {
+        free(buf);
+        if (ferror(stdin)) {
+            froglet_fail(status, "FLET3007", "The input cannot be read.");
+        }
+        return froglet_null();
+    }
+    if (len > 0 && buf[len - 1] == '\r')
+        len--;
+    FrogletValue result = froglet_text_from_utf8(buf, len, status);
+    free(buf);
+    return result;
+}
+
+FROGLET_RT_API FrogletValue froglet_os_cli_read_all(FrogletStatus *status) {
+    size_t cap = 4096, len = 0;
+    uint8_t *buf = (uint8_t *)malloc(cap);
+    if (buf == NULL) {
+        froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory reading stdin.");
+        return froglet_null();
+    }
+    uint8_t chunk[4096];
+    for (;;) {
+        size_t n = fread(chunk, 1, sizeof chunk, stdin);
+        if (n > 0) {
+            if (len + n > FROGLET_OS_MAX_INPUT_BYTES) {
+                free(buf);
+                froglet_fail(status, "FLET3007", "The input is longer than 16777216 bytes.");
+                return froglet_null();
+            }
+            while (len + n > cap) {
+                cap *= 2;
+                uint8_t *grown = (uint8_t *)realloc(buf, cap);
+                if (grown == NULL) {
+                    free(buf);
+                    froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory reading stdin.");
+                    return froglet_null();
+                }
+                buf = grown;
+            }
+            memcpy(buf + len, chunk, n);
+            len += n;
+        }
+        if (n < sizeof chunk) {
+            if (ferror(stdin)) {
+                free(buf);
+                froglet_fail(status, "FLET3007", "The input cannot be read.");
+                return froglet_null();
+            }
+            break;
+        }
+    }
+    FrogletValue result = froglet_text_from_utf8(buf, len, status);
+    free(buf);
+    return result;
+}
+
+FROGLET_RT_API bool froglet_os_cli_is_terminal(void) {
+#if defined(_WIN32)
+    DWORD in_mode = 0, out_mode = 0;
+    HANDLE hin = GetStdHandle(STD_INPUT_HANDLE);
+    HANDLE hout = GetStdHandle(STD_OUTPUT_HANDLE);
+    return hin != INVALID_HANDLE_VALUE && hout != INVALID_HANDLE_VALUE &&
+        GetConsoleMode(hin, &in_mode) != 0 && GetConsoleMode(hout, &out_mode) != 0;
+#else
+    return isatty(0) != 0 && isatty(1) != 0;
+#endif
+}
+
+FROGLET_RT_API FrogletValue froglet_os_cli_frog_path(FrogletStatus *status) {
+#if defined(_WIN32)
+    wchar_t env_buf[4096];
+    DWORD env_len = GetEnvironmentVariableW(L"FROG_PATH", env_buf, 4096);
+    if (env_len > 0 && env_len < 4096) {
+        char *utf8 = froglet_win_from_wide(env_buf, -1);
+        if (utf8 != NULL) {
+            FrogletValue r = froglet_text_from_cstr(utf8, status);
+            free(utf8);
+            return r;
+        }
+    }
+    wchar_t mod_buf[4096];
+    DWORD mod_len = GetModuleFileNameW(NULL, mod_buf, 4096);
+    if (mod_len > 0 && mod_len < 4096) {
+        char *utf8 = froglet_win_from_wide(mod_buf, -1);
+        if (utf8 != NULL) {
+            FrogletValue r = froglet_text_from_cstr(utf8, status);
+            free(utf8);
+            return r;
+        }
+    }
+#else
+    const char *env = getenv("FROG_PATH");
+    if (env != NULL && env[0] != '\0')
+        return froglet_text_from_cstr(env, status);
+#if defined(__linux__)
+    char link_buf[PATH_MAX];
+    ssize_t len = readlink("/proc/self/exe", link_buf, sizeof(link_buf) - 1);
+    if (len > 0) {
+        link_buf[len] = '\0';
+        return froglet_text_from_cstr(link_buf, status);
+    }
+#endif
+#endif
+    if (froglet_os_argc > 0 && froglet_os_argv != NULL && froglet_os_argv[0] != NULL)
+        return froglet_text_from_cstr(froglet_os_argv[0], status);
+    return froglet_null();
+}
+
+FROGLET_RT_API FrogletValue froglet_os_env_get(FrogletValue name_value, FrogletStatus *status) {
+    if (name_value.kind != FROGLET_STRING) {
+        froglet_fail(status, "FLET3002", "A variable's name is a non-empty String without '=' or NUL.");
+        return froglet_null();
+    }
+    const FrogletString *text = froglet_as_text(name_value);
+    if (text->length == 0 || froglet_os_string_has_nul(text)) {
+        froglet_fail(status, "FLET3002", "A variable's name is a non-empty String without '=' or NUL.");
+        return froglet_null();
+    }
+    char *name = froglet_text_to_cstr(text);
+    if (name == NULL) {
+        froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory reading environment variable.");
+        return froglet_null();
+    }
+    if (strchr(name, '=') != NULL) {
+        free(name);
+        froglet_fail(status, "FLET3002", "A variable's name is a non-empty String without '=' or NUL.");
+        return froglet_null();
+    }
+#if defined(_WIN32)
+    wchar_t *wname = froglet_win_to_wide(name);
+    free(name);
+    if (wname == NULL)
+        return froglet_null();
+    DWORD needed = GetEnvironmentVariableW(wname, NULL, 0);
+    if (needed == 0) {
+        free(wname);
+        return froglet_null();
+    }
+    wchar_t *wval = (wchar_t *)malloc((size_t)needed * sizeof(wchar_t));
+    if (wval == NULL) {
+        free(wname);
+        froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory reading environment variable.");
+        return froglet_null();
+    }
+    DWORD got = GetEnvironmentVariableW(wname, wval, needed);
+    free(wname);
+    if (got == 0 && GetLastError() == ERROR_ENVVAR_NOT_FOUND) {
+        free(wval);
+        return froglet_null();
+    }
+    char *utf8 = got == 0 ? froglet_os_strdup("") : froglet_win_from_wide(wval, -1);
+    free(wval);
+    if (utf8 == NULL) {
+        froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory decoding environment variable.");
+        return froglet_null();
+    }
+    FrogletValue result = froglet_text_from_cstr(utf8, status);
+    free(utf8);
+    return result;
+#else
+    const char *val = getenv(name);
+    free(name);
+    if (val == NULL)
+        return froglet_null();
+    return froglet_text_from_cstr(val, status);
+#endif
+}
+
+static uint8_t *froglet_os_read_file_raw(const char *path, size_t *out_len, FrogletStatus *status) {
+#if defined(_WIN32)
+    wchar_t *wpath = froglet_win_to_wide(path);
+    if (wpath == NULL) {
+        froglet_fail(status, "FLET3005", "Cannot open file.");
+        return NULL;
+    }
+    HANDLE h = CreateFileW(wpath, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    free(wpath);
+    if (h == INVALID_HANDLE_VALUE) {
+        froglet_fail(status, "FLET3005", "Cannot read file.");
+        return NULL;
+    }
+    LARGE_INTEGER size;
+    if (!GetFileSizeEx(h, &size) || size.QuadPart < 0 || (uint64_t)size.QuadPart > FROGLET_OS_MAX_READ_BYTES) {
+        CloseHandle(h);
+        froglet_fail(status, "FLET3005", "File is unreadable or exceeds 64 MiB.");
+        return NULL;
+    }
+    size_t len = (size_t)size.QuadPart;
+    uint8_t *buf = (uint8_t *)malloc(len + 1u);
+    if (buf == NULL) {
+        CloseHandle(h);
+        froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory reading file.");
+        return NULL;
+    }
+    size_t total = 0;
+    while (total < len) {
+        DWORD chunk = (DWORD)((len - total) > 0x40000000u ? 0x40000000u : (len - total));
+        DWORD got = 0;
+        if (!ReadFile(h, buf + total, chunk, &got, NULL)) {
+            free(buf);
+            CloseHandle(h);
+            froglet_fail(status, "FLET3005", "Cannot read file.");
+            return NULL;
+        }
+        if (got == 0)
+            break;
+        total += (size_t)got;
+    }
+    CloseHandle(h);
+    buf[total] = '\0';
+    *out_len = total;
+    return buf;
+#else
+    FILE *f = fopen(path, "rb");
+    if (f == NULL) {
+        froglet_fail(status, "FLET3005", "Cannot read file.");
+        return NULL;
+    }
+    if (fseek(f, 0, SEEK_END) != 0) {
+        fclose(f);
+        froglet_fail(status, "FLET3005", "Cannot read file.");
+        return NULL;
+    }
+    long sz = ftell(f);
+    if (sz < 0 || (size_t)sz > FROGLET_OS_MAX_READ_BYTES || fseek(f, 0, SEEK_SET) != 0) {
+        fclose(f);
+        froglet_fail(status, "FLET3005", "File is unreadable or exceeds 64 MiB.");
+        return NULL;
+    }
+    size_t len = (size_t)sz;
+    uint8_t *buf = (uint8_t *)malloc(len + 1u);
+    if (buf == NULL) {
+        fclose(f);
+        froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory reading file.");
+        return NULL;
+    }
+    size_t got = len > 0 ? fread(buf, 1, len, f) : 0;
+    bool err = ferror(f) != 0;
+    fclose(f);
+    if (err) {
+        free(buf);
+        froglet_fail(status, "FLET3005", "Cannot read file.");
+        return NULL;
+    }
+    buf[got] = '\0';
+    *out_len = got;
+    return buf;
+#endif
+}
+
+static void froglet_os_write_file_raw(const char *path, const uint8_t *data, size_t len, FrogletStatus *status) {
+#if defined(_WIN32)
+    wchar_t *wpath = froglet_win_to_wide(path);
+    if (wpath == NULL) {
+        froglet_fail(status, "FLET3005", "Cannot write file.");
+        return;
+    }
+    HANDLE h = CreateFileW(wpath, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    free(wpath);
+    if (h == INVALID_HANDLE_VALUE) {
+        froglet_fail(status, "FLET3005", "Cannot write file.");
+        return;
+    }
+    size_t total = 0;
+    while (total < len) {
+        DWORD chunk = (DWORD)((len - total) > 0x40000000u ? 0x40000000u : (len - total));
+        DWORD written = 0;
+        if (!WriteFile(h, data + total, chunk, &written, NULL)) {
+            CloseHandle(h);
+            froglet_fail(status, "FLET3005", "Cannot write file.");
+            return;
+        }
+        total += (size_t)written;
+    }
+    CloseHandle(h);
+#else
+    FILE *f = fopen(path, "wb");
+    if (f == NULL) {
+        froglet_fail(status, "FLET3005", "Cannot write file.");
+        return;
+    }
+    if (len > 0 && fwrite(data, 1, len, f) != len) {
+        fclose(f);
+        froglet_fail(status, "FLET3005", "Cannot write file.");
+        return;
+    }
+    if (fclose(f) != 0)
+        froglet_fail(status, "FLET3005", "Cannot write file.");
+#endif
+}
+
+FROGLET_RT_API FrogletValue froglet_os_fs_read_text(FrogletValue path_value, FrogletStatus *status) {
+    char *path = froglet_os_validate_path(path_value, status);
+    if (path == NULL)
+        return froglet_null();
+    size_t len = 0;
+    uint8_t *raw = froglet_os_read_file_raw(path, &len, status);
+    free(path);
+    if (raw == NULL)
+        return froglet_null();
+    size_t offset = (len >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF) ? 3u : 0u;
+    FrogletValue result = froglet_text_from_utf8(raw + offset, len - offset, status);
+    free(raw);
+    return result;
+}
+
+FROGLET_RT_API void froglet_os_fs_write_text(FrogletValue path_value, FrogletValue text_value, FrogletStatus *status) {
+    char *path = froglet_os_validate_path(path_value, status);
+    if (path == NULL)
+        return;
+    if (text_value.kind != FROGLET_STRING) {
+        free(path);
+        froglet_fail(status, "FLET3002", "writeText's text must be a String.");
+        return;
+    }
+    size_t len = 0;
+    uint8_t *utf8 = froglet_os_encode_utf8(froglet_as_text(text_value), &len);
+    if (utf8 == NULL) {
+        free(path);
+        froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory encoding text.");
+        return;
+    }
+    froglet_os_write_file_raw(path, utf8, len, status);
+    free(utf8);
+    free(path);
+}
+
+FROGLET_RT_API bool froglet_os_fs_exists(FrogletValue path_value, FrogletStatus *status) {
+    char *path = froglet_os_validate_path(path_value, status);
+    if (path == NULL)
+        return false;
+#if defined(_WIN32)
+    wchar_t *wpath = froglet_win_to_wide(path);
+    free(path);
+    if (wpath == NULL)
+        return false;
+    DWORD attrs = GetFileAttributesW(wpath);
+    free(wpath);
+    return attrs != INVALID_FILE_ATTRIBUTES;
+#else
+    struct stat st;
+    bool ok = stat(path, &st) == 0;
+    free(path);
+    return ok;
+#endif
+}
+
+static int froglet_os_cmp_cstr(const void *a, const void *b) {
+    return strcmp(*(const char *const *)a, *(const char *const *)b);
+}
+
+FROGLET_RT_API FrogletValue froglet_os_fs_list(FrogletValue folder_value, const FrogletListDef *string_list_def,
+        FrogletStatus *status) {
+    char *folder = froglet_os_validate_path(folder_value, status);
+    if (folder == NULL)
+        return froglet_null();
+    size_t cap = 16, count = 0;
+    char **names = (char **)malloc(cap * sizeof(char *));
+    if (names == NULL) {
+        free(folder);
+        froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory listing folder.");
+        return froglet_null();
+    }
+#if defined(_WIN32)
+    size_t flen = strlen(folder);
+    char *pattern = (char *)malloc(flen + 4u);
+    if (pattern == NULL) {
+        free(names); free(folder);
+        froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory listing folder.");
+        return froglet_null();
+    }
+    memcpy(pattern, folder, flen);
+    if (flen > 0 && folder[flen - 1] != '\\' && folder[flen - 1] != '/')
+        pattern[flen++] = '\\';
+    pattern[flen++] = '*';
+    pattern[flen] = '\0';
+    wchar_t *wpat = froglet_win_to_wide(pattern);
+    free(pattern);
+    free(folder);
+    if (wpat == NULL) {
+        free(names);
+        froglet_fail(status, "FLET3005", "Cannot list folder.");
+        return froglet_null();
+    }
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(wpat, &fd);
+    free(wpat);
+    if (h == INVALID_HANDLE_VALUE) {
+        free(names);
+        froglet_fail(status, "FLET3005", "Cannot list folder.");
+        return froglet_null();
+    }
+    do {
+        if (wcscmp(fd.cFileName, L".") == 0 || wcscmp(fd.cFileName, L"..") == 0)
+            continue;
+        char *entry = froglet_win_from_wide(fd.cFileName, -1);
+        if (entry == NULL) {
+            FindClose(h);
+            for (size_t i = 0; i < count; i++) free(names[i]);
+            free(names);
+            froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory listing folder.");
+            return froglet_null();
+        }
+        if (count == cap) {
+            cap *= 2;
+            char **grown = (char **)realloc(names, cap * sizeof(char *));
+            if (grown == NULL) {
+                free(entry); FindClose(h);
+                for (size_t i = 0; i < count; i++) free(names[i]);
+                free(names);
+                froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory listing folder.");
+                return froglet_null();
+            }
+            names = grown;
+        }
+        names[count++] = entry;
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+#else
+    DIR *dir = opendir(folder);
+    free(folder);
+    if (dir == NULL) {
+        free(names);
+        froglet_fail(status, "FLET3005", "Cannot list folder.");
+        return froglet_null();
+    }
+    struct dirent *de;
+    while ((de = readdir(dir)) != NULL) {
+        if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0)
+            continue;
+        char *entry = froglet_os_strdup(de->d_name);
+        if (entry == NULL) {
+            closedir(dir);
+            for (size_t i = 0; i < count; i++) free(names[i]);
+            free(names);
+            froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory listing folder.");
+            return froglet_null();
+        }
+        if (count == cap) {
+            cap *= 2;
+            char **grown = (char **)realloc(names, cap * sizeof(char *));
+            if (grown == NULL) {
+                free(entry); closedir(dir);
+                for (size_t i = 0; i < count; i++) free(names[i]);
+                free(names);
+                froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory listing folder.");
+                return froglet_null();
+            }
+            names = grown;
+        }
+        names[count++] = entry;
+    }
+    closedir(dir);
+#endif
+    if (count > 1)
+        qsort(names, count, sizeof(char *), froglet_os_cmp_cstr);
+    FrogletValue list_val = froglet_list_new(string_list_def, (int64_t)count, status);
+    if (froglet_failed(status)) {
+        for (size_t i = 0; i < count; i++) free(names[i]);
+        free(names);
+        return froglet_null();
+    }
+    FrogletList *list = froglet_as_list(list_val);
+    FrogletValue *items = (FrogletValue *)list->items;
+    for (size_t i = 0; i < count; i++) {
+        FrogletValue s = froglet_text_from_cstr(names[i], status);
+        if (froglet_failed(status)) {
+            list->count = (int64_t)i;
+            froglet_release(&list_val);
+            for (size_t j = 0; j < count; j++) free(names[j]);
+            free(names);
+            return froglet_null();
+        }
+        items[i] = s;
+    }
+    list->count = (int64_t)count;
+    for (size_t i = 0; i < count; i++) free(names[i]);
+    free(names);
+    return list_val;
+}
+
+FROGLET_RT_API FrogletValue froglet_os_fs_read_bytes(FrogletValue path_value, const FrogletListDef *byte_list_def,
+        FrogletStatus *status) {
+    char *path = froglet_os_validate_path(path_value, status);
+    if (path == NULL)
+        return froglet_null();
+    size_t len = 0;
+    uint8_t *raw = froglet_os_read_file_raw(path, &len, status);
+    free(path);
+    if (raw == NULL)
+        return froglet_null();
+    FrogletValue list_val = froglet_list_new(byte_list_def, (int64_t)len, status);
+    if (froglet_failed(status)) {
+        free(raw);
+        return froglet_null();
+    }
+    FrogletList *list = froglet_as_list(list_val);
+    if (len > 0)
+        memcpy(list->items, raw, len);
+    list->count = (int64_t)len;
+    free(raw);
+    return list_val;
+}
+
+FROGLET_RT_API void froglet_os_fs_write_bytes(FrogletValue path_value, FrogletValue bytes_value, FrogletStatus *status) {
+    char *path = froglet_os_validate_path(path_value, status);
+    if (path == NULL)
+        return;
+    if (bytes_value.kind != FROGLET_LIST) {
+        free(path);
+        froglet_fail(status, "FLET3002", "writeBytes's bytes must be a List<UInt8>.");
+        return;
+    }
+    const FrogletList *list = froglet_as_list(bytes_value);
+    if (list->definition != NULL && list->definition->element_size == 1 && !list->definition->holds_references) {
+        froglet_os_write_file_raw(path, (const uint8_t *)list->items, (size_t)list->count, status);
+    } else {
+        uint8_t *tmp = (uint8_t *)malloc((size_t)list->count + 1u);
+        if (tmp == NULL) {
+            free(path);
+            froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory in writeBytes.");
+            return;
+        }
+        const FrogletValue *items = (const FrogletValue *)list->items;
+        for (int64_t i = 0; i < list->count; i++) {
+            int64_t elem = froglet_as_i64(items[i]);
+            if (items[i].kind != FROGLET_INTEGER || elem < 0 || elem > 255) {
+                free(tmp);
+                free(path);
+                froglet_fail(status, "FLET3002", "writeBytes expects bytes from 0 to 255.");
+                return;
+            }
+            tmp[i] = (uint8_t)elem;
+        }
+        froglet_os_write_file_raw(path, tmp, (size_t)list->count, status);
+        free(tmp);
+    }
+    free(path);
+}
+
+static bool froglet_os_mkdir_single(const char *path) {
+#if defined(_WIN32)
+    wchar_t *wpath = froglet_win_to_wide(path);
+    if (wpath == NULL)
+        return false;
+    if (CreateDirectoryW(wpath, NULL)) {
+        free(wpath);
+        return true;
+    }
+    DWORD err = GetLastError();
+    if (err == ERROR_ALREADY_EXISTS) {
+        DWORD attrs = GetFileAttributesW(wpath);
+        free(wpath);
+        return attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY) != 0;
+    }
+    free(wpath);
+    return false;
+#else
+    if (mkdir(path, 0755) == 0)
+        return true;
+    if (errno == EEXIST) {
+        struct stat st;
+        return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
+    }
+    return false;
+#endif
+}
+
+FROGLET_RT_API void froglet_os_fs_create_folder(FrogletValue folder_value, FrogletStatus *status) {
+    char *folder = froglet_os_validate_path(folder_value, status);
+    if (folder == NULL)
+        return;
+    size_t len = strlen(folder);
+    while (len > 1 && (folder[len - 1] == '/' || folder[len - 1] == '\\')) {
+#if defined(_WIN32)
+        if (len == 3 && folder[1] == ':')
+            break;
+#endif
+        folder[--len] = '\0';
+    }
+    size_t start = 1;
+#if defined(_WIN32)
+    if (len >= 2 && folder[1] == ':')
+        start = 3;
+#endif
+    for (size_t i = start; i < len; i++) {
+        if (folder[i] == '/' || folder[i] == '\\') {
+            char saved = folder[i];
+            folder[i] = '\0';
+            if (folder[0] != '\0')
+                froglet_os_mkdir_single(folder);
+            folder[i] = saved;
+        }
+    }
+    if (!froglet_os_mkdir_single(folder)) {
+        free(folder);
+        froglet_fail(status, "FLET3005", "Cannot create folder.");
+        return;
+    }
+    free(folder);
+}
+
+#if defined(_WIN32)
+typedef struct FrogletWinBuf {
+    wchar_t *data;
+    size_t len;
+    size_t cap;
+} FrogletWinBuf;
+
+static bool froglet_win_buf_push(FrogletWinBuf *b, wchar_t ch) {
+    if (b->len + 2 >= b->cap) {
+        size_t ncap = b->cap == 0 ? 128 : b->cap * 2;
+        wchar_t *g = (wchar_t *)realloc(b->data, ncap * sizeof(wchar_t));
+        if (g == NULL)
+            return false;
+        b->data = g;
+        b->cap = ncap;
+    }
+    b->data[b->len++] = ch;
+    b->data[b->len] = 0;
+    return true;
+}
+
+static bool froglet_win_buf_append_quoted(FrogletWinBuf *b, const wchar_t *arg) {
+    if (b->len > 0 && !froglet_win_buf_push(b, L' '))
+        return false;
+    bool need_quotes = arg[0] == 0;
+    for (const wchar_t *p = arg; *p != 0 && !need_quotes; p++) {
+        if (*p == L' ' || *p == L'\t' || *p == L'"')
+            need_quotes = true;
+    }
+    if (!need_quotes) {
+        for (const wchar_t *p = arg; *p != 0; p++) {
+            if (!froglet_win_buf_push(b, *p))
+                return false;
+        }
+        return true;
+    }
+    if (!froglet_win_buf_push(b, L'"'))
+        return false;
+    size_t slashes = 0;
+    for (const wchar_t *p = arg; *p != 0; p++) {
+        if (*p == L'\\') {
+            slashes++;
+        } else if (*p == L'"') {
+            for (size_t s = 0; s < slashes * 2 + 1; s++) {
+                if (!froglet_win_buf_push(b, L'\\'))
+                    return false;
+            }
+            if (!froglet_win_buf_push(b, L'"'))
+                return false;
+            slashes = 0;
+        } else {
+            for (size_t s = 0; s < slashes; s++) {
+                if (!froglet_win_buf_push(b, L'\\'))
+                    return false;
+            }
+            slashes = 0;
+            if (!froglet_win_buf_push(b, *p))
+                return false;
+        }
+    }
+    for (size_t s = 0; s < slashes * 2; s++) {
+        if (!froglet_win_buf_push(b, L'\\'))
+            return false;
+    }
+    return froglet_win_buf_push(b, L'"');
+}
+
+typedef struct FrogletPipeDrain {
+    HANDLE pipe;
+    uint8_t *data;
+    size_t len;
+    size_t cap;
+    bool exceeded;
+} FrogletPipeDrain;
+
+static DWORD WINAPI froglet_win_drain_pipe(LPVOID param) {
+    FrogletPipeDrain *d = (FrogletPipeDrain *)param;
+    uint8_t chunk[8192];
+    DWORD got = 0;
+    while (ReadFile(d->pipe, chunk, sizeof chunk, &got, NULL) && got > 0) {
+        if (d->exceeded)
+            continue;
+        if (d->len + (size_t)got > FROGLET_OS_MAX_READ_BYTES) {
+            d->exceeded = true;
+            continue;
+        }
+        if (d->len + (size_t)got + 1 > d->cap) {
+            size_t ncap = d->cap == 0 ? 4096 : d->cap * 2;
+            while (ncap < d->len + (size_t)got + 1)
+                ncap *= 2;
+            uint8_t *g = (uint8_t *)realloc(d->data, ncap);
+            if (g == NULL) {
+                d->exceeded = true;
+                continue;
+            }
+            d->data = g;
+            d->cap = ncap;
+        }
+        memcpy(d->data + d->len, chunk, (size_t)got);
+        d->len += (size_t)got;
+        d->data[d->len] = '\0';
+    }
+    return 0;
+}
+#endif
+
+static char **froglet_os_collect_argv(FrogletValue program_val, FrogletValue args_val, bool has_args,
+        int *out_argc, FrogletStatus *status) {
+    char *prog = froglet_os_validate_path(program_val, status);
+    if (prog == NULL)
+        return NULL;
+    int64_t arg_count = 0;
+    const FrogletValue *items = NULL;
+    if (has_args) {
+        if (args_val.kind != FROGLET_LIST) {
+            free(prog);
+            froglet_fail(status, "FLET3002", "The arguments of a program are a List<String>.");
+            return NULL;
+        }
+        const FrogletList *list = froglet_as_list(args_val);
+        arg_count = list->count;
+        items = (const FrogletValue *)list->items;
+    }
+    char **argv = (char **)malloc(((size_t)arg_count + 2u) * sizeof(char *));
+    if (argv == NULL) {
+        free(prog);
+        froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory starting process.");
+        return NULL;
+    }
+    argv[0] = prog;
+    for (int64_t i = 0; i < arg_count; i++) {
+        if (items[i].kind != FROGLET_STRING || froglet_os_string_has_nul(froglet_as_text(items[i]))) {
+            for (int64_t j = 0; j <= i; j++) free(argv[j]);
+            free(argv);
+            froglet_fail(status, "FLET3002", "Each argument of a program is a String without NUL characters.");
+            return NULL;
+        }
+        argv[i + 1] = froglet_text_to_cstr(froglet_as_text(items[i]));
+        if (argv[i + 1] == NULL) {
+            for (int64_t j = 0; j <= i; j++) free(argv[j]);
+            free(argv);
+            froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory starting process.");
+            return NULL;
+        }
+    }
+    argv[arg_count + 1] = NULL;
+    *out_argc = (int)(arg_count + 1);
+    return argv;
+}
+
+FROGLET_RT_API int64_t froglet_os_process_run(FrogletValue program, FrogletValue args, bool has_args,
+        FrogletStatus *status) {
+    int argc = 0;
+    char **argv = froglet_os_collect_argv(program, args, has_args, &argc, status);
+    if (argv == NULL)
+        return -1;
+#if defined(_WIN32)
+    FrogletWinBuf cmd = { NULL, 0, 0 };
+    bool ok = true;
+    for (int i = 0; i < argc && ok; i++) {
+        wchar_t *warg = froglet_win_to_wide(argv[i]);
+        if (warg == NULL || !froglet_win_buf_append_quoted(&cmd, warg))
+            ok = false;
+        free(warg);
+    }
+    for (int i = 0; i < argc; i++) free(argv[i]);
+    free(argv);
+    if (!ok || cmd.data == NULL) {
+        free(cmd.data);
+        froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory building command line.");
+        return -1;
+    }
+    STARTUPINFOW si;
+    PROCESS_INFORMATION pi;
+    memset(&si, 0, sizeof si);
+    memset(&pi, 0, sizeof pi);
+    si.cb = sizeof si;
+    BOOL started = CreateProcessW(NULL, cmd.data, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi);
+    free(cmd.data);
+    if (!started) {
+        froglet_fail(status, "FLET3005", "Process could not be started.");
+        return -1;
+    }
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    DWORD exit_code = 0;
+    GetExitCodeProcess(pi.hProcess, &exit_code);
+    CloseHandle(pi.hProcess);
+    CloseHandle(pi.hThread);
+    return (int64_t)(int32_t)exit_code;
+#else
+    pid_t pid = fork();
+    if (pid < 0) {
+        for (int i = 0; i < argc; i++) free(argv[i]);
+        free(argv);
+        froglet_fail(status, "FLET3005", "Process could not be started.");
+        return -1;
+    }
+    if (pid == 0) {
+        execvp(argv[0], argv);
+        _exit(127);
+    }
+    int wstatus = 0;
+    while (waitpid(pid, &wstatus, 0) < 0 && errno == EINTR) {}
+    for (int i = 0; i < argc; i++) free(argv[i]);
+    free(argv);
+    if (WIFEXITED(wstatus))
+        return (int64_t)WEXITSTATUS(wstatus);
+    if (WIFSIGNALED(wstatus))
+        return (int64_t)(128 + WTERMSIG(wstatus));
+    return -1;
+#endif
+}
+
+FROGLET_RT_API FrogletValue froglet_os_process_output(FrogletValue program, FrogletValue args, bool has_args,
+        FrogletStatus *status) {
+    int argc = 0;
+    char **argv = froglet_os_collect_argv(program, args, has_args, &argc, status);
+    if (argv == NULL)
+        return froglet_null();
+#if defined(_WIN32)
+    FrogletWinBuf cmd = { NULL, 0, 0 };
+    bool ok = true;
+    for (int i = 0; i < argc && ok; i++) {
+        wchar_t *warg = froglet_win_to_wide(argv[i]);
+        if (warg == NULL || !froglet_win_buf_append_quoted(&cmd, warg))
+            ok = false;
+        free(warg);
+    }
+    for (int i = 0; i < argc; i++) free(argv[i]);
+    free(argv);
+    if (!ok || cmd.data == NULL) {
+        free(cmd.data);
+        froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory building command line.");
+        return froglet_null();
+    }
+    SECURITY_ATTRIBUTES sa;
+    sa.nLength = sizeof sa;
+    sa.lpSecurityDescriptor = NULL;
+    sa.bInheritHandle = TRUE;
+    HANDLE out_read = NULL, out_write = NULL, err_read = NULL, err_write = NULL;
+    if (!CreatePipe(&out_read, &out_write, &sa, 0) || !CreatePipe(&err_read, &err_write, &sa, 0)) {
+        if (out_read) CloseHandle(out_read);
+        if (out_write) CloseHandle(out_write);
+        if (err_read) CloseHandle(err_read);
+        if (err_write) CloseHandle(err_write);
+        free(cmd.data);
+        froglet_fail(status, "FLET3005", "Cannot create process pipes.");
+        return froglet_null();
+    }
+    SetHandleInformation(out_read, HANDLE_FLAG_INHERIT, 0);
+    SetHandleInformation(err_read, HANDLE_FLAG_INHERIT, 0);
+
+    STARTUPINFOW si;
+    PROCESS_INFORMATION pi;
+    memset(&si, 0, sizeof si);
+    memset(&pi, 0, sizeof pi);
+    si.cb = sizeof si;
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdOutput = out_write;
+    si.hStdError = err_write;
+    si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+    BOOL started = CreateProcessW(NULL, cmd.data, NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi);
+    free(cmd.data);
+    CloseHandle(out_write);
+    CloseHandle(err_write);
+    if (!started) {
+        CloseHandle(out_read);
+        CloseHandle(err_read);
+        froglet_fail(status, "FLET3005", "Process could not be started.");
+        return froglet_null();
+    }
+    FrogletPipeDrain out_drain = { out_read, NULL, 0, 0, false };
+    FrogletPipeDrain err_drain = { err_read, NULL, 0, 0, false };
+    HANDLE err_thread = CreateThread(NULL, 0, froglet_win_drain_pipe, &err_drain, 0, NULL);
+    froglet_win_drain_pipe(&out_drain);
+    if (err_thread != NULL) {
+        WaitForSingleObject(err_thread, INFINITE);
+        CloseHandle(err_thread);
+    } else {
+        froglet_win_drain_pipe(&err_drain);
+    }
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    DWORD exit_code = 0;
+    GetExitCodeProcess(pi.hProcess, &exit_code);
+    CloseHandle(pi.hProcess);
+    CloseHandle(pi.hThread);
+    CloseHandle(out_read);
+    CloseHandle(err_read);
+    if (out_drain.exceeded || err_drain.exceeded) {
+        free(out_drain.data);
+        free(err_drain.data);
+        froglet_fail(status, "FLET3005", "Process output exceeded limit.");
+        return froglet_null();
+    }
+    if (exit_code != 0) {
+        free(out_drain.data);
+        free(err_drain.data);
+        froglet_fail(status, "FLET3005", "Process exited with non-zero status.");
+        return froglet_null();
+    }
+    FrogletValue result = froglet_text_from_utf8(out_drain.data != NULL ? out_drain.data : (const uint8_t *)"",
+        out_drain.len, status);
+    free(out_drain.data);
+    free(err_drain.data);
+    return result;
+#else
+    int pipefd[2];
+    if (pipe(pipefd) != 0) {
+        for (int i = 0; i < argc; i++) free(argv[i]);
+        free(argv);
+        froglet_fail(status, "FLET3005", "Cannot create process pipe.");
+        return froglet_null();
+    }
+    pid_t pid = fork();
+    if (pid < 0) {
+        close(pipefd[0]);
+        close(pipefd[1]);
+        for (int i = 0; i < argc; i++) free(argv[i]);
+        free(argv);
+        froglet_fail(status, "FLET3005", "Process could not be started.");
+        return froglet_null();
+    }
+    if (pid == 0) {
+        close(pipefd[0]);
+        dup2(pipefd[1], STDOUT_FILENO);
+        int devnull = open("/dev/null", O_WRONLY);
+        if (devnull >= 0) {
+            dup2(devnull, STDERR_FILENO);
+            close(devnull);
+        }
+        close(pipefd[1]);
+        execvp(argv[0], argv);
+        _exit(127);
+    }
+    close(pipefd[1]);
+    size_t cap = 4096, len = 0;
+    uint8_t *buf = (uint8_t *)malloc(cap);
+    uint8_t chunk[4096];
+    bool exceeded = false;
+    ssize_t n;
+    while ((n = read(pipefd[0], chunk, sizeof chunk)) > 0) {
+        if (exceeded || buf == NULL)
+            continue;
+        if (len + (size_t)n > FROGLET_OS_MAX_READ_BYTES) {
+            exceeded = true;
+            continue;
+        }
+        while (len + (size_t)n + 1 > cap) {
+            cap *= 2;
+            uint8_t *g = (uint8_t *)realloc(buf, cap);
+            if (g == NULL) { exceeded = true; break; }
+            buf = g;
+        }
+        if (!exceeded) {
+            memcpy(buf + len, chunk, (size_t)n);
+            len += (size_t)n;
+        }
+    }
+    close(pipefd[0]);
+    int wstatus = 0;
+    while (waitpid(pid, &wstatus, 0) < 0 && errno == EINTR) {}
+    for (int i = 0; i < argc; i++) free(argv[i]);
+    free(argv);
+    if (exceeded || buf == NULL) {
+        free(buf);
+        froglet_fail(status, "FLET3005", "Process output exceeded limit.");
+        return froglet_null();
+    }
+    if (!WIFEXITED(wstatus) || WEXITSTATUS(wstatus) != 0) {
+        free(buf);
+        froglet_fail(status, "FLET3005", "Process exited with non-zero status.");
+        return froglet_null();
+    }
+    FrogletValue result = froglet_text_from_utf8(buf, len, status);
+    free(buf);
+    return result;
+#endif
+}
+
+/* ==== end of OS & CLI standard library ===================================================================== */

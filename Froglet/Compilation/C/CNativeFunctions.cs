@@ -50,6 +50,7 @@ internal static class CNativeFunctions
         FletCDom.Register();
         FletCUtf8.Register();
         FletCMath.Register();
+        FletCOs.Register();
         // now(): the seconds of a monotonic clock since its first reading, as a Duration (a Float), in froglet-rt.c.
         Runtime.FletTypeFacts.TryGetNumericType(Runtime.FletTypeFacts.Float, out Runtime.FletNumericType? seconds);
         Register("std.now", 0, new Native([], IlValueType.FromNumeric(seconds!), "froglet_clock_now", TakesStatus: false));

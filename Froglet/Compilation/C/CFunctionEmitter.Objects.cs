@@ -31,6 +31,9 @@ internal sealed partial class CFunctionEmitter
     /// <summary>A struct loan: the depth's value is the struct stored at this lvalue, read when used.</summary>
     private readonly Dictionary<int, string> _structLoans = [];
 
+    /// <summary>The C value type (flet_struct_N_value) of each struct loan, in case a slot becomes dynamic.</summary>
+    private readonly Dictionary<int, string> _structLoanTypes = [];
+
     /// <summary>For a struct loan of a local, which local — so a store to it can copy the loan out first.</summary>
     private readonly Dictionary<int, int> _structLoanRoots = [];
 
@@ -76,13 +79,18 @@ internal sealed partial class CFunctionEmitter
                     CellExpression(instruction.Operand), objects.CellType(functionId, instruction.Operand), out reason);
 
             case OpCode.LoadLocal when StructReceiver >= 0 && instruction.Operand == 0:
-                PushStructLoan(depth, "(*v0)", root: null);
+                if (TryGetPushedType(index, out IlValueType selfPushed, out _) && !IsStructType(selfPushed))
+                    return TryBorrow(index, depth, "(*v0)", IlValueType.FromDynamic(module.Classes[StructReceiver].Name), out reason);
+                PushStructLoan(depth, "(*v0)", root: null, CObjectModel.StructValueName(StructReceiver));
                 return true;
 
             case OpCode.LoadLocal when IsStructType(typed.LocalTypes[instruction.Operand]):
+                if (TryGetPushedType(index, out IlValueType localPushed, out _) && !IsStructType(localPushed))
+                    return null;
                 if (!TryDeclareLocal(instruction.Operand, typed.LocalTypes[instruction.Operand]!.Value, out reason))
                     return false;
-                PushStructLoan(depth, CTypeNames.LocalName(instruction.Operand), instruction.Operand);
+                PushStructLoan(depth, CTypeNames.LocalName(instruction.Operand), instruction.Operand,
+                    CValueModel.TryGetCType(module, typed.LocalTypes[instruction.Operand]!.Value));
                 return true;
 
             case OpCode.LoadLocal when KnownParameterClosures?.TryGetValue(instruction.Operand, out int knownParameter) == true:
@@ -179,7 +187,8 @@ internal sealed partial class CFunctionEmitter
             }
 
             case OpCode.Duplicate when _structLoans.TryGetValue(depth - 1, out string? loaned):
-                PushStructLoan(depth, loaned, _structLoanRoots.TryGetValue(depth - 1, out int loanRoot) ? loanRoot : null);
+                PushStructLoan(depth, loaned, _structLoanRoots.TryGetValue(depth - 1, out int loanRoot) ? loanRoot : null,
+                    _structLoanTypes.TryGetValue(depth - 1, out string? loanType) ? loanType : null);
                 return true;
 
             case OpCode.CopyValue when IsStructType(Effective(state, depth - 1)):
@@ -456,12 +465,14 @@ internal sealed partial class CFunctionEmitter
         type is { } value && CValueModel.TryGetCType(module, value) is { } cType &&
         cType.StartsWith("flet_struct_", StringComparison.Ordinal);
 
-    private void PushStructLoan(int depth, string storage, int? root)
+    private void PushStructLoan(int depth, string storage, int? root, string? structCType = null)
     {
         ForgetObjectSlot(depth);
         _scalarSlots.Remove(depth);
         _virtualSlots.Remove(depth);
         _structLoans[depth] = storage;
+        if (structCType is not null)
+            _structLoanTypes[depth] = structCType;
         if (root is { } local)
             _structLoanRoots[depth] = local;
         SetBorrowed(depth, true);
@@ -472,6 +483,7 @@ internal sealed partial class CFunctionEmitter
     {
         _globalReferences.Remove(depth);
         _structLoans.Remove(depth);
+        _structLoanTypes.Remove(depth);
         _structLoanRoots.Remove(depth);
         _freshStructs.Remove(depth);
         _fieldReferences.Remove(depth);
@@ -681,8 +693,20 @@ internal sealed partial class CFunctionEmitter
             if (CValueModel.TryGetCType(module, Effective(state, depth)) is not { } structType)
                 continue;
             string owned = CTypeNames.StackName(depth, structType, owned: true);
-            Declare(owned, structType, owned: false);
-            _body.Append("    ").Append(owned).Append(" = ").Append(_structLoans[depth]).AppendLine(";");
+            if (structType == "FrogletValue" && _structLoanTypes.TryGetValue(depth, out string? actualStruct) &&
+                CObjectModel.StructIdOfValueName(actualStruct) is >= 0 and var structId)
+            {
+                objects?.UseBoxedStruct(structId);
+                Declare(owned, "FrogletValue", owned: true);
+                _body.Append("    froglet_move(&").Append(owned).Append(", ").Append(actualStruct)
+                    .Append("_box(").Append(_structLoans[depth]).AppendLine(", status));");
+                EmitStatusCheck();
+            }
+            else
+            {
+                Declare(owned, structType, owned: false);
+                _body.Append("    ").Append(owned).Append(" = ").Append(_structLoans[depth]).AppendLine(";");
+            }
             ForgetObjectSlot(depth);
             SetBorrowed(depth, false);
         }
@@ -1009,11 +1033,12 @@ internal sealed partial class CFunctionEmitter
         // into it: the field of an object this slot only borrows is lent on, the local it came from being the
         // loan's root (overwriting it copies the loan out first). An object the slot owns is about to go, so
         // its struct is copied out, and a write into that copy is refused as before.
-        if (cType.StartsWith("flet_struct_", StringComparison.Ordinal) && IsBorrowed(depth - 1))
+        if (cType.StartsWith("flet_struct_", StringComparison.Ordinal) && IsBorrowed(depth - 1) &&
+            TryGetPushedType(index, out IlValueType fieldPushed, out _) && IsStructType(fieldPushed))
         {
             int? root = _loanRoots.TryGetValue(depth - 1, out int owner) ? owner : null;
             _loanRoots.Remove(depth - 1);
-            PushStructLoan(depth - 1, access, root);
+            PushStructLoan(depth - 1, access, root, cType);
             return true;
         }
         // A reference read out of an object that stays alive is lent rather than counted when the very next
@@ -1680,6 +1705,8 @@ internal sealed partial class CFunctionEmitter
         return true;
     }
 
+    private int _structTempReceivers;
+
     /// <summary>The pointer a struct method's `this` receives: the struct's own storage.</summary>
     private bool TryRenderStructReceiver(FlowState state, int slot, out string? pointer, out FletCFallbackReason? reason)
     {
@@ -1692,8 +1719,18 @@ internal sealed partial class CFunctionEmitter
         }
         if (!_freshStructs.Contains(slot))
         {
-            reason = ObjectsUnsupported("a struct method called on a struct that is not a variable");
-            return false;
+            if (!TryPeek(state, slot, out string? expr, out reason))
+                return false;
+            if (CValueModel.TryGetCType(module, Effective(state, slot)) is not { } structType)
+            {
+                reason = ObjectsUnsupported("a struct method called on a struct that is not a variable");
+                return false;
+            }
+            string copy = $"s_recv_{_structTempReceivers++}";
+            Declare(copy, structType, owned: false);
+            _body.Append("    ").Append(copy).Append(" = ").Append(expr).AppendLine(";");
+            pointer = $"&{copy}";
+            return true;
         }
         if (!TryPeek(state, slot, out string? value, out reason))
             return false;

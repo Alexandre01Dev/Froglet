@@ -677,6 +677,8 @@ internal sealed partial class CFunctionEmitter
                 EmitNullContractFailure(map!, expectedName);
                 return true;
             }
+            if (IsDynamicValue(source) && CValueModel.TryGetMapLayout(module, source.DynamicTypeName) is null)
+                return null;
             reason = UnsupportedMap($"a runtime check against '{expectedName}'");
             return false;
         }
@@ -723,6 +725,11 @@ internal sealed partial class CFunctionEmitter
         if (CValueModel.IsBareList(to) && from is { HoldsReferences: true, IsRecord: false })
         {
             UseList(CValueModel.BareListElement);
+            return true;
+        }
+        if (CValueModel.IsBareList(from) && to is { HoldsReferences: true, IsRecord: false })
+        {
+            UseList(to);
             return true;
         }
         reason = UnsupportedList($"a conversion from '{source.DisplayName}' to '{target.DisplayName}', which would " +

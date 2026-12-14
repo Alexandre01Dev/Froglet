@@ -4471,4 +4471,27 @@ FROGLET_RT_API void froglet_futures_release(void);
 
 #include "froglet-rt-workers.h"
 
+/* ==== OS & CLI standard library (std.cli, std.env, std.fs, std.process) ==================================== */
+
+FROGLET_RT_API void froglet_os_set_args(int argc, char **argv);
+FROGLET_RT_API FrogletValue froglet_os_cli_args(const FrogletListDef *string_list_def, FrogletStatus *status);
+FROGLET_RT_API void froglet_os_cli_eprint(FrogletValue value, FrogletStatus *status);
+FROGLET_RT_API FrogletValue froglet_os_cli_read_line(FrogletStatus *status);
+FROGLET_RT_API FrogletValue froglet_os_cli_read_all(FrogletStatus *status);
+FROGLET_RT_API bool froglet_os_cli_is_terminal(void);
+FROGLET_RT_API FrogletValue froglet_os_cli_frog_path(FrogletStatus *status);
+
+FROGLET_RT_API FrogletValue froglet_os_env_get(FrogletValue name, FrogletStatus *status);
+
+FROGLET_RT_API FrogletValue froglet_os_fs_read_text(FrogletValue path, FrogletStatus *status);
+FROGLET_RT_API void froglet_os_fs_write_text(FrogletValue path, FrogletValue text, FrogletStatus *status);
+FROGLET_RT_API bool froglet_os_fs_exists(FrogletValue path, FrogletStatus *status);
+FROGLET_RT_API FrogletValue froglet_os_fs_list(FrogletValue folder, const FrogletListDef *string_list_def, FrogletStatus *status);
+FROGLET_RT_API FrogletValue froglet_os_fs_read_bytes(FrogletValue path, const FrogletListDef *byte_list_def, FrogletStatus *status);
+FROGLET_RT_API void froglet_os_fs_write_bytes(FrogletValue path, FrogletValue bytes, FrogletStatus *status);
+FROGLET_RT_API void froglet_os_fs_create_folder(FrogletValue folder, FrogletStatus *status);
+
+FROGLET_RT_API int64_t froglet_os_process_run(FrogletValue program, FrogletValue args, bool has_args, FrogletStatus *status);
+FROGLET_RT_API FrogletValue froglet_os_process_output(FrogletValue program, FrogletValue args, bool has_args, FrogletStatus *status);
+
 #endif /* FROGLET_RT_H */

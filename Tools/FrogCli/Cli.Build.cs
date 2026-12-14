@@ -12,6 +12,74 @@ namespace Froglet.Cli;
 
 internal sealed partial class Cli
 {
+    private async Task<int> BuildNativeExecutable()
+    {
+        string? file = _args.Positionals.FirstOrDefault();
+        string entry;
+        FrogProject? project;
+        if (file is not null)
+        {
+            entry = Path.GetFullPath(file);
+            if (!File.Exists(entry))
+                throw new FrogPackageException($"The file '{DisplayPath(entry)}' does not exist.");
+            string? root = FrogProject.FindRoot(Path.GetDirectoryName(entry)!);
+            project = root is null ? null : LoadProjectExact(root);
+        }
+        else
+        {
+            string root = FrogProject.FindRoot(Environment.CurrentDirectory) ?? throw new FrogPackageException(
+                "Nothing to build here: no file given and no Froglet project in this folder.");
+            project = LoadProjectExact(root);
+            entry = project.Manifest.Startup is { } startup
+                ? Path.Combine(project.Directory, startup.FilePath)
+                : Path.Combine(project.Directory, "main.flet");
+            if (!File.Exists(entry))
+                throw new FrogPackageException($"Nothing to build: '{DisplayPath(entry)}' does not exist.");
+        }
+
+        if (project is not null && NeedsInstall(project))
+            await InstallBeforeRun(project);
+
+        FletProjectStartup? startupLine = file is null ? project?.Manifest.Startup : null;
+        string? entryFunction = _args.Value("entry") ??
+            (startupLine is { Kind: FletProjectStartupKind.Function } ? startupLine.Target : null);
+
+        FletEventLoop loop = new();
+        using HttpFletModule http = new(loop, TextWriter.Null);
+        FletHost host = CreateHost(TextWriter.Null, InstalledNativeLibraries(project), http,
+            projectRoot: project?.Directory ?? ProjectRootOf(entry), grants: GrantsOf(project));
+        long compileStart = Stopwatch.GetTimestamp();
+        FletCompilationResult compilation = FletCompilation.Create(await File.ReadAllTextAsync(entry, Encoding.UTF8), entry).Compile(host);
+        ReportPhase("front end", compileStart);
+        if (!compilation.IsSuccess)
+        {
+            int errors = PrintDiagnostics(compilation.Diagnostics);
+            Fail(errors == 0 ? "Compilation failed" : $"Compilation failed: {FrogFormat.Count(errors, "error", "errors")}",
+                null, ExplainHint(compilation.Diagnostics) ?? "frog check lists every problem without building anything.");
+            return FailureExitCode;
+        }
+        if (compilation.Diagnostics.Count > 0)
+            PrintDiagnostics(compilation.Diagnostics);
+
+        RunContext run = new(entry, compilation.Module!, host, long.MaxValue, entryFunction, null, http, loop, [],
+            project?.Manifest.Allocator ?? FletNativeAllocator.Auto, project?.Manifest.Hybrid ?? FletNativeHybrid.Off);
+        (string? binary, int code) = await BuildNativeProgram(run, tracy: null, feedback: null, exitFromEntry: true);
+        if (binary is null)
+            return code;
+
+        string ext = OperatingSystem.IsWindows() ? ".exe" : "";
+        string defaultName = (project?.Package.Name ?? Path.GetFileNameWithoutExtension(entry)) + ext;
+        string outputPath = _args.Value("output") is { Length: > 0 } requested
+            ? Path.GetFullPath(requested)
+            : Path.Combine(project?.Directory ?? Path.GetDirectoryName(entry)!, "build", defaultName);
+        if (Directory.Exists(outputPath))
+            outputPath = Path.Combine(outputPath, defaultName);
+        Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
+        File.Copy(binary, outputPath, overwrite: true);
+        _out.Line($"Built native executable: {DisplayPath(outputPath)}");
+        return 0;
+    }
+
     // ───────────────────────────── build --lib (the C ABI) ─────────────────────────────
 
     /// <summary>
@@ -30,6 +98,8 @@ internal sealed partial class Cli
             return PrintNativeFiles(platform);
         if (_args.Flag("bytecode"))
             return await BuildBytecode();
+        if (_args.Flag("native") || _args.Flag("ccmel"))
+            return await BuildNativeExecutable();
         if (_args.Flag("java"))
             return await BuildJava();
         if (_args.Flag("python"))

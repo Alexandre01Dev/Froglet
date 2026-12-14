@@ -88,9 +88,9 @@ internal sealed partial class CFunctionEmitter
         }
         if (layout.TextKeys && type.IsString)
             return key;
-        // A String a contract typed — a record's String field, read as a dynamic value — is read out with its kind
-        // checked, which only fails on a compiler bug, into a variable so the check is honoured before the probe.
-        if (layout.TextKeys && type.DynamicTypeName == FletTypeFacts.String && cType == "FrogletValue")
+        // A String a contract typed — a record's String field, a narrowed String?, or Any — is read out with its kind
+        // checked into a variable so the check is honoured before the probe.
+        if (layout.TextKeys && cType == "FrogletValue")
         {
             if (!TryConvert(key!, type, IlValueType.String, out string? text, out reason))
                 return null;
@@ -181,6 +181,16 @@ internal sealed partial class CFunctionEmitter
         }
         if (ConversionCanFail(source, layout.ValueType))
         {
+            if (layout.ValueType.IsString && CValueModel.TryGetCType(module, source) == "FrogletValue")
+            {
+                if (!TryPeek(state, depth, out string? dynamicText, out reason))
+                    return null;
+                _body.Append("    if (").Append(dynamicText).AppendLine(".kind != FROGLET_STRING) {");
+                _body.AppendLine("        froglet_fail(status, \"FLET2005\", \"Map value expects 'String'.\");");
+                _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
+                _body.AppendLine("    }");
+                return dynamicText;
+            }
             reason = UnsupportedMap($"storing a '{source.DisplayName}' into a '{layout.DisplayName}'");
             return null;
         }
@@ -385,7 +395,7 @@ internal sealed partial class CFunctionEmitter
         }
         IlValueType? consumedAs = null;
         if (!fusesCheck && (layout is null || pushed.DynamicTypeName == FletTypeFacts.Map) &&
-            TryGetConsumerMapType(index, depth - entries * 2) is { } consumer &&
+            TryGetConsumerMapType(index, state, depth - entries * 2) is { } consumer &&
             CValueModel.TryGetMapLayout(module, consumer.DynamicTypeName) is { } consumerLayout)
         {
             layout = consumerLayout;
@@ -450,7 +460,7 @@ internal sealed partial class CFunctionEmitter
     /// nothing else holds the new map and no map is read as two layouts. Null when the consumer is anything else,
     /// or takes the bare <c>Map</c>.
     /// </summary>
-    private IlValueType? TryGetConsumerMapType(int index, int resultDepth)
+    private IlValueType? TryGetConsumerMapType(int index, FlowState state, int resultDepth)
     {
         int at = index + 1;
         while (at < typed.EndPoint && !_labels.Contains(at) &&
@@ -475,6 +485,18 @@ internal sealed partial class CFunctionEmitter
             OpCode.MakeRecord when (uint)consumer.Operand < (uint)module.Records.Count &&
                 module.Records[consumer.Operand].Fields.Count == consumer.Operand2 && above < consumer.Operand2 =>
                 RecordFieldIlType(module.Records[consumer.Operand].Fields[consumer.Operand2 - 1 - above]),
+            OpCode.CallNativeMethod when above == 0 && consumer.Operand2 == 1 && resultDepth >= 1 &&
+                MemberName(consumer) == "add" &&
+                CValueModel.TryGetListElement(module, Effective(state, resultDepth - 1).DynamicTypeName) is { } addElem =>
+                addElem.ElementType,
+            OpCode.SetIndex when above == 0 && resultDepth >= 2 &&
+                CValueModel.TryGetListElement(module, Effective(state, resultDepth - 2).DynamicTypeName) is { } idxElem =>
+                idxElem.ElementType,
+            OpCode.SetIndex when above == 0 && resultDepth >= 2 &&
+                CValueModel.TryGetMapLayout(module, Effective(state, resultDepth - 2).DynamicTypeName) is { } mapElem =>
+                mapElem.ValueType,
+            OpCode.StoreLocal when above == 0 && (uint)consumer.Operand < (uint)typed.LocalTypes.Length =>
+                typed.LocalTypes[consumer.Operand],
             OpCode.Return when above == 0 && !typed.ReturnType.IsVoid => typed.ReturnType,
             _ => null
         };
