@@ -1,0 +1,14 @@
+export record Node { weight: Int, attrs: Map<String, String> }
+
+export fun node(weight: Int): Node {
+    return Node(weight: weight, attrs: Map<String, String>());
+}
+
+export fun weigh(node: Node): Int {
+    return node.weight;
+}
+
+export fun fromList(make: fun(Int): List<Node>): Int {
+    const nodes = make(42);
+    return weigh(nodes[0]);
+}

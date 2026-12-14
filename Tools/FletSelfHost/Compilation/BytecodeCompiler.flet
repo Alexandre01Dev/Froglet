@@ -35,7 +35,9 @@ import Runtime.FletNumericType.{FletNumericType};
 import Runtime.FletTypeFacts.{FletTypeFacts};
 import Runtime.FletValue.{FletLengthUnit, FletLength, FletValueKind, FletValue};
 import Syntax.SyntaxKind.{SyntaxKind};
-import Syntax.SyntaxNodes.{AnnotationStatementSyntax, AnonymousFunctionExpressionSyntax, AssignmentExpressionSyntax, AwaitExpressionSyntax, BinaryExpressionSyntax, BlockStatementSyntax, BreakStatementSyntax, CallExpressionSyntax, CastExpressionSyntax, CatchClauseSyntax, ChildBlockSyntax, ClassDeclarationSyntax, CompilationUnitSyntax, ConstructorDeclarationSyntax, ContextualMemberAccessExpressionSyntax, ContinueStatementSyntax, DeferStatementSyntax, EmitStatementSyntax, EnumDeclarationSyntax, EnumVariantPatternSyntax, EnumVariantSyntax, EventContractDeclarationSyntax, EventDeclarationSyntax, ExcludeDeclarationSyntax, ExportDeclarationSyntax, ExpressionStatementSyntax, ExpressionSyntax, ExtensionDeclarationSyntax, ExternBlockSyntax, ExternConstantDeclarationSyntax, ExternHandleDeclarationSyntax, FinallyClauseSyntax, ForStatementSyntax, FunctionDeclarationSyntax, FutureCompletionStatementSyntax, GenericConstructionExpressionSyntax, IFletClosureCreatingSyntax, IfExpressionSyntax, IfStatementSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax, IndexAssignmentExpressionSyntax, IndexExpressionSyntax, InterfaceDeclarationSyntax, InterpolatedStringExpressionPartSyntax, InterpolatedStringExpressionSyntax, InterpolatedStringPartSyntax, InterpolatedStringTextPartSyntax, IsExpressionSyntax, ListExpressionSyntax, LiteralExpressionSyntax, LoweredAwaitStatementSyntax, LoweredAwaitedValueStatementSyntax, LoweredCheckStatementSyntax, LoweredCompletionStatementSyntax, LoweredFutureCreationExpressionSyntax, LoweredIterationExpressionSyntax, LoweredIterationPart, LoweredOptionalSourceExpressionSyntax, LoweredPropagationExpressionSyntax, LoweredRangeValueExpressionSyntax, LoweredRootReturnStatementSyntax, LoweredTypedDeclarationSyntax, MapEntrySyntax, MapExpressionSyntax, MatchArmSyntax, MatchBindingPatternSyntax, MatchExpressionSyntax, MatchLiteralPatternSyntax, MatchPatternSyntax, MatchStatementSyntax, MatchWildcardPatternSyntax, MemberAccessExpressionSyntax, MemberAssignmentExpressionSyntax, MoveExpressionSyntax, NameExpressionSyntax, NamedArgumentSyntax, NewtypeDeclarationSyntax, ParameterSyntax, ParenthesizedExpressionSyntax, RangeExpressionSyntax, RecordDeclarationSyntax, RecordFieldPatternSyntax, RecordFieldSyntax, RecordPatternSyntax, RecordWithExpressionSyntax, ReferenceExpressionSyntax, ResultPropagationExpressionSyntax, ReturnStatementSyntax, SliceExpressionSyntax, StatementSyntax, SyntaxNode, ThrowExpressionSyntax, ThrowStatementSyntax, TryStatementSyntax, TypeParameterListSyntax, TypePatternSyntax, TypeReferenceSyntax, UnaryExpressionSyntax, UseDeclarationSyntax, UsingStatementSyntax, VariableDeclarationSyntax, WhileStatementSyntax};
+import Syntax.SyntaxNodes.{InteropDirectiveSyntax, ForeignImportDeclarationSyntax, AnnotationStatementSyntax, AnonymousFunctionExpressionSyntax, AssignmentExpressionSyntax, AwaitExpressionSyntax, BinaryExpressionSyntax, BlockStatementSyntax, BreakStatementSyntax, CallExpressionSyntax, CastExpressionSyntax, CatchClauseSyntax, ChildBlockSyntax, ClassDeclarationSyntax, CompilationUnitSyntax, ConstructorDeclarationSyntax, ContextualMemberAccessExpressionSyntax, ContinueStatementSyntax, DeferStatementSyntax, EmitStatementSyntax, EnumDeclarationSyntax, EnumVariantPatternSyntax, EnumVariantSyntax, EventContractDeclarationSyntax, EventDeclarationSyntax, ExcludeDeclarationSyntax, ExportDeclarationSyntax, ExpressionStatementSyntax, ExpressionSyntax, ExtensionDeclarationSyntax, ExternBlockSyntax, ExternConstantDeclarationSyntax, ExternHandleDeclarationSyntax, FinallyClauseSyntax, ForStatementSyntax, FunctionDeclarationSyntax, FutureCompletionStatementSyntax, GenericConstructionExpressionSyntax, IFletClosureCreatingSyntax, IfExpressionSyntax, IfStatementSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax, IndexAssignmentExpressionSyntax, IndexExpressionSyntax, InterfaceDeclarationSyntax, InterpolatedStringExpressionPartSyntax, InterpolatedStringExpressionSyntax, InterpolatedStringPartSyntax, InterpolatedStringTextPartSyntax, IsExpressionSyntax, ListExpressionSyntax, LiteralExpressionSyntax, LoweredAwaitStatementSyntax, LoweredAwaitedValueStatementSyntax, LoweredCheckStatementSyntax, LoweredCompletionStatementSyntax, LoweredFutureCreationExpressionSyntax, LoweredIterationExpressionSyntax, LoweredIterationPart, LoweredOptionalSourceExpressionSyntax, LoweredPropagationExpressionSyntax, LoweredRangeValueExpressionSyntax, LoweredRootReturnStatementSyntax, LoweredTypedDeclarationSyntax, MapEntrySyntax, MapExpressionSyntax, MatchArmSyntax, MatchBindingPatternSyntax, MatchExpressionSyntax, MatchLiteralPatternSyntax, MatchPatternSyntax, MatchStatementSyntax, MatchWildcardPatternSyntax, MemberAccessExpressionSyntax, MemberAssignmentExpressionSyntax, MoveExpressionSyntax, NameExpressionSyntax, NamedArgumentSyntax, NewtypeDeclarationSyntax, ParameterSyntax, ParenthesizedExpressionSyntax, RangeExpressionSyntax, RecordDeclarationSyntax, RecordFieldPatternSyntax, RecordFieldSyntax, RecordPatternSyntax, RecordWithExpressionSyntax, ReferenceExpressionSyntax, ResultPropagationExpressionSyntax, ReturnStatementSyntax, SliceExpressionSyntax, StatementSyntax, SyntaxNode, ThrowExpressionSyntax, ThrowStatementSyntax, TryStatementSyntax, TypeParameterListSyntax, TypePatternSyntax, TypeReferenceSyntax, UnaryExpressionSyntax, UseDeclarationSyntax, UsingStatementSyntax, VariableDeclarationSyntax, WhileStatementSyntax};
+import Compilation.FletFutureSynthesis.{FletFutureSynthesis};
+import Compilation.FletSourceSynthesisDetection.{FletSourceSynthesisDetection};
 import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.CcmelLanguage.{ccmelExtensions, compareStringsName, bitsName, hasHelper, requestHelper};
 import Syntax.SyntaxTree.{SyntaxTree};
@@ -44,6 +46,648 @@ import Text.TextPosition.{TextPosition};
 import Text.TextSpan.{TextSpan};
 
 export class BytecodeCompiler {
+    // Deep read views exist only during checking. The VM receives the original representation.
+    var usesReadViews: Bool = false;
+    var typingMarkup: Int = 0;
+    var readMayBecomeAny: Bool = false;
+    var checkingMethods: Set<Int>;
+
+    static fun eraseReadViews(type: String): String {
+        if (!type.contains("Read<")) { return type; }
+        String text = type;
+        Int i = 0;
+        while (i + 5 < text.length) {
+            if (text.substring(i, 5) != "Read<" ||
+                (i > 0 && "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_".contains(text.substring(i - 1, 1)))) {
+                i += 1;
+                continue;
+            }
+            Int level = 1;
+            Int j = i + 5;
+            while (j < text.length && level > 0) {
+                String c = text.substring(j, 1);
+                if (c == "<") { level += 1; }
+                if (c == ">") { level -= 1; }
+                j += 1;
+            }
+            if (level != 0) { return text; }
+            text = text.substring(0, i) + text.substring(i + 5, j - i - 6) + text.substring(j, text.length - j);
+        }
+        return text;
+    }
+
+    static fun readType(type: String): Bool {
+        return type.startsWith("Read<") && (type.endsWith(">") || type.endsWith(">?"));
+    }
+
+    fun invariant(type: String, visiting: Set<String>): Bool {
+        String bare = FletTypeFacts.getNonNullableTypeName(type);
+        List<String> values = ["Int", "Float", "Bool", "String", "Null", "Void", "Never", "Angle", "Length", "LengthUnit", "Duration", "Vec2", "Vec3", "Vec4", "Color", "Quat"];
+        if (values.contains(bare) || FletTypeFacts.isNumericType(bare) || FletTypeFacts.isFunctionType(bare) ||
+            this.currentModule.enums.containsKey(bare) || this.tryResolveNewtype(bare) != null) { return true; }
+        if (bare.contains("<")) { return false; }
+        RecordBuilder? recordType = this.tryResolveRecord(bare);
+        if (recordType == null || recordType.typeParameters.length > 0) { return false; }
+        if (visiting.contains(bare)) { return true; }
+        visiting.add(bare);
+        ModuleState saved = this.currentModule;
+        this.setCurrentModule(recordType.module);
+        Bool result = true;
+        for (field in recordType.fields) {
+            if (!this.invariant(field.typeName, visiting)) { result = false; break; }
+        }
+        this.setCurrentModule(saved);
+        visiting.remove(bare);
+        return result;
+    }
+
+    fun readOf(type: String): String {
+        if (FletTypeFacts.isNullableType(type)) {
+            String bare = this.readOf(FletTypeFacts.getNonNullableTypeName(type));
+            return if (FletTypeFacts.isNullableType(bare)) bare else bare + "?";
+        }
+        if (BytecodeCompiler.readType(type) || this.invariant(type, Set<String>())) { return type; }
+        String? item = FletTypeFacts.tryGetListElementType(type);
+        if (item != null) { return "ReadList<" + this.readOf(item) + ">"; }
+        List<String>? entry = FletTypeFacts.tryGetMapTypes(type);
+        if (entry != null) { return "ReadMap<" + entry[0] + ", " + this.readOf(entry[1]) + ">"; }
+        return "Read<" + type + ">";
+    }
+
+    fun normalizeRead(type: String): String {
+        if (!type.contains("Read<")) { return type; }
+        String bare = FletTypeFacts.getNonNullableTypeName(type);
+        Int open = bare.indexOf("<");
+        if (open <= 0 || !bare.endsWith(">")) { return type; }
+        String head = bare.substring(0, open);
+        List<String> args = [];
+        for (arg in TypeAnalysisFacts.splitTypeArguments(bare.substring(open + 1, bare.length - open - 2))) {
+            args.add(this.normalizeRead(arg.trim()));
+        }
+        String result = if (head == "Read" && args.length == 1) this.readOf(args[0]) else head + "<" + join(", ", args) + ">";
+        return if (!FletTypeFacts.isNullableType(type) || FletTypeFacts.isNullableType(result)) result else result + "?";
+    }
+
+    fun readReceiver(access: MemberAccessExpressionSyntax): Bool {
+        return this.tryGetQualifiedModuleMemberName(access) == null && this.tryResolveTypeReceiver(access.receiver) == null &&
+            BytecodeCompiler.readType(this.inferExpressionType(access.receiver));
+    }
+
+    fun applyReadView(expression: ExpressionSyntax, type: String): String {
+        if (expression is MemberAccessExpressionSyntax access) {
+            if (this.readReceiver(access)) { return this.readOf(this.normalizeRead(type)); }
+        } else if (expression is CallExpressionSyntax call) {
+            if (call.target is MemberAccessExpressionSyntax callee) {
+                if (this.copyTarget(call) == null && this.readReceiver(callee)) { return this.readOf(this.normalizeRead(type)); }
+            }
+        }
+        return this.normalizeRead(type);
+    }
+
+    fun rejectWriteThroughView(target: MemberAccessExpressionSyntax): Bool {
+        if (!this.usesReadViews) { return false; }
+        String type = FletTypeFacts.getNonNullableTypeName(this.inferExpressionType(target.receiver));
+        if (!BytecodeCompiler.readType(type)) { return false; }
+        this.report("FLET1289", "'${type}' is a read-only view, so its field '${target.nameToken.text}' cannot be assigned through it; copy it with deepClone() to get one of your own.", target.span());
+        return true;
+    }
+
+    static fun displayFunction(name: String): Bool {
+        List<String> display = ["print", "str", "String", "typeOf", "len", "assert", "debug", "trace"];
+        return display.contains(name);
+    }
+
+    static fun objectPath(expr: ExpressionSyntax, owner: ClassBuilder, locals: Set<String>): Bool {
+        if (expr is MemberAccessExpressionSyntax member) { return BytecodeCompiler.objectPath(member.receiver, owner, locals); }
+        if (expr is IndexExpressionSyntax index) { return BytecodeCompiler.objectPath(index.receiver, owner, locals); }
+        if (expr is ParenthesizedExpressionSyntax paren) { return BytecodeCompiler.objectPath(paren.expression, owner, locals); }
+        if (expr is NameExpressionSyntax name) {
+            String id = name.identifierToken.text;
+            return id == "this" || (owner.fields.containsKey(id) && !locals.contains(id));
+        }
+        return false;
+    }
+
+    fun readingCall(call: CallExpressionSyntax, owner: ClassBuilder, locals: Set<String>): Bool {
+        String name = "";
+        Bool own = false;
+        if (call.target is NameExpressionSyntax simple) {
+            name = simple.identifierToken.text;
+            if (locals.contains(name) || !owner.methods.containsKey(name)) { return true; }
+            own = true;
+        } else if (call.target is MemberAccessExpressionSyntax member) {
+            if (!BytecodeCompiler.objectPath(member.receiver, owner, locals)) { return true; }
+            name = member.nameToken.text;
+            if (member.receiver is NameExpressionSyntax receiver) { own = receiver.identifierToken.text == "this"; }
+            List<String> members = ["length", "contains", "indexOf", "lastIndexOf", "containsKey", "get", "keys", "values", "isEmpty", "first",
+                "last", "toString", "clone", "deepClone", "join", "map", "filter", "any", "all", "count", "sum", "min", "max", "find", "slice", "orElse", "hasValue", "value"];
+            if (!own && members.contains(name)) { return true; }
+        } else { return true; }
+        Bool found = false;
+        for (candidate in this.classBuilders) {
+            if (own && candidate != owner) { continue; }
+            for (method in BytecodeCompiler.findMethods(candidate.methods, name)) {
+                FunctionBuilder? impl = method.implementation;
+                if (impl == null) { continue; }
+                found = true;
+                if (!this.readingMethod(impl)) { return false; }
+            }
+        }
+        return found || own;
+    }
+
+    fun harmlessRead(expr: ExpressionSyntax, parent: SyntaxNode?, owner: ClassBuilder): Bool {
+        String name = "";
+        if (expr is NameExpressionSyntax simple) { name = simple.identifierToken.text; }
+        if (expr is MemberAccessExpressionSyntax access) {
+            if (access.receiver is NameExpressionSyntax root) {
+                if (root.identifierToken.text == "this") { name = access.nameToken.text; }
+            }
+        }
+        FieldBuilder? field = owner.fields.get(name);
+        if (field != null && this.invariant(field.staticTypeName(), Set<String>())) { return true; }
+        if (parent is MemberAccessExpressionSyntax member) { return member.receiver == expr; }
+        if (parent is IndexExpressionSyntax index) { return index.receiver == expr; }
+        if (parent is CallExpressionSyntax call) {
+            Int i = call.arguments.indexOf(expr);
+            if (i < 0) { return true; }
+            if (call.target is NameExpressionSyntax callee) {
+                if (BytecodeCompiler.displayFunction(callee.identifierToken.text)) { return true; }
+                FunctionBuilder? function = this.tryResolveFunction(callee.identifierToken.text);
+                if (function == null || i >= function.parameters.length) { return false; }
+                String? type = function.parameterTypeNames[i];
+                return type != null && (BytecodeCompiler.readType(type) || type.startsWith("ReadList<") ||
+                    type.startsWith("ReadMap<") || this.invariant(type, Set<String>()));
+            }
+            return false;
+        }
+        return parent is SliceExpressionSyntax || parent is BinaryExpressionSyntax || parent is UnaryExpressionSyntax ||
+            parent is IsExpressionSyntax || parent is CastExpressionSyntax || parent is InterpolatedStringExpressionSyntax ||
+            parent is IfStatementSyntax || parent is WhileStatementSyntax || parent is ForStatementSyntax || parent is ReturnStatementSyntax;
+    }
+
+    fun readingNode(node: SyntaxNode, parent: SyntaxNode?, owner: ClassBuilder, locals: Set<String>): Bool {
+        if (node is MemberAssignmentExpressionSyntax write) {
+            if (BytecodeCompiler.objectPath(write.target, owner, locals)) { return false; }
+        } else if (node is IndexAssignmentExpressionSyntax indexWrite) {
+            if (BytecodeCompiler.objectPath(indexWrite.target, owner, locals)) { return false; }
+        } else if (node is ReferenceExpressionSyntax reference) {
+            if (BytecodeCompiler.objectPath(reference.target, owner, locals)) { return false; }
+        } else if (node is AssignmentExpressionSyntax assignment) {
+            String id = assignment.identifierToken.text;
+            if (owner.fields.containsKey(id) && !locals.contains(id)) { return false; }
+        } else if (node is AnonymousFunctionExpressionSyntax || node is FunctionDeclarationSyntax) {
+            for (child in node.descendantsAndSelf()) {
+                if (child is NameExpressionSyntax captured) {
+                    if (BytecodeCompiler.objectPath(captured, owner, locals)) { return false; }
+                }
+            }
+        } else if (node is CallExpressionSyntax call) {
+            if (!this.readingCall(call, owner, locals)) { return false; }
+        } else if (node is NameExpressionSyntax || node is MemberAccessExpressionSyntax) {
+            ExpressionSyntax path = node as ExpressionSyntax;
+            if (BytecodeCompiler.objectPath(path, owner, locals) && !this.harmlessRead(path, parent, owner)) { return false; }
+        }
+        for (child in node.getChildren()) {
+            if (!this.readingNode(child, node, owner, locals)) { return false; }
+        }
+        return true;
+    }
+
+    fun readingMethod(method: FunctionBuilder): Bool {
+        ClassBuilder? owner = method.declaringClass;
+        if (owner == null || method.isStatic || this.checkingMethods.contains(method.id)) { return true; }
+        if (method.isExtern || (method.body.statements.length == 0 && method.thunkConstructor != null)) { return false; }
+        this.checkingMethods.add(method.id);
+        Set<String> locals = Set<String>();
+        for (parameter in method.parameters) { locals.add(parameter.identifier.text); }
+        ModuleState saved = this.currentModule;
+        this.setCurrentModule(method.module);
+        Bool result = this.readingNode(method.body, null, owner, locals);
+        this.setCurrentModule(saved);
+        this.checkingMethods.remove(method.id);
+        return result;
+    }
+
+    fun validateMethodView(receiver: ExpressionSyntax, method: MethodBuilder, name: String, span: TextSpan) {
+        if (!this.usesReadViews) { return; }
+        String type = FletTypeFacts.getNonNullableTypeName(this.inferExpressionType(receiver));
+        if (!BytecodeCompiler.readType(type)) { return; }
+        for (candidate in this.classBuilders) {
+            if (!BytecodeCompiler.copySubtype(candidate, method.declaringType) && !BytecodeCompiler.copySubtype(method.declaringType, candidate)) { continue; }
+            MethodBuilder? other = candidate.methods.get(method.runtimeName);
+            if (other == null) { continue; }
+            FunctionBuilder? impl = other.implementation;
+            if (impl != null && !this.readingMethod(impl)) {
+                this.report("FLET1621", "'${name}' may change its object, so it cannot be called through the read-only view " +
+                    "'${type}'. A method can be called through a view when it assigns no field, calls only such methods on its object and its fields, and hands " +
+                    "them to no other function except through a Read or readonly parameter.", span);
+                return;
+            }
+        }
+    }
+
+
+    // Copy control (BytecodeCompiler.Copies.cs). Helpers are ordinary functions in the
+    // module that owns the type. The key distinguishes a virtual copier from an exact one.
+    var copyHelpers: Map<String, FunctionBuilder> = {};
+    var syntheticSpan: TextSpan? = null;
+
+    fun copyTarget(call: CallExpressionSyntax): MemberAccessExpressionSyntax? {
+        if (call.arguments.length != 0 || !(call.target is MemberAccessExpressionSyntax)) { return null; }
+        MemberAccessExpressionSyntax target = call.target as MemberAccessExpressionSyntax;
+        String name = target.nameToken.text;
+        if (target.isSafe() || (name != "clone" && name != "deepClone")) { return null; }
+        if (this.tryGetQualifiedModuleMemberName(target) != null || this.tryResolveTypeReceiver(target.receiver) != null) { return null; }
+        String type = FletTypeFacts.getNonNullableTypeName(this.inferExpressionType(target.receiver));
+        if (type == "Any" || type == "Never" || type == "") { return null; }
+        ClassBuilder? owner = this.tryResolveClass(BytecodeCompiler.copyBare(type));
+        if (owner != null && BytecodeCompiler.findMethods(owner.methods, name).length > 0) { return null; }
+        return target;
+    }
+
+    static fun copyBare(type: String): String {
+        List<String>? read = FletTypeFacts.tryGetGenericArguments(type, "Read", 1);
+        return if (read == null) type else read[0];
+    }
+
+    static fun copiedType(type: String, deep: Bool): String {
+        Bool nullable = FletTypeFacts.isNullableType(type);
+        String bare = BytecodeCompiler.copyBare(FletTypeFacts.getNonNullableTypeName(type));
+        if (deep) {
+            String? element = FletTypeFacts.tryGetListElementType(bare);
+            List<String>? entry = FletTypeFacts.tryGetMapTypes(bare);
+            if (element != null) {
+                bare = FletTypeFacts.makeListType(BytecodeCompiler.copiedType(element, true));
+            } else if (entry != null) {
+                bare = "Map<" + BytecodeCompiler.copiedType(entry[0], true) + ", " + BytecodeCompiler.copiedType(entry[1], true) + ">";
+            }
+        }
+        return if (nullable) bare + "?" else bare;
+    }
+
+    static fun copyResult(type: String): String {
+        if (type.startsWith("ReadList<") || type.startsWith("ReadMap<")) { return type.substring(4, type.length - 4); }
+        return type;
+    }
+
+    fun copyIntrinsic(call: CallExpressionSyntax): Bool {
+        if (this.syntheticSpan == null || call.arguments.length < 2) { return false; }
+        if (call.target is NameExpressionSyntax name) { return name.identifierToken.text == "__copy_call"; }
+        return false;
+    }
+
+    fun compileCopy(call: CallExpressionSyntax): Bool {
+        if (this.copyIntrinsic(call)) {
+            if (call.arguments[0] is LiteralExpressionSyntax literal) {
+                Int id = literal.value() as Int;
+                for (i in 1..call.arguments.length) { this.compileExpression(call.arguments[i]); }
+                this.instructions.add(Instruction(OpCode.CallFlet, id, call.arguments.length - 1, call.span(), this.currentModule.source.sourceIndex));
+                return true;
+            }
+        }
+        MemberAccessExpressionSyntax? target = this.copyTarget(call);
+        if (target == null) { return false; }
+        Bool deep = target.nameToken.text == "deepClone";
+        String receiver = this.inferExpressionType(target.receiver);
+        String bare = FletTypeFacts.getNonNullableTypeName(receiver);
+        if (!deep && bare != BytecodeCompiler.copyBare(bare)) {
+            this.report("FLET1627", "clone() of the read-only view '${bare}' would hand out its nested objects writable; deepClone() gives a copy you own.", target.nameToken.span());
+        }
+        if (deep && this.syntheticSpan == null) {
+            FunctionBuilder? current = this.currentFunction;
+            Bool loop = this.loopContexts.length > 0;
+            String eventId = if (current == null) "" else (current.eventName ?? "").toLower();
+            if (loop || (current != null && current.isRealTime) || eventId.endsWith("update") || eventId.endsWith("frame")) {
+                String where = if (loop) "inside a loop" else "in a handler that runs every frame";
+                this.reportWarning("FLET1625", "deepClone() ${where} copies the whole value each time it runs. Clone once outside, use clone() if the nested values may be shared, or pass a readonly view.", target.nameToken.span());
+            }
+        }
+        this.compileExpression(target.receiver);
+        this.emitCopy(BytecodeCompiler.copiedType(receiver, deep), deep, call.span(), target.nameToken.span());
+        return true;
+    }
+
+    fun validateCopyModifiers(parameter: ParameterSyntax) {
+        String name = parameter.identifier.text;
+        if ((parameter.isClone() && parameter.isReadonly()) || (parameter.isReference() && (parameter.isClone() || parameter.isReadonly()))) {
+            this.report("FLET1622", "Parameter '${name}' takes one of 'ref', 'clone' and 'readonly': 'ref' lets the function replace the caller's variable, 'clone' gives it its own copy, 'readonly' lets it only read.", parameter.span());
+        } else if ((parameter.isClone() || parameter.isReadonly()) && parameter.type == null) {
+            String modifier = if (parameter.isClone()) "clone" else "readonly";
+            this.report("FLET1624", "'${modifier}' needs the parameter's type: write '${modifier} ${name}: Type'.", parameter.span());
+        }
+    }
+
+    fun emitCloneParameters(function: FunctionBuilder, offset: Int) {
+        for (i in 0..function.parameters.length) {
+            ParameterSyntax parameter = function.parameters[i];
+            String? type = function.parameterTypeNames[i];
+            if (!parameter.isClone() || parameter.isReference() || type == null) { continue; }
+            TextSpan keyword = (parameter.cloneKeyword as SyntaxToken).span();
+            CopyShape shape = this.copyShape(type, false, Set<String>());
+            if (shape.error == "" && !shape.helper) {
+                String why = if (shape.structValue) "a struct is already copied into every call." else "the function cannot change the caller's value through it.";
+                this.report("FLET1624", "'clone' has no effect on '${type}': ${why}", keyword);
+                continue;
+            }
+            this.emitOp(OpCode.LoadLocal, i + offset, parameter.span());
+            this.emitCopy(type, false, parameter.span(), keyword);
+            this.emitOp(OpCode.StoreLocal, i + offset, parameter.span());
+        }
+    }
+
+    fun emitCopy(type: String, deep: Bool, span: TextSpan, report: TextSpan) {
+        CopyShape shape = this.copyShape(type, deep, Set<String>());
+        if (shape.error != "") { this.report("FLET1623", shape.error, report); return; }
+        if (shape.structValue) { this.emitOp(OpCode.CopyValue, span); return; }
+        if (!shape.helper) { return; }
+        FunctionBuilder helper = this.copyHelper(this.currentModule, type, deep, span);
+        if (deep) { this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.fromInteger(0)), span); }
+        this.instructions.add(Instruction(OpCode.CallFlet, helper.id, if (deep) 2 else 1, span, this.currentModule.source.sourceIndex));
+    }
+
+    fun copyShape(type: String, deep: Bool, visiting: Set<String>): CopyShape {
+        if (FletTypeFacts.isNullableType(type)) {
+            CopyShape inner = this.copyShape(FletTypeFacts.getNonNullableTypeName(type), deep, visiting);
+            if (inner.structValue) { return CopyShape(true); }
+            return inner;
+        }
+        if (type == "Any") {
+            return CopyShape(false, false, if (deep) "deepClone needs the type of every value it copies; a value of type 'Any' has none. Give it a type." else "clone needs the type of the value it copies; a value of type 'Any' has none. Give it a type.");
+        }
+        List<String> scalars = ["Bool", "String", "Null", "Void", "Duration", "Angle", "Length", "LengthUnit", "Vec2", "Vec3", "Vec4", "Color", "Quat"];
+        if (FletTypeFacts.isNumericType(type) || scalars.contains(type)) { return CopyShape(false); }
+        if (type == "List" || type == "Map") {
+            if (deep) { return CopyShape(false, false, "deepClone needs the element type of a '${type}'; write it ('${type}<…>')."); }
+            return CopyShape(true);
+        }
+        String? element = FletTypeFacts.tryGetListElementType(type);
+        List<String>? entry = FletTypeFacts.tryGetMapTypes(type);
+        if (entry != null || element != null) {
+            if (deep) {
+                String item = if (entry != null) entry[1] else element as String;
+                CopyShape child = this.copyShape(item, true, visiting);
+                if (child.error != "") { return child; }
+            }
+            return CopyShape(true);
+        }
+        RecordBuilder? recordType = this.tryResolveRecord(type);
+        if (recordType != null) {
+            if (!deep || visiting.contains(type)) { return CopyShape(false); }
+            if (recordType.typeParameters.length > 0) {
+                return CopyShape(false, false, "deepClone of the generic record '${type}' is not supported yet.");
+            }
+            visiting.add(type);
+            Bool needs = false;
+            for (field in recordType.fields) {
+                CopyShape child = this.copyShape(field.typeName, true, visiting);
+                if (child.error != "") { return CopyShape(false, false, "Field '${field.name}' of record '${recordType.name}': ${child.error}"); }
+                if (child.helper || child.structValue) { needs = true; }
+            }
+            visiting.remove(type);
+            return CopyShape(needs);
+        }
+        ClassBuilder? owner = this.tryResolveClass(type);
+        if (owner != null) {
+            if (owner.isStruct && !deep) { return CopyShape(false, true); }
+            String key = "class:" + str(owner.id);
+            if (deep && !visiting.contains(key)) {
+                visiting.add(key);
+                for (concrete in this.copyTargets(owner)) {
+                    for (fieldName in concrete.fields) {
+                        FieldBuilder field = concrete.fields[fieldName];
+                        ModuleState saved = this.currentModule;
+                        this.setCurrentModule(field.declaringType.module);
+                        CopyShape child = this.copyShape(field.staticTypeName(), true, visiting);
+                        this.setCurrentModule(saved);
+                        if (child.error != "") { return CopyShape(false, false, "Field '${field.name}' of class '${concrete.name}': ${child.error}"); }
+                    }
+                }
+                visiting.remove(key);
+            }
+            return CopyShape(true);
+        }
+        if (this.currentModule.enums.containsKey(type) || this.tryResolveNewtype(type) != null) { return CopyShape(false); }
+        String operation = if (deep) "deepClone" else "clone";
+        return CopyShape(false, false, "'${type}' has no ${operation}: only classes, structs, records, List and Map values are copied.");
+    }
+
+    static fun classDepth(owner: ClassBuilder): Int {
+        Int depth = 0;
+        ClassBuilder item = owner;
+        while (item.baseClass != null) {
+            depth += 1;
+            item = item.baseClass as ClassBuilder;
+        }
+        return depth;
+    }
+
+    static fun copySubtype(candidate: ClassBuilder, target: ClassBuilder): Bool {
+        ClassBuilder item = candidate;
+        while (true) {
+            if (item == target) { return true; }
+            for (contract in item.interfaces) {
+                if (BytecodeCompiler.implementsInterface(contract, target)) { return true; }
+            }
+            if (item.baseClass == null) { break; }
+            item = item.baseClass as ClassBuilder;
+        }
+        return false;
+    }
+
+    fun copyTargets(owner: ClassBuilder): List<ClassBuilder> {
+        List<ClassBuilder> targets = [];
+        for (candidate in this.classBuilders) {
+            if (candidate.isInterface || candidate.isAbstract || !BytecodeCompiler.copySubtype(candidate, owner)) { continue; }
+            Int depth = BytecodeCompiler.classDepth(candidate);
+            Int i = targets.length;
+            targets.add(candidate);
+            while (i > 0 && BytecodeCompiler.classDepth(targets[i - 1]) < depth) {
+                targets[i] = targets[i - 1];
+                i -= 1;
+            }
+            targets[i] = candidate;
+        }
+        return targets;
+    }
+
+    static fun copyDeclaration(signature: String, body: String): FunctionDeclarationSyntax {
+        String source = signature + " {\n" + body + "\n}";
+        SyntaxTree parsed = SyntaxTree.parse(SourceText.from(source, "<copy>"));
+        return parsed.root.statements[0] as FunctionDeclarationSyntax;
+    }
+
+    fun copyHelper(module: ModuleState, type: String, deep: Bool, span: TextSpan, exact: ClassBuilder? = null): FunctionBuilder {
+        String mode = if (deep) "deep" else "clone";
+        String suffix = if (exact != null) "!" else "";
+        String key = str(module.source.sourceIndex) + ":" + mode + ":" + type + suffix;
+        FunctionBuilder? known = this.copyHelpers.get(key);
+        if (known != null) { return known; }
+        TextSpan origin = span;
+        if (module != this.currentModule) {
+            origin = if (exact != null) exact.nameSpan else TextSpan(0, if (module.source.syntaxTree.text.length() == 0) 0 else 1);
+        }
+        String name = "\$copy:" + mode + ":" + str(this.copyHelpers.length) + ":" + type + suffix;
+        ModuleState saved = this.currentModule;
+        this.setCurrentModule(module);
+        ClassBuilder? owner = exact;
+        if (owner == null && !FletTypeFacts.isNullableType(type)) { owner = this.tryResolveClass(type); }
+        List<StatementSyntax> empty = [];
+        BlockStatementSyntax body = BlockStatementSyntax(SyntaxToken(SyntaxKind.OpenBraceToken, origin.start, "{"), empty,
+            SyntaxToken(SyntaxKind.CloseBraceToken, if (origin.length == 0) origin.start else origin.end() - 1, "}"));
+        List<ParameterSyntax> parameters = [];
+        List<String?>? types = null;
+        TypeReferenceSyntax? result = null;
+        String signature = "";
+        if (owner != null) {
+            ClassBuilder cls = owner as ClassBuilder;
+            parameters.add(ParameterSyntax(SyntaxToken(SyntaxKind.IdentifierToken, origin.start, "value")));
+            List<String?> parameterTypes = [cls.name];
+            if (deep) {
+                parameters.add(ParameterSyntax(SyntaxToken(SyntaxKind.IdentifierToken, origin.start, "depth")));
+                parameterTypes.add("Int");
+            }
+            types = parameterTypes;
+        } else {
+            signature = "fun __copy(value: " + type + (if (deep) ", depth: Int" else "") + "): " + BytecodeCompiler.copyResult(type);
+            FunctionDeclarationSyntax declaration = BytecodeCompiler.copyDeclaration(signature, "");
+            parameters = declaration.parameters;
+            result = declaration.returnType;
+        }
+        FunctionBuilder helper = FunctionBuilder(this.functionBuilders.length, name, parameters, body, module, result, parameterTypeNames: types);
+        helper.copySpan = origin;
+        helper.copyOwner = owner;
+        helper.exactCopy = exact != null;
+        helper.copyDeep = deep;
+        helper.copyType = type;
+        helper.copySignature = signature;
+        if (owner != null) { helper.observeReturnType((owner as ClassBuilder).name); }
+        this.copyHelpers[key] = helper;
+        this.functionBuilders.add(helper);
+        this.setCurrentModule(saved);
+        return helper;
+    }
+
+    fun copyError(message: String, span: TextSpan) {
+        this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.fromString("FLET2013")), span);
+        this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.fromString(message)), span);
+        this.emitOp(OpCode.CreateError, 2, span);
+        this.emitOp(OpCode.Throw, span);
+    }
+
+    fun compileCopier(helper: FunctionBuilder, span: TextSpan) {
+        ClassBuilder? owner = helper.copyOwner;
+        Bool deep = helper.copyDeep;
+        String message = "deepClone: the value is nested deeper than 1000 levels; is there a cycle?";
+        if (owner == null) {
+            String body = this.copySnippet(helper.copyType, deep, span, message);
+            FunctionDeclarationSyntax declaration = BytecodeCompiler.copyDeclaration(helper.copySignature, body);
+            this.compileBlockStatement(declaration.body as BlockStatementSyntax);
+            this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), span);
+            this.emitOp(OpCode.Return, span);
+            return;
+        }
+        if (deep && !helper.exactCopy) {
+            this.emitOp(OpCode.LoadLocal, 1, span);
+            this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.fromInteger(1000)), span);
+            this.emitOp(OpCode.Greater, span);
+            Int skip = this.emitJump(OpCode.JumpIfFalse, span);
+            this.copyError(message, span);
+            this.patchJump(skip, this.instructions.length);
+        }
+        List<ClassBuilder> targets = this.copyTargets(owner);
+        if (owner.isStruct || helper.exactCopy || (targets.length == 1 && targets[0] == owner)) {
+            this.emitExactCopy(owner, deep, span);
+            this.emitOp(OpCode.Return, span);
+            return;
+        }
+        for (target in targets) {
+            this.emitOp(OpCode.LoadLocal, 0, span);
+            String key = this.encodeRuntimeTypeName(target.module, target.name);
+            this.emitOp(OpCode.TypeIs, this.addConstant(FletValue.fromString(key)), span);
+            Int next = this.emitJump(OpCode.JumpIfFalse, span);
+            this.emitOp(OpCode.LoadLocal, 0, span);
+            if (target != owner) { this.emitOp(OpCode.CastType, this.addConstant(FletValue.fromString(key)), span); }
+            FunctionBuilder exact = this.copyHelper(target.module, target.name, deep, span, target);
+            if (deep) { this.emitOp(OpCode.LoadLocal, 1, span); }
+            this.instructions.add(Instruction(OpCode.CallFlet, exact.id, if (deep) 2 else 1, span, this.currentModule.source.sourceIndex));
+            this.emitOp(OpCode.Return, span);
+            this.patchJump(next, this.instructions.length);
+        }
+        String operation = if (deep) "deepClone" else "clone";
+        this.copyError("${operation}: no class of the program to copy this '${owner.name}' as.", span);
+    }
+
+    fun emitExactCopy(owner: ClassBuilder, deep: Bool, span: TextSpan) {
+        this.emitOp(OpCode.CreateObject, owner.id, span);
+        List<FieldBuilder> ordered = [];
+        for (fieldName in owner.fields) {
+            FieldBuilder next = owner.fields[fieldName];
+            Int i = ordered.length;
+            while (i > 0 && ordered[i - 1].slot > next.slot) { i -= 1; }
+            ordered = ClassBuilder.insertField(ordered, i, next);
+        }
+        for (field in ordered) {
+            this.emitOp(OpCode.Duplicate, span);
+            this.emitOp(OpCode.LoadLocal, 0, span);
+            this.instructions.add(Instruction(OpCode.GetObjectField, field.slot, owner.id, span, this.currentModule.source.sourceIndex));
+            String type = field.staticTypeName();
+            ModuleState saved = this.currentModule;
+            this.setCurrentModule(field.declaringType.module);
+            Bool nested = deep && this.copyShape(type, true, Set<String>()).helper;
+            this.setCurrentModule(saved);
+            if (nested) {
+                FunctionBuilder child = this.copyHelper(field.declaringType.module, type, true, span);
+                this.emitOp(OpCode.LoadLocal, 1, span);
+                this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.fromInteger(1)), span);
+                this.emitOp(OpCode.Add, span);
+                this.instructions.add(Instruction(OpCode.CallFlet, child.id, 2, span, this.currentModule.source.sourceIndex));
+            } else {
+                this.emitCopyIfStruct(type, span);
+            }
+            this.instructions.add(Instruction(OpCode.InitializeObjectField, field.slot, owner.id, span, this.currentModule.source.sourceIndex));
+            this.emitOp(OpCode.Pop, span);
+        }
+    }
+
+    fun copyExpression(type: String, expression: String, deep: Bool, depth: String, span: TextSpan): String {
+        if (!this.copyShape(type, deep, Set<String>()).helper) { return expression; }
+        FunctionBuilder child = this.copyHelper(this.currentModule, type, deep, span);
+        return "__copy_call(" + str(child.id) + ", " + expression + depth + ")";
+    }
+
+    fun copySnippet(type: String, deep: Bool, span: TextSpan, message: String): String {
+        String body = if (deep) "if (depth > 1000) { throw Error(\"FLET2013\", \"" + message + "\"); }\n" else "";
+        if (FletTypeFacts.isNullableType(type)) {
+            String inner = FletTypeFacts.getNonNullableTypeName(type);
+            String value = this.copyExpression(inner, "value", deep, if (deep) ", depth" else "", span);
+            return body + "if (value == null) { return null; }\nreturn " + value + ";\n";
+        }
+        String? element = FletTypeFacts.tryGetListElementType(type);
+        if (element != null || type == "List") {
+            String item = element ?? "Any";
+            String expr = if (deep) this.copyExpression(item, "item", true, ", depth", span) else "item";
+            return body + FletTypeFacts.makeListType(item) + " copy = [];\nfor (item in value) { copy.add(" + expr + "); }\nreturn copy;\n";
+        }
+        List<String>? entry = FletTypeFacts.tryGetMapTypes(type);
+        if (entry != null || type == "Map") {
+            String map = if (entry == null) "Map" else "Map<" + entry[0] + ", " + entry[1] + ">";
+            String expr = if (deep && entry != null) this.copyExpression(entry[1], "item", true, ", depth", span) else "item";
+            return body + map + " copy = {};\nfor (key, item in value) { copy[key] = " + expr + "; }\nreturn copy;\n";
+        }
+        RecordBuilder? value = this.tryResolveRecord(type);
+        String updates = "";
+        if (value != null && deep) {
+            for (field in value.fields) {
+                if (this.copyShape(field.typeName, true, Set<String>()).helper) {
+                    if (updates != "") { updates = updates + ", "; }
+                    updates = updates + field.name + ": " + this.copyExpression(field.typeName, "value." + field.name, true, ", depth + 1", span);
+                }
+            }
+        }
+        return body + (if (updates == "") "return value;\n" else "return value with { " + updates + " };\n");
+    }
+
     // ==== Froglet/Compilation/BytecodeCompiler.cs (fields, constructor) ====
 
     var sourceGraph: SourceModuleGraph;
@@ -79,11 +723,25 @@ export class BytecodeCompiler {
     var edition: FletEdition;
 
     init(sourceGraph: SourceModuleGraph, host: FletHost, edition: FletEdition) {
+        this.checkingMethods = Set<Int>();
         this.sourceGraph = sourceGraph;
         this.host = host;
         this.diagnostics = DiagnosticBag();
         this.edition = edition;
         for (sourceModule in sourceGraph.modules) {
+            if (!this.usesReadViews) {
+                String original = sourceModule.syntaxTree.text.toString();
+                if (original.contains("Read") || original.contains("readonly")) {
+                    for (node in sourceModule.syntaxTree.root.descendantsAndSelf()) {
+                        if (node is ParameterSyntax parameter) {
+                            if (parameter.isReadonly()) { this.usesReadViews = true; break; }
+                        }
+                        if (node is TypeReferenceSyntax reference) {
+                            if (reference.baseName() == "Read") { this.usesReadViews = true; break; }
+                        }
+                    }
+                }
+            }
             this.modules[sourceModule.sourceIndex] = ModuleState(sourceModule, this.recordsBySignatureName);
         }
         this.currentModule = this.modules[sourceGraph.entry.sourceIndex] as ModuleState;
@@ -248,6 +906,7 @@ export class BytecodeCompiler {
         this.patchCapturedLoopCells();
         this.validateRealTimeClosureBytecode();
         this.analyzeReferenceAliasLifetimes();
+        this.validateWorkerTypePlacements();
         this.analyzeMoves();
         this.analyzeWorkerSpawnSites();
 
@@ -456,7 +1115,8 @@ export class BytecodeCompiler {
             // The lowering boundary must eliminate every extension node; reaching one here is
             // an internal pipeline failure, never a user error.
             this.report("FLET1717", "Internal error: an extension syntax node survived the lowering boundary.", statement.span());
-        } else if (statement is ImportDeclarationSyntax || statement is IncludeDeclarationSyntax || statement is UseDeclarationSyntax) {
+        } else if (statement is ImportDeclarationSyntax || statement is IncludeDeclarationSyntax || statement is UseDeclarationSyntax ||
+                   statement is InteropDirectiveSyntax || statement is ForeignImportDeclarationSyntax) {
             if (this.currentFunction != null || this.scopes.length != 1) {
                 this.report("FLET1309", "Imports, includes, and feature uses are only allowed at module scope.", statement.span());
             }
@@ -609,8 +1269,14 @@ export class BytecodeCompiler {
             FletTypeFacts.tryGetKeyedCollectionType(inferredExpressionType) != null || FletTypeFacts.tryGetOptionalValueType(inferredExpressionType) != null || FletTypeFacts.isFutureTypeName(inferredExpressionType) || FletTypeFacts.isSharedWorkerTypeName(inferredExpressionType) ||
             inferredExpressionType == FletTypeFacts.workerStep;
         String? inferredTypeName = null;
-        if (isKnownReferenceType || BytecodeCompiler.isDimensionalType(inferredExpressionType) || inferredExpressionType == FletTypeFacts.lengthUnit) {
+        Bool isState = keyword != null && (keyword.value == "state" || keyword.value == "derived") && inferredExpressionType != FletTypeFacts.any;
+        if (isKnownReferenceType || isState || BytecodeCompiler.isDimensionalType(inferredExpressionType) || inferredExpressionType == FletTypeFacts.lengthUnit) {
             inferredTypeName = inferredExpressionType;
+        }
+        String? markupType = null;
+        if (isReadOnly && typeName == null && inferredTypeName == null &&
+            (inferredExpressionType == "Int" || inferredExpressionType == "Float" || inferredExpressionType == "Bool")) {
+            markupType = inferredExpressionType;
         }
         this.emitCopyIfStruct(BytecodeCompiler.selectCopyType(typeName ?? inferredTypeName, inferredExpressionType), variable.span());
         FunctionBuilder? currentFunctionOrNull = this.currentFunction;
@@ -628,6 +1294,7 @@ export class BytecodeCompiler {
                 currentFunction.declaredLocalTypes[localSlot] = declaredType;
             }
             currentScope[name] = VariableSymbol(localSlot, isReadOnly, VariableStorage.Local, typeName, inferredTypeName, false, knownLengthUnit);
+            (currentScope[name] as VariableSymbol).markupType = markupType;
             this.reserveFreshLoopCell(currentScope[name] as VariableSymbol, variable.span());
             this.emitOp(OpCode.StoreLocal, localSlot, variable.span());
             return;
@@ -636,6 +1303,7 @@ export class BytecodeCompiler {
         Int slot = this.globalNames.length;
         Bool isTopLevel = this.scopes.length == 1;
         VariableSymbol symbol = VariableSymbol(slot, isReadOnly, VariableStorage.Global, typeName, inferredTypeName, false, knownLengthUnit);
+        symbol.markupType = markupType;
         currentScope[name] = symbol;
         this.globalNames.add(if (isTopLevel && !this.compilingImportedModuleVariables) name else "$local:${slot}:${name}");
         if (this.loopContexts.length > 0) {
@@ -900,6 +1568,10 @@ export class BytecodeCompiler {
                     return;
                 }
 
+                if (this.rejectWriteThroughView(memberAccess)) {
+                    this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), memberAccess.span());
+                    return;
+                }
                 this.compileExpression(memberAccess.receiver);
                 this.instructions.add(Instruction(OpCode.CreateObjectFieldReference, field.slot, classBuilder.id, memberAccess.span(), this.currentModule.source.sourceIndex));
                 return;
@@ -2027,6 +2699,7 @@ export class BytecodeCompiler {
 
     fun compileFunction(function: FunctionBuilder) {
         this.setCurrentModule(function.module);
+        this.syntheticSpan = function.copySpan;
         this.scopes.clear();
         this.deferredScopes.clear();
         this.finallyScopes.clear();
@@ -2066,7 +2739,9 @@ export class BytecodeCompiler {
             if (parameterTypeName != null && !parameter.isReference()) {
                 function.declaredLocalTypes[index + parameterOffset] = parameterTypeName;
             }
-            VariableSymbol symbol = VariableSymbol(index + parameterOffset, false, VariableStorage.Local, parameterTypeName, parameterTypeName, parameter.isReference());
+            WorkerFunctionShape shape = BytecodeCompiler.workerShape(parameter);
+            VariableSymbol symbol = VariableSymbol(index + parameterOffset, shape != WorkerFunctionShape.None, VariableStorage.Local, parameterTypeName, parameterTypeName, parameter.isReference());
+            symbol.worker = shape;
             // Dictionary.TryAdd.
             if (functionScope.containsKey(parameter.identifier.text)) {
                 this.report("FLET1209", "Parameter '${parameter.identifier.text}' is already declared.", parameter.identifier.span());
@@ -2080,7 +2755,12 @@ export class BytecodeCompiler {
             this.compileExternBody(function);
         } else if (thunkTarget != null) {
             this.compileConstructorThunkBody(function, thunkTarget);
+        } else if (function.copySpan != null) {
+            TextSpan at = function.copySpan as TextSpan;
+            this.compileCopier(function, at);
+            for (i in function.entryPoint..this.instructions.length) { this.instructions[i].span = at; }
         } else {
+            this.emitCloneParameters(function, parameterOffset);
             this.leadingSuperConstructorCall = if (function.isConstructor) this.findLeadingSuperConstructorCall(function) else null;
             this.compileBlockStatement(function.body);
             this.markSequencePoint(function.body.closeBraceToken.span());
@@ -2093,6 +2773,7 @@ export class BytecodeCompiler {
         }
 
         function.localCount = function.nextLocalSlot;
+        this.syntheticSpan = null;
         this.popScope();
         this.deferredScopes.removeAt(this.deferredScopes.length - 1);
         this.currentFunction = null;
@@ -3245,7 +3926,7 @@ export class BytecodeCompiler {
             return;
         }
         this.validateNonNullableReceiver(target);
-        if (this.tryRejectNewtypeMemberAssignment(target)) {
+        if (this.rejectWriteThroughView(target) || this.tryRejectNewtypeMemberAssignment(target)) {
             this.compileExpression(assignment.expression);
             if (!valueRequired) {
                 this.emitOp(OpCode.Pop, assignment.span());
@@ -3982,8 +4663,253 @@ export class BytecodeCompiler {
         this.patchJump(jumpPastRight, this.instructions.length);
     }
 
+    // BytecodeCompiler.Ui.cs. The lowering and type query use the same overload selection.
+    static fun uiLetters(type: String, name: String): String {
+        Bool optional = type.endsWith("?");
+        String base = if (optional) type.substring(0, type.length - 1) else type;
+        String suffix = "";
+        if (base == "String") { suffix = "S"; }
+        if (base == "Int") { suffix = "I"; }
+        if (base == "Float") { suffix = "F"; }
+        if (base == "Bool") { suffix = "B"; }
+        if (base == "Element") { suffix = if (name == "fx_push" || name == "sg_on") "E" else "N"; }
+        if (base == "Node" || base == "Text" || base == "DocumentFragment") { suffix = "N"; }
+        if (base == "List<Node>") { suffix = "L"; }
+        if (base == "List<Element>" && name != "fx_push") { suffix = "E"; }
+        if (base == "Style" || base == "__ui.Style" || base.startsWith("Style.in.")) { suffix = "Y"; }
+        if (suffix == "" || (optional && "LEBY".contains(suffix))) { return ""; }
+        return if (optional) "O" + suffix else suffix;
+    }
+
+    // Follow the names of functions that can read a state, including calls across module aliases.
+    var reactiveFunctions: Set<String>? = null;
+
+    fun uiReaders(): Set<String> {
+        Set<String>? cached = this.reactiveFunctions;
+        if (cached != null) { return cached; }
+        Set<String> result = Set<String>();
+        List<String> names = [];
+        List<List<String>> dependencies = [];
+        for (module in this.sourceGraph.modules) {
+            Bool markup = module.syntaxTree.text.filePath.toLower().endsWith(".fletx");
+            for (statement in module.syntaxTree.root.statements) {
+                StatementSyntax decl = BytecodeCompiler.unwrapExport(statement);
+                if (decl is FunctionDeclarationSyntax fn) {
+                    BlockStatementSyntax? body = fn.body;
+                    if (body == null) { continue; }
+                    String name = fn.identifier.text;
+                    if (markup && name.length > 0 && "ABCDEFGHIJKLMNOPQRSTUVWXYZ".contains(name.substring(0, 1))) { continue; }
+                    List<String> calls = [];
+                    for (n in body.descendantsAndSelf()) {
+                        if (n is CallExpressionSyntax call) {
+                            String callee = "";
+                            if (call.target is NameExpressionSyntax bare) { callee = bare.identifierToken.text; }
+                            if (call.target is MemberAccessExpressionSyntax member) { callee = member.nameToken.text; }
+                            if (callee == "sg_d" || callee == "sg_t") { result.add(name); }
+                            else if (callee.length > 0) { calls.add(callee); }
+                        }
+                    }
+                    names.add(name);
+                    dependencies.add(calls);
+                }
+            }
+        }
+        Bool changed = true;
+        while (changed) {
+            changed = false;
+            for (i in 0..names.length) {
+                if (result.contains(names[i])) { continue; }
+                for (callee in dependencies[i]) {
+                    if (result.contains(callee)) {
+                        result.add(names[i]);
+                        changed = true;
+                        break;
+                    }
+                }
+            }
+        }
+        result.remove("sg_d");
+        this.reactiveFunctions = result;
+        return result;
+    }
+
+    fun uiReads(node: SyntaxNode?): Bool {
+        if (node == null || node is AnonymousFunctionExpressionSyntax) { return false; }
+        if (node is CallExpressionSyntax call) {
+            if (call.target is ParenthesizedExpressionSyntax parens) {
+                if (parens.expression is AnonymousFunctionExpressionSyntax immediate) {
+                    if (this.uiReads(immediate.body) || this.uiReads(immediate.expressionBody)) { return true; }
+                }
+            } else if (call.target is MemberAccessExpressionSyntax member) {
+                if (member.receiver is NameExpressionSyntax receiver) {
+                    String name = member.nameToken.text;
+                    if (receiver.identifierToken.text == "__ui") {
+                        if (name == "sg_t" || name == "sg_d") { return true; }
+                        if (name == "fx_root" || name == "fx_nil") { return false; }
+                        if ((name == "fx_build" || name == "fx_list" || name == "fx_each") && call.arguments.length > 0) {
+                            if (call.arguments[call.arguments.length - 1] is AnonymousFunctionExpressionSyntax builder) {
+                                return this.uiReads(builder.body);
+                            }
+                        }
+                    } else if (this.currentModule.source.moduleAliases.contains(receiver.identifierToken.text) && this.uiReaders().contains(name)) {
+                        return true;
+                    }
+                }
+            } else if (call.target is NameExpressionSyntax bare) {
+                if (this.uiReaders().contains(bare.identifierToken.text) || this.tryLookupVariable(bare.identifierToken.text) != null) {
+                    return true;
+                }
+            }
+        }
+        for (child in node.getChildren()) { if (this.uiReads(child)) { return true; } }
+        return false;
+    }
+
+    static fun uiFunction(value: ExpressionSyntax, letters: String, filler: Bool): AnonymousFunctionExpressionSyntax {
+        Int at = value.span().start;
+        SyntaxToken colon = SyntaxToken(SyntaxKind.ColonToken, at, ":");
+        SyntaxToken open = SyntaxToken(SyntaxKind.OpenParenthesisToken, at, "(");
+        SyntaxToken close = SyntaxToken(SyntaxKind.CloseParenthesisToken, at, ")");
+        SyntaxToken keyword = SyntaxToken(SyntaxKind.FunKeyword, at, "fun");
+        SyntaxToken arrow = SyntaxToken(SyntaxKind.ArrowToken, at, "=>");
+        List<ParameterSyntax> parameters = [];
+        if (filler || letters == "L" || letters == "E") {
+            List<TypeReferenceSyntax> elements = [TypeReferenceSyntax(SyntaxToken(SyntaxKind.IdentifierToken, at, "Node"))];
+            List<SyntaxToken> commas = [];
+            TypeReferenceSyntax nodes = TypeReferenceSyntax(SyntaxToken(SyntaxKind.IdentifierToken, at, "List"),
+                SyntaxToken(SyntaxKind.LessToken, at, "<"), elements, commas, SyntaxToken(SyntaxKind.GreaterToken, at, ">"));
+            SyntaxToken output = SyntaxToken(SyntaxKind.IdentifierToken, at, "__fx_out");
+            parameters.add(ParameterSyntax(output, colon, nodes));
+            String method = if (filler) "fx_k" + letters else "fx_fill" + letters;
+            MemberAccessExpressionSyntax target = MemberAccessExpressionSyntax(
+                NameExpressionSyntax(SyntaxToken(SyntaxKind.IdentifierToken, at, "__ui")), SyntaxToken(SyntaxKind.DotToken, at, "."),
+                SyntaxToken(SyntaxKind.IdentifierToken, at, method));
+            List<ExpressionSyntax> args = [NameExpressionSyntax(output), value];
+            CallExpressionSyntax fill = CallExpressionSyntax(target, open, args, close);
+            TypeReferenceSyntax result = TypeReferenceSyntax(SyntaxToken(SyntaxKind.IdentifierToken, at, "Void"));
+            if (filler) {
+                List<StatementSyntax> statements = [ExpressionStatementSyntax(fill)];
+                BlockStatementSyntax body = BlockStatementSyntax(SyntaxToken(SyntaxKind.OpenBraceToken, at, "{"),
+                    statements, SyntaxToken(SyntaxKind.CloseBraceToken, at, "}"));
+                return AnonymousFunctionExpressionSyntax(keyword, open, parameters, close, colon, result, body, null, null);
+            }
+            return AnonymousFunctionExpressionSyntax(keyword, open, parameters, close, colon, result, null, arrow, fill);
+        }
+        SyntaxToken? question = null;
+        String suffix = letters;
+        if (letters.startsWith("O")) {
+            suffix = letters.substring(1);
+            question = SyntaxToken(SyntaxKind.QuestionToken, at, "?");
+        }
+        String type = "Node";
+        if (suffix == "S") { type = "String"; }
+        if (suffix == "I") { type = "Int"; }
+        if (suffix == "F") { type = "Float"; }
+        if (suffix == "B") { type = "Bool"; }
+        TypeReferenceSyntax resultType = TypeReferenceSyntax(SyntaxToken(SyntaxKind.IdentifierToken, at, type), null, null, null, null, question);
+        return AnonymousFunctionExpressionSyntax(keyword, open, parameters, close, colon, resultType, null, arrow, value);
+    }
+
+    fun uiCall(call: CallExpressionSyntax, generating: Bool, expectedType: String?): String? {
+        MemberAccessExpressionSyntax target = call.target as MemberAccessExpressionSyntax;
+        if (target.isSafe() || !(target.receiver is NameExpressionSyntax)) { return null; }
+        if ((target.receiver as NameExpressionSyntax).identifierToken.text != "__ui") { return null; }
+        String name = target.nameToken.text;
+        if (name == "fx_each" && generating && call.arguments.length == 4 && this.uiReads(call)) {
+            MemberAccessExpressionSyntax each = MemberAccessExpressionSyntax(target.receiver, target.dotToken,
+                SyntaxToken(SyntaxKind.IdentifierToken, target.nameToken.position, "fx_eachR"));
+            this.compileCallExpression(CallExpressionSyntax(each, call.openParenthesisToken, call.arguments, call.closeParenthesisToken), expectedType);
+            return "List<Element>";
+        }
+        Int index = 0;
+        String allowed = " S I F N L E OS OI OF ON ";
+        String what = "a child";
+        String help = "markup shows a String, an Int, a Float, a node, a List<Node>, a List<Element>, or one of these or null";
+        String fallback = "Any";
+        if (name == "fx_c") {
+            index = 3;
+            fallback = "List<Element>";
+        } else if (name == "fx_a") {
+            index = 3;
+            allowed = " S I F B Y OS ";
+            what = "an attribute";
+            help = "an attribute takes a String, an Int, a Float, a Bool, a Style or a String?";
+            fallback = "List<Element>";
+        } else if (name == "fx_k") {
+            index = 1;
+            fallback = "List<Node>";
+        } else if (name == "fx_push") {
+            index = 2;
+            allowed = " S E N ";
+            what = "an item of a for";
+            help = "a for shows an element, a node or a String";
+            fallback = "List<Node>";
+        } else if (name == "fx_opt" || name == "fx_nil") {
+            allowed = " S I F N OS OI OF ON ";
+            what = "what an if shows";
+        } else if (name == "fx_node") {
+            allowed = " S I F N ";
+            what = "an item of a for";
+            help = "a for shows a node, a String, an Int or a Float";
+        } else if (name == "sg_on") {
+            index = 1;
+            allowed = " N E ";
+            what = "what a component returns";
+            help = "a component returns a Node or an Element";
+        } else { return null; }
+        String type = "Any";
+        ExpressionSyntax value = call;
+        if (call.arguments.length > index) {
+            value = call.arguments[index];
+            this.typingMarkup += 1;
+            type = this.inferExpressionType(value);
+            this.typingMarkup -= 1;
+        }
+        String suffix = BytecodeCompiler.uiLetters(type, name);
+        if (suffix == "" || !allowed.contains(" " + suffix + " ")) {
+            if (generating) {
+                String message = if (type == "Any") "The type of ${what} is not known here: ${help}. Give the value a type."
+                    else "A '${type}' cannot be ${what}: ${help}.";
+                this.report("FLET1922", message, value.span());
+                for (arg in call.arguments) {
+                    this.compileExpression(arg);
+                    this.emitOp(OpCode.Pop, arg.span());
+                }
+                this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), call.span());
+            }
+            return fallback;
+        }
+        List<ExpressionSyntax> args = call.arguments;
+        if (name == "fx_nil") {
+            if (suffix.startsWith("O")) { suffix = suffix.substring(1); }
+            List<ExpressionSyntax> empty = [];
+            args = empty;
+        }
+        String method = name + suffix;
+        if ((name == "fx_c" || name == "fx_a" || name == "fx_k") && this.uiReads(value)) {
+            args = call.arguments[:];
+            if (suffix == "Y" && name == "fx_a") {
+                MemberAccessExpressionSyntax className = MemberAccessExpressionSyntax(target.receiver, target.dotToken,
+                    SyntaxToken(SyntaxKind.IdentifierToken, target.nameToken.position, "className"));
+                List<ExpressionSyntax> values = [value];
+                value = CallExpressionSyntax(className, call.openParenthesisToken, values, call.closeParenthesisToken);
+                suffix = "S";
+            }
+            method = if (name == "fx_k") "fx_q" else (if (name == "fx_c") "fx_r" else "fx_b") + suffix;
+            args[index] = BytecodeCompiler.uiFunction(value, suffix, name == "fx_k");
+        }
+        SyntaxToken id = SyntaxToken(SyntaxKind.IdentifierToken, target.nameToken.position, method);
+        MemberAccessExpressionSyntax member = MemberAccessExpressionSyntax(target.receiver, target.dotToken, id);
+        CallExpressionSyntax typed = CallExpressionSyntax(member, call.openParenthesisToken, args, call.closeParenthesisToken);
+        if (!generating) { return this.inferExpressionType(typed); }
+        this.compileCallExpression(typed, expectedType);
+        return fallback;
+    }
+
     fun compileCallExpression(callSyntax: CallExpressionSyntax, expectedType: String? = null) {
         CallExpressionSyntax call = callSyntax;
+        if (call.target is MemberAccessExpressionSyntax && this.uiCall(call, true, expectedType) != null) { return; }
+        if (this.compileCopy(call)) { return; }
         if (this.tryCompileIteratorChain(call)) {
             return;
         }
@@ -4705,6 +5631,7 @@ export class BytecodeCompiler {
             this.report("FLET1205", "Method '${methodName}' expects ${BytecodeCompiler.describeExpectedArguments(method.parameters)} " + "argument(s), but received ${boundCall.arguments.length}.", boundCall.span());
         }
 
+        this.validateMethodView(receiver, method, methodName, boundCall.span());
         this.compileExpression(receiver);
         this.compileFunctionArguments(boundCall, method.parameters, method.declaringType.module);
         this.validateFunctionArguments(boundCall, method.parameters, method.declaringType.module);
@@ -5254,6 +6181,7 @@ export class BytecodeCompiler {
 
     fun validateParameters(parameters: List<ParameterSyntax>) {
         for (parameter in parameters) {
+            this.validateCopyModifiers(parameter);
             this.validateTypeReference(parameter.type);
         }
     }
@@ -5309,6 +6237,19 @@ export class BytecodeCompiler {
     }
 
     fun isTypeAssignableTo(sourceTypeName: String, targetTypeName: String): Bool {
+        if (this.usesReadViews && (sourceTypeName.contains("Read<") || targetTypeName.contains("Read<"))) {
+            sourceTypeName = this.normalizeRead(sourceTypeName);
+            targetTypeName = this.normalizeRead(targetTypeName);
+            if (sourceTypeName == targetTypeName) { return true; }
+            if (BytecodeCompiler.readType(sourceTypeName) || BytecodeCompiler.readType(targetTypeName)) {
+                Bool nullable = FletTypeFacts.isNullableType(targetTypeName);
+                if (sourceTypeName == "Never" || sourceTypeName == "Null") { return sourceTypeName == "Never" || nullable; }
+                if (FletTypeFacts.isNullableType(sourceTypeName) && !nullable) { return false; }
+                String target = FletTypeFacts.getNonNullableTypeName(targetTypeName);
+                if (!BytecodeCompiler.readType(target)) { return target == "Any" && this.readMayBecomeAny; }
+                return this.isTypeAssignableTo(BytecodeCompiler.copyBare(FletTypeFacts.getNonNullableTypeName(sourceTypeName)), BytecodeCompiler.copyBare(target));
+            }
+        }
         if (FletTypeFacts.isTypeAssignableTo(sourceTypeName, targetTypeName)) {
             return true;
         }
@@ -5491,7 +6432,7 @@ export class BytecodeCompiler {
             // The parameter as written, unless another module wrote it: its spelling may mean nothing here.
             Bool writtenInThisModule = declaringModule == null || declaringModule == this.currentModule;
             String declaredParameterType = if (writtenInThisModule && (typeArguments == null || typeArguments.length == 0)) parameterTypeSyntax.name() else parameterType;
-            Bool isCompatible = if (parameter.isReference()) argumentType == FletTypeFacts.any || parameterType == FletTypeFacts.any || argumentType == parameterType else this.isTypeAssignableTo(argumentType, parameterType);
+            Bool isCompatible = if (parameter.isReference()) argumentType == FletTypeFacts.any || parameterType == FletTypeFacts.any || argumentType == parameterType else this.isTypeAssignableTo(argumentType, parameterType) || this.isCollectionLiteralAssignableTo(valueExpression, parameterType);
             if (isCompatible) {
                 continue;
             }
@@ -5593,7 +6534,41 @@ export class BytecodeCompiler {
         if (targetType != null) {
             targetType = this.substituteParameterType(this.resolveVisibleTypeName(declaringModule ?? this.currentModule, targetType), typeArguments);
         }
+        if (index < parameters.length && BytecodeCompiler.workerShape(parameters[index]) != WorkerFunctionShape.None) {
+            this.compileWorkerFunctionArgument(argument, parameters[index], targetType);
+            return;
+        }
         this.compileValueArgument(argument, targetType);
+    }
+
+    /// Literal elements have no aliases yet. Check them against the parameter one by one.
+    fun isCollectionLiteralAssignableTo(expression: ExpressionSyntax, targetType: String): Bool {
+        if (expression is ParenthesizedExpressionSyntax nested) {
+            return this.isCollectionLiteralAssignableTo(nested.expression, targetType);
+        }
+        String target = FletTypeFacts.getNonNullableTypeName(targetType);
+        if (expression is ListExpressionSyntax list) {
+            String? elementType = FletTypeFacts.tryGetListElementType(target);
+            if (elementType == null) { return false; }
+            for (element in list.elements) {
+                if (!this.isTypeAssignableTo(this.inferExpressionType(element), elementType)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (expression is MapExpressionSyntax map) {
+            List<String>? types = FletTypeFacts.tryGetMapTypes(target);
+            if (types == null) { return false; }
+            for (entry in map.entries) {
+                if (!this.isTypeAssignableTo(this.inferExpressionType(entry.key), types[0]) ||
+                    !this.isTypeAssignableTo(this.inferExpressionType(entry.value), types[1])) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        return false;
     }
 
     fun compileValueArgument(argument: ExpressionSyntax, targetType: String? = null) {
@@ -5605,6 +6580,10 @@ export class BytecodeCompiler {
 
         this.compileExpression(argument, targetType);
         this.emitCopyIfStruct(BytecodeCompiler.selectCopyType(targetType, this.inferExpressionType(argument)), argument.span());
+        if (targetType != null && (argument is ListExpressionSyntax || argument is MapExpressionSyntax) &&
+            this.inferExpressionType(argument) != targetType && this.isCollectionLiteralAssignableTo(argument, targetType)) {
+            this.emitTypeCheck(FletTypeFacts.getNonNullableTypeName(targetType), argument.span());
+        }
     }
 
     /// C#'s two overloads CompileNativeArguments(call, FletNativeFunctionInterface?) and
@@ -5649,6 +6628,13 @@ export class BytecodeCompiler {
     }
 
     fun validateNativeFunctionArguments(call: CallExpressionSyntax, function: NativeFunctionDescriptor) {
+        Bool saved = this.readMayBecomeAny;
+        this.readMayBecomeAny = BytecodeCompiler.displayFunction(function.name);
+        this.validateNativeFunctionArgumentsCore(call, function);
+        this.readMayBecomeAny = saved;
+    }
+
+    fun validateNativeFunctionArgumentsCore(call: CallExpressionSyntax, function: NativeFunctionDescriptor) {
         if (this.tryValidateStandardFunctionArguments(call, function)) {
             return;
         }
@@ -5825,6 +6811,11 @@ export class BytecodeCompiler {
     /// C#'s switch expression: each arm is tried in order, a type test then its `when` guard; a guard that fails
     /// goes on to the next arm.
     fun inferExpressionType(expression: ExpressionSyntax): String {
+        String type = this.inferExpressionTypeCore(expression);
+        return if (this.usesReadViews) this.applyReadView(expression, type) else type;
+    }
+
+    fun inferExpressionTypeCore(expression: ExpressionSyntax): String {
         if (expression is NameExpressionSyntax externName) {
             String? externConstantType = this.tryInferExternConstantType(externName);
             if (externConstantType != null) {
@@ -5960,6 +6951,15 @@ export class BytecodeCompiler {
     /// The arms of InferExpressionType's switch on a CallExpressionSyntax that come before MemberAccessExpressionSyntax,
     /// in C#'s order; null when none matches (the switch then goes on to its later arms).
     fun inferCallExpressionType(call: CallExpressionSyntax): String? {
+        if (call.target is MemberAccessExpressionSyntax) {
+            String? type = this.uiCall(call, false, null);
+            if (type != null) { return type; }
+        }
+        if (this.copyIntrinsic(call)) { return this.inferExpressionType(call.arguments[1]); }
+        MemberAccessExpressionSyntax? copied = this.copyTarget(call);
+        if (copied != null) {
+            return BytecodeCompiler.copyResult(BytecodeCompiler.copiedType(this.inferExpressionType(copied.receiver), copied.nameToken.text == "deepClone"));
+        }
         String? chainType = this.tryInferIteratorChainType(call);
         if (chainType != null) {
             return chainType;
@@ -6528,7 +7528,7 @@ export class BytecodeCompiler {
     }
 
     fun encodeRuntimeTypeName(module: ModuleState, typeName: String): String {
-        String erased = this.eraseGenericTypeName(module, typeName, this.typeParameterScope);
+        String erased = this.eraseGenericTypeName(module, BytecodeCompiler.eraseReadViews(typeName), this.typeParameterScope);
         StringBuilder result = StringBuilder();
         var index = 0;
         while (index < erased.length) {
@@ -6933,7 +7933,7 @@ export class BytecodeCompiler {
         }
 
         String receiverType = FletTypeFacts.getNonNullableTypeName(this.inferExpressionType(receiver));
-        return this.tryResolveClass(receiverType);
+        return this.tryResolveClass(BytecodeCompiler.copyBare(receiverType));
     }
 
     fun tryResolveTypeReceiver(receiver: ExpressionSyntax): ClassBuilder? {
@@ -8212,6 +9212,7 @@ export class BytecodeCompiler {
     fun compileAnonymousFunction(syntax: AnonymousFunctionExpressionSyntax, parameterTypeNames: List<String?>? = null) {
         BlockStatementSyntax body = syntax.body ?? BytecodeCompiler.makeExpressionBody(syntax.expressionBody as ExpressionSyntax);
         FunctionBuilder builder = this.createClosureBuilder("\$lambda:${this.functionBuilders.length}", syntax.parameters, syntax.returnType, body, parameterTypeNames, syntax.isAsync());
+        this.workerLambdaBuilders["${this.currentModule.source.sourceIndex}:${syntax.span().start}"] = builder;
         this.emitOp(OpCode.MakeClosure, builder.id, syntax.span());
     }
 
@@ -10514,6 +11515,7 @@ export class BytecodeCompiler {
 
     /// Records that the next emitted instruction starts the statement at `span`.
     fun markSequencePoint(span: TextSpan) {
+        if (this.syntheticSpan != null) { return; }
         SourceText text = this.currentModule.source.syntaxTree.text;
         TextPosition position = text.getPosition(BytecodeCompiler.clampDebugPosition(span.start, 0, text.length()));
         FletSequencePoint point = FletSequencePoint(
@@ -11201,7 +12203,8 @@ export class BytecodeCompiler {
         String foreignLanguage = if (parsed != null) parsed.language else "";
         String foreignOwner = if (parsed != null) parsed.owner else "";
         if (foreign && !FletForeignLanguages.isValidOwner(foreignLanguage, foreignOwner)) {
-            String ownerMessage = if (foreignLanguage == FletForeignLanguages.kotlin) "'${foreignOwner}' is not a class name: extern \"kotlin:com.example.Haptics\" names the class whose " +
+            String ownerMessage = if (foreignLanguage == FletForeignLanguages.java) "'${foreignOwner}' is not a class name: extern \"java:java.lang.Math\" names the class whose static method is called."
+                else if (foreignLanguage == FletForeignLanguages.kotlin) "'${foreignOwner}' is not a class name: extern \"kotlin:com.example.Haptics\" names the class whose " +
                 "static method is called." else "'${foreignOwner}' is not a type name: extern \"swift:Haptics\" names the type whose static " +
                 "function is called.";
             this.report("FLET1853", ownerMessage, externLibrary.span());
@@ -11210,12 +12213,14 @@ export class BytecodeCompiler {
         String? selected = this.selectedPlatform;
         if (foreign && selected != null) {
             if (!FletForeignLanguages.platformsOf(foreignLanguage).contains(selected)) {
-                String languageName = if (foreignLanguage == FletForeignLanguages.kotlin) "Kotlin" else "Swift";
+                String languageName = FletForeignLanguages.displayName(foreignLanguage);
                 String platformName = if (foreignLanguage == FletForeignLanguages.kotlin) "android" else FletForeignLanguages.applePlatforms;
+                Bool jvm = foreignLanguage == FletForeignLanguages.java;
+                String placement = if (jvm) "@target(jvm)" else "@platform(${platformName})";
+                String fileHint = if (jvm) "file headed 'target jvm'." else "per-platform file.";
                 this.report("FLET1859", "A ${languageName} function exists only in " +
                     "the program of ${FletForeignLanguages.platformSetToString(FletForeignLanguages.platformsOf(foreignLanguage))}: put " +
-                    "'@platform(${platformName})' " +
-                    "before '${name}', or declare it in a per-platform file.", headerSpan);
+                    "'${placement}' before '${name}', or declare it in a ${fileHint}", headerSpan);
                 valid = false;
             }
         }
@@ -11223,6 +12228,14 @@ export class BytecodeCompiler {
         // A foreign extern's 'as' names the Kotlin or Swift function (extern "kotlin:a.B" fun tap(): Bool as "vibrate");
         // its C symbol is always the glue's.
         String foreignMethod = function.externSymbolName() ?? name;
+        String? javaDescriptor = null;
+        if (foreignLanguage == FletForeignLanguages.java) {
+            Int paren = foreignMethod.indexOf("(");
+            if (paren > 0) {
+                javaDescriptor = foreignMethod.substring(paren);
+                foreignMethod = foreignMethod.substring(0, paren);
+            }
+        }
         String symbol = if (foreign) FletForeignLanguages.glueSymbol(foreignLanguage, foreignOwner, foreignMethod) else function.externSymbolName() ?? name;
         if (!BytecodeCompiler.isCIdentifier(symbol)) {
             SyntaxToken? externSymbol = function.externSymbol;
@@ -11365,7 +12378,7 @@ export class BytecodeCompiler {
         }
 
         if (foreign) {
-            String languageName = if (foreignLanguage == FletForeignLanguages.kotlin) "Kotlin" else "Swift";
+            String languageName = FletForeignLanguages.displayName(foreignLanguage);
             var index = 0;
             while (index < parameters.length && index < function.parameters.length) {
                 if (!FletForeignLanguages.crosses(parameters[index], false)) {
@@ -11385,12 +12398,12 @@ export class BytecodeCompiler {
                 valid = false;
             }
             if (function.externFreeSymbol != null) {
-                this.report("FLET1858", "A Kotlin or Swift function's string is released by the generated glue: drop the 'free' clause.", (function.externFreeKeyword as SyntaxToken).span());
+                this.report("FLET1858", "A ${languageName} function's string is released by the generated glue: drop the 'free' clause.", (function.externFreeKeyword as SyntaxToken).span());
                 valid = false;
             }
         }
 
-        String? freeSymbol = if (foreign && returnType.scalar == FletExternScalar.String && !returnType.isList && !returnType.isRecord()) FletForeignBindings.freeSymbol else function.externFreeSymbolName();
+        String? freeSymbol = if (foreign && foreignLanguage != FletForeignLanguages.java && returnType.scalar == FletExternScalar.String && !returnType.isList && !returnType.isRecord()) FletForeignBindings.freeSymbol else function.externFreeSymbolName();
         SyntaxToken? externFreeSymbol = function.externFreeSymbol;
         if (externFreeSymbol != null && !foreign) {
             if (returnType.scalar != FletExternScalar.String || returnType.isList || returnType.isRecord()) {
@@ -11406,11 +12419,22 @@ export class BytecodeCompiler {
             }
         }
 
-        if (!valid) {
-            return null;
+        if (javaDescriptor != null) {
+            String? problem = FletForeignLanguages.checkJavaDescriptor(javaDescriptor, parameters, returnType);
+            if (problem != null) {
+                SyntaxToken? explicitName = function.externSymbol;
+                this.report("FLET1853", "'${foreignMethod}${javaDescriptor}': ${problem}", if (explicitName != null) explicitName.span() else headerSpan);
+                valid = false;
+            }
+        }
+        if (!valid) { return null; }
+        if (foreignLanguage == FletForeignLanguages.java) {
+            String descriptor = javaDescriptor ?? FletForeignLanguages.javaDescriptor(parameters, returnType);
+            symbol += "_" + descriptor.substring(1).replace("Ljava/lang/String;", "T").replace(")", "_");
         }
 
         FletExternFunction declaration = FletExternFunction(name, library as String, symbol, parameters, returnType, this.currentModule.source.sourceIndex, this.mapGlueSpan(function.span()), freeSymbol);
+        declaration.foreignDescriptor = javaDescriptor;
         declaration.foreignLanguage = if (foreign) foreignLanguage else null;
         declaration.foreignOwner = if (foreign) foreignOwner else null;
         declaration.foreignMethod = if (foreign) foreignMethod else null;
@@ -11660,7 +12684,27 @@ export class BytecodeCompiler {
         return FletTypeFacts.tryGetFutureType(receiverType) ?? FletTypeFacts.any;
     }
 
+    fun futureCombinator(call: CallExpressionSyntax): String? {
+        String? name = FletFutureSynthesis.nameOf(call);
+        if (name == null || this.tryLookupVariable("Future") != null || this.tryResolveFunction("__future_" + name) == null) {
+            return null;
+        }
+        return name;
+    }
+
     fun tryInferFutureCallType(call: CallExpressionSyntax): String? {
+        String? combinator = this.futureCombinator(call);
+        if (combinator != null) {
+            String inner = FletTypeFacts.any;
+            if (call.arguments.length == 1) {
+                String argument = this.inferExpressionType(BytecodeCompiler.unwrapNamedArgument(call.arguments[0]));
+                String? element = FletTypeFacts.tryGetListElementType(argument);
+                if (element != null && !FletTypeFacts.isNullableType(element)) {
+                    inner = FletTypeFacts.tryGetFutureType(element) ?? FletTypeFacts.any;
+                }
+            }
+            return FletTypeFacts.makeFutureType(if (combinator == "all") FletTypeFacts.makeListType(inner) else inner);
+        }
         String? factory = this.tryGetFutureFactory(call);
         if (factory != null) {
             String? expectedAwaited = BytecodeCompiler.getExpectedAwaitedType(this.getExpectedTypeHint(call));
@@ -11691,6 +12735,15 @@ export class BytecodeCompiler {
     }
 
     fun tryCompileFutureCall(call: CallExpressionSyntax, expectedType: String?): Bool {
+        String? combinator = this.futureCombinator(call);
+        if (combinator != null) {
+            if (call.arguments.length != 1 || call.arguments[0] is NamedArgumentSyntax) {
+                this.report("FLET1205", "Future.${combinator} takes one argument, a List of Futures.", call.span());
+            }
+            String name = "__future_" + combinator;
+            this.compileRedirectedCall(call, this.tryResolveFunction(name) as FunctionBuilder, name, expectedType);
+            return true;
+        }
         String? factory = this.tryGetFutureFactory(call);
         if (factory != null) {
             this.compileFutureFactory(call, factory, expectedType);
@@ -14024,6 +15077,7 @@ export class BytecodeCompiler {
 
     /// The static type of a reference to a variable: its declared type, narrowed where a test proved more.
     fun getVariableReferenceType(name: NameExpressionSyntax, symbol: VariableSymbol?): String {
+        if (this.typingMarkup > 0 && symbol != null && symbol.markupType != null) { return symbol.markupType as String; }
         String? typeName = null;
         String? inferredTypeName = null;
         if (symbol != null) {
@@ -14043,11 +15097,12 @@ export class BytecodeCompiler {
 
     /// The declared type with every fact that holds applied in turn, outermost first.
     fun narrow(declared: String, facts: List<FletNarrowingFact>): String {
-        String type = declared;
+        Bool view = facts.length > 0 && BytecodeCompiler.readType(declared);
+        String type = if (view) BytecodeCompiler.copiedType(declared, false) else declared;
         for (fact in facts) {
             type = this.applyNarrowing(type, fact.typeName);
         }
-        return type;
+        return if (view) this.readOf(type) else type;
     }
 
     /// The static type of `this.field`, narrowed when the field is fixed once the object is built (readonly, or
@@ -15727,7 +16782,7 @@ export class BytecodeCompiler {
 
     fun tryResolveReceiverRecord(receiver: ExpressionSyntax): RecordBuilder? {
         String receiverType = FletTypeFacts.getNonNullableTypeName(this.inferExpressionType(receiver));
-        return this.tryResolveRecord(receiverType);
+        return this.tryResolveRecord(BytecodeCompiler.copyBare(receiverType));
     }
 
     fun emitRecordInstruction(opCode: OpCode, operand: Int, operand2: Int, span: TextSpan) {
@@ -16953,43 +18008,8 @@ export class BytecodeCompiler {
         return "__dl_" + BytecodeCompiler.jsonDecodeSynthesisMangle(elementType);
     }
 
-    /// FletJsonDecodeSynthesis.Mangle: a type name as an identifier, over the UTF-16 code units as C# walks chars.
     static fun jsonDecodeSynthesisMangle(typeName: String): String {
-        var output = "";
-        for (code in codeUnitsOf(typeName)) {
-            if (code == 95) {
-                output = output + "__";
-            } else if (code == 60) {
-                output = output + "_L";
-            } else if (code == 62) {
-                output = output + "_G";
-            } else if (code == 44) {
-                output = output + "_C";
-            } else if (code == 63) {
-                output = output + "_Q";
-            } else if (code == 46) {
-                output = output + "_D";
-            } else if (code == 32) {
-                // A space is dropped.
-            } else if (code >= 48 && code <= 57 || code >= 65 && code <= 90 || code >= 97 && code <= 122) {
-                // char.IsAsciiLetterOrDigit: the character itself, from an ASCII table (FletTypeFacts.charOf knows
-                // only the codes 30 and 31).
-                String alphanumerics = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-                Int position = if (code <= 57) code - 48 else if (code <= 90) code - 65 + 10 else code - 97 + 36;
-                output = output + alphanumerics.substring(position, 1);
-            } else {
-                // ((int)c).ToString("x4"): four lowercase hexadecimal digits.
-                String digits = "0123456789abcdef";
-                String hex = "";
-                var rest = code;
-                for (position in 0..4) {
-                    hex = digits.substring(rest % 16, 1) + hex;
-                    rest = rest / 16;
-                }
-                output = output + "_U" + hex;
-            }
-        }
-        return output;
+        return FletSourceSynthesisDetection.mangle(typeName);
     }
     // ==== Froglet/Compilation/BytecodeCompiler.Results.cs ====
 
@@ -17623,6 +18643,124 @@ export class BytecodeCompiler {
         }
         throw Error("InvalidOperation", "Unknown unit dimension '${literal.dimension}'.");
     }
+    static fun workerShape(parameter: ParameterSyntax): WorkerFunctionShape {
+        TypeReferenceSyntax? type = parameter.type;
+        if (type != null && !type.isNullable()) {
+            if (type.isWorker()) { return WorkerFunctionShape.Function; }
+            if (type.baseName() == FletTypeFacts.list && type.typeArguments.length == 1 && type.typeArguments[0].isWorker()) {
+                return WorkerFunctionShape.FunctionList;
+            }
+        }
+        return WorkerFunctionShape.None;
+    }
+
+    fun workerBinding(value: ExpressionSyntax): WorkerFunctionShape {
+        if (value is NameExpressionSyntax name) {
+            VariableSymbol? symbol = this.tryLookupVariable(name.identifierToken.text);
+            if (symbol != null) { return symbol.worker; }
+        }
+        return WorkerFunctionShape.None;
+    }
+
+    /// A function crosses only at a declaration, a lambda or a parameter checked at its own call site.
+    fun workerFunctionKind(value: ExpressionSyntax): WorkerFunctionKind {
+        if (value is ParenthesizedExpressionSyntax grouped) { return this.workerFunctionKind(grouped.expression); }
+        if (value is AnonymousFunctionExpressionSyntax) { return WorkerFunctionKind.Lambda; }
+        if (value is NameExpressionSyntax name) {
+            VariableSymbol? variable = this.tryLookupVariable(name.identifierToken.text);
+            if (variable != null) {
+                return if (variable.worker == WorkerFunctionShape.Function) WorkerFunctionKind.Parameter else WorkerFunctionKind.None;
+            }
+            FunctionBuilder? fn = this.tryResolveFunction(name.identifierToken.text);
+            if (fn != null && fn.declaringClass == null) { return WorkerFunctionKind.ModuleFunction; }
+        }
+        if (value is IndexExpressionSyntax element) {
+            if (this.workerBinding(element.receiver) == WorkerFunctionShape.FunctionList) { return WorkerFunctionKind.Parameter; }
+        }
+        return WorkerFunctionKind.None;
+    }
+
+    fun recordWorkerFunctionSite(value: ExpressionSyntax, kind: WorkerFunctionKind, given: String) {
+        if (value is ParenthesizedExpressionSyntax grouped) {
+            this.recordWorkerFunctionSite(grouped.expression, kind, given);
+            return;
+        }
+        FunctionBuilder? fn = null;
+        if (kind == WorkerFunctionKind.ModuleFunction) {
+            fn = this.tryResolveFunction((value as NameExpressionSyntax).identifierToken.text);
+        } else if (kind == WorkerFunctionKind.Lambda) {
+            fn = this.workerLambdaBuilders.get("${this.currentModule.source.sourceIndex}:${value.span().start}");
+        }
+        if (fn == null) { return; }
+        this.workerSpawnSites.add(WorkerSpawnSite(fn, this.currentModule, value.span(), kind == WorkerFunctionKind.Lambda, given));
+        for (parameter in fn.parameters) {
+            if (parameter.isReference()) {
+                this.report("FLET1982", "The function given to ${given} cannot take a ref parameter: a reference would reach " +
+                    "into the memory of the runtime that wrote it.", value.span());
+                break;
+            }
+        }
+    }
+
+    fun compileWorkerFunctionArgument(argument: ExpressionSyntax, parameter: ParameterSyntax, targetType: String?) {
+        String name = parameter.identifier.text;
+        List<ExpressionSyntax> values = [];
+        if (BytecodeCompiler.workerShape(parameter) == WorkerFunctionShape.Function) {
+            values.add(argument);
+        } else if (argument is ListExpressionSyntax list) {
+            values = list.elements;
+        } else if (this.workerBinding(argument) != WorkerFunctionShape.FunctionList) {
+            this.report("FLET1981", "Parameter '${name}' takes a list written in the call, '[fun() { ... }, …]', of functions declared " +
+                "at module scope or lambdas, so the compiler can check what each one captures; a list held in a " +
+                "variable could hold any function.", argument.span());
+        }
+        List<WorkerFunctionKind> kinds = [];
+        for (value in values) {
+            WorkerFunctionKind kind = this.workerFunctionKind(value);
+            kinds.add(kind);
+            if (kind == WorkerFunctionKind.None) {
+                this.report("FLET1981", "Parameter '${name}' runs on another worker: it takes a function declared at module scope or a lambda " +
+                    "written in the call, so the compiler can check what it captures and which statics it reaches; a " +
+                    "function held in a variable, or a method, could carry anything.", value.span());
+            }
+        }
+        this.compileValueArgument(argument, targetType);
+        for (k in 0..values.length) {
+            this.recordWorkerFunctionSite(values[k], kinds[k], "parameter '${name}'");
+        }
+    }
+
+    /// Only a parameter or its immediate List element can carry a worker function.
+    fun validateWorkerTypePlacements() {
+        ModuleState saved = this.currentModule;
+        for (sourceModule in this.sourceGraph.modules) {
+            if (!sourceModule.syntaxTree.text.toString().contains("worker")) { continue; }
+            this.setCurrentModule(this.moduleStateOf(sourceModule));
+            Map<Int, Bool> allowed = {};
+            for (node in sourceModule.syntaxTree.root.descendantsAndSelf()) {
+                if (node is ParameterSyntax parameter) {
+                    TypeReferenceSyntax? type = parameter.type;
+                    if (type != null && !type.isNullable()) {
+                        if (type.isWorker()) {
+                            allowed[type.span().start] = true;
+                        } else if (type.baseName() == FletTypeFacts.list && type.typeArguments.length == 1 && type.typeArguments[0].isWorker()) {
+                            allowed[type.typeArguments[0].span().start] = true;
+                        }
+                    }
+                }
+                if (node is TypeReferenceSyntax reference) {
+                    SyntaxToken? token = reference.workerToken;
+                    if (token != null && !allowed.containsKey(token.span().start)) {
+                        this.report("FLET1992", "'worker' marks the type of a parameter that takes a function another worker may run: " +
+                            "'f: worker fun(Int): Int' or 'tasks: List<worker fun(): Int>'. A variable, a field, a result or " +
+                            "another type argument cannot hold one.", token.span());
+                    }
+                }
+            }
+        }
+        this.setCurrentModule(saved);
+    }
+
     // ==== Froglet/Compilation/BytecodeCompiler.WorkerChecks.cs ====
 
     // The checks on workers that need the whole program compiled (FROGLET_SPEC.md §10.6):
@@ -17656,13 +18794,13 @@ export class BytecodeCompiler {
             VariableSymbol symbol = site.entry.capturedSymbols[index];
             String name = site.entry.captureNames.get(index) ?? "a variable";
             if (!symbol.isReadOnly) {
-                this.report("FLET1982", "The function given to Worker.spawn captures '${name}', a variable the spawning code can still " + "change: the worker would run on a copy that silently diverges. Copy it into a const first " + "('const ${name}Now = ${name};'), or pass it as an argument.", site.span);
+                this.report("FLET1982", "The function given to ${site.given} captures '${name}', a variable the spawning code can still " + "change: the worker would run on a copy that silently diverges. Copy it into a const first " + "('const ${name}Now = ${name};'), or pass it as an argument.", site.span);
                 continue;
             }
             String type = symbol.typeName ?? symbol.inferredTypeName ?? FletTypeFacts.any;
             ClassifyCrossingResult crossing = this.classifyCrossing(type);
             if (crossing.value == CrossingKind.Refused) {
-                this.report("FLET1982", "The function given to Worker.spawn captures '${name}', which is '${type}': ${crossing.reason ?? ""}. A worker " + "shares nothing mutable with its parent; pass the value as an argument, with 'move' if the worker " + "should own it.", site.span);
+                this.report("FLET1982", "The function given to ${site.given} captures '${name}', which is '${type}': ${crossing.reason ?? ""}. A worker " + "shares nothing mutable with its parent; pass the value as an argument, with 'move' if the worker " + "should own it.", site.span);
             }
         }
     }
@@ -17732,7 +18870,7 @@ export class BytecodeCompiler {
     static fun describeWorkerFunction(function: FletFunction, site: WorkerSpawnSite): String {
         if (function.name == site.entry.name) {
             if (site.isLambda) {
-                return "The function given to Worker.spawn";
+                return "The function given to ${site.given}";
             }
             return "The worker's function '${function.name}'";
         }
@@ -17954,6 +19092,7 @@ export class BytecodeCompiler {
     static var affinityArgument: String = "affinity";
 
     var workerSpawnSites: List<WorkerSpawnSite> = [];
+    var workerLambdaBuilders: Map<String, FunctionBuilder> = {};
 
     /// The modules that wrote `move`, whose functions the move flow analysis walks. C#'s HashSet<SourceModule>,
     /// keyed by SourceModule.sourceIndex; a Map because a field default must be a literal (GAPS.md §10).
@@ -18185,19 +19324,37 @@ export class BytecodeCompiler {
                 this.report("FLET1980", "A WorkerChannel cannot carry '${elementType}': ${crossing.reason ?? ""}. A channel carries immutable values, and " + "mutable collections or objects given up with 'move'.", span);
             }
         }
-        var namedOtherThanCapacity = false;
-        if (arguments.length == 1) {
-            if (arguments[0] is NamedArgumentSyntax named) {
-                namedOtherThanCapacity = named.nameToken.text != "capacity";
-            }
-        }
-        if (arguments.length > 1 || namedOtherThanCapacity) {
-            this.report("FLET1205", "WorkerChannel takes one argument, its capacity: WorkerChannel<T>(capacity: 8).", span);
-        }
+        ExpressionSyntax? capacity = null;
+        ExpressionSyntax? closeWhenIdle = null;
         for (argument in arguments) {
-            ExpressionSyntax value = BytecodeCompiler.unwrapNamedArgument(argument);
-            this.validateTypeCompatibility(this.inferExpressionType(value), FletTypeFacts.int, "parameter", "capacity", value.span());
-            this.compileExpression(value, null);
+            if (argument is NamedArgumentSyntax named) {
+                if (named.nameToken.text == "capacity" && capacity == null) {
+                    capacity = named.expression;
+                    continue;
+                }
+                if (named.nameToken.text == "closeWhenIdle" && closeWhenIdle == null) {
+                    closeWhenIdle = named.expression;
+                    continue;
+                }
+            } else if (capacity == null && closeWhenIdle == null) {
+                capacity = argument;
+                continue;
+            }
+            this.report("FLET1205", "WorkerChannel takes its capacity and 'closeWhenIdle:': " +
+                "WorkerChannel<T>(capacity: 8, closeWhenIdle: true).", argument.span());
+        }
+        Int constructorArguments = 0;
+        if (capacity != null) {
+            this.validateTypeCompatibility(this.inferExpressionType(capacity), FletTypeFacts.int, "parameter", "capacity", capacity.span());
+            this.compileExpression(capacity, null);
+            constructorArguments = 1;
+        } else if (closeWhenIdle != null) {
+            this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.fromInteger(0)), span);
+        }
+        if (closeWhenIdle != null) {
+            this.validateTypeCompatibility(this.inferExpressionType(closeWhenIdle), FletTypeFacts.bool, "parameter", "closeWhenIdle", closeWhenIdle.span());
+            this.compileExpression(closeWhenIdle, null);
+            constructorArguments = 2;
         }
         NativeFunctionDescriptor? constructor = this.host.tryResolveFunction(FletTypeFacts.workerChannel);
         if (constructor == null) {
@@ -18205,7 +19362,6 @@ export class BytecodeCompiler {
             this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), span);
             return;
         }
-        Int constructorArguments = if (arguments.length < 1) arguments.length else 1;
         this.instructions.add(Instruction(OpCode.CallNative, constructor.id, constructorArguments, span, this.currentModule.source.sourceIndex));
     }
 
@@ -18237,12 +19393,20 @@ export class BytecodeCompiler {
             if (!this.isTypeAssignableTo(valueType, elementType)) {
                 this.report("FLET1216", "This WorkerChannel carries '${elementType}', but the value sent is '${valueType}'.", value.span());
             }
-            this.reportRefusedCrossing(valueType, value.span(), "The value sent on a WorkerChannel");
+            WorkerFunctionKind kind = if (memberName == "trySend") WorkerFunctionKind.None else this.workerFunctionKind(value);
+            if (kind == WorkerFunctionKind.None) {
+                this.reportRefusedCrossing(valueType, value.span(), "The value sent on a WorkerChannel");
+            } else {
+                flags = 4;
+            }
             String? valueExpectation = null;
             if (elementType != FletTypeFacts.any) {
                 valueExpectation = elementType;
             }
             this.compileExpression(value, valueExpectation);
+            if (kind != WorkerFunctionKind.None) {
+                this.recordWorkerFunctionSite(value, kind, "'${memberName}'");
+            }
         }
 
         var argumentCount = 1;
@@ -18327,6 +19491,18 @@ export class BytecodeCompiler {
                 lambdaReturn = lambdaReturnType.name();
             }
             this.reportUnreturnableResult(lambdaReturn, entryExpression.span());
+        } else if (this.workerFunctionKind(entryExpression) == WorkerFunctionKind.Parameter) {
+            List<String>? signature = FletTypeFacts.tryGetFunctionType(this.inferExpressionType(entryExpression));
+            if (signature != null) {
+                List<String?> types = [];
+                for (i in 1..signature.length) { types.add(signature[i]); }
+                parameterTypes = types;
+                if (types.length != arguments.length) {
+                    this.report("FLET1205", "The worker's function expects ${types.length} argument(s), but Worker.spawn passes " +
+                        "${arguments.length}.", call.span());
+                }
+                this.reportUnreturnableResult(signature[0], entryExpression.span());
+            }
         } else {
             this.report("FLET1981", "Worker.spawn needs a function declared at module scope or a lambda written in the call, so the " + "compiler can check what the worker captures and which statics it reaches; a function held in a " + "variable could capture anything.", entryExpression.span());
         }
@@ -18400,12 +19576,20 @@ export class BytecodeCompiler {
             String argumentType = this.inferExpressionType(argument);
             if (parameterType != null) {
                 if (!this.isTypeAssignableTo(argumentType, parameterType)) {
-                    ParameterSyntax parameter = (parameters as List<ParameterSyntax>)[index];
-                    this.report("FLET1216", "Parameter '${parameter.identifier.text}' of the worker's function expects " + "'${parameterType}', but received '${argumentType}'.", argument.span());
+                    String shown = if (parameters == null) str(index + 1) else "'${parameters[index].identifier.text}'";
+                    this.report("FLET1216", "Parameter ${shown} of the worker's function expects " + "'${parameterType}', but received '${argumentType}'.", argument.span());
                 }
             }
-            this.reportRefusedCrossing(argumentType, argument.span(), "Argument ${index + 1} of Worker.spawn");
+            WorkerFunctionKind kind = this.workerFunctionKind(argument);
+            if (kind == WorkerFunctionKind.None) {
+                this.reportRefusedCrossing(argumentType, argument.span(), "Argument ${index + 1} of Worker.spawn");
+            } else if (index < 62) {
+                trustedMask += BytecodeCompiler.workerMaskBit(index);
+            }
             this.compileExpression(argument, parameterType);
+            if (kind != WorkerFunctionKind.None) {
+                this.recordWorkerFunctionSite(argument, kind, "argument ${index + 1} of Worker.spawn");
+            }
         }
 
         // The masks are known only now; patch the two constants loaded before the arguments.
@@ -18841,6 +20025,7 @@ export class BytecodeCompiler {
 
     /// A span inside the current module's glue, moved to the declaration the glue was written for.
     fun mapGlueSpan(span: TextSpan): TextSpan {
+        if (this.syntheticSpan != null) { return this.syntheticSpan as TextSpan; }
         Int start = this.glueStartOf(this.currentModule);
         if (start < 0 || span.start < start) {
             return span;
@@ -20081,7 +21266,16 @@ export class BytecodeCompiler {
             accumulator = answer;
         }
 
-        // 4. The loop over the source.
+        // 4. The loop over the source: for a Float sum, blocks of eight first, then one step at a time. An inline
+        // lambda is compiled once per step of a block and once more for the loop, and reports the same diagnostics
+        // each time: only the first report of each is kept.
+        Int reported = this.diagnostics.count();
+        Int warned = this.warnings.length;
+        Bool unrolled = this.canUnrollFloatSum(plan);
+        if (unrolled) {
+            this.emitFloatSumBlocks(plan, collection as VariableSymbol, index, version as VariableSymbol, exitPatches, accumulator);
+            this.unrolledChainDepth += 1;
+        }
         ChainLoop loop = ChainLoop();
         Int header = this.instructions.length;
         if (range != null) {
@@ -20129,6 +21323,11 @@ export class BytecodeCompiler {
         }
 
         this.emitChainStages(plan, 0, values, loop, exitPatches, accumulator, has);
+        if (unrolled) {
+            this.unrolledChainDepth -= 1;
+            this.diagnostics.removeRepeatsFrom(reported);
+            this.warnings = DiagnosticBag.withoutRepeats(this.warnings, warned);
+        }
 
         // The source's next step.
         for (patch in loop.nextPatches) {
@@ -20163,6 +21362,98 @@ export class BytecodeCompiler {
         } else {
             this.emitLoad(accumulator as VariableSymbol, span);
         }
+    }
+
+    /// How many chains being compiled in blocks of eight enclose the code being compiled.
+    var unrolledChainDepth: Int = 0;
+
+    /// CanUnrollFloatSum: whether a Float sum() chain is compiled in blocks of eight steps before the rotating loop
+    /// takes the last few (BytecodeCompiler.IteratorChains.cs says why). A List-like source, stages that pass each
+    /// value on, and inline lambdas of at most 120 nodes with no nested function.
+    fun canUnrollFloatSum(plan: ChainPlan): Bool {
+        if (plan.lanes.length != 8 || plan.chain.range != null || plan.chain.itemTypes.length != 1 ||
+            this.unrolledChainDepth > 0) {
+            return false;
+        }
+        for (stage in plan.stages) {
+            String name = stage.link.name;
+            if (name != "map" && name != "enumerate" && name != "zip" && name != "take" && name != "takeWhile") {
+                return false;
+            }
+            ChainFunction? function = stage.function;
+            if (function == null) {
+                continue;
+            }
+            AnonymousFunctionExpressionSyntax? inline = (function as ChainFunction).inline;
+            if (inline == null) {
+                continue;
+            }
+            AnonymousFunctionExpressionSyntax lambda = inline as AnonymousFunctionExpressionSyntax;
+            List<SyntaxNode> nodes = [];
+            ExpressionSyntax? expressionBody = lambda.expressionBody;
+            BlockStatementSyntax? block = lambda.body;
+            if (expressionBody != null) {
+                nodes = expressionBody.descendantsAndSelf();
+            } else if (block != null) {
+                nodes = block.descendantsAndSelf();
+            }
+            if (nodes.length > 120) {
+                return false;
+            }
+            for (node in nodes) {
+                if (node is AnonymousFunctionExpressionSyntax) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /// EmitFloatSumBlocks: while at least eight items are left, one test of the count, then eight steps reading
+    /// source[index + k], each adding to lane k. The rotating loop that follows takes what is left, from lane 0.
+    fun emitFloatSumBlocks(plan: ChainPlan, collection: VariableSymbol, index: VariableSymbol, version: VariableSymbol, exitPatches: List<Int>, accumulator: VariableSymbol?) {
+        IteratorChain chain = plan.chain;
+        TextSpan span = chain.outer.span();
+        TextSpan sourceSpan = chain.source.span();
+        // index < count - 7: count is never negative, so the subtraction cannot overflow, and index + 7 < count.
+        Int header = this.instructions.length;
+        this.emitLoad(index, span);
+        this.emitLoad(collection, span);
+        this.emitLoad(version, span);
+        this.emitOp(OpCode.GetIterationCount, sourceSpan);
+        this.emitInt(7, span);
+        this.emitOp(OpCode.Subtract, span);
+        this.emitOp(OpCode.Less, span);
+        Int done = this.emitJump(OpCode.JumpIfFalse, span);
+        ChainLoop block = ChainLoop();
+        this.unrolledChainDepth += 1;
+        Int lane = 0;
+        while (lane < 8) {
+            this.emitTakeChecks(plan, 0, exitPatches);
+            VariableSymbol item = this.allocateTemporary("chain-item", chain.itemTypes[0]);
+            this.emitLoad(collection, sourceSpan);
+            this.emitLoad(index, sourceSpan);
+            if (lane > 0) {
+                this.emitInt(lane, sourceSpan);
+                this.emitOp(OpCode.Add, sourceSpan);
+            }
+            this.emitLoad(version, sourceSpan);
+            this.emitOp(OpCode.GetIterationItem, sourceSpan);
+            this.emitCopyIfStruct(chain.itemTypes[0], sourceSpan);
+            this.reserveFreshLoopCell(item, sourceSpan, includeGlobal: true);
+            this.emitStore(item, sourceSpan);
+            plan.blockLane = lane;
+            this.emitChainStages(plan, 0, [item], block, exitPatches, accumulator, null);
+            lane += 1;
+        }
+        plan.blockLane = -1;
+        this.unrolledChainDepth -= 1;
+        this.emitLoad(index, span);
+        this.emitInt(8, span);
+        this.emitOp(OpCode.Add, span);
+        this.emitStore(index, span);
+        this.emitOp(OpCode.Jump, header, span);
+        this.patchJump(done, this.instructions.length);
     }
 
     // Pushes ((0 + 4) + (2 + 6)) + ((1 + 5) + (3 + 7)) of a Float sum's lanes.
@@ -20494,6 +21785,14 @@ export class BytecodeCompiler {
             this.emitStore(total, span);
             return;
         }
+        if (name == "sum" && plan.blockLane >= 0) {
+            // In a block of eight, step k adds to lane k, which stays where it is.
+            this.emitLoad(plan.lanes[plan.blockLane], span);
+            this.emitLoad(values[0], span);
+            this.emitOp(OpCode.Add, span);
+            this.emitStore(plan.lanes[plan.blockLane], span);
+            return;
+        }
         if (name == "sum" && plan.lanes.length == 8) {
             // The front lane takes the value and moves to the back; the others move up one.
             this.emitLoad(plan.lanes[0], span);
@@ -20813,6 +22112,8 @@ export class BytecodeCompiler {
 enum VariableStorage { Global, Local, Upvalue }
 
 class VariableSymbol {
+    var markupType: String? = null;
+    var worker: WorkerFunctionShape;
     var slot: Int = 0;
     var isReadOnly: Bool = false;
     var storage: VariableStorage;
@@ -20823,6 +22124,7 @@ class VariableSymbol {
     var owner: FunctionBuilder? = null;
 
     init(slot: Int, isReadOnly: Bool, storage: VariableStorage, typeName: String?, inferredTypeName: String?, isReference: Bool = false, knownLengthUnit: FletLengthUnit? = null, owner: FunctionBuilder? = null) {
+        this.worker = WorkerFunctionShape.None;
         this.slot = slot;
         this.isReadOnly = isReadOnly;
         this.storage = storage;
@@ -20835,7 +22137,10 @@ class VariableSymbol {
 
     /// `symbol with { ... }`.
     fun copy(): VariableSymbol {
-        return VariableSymbol(this.slot, this.isReadOnly, this.storage, this.typeName, this.inferredTypeName, this.isReference, this.knownLengthUnit, this.owner);
+        VariableSymbol result = VariableSymbol(this.slot, this.isReadOnly, this.storage, this.typeName, this.inferredTypeName, this.isReference, this.knownLengthUnit, this.owner);
+        result.markupType = this.markupType;
+        result.worker = this.worker;
+        return result;
     }
 }
 
@@ -20897,7 +22202,24 @@ class ModuleState {
     }
 }
 
+class CopyShape {
+    var helper: Bool;
+    var structValue: Bool;
+    var error: String;
+    init(helper: Bool, structValue: Bool = false, error: String = "") {
+        this.helper = helper;
+        this.structValue = structValue;
+        this.error = error;
+    }
+}
+
 class FunctionBuilder {
+    var copySpan: TextSpan? = null;
+    var copyOwner: ClassBuilder? = null;
+    var exactCopy: Bool = false;
+    var copyDeep: Bool = false;
+    var copyType: String = "";
+    var copySignature: String = "";
     var id: Int = 0;
     /// The bytecode name: the source name, or the overload name once the name is overloaded.
     var name: String = "";
@@ -21018,7 +22340,9 @@ class FunctionBuilder {
             String? parameterType = this.parameterTypeNames[index];
             String? runtimeParameterType = null;
             if (parameterType != null) {
-                runtimeParameterType = normalizeTypeName(this.module, parameterType);
+                String erased = BytecodeCompiler.eraseReadViews(parameterType as String);
+                parameterType = erased;
+                runtimeParameterType = normalizeTypeName(this.module, erased);
             }
             FletParameterInfo info = FletParameterInfo(parameter.identifier.text, parameterType, parameter.isReference());
             info.runtimeTypeName = if (runtimeParameterType == parameterType) null else runtimeParameterType;
@@ -21034,7 +22358,9 @@ class FunctionBuilder {
         }
         String? runtimeReturnType = null;
         if (returnType != null) {
-            runtimeReturnType = normalizeTypeName(this.module, returnType);
+            String erased = BytecodeCompiler.eraseReadViews(returnType as String);
+            returnType = erased;
+            runtimeReturnType = normalizeTypeName(this.module, erased);
         }
         FletFunction function = FletFunction(this.name, this.entryPoint, parameters, this.localCount, returnType);
         function.runtimeReturnTypeName = if (runtimeReturnType == returnType) null else runtimeReturnType;
@@ -21072,7 +22398,7 @@ class FunctionBuilder {
         if (this.declaredLocalTypes.length > 0) {
             Map<Int, String> locals = {};
             for (slot in this.declaredLocalTypes) {
-                locals[slot] = normalizeTypeName(this.module, this.declaredLocalTypes[slot] as String);
+                locals[slot] = normalizeTypeName(this.module, BytecodeCompiler.eraseReadViews(this.declaredLocalTypes[slot] as String));
             }
             function.localTypeNames = locals;
         }
@@ -21748,6 +23074,72 @@ class ParseResult {
 /// The languages an `extern` may bind besides C (FROGLET_SPEC.md §15.4.15): Kotlin (or Java) on android, through
 /// JNI, and Swift on the apple systems, through a shim exported to the C ABI.
 class FletForeignLanguages {
+    static var java: String = "java";
+
+    static fun displayName(language: String): String {
+        if (language == FletForeignLanguages.kotlin) { return "Kotlin"; }
+        if (language == FletForeignLanguages.swift) { return "Swift"; }
+        return "Java";
+    }
+
+    static fun javaLetterFits(letter: String, scalar: FletExternScalar): Bool {
+        if ("JISB".contains(letter)) { return scalar == FletExternScalar.Int64 || scalar == FletExternScalar.Int32; }
+        if ("DF".contains(letter)) { return scalar == FletExternScalar.Float64 || scalar == FletExternScalar.Float32; }
+        if (letter == "Z") { return scalar == FletExternScalar.Bool; }
+        if (letter == "V") { return scalar == FletExternScalar.Void; }
+        return scalar == FletExternScalar.String;
+    }
+
+    /// Reject arrays, arbitrary reference types and trailing text before checking conversions.
+    static fun checkJavaDescriptor(descriptor: String, parameters: List<FletExternType>, result: FletExternType): String? {
+        String invalid = "not a JVM method descriptor such as (JI)J or (Ljava/lang/String;)Z.";
+        String stringType = "Ljava/lang/String;";
+        if (descriptor.length < 3 || !descriptor.startsWith("(")) { return invalid; }
+        List<String> arguments = [];
+        var index = 1;
+        while (index < descriptor.length && descriptor.substring(index, 1) != ")") {
+            String letter = descriptor.substring(index, 1);
+            if (letter == "L" && descriptor.substring(index).startsWith(stringType)) {
+                arguments.add(stringType);
+                index += stringType.length;
+            } else if ("JISBDFZ".contains(letter)) {
+                arguments.add(letter);
+                index += 1;
+            } else { return invalid; }
+        }
+        if (index >= descriptor.length) { return invalid; }
+        String returned = descriptor.substring(index + 1);
+        if (returned != stringType && (returned.length != 1 || !"JISBDFZV".contains(returned))) { return invalid; }
+        if (arguments.length != parameters.length) {
+            return "the descriptor takes ${arguments.length} argument(s), the extern ${parameters.length}.";
+        }
+        for (i in 0..arguments.length) {
+            if (!FletForeignLanguages.javaLetterFits(arguments[i], parameters[i].scalar)) {
+                return "argument ${i + 1} is ${arguments[i]}, which a ${FletExternType.scalarTypeName(parameters[i].scalar)} does not convert to.";
+            }
+        }
+        if (!FletForeignLanguages.javaLetterFits(returned, result.scalar)) {
+            return "the result is ${returned}, which does not convert to ${FletExternType.scalarTypeName(result.scalar)}.";
+        }
+        return null;
+    }
+
+    static fun javaType(scalar: FletExternScalar): String {
+        if (scalar == FletExternScalar.Void) { return "V"; }
+        if (scalar == FletExternScalar.Bool) { return "Z"; }
+        if (scalar == FletExternScalar.Int32) { return "I"; }
+        if (scalar == FletExternScalar.Int64) { return "J"; }
+        if (scalar == FletExternScalar.Float32) { return "F"; }
+        if (scalar == FletExternScalar.Float64) { return "D"; }
+        return "Ljava/lang/String;";
+    }
+
+    static fun javaDescriptor(parameters: List<FletExternType>, result: FletExternType): String {
+        var descriptor = "(";
+        for (parameter in parameters) { descriptor = descriptor + FletForeignLanguages.javaType(parameter.scalar); }
+        return descriptor + ")" + FletForeignLanguages.javaType(result.scalar);
+    }
+
     /// Kotlin or Java on android, through JNI.
     static var kotlin: String = "kotlin";
 
@@ -21770,7 +23162,7 @@ class FletForeignLanguages {
             return null;
         }
         String prefix = library.substring(0, colon);
-        if (prefix != FletForeignLanguages.kotlin && prefix != FletForeignLanguages.swift) {
+        if (prefix != FletForeignLanguages.kotlin && prefix != FletForeignLanguages.swift && prefix != FletForeignLanguages.java) {
             return null;
         }
         return ParseResult(prefix, library.substring(colon + 1));
@@ -21779,7 +23171,7 @@ class FletForeignLanguages {
     /// Whether `owner` is a class (Kotlin) or a type (Swift) name the glue can reach: KotlinClass is
     /// `^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_$]*)*$`, SwiftType the same without `$`, matched by hand.
     static fun isValidOwner(language: String, owner: String): Bool {
-        return owner.length > 0 && owner.length <= 256 && FletForeignLanguages.matchesOwnerPattern(owner, language == FletForeignLanguages.kotlin);
+        return owner.length > 0 && owner.length <= 256 && FletForeignLanguages.matchesOwnerPattern(owner, language != FletForeignLanguages.swift);
     }
 
     static fun matchesOwnerPattern(owner: String, allowDollar: Bool): Bool {
@@ -21830,6 +23222,10 @@ class FletForeignLanguages {
     /// The platforms whose programs may call the language: android for Kotlin, macos and ios for Swift. C# returns a
     /// FletPlatformSet; Hosting/FletPlatforms.cs is not ported, so this is the set's Names, in canonical order.
     static fun platformsOf(language: String): List<String> {
+        if (language == FletForeignLanguages.java) {
+            List<String> jvm = ["jvm:windows", "jvm:macos", "jvm:linux"];
+            return jvm;
+        }
         if (language == FletForeignLanguages.kotlin) {
             List<String> android = ["android"];
             return android;
@@ -21854,7 +23250,7 @@ class FletForeignLanguages {
     /// The C symbol of the glue function for `name` of `owner`: `fletkt_com_example_Haptics_vibrate`,
     /// `fletsw_Haptics_vibrate`.
     static fun glueSymbol(language: String, owner: String, name: String): String {
-        String prefix = if (language == FletForeignLanguages.kotlin) "fletkt_" else "fletsw_";
+        String prefix = if (language == FletForeignLanguages.kotlin) "fletkt_" else if (language == FletForeignLanguages.java) "fletjv_" else "fletsw_";
         return prefix + owner.replace(".", "_").replace("$", "_") + "_" + name;
     }
 
@@ -24073,13 +25469,18 @@ class FletLoweredModule {
 // ==== Froglet/Compilation/BytecodeCompiler.Workers.cs (nested types) ====
 
 /// A spawn site whose captures and reachable statics are checked once every function is compiled.
+enum WorkerFunctionKind { None, ModuleFunction, Lambda, Parameter }
+enum WorkerFunctionShape { None, Function, FunctionList }
+
 class WorkerSpawnSite {
+    var given: String;
     var entry: FunctionBuilder;
     var module: ModuleState;
     var span: TextSpan;
     var isLambda: Bool = false;
 
-    init(entry: FunctionBuilder, module: ModuleState, span: TextSpan, isLambda: Bool) {
+    init(entry: FunctionBuilder, module: ModuleState, span: TextSpan, isLambda: Bool, given: String = "Worker.spawn") {
+        this.given = given;
         this.entry = entry;
         this.module = module;
         this.span = span;
@@ -24334,12 +25735,15 @@ class ChainPlan {
     var version: VariableSymbol? = null;
     // The eight lanes of a Float sum, empty for any other terminal.
     var lanes: List<VariableSymbol> = [];
+    // While a block of eight steps is emitted, the lane this step adds to; -1 in the loop that rotates the lanes.
+    var blockLane: Int;
 
     init(chain: IteratorChain, stages: List<ChainStage>, terminal: ChainStage?, resultType: String) {
         this.chain = chain;
         this.stages = stages;
         this.terminal = terminal;
         this.resultType = resultType;
+        this.blockLane = -1;
     }
 }
 

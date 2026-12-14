@@ -73,6 +73,33 @@ public static partial class FletTypeFacts
         return signature;
     }
 
+    /// <summary>
+    /// Keep each record's runtime key in a callback signature. Its display suffix may use
+    /// a different import alias at the call site, including inside lists and nested functions.
+    /// </summary>
+    internal static string CallbackIdentity(string type)
+    {
+        const char separator = Bytecode.FletRecordDefinition.RuntimeTypeDisplaySeparator;
+        int marker = type.IndexOf(separator);
+        if (marker < 0)
+            return type;
+        var result = new System.Text.StringBuilder(type.Length);
+        int start = 0;
+        while (marker >= 0)
+        {
+            result.Append(type, start, marker - start);
+            start = marker + 1;
+            while (start < type.Length && type[start] is not ('?' or ',' or ' ' or '(' or ')' or '<' or '>' or ':' or '\u001F'))
+                start++;
+            marker = type.IndexOf(separator, start);
+        }
+        return result.Append(type, start, type.Length - start).ToString();
+    }
+
+    private static bool SameCallbackType(string actual, string expected) =>
+        actual == expected || (actual.Contains(Bytecode.FletRecordDefinition.RuntimeTypeDisplaySeparator) &&
+            CallbackIdentity(actual) == CallbackIdentity(expected));
+
     private static bool IsFunctionValueAssignableTo(FletValue value, string targetTypeName)
     {
         if (value.Kind != FletValueKind.Function || FunctionSignature(targetTypeName) is not { } signature)
@@ -84,11 +111,10 @@ public static partial class FletTypeFacts
         for (int i = 0; i < parameters.Length; i++)
         {
             if (function.Parameters[i].IsReference ||
-                !string.Equals(function.Parameters[i].RuntimeTypeName ?? function.Parameters[i].TypeName ?? Any,
-                    parameters[i], StringComparison.Ordinal))
+                !SameCallbackType(function.Parameters[i].RuntimeTypeName ?? function.Parameters[i].TypeName ?? Any,
+                    parameters[i]))
                 return false;
         }
-        return string.Equals(function.RuntimeReturnTypeName ?? function.ReturnTypeName ?? Any,
-            result, StringComparison.Ordinal);
+        return SameCallbackType(function.RuntimeReturnTypeName ?? function.ReturnTypeName ?? Any, result);
     }
 }

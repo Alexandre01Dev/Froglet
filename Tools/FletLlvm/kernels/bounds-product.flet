@@ -1,0 +1,10 @@
+// A square just outside the conservative safe product range still needs the overflow branch.
+fun square(n: Int): Int {
+    Int part = n % 3037000501;
+    return part * part;
+}
+
+fun main(): Int {
+    print(square(3037000499));
+    return square(3037000500);
+}

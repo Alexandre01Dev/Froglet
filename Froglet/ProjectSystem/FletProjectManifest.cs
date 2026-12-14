@@ -105,7 +105,7 @@ public sealed class FletProjectManifest
     public IReadOnlyList<string> Targets { get; internal init; } = ["vm"];
 
     /// <summary>The languages whose runtime the program may embed, <c>interop python</c> (Docs/froglet/interop.md).</summary>
-    public static IReadOnlyList<string> InteropLanguages { get; } = ["python"];
+    public static IReadOnlyList<string> InteropLanguages { get; } = ["python", "java"];
 
     /// <summary>
     /// The languages the project turns on with <c>interop python</c>: only then may a file headed <c>interop python</c>
@@ -131,6 +131,9 @@ public sealed class FletProjectManifest
     /// without a line (Docs/froglet/hybrid.md). The command line's <c>--hybrid</c> and <c>--llvm-jit</c> win over it.
     /// </summary>
     public FletNativeHybrid Hybrid { get; internal init; } = FletNativeHybrid.Off;
+
+    /// <summary>When false, std.cpuCount reports one and std.parallel uses its sequential path.</summary>
+    public bool ParallelEnabled { get; internal init; } = true;
 
     /// <summary>
     /// What the manifest says of platforms (FROGLET_SPEC.md §15.4): the <c>platforms</c> line, the application's

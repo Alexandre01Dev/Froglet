@@ -1,0 +1,4 @@
+// Integer.max narrows its arguments to 32 bits. Math.max uses 64 bits.
+fun max(a: Int, b: Int): Int as "max(II)I"
+fun bitCount(value: Int): Int as "bitCount(I)I"
+fun toHexString(value: Int): String as "toHexString(I)Ljava/lang/String;"

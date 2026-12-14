@@ -106,6 +106,7 @@ internal static class FletProjectManifestLoader
             Format = format,
             Allocator = state.Allocator ?? FletNativeAllocator.Auto,
             Hybrid = state.Hybrid ?? FletNativeHybrid.Off,
+            ParallelEnabled = state.ParallelEnabled ?? true,
             Forbids = state.Forbids.Count == 0 ? FletProjectForbids.None : new FletProjectForbids(state.Forbids),
             Targets = state.Targets ?? (IReadOnlyList<string>)["vm"],
             Interop = state.Interop ?? (IReadOnlyList<string>)[],
@@ -170,6 +171,7 @@ internal static class FletProjectManifestLoader
         public FletEdition? Edition;
         public FletNativeAllocator? Allocator;
         public FletNativeHybrid? Hybrid;
+        public bool? ParallelEnabled;
         public FletBlackboxSetting? Blackbox;
         public FletProjectStartup? Startup;
         public Dictionary<string, string> Folders { get; } = new(StringComparer.Ordinal);
@@ -225,7 +227,7 @@ internal static class FletProjectManifestLoader
         "project", "dependencies", "registries", "features", "extensions", "authors",
         // A pack's block (Docs/DESIGN-PACKS.md): its header and the list of what it brings.
         FletManifestSyntax.PackHeader, FletPackManifest.PackagesKey,
-        "include", "feature", "package", "startup", "edition", "allocator", "hybrid", "blackbox",
+        "include", "feature", "package", "startup", "edition", "allocator", "hybrid", ParallelKeyword, "blackbox",
         "name", "version", "froglet", "description", "license", "author", "repository", "homepage", "keywords",
         "dependency", "native", "registry", "capabilities", "upstream", ForbidKeyword, "targets",
         // Docs/froglet/interop.md: the languages whose runtime the program embeds.
@@ -420,6 +422,17 @@ internal static class FletProjectManifestLoader
         if (string.Equals(keyword, AllocatorKeyword, StringComparison.Ordinal))
         {
             ParseAllocator(parts, source, span, ref state.Allocator, diagnostics);
+            return;
+        }
+
+        if (string.Equals(keyword, ParallelKeyword, StringComparison.Ordinal))
+        {
+            if (state.ParallelEnabled is not null)
+                diagnostics.Report("FLET1533", "The project already declares its parallel setting.", source, span);
+            else if (parts.Length != 2 || parts[1] is not ("on" or "off"))
+                diagnostics.Report("FLET1533", "Use parallel = on or parallel = off for the project.", source, span);
+            else
+                state.ParallelEnabled = parts[1] == "on";
             return;
         }
 
@@ -822,6 +835,8 @@ internal static class FletProjectManifestLoader
 
     /// <summary>The keyword of the native allocator line, <c>allocator auto|malloc|mimalloc</c>.</summary>
     internal const string AllocatorKeyword = "allocator";
+
+    internal const string ParallelKeyword = "parallel";
 
     /// <summary>The keyword of the hybrid mode line, <c>hybrid off|on|llvm</c>.</summary>
     internal const string HybridKeyword = "hybrid";

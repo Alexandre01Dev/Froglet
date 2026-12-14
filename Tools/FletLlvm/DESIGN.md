@@ -80,7 +80,7 @@ The virtual machine is the reference; `scripts/run-kernels.sh` compares outputs 
 
 | Operation | Virtual machine | FletLlvm |
 |---|---|---|
-| Int `+ - *` | checked, FLET2003 | `llvm.s{add,sub,mul}.with.overflow.i64`, cold branch to `fail.1` |
+| Int `+ - *` | checked, FLET2003 | `nsw` for proven-safe operands, otherwise `llvm.s{add,sub,mul}.with.overflow.i64` and a cold branch to `fail.1` |
 | Int `/ %` | FLET2002 on 0, FLET2003 on MIN / -1 | explicit tests, skipped for a literal divisor that cannot trigger them |
 | Int negation | FLET2003 on MIN | explicit test |
 | Float `/ %` by 0 | FLET2002 | `fcmp oeq 0.0` test, then `fdiv`/`frem` |
@@ -133,6 +133,19 @@ In order; each ends with the kernels still identical to the virtual machine.
 5. **Classes, closures, enums, try regions, async**, in the order the parity matrix lists the C backend's gaps.
 6. **Debug information** from the bytecode's spans (`DILocation`), a target triple and data layout, and LTO with
    the runtime's bitcode for release builds.
+
+## Integer ranges
+
+`Ir/Bounds.flet` tracks signed intervals for constants, SSA values and local slots. A comparison can narrow
+a local on a single incoming edge. The load, right operand, comparison and branch must be contiguous in one
+block. A new block drops earlier local facts, a store replaces its slot's interval, and a join assumes the
+full Int64 range. Globals and function results are unknown. A remainder by a positive constant has both
+negative and positive bounds.
+
+Addition and subtraction check their extreme endpoints before computing them. Products use all four endpoint
+pairs only when both inputs lie within ±3037000499. All other operations keep the overflow path. The kernel
+suite checks that safe arithmetic emits plain signed instructions and that a reassignment, a join and a
+product just outside the safe interval still raise FLET2003.
 
 ## The JIT side
 

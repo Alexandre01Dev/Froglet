@@ -59,6 +59,15 @@ for source in "$work"/src/*.flet; do
         fail=$((fail + 1))
         continue
     fi
+    # A fallback to checked arithmetic everywhere passes output parity but loses the optimisation.
+    if [[ "$name" == "bounded-arithmetic" ]]; then
+        for op in add sub mul; do
+            if ! grep -q " = $op nsw i64 " "$work/$name.ll"; then
+                echo "FAIL $name: no proven-safe $op in the emitted IR"
+                fail=$((fail + 1))
+            fi
+        done
+    fi
     input="$work/$name.ll"
     if [[ -n "$llc" ]]; then
         "$llc" -O2 -filetype=obj "$work/$name.ll" -o "$work/$name.o" 2> "$work/$name.clang.log" && input="$work/$name.o"

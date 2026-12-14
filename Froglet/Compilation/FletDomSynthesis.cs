@@ -90,7 +90,7 @@ internal static class FletTraceSynthesis
                 body();
             }
 
-            """;
+            """.ReplaceLineEndings("\n");
     }
 }
 
@@ -324,7 +324,7 @@ internal static class FletDomSynthesis
             __dom_keys[id] = given;
         }
 
-        """;
+        """.ReplaceLineEndings("\n");
 
     /// <summary>The JSON encoders bind needs: one per type reached from the file's records.</summary>
     private sealed class Encoders(IReadOnlyDictionary<string, RecordDeclarationSyntax> records, StringBuilder code)
@@ -378,7 +378,7 @@ internal static class FletDomSynthesis
                     return j.text;
                 }
 
-                """);
+                """.ReplaceLineEndings("\n"));
         }
 
         /// <summary>The encoder of one of the file's records, written once with the encoders it calls.</summary>

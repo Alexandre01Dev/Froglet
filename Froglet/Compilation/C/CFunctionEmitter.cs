@@ -901,6 +901,20 @@ internal sealed partial class CFunctionEmitter(
                 // what a loop this jump leaves had deferred.
                 string copies = FuelCharge(index, instruction.Operand, "        ") + EmitCarriedCopies(instruction.Operand) +
                     LoopExitCode(index, instruction.Operand, "        ");
+                if (BlockedExit(index) is { } blocked)
+                {
+                    // The fast copy runs to the end of the block its guard proved, then goes back to the guard for
+                    // the next one while the bound is not reached; the checked copy tests the bound as written.
+                    string token = FastToken(blocked.Loop);
+                    _body.Append("    if (!(").Append(token).Append(" ? ").Append(CTypeNames.LocalName(blocked.Counter))
+                        .Append(" < ").Append(BlockLimitName(blocked)).Append(" : ").Append(condition).AppendLine(")) {");
+                    _body.Append("        if (").Append(token).Append(" && ").Append(condition).Append(") goto ")
+                        .Append(ReguardLabel(blocked)).AppendLine(";");
+                    _body.Append(copies);
+                    _body.Append("        goto L").Append(instruction.Operand).AppendLine(";");
+                    _body.AppendLine("    }");
+                    return true;
+                }
                 if (copies.Length == 0)
                 {
                     _body.Append("    if (!").Append(condition).Append(") goto L")
@@ -1596,7 +1610,7 @@ internal sealed partial class CFunctionEmitter(
             : $"froglet_list_slot({ListOf(list)}, {indexValue}, {code}, \"{message}\", status)";
         _body.Append("    if (");
         // In a versioned loop, an `i + k` into a list its guard checked: no test in the fast copy.
-        if (FastSlotToken(index, indexValue, loanRoot) is { } fast)
+        if ((FastSlotToken(index, indexValue, loanRoot) ?? FastIterationToken(index)) is { } fast)
             _body.Append(fast).Append(" || ");
         _body.Append("__builtin_expect((uint64_t)(").Append(indexValue).Append(") < (uint64_t)(").Append(count)
             .Append("), 1)) ").Append(slot).Append(" = ").Append(indexValue).AppendLine(";");
@@ -2811,6 +2825,15 @@ internal sealed partial class CFunctionEmitter(
                 }
                 return true;
             }
+            if (CValueModel.IsBareList(sourceList) && expectedList.CType is "int64_t" or "bool" or "double" &&
+                IsFreshParallelList(index))
+            {
+                if (!TryPeek(state, depth - 1, out string? values, out reason))
+                    return false;
+                UseList(expectedList);
+                return TryStoreOwnedCall(index, depth - 1,
+                    $"froglet_parallel_result({ListOf(values!)}, &{expectedList.DefinitionName}, status)", out reason);
+            }
             if (sourceList is not null || !IsDynamicValue(sourceType))
             {
                 reason = UnsupportedList($"a runtime check against '{expectedName}' of a '{sourceType.DisplayName}'");
@@ -3235,6 +3258,7 @@ internal sealed partial class CFunctionEmitter(
 
         int argumentCount = parameters.Length;
         bool calleeByValue = instruction.Operand != entryFunctionId;
+        string? parallelSnapshot = null;
         StringBuilder call = new(callee);
         call.Append('(');
         for (int argument = 0; argument < argumentCount; argument++)
@@ -3251,6 +3275,13 @@ internal sealed partial class CFunctionEmitter(
             }
             if (!TryPeek(state, slot, out string? value, out reason))
                 return false;
+            if (argument == 0 && TryParallelSnapshot(index, instruction.Operand, value!, Effective(state, slot),
+                    parameters[argument]) is { } snapshot)
+            {
+                parallelSnapshot = snapshot;
+                call.Append(snapshot).Append(", ");
+                continue;
+            }
             EmitParameterContract(instruction.Operand, argument, value!, Effective(state, slot), parameters[argument]);
             if (!TryConvert(value!, Effective(state, slot), parameters[argument], out string? converted, out reason))
                 return false;
@@ -3290,6 +3321,8 @@ internal sealed partial class CFunctionEmitter(
         if (!returnsValue)
         {
             _body.Append("    (void)").Append(call).AppendLine(";");
+            if (parallelSnapshot is not null)
+                _body.Append("    froglet_release(&").Append(parallelSnapshot).AppendLine(");");
             EmitStatusCheck();
             // native-objects: the null, where the next instruction reads it.
             return !voidResult || TryStoreVoidResult(index, resultDepth, out reason);
@@ -3304,7 +3337,10 @@ internal sealed partial class CFunctionEmitter(
         {
             Declare(scratch, "FrogletValue", owned: true);
             _body.Append("    froglet_move(&").Append(scratch).Append(", ").Append(call).AppendLine(");");
+            if (parallelSnapshot is not null)
+                _body.Append("    froglet_release(&").Append(parallelSnapshot).AppendLine(");");
             EmitStatusCheck();
+            EmitParallelFutureLayout(index, instruction.Operand, scratch);
             return TryStoreOwnedFromScratch(index, resultDepth, scratch, out reason);
         }
 

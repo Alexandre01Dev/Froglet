@@ -60,8 +60,9 @@ internal sealed partial class CFunctionEmitter
             case OpCode.CallNativeMethod when IsFutureMethod(instruction, state, depth):
                 return TryEmitFutureMethod(index, instruction, state, depth, out reason);
 
+            // std.workers: CFunctionEmitter.Workers.cs.
             default:
-                return null;
+                return TryEmitWorkerInstruction(index, instruction, state, depth, out reason);
         }
     }
 

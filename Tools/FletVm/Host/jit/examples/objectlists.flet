@@ -1,0 +1,44 @@
+// A slice has its own slots, but its items are shared with the source.
+interface Item {
+    fun read(): Int
+    fun increase(): Void
+}
+
+class First : Item {
+    var value: Int = 3;
+    fun read(): Int { return this.value; }
+    fun increase(): Void { this.value += 1; }
+}
+
+class Second : Item {
+    var value: Int = 8;
+    fun read(): Int { return this.value * 2; }
+    fun increase(): Void { this.value += 2; }
+}
+
+fun kernel(passes: Int): Int {
+    List<Item> items = [];
+    Int sum = 0;
+    Int pass = 0;
+    while (pass < passes) {
+        items.add(First());
+        items.add(First());
+        items[-1] = Second();
+        items[0] = items[0];
+        List<Item> copy = items[:];
+        List<Item> backwards = items[::-1];
+        items[1].increase();
+        items[1] = items[0];
+        items.clear();
+        items.clear();
+        sum += copy[1].read() + backwards[-1].read();
+        Item last = backwards[0];
+        backwards.clear();
+        copy.clear();
+        sum += last.read() + items.length;
+        pass += 1;
+    }
+    return sum;
+}
+
+print(kernel(1000));

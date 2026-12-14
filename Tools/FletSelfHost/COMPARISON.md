@@ -84,14 +84,26 @@ diagnostics. FletSelfHostModuleDump also reads a dump back into a BytecodeModule
 run on the C# virtual machine from its dump, and must print what the C# compiler's module prints and fail the same
 way.
 
+The 2026-12-13 Windows run of FletSelfHostBytecodeTests compared **11,778 test literals** across four shards.
+All dumps matched and none were skipped. All 122 execution programs matched, including the four copy-control
+programs. The standalone comparison stops before the analyzer pass.
+It checks malformed @allow directives and preserves core diagnostics without reporting unused suppressions.
+
+The final repository run on the same day compared 2,981 inputs. All outputs matched, with no skips.
+This includes the 15 platform cases, three standard library cases and 20 component imports that
+the preceding run skipped. The comparison covers bytecode and diagnostics. Additional tests compare
+three executed import-precedence examples and nine cases covering markup, variant contracts, state
+diagnostics, encoded addresses, SVG, entities and a form with more than 32 dynamic values.
+
+The original baseline below predates the platform selection, library sources and synthesis changes.
+
 | Corpus | Files | Identical | Different | Skipped by the port | Runs that differ |
 |---|---:|---:|---:|---:|---:|
 | Tests/Froglet.Corpus/programs, compiled and run | 95 | 93 | 0 | 2 | 0 of 93 |
 | Every .flet file of the repository, compiled | 423 | 262 | 0 | 161 | — |
 | The test literals, compiled | 6,792 | 6,605 | 0 | 187 | — |
 
-A skipped file is one where the port reports FLETSH01 to FLETSH04 instead of doing what C# does with C# code
-(GAPS.md, Stand-ins). Over the three corpora:
+The original baseline skipped files when a C# callback was missing. The three corpora had the following gaps.
 
 - FLETSH04, 236 files: a module provider the host registers, which runs C# code;
 - FLETSH02, 78 files: platform constructs (`@platform`, `when platform`), whose selection is not ported;
@@ -319,9 +331,10 @@ The bytecode compiler added these:
 - **The host is C#.** The compiler asks its host for the signatures of native functions, types and events, and the
   host's modules are C# classes. The port does not reimplement them. It reads the C# host's tables from a text file
   (FletSelfHostHostSurface.cs writes it, Hosting/FletHost.flet reads it), so the native ids it emits are the C# ones.
-- **What C# writes for the compiler.** Source providers, extension lowering, platform selection and most of
-  FletSourceSynthesis run C# code. The port says so with FLETSH01 to FLETSH04 instead of guessing, and the tests count
-  those files as skipped. The one synthesis it does write is the extern handles' glue (FletExternGlueSynthesis.flet).
+- **Source generation.** The host supplies project-independent modules for its own target. The port generates
+  the JSON, DOM, trace, future and handle helpers. The C# raw strings for those helpers use LF on every system,
+  keeping bytecode source positions independent of checkout line endings. Providers that need a project, installed
+  extensions and some platform-file operations still require the original host.
 - **Three more bugs in the C# implementation** (GAPS.md, Bugs found):
   - a user type named like a built-in (LengthUnit) passes `frog check` and fails at run time with a message that
     names the same type twice;

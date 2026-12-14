@@ -301,6 +301,7 @@ public sealed class FletCompilation
             TypeProbes = FletPlatformPassResults.ArmProbes(selection),
             ValidationPolicy = validationPolicy,
             SelectedPlatform = selection.Platform,
+            ParallelEnabled = manifest?.ParallelEnabled ?? true,
             ReportHints = ReportHints
         };
         FletCompilationResult compiled = compiler.Compile();

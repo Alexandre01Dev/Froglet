@@ -1,0 +1,113 @@
+// Conservative signed Int bounds for scalar IR. Unknown values cover the full Int64 domain.
+// Only use a branch fact on an edge that is the sole way to enter its destination.
+import Bytecode.Module.{Module, Constant};
+import Ir.Analysis.{Region};
+
+fun maxInt(): Int { return 9223372036854775807; }
+fun minInt(): Int { return -9223372036854775807 - 1; }
+
+export class Bounds {
+    var low: Int;
+    var high: Int;
+
+    init(low: Int, high: Int) {
+        this.low = low;
+        this.high = high;
+    }
+
+    static fun unknown(): Bounds { return Bounds(minInt(), maxInt()); }
+
+    static fun exact(value: Int): Bounds { return Bounds(value, value); }
+
+    /// Check the endpoints before doing any arithmetic in the compiler itself.
+    fun calculate(op: Int, rhs: Bounds): Bounds? {
+        if (op == 17) {
+            if (rhs.high > 0 && this.high > maxInt() - rhs.high) { return null; }
+            if (rhs.low < 0 && this.low < minInt() - rhs.low) { return null; }
+            return Bounds(this.low + rhs.low, this.high + rhs.high);
+        }
+        if (op == 18) {
+            if (rhs.low < 0 && this.high > maxInt() + rhs.low) { return null; }
+            if (rhs.high > 0 && this.low < minInt() + rhs.high) { return null; }
+            return Bounds(this.low - rhs.high, this.high - rhs.low);
+        }
+        // Every pair of operands in this interval has a representable product.
+        Int limit = 3037000499;
+        if (op == 19 && this.low >= -limit && this.high <= limit && rhs.low >= -limit && rhs.high <= limit) {
+            Int a = this.low * rhs.low;
+            Int b = this.low * rhs.high;
+            Int c = this.high * rhs.low;
+            Int d = this.high * rhs.high;
+            var low = a;
+            var high = a;
+            for (p in [b, c, d]) {
+                if (p < low) { low = p; }
+                if (p > high) { high = p; }
+            }
+            return Bounds(low, high);
+        }
+        return null;
+    }
+}
+
+export class IntegerFacts {
+    var values: Map<String, Bounds> = {};
+    var locals: Map<Int, Bounds> = {};
+    var predecessors: List<Int> = [];
+    var region: Region;
+    var module: Module;
+
+    init(module: Module, region: Region) {
+        this.module = module;
+        this.region = region;
+        for (i in region.start..region.end) { this.predecessors.add(-1); }
+        // Entry, an implicit edge from the prologue, may also be a loop header.
+        this.predecessors[0] = -2;
+        for (ip in region.start..region.end) {
+            if (!region.reached[ip - region.start]) { continue; }
+            Int op = module.ops[ip];
+            if (op == 31 || op == 32) { this.edge(ip, module.operands[ip]); }
+            if (op != 31 && op != 56 && op != 58 && ip + 1 < region.end) { this.edge(ip, ip + 1); }
+        }
+    }
+
+    fun edge(from: Int, target: Int) {
+        Int i = target - this.region.start;
+        Int predecessor = if (this.predecessors[i] == -1) from else -2;
+        this.predecessors[i] = predecessor;
+    }
+
+    fun get(value: String): Bounds {
+        return this.values.get(value) ?? Bounds.unknown();
+    }
+
+    fun enter(ip: Int) {
+        this.locals.clear();
+        // Recognize an unbroken load-local, literal/load-local, comparison, branch sequence.
+        Int branch = this.predecessors[ip - this.region.start];
+        if (branch < this.region.start + 3 || this.module.ops[branch] != 32) { return; }
+        for (i in (branch - 2)..(branch + 1)) {
+            if (this.region.leaders[i - this.region.start]) { return; }
+        }
+        if (this.module.ops[branch - 3] != 3) { return; }
+        Int slot = this.module.operands[branch - 3];
+        if (this.region.localTypes[slot] != 2) { return; }
+        Int operand = this.module.operands[branch - 2];
+        Int right = this.module.ops[branch - 2];
+        Bounds rhs = Bounds.unknown();
+        if (right == 0) {
+            Constant literal = this.module.constants[operand];
+            if (literal.kind != 3) { return; }
+            rhs = Bounds.exact(literal.intValue);
+        } else if (right != 3 || this.region.localTypes[operand] != 2) { return; }
+
+        Int op = this.module.ops[branch - 1];
+        if (op < 26 || op > 29) { return; }
+        // The inverse of <, <=, >, >= is >=, >, <=, < respectively.
+        if (ip != branch + 1) { op = 55 - op; }
+        if (op == 26 && rhs.high > minInt()) { this.locals[slot] = Bounds(minInt(), rhs.high - 1); }
+        if (op == 27) { this.locals[slot] = Bounds(minInt(), rhs.high); }
+        if (op == 28 && rhs.low < maxInt()) { this.locals[slot] = Bounds(rhs.low + 1, maxInt()); }
+        if (op == 29) { this.locals[slot] = Bounds(rhs.low, maxInt()); }
+    }
+}

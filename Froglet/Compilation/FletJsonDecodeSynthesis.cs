@@ -287,7 +287,7 @@ internal static class FletJsonDecodeSynthesis
                     return {{alias}}.parse("null");
                 }
 
-                """);
+                """.ReplaceLineEndings("\n"));
         }
     }
 }

@@ -295,9 +295,11 @@ internal sealed partial class CFunctionEmitter
             case OpCode.CheckType when IsCheckProvenByCall(index, instruction, state, depth):
                 return true;
 
+            case OpCode.CheckType when HasPageHandleCollision(module.Constants[instruction.Operand].AsString()) &&
+                                       IsDynamicValue(Effective(state, depth - 1)):
             case OpCode.CheckType when IsNullableRecordContract(module.Constants[instruction.Operand].AsString()) &&
                                        !_virtualSlots.ContainsKey(depth - 1):
-                return TryEmitNullableRecordCheck(index, instruction, state, depth, out reason);
+                return TryEmitReferenceContractCheck(index, instruction, state, depth, out reason);
 
             case OpCode.CheckType when module.Constants[instruction.Operand].AsString() is FletTypeFacts.Error or "Error?" &&
                                        IsDynamicValue(Effective(state, depth - 1)):
@@ -419,6 +421,15 @@ internal sealed partial class CFunctionEmitter
             if (!TryRenderEnumTest(value, contract, out string? enumTest, out reason))
                 return false;
             test = enumTest!;
+        }
+        // A graph record may have the same display name as a DOM handle (notably Node).
+        // Source record contracts carry nominal runtime keys. Do not let the display-name
+        // fallback in the field table turn a page argument or result into that record.
+        else if (HasPageHandleCollision(contract))
+        {
+            test = contract.EndsWith('?')
+                ? $"(({value}).kind == FROGLET_HANDLE || ({value}).kind == FROGLET_NULL)"
+                : $"(({value}).kind == FROGLET_HANDLE)";
         }
         else if (checkTable(contract) is { } table)
         {
@@ -830,6 +841,12 @@ internal sealed partial class CFunctionEmitter
         return true;
     }
 
+    /// <summary>A host handle whose name also occurs as the display name of a user record.</summary>
+    private bool HasPageHandleCollision(string contract) =>
+        FletCDom.IsHandleTypeName(contract) &&
+        module.GetRuntimeTypeCheck(contract).Shape is FletRuntimeTypeCheck.Kind.Unresolved &&
+        CValueModel.TryResolveRecordByDisplayName(module, contract, out _);
+
     /// <summary>A contract that is a record or null: `Vec?`, in either of its spellings.</summary>
     private bool IsNullableRecordContract(string contract)
     {
@@ -840,11 +857,10 @@ internal sealed partial class CFunctionEmitter
     }
 
     /// <summary>
-    /// A check against `Vec?`. The shared record check is the nominal receiver test, which refuses null; the
-    /// contract accepts it, and the virtual machine tests the contract. A null the lowering types as Null
-    /// satisfies it statically.
+    /// A nullable record or a page handle shadowed by a record name needs its actual contract.
+    /// The shared receiver test would require a non-null record in both cases.
     /// </summary>
-    private bool TryEmitNullableRecordCheck(int index, Instruction instruction, FlowState state, int depth,
+    private bool TryEmitReferenceContractCheck(int index, Instruction instruction, FlowState state, int depth,
         out FletCFallbackReason? reason)
     {
         reason = null;
@@ -852,7 +868,7 @@ internal sealed partial class CFunctionEmitter
         IlValueType source = Effective(state, depth - 1);
         if (!TryPeek(state, depth - 1, out string? value, out reason))
             return false;
-        if (!state.Stack[depth - 1].IsNull &&
+        if (!(state.Stack[depth - 1].IsNull && contract.EndsWith('?')) &&
             !TryEmitContract(value!, contract, "FLET2005",
                 $"Expected a value of type '{module.GetDisplayTypeName(contract)}'.", out reason))
             return false;

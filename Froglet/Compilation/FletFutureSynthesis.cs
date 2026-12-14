@@ -117,6 +117,6 @@ internal static class FletFutureSynthesis
                 });
             }
 
-            """;
+            """.ReplaceLineEndings("\n");
     }
 }

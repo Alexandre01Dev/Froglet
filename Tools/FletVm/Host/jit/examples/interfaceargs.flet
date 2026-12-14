@@ -1,0 +1,47 @@
+// The receiver and the argument are independent interface values.
+// The concrete argument needs its class tag even with other arguments after it.
+interface Node {
+    fun value(): Int
+    fun combine(other: Node, weight: Int, counter: Counter): Int
+}
+
+class Counter {
+    var count: Int = 0;
+    fun tick(): Void { this.count += 1; }
+}
+
+class Left : Node {
+    var number: Int = 7;
+    fun value(): Int { return this.number; }
+    fun combine(other: Node, weight: Int, counter: Counter): Int {
+        counter.tick();
+        return weight + other.value();
+    }
+}
+
+class Right : Node {
+    var number: Int = 11;
+    fun value(): Int { return this.number; }
+    fun combine(other: Node, weight: Int, counter: Counter): Int {
+        counter.tick();
+        return weight - other.value();
+    }
+}
+
+fun kernel(passes: Int): Int {
+    List<Node> nodes = [];
+    nodes.add(Left());
+    nodes.add(Right());
+    Counter counter = Counter();
+    Int total = 0;
+    Int index = 0;
+    while (index < passes) {
+        Node node = nodes[index % 2];
+        total += node.combine(nodes[1], 20, counter);
+        total += node.combine(Right(), 20, counter);
+        index += 1;
+    }
+    return total + counter.count;
+}
+
+print(kernel(1001));

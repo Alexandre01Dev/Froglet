@@ -1,0 +1,1 @@
+fun getProperty(key: String): String as "getProperty(Ljava/lang/String;)Ljava/lang/String;"

@@ -92,6 +92,18 @@ public sealed class CHybridTests
     }
 
     [Fact]
+    public void ReuseMatchesTheMeasuredFunctionId()
+    {
+        BytecodeModule module = CBackendTests.Compile(Source);
+        FletCHybridPlan plan = Plan(module) with { StayNativeIds = new HashSet<int> { IdOf(module, "step") } };
+        string source = new FletCCompiler(module) { Hybrid = plan }.CompileFunction("kernel").Source!;
+        Assert.Contains("froglet-hybrid.h", source, StringComparison.Ordinal);
+        plan = plan with { StayNativeIds = new HashSet<int> { IdOf(module, "kernel") } };
+        source = new FletCCompiler(module) { Hybrid = plan }.CompileFunction("kernel").Source!;
+        Assert.DoesNotContain("froglet-hybrid.h", source, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ReadsTheSectionsOfFletLlvmsFunctionMode()
     {
         IReadOnlyDictionary<int, string> sections = FletCHybridPlan.ParseLlvmFunctions(

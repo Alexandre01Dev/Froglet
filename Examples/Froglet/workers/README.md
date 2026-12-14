@@ -228,4 +228,82 @@ any after a failure: backup
 
 ## (e) Native (C backend)
 
-> **TO FILL:** native workers (commands and output from the native agent's report).
+`frog run --native` compiles the whole program with clang and runs it; it sets up Visual C++ and the Windows SDK by
+itself, so no vcvars step is needed. Workers are threads there, each with its own runtime and heap, as on the VM.
+
+`workers_demo.flet`: two workers, joined.
+
+```froglet
+fun square(n: Int): Int { return n * n; }
+fun main() {
+    var a = Worker.spawn(square, 12);
+    var b = Worker.spawn(square, 30);
+    print(a.joinBlocking() + b.joinBlocking());
+}
+main();
+```
+
+```bash
+Tools/FrogCli/bin/Debug/net10.0/frog.exe run --native Examples/Froglet/workers/workers_demo.flet
+Tools/FrogCli/bin/Debug/net10.0/frog.exe run Examples/Froglet/workers/workers_demo.flet
+```
+```
+1044
+```
+
+`parallel_demo.flet`: std.parallel natively, `map` over a list of strings and `sum` over a range.
+
+```bash
+Tools/FrogCli/bin/Debug/net10.0/frog.exe run --native Examples/Froglet/workers/parallel_demo.flet
+Tools/FrogCli/bin/Debug/net10.0/frog.exe run Examples/Froglet/workers/parallel_demo.flet
+```
+```
+[19, 20, 20]
+131434272
+```
+
+Both print the same on the VM. `move.flet`, `parallel_map.flet`, `parallel_options.flet` and
+`pool_syntax.flet` also run natively. To exercise typed input, incomplete chunks, timeouts and cancellation,
+run the following from the repository root.
+
+```powershell
+foreach ($example in 'parallel_map', 'parallel_options', 'pool_syntax') {
+    dotnet Tools/FrogCli/bin/Debug/net10.0/frog.dll run --native "Examples/Froglet/workers/$example.flet"
+}
+```
+
+Scaling, on a Ryzen 7 5700X3D (8 cores, 16 threads) with the session capped at 50% CPU, best of 3, the same result on
+every run. `parallel.sumBlocking` over 2,000,000 elements of a 300-step pure function, chunked by the library
+(`CBackendWorkerTests.TheParallelSumIsTimedNatively`, `FROGLET_PARALLEL_SCALING=1`):
+
+| FROGLET_THREADS | wall ms | speedup |
+|---:|---:|---:|
+| 1 | 1630 | 1.00 |
+| 2 | 849 | 1.92 |
+| 4 | 437 | 3.73 |
+| 8 | 223 | 7.30 |
+| 16 | 148 | 11.00 |
+
+The same sum takes 61 s on the VM with 16 threads. `scaling.flet`'s workers summing 2,000,000 elements, one worker
+per chunk:
+
+| workers | wall ms | speedup |
+|---:|---:|---:|
+| 1 | 1617 | 1.00 |
+| 2 | 780 | 2.07 |
+| 4 | 401 | 4.04 |
+| 8 | 266 | 6.08 |
+| 16 | 225 | 7.19 |
+
+Known native limits:
+
+- Direct `std.parallel` calls compiled from source can snapshot lists of Int, Float and Bool. A typed assignment
+  from a blocking gather or a typed await restores scalar storage. A stored Future shares its result across awaits.
+  Lists of inline records and narrower number types still lack this conversion. A general conversion of a mutable
+  typed list to a gradual List could break aliases and is still refused.
+- A Deque, PriorityQueue, SortedSet, SortedMap or SlotMap does not cross to a worker natively.
+- The Win32 examples were checked on Windows. The generated C for typed map and the options example
+  was also compiled with Clang and run under address and undefined behavior sanitizers on Debian in WSL.
+  macOS remains untested.
+- A persistent collection whose type could be on a reference cycle now compiles, outside the cycle collector: a real
+  cycle through one is never freed.

@@ -36,12 +36,23 @@ public sealed partial class CLibraryTests
             #define _POSIX_C_SOURCE 200809L
             #include "ticks.h"
             #include <stdio.h>
+            #ifdef _WIN32
+            #define WIN32_LEAN_AND_MEAN
+            #include <windows.h>
+            static double host(void) {
+                LARGE_INTEGER ticks, frequency;
+                if (!QueryPerformanceFrequency(&frequency) || !QueryPerformanceCounter(&ticks))
+                    return -1.0;
+                return (double)ticks.QuadPart / (double)frequency.QuadPart;
+            }
+            #else
             #include <time.h>
             static double host(void) {
                 struct timespec now;
                 clock_gettime(CLOCK_MONOTONIC, &now);
                 return (double)now.tv_sec + (double)now.tv_nsec / 1e9;
             }
+            #endif
             int main(void) {
                 ticks_runtime *rt = NULL;
                 if (ticks_runtime_create(&rt) != 0)
@@ -50,8 +61,12 @@ public sealed partial class CLibraryTests
                 bool forward = false;
                 double before = host();
                 int a = ticks_stamp(rt, &first);
+                #ifdef _WIN32
+                Sleep(300);
+                #else
                 struct timespec pause = { 0, 300000000 };
                 nanosleep(&pause, NULL);
+                #endif
                 int b = ticks_stamp(rt, &second);
                 double after = host();
                 int c = ticks_forward(rt, &forward);

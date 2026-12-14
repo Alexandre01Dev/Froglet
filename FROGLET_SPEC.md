@@ -1051,8 +1051,9 @@ arguments are checked against `T` with `FLET1226`, and every member that returns
 backend emits every one of them with the virtual machine's observable behaviour — iteration and display order, the
 version rules behind `FLET2504`, the handles a `SlotMap` issues, the order ties pop from a `PriorityQueue` — and holds
 their elements by type, as it holds a List's. It refuses, with `FLETC1513`, the bare gradual forms and an element it has
-no layout for; sorted and persistent keys other than `Int` or `String`; and a persistent collection whose type can lead
-back to itself, because its nodes are shared between versions and the cycle collector could not count those edges.
+no layout for; and sorted and persistent keys other than `Int` or `String`. A persistent collection whose type can lead
+back to itself is emitted, but the cycle collector does not look into it (its nodes are shared between versions, so
+their edges cannot be counted per cell): a cycle that runs through one is never collected, and nothing is freed early.
 
 Linked lists are deliberately absent. A contiguous array beats a linked list for iteration and for almost every
 update on current hardware, and under the reference-counted native memory model a doubly linked list forms cycles
@@ -2134,12 +2135,15 @@ A .NET thread cannot take a QoS class once it runs, so on macOS a worker that as
 (`FletHostBuilder.RunWorkersOn`): on the worker's VM, the default, or on typed IL whenever the function lowers there —
 typed, no capture, no await, no static read — each worker compiling an IL artifact of its own so that its statics stay
 its own; `worker.tier()` says which, and why typed IL refused. Code on typed IL uses the blocking channel operations. The
-native C backend keeps one cell pool, cycle-collector state and set of counters per thread when its runtime is built with
-`FROGLET_RT_WORKERS`, so each worker thread could own a runtime's worth of native state with plain (non-atomic) counts —
-tested with one function on four threads under ThreadSanitizer — but it has no worker threads, channels or moves yet: a
-program that spawns a worker or makes a channel is refused whole with `FLETC1530`.
+native C backend runs a whole program that spawns workers: it builds the runtime with `FROGLET_RT_WORKERS`, each worker
+is an OS thread with a runtime of its own (cell pool, collector, counters, globals, Futures and timers, all
+thread-local, counts never atomic), and every value that crosses is written by the sender into plain bytes and read
+back by the receiver into its own heap — copy and move alike; `worker.tier()` says `"native"`. Its failure codes are
+the VM's, FLET2041 and the FLET2042 deadlock included; worker functions (FLET2046), `closeWhenIdle` channels and
+`FROGLET_THREADS` behave as on the VM. A single function, a module's native tier or a library that uses
+workers is refused with `FLETC1530`: a worker's runtime is started by the program's entry point.
 
-**Not yet.** Spawning from typed IL or native code; a `server (shards: Auto)` shape for thread-per-core servers (the
+**Not yet.** Spawning from typed IL; a `server (shards: Auto)` shape for thread-per-core servers (the
 networking DSL's); `own` on fields and parameters (LILYFRAME_PLAN.md Part F1 says what it would add); cancelling a
 worker; moving a class instance built by typed IL.
 
@@ -2180,7 +2184,10 @@ The shared pool has `cpuCount()` workers, started on its first call and reused; 
 `closeWhenIdle: true`, so they end with the program. A pool serves one call at a time: a call that finds it busy — a
 call made inside a pool worker always does — runs in sequence where it is, so nested calls never oversubscribe the
 cores. `FROGLET_THREADS=n` in the environment replaces what `cpuCount()` reports; `FROGLET_THREADS=1` makes every call
-run in sequence, with the same output.
+run in sequence, with the same output. A project can require this behavior with `parallel = off` in the project
+block or `parallel off` in a line manifest. Calls to `std.cpuCount()` compiled in that project then report one,
+even with a larger environment setting. This does not disable explicit `Worker.spawn`. With `parallel = on`
+(the default), the environment and hardware determine the count. Invalid or repeated settings report FLET1533.
 
 **The `pool` syntax.** std.parallel ships it as a `recommended` syntax, on in every project unless
 `syntax.deny = [std.parallel]` (then `pool for` is `FLET1759`, and the functions remain):
@@ -4764,6 +4771,26 @@ export fun vibrate(milliseconds: Int32): Bool { return swiftVibrate(milliseconds
   the run-time error `FLET3106`, whose message names the function and what happened
   (`dev.froglet.haptics.FrogletHaptics.vibrate threw java.lang.SecurityException: …`).
 
+**Java on the jvm target.** `extern "java:<class>"` calls a public static method of a Java class from the program's
+own class files (Tools/FletJvm emits `invokestatic`), with no glue: `extern "java:java.lang.Math" fun max(a: Int,
+b: Int): Int`. It belongs to the jvm program (`FLET1859` elsewhere, fixed by `@target(jvm)` or a file headed
+`target jvm`). `as` may name the method and give its JVM descriptor, `as "abs(I)I"`, when the Java method's types
+are narrower than Froglet's: `I`, `S` and `B` take an `Int` (narrowed at the call, widened back), `F` a `Float`;
+without a descriptor the method is looked up with the descriptor of the extern's own types (`Int` is `J`, `Float`
+is `D`, `String` is `Ljava/lang/String;`). A descriptor that does not parse or whose types do not fit the extern's
+is `FLET1853`. Overloads of one Java name are one Froglet overload set, each with its descriptor. The types that
+cross are the Kotlin and Swift ones above; a `free` clause is `FLET1858`. A module with Java externs is written to a
+bytecode file (§15.5.1) with an optional section (`0x84`) listing each extern's class, method and descriptor; any
+other extern is still `FLET6004`. The embedded engine and the native backends do not run a Java extern yet.
+
+**`import java`.** With `interop java` in project.pad and as the file's header, `import java "java.lang.Math" as math`
+generates the module `java.java.lang.Math`: every public static method of the class whose types cross, as Java
+externs. Its interface comes from `java/<class>.fleti` in the project when present (`frog java stubs <class>`
+writes it), otherwise from the JDK's `javap` (`JAVA_HOME`, then `PATH`; cached by JDK and class). Methods that would
+differ only in numeric types (`FLET1442`) keep the name for the one with more `Int`s and take the differing types
+as a suffix for the other (`abs(Float)` is `absFloat`). Only the jvm target runs Java, so a file that imports Java
+without a `target jvm` header is `FLET4130` (§15.4.16); a class `javap` cannot read is `FLET1876`.
+
 #### 15.4.16 Targets: `@target`, `when target` and file headers
 
 > Stage: decided on 2026-12-13 (the user, in the Java thread); being implemented. Extends the target axis of the
@@ -4881,7 +4908,8 @@ const), which a stripped file keeps and FletVm's reader reads; a file of format 
 Natives are written by qualified name and bound to the reading host's functions when read (`FLET6003` for a name the
 host lacks or of another kind), so a file does not depend on module registration order. A reader checks every count
 against the bytes left, accepts canonical LEB128 integers and strict UTF-8 only, and checks every index and span
-(`FLET6001`). A module with an `extern` function cannot be written (`FLET6004`). A stripped file has no sources,
+(`FLET6001`). A module with an `extern` function cannot be written (`FLET6004`), unless every one is a Java extern
+(§15.4.15, section `0x84`). A stripped file has no sources,
 spans or debug information. Writing the same module twice gives the same bytes.
 
 #### 15.5.2 The verifier

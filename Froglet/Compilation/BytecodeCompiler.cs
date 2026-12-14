@@ -7429,6 +7429,7 @@ internal sealed partial class BytecodeCompiler
             return new FletFunction(Name, EntryPoint, parameters.ToArray(), LocalCount, returnType)
             {
                 RuntimeReturnTypeName = runtimeReturnType == returnType ? null : runtimeReturnType,
+                GeneratedModuleName = Module.Source.GeneratedName,
                 CapturedLocals = CapturedLocals.Order().ToArray(),
                 Captures = Captures.ToArray(),
                 // Runtime names, as a parameter's: an alias-qualified `m.R` names nothing once the module is linked,

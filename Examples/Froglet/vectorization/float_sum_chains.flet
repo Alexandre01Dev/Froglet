@@ -1,0 +1,76 @@
+// A Float sum() after other stages adds in the same eight lanes as sum() alone.
+//
+// lanes() writes the order out by hand: value k goes to lane k mod 8, and the lanes meet as
+// ((0 + 4) + (2 + 6)) + ((1 + 5) + (3 + 7)). Each chain below must give exactly the same Float, for every
+// length, whether it ends in the middle of a block of eight or not. The values mix sizes far apart, so a
+// different order would show in the last bits.
+
+fun lanes(xs: List<Float>): Float {
+    Float l0 = 0.0; Float l1 = 0.0; Float l2 = 0.0; Float l3 = 0.0;
+    Float l4 = 0.0; Float l5 = 0.0; Float l6 = 0.0; Float l7 = 0.0;
+    for (x in xs) {
+        Float n = l0 + x;
+        l0 = l1; l1 = l2; l2 = l3; l3 = l4; l4 = l5; l5 = l6; l6 = l7; l7 = n;
+    }
+    return ((l0 + l4) + (l2 + l6)) + ((l1 + l5) + (l3 + l7));
+}
+
+fun check(name: String, n: Int, chain: Float, expected: Float): Int {
+    if (chain == expected) {
+        return 0;
+    }
+    print(name + " differs for " + str(n) + " values: " + str(chain) + " instead of " + str(expected));
+    return 1;
+}
+
+Int mismatches = 0;
+Int n = 0;
+while (n <= 40) {
+    List<Float> xs = [];
+    List<Float> ys = [];
+    Int i = 0;
+    while (i < n) {
+        xs.add(Float(i * 7919 % 101) * 0.37 + 10000000000000000.0 * Float(i % 3 - 1));
+        ys.add(Float(i % 5) * 0.1 + 0.3);
+        i += 1;
+    }
+    // The same values, written out one by one.
+    List<Float> doubled = [];
+    List<Float> products = [];
+    List<Float> firstThirteen = [];
+    List<Float> plusIndex = [];
+    List<Float> kept = [];
+    i = 0;
+    while (i < n) {
+        doubled.add(xs[i] * 2.0);
+        if (i < 23) { products.add(xs[i] * ys[i]); }
+        if (i < 13) { firstThirteen.add(xs[i]); }
+        plusIndex.add(xs[i] + Float(i));
+        if (xs[i] > 0.0) { kept.add(xs[i] * 0.5); }
+        i += 1;
+    }
+    List<Float> shortYs = ys.take(23).toList();
+
+    mismatches += check("sum", n, xs.sum(), lanes(xs));
+    mismatches += check("filter-map", n, xs.filter(x -> x > 0.0).map(x -> x * 0.5).sum(), lanes(kept));
+    mismatches += check("map", n, xs.map(x -> x * 2.0).sum(), lanes(doubled));
+    mismatches += check("zip", n, xs.zip(shortYs).map((a, b) -> a * b).sum(), lanes(products));
+    mismatches += check("take", n, xs.take(13).sum(), lanes(firstThirteen));
+    mismatches += check("enumerate", n, xs.enumerate().map((k, x) -> x + Float(k)).sum(), lanes(plusIndex));
+    n += 1;
+}
+
+// takeWhile can stop inside a block: 0.1, 0.6, ..., 6.1 repeats, and the sum stops before the first 6.1.
+List<Float> ramp = [];
+Int r = 0;
+while (r < 1000) {
+    ramp.add(Float(r % 13) * 0.5 + 0.1);
+    r += 1;
+}
+List<Float> beforeStop = [];
+for (x in ramp) {
+    if (x >= 6.0) { break; }
+    beforeStop.add(x);
+}
+mismatches += check("takeWhile", 1000, ramp.takeWhile(x -> x < 6.0).sum(), lanes(beforeStop));
+print("mismatches " + str(mismatches));

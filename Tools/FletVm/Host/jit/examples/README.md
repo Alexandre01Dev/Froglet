@@ -13,7 +13,11 @@ the agents VM gives the real numbers (`~/fvx/jitcmp.sh`).
 | `objects.flet` | objects that never leave the function: constructor and methods inlined, fields in registers | ~720 ms | ~1.3 ms (8 ms with `FLETVM_JIT_SCALARS=off`) |
 | `structs.flet` | structs copied on assignment and by-value calls, mutating methods: copies register to register | ~840 ms | ~1.5 ms (18 ms with `FLETVM_JIT_SCALARS=off`) |
 | `dispatch.flet` | `List<Shape>` of three classes, methods called through the interface | ~500 ms | ~2.6 ms |
+| `objectlists.flet` | Indexed writes, forward and reverse slices, shared objects after clear (43000) | — | — |
+| `interfaceargs.flet` | Interface and concrete arguments, nested calls and shared mutation (42064) | — | — |
 | `exceptions.flet` | `throw Error(code, message)`, `try`/`catch`, `error.code`, a try in the function that throws | ~480 ms | ~7 ms |
+| `propagate.flet` | An Error crosses a Float, Bool and Void caller before a catch (111000) | — | — |
+| `slices.flet` | slices read at indices (negative too) and measured, not copied | ~635 ms | ~27 ms (43 ms with `FLETVM_JIT_VIEWS=off`) |
 
 ## Run one
 
@@ -48,6 +52,7 @@ FLETVM_TIER=off FLETVM_REPEAT=5 FLETVM_FILE="$out"/nullable.fletbc "$exe"
 | `FLETVM_JIT_DUMP=1` | the IR and the machine code of each compiled function |
 | `FLETVM_JIT_INLINE=off` | no inlining of small callees |
 | `FLETVM_JIT_SCALARS=off` | no scalar replacement: every object is allocated |
+| `FLETVM_JIT_VIEWS=off` | every slice is copied |
 | `FLETVM_JIT_LEAKS=1` | lists, objects and strings the JIT made and did not free |
 | `FLETVM_TIER=off` | no native C tier in front of the JIT (bench the JIT alone) |
 
@@ -85,11 +90,20 @@ FLETVM_TIER=off FLETVM_REPEAT=5 FLETVM_FILE="$out"/nullable.fletbc "$exe"
   interface goes to the dispatcher of that interface's method, a function written after the module's functions
   (`writeInterfaceDispatcher`), which reads the tag (215), compares it with each class the JIT keeps that implements
   the interface and calls that class's compiled method (inlined when small); it bails out on another class. Methods
-  taking and returning Ints, Floats and Bools; a list of objects is made empty, added to, read, iterated over and
-  measured (a store into it, a slice, `clear` stay on the interpreter).
+  taking scalars, supported objects and interface values by value, with scalar or Void results. All implementations
+  have to agree on the signature. Object lists support append, indexed reads and writes, iteration,
+  length, slicing and `clear`. Slices own their own slots and keep each referenced object alive. Set
+  `FLETVM_JIT_LEAKS=1` to report leftover lists and `FLETVM_JIT_BAILS=1` to report runtime fallback to the interpreter.
 - **Exceptions** (`errorKind` 720000: a list holding the code and the message, op 220): a `throw` in a try region
   jumps to its catch with the Error alone on the stack. One out of any try region leaves the Error pending
   (`jit_error`) and returns a value of nothing (a function returning an Int, a Float, a Bool or Void). After a call to
-  a function that may do that (or a dynamic call), a call in a try region checks for it and goes to the catch; a call
-  out of any bails out, and so does `fletvm_jit_call` when an Error is left: the interpreter runs the call again and
-  throws it itself, with its message and its place. Catches of `Error`; a try inside another stays on the interpreter.
+  a function that may do that (or a dynamic call), a caller with a local handler takes the Error and goes to the
+  catch. Without a local handler, a scalar or Void caller drops its temporary values and returns with the Error
+  pending. Ref parameters and multi-value returns still use interpreter fallback on this path. An Error left at
+  the boundary of `fletvm_jit_call` also triggers fallback so the interpreter reports the original message and place.
+  A try inside another stays on the interpreter.
+- **Slices as views** (`replace_views` in `fletvm_jit.c`, after scalar replacement): a slice of step 1 that is only
+  read at indices and measured, through the vregs it is copied to, after it is made in the same block, with nothing
+  that could change or free the list sliced in between (no store, append, call or release), is never made: two
+  helpers give its first position and its length (the identity is still taken), a constant index is checked against
+  the length inline, another through `jit_view_index`, and the read goes to the list sliced.

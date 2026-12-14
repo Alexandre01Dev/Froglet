@@ -2,33 +2,17 @@
 // SourceModule, ConstantModuleBinding, ResolvedModuleImport, SourceModuleGraphResult) and SourceModuleGraphBuilder,
 // which reads the entry's imports and includes, file by file.
 //
-// Scope decisions. The port compiles programs with no manifest-installed package, no `use` extension, the default
-// platform (the host's, FletHost.platform, with no 'platforms' line) and no module provider. What C# does outside
+// Scope decisions. The port compiles programs with no manifest-installed package, no `use` extension and the default
+// platform (the host's, FletHost.platform, with no 'platforms' line). What C# does outside
 // that scope is reported, never guessed, with diagnostics of the self-hosted compiler's own:
-// - FLETSH01. C#'s builder always gets a FletExtensionPipeline from FletCompilation. Its ParseAndLower, when the
-//   package set has no feature (HasInstalledExtensions false), parses with the empty syntax set and returns the tree
-//   as it is unless FletExtensionLowerer.ContainsExtensionNodes finds an extension declaration or an annotation
-//   statement, which only the lowering pass handles. The port's pipeline (EmptyExtensionPipeline, below) is that
-//   pipeline over an empty package set: SyntaxTree.parse(text), then FLETSH01 at the first top-level statement that
-//   holds such a node. Its TryGetFeature finds nothing (an empty FletPackageSet). FletAllowAnnotationProcessor.Collect
-//   (the @allow suppressions the pipeline keeps for FletCompilation) is not ported: @allow is an annotation statement,
-//   so it is FLETSH01 already.
-// - FLETSH02. FletCompilation passes a FletPlatformSelection. The port's (DefaultPlatformSelection, below) is the
-//   selection on the compilation platform: Select returns the text unchanged unless FletPlatformFile.MayHaveConstructs
-//   says the file may have constructs of FROGLET_SPEC.md §15.4 and it parses cleanly (C# then analyses it: FLETSH02,
-//   not ported); ResolveModuleFile returns the module's file when it has no per-platform file (name.<platform>.flet,
-//   name.<family>.flet, name.native.flet) and FLETSH02 otherwise; IsAvailable is ported (it records the absent
-//   modules FletCompilation's MapUses turns into FLET4123, which is not ported).
-// - FLETSH03. FletSourceSynthesis.Generate (json.decode<T>, std.dom's bind and list, std.trace's measure): its
-//   decision is ported (Compilation/FletSourceSynthesisDetection.flet); a module that needs the appended text is
-//   FLETSH03. The last of its parts, the extern glue of a module's handles (FletExternGlueSynthesis), is ported: a
-//   module that needs only that is compiled with it appended, as C# compiles it.
-// - FLETSH04. Source and generated module providers run C# code; the port's host only knows how many a C# host
-//   registered. With none, the lookups find nothing, as C#'s do; with some, a lookup C# would make (a non-.flet
-//   string-path include, or any module import or include that reaches the generated-provider lookup) is FLETSH04.
-//   LoadConstantModule and LoadGeneratedModule are therefore not ported; ValidateConstantExports and IsIdentifier are.
-// - FLETSH05. A module whose file is a component (name.fletx, no name.flet): C#'s lexer lowers its markup to std.ui
-//   calls (Lexer.Markup.cs), which is not ported.
+// - FLETSH01. No extension package is installed. Remove built-in annotations, report unowned
+//   annotations and validate @allow without suppressing core diagnostics. An actual extension
+//   declaration still needs a lowering handler.
+// - DefaultPlatformSelection chooses module files and blanks other variants and when arms in place.
+//   FletSourceSynthesis supplies JSON, DOM, trace, future and handle helpers on the selected source.
+// - FLETSH04. The host supplies project-independent generated modules as Froglet source. ModuleGrammar
+//   lowers a subset of mapped source files. Other providers need the workbench or a host callback.
+// Components use the regular token stream after markup lowering, including generated form pickers.
 // Files are read with Host/Files.flet (readAllText: a file holding a zero byte is refused, so it is FLET1302 where C#
 // reads it) and paths are Host/FileSystem.flet's (.NET's Windows semantics; see its header).
 //
@@ -40,10 +24,12 @@ import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxKind.{SyntaxKind};
 import Runtime.FletTypeFacts.{FletTypeFacts};
 import Compilation.Semantics.TypeAnalysisFacts.{TypeAnalysisFacts};
-import Syntax.SyntaxNodes.{SyntaxNode, StatementSyntax, CompilationUnitSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, EventContractDeclarationSyntax, ClassDeclarationSyntax, InterfaceDeclarationSyntax, RecordDeclarationSyntax, NewtypeDeclarationSyntax, EnumDeclarationSyntax, VariableDeclarationSyntax, LiteralExpressionSyntax, UnaryExpressionSyntax, ExpressionSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax, UseDeclarationSyntax, ExcludeDeclarationSyntax, EventDeclarationSyntax, ExtensionDeclarationSyntax, AnnotationStatementSyntax, BlockStatementSyntax, ConstructorDeclarationSyntax, IfStatementSyntax, WhileStatementSyntax, ForStatementSyntax, UsingStatementSyntax, TryStatementSyntax, CatchClauseSyntax, FinallyClauseSyntax, ExternHandleDeclarationSyntax, ExternConstantDeclarationSyntax, TypeReferenceSyntax};
+import Syntax.SyntaxNodes.{ParameterSyntax, IWhenPlatformSyntax, WhenPlatformArmSyntax, AnnotationArgumentSyntax, FileSelectionHeader, InteropDirectiveSyntax, ForeignImportDeclarationSyntax, SyntaxNode, StatementSyntax, CompilationUnitSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, EventContractDeclarationSyntax, ClassDeclarationSyntax, InterfaceDeclarationSyntax, RecordDeclarationSyntax, NewtypeDeclarationSyntax, EnumDeclarationSyntax, VariableDeclarationSyntax, LiteralExpressionSyntax, UnaryExpressionSyntax, ExpressionSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax, UseDeclarationSyntax, ExcludeDeclarationSyntax, EventDeclarationSyntax, ExtensionDeclarationSyntax, AnnotationStatementSyntax, BlockStatementSyntax, ConstructorDeclarationSyntax, IfStatementSyntax, WhileStatementSyntax, ForStatementSyntax, UsingStatementSyntax, TryStatementSyntax, CatchClauseSyntax, FinallyClauseSyntax, ExternHandleDeclarationSyntax, ExternConstantDeclarationSyntax, TypeReferenceSyntax};
+import Syntax.SyntaxNodes.{TypeParameterListSyntax};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Diagnostics.Diagnostic.{Diagnostic};
+import Syntax.SyntaxNodes.{NameExpressionSyntax};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import Hosting.FletHost.{FletHost, NativeFunctionDescriptor, NativeEventDescriptor, FletFeatureManifest, FletModuleInfo, FletBuildTarget, FletFeaturePermission};
 import Hosting.FletFeatureRegistry.{FletFeatureRegistry};
@@ -53,8 +39,9 @@ import ProjectSystem.FletProjectSettings.{FletProjectSettings};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata, FletAutoInclude, FletProjectFeatureAuthorization, FletProjectForbids, FletForbid};
 import ProjectSystem.FletInstalledPackages.{FletInstalledPackage, FletInstalledPackageSet};
 import ProjectSystem.FletCapabilities.{FletCapabilities};
-import Compilation.FletSourceSynthesisDetection.{FletSourceSynthesisDetection};
+import Compilation.FletSourceSynthesis.{FletSourceSynthesis};
 import Compilation.FletExternGlueSynthesis.{FletExternGlueSynthesis};
+import Compilation.ModuleGrammar.{ModuleGrammar};
 import Host.Files.{readAllText, FileText};
 import Syntax.CcmelLanguage.{withCcmelHelpers};
 import Host.FileSystem.{fileExists, getFullPath, getDirectoryName, combine, combineAll, getExtension, getFileNameWithoutExtension, isPathRooted, endsWithIgnoreCase, lastIndexOf};
@@ -206,7 +193,10 @@ export class SourceModuleGraphResult {
 /// FletExtensionPipeline over an empty package set (scope decision FLETSH01 in the header): what FletCompilation passes
 /// when the project installs no language-extension package.
 export class EmptyExtensionPipeline {
+    private var invalid: DiagnosticBag;
+
     init() {
+        this.invalid = DiagnosticBag();
     }
 
     /// HasInstalledExtensions: Packages.Features.Count > 0, never here.
@@ -219,18 +209,122 @@ export class EmptyExtensionPipeline {
         return null;
     }
 
-    /// ParseAndLower with no installed extension: the tree as parsed, unless it holds extension nodes, which only the
-    /// lowering pass (not ported) handles.
+    /// With no installed feature manifest, only built-in annotations have an owner.
     fun parseAndLower(source: SourceText, loweringDiagnostics: DiagnosticBag): SyntaxTree {
         SyntaxTree tree = SyntaxTree.parse(source);
-        // FletAllowAnnotationProcessor.Collect(tree) is not ported: an @allow is an annotation statement, below.
+        var lower = false;
         for (statement in tree.root.statements) {
-            if (EmptyExtensionPipeline.containsExtensionNodes(statement)) {
-                loweringDiagnostics.report("FLETSH01", "This module has an extension declaration or an annotation (@...), which the extension lowering pass handles; that pass is not ported to the self-hosted compiler.", source, statement.span());
-                return tree;
+            // This pipeline has no installed syntax owner. A plain import still resolves through the graph.
+            String? requested = null;
+            if (statement is ImportDeclarationSyntax imported) {
+                if (imported.syntaxKeyword != null) {
+                    requested = imported.qualifiedName();
+                }
+            }
+            if (statement is IncludeDeclarationSyntax included) {
+                if (included.syntaxKeyword != null) {
+                    requested = included.moduleQualifiedName();
+                }
+            }
+            if (requested != null) {
+                loweringDiagnostics.report("FLET1761", "'${requested}' belongs to no installed library that brings syntax, so " +
+                    "'with syntax' has nothing to turn on. Remove it, or install the library whose syntax you want.", source, statement.span());
+            }
+            if (EmptyExtensionPipeline.containsExtensionNodes(statement)) { lower = true; }
+        }
+        if (lower) {
+            // Snapshot the nodes before removing annotation statements. Nested blocks retain their spans.
+            for (node in tree.root.descendantsAndSelf()) {
+                if (node is CompilationUnitSyntax unit) {
+                    this.lowerGroup(unit.statements, source, loweringDiagnostics);
+                } else if (node is BlockStatementSyntax block) {
+                    this.lowerGroup(block.statements, source, loweringDiagnostics);
+                } else if (node is ClassDeclarationSyntax owner) {
+                    this.lowerGroup(owner.members, source, loweringDiagnostics);
+                } else if (node is InterfaceDeclarationSyntax contract) {
+                    this.lowerGroup(contract.members, source, loweringDiagnostics);
+                } else if (node is ExtensionDeclarationSyntax extension) {
+                    loweringDiagnostics.report("FLETSH01", "This declaration needs an installed extension handler.", source, extension.span());
+                }
             }
         }
         return tree;
+    }
+
+    /// Like FletSelfHostReference, stop after bytecode compilation. Only the analyzer
+    /// pass reports unused suppressions. A valid @allow never hides a compiler error.
+    fun withAllows(diagnostics: List<Diagnostic>): List<Diagnostic> {
+        if (this.invalid.count() == 0) { return diagnostics; }
+        var result = DiagnosticBag();
+        result.addRange(diagnostics);
+        result.addRange(this.invalid.items);
+        return result.toArray();
+    }
+
+    fun lowerGroup(statements: List<StatementSyntax>, source: SourceText, diagnostics: DiagnosticBag) {
+        List<StatementSyntax> kept = [];
+        var next = 0;
+        for (i in 0..statements.length) {
+            var statement = statements[i];
+            if (statement is AnnotationStatementSyntax annotation) {
+                String name = annotation.qualifiedName();
+                if (name == "symbol" || name == "platform" || name == "compute") { continue; }
+                if (next <= i) {
+                    next = i + 1;
+                    while (next < statements.length && statements[next] is AnnotationStatementSyntax) { next += 1; }
+                }
+                var supported = false;
+                if (next < statements.length) {
+                    StatementSyntax target = statements[next];
+                    if (target is ExportDeclarationSyntax exposed) { target = exposed.declaration; }
+                    supported = target is ClassDeclarationSyntax || target is VariableDeclarationSyntax || target is FunctionDeclarationSyntax;
+                }
+                if (name == "allow") {
+                    this.allow(annotation, supported, source);
+                } else if (!supported) {
+                    diagnostics.report("FLET1713", "Annotation '@" + name + "' is not followed by a declaration it can target.", source, annotation.span());
+                } else {
+                    diagnostics.report("FLET1712", "Annotation '@" + name + "' is not declared by any active feature manifest; " +
+                        "check the spelling and the corresponding 'use' activation.", source, annotation.span());
+                }
+            } else {
+                kept.add(statement);
+            }
+        }
+        if (kept.length == statements.length) { return; }
+        statements.clear();
+        for (item in kept) { statements.add(item); }
+    }
+
+    fun allow(annotation: AnnotationStatementSyntax, supported: Bool, source: SourceText) {
+        if (!supported) {
+            this.invalid.report("FLET2722", "@allow must immediately precede a class, function, or variable declaration.", source, annotation.span());
+            return;
+        }
+        String code = EmptyExtensionPipeline.allowCode(annotation);
+        if (code == "") {
+            this.invalid.report("FLET2721", "@allow requires a diagnostic code and a nonempty string literal reason " +
+                "(for example, @allow(CODE, reason: \"…\")).", source, annotation.span());
+            return;
+        }
+    }
+
+    static fun allowCode(annotation: AnnotationStatementSyntax): String {
+        var args = annotation.arguments;
+        if (args.length != 2 || args[0].nameToken.text != "code" || args[1].nameToken.text != "reason") { return ""; }
+        if (args[0].value is NameExpressionSyntax named) {
+            String code = named.identifierToken.text;
+            if (code.length < 2 || code.length > 32) { return ""; }
+            for (i in 0..code.length) {
+                var value = code.substring(i, 1);
+                if (!"ABCDEFGHIJKLMNOPQRSTUVWXYZ".contains(value) && (i == 0 || !"0123456789".contains(value))) { return ""; }
+            }
+            if (args[1].value is LiteralExpressionSyntax reason) {
+                Any? raw = reason.value();
+                if (raw != null && typeOf(raw) == "String" && str(raw).trim() != "") { return code; }
+            }
+        }
+        return "";
     }
 
     /// ParseWithSyntaxes: the empty syntax set.
@@ -309,7 +403,97 @@ export class EmptyExtensionPipeline {
     }
 }
 
-/// FletPlatformSelection on the compilation platform, in the port's scope (FLETSH02 in the header).
+/// A declaration and its pending annotations, kept together when a variant is removed.
+class HostVariant {
+    var markers: List<TextSpan> = [];
+    var signature: String? = null;
+    var mask: Int = 511;
+    var region: TextSpan;
+    var keyword: SyntaxToken? = null;
+    var hasBody: Bool = false;
+
+    init(statement: StatementSyntax, annotations: List<AnnotationStatementSyntax>) {
+        Int start = if (annotations.length > 0) annotations[0].span().start else statement.span().start;
+        this.region = TextSpan.fromBounds(start, statement.span().end());
+        for (marker in annotations) {
+            String name = marker.qualifiedName();
+            if (name != "platform" && name != "target") { continue; }
+            this.markers.add(marker.span());
+            List<SyntaxToken> names = [];
+            for (argument in marker.arguments) { names.add(argument.nameToken); }
+            Int accepts = DefaultPlatformSelection.expand(names, name == "target");
+            this.mask = DefaultPlatformSelection.intersect(this.mask, accepts);
+        }
+    }
+
+    fun matches(host: Int): Bool {
+        return DefaultPlatformSelection.intersect(this.mask, host) != 0;
+    }
+
+    static fun choose(group: List<HostVariant>, host: Int, blanks: List<TextSpan>) {
+        if (group.length > 1 && group[0].signature != null) {
+            List<String> signatures = [];
+            var count = 0;
+            for (member in group) {
+                if (member.markers.length > 0) { continue; }
+                count += 1;
+                String key = member.signature as String;
+                if (!signatures.contains(key)) { signatures.add(key); }
+            }
+            if (count > 1) {
+                for (member in group) {
+                    if (!signatures.contains(member.signature as String)) { blanks.add(member.region); }
+                }
+                for (key in signatures) {
+                    List<HostVariant> overload = [];
+                    for (member in group) {
+                        if (member.signature == key) { overload.add(member); }
+                    }
+                    HostVariant.chooseSingle(overload, host, blanks);
+                }
+                return;
+            }
+        }
+        HostVariant.chooseSingle(group, host, blanks);
+    }
+
+    static fun chooseSingle(group: List<HostVariant>, host: Int, blanks: List<TextSpan>) {
+        HostVariant? fallback = null;
+        HostVariant? chosen = null;
+        var active = false;
+        var bases = 0;
+        for (member in group) {
+            if (member.markers.length == 0) {
+                bases = bases + 1;
+                if (member.keyword != null) { active = true; }
+                if (member.keyword == null || member.hasBody) { fallback = member; }
+                continue;
+            }
+            active = true;
+            if (!member.matches(host)) { continue; }
+            var precise = true;
+            for (other in group) {
+                if (other.matches(host) && other.mask != member.mask &&
+                    DefaultPlatformSelection.intersect(other.mask, member.mask) == other.mask) {
+                    precise = false;
+                    break;
+                }
+            }
+            if (precise) { chosen = member; break; }
+        }
+        if (!active) { return; }
+        if (chosen == null && bases == 1) { chosen = fallback; }
+        for (member in group) {
+            if (member != chosen) { blanks.add(member.region); }
+            else {
+                SyntaxToken? keyword = member.keyword;
+                if (keyword != null) { blanks.add(keyword.span()); }
+            }
+        }
+    }
+}
+
+/// FletPlatformSelection on the compilation platform.
 export class DefaultPlatformSelection {
     /// The platform whose program the pass checks (Platform), the compilation platform.
     var platform: String = "";
@@ -318,6 +502,40 @@ export class DefaultPlatformSelection {
     /// _absentModules: the masks of the platforms a module that is absent here exists on, by the names a use
     /// reaches it by. FletCompilation's MapUses (not ported) reads them for FLET4123.
     var absentModules: Map<String, Int> = {};
+    var removed: Map<String, Set<String>> = {};
+
+    fun wasRemoved(name: String, path: String): Bool {
+        return this.removed.containsKey(path) && this.removed[path].contains(name);
+    }
+
+    /// Keep a file-local record of declarations excluded by the current target.
+    /// Imports of these names are legal. An unrelated missing name is still an error.
+    fun rememberRemoved(tree: SyntaxTree, blanks: List<TextSpan>, wholeFile: Bool = false) {
+        Set<String> names = Set<String>();
+        Set<String> missing = Set<String>();
+        for (statement in tree.root.statements) {
+            StatementSyntax declaration = statement;
+            if (statement is ExportDeclarationSyntax exported) { declaration = exported.declaration; }
+            String? name = SourceModuleGraphBuilder.exportNameOf(declaration);
+            if (declaration is VariableDeclarationSyntax variable) { name = variable.identifier.text; }
+            if (name == null || declaration is ExternConstantDeclarationSyntax) { continue; }
+            for (region in blanks) {
+                if (region.start <= declaration.span().start && region.end() >= declaration.span().end()) {
+                    if (!wholeFile) {
+                        if (declaration is FunctionDeclarationSyntax method) {
+                            // A bodyless abstract base needs an implementation. It is not a
+                            // platform-only export that can legitimately disappear on import.
+                            if (method.abstractKeyword != null && method.body == null) { missing.add(name); }
+                        }
+                    }
+                    names.add(name);
+                    break;
+                }
+            }
+        }
+        for (name in missing) { names.remove(name); }
+        this.removed[tree.text.filePath] = names;
+    }
 
     init(platform: String, targetedMask: Int) {
         this.platform = platform;
@@ -355,7 +573,7 @@ export class DefaultPlatformSelection {
     /// Mask & other: no bitwise operator in Froglet.
     static fun intersect(mask: Int, other: Int): Int {
         var result = 0;
-        for (i in 0..6) {
+        for (i in 0..9) {
             if (DefaultPlatformSelection.hasBit(mask, i) && DefaultPlatformSelection.hasBit(other, i)) {
                 result = result + DefaultPlatformSelection.bit(i);
             }
@@ -363,71 +581,341 @@ export class DefaultPlatformSelection {
         return result;
     }
 
-    /// FletPlatformFile.MayHaveConstructs.
+    /// One bit per native/web slot, then the three JVM desktop slots, as in FletPlatforms.
+    static fun nameMask(name: String, target: Bool): Int {
+        if (target) {
+            if (name == "native") { return 31; }
+            if (name == "web") { return 32; }
+            if (name == "jvm") { return 448; }
+            return 0;
+        }
+        if (name == "native") { return 479; }
+        if (name == "desktop") { return 455; }
+        if (name == "mobile") { return 24; }
+        if (name == "unix") { return 414; }
+        if (name == "apple") { return 146; }
+        Int index = DefaultPlatformSelection.platformNames().indexOf(name);
+        if (index < 0) { return 0; }
+        return DefaultPlatformSelection.bit(index) * (if (index < 3) 65 else 1);
+    }
+
+    static fun expand(names: List<SyntaxToken>, target: Bool): Int {
+        var mask = 0;
+        for (name in names) {
+            Int next = DefaultPlatformSelection.nameMask(name.text, target);
+            mask = mask + next - DefaultPlatformSelection.intersect(mask, next);
+        }
+        return mask;
+    }
+
     static fun mayHaveConstructs(text: String): Bool {
-        return text.contains("@platform") || text.contains("abstract") || (text.contains("when") && text.contains("platform"));
+        return text.contains("abstract") || text.contains("platform") || text.contains("target");
     }
 
-    /// Select: the text itself when the file has no construct of §15.4 (or does not parse: C# leaves such a file as
-    /// it is); null where C# would analyse the file and select its text (not ported: FLETSH02).
-    fun select(text: SourceText, parse: fun(SourceText): SyntaxTree): SourceText? {
-        if (!DefaultPlatformSelection.mayHaveConstructs(text.toString())) {
-            return text;
-        }
+    fun select(text: SourceText, parse: fun(SourceText): SyntaxTree): SourceText {
+        if (!DefaultPlatformSelection.mayHaveConstructs(text.toString())) { return text; }
         SyntaxTree tree = parse(text);
-        if (tree.diagnostics.length > 0) {
-            return text;
-        }
-        // A file whose words only look like constructs (in comments, strings, an abstract class) has none for
-        // FletPlatformFile.Analyze to collect: SelectFor then blanks nothing and the text stays as it is.
-        if (!DefaultPlatformSelection.hasConstructs(tree)) {
-            return text;
-        }
-        return null;
-    }
-
-    /// Whether `tree` holds what FletPlatformFile collects: a @platform annotation (CollectModuleScope's and
-    /// CollectNested's), an abstract function at module scope (CollectModuleScope), a when platform statement or
-    /// expression (CollectNested).
-    static fun hasConstructs(tree: SyntaxTree): Bool {
-        for (statement in tree.root.statements) {
-            StatementSyntax declaration = statement;
-            if (statement is ExportDeclarationSyntax exported) {
-                declaration = exported.declaration;
+        if (tree.diagnostics.length > 0) { return text; }
+        List<TextSpan> blanks = [];
+        for (header in tree.root.selectionHeaders) {
+            Int mask = DefaultPlatformSelection.expand(header.names, header.isTarget());
+            if (mask != 0 && DefaultPlatformSelection.intersect(mask, this.targetedMask) == 0) {
+                List<TextSpan> whole = [TextSpan(0, text.length())];
+                this.rememberRemoved(tree, whole, true);
+                return DefaultPlatformSelection.blank(text, whole);
             }
-            if (declaration is FunctionDeclarationSyntax function) {
-                if (function.abstractKeyword != null) {
-                    return true;
-                }
-            }
+            blanks.add(header.span());
         }
+        this.selectMembers(tree.root.statements, blanks);
+        this.rememberRemoved(tree, blanks);
         for (node in tree.root.descendantsAndSelf()) {
-            SyntaxKind kind = node.kind();
-            if (kind == SyntaxKind.WhenPlatformStatement || kind == SyntaxKind.WhenPlatformExpression) {
-                return true;
+            // Selection markers inside a block have no effect on its declarations.
+            // Blank their text too, preserving the offsets of the selected source.
+            if (node is AnnotationStatementSyntax marker) {
+                if ((marker.qualifiedName() == "platform" || marker.qualifiedName() == "target") &&
+                    !tree.root.statements.contains(marker)) {
+                    blanks.add(marker.span());
+                }
             }
-            if (node is AnnotationStatementSyntax annotation) {
-                if (annotation.qualifiedName() == "platform") {
-                    return true;
+            if (node is IWhenPlatformSyntax selection) {
+                this.selectArm(selection, node.span(), blanks);
+            }
+        }
+        return DefaultPlatformSelection.blank(text, blanks);
+    }
+
+    fun selectMembers(statements: List<StatementSyntax>, blanks: List<TextSpan>) {
+        List<AnnotationStatementSyntax> pending = [];
+        List<String> keys = [];
+        Map<String, List<HostVariant>> groups = {};
+        for (statement in statements) {
+            if (statement is AnnotationStatementSyntax annotation) {
+                pending.add(annotation);
+                continue;
+            }
+            StatementSyntax declaration = statement;
+            if (statement is ExportDeclarationSyntax exported) { declaration = exported.declaration; }
+            HostVariant member = HostVariant(statement, pending);
+            pending.clear();
+            for (span in member.markers) { blanks.add(span); }
+            var key = "";
+            if (declaration is FunctionDeclarationSyntax function) {
+                key = "fun " + function.identifier.text;
+                List<String> types = [];
+                for (parameter in function.parameters) {
+                    TypeReferenceSyntax? type = parameter.type;
+                    String prefix = if (parameter.isReference()) "ref " else "";
+                    types.add(prefix + (if (type == null) "?" else type.name()));
+                }
+                member.signature = SourceModuleGraphBuilder.join(", ", types);
+                member.keyword = function.abstractKeyword;
+                member.hasBody = function.body != null;
+            } else if (declaration is VariableDeclarationSyntax variable) {
+                key = "var " + variable.identifier.text;
+            } else {
+                if (declaration is ClassDeclarationSyntax || declaration is RecordDeclarationSyntax ||
+                    declaration is EnumDeclarationSyntax || declaration is NewtypeDeclarationSyntax ||
+                    declaration is InterfaceDeclarationSyntax) {
+                    if (member.mask != 0 && !member.matches(this.targetedMask)) { blanks.add(member.region); }
+                }
+                continue;
+            }
+            if (!groups.containsKey(key)) {
+                List<HostVariant> group = [];
+                groups[key] = group;
+                keys.add(key);
+            }
+            groups[key].add(member);
+        }
+        for (orphan in pending) {
+            if (orphan.qualifiedName() == "platform" || orphan.qualifiedName() == "target") { blanks.add(orphan.span()); }
+        }
+        for (key in keys) {
+            HostVariant.choose(groups[key], this.targetedMask, blanks);
+        }
+    }
+
+    fun selectArm(selection: IWhenPlatformSyntax, span: TextSpan, blanks: List<TextSpan>) {
+        for (region in blanks) {
+            if (region.start <= span.start && region.end() >= span.end()) { return; }
+        }
+        List<WhenPlatformArmSyntax> arms = selection.getArms();
+        Bool target = selection.getPlatformToken().text == "target";
+        WhenPlatformArmSyntax? chosen = null;
+        for (arm in arms) {
+            Int mask = DefaultPlatformSelection.expand(arm.names, target);
+            if (DefaultPlatformSelection.intersect(mask, this.targetedMask) != 0) {
+                chosen = arm;
+                break;
+            }
+            if (arm.wildcard != null && chosen == null) { chosen = arm; }
+        }
+        if (chosen == null && selection.isValue() && arms.length > 0) { chosen = arms[0]; }
+        if (chosen == null) {
+            blanks.add(span);
+            return;
+        }
+        TextSpan result = chosen.result().span();
+        blanks.add(TextSpan.fromBounds(span.start, result.start));
+        blanks.add(TextSpan.fromBounds(result.end(), span.end()));
+    }
+
+    /// Merge touching ranges before adding comment delimiters so nested selections never split a comment.
+    static fun blank(source: SourceText, ranges: List<TextSpan>): SourceText {
+        if (ranges.length == 0) { return source; }
+        List<Bool> hidden = [];
+        for (i in 0..source.length()) { hidden.add(false); }
+        for (region in ranges) {
+            for (offset in region.start..region.end()) { hidden[offset] = true; }
+        }
+        var result = "";
+        var cursor = 0;
+        while (cursor < hidden.length) {
+            Int start = cursor;
+            Bool hide = hidden[cursor];
+            while (cursor < hidden.length && hidden[cursor] == hide) { cursor = cursor + 1; }
+            if (!hide) {
+                result = result + source.toString().substring(start, cursor - start);
+                continue;
+            }
+            Int first = cursor;
+            var last = -1;
+            for (i in start..cursor) {
+                if (source.charAt(i) == 13 || source.charAt(i) == 10) {
+                    if (first == cursor) { first = i; }
+                    last = i;
+                }
+            }
+            Int open = start;
+            if (open > 0 && source.charAt(open - 1) == 47) { open = open + 1; }
+            Int close = cursor - 2;
+            Bool comment = last >= 0 && open + 1 < first && close > last;
+            for (i in start..cursor) {
+                if (comment && (i == open || i == close + 1)) { result = result + "/"; }
+                else if (comment && (i == open + 1 || i == close)) { result = result + "*"; }
+                else if (comment && (source.charAt(i) == 13 || source.charAt(i) == 10)) { result = result + source.charText(i); }
+                else { result = result + " "; }
+            }
+        }
+        return SourceText.withLinesOf(result, codeUnitsOf(result), source.filePath, source);
+    }
+
+    static fun bitCount(mask: Int): Int {
+        Int count = 0;
+        for (i in 0..9) { if (DefaultPlatformSelection.hasBit(mask, i)) { count += 1; } }
+        return count;
+    }
+
+    /// The reference compares signatures with spaces around punctuation removed.
+    static fun normalized(text: String): String {
+        String result = "";
+        Bool space = false;
+        Bool previousPunctuation = true;
+        for (i in 0..text.length) {
+            String c = text.substring(i, 1);
+            if (" \t\n\r".contains(c)) { space = true; continue; }
+            Bool punctuation = "(),:=<>[]?{}.|&".contains(c);
+            if (space && !previousPunctuation && !punctuation) { result += " "; }
+            result += c;
+            space = false;
+            previousPunctuation = punctuation;
+        }
+        return result.replace(",", ", ").replace(":", ": ");
+    }
+
+    static fun parameters(parameters: List<ParameterSyntax>, text: SourceText): String {
+        List<String> pieces = [];
+        for (parameter in parameters) {
+            pieces.add(DefaultPlatformSelection.normalized(text.getText(parameter.span())));
+        }
+        return "(" + SourceModuleGraphBuilder.join(", ", pieces) + ")";
+    }
+
+    static fun shape(declaration: StatementSyntax, text: SourceText): String {
+        if (declaration is FunctionDeclarationSyntax method) {
+            String signature = (if (method.asyncKeyword != null) "async fun " else "fun ") + method.identifier.text;
+            if (method.typeParameters != null) {
+                signature += DefaultPlatformSelection.normalized(text.getText((method.typeParameters as TypeParameterListSyntax).span()));
+            }
+            signature += DefaultPlatformSelection.parameters(method.parameters, text);
+            TypeReferenceSyntax? result = method.returnType;
+            if (result != null) {
+                signature += ": " + DefaultPlatformSelection.normalized(text.getText(result.span()));
+            }
+            return signature;
+        }
+        if (declaration is VariableDeclarationSyntax field) {
+            TypeReferenceSyntax? type = field.type;
+            return field.identifier.text + ": " + (if (type == null) "(inferred)" else DefaultPlatformSelection.normalized(text.getText(type.span())));
+        }
+        if (declaration is ConstructorDeclarationSyntax constructor) {
+            return "init" + DefaultPlatformSelection.parameters(constructor.parameters, text);
+        }
+        if (declaration is ClassDeclarationSyntax owner) {
+            String signature = owner.classKeyword.text + " " + owner.identifier.text;
+            TypeReferenceSyntax? baseType = owner.baseType;
+            if (baseType != null) {
+                signature += " extends " + DefaultPlatformSelection.normalized(text.getText(baseType.span()));
+            }
+            for (implemented in owner.interfaceTypes) {
+                signature += " : " + DefaultPlatformSelection.normalized(text.getText(implemented.span()));
+            }
+            for (member in owner.members) {
+                if (member is FunctionDeclarationSyntax method) {
+                    if (method.identifier.text.startsWith("_")) { continue; }
+                } else if (member is VariableDeclarationSyntax field) {
+                    if (field.isPrivate()) { continue; }
+                } else if (!(member is ConstructorDeclarationSyntax)) { continue; }
+                signature += "; " + DefaultPlatformSelection.shape(member, text);
+            }
+            return signature;
+        }
+        return DefaultPlatformSelection.normalized(text.getText(declaration.span()));
+    }
+
+    static fun contract(path: String, parse: fun(SourceText): SyntaxTree): Map<String, String>? {
+        FileText? file = readAllText(path);
+        if (file == null) { return null; }
+        SyntaxTree tree = parse(SourceText.fromCodes(file.text, file.codes, path));
+        if (tree.diagnostics.length > 0) { return null; }
+        Map<String, String> signatures = {};
+        for (statement in tree.root.statements) {
+            if (statement is ExportDeclarationSyntax exported) {
+                StatementSyntax declaration = exported.declaration;
+                String? name = SourceModuleGraphBuilder.exportNameOf(declaration);
+                if (declaration is VariableDeclarationSyntax field) { name = field.identifier.text; }
+                if (name == null || declaration is ExternConstantDeclarationSyntax) { continue; }
+                Bool preferred = false;
+                if (declaration is FunctionDeclarationSyntax method) { preferred = method.abstractKeyword != null; }
+                if (preferred || !signatures.containsKey(name)) {
+                    String prefix = if (declaration is FunctionDeclarationSyntax || declaration is VariableDeclarationSyntax) "export " else "";
+                    signatures[name] = prefix + DefaultPlatformSelection.shape(declaration, tree.text);
                 }
             }
         }
-        return false;
+        return signatures;
     }
 
-    /// ResolveModuleFile: `basePath` when the module has no per-platform file; null when it has one (choosing among
-    /// them, FLET4120, FLET4121 and FLET4128, is not ported: FLETSH02).
-    fun resolveModuleFile(basePath: String): String? {
-        if (!endsWithIgnoreCase(basePath, ".flet")) {
-            return basePath;
+    /// In a single-platform pass, a broken variant falls back to the contract. The cross-platform
+    /// FLET4120 diagnostics belong to the separate merge pass outside this compiler.
+    static fun respectsContract(candidate: String, contractPath: String, parse: fun(SourceText): SyntaxTree): Bool {
+        if (candidate == contractPath) { return true; }
+        Map<String, String>? expected = DefaultPlatformSelection.contract(contractPath, parse);
+        if (expected == null) { return true; }
+        Map<String, String>? actual = DefaultPlatformSelection.contract(candidate, parse);
+        if (actual == null) { return true; }
+        for (key in expected) {
+            if (!actual.containsKey(key) || actual[key] != expected[key]) { return false; }
         }
+        return true;
+    }
+
+    /// Covering names are ordered by set size then mask. A strict subset takes precedence.
+    fun resolveModuleFile(basePath: String, parse: fun(SourceText): SyntaxTree, ambiguous: List<String>): String? {
+        if (!endsWithIgnoreCase(basePath, ".flet")) { return basePath; }
         String stem = basePath.substring(0, basePath.length - ".flet".length);
+        Bool variants = false;
+        List<String> names = [];
         for (name in DefaultPlatformSelection.variantNames()) {
-            if (fileExists(stem + "." + name + ".flet")) {
-                return null;
-            }
+            if (!fileExists(stem + "." + name + ".flet")) { continue; }
+            variants = true;
+            Int mask = DefaultPlatformSelection.nameMask(name, false);
+            if (DefaultPlatformSelection.intersect(mask, this.targetedMask) != 0) { names.add(name); }
         }
-        return basePath;
+        if (names.length == 0) {
+            return if (variants && !fileExists(basePath)) null else basePath;
+        }
+        List<String> best = [];
+        String broad = "";
+        Int broadSize = 0;
+        Int broadMask = 0;
+        for (name in names) {
+            Int mask = DefaultPlatformSelection.nameMask(name, false);
+            Int size = DefaultPlatformSelection.bitCount(mask);
+            if (size > broadSize || (size == broadSize && mask < broadMask)) {
+                broad = name;
+                broadSize = size;
+                broadMask = mask;
+            }
+            Bool keep = true;
+            for (other in names) {
+                Int smaller = DefaultPlatformSelection.nameMask(other, false);
+                if (mask != smaller && DefaultPlatformSelection.intersect(mask, smaller) == smaller) { keep = false; break; }
+            }
+            if (keep) { best.add(name); }
+        }
+        if (best.length > 1) {
+            Int first = DefaultPlatformSelection.nameMask(best[0], false);
+            Int second = DefaultPlatformSelection.nameMask(best[1], false);
+            Int delta = DefaultPlatformSelection.bitCount(first) - DefaultPlatformSelection.bitCount(second);
+            Bool reverse = delta > 0 || (delta == 0 && first > second);
+            ambiguous.add(best[if (reverse) 1 else 0]);
+            ambiguous.add(best[if (reverse) 0 else 1]);
+            return null;
+        }
+        String candidate = stem + "." + best[0] + ".flet";
+        String baseContract = if (fileExists(basePath)) basePath else stem + "." + broad + ".flet";
+        return if (DefaultPlatformSelection.respectsContract(candidate, baseContract, parse)) candidate else baseContract;
     }
 
     /// IsAvailable: whether the native module exists in this platform's program (§15.4.7).
@@ -480,7 +968,7 @@ export class SourceModuleGraphBuilder {
     var constantModulesByPath: Map<String, FletConstantModule?> = {};
     var providerModules: List<FletProviderModuleInfo> = [];
     var validatedPackages: Set<String>;
-    /// _generatedModules, by SourceModule.sourceIndex. Always empty in the port (FLETSH04).
+    /// _generatedModules, by SourceModule.sourceIndex.
     var generatedModules: Set<Int>;
     /// _generatedModuleNames, by SourceModule.sourceIndex.
     var generatedModuleNames: Map<Int, String> = {};
@@ -585,6 +1073,9 @@ export class SourceModuleGraphBuilder {
 
     /// The statements an imported module may hold at its top level.
     static fun isModuleLevelStatement(statement: StatementSyntax): Bool {
+        if (statement is InteropDirectiveSyntax || statement is ForeignImportDeclarationSyntax) {
+            return true;
+        }
         if (statement is ImportDeclarationSyntax) {
             return true;
         }
@@ -734,11 +1225,85 @@ export class SourceModuleGraphBuilder {
             }
         }
 
+        this.checkForeignImports(module);
         this.resolveAutoIncludes(module, importedNames);
         this.resolveFeatures(module);
 
         this.visitStates[key] = VisitState.Visited;
         this.dependencyOrder.add(module);
+    }
+
+    /// Validate declarations in source order. The standalone driver has no embedded foreign runtimes.
+    fun checkForeignImports(module: SourceModule) {
+        Bool pastHeaders = false;
+        for (statement in module.syntaxTree.root.statements) {
+            if (statement is InteropDirectiveSyntax header) {
+                if (pastHeaders) {
+                    this.report("FLET1873", "'interop ${header.language.text}' heads a file: move it above the file's first import, " +
+                        "include or declaration.", module, header.span());
+                } else {
+                    this.knownLanguage(module, header.language.text, header.language.span());
+                }
+            } else {
+                pastHeaders = true;
+            }
+        }
+        for (statement in module.syntaxTree.root.statements) {
+            if (statement is ForeignImportDeclarationSyntax foreign) {
+                this.checkForeignLanguage(module, foreign.language.text, foreign.language.span());
+            }
+        }
+    }
+
+    fun knownLanguage(module: SourceModule, name: String, span: TextSpan): Bool {
+        if (name == "python" || name == "java") { return true; }
+        this.report("FLET1870", "Froglet imports from no language named '${name}': it knows python, java.", module, span);
+        return false;
+    }
+
+    fun checkForeignLanguage(module: SourceModule, name: String, span: TextSpan) {
+        if (!this.knownLanguage(module, name, span)) { return; }
+        Bool headed = false;
+        for (statement in module.syntaxTree.root.statements) {
+            if (statement is InteropDirectiveSyntax header) {
+                if (header.language.text == name) { headed = true; }
+            }
+        }
+        String display = if (name == "python") "Python" else "Java";
+        if (!headed) {
+            this.report("FLET1871", "Only a file that starts with 'interop ${name}' uses ${display} code: add that line at " +
+                "the top of this file, so what depends on the embedded runtime stays in the files that say so.", module, span);
+            return;
+        }
+        if (name == "java") {
+            Bool jvm = false;
+            for (selection in module.syntaxTree.root.selectionHeaders) {
+                if (selection.isTarget()) {
+                    for (token in selection.names) {
+                        if (token.text == "jvm") { jvm = true; }
+                    }
+                }
+            }
+            if (!jvm) {
+                this.report("FLET4130", "Java code runs only in the jvm program: start this file with the line " +
+                    "'target jvm' (above 'interop java'), so the file belongs to that program alone. Common " +
+                    "code reaches Java through an abstract fun implemented in such a file.", module, span);
+                return;
+            }
+        }
+        if (this.projectSettings.manifest == null) {
+            this.report("FLET1872", "${display} imports need a project.pad that embeds the runtime: create one with the line " +
+                "'interop ${name}' ('frog init' makes a project.pad).", module, span);
+        } else {
+            this.report("FLET1872", "${display} is off in this project: add the line 'interop ${name}' to project.pad to " +
+                "embed ${display} in its programs.", module, span);
+        }
+    }
+
+    fun isForeignBridge(module: SourceModule, name: String, span: TextSpan): Bool {
+        if (name != "froglet.python" && name != "froglet.java") { return false; }
+        this.checkForeignLanguage(module, if (name == "froglet.python") "python" else "java", span);
+        return true;
     }
 
     fun resolveImport(module: SourceModule, importValue: ImportDeclarationSyntax, importedNames: Set<String>) {
@@ -757,11 +1322,10 @@ export class SourceModuleGraphBuilder {
             moduleSegments.add(importValue.pathSegments[i].text);
         }
         String moduleName = SourceModuleGraphBuilder.join(".", moduleSegments);
+        if (this.isForeignBridge(module, moduleName, importValue.span())) { return; }
         SourceModule? target = null;
         if (this.mayBeGeneratedModule(moduleName)) {
-            // C#: _host.GeneratedModuleProviders.TryGetValue(moduleName, out generator) -> LoadGeneratedModule.
-            this.reportGeneratedProviders(module, moduleName, importValue.span());
-            return;
+            target = this.loadGeneratedModule(module, moduleName, importValue.span());
         } else {
             if (this.sourceRoot == null) {
                 this.report("FLET1301", "Source imports require an entry file path.", module, importValue.span());
@@ -783,7 +1347,7 @@ export class SourceModuleGraphBuilder {
         if (importValue.isWildcard()) {
             List<String> names = [];
             for (name in target.exports) {
-                if (samePackage || !target.internalExports.contains(name)) {
+                if (!name.endsWith("__form") && (samePackage || !target.internalExports.contains(name))) {
                     names.add(name);
                 }
             }
@@ -811,11 +1375,16 @@ export class SourceModuleGraphBuilder {
                 continue;
             }
             if (!target.exports.containsKey(symbolName)) {
+                DefaultPlatformSelection? selection = this.platforms;
+                if (selection != null && selection.wasRemoved(symbolName, target.syntaxTree.text.filePath)) {
+                    continue;
+                }
                 this.report("FLET1306", "Module '${moduleName}' does not export '${symbolName}'.", module, importValue.span());
                 continue;
             }
 
-            this.addResolvedImport(module, importValue.span(), importValue.renames.get(symbolName) ?? symbolName, target, symbolName, null, null, importedNames, false);
+            String selected = if (target.exports.containsKey(symbolName + "__form")) symbolName + "__form" else symbolName;
+            this.addResolvedImport(module, importValue.span(), importValue.renames.get(symbolName) ?? symbolName, target, selected, null, null, importedNames, false);
         }
     }
 
@@ -853,6 +1422,7 @@ export class SourceModuleGraphBuilder {
             this.resolvePathInclude(module, includeValue, alias, importedNames);
             return;
         }
+        if (this.isForeignBridge(module, moduleName, includeValue.span())) { return; }
 
         FletModuleInfo? nativeInfo = this.host.tryGetModuleInfo(moduleName);
         if (nativeInfo != null) {
@@ -876,9 +1446,7 @@ export class SourceModuleGraphBuilder {
 
         SourceModule? target = null;
         if (this.mayBeGeneratedModule(moduleName)) {
-            // C#: _host.GeneratedModuleProviders.TryGetValue(moduleName, out generator) -> LoadGeneratedModule.
-            this.reportGeneratedProviders(module, moduleName, includeValue.span());
-            return;
+            target = this.loadGeneratedModule(module, moduleName, includeValue.span());
         } else {
             if (this.sourceRoot == null) {
                 this.report("FLET1301", "Source includes require an entry file path.", module, includeValue.span());
@@ -906,10 +1474,11 @@ export class SourceModuleGraphBuilder {
         // An include from another package selects its public declarations: an internal one stays in its package.
         Bool samePackage = SourceModuleGraphBuilder.samePackage(module, target);
         for (symbolName in SourceModuleGraphBuilder.orderedKeys(target.exports)) {
-            if (!samePackage && target.internalExports.contains(symbolName)) {
+            if (symbolName.endsWith("__form") || (!samePackage && target.internalExports.contains(symbolName))) {
                 continue;
             }
-            this.addIncludedImport(module, includeValue.span(), alias, symbolName, target, symbolName, null, null, importedNames);
+            String selected = if (target.exports.containsKey(symbolName + "__form")) symbolName + "__form" else symbolName;
+            this.addIncludedImport(module, includeValue.span(), alias, symbolName, target, selected, null, null, importedNames);
         }
 
         if (target.constantExports.length == 0) {
@@ -1046,9 +1615,13 @@ export class SourceModuleGraphBuilder {
             }
         }
         String extension = getExtension(fullPath);
-        // string.Equals(extension, ".flet", StringComparison.OrdinalIgnoreCase)
-        if (extension.length == ".flet".length && endsWithIgnoreCase(extension, ".flet")) {
-            SourceModule? target = this.loadIncludedModule(fullPath, module, includeValue, module.package);
+        String? grammar = null;
+        String? root = this.sourceRoot;
+        if (owner == null && root != null && !SourceModuleGraphBuilder.isInside(root, fullPath)) {
+            grammar = ModuleGrammar.find(fullPath, includingPath);
+        }
+        if (grammar != null || extension.toLower() == ".flet" || extension.toLower() == ".fletx") {
+            SourceModule? target = this.loadIncludedModule(fullPath, module, includeValue, module.package, grammar);
             if (target != null) {
                 this.addSourceModuleExports(module, includeValue, alias, target, importedNames);
             }
@@ -1096,7 +1669,7 @@ export class SourceModuleGraphBuilder {
     }
 
     /// Whether `moduleName` may be one C# serves from a generated module provider, or its built-in std.ui source
-    /// (IsBuiltInSourceModule, when the host has std.dom): neither is ported, so the caller reports FLETSH04. When the
+    /// (IsBuiltInSourceModule, when the host has std.dom). When the
     /// surface lists the providers' names, only those are; when it gives only their count, any name may be one.
     fun mayBeGeneratedModule(moduleName: String): Bool {
         if (moduleName == "std.ui" && this.host.modules.containsKey("std.dom")) {
@@ -1111,7 +1684,40 @@ export class SourceModuleGraphBuilder {
         return this.host.generatedModuleNames.containsKey(moduleName);
     }
 
-    /// The FLETSH04 report that stands for C#'s lookup of a generated module provider.
+    /// A module that ships as source is parsed once per graph, including for mixed imports and includes.
+    fun loadGeneratedModule(requesting: SourceModule, name: String, span: TextSpan): SourceModule? {
+        String? source = this.host.generatedSources.get(name);
+        if (source == null) {
+            this.reportGeneratedProviders(requesting, name, span);
+            return null;
+        }
+        Bool builtIn = name == "std.ui" && this.host.modules.containsKey("std.dom");
+        String path = if (builtIn) "<std.ui>" else "<generated:${name}>";
+        String key = SourceModuleGraphBuilder.canonicalKey(path);
+        SourceModule? existing = this.modulesByPath.get(key);
+        if (existing != null) {
+            if (this.visitStates.get(key) == VisitState.Visiting) {
+                this.report("FLET1303", "Import cycle detected through '${path}'.", requesting, span);
+            }
+            return existing;
+        }
+        if (!builtIn) {
+            this.providerModules.add(FletProviderModuleInfo(name, path, true, null));
+        }
+        SyntaxTree tree = this.parseModuleTree(FileText(source, codeUnitsOf(source)), path);
+        if (tree.diagnostics.length > 0) {
+            this.diagnostics.addRange(tree.diagnostics);
+            return null;
+        }
+        SourceModule module = this.createModule(tree, false);
+        this.generatedModules.add(module.sourceIndex);
+        this.generatedModuleNames[module.sourceIndex] = name;
+        this.modulesByPath[key] = module;
+        this.visitModule(module, key);
+        return module;
+    }
+
+    /// The provider needs the original C# host and project-specific inputs.
     fun reportGeneratedProviders(module: SourceModule, moduleName: String, span: TextSpan) {
         this.report("FLETSH04", "The host registers ${this.host.generatedModuleProviderCount} generated module provider(s), which run C# code; the self-hosted compiler cannot tell whether '${moduleName}' is one, nor run it.", module, span);
     }
@@ -1836,18 +2442,108 @@ export class SourceModuleGraphBuilder {
     }
 
     /// ParseModuleTree(string source, string modulePath): `source` is the file as Host/Files.flet read it.
+    // FletFormVariants.cs. Each device variant replaces only the exports it implements.
+    static fun formExports(tree: SyntaxTree): Map<String, FunctionDeclarationSyntax> {
+        Map<String, FunctionDeclarationSyntax> result = Map<String, FunctionDeclarationSyntax>();
+        for (statement in tree.root.statements) {
+            if (statement is ExportDeclarationSyntax published) {
+                if (published.declaration is FunctionDeclarationSyntax fn) {
+                    if (fn.body != null && fn.typeParameters == null && !result.containsKey(fn.identifier.text)) {
+                        result[fn.identifier.text] = fn;
+                    }
+                }
+            }
+        }
+        return result;
+    }
+
+    static fun formSignature(fn: FunctionDeclarationSyntax, text: SourceText?): String {
+        List<String> params = [];
+        for (p in fn.parameters) {
+            String arg = p.identifier.text;
+            TypeReferenceSyntax? type = p.type;
+            if (type != null) { arg += ": " + type.name(); }
+            else if (text == null) { arg += ": Any"; }
+            if (p.defaultValue != null) {
+                if (text == null) { arg += " = …"; }
+                else { arg += " = " + text.getText((p.defaultValue as ExpressionSyntax).span()); }
+            }
+            params.add(arg);
+        }
+        TypeReferenceSyntax? result = fn.returnType;
+        String suffix = if (result == null) "" else ": " + result.name();
+        return "(" + SourceModuleGraphBuilder.join(", ", params) + ")" + suffix;
+    }
+
+    fun formVariants(tree: SyntaxTree): String? {
+        String path = tree.text.filePath;
+        if (path.startsWith("<")) { return null; }
+        String stem = path.substring(0, path.length - 6);
+        List<String> forms = ["mobile", "tablet", "desktop"];
+        for (form in forms) {
+            if (endsWithIgnoreCase(stem, "." + form)) { return null; }
+        }
+        String base = getFileNameWithoutExtension(path);
+        Map<String, FunctionDeclarationSyntax> exports = SourceModuleGraphBuilder.formExports(tree);
+        Map<String, List<String>> replacements = Map<String, List<String>>();
+        List<String> names = [];
+        String code = "";
+        for (form in forms) {
+            String variantPath = stem + "." + form + ".fletx";
+            if (!fileExists(variantPath)) { continue; }
+            FileText? file = readAllText(variantPath);
+            if (file == null) { continue; }
+            SyntaxTree variant = SyntaxTree.parse(SourceText.fromCodes(file.text, file.codes, variantPath));
+            if (code.length == 0) { code = "\n// The file's variants by the device's form, written by the compiler (FletFormVariants).\n"; }
+            String filename = base + "." + form + ".fletx";
+            code += "include \"" + filename + "\" as __fx_" + form + ";\n";
+            Map<String, FunctionDeclarationSyntax> functions = SourceModuleGraphBuilder.formExports(variant);
+            for (name in functions) {
+                FunctionDeclarationSyntax fn = functions[name];
+                FunctionDeclarationSyntax? original = exports.get(name);
+                if (original == null) {
+                    this.diagnostics.report("FLET1935", "'${filename}' exports '${name}', which '${base}.fletx' does not: a variant replaces what its file exports, with the same names.",
+                        variant.text, fn.identifier.span());
+                    continue;
+                }
+                String actual = SourceModuleGraphBuilder.formSignature(fn, null);
+                String expected = SourceModuleGraphBuilder.formSignature(original, null);
+                if (actual != expected) {
+                    this.diagnostics.report("FLET1935", "'${name}' of '${filename}' does not keep the contract of '${base}.fletx': it is ${name}${actual}, the original is ${name}${expected}.",
+                        variant.text, fn.identifier.span());
+                    continue;
+                }
+                if (!replacements.containsKey(name)) {
+                    List<String> list = [];
+                    replacements[name] = list;
+                    names.add(name);
+                }
+                replacements[name].add(form);
+            }
+        }
+        if (code.length == 0) { return null; }
+        for (name in orderByOrdinal(names, fun(n: String): String => n)) {
+            FunctionDeclarationSyntax original = exports[name];
+            List<String> params = [];
+            for (p in original.parameters) { params.add(p.identifier.text); }
+            String args = SourceModuleGraphBuilder.join(", ", params);
+            code += "export fun " + name + "__form" + SourceModuleGraphBuilder.formSignature(original, tree.text);
+            code += " {\n    const __fx_form = document.documentElement.getAttribute(\"data-form-factor\") ?? \"desktop\";\n";
+            for (form in replacements[name]) {
+                code += "    if (__fx_form == \"" + form + "\") { return __fx_" + form + "." + name + "(" + args + "); }\n";
+            }
+            code += "    return " + name + "(" + args + ");\n}\n";
+        }
+        return code;
+    }
+
     fun parseModuleTree(source: FileText, modulePath: String): SyntaxTree {
         // The program of the platform being checked (FROGLET_SPEC.md §15.4.3): the same text, its other platforms'
         // declarations and arms blanked out, its lines the file's.
         SourceText text = SourceText.fromCodes(source.text, source.codes, modulePath);
         DefaultPlatformSelection? platforms = this.platforms;
         if (platforms != null) {
-            SourceText? selected = platforms.select(text, fun(unselected: SourceText): SyntaxTree => this.parseForPlatforms(unselected));
-            if (selected == null) {
-                this.diagnostics.report("FLETSH02", "This module may hold platform constructs (@platform, abstract declarations, when platform) of FROGLET_SPEC.md §15.4; selecting the program of one platform is not ported to the self-hosted compiler.", text, TextSpan(0, 0));
-            } else {
-                text = selected;
-            }
+            text = platforms.select(text, fun(unselected: SourceText): SyntaxTree => this.parseForPlatforms(unselected));
         }
         // CCMEL's helpers this module asked for (Syntax/CcmelLanguage.flet).
         text = withCcmelHelpers(text);
@@ -1859,13 +2555,11 @@ export class SourceModuleGraphBuilder {
             parsed = extensions.parseAndLower(text, this.diagnostics);
         }
         SyntaxTree tree = parsed as SyntaxTree;
-        // json.decode<T>: the module again, with the decoders it asks for appended (FletJsonDecodeSynthesis).
-        if (FletSourceSynthesisDetection.isNeeded(tree, this.host.buildTarget)) {
-            this.diagnostics.report("FLETSH03", "This module needs source the compiler writes for it (json.decode<T>, std.dom's bind or list, std.trace's measure); that synthesis is not ported to the self-hosted compiler.", text, TextSpan(0, 0));
-            return tree;
+        String? glue = FletSourceSynthesis.generate(tree, this.host.buildTarget);
+        if (tree.diagnostics.length == 0 && endsWithIgnoreCase(modulePath, ".fletx")) {
+            String? forms = this.formVariants(tree);
+            if (forms != null) { glue = (glue ?? "") + forms; }
         }
-        // The extern glue of the module's handles, the one part of FletSourceSynthesis.Generate the port writes.
-        String? glue = FletExternGlueSynthesis.generate(tree);
         if (glue == null) {
             return tree;
         }
@@ -1876,7 +2570,7 @@ export class SourceModuleGraphBuilder {
         return (extensions as EmptyExtensionPipeline).parseAndLower(augmented, this.diagnostics);
     }
 
-    fun loadIncludedModule(modulePath: String, includingModule: SourceModule, includeValue: IncludeDeclarationSyntax, package: FletInstalledPackage?): SourceModule? {
+    fun loadIncludedModule(modulePath: String, includingModule: SourceModule, includeValue: IncludeDeclarationSyntax, package: FletInstalledPackage?, grammar: String? = null): SourceModule? {
         String key = SourceModuleGraphBuilder.canonicalKey(modulePath);
         SourceModule? existing = this.modulesByPath.get(key);
         if (existing != null) {
@@ -1892,7 +2586,14 @@ export class SourceModuleGraphBuilder {
             return null;
         }
 
-        SyntaxTree tree = this.parseModuleTree(source, modulePath);
+        if (grammar != null) {
+            source = ModuleGrammar.lower(grammar, source as FileText);
+            if (source == null) {
+                this.report("FLETSH04", "The mapped module cannot be lowered by the standalone grammar interpreter.", includingModule, includeValue.span());
+                return null;
+            }
+        }
+        SyntaxTree tree = this.parseModuleTree(source as FileText, modulePath);
         if (tree.diagnostics.length > 0) {
             this.diagnostics.addRange(tree.diagnostics);
             return null;
@@ -1926,12 +2627,6 @@ export class SourceModuleGraphBuilder {
         FletInstalledPackageSet installed = this.projectSettings.installedPackages;
         if (fileExists(path)) {
             return LocateModuleResult(path, owner);
-        }
-        // A component file (name.fletx) stands for a module with no .flet file; its markup is lowered by C#'s lexer
-        // (Lexer.Markup.cs), which is not ported.
-        if (fileExists(getFullPath(combine(root, combineAll(segments)) + ".fletx"))) {
-            this.report("FLETSH05", "Module '${SourceModuleGraphBuilder.join(".", segments)}' is a component file (.fletx); reading its markup is not ported to the self-hosted compiler.", module, reportSpan);
-            return null;
         }
         FletInstalledPackage? target = installed.tryGet(segments[0]);
         // A module Froglet ships that this host does not provide is not a missing file (NotProvidedHere).
@@ -2002,13 +2697,35 @@ export class SourceModuleGraphBuilder {
 
     /// The file of the module `basePath` for the platform being checked, or null after a diagnostic.
     fun tryResolvePlatformFile(basePath: String, module: SourceModule, segments: List<String>, pathSpan: TextSpan): String? {
+        // A plain module or any of its variants wins over a component.
+        if (!fileExists(basePath) && endsWithIgnoreCase(basePath, ".flet")) {
+            String component = SourceModuleGraphBuilder.resolveSourceFile(basePath + "x", this.host.buildTarget);
+            if (fileExists(component)) {
+                String stem = basePath.substring(0, basePath.length - 5);
+                Bool plain = false;
+                for (variant in DefaultPlatformSelection.variantNames()) {
+                    if (fileExists(stem + "." + variant + ".flet")) { plain = true; break; }
+                }
+                if (!plain) { return component; }
+            }
+        }
         DefaultPlatformSelection? platforms = this.platforms;
         if (platforms == null) {
             return SourceModuleGraphBuilder.resolveSourceFile(basePath, this.host.buildTarget);
         }
-        String? resolved = platforms.resolveModuleFile(basePath);
+        List<String> ambiguous = [];
+        String? resolved = platforms.resolveModuleFile(basePath, fun(source: SourceText): SyntaxTree => this.parseForPlatforms(source), ambiguous);
         if (resolved == null) {
-            this.report("FLETSH02", "Module '${SourceModuleGraphBuilder.join(".", segments)}' has per-platform files (name.<platform>.flet); choosing among them (FROGLET_SPEC.md §15.4.4) is not ported to the self-hosted compiler.", module, pathSpan);
+            String name = SourceModuleGraphBuilder.join(".", segments);
+            String last = segments[segments.length - 1];
+            String platform = platforms.platform;
+            if (ambiguous.length > 0) {
+                this.report("FLET4128", "Module '${name}' has two files for this platform and neither is more precise: " +
+                    "${last}.${ambiguous[0]}.flet and ${last}.${ambiguous[1]}.flet. Add ${last}.${platform}.flet, or remove one of them.", module, pathSpan);
+            } else {
+                this.report("FLET4121", "Module '${name}' has no file for this platform: add ${last}.${platform}.flet (or a file for " +
+                    "its family, ${last}.native.flet, ${last}.flet), or remove ${platform} from 'platforms'.", module, pathSpan);
+            }
             return null;
         }
         return resolved;
@@ -2047,11 +2764,12 @@ export class SourceModuleGraphBuilder {
 
     /// FletBuildTargets.ResolveSourceFile: name.native.flet or name.web.flet when it exists, else the path.
     static fun resolveSourceFile(path: String, target: FletBuildTarget): String {
-        if (!endsWithIgnoreCase(path, ".flet")) {
+        String extension = if (endsWithIgnoreCase(path, ".fletx")) ".fletx" else ".flet";
+        if (!endsWithIgnoreCase(path, extension)) {
             return path;
         }
         String targetName = if (target == FletBuildTarget.Web) "web" else "native";
-        String variant = path.substring(0, path.length - ".flet".length) + "." + targetName + ".flet";
+        String variant = path.substring(0, path.length - extension.length) + "." + targetName + extension;
         return if (fileExists(variant)) variant else path;
     }
 

@@ -466,6 +466,36 @@ static JIT_SYSV int64_t jit_list_grow(int64_t handle, int64_t u1, int64_t u2, in
 /* Set while a call that bailed out frees every list it made: a map's String keys are among them. */
 static JIT_THREAD int jit_freeing_all;
 
+static void jit_list_unlink_free(JitList *list);
+
+static void jit_release_slot(int64_t value) {
+    JitList *held = (JitList *)(intptr_t)value;
+    if (held != NULL && --held->refs == 0)
+        jit_list_unlink_free(held);
+}
+
+/* The index has already been checked and normalized by LIDX. Retain before releasing for self-assignment. */
+static JIT_SYSV int64_t jit_list_store_owned(int64_t handle, int64_t at, int64_t value, int64_t u3, int64_t u4) {
+    (void)u3, (void)u4;
+    JitList *list = (JitList *)(intptr_t)handle;
+    int64_t old = list->data[at];
+    ((JitList *)(intptr_t)value)->refs++;
+    list->data[at] = value;
+    list->version++;
+    jit_release_slot(old);
+    return 1;
+}
+
+static JIT_SYSV int64_t jit_list_clear_owned(int64_t handle, int64_t u1, int64_t u2, int64_t u3, int64_t u4) {
+    (void)u1, (void)u2, (void)u3, (void)u4;
+    JitList *list = (JitList *)(intptr_t)handle;
+    for (int64_t p = 0; p < list->length; p++)
+        jit_release_slot(list->data[p]);
+    list->length = 0;
+    list->version++;
+    return 1;
+}
+
 static void jit_list_unlink_free(JitList *list) {
     if (list->string_keys && !jit_freeing_all) {
         for (int64_t p = 0; p < list->length; p++) {
@@ -479,9 +509,7 @@ static void jit_list_unlink_free(JitList *list) {
             for (int64_t j = 0; j < list->stride && j < 63; j++) {
                 if (!((list->owned >> j) & 1))
                     continue;
-                JitList *held = (JitList *)(intptr_t)list->data[p * list->stride + j];
-                if (held != NULL && --held->refs == 0)
-                    jit_list_unlink_free(held);
+                jit_release_slot(list->data[p * list->stride + j]);
             }
     }
     if (list->prev != NULL)
@@ -542,9 +570,9 @@ static JIT_SYSV int64_t jit_list_slice(int64_t handle, int64_t start, int64_t en
     }
     int64_t taken = 0;
     if (step > 0 && from < to)
-        taken = (to - from + step - 1) / step;
+        taken = 1 + (to - from - 1) / step;
     else if (step < 0 && from > to)
-        taken = (from - to + (-step) - 1) / (-step);
+        taken = 1 + (to - from + 1) / step;
     int64_t made = jit_list_new(s, taken, 0, 0, 0);
     if (made == 0)
         return 0;
@@ -553,12 +581,53 @@ static JIT_SYSV int64_t jit_list_slice(int64_t handle, int64_t start, int64_t en
         if (taken > 0)
             memcpy(list->data, source->data + from * s, (size_t)(taken * s) * sizeof(int64_t));
     } else {
-        int64_t at = from;
-        for (int64_t k = 0; k < taken; k++, at += step)
+        for (int64_t k = 0; k < taken; k++) {
+            int64_t at = from + k * step;
             memcpy(list->data + k * s, source->data + at * s, (size_t)s * sizeof(int64_t));
+        }
     }
     list->length = taken;
     return made;
+}
+
+/* Keep this helper distinct: replace_views may only elide slices of plain values. */
+static JIT_SYSV int64_t jit_list_slice_owned(int64_t handle, int64_t start, int64_t end, int64_t step, int64_t nulls) {
+    int64_t made = jit_list_slice(handle, start, end, step, nulls);
+    if (!made)
+        return 0;
+    JitList *list = (JitList *)(intptr_t)made;
+    list->owned = 1;
+    for (int64_t k = 0; k < list->length; k++)
+        ((JitList *)(intptr_t)list->data[k])->refs++;
+    return made;
+}
+
+/* A slice of step 1 read in place (replace_views): its first position minus one, taking the identity the slice would
+ * take, and its length. */
+static int64_t view_from(JitList *source, int64_t start, int64_t nulls) {
+    return slice_forward(start, !(nulls & 1), source->length, 0);
+}
+
+static JIT_SYSV int64_t jit_view_base(int64_t handle, int64_t start, int64_t end, int64_t step, int64_t nulls) {
+    (void)end, (void)step;
+    jit_lists_made++;
+    return view_from((JitList *)(intptr_t)handle, start, nulls) - 1;
+}
+
+static JIT_SYSV int64_t jit_view_length(int64_t handle, int64_t start, int64_t end, int64_t step, int64_t nulls) {
+    (void)step;
+    JitList *source = (JitList *)(intptr_t)handle;
+    int64_t from = view_from(source, start, nulls);
+    int64_t to = slice_forward(end, !(nulls & 2), source->length, source->length);
+    return from < to ? to - from : 0;
+}
+
+/* An index into a view of `length` elements: its position plus one, or 0 (a bail) outside, as GetIndex fails. */
+static JIT_SYSV int64_t jit_view_index(int64_t length, int64_t index, int64_t u2, int64_t u3, int64_t u4) {
+    (void)u2, (void)u3, (void)u4;
+    if (index < 0)
+        index += length;
+    return index < 0 || index >= length ? 0 : index + 1;
 }
 
 /* removeAt of a position already checked, in a list of one value an element: the value removed. */
@@ -1393,7 +1462,14 @@ static int lower_list(Lowering *lw, int op, int64_t a, int64_t b, int64_t extra)
             values[k] = pop(lw);
         Opnd index = pop(lw);
         Opnd list = pop(lw);
-        if (stride == 1) {
+        if (stride == 1 && (b & LIST_OWNS_ELEMENTS)) {
+            int position = new_vreg(fn, C_INT);
+            emit_list(fn, IR_LIDX, position, list, index, NULL);
+            Opnd args[3] = {list, vreg_opnd(position), values[0]};
+            emit_hcall(fn, jit_list_store_owned, 0, 0, args, 3);
+            if (op == 12)
+                drop(lw, values[0]);
+        } else if (stride == 1) {
             Opnd v = (b & 1) ? to_float(fn, values[0]) : values[0];
             emit_list(fn, IR_LSET, -1, list, index, &v);
         } else {
@@ -1459,7 +1535,10 @@ static int lower_list(Lowering *lw, int op, int64_t a, int64_t b, int64_t extra)
             push(lw, vreg_opnd(t));
         } else if (a == 27) {
             Opnd list = pop(lw);
-            emit_list(fn, IR_LCLEAR, -1, list, null_opnd(), NULL);
+            if (extra & LIST_OWNS_ELEMENTS)
+                emit_hcall(fn, jit_list_clear_owned, 0, 0, &list, 1);
+            else
+                emit_list(fn, IR_LCLEAR, -1, list, null_opnd(), NULL);
             drop(lw, list);
             push(lw, null_opnd());
         } else {
@@ -1473,7 +1552,8 @@ static int lower_list(Lowering *lw, int op, int64_t a, int64_t b, int64_t extra)
         Opnd args[5] = {list, start, end, step, int_opnd(nulls)};
         args[0].list = 0;
         args[0].borrow = 0;
-        Opnd made = vreg_opnd(emit_hcall(fn, jit_list_slice, 1, 1, args, 5));
+        Opnd made = vreg_opnd(emit_hcall(fn, (extra & LIST_OWNS_ELEMENTS) ? jit_list_slice_owned : jit_list_slice,
+            1, 1, args, 5));
         drop(lw, list);
         made.list = 1;
         push(lw, made);
@@ -2314,11 +2394,14 @@ static void lower_function(Unit *unit, Function *fn) {
                 push(&lw, text);
                 break;
             }
-            case 214: { /* Tag: the object on top becomes a value of an interface; its class a goes in its tag */
-                Opnd object = pop(&lw);
+            case 214: { /* Tag: the object b slots below the top becomes a value of an interface. */
+                if (bb < 0 || bb >= lw.depth) {
+                    fn->failed = 1;
+                    break;
+                }
+                Opnd object = lw.stack[lw.depth - 1 - bb];
                 Opnd tag = int_opnd(a);
                 emit_list(fn, IR_STM, -1, object, null_opnd(), &tag)->imm = LIST_TAG;
-                push(&lw, object);
                 break;
             }
             case 215: { /* the tag of the object on top (an interface's dispatcher compares it with each class) */
@@ -3896,6 +3979,254 @@ static int replace_group(Function *fn, int root, int *parent, const int *defs, i
     free(ordinal);
     fn->vreg_count = fn->vclass.count;
     return 1;
+}
+
+/* ------------------------------------------------------------------------------------------------------------------
+ * Views: a slice of step 1 (jit_list_slice) only read at indices and measured, in the block that makes it, while
+ * nothing could change or free the list sliced, is never made: its first position and length are computed
+ * (jit_view_base, jit_view_length), each read checks its index (jit_view_index) and reads the list sliced. The vregs
+ * it goes through (MOVs) and their retains and releases go away. FLETVM_JIT_VIEWS=off turns it off.
+ * ------------------------------------------------------------------------------------------------------------------ */
+static int view_once(Function *fn);
+
+static int replace_views(Function *fn) {
+    const char *mode = getenv("FLETVM_JIT_VIEWS");
+    if (fn->failed || fn->blocks.count == 0 || (mode != NULL && strcmp(mode, "off") == 0))
+        return 0;
+    int changed = 0;
+    for (int round = 0; round < 16 && !fn->failed && view_once(fn); round++)
+        changed = 1;
+    return changed;
+}
+
+static int view_candidate(Function *fn, const Ir *ir) {
+    if (ir->op != IR_HCALL || ir->imm != helper_bits(jit_list_slice) || ir->arg_count != 5 || ir->dst < 0)
+        return 0;
+    const Opnd *a = &fn->args.items[ir->arg_start];
+    if (a[0].kind != O_VREG || a[0].vreg < 0 || a[4].kind != O_INT || (a[4].i & 7) == 7)
+        return 0;
+    return (a[4].i & 4) || (a[3].kind == O_INT && a[3].i == 1);
+}
+
+static int view_once(Function *fn) {
+    int n = fn->vclass.count;
+    fn->vreg_count = n;
+    int *parent = (int *)malloc(sizeof(int) * (size_t)n);
+    for (int v = 0; v < n; v++)
+        parent[v] = v;
+    for (int i = 0; i < fn->ir.count; i++) {
+        Ir *ir = &fn->ir.items[i];
+        if (ir->op == IR_MOV && ir->dst >= 0 && ir->a.kind == O_VREG && ir->a.vreg >= 0) {
+            int x = uf_find(parent, ir->dst), y = uf_find(parent, ir->a.vreg);
+            if (x != y)
+                parent[x] = y;
+        }
+    }
+    uint8_t *group = (uint8_t *)calloc((size_t)n, 1);
+    uint8_t *fresh = (uint8_t *)calloc((size_t)n, 1);
+    int done = 0;
+    for (int b = 0; b < fn->blocks.count && !done; b++) {
+        Block *block = &fn->blocks.items[b];
+        for (int h = block->first_ir; h < block->end_ir && !done; h++) {
+            Ir *slice = &fn->ir.items[h];
+            if (!view_candidate(fn, slice))
+                continue;
+            int root = uf_find(parent, slice->dst);
+            int src = fn->args.items[slice->arg_start].vreg;
+            for (int v = 0; v < n; v++)
+                group[v] = (uint8_t)(uf_find(parent, v) == root);
+            if (group[src])
+                continue;
+            /* Definitions and uses of the group, anywhere. */
+            int ok = 1, reads = 0;
+            for (int i = 0; i < fn->ir.count && ok; i++) {
+                Ir *ir = &fn->ir.items[i];
+                if (ir->op == IR_NOP)
+                    continue;
+                if (ir->dst >= 0 && group[ir->dst] && i != h &&
+                    !(ir->op == IR_MOV && ((ir->a.kind == O_VREG && ir->a.vreg >= 0 && group[ir->a.vreg]) ||
+                                           (ir->a.kind == O_INT && ir->a.i == 0))))
+                    ok = 0;
+                int used = 0;
+                FOR_USES(fn, ir, v, if (v >= 0 && group[v]) used = 1);
+                if (!used)
+                    continue;
+                int in_a = ir->a.kind == O_VREG && ir->a.vreg >= 0 && group[ir->a.vreg];
+                int elsewhere = (ir->b.kind == O_VREG && ir->b.vreg >= 0 && group[ir->b.vreg]);
+                for (int u = 0; u < ir->arg_count; u++) {
+                    Opnd o = fn->args.items[ir->arg_start + u];
+                    if (o.kind == O_VREG && o.vreg >= 0 && group[o.vreg])
+                        elsewhere = 1;
+                }
+                if (!in_a || elsewhere)
+                    ok = 0;
+                else if (ir->op == IR_LGET || (ir->op == IR_LDM && ir->imm == LIST_LENGTH))
+                    reads++;
+                else if (ir->op != IR_MOV && ir->op != IR_RETAIN && ir->op != IR_RELEASE)
+                    ok = 0;
+            }
+            /* The reads: after the slice in its block, through a vreg that holds it, nothing changing the list
+             * sliced meanwhile. */
+            memset(fresh, 0, (size_t)n);
+            fresh[slice->dst] = 1;
+            int found = 0;
+            for (int i = h + 1; i < block->end_ir && ok && found < reads; i++) {
+                Ir *ir = &fn->ir.items[i];
+                if (ir->op == IR_LGET || (ir->op == IR_LDM && ir->imm == LIST_LENGTH)) {
+                    if (ir->a.kind == O_VREG && ir->a.vreg >= 0 && group[ir->a.vreg]) {
+                        if (!fresh[ir->a.vreg])
+                            ok = 0;
+                        found++;
+                    }
+                } else if (ir->op == IR_MOV && ir->dst >= 0 && group[ir->dst]) {
+                    /* fresh when copied from a fresh vreg */
+                } else if (ir->op == IR_RETAIN || (ir->op == IR_RELEASE && ir->a.kind == O_VREG && ir->a.vreg >= 0 &&
+                                                   group[ir->a.vreg])) {
+                } else if (ir->op == IR_LSET || ir->op == IR_LADD || ir->op == IR_LPUSH || ir->op == IR_LPOP ||
+                           ir->op == IR_LCLEAR || ir->op == IR_STM || ir->op == IR_HCALL || ir->op == IR_CALL ||
+                           ir->op == IR_RELEASE || (ir->op == IR_LADDR && ir->cc)) {
+                    ok = 0;
+                }
+                if (ir->dst >= 0) {
+                    if (ir->dst == src)
+                        ok = 0;
+                    fresh[ir->dst] = (uint8_t)(ir->op == IR_MOV && ir->a.kind == O_VREG && ir->a.vreg >= 0 &&
+                                               fresh[ir->a.vreg]);
+                }
+            }
+            if (!ok || found != reads)
+                continue;
+            /* The rewrite. */
+            int base = new_vreg(fn, C_INT), length = new_vreg(fn, C_INT);
+            free_block_sets(fn);
+            Ir *old_ir = fn->ir.items;
+            memset(&fn->ir, 0, sizeof fn->ir);
+            for (int c = 0; c < fn->blocks.count; c++) {
+                Block *cb = &fn->blocks.items[c];
+                int first = fn->ir.count;
+                for (int i = cb->first_ir; i < cb->end_ir; i++) {
+                    Ir ir = old_ir[i];
+                    if (i == h) {
+                        Ir m = ir;
+                        m.imm = helper_bits(jit_view_base);
+                        m.dst = base;
+                        m.cc = 0;
+                        VEC_PUSH(fn->ir, m);
+                        m.imm = helper_bits(jit_view_length);
+                        m.dst = length;
+                        VEC_PUSH(fn->ir, m);
+                        continue;
+                    }
+                    if ((ir.op == IR_MOV && ir.dst >= 0 && group[ir.dst]) ||
+                        ((ir.op == IR_RETAIN || ir.op == IR_RELEASE) && ir.a.kind == O_VREG && ir.a.vreg >= 0 &&
+                         group[ir.a.vreg]))
+                        continue;
+                    if (ir.op == IR_LDM && ir.a.kind == O_VREG && ir.a.vreg >= 0 && group[ir.a.vreg]) {
+                        Ir m;
+                        memset(&m, 0, sizeof m);
+                        m.op = IR_MOV;
+                        m.dst = ir.dst;
+                        m.a = vreg_opnd(length);
+                        m.b = null_opnd();
+                        m.target = TARGET_NONE_IR;
+                        m.callee = -1;
+                        VEC_PUSH(fn->ir, m);
+                        continue;
+                    }
+                    if (ir.op == IR_LGET && ir.a.kind == O_VREG && ir.a.vreg >= 0 && group[ir.a.vreg] &&
+                        ir.b.kind == O_INT && ir.b.i > -(1 << 30) && ir.b.i < (1 << 30)) {
+                        /* A constant index: compared with the length here, no helper. */
+                        int64_t k = ir.b.i;
+                        int ok_v = new_vreg(fn, C_INT), position = new_vreg(fn, C_INT);
+                        Ir m;
+                        memset(&m, 0, sizeof m);
+                        m.op = IR_CMP;
+                        m.dst = ok_v;
+                        m.a = vreg_opnd(length);
+                        m.b = int_opnd(k >= 0 ? k : -k);
+                        m.cc = k >= 0 ? CC_GT : CC_GE;
+                        m.cmp = CMP_II_X;
+                        m.target = TARGET_NONE_IR;
+                        m.callee = -1;
+                        VEC_PUSH(fn->ir, m);
+                        memset(&m, 0, sizeof m);
+                        m.op = IR_CHECKNZ;
+                        m.dst = -1;
+                        m.a = vreg_opnd(ok_v);
+                        m.b = null_opnd();
+                        m.target = TARGET_NONE_IR;
+                        m.callee = -1;
+                        VEC_PUSH(fn->ir, m);
+                        Opnd from = vreg_opnd(base);
+                        if (k < 0) {
+                            int end = new_vreg(fn, C_INT);
+                            memset(&m, 0, sizeof m);
+                            m.op = IR_ADD;
+                            m.dst = end;
+                            m.a = vreg_opnd(base);
+                            m.b = vreg_opnd(length);
+                            m.target = TARGET_NONE_IR;
+                            m.callee = -1;
+                            VEC_PUSH(fn->ir, m);
+                            from = vreg_opnd(end);
+                        }
+                        memset(&m, 0, sizeof m);
+                        m.op = IR_ADD;
+                        m.dst = position;
+                        m.a = from;
+                        m.b = int_opnd(k + 1);
+                        m.target = TARGET_NONE_IR;
+                        m.callee = -1;
+                        VEC_PUSH(fn->ir, m);
+                        ir.a = vreg_opnd(src);
+                        ir.b = vreg_opnd(position);
+                        VEC_PUSH(fn->ir, ir);
+                        continue;
+                    }
+                    if (ir.op == IR_LGET && ir.a.kind == O_VREG && ir.a.vreg >= 0 && group[ir.a.vreg]) {
+                        int at = new_vreg(fn, C_INT), position = new_vreg(fn, C_INT);
+                        Ir m;
+                        memset(&m, 0, sizeof m);
+                        m.op = IR_HCALL;
+                        m.dst = at;
+                        m.cc = 1;
+                        m.imm = helper_bits(jit_view_index);
+                        m.a = null_opnd();
+                        m.b = null_opnd();
+                        m.target = TARGET_NONE_IR;
+                        m.callee = -1;
+                        m.arg_start = fn->args.count;
+                        m.arg_count = 2;
+                        VEC_PUSH(fn->args, vreg_opnd(length));
+                        VEC_PUSH(fn->args, ir.b.kind == O_NULL ? int_opnd(0) : ir.b);
+                        VEC_PUSH(fn->ir, m);
+                        memset(&m, 0, sizeof m);
+                        m.op = IR_ADD;
+                        m.dst = position;
+                        m.a = vreg_opnd(base);
+                        m.b = vreg_opnd(at);
+                        m.target = TARGET_NONE_IR;
+                        m.callee = -1;
+                        VEC_PUSH(fn->ir, m);
+                        ir.a = vreg_opnd(src);
+                        ir.b = vreg_opnd(position);
+                        VEC_PUSH(fn->ir, ir);
+                        continue;
+                    }
+                    VEC_PUSH(fn->ir, ir);
+                }
+                cb->first_ir = first;
+                cb->end_ir = fn->ir.count;
+            }
+            free(old_ir);
+            done = 1;
+        }
+    }
+    free(parent);
+    free(group);
+    free(fresh);
+    fn->vreg_count = fn->vclass.count;
+    return done;
 }
 
 /* Two Ints compare as doubles on the machine. When one of them stays below 2^53 in magnitude its double is exact, and
@@ -5614,7 +5945,7 @@ static int int_params(const JitFunctionInput *in, int *floats) {
 
 /*
  * Compiles a module's program (JitTier.flet writes it: a header [1, function count, id count], then per function
- * [id, parameter count, parameter kinds..., return kind, local count, record count, records of ten Ints]), whose Float
+ * [id, parameter count, parameter kinds..., return kind, local count, record count, records of eleven Ints]), whose Float
  * constants are in `floats`. A unit,
  * or NULL when nothing could be compiled. A function that calls one that failed fails too.
  */
@@ -5735,6 +6066,8 @@ FLETVM_JIT_API void *fletvm_jit_compile(const int64_t *program, int64_t length, 
     for (int f = 0; f < unit->function_count; f++) {
         Function *fn = &unit->functions[f];
         if (!fn->failed && replace_objects(fn) && !fn->failed)
+            simplify(fn);
+        if (!fn->failed && replace_views(fn) && !fn->failed)
             simplify(fn);
     }
     for (int f = 0; f < unit->function_count; f++) {
@@ -5913,8 +6246,11 @@ FLETVM_JIT_API int64_t fletvm_jit_call(void *handle, int64_t id, int64_t *ints, 
         }
         if (jit_lists_free_since(mark) != 0 && status == 0 && getenv("FLETVM_JIT_LEAKS") != NULL)
             fprintf(stderr, "#fletvm-jit lists left behind by function %d\n", in->id);
-        if (status != 0)
+        if (status != 0) {
+            if (getenv("FLETVM_JIT_BAILS") != NULL)
+                fprintf(stderr, "#fletvm-jit fallback in function %d\n", in->id);
             return 1;
+        }
         floats[0] = out;
         return 0;
     }
@@ -5927,8 +6263,11 @@ FLETVM_JIT_API int64_t fletvm_jit_call(void *handle, int64_t id, int64_t *ints, 
     }
     if (jit_lists_free_since(mark) != 0 && status == 0 && getenv("FLETVM_JIT_LEAKS") != NULL)
         fprintf(stderr, "#fletvm-jit lists left behind by function %d\n", in->id);
-    if (status != 0)
+    if (status != 0) {
+        if (getenv("FLETVM_JIT_BAILS") != NULL)
+            fprintf(stderr, "#fletvm-jit fallback in function %d\n", in->id);
         return 1;
+    }
     if (in->return_kind == K_BOOL)
         ints[0] = out != 0;
     else if (in->return_kind == K_NULL)

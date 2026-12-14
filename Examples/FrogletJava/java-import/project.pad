@@ -1,0 +1,6 @@
+project java_import {
+    include std
+    startup = "main.flet"
+    targets vm jvm
+    interop java
+}

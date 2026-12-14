@@ -19,7 +19,7 @@ import Lexing.InterpolatedStringTokenValue.{InterpolatedStringTokenValue, Interp
 import Syntax.SyntaxKind.{SyntaxKind};
 import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxFacts.{SyntaxFacts};
-import Syntax.SyntaxNodes.{ExternBlockSyntax, ExternHandleDeclarationSyntax, ExternConstantDeclarationSyntax, AnnotationArgumentSyntax, AnnotationStatementSyntax, AnonymousFunctionExpressionSyntax, AssignmentExpressionSyntax, AwaitExpressionSyntax, BinaryExpressionSyntax, BlockStatementSyntax, BreakStatementSyntax, CallExpressionSyntax, CastExpressionSyntax, CatchClauseSyntax, ChildBlockSyntax, ClassDeclarationSyntax, CompilationUnitSyntax, ConstructorDeclarationSyntax, ContextualMemberAccessExpressionSyntax, ContinueStatementSyntax, DeferStatementSyntax, EmitStatementSyntax, EnumDeclarationSyntax, EnumVariantPatternSyntax, EnumVariantSyntax, EventContractDeclarationSyntax, EventDeclarationSyntax, ExcludeDeclarationSyntax, ExportDeclarationSyntax, ExpressionStatementSyntax, ExpressionSyntax, ExtensionClassBodyCapture, ExtensionDeclarationSyntax, ExtensionExpressionSyntax, FinallyClauseSyntax, FletSyntaxCapture, ForStatementSyntax, FunctionDeclarationSyntax, GenericConstructionExpressionSyntax, IfExpressionSyntax, IfStatementSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax, IndexAssignmentExpressionSyntax, IndexExpressionSyntax, InterfaceDeclarationSyntax, InterpolatedStringExpressionPartSyntax, InterpolatedStringExpressionSyntax, InterpolatedStringPartSyntax, InterpolatedStringTextPartSyntax, IsExpressionSyntax, ListExpressionSyntax, LiteralExpressionSyntax, MapEntrySyntax, MapExpressionSyntax, MatchArmSyntax, MatchBindingPatternSyntax, MatchExpressionSyntax, MatchLiteralPatternSyntax, MatchPatternSyntax, MatchStatementSyntax, MatchWildcardPatternSyntax, MemberAccessExpressionSyntax, MemberAssignmentExpressionSyntax, MoveExpressionSyntax, NameExpressionSyntax, NamedArgumentSyntax, NewtypeDeclarationSyntax, ParameterSyntax, ParenthesizedExpressionSyntax, RangeExpressionSyntax, RecordDeclarationSyntax, RecordFieldPatternSyntax, RecordFieldSyntax, RecordPatternSyntax, RecordWithExpressionSyntax, ReferenceExpressionSyntax, ResultPropagationExpressionSyntax, ReturnStatementSyntax, SliceExpressionSyntax, StatementSyntax, ThrowExpressionSyntax, ThrowStatementSyntax, TryStatementSyntax, TypeParameterListSyntax, TypePatternSyntax, TypeReferenceSyntax, UnaryExpressionSyntax, UseDeclarationSyntax, UsingStatementSyntax, VariableDeclarationSyntax, WhenPlatformArmSyntax, WhenPlatformExpressionSyntax, WhenPlatformStatementSyntax, WhileStatementSyntax};
+import Syntax.SyntaxNodes.{InteropDirectiveSyntax, ForeignImportDeclarationSyntax, FileSelectionHeader, ExternBlockSyntax, ExternHandleDeclarationSyntax, ExternConstantDeclarationSyntax, AnnotationArgumentSyntax, AnnotationStatementSyntax, AnonymousFunctionExpressionSyntax, AssignmentExpressionSyntax, AwaitExpressionSyntax, BinaryExpressionSyntax, BlockStatementSyntax, BreakStatementSyntax, CallExpressionSyntax, CastExpressionSyntax, CatchClauseSyntax, ChildBlockSyntax, ClassDeclarationSyntax, CompilationUnitSyntax, ConstructorDeclarationSyntax, ContextualMemberAccessExpressionSyntax, ContinueStatementSyntax, DeferStatementSyntax, EmitStatementSyntax, EnumDeclarationSyntax, EnumVariantPatternSyntax, EnumVariantSyntax, EventContractDeclarationSyntax, EventDeclarationSyntax, ExcludeDeclarationSyntax, ExportDeclarationSyntax, ExpressionStatementSyntax, ExpressionSyntax, ExtensionClassBodyCapture, ExtensionDeclarationSyntax, ExtensionExpressionSyntax, FinallyClauseSyntax, FletSyntaxCapture, ForStatementSyntax, FunctionDeclarationSyntax, GenericConstructionExpressionSyntax, IfExpressionSyntax, IfStatementSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax, IndexAssignmentExpressionSyntax, IndexExpressionSyntax, InterfaceDeclarationSyntax, InterpolatedStringExpressionPartSyntax, InterpolatedStringExpressionSyntax, InterpolatedStringPartSyntax, InterpolatedStringTextPartSyntax, IsExpressionSyntax, ListExpressionSyntax, LiteralExpressionSyntax, MapEntrySyntax, MapExpressionSyntax, MatchArmSyntax, MatchBindingPatternSyntax, MatchExpressionSyntax, MatchLiteralPatternSyntax, MatchPatternSyntax, MatchStatementSyntax, MatchWildcardPatternSyntax, MemberAccessExpressionSyntax, MemberAssignmentExpressionSyntax, MoveExpressionSyntax, NameExpressionSyntax, NamedArgumentSyntax, NewtypeDeclarationSyntax, ParameterSyntax, ParenthesizedExpressionSyntax, RangeExpressionSyntax, RecordDeclarationSyntax, RecordFieldPatternSyntax, RecordFieldSyntax, RecordPatternSyntax, RecordWithExpressionSyntax, ReferenceExpressionSyntax, ResultPropagationExpressionSyntax, ReturnStatementSyntax, SliceExpressionSyntax, StatementSyntax, ThrowExpressionSyntax, ThrowStatementSyntax, TryStatementSyntax, TypeParameterListSyntax, TypePatternSyntax, TypeReferenceSyntax, UnaryExpressionSyntax, UseDeclarationSyntax, UsingStatementSyntax, VariableDeclarationSyntax, WhenPlatformArmSyntax, WhenPlatformExpressionSyntax, WhenPlatformStatementSyntax, WhileStatementSyntax};
 import Extensions.FletActiveSyntaxSet.{FletActiveSyntaxSet, FletActiveSyntax};
 import Extensions.FletPackageModel.{FletSyntaxExtension, FletPatternElement, FletPatternElementKind, FletSyntaxCategory, FletSyntaxContexts};
 import Extensions.FletPackageLimits.{FletPackageLimits};
@@ -76,6 +76,8 @@ class WhenPlatformParts {
 
 export class Parser {
     private var source: SourceText;
+    private var stateScopes: List<Map<String, String>> = [];
+    private var stateAssignments: List<AssignmentExpressionSyntax> = [];
     private var tokens: List<SyntaxToken>;
     private var extensions: FletActiveSyntaxSet;
     private var position: Int = 0;
@@ -97,6 +99,7 @@ export class Parser {
         this.diagnostics = DiagnosticBag();
         this.computeModifierAt = -1;
         this.source = source;
+        if (source.filePath.toLower().endsWith(".fletx")) { this.stateScopes.add(Map<String, String>()); }
         this.extensions = extensions ?? FletActiveSyntaxSet.empty();
         Lexer lexer = Lexer(source);
         List<SyntaxToken> filtered = [];
@@ -137,11 +140,29 @@ export class Parser {
         List<StatementSyntax> statements = [];
         this.skipSeparators();
         SyntaxToken? strictDirective = this.tryParseStrictHeader();
+        List<FileSelectionHeader> headers = [];
+        while (this.current().kind == SyntaxKind.IdentifierToken &&
+               (this.current().text == "target" || this.current().text == "platform") &&
+               this.peek(1).kind == SyntaxKind.IdentifierToken) {
+            SyntaxToken keyword = this.nextToken();
+            List<SyntaxToken> names = [this.nextToken()];
+            while (this.current().kind == SyntaxKind.CommaToken && this.peek(1).kind == SyntaxKind.IdentifierToken) {
+                this.nextToken();
+                names.add(this.nextToken());
+            }
+            if (this.current().kind != SyntaxKind.NewLineToken && this.current().kind != SyntaxKind.SemicolonToken &&
+                this.current().kind != SyntaxKind.EndOfFileToken) {
+                this.diagnostics.report("FLET1101", "A '${keyword.text}' header lists names separated by commas, then ends its line.",
+                    this.source, this.current().span());
+            }
+            headers.add(FileSelectionHeader(keyword, names));
+            this.skipSeparators();
+        }
 
         while (this.current().kind != SyntaxKind.EndOfFileToken) {
             Int start = this.current().position;
             this.computeModifierAt = start;
-            StatementSyntax statement = this.parseStatement();
+            StatementSyntax statement = this.parseFileStatement();
             AnnotationStatementSyntax? compute = this.pendingComputeAnnotation;
             if (compute != null) {
                 // compute fun f(...): the annotation @compute, placed before the function it marks.
@@ -160,6 +181,12 @@ export class Parser {
             if (this.current().kind == SyntaxKind.NewLineToken || this.current().kind == SyntaxKind.SemicolonToken) {
                 this.skipSeparators();
             } else if (this.current().kind != SyntaxKind.EndOfFileToken) {
+                if (statement is AnnotationStatementSyntax marker) {
+                    if (this.current().kind == SyntaxKind.AtToken &&
+                        (marker.qualifiedName() == "platform" || marker.qualifiedName() == "target")) {
+                        continue;
+                    }
+                }
                 this.diagnostics.report("FLET1101", "Expected ';' or a line break between statements.",
                     this.source, this.current().span());
 
@@ -169,11 +196,42 @@ export class Parser {
             }
         }
 
-        return CompilationUnitSyntax(statements, this.matchToken(SyntaxKind.EndOfFileToken), strictDirective);
+        for (assignment in this.stateAssignments) {
+            String name = assignment.identifierToken.text;
+            this.diagnostics.report("FLET1933", "The state '" + name + "' is assigned inside an expression: assign it in a statement of its own " +
+                "(a function written with '=>' takes a block: fun(e: Event) { " + name + " = …; }).", this.source, assignment.identifierToken.span());
+        }
+        this.stateAssignments.clear();
+        CompilationUnitSyntax unit = CompilationUnitSyntax(statements, this.matchToken(SyntaxKind.EndOfFileToken), strictDirective);
+        unit.selectionHeaders = headers;
+        return unit;
+    }
+
+    fun parseFileStatement(): StatementSyntax {
+        SyntaxKind end = this.peek(2).kind;
+        if (this.current().kind == SyntaxKind.IdentifierToken && this.current().text == "interop" &&
+            this.peek(1).kind == SyntaxKind.IdentifierToken &&
+            (end == SyntaxKind.NewLineToken || end == SyntaxKind.SemicolonToken || end == SyntaxKind.EndOfFileToken)) {
+            SyntaxToken word = this.nextToken();
+            return InteropDirectiveSyntax(word, this.nextToken());
+        }
+        return this.parseStatement();
     }
 
     fun parseStatement(): StatementSyntax {
         if (this.current().kind == SyntaxKind.ImportKeyword) {
+            if (this.peek(1).kind == SyntaxKind.IdentifierToken && this.peek(2).kind == SyntaxKind.StringToken) {
+                SyntaxToken keyword = this.nextToken();
+                SyntaxToken language = this.nextToken();
+                SyntaxToken literal = this.nextToken();
+                SyntaxToken? asKeyword = null;
+                SyntaxToken? alias = null;
+                if (this.current().kind == SyntaxKind.AsKeyword) {
+                    asKeyword = this.nextToken();
+                    alias = this.matchToken(SyntaxKind.IdentifierToken);
+                }
+                return ForeignImportDeclarationSyntax(keyword, language, literal, asKeyword, alias);
+            }
             return this.parseImportDeclaration();
         }
 
@@ -333,7 +391,7 @@ export class Parser {
             return this.parseEmitStatement();
         }
 
-        return ExpressionStatementSyntax(this.parseExpression());
+        return this.wrapStateAssignment(ExpressionStatementSyntax(this.parseExpression()));
     }
 
     fun hasSyntaxSuffix(): Bool {
@@ -792,7 +850,82 @@ export class Parser {
             closeBraceToken);
     }
 
+    // Parser.States.cs. The observer sees reads, and a completed assignment notifies its readers.
+    fun stateOf(name: String): String? {
+        Int i = this.stateScopes.length;
+        while (i > 0) {
+            i -= 1;
+            String? found = this.stateScopes[i].get(name);
+            if (found != null) { return found; }
+        }
+        return null;
+    }
+
+    fun declareState(keyword: SyntaxToken?, token: SyntaxToken) {
+        if (token.text.length == 0) { return; }
+        if (keyword != null && (keyword.value == "state" || keyword.value == "derived")) {
+            this.stateScopes[this.stateScopes.length - 1][token.text] = keyword.value as String;
+        } else if (this.stateOf(token.text) != null) {
+            this.diagnostics.report("FLET1931", "'${token.text}' is a state here: another variable or parameter cannot take its name.", this.source, token.span());
+        }
+    }
+
+    fun stateGlue(at: SyntaxToken, kind: SyntaxKind, text: String): SyntaxToken {
+        Int p = this.source.length() - text.length;
+        if (p > at.position) { p = at.position; }
+        return SyntaxToken(kind, if (p < 0) 0 else p, text);
+    }
+
+    fun signal(at: SyntaxToken, method: String): CallExpressionSyntax {
+        NameExpressionSyntax receiver = NameExpressionSyntax(this.stateGlue(at, SyntaxKind.IdentifierToken, "__ui"));
+        MemberAccessExpressionSyntax member = MemberAccessExpressionSyntax(receiver, this.stateGlue(at, SyntaxKind.DotToken, "."),
+            this.stateGlue(at, SyntaxKind.IdentifierToken, method));
+        List<ExpressionSyntax> args = [NameExpressionSyntax(this.stateGlue(at, SyntaxKind.IdentifierToken, at.text + "__s"))];
+        return CallExpressionSyntax(member, this.stateGlue(at, SyntaxKind.OpenParenthesisToken, "("), args,
+            this.stateGlue(at, SyntaxKind.CloseParenthesisToken, ")"));
+    }
+
+    fun readName(token: SyntaxToken): ExpressionSyntax {
+        NameExpressionSyntax name = NameExpressionSyntax(token);
+        if (this.stateScopes.length == 0 || token.kind != SyntaxKind.IdentifierToken || token.value == "raw" ||
+            Parser.isAssignmentOperator(this.current().kind)) { return name; }
+        String? marker = this.stateOf(token.text);
+        if (marker == null) { return name; }
+        return IfExpressionSyntax(this.stateGlue(token, SyntaxKind.IfKeyword, "if"),
+            this.stateGlue(token, SyntaxKind.OpenParenthesisToken, "("),
+            this.signal(token, if (marker == "derived") "sg_d" else "sg_t"),
+            this.stateGlue(token, SyntaxKind.CloseParenthesisToken, ")"), name,
+            this.stateGlue(token, SyntaxKind.ElseKeyword, "else"), NameExpressionSyntax(token));
+    }
+
+    fun noteStateAssignment(assignment: AssignmentExpressionSyntax) {
+        SyntaxToken id = assignment.identifierToken;
+        if (id.value == "raw") { return; }
+        String? marker = this.stateOf(id.text);
+        if (marker == "derived") {
+            this.diagnostics.report("FLET1932", "'${id.text}' is a derived value: it is computed, never assigned.", this.source, id.span());
+        } else if (marker != null) {
+            this.stateAssignments.add(assignment);
+        }
+    }
+
+    fun wrapStateAssignment(statement: ExpressionStatementSyntax): StatementSyntax {
+        if (this.stateAssignments.length == 0) { return statement; }
+        for (i in 0..this.stateAssignments.length) {
+            AssignmentExpressionSyntax assignment = this.stateAssignments[i];
+            if (assignment == statement.expression) {
+                this.stateAssignments.removeAt(i);
+                SyntaxToken at = assignment.identifierToken;
+                List<StatementSyntax> body = [statement, ExpressionStatementSyntax(this.signal(at, "sg_w"))];
+                return BlockStatementSyntax(this.stateGlue(at, SyntaxKind.OpenBraceToken, "{"), body,
+                    this.stateGlue(at, SyntaxKind.CloseBraceToken, "}"));
+            }
+        }
+        return statement;
+    }
+
     fun parseBlockStatement(): BlockStatementSyntax {
+        if (this.stateScopes.length > 0) { this.stateScopes.add(Map<String, String>()); }
         SyntaxToken openBrace = this.matchToken(SyntaxKind.OpenBraceToken);
         List<StatementSyntax> statements = [];
         this.skipSeparators();
@@ -814,6 +947,7 @@ export class Parser {
         }
 
         SyntaxToken closeBrace = this.matchToken(SyntaxKind.CloseBraceToken);
+        if (this.stateScopes.length > 1) { this.stateScopes.removeAt(this.stateScopes.length - 1); }
         return BlockStatementSyntax(openBrace, statements, closeBrace);
     }
 
@@ -1501,6 +1635,7 @@ export class Parser {
             equalsToken = this.nextToken();
             initializer = this.parseExpression();
         }
+        if (this.stateScopes.length > 0) { this.declareState(keyword, identifier as SyntaxToken); }
         return VariableDeclarationSyntax(
             keyword,
             identifier as SyntaxToken,
@@ -1617,7 +1752,7 @@ export class Parser {
                 break;
             }
         }
-        SyntaxToken identifier = this.matchToken(SyntaxKind.IdentifierToken);
+        SyntaxToken identifier = this.matchNameToken();
         SyntaxToken? colonToken = null;
         TypeReferenceSyntax? type = null;
         if (this.current().kind == SyntaxKind.ColonToken) {
@@ -1640,6 +1775,7 @@ export class Parser {
             defaultValue = this.parseBinaryExpression();
         }
 
+        if (this.stateScopes.length > 0) { this.declareState(null, identifier); }
         return ParameterSyntax(identifier, colonToken, type, refKeyword, equalsToken, defaultValue, countKeyword, countType, cloneKeyword, readonlyKeyword);
     }
 
@@ -1662,6 +1798,13 @@ export class Parser {
     }
 
     fun parseTypeReference(): TypeReferenceSyntax {
+        if (this.current().kind == SyntaxKind.IdentifierToken && this.current().text == "worker" &&
+            this.peek(1).kind == SyntaxKind.FunKeyword) {
+            SyntaxToken worker = this.nextToken();
+            TypeReferenceSyntax signature = this.parseFunctionTypeReference();
+            signature.workerToken = worker;
+            return signature;
+        }
         if (this.current().kind == SyntaxKind.FunKeyword) {
             return this.parseFunctionTypeReference();
         }
@@ -1731,7 +1874,9 @@ export class Parser {
         this.skipIfExpressionContinuation();
         ExpressionSyntax right = this.parseExpression();
         if (target is NameExpressionSyntax name) {
-            return AssignmentExpressionSyntax(name.identifierToken, equalsToken, right);
+            AssignmentExpressionSyntax assignment = AssignmentExpressionSyntax(name.identifierToken, equalsToken, right);
+            if (this.stateScopes.length > 0) { this.noteStateAssignment(assignment); }
+            return assignment;
         }
         if (target is MemberAccessExpressionSyntax memberAccess) {
             return MemberAssignmentExpressionSyntax(memberAccess, equalsToken, right);
@@ -2102,7 +2247,10 @@ export class Parser {
         }
 
         if (kind == SyntaxKind.IdentifierToken || kind == SyntaxKind.ThisKeyword || kind == SyntaxKind.SuperKeyword) {
-            return NameExpressionSyntax(this.nextToken());
+            return this.readName(this.nextToken());
+        }
+        if (kind == SyntaxKind.OnKeyword) {
+            return this.readName(this.matchNameToken());
         }
 
         SyntaxToken unexpected = this.nextToken();
@@ -2119,6 +2267,7 @@ export class Parser {
                 parts.add(InterpolatedStringTextPartSyntax(text.value, text.span));
             } else if (part is InterpolatedStringExpressionTokenPart interpolation) {
                 Parser expressionParser = Parser.withTokens(this.source, interpolation.tokens, this.extensions);
+                expressionParser.stateScopes = this.stateScopes;
                 ExpressionSyntax? expression = null;
                 if (expressionParser.current().kind == SyntaxKind.EndOfFileToken) {
                     this.diagnostics.report(
@@ -2288,8 +2437,9 @@ export class Parser {
     /// named argument `name: expression`. `Identifier ':'` never starts a valid positional argument, so the
     /// two-token lookahead is unambiguous; ordering rules are semantic and reported by the compiler.
     fun parseCallArgument(): ExpressionSyntax {
-        if (this.current().kind == SyntaxKind.IdentifierToken && this.peek(1).kind == SyntaxKind.ColonToken) {
-            SyntaxToken nameToken = this.nextToken();
+        if ((this.current().kind == SyntaxKind.IdentifierToken || this.current().kind == SyntaxKind.OnKeyword) &&
+            this.peek(1).kind == SyntaxKind.ColonToken) {
+            SyntaxToken nameToken = this.matchNameToken();
             SyntaxToken colonToken = this.nextToken();
             return NamedArgumentSyntax(nameToken, colonToken, this.parseExpression());
         }
@@ -3218,7 +3368,7 @@ export class Parser {
     /// `when` is contextual: it starts `when platform { … }` only when `platform` and a brace follow.
     fun isWhenPlatformStart(): Bool {
         if (this.current().kind != SyntaxKind.IdentifierToken || this.current().text != "when" ||
-            this.peek(1).kind != SyntaxKind.IdentifierToken || this.peek(1).text != "platform" ||
+            this.peek(1).kind != SyntaxKind.IdentifierToken || (this.peek(1).text != "platform" && this.peek(1).text != "target") ||
             this.extensions.tryGetSyntaxes("when") != null || this.extensions.tryGetInactiveKeywordFeature("when") != null) {
             return false;
         }
@@ -3616,7 +3766,7 @@ export class Parser {
                 names.add(segment.text);
             }
             String qualified = join(".", names);
-            if (qualified == "platform") {
+            if (qualified == "platform" || qualified == "target") {
                 // @platform(ios, android): platform names by position; each becomes an argument whose name is the
                 // platform's token, checked by the platform selector.
                 while (this.current().kind != SyntaxKind.CloseParenthesisToken && this.current().kind != SyntaxKind.EndOfFileToken) {

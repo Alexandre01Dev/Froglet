@@ -1,0 +1,18 @@
+// The false branch proves n >= 2. A positive modulo bounds the product on both signs.
+fun bounded(n: Int): Int {
+    if (n < 2) { return n; }
+    return n - 2;
+}
+
+fun wrap(n: Int): Int {
+    Int part = n % 17;
+    return (part + 4) * (part - 2);
+}
+
+fun main(): Int {
+    print(bounded(9223372036854775807));
+    print(bounded(-9223372036854775807 - 1));
+    print(wrap(-33));
+    print(wrap(35));
+    return wrap(0);
+}

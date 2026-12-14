@@ -120,6 +120,20 @@ Two profiles carry a run over to the next build:
 - clang's own (`--pgo-generate <file.profraw>` builds a program that writes it at exit, `--pgo-use <file>` builds with
   it; a `.profraw` is merged by the `llvm-profdata` beside the compiler). This works with or without `--hybrid`.
 
+### Automatic feedback on the same machine
+
+Set `FROGLET_HYBRID_REUSE=1` for `frog run --native --hybrid` or a project with `hybrid = on`.
+After a successful run the CLI remembers the IDs of measured functions that settled on C.
+The next build omits those wrappers. Unmeasured functions and JIT winners keep their hooks.
+Changing the bytecode, entry point, runtime target, CLI build or tuning thresholds starts a new set.
+The files under `$FROG_HOME/cache/hybrid/decisions` contain only numeric IDs. An explicitly
+requested `FROGLET_HYBRID_PROFILE` still writes the full profile of the remaining hooks.
+
+Unset the option to measure everything again. An explicit `--hybrid-profile` takes precedence.
+Forced JIT, disabled hybrid mode, Tracy and LLVM builds bypass automatic feedback.
+Workloads can change without changes to the program. Leave reuse disabled when comparing workloads.
+Run `Examples/Froglet/hybrid/reuse.ps1` in PowerShell with a built CLI and FletVm to check the round trip.
+
 ## Measuring
 
 The benchmark suite has a hybrid column beside the native one, measured in the same rounds:

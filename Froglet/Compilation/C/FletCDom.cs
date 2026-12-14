@@ -218,6 +218,14 @@ internal static class FletCDom
             return c.ToString();
         }
 
+        // A document belongs to the current page invocation. Mutable properties
+        // and all other members still go through the host on every access.
+        bool document = member.Kind == DomMemberKind.Global && member.Name == "document";
+        if (document)
+        {
+            c.AppendLine("    if (froglet_dom_document_id > 0)");
+            c.Append("        return froglet_dom_handle(froglet_dom_document_id, ").Append(Tag(returns)).AppendLine(");");
+        }
         c.AppendLine("    FrogletDomCall call;\n    memset(&call, 0, sizeof call);");
         c.Append("    call.op = ").Append(member.Op.ToString(CultureInfo.InvariantCulture)).AppendLine("u;");
         c.AppendLine("    call.number = -1;");
@@ -334,6 +342,8 @@ internal static class FletCDom
                 else
                     c.AppendLine("    if (result.value <= 0) {\n        froglet_fail(status, \"" + DomApi.NullReceiverCode +
                         "\", \"The page has no such node.\");\n        return froglet_null();\n    }");
+                if (document)
+                    c.AppendLine("    froglet_dom_document_id = result.value;");
                 c.Append("    return froglet_dom_handle(result.value, ").Append(tag.ToString(CultureInfo.InvariantCulture)).AppendLine(");");
                 break;
             }
@@ -372,6 +382,7 @@ internal static class FletCDom
         #endif
         FROGLET_MAYBE_UNUSED static FrogletDomHostFn froglet_dom_host;
         FROGLET_MAYBE_UNUSED static void *froglet_dom_context;
+        FROGLET_MAYBE_UNUSED static int64_t froglet_dom_document_id;
         FROGLET_MAYBE_UNUSED static FrogletValue *froglet_dom_listeners;
         FROGLET_MAYBE_UNUSED static int64_t froglet_dom_listener_count;
         FROGLET_MAYBE_UNUSED static int64_t froglet_dom_listener_capacity;
@@ -667,6 +678,7 @@ internal static class FletCDom
             froglet_trace_sent = 0;
             froglet_dom_host = NULL;
             froglet_dom_context = NULL;
+            froglet_dom_document_id = 0;
         }
         #endif
 
@@ -763,6 +775,14 @@ internal static class FletCDom
         #ifndef FROGLET_TRACE_RT
         #define FROGLET_TRACE_RT 1
         #ifdef FROGLET_TRACY
+        /* A pending site belongs to the calling worker and crosses the generated helper boundary.
+           The name's lifetime is the program's: the compiler emits file names as string literals. */
+        FROGLET_UNIT_STATE FROGLET_RT_TLS const char *froglet_trace_file;
+        FROGLET_UNIT_STATE FROGLET_RT_TLS uint32_t froglet_trace_line;
+        FROGLET_MAYBE_UNUSED static void froglet_trace_measure_site(const char *file, uint32_t line) {
+            froglet_trace_file = file;
+            froglet_trace_line = line;
+        }
         /* An instrumented build (froglet-tracy.h): a String as UTF-8 in a buffer, cut on a code point when it is full. */
         FROGLET_MAYBE_UNUSED static void froglet_trace_utf8(FrogletValue value, char *out, size_t capacity) {
             size_t at = 0;
@@ -866,7 +886,10 @@ internal static class FletCDom
         #ifdef FROGLET_TRACY
             char name_text[121];
             froglet_trace_utf8(name, name_text, sizeof name_text);
-            froglet_tracy_measure_begin(name_text, FROGLET_TRACY_PROGRAM_FILE);
+            froglet_tracy_measure_begin(name_text,
+                froglet_trace_file != NULL ? froglet_trace_file : FROGLET_TRACY_PROGRAM_FILE, froglet_trace_line);
+            froglet_trace_file = NULL;
+            froglet_trace_line = 0;
         #endif
         #ifndef FROGLET_STANDALONE
             int64_t depth = froglet_trace_depth++;

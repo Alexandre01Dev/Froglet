@@ -1,0 +1,4 @@
+project sequential {
+    include std
+    parallel = off
+}

@@ -39,7 +39,8 @@ static void rec(int ip, int op, int64_t a, int64_t b, int depth, int top, int le
     word(left);
     word(extra);
     word(flags);
-    word(0);
+    word(0); /* stack classes */
+    word(0); /* list slots */
     program[count_at]++;
 }
 
@@ -92,7 +93,35 @@ static int64_t now_micros(void) {
     return micros_now();
 }
 
+static void check_object_lists(void) {
+    int64_t source = jit_list_new_owned(1, 2, 0, 0, 0);
+    int64_t first = jit_list_new(1, 1, 0, 0, 0);
+    int64_t last = jit_list_new(1, 1, 0, 0, 0);
+    JitList *list = (JitList *)(intptr_t)source;
+    list->data[0] = first;
+    list->data[1] = last;
+    list->length = 2;
+    jit_list_store_owned(source, 0, first, 0, 0);
+    check_status("self-assignment keeps the sole reference", ((JitList *)(intptr_t)first)->refs, 1);
+    check_status("zero slice step bails", jit_list_slice_owned(source, 0, 0, 0, 3), 0);
+    int64_t forward = jit_list_slice_owned(source, 0, 0, INT64_MAX, 3);
+    int64_t reverse = jit_list_slice_owned(source, 0, 0, INT64_MIN, 3);
+    check_status("maximum step selects first", ((JitList *)(intptr_t)forward)->data[0] == first, 1);
+    check_status("minimum step selects last", ((JitList *)(intptr_t)reverse)->data[0] == last, 1);
+    jit_list_store_owned(source, 1, first, 0, 0);
+    check_status("duplicate references", ((JitList *)(intptr_t)first)->refs, 3);
+    jit_list_clear_owned(source, 0, 0, 0, 0);
+    check_status("store and clear invalidate iteration", list->version, 3);
+    check_status("first kept by its slice", ((JitList *)(intptr_t)first)->refs, 1);
+    check_status("last kept by its slice", ((JitList *)(intptr_t)last)->refs, 1);
+    jit_list_free(source, 0, 0, 0, 0);
+    jit_list_free(forward, 0, 0, 0, 0);
+    jit_list_free(reverse, 0, 0, 0, 0);
+    check_status("object list ownership balanced", jit_lists == NULL, 1);
+}
+
 int main(void) {
+    check_object_lists();
     static const int II[] = {2, 2}, I[] = {2}, FI[] = {3, 2};
     word(1);
     word(4); /* functions */
@@ -194,13 +223,14 @@ int main(void) {
     double floats[16];
     ints[0] = 40;
     ints[1] = 2;
-    check_int("add(40, 2)", fletvm_jit_call(unit, 0, ints, floats), ints[0], 42);
+    int64_t status = fletvm_jit_call(unit, 0, ints, floats);
+    check_int("add(40, 2)", status, ints[0], 42);
     ints[0] = INT64_MAX;
     ints[1] = 1;
     check_status("add(max, 1) bails", fletvm_jit_call(unit, 0, ints, floats), 1);
     ints[0] = 1000000;
     started = now_micros();
-    int64_t status = fletvm_jit_call(unit, 1, ints, floats);
+    status = fletvm_jit_call(unit, 1, ints, floats);
     int64_t jit_time = now_micros() - started;
     check_int("kernel(1000000)", status, ints[0], kernel(1000000));
     started = now_micros();

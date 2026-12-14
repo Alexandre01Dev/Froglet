@@ -132,6 +132,7 @@ static long llvm_serial;
 #endif
 static double ns_per_tick;
 static const char *profile_path;
+static char decision_tag[33];
 static volatile long lock_word;
 
 static void lock(void) {
@@ -200,6 +201,19 @@ static int env_int(const char *name, int fallback) {
 static void write_profile_at_exit(void) {
     if (profile_path != NULL)
         froglet_hybrid_write_profile(profile_path);
+}
+
+/* The CLI filters its one-run tag from captured stderr. No argument or timing data crosses this channel. */
+static void report_native_at_exit(void) {
+    if (mode != FROGLET_HYBRID_MODE_ON)
+        return;
+    for (HyModule *m = modules; m != NULL; m = m->next) {
+        for (int k = 0; k < m->module->function_count; k++) {
+            HyFunction *h = &m->fns[k];
+            if (h->phase == PH_NATIVE && h->native_calls > 0)
+                fprintf(stderr, "#frog-native-%s:%d\n", decision_tag, m->module->functions[k].jit_id);
+        }
+    }
 }
 
 static void settle_mode(void) {
@@ -310,6 +324,11 @@ void froglet_hybrid_register(FrogletHybridModule *module) {
     modules = m;
     unlock();
     const char *path = getenv("FROGLET_HYBRID_PROFILE");
+    const char *tag = getenv("FROGLET_HYBRID_DECISION_TAG");
+    if (tag != NULL && strlen(tag) == 32 && decision_tag[0] == '\0') {
+        memcpy(decision_tag, tag, sizeof decision_tag);
+        atexit(report_native_at_exit);
+    }
     if (path != NULL && *path != 0 && profile_path == NULL) {
         profile_path = path;
         atexit(write_profile_at_exit);

@@ -1,0 +1,20 @@
+target jvm
+interop java
+
+// Java classes as Froglet modules: their public static methods, typed from javap or java/<class>.fleti.
+import java "java.lang.Math" as math
+import java "java.lang.Integer"
+import java "java.lang.System"
+
+// A hand-written Java extern: 'as' names the method and its JVM descriptor (int, not long).
+extern "java:java.lang.Integer" fun parse(text: String, radix: Int): Int as "parseInt(Ljava/lang/String;I)I"
+
+print("max = ${math.max(3, 11)}")
+print("wide = ${math.max(4294967297, 2)}, narrow = ${Integer.max(4294967297, 2)}")
+print("abs = ${math.abs(-42)}")
+print("abs float = ${math.absFloat(-1.5)}")
+print("hypot = ${math.hypot(3.0, 4.0)}")
+print("hex = ${Integer.toHexString(255)}")
+print("bits = ${Integer.bitCount(255)}")
+print("parsed = ${parse("ff", 16)}")
+print("java = ${System.getProperty("java.specification.version")}")

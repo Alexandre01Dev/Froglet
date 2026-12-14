@@ -5,6 +5,10 @@ chunks, hands them to the pool's workers one at a time (a worker that finishes e
 results back in the order of the input. Written in Froglet over the built-in `Worker` and `WorkerChannel`
 (FROGLET_SPEC.md §10.6.1).
 
+Use `parallel = off` in the project block (`parallel off` in line manifests) to run these calls sequentially.
+The compiler makes `cpuCount()` report one for this project, even with a larger `FROGLET_THREADS` setting.
+Omit it or set `parallel = on` to use the normal environment and CPU count. Explicit workers remain available.
+
 ```froglet
 include std.parallel as parallel;
 
@@ -117,5 +121,5 @@ functions and their options, `FROGLET_THREADS=1`, the `pool` syntax and what `sy
 
 - `chunks(move buffer, rows, f)`, which would hand bands of a mutable buffer to the workers and back, is not written:
   `Worker.spawn` with `move` and `bands` from std.workers does it (`Examples/Froglet/workers/noise.flet`).
-- `parallel off` in `project.pad` is not read; `FROGLET_THREADS=1` does the same.
-- The C backend does not run workers yet (FLETC1530).
+- Native `map` supports typed lists of Int, Float and Bool, including typed results. A list stored as a sequence
+  of numeric records or narrower numbers still needs a supported representation (FLETC1510).

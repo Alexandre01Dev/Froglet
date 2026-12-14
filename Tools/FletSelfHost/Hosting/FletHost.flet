@@ -251,8 +251,10 @@ export class FletHost {
     var sourceModuleProviderCount: Int = 0;
     var generatedModuleProviderCount: Int = 0;
     /// The module names of GeneratedModuleProviders, when the surface lists them (generatedModule lines): an import
-    /// of another name is a file, as in C#, and only these stay FLETSH04 (Compilation/SourceModuleGraph.flet).
+    /// of another name is a file, as in C#. A missing generatedSource still needs the provider (FLETSH04).
     var generatedModuleNames: Map<String, Bool> = {};
+    /// Project-independent generated modules. Keep each line's CR so source spans survive a round trip.
+    var generatedSources: Map<String, String> = {};
     /// Whether the surface lists generatedModule lines; an older surface gives only the count.
     var knowsGeneratedModuleNames: Bool = false;
     /// FletBundledCatalog.Shipped: the package of each module Froglet ships (bundledModule lines), and the platforms
@@ -450,6 +452,14 @@ export class FletHost {
             } else if (kind == "generatedModule") {
                 host.generatedModuleNames[reader.text()] = true;
                 host.knowsGeneratedModuleNames = true;
+            } else if (kind == "generatedSource") {
+                String name = reader.text();
+                var source = "";
+                for (i in 2..fields.length) {
+                    if (i > 2) { source = source + "\n"; }
+                    source = source + reader.text();
+                }
+                host.generatedSources[name] = source;
             } else if (kind == "bundledModule") {
                 String moduleName = reader.text();
                 String packageName = reader.text();

@@ -4,10 +4,10 @@
 include std.parallel as parallel;
 
 fun slowSquare(n: Int): Int {
-    var spin = 0;
-    for (i in 0..(n * 20000)) {
-        spin = spin + 1;
-    }
+    // Keep this example independent of optimization and CPU speed. An unused
+    // counter can disappear entirely in a native build.
+    Duration until = now() + 1ms * n;
+    while (now() < until) {}
     return n * n;
 }
 

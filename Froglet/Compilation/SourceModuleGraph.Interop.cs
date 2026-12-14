@@ -87,6 +87,18 @@ internal sealed partial class SourceModuleGraphBuilder
             return null;
         }
 
+        if (language.RequiredTarget is { } target &&
+            !((Platforms.FletPlatformFile.FileTargets(module.SyntaxTree) ?? _platforms?.FileTargetsOf(module.SyntaxTree.Text.FilePath))
+                is { } targets && targets.Contains(target, StringComparer.Ordinal)))
+        {
+            Report("FLET4130",
+                $"{Display(language)} code runs only in the {target} program: start this file with the line " +
+                $"'target {target}' (above 'interop {language.Name}'), so the file belongs to that program alone. Common " +
+                $"code reaches {Display(language)} through an abstract fun implemented in such a file.",
+                module, span);
+            return null;
+        }
+
         if (_projectSettings.Manifest is not { } manifest)
         {
             Report("FLET1872",

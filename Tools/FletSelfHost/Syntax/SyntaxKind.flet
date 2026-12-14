@@ -182,6 +182,8 @@ export enum SyntaxKind {
     WhenPlatformStatement,
     WhenPlatformExpression,
     WhenPlatformArm,
+    InteropDirective,
+    ForeignImportDeclaration,
     // CCMEL's bit operators (Syntax/CcmelLanguage.flet), after every member of the C# enum so that theirs keep
     // their places.
     AmpersandToken,

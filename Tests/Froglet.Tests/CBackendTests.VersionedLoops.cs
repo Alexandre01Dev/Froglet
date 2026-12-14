@@ -12,6 +12,35 @@ namespace Froglet.Tests;
 /// </summary>
 public sealed partial class CBackendTests
 {
+    [Fact]
+    public void CountedBlockGuardsPreserveLateOverflowAndStridedTails() => AssertTiersAgree("""
+        fun totalStride(values: List<Int>, end: Int): Int {
+            Int index = 0;
+            Int total = 0;
+            while (index < end) {
+                total += values[index];
+                index += 3;
+            }
+            return total;
+        }
+        fun totalAll(values: List<Int>): Int {
+            Int sum = 0;
+            for (value in values) { sum += value; }
+            return sum;
+        }
+        List<Int> values = [];
+        Int index = 0;
+        while (index < 4101) { values.add(index % 17); index += 1; }
+        print(totalAll(values));
+        print(totalStride(values, 2047));
+        print(totalStride(values, 2048));
+        print(totalStride(values, 4101));
+        try { print(totalStride(values, 4102)); } catch (e: Error) { print(e.code); }
+        values[4098] = 9223372036854775807;
+        try { print(totalStride(values, 4101)); } catch (e: Error) { print(e.code); }
+        try { print(totalAll(values)); } catch (e: Error) { print(e.code); }
+        """);
+
     private const string VersionedKernels = """
         fun blur(dst: List<Float>, src: List<Float>, first: Int, last: Int) {
             Int i = first;
