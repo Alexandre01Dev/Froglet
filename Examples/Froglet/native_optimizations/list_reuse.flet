@@ -1,0 +1,30 @@
+// In-place list reuse: `List<Item> items = [];` at the top of a loop takes the previous pass's list back,
+// emptied, when nothing else holds it. The items buffer it grew is kept, so the list does not grow again.
+// The emitted C calls `froglet_list_new_over(&vN, ...)` instead of `froglet_list_new(...)`.
+// A list that something else still holds (here `kept`) is never emptied: a new one is made.
+
+record Item { id: Int, price: Int, quantity: Int }
+
+fun kernel(passes: Int): Int {
+    List<Item> kept = [];
+    Int checksum = 0;
+    Int pass = 0;
+    while (pass < passes) {
+        List<Item> items = [];
+        Int index = 0;
+        while (index < 256) {
+            items.add(Item(id: index, price: (index * 37 + pass) % 101, quantity: index % 5));
+            index += 1;
+        }
+        for (item in items) {
+            checksum += item.price * item.quantity;
+        }
+        if (pass == 3) {
+            kept = items;
+        }
+        pass += 1;
+    }
+    return checksum + kept.length;
+}
+
+print(kernel(2000));

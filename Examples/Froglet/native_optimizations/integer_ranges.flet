@@ -1,0 +1,28 @@
+// Integer ranges: an interval analysis drops the overflow test of +, - and * when the operands' ranges
+// keep the result inside Int64. Under `n >= 2`, `n - 1` and `n - 2` cannot overflow; `10 + index % 8` is in [3, 17].
+// The sum of two calls can still overflow, so it keeps its check: in the emitted C, `fib` has one
+// `froglet_try_add_i64` and no `froglet_try_sub_i64`. An overflow still fails as on the VM (FLET2003).
+
+fun fib(n: Int): Int {
+    if (n < 2) {
+        return n;
+    }
+    return fib(n - 1) + fib(n - 2);
+}
+
+fun atTheTop(n: Int): Int {
+    if (n >= 0) {
+        return n + 1;
+    }
+    return 0;
+}
+
+Int checksum = 0;
+Int index = 0;
+while (index < 300) {
+    checksum += fib(10 + index % 8);
+    index += 1;
+}
+print(checksum);
+print(atTheTop(9223372036854775806));
+print(atTheTop(9223372036854775807));
