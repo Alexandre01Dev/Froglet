@@ -156,6 +156,26 @@ internal sealed partial class CFunctionEmitter(
         new("void", -1, string.Empty, IlValueType.Void);
 
     private readonly Dictionary<int, IndexReference> _virtualReferences = [];
+    private readonly Dictionary<int, List<Dictionary<int, IndexReference>>> _edgeVirtualReferences = [];
+
+    private bool TryEnterVirtualReferences(int label, FlowState? state, out FletCFallbackReason? reason)
+    {
+        reason = null;
+        if (!_edgeVirtualReferences.Remove(label, out List<Dictionary<int, IndexReference>>? edges) ||
+            edges.All(edge => edge.Count == 0))
+            return true;
+        Dictionary<int, IndexReference> first = edges[0];
+        bool agree = state is not null && edges.All(edge => edge.Count == first.Count &&
+            edge.All(entry => first.TryGetValue(entry.Key, out IndexReference? other) && other == entry.Value));
+        if (!agree || first.Keys.Any(depth => depth >= state!.Stack.Count))
+        {
+            reason = UnsupportedList("an index reference held across a jump");
+            return false;
+        }
+        foreach ((int depth, IndexReference reference) in first)
+            _virtualReferences[depth] = reference;
+        return true;
+    }
     private readonly Dictionary<string, CValueModel.ListElement> _usedLists = new(StringComparer.Ordinal);
 
     /// <summary>List element types this function needs a static definition for.</summary>
@@ -675,6 +695,8 @@ internal sealed partial class CFunctionEmitter(
                 _virtualListSlots.Clear();
                 ClearObjectSlots(); // native-objects
                 if (!TryEnterFieldReferences(index, state, out reason))
+                    return false;
+                if (!TryEnterVirtualReferences(index, state, out reason))
                     return false;
                 EnterCarriedLabel(index);
                 _reachable = true;
@@ -1770,8 +1792,28 @@ internal sealed partial class CFunctionEmitter(
         }
         if (CValueModel.TryGetCType(module, Effective(state, depth - 1)) != "int64_t")
         {
-            reason = UnsupportedList("an index that is not statically an Int");
-            return false;
+            if (CValueModel.TryGetCType(module, Effective(state, depth - 1)) != "FrogletValue")
+            {
+                reason = UnsupportedList("an index that is not statically an Int");
+                return false;
+            }
+            if (!TryPeek(state, depth - 2, out string? dynList, out reason) ||
+                !TryPeek(state, depth - 1, out string? dynPos, out reason))
+                return false;
+            if (nullable)
+            {
+                _body.Append("    if (").Append(dynList).Append(".kind == FROGLET_NULL) { froglet_fail(status, \"FLET2503\", ")
+                    .Append("\"Type 'Null' does not support indexing.\"); goto ").Append(EpilogueLabel).AppendLine("; }");
+            }
+            string unboxedPos = $"x{index}_idx";
+            Declare(unboxedPos, "int64_t", owned: false);
+            _body.Append("    if (").Append(dynPos).Append(".kind != FROGLET_INTEGER) { froglet_fail(status, FROGLET_LIST_INDEX, ")
+                .Append("\"List index must be an Int within bounds.\"); goto ").Append(EpilogueLabel).AppendLine("; }");
+            _body.Append("    ").Append(unboxedPos).Append(" = froglet_as_i64(").Append(dynPos).AppendLine(");");
+            int? dynLoanRoot = IsBorrowed(depth - 2) && _loanRoots.TryGetValue(depth - 2, out int dynRoot) ? dynRoot : null;
+            string dynSlot = EmitListSlot(index, dynList!, unboxedPos, "FROGLET_LIST_INDEX",
+                "List index must be an Int within bounds.", dynLoanRoot, null);
+            return TryPushElement(index, depth - 2, dynList!, dynSlot, element!, out reason, dynLoanRoot);
         }
         if (!TryPeek(state, depth - 2, out string? list, out reason) ||
             !TryPeek(state, depth - 1, out string? position, out reason))
@@ -2671,11 +2713,16 @@ internal sealed partial class CFunctionEmitter(
         int surviving = survivingDepth ?? state.Stack.Count;
         if (!TryNormaliseObjectSlots(state, target, surviving, out reason)) // native-objects
             return false;
-        if (_virtualReferences.Keys.Any(depth => depth < surviving))
+        Dictionary<int, IndexReference> carriedRefs = _virtualReferences.Where(entry => entry.Key < surviving)
+            .ToDictionary(entry => entry.Key, entry => entry.Value);
+        if (carriedRefs.Count > 0 && _enteredLabels.Contains(target))
         {
             reason = UnsupportedList("an index reference held across a jump");
             return false;
         }
+        if (!_edgeVirtualReferences.TryGetValue(target, out List<Dictionary<int, IndexReference>>? refEdges))
+            _edgeVirtualReferences[target] = refEdges = [];
+        refEdges.Add(carriedRefs);
         foreach (int depth in _virtualSlots.Keys.Where(depth => depth < surviving).Order().ToList())
             MaterialiseSlot(depth);
         for (int local = 0; local < _function.LocalCount; local++)
@@ -2700,6 +2747,30 @@ internal sealed partial class CFunctionEmitter(
         }
 
         MaterialiseBorrowedSlots(state, surviving);
+        int targetOffset = target - _function.EntryPoint;
+        if (targetOffset >= 0 && targetOffset < typed.States.Length &&
+            typed.States[targetOffset] is { } targetState)
+        {
+            for (int depth = 0; depth < surviving && depth < state.Stack.Count && depth < targetState.Stack.Count; depth++)
+            {
+                IlValueType fromType = state.Stack[depth];
+                IlValueType toType = targetState.Stack[depth];
+                if (fromType == toType)
+                    continue;
+                if (CValueModel.TryGetCType(module, fromType) is not { } fromC ||
+                    CValueModel.TryGetCType(module, toType) is not { } toC ||
+                    string.Equals(fromC, toC, StringComparison.Ordinal))
+                    continue;
+                string fromSlot = CTypeNames.StackName(depth, fromC, owned: true);
+                string toSlot = CTypeNames.StackName(depth, toC, owned: true);
+                Declare(fromSlot, fromC, owned: fromC == "FrogletValue");
+                if (!TryConvert(fromSlot, fromType, toType, out string? converted, out reason))
+                    return false;
+                StoreInto(toSlot, toType, converted!, owned: false, movedFrom: null);
+                if (ConversionCanFail(fromType, toType))
+                    EmitStatusCheck();
+            }
+        }
         return true;
     }
 
@@ -2741,17 +2812,13 @@ internal sealed partial class CFunctionEmitter(
                 : $"froglet_is_future({subject})";
             return TryStore(index, depth - 1, test, IlValueType.Boolean, owned: false, out reason);
         }
-        if (IsDynamicValue(sourceType) && expectedName is FletTypeFacts.List or FletTypeFacts.List + "?" or
-                FletTypeFacts.Map or FletTypeFacts.Map + "?")
+        if (IsDynamicValue(sourceType) && TryRenderBareKindTest(expectedName, out string? kindExpr))
         {
             if (!TryDynamicOperand(state, depth - 1, out string? subject, out reason))
                 return false;
-            string kind = expectedName.StartsWith(FletTypeFacts.List, StringComparison.Ordinal)
-                ? "FROGLET_LIST"
-                : "FROGLET_MAP";
             string test = expectedName.EndsWith('?')
-                ? $"({subject}.kind == {kind} || {subject}.kind == FROGLET_NULL)"
-                : $"({subject}.kind == {kind})";
+                ? $"({subject}.kind == {kindExpr} || {subject}.kind == FROGLET_NULL)"
+                : $"({subject}.kind == {kindExpr})";
             return TryStore(index, depth - 1, test, IlValueType.Boolean, owned: false, out reason);
         }
         if (!IsDynamicValue(sourceType) || checkTable(expectedName) is not { } table)
@@ -2763,6 +2830,27 @@ internal sealed partial class CFunctionEmitter(
             return false;
         return TryStore(index, depth - 1, $"froglet_check_accepts(&{table}, {value})", IlValueType.Boolean,
             owned: false, out reason);
+    }
+
+    private static bool TryRenderBareKindTest(string expectedName, out string? kind)
+    {
+        string bare = expectedName.EndsWith('?') ? expectedName[..^1] : expectedName;
+        kind = bare switch
+        {
+            FletTypeFacts.List => "FROGLET_LIST",
+            FletTypeFacts.Map => "FROGLET_MAP",
+            FletTypeFacts.Set => "FROGLET_SET",
+            FletTypeFacts.Deque => "FROGLET_DEQUE",
+            FletTypeFacts.PriorityQueue => "FROGLET_PRIORITY_QUEUE",
+            FletTypeFacts.PersistentList => "FROGLET_PERSISTENT_LIST",
+            FletTypeFacts.PersistentMap => "FROGLET_PERSISTENT_MAP",
+            FletTypeFacts.SortedSet => "FROGLET_SORTED_SET",
+            FletTypeFacts.SortedMap => "FROGLET_SORTED_MAP",
+            FletTypeFacts.SlotMap => "FROGLET_SLOT_MAP",
+            "Function" => "FROGLET_FUNCTION",
+            _ => null
+        };
+        return kind is not null;
     }
 
     /// <summary>
@@ -2849,8 +2937,9 @@ internal sealed partial class CFunctionEmitter(
             if (sourceList is not null &&
                 sourceList.CType == expectedList.CType &&
                 // native-strings-maps: the gradual List and a typed list of references are both lists of
-                // FrogletValue, but one list must not be read as both (CValueModel.BareListElement).
-                CValueModel.IsBareList(sourceList) == CValueModel.IsBareList(expectedList) &&
+                // FrogletValue, so they share the exact same runtime layout.
+                (CValueModel.IsBareList(sourceList) == CValueModel.IsBareList(expectedList) ||
+                 (sourceList.HoldsReferences && !sourceList.IsRecord && expectedList.HoldsReferences && !expectedList.IsRecord)) &&
                 // The same list type, whichever spelling of its element each side carries (`Diag`, the runtime key
                 // `record:2:2Diag`): a list of references is one C type for every element type.
                 (!nullableSource || module.GetDisplayTypeName(sourceName![..^1]) == module.GetDisplayTypeName(expectedName) ||
@@ -4315,7 +4404,7 @@ internal sealed partial class CFunctionEmitter(
                 continue;
             Declare(slotName, slotCType, owned: slotCType == "FrogletValue");
             if (slotCType == "FrogletValue")
-                _body.Append("    froglet_move(&").Append(slotName).Append(", ").Append(boxed).AppendLine(");");
+                _body.Append("    froglet_assign(&").Append(slotName).Append(", ").Append(boxed).AppendLine(");");
             else
                 _body.Append("    ").Append(slotName).Append(" = ").Append(boxed).AppendLine(";");
             _scalarSlots.Remove(depth);

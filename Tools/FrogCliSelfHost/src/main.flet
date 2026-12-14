@@ -1,0 +1,7 @@
+// Entry point of the pure Froglet self-hosted `frog` CLI.
+import Cli.Commands.{runCli};
+include std.cli as cli;
+
+fun main(): Int {
+    return runCli(cli.args());
+}

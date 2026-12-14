@@ -1601,6 +1601,20 @@ internal sealed partial class CFunctionEmitter
             _body.Append("    FLET_THROW(status, ").Append(ErrorValue(_throwIndex, "FROGLET_THROWN_VALUE", text))
                 .AppendLine(");");
         }
+        else if (IsText(state, depth - 1))
+        {
+            if (!TryPeek(state, depth - 1, out string? dynamicText, out reason))
+                return false;
+            _sumConversions.Add(CValueModel.ErrorDetailsUse);
+            Instruction site = module.Instructions[_throwIndex];
+            string thrown = $"x{_throwIndex}_thrown";
+            Declare(thrown, CValueModel.ErrorCType, owned: false);
+            _body.Append("    ").Append(thrown).Append(" = froglet_error_of_text(FROGLET_THROWN_VALUE, ")
+                .Append(dynamicText).Append(", ").Append(site.Span.Start).Append(", ").Append(site.Span.Length)
+                .Append(", ").Append(site.SourceIndex).AppendLine(", status);");
+            EmitStatusCheck();
+            _body.Append("    FLET_THROW(status, ").Append(thrown).AppendLine(");");
+        }
         else if (IsErrorSlot(state, depth - 1))
         {
             if (!TryPeek(state, depth - 1, out string? error, out reason))
@@ -1622,6 +1636,29 @@ internal sealed partial class CFunctionEmitter
             string thrown = $"x{_throwIndex}_thrown";
             Declare(thrown, CValueModel.ErrorCType, owned: false);
             _body.Append("    ").Append(thrown).Append(" = froglet_error_unbox(").Append(boxed).AppendLine(", status);");
+            EmitStatusCheck();
+            _body.Append("    FLET_THROW(status, ").Append(thrown).AppendLine(");");
+        }
+        else if (TryDynamicOperand(state, depth - 1, out string? dynamicThrown, out _))
+        {
+            reason = null;
+            _sumConversions.Add(CValueModel.ErrorDetailsUse);
+            Instruction site = module.Instructions[_throwIndex];
+            string thrown = $"x{_throwIndex}_thrown";
+            string msg = $"x{_throwIndex}_msg";
+            Declare(thrown, CValueModel.ErrorCType, owned: false);
+            Declare(msg, "FrogletValue", owned: false);
+            _body.Append("    if (froglet_is_error_value(").Append(dynamicThrown).AppendLine(")) {");
+            _body.Append("        ").Append(thrown).Append(" = froglet_error_unbox(").Append(dynamicThrown).AppendLine(", status);");
+            _body.Append("    } else {").AppendLine();
+            _body.Append("        ").Append(msg).Append(" = froglet_text_display(").Append(dynamicThrown).AppendLine(", status);");
+            _body.Append("        if (!froglet_failed(status)) {").AppendLine();
+            _body.Append("            ").Append(thrown).Append(" = froglet_error_of_text(FROGLET_THROWN_VALUE, ")
+                .Append(msg).Append(", ").Append(site.Span.Start).Append(", ").Append(site.Span.Length)
+                .Append(", ").Append(site.SourceIndex).AppendLine(", status);");
+            _body.Append("            froglet_release(&").Append(msg).AppendLine(");");
+            _body.AppendLine("        }");
+            _body.AppendLine("    }");
             EmitStatusCheck();
             _body.Append("    FLET_THROW(status, ").Append(thrown).AppendLine(");");
         }

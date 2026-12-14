@@ -1,0 +1,75 @@
+// Pure Froglet filesystem & environment helpers (zero extern "c", uses std.fs / std.env).
+import Host.Chars.{codeUnitsOf};
+include std.fs as fs;
+include std.env as env;
+
+export class FileText {
+    var text: String;
+    var codes: List<Int>;
+    init(text: String, codes: List<Int>) {
+        this.text = text;
+        this.codes = codes;
+    }
+}
+
+export fun readAllBytes(path: String): List<UInt8>? {
+    if (!fs.exists(path)) {
+        return null;
+    }
+    try {
+        return fs.readBytes(path);
+    } catch (error: Error) {
+        return null;
+    }
+}
+
+export fun readAllText(path: String): FileText? {
+    if (!fs.exists(path)) {
+        return null;
+    }
+    try {
+        String text = fs.readText(path);
+        return FileText(text, codeUnitsOf(text));
+    } catch (error: Error) {
+        return null;
+    }
+}
+
+export fun writeAllText(path: String, text: String): Bool {
+    try {
+        fs.writeText(path, text);
+        return true;
+    } catch (error: Error) {
+        return false;
+    }
+}
+
+export fun writeAllBytes(path: String, bytes: List<UInt8>): Bool {
+    try {
+        fs.writeBytes(path, bytes);
+        return true;
+    } catch (error: Error) {
+        return false;
+    }
+}
+
+export fun createFolder(path: String): Bool {
+    try {
+        fs.createFolder(path);
+        return true;
+    } catch (error: Error) {
+        return false;
+    }
+}
+
+export fun listDir(path: String): List<String>? {
+    try {
+        return fs.list(path);
+    } catch (error: Error) {
+        return null;
+    }
+}
+
+export fun environmentVariable(name: String): String? {
+    return env.get(name);
+}

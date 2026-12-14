@@ -716,19 +716,19 @@ internal static partial class CValueModel
                     $"(const FrogletRecordDef *)(const void *)&{element.DefinitionName} }}";
                 return true;
             }
-            // `List<Any>` and `List<Any?>`, the gradual list written with its element: any list whose elements are
+            // `List`, `List<Any>` and `List<Any?>`, the gradual list: any list whose elements are
             // held as dynamic values, laid out as the gradual list is (FROGLET_CHECK_COLLECTION fits a list laid
             // out alike under another name: List<Node>, List<String>). A list of scalars, which the virtual
             // machine accepts too, is refused rather than misread.
-            if (bare is "List<Any>" or "List<Any?>")
+            if (IsGradualList(bare))
             {
                 objects.UseCheckedList(BareListElement);
-                rendered = $"{{ FROGLET_CHECK_COLLECTION, FROGLET_LIST, {nullable}, " +
+                rendered = $"{{ FROGLET_CHECK_COLLECTION, FROGLET_LIST, {collectionNullable}, " +
                     $"(const FrogletRecordDef *)(const void *)&{BareListElement.DefinitionName} }}";
                 return true;
             }
             if (FletTypeFacts.IsMapType(bare) && bare != FletTypeFacts.Map &&
-                TryGetMapLayout(module, bare) is { } map && (recordField || map is { AnyKeys: false, AnyValues: false }))
+                TryGetMapLayout(module, bare) is { } map)
             {
                 objects.UseCheckedMap(map);
                 rendered = $"{{ FROGLET_CHECK_COLLECTION, FROGLET_MAP, {collectionNullable}, " +

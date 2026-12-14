@@ -1127,23 +1127,28 @@ export class Lexer {
         return value;
     }
 
+    static fun addByte(bytes: List<UInt8>, value: Int) {
+        UInt8 b = value;
+        bytes.add(b);
+    }
+
     /// The String of one Unicode scalar value, through its UTF-8 bytes.
     static fun codePointText(codePoint: Int): String {
         List<UInt8> bytes = [];
         if (codePoint < 128) {
-            bytes.add(codePoint);
+            Lexer.addByte(bytes, codePoint);
         } else if (codePoint < 2048) {
-            bytes.add(192 + codePoint / 64);
-            bytes.add(128 + codePoint % 64);
+            Lexer.addByte(bytes, 192 + codePoint / 64);
+            Lexer.addByte(bytes, 128 + codePoint % 64);
         } else if (codePoint < 65536) {
-            bytes.add(224 + codePoint / 4096);
-            bytes.add(128 + (codePoint / 64) % 64);
-            bytes.add(128 + codePoint % 64);
+            Lexer.addByte(bytes, 224 + codePoint / 4096);
+            Lexer.addByte(bytes, 128 + (codePoint / 64) % 64);
+            Lexer.addByte(bytes, 128 + codePoint % 64);
         } else {
-            bytes.add(240 + codePoint / 262144);
-            bytes.add(128 + (codePoint / 4096) % 64);
-            bytes.add(128 + (codePoint / 64) % 64);
-            bytes.add(128 + codePoint % 64);
+            Lexer.addByte(bytes, 240 + codePoint / 262144);
+            Lexer.addByte(bytes, 128 + (codePoint / 4096) % 64);
+            Lexer.addByte(bytes, 128 + (codePoint / 64) % 64);
+            Lexer.addByte(bytes, 128 + codePoint % 64);
         }
         return stringFromUtf8(bytes, 0, bytes.length);
     }

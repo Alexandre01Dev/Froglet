@@ -1,11 +1,15 @@
-// The entry point of FletLlvm. Froglet gives a program no arguments (Tools/FletVm/GAPS.md §2), so the environment
-// names the files: FLETLLVM_FILE the .fletbc to read, FLETLLVM_OUT the .ll to write, FLETLLVM_DUMP=1 for a listing,
-// FLETLLVM_MODE=functions for one module per function (the hybrid mode's LLVM tier), FLETLLVM_MODE=library for the
-// functions a C program links in their place (frog run --native --llvm), instead of a program.
+// The entry point of FletLlvm: reads FLETLLVM_FILE (.fletbc) and writes LLVM IR (.ll) to FLETLLVM_OUT (or stdout).
+// Modes (FLETLLVM_MODE):
+// - default / "auto": unboxed scalar IR (Ir/Emitter.flet) when pure scalar, else full-language IR (Ir/FullEmitter.flet)
+// - "full": always full-language IR (all 82 opcodes, links against runtime/fletllvm-full-rt.c + froglet-rt.c)
+// - "scalar": strict unboxed scalar IR only (links against runtime/fletllvm-rt.c)
+// - "functions": one module per scalar function (hybrid LLVM JIT tier)
+// - "library": scalar functions for AOT linking with C backend (frog run --native --llvm)
 import Host.Files.{readAllBytes, writeAllText, environmentVariable};
 import Bytecode.Module.{Module, readModule};
 import Dump.{dumpModule};
 import Ir.Emitter.{emitModule, emitFunctions, emitLibrary};
+import Ir.FullEmitter.{emitFullModule};
 
 fun start(): Int {
     String? path = environmentVariable("FLETLLVM_FILE");
@@ -32,6 +36,7 @@ fun start(): Int {
     if (dump != null && dump.length > 0) {
         print(dumpModule(module));
     }
+    String? entry = environmentVariable("FLETLLVM_ENTRY");
     var ir = "";
     try {
         String? mode = environmentVariable("FLETLLVM_MODE");
@@ -39,8 +44,17 @@ fun start(): Int {
             ir = emitFunctions(module);
         } else if (mode != null && mode == "library") {
             ir = emitLibrary(module);
-        } else {
+        } else if (mode != null && mode == "full") {
+            ir = emitFullModule(module, entry);
+        } else if (mode != null && mode == "scalar") {
             ir = emitModule(module);
+        } else {
+            // Auto: use fast unboxed scalar path when the module is pure scalar, else full-language IR.
+            try {
+                ir = emitModule(module);
+            } catch (scalarError: Error) {
+                ir = emitFullModule(module, entry);
+            }
         }
     } catch (error: Error) {
         print("#fletllvm-error ${error.code}: ${error.message}");

@@ -19,7 +19,7 @@ import Compilation.SourceModuleGraph.{ConstantModuleBinding, ResolvedModuleImpor
 import Diagnostics.Diagnostic.{Diagnostic, FletDiagnosticEdit, FletDiagnosticFix, FletDiagnosticSeverity};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import Host.Chars.{codeUnitsOf, isLetterOrDigit, isLetter};
-import Host.IntroSort.{introSort};
+import Host.IntroSort.{introSort, introSortInts};
 import Host.Ordinal.{compareOrdinal, orderByOrdinal};
 import Host.StringBuilder.{StringBuilder, join};
 import Hosting.FletConstantModule.{FletConstantExport, FletConstantModule, FletConstantValue};
@@ -18789,7 +18789,7 @@ export class BytecodeCompiler {
         for (index in site.entry.capturedSymbols) {
             indexes.add(index);
         }
-        introSort(indexes, fun(left: Int, right: Int): Int => if (left < right) -1 else if (left > right) 1 else 0);
+        introSortInts(indexes);
         for (index in indexes) {
             VariableSymbol symbol = site.entry.capturedSymbols[index];
             String name = site.entry.captureNames.get(index) ?? "a variable";
@@ -18823,7 +18823,7 @@ export class BytecodeCompiler {
             for (reachableId in lowered.collectReachableFunctionIds(site.entry.id)) {
                 reachable.add(reachableId);
             }
-            introSort(reachable, fun(left: Int, right: Int): Int => if (left < right) -1 else if (left > right) 1 else 0);
+            introSortInts(reachable);
             for (functionId in reachable) {
                 FletFunction function = module.functions[functionId];
                 List<WorkerTouchedEntry> touched = [];
@@ -22368,7 +22368,7 @@ class FunctionBuilder {
         for (slot in this.capturedLocals) {
             captured.add(slot);
         }
-        introSort(captured, fun(left: Int, right: Int): Int => if (left < right) -1 else if (left > right) 1 else 0);
+        introSortInts(captured);
         function.capturedLocals = captured;
         List<FletCapture> captures = [];
         for (capture in this.captures) {
@@ -25360,7 +25360,7 @@ class FletLoweredModule {
             sortedEntryPoints.add(function.entryPoint);
         }
         // Order(): a stable ascending sort; equal Ints are indistinguishable, so any sort gives the same list.
-        introSort(sortedEntryPoints, fun(left: Int, right: Int): Int => if (left < right) -1 else if (left > right) 1 else 0);
+        introSortInts(sortedEntryPoints);
 
         List<FletLoweredFunction> functions = [];
         for (functionId in 0..module.functions.length) {

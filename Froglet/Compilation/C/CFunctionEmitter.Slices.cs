@@ -68,13 +68,23 @@ internal sealed partial class CFunctionEmitter
     private bool TryEmitSlice(int index, FlowState state, int depth, out FletCFallbackReason? reason)
     {
         int receiver = depth - 4;
+        bool nullable = false;
         if (!TryGetListAt(state, receiver, out CValueModel.ListElement? element))
         {
-            reason = UnsupportedList($"slicing '{Effective(state, receiver).DisplayName}'");
-            return false;
+            if (!TryGetNullableListAt(state, receiver, out element))
+            {
+                reason = UnsupportedList($"slicing '{Effective(state, receiver).DisplayName}'");
+                return false;
+            }
+            nullable = true;
         }
         if (!TryPeek(state, receiver, out string? list, out reason))
             return false;
+        if (nullable)
+        {
+            _body.Append("    if (").Append(list).Append(".kind == FROGLET_NULL) { froglet_fail(status, \"FLET2503\", ")
+                .Append("\"Type 'Null' does not support slicing.\"); goto ").Append(EpilogueLabel).AppendLine("; }");
+        }
         if (TrySlicePart(index, state, depth - 3, 0, out reason) is not { } start ||
             TrySlicePart(index, state, depth - 2, 1, out reason) is not { } end ||
             TrySlicePart(index, state, depth - 1, 2, out reason) is not { } step)

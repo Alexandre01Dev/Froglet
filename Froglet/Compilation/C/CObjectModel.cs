@@ -1330,6 +1330,20 @@ internal sealed partial class CObjectModel
                 continue;
             }
 
+            // A struct passed by value: unbox from the boxed struct object cell that the contract check accepted.
+            if (IsBoxedValue(_module, typed.ParameterTypes[parameter].DynamicTypeName) &&
+                TryResolveClass(_module, typed.ParameterTypes[parameter].DynamicTypeName) is { IsStruct: true } structParam)
+            {
+                UseBoxedStruct(structParam.Id);
+                string valueName = StructValueName(structParam.Id);
+                body.Append("    ").Append(valueName).Append(" p").Append(parameter).Append(" = ")
+                    .Append(valueName).Append("_unbox(").Append(argument).AppendLine(", status);");
+                body.AppendLine("    if (status->code != NULL)");
+                body.AppendLine("        return froglet_null();");
+                call.Append('p').Append(parameter).Append(", ");
+                continue;
+            }
+
             string? cType = CValueModel.TryGetCType(_module, typed.ParameterTypes[parameter]);
             // An Error crosses as its value: the boxed Error, or the error-class instance, read back.
             if (cType == CValueModel.ErrorCType)
@@ -1373,6 +1387,12 @@ internal sealed partial class CObjectModel
             box = $"{returnCType}_box(result, status)";
         if (box == "?" && returnCType == CValueModel.ErrorCType)
             box = "froglet_error_box(result, status)";
+        if (box == "?" && IsBoxedValue(_module, typed.ReturnType.DynamicTypeName) &&
+            TryResolveClass(_module, typed.ReturnType.DynamicTypeName) is { IsStruct: true } structReturn)
+        {
+            UseBoxedStruct(structReturn.Id);
+            box = $"{StructValueName(structReturn.Id)}_box(result, status)";
+        }
         // A record of scalars comes back by value: a new cell holding its fields, as the virtual machine's record.
         int returnRecord = CValueModel.TryGetByValueRecord(_module, typed.ReturnType);
         if (returnRecord >= 0)
@@ -1462,12 +1482,15 @@ internal sealed partial class CObjectModel
         if (TryResolveClass(_module, contract) is { } definition)
         {
             string orNull = contract.EndsWith('?') ? $"{value}.kind == FROGLET_NULL || " : string.Empty;
-            IReadOnlyList<FletClass> members = definition.IsStruct ? [] : ConcreteClassesOf(definition);
+            IReadOnlyList<FletClass> members = ConcreteClassesOf(definition);
             if (members.Count == 0)
                 return $"({orNull}false)";
             if (members.Count == 1)
             {
-                UseClass(members[0].Id);
+                if (members[0].IsStruct)
+                    UseBoxedStruct(members[0].Id);
+                else
+                    UseClass(members[0].Id);
                 return $"({orNull}froglet_is_object_of({value}, &{ClassDefinitionName(members[0].Id)}))";
             }
             return $"({orNull}froglet_is_instance({value}, &{UseClassSet(definition)}))";

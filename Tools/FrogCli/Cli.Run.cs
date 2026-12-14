@@ -494,7 +494,7 @@ internal sealed partial class Cli
     /// was shown. With <paramref name="tracy"/>, every function is instrumented and Tracy's client is linked in.
     /// </summary>
     private async Task<(string? Binary, int ExitCode)> BuildNativeProgram(RunContext run, TracyBuild? tracy,
-        HybridFeedback? feedback = null)
+        HybridFeedback? feedback = null, bool exitFromEntry = false)
     {
         // The entry is what the virtual machine and IL start from: the module's top-level code, then the function
         // --entry or the manifest's startup names, if any. A `main` is not called unless one of them names it.
@@ -612,7 +612,7 @@ internal sealed partial class Cli
         // top-level entry is static, so only code in the same translation unit can call the entry function.
         string source = emitted.Source! +
             NativeMainSource(emitted.EntryPointName!, emitted.EntryFunctionName, returnType, run.Host.Grants,
-                Environment.ProcessPath, tracy is not null);
+                Environment.ProcessPath, tracy is not null, exitFromEntry);
         IReadOnlyList<string> linkerArguments = run.Host.NativeLibraries?.GetLinkerArguments(
             emitted.NativeLibraries, Path.GetDirectoryName(run.Entry)) ?? [];
         linkerArguments = [.. linkerArguments, .. RunPathArguments(linkerArguments)];
@@ -871,7 +871,7 @@ internal sealed partial class Cli
     /// report a Froglet error as "CODE: message" on standard error with exit code 2, and release the globals.
     /// </summary>
     private static string NativeMainSource(string program, string? entryFunction, string? returnType,
-        FletRuntimeGrants grants, string? frogPath = null, bool tracy = false)
+        FletRuntimeGrants grants, string? frogPath = null, bool tracy = false, bool exitFromEntry = false)
     {
         // An instrumented build (froglet-tracy.h): the tee of standard output.
         string start = tracy ? "    froglet_tracy_program_start();\n" : "";
@@ -880,22 +880,41 @@ internal sealed partial class Cli
         string frogPathInit = frogPath is not null
             ? $"    froglet_cli_set_frog_path({NativeCString(frogPath)});\n"
             : "";
-        string call = entryFunction is null
-            ? ""
-            : returnType == "void"
-                ? $$"""
+        string call;
+        if (entryFunction is null)
+        {
+            call = "";
+        }
+        else if (returnType == "void")
+        {
+            call = $$"""
+                  if (status.code == NULL)
+                      {{entryFunction}}(&status);
+
+              """;
+        }
+        else if (exitFromEntry && returnType is "int64_t" or "int32_t" or "int16_t" or "int8_t" or "int" or "long" or "long long")
+        {
+            call = $$"""
+                  if (status.code == NULL) {
+                      {{returnType}} result = {{entryFunction}}(&status);
                       if (status.code == NULL)
-                          {{entryFunction}}(&status);
+                          exit_code = (int)result;
+                  }
 
-                  """
-                : $$"""
-                      if (status.code == NULL) {
-                          {{returnType}} result = {{entryFunction}}(&status);
-                          if (status.code == NULL)
-                              {{NativePrint(returnType!)}}
-                      }
+              """;
+        }
+        else
+        {
+            call = $$"""
+                  if (status.code == NULL) {
+                      {{returnType}} result = {{entryFunction}}(&status);
+                      if (status.code == NULL)
+                          {{NativePrint(returnType!)}}
+                  }
 
-                  """;
+              """;
+        }
         return $$"""
 
             /* ───── Added by frog run --native: the program's main. ───── */
@@ -916,9 +935,9 @@ internal sealed partial class Cli
                 froglet_cli_set_args(argc, argv);
             {{frogPathInit}}    froglet_grants_init(&flet_program_grants);
             {{start}}    FrogletStatus status = FROGLET_OK;
+                int exit_code = 0;
                 {{program}}(&status);
-            {{call}}    int exit_code = 0;
-                if (status.code != NULL) {
+            {{call}}    if (status.code != NULL) {
                     fflush(stdout);
                     fprintf(stderr, "%s: %s\n", status.code, status.message != NULL ? status.message : "");
                     exit_code = 2;

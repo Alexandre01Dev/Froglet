@@ -344,9 +344,13 @@ export class FletHost {
         if (file == null) {
             return null;
         }
+        return FletHost.parse(file.text);
+    }
+
+    static fun parse(text: String): FletHost {
         FletHost host = FletHost();
         List<NativeMemberDescriptor> membersByIndex = [];
-        String remaining = file.text;
+        String remaining = text;
         while (remaining.length > 0) {
             Int newline = remaining.indexOf("\n");
             String line = if (newline >= 0) remaining.substring(0, newline) else remaining;
