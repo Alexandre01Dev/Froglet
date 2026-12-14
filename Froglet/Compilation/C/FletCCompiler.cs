@@ -803,6 +803,11 @@ public sealed class FletCCompiler
                 Console.Error.WriteLine($"  {slowMs,8:F0} ms  {slowName}");
             profileStart = System.Diagnostics.Stopwatch.GetTimestamp();
         }
+        // Futures: the boxed Result variants the runtime makes a Future's results of (RenderFutureHooks). A program
+        // with workers settles always: its entry point returns once every worker it spawned has ended.
+        usesFutures |= _usesWorkers && program;
+        if (usesFutures && CValueModel.IndexOfEnum(_module, Froglet.Runtime.FletTypeFacts.Result) is int futureResults and >= 0)
+            usedSums.Add(CValueModel.VariantTableUse(futureResults));
         // Every function has emitted by now, so the set of records the unit mentions is complete — but a
         // record typed by another one brings that one in, so the closure is taken before anything renders.
         CValueModel.ExpandRecordClosure(_module, usedRecords);
@@ -812,9 +817,11 @@ public sealed class FletCCompiler
             if (!CValueModel.TryEmitRecordTables(_module, usedRecords, out tables,
                     out FletCFallbackReason? tableReason, objects))
                 return FletCCompilationResult.Unsupported(tableReason!);
+            CValueModel.PrepareSumTypes(_module, usedSums, usedRecords, objects);
             // A field typed with a collection of records names that record's value struct through the
             // collection's element definition, so the record needs a table even if nothing else mentions it.
             int known = usedRecords.Count;
+            int knownSums = usedSums.Count;
             foreach (CValueModel.CollectionLayout layout in objects.UsedCollections)
             {
                 if (layout.Element is { IsRecord: true } element)
@@ -826,9 +833,12 @@ public sealed class FletCCompiler
                     usedRecords.Add(element.RecordId);
             }
             // An enum a check names: the records its variants' payload checks name.
-            foreach (int enumId in objects.CheckedEnums)
-                usedRecords.UnionWith(CValueModel.RecordsOfEnum(_module, enumId));
-            if (usedRecords.Count == known)
+            foreach (int enumId in objects.CheckedEnums.ToList())
+            {
+                usedSums.Add(CValueModel.VariantTableUse(enumId));
+                usedRecords.UnionWith(CValueModel.RecordsOfEnum(_module, enumId, objects));
+            }
+            if (usedRecords.Count == known && usedSums.Count == knownSums)
                 break;
             CValueModel.ExpandRecordClosure(_module, usedRecords);
         }
@@ -893,12 +903,7 @@ public sealed class FletCCompiler
             source.Append(tables);
         source.Append(checks.Render());
         // Enums and Result as value structs, which signatures and every later definition may name.
-        // Futures: the boxed Result variants the runtime makes a Future's results of (RenderFutureHooks). A program
-        // with workers settles always: its entry point returns once every worker it spawned has ended.
-        usesFutures |= _usesWorkers && program;
-        if (usesFutures && CValueModel.IndexOfEnum(_module, Froglet.Runtime.FletTypeFacts.Result) is int futureResults and >= 0)
-            usedSums.Add(CValueModel.VariantTableUse(futureResults));
-        source.Append(CValueModel.RenderSumTypes(_module, usedSums));
+        source.Append(CValueModel.RenderSumTypes(_module, usedSums, objects));
 
         // List element definitions come after the record tables: a list of records names its record's
         // definition and sizes its elements by the record's value struct.

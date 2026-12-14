@@ -934,6 +934,9 @@ internal sealed partial class CFunctionEmitter(
                     return virtualList || TryEmitCreateList(index, instruction, state, depth, out reason);
                 return false;
 
+            case OpCode.AppendChildren:
+                return TryEmitAppendChildren(state, depth, out reason);
+
             case OpCode.GetIndex:
                 if (TryReadVirtualListElement(index, depth, out reason) is { } elementRead)
                     return elementRead;
@@ -951,7 +954,7 @@ internal sealed partial class CFunctionEmitter(
             case OpCode.StoreReference or OpCode.StoreReferenceDiscard:
                 return TryEmitStoreReference(index, instruction, state, depth, out reason);
 
-            case OpCode.GetIterationVersion or OpCode.GetIterationCount or OpCode.GetIterationItem:
+            case OpCode.GetIterationVersion or OpCode.GetIterationCount or OpCode.GetIterationItem or OpCode.GetIterationValue:
                 return TryEmitIteration(index, instruction, state, depth, out reason);
 
             case OpCode.GetNativeProperty:
@@ -2125,15 +2128,18 @@ internal sealed partial class CFunctionEmitter(
                 $"froglet_dynamic_iteration_count({collection}, {version}, status)", IntegerType, fails: true,
                 out reason);
         }
-        if (instruction.OpCode != OpCode.GetIterationItem)
+        if (instruction.OpCode != OpCode.GetIterationItem && instruction.OpCode != OpCode.GetIterationValue)
         {
             reason = UnsupportedList($"'{instruction.OpCode}' over '{Effective(state, listDepth).DisplayName}'");
             return false;
         }
         if (!TryStandardArgument(state, depth - 2, IntegerType, out string? position, out reason))
             return false;
+        string helper = instruction.OpCode == OpCode.GetIterationValue
+            ? "froglet_dynamic_iteration_value"
+            : "froglet_dynamic_iteration_item";
         return TryStoreOwnedCall(index, listDepth,
-            $"froglet_dynamic_iteration_item({collection}, {position}, {version}, status)", out reason);
+            $"{helper}({collection}, {position}, {version}, status)", out reason);
     }
 
     /// <summary>A receiver only known at run time: a dynamic value the lowering did not type (Any, a gradual collection).</summary>
@@ -2412,9 +2418,8 @@ internal sealed partial class CFunctionEmitter(
                 return true;
 
             // FletList.Truncate, and resize's appends after it: FLET3002 for a length outside 0 to Array.MaxLength,
-            // the version moved once by a truncation and once per value appended. Only for lists of values, whose
-            // removed elements hold nothing to release.
-            case ("truncate", 1) or ("resize", 2) when !element!.HoldsReferences:
+            // the version moved once by a truncation and once per value appended.
+            case ("truncate", 1) or ("resize", 2):
             {
                 // Any integer width converts to Int as the virtual machine reads it: a CULong length is checked.
                 int lengthDepth = receiverDepth + 1;
@@ -2429,7 +2434,7 @@ internal sealed partial class CFunctionEmitter(
                 }
                 string? fill = null;
                 if (name == "resize" &&
-                    !TryElementValue(state, depth - 1, element, out fill, out reason, consumer: index))
+                    !TryElementValue(state, depth - 1, element!, out fill, out reason, consumer: index))
                     return false;
                 // Only the half of the check the length's own type can fail: an unsigned length is never negative,
                 // and one narrower than 32 bits never exceeds the bound, and a C compiler with -Wtype-limits
@@ -2448,6 +2453,13 @@ internal sealed partial class CFunctionEmitter(
                     _body.AppendLine("    }");
                 }
                 _body.Append("    if (").Append(ListOf(list!)).Append("->count > ").Append(length).AppendLine(") {");
+                if (element!.HoldsReferences)
+                {
+                    _body.Append("        for (int64_t flet_tr = ").Append(length).Append("; flet_tr < ")
+                        .Append(ListOf(list!)).AppendLine("->count; flet_tr++)");
+                    _body.Append("            froglet_release(&((FrogletValue *)").Append(ListOf(list!))
+                        .AppendLine("->items)[flet_tr]);");
+                }
                 _body.Append("        ").Append(ListOf(list!)).Append("->count = ").Append(length).AppendLine(";");
                 _body.Append("        froglet_list_touch(").Append(ListOf(list!)).AppendLine(");");
                 _body.AppendLine("    }");
@@ -2700,6 +2712,20 @@ internal sealed partial class CFunctionEmitter(
     /// instead of failing. This is the test a run-time overload choice is built from (FROGLET_SPEC.md §10). A value
     /// whose type is already concrete is left to the interpreter, which knows its class hierarchy.
     /// </summary>
+    private bool TryEmitAppendChildren(FlowState state, int depth, out FletCFallbackReason? reason)
+    {
+        reason = null;
+        if (!TryStandardArgument(state, depth - 2, IlValueType.Dynamic, out string? target, out reason) ||
+            !TryStandardArgument(state, depth - 1, IlValueType.Dynamic, out string? value, out reason))
+            return false;
+        _body.Append("    froglet_list_append_children(").Append(target).Append(", ").Append(value)
+            .AppendLine(", status);");
+        EmitStatusCheck();
+        ForgetSlot(depth - 2);
+        ForgetSlot(depth - 1);
+        return true;
+    }
+
     private bool TryEmitTypeTest(int index, Instruction instruction, FlowState state, int depth,
         out FletCFallbackReason? reason)
     {
@@ -2713,6 +2739,19 @@ internal sealed partial class CFunctionEmitter(
             string test = expectedName.EndsWith('?')
                 ? $"(froglet_is_future({subject}) || {subject}.kind == FROGLET_NULL)"
                 : $"froglet_is_future({subject})";
+            return TryStore(index, depth - 1, test, IlValueType.Boolean, owned: false, out reason);
+        }
+        if (IsDynamicValue(sourceType) && expectedName is FletTypeFacts.List or FletTypeFacts.List + "?" or
+                FletTypeFacts.Map or FletTypeFacts.Map + "?")
+        {
+            if (!TryDynamicOperand(state, depth - 1, out string? subject, out reason))
+                return false;
+            string kind = expectedName.StartsWith(FletTypeFacts.List, StringComparison.Ordinal)
+                ? "FROGLET_LIST"
+                : "FROGLET_MAP";
+            string test = expectedName.EndsWith('?')
+                ? $"({subject}.kind == {kind} || {subject}.kind == FROGLET_NULL)"
+                : $"({subject}.kind == {kind})";
             return TryStore(index, depth - 1, test, IlValueType.Boolean, owned: false, out reason);
         }
         if (!IsDynamicValue(sourceType) || checkTable(expectedName) is not { } table)
@@ -4370,6 +4409,29 @@ internal sealed partial class CFunctionEmitter(
                 if (text.IndexOfAny(['.', 'e', 'E', 'N', 'I']) < 0)
                     text += ".0";
                 literal = pushed.IsDynamic ? $"froglet_from_f64({text})" : text;
+                return true;
+            }
+
+            case FletValueKind.Length:
+            {
+                Length length = constant.AsLength();
+                double value = length.Value;
+                string text = double.IsNaN(value)
+                    ? "((double)NAN)"
+                    : double.IsPositiveInfinity(value)
+                        ? "INFINITY"
+                        : double.IsNegativeInfinity(value)
+                            ? "-INFINITY"
+                            : Froglet.Runtime.FletFloatText.Shortest(value);
+                if (text.IndexOfAny(['.', 'e', 'E', 'N', 'I']) < 0)
+                    text += ".0";
+                literal = $"froglet_from_length({text}, {(byte)length.Unit}u)";
+                return true;
+            }
+
+            case FletValueKind.LengthUnit:
+            {
+                literal = $"froglet_from_length_unit({(byte)constant.AsLengthUnit()}u)";
                 return true;
             }
 

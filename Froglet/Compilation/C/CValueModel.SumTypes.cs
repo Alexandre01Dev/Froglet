@@ -111,7 +111,26 @@ internal static partial class CValueModel
         int enumId = FletTypeFacts.TryGetResultTypes(name, out _, out _)
             ? IndexOfEnum(module, FletTypeFacts.Result)
             : IndexOfEnum(module, name);
-        return enumId >= 0 && TryRenderVariantChecks(module, enumId, _ => { }) is not null ? enumId : -1;
+        return enumId >= 0 && CanRenderVariantChecks(module, enumId) ? enumId : -1;
+    }
+
+    /// <summary>Whether every variant's payload checks can be rendered once a unit's object model is available.</summary>
+    internal static bool CanRenderVariantChecks(BytecodeModule module, int enumId, HashSet<int>? activeEnums = null)
+    {
+        FletEnumDefinition definition = module.Enums[enumId];
+        if (definition.Variants.Count is 0 or > 255)
+            return false;
+        HashSet<int> visited = activeEnums ?? [enumId];
+        for (int variant = 0; variant < definition.Variants.Count; variant++)
+        {
+            string[] contracts = PayloadContracts(definition.Variants[variant]);
+            for (int payload = 0; payload < contracts.Length; payload++)
+            {
+                if (!CanRenderCheck(module, contracts[payload], visited))
+                    return false;
+            }
+        }
+        return true;
     }
 
     /// <summary>The payload contracts a variant of a definition declares.</summary>
@@ -121,7 +140,8 @@ internal static partial class CValueModel
             .ToArray();
 
     /// <summary>Each variant's payload checks as C initialisers, or null when one cannot be rendered.</summary>
-    private static string[][]? TryRenderVariantChecks(BytecodeModule module, int enumId, Action<int> useRecord)
+    private static string[][]? TryRenderVariantChecks(BytecodeModule module, int enumId, Action<int> useRecord,
+        CObjectModel? objects = null)
     {
         FletEnumDefinition definition = module.Enums[enumId];
         if (definition.Variants.Count is 0 or > 255)
@@ -133,7 +153,7 @@ internal static partial class CValueModel
             checks[variant] = new string[contracts.Length];
             for (int payload = 0; payload < contracts.Length; payload++)
             {
-                if (!TryRenderCheck(module, contracts[payload], useRecord, out string? rendered))
+                if (!TryRenderCheck(module, contracts[payload], useRecord, out string? rendered, objects))
                     return null;
                 checks[variant][payload] = rendered!;
             }
@@ -143,17 +163,40 @@ internal static partial class CValueModel
     }
 
     /// <summary>The records an enum's payload contracts name, which the unit has to declare before it.</summary>
-    internal static IEnumerable<int> RecordsOfEnum(BytecodeModule module, int enumId)
+    internal static IEnumerable<int> RecordsOfEnum(BytecodeModule module, int enumId, CObjectModel? objects = null)
     {
         List<int> records = [];
-        TryRenderVariantChecks(module, enumId, records.Add);
+        TryRenderVariantChecks(module, enumId, records.Add, objects);
         return records;
     }
 
-    private static void RenderVariantTable(BytecodeModule module, int enumId, StringBuilder builder)
+    /// <summary>Registers all records, classes, signatures and collections referenced by used sum-type variant tables.</summary>
+    internal static void PrepareSumTypes(BytecodeModule module, IEnumerable<string> cNames, HashSet<int> usedRecords,
+        CObjectModel objects)
+    {
+        string[] names = cNames.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        SumLayout[] layouts = names.Select(name => TryGetSumLayoutByCName(module, name))
+            .OfType<SumLayout>().ToArray();
+        SortedSet<int> tables = [];
+        foreach (string name in names)
+        {
+            if (name.StartsWith(EnumPrefix, StringComparison.Ordinal) &&
+                name.EndsWith(VariantsSuffix, StringComparison.Ordinal) &&
+                int.TryParse(name[EnumPrefix.Length..^VariantsSuffix.Length], NumberStyles.None,
+                    CultureInfo.InvariantCulture, out int enumId) && enumId < module.Enums.Count)
+                tables.Add(enumId);
+        }
+        foreach (SumLayout used in layouts)
+            tables.Add(used.EnumId);
+        foreach (int enumId in tables)
+            TryRenderVariantChecks(module, enumId, record => usedRecords.Add(record), objects);
+    }
+
+    private static void RenderVariantTable(BytecodeModule module, int enumId, StringBuilder builder,
+        CObjectModel? objects = null)
     {
         FletEnumDefinition definition = module.Enums[enumId];
-        string[][] checks = TryRenderVariantChecks(module, enumId, _ => { })!;
+        string[][] checks = TryRenderVariantChecks(module, enumId, _ => { }, objects)!;
         string table = VariantTableName(enumId);
         for (int variant = 0; variant < checks.Length; variant++)
         {
@@ -559,7 +602,8 @@ internal static partial class CValueModel
     /// </summary>
     internal const string ErrorDetailsUse = "flet_error_details";
 
-    internal static string RenderSumTypes(BytecodeModule module, IEnumerable<string> cNames)
+    internal static string RenderSumTypes(BytecodeModule module, IEnumerable<string> cNames,
+        CObjectModel? objects = null)
     {
         StringBuilder builder = new();
         string[] names = cNames.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
@@ -590,8 +634,8 @@ internal static partial class CValueModel
             tables.Add(used.EnumId);
         foreach (int enumId in tables)
         {
-            if (TryRenderVariantChecks(module, enumId, _ => { }) is not null)
-                RenderVariantTable(module, enumId, builder);
+            if (TryRenderVariantChecks(module, enumId, _ => { }, objects) is not null)
+                RenderVariantTable(module, enumId, builder, objects);
         }
 
         foreach (SumLayout layout in layouts)
@@ -632,7 +676,7 @@ internal static partial class CValueModel
             builder.AppendLine("    }");
             builder.AppendLine("}");
             builder.AppendLine();
-            if (tables.Contains(layout.EnumId) && TryRenderVariantChecks(module, layout.EnumId, _ => { }) is not null)
+            if (tables.Contains(layout.EnumId) && TryRenderVariantChecks(module, layout.EnumId, _ => { }, objects) is not null)
                 RenderBoxing(module, layout, builder);
         }
 

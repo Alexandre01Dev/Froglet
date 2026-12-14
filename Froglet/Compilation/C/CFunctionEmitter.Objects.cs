@@ -1826,8 +1826,33 @@ internal sealed partial class CFunctionEmitter
         }
         if (targets.Count == 0)
         {
-            reason = ObjectsUnsupported($"a call to '{methodName}', which no class the receiver can be implements");
-            return false;
+            if (!TryPeek(state, receiverDepth, out string? missingReceiver, out reason))
+                return false;
+            string rec = ObjectReceiver(missingReceiver!);
+            _body.Append("    if (").Append(rec).AppendLine(".kind == FROGLET_NULL) {");
+            _body.Append("        froglet_fail(status, \"FLET3004\", \"Type 'Null' has no method '")
+                .Append(methodName).AppendLine("'.\");");
+            _body.AppendLine("    } else {");
+            _body.Append("        froglet_fail(status, FROGLET_NO_METHOD, \"Class has no method '")
+                .Append(methodName).AppendLine("'.\");");
+            _body.AppendLine("    }");
+            _body.Append("    goto ").Append(EpilogueLabel).AppendLine(";");
+            if (TryGetPushedType(index, out IlValueType pushed, out _) && !pushed.IsVoid &&
+                TryGetCType(pushed, "empty interface call result", out string? pushedCType, out _))
+            {
+                string zero = pushedCType switch
+                {
+                    "FrogletValue" => "froglet_null()",
+                    "bool" => "false",
+                    "double" or "float" => "0.0",
+                    "int64_t" or "int32_t" or "int16_t" or "int8_t" or
+                        "uint64_t" or "uint32_t" or "uint16_t" or "uint8_t" => "0",
+                    _ when pushedCType!.EndsWith('*') => "NULL",
+                    _ => $"({pushedCType}){{0}}"
+                };
+                return TryStore(index, receiverDepth, zero, pushed, owned: false, out reason);
+            }
+            return true;
         }
         foreach (FletClass candidate in candidates)
         {
@@ -1861,13 +1886,19 @@ internal sealed partial class CFunctionEmitter
         bool SameSignature(int function) =>
             TryGetCalleeSignature(function, out string? otherReturn, out string[]? otherParameters) &&
             otherReturn == returnType && otherParameters!.SequenceEqual(parameterTypes!);
+        bool allSameSignature = true;
         foreach (int target in targets)
         {
             if (!SameSignature(target))
             {
-                reason = ObjectsUnsupported($"a dynamic call to '{methodName}' over methods of different C signatures");
-                return false;
+                allSameSignature = false;
+                break;
             }
+        }
+        if (!allSameSignature)
+        {
+            return TryEmitMultiSignatureObjectCall(index, state, receiverDepth, methodName, argumentCount,
+                candidates, targets, otherArity, out reason);
         }
         List<FletClass> allWithName = [];
         foreach (FletClass definition in module.Classes)
@@ -1957,6 +1988,159 @@ internal sealed partial class CFunctionEmitter
 
     /// <summary>The most functions a method slot may hold for its call to be promoted to direct calls.</summary>
     private const int MaxPromotedTargets = 4;
+
+    /// <summary>
+    /// Dynamic method dispatch when concrete candidate classes implement <paramref name="methodName"/> with different C
+    /// signatures (e.g., <c>Void</c> vs <c>Result</c> return, or different parameter types on a receiver typed <c>Any</c>):
+    /// dispatches on the receiver's runtime <c>klass</c> pointer, converting arguments and boxing each branch's result.
+    /// </summary>
+    private bool TryEmitMultiSignatureObjectCall(int index, FlowState state, int receiverDepth, string methodName,
+        int argumentCount, IReadOnlyList<FletClass> candidates, HashSet<int> targets, IReadOnlyList<FletClass> otherArity,
+        out FletCFallbackReason? reason)
+    {
+        reason = null;
+        foreach (int target in targets)
+        {
+            if (calleeName(target) is null)
+            {
+                reason = new FletCFallbackReason("FLETC1505",
+                    $"'{_function.Name}' calls a method '{methodName}' the C backend could not emit.");
+                return false;
+            }
+        }
+        bool returnsValue = typed.States[index + 1 - _function.EntryPoint] is { } next && next.Stack.Count > receiverDepth;
+        IlValueType pushed = default;
+        if (returnsValue)
+        {
+            if (!TryGetPushedType(index, out pushed, out reason))
+                return false;
+            if (!pushed.IsVoid && CValueModel.TryGetCType(module, pushed) != "FrogletValue")
+            {
+                reason = ObjectsUnsupported($"a dynamic call to '{methodName}' over methods of different C signatures");
+                return false;
+            }
+            if (pushed.IsVoid)
+                returnsValue = false;
+        }
+        if (!TryPeek(state, receiverDepth, out string? receiver, out reason))
+            return false;
+        receiver = ObjectReceiver(receiver!);
+        EmitOtherArityChecks(receiver, methodName, argumentCount, otherArity);
+
+        List<(int FunctionId, List<int> ClassIds)> groups = [];
+        Dictionary<int, List<int>> byFunction = [];
+        foreach (FletClass candidate in candidates)
+        {
+            if (candidate.FindMethod(methodName) is not { FunctionId: >= 0, IsAbstract: false } candidateMethod ||
+                candidateMethod.ParameterCount != argumentCount)
+                continue;
+            if (!byFunction.TryGetValue(candidateMethod.FunctionId, out List<int>? list))
+            {
+                list = [];
+                byFunction[candidateMethod.FunctionId] = list;
+                groups.Add((candidateMethod.FunctionId, list));
+            }
+            list.Add(candidate.Id);
+        }
+
+        string? scratch = returnsValue ? Scratch(receiverDepth) : null;
+        _body.Append("    if (").Append(receiver).AppendLine(".kind != FROGLET_OBJECT) {");
+        _body.Append("        if (").Append(receiver).AppendLine(".kind == FROGLET_NULL)");
+        _body.Append("            froglet_fail(status, \"FLET3004\", \"Type 'Null' has no method '")
+            .Append(methodName).AppendLine("'.\");");
+        _body.AppendLine("        else");
+        _body.Append("            froglet_fail(status, FROGLET_NO_METHOD, \"Class has no method '")
+            .Append(methodName).AppendLine("'.\");");
+        _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
+        _body.AppendLine("    }");
+
+        for (int groupIndex = 0; groupIndex < groups.Count; groupIndex++)
+        {
+            (int fnId, List<int> classIds) = groups[groupIndex];
+            string cond = string.Join(" || ", classIds.Select(id =>
+                $"froglet_as_object({receiver})->klass == &{CObjectModel.ClassDefinitionName(id)}"));
+            _body.Append(groupIndex == 0 ? "    if (" : "    else if (").Append(cond).AppendLine(") {");
+            int bodyMark = _body.Length;
+            if (!TryGetCalleeSignature(fnId, out string? retCType, out _) ||
+                !TryRenderArguments(fnId, state, receiverDepth, 1, out string? branchArgs, out _))
+            {
+                _body.Length = bodyMark;
+                _body.AppendLine("        froglet_fail(status, \"FLET2005\", \"Argument does not match parameter type.\");");
+                _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
+                _body.AppendLine("    }");
+                continue;
+            }
+            string call = $"{calleeName(fnId)}({receiver}, {branchArgs}status)";
+            IlValueType? returned = calleeReturn?.Invoke(fnId);
+            if (retCType == "void" || returned is null or { IsVoid: true })
+            {
+                _body.Append("        ").Append(call).AppendLine(";");
+                EmitStatusCheck();
+                if (scratch is not null)
+                    _body.Append("        froglet_move(&").Append(scratch).AppendLine(", froglet_null());");
+            }
+            else if (retCType == "FrogletValue")
+            {
+                if (scratch is not null)
+                {
+                    _body.Append("        froglet_move(&").Append(scratch).Append(", ").Append(call).AppendLine(");");
+                    EmitStatusCheck();
+                }
+                else
+                {
+                    _body.Append("        FrogletValue flet_mr = ").Append(call).AppendLine(";");
+                    _body.AppendLine("        froglet_release(&flet_mr);");
+                    EmitStatusCheck();
+                }
+            }
+            else
+            {
+                int returnRecord = fnId != entryFunctionId ? CValueModel.TryGetByValueRecord(module, returned.Value) : -1;
+                _body.Append("        ").Append(retCType).Append(" flet_mr = ").Append(call).AppendLine(";");
+                EmitStatusCheck();
+                if (scratch is not null)
+                {
+                    if (returnRecord >= 0)
+                    {
+                        _usedRecords.Add(returnRecord);
+                        _body.Append("        froglet_move(&").Append(scratch)
+                            .Append(", froglet_record_new_bare(&").Append(CValueModel.RecordDefinitionName(returnRecord))
+                            .AppendLine(", status));");
+                        EmitStatusCheck();
+                        _body.Append("        memcpy((char *)froglet_as_record(").Append(scratch)
+                            .AppendLine(") + sizeof(FrogletRecordHeader), &flet_mr, sizeof flet_mr);");
+                    }
+                    else if (TryConvert("flet_mr", returned.Value, IlValueType.Dynamic, out string? boxed, out _))
+                    {
+                        _body.Append("        froglet_move(&").Append(scratch).Append(", ").Append(boxed).AppendLine(");");
+                    }
+                    else
+                    {
+                        _body.Length = bodyMark;
+                        reason = ObjectsUnsupported($"a dynamic call to '{methodName}' returning '{returned.Value.DisplayName}'");
+                        return false;
+                    }
+                }
+                else if (CValueModel.TryGetSumLayoutByCName(module, retCType!) is { } sumLayout)
+                {
+                    foreach (CValueModel.SumField field in sumLayout.Fields)
+                    {
+                        if (field.CType == "FrogletValue")
+                            _body.Append("        froglet_release(&flet_mr.").Append(field.Name).AppendLine(");");
+                    }
+                }
+            }
+            _body.AppendLine("    }");
+        }
+        _body.AppendLine("    else {");
+        _body.Append("        froglet_fail(status, FROGLET_NO_METHOD, \"Class has no method '")
+            .Append(methodName).AppendLine("'.\");");
+        _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
+        _body.AppendLine("    }");
+
+        ForgetObjectSlotsFrom(receiverDepth);
+        return scratch is null || TryStoreOwnedFromScratch(index, receiverDepth, scratch, out reason);
+    }
 
     /// <summary>
     /// A receiver of a class whose method <paramref name="methodName"/> takes another number of arguments fails as

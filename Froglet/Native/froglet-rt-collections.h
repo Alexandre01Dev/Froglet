@@ -2816,7 +2816,22 @@ static inline const void *froglet_collection_definition(FrogletValue value) {
  */
 static inline FrogletValue froglet_expect_collection(FrogletValue value, uint8_t kind, const void *definition,
         FrogletStatus *status) {
-    if (value.kind != kind || froglet_collection_definition(value) != definition) {
+    if (value.kind != kind) {
+        froglet_fail(status, FROGLET_KIND_MISMATCH, "A Froglet value of the wrong kind reached a typed slot.");
+        return froglet_null();
+    }
+    const void *actual = froglet_collection_definition(value);
+    if (actual != definition) {
+        if (kind == FROGLET_DEQUE) {
+            const FrogletListDef *have = (const FrogletListDef *)actual;
+            const FrogletListDef *want = (const FrogletListDef *)definition;
+            if (have != NULL && want != NULL &&
+                    have->element_kind == want->element_kind &&
+                    have->element_size == want->element_size &&
+                    have->record == want->record &&
+                    have->holds_references == want->holds_references)
+                return value;
+        }
         froglet_fail(status, FROGLET_KIND_MISMATCH, "A Froglet value of the wrong kind reached a typed slot.");
         return froglet_null();
     }
