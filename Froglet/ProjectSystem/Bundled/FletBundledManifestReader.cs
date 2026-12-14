@@ -214,14 +214,14 @@ public static class FletBundledManifestReader
         };
     }
 
-    /// <summary>Why a name cannot be a bundled package's, or null: <c>owner.name</c>, the owner std or froglet.</summary>
+    /// <summary>Why a name cannot be a bundled package's, or null: <c>owner.name</c>, a standard owner or the JVM target bridge.</summary>
     public static string? NameRefusal(string name)
     {
         string[] segments = name.Split('.');
         if (segments.Length != 2 || !IsSegment(segments[0]) || !IsSegment(segments[1]))
             return $"'{name}' is not a package name: owner.name, two lowercase words.";
-        if (!Owners.Contains(segments[0], StringComparer.Ordinal))
-            return $"'{name}' cannot be bundled: only std and froglet own the packages that ship with Froglet.";
+        if (name != "interop.jvm" && !Owners.Contains(segments[0], StringComparer.Ordinal))
+            return $"'{name}' cannot be bundled: only std and froglet own bundled packages apart from interop.jvm.";
         return null;
     }
 

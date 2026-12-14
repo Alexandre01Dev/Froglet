@@ -30,7 +30,6 @@ public sealed class BundledCatalogTests
             "froglet.python, served by the module graph to a file headed `interop python`, not by a host",
         ["Froglet.Interop.Python.FletPythonLanguage+ModuleProvider"] =
             "the module of one `import python`, made by the module graph for that import, not by a host",
-        ["Froglet.StandardLibrary.Jvm.InteropJvmModule"] = "frog's host module for jvm programs (interop.jvm), not a std package",
     };
 
     private static readonly IReadOnlyDictionary<string, Type> RoleInterfaces = new Dictionary<string, Type>
@@ -48,7 +47,7 @@ public sealed class BundledCatalogTests
     {
         Assert.Equal(
             [
-                "froglet.lowering", "froglet.workbench",
+                "froglet.lowering", "froglet.workbench", "interop.jvm",
                 "std.actors", "std.cli", "std.codec", "std.core", "std.csv", "std.dataset", "std.dom", "std.dotenv", "std.env", "std.fory", "std.fs", "std.http", "std.ini", "std.json", "std.kdl",
                 "std.math", "std.memory", "std.parallel", "std.permissions", "std.platform", "std.plugins", "std.process", "std.project", "std.store", "std.streams", "std.sync", "std.system", "std.toml", "std.trace", "std.unbound", "std.workers", "std.xml", "std.yaml",
             ],
@@ -168,6 +167,7 @@ public sealed class BundledCatalogTests
             .Build();
         foreach (string generated in host.GeneratedModuleProviders.Keys)
             Assert.NotNull(Catalog.PackageOfModule(generated));
+        Assert.Equal("interop.jvm", Catalog.PackageOfModule("interop.jvm")?.Name);
         Assert.Equal("std.core", Catalog.PackageOfModule("std")?.Name);
     }
 
