@@ -4,6 +4,7 @@ import Host.FileSystem.{fileExists, getDirectoryName, combine, getFullPath, curr
 import Llvm.Bytecode.Module.{Module, readModule};
 import Llvm.Ir.FullEmitter.{emitFullModule, emitFullModuleUnits};
 include std.cli as cli;
+include std.fs as fs;
 include std.process as process;
 
 export class ToolchainPaths {
@@ -157,8 +158,65 @@ export fun runBuildBatch(tc: ToolchainPaths, commands: List<String>, workDir: St
     return process.run("sh", [shPath]);
 }
 
+/// One batch of LLVM units. The generated .ll file is the exact input snapshot.
+export class IrObjectCache {
+    var compiler: String = "";
+    var stamps: List<String> = [];
+    var keys: List<String> = [];
+    var reused: Int = 0;
+
+    init(tc: ToolchainPaths) {
+        try {
+            this.compiler = process.output(tc.clang, ["--version"]).trim();
+        } catch (e: Error) {
+            // A wrapper may support compilation but not version queries.
+            this.compiler = "";
+        }
+    }
+
+    fun schedule(tc: ToolchainPaths, optFlag: String, llPath: String, objPath: String, ir: String, cmds: List<String>): Bool {
+        String cmd = "\"${tc.clang}\" ${optFlag} -Wno-override-module -c \"${llPath}\" -o \"${objPath}\"";
+        String stamp = objPath + ".key";
+        String key = this.compiler + "\n" + cmd;
+        if (this.compiler != "" && fileExists(objPath) && fileExists(stamp) && fileExists(llPath)) {
+            try {
+                if (fs.readText(stamp) == key && fs.readText(llPath) == ir) {
+                    this.reused += 1;
+                    return true;
+                }
+            } catch (e: Error) {
+                // Treat an unreadable snapshot as a miss.
+            }
+        }
+        // Invalidate before replacing the IR. An interrupted or failed compile
+        // must never associate an older object with the new input.
+        if (!writeAllText(stamp, "") || !writeAllText(llPath, ir)) {
+            cli.eprint("error: cannot prepare LLVM unit ${llPath}");
+            return false;
+        }
+        cmds.add(cmd);
+        this.stamps.add(stamp);
+        this.keys.add(key);
+        return true;
+    }
+
+    fun publish(): Void {
+        if (this.compiler != "") {
+            for (i in 0..this.stamps.length) {
+                if (!writeAllText(this.stamps[i], this.keys[i])) {
+                    cli.eprint("warning: cannot cache LLVM unit ${this.stamps[i]}");
+                }
+            }
+        }
+    }
+}
+
 /// Builds a standalone native executable from bytecode bytes via FletLlvm + clang + froglet-rt.
 export fun buildNativeFromBytecode(tc: ToolchainPaths, bytecodeBytes: List<UInt8>, outputExePath: String, entryFuncName: String?, devMode: Bool, chunksPerUnit: Int, workDir: String, verbose: Bool): Bool {
+    if (chunksPerUnit < 1) {
+        cli.eprint("error: --chunks must be positive");
+        return false;
+    }
     createFolder(workDir);
     String optFlag = if (devMode) "-O1" else "-O2";
     String rtObj = combine(tc.cacheDir, if (devMode) "froglet-rt-dev.o" else "froglet-rt-rel.o");
@@ -174,17 +232,16 @@ export fun buildNativeFromBytecode(tc: ToolchainPaths, bytecodeBytes: List<UInt8
         cmds.add("\"${tc.clang}\" -std=c11 ${optFlag} -DFROGLET_STANDALONE=1 -I\"${tc.nativeRtDir}\" -c \"${fullRtC}\" -o \"${fullRtObj}\"");
     }
 
+    IrObjectCache cache = IrObjectCache(tc);
     Module mod = readModule(bytecodeBytes);
     List<String> objFiles = [];
     if (mod.functions.length <= chunksPerUnit) {
         String llPath = combine(workDir, "module.ll");
         String objPath = combine(workDir, "module.o");
         String ir = emitFullModule(mod, entryFuncName);
-        if (!writeAllText(llPath, ir)) {
-            cli.eprint("error: cannot write ${llPath}");
+        if (!cache.schedule(tc, optFlag, llPath, objPath, ir, cmds)) {
             return false;
         }
-        cmds.add("\"${tc.clang}\" ${optFlag} -Wno-override-module -c \"${llPath}\" -o \"${objPath}\"");
         objFiles.add(objPath);
     } else {
         List<String> units = emitFullModuleUnits(mod, chunksPerUnit, entryFuncName);
@@ -194,13 +251,15 @@ export fun buildNativeFromBytecode(tc: ToolchainPaths, bytecodeBytes: List<UInt8
         for (i in 0..units.length) {
             String llPath = combine(workDir, "unit_${i}.ll");
             String objPath = combine(workDir, "unit_${i}.o");
-            if (!writeAllText(llPath, units[i])) {
-                cli.eprint("error: cannot write ${llPath}");
+            if (!cache.schedule(tc, optFlag, llPath, objPath, units[i], cmds)) {
                 return false;
             }
-            cmds.add("\"${tc.clang}\" ${optFlag} -Wno-override-module -c \"${llPath}\" -o \"${objPath}\"");
             objFiles.add(objPath);
         }
+    }
+
+    if (verbose) {
+        print("  reused ${cache.reused} of ${objFiles.length} LLVM objects");
     }
 
     // Write linker response file (@objs.rsp) so even 50+ object files never hit command-line length limits.
@@ -228,5 +287,6 @@ export fun buildNativeFromBytecode(tc: ToolchainPaths, bytecodeBytes: List<UInt8
         cli.eprint("error: clang failed with exit code ${rc}");
         return false;
     }
+    cache.publish();
     return true;
 }

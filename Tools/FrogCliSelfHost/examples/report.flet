@@ -1,0 +1,15 @@
+include std.cli as cli;
+
+fun total(): Int {
+    return 42;
+}
+
+fun statusCode(): Int {
+    return 7;
+}
+
+fun report(): Int {
+    print(total());
+    cli.eprint("partial report");
+    return statusCode();
+}

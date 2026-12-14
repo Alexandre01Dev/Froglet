@@ -4,7 +4,7 @@ import Host.Files.{writeAllText, createFolder};
 import Host.FileSystem.{combine, fileExists};
 import Llvm.Bytecode.Module.{Module, Function, Parameter, readModule};
 import Llvm.Ir.FullEmitter.{emitFullModule};
-import Cli.NativeToolchain.{ToolchainPaths, isWindowsHost, runBuildBatch};
+import Cli.NativeToolchain.{ToolchainPaths, IrObjectCache, isWindowsHost, runBuildBatch};
 include std.cli as cli;
 
 fun cAbiType(typeName: String?): String {
@@ -117,8 +117,7 @@ export fun buildCLibrary(tc: ToolchainPaths, bytecodeBytes: List<UInt8>, libName
     String bridgePath = combine(workDir, "${libName}_bridge.c");
     String llPath = combine(workDir, "${libName}.ll");
     if (!writeAllText(hdrPath, hdr.join("\n") + "\n") ||
-        !writeAllText(bridgePath, bridge.join("\n") + "\n") ||
-        !writeAllText(llPath, emitFullModule(mod, null))) {
+        !writeAllText(bridgePath, bridge.join("\n") + "\n")) {
         cli.eprint("error: failed writing library build files");
         return false;
     }
@@ -138,7 +137,10 @@ export fun buildCLibrary(tc: ToolchainPaths, bytecodeBytes: List<UInt8>, libName
     if (!fileExists(libRtObj)) {
         cmds.add("\"${tc.clang}\" -std=c11 ${optFlag} -DFROGLET_STANDALONE=1 -DFLETLLVM_NO_MAIN=1 -I\"${tc.nativeRtDir}\" -c \"${fullRtC}\" -o \"${libRtObj}\"");
     }
-    cmds.add("\"${tc.clang}\" ${optFlag} -Wno-override-module -c \"${llPath}\" -o \"${modObj}\"");
+    IrObjectCache cache = IrObjectCache(tc);
+    if (!cache.schedule(tc, optFlag, llPath, modObj, emitFullModule(mod, null), cmds)) {
+        return false;
+    }
     cmds.add("\"${tc.clang}\" -std=c11 ${optFlag} -DFROGLET_STANDALONE=1 -I\"${tc.nativeRtDir}\" -I\"${tc.llvmRtDir}\" -I\"${outDir}\" -c \"${bridgePath}\" -o \"${bridgeObj}\"");
 
     if (wantShared) {
@@ -155,5 +157,6 @@ export fun buildCLibrary(tc: ToolchainPaths, bytecodeBytes: List<UInt8>, libName
         cli.eprint("error: library build failed with exit code ${rc}");
         return false;
     }
+    cache.publish();
     return true;
 }
