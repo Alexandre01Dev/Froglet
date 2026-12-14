@@ -130,8 +130,19 @@ public sealed class DataFormatTests
         return WorkbenchEngine.Lower(WorkbenchCatalog.Load(entry), SourceText.From(text, "test." + format));
     }
 
+    [Fact]
+    public void LiteralUnderscoresAndNestedMembersHaveDistinctPaths()
+    {
+        var doc = Lower("json", "{\"a_b\":1,\"a\":{\"b\":2}}");
+        Assert.Empty(doc.Diagnostics);
+        Assert.Equal("export const a_b = 1;", doc.Froglet?.Trim());
+        var nested = Assert.Single(doc.DataObjects);
+        Assert.Equal("a", nested.Name);
+        Assert.Equal("b", Assert.Single(nested.Members).Name);
+    }
+
     [Theory]
-    [InlineData("json", "{\"a_b\":1,\"a\":{\"b\":2}}")]
+    [InlineData("json", "{\"attr_x\":1,\"@x\":2}")]
     [InlineData("json", "{\"list\":[1,\"two\"]}")]
     [InlineData("json", "{\"bad();\":1}")]
     [InlineData("json", "{\"for\":true}")]
