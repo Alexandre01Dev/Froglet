@@ -46,6 +46,8 @@ public sealed class FletSelfHostParityTests
         { "interface-errors", "interface I : J, K { var x = 1; fun f(): Int }" },
         { "try-without-catch", "try { f(); }" },
         { "defer-and-throw", "fun f() { defer\nthrow }" },
+        { "syntax-import", "include x as y with syntax;\nimport a.b.{c} with syntax;\ninclude \"settings.yaml\" using interop.yaml as movement;" },
+        { "worker-type", "fun f(job: worker fun(Int): Int) { }" },
         { "using-group", "using (\n var a = open();\n var b = copy(a);\n) { return b; }" },
         { "using-group-invalid", "using (var a = f(); var b) {}\nusing () {}" },
         { "using-without-initializer", "using (var r) { }" },

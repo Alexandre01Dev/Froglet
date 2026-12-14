@@ -336,7 +336,21 @@ export class Parser {
         return ExpressionStatementSyntax(this.parseExpression());
     }
 
+    fun hasSyntaxSuffix(): Bool {
+        return this.current().kind == SyntaxKind.IdentifierToken && this.current().text == "with" &&
+            this.peek(1).kind == SyntaxKind.IdentifierToken && this.peek(1).text == "syntax";
+    }
+
     fun parseImportDeclaration(): ImportDeclarationSyntax {
+        ImportDeclarationSyntax declaration = this.parseImportPath();
+        if (this.hasSyntaxSuffix()) {
+            declaration.withKeyword = this.nextToken();
+            declaration.syntaxKeyword = this.nextToken();
+        }
+        return declaration;
+    }
+
+    fun parseImportPath(): ImportDeclarationSyntax {
         SyntaxToken importKeyword = this.matchToken(SyntaxKind.ImportKeyword);
         List<SyntaxToken> pathSegments = [this.matchToken(SyntaxKind.IdentifierToken)];
         List<SyntaxToken> dotTokens = [];
@@ -382,7 +396,12 @@ export class Parser {
             alias = this.matchToken(SyntaxKind.IdentifierToken);
         }
 
-        return IncludeDeclarationSyntax(includeKeyword, pathSegments, dotTokens, asKeyword, alias);
+        IncludeDeclarationSyntax declaration = IncludeDeclarationSyntax(includeKeyword, pathSegments, dotTokens, asKeyword, alias);
+        if (this.hasSyntaxSuffix()) {
+            declaration.withKeyword = this.nextToken();
+            declaration.syntaxKeyword = this.nextToken();
+        }
+        return declaration;
     }
 
     fun parseUseDeclaration(): UseDeclarationSyntax {
@@ -1646,6 +1665,10 @@ export class Parser {
         if (this.current().kind == SyntaxKind.FunKeyword) {
             return this.parseFunctionTypeReference();
         }
+        if (this.current().kind == SyntaxKind.IdentifierToken && this.current().text == "worker" &&
+                this.peek(1).kind == SyntaxKind.FunKeyword) {
+            return this.parseFunctionTypeReference(this.nextToken());
+        }
         SyntaxToken nameToken = this.matchToken(SyntaxKind.IdentifierToken);
         List<SyntaxToken> pathSegments = [nameToken];
         List<SyntaxToken> dotTokens = [];
@@ -2617,7 +2640,7 @@ export class Parser {
         return if (resultLength == 0) 0 else length + resultLength;
     }
 
-    fun parseFunctionTypeReference(): TypeReferenceSyntax {
+    fun parseFunctionTypeReference(workerToken: SyntaxToken? = null): TypeReferenceSyntax {
         SyntaxToken keyword = this.matchToken(SyntaxKind.FunKeyword);
         SyntaxToken open = this.matchToken(SyntaxKind.OpenParenthesisToken);
         List<TypeReferenceSyntax> parameters = [];
@@ -2634,7 +2657,7 @@ export class Parser {
         TypeReferenceSyntax returnType = this.parseTypeReference();
         return TypeReferenceSyntax(keyword, typeArguments: parameters, commaTokens: commas,
             functionOpenToken: open, functionCloseToken: close, functionColonToken: colon,
-            functionReturnType: returnType);
+            functionReturnType: returnType, workerToken: workerToken);
     }
 
     fun parseAnonymousFunction(asyncKeyword: SyntaxToken? = null): AnonymousFunctionExpressionSyntax {
@@ -3045,6 +3068,17 @@ export class Parser {
                 pathLiteral.span());
         }
 
+        SyntaxToken? usingKeyword = null;
+        List<SyntaxToken> reader = [];
+        if (this.current().kind == SyntaxKind.UsingKeyword) {
+            usingKeyword = this.nextToken();
+            reader.add(this.matchToken(SyntaxKind.IdentifierToken));
+            while (this.current().kind == SyntaxKind.DotToken) {
+                reader.add(this.nextToken());
+                reader.add(this.matchToken(SyntaxKind.IdentifierToken));
+            }
+        }
+
         SyntaxToken? asKeyword = null;
         SyntaxToken? alias = null;
         if (this.current().kind == SyntaxKind.AsKeyword) {
@@ -3054,13 +3088,16 @@ export class Parser {
 
         List<SyntaxToken> noSegments = [];
         List<SyntaxToken> noDots = [];
-        return IncludeDeclarationSyntax(
+        IncludeDeclarationSyntax declaration = IncludeDeclarationSyntax(
             includeKeyword,
             noSegments,
             noDots,
             asKeyword,
             alias,
             pathLiteral);
+        declaration.usingKeyword = usingKeyword;
+        declaration.readerTokens = reader;
+        return declaration;
     }
 
 // ==== Froglet/Parsing/Parser.Move.cs ====
