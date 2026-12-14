@@ -529,6 +529,32 @@ fun analyseRegion(analysis: Analysis, region: Region) {
                 throw refusal(region, ip, "the native function ${name}(${names.join(", ")})");
             }
             stack.add(result);
+        } else if (op == 74) {
+            // CallExtern of an `extern "java:…"`: a static method of a Java class, typed by its descriptor.
+            if (operand >= module.javaDescriptors.length) {
+                throw refusal(region, ip, "an extern that is not a Java method (a C library has no place on the JVM)");
+            }
+            String descriptor = module.javaDescriptors[operand];
+            List<String> wanted = javaArguments(descriptor);
+            List<Int> popped = [];
+            for (k in 0..operand2) {
+                popped.add(pop(region, ip, stack));
+            }
+            if (wanted.length != operand2) {
+                throw refusal(region, ip, "the Java method ${module.javaOwners[operand]}.${module.javaMethods[operand]}${descriptor} with ${operand2} argument(s)");
+            }
+            var a = popped.length - 1;
+            var k = 0;
+            while (a >= 0) {
+                Int type = popped[a];
+                Int expected = javaLetterType(wanted[k]);
+                if (type != 0 && type != expected && !(type == 2 && expected == 3)) {
+                    throw refusal(region, ip, "${typeName(type)} for argument ${k + 1} of the Java method ${module.javaMethods[operand]}${descriptor}");
+                }
+                a -= 1;
+                k += 1;
+            }
+            stack.add(javaLetterType(javaResultLetter(descriptor)));
         } else if (op == 9) {
             // CreateIndexReference, for `xs[i] = v` only: the list and the index stay on the stack.
             Int index = pop(region, ip, stack);
@@ -755,6 +781,48 @@ fun nativeResult(name: String, arguments: List<Int>): Int {
         return 1;
     }
     return 3;
+}
+
+/// The argument types of a Java extern's descriptor, one per argument: J I S B D F Z or Ljava/lang/String;.
+export fun javaArguments(descriptor: String): List<String> {
+    List<String> letters = [];
+    var index = 1;
+    while (index < descriptor.length && descriptor.substring(index, 1) != ")") {
+        if (descriptor.substring(index, 1) == "L") {
+            var end = index;
+            while (end < descriptor.length && descriptor.substring(end, 1) != ";") {
+                end += 1;
+            }
+            letters.add(descriptor.substring(index, end + 1 - index));
+            index = end + 1;
+        } else {
+            letters.add(descriptor.substring(index, 1));
+            index += 1;
+        }
+    }
+    return letters;
+}
+
+/// The result type of a Java extern's descriptor: what follows its ')'.
+export fun javaResultLetter(descriptor: String): String {
+    Int close = descriptor.indexOf(")");
+    return descriptor.substring(close + 1, descriptor.length - close - 1);
+}
+
+/// The type a value of a descriptor's letter is in the program: an Int for the integers, a Float for the floating
+/// ones (converted at the call), Bool, String, null for V.
+export fun javaLetterType(letter: String): Int {
+    return match (letter) {
+        "J" => 2,
+        "I" => 2,
+        "S" => 2,
+        "B" => 2,
+        "D" => 3,
+        "F" => 3,
+        "Z" => 1,
+        "V" => 4,
+        _ => 5
+    };
 }
 
 /// The JvmHost method a native of interop.jvm calls (`interop.jvm.property` is `property`), or "" for another native.

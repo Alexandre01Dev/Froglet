@@ -17,7 +17,8 @@ internal sealed class FletBytecodeWriter(BytecodeModule module, FletHost host, F
 
     public byte[] Write()
     {
-        if (module.Externs.Count > 0)
+        // A Java extern binds no library of this machine: it travels, as a method of a class the JVM loads.
+        if (module.Externs.Any(external => external.ForeignLanguage != Compilation.Foreign.FletForeignLanguages.Java))
         {
             throw new FletBytecodeFormatException(
                 "FLET6004",
@@ -41,6 +42,7 @@ internal sealed class FletBytecodeWriter(BytecodeModule module, FletHost host, F
         byte[]? localTypes = module.Functions.Any(function => function.LocalTypeNames is { Count: > 0 })
             ? Section(WriteLocalTypes)
             : null;
+        byte[]? javaExterns = module.Externs.Count > 0 ? Section(WriteJavaExterns) : null;
         byte[] strings = Section(WriteStrings);
 
         ByteSink file = new();
@@ -66,6 +68,8 @@ internal sealed class FletBytecodeWriter(BytecodeModule module, FletHost host, F
             file.Section(FletBytecodeFile.SectionPackage, package);
         if (localTypes is not null)
             file.Section(FletBytecodeFile.SectionLocalTypes, localTypes);
+        if (javaExterns is not null)
+            file.Section(FletBytecodeFile.SectionJavaExterns, javaExterns);
         return file.ToArray();
     }
 
@@ -95,6 +99,19 @@ internal sealed class FletBytecodeWriter(BytecodeModule module, FletHost host, F
     /// The layout, then for each function its count of typed slots plus one (0: none known), then each slot in
     /// ascending order with its type.
     /// </summary>
+    private void WriteJavaExterns(ByteSink sink)
+    {
+        sink.UInt(FletBytecodeFile.JavaExternsLayout);
+        sink.UInt(module.Externs.Count);
+        foreach (FletExternFunction external in module.Externs)
+        {
+            Str(sink, external.ForeignOwner!.Replace('.', '/'));
+            Str(sink, external.ForeignMethod!);
+            Str(sink, external.ForeignDescriptor
+                ?? Compilation.Foreign.FletForeignLanguages.JavaDescriptor(external.Parameters, external.ReturnType));
+        }
+    }
+
     private void WriteLocalTypes(ByteSink sink)
     {
         sink.UInt(FletBytecodeFile.LocalTypesLayout);

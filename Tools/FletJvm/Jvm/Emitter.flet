@@ -7,7 +7,8 @@
 // prologue so that each one has its type everywhere, and the stack at that instruction.
 import Bytecode.Module.{Module, Function, Constant, ClassInfo, Field, Method, Constructor, RecordInfo, RecordField, Parameter};
 import Bytecode.OpCode.{opCodeName};
-import Jvm.Analysis.{Analysis, Region, analyse, refusal, isFloatName, methodNamed, fieldOf, jvmHostMethod};
+import Jvm.Analysis.{Analysis, Region, analyse, refusal, isFloatName, methodNamed, fieldOf, jvmHostMethod,
+    javaArguments, javaResultLetter};
 import Jvm.Types.{typeName, typeOfName, descriptorOf, slotsOf, isValueType, isList, isReference, elementOf,
     registerTypes, objectOf, isObject, classOf, recordOf, isRecord, recordIndexOf, isFieldRef, fieldRefClass,
     fieldRefIndex, isNullableRef, isAssignable, binaryNameOf, classBaseOf};
@@ -975,6 +976,8 @@ fun emitInstruction(w: Writer, ip: Int, returnType: Int): Int {
         emitCall(w, ip, operand, operand2);
     } else if (op == 35) {
         emitNative(w, ip, module.nativeNames[operand], operand2);
+    } else if (op == 74) {
+        emitJavaExtern(w, ip, module.javaOwners[operand], module.javaMethods[operand], module.javaDescriptors[operand], operand2);
     } else if (op == 49) {
         w.helper("$step", "(J)J");
     } else if (op == 9) {
@@ -1455,6 +1458,73 @@ fun emitNative(w: Writer, ip: Int, name: String, argumentCount: Int) {
         invokeStatic(w.code, w.pool, "java/lang/Math", method, "(DD)D");
     } else {
         invokeStatic(w.code, w.pool, "java/lang/Math", method, "(D)D");
+    }
+}
+
+/// A call of an `extern "java:…"` function: invokestatic of the Java method. Ints are longs and Floats doubles on the
+/// stack; an argument the descriptor takes as an int, a short, a byte or a float is narrowed (the arguments are put
+/// in locals and loaded back, each converted), and such a result widened back.
+fun emitJavaExtern(w: Writer, ip: Int, owner: String, method: String, descriptor: String, count: Int) {
+    Code c = w.code;
+    List<String> wanted = javaArguments(descriptor);
+    List<Int> types = [];
+    var converts = false;
+    for (k in 0..count) {
+        Int type = w.typeAt(ip, count - 1 - k);
+        types.add(type);
+        String letter = wanted[k];
+        if (letter == "I" || letter == "S" || letter == "B" || letter == "F" || (type == 2 && letter == "D")) {
+            converts = true;
+        }
+    }
+    if (converts) {
+        List<Int> slots = [];
+        var next = w.scratch;
+        for (k in 0..count) {
+            slots.add(next);
+            next += slotsOf(types[k]);
+        }
+        if (next > c.maxLocals) {
+            c.maxLocals = next;
+        }
+        var k = count - 1;
+        while (k >= 0) {
+            if (slotsOf(types[k]) > 0) {
+                w.store(types[k], slots[k]);
+            }
+            k -= 1;
+        }
+        for (j in 0..count) {
+            if (slotsOf(types[j]) > 0) {
+                w.load(types[j], slots[j]);
+            }
+            String letter = wanted[j];
+            if (types[j] == 2 && (letter == "D" || letter == "F")) {
+                // l2d
+                c.op(138, 0);
+            }
+            if (letter == "I" || letter == "S" || letter == "B") {
+                // l2i, then i2s or i2b
+                c.op(136, -1);
+                if (letter == "S") {
+                    c.op(147, 0);
+                } else if (letter == "B") {
+                    c.op(145, 0);
+                }
+            } else if (letter == "F") {
+                // d2f
+                c.op(144, -1);
+            }
+        }
+    }
+    invokeStatic(c, w.pool, owner, method, descriptor);
+    String result = javaResultLetter(descriptor);
+    if (result == "I" || result == "S" || result == "B") {
+        // i2l
+        c.op(133, 1);
+    } else if (result == "F") {
+        // f2d
+        c.op(141, 1);
     }
 }
 
