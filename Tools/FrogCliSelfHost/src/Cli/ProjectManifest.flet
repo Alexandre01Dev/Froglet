@@ -1,0 +1,246 @@
+// project.pad manifest & frog.lock reader/writer for the pure Froglet CLI.
+import Host.Files.{readAllText, writeAllText, FileText};
+import Host.FileSystem.{fileExists, getDirectoryName, combine, getFullPath};
+
+export class ProjectDependency {
+    var name: String;
+    var spec: String;
+    init(name: String, spec: String) {
+        this.name = name;
+        this.spec = spec;
+    }
+}
+
+export class ProjectManifest {
+    var rootDir: String = "";
+    var filePath: String = "";
+    var name: String = "";
+    var version: String = "0.1.0";
+    var froglet: String = "0.1";
+    var description: String = "";
+    var license: String = "";
+    var startupFile: String? = null;
+    var startupFunction: String? = null;
+    var includes: List<String> = [];
+    var capabilities: List<String> = [];
+    var dependencies: List<ProjectDependency> = [];
+    var nativeLibs: List<String> = [];
+    var targets: List<String> = [];
+    var siteFolder: String? = null;
+
+    fun hasCapability(cap: String): Bool {
+        for (c in this.capabilities) {
+            if (c == cap) {
+                return true;
+            }
+        }
+        return false;
+    }
+}
+
+fun stripQuotes(text: String): String {
+    String t = text.trim();
+    if (t.length >= 2 && t.startsWith("\"") && t.endsWith("\"")) {
+        return t.substring(1, t.length - 2);
+    }
+    return t;
+}
+
+fun stripLineComment(line: String): String {
+    var inQuotes = false;
+    var i = 0;
+    while (i < line.length) {
+        String ch = line.substring(i, 1);
+        if (ch == "\"" && (i == 0 || line.substring(i - 1, 1) != "\\")) {
+            inQuotes = !inQuotes;
+        } else if (!inQuotes && ch == "/" && i + 1 < line.length && line.substring(i + 1, 1) == "/") {
+            return line.substring(0, i);
+        }
+        i += 1;
+    }
+    return line;
+}
+
+fun splitLines(text: String): List<String> {
+    List<String> out = [];
+    var start = 0;
+    var i = 0;
+    while (i <= text.length) {
+        if (i == text.length || text.substring(i, 1) == "\n") {
+            var line = text.substring(start, i - start);
+            if (line.endsWith("\r")) {
+                line = line.substring(0, line.length - 1);
+            }
+            out.add(line);
+            start = i + 1;
+        }
+        i += 1;
+    }
+    return out;
+}
+
+fun splitWhitespace(text: String): List<String> {
+    List<String> out = [];
+    var i = 0;
+    while (i < text.length) {
+        while (i < text.length && (text.substring(i, 1) == " " || text.substring(i, 1) == "\t")) {
+            i += 1;
+        }
+        if (i >= text.length) {
+            break;
+        }
+        if (text.substring(i, 1) == "\"") {
+            Int start = i;
+            i += 1;
+            while (i < text.length && text.substring(i, 1) != "\"") {
+                if (text.substring(i, 1) == "\\" && i + 1 < text.length) {
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+            }
+            if (i < text.length) {
+                i += 1;
+            }
+            out.add(text.substring(start, i - start));
+        } else {
+            Int start = i;
+            while (i < text.length && text.substring(i, 1) != " " && text.substring(i, 1) != "\t") {
+                i += 1;
+            }
+            out.add(text.substring(start, i - start));
+        }
+    }
+    return out;
+}
+
+export fun parseProjectManifest(text: String, filePath: String, rootDir: String): ProjectManifest {
+    ProjectManifest m = ProjectManifest();
+    m.filePath = filePath;
+    m.rootDir = rootDir;
+    List<String> lines = splitLines(text);
+    for (raw in lines) {
+        String line = stripLineComment(raw).trim();
+        if (line.length == 0 || line == "{" || line == "}") {
+            continue;
+        }
+        if (line.startsWith("project ")) {
+            String rest = line.substring(8).trim();
+            Int brace = rest.indexOf("{");
+            if (brace >= 0) {
+                rest = rest.substring(0, brace).trim();
+            }
+            m.name = stripQuotes(rest);
+            continue;
+        }
+        Int eq = line.indexOf("=");
+        if (eq > 0 && !line.startsWith("dependency ") && !line.startsWith("capability ") && !line.startsWith("include ")) {
+            String key = line.substring(0, eq).trim();
+            String val = stripQuotes(line.substring(eq + 1));
+            if (key == "version") { m.version = val; }
+            else if (key == "froglet") { m.froglet = val; }
+            else if (key == "description") { m.description = val; }
+            else if (key == "license") { m.license = val; }
+            else if (key == "site") { m.siteFolder = val; }
+            else if (key == "startup") {
+                if (val.endsWith(".flet")) { m.startupFile = val; }
+                else { m.startupFunction = val; }
+            }
+            continue;
+        }
+        List<String> parts = splitWhitespace(line);
+        if (parts.length == 0) {
+            continue;
+        }
+        String head = parts[0];
+        if (head == "include" && parts.length >= 2) {
+            m.includes.add(stripQuotes(parts[1]));
+        } else if (head == "capability" && parts.length >= 2) {
+            m.capabilities.add(stripQuotes(parts[1]));
+        } else if (head == "native" && parts.length >= 2) {
+            m.nativeLibs.add(stripQuotes(parts[1]));
+        } else if (head == "dependency" && parts.length >= 2) {
+            String spec = if (parts.length >= 3) stripQuotes(parts[2]) else "*";
+            m.dependencies.add(ProjectDependency(stripQuotes(parts[1]), spec));
+        } else if (head == "targets" && parts.length >= 2) {
+            for (k in 1..parts.length) {
+                m.targets.add(stripQuotes(parts[k]).replace(",", ""));
+            }
+        }
+    }
+    return m;
+}
+
+/// Walks upward from `startDir` looking for `project.pad`.
+export fun findProjectRoot(startDir: String): String? {
+    var dir: String? = getFullPath(startDir);
+    var guard = 0;
+    while (dir != null && guard < 64) {
+        String current = dir as String;
+        String candidate = combine(current, "project.pad");
+        if (fileExists(candidate)) {
+            return current;
+        }
+        String? parent = getDirectoryName(current);
+        if (parent == null || parent == current) {
+            return null;
+        }
+        dir = parent;
+        guard += 1;
+    }
+    return null;
+}
+
+export fun loadProjectManifest(rootDir: String): ProjectManifest? {
+    String path = combine(rootDir, "project.pad");
+    FileText? ft = readAllText(path);
+    if (ft == null) {
+        return null;
+    }
+    return parseProjectManifest(ft.text, path, rootDir);
+}
+
+/// Reads frog.lock package names/versions (lightweight JSON line scan).
+export fun readLockfilePackages(rootDir: String): List<ProjectDependency> {
+    List<ProjectDependency> out = [];
+    String path = combine(rootDir, "frog.lock");
+    FileText? ft = readAllText(path);
+    if (ft == null) {
+        return out;
+    }
+    List<String> lines = splitLines(ft.text);
+    var curName: String? = null;
+    for (raw in lines) {
+        String line = raw.trim();
+        if (line.startsWith("\"name\"")) {
+            Int colon = line.indexOf(":");
+            if (colon >= 0) {
+                curName = stripQuotes(line.substring(colon + 1).replace(",", ""));
+            }
+        } else if (line.startsWith("\"version\"") && curName != null) {
+            Int colon = line.indexOf(":");
+            if (colon >= 0) {
+                String ver = stripQuotes(line.substring(colon + 1).replace(",", ""));
+                out.add(ProjectDependency(curName as String, ver));
+                curName = null;
+            }
+        }
+    }
+    return out;
+}
+
+export fun writeLockfile(rootDir: String, manifest: ProjectManifest): Bool {
+    List<String> lines = [];
+    lines.add("{");
+    lines.add("  \"version\": 1,");
+    lines.add("  \"package\": \"${manifest.name}\",");
+    lines.add("  \"packages\": [");
+    for (i in 0..manifest.dependencies.length) {
+        ProjectDependency dep = manifest.dependencies[i];
+        String comma = if (i + 1 < manifest.dependencies.length) "," else "";
+        lines.add("    { \"name\": \"${dep.name}\", \"version\": \"${dep.spec}\" }${comma}");
+    }
+    lines.add("  ]");
+    lines.add("}");
+    return writeAllText(combine(rootDir, "frog.lock"), lines.join("\n") + "\n");
+}

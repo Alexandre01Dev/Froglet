@@ -1,0 +1,125 @@
+// Command-line argument parser matching Tools/FrogCli/CliArguments.cs.
+
+export class CliArguments {
+    var command: String = "";
+    var positionals: List<String> = [];
+    var passthrough: List<String> = [];
+    var flags: Map<String, Bool> = {};
+    var values: Map<String, String> = {};
+    var error: String? = null;
+
+    fun hasFlag(name: String): Bool {
+        return this.flags.containsKey(name) && this.flags[name];
+    }
+
+    fun getValue(name: String): String? {
+        if (this.values.containsKey(name)) {
+            return this.values[name];
+        }
+        return null;
+    }
+
+    fun firstPositional(): String? {
+        if (this.positionals.length > 0) {
+            return this.positionals[0];
+        }
+        return null;
+    }
+}
+
+fun isValueOption(name: String): Bool {
+    return name == "output" || name == "target" || name == "entry" || name == "cc" ||
+           name == "name" || name == "filter" || name == "format" || name == "malloc" ||
+           name == "port" || name == "max-instructions" || name == "surface" ||
+           name == "runtime" || name == "chunks";
+}
+
+fun isKnownFlag(name: String): Bool {
+    return name == "help" || name == "version" || name == "native" || name == "ccmel" ||
+           name == "llvm" || name == "vm" || name == "bytecode" || name == "lib" ||
+           name == "static" || name == "shared" || name == "dev" || name == "release" ||
+           name == "plain" || name == "no-color" || name == "verbose" || name == "quiet" ||
+           name == "dump" || name == "ast" || name == "ir" || name == "warnings" ||
+           name == "all" || name == "json" || name == "keep-ir";
+}
+
+export fun parseCliArgs(raw: List<String>): CliArguments {
+    CliArguments parsed = CliArguments();
+    var i = 0;
+    var afterDoubleDash = false;
+    while (i < raw.length) {
+        String arg = raw[i];
+        if (afterDoubleDash) {
+            parsed.passthrough.add(arg);
+            i += 1;
+            continue;
+        }
+        if (arg == "--") {
+            afterDoubleDash = true;
+            i += 1;
+            continue;
+        }
+        if (arg == "-h") {
+            parsed.flags["help"] = true;
+            i += 1;
+            continue;
+        }
+        if (arg == "-v" || arg == "-V") {
+            parsed.flags["version"] = true;
+            i += 1;
+            continue;
+        }
+        if (arg == "-q") {
+            parsed.flags["quiet"] = true;
+            i += 1;
+            continue;
+        }
+        if (arg == "-o") {
+            if (i + 1 >= raw.length) {
+                parsed.error = "option '-o' requires a value.";
+                return parsed;
+            }
+            parsed.values["output"] = raw[i + 1];
+            i += 2;
+            continue;
+        }
+        if (arg.startsWith("--")) {
+            String rest = arg.substring(2);
+            Int eq = rest.indexOf("=");
+            if (eq >= 0) {
+                String optName = rest.substring(0, eq);
+                String optVal = rest.substring(eq + 1);
+                if (!isValueOption(optName)) {
+                    parsed.error = "unknown option '--${optName}'.";
+                    return parsed;
+                }
+                parsed.values[optName] = optVal;
+                i += 1;
+                continue;
+            }
+            if (isValueOption(rest)) {
+                if (i + 1 >= raw.length) {
+                    parsed.error = "option '--${rest}' requires a value.";
+                    return parsed;
+                }
+                parsed.values[rest] = raw[i + 1];
+                i += 2;
+                continue;
+            }
+            if (isKnownFlag(rest)) {
+                parsed.flags[rest] = true;
+                i += 1;
+                continue;
+            }
+            parsed.error = "unknown option '--${rest}'.";
+            return parsed;
+        }
+        if (parsed.command.length == 0) {
+            parsed.command = arg;
+        } else {
+            parsed.positionals.add(arg);
+        }
+        i += 1;
+    }
+    return parsed;
+}

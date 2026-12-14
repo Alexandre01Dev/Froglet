@@ -1,0 +1,130 @@
+// Diagnostic formatter and built-in `frog explain` catalog for the pure Froglet CLI.
+import Diagnostics.Diagnostic.{Diagnostic};
+import Text.TextPosition.{TextPosition};
+import Text.TextSpan.{TextSpan};
+import Host.Files.{readAllText, FileText};
+include std.cli as cli;
+
+fun splitSourceLines(text: String): List<String> {
+    List<String> out = [];
+    var start = 0;
+    var i = 0;
+    while (i <= text.length) {
+        if (i == text.length || text.substring(i, 1) == "\n") {
+            var line = text.substring(start, i - start);
+            if (line.endsWith("\r")) {
+                line = line.substring(0, line.length - 1);
+            }
+            out.add(line);
+            start = i + 1;
+        }
+        i += 1;
+    }
+    return out;
+}
+
+fun repeatStr(unit: String, count: Int): String {
+    if (count <= 0) {
+        return "";
+    }
+    List<String> parts = [];
+    for (i in 0..count) {
+        parts.add(unit);
+    }
+    return parts.join("");
+}
+
+export fun printDiagnostics(diagnostics: List<Diagnostic>, showWarnings: Bool): Int {
+    Map<String, List<String>> fileCache = {};
+    var errors = 0;
+    var warnings = 0;
+    for (d in diagnostics) {
+        String sevStr = str(d.severity);
+        Bool isError = sevStr.endsWith("Error");
+        if (isError) {
+            errors += 1;
+        } else {
+            warnings += 1;
+            if (!showWarnings) {
+                continue;
+            }
+        }
+        String label = if (isError) "error" else "warning";
+        cli.eprint("${label} ${d.code}: ${d.message}");
+        Int lineNo = d.position.line;
+        Int colNo = d.position.column;
+        cli.eprint("  --> ${d.filePath}:${lineNo}:${colNo}");
+        if (!fileCache.containsKey(d.filePath)) {
+            FileText? ft = readAllText(d.filePath);
+            if (ft != null) {
+                fileCache[d.filePath] = splitSourceLines(ft.text);
+            } else {
+                List<String> empty = [];
+                fileCache[d.filePath] = empty;
+            }
+        }
+        List<String> srcLines = fileCache[d.filePath];
+        if (lineNo >= 1 && lineNo <= srcLines.length) {
+            String srcLine = srcLines[lineNo - 1];
+            String numStr = "${lineNo}";
+            String pad = repeatStr(" ", numStr.length);
+            cli.eprint("${pad} |");
+            cli.eprint("${numStr} | ${srcLine}");
+            Int caretLen = if (d.span.length > 0) d.span.length else 1;
+            Int caretPad = if (colNo > 1) colNo - 1 else 0;
+            cli.eprint("${pad} | ${repeatStr(" ", caretPad)}${repeatStr("^", caretLen)}");
+        }
+        cli.eprint("");
+    }
+    return errors;
+}
+
+export fun explainDiagnostic(code: String): String? {
+    String c = code.trim().toUpper();
+    if (c == "FLET1001" || c == "FLET1002") {
+        return "${c}: Lexical error — unexpected character or unterminated literal.\nCheck string quotes, escape sequences, and numeric literal syntax.";
+    }
+    if (c == "FLET1101") {
+        return "FLET1101: Expected ';' or a line break between statements.\nSeparate statements on the same line with ';' or put each statement on its own line.";
+    }
+    if (c == "FLET1102" || c == "FLET1103") {
+        return "${c}: Syntax error — unexpected token in expression or declaration.\nCheck matching parentheses '()', brackets '[]', braces '{}', and Froglet expression syntax (if/else instead of ternary '?:').";
+    }
+    if (c == "FLET1201" || c == "FLET1204") {
+        return "${c}: Undefined variable or function.\nVerify the spelling, import/include declaration, and scope of the symbol.";
+    }
+    if (c == "FLET1213" || c == "FLET1218") {
+        return "${c}: Undefined member (property or method) on this type.\nCheck the receiver's static type and available methods in Docs/froglet.";
+    }
+    if (c == "FLET1215") {
+        return "FLET1215: Type mismatch in assignment or return.\nEnsure the assigned value matches the declared type or use an explicit conversion / cast.";
+    }
+    if (c == "FLET1471") {
+        return "FLET1471: Redundant cast.\nThe expression already has the target static type; remove the redundant 'as T'.";
+    }
+    if (c == "FLET2002") {
+        return "FLET2002: Division by zero.\nInteger division or remainder by 0 fails at runtime; guard the divisor before dividing.";
+    }
+    if (c == "FLET2003") {
+        return "FLET2003: Integer arithmetic overflow.\nFroglet checks 64-bit signed integer arithmetic for overflow.";
+    }
+    if (c == "FLET2005" || c == "FLET2012") {
+        return "${c}: Runtime type contract or checked cast failure.\nA dynamic value did not satisfy the expected runtime type.";
+    }
+    if (c == "FLET3002") {
+        return "FLET3002: Invalid argument passed to a standard library function.\nCheck path validity (non-empty, no NUL), bounds, and expected argument types.";
+    }
+    if (c == "FLET4202") {
+        return "FLET4202: Missing capability in project.pad.\nAdd e.g. `capability process \"<reason>\"` or `capability fs \"<reason>\"` to project.pad.";
+    }
+    if (c == "FLET6001" || c == "FLET6002") {
+        return "${c}: Invalid or incompatible .fletbc bytecode file.\nRebuild the module with the current version of frog.";
+    }
+    if (c.startsWith("FLETC15")) {
+        return "${c}: Native C backend limitation.\nThe native backend could not lower this construct; use --llvm or --vm, or simplify the construct.";
+    }
+    if (c == "FLETLLVM1001") {
+        return "FLETLLVM1001: FletLlvm scalar fast-path refusal.\nThe function uses non-scalar features; FletLlvm automatically uses full-language IR in auto/full mode.";
+    }
+    return null;
+}

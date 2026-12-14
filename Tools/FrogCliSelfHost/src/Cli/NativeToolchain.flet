@@ -1,0 +1,232 @@
+// Native LLVM + Clang toolchain driver in pure Froglet (zero .NET dependency).
+import Host.Files.{writeAllText, createFolder, environmentVariable};
+import Host.FileSystem.{fileExists, getDirectoryName, combine, getFullPath, currentDirectory};
+import Llvm.Bytecode.Module.{Module, readModule};
+import Llvm.Ir.FullEmitter.{emitFullModule, emitFullModuleUnits};
+include std.cli as cli;
+include std.process as process;
+
+export class ToolchainPaths {
+    var clang: String = "";
+    var vcvars: String? = null;
+    var nativeRtDir: String = "";
+    var llvmRtDir: String = "";
+    var cacheDir: String = "";
+    var error: String? = null;
+}
+
+export fun isWindowsHost(): Bool {
+    String? windir = environmentVariable("WINDIR");
+    return windir != null && windir.length > 0;
+}
+
+export fun findClang(requested: String?): String? {
+    if (requested != null && requested.length > 0) {
+        return requested;
+    }
+    String? envCc = environmentVariable("FROGLET_CC") ?? environmentVariable("CC");
+    if (envCc != null && envCc.length > 0) {
+        return envCc;
+    }
+    if (isWindowsHost()) {
+        List<String> candidates = [
+            "C:\\Program Files\\LLVM\\bin\\clang.exe",
+            "C:\\Program Files (x86)\\LLVM\\bin\\clang.exe",
+            "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\Llvm\\x64\\bin\\clang.exe"
+        ];
+        for (c in candidates) {
+            if (fileExists(c)) {
+                return c;
+            }
+        }
+        return "clang.exe";
+    }
+    return "clang";
+}
+
+export fun findVcVars(): String? {
+    if (!isWindowsHost()) {
+        return null;
+    }
+    String? inc = environmentVariable("INCLUDE");
+    if (inc != null && inc.length > 0) {
+        return null;
+    }
+    List<String> candidates = [
+        "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Auxiliary\\Build\\vcvars64.bat",
+        "C:\\Program Files\\Microsoft Visual Studio\\2022\\Professional\\VC\\Auxiliary\\Build\\vcvars64.bat",
+        "C:\\Program Files\\Microsoft Visual Studio\\2022\\Enterprise\\VC\\Auxiliary\\Build\\vcvars64.bat",
+        "C:\\Program Files\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Auxiliary\\Build\\vcvars64.bat",
+        "C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Auxiliary\\Build\\vcvars64.bat"
+    ];
+    for (c in candidates) {
+        if (fileExists(c)) {
+            return c;
+        }
+    }
+    return null;
+}
+
+fun findRepoRootFrom(start: String?): String? {
+    if (start == null || start.length == 0) {
+        return null;
+    }
+    var dir: String? = start;
+    var guard = 0;
+    while (dir != null && guard < 32) {
+        String current = dir as String;
+        String rtC = combine(combine(combine(current, "Froglet"), "Native"), "froglet-rt.c");
+        String llvmC = combine(combine(combine(combine(current, "Tools"), "FletLlvm"), "runtime"), "fletllvm-full-rt.c");
+        if (fileExists(rtC) && fileExists(llvmC)) {
+            return current;
+        }
+        String? parent = getDirectoryName(current);
+        if (parent == null || parent == current) {
+            return null;
+        }
+        dir = parent;
+        guard += 1;
+    }
+    return null;
+}
+
+export fun resolveToolchain(requestedCc: String?, requestedRuntime: String?): ToolchainPaths {
+    ToolchainPaths tc = ToolchainPaths();
+    String? cc = findClang(requestedCc);
+    if (cc == null) {
+        tc.error = "No clang compiler found. Install LLVM (clang) or pass --cc <path>.";
+        return tc;
+    }
+    tc.clang = cc;
+    tc.vcvars = findVcVars();
+
+    String? repoRoot = requestedRuntime;
+    if (repoRoot == null) {
+        repoRoot = environmentVariable("FROG_REPO_ROOT");
+    }
+    if (repoRoot == null) {
+        String? selfExe = cli.frogPath();
+        if (selfExe != null) {
+            repoRoot = findRepoRootFrom(getDirectoryName(selfExe));
+        }
+    }
+    if (repoRoot == null) {
+        repoRoot = findRepoRootFrom(currentDirectory());
+    }
+    if (repoRoot == null) {
+        tc.error = "Could not locate Froglet native runtime (Froglet/Native/froglet-rt.c and Tools/FletLlvm/runtime/fletllvm-full-rt.c). Set FROG_REPO_ROOT or pass --runtime <repo-root>.";
+        return tc;
+    }
+    tc.nativeRtDir = combine(combine(repoRoot, "Froglet"), "Native");
+    tc.llvmRtDir = combine(combine(combine(repoRoot, "Tools"), "FletLlvm"), "runtime");
+
+    String home = environmentVariable("USERPROFILE") ?? environmentVariable("HOME") ?? currentDirectory();
+    tc.cacheDir = combine(combine(combine(home, ".frog"), "cache"), "selfhost-rt");
+    createFolder(tc.cacheDir);
+    return tc;
+}
+
+export fun runBuildBatch(tc: ToolchainPaths, commands: List<String>, workDir: String): Int {
+    if (isWindowsHost()) {
+        List<String> bat = [];
+        bat.add("@echo off");
+        if (tc.vcvars != null) {
+            bat.add("call \"${tc.vcvars}\" >nul 2>&1");
+            bat.add("if errorlevel 1 exit /b 1");
+        }
+        for (cmd in commands) {
+            bat.add(cmd);
+            bat.add("if errorlevel 1 exit /b 1");
+        }
+        String batPath = combine(workDir, "build_step.cmd");
+        if (!writeAllText(batPath, bat.join("\r\n") + "\r\n")) {
+            return 1;
+        }
+        return process.run("cmd", ["/c", batPath]);
+    }
+    List<String> sh = [];
+    sh.add("#!/bin/sh");
+    sh.add("set -e");
+    for (cmd in commands) {
+        sh.add(cmd);
+    }
+    String shPath = combine(workDir, "build_step.sh");
+    if (!writeAllText(shPath, sh.join("\n") + "\n")) {
+        return 1;
+    }
+    return process.run("sh", [shPath]);
+}
+
+/// Builds a standalone native executable from bytecode bytes via FletLlvm + clang + froglet-rt.
+export fun buildNativeFromBytecode(tc: ToolchainPaths, bytecodeBytes: List<UInt8>, outputExePath: String, entryFuncName: String?, devMode: Bool, chunksPerUnit: Int, workDir: String, verbose: Bool): Bool {
+    createFolder(workDir);
+    String optFlag = if (devMode) "-O1" else "-O2";
+    String rtObj = combine(tc.cacheDir, if (devMode) "froglet-rt-dev.o" else "froglet-rt-rel.o");
+    String fullRtObj = combine(tc.cacheDir, if (devMode) "fletllvm-full-rt-dev.o" else "fletllvm-full-rt-rel.o");
+    String rtC = combine(tc.nativeRtDir, "froglet-rt.c");
+    String fullRtC = combine(tc.llvmRtDir, "fletllvm-full-rt.c");
+
+    List<String> cmds = [];
+    if (!fileExists(rtObj)) {
+        cmds.add("\"${tc.clang}\" -std=c11 ${optFlag} -DFROGLET_STANDALONE=1 -I\"${tc.nativeRtDir}\" -c \"${rtC}\" -o \"${rtObj}\"");
+    }
+    if (!fileExists(fullRtObj)) {
+        cmds.add("\"${tc.clang}\" -std=c11 ${optFlag} -DFROGLET_STANDALONE=1 -I\"${tc.nativeRtDir}\" -c \"${fullRtC}\" -o \"${fullRtObj}\"");
+    }
+
+    Module mod = readModule(bytecodeBytes);
+    List<String> objFiles = [];
+    if (mod.functions.length <= chunksPerUnit) {
+        String llPath = combine(workDir, "module.ll");
+        String objPath = combine(workDir, "module.o");
+        String ir = emitFullModule(mod, entryFuncName);
+        if (!writeAllText(llPath, ir)) {
+            cli.eprint("error: cannot write ${llPath}");
+            return false;
+        }
+        cmds.add("\"${tc.clang}\" ${optFlag} -Wno-override-module -c \"${llPath}\" -o \"${objPath}\"");
+        objFiles.add(objPath);
+    } else {
+        List<String> units = emitFullModuleUnits(mod, chunksPerUnit, entryFuncName);
+        if (verbose) {
+            print("  emitting ${units.length} LLVM IR units (${mod.functions.length} functions)...");
+        }
+        for (i in 0..units.length) {
+            String llPath = combine(workDir, "unit_${i}.ll");
+            String objPath = combine(workDir, "unit_${i}.o");
+            if (!writeAllText(llPath, units[i])) {
+                cli.eprint("error: cannot write ${llPath}");
+                return false;
+            }
+            cmds.add("\"${tc.clang}\" ${optFlag} -Wno-override-module -c \"${llPath}\" -o \"${objPath}\"");
+            objFiles.add(objPath);
+        }
+    }
+
+    // Write linker response file (@objs.rsp) so even 50+ object files never hit command-line length limits.
+    List<String> rspLines = [];
+    for (o in objFiles) {
+        rspLines.add("\"${o.replace("\\", "/")}\"");
+    }
+    rspLines.add("\"${fullRtObj.replace("\\", "/")}\"");
+    rspLines.add("\"${rtObj.replace("\\", "/")}\"");
+    String rspPath = combine(workDir, "link.rsp");
+    if (!writeAllText(rspPath, rspLines.join("\n") + "\n")) {
+        cli.eprint("error: cannot write ${rspPath}");
+        return false;
+    }
+
+    String? outParent = getDirectoryName(getFullPath(outputExePath));
+    if (outParent != null) {
+        createFolder(outParent);
+    }
+    String linkExtra = if (isWindowsHost()) "" else "-lm -lpthread";
+    cmds.add("\"${tc.clang}\" ${optFlag} @\"${rspPath}\" ${linkExtra} -o \"${outputExePath}\"");
+
+    Int rc = runBuildBatch(tc, cmds, workDir);
+    if (rc != 0) {
+        cli.eprint("error: clang failed with exit code ${rc}");
+        return false;
+    }
+    return true;
+}

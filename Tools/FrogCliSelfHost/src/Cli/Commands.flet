@@ -1,0 +1,544 @@
+// Pure Froglet `frog` CLI command implementations.
+import Host.Files.{readAllText, writeAllText, writeAllBytes, createFolder, listDir, environmentVariable, FileText};
+import Host.FileSystem.{fileExists, isDirectory, getFullPath, getDirectoryName, getFileName, getFileNameWithoutExtension, combine, currentDirectory};
+import Host.Numbers.{tryParseInt};
+import Text.SourceText.{SourceText};
+import Hosting.FletHost.{FletHost};
+import Bytecode.BytecodeModule.{BytecodeModule};
+import Bytecode.FletFunction.{FletFunction};
+import Dump.ModuleDump.{writeModuleDump};
+import CompileDriver.{compileSource, CompiledSource};
+import Ccmel.BytecodeWriter.{writeBytecode};
+import Cli.DefaultHostSurface.{defaultHostSurfaceText};
+import Cli.CliArgs.{CliArguments, parseCliArgs};
+import Cli.ProjectManifest.{ProjectManifest, ProjectDependency, findProjectRoot, loadProjectManifest, readLockfilePackages, writeLockfile};
+import Cli.Diagnostics.{printDiagnostics, explainDiagnostic};
+import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, buildNativeFromBytecode, isWindowsHost};
+import Cli.WebEmitter.{emitWebBuild};
+import Cli.LibEmitter.{buildCLibrary};
+include std.cli as cli;
+include std.process as process;
+
+export fun cliVersion(): String {
+    return "frog 0.1.0-selfhost (native Froglet, zero .NET)";
+}
+
+fun printHelp() {
+    print(cliVersion());
+    print("");
+    print("Usage: frog <command> [options] [file.flet] [-- program-args...]");
+    print("");
+    print("Commands:");
+    print("  check [file]                 Typecheck and verify a file or project");
+    print("  build --native [file]        Compile to a standalone native executable (LLVM + clang)");
+    print("  build --llvm [file]          Compile to a standalone native executable via FletLlvm");
+    print("  build --bytecode [file]      Compile to a .fletbc bytecode file");
+    print("  build --target web [file]    Build ES module (.mjs) and index.html for web");
+    print("  build --lib [file]           Build a C ABI library (.h, .dll/.so, .lib/.a)");
+    print("  run [file] [-- args...]      Compile and run natively (--native / --llvm)");
+    print("  test [path] [--filter name]  Discover and run Froglet tests");
+    print("  new <name>                   Create a new Froglet project folder");
+    print("  init                         Initialize a Froglet project in the current folder");
+    print("  lower [file]                 Emit compiled module / bytecode disassembly dump");
+    print("  explain <code>               Explain a diagnostic code (e.g. FLET1101)");
+    print("  diagnose | doctor            Check native toolchain (clang, MSVC/vcvars, runtime)");
+    print("  install | list               Inspect or update frog.lock for project.pad");
+    print("  facts [file] | api [file]    Print compiled module facts or exported function API");
+    print("  version | help               Print version or this help");
+    print("");
+    print("Options:");
+    print("  -o, --output <path>          Output file or folder");
+    print("  --entry <fn>                 Entry function name (default: top-level; main for CLI)");
+    print("  --dev | --release            Optimization level (-O1 dev, -O2 release)");
+    print("  --cc <path>                  Path to clang compiler");
+    print("  --runtime <repo-root>        Path to Froglet native runtime root");
+    print("  --chunks <n>                 Functions per LLVM IR unit (default: 128)");
+    print("  --warnings                   Display warnings in addition to errors");
+    print("  -v, --version | -h, --help   Version / help");
+}
+
+class ResolvedTarget {
+    var entryPath: String = "";
+    var project: ProjectManifest? = null;
+    var error: String? = null;
+}
+
+fun resolveEntryTarget(args: CliArguments): ResolvedTarget {
+    ResolvedTarget res = ResolvedTarget();
+    String? pos = args.firstPositional();
+    if (pos != null) {
+        String full = getFullPath(pos);
+        if (isDirectory(full)) {
+            ProjectManifest? proj = loadProjectManifest(full);
+            res.project = proj;
+            String file = if (proj != null && proj.startupFile != null) proj.startupFile as String else "main.flet";
+            res.entryPath = combine(full, file);
+        } else {
+            res.entryPath = full;
+            String? dir = getDirectoryName(full);
+            if (dir != null) {
+                String? root = findProjectRoot(dir);
+                if (root != null) {
+                    res.project = loadProjectManifest(root);
+                }
+            }
+        }
+        if (!fileExists(res.entryPath)) {
+            res.error = "file not found: '${res.entryPath}'.";
+        }
+        return res;
+    }
+    String? root = findProjectRoot(currentDirectory());
+    if (root == null) {
+        res.error = "no file given and no project.pad found in '${currentDirectory()}'.";
+        return res;
+    }
+    ProjectManifest? proj = loadProjectManifest(root);
+    res.project = proj;
+    String entryFile = if (proj != null && proj.startupFile != null) proj.startupFile as String else "main.flet";
+    res.entryPath = combine(root, entryFile);
+    if (!fileExists(res.entryPath)) {
+        res.error = "entry file not found: '${res.entryPath}'.";
+    }
+    return res;
+}
+
+fun loadHost(args: CliArguments): FletHost {
+    String? surfacePath = args.getValue("surface");
+    if (surfacePath != null && fileExists(surfacePath)) {
+        FletHost? loaded = FletHost.load(surfacePath);
+        if (loaded != null) {
+            return loaded;
+        }
+    }
+    return FletHost.parse(defaultHostSurfaceText());
+}
+
+class FrontendResult {
+    var module: BytecodeModule? = null;
+    var host: FletHost;
+    var errorCount: Int = 0;
+
+    init(module: BytecodeModule?, host: FletHost, errorCount: Int) {
+        this.module = module;
+        this.host = host;
+        this.errorCount = errorCount;
+    }
+}
+
+fun compileEntry(entryPath: String, args: CliArguments): FrontendResult {
+    FletHost host = loadHost(args);
+    FileText? ft = readAllText(entryPath);
+    if (ft == null) {
+        cli.eprint("error: cannot read '${entryPath}'.");
+        return FrontendResult(null, host, 1);
+    }
+    SourceText source = SourceText.fromCodes(ft.text, ft.codes, entryPath);
+    CompiledSource compiled = compileSource(source, host);
+    Bool showWarnings = args.hasFlag("warnings");
+    Int errors = printDiagnostics(compiled.diagnostics, showWarnings);
+    if (compiled.module == null && errors == 0) {
+        errors = 1;
+    }
+    if (errors > 0) {
+        cli.eprint("error: Compilation failed: ${errors} error(s)");
+    }
+    return FrontendResult(compiled.module, host, errors);
+}
+
+fun cmdCheck(args: CliArguments): Int {
+    ResolvedTarget target = resolveEntryTarget(args);
+    if (target.error != null) {
+        cli.eprint("error: ${target.error}");
+        return 1;
+    }
+    FrontendResult res = compileEntry(target.entryPath, args);
+    if (res.module == null || res.errorCount > 0) {
+        return 1;
+    }
+    if (!args.hasFlag("quiet")) {
+        BytecodeModule m = res.module as BytecodeModule;
+        print("OK ${getFileName(target.entryPath)} (${m.functions.length} functions, ${m.instructions.length} instructions)");
+    }
+    return 0;
+}
+
+fun cmdBuild(args: CliArguments): Int {
+    ResolvedTarget target = resolveEntryTarget(args);
+    if (target.error != null) {
+        cli.eprint("error: ${target.error}");
+        return 1;
+    }
+    String? targetOpt = args.getValue("target");
+    Bool wantWeb = targetOpt != null && targetOpt == "web";
+    Bool wantBytecode = args.hasFlag("bytecode");
+    Bool wantLib = args.hasFlag("lib");
+    Bool wantNative = args.hasFlag("native") || args.hasFlag("ccmel") || args.hasFlag("llvm") || (!wantWeb && !wantBytecode && !wantLib);
+
+    FrontendResult res = compileEntry(target.entryPath, args);
+    if (res.module == null || res.errorCount > 0) {
+        return 1;
+    }
+    BytecodeModule mod = res.module as BytecodeModule;
+    List<UInt8> bcBytes = writeBytecode(mod, res.host);
+    ProjectManifest? proj = target.project;
+    String baseName = if (proj != null && proj.name.length > 0) proj.name else getFileNameWithoutExtension(target.entryPath);
+    String defaultOutDir = combine(getDirectoryName(target.entryPath) ?? currentDirectory(), "build");
+
+    if (wantBytecode) {
+        String outPath = args.getValue("output") ?? combine(defaultOutDir, "${baseName}.fletbc");
+        String fullOut = getFullPath(outPath);
+        String? parent = getDirectoryName(fullOut);
+        if (parent != null) { createFolder(parent); }
+        if (!writeAllBytes(fullOut, bcBytes)) {
+            cli.eprint("error: cannot write '${fullOut}'.");
+            return 1;
+        }
+        if (!args.hasFlag("quiet")) {
+            print("Built bytecode: ${fullOut} (${bcBytes.length} bytes)");
+        }
+        return 0;
+    }
+
+    if (wantWeb) {
+        String outDir = getFullPath(args.getValue("output") ?? combine(defaultOutDir, "web"));
+        if (!emitWebBuild(bcBytes, baseName, outDir)) {
+            cli.eprint("error: web build failed.");
+            return 1;
+        }
+        if (!args.hasFlag("quiet")) {
+            print("Built web bundle: ${combine(outDir, "${baseName}.mjs")}");
+        }
+        return 0;
+    }
+
+    ToolchainPaths tc = resolveToolchain(args.getValue("cc"), args.getValue("runtime"));
+    if (tc.error != null) {
+        cli.eprint("error: ${tc.error}");
+        return 1;
+    }
+
+    if (wantLib) {
+        String libName = args.getValue("name") ?? baseName;
+        String outDir = getFullPath(args.getValue("output") ?? defaultOutDir);
+        Bool wantStatic = args.hasFlag("static") || !args.hasFlag("shared");
+        Bool wantShared = args.hasFlag("shared") || !args.hasFlag("static");
+        if (!buildCLibrary(tc, bcBytes, libName, outDir, wantStatic, wantShared, args.hasFlag("dev"))) {
+            return 1;
+        }
+        if (!args.hasFlag("quiet")) {
+            print("Built C library '${libName}' in ${outDir}");
+        }
+        return 0;
+    }
+
+    if (wantNative) {
+        String ext = if (isWindowsHost()) ".exe" else "";
+        String outPath = getFullPath(args.getValue("output") ?? combine(defaultOutDir, "${baseName}${ext}"));
+        if (isDirectory(outPath)) {
+            outPath = combine(outPath, "${baseName}${ext}");
+        }
+        String? entryFn = args.getValue("entry");
+        if (entryFn == null && proj != null) {
+            entryFn = proj.startupFunction;
+        }
+        Int chunks = tryParseInt(args.getValue("chunks") ?? "128") ?? 128;
+        String workDir = combine(tc.cacheDir, "work_${baseName}");
+        Bool ok = buildNativeFromBytecode(tc, bcBytes, outPath, entryFn, args.hasFlag("dev"), chunks, workDir, args.hasFlag("verbose"));
+        if (!ok) {
+            return 1;
+        }
+        if (!args.hasFlag("quiet")) {
+            print("Built native executable: ${outPath}");
+        }
+        return 0;
+    }
+    return 0;
+}
+
+fun cmdRun(args: CliArguments): Int {
+    ResolvedTarget target = resolveEntryTarget(args);
+    if (target.error != null) {
+        cli.eprint("error: ${target.error}");
+        return 1;
+    }
+    FrontendResult res = compileEntry(target.entryPath, args);
+    if (res.module == null || res.errorCount > 0) {
+        return 1;
+    }
+    ToolchainPaths tc = resolveToolchain(args.getValue("cc"), args.getValue("runtime"));
+    if (tc.error != null) {
+        cli.eprint("error: ${tc.error}");
+        return 1;
+    }
+    List<UInt8> bcBytes = writeBytecode(res.module as BytecodeModule, res.host);
+    String baseName = getFileNameWithoutExtension(target.entryPath);
+    String ext = if (isWindowsHost()) ".exe" else "";
+    String workDir = combine(tc.cacheDir, "run_${baseName}");
+    String binPath = combine(workDir, "${baseName}${ext}");
+    String? entryFn = args.getValue("entry");
+    ProjectManifest? runProj = target.project;
+    if (entryFn == null && runProj != null) {
+        entryFn = runProj.startupFunction;
+    }
+    Int chunks = tryParseInt(args.getValue("chunks") ?? "128") ?? 128;
+    // Default --dev (-O1) for fast `frog run` turnaround unless --release was requested.
+    Bool dev = !args.hasFlag("release");
+    if (!buildNativeFromBytecode(tc, bcBytes, binPath, entryFn, dev, chunks, workDir, args.hasFlag("verbose"))) {
+        return 1;
+    }
+    return process.run(binPath, args.passthrough);
+}
+
+fun collectTestFiles(dir: String, out: List<String>) {
+    List<String>? entries = listDir(dir);
+    if (entries == null) {
+        return;
+    }
+    for (entry in entries) {
+        if (entry.startsWith(".") || entry == "build" || entry == "bin" || entry == "obj") {
+            continue;
+        }
+        String full = combine(dir, entry);
+        if (isDirectory(full)) {
+            collectTestFiles(full, out);
+        } else if (entry.endsWith("_test.flet") || entry.endsWith(".test.flet")) {
+            out.add(full);
+        }
+    }
+}
+
+fun cmdTest(args: CliArguments): Int {
+    String? pos = args.firstPositional();
+    String root = if (pos != null) getFullPath(pos) else currentDirectory();
+    List<String> files = [];
+    if (isDirectory(root)) {
+        collectTestFiles(root, files);
+    } else if (fileExists(root)) {
+        files.add(root);
+    } else {
+        cli.eprint("error: test path not found: '${root}'.");
+        return 1;
+    }
+    String? filter = args.getValue("filter");
+    if (files.length == 0) {
+        print("No *_test.flet files found in ${root}.");
+        return 0;
+    }
+    ToolchainPaths tc = resolveToolchain(args.getValue("cc"), args.getValue("runtime"));
+    if (tc.error != null) {
+        cli.eprint("error: ${tc.error}");
+        return 1;
+    }
+    var passed = 0;
+    var failed = 0;
+    String ext = if (isWindowsHost()) ".exe" else "";
+    for (file in files) {
+        if (filter != null && !file.contains(filter)) {
+            continue;
+        }
+        String name = getFileNameWithoutExtension(file);
+        FrontendResult res = compileEntry(file, args);
+        if (res.module == null || res.errorCount > 0) {
+            cli.eprint("FAIL ${name} (compile error)");
+            failed += 1;
+            continue;
+        }
+        List<UInt8> bcBytes = writeBytecode(res.module as BytecodeModule, res.host);
+        String workDir = combine(tc.cacheDir, "test_${name}");
+        String binPath = combine(workDir, "${name}${ext}");
+        if (!buildNativeFromBytecode(tc, bcBytes, binPath, null, true, 128, workDir, false)) {
+            cli.eprint("FAIL ${name} (native build error)");
+            failed += 1;
+            continue;
+        }
+        List<String> noArgs = [];
+        Int rc = process.run(binPath, noArgs);
+        if (rc == 0) {
+            print("PASS ${name}");
+            passed += 1;
+        } else {
+            cli.eprint("FAIL ${name} (exit code ${rc})");
+            failed += 1;
+        }
+    }
+    print("Tests: ${passed} passed, ${failed} failed");
+    return if (failed == 0) 0 else 1;
+}
+
+fun cmdNewOrInit(args: CliArguments, isNew: Bool): Int {
+    String? given = args.firstPositional();
+    if (isNew && given == null) {
+        cli.eprint("usage: frog new <project-name>");
+        return 2;
+    }
+    String dir = if (isNew) getFullPath(given ?? "app") else currentDirectory();
+    String name = if (given != null) getFileName(dir) else getFileName(dir);
+    createFolder(dir);
+    String pad = "project ${name} {\n    version = \"0.1.0\"\n    froglet = \"0.1\"\n    include std\n}\n";
+    String mainSrc = "fun main(): Int {\n    print(\"Hello from ${name}!\");\n    return 0;\n}\n\nmain();\n";
+    if (!writeAllText(combine(dir, "project.pad"), pad)) {
+        cli.eprint("error: could not write project.pad in ${dir}");
+        return 1;
+    }
+    if (!fileExists(combine(dir, "main.flet"))) {
+        writeAllText(combine(dir, "main.flet"), mainSrc);
+    }
+    print("Created Froglet project '${name}' in ${dir}");
+    return 0;
+}
+
+fun cmdLower(args: CliArguments): Int {
+    ResolvedTarget target = resolveEntryTarget(args);
+    if (target.error != null) {
+        cli.eprint("error: ${target.error}");
+        return 1;
+    }
+    FletHost host = loadHost(args);
+    FileText? ft = readAllText(target.entryPath);
+    if (ft == null) {
+        cli.eprint("error: cannot read '${target.entryPath}'.");
+        return 1;
+    }
+    SourceText source = SourceText.fromCodes(ft.text, ft.codes, target.entryPath);
+    CompiledSource compiled = compileSource(source, host);
+    print(writeModuleDump(compiled.module, compiled.diagnostics));
+    return if (compiled.module != null) 0 else 1;
+}
+
+fun cmdExplain(args: CliArguments): Int {
+    String? code = args.firstPositional();
+    if (code == null) {
+        cli.eprint("usage: frog explain <code>");
+        return 2;
+    }
+    String? text = explainDiagnostic(code);
+    if (text == null) {
+        cli.eprint("No built-in explanation for '${code}'.");
+        return 1;
+    }
+    print(text);
+    return 0;
+}
+
+fun cmdDiagnose(args: CliArguments): Int {
+    print(cliVersion());
+    ToolchainPaths tc = resolveToolchain(args.getValue("cc"), args.getValue("runtime"));
+    if (tc.error != null) {
+        cli.eprint("  toolchain: ERROR (${tc.error})");
+        return 1;
+    }
+    print("  clang:     ${tc.clang}");
+    if (tc.vcvars != null) {
+        print("  msvc:      ${tc.vcvars}");
+    }
+    print("  native-rt: ${tc.nativeRtDir}");
+    print("  llvm-rt:   ${tc.llvmRtDir}");
+    print("  cache:     ${tc.cacheDir}");
+    try {
+        String ver = process.output(tc.clang, ["--version"]).trim();
+        Int nl = ver.indexOf("\n");
+        String first = if (nl >= 0) ver.substring(0, nl).trim() else ver;
+        print("  version:   ${first}");
+    } catch (e: Error) {
+        cli.eprint("  version:   unavailable (${e.message})");
+        return 1;
+    }
+    print("Status: OK");
+    return 0;
+}
+
+fun cmdInstallOrList(args: CliArguments, isInstall: Bool): Int {
+    String? root = findProjectRoot(currentDirectory());
+    if (root == null) {
+        cli.eprint("error: no project.pad found in '${currentDirectory()}'.");
+        return 1;
+    }
+    ProjectManifest? manifest = loadProjectManifest(root);
+    if (manifest == null) {
+        cli.eprint("error: failed to read project.pad.");
+        return 1;
+    }
+    if (isInstall) {
+        if (!writeLockfile(root, manifest)) {
+            cli.eprint("error: failed to write frog.lock.");
+            return 1;
+        }
+        print("Installed ${manifest.dependencies.length} package(s) for ${manifest.name} (frog.lock updated).");
+        return 0;
+    }
+    List<ProjectDependency> locked = readLockfilePackages(root);
+    print("Project ${manifest.name} ${manifest.version}");
+    if (manifest.dependencies.length == 0 && locked.length == 0) {
+        print("  (no dependencies)");
+        return 0;
+    }
+    for (dep in manifest.dependencies) {
+        print("  ${dep.name} ${dep.spec}");
+    }
+    return 0;
+}
+
+fun cmdFactsOrApi(args: CliArguments, isApi: Bool): Int {
+    ResolvedTarget target = resolveEntryTarget(args);
+    if (target.error != null) {
+        cli.eprint("error: ${target.error}");
+        return 1;
+    }
+    FrontendResult res = compileEntry(target.entryPath, args);
+    if (res.module == null || res.errorCount > 0) {
+        return 1;
+    }
+    BytecodeModule m = res.module as BytecodeModule;
+    if (isApi) {
+        for (f in m.functions) {
+            if (!f.name.startsWith("$") && !f.name.contains(".")) {
+                String ret = f.returnTypeName ?? "Void";
+                print("fun ${f.name}(${f.parameters.length} params): ${ret}");
+            }
+        }
+        return 0;
+    }
+    print("file:         ${target.entryPath}");
+    print("instructions: ${m.instructions.length}");
+    print("constants:    ${m.constants.length}");
+    print("globals:      ${m.globalNames.length}");
+    print("functions:    ${m.functions.length}");
+    print("classes:      ${m.classes.length}");
+    print("enums:        ${m.enums.length}");
+    print("records:      ${m.records.length}");
+    return 0;
+}
+
+export fun runCli(rawArgs: List<String>): Int {
+    CliArguments args = parseCliArgs(rawArgs);
+    if (args.error != null) {
+        cli.eprint("frog: ${args.error}");
+        cli.eprint("Help: frog help");
+        return 2;
+    }
+    if (args.hasFlag("version") || args.command == "version") {
+        print(cliVersion());
+        return 0;
+    }
+    if (args.hasFlag("help") || args.command.length == 0 || args.command == "help") {
+        printHelp();
+        return 0;
+    }
+    if (args.command == "check") { return cmdCheck(args); }
+    if (args.command == "build") { return cmdBuild(args); }
+    if (args.command == "run") { return cmdRun(args); }
+    if (args.command == "test") { return cmdTest(args); }
+    if (args.command == "new") { return cmdNewOrInit(args, true); }
+    if (args.command == "init") { return cmdNewOrInit(args, false); }
+    if (args.command == "lower") { return cmdLower(args); }
+    if (args.command == "explain") { return cmdExplain(args); }
+    if (args.command == "diagnose" || args.command == "doctor") { return cmdDiagnose(args); }
+    if (args.command == "install") { return cmdInstallOrList(args, true); }
+    if (args.command == "list" || args.command == "info") { return cmdInstallOrList(args, false); }
+    if (args.command == "facts") { return cmdFactsOrApi(args, false); }
+    if (args.command == "api") { return cmdFactsOrApi(args, true); }
+    cli.eprint("frog: unknown command '${args.command}'.");
+    cli.eprint("Help: frog help");
+    return 2;
+}
