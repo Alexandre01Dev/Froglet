@@ -188,6 +188,37 @@ public sealed class CanonExampleTests(CanonTests.Canon canon)
         }
     }
 
+    [Fact]
+    public void Lines_HandlesSplitCrLfUnterminatedLinesAndLateBinaryData()
+    {
+        string work = Directory.CreateTempSubdirectory("froglet-lines").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(work, "split.txt"), new string('a', 8191) + "\r\n\t");
+            File.WriteAllText(Path.Combine(work, "binary.txt"), new string('\n', 8192) + "\0");
+            File.WriteAllText(Path.Combine(work, "empty.md"), "");
+            string code = File.ReadAllText(Path.Combine(RepositoryRoot(), "Examples", "canon", "lines", "main.flet"));
+            Check("lines", code + """
+
+                fun probe() {
+                    var count = Count();
+                    walk(args()[0], count, Logger(Level.Warn));
+                    print(count.binary);
+                    print(count.tallies.length);
+                    print(json(sorted(count), "sample", 1));
+                }
+                """, "probe", """
+                1
+                2
+                {"folder":"sample","extensions":[{"extension":"txt","files":1,"lines":2,"blank":1,"bytes":8194}]}
+                """, [work.Replace('\\', '/')], null);
+        }
+        finally
+        {
+            Directory.Delete(work, recursive: true);
+        }
+    }
+
     // ------------------------------------------------------------------------------------------------ the run
 
     /// <summary>

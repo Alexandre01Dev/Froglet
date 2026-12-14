@@ -6,10 +6,10 @@
 /// canon.path splits the names, canon.log reports what it skips, canon.text lays out the table and the JSON.
 
 import canon.cli.{Cli, Matches, describeError, isHelp};
-import canon.fs.{File, Dir, FsError, FileKind, stat};
+import canon.fs.{File, Dir, OpenMode, FsError, FileKind, stat};
 include canon.fs as fs;
 import canon.path.{extension, fileName, join};
-import canon.process.{args, exit, writeErrLine, monotonicNanos};
+import canon.process.{args, exit, writeOutLine, writeErrLine, monotonicNanos};
 import canon.log.{Logger, Entry, Level, LogFormat, jsonString};
 import canon.text.{StringBuilder, padStart, padEnd, compare};
 
@@ -37,29 +37,37 @@ class Count {
 }
 
 /// Adds a file's lines and blank lines to `tally`; false, and nothing added, when the bytes look binary (a NUL byte).
-fun countLines(bytes: List<UInt8>, tally: Tally): Bool {
+fun countLines(path: String, tally: Tally): Result<Bool, FsError> {
     Int lines = 0;
     Int blank = 0;
     Bool lineHasText = false;
-    Int index = 0;
-    while (index < bytes.length) {
-        Int byte = bytes[index];
-        index = index + 1;
-        if (byte == 0) {
-            return false;
-        }
-        if (byte == 10) {
-            lines = lines + 1;
-            if (!lineHasText) {
-                blank = blank + 1;
+    Int size = 0;
+    Bool pending = false;
+    using var stream = File.open(path, OpenMode.Read)? {
+        while (true) {
+            List<UInt8> bytes = stream.read(8192)?;
+            if (bytes.length == 0) {
+                break;
             }
-            lineHasText = false;
-        } else if (byte != 13 && byte != 32 && byte != 9) {
-            lineHasText = true;
+            size += bytes.length;
+            for (byte in bytes) {
+                if (byte == 0) {
+                    return Ok(false);
+                }
+                pending = byte != 10;
+                if (!pending) {
+                    lines += 1;
+                    if (!lineHasText) {
+                        blank += 1;
+                    }
+                    lineHasText = false;
+                } else if (byte != 13 && byte != 32 && byte != 9) {
+                    lineHasText = true;
+                }
+            }
         }
     }
-    // A last line without its line break still counts.
-    if (bytes.length > 0 && bytes[bytes.length - 1] != 10) {
+    if (pending) {
         lines = lines + 1;
         if (!lineHasText) {
             blank = blank + 1;
@@ -68,8 +76,8 @@ fun countLines(bytes: List<UInt8>, tally: Tally): Bool {
     tally.files = tally.files + 1;
     tally.lines = tally.lines + lines;
     tally.blank = tally.blank + blank;
-    tally.bytes = tally.bytes + bytes.length;
-    return true;
+    tally.bytes = tally.bytes + size;
+    return Ok(true);
 }
 
 /// The extension a file is counted under: lower case, `(none)` for a name without one.
@@ -79,7 +87,7 @@ fun kindOf(path: String): String {
 }
 
 /// Walks `folder`, skipping the folders named in `count.skipped` and, unless asked, names starting with a dot.
-fun walk(folder: String, count: Count, log: Logger): Result<Void, FsError> {
+fun walk(folder: String, count: Count, log: Logger) {
     List<String> pending = [folder];
     while (pending.length > 0) {
         String current = pending.pop();
@@ -98,8 +106,16 @@ fun walk(folder: String, count: Count, log: Logger): Result<Void, FsError> {
                 log.at(Level.Debug).field("path", path).write("hidden, skipped");
                 continue;
             }
-            var info = stat(path, false)?;
-            if (info.kind == FileKind.Directory) {
+            FileKind fileKind = FileKind.Other;
+            match (stat(path, false)) {
+                Ok(info) => { fileKind = info.kind; },
+                Err(error) => {
+                    log.at(Level.Warn).field("path", path).field("error", fs.describeError(error)).write("cannot inspect a file");
+                    count.unreadable += 1;
+                    continue;
+                }
+            }
+            if (fileKind == FileKind.Directory) {
                 if (count.skipped.contains(name)) {
                     log.at(Level.Debug).field("path", path).write("folder skipped");
                     continue;
@@ -107,17 +123,17 @@ fun walk(folder: String, count: Count, log: Logger): Result<Void, FsError> {
                 pending.add(path);
                 continue;
             }
-            if (info.kind != FileKind.File) {
+            if (fileKind != FileKind.File) {
                 continue;
             }
             String kind = kindOf(name);
             if (count.only.length > 0 && !count.only.contains(kind)) {
                 continue;
             }
-            match (File.readBytes(path)) {
-                Ok(bytes) => {
-                    Tally tally = count.tallies.get(kind) ?? Tally(kind);
-                    if (countLines(bytes, tally)) {
+            Tally tally = count.tallies.get(kind) ?? Tally(kind);
+            match (countLines(path, tally)) {
+                Ok(text) => {
+                    if (text) {
                         count.tallies[kind] = tally;
                     } else {
                         count.binary = count.binary + 1;
@@ -131,7 +147,6 @@ fun walk(folder: String, count: Count, log: Logger): Result<Void, FsError> {
             }
         }
     }
-    return Ok(null);
 }
 
 /// The tallies, most lines first, then by extension.
@@ -150,7 +165,7 @@ fun sorted(count: Count): List<Tally> {
 }
 
 fun row(out: StringBuilder, name: String, files: String, lines: String, blank: String, bytes: String) {
-    out.append(padEnd(name, 12)).append(padStart(files, 8)).append(padStart(lines, 10));
+    out.append(padEnd(name, 12)).append(" ").append(padStart(files, 7)).append(padStart(lines, 10));
     out.append(padStart(blank, 9)).append(padStart(bytes, 12));
 }
 
@@ -179,15 +194,18 @@ fun table(rows: List<Tally>, top: Int): String {
     return out.toString();
 }
 
-fun json(rows: List<Tally>, folder: String): String {
+fun json(rows: List<Tally>, folder: String, top: Int): String {
     var out = StringBuilder();
     out.append("{\"folder\":").append(jsonString(folder)).append(",\"extensions\":[");
-    Bool first = true;
+    Int shown = 0;
     for (tally in rows) {
-        if (!first) {
+        if (top > 0 && shown >= top) {
+            break;
+        }
+        if (shown > 0) {
             out.append(",");
         }
-        first = false;
+        shown += 1;
         out.append("{\"extension\":").append(jsonString(tally.extension));
         out.append(",\"files\":").appendInt(tally.files).append(",\"lines\":").appendInt(tally.lines);
         out.append(",\"blank\":").appendInt(tally.blank).append(",\"bytes\":").appendInt(tally.bytes).append("}");
@@ -238,15 +256,15 @@ fun run(found: Matches): Int {
 
     Int started = monotonicNanos();
     log.at(Level.Debug).field("folder", folder).field("only", count.only.length).field("skipped", count.skipped.length).write("counting");
-    match (walk(folder, count, log)) {
-        Ok(_) => {},
-        Err(error) => {
-            log.at(Level.Error).field("folder", folder).field("error", fs.describeError(error)).write("cannot walk the folder");
-            return 1;
-        }
-    }
+    walk(folder, count, log);
     List<Tally> rows = sorted(count);
-    print(if (found.flag("json")) json(rows, folder) else table(rows, top));
+    String output = if (found.flag("json")) json(rows, folder, top) else table(rows, top);
+    if (count.unreadable > 0) {
+        // Native exit bypasses buffered print. Preserve partial results on stdout.
+        writeOutLine(output);
+    } else {
+        print(output);
+    }
     Int millis = (monotonicNanos() - started) / 1000000;
     log.at(Level.Info).field("extensions", rows.length).field("binary", count.binary).field("unreadable", count.unreadable).field("ms", millis).write("done");
     return if (count.unreadable > 0) 1 else 0;
