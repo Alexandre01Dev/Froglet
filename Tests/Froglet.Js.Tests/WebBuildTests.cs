@@ -763,6 +763,8 @@ public sealed class WebBuildTests
     [InlineData("bind")]
     [InlineData("rect")]
     [InlineData("history")]
+    // The address read at launch (address.txt), and hashchange after popstate: a link, location.hash, Back.
+    [InlineData("hash")]
     // std.ui's Style: what MOSS generates, a record of style functions (FLETC1501 natively before).
     [InlineData("styles")]
     public async Task DomScript_RunsOnAPageAsJavaScriptWould(string name)

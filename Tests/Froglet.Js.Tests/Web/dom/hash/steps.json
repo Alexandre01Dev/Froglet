@@ -1,0 +1,17 @@
+[
+  {"event": "click", "target": "#liste"},
+  {"advance": 0},
+  {"event": "click", "target": "#kept"},
+  {"advance": 0},
+  {"event": "click", "target": "#carte"},
+  {"advance": 0},
+  {"event": "click", "target": "#again"},
+  {"advance": 0},
+  {"event": "click", "target": "#inner"},
+  {"advance": 0},
+  {"back": true},
+  {"back": true},
+  {"event": "click", "target": "#away"},
+  {"advance": 0},
+  {"back": true}
+]

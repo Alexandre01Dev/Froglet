@@ -31,6 +31,22 @@ public sealed class ServerPageTests
     }
 
     [Fact]
+    public void LocationHashSetMovesTheFragmentOnce()
+    {
+        const string source = """
+            include std.dom;
+            export fun Here(x: String): Node {
+                location.hash = "view=carte";
+                location.hash = "#view=carte";
+                return <p>{location.hash + " " + location.search + " " + str(history.length)}</p>;
+            }
+            """;
+        FletServerPage page = FletServerPage.CompileSource(source, Path.Combine(Path.GetTempPath(), "server-page-test.fletx"));
+        page.Address = new Uri("http://example.test/index.html?mode=a#view=noeuds");
+        Assert.Equal("<p>#view=carte ?mode=a 2</p>", page.Render("Here", "").Html);
+    }
+
+    [Fact]
     public void TextAndAttributeHolesAreFilled()
     {
         const string source = """

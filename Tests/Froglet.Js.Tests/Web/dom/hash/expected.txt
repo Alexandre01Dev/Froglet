@@ -1,0 +1,15 @@
+log: start /index.html?mode=a#view=noeuds length 1 hash #view=noeuds search ?mode=a
+log: href /index.html?mode=a#view=noeuds
+log: popstate null at /index.html?mode=a#view=liste length 2
+log: hashchange /index.html?mode=a#view=noeuds -> /index.html?mode=a#view=liste at /index.html?mode=a#view=liste length 2
+log: kept /index.html?mode=a#view=liste length 2
+log: popstate null at /index.html?mode=a#view=carte length 3
+log: hashchange /index.html?mode=a#view=liste -> /index.html?mode=a#view=carte at /index.html?mode=a#view=carte length 3
+log: again /index.html?mode=a#view=carte length 3
+log: popstate null at /index.html?mode=a#view=carte length 3
+log: popstate null at /index.html?mode=a#view=liste length 3
+log: hashchange /index.html?mode=a#view=carte -> /index.html?mode=a#view=liste at /index.html?mode=a#view=liste length 3
+log: popstate null at /index.html?mode=a#view=noeuds length 3
+log: hashchange /index.html?mode=a#view=liste -> /index.html?mode=a#view=noeuds at /index.html?mode=a#view=noeuds length 3
+log: away /autre#view=carte length 2
+log: popstate null at /index.html?mode=a#view=noeuds length 2

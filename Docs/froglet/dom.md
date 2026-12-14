@@ -55,10 +55,10 @@ the standard output), `onMessage(listener: fun(channel: String, payload: String)
 | DOMRect | `left`, `top`, `x`, `y`, `width`, `height`, `right`, `bottom` (Int, CSS pixels rounded as `clientX` is): the element's border box as drawn, its transforms applied, in the viewport. The web keeps the box `getBoundingClientRect()` saw; the native host reads the box again at each member, so read it in the listener that needs it. 0 where nothing is laid out |
 | DOMTokenList | `add`, `remove`, `toggle(token, force?)`, `contains`, `replace` |
 | CSSStyleDeclaration | `setProperty`, `removeProperty`, `getPropertyValue` |
-| Event | `type`, `target`, `currentTarget`, `key`, `code`, `shiftKey`, `ctrlKey`, `altKey`, `metaKey`, `clientX`, `clientY`, `button`, `deltaX`, `deltaY`, `data`, `detail`, `repeat`, `preventDefault()`, `stopPropagation()` |
-| Window | `innerWidth`, `innerHeight`, `addEventListener`, `removeEventListener` (`"popstate"` when the history moves) |
+| Event | `type`, `target`, `currentTarget`, `key`, `code`, `shiftKey`, `ctrlKey`, `altKey`, `metaKey`, `clientX`, `clientY`, `button`, `deltaX`, `deltaY`, `data`, `detail`, `repeat`, `state` (popstate), `oldURL`, `newURL` (hashchange), `preventDefault()`, `stopPropagation()` |
+| Window | `innerWidth`, `innerHeight`, `addEventListener`, `removeEventListener` (`"popstate"` when the history moves, `"hashchange"` when its fragment does) |
 | History | `pushState(state: String, url: String)`, `replaceState(state, url)`, `back()`, `length`, `state` (String?) |
-| Location | `pathname`, `search`, `hash`, `href` (Strings, as the web gives them: `search` and `hash` keep their `?` and `#`) |
+| Location | `pathname`, `search`, `hash`, `href` (Strings, as the web gives them: `search` and `hash` keep their `?` and `#`); `hash` is also set |
 | Console | `log(value)`, `error(value)` (a value is shown as `str` shows it) |
 
 Element, Text and DocumentFragment are Nodes: `appendChild`, `insertBefore`, `replaceWith`, `before` and `after` take
@@ -71,9 +71,19 @@ fires `popstate` on `window`; the event's `state` is the String that step was pu
 step. A window stack opens a step per window and closes the top one on `popstate`: Back closes what is on top, as
 people expect of a dialog in a web app. On a server render, `location` reads the request's address
 (`FletServerPage.Address`) and `pushState` moves it; `back` does nothing. LilyFrame's native host keeps a history
-too: a page's first address is `app://local/`, popstate comes at the host's next pump (as a browser's, in a later
-task), and Alt+←, the keyboard's Back key, the mouse's Back button and the host's own Back (a phone's gesture) go back
-when the page does not take them. A native host without a history refuses these calls (FLET3305).
+too: a page's first address is `app://local/` with the page's file name, query and fragment as the host opened it
+(FrogLight's `--page index.html#view=noeuds`: `location.hash` is `#view=noeuds` from `start()`), popstate comes at the
+host's next pump (as a browser's, in a later task), and Alt+←, the keyboard's Back key, the mouse's Back button and the
+host's own Back (a phone's gesture) go back when the page does not take them. A native host without a history refuses
+these calls (FLET3305).
+
+The fragment moves as a browser moves it: `location.hash = "view=carte"` (one leading `#` dropped), a click on a link
+to a fragment of the page's address (`<a href="#view=carte">`, not cancelled) and Back onto a step that differs only by
+its fragment fire `popstate` (null state for a fragment's step), then `hashchange` on `window`, whose `oldURL` and
+`newURL` are the whole addresses before and after. The same fragment set again is no navigation; a link to the address
+already shown replaces its step (popstate, no hashchange); `pushState` and `replaceState` never fire either. Natively
+both events come at the next pump, after what the call that moved the address does; on the web popstate comes at once,
+so a page that logs after `location.hash = …` in the same listener sees the order differ.
 
 A member of a nullable receiver (`document.getElementById("x").textContent`) is accepted, as JavaScript accepts it,
 and fails at run time with FLET3304 when the receiver is null. A listener is a function value; `removeEventListener`

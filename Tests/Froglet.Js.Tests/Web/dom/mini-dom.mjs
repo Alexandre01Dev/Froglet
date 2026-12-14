@@ -86,6 +86,8 @@ export class Node {
             if (event._stop || !event.bubbles) break;
         }
         event.currentTarget = null;
+        // A click's default action: a link (an <a href> around the target) to a fragment of this page moves to it.
+        if (event.type === "click" && !event.defaultPrevented) this.ownerDocument?.defaultView?.history?._follow(this);
         return !event.defaultPrevented;
     }
     querySelector(s) { return this.querySelectorAll(s)[0] ?? null; }
@@ -393,12 +395,24 @@ export function serialize(node, depth = 0, out = []) {
 
 /** The page's address: what location reads, set by History (a URL resolved against the one before). */
 export class Location {
-    constructor(href) { this._url = new URL(href); }
+    constructor(href) { this._url = new URL(href); this._history = null; }
     get pathname() { return this._url.pathname; }
     get search() { return this._url.search; }
     get hash() { return this._url.hash; }
+    set hash(value) {
+        // As a browser's: the fragment set (one leading # dropped); the same fragment again is no navigation.
+        // (An empty one keeps its "#", as Location's setter, where URL's drops it.)
+        const input = String(value).replace(/^#/, "");
+        const url = new URL(this._url.href);
+        url.hash = input;
+        const href = input === "" ? withoutFragment(url.href) + "#" : url.href;
+        if (fragment(href) !== fragment(this._url.href)) this._history._toFragment(href);
+    }
     get href() { return this._url.href; }
 }
+
+const fragment = href => { const i = href.indexOf("#"); return i < 0 ? null : href.slice(i + 1); };
+const withoutFragment = href => href.split("#")[0];
 
 /**
  * The session history, as a browser keeps it: one step per pushState (the steps after the current one dropped),
@@ -406,7 +420,7 @@ export class Location {
  * (A browser fires it in a later task; here it is fired at once, so a step's output is the same on every run.)
  */
 export class History {
-    constructor(win, location) { this._win = win; this._location = location; this._steps = [{ state: null, url: location.href }]; this._at = 0; }
+    constructor(win, location) { this._win = win; this._location = location; location._history = this; this._steps = [{ state: null, url: location.href }]; this._at = 0; }
     get length() { return this._steps.length; }
     get state() { return this._steps[this._at].state; }
     pushState(state, _title, url) {
@@ -421,19 +435,51 @@ export class History {
     }
     back() {
         if (this._at === 0) return;
+        const oldURL = this._location.href;
         this._at--;
         this._location._url = new URL(this._steps[this._at].url);
         this._win.dispatchEvent(new Event("popstate", { state: this._steps[this._at].state }));
+        this._hashChanged(oldURL);
+    }
+    /**
+     * A navigation to a fragment of this page (location.hash set, a link to "#…" followed): a new step with a null
+     * state (the current one replaced when the address is the same), popstate, then hashchange when the fragment moved.
+     */
+    _toFragment(url) {
+        const oldURL = this._location.href;
+        if (url === oldURL) this._steps[this._at] = { state: null, url };
+        else {
+            this._steps.splice(this._at + 1);
+            this._steps.push({ state: null, url });
+            this._at++;
+        }
+        this._location._url = new URL(url);
+        this._win.dispatchEvent(new Event("popstate", { state: null }));
+        this._hashChanged(oldURL);
+    }
+    /** hashchange on window, after popstate (a browser queues it), when only the fragment moved. */
+    _hashChanged(oldURL) {
+        const newURL = this._location.href;
+        if (withoutFragment(oldURL) === withoutFragment(newURL) && fragment(oldURL) !== fragment(newURL))
+            this._win.dispatchEvent(new Event("hashchange", { oldURL, newURL }));
+    }
+    /** A click's default action on `target`: the link around it followed when it leads to a fragment of this page. */
+    _follow(target) {
+        let a = target;
+        while (a && !(a instanceof Element && a.localName === "a" && a.hasAttribute("href"))) a = a.parentNode;
+        if (!a) return;
+        const url = new URL(a.getAttribute("href"), this._location.href).href;
+        if (fragment(url) !== null && withoutFragment(url) === withoutFragment(this._location.href)) this._toFragment(url);
     }
 }
 
 /** The globals a module built for the web reaches (document, window, Node, Event…), set on globalThis. */
-export function install(doc) {
+export function install(doc, address = "") {
     const win = new Node(doc);
     win.innerWidth = 1280;
     win.innerHeight = 800;
     doc.defaultView = win;
-    const location = new Location("http://localhost/");
+    const location = new Location(new URL(address, "http://localhost/").href);
     const history = new History(win, location);
     win.location = location;
     win.history = history;
