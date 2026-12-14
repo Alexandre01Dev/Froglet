@@ -5,8 +5,7 @@
 /// and Channel, `Worker.spawn` and WorkerChannel for threads. This module adds what programs keep rewriting on top
 /// of them, with failures as values: a time limit gives `Err(ConcurrentError.TimedOut)` rather than throwing.
 ///
-/// Futures and async functions run on the virtual machine only for now (the IL and C tiers refuse them, see
-/// TODO.md), and so does this module.
+/// This example runs on the VM and typed IL. The C tier refuses async code.
 ///
 /// ```froglet run tiers=vm,il
 /// import canon.concurrent.{withTimeout, mapLimited, ConcurrentError, describeError};
@@ -34,7 +33,12 @@
 ///     return 0;
 /// }
 ///
-/// report().then(fun(done: Result<Int, Error>) {});
+/// report().then(fun(done: Result<Int, Error>) {
+///     match (done) {
+///         Ok(_) => {},
+///         Err(error) => print(error.message)
+///     }
+/// });
 /// ```
 ///
 /// ```output
@@ -85,10 +89,13 @@ class Once {
         }
         this.done = true;
         Future<Void>? timer = this.timer;
+        // Losing futures may still hold this callback. Release the timer and resolver now.
+        this.timer = null;
+        var complete = this.complete;
+        this.complete = null;
         if (timer != null) {
             var ignored = timer.cancel();
         }
-        var complete = this.complete;
         if (complete != null) {
             complete(outcome);
         }

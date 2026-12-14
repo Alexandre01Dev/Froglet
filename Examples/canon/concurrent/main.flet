@@ -5,10 +5,8 @@
 import canon.concurrent.{all, first, settleAll, mapLimited, retry, withTimeout, Winner, ConcurrentError,
     describeError, describeDuration};
 
-/// A survey that takes `milliseconds` and counts `frogs`; a negative count is a failed survey.
-async fun survey(pond: String, milliseconds: Int, frogs: Int): Int {
-    Any seconds = Float(milliseconds) / 1000.0;
-    Duration wait = seconds;
+/// A survey that takes `wait` and counts `frogs`; a negative count is a failed survey.
+async fun survey(pond: String, wait: Duration, frogs: Int): Int {
     await sleep(wait);
     if (frogs < 0) {
         throw Error("SURVEY", "${pond}: the net tore");
@@ -21,20 +19,20 @@ async fun flaky(attempt: Int): Result<Int, String> {
 }
 
 async fun report(): Int {
-    print("all:", await all([survey("lily", 20, 12), survey("reed", 5, 30), survey("moss", 10, 18)]));
-    match (await first([survey("far", 200, 1), survey("near", 5, 2)])) {
+    print("all:", await all([survey("lily", 20ms, 12), survey("reed", 5ms, 30), survey("moss", 10ms, 18)]));
+    match (await first([survey("far", 200ms, 1), survey("near", 5ms, 2)])) {
         Ok(winner) => print("first:", winner.index, winner.value),
         Err(error) => print(describeError(error))
     }
-    List<Result<Int, ConcurrentError>> outcomes = await settleAll([survey("lily", 5, 3), survey("bog", 5, -1)]);
+    List<Result<Int, ConcurrentError>> outcomes = await settleAll([survey("lily", 5ms, 3), survey("bog", 5ms, -1)]);
     for (outcome in outcomes) {
         match (outcome) {
             Ok(frogs) => print("settled: ok", frogs),
             Err(error) => print("settled:", describeError(error))
         }
     }
-    print("two at a time:", await mapLimited([3, 1, 2], 2, fun(n: Int): Future<Int> { return survey("p${n}", n * 5, n * 10); }));
-    match (await withTimeout(survey("deep", 500, 9), 20ms)) {
+    print("two at a time:", await mapLimited([3, 1, 2], 2, fun(n: Int): Future<Int> { return survey("p${n}", n * 5ms, n * 10); }));
+    match (await withTimeout(survey("deep", 500ms, 9), 20ms)) {
         Ok(frogs) => print("deep:", frogs),
         Err(error) => print("deep:", describeError(error))
     }
@@ -44,5 +42,10 @@ async fun report(): Int {
 }
 
 fun main() {
-    report().then(fun(done: Result<Int, Error>) {});
+    report().then(fun(done: Result<Int, Error>) {
+        match (done) {
+            Ok(_) => {},
+            Err(error) => print("survey failed:", error.message)
+        }
+    });
 }
