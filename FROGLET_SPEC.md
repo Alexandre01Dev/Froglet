@@ -1163,6 +1163,15 @@ design and the lowering of each stage.
 
 ## 9. Control Flow
 
+**Resource scopes.** `using var a = acquire() { ... }` binds one initialized resource.
+A parenthesized header accepts one or more initialized declarations separated by semicolons,
+with an optional final semicolon. A block is required in both forms. Acquisition runs left to
+right. Each binding is in scope for the following declarations and the block. The effect of
+`using (var a = acquire(); var b = copy(a)) { work(b); }` is exactly that of two nested
+`using` statements. Exiting disposes successfully acquired resources in reverse order,
+including on `return`, propagation with `?`, or a throw during a later acquisition.
+A declaration without an initializer produces `FLET1107`.
+
 Froglet supports `if`/`else`, `while`, and `for`/`in`. Parentheses around conditions are required in 0.1. The current
 reference implementation supports `for` over Lists, Maps, and integer ranges.
 

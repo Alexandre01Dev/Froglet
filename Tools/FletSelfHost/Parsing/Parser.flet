@@ -928,6 +928,42 @@ export class Parser {
 
     fun parseUsingStatement(): UsingStatementSyntax {
         SyntaxToken keyword = this.matchToken(SyntaxKind.UsingKeyword);
+        if (this.current().kind != SyntaxKind.OpenParenthesisToken) {
+            VariableDeclarationSyntax single = this.parseResource();
+            this.skipSeparators();
+            return UsingStatementSyntax(keyword, single, this.parseRequiredBlock("using"));
+        }
+
+        this.nextToken();
+        this.skipLineBreaks();
+        List<VariableDeclarationSyntax> resources = [this.parseResource()];
+        this.skipLineBreaks();
+        while (this.current().kind == SyntaxKind.SemicolonToken) {
+            this.nextToken();
+            this.skipLineBreaks();
+            if (this.current().kind == SyntaxKind.CloseParenthesisToken) {
+                break;
+            }
+            resources.add(this.parseResource());
+            this.skipLineBreaks();
+        }
+        this.matchToken(SyntaxKind.CloseParenthesisToken);
+        this.skipSeparators();
+        BlockStatementSyntax body = this.parseRequiredBlock("using");
+        Int i = resources.length - 1;
+        while (i > 0) {
+            Int start = resources[i].span().start;
+            SyntaxToken inner = SyntaxToken(SyntaxKind.UsingKeyword, start, "");
+            SyntaxToken open = SyntaxToken(SyntaxKind.OpenBraceToken, start, "");
+            SyntaxToken close = SyntaxToken(SyntaxKind.CloseBraceToken, body.span().end(), "");
+            List<StatementSyntax> statements = [UsingStatementSyntax(inner, resources[i], body)];
+            body = BlockStatementSyntax(open, statements, close);
+            i -= 1;
+        }
+        return UsingStatementSyntax(keyword, resources[0], body);
+    }
+
+    fun parseResource(): VariableDeclarationSyntax {
         VariableDeclarationSyntax declaration = this.parseHeaderVariableDeclaration();
         if (!declaration.hasInitializer()) {
             this.diagnostics.report(
@@ -937,9 +973,7 @@ export class Parser {
                 declaration.span());
         }
 
-        this.skipSeparators();
-        BlockStatementSyntax body = this.parseRequiredBlock("using");
-        return UsingStatementSyntax(keyword, declaration, body);
+        return declaration;
     }
 
     fun parseTryStatement(): TryStatementSyntax {

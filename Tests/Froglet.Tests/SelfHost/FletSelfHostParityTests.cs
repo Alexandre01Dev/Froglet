@@ -46,6 +46,8 @@ public sealed class FletSelfHostParityTests
         { "interface-errors", "interface I : J, K { var x = 1; fun f(): Int }" },
         { "try-without-catch", "try { f(); }" },
         { "defer-and-throw", "fun f() { defer\nthrow }" },
+        { "using-group", "using (\n var a = open();\n var b = copy(a);\n) { return b; }" },
+        { "using-group-invalid", "using (var a = f(); var b) {}\nusing () {}" },
         { "using-without-initializer", "using (var r) { }" },
         { "missing-block", "if (x) y = 1;\nwhile (true) break;\nfor (i in 0..10 step 2) continue;" },
         { "assignment-target", "f() = 3; a.b = 4; a[1] = 5; (x) = 6;" },

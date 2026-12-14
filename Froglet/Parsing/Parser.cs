@@ -910,6 +910,43 @@ internal sealed partial class Parser
     private UsingStatementSyntax ParseUsingStatement()
     {
         SyntaxToken keyword = MatchToken(SyntaxKind.UsingKeyword);
+        if (Current.Kind != SyntaxKind.OpenParenthesisToken)
+        {
+            VariableDeclarationSyntax single = ParseResource();
+            SkipSeparators();
+            return new UsingStatementSyntax(keyword, single, ParseRequiredBlock("using"));
+        }
+
+        NextToken();
+        SkipLineBreaks();
+        List<VariableDeclarationSyntax> resources = [ParseResource()];
+        SkipLineBreaks();
+        while (Current.Kind == SyntaxKind.SemicolonToken)
+        {
+            NextToken();
+            SkipLineBreaks();
+            if (Current.Kind == SyntaxKind.CloseParenthesisToken)
+                break;
+            resources.Add(ParseResource());
+            SkipLineBreaks();
+        }
+        MatchToken(SyntaxKind.CloseParenthesisToken);
+        SkipSeparators();
+        BlockStatementSyntax body = ParseRequiredBlock("using");
+        // Each acquisition is inside the preceding resource's cleanup scope.
+        for (int i = resources.Count - 1; i > 0; i--)
+        {
+            int start = resources[i].Span.Start;
+            SyntaxToken inner = new(SyntaxKind.UsingKeyword, start, string.Empty);
+            SyntaxToken open = new(SyntaxKind.OpenBraceToken, start, string.Empty);
+            SyntaxToken close = new(SyntaxKind.CloseBraceToken, body.Span.End, string.Empty);
+            body = new BlockStatementSyntax(open, [new UsingStatementSyntax(inner, resources[i], body)], close);
+        }
+        return new UsingStatementSyntax(keyword, resources[0], body);
+    }
+
+    private VariableDeclarationSyntax ParseResource()
+    {
         VariableDeclarationSyntax declaration = ParseHeaderVariableDeclaration();
         if (!declaration.HasInitializer)
         {
@@ -920,9 +957,7 @@ internal sealed partial class Parser
                 declaration.Span);
         }
 
-        SkipSeparators();
-        BlockStatementSyntax body = ParseRequiredBlock("using");
-        return new UsingStatementSyntax(keyword, declaration, body);
+        return declaration;
     }
 
     private TryStatementSyntax ParseTryStatement()

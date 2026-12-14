@@ -1,0 +1,5 @@
+class Handle : Disposable {
+    fun dispose(): Int { return 0; }
+}
+
+using (var first = Handle(); Handle second) {}

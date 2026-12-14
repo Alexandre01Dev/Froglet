@@ -1,0 +1,34 @@
+class Handle : Disposable {
+    var name: String = "";
+
+    init(name: String) {
+        this.name = name;
+    }
+
+    fun dispose(): Int {
+        print("close", this.name);
+        return 0;
+    }
+}
+
+fun read(): Int {
+    using (
+        var source = Handle("source");
+        var copy = Handle(source.name + " copy")
+    ) {
+        return 42;
+    }
+}
+
+fun unavailable(): Handle {
+    throw Error("BUSY", "already open");
+}
+
+print(read());
+try {
+    using (var first = Handle("first"); var second = unavailable()) {
+        print("unreachable");
+    }
+} catch (error: Error) {
+    print(error.code);
+}

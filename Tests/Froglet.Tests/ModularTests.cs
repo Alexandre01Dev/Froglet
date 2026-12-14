@@ -29,6 +29,7 @@ public sealed class ModularTests
     }
 
     [Theory]
+    [InlineData("resources", "close source copy\nclose source\n42\nclose first\nBUSY")]
     [InlineData("explicit", "80\n1280\n12\n8080\n3\nfr\n25")]
     [InlineData("data", "potion\ntea, green\n25\n0\n80\n1280\n12\n8080\n3\nfr")]
     [InlineData("reflection", "List\nPlayer\nname = String\nscore = Int\nPlayer\nGold\nPlayer\ntrue\n1\nget\ntrue\nInt")]
@@ -54,6 +55,7 @@ public sealed class ModularTests
     }
 
     [Theory]
+    [InlineData("using-uninitialized", "FLET1107")]
     [InlineData("duplicate-id", "FLW1002")]
     [InlineData("ribbit-incomplete", "FLW1002")]
     [InlineData("canvas-choice", "FLW1002")]

@@ -300,3 +300,11 @@ The test suite runs the examples and checks the negative projects in
 Tests/Froglet.Conformance/modular. FLET1763 reports malformed selections,
 FLET1764 a contract mismatch, FLET1765 an allocation restriction and FLET1766
 a recursion restriction.
+
+## Resource scopes
+
+Run `frog run Examples/modular/resources/main.flet`. The example uses
+`using (var source = Handle("source"); var copy = Handle(source.name + " copy")) { ... }`.
+The copy closes before the source on return. A second example fails during acquisition
+and closes only the first handle before entering the catch block.
+The short form `using var source = Handle("source") { ... }` remains valid.
