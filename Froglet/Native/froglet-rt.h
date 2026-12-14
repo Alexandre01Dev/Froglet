@@ -4592,7 +4592,6 @@ FROGLET_MAYBE_UNUSED static FrogletValue froglet_dynamic_method(FrogletValue rec
             return froglet_null();
         }
     }
-    }
     if (receiver.kind == FROGLET_OBJECT &&
             ((const FrogletObject *)receiver.payload.reference)->klass == &froglet_future_class) {
         if (count == 0 && strcmp(name, "detach") == 0)
