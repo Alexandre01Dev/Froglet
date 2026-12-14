@@ -2855,6 +2855,19 @@ FROGLET_MAYBE_UNUSED static void froglet_display_value(FrogletDisplay *display, 
             froglet_display_append(display, ">", 1);
             return;
         }
+        case FROGLET_LENGTH: {
+            char buffer[32];
+            int length = froglet_format_f64(froglet_as_f64(value), buffer);
+            froglet_display_append(display, buffer, length);
+            const char *unit = froglet_length_unit_text(value.auxiliary);
+            froglet_display_append(display, unit, (int64_t)strlen(unit));
+            return;
+        }
+        case FROGLET_LENGTH_UNIT: {
+            const char *unit = froglet_length_unit_text((uint8_t)value.payload.bits);
+            froglet_display_append(display, unit, (int64_t)strlen(unit));
+            return;
+        }
         default:
             if (FROGLET_IS_COLLECTION_KIND(value.kind)) {
                 froglet_display_collection(display, value, depth);

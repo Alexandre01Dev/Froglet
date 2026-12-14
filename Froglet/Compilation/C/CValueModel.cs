@@ -251,7 +251,8 @@ internal static partial class CValueModel
             // An Integer or a Float, both of which the runtime holds.
             FletRuntimeTypeCheck.Kind.Number => true,
             FletRuntimeTypeCheck.Kind.ExactKind => resolved.ValueKind is
-                FletValueKind.Bool or FletValueKind.Integer or FletValueKind.Float,
+                FletValueKind.Bool or FletValueKind.Integer or FletValueKind.Float or
+                FletValueKind.Length or FletValueKind.LengthUnit,
             // A numeric type with a range is held at its own width, or boxed when it is nullable.
             FletRuntimeTypeCheck.Kind.Numeric => resolved.Numeric is { } numeric && ExactCType(numeric) is not null,
             FletRuntimeTypeCheck.Kind.Any => !atBoundary,
@@ -699,7 +700,7 @@ internal static partial class CValueModel
                 module.Enums[enumId].Name != FletTypeFacts.Result && TryGetBoxedEnum(module, bare) == enumId)
             {
                 objects.UseCheckedEnum(enumId);
-                foreach (int record in RecordsOfEnum(module, enumId))
+                foreach (int record in RecordsOfEnum(module, enumId, objects))
                     useRecord(record);
                 rendered = $"{{ FROGLET_CHECK_ENUM, {module.Enums[enumId].Variants.Count}, {nullable}, " +
                     $"{VariantTableName(enumId)} }}";
@@ -896,12 +897,62 @@ internal static partial class CValueModel
     /// a half-typed cell would need the release path to walk a mixture.
     /// </summary>
 
+    /// <summary>
+    /// Non-mutating probe for whether <see cref="TryRenderCheck"/> will succeed when given a <see cref="CObjectModel"/>.
+    /// Used by <see cref="TryGetBoxedEnum"/> before a unit's object model is constructed.
+    /// </summary>
+    internal static bool CanRenderCheck(BytecodeModule module, string contract, HashSet<int>? activeEnums = null)
+    {
+        FletRuntimeTypeCheck resolved = module.GetRuntimeTypeCheck(contract);
+        string bare = contract.EndsWith('?') ? contract[..^1] : contract;
+
+        if (TryGetCollectionLayout(module, bare) is not null)
+            return true;
+        if (!FletTypeFacts.TryGetResultTypes(bare, out _, out _) && IndexOfEnum(module, bare) is >= 0 and var enumId &&
+            module.Enums[enumId].Name != FletTypeFacts.Result)
+        {
+            if (activeEnums is not null && !activeEnums.Add(enumId))
+                return true;
+            HashSet<int> visited = activeEnums ?? [enumId];
+            return CanRenderVariantChecks(module, enumId, visited);
+        }
+        if (FletTypeFacts.IsListType(bare) && !IsGradualList(bare) &&
+            TryGetListElement(module, bare) is { } element && !IsBareList(element))
+            return true;
+        if (bare is "List<Any>" or "List<Any?>")
+            return true;
+        if (FletTypeFacts.IsMapType(bare) && bare != FletTypeFacts.Map &&
+            TryGetMapLayout(module, bare) is { AnyKeys: false, AnyValues: false })
+            return true;
+        if (resolved.Shape is FletRuntimeTypeCheck.Kind.Unresolved &&
+            TryResolveRecordByDisplayName(module, contract, out _))
+            return true;
+        if (bare == FletTypeFacts.Error || FletTypeFacts.IsFutureTypeName(bare))
+            return true;
+        if (bare == FletTypeFacts.WorkerStep || FletTypeFacts.IsSharedWorkerTypeName(bare))
+            return true;
+        if (FletCDom.IsHandleTypeName(contract))
+            return true;
+        return resolved.Shape switch
+        {
+            FletRuntimeTypeCheck.Kind.Any or FletRuntimeTypeCheck.Kind.Number => true,
+            FletRuntimeTypeCheck.Kind.ExactKind => TryRenderKind(resolved.ValueKind) is not null,
+            FletRuntimeTypeCheck.Kind.Numeric => resolved.Numeric is { } numeric && ExactCType(numeric) is not null,
+            FletRuntimeTypeCheck.Kind.Record => IndexOfRecord(module, resolved.Record!) >= 0,
+            _ => FletTypeFacts.IsFunctionType(contract) || CObjectModel.TryResolveClass(module, contract) is not null
+        };
+    }
+
     private static string? TryRenderKind(FletValueKind kind) => kind switch
     {
         FletValueKind.Bool => "FROGLET_BOOL",
         FletValueKind.Integer => "FROGLET_INTEGER",
         FletValueKind.Float => "FROGLET_FLOAT",
         FletValueKind.String => "FROGLET_STRING",
+        FletValueKind.Length => "FROGLET_LENGTH",
+        FletValueKind.LengthUnit => "FROGLET_LENGTH_UNIT",
+        FletValueKind.List => "FROGLET_LIST",
+        FletValueKind.Map => "FROGLET_MAP",
         _ => null
     };
 

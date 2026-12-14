@@ -12,7 +12,7 @@ internal sealed class CliArguments
     private static readonly HashSet<string> ValueOptions = new(StringComparer.Ordinal)
     {
         "registry", "token", "read-token", "scope", "packages", "root", "port", "host", "max-instructions", "entry", "server-command", "template",
-        "output", "name", "hybrid-profile", "pgo-generate", "pgo-use", "cc", "cxx", "cargo", "target", "extension", "stack-depth", "seconds", "malloc", "page-reset", "moss-classes", "key", "label",
+        "output", "native-out", "name", "hybrid-profile", "pgo-generate", "pgo-use", "cc", "cxx", "cargo", "target", "extension", "stack-depth", "seconds", "malloc", "page-reset", "moss-classes", "key", "label",
         "page",
         "from", "only", "owner", "tiers",
         "kind", "targets", "platforms", "forbid", "license", "description", "to", "open", "expect-integrity", "base-dir",

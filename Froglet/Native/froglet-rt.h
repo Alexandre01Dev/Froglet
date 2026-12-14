@@ -475,6 +475,9 @@ typedef enum FrogletKind {
      * payload, its type's tag in the auxiliary byte (FletCDom.cs). Not counted: the page owns what it names.
      */
     FROGLET_HANDLE = 12,
+    /* A context-preserving CSS Length (double in payload.bits, FrogletLengthUnit in auxiliary) and its unit. */
+    FROGLET_LENGTH = 13,
+    FROGLET_LENGTH_UNIT = 14,
     /*
      * The collections beside List and Map: froglet-rt-collections.h. Numbered from 32 so they never meet the
      * exact-width slot kinds, which start at 16 and share the byte a list definition stores its element kind
@@ -495,6 +498,22 @@ static inline const char *froglet_handle_type_name(uint8_t tag) {
     static const char *const names[] = { "Handle", "Document", "Element", "Event", "DOMTokenList",
         "CSSStyleDeclaration", "Window", "Console", "Json" };
     return tag < sizeof names / sizeof names[0] ? names[tag] : "Handle";
+}
+
+/* LengthUnit values matching Froglet.Runtime.LengthUnit. */
+typedef enum FrogletLengthUnit {
+    FROGLET_UNIT_PX = 0,
+    FROGLET_UNIT_EM = 1,
+    FROGLET_UNIT_REM = 2,
+    FROGLET_UNIT_VW = 3,
+    FROGLET_UNIT_VH = 4,
+    FROGLET_UNIT_PERCENT = 5,
+    FROGLET_UNIT_FR = 6
+} FrogletLengthUnit;
+
+static inline const char *froglet_length_unit_text(uint8_t unit) {
+    static const char *const names[] = { "px", "em", "rem", "vw", "vh", "%", "fr" };
+    return unit < sizeof names / sizeof names[0] ? names[unit] : "px";
 }
 
 /* Whether a kind is one of the collections of froglet-rt-collections.h. */
@@ -1088,6 +1107,21 @@ static inline FrogletValue froglet_from_f64(double source) {
     return value;
 }
 
+static inline FrogletValue froglet_from_length(double magnitude, uint8_t unit) {
+    FrogletValue value = froglet_null();
+    memcpy(&value.payload.bits, &magnitude, sizeof magnitude);
+    value.kind = FROGLET_LENGTH;
+    value.auxiliary = unit;
+    return value;
+}
+
+static inline FrogletValue froglet_from_length_unit(uint8_t unit) {
+    FrogletValue value = froglet_null();
+    value.payload.bits = (uint64_t)unit;
+    value.kind = FROGLET_LENGTH_UNIT;
+    return value;
+}
+
 static inline bool froglet_as_bool(FrogletValue value) { return value.payload.bits != 0; }
 
 static inline int64_t froglet_as_i64(FrogletValue value) { return (int64_t)value.payload.bits; }
@@ -1097,6 +1131,10 @@ static inline double froglet_as_f64(FrogletValue value) {
     memcpy(&result, &value.payload.bits, sizeof result);
     return result;
 }
+
+static inline double froglet_length_value(FrogletValue value) { return froglet_as_f64(value); }
+
+static inline uint8_t froglet_length_unit(FrogletValue value) { return value.auxiliary; }
 
 /*
  * Every kind from FROGLET_RECORD to FROGLET_ERROR is a counted cell, and so is every collection kind: two range
@@ -2036,6 +2074,10 @@ static inline bool froglet_equals(FrogletValue left, FrogletValue right) {
                 return froglet_error_equals(left, right);
             case FROGLET_HANDLE:
                 return left.payload.bits == right.payload.bits && left.auxiliary == right.auxiliary;
+            case FROGLET_LENGTH:
+                return left.auxiliary == right.auxiliary && froglet_eq_f64(froglet_as_f64(left), froglet_as_f64(right));
+            case FROGLET_LENGTH_UNIT:
+                return left.payload.bits == right.payload.bits;
             default:
                 return false;
         }
@@ -2090,24 +2132,78 @@ static inline bool froglet_require_numbers(
     return false;
 }
 
-#define FROGLET_DEFINE_DYNAMIC_ARITHMETIC(NAME, INTEGER_OP, FLOAT_EXPRESSION)                      \
-    static inline FrogletValue froglet_dyn_##NAME(                                                 \
-            FrogletValue left, FrogletValue right, FrogletStatus *status) {                        \
-        if (!froglet_require_numbers(left, right, status))                                         \
-            return froglet_null();                                                                 \
-        if (left.kind == FROGLET_INTEGER && right.kind == FROGLET_INTEGER) {                       \
-            int64_t result = INTEGER_OP(froglet_as_i64(left), froglet_as_i64(right), status);      \
-            return froglet_failed(status) ? froglet_null() : froglet_from_i64(result);             \
-        }                                                                                          \
-        double a = froglet_to_f64(left);                                                           \
-        double b = froglet_to_f64(right);                                                          \
-        (void)a; (void)b;                                                                          \
-        return froglet_from_f64(FLOAT_EXPRESSION);                                                 \
+static inline FrogletValue froglet_dyn_length_add_sub(
+        FrogletValue left, FrogletValue right, bool subtract, FrogletStatus *status) {
+    if (left.kind == FROGLET_LENGTH && right.kind == FROGLET_LENGTH) {
+        if (left.auxiliary != right.auxiliary) {
+            froglet_fail(status, FROGLET_NOT_NUMERIC, "Length arithmetic requires matching units.");
+            return froglet_null();
+        }
+        double a = froglet_as_f64(left);
+        double b = froglet_as_f64(right);
+        double result = subtract ? (a - b) : (a + b);
+        if (!isfinite(result)) {
+            froglet_fail(status, FROGLET_OVERFLOW, "Length arithmetic overflow.");
+            return froglet_null();
+        }
+        return froglet_from_length(result, left.auxiliary);
     }
+    froglet_fail(status, FROGLET_NOT_NUMERIC, "This operator is not defined for Length and that operand.");
+    return froglet_null();
+}
 
-FROGLET_DEFINE_DYNAMIC_ARITHMETIC(add, froglet_add_i64, a + b)
-FROGLET_DEFINE_DYNAMIC_ARITHMETIC(sub, froglet_sub_i64, a - b)
-FROGLET_DEFINE_DYNAMIC_ARITHMETIC(mul, froglet_mul_i64, a * b)
+static inline FrogletValue froglet_dyn_add(
+        FrogletValue left, FrogletValue right, FrogletStatus *status) {
+    if (left.kind == FROGLET_LENGTH || right.kind == FROGLET_LENGTH)
+        return froglet_dyn_length_add_sub(left, right, false, status);
+    if (!froglet_require_numbers(left, right, status))
+        return froglet_null();
+    if (left.kind == FROGLET_INTEGER && right.kind == FROGLET_INTEGER) {
+        int64_t result = froglet_add_i64(froglet_as_i64(left), froglet_as_i64(right), status);
+        return froglet_failed(status) ? froglet_null() : froglet_from_i64(result);
+    }
+    return froglet_from_f64(froglet_to_f64(left) + froglet_to_f64(right));
+}
+
+static inline FrogletValue froglet_dyn_sub(
+        FrogletValue left, FrogletValue right, FrogletStatus *status) {
+    if (left.kind == FROGLET_LENGTH || right.kind == FROGLET_LENGTH)
+        return froglet_dyn_length_add_sub(left, right, true, status);
+    if (!froglet_require_numbers(left, right, status))
+        return froglet_null();
+    if (left.kind == FROGLET_INTEGER && right.kind == FROGLET_INTEGER) {
+        int64_t result = froglet_sub_i64(froglet_as_i64(left), froglet_as_i64(right), status);
+        return froglet_failed(status) ? froglet_null() : froglet_from_i64(result);
+    }
+    return froglet_from_f64(froglet_to_f64(left) - froglet_to_f64(right));
+}
+
+static inline FrogletValue froglet_dyn_mul(
+        FrogletValue left, FrogletValue right, FrogletStatus *status) {
+    if (left.kind == FROGLET_LENGTH && froglet_is_number(right)) {
+        double result = froglet_as_f64(left) * froglet_to_f64(right);
+        if (!isfinite(result)) {
+            froglet_fail(status, FROGLET_OVERFLOW, "Length arithmetic overflow.");
+            return froglet_null();
+        }
+        return froglet_from_length(result, left.auxiliary);
+    }
+    if (right.kind == FROGLET_LENGTH && froglet_is_number(left)) {
+        double result = froglet_to_f64(left) * froglet_as_f64(right);
+        if (!isfinite(result)) {
+            froglet_fail(status, FROGLET_OVERFLOW, "Length arithmetic overflow.");
+            return froglet_null();
+        }
+        return froglet_from_length(result, right.auxiliary);
+    }
+    if (!froglet_require_numbers(left, right, status))
+        return froglet_null();
+    if (left.kind == FROGLET_INTEGER && right.kind == FROGLET_INTEGER) {
+        int64_t result = froglet_mul_i64(froglet_as_i64(left), froglet_as_i64(right), status);
+        return froglet_failed(status) ? froglet_null() : froglet_from_i64(result);
+    }
+    return froglet_from_f64(froglet_to_f64(left) * froglet_to_f64(right));
+}
 
 /*
  * Division and remainder check for zero *before* choosing a representation, because the virtual machine
@@ -2115,6 +2211,19 @@ FROGLET_DEFINE_DYNAMIC_ARITHMETIC(mul, froglet_mul_i64, a * b)
  */
 static inline FrogletValue froglet_dyn_div(
         FrogletValue left, FrogletValue right, FrogletStatus *status) {
+    if (left.kind == FROGLET_LENGTH && froglet_is_number(right)) {
+        double scalar = froglet_to_f64(right);
+        if (scalar == 0) {
+            froglet_fail(status, FROGLET_DIVIDE_BY_ZERO, "Division by zero.");
+            return froglet_null();
+        }
+        double result = froglet_as_f64(left) / scalar;
+        if (!isfinite(result)) {
+            froglet_fail(status, FROGLET_OVERFLOW, "Length arithmetic overflow.");
+            return froglet_null();
+        }
+        return froglet_from_length(result, left.auxiliary);
+    }
     if (!froglet_require_numbers(left, right, status))
         return froglet_null();
     if (froglet_to_f64(right) == 0) {
@@ -2144,6 +2253,8 @@ static inline FrogletValue froglet_dyn_rem(
 }
 
 static inline FrogletValue froglet_dyn_neg(FrogletValue value, FrogletStatus *status) {
+    if (value.kind == FROGLET_LENGTH)
+        return froglet_from_length(-froglet_as_f64(value), value.auxiliary);
     if (!froglet_is_number(value)) {
         froglet_fail(status, FROGLET_NOT_NUMERIC, "Negation requires a numeric operand.");
         return froglet_null();
@@ -2158,6 +2269,13 @@ static inline FrogletValue froglet_dyn_neg(FrogletValue value, FrogletStatus *st
 #define FROGLET_DEFINE_DYNAMIC_COMPARISON(NAME, OPERATOR)                                          \
     static inline bool froglet_dyn_##NAME(                                                         \
             FrogletValue left, FrogletValue right, FrogletStatus *status) {                        \
+        if (left.kind == FROGLET_LENGTH && right.kind == FROGLET_LENGTH) {                         \
+            if (left.auxiliary != right.auxiliary) {                                               \
+                froglet_fail(status, FROGLET_NOT_NUMERIC, "Length comparison requires matching units."); \
+                return false;                                                                      \
+            }                                                                                      \
+            return froglet_as_f64(left) OPERATOR froglet_as_f64(right);                            \
+        }                                                                                          \
         if (!froglet_require_numbers(left, right, status))                                         \
             return false;                                                                          \
         if (left.kind == FROGLET_INTEGER && right.kind == FROGLET_INTEGER)                         \
@@ -3876,6 +3994,8 @@ static inline FrogletValue froglet_std_type_of(FrogletValue value, FrogletStatus
         case FROGLET_ERROR: name = "Error"; break;
         case FROGLET_FUNCTION: name = "Function"; break;
         case FROGLET_HANDLE: name = froglet_handle_type_name(value.auxiliary); break;
+        case FROGLET_LENGTH: name = "Length"; break;
+        case FROGLET_LENGTH_UNIT: name = "LengthUnit"; break;
         case FROGLET_SET: name = "Set"; break;
         case FROGLET_DEQUE: name = "Deque"; break;
         case FROGLET_PRIORITY_QUEUE: name = "PriorityQueue"; break;
@@ -4161,6 +4281,12 @@ FROGLET_MAYBE_UNUSED static FrogletValue froglet_dynamic_property(FrogletValue v
         froglet_fail(status, "FLET3004", missing);
         return froglet_null();
     }
+    if (value.kind == FROGLET_LENGTH) {
+        if (strcmp(name, "value") == 0)
+            return froglet_from_f64(froglet_as_f64(value));
+        if (strcmp(name, "unit") == 0)
+            return froglet_from_length_unit(value.auxiliary);
+    }
     if (strcmp(name, "length") == 0 && (value.kind == FROGLET_LIST || value.kind == FROGLET_DEQUE ||
             value.kind == FROGLET_MAP || value.kind == FROGLET_SET || value.kind == FROGLET_STRING ||
             value.kind == FROGLET_PRIORITY_QUEUE))
@@ -4359,6 +4485,28 @@ FROGLET_MAYBE_UNUSED static FrogletValue froglet_dynamic_iteration_item(FrogletV
         map->entries + (size_t)slot * map->definition->entry_size + map->definition->key_offset));
 }
 
+/* GetIterationValue: the value of a Map entry at a position, owned. */
+FROGLET_MAYBE_UNUSED static FrogletValue froglet_dynamic_iteration_value(FrogletValue collection, int64_t position,
+        int64_t expected, FrogletStatus *status) {
+    int64_t count = froglet_dynamic_iteration_count(collection, expected, status);
+    if (froglet_failed(status))
+        return froglet_null();
+    if (collection.kind != FROGLET_MAP) {
+        froglet_fail(status, "FLET2503", "Only a Map has iteration values.");
+        return froglet_null();
+    }
+    if (position < 0)
+        position += count;
+    if (position < 0 || position >= count) {
+        froglet_fail(status, "FLET9022", "Collection bytecode contains an invalid iteration index.");
+        return froglet_null();
+    }
+    FrogletMap *map = (FrogletMap *)collection.payload.reference;
+    int64_t slot = froglet_map_iteration_slot(map, position);
+    return froglet_retain(froglet_entry_part_boxed(map->definition->value_kind,
+        map->entries + (size_t)slot * map->definition->entry_size + map->definition->value_offset));
+}
+
 /*
  * range(start, end, step): a new List<Int> of exactly the values `for (i in start..end step step)` visits. The
  * count is computed in 128 bits, so neither it nor the last value overflows; a zero step is the loop's FLET2505,
@@ -4468,6 +4616,99 @@ FROGLET_RT_API bool froglet_futures_take_failure(FrogletStatus *status);
 FROGLET_RT_API void froglet_futures_settle(FrogletStatus *status);
 /* Drops whatever is still queued or waiting (a run that failed, a library being destroyed). */
 FROGLET_RT_API void froglet_futures_release(void);
+
+/* OpCode.AppendChildren: FletList.TryAppendChildren — skips null, recursively splices Lists (FLET2027 on cycle). */
+FROGLET_MAYBE_UNUSED static bool froglet_list_append_children_walk(
+        FrogletList *target, FrogletValue value, const FrogletList **active, size_t active_count,
+        FrogletStatus *status) {
+    if (value.kind == FROGLET_NULL)
+        return true;
+    if (value.kind == FROGLET_LIST) {
+        FrogletList *src = froglet_as_list(value);
+        for (size_t i = 0; i < active_count; i++) {
+            if (active[i] == src) {
+                froglet_fail(status, "FLET2027", "A cyclic List cannot be flattened as children.");
+                return false;
+            }
+        }
+        if (active_count >= 256) {
+            froglet_fail(status, "FLET2027", "A cyclic List cannot be flattened as children.");
+            return false;
+        }
+        const FrogletList *next_active[256];
+        if (active_count > 0)
+            memcpy(next_active, active, active_count * sizeof(const FrogletList *));
+        next_active[active_count] = src;
+        int64_t count = src->count;
+        for (int64_t i = 0; i < count; i++) {
+            FrogletValue item = froglet_element_owned(src->definition,
+                (const char *)src->items + (size_t)i * src->definition->element_size, status);
+            if (froglet_failed(status))
+                return false;
+            bool ok = froglet_list_append_children_walk(target, item, next_active, active_count + 1, status);
+            froglet_release(&item);
+            if (!ok)
+                return false;
+        }
+        return true;
+    }
+    if (!froglet_list_reserve_one(target, status))
+        return false;
+    char *slot = (char *)target->items + (size_t)target->count * target->definition->element_size;
+    if (!froglet_element_store_dynamic(target->definition, slot, value, status))
+        return false;
+    target->count++;
+    froglet_list_touch(target);
+    return true;
+}
+
+FROGLET_MAYBE_UNUSED static void froglet_list_append_children(
+        FrogletValue target_value, FrogletValue value, FrogletStatus *status) {
+    if (target_value.kind != FROGLET_LIST) {
+        froglet_fail(status, "FLET9020", "Child accumulator must be a List.");
+        return;
+    }
+    (void)froglet_list_append_children_walk(froglet_as_list(target_value), value, NULL, 0, status);
+}
+
+/* ======================================================================================================
+ * std.cli, std.env, std.fs and runtime capability grants (implemented in froglet-rt.c).
+ * ====================================================================================================== */
+
+typedef struct FrogletRuntimeGrants {
+    bool unrestricted;
+    const char *base_directory;
+    const char *const *write_folders;
+    size_t write_folder_count;
+    const char *const *read_folders;
+    size_t read_folder_count;
+    bool env_granted;
+    const char *const *env_patterns;
+    size_t env_pattern_count;
+    const char *manifest_name;
+    const char *holder;
+} FrogletRuntimeGrants;
+
+FROGLET_RT_API void froglet_cli_set_args(int argc, char **argv);
+FROGLET_RT_API void froglet_cli_set_frog_path(const char *path);
+FROGLET_RT_API void froglet_grants_init(const FrogletRuntimeGrants *grants);
+
+FROGLET_RT_API FrogletValue froglet_std_cli_args(const FrogletListDef *string_list_def, FrogletStatus *status);
+FROGLET_RT_API void froglet_std_cli_eprint(FrogletValue value, FrogletStatus *status);
+FROGLET_RT_API FrogletValue froglet_std_cli_read_line(FrogletStatus *status);
+FROGLET_RT_API FrogletValue froglet_std_cli_read_all(FrogletStatus *status);
+FROGLET_RT_API bool froglet_std_cli_is_terminal(void);
+FROGLET_RT_API FrogletValue froglet_std_cli_frog_path(FrogletStatus *status);
+
+FROGLET_RT_API FrogletValue froglet_std_env_get(FrogletValue name, FrogletStatus *status);
+
+FROGLET_RT_API FrogletValue froglet_std_fs_read_text(FrogletValue path, FrogletStatus *status);
+FROGLET_RT_API void froglet_std_fs_write_text(FrogletValue path, FrogletValue text, FrogletStatus *status);
+FROGLET_RT_API bool froglet_std_fs_exists(FrogletValue path, FrogletStatus *status);
+FROGLET_RT_API FrogletValue froglet_std_fs_list(FrogletValue folder, const FrogletListDef *string_list_def, FrogletStatus *status);
+FROGLET_RT_API FrogletValue froglet_std_fs_read_bytes(FrogletValue path, const FrogletListDef *byte_list_def, FrogletStatus *status);
+FROGLET_RT_API void froglet_std_fs_write_bytes(FrogletValue path, FrogletValue bytes, FrogletStatus *status);
+FROGLET_RT_API void froglet_std_fs_create_folder(FrogletValue folder, FrogletStatus *status);
 
 #include "froglet-rt-workers.h"
 

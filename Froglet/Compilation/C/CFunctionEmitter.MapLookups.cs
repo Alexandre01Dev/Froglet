@@ -123,7 +123,7 @@ internal sealed partial class CFunctionEmitter
         OpCode.Add or OpCode.Subtract or OpCode.Multiply or OpCode.Divide or OpCode.Remainder or OpCode.Equal or
             OpCode.NotEqual or OpCode.Less or OpCode.LessOrEqual or OpCode.Greater or OpCode.GreaterOrEqual or
             OpCode.GetIndex or OpCode.CreateIndexReference or OpCode.StoreReference or OpCode.StoreReferenceDiscard or
-            OpCode.GetIterationCount => 2,
+            OpCode.GetIterationCount or OpCode.AppendChildren => 2,
         OpCode.SetIndex or OpCode.GetIterationItem or OpCode.GetIterationValue => 3,
         OpCode.CallNativeMethod => instruction.Operand2 + 1,
         OpCode.CallNative => instruction.Operand2,
@@ -143,7 +143,7 @@ internal sealed partial class CFunctionEmitter
             OpCode.LessOrEqual or OpCode.Greater or OpCode.GreaterOrEqual or OpCode.JumpIfFalse or
             OpCode.ToBoolean or OpCode.GetNativeProperty or OpCode.GetIndex or OpCode.CreateIndexReference or
             OpCode.LoadReference or OpCode.CreateList or OpCode.CreateMap or OpCode.StoreLocal or
-            OpCode.SetIndex or OpCode.StoreReference or OpCode.StoreReferenceDiscard => true,
+            OpCode.SetIndex or OpCode.StoreReference or OpCode.StoreReferenceDiscard or OpCode.AppendChildren => true,
         // An equality can run `equals` hooks, and an impure one can change a map (CFunctionEmitter.MapHooks.cs).
         OpCode.Equal or OpCode.NotEqual => EqualityKeepsMapLookups,
         // A display can run `toString` hooks, which can change a map.

@@ -444,6 +444,14 @@ internal sealed partial class Cli
         (string? binary, int refused) = await BuildNativeProgram(run, tracy, feedback);
         if (binary is null)
             return refused;
+        if (_args.Value("native-out") is { Length: > 0 } nativeOut)
+        {
+            string destination = Path.GetFullPath(nativeOut);
+            if (Path.GetDirectoryName(destination) is { Length: > 0 } parent)
+                Directory.CreateDirectory(parent);
+            File.Copy(binary, destination, overwrite: true);
+            return 0;
+        }
         if (tracy is not null)
             AnnounceTracyRun();
         Dictionary<string, string> environment = new(StringComparer.Ordinal);
@@ -603,7 +611,8 @@ internal sealed partial class Cli
         // The program's main is appended to the emitted unit rather than compiled apart: every function but the
         // top-level entry is static, so only code in the same translation unit can call the entry function.
         string source = emitted.Source! +
-            NativeMainSource(emitted.EntryPointName!, emitted.EntryFunctionName, returnType, tracy is not null);
+            NativeMainSource(emitted.EntryPointName!, emitted.EntryFunctionName, returnType, run.Host.Grants,
+                Environment.ProcessPath, tracy is not null);
         IReadOnlyList<string> linkerArguments = run.Host.NativeLibraries?.GetLinkerArguments(
             emitted.NativeLibraries, Path.GetDirectoryName(run.Entry)) ?? [];
         linkerArguments = [.. linkerArguments, .. RunPathArguments(linkerArguments)];
@@ -798,15 +807,79 @@ internal sealed partial class Cli
         _ => null
     };
 
+    private static string NativeCString(string? text)
+    {
+        if (text is null)
+            return "NULL";
+        byte[] bytes = Encoding.UTF8.GetBytes(text);
+        StringBuilder sb = new(bytes.Length + 2);
+        sb.Append('"');
+        foreach (byte b in bytes)
+        {
+            switch (b)
+            {
+                case (byte)'"': sb.Append("\\\""); break;
+                case (byte)'\\': sb.Append("\\\\"); break;
+                case (byte)'?': sb.Append("\\?"); break;
+                case >= 0x20 and < 0x7F: sb.Append((char)b); break;
+                default: sb.Append('\\').Append(Convert.ToString(b, 8).PadLeft(3, '0')); break;
+            }
+        }
+        sb.Append('"');
+        return sb.ToString();
+    }
+
+    private static string NativeGrantsSetup(FletRuntimeGrants grants)
+    {
+        StringBuilder sb = new();
+        if (grants.WriteFolders.Count > 0)
+        {
+            sb.Append("static const char *const flet_grant_write_folders[] = { ");
+            sb.AppendJoin(", ", grants.WriteFolders.Select(NativeCString));
+            sb.AppendLine(" };");
+        }
+        if (grants.ReadFolders.Count > 0)
+        {
+            sb.Append("static const char *const flet_grant_read_folders[] = { ");
+            sb.AppendJoin(", ", grants.ReadFolders.Select(NativeCString));
+            sb.AppendLine(" };");
+        }
+        if (grants.Env is { Count: > 0 } envPatterns)
+        {
+            sb.Append("static const char *const flet_grant_env_patterns[] = { ");
+            sb.AppendJoin(", ", envPatterns.Select(NativeCString));
+            sb.AppendLine(" };");
+        }
+        sb.AppendLine("static const FrogletRuntimeGrants flet_program_grants = {");
+        sb.Append("    ").Append(grants.IsUnrestricted ? "true" : "false").AppendLine(",");
+        sb.Append("    ").Append(NativeCString(grants.BaseDirectory)).AppendLine(",");
+        sb.Append("    ").Append(grants.WriteFolders.Count > 0 ? "flet_grant_write_folders" : "NULL").Append(", ")
+            .Append(grants.WriteFolders.Count).AppendLine("u,");
+        sb.Append("    ").Append(grants.ReadFolders.Count > 0 ? "flet_grant_read_folders" : "NULL").Append(", ")
+            .Append(grants.ReadFolders.Count).AppendLine("u,");
+        sb.Append("    ").Append(grants.Env is not null ? "true" : "false").AppendLine(",");
+        sb.Append("    ").Append(grants.Env is { Count: > 0 } ? "flet_grant_env_patterns" : "NULL").Append(", ")
+            .Append(grants.Env?.Count ?? 0).AppendLine("u,");
+        sb.Append("    ").Append(NativeCString(grants.ManifestName)).AppendLine(",");
+        sb.Append("    ").Append(NativeCString(grants.Holder)).AppendLine();
+        sb.AppendLine("};");
+        return sb.ToString();
+    }
+
     /// <summary>
     /// The native program's <c>main</c>: run the top-level code, then the entry function and print its result,
     /// report a Froglet error as "CODE: message" on standard error with exit code 2, and release the globals.
     /// </summary>
-    private static string NativeMainSource(string program, string? entryFunction, string? returnType, bool tracy = false)
+    private static string NativeMainSource(string program, string? entryFunction, string? returnType,
+        FletRuntimeGrants grants, string? frogPath = null, bool tracy = false)
     {
         // An instrumented build (froglet-tracy.h): the tee of standard output.
         string start = tracy ? "    froglet_tracy_program_start();\n" : "";
         string end = tracy ? "    froglet_tracy_program_end();\n" : "";
+        string grantsTable = NativeGrantsSetup(grants);
+        string frogPathInit = frogPath is not null
+            ? $"    froglet_cli_set_frog_path({NativeCString(frogPath)});\n"
+            : "";
         string call = entryFunction is null
             ? ""
             : returnType == "void"
@@ -838,7 +911,10 @@ internal sealed partial class Cli
                 puts(text);
             }
 
-            int main(void) {
+            {{grantsTable}}
+            int main(int argc, char **argv) {
+                froglet_cli_set_args(argc, argv);
+            {{frogPathInit}}    froglet_grants_init(&flet_program_grants);
             {{start}}    FrogletStatus status = FROGLET_OK;
                 {{program}}(&status);
             {{call}}    int exit_code = 0;
