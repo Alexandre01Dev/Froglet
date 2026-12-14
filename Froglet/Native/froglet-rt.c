@@ -5915,6 +5915,7 @@ FROGLET_RT_API void froglet_std_cli_eprint(FrogletValue value, FrogletStatus *st
 #define FROGLET_CLI_MAX_INPUT ((size_t)(16u << 20))
 
 FROGLET_RT_API FrogletValue froglet_std_cli_read_line(FrogletStatus *status) {
+    fflush(stdout);
     size_t capacity = 256;
     size_t length = 0;
     uint8_t *buffer = (uint8_t *)malloc(capacity);
