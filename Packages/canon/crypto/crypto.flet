@@ -252,6 +252,24 @@ export fun newKey(count: Int): Result<List<UInt8>, CryptoError> {
     return Ok(bytes);
 }
 
+/// Keep both fields together. The ciphertext includes the authentication tag.
+export record SealedMessage {
+    nonce: List<UInt8>,
+    ciphertext: List<UInt8>
+}
+
+/// Seal a message with a fresh random 96-bit nonce. Rotate keys before the cipher's per-key limit.
+export fun sealMessage(cipher: Cipher, key: List<UInt8>, plaintext: List<UInt8>, aad: List<UInt8>): Result<SealedMessage, CryptoError> {
+    List<UInt8> nonce = newKey(12)?;
+    List<UInt8> ciphertext = seal(cipher, key, nonce, plaintext, aad)?;
+    return Ok(SealedMessage(nonce: nonce, ciphertext: ciphertext));
+}
+
+/// Authenticate both the message and the caller's expected header before returning any plaintext.
+export fun openMessage(cipher: Cipher, key: List<UInt8>, message: SealedMessage, aad: List<UInt8>): Result<List<UInt8>, CryptoError> {
+    return open(cipher, key, message.nonce, message.ciphertext, aad);
+}
+
 /// The Ed25519 public key (32 bytes) of a 32-byte seed, which is the private key.
 export fun ed25519PublicKey(seed: List<UInt8>): Result<List<UInt8>, CryptoError> {
     return bytesOrFailure(fsys_ed25519_public(seed));

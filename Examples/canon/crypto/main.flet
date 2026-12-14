@@ -1,50 +1,55 @@
 /// A password kept as a salted PBKDF2 hash and checked; a message sealed for a friend over an X25519 key agreement;
 /// a release signed with Ed25519, and a tampered copy caught.
 
-import canon.crypto.{HashAlgorithm, Cipher, KeyExchange, CryptoError, sha256, hex, hmac, hmacVerify, hkdf, pbkdf2,
-    seal, open, newKey, ed25519PublicKey, signEd25519, verifyEd25519, equalConstantTime, describeError};
+import canon.crypto.{HashAlgorithm, Cipher, KeyExchange, CryptoError, hmac, hmacVerify, hkdf, pbkdf2,
+    SealedMessage, sealMessage, openMessage, newKey, ed25519PublicKey, signEd25519, verifyEd25519, equalConstantTime, describeError};
 
-/// What a site keeps of a password: never the password, a slow salted hash of it.
-fun stored(password: String, salt: String): Result<List<UInt8>, CryptoError> {
-    return pbkdf2(HashAlgorithm.Sha256, toUtf8(password), toUtf8(salt), 1000, 16);
+record PasswordRecord {
+    salt: List<UInt8>,
+    iterations: Int,
+    digest: List<UInt8>
 }
 
-fun login(password: String, record: List<UInt8>): Result<Bool, CryptoError> {
-    List<UInt8> tried = stored(password, "pond-salt")?;
-    return Ok(equalConstantTime(tried, record));
+fun stored(password: String): Result<PasswordRecord, CryptoError> {
+    List<UInt8> salt = newKey(16)?;
+    Int iterations = 600000;
+    List<UInt8> digest = pbkdf2(HashAlgorithm.Sha256, toUtf8(password), salt, iterations, 32)?;
+    return Ok(PasswordRecord(salt: salt, iterations: iterations, digest: digest));
+}
+
+fun login(password: String, saved: PasswordRecord): Result<Bool, CryptoError> {
+    List<UInt8> tried = pbkdf2(HashAlgorithm.Sha256, toUtf8(password), saved.salt, saved.iterations, 32)?;
+    return Ok(equalConstantTime(tried, saved.digest));
 }
 
 fun passwords(): Result<String, CryptoError> {
-    List<UInt8> record = stored("lily pad", "pond-salt")?;
-    print("stored:", hex(record));
-    Bool right = login("lily pad", record)?;
-    Bool wrong = login("lily-pad", record)?;
+    PasswordRecord saved = stored("lily pad")?;
+    print("salt bytes:", saved.salt.length, "iterations:", saved.iterations);
+    Bool right = login("lily pad", saved)?;
+    Bool wrong = login("lily-pad", saved)?;
     return Ok("right ${right}, wrong ${wrong}");
 }
 
 /// Both sides make a key pair, swap public keys, and derive the same secret; the message is sealed with it.
 fun secretMessage(): Result<String, CryptoError> {
-    using var pipa = KeyExchange.create()? {
-        using var hyla = KeyExchange.create()? {
-            List<UInt8> pipaShared = pipa.agree(hyla.publicKey())?;
-            List<UInt8> hylaShared = hyla.agree(pipa.publicKey())?;
-            print("same secret:", equalConstantTime(pipaShared, hylaShared));
-            List<UInt8> key = hkdf(HashAlgorithm.Sha256, pipaShared, toUtf8("pond"), toUtf8("chat v1"), 32)?;
-            List<UInt8> nonce = newKey(12)?;
-            List<UInt8> box = seal(Cipher.Aes256Gcm, key, nonce, toUtf8("meet at the lily pad"), toUtf8("to: hyla"))?;
-            print("sealed:", box.length, "bytes");
-            match (open(Cipher.Aes256Gcm, key, nonce, box, toUtf8("to: toad"))) {
-                Ok(text) => print("opened for the wrong reader?"),
-                Err(error) => print("wrong header:", describeError(error))
-            }
-            List<UInt8> opened = open(Cipher.Aes256Gcm, key, nonce, box, toUtf8("to: hyla"))?;
-            return Ok(fromUtf8(opened));
+    using (var pipa = KeyExchange.create()?; var hyla = KeyExchange.create()?) {
+        List<UInt8> pipaShared = pipa.agree(hyla.publicKey())?;
+        List<UInt8> hylaShared = hyla.agree(pipa.publicKey())?;
+        print("same secret:", equalConstantTime(pipaShared, hylaShared));
+        List<UInt8> key = hkdf(HashAlgorithm.Sha256, pipaShared, toUtf8("pond"), toUtf8("chat v1"), 32)?;
+        SealedMessage box = sealMessage(Cipher.Aes256Gcm, key, toUtf8("meet at the lily pad"), toUtf8("to: hyla"))?;
+        print("sealed:", box.ciphertext.length, "bytes");
+        match (openMessage(Cipher.Aes256Gcm, key, box, toUtf8("to: toad"))) {
+            Ok(text) => print("opened for the wrong reader?"),
+            Err(error) => print("wrong header:", describeError(error))
         }
+        List<UInt8> opened = openMessage(Cipher.Aes256Gcm, key, box, toUtf8("to: hyla"))?;
+        return Ok(fromUtf8(opened));
     }
 }
 
 fun release(): Result<String, CryptoError> {
-    List<UInt8> seed = sha256(toUtf8("the pond's release seed, kept offline"));
+    List<UInt8> seed = newKey(32)?;
     List<UInt8> publicKey = ed25519PublicKey(seed)?;
     List<UInt8> archive = toUtf8("pond-1.0.0.tar: frogs, flies, lilies");
     List<UInt8> signature = signEd25519(seed, archive)?;
@@ -53,11 +58,15 @@ fun release(): Result<String, CryptoError> {
         "tampered ${verifyEd25519(publicKey, tampered, signature)}");
 }
 
+fun webhook(): Result<Bool, CryptoError> {
+    List<UInt8> key = newKey(32)?;
+    List<UInt8> tag = hmac(HashAlgorithm.Sha256, key, toUtf8("{\"frogs\":3}"));
+    return Ok(hmacVerify(HashAlgorithm.Sha256, key, toUtf8("{\"frogs\":4}"), tag));
+}
+
 fun main() {
     print(passwords());
     print(secretMessage());
     print(release());
-    List<UInt8> key = toUtf8("webhook secret");
-    List<UInt8> tag = hmac(HashAlgorithm.Sha256, key, toUtf8("{\"frogs\":3}"));
-    print("hmac:", hex(tag), hmacVerify(HashAlgorithm.Sha256, key, toUtf8("{\"frogs\":4}"), tag));
+    print("modified webhook:", webhook());
 }
