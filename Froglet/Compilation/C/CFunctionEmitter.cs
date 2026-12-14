@@ -2747,30 +2747,6 @@ internal sealed partial class CFunctionEmitter(
         }
 
         MaterialiseBorrowedSlots(state, surviving);
-        int targetOffset = target - _function.EntryPoint;
-        if (targetOffset >= 0 && targetOffset < typed.States.Length &&
-            typed.States[targetOffset] is { } targetState)
-        {
-            for (int depth = 0; depth < surviving && depth < state.Stack.Count && depth < targetState.Stack.Count; depth++)
-            {
-                IlValueType fromType = state.Stack[depth];
-                IlValueType toType = targetState.Stack[depth];
-                if (fromType == toType)
-                    continue;
-                if (CValueModel.TryGetCType(module, fromType) is not { } fromC ||
-                    CValueModel.TryGetCType(module, toType) is not { } toC ||
-                    string.Equals(fromC, toC, StringComparison.Ordinal))
-                    continue;
-                string fromSlot = CTypeNames.StackName(depth, fromC, owned: true);
-                string toSlot = CTypeNames.StackName(depth, toC, owned: true);
-                Declare(fromSlot, fromC, owned: fromC == "FrogletValue");
-                if (!TryConvert(fromSlot, fromType, toType, out string? converted, out reason))
-                    return false;
-                StoreInto(toSlot, toType, converted!, owned: false, movedFrom: null);
-                if (ConversionCanFail(fromType, toType))
-                    EmitStatusCheck();
-            }
-        }
         return true;
     }
 
