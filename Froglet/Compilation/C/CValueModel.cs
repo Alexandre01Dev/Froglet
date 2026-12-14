@@ -777,13 +777,6 @@ internal static partial class CValueModel
             return true;
         }
 
-        // A page value or a Json value: a handle (FletCDom.cs); its tag is the host's to check, at its next call.
-        if (FletCDom.IsHandleTypeName(contract))
-        {
-            rendered = $"{{ FROGLET_CHECK_EXACT_KIND, FROGLET_HANDLE, {(contract.EndsWith('?') ? "true" : "false")}, NULL }}";
-            return true;
-        }
-
         switch (resolved.Shape)
         {
             case FletRuntimeTypeCheck.Kind.Any:
@@ -830,9 +823,17 @@ internal static partial class CValueModel
                 return true;
             }
 
-            // native-objects: a class, an interface or a function type.
+            // native-objects: a user class, interface or function type takes precedence over DOM handle names
+            // (so a module declaring `class Document` checks that class rather than `FROGLET_HANDLE`).
             default:
-                return TryRenderObjectCheck(objects, contract, out rendered);
+                if (TryRenderObjectCheck(objects, contract, out rendered))
+                    return true;
+                if (FletCDom.IsHandleTypeName(contract))
+                {
+                    rendered = $"{{ FROGLET_CHECK_EXACT_KIND, FROGLET_HANDLE, {(contract.EndsWith('?') ? "true" : "false")}, NULL }}";
+                    return true;
+                }
+                return false;
         }
     }
 

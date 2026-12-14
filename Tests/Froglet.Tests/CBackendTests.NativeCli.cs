@@ -154,4 +154,28 @@ public sealed partial class CBackendTests
             """;
         AssertVmAndNativeAgree(source, "A:hi\n40\nstatus ok");
     }
+
+    [Fact]
+    public void ClassNamedDocumentWorksInResultNatively()
+    {
+        const string source = """
+            class Document {
+                var title: String;
+                init(title: String) {
+                    this.title = title;
+                }
+            }
+
+            fun makeDoc(ok: Bool): Result<Document, String> {
+                if (ok) { return Ok(Document("hello")); }
+                return Err("nope");
+            }
+
+            match (makeDoc(true)) {
+                Ok(doc) => { print(doc.title); },
+                Err(e) => { print("err:" + e); }
+            }
+            """;
+        AssertVmAndNativeAgree(source, "hello\nstatus ok");
+    }
 }
