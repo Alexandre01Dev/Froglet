@@ -178,4 +178,28 @@ public sealed partial class CBackendTests
             """;
         AssertVmAndNativeAgree(source, "hello\nstatus ok");
     }
+
+    [Fact]
+    public void DynamicStringMapListAndFutureDetachWorkNatively()
+    {
+        const string source = """
+            async fun work(): Void { }
+            fun runDynamic(s: Any, m: Any, xs: Any, f: Any): Void {
+                print(s.startsWith("he"));
+                print(s.endsWith("lo"));
+                print(s.contains("ell"));
+                print(s.substring(1, 3));
+                print(m.containsKey("a"));
+                print(m.containsKey("z"));
+                print(xs.contains("b"));
+                print(xs.join("-"));
+                f.detach();
+            }
+            var m: Map<String, Int> = {"a": 1};
+            var xs: List<String> = ["a", "b"];
+            var f = work();
+            runDynamic("hello", m, xs, f);
+            """;
+        AssertVmAndNativeAgree(source, "true\ntrue\ntrue\nell\ntrue\nfalse\ntrue\na-b\nstatus ok");
+    }
 }

@@ -4396,6 +4396,95 @@ FROGLET_MAYBE_UNUSED static FrogletValue froglet_dynamic_method(FrogletValue rec
                 froglet_list_remove_slot(list, list->count - 1);
             return item;
         }
+        if (count == 0 && strcmp(name, "clear") == 0) {
+            if (definition->holds_references) {
+                FrogletValue *items = (FrogletValue *)list->items;
+                for (int64_t index = 0; index < list->count; index++)
+                    froglet_release(&items[index]);
+            }
+            list->count = 0;
+            froglet_list_touch(list);
+            return froglet_null();
+        }
+        if (count == 1 && strcmp(name, "contains") == 0) {
+            for (int64_t index = 0; index < list->count; index++) {
+                FrogletValue item = froglet_element_owned(definition,
+                    (const char *)list->items + (size_t)index * definition->element_size, status);
+                if (froglet_failed(status))
+                    return froglet_null();
+                bool match = froglet_equals(item, arguments[0]);
+                froglet_release(&item);
+                if (match)
+                    return froglet_from_bool(true);
+            }
+            return froglet_from_bool(false);
+        }
+        if (count == 1 && strcmp(name, "join") == 0) {
+            if (arguments[0].kind != FROGLET_STRING) {
+                froglet_fail(status, FROGLET_NATIVE_ARGUMENT, "join expects a String separator.");
+                return froglet_null();
+            }
+            if (!definition->holds_references) {
+                if (list->count == 0)
+                    return froglet_text_empty();
+                froglet_fail(status, FROGLET_NATIVE_ARGUMENT, "join expects a List of Strings.");
+                return froglet_null();
+            }
+            return froglet_text_join(list, arguments[0], NULL, status);
+        }
+    }
+    if (receiver.kind == FROGLET_STRING) {
+        if (count == 1 && arguments[0].kind == FROGLET_STRING) {
+            if (strcmp(name, "startsWith") == 0)
+                return froglet_from_bool(froglet_text_starts_with(receiver, arguments[0]));
+            if (strcmp(name, "endsWith") == 0)
+                return froglet_from_bool(froglet_text_ends_with(receiver, arguments[0]));
+            if (strcmp(name, "contains") == 0)
+                return froglet_from_bool(froglet_text_contains(receiver, arguments[0]));
+            if (strcmp(name, "indexOf") == 0)
+                return froglet_from_i64(froglet_text_index_of(receiver, arguments[0]));
+        }
+        if ((count == 1 || count == 2) && strcmp(name, "substring") == 0 &&
+                arguments[0].kind == FROGLET_INTEGER &&
+                (count == 1 || arguments[1].kind == FROGLET_INTEGER)) {
+            return froglet_text_substring(receiver, froglet_as_i64(arguments[0]),
+                count == 2, count == 2 ? froglet_as_i64(arguments[1]) : 0, NULL, status);
+        }
+        if (count == 0 && strcmp(name, "trim") == 0)
+            return froglet_text_trim(receiver, NULL, status);
+        if (count == 2 && strcmp(name, "replace") == 0 &&
+                arguments[0].kind == FROGLET_STRING && arguments[1].kind == FROGLET_STRING)
+            return froglet_text_replace(receiver, arguments[0], arguments[1], NULL, status);
+    }
+    if (receiver.kind == FROGLET_MAP) {
+        FrogletMap *map = (FrogletMap *)receiver.payload.reference;
+        if (count == 1 && strcmp(name, "containsKey") == 0) {
+            for (int64_t pos = 0; pos < map->count; pos++) {
+                int64_t slot = froglet_map_iteration_slot(map, pos);
+                FrogletValue k = froglet_entry_part_boxed(map->definition->key_kind,
+                    map->entries + (size_t)slot * map->definition->entry_size + map->definition->key_offset);
+                if (froglet_equals(k, arguments[0]))
+                    return froglet_from_bool(true);
+            }
+            return froglet_from_bool(false);
+        }
+        if ((count == 1 || count == 2) && strcmp(name, "get") == 0) {
+            for (int64_t pos = 0; pos < map->count; pos++) {
+                int64_t slot = froglet_map_iteration_slot(map, pos);
+                FrogletValue k = froglet_entry_part_boxed(map->definition->key_kind,
+                    map->entries + (size_t)slot * map->definition->entry_size + map->definition->key_offset);
+                if (froglet_equals(k, arguments[0])) {
+                    return froglet_retain(froglet_entry_part_boxed(map->definition->value_kind,
+                        map->entries + (size_t)slot * map->definition->entry_size + map->definition->value_offset));
+                }
+            }
+            return count == 2 ? froglet_retain(arguments[1]) : froglet_null();
+        }
+    }
+    if (receiver.kind == FROGLET_OBJECT &&
+            ((const FrogletObject *)receiver.payload.reference)->klass == &froglet_future_class) {
+        if (count == 0 && strcmp(name, "detach") == 0)
+            return froglet_null();
     }
 #ifdef FROGLET_RT_WORKERS
     if (receiver.kind == FROGLET_OBJECT) {
