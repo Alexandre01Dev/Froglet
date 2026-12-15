@@ -773,7 +773,11 @@ internal sealed partial class CFunctionEmitter
         {
             string cType = CObjectModel.TryGetClassFieldCType(module, definition.Fields[field])!;
             // A field typed with a collection starts as an empty one of its own, as FletObject builds it.
-            if (definition.Fields[field].DefaultKind != FletFieldDefaultKind.Value)
+            // Persistent collections have immutable empty constants in bytecode. Native code
+            // still needs to construct the matching typed collection and check allocation.
+            FletField declared = definition.Fields[field];
+            if (declared.DefaultKind != FletFieldDefaultKind.Value ||
+                declared.DefaultValue.Kind is FletValueKind.PersistentList or FletValueKind.PersistentMap)
             {
                 if (!TryEmitEmptyCollectionField(scratch, definition, field, cType, out reason))
                     return false;
@@ -865,6 +869,7 @@ internal sealed partial class CFunctionEmitter
         FletField field = definition.Fields[fieldIndex];
         string typeName = field.RuntimeTypeName ?? field.TypeName ?? string.Empty;
         string? make = null;
+        bool persistent = false;
         if (cType == "FrogletValue" && !typeName.EndsWith('?'))
         {
             if (field.DefaultKind == FletFieldDefaultKind.EmptyList &&
@@ -879,7 +884,18 @@ internal sealed partial class CFunctionEmitter
                 UseMap(map);
                 make = $"froglet_map_new(&{map.DefinitionName}, status)";
             }
-            else if (CValueModel.TryGetCollectionLayout(module, typeName) is { } layout &&
+            else if (field.DefaultKind == FletFieldDefaultKind.Value &&
+                     CValueModel.TryGetCollectionLayout(module, typeName) is { IsPersistent: true } immutable &&
+                     (immutable.IsPersistentList
+                         ? field.DefaultValue.Kind == FletValueKind.PersistentList && field.DefaultValue.AsPersistentList().Count == 0
+                         : field.DefaultValue.Kind == FletValueKind.PersistentMap && field.DefaultValue.AsPersistentMap().Count == 0))
+            {
+                persistent = true;
+                UseCollection(immutable);
+                make = CollectionConstructor(immutable);
+            }
+            else if (field.DefaultKind != FletFieldDefaultKind.Value &&
+                     CValueModel.TryGetCollectionLayout(module, typeName) is { } layout &&
                      field.DefaultKind == layout.Collection switch
                      {
                          FletTypeFacts.Set => FletFieldDefaultKind.EmptySet,
@@ -903,7 +919,7 @@ internal sealed partial class CFunctionEmitter
         string lvalue = ObjectFieldLvalue(scratch, definition.Id, fieldIndex, cType);
         _body.Append("    ").Append(lvalue).Append(" = ").Append(make).AppendLine(";");
         EmitStatusCheck();
-        if (field.DefaultKind != FletFieldDefaultKind.EmptyList && objects?.IsCyclicType(typeName) == true)
+        if (!persistent && field.DefaultKind != FletFieldDefaultKind.EmptyList && objects?.IsCyclicType(typeName) == true)
             _body.Append("    ").Append(lvalue).AppendLine(".auxiliary = FROGLET_AUX_CYCLIC;");
         return true;
     }

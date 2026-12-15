@@ -4598,8 +4598,8 @@ FROGLET_MAYBE_UNUSED static FrogletValue froglet_dynamic_iteration_value(Froglet
 
 /*
  * range(start, end, step): a new List<Int> of exactly the values `for (i in start..end step step)` visits. The
- * count is computed in 128 bits, so neither it nor the last value overflows; a zero step is the loop's FLET2505,
- * and more values than a List can hold is FLET3002.
+ * distance fits in an unsigned 64-bit word even across the entire signed range. Round up without overflowing
+ * or requiring a 128-bit division helper on Windows. A zero step is FLET2505 and an oversized list is FLET3002.
  */
 static inline FrogletValue froglet_std_range(int64_t start, int64_t end, int64_t step, const FrogletListDef *definition,
         FrogletStatus *status) {
@@ -4607,9 +4607,13 @@ static inline FrogletValue froglet_std_range(int64_t start, int64_t end, int64_t
         froglet_fail(status, "FLET2505", "A range step cannot be zero.");
         return froglet_null();
     }
-    __int128 distance = step > 0 ? (__int128)end - start : (__int128)start - end;
-    __int128 magnitude = step > 0 ? (__int128)step : -(__int128)step;
-    __int128 count = distance <= 0 ? 0 : (distance + magnitude - 1) / magnitude;
+    uint64_t distance = 0;
+    if (step > 0 && end > start)
+        distance = (uint64_t)end - (uint64_t)start;
+    else if (step < 0 && start > end)
+        distance = (uint64_t)start - (uint64_t)end;
+    uint64_t magnitude = step > 0 ? (uint64_t)step : UINT64_C(0) - (uint64_t)step;
+    uint64_t count = distance == 0 ? 0 : 1 + (distance - 1) / magnitude;
     if (count > 2147483591) {
         froglet_fail(status, FROGLET_STD_INVALID, "range would hold more values than a List can.");
         return froglet_null();
