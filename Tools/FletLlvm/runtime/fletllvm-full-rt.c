@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "fletllvm-process.h"
 
 /* ── Runtime type descriptors ────────────────────────────────────────────────────────────────────────────── */
 
@@ -1822,53 +1823,53 @@ void fletllvm_call_native(FletLlvmModule *mod, int32_t native_idx,
     }
     /* OS & CLI stdlib (reuses froglet-rt.c directly!) */
     if (strcmp(name, "std.cli.args") == 0) {
-        froglet_move(out, froglet_os_cli_args(&fletllvm_any_list_def, status));
+        froglet_move(out, froglet_std_cli_args(&fletllvm_any_list_def, status));
         return;
     }
     if (strcmp(name, "std.cli.eprint") == 0 && argc == 1) {
-        froglet_os_cli_eprint(args[0], status);
+        froglet_std_cli_eprint(args[0], status);
         froglet_move(out, froglet_null());
         return;
     }
     if (strcmp(name, "std.cli.readLine") == 0) {
-        froglet_move(out, froglet_os_cli_read_line(status));
+        froglet_move(out, froglet_std_cli_read_line(status));
         return;
     }
     if (strcmp(name, "std.cli.readAll") == 0) {
-        froglet_move(out, froglet_os_cli_read_all(status));
+        froglet_move(out, froglet_std_cli_read_all(status));
         return;
     }
     if (strcmp(name, "std.cli.isTerminal") == 0) {
-        froglet_move(out, froglet_from_bool(froglet_os_cli_is_terminal()));
+        froglet_move(out, froglet_from_bool(froglet_std_cli_is_terminal()));
         return;
     }
     if (strcmp(name, "std.cli.frogPath") == 0) {
-        froglet_move(out, froglet_os_cli_frog_path(status));
+        froglet_move(out, froglet_std_cli_frog_path(status));
         return;
     }
     if (strcmp(name, "std.env.get") == 0 && argc == 1) {
-        froglet_move(out, froglet_os_env_get(args[0], status));
+        froglet_move(out, froglet_std_env_get(args[0], status));
         return;
     }
     if (strcmp(name, "std.fs.readText") == 0 && argc == 1) {
-        froglet_move(out, froglet_os_fs_read_text(args[0], status));
+        froglet_move(out, froglet_std_fs_read_text(args[0], status));
         return;
     }
     if (strcmp(name, "std.fs.writeText") == 0 && argc == 2) {
-        froglet_os_fs_write_text(args[0], args[1], status);
+        froglet_std_fs_write_text(args[0], args[1], status);
         froglet_move(out, froglet_null());
         return;
     }
     if (strcmp(name, "std.fs.exists") == 0 && argc == 1) {
-        froglet_move(out, froglet_from_bool(froglet_os_fs_exists(args[0], status)));
+        froglet_move(out, froglet_from_bool(froglet_std_fs_exists(args[0], status)));
         return;
     }
     if (strcmp(name, "std.fs.list") == 0 && argc == 1) {
-        froglet_move(out, froglet_os_fs_list(args[0], &fletllvm_any_list_def, status));
+        froglet_move(out, froglet_std_fs_list(args[0], &fletllvm_any_list_def, status));
         return;
     }
     if (strcmp(name, "std.fs.readBytes") == 0 && argc == 1) {
-        FrogletValue raw = froglet_os_fs_read_bytes(args[0], &fletllvm_u8_list_def, status);
+        FrogletValue raw = froglet_std_fs_read_bytes(args[0], &fletllvm_u8_list_def, status);
         if (froglet_failed(status))
             return;
         /* Convert to uniform FrogletValue list so all List ops work identically. */
@@ -1886,12 +1887,12 @@ void fletllvm_call_native(FletLlvmModule *mod, int32_t native_idx,
         return;
     }
     if (strcmp(name, "std.fs.writeBytes") == 0 && argc == 2) {
-        froglet_os_fs_write_bytes(args[0], args[1], status);
+        froglet_std_fs_write_bytes(args[0], args[1], status);
         froglet_move(out, froglet_null());
         return;
     }
     if (strcmp(name, "std.fs.createFolder") == 0 && argc == 1) {
-        froglet_os_fs_create_folder(args[0], status);
+        froglet_std_fs_create_folder(args[0], status);
         froglet_move(out, froglet_null());
         return;
     }
@@ -2395,7 +2396,7 @@ void fletllvm_future_then(FletLlvmModule *mod, const FrogletValue *future, const
 
 #ifndef FLETLLVM_NO_MAIN
 int main(int argc, char **argv) {
-    froglet_os_set_args(argc, argv);
+    froglet_cli_set_args(argc, argv);
     FletLlvmModule mod;
     FrogletStatus status = FROGLET_OK;
     fletllvm_init_module(&mod, &status);
