@@ -6,6 +6,15 @@
  * one place lives here.
  */
 
+/*
+ * Programs build with -std=c11, under which glibc and musl hide POSIX (strdup, realpath, getcwd, PATH_MAX) unless
+ * a feature-test macro comes before the first system header; realpath also needs the XSI level. Apple's headers show
+ * POSIX without it, and defining it there would hide Darwin's own extensions, so it is left out there and on Windows.
+ */
+#if !defined(_WIN32) && !defined(__APPLE__) && !defined(_POSIX_C_SOURCE) && !defined(_XOPEN_SOURCE)
+#define _XOPEN_SOURCE 700
+#endif
+
 #include "froglet-rt.h"
 
 /*
