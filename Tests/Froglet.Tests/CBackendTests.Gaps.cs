@@ -417,6 +417,10 @@ public sealed partial class CBackendTests
         print(typeOf(1), typeOf(2.5), typeOf(true), typeOf("s"), typeOf(ints), typeOf(boxed), typeOf(text), typeOf(null));
         print(typeOf(small), typeOf(single), typeOf({a: 1}), typeOf(Frog()), typeOf(Deque<Int>()));
         print(range(0, 5), range(5, 0), range(0, -5, -2), range(9223372036854775806, 9223372036854775807), len(range(0, 1000, 7)));
+        Int floor = -9223372036854775807 - 1;
+        Int ceiling = 9223372036854775807;
+        print(range(ceiling, floor, floor), range(floor, ceiling, ceiling), range(floor, ceiling, floor));
+        try { print(range(floor, ceiling, 1)); } catch (e: Error) { print(e.code); }
         Int zeroStep = len(none);
         try { print(range(0, 5, zeroStep)); } catch (e: Error) { print(e.code, e.message); }
         print(String(42), String(negativeZero), String(true), String(nan), String(infinity));

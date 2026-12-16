@@ -976,8 +976,13 @@ public sealed class ExternFunctionTests(ExternFunctionTests.TestLibrary library)
 
         IReadOnlyList<string> link = host.NativeLibraries!.GetLinkerArguments(emitted.NativeLibraries);
         Assert.Equal("-lm", link[0]);
-        if (library.LibraryPath is not null)
-            Assert.Equal(library.LibraryPath, link[1]);
+        if (library.LibraryPath is { } path)
+        {
+            // MSVC-compatible toolchains emit frogtest.lib for linking and frogtest.dll for loading.
+            string importLibrary = Path.ChangeExtension(path, ".lib");
+            string expected = OperatingSystem.IsWindows() && File.Exists(importLibrary) ? importLibrary : path;
+            Assert.Equal(expected, link[1]);
+        }
     }
 
     [Fact]
