@@ -1,10 +1,12 @@
 # Plan: Froglet that an AI writes well, on the surface and in depth
 
-Measured on 2026-12-16, revised on 2026-12-17. Version 4 (section 14 gives the history). Status: draft for the
+Measured on 2026-12-16, revised on 2026-12-17. Version 5 (section 13 gives the history). Status: draft for the
 author. Nothing in it is built.
 
-Figures come from `HANDOVER-froglet-evals.md` on this branch, or from the commands of appendix D. A sentence marked
-*(guess)* or *(not measured)* is to be replaced by a measure. Aims and costs are this plan's proposals.
+Figures come from `HANDOVER-froglet-evals.md` and `Tools/FrogletEvals/README.md` on this branch, or from the
+commands of appendix D. A sentence marked *(guess)* or *(not measured)* is to be replaced by a measure. Aims and
+costs are this plan's proposals. Steps are named P1.1…, trials Q1…, judge runs J1…, so that "section 2.1" always
+means a section of this document.
 
 ## 1. Aim
 
@@ -22,16 +24,19 @@ Two regimes, two aims:
 - **Depth**: a real project: several files, packages, async, `pool`, actors, stores, plugins, the interface,
   native builds, permissions. No model knows these in advance. Aim: it finds out quickly and is never lost.
 
-Where this plan falls short of his words, and says so:
+Where this plan stands against his words:
 
-- **"No more tokens than Python" is out of reach of this plan.** An attempt in Froglet costs 2.6 to 4.4 times an
-  attempt in Python even when it passes (2.1): the cost is in what the model writes while it hesitates, not in the
-  failures. Only trial 2.1 can say how far that falls. Parity can come only when models have learned Froglet from
-  public code, which no step here can measure.
+- **"No more tokens than Python."** Today one attempt in Froglet costs 2.6 to 4.4 times one in Python. Two causes
+  (section 2.1): what the Froglet prompt carries and Python's does not, mostly the text that teaches the language
+  (about 400 to 1,500 tokens), and a longer answer (about 230 to 930 tokens more). Strict parity is impossible
+  while a text is given. The aim is 1.3: a text of 150 tokens and an answer as short as Python's would give that
+  (a calculation). Trial Q1 says whether the answer can shrink.
 - **"One shot nearly everywhere"** has an aim on the surface only. In depth the aim is set after a first baseline.
-- **The local corrector** is an experiment that must earn its place, not a promised layer.
-- **"Feeds itself"** means here: each new error of an agent at work becomes a proposal that the author accepts or
-  refuses in one line (0.2). Nothing changes the language by itself.
+- **"Not a very strong model"**: measured with Claude's small models, and with an open model run at home if he
+  allows it (Q5).
+- **The local corrector** is an experiment that must earn its place (appendix C), not a promised layer.
+- **"Feeds itself"**: each new error of an agent at work becomes a verified example by itself; a change to the
+  language is proposed to him and waits for his yes (P1.5).
 
 ## 2. What is known
 
@@ -41,23 +46,30 @@ One run per figure, graded by the C# engine in its sandbox. "Box": 12 repair rul
 
 | | First answer passes | After the box | Python twin |
 |---|---|---|---|
-| Core, 25 tasks, one-line prompt only | Sonnet 4 %, Haiku 5.5 0 % | the same | 100 % |
+| Core, 25 tasks, one-line prompt only | Sonnet 4 %, Haiku 5.5 0 % | the same | 100 % (20 tasks) |
 | Core, with a text (`kotlin-diff` / `skill`) | Sonnet 76 / 64 %; Haiku 5.5 68 / 72 % | 100 / 100 %; 92 / 92 %, but the rules were written from these very answers | – |
 | Exam, 15 tasks no rule was written from, both texts | Sonnet 22 of 30; Haiku 5.5 16 of 30 | 29 of 30; 28 of 30 | – |
-| Wide, 60 tasks, Haiku 5.5, both texts | 58 of 120 | 82 of 120 | – |
+| Wide, 60 tasks, Haiku 5.5, both texts | 58 of 120 (56 in the stored run, before one task's checks were corrected) | 82 of 120 (80) | – |
 | All 100 tasks, Haiku 4.5, both texts | 82 of 200 | 108 of 200 | 20 of 20 |
 
+- **Three of the twelve rules act after a run-time error** (`s[i]` on a String, a missing map key, an untyped
+  lambda). A tool that repairs without running the program cannot do that. The "after the box" column is
+  therefore above what `frog fix` will reach until those failures are refused when compiling (P3.1). Step P1.1
+  gives the figure with compile-time rules only.
 - When the compiler's messages go back to the model for up to three rounds, both models solve 88 % of the core
   tasks, at 4,535 (Sonnet) and 5,338 (Haiku 5.5) tokens per solved task.
 - Tokens per solved task with one answer: Sonnet 2,554 and 4,345, Haiku 5.5 3,650 and 4,353; Python 1,094 and
   1,144: 2.3 to 4.0 times Python.
 - **Where the cost is** (a calculation from those figures). Multiplying by the pass rate gives the tokens of one
-  attempt, passed or not: 1,941 to 3,134 against 1,094 to 1,144. About 560 tokens of every call are Claude Code's
-  own; without them an attempt costs 1,381 to 2,574 against 534 to 584: 2.6 to 4.4 times Python. So if every first
-  answer passed, Froglet would still cost 2.6 to 4.4 times Python. The failures add the rest (3.4 to 6.5 in all).
-- Output tokens per attempt: Sonnet 323 to 359 against 94 in Python; Haiku 5.5 611 to 1,053 against 123; Haiku 4.5
-  4,939 and 7,360 on the wide suite against 629 (its core figures, 1,963 and 3,831, are in the run reports on the
-  agents machine, not in the handover).
+  attempt, passed or not: 1,941 to 3,134 against 1,094 to 1,144. About 560 to 570 tokens of every call are Claude
+  Code's own; without them an attempt costs 1,381 to 2,574 against 534 to 584: 2.6 to 4.4 times Python. The
+  failures add the rest (3.4 to 6.5 in all).
+- **What the excess is made of.** Output per attempt: Sonnet 323 to 359 tokens against 94 in Python; Haiku 5.5 611
+  to 1,053 on the core suite and 1,362 to 1,619 on the wide one, against 123; Haiku 4.5 4,939 and 7,360 on the
+  wide suite against 629. For Sonnet the longer answer is about 250 of the 850 to 1,700 extra tokens: most of the
+  excess is on the input side, the text given and whatever else the Froglet prompt carries. For Haiku 5.5 the
+  longer answer is between a quarter and seven tenths of it. Nothing here separates a passing attempt from a failing one, nor
+  the text from the rest of the input: P1.1 does.
 - The failures are few in kind: of the 40 attempts still failing after the box in the stored wide run, 29 are one
   of 11 habits, 2 are missing functions, 4 are inconsistencies of the language, 3 are the model's own mistakes and
   2 come from a defective task.
@@ -93,7 +105,7 @@ tests expect errors, and sessions quote errors when discussing them. A mistake t
 neither does a feature the agent avoided. These agents are not a user's: they have the compiler's source, notes
 and skills at hand, so what they hit is a lower bound of what a newcomer's agent would hit.
 
-### 2.3 The tools written in Froglet
+### 2.3 The tools written in Froglet, and the examples
 
 - The `frog` command exists in Froglet (`Tools/FrogCliSelfHost`), on branch `work/dec15-integration` on the forge,
   not on main.
@@ -104,401 +116,394 @@ and skills at hand, so what they hit is a lower bound of what a newcomer's agent
 - Another agent compared the two compilers on 81 of the 100 reference programs (its report, not re-run): 77 give
   the same output, the other 4 hit this refusal. `split`, `s[i]`, the field default and the returned lambda fail on
   both.
-- The usage examples (402, verified) cover the core and nine standard packages. They hold no plugin, no interface
-  file, no file, JSON or network access: the sandbox that verifies them refuses those. They are blind where depth
-  lives.
+- The usage examples (402, verified) cover the core and part of the depth: 15 on async and `pool`, 10 on actors,
+  11 on `std.parallel`, 3 on stores, 4 on modules. They hold no plugin, no interface file, no file, JSON or network
+  access and no project of several files: the sandbox that verifies them refuses those. **Nothing serves these
+  examples to an agent today.**
 
 ### 2.4 Not known
 
-- Whether another text makes a model hesitate less (trial 2.1). The token cost depends on it.
+- Whether another text makes the answer shorter (Q1). The token aim depends on it.
 - Where a newcomer's agent is lost in a project, and what it costs.
 - The size of the work on the standard packages.
 - Anything measured on purpose with a model that is not Claude.
 
 ## 3. Rules of the plan
 
-- R1. **Froglet stays Froglet.** The author keeps a list of what is never aligned with another language. Until he
-  writes it, the default is the strictest one: no step changes what valid Froglet means.
-- R2. **A repair never touches valid Froglet, and a compile follows every repair.**
-- R3. **One dialect.** `frog check`, `run`, `build` and `test` accept canonical Froglet only, always. Repairing is
-  an explicit command, `frog fix`: it repairs a foreign word inside a Froglet program, rewrites the file and prints
-  what it changed. A file that needs more than a few repairs is refused as not being Froglet.
-- R4. **Measure before building.** Every step has an output, a result that stops it, and a cost named before. A
-  step that passes twice its named cost stops and reports.
-- R5. **Judges are private and feed nothing.** They feed no rule, no example and no text, and are left out of
-  everything published. The final judges are used only at checkpoints; decisions inside a track use the
-  development judges. A fifth of the final judges is replaced each year.
-- R6. **Any change to the language or its library, an addition included, needs evidence and the author's yes.**
-  Evidence is one of: ten sessions in the logs, two of them from the smaller family of models; or five stored
-  first answers from two models. A new name follows Froglet's own naming, not another language's.
-- R7. **A repair rule has the entry bar of R6, and an exit**: a rule that nothing uses for twelve months, among
-  answers and sessions that did not serve to write it, is removed.
-- R8. **No C#. A run that calls a hosted model needs the author's yes with its size. Nothing is scheduled.**
-- R9. **Only verified code is published**: it compiles and gives its stated output on the reference compiler, and
-  it is verified again when the reference changes. The author's own programs come first; machine-written examples
-  are marked as such. The author approves the list of folders, not each file.
-- R10. **The logs are the author's private data.** They are read only on his machines, by scripts and by his own
-  agents. Counts and codes may go into the repository; no excerpt of a session does, and nothing from a log is
-  published.
-- R11. **One reference compiler per comparison.** A before and an after are graded by the same compiler. Today the
-  reference is the C# engine and the language does not change. When track S reaches parity the reference becomes
-  the Froglet-written compiler: stored answers are replayed on it, agent trials are run again on it, and those are
-  the new baselines. Language changes land only after that switch.
-- R12. **Runs are pinned.** Each run records the exact model id and the version of the agent tool, and measures
-  that tool's fixed share again.
-- R13. **The plan is not the product.** After this version it changes only when a stop rule fires or the author
-  decides. A checkpoint amends it by a page at most, and every checkpoint hands the author something he can use.
+| | Rule | Guards against | Signal |
+|---|---|---|---|
+| R1 | **Froglet stays Froglet.** The author keeps a list of what is never aligned with another language; until it is written, no step changes what valid Froglet means. Any change to the language or its library, an addition included, needs evidence and his yes. Evidence: ten sessions in the logs, two of them from the smaller family of models, or five stored first answers from two models. A new name follows Froglet's naming, not another language's | Froglet becoming another language through small yeses, in meaning or in vocabulary | H3 |
+| R2 | **One dialect, safe repairs.** `frog check`, `run`, `build` and `test` accept canonical Froglet only, always. Repairing is an explicit command, `frog fix`: it acts only on text the compiler refuses, never on a program that compiles; it rewrites the file, compiles again and prints what it changed; a file that needs more than a few repairs is refused as not being Froglet. A rule that nothing uses for twelve months, among answers and sessions that did not serve to write it, is removed | Two dialects; rules that pile up; repairs replacing knowledge | H1, H2, S1c |
+| R3 | **Measure before building; the plan is not the product.** Every step has an output, a result that stops it and a cost named before; at twice its cost it stops and reports. After this version the plan changes only when a stop rule fires or the author decides; a checkpoint amends it by a page at most and hands him something he can use | Building on guesses; the plan rewritten instead of the work done | H5 |
+| R4 | **Judges are private and feed nothing.** They feed no rule, no example and no text. They are kept outside `suites/`, outside what the lookup pack indexes and outside what is published. Final judges are used at checkpoints only; decisions inside a phase use the development judges. A fifth of the final judges is replaced each year | The score optimised instead of the use; judges leaking into training data | The pack builder fails if it meets a judge; a decision inside a phase that cites a final judge |
+| R5 | **No C#. A run that calls a model through the harness or the driver needs the author's yes with its size. Nothing is scheduled** | A frozen compiler edited; calls multiplying | H4 |
+| R6 | **Only verified code is published or served**: it compiles and gives its stated output on the reference compiler, and is verified again when the reference changes. The author's own programs come first; machine-written examples are marked as such | Models learning from wrong or machine-styled code | A published file without its verification |
+| R7 | **The logs are the author's private data.** They are read on his machines, by scripts. Episodes are read by an agent of the same family that wrote them, so their content goes only to a provider that already has it. Counts and codes may go into the repository; no excerpt does, and nothing from a log is published | A leak | An excerpt in the repository |
+| R8 | **One reference compiler per comparison, and pinned runs.** A before and an after are graded by the same compiler. Today the reference is the C# engine and the language does not change. When the library is served from Froglet (P2.1) the reference becomes the Froglet-written compiler: stored answers are replayed on it, agent trials are run again, and those are the new baselines. Each run's script records the exact model id and the agent tool's version beside its report | Two compilers drifting apart; a series that breaks silently | A comparison graded by two compilers; a run without a model id |
+
+Three drifts have no rule, only a guard: the author's agents taken for users (the depth driver runs in an empty
+setting, and no aim is justified by the logs alone); the tooling becoming the product (phase 1 ships something
+first; every item of phase 3 has a stop rule); decisions piling up (each has a default, section 8).
 
 ## 4. Sorting a failure
 
 | Kind | What it is | Example | Remedy |
 |---|---|---|---|
-| A. Spelling | Right idea, another language's name for something Froglet has | `.size`, `Boolean`, `val` | A certain repair in `frog fix` |
-| B. Gap | Something every language has and Froglet lacks | `split`, `insert` | Add it, under R6 |
-| C. Trap | Compiles, or fails only when running, and means something else | `0..n`, `substring(a, b)`, `s[i]` | A decision on the language |
+| A. Spelling | The compiler refuses it; Froglet has the same thing under one other text | `.size`, `Boolean`, `val` | A certain repair in `frog fix` |
+| B. Gap | Something every language has and Froglet lacks | `split`, `insert` | Add it, under R1 |
+| C. Trap | It compiles, runs, and means something else than the writer meant | `0..n`, `substring(a, b)`, `"$x"` | The author's ruling; no tool may touch it |
 | D. Own construct | Froglet writes it its own way | `match`, `record … with`, `init` | Teach: text, example, message |
-| E. Unknown feature | The model does not know it exists: it invents a name or avoids the feature | `pool`, a store, a plugin | Lookup, scaffold, a hint that names it |
-| F. Rule misread | The rule of a deep feature is broken | a Future nobody awaits, a permission | The compiler refuses and states the rule |
-| G. Project mechanics | Files, modules, manifests, build | a module that cannot be read | Scaffold, `frog doctor`, message with the fix |
+| E. Unknown feature | The model does not know it exists: it invents a name or avoids the feature | `pool`, a store, a plugin | Lookup, starting project, a hint that names it |
+| F. Late failure | It compiles, then fails when running | `s[i]` on a String, an untyped lambda, a Future nobody awaits, a permission | The compiler refuses it and states the rule; this changes no meaning |
+| G. Project mechanics | Files, modules, manifests, build | a module that cannot be read | Starting project, message with the fix |
 | H. Backend gap | Valid Froglet that one backend refuses | `try` in the web build | Close the gap, or refuse it when compiling |
-| I. The model's mistake | Wrong logic or design, shown by a wrong result with none of the forms above | | Ordinary feedback |
+| I. The model's mistake | A wrong result with none of the forms above | | Ordinary feedback |
 
 Order of the questions, first yes wins:
 
-1. Valid Froglet that means something else than in the language it comes from? **C.** No tool may touch it.
-2. Valid Froglet that one backend refuses? **H.**
+1. It compiles and runs, and another language reads the same text differently? **C.**
+2. It compiles and fails when running, on every backend? **F.** On one backend only? **H.**
 3. Refused, and Froglet has the same thing under exactly one other text? **A.** Froglet never gets a second name
    for what it has. A repair that needs a type or a scope lives in the compiler.
 4. A name for something Froglet lacks, with one meaning in every major language? **B.**
-5. A construct or feature of Froglet's own? **D** if written wrongly, **E** if unknown, **F** if its rule is broken.
+5. A construct or feature of Froglet's own? **D** if written wrongly, **E** if unknown.
 6. About files, modules or the build? **G.**
 7. A wrong result with none of the above in the text? **I.** Anything else is **unsorted**, and counted as such.
 
 Kind E leaves no error when the model avoids the feature. It is seen only by checking whether a solution used the
-feature its task called for (measure D5), and reached only by a hint that recognises the hand-written equivalent.
+feature its task called for (measure D5).
 
 ## 5. The work
 
-Costs are in agent sessions *(guesses)*; R4's rule of twice applies.
+Costs are in agent sessions *(guesses)*, on the author's subscription like all his agents' work; R3's rule of
+twice applies. No step of phase 1 calls a model through the harness or the driver.
 
-### Track 0: evidence. No model call. Starts today.
+### Phase 0: the paperwork. The author's decision 0.
 
-**0.1 Sort the stored answers.** 490 answers are stored outside the exam. A script gives a kind to each failing
-one whose first diagnostic decides it; an agent sorts the rest; what stays unclear, 20 cases at most, goes to the
-author.
-- Output: counts per kind and per form; from them, the share of failures that only a repair can remove (kind A)
-  and the share that the language or the teaching must remove. These set the aims of S1a and S1b.
+`SPEC.md` still says that all compiler work is in C#, and `TASK.md` on this branch only allows shipping the
+harness. Under `CONVENTIONS.md` no step below may start as things are. Needed: a dated line in `SPEC.md` (the C#
+compiler is frozen; the Froglet-written compiler becomes the reference when the library is served from Froglet;
+measuring scripts may be shell scripts, tools that ship are written in Froglet), and a `TASK.md` per phase that
+lists its files. Cost: ten minutes of his, one session of an agent.
+
+### Phase 1: evidence, and something his agents can use
+
+**P1.1 Sort the stored answers.** 490 answers are stored outside the exam, in `~/evals-out` on the agents machine.
+The 50 given with no text are written in another language and are left out: 440. A script gives a kind to each
+failing one whose first diagnostic decides it; an agent sorts the rest; what stays unclear, 20 cases at most, goes
+to the author.
+- Output: counts per kind and per form; the share only a repair can remove and the share the language or the
+  teaching must remove; the split of an attempt's tokens between the text, the rest of the input and the answer,
+  for passing and failing attempts apart; the "after the box" figures replayed with compile-time rules only
+  (`repair --rules`, no model call). These set the aim of S1a and correct "today" for S1b.
 - Stops the plan if more than a fifth of the failures are unsorted: section 4 is rewritten first.
 - Cost: 2 sessions.
 
-**0.2 Harvest the logs.** A script, run again by the author's command at each checkpoint.
-- A *round* is one command of an agent that compiles or runs Froglet and whose result holds an error line. An
-  *episode* is a run of rounds on the same file in one session. It is *closed* by such a command with no error
-  line for that file, and *unclosed* if the session ends first: an unclosed episode is counted as lost. A session
-  is *application work* or *compiler work* by its working folder and its commands, not by the path of the file.
-- Output 1, the map: per area, the episodes of application work, their rounds, their codes, the unclosed ones, and
-  the throwaway files written to probe the language.
-- Output 2, the queue: one line per group of errors new since the last harvest (same code, same shape of
-  message), with its count and its kind when the code decides it, and where possible a candidate that the script
-  has verified by compiling: the nearest real member for an unknown one, an example that shows the Froglet way.
-  The author accepts or refuses each line. An accepted line becomes an example, a repair, a message or a test.
-  This queue is how the language feeds on real work.
-- The 30 longest and the 30 unclosed episodes of application work are read by an agent on the author's PC (R10).
-- Stops: if fewer than 100 episodes of application work exist, the logs cannot carry the map; the depth tasks then
-  do it alone.
-- Cost: 5 sessions the first time.
+**P1.2 Size the standard packages**, on `work/dec15-integration`. First find an existing way to print what each of
+the 13 providers generates (a command, a test, a debug flag). If there is none without writing C#, read the
+providers' sources instead: reading is not editing.
+- Output: per package, the Froglet it generates, the native functions it needs, which of them the Froglet VM and
+  the C runtime already have, and an estimate. It feeds decision 1 and P1.4.
+- Stops: after 3 sessions without a table it reports what it has, and decision 1 is taken without an estimate.
+- Cost: 3 sessions.
 
-**0.3 Size the standard packages.** List the 13 providers; print the Froglet source each generates (running the
-existing host is not editing it); list the native functions each needs and which the Froglet VM and the C runtime
-already have.
-- Output: one table and an estimate per package, and the printed sources, which also feed 1.2.
-- Cost: 1 session.
-
-**0.4 Write the judges.** Writers are fresh agents whose brief holds no rule and who read no stored answer.
-- Surface: a blind suite of 60 tasks, the final judge. The exam and replays of the stored answers are the
-  development judges.
-- Depth: 12 development tasks now, in areas fixed here and not by 0.2: several files; a package; an async
-  pipeline; `pool`; actors; a store with a plugin; a `.fletx` screen; an extern function; a permission; file and
-  JSON access; the web backend; a module that exports to another. Each is a starting project, a statement, tests,
-  a reference solution that passes, a wrong one that fails, and the feature a good solution uses (for D5). Twelve
-  final tasks are written before checkpoint 3 by other writers.
-- An area whose reference cannot be made to pass in two sessions is not dropped in silence: it is counted in D0
-  and becomes the first item of track 3 for that area.
-- Cost: 3 sessions for the surface suite, 12 for the first depth tasks.
-
-**0.5 The depth driver.** A shell script for the agents machine. It copies a task's project to a scratch folder,
-runs a tool-using agent there with the statement, in an empty setting with no notes of the author's, runs the
-task's tests, and records the tokens the agent reports and the rounds of its transcript. It changes nothing in the
-C# harness. It is first tried with a scripted agent that copies the reference solution.
-- Stops: if the agent cannot be confined to the scratch folder, no depth trial is run.
+**P1.3 A Froglet-first text.** Today's short text opens with "Froglet reads like Kotlin. Only the differences".
+The new one presents Froglet's own constructs and rules first and names no other language. Two forms: as rules,
+and as examples to copy. Each line is tied to a verified example, so a change of the language that breaks the
+example breaks the text's build.
+- Judged by Q1. Stops: if neither form does as well as today's text, today's stays and the reason is written.
+- If Q1 does not run: the new text goes to his own agents unjudged, and the harness keeps today's.
 - Cost: 2 sessions.
 
-### Track 1: what an agent can use now. No compiler change, so it does not wait for anything.
+**P1.4 The lookup pack.** Files an agent searches with the tools it already has: the 402 examples indexed by
+keyword and by error code; one page per type and per standard package with its real members and signatures; the
+book's chapter for each deep area; a dozen lines for a project's instruction file that say where the pack is.
+First find the existing source of a type's real members (`frog api`, `.fleti` files, the language server, the
+sources P1.2 prints). Pages are generated, never written by hand: what cannot be generated is left out and
+reported.
+- Judged by Q2 on the surface and Q4 in depth. Stops: if it moves neither, it is not grown; the examples stay.
+- Cost: 3 sessions.
 
-**1.1 A Froglet-first text.** Today's short text opens with "Froglet reads like Kotlin. Only the differences". The
-new one presents Froglet's own constructs and rules first and names no other language. Two forms are written: as
-rules, and as examples to copy. Each line is tied to a verified example.
-- Judged by trial 2.1 against today's text. The author picks; by default the Froglet-first form wins unless it
-  loses by more than the noise.
+**Checkpoint 1a**, after about 10 sessions. The author holds: the table of failures and the true split of the
+cost; the size of the library work; a text and a pack that his own agents can use the same day.
 
-**1.2 The lookup pack.** Files an agent can search with the tools it already has: an index of the verified
-examples by keyword; one page per type and per standard package with its real members and signatures, generated
-from the compiler's own facts and from the sources 0.3 prints; a page per deep area that names the feature and
-when to use it.
+**P1.5 Harvest the logs.** A script, run again by the author's command at each checkpoint.
+- A *round* is one command of an agent that compiles, runs or tests Froglet and whose result holds an error line.
+  An *episode* is a run of rounds in one session on the same project folder, or on the same file when the command
+  names one. It is *closed* by such a command with no error line, and *unclosed* if the session ends first: an
+  unclosed episode is counted as lost. A session is *application work* or *compiler work* by its working folder
+  and its commands.
+- Output 1, the map: per area, the episodes of application work, their rounds, their codes, the unclosed ones,
+  the throwaway files written to probe the language, and whether the pack's files were opened.
+- Output 2, the queue: the 20 heaviest groups of errors that are new since the last harvest (same code, same shape
+  of message) and seen in three sessions or more. For each, an agent writes a small example that shows the Froglet
+  way, or takes the nearest real member from the pack, and the compiler verifies it. **A verified example enters
+  the pack at once**, marked machine-written, and is listed for the author afterwards: it changes nothing in the
+  language. Whatever would change the language, a repair rule or a message of the compiler is a line he accepts
+  or refuses (R1). This is how Froglet feeds on real work: knowledge by itself, the language by his yes.
+- The 30 longest and the 30 unclosed episodes of application work are read by an agent (R7) and sorted with
+  section 4.
+- Stops: if fewer than 100 episodes of application work exist, the logs cannot carry the map and the depth tasks
+  do it alone. If at the next harvest no session opened the examples the queue added, the queue stops adding.
+- Cost: 6 sessions the first time, 1 per harvest.
 
-**1.3 Deep examples.** Small runnable projects for the areas the usage examples cannot cover, cut from the
-repository's own working programs and verified outside the sandbox, on the agents machine. Three per area to
-start. Marked as the author's code or as machine-written (R9).
+**P1.6 The depth driver.** It fixes what a depth task is: a starting project, a statement, tests, a reference
+solution, a wrong one, and the feature a good solution uses. A shell script for the agents machine copies the
+project to a scratch folder, runs a tool-using agent there in an empty setting, with no notes of the author's,
+runs the tests, and records the tokens the agent reports and the rounds of its transcript. It is a measuring
+script, changes nothing in the C# harness, and is first tried with a scripted agent that copies the reference.
+- Stops: if a real agent cannot be confined to the scratch folder (seen in Q4's first two tasks), no depth trial
+  is run.
+- Cost: 2 sessions.
 
-**1.4 How an agent finds them.** A dozen lines for a project's instruction file, written on request: where the
-pack is and how to search it.
+**P1.7 The judges.** Written by fresh agents whose brief holds no rule and who read no stored answer; kept as R4
+says.
+- Surface, final: a blind suite of 120 tasks, 20 of them with a Python twin. Development: the exam, and replays.
+- Depth, development: 12 tasks, one per area: several files; a package; an async pipeline; `pool`; actors; a store
+  with a plugin; a `.fletx` screen; an extern function; a permission; file and JSON access; the web backend; a
+  module that exports to another. Twelve final tasks are written before checkpoint 3 by other writers.
+- An area whose reference cannot be made to pass in two sessions is not dropped in silence: it lowers D1 and
+  becomes the first item of phase 3 for that area.
+- Cost: 5 sessions for the surface suite, 12 for the depth tasks.
 
-- Judged by trial 2.2 (surface) and trial 2.4 (depth), with and without the pack.
-- Stops: if the pack moves neither the pass rate on the development judges nor D1 to D5, it is not grown; the
-  examples stay, the rest is dropped.
-- Cost: 2 sessions for 1.1, 3 for 1.2, 6 for 1.3, 1 for 1.4.
+**P1.8 Deep examples that are also starting projects.** For what the usage examples cannot cover (plugins, the
+interface, files, JSON and network, several files, native code): small runnable projects cut from the
+repository's own working programs, verified with the reference `frog` outside the sandbox on the agents machine.
+Three per area. An agent starts by copying one: no change to `frog` is needed.
+- Stops: an area with no working program to cut from is reported, not invented.
+- Cost: 6 sessions.
 
-### Track 2: trials. Each needs the author's yes. Haiku 5.5 unless said: the weak model is the target.
+**Checkpoint 1b.** The author holds: the map of his agents' real work and a first queue; the judges; the deep
+examples; and, if he allowed the trials, the baselines.
 
-| Trial | Question | Size, one run | Decides |
+### Trials and judge runs. Each needs the author's yes. Haiku 5.5 unless said: the weak model is the target.
+
+| | Question | Size, one run | Decides |
 |---|---|---|---|
-| 2.1 | Three texts on the 100 stored tasks: today's, Froglet-first as rules, Froglet-first as examples. Output tokens and pass rate of each | 300 calls | The default text; whether the token cost can fall at all |
-| 2.2 | Examples from the pack, fetched by keyword and added to the prompt | 150 calls | Whether lookup helps on the surface |
-| 2.3 | Do the same habits appear with another family? | free from the logs | R6 |
-| 2.4 | A tool-using agent on the depth tasks, without and with the pack. Two tasks first, to measure what a task costs; the rest is asked with that figure | 2 tasks, then 22 runs | The depth baseline, its aim, the worth of track 1 |
-| 2.5 | For the five heaviest codes: the model's next answer after today's message and after the new one | about 100 calls | Whether a message is worth porting (4.1) |
+| Q1 | Three texts on the 100 stored tasks: today's, Froglet-first as rules, Froglet-first as examples. Pass rate, input and output tokens of each | 300 calls | The default text; whether the answer can shrink (S3) |
+| Q2 | Examples from the pack, fetched by keyword and added to the prompt | 150 calls | Whether lookup helps on the surface |
+| Q3 | For the five heaviest codes: the model's next answer after today's message and after the new one | about 100 calls | Whether a message is worth building (P3.4) |
+| Q4 | A tool-using agent on the depth tasks, without and with the pack. Two tasks first, to measure what a task costs; the other 22 runs are asked with that figure | 2 tasks, then 22 runs | The depth baseline and its aims; the worth of the pack |
+| Q5 | An open model run at home writes the blind suite | no subscription; his machine | What "not a very strong model" means outside Claude |
+| J1 | At checkpoint 1b: the blind suite and its twins | 140 calls | The surface baseline |
+| J2 | At checkpoint 2: stored answers replayed on the new reference; Q4 again | no call; Q4's measured size | The baselines of R8 |
+| J3 | At checkpoint 3: the blind suite, its twins and the 12 final depth tasks | 140 calls and 12 runs | Whether the aims are met |
 
-One run of 2.1 and 2.2 is 450 calls. The cost of 2.4 is not known and is measured before it is asked. An
-exploratory trial runs once; a figure that goes into a public claim needs three runs.
+Q1, Q2, Q3, J1 and J3 are about 830 calls. The cost of an agent run is not known and is measured before it is
+asked. An exploratory trial runs once; a figure that goes into a public claim needs three runs.
 
-### Track S: the standard packages served from Froglet. The critical path of everything in the compiler.
+### Phase 2: the library served from Froglet, and publication
 
-- S.1 is 0.3. S.2: one package at a time, the most used first, each tested by the usage examples that import it.
+**P2.1 The standard packages, one at a time**, the most used first, each tested by the usage examples that import
+it. The critical path of everything in the compiler.
 - Done when the 100 reference programs and the 402 examples give the same output on the Froglet-written `frog` as
-  on the C# engine, at the same commit. Then the reference switches (R11): **checkpoint 2**. The published
-  examples are verified again, and trial 2.4 is run again.
-- Stops: the author sets a ceiling after 0.3. If the first two packages cost more than twice their estimate, the
-  work stops; tracks 0, 1 and P go on without it.
+  on the C# engine, at the same commit. Then the reference switches (R8): **checkpoint 2**, with run J2 and the
+  published examples verified again.
+- Stops: the author sets a ceiling after P1.2. If the first two packages cost more than twice their estimate, the
+  work stops; phase 1 and the publication stand without it.
 
-### Track P: publication
-
-- P.1 The author decides what is public and where.
-- P.2 One command rebuilds the public copy from the repository. It leaves out every judge (R5), everything
-  unverified (R9), and every example that uses a form of appendix A not yet decided: what is published is what
-  the next models will learn, traps included.
-- Why early: models only know what was public before their training ended *(guess: 6 to 18 months of delay)*.
+**P2.2 Publication.** It waits only for decisions 2 and 5, so it may come before P2.1. One command rebuilds the
+public copy from the repository. It leaves out every judge (R4), everything unverified (R6), and every example
+that uses a form of appendix A the author has not ruled "keep": what is published is what the next models will
+learn *(guess: 6 to 18 months later)*.
 - Stops: nothing is published while decision 2 is open. Cost: 2 sessions.
 
-### Track 3: the language. The author's decisions; lands after checkpoint 2.
+### Phase 3: the language and `frog`, after checkpoint 2
 
-Order of preference for each trap, so that Froglet stays itself: first move a failure from run time to compile
-time, which changes no meaning; then give two names that cannot be confused; only last change what a text means.
+In the Froglet-written compiler and `Tools/FrogCliSelfHost`, in this order. A new diagnostic code is registered
+where that compiler keeps its codes; if a convention still asks for a C# file, the step stops and asks.
 
-- 3.1 The list of R1. 3.2 The traps of appendix A, with their counts from 0.1 and 0.2. 3.3 The gaps of appendix B,
-  each under R6.
-- 3.4 Backend gaps: a table built by tests of what each backend accepts; each gap closed, or refused when
+- P3.1 **Late failures refused when compiling** (kind F), the most frequent first: `s[i]` on a String, an untyped
+  lambda, a String joined to a `var`, a Future nobody awaits. This changes no meaning.
+- P3.2 **The traps and gaps the author ruled on** (decisions 3 and 5, R1). For a trap, in order of preference:
+  two names that cannot be confused, then a change of meaning. Every change of existing behaviour ships with a
+  formatter rule that moves existing code with the same meaning, and the compiler must compile itself to the same
+  result before and after.
+- P3.3 **Backend gaps**: a table built by tests of what each backend accepts; each gap closed, or refused when
   compiling with the backend named.
-- 3.5 Deep rules checked only when running (kind F) become compile-time refusals where possible.
-- 3.6 The areas 0.4 could not write a passing reference for.
-- Every change of existing behaviour ships with a formatter rule that moves existing code with the same meaning,
-  and the compiler written in Froglet must compile itself to the same result before and after.
-- Stops: a change whose formatter rule cannot move the repository's own Froglet without a failing test is not made.
-
-### Track 4: `frog` for agents, in `Tools/FrogCliSelfHost`. After checkpoint 2.
-
-- 4.1 **Messages.** An unknown member lists the nearest real members with signatures, five at most. A foreign
-  construct names Froglet's and shows two lines. A deep rule is stated. `--format agent` prints one line per
-  diagnostic. Order: the codes that weigh most in 0.2. Judged by trial 2.5, then by D1 and D3.
-- 4.2 **Hints for kind E.** A lint that recognises the hand-written equivalent of a deep feature and names the
-  feature. Judged by D5.
-- 4.3 **Lookup as commands.** `frog example`, `frog doc` and `frog brief` over the pack of track 1.
-- 4.4 **Scaffolds.** `frog new --template <area>`, from the deep examples of 1.3.
-- 4.5 **`frog fix`** (R3): the box ported to Froglet, plus repairs attached to diagnostics with a level. It applies
-  the `certain` ones, rewrites the file, compiles, and prints one line per repair. `to check` fixes are only
-  printed. `frog check` prints the fix it knows for each error.
+- P3.4 **Messages**: an unknown member lists the nearest real members with signatures, five at most; a foreign
+  construct names Froglet's and shows two lines; a deep rule is stated; `--format agent` prints one line per
+  diagnostic. Order: the codes that weigh most in the harvest. Judged by Q3, then D2 and D4.
+- P3.5 **Hints for unknown features** (kind E): a lint recognises the hand-written equivalent of a deep feature
+  and names the feature. Judged by D5.
+- P3.6 **`frog fix`** (R2): the box's compile-time rules ported to Froglet, plus repairs attached to diagnostics
+  with a level. It applies the `certain` ones; `to check` fixes are only printed. `frog check` prints the fix it
+  knows for each error.
+- P3.7 **Lookup and starting projects as commands**: `frog example`, `frog doc`, `frog brief`,
+  `frog new --template`, over the pack and the deep examples.
 - Stops, per item: after its first five codes, hints or templates, an item that does not move its own measure on
-  the development judges is not continued.
+  the development judges is not continued. A change whose formatter rule cannot move the repository's own Froglet
+  without a failing test is not made.
 
-### Track 5: two experiments
-
-- 5.1 **The local corrector.** A trial with an existing open model, no training, on what still fails after track
-  4, on the surface and in depth. It continues only if it lowers the hosted tokens per solved task, or the rounds
-  per depth task, by a tenth or more, within 2 GB of memory and 5 seconds per correction on the author's laptop.
-  Sizes: appendix C.
-- 5.2 **A loop that generates programs.** One round by hand. It continues only if it gives the author at least
-  five proposals he accepts that the harvest of real work (0.2) had not already given.
+Two experiments come after, if earned: appendix C.
 
 ## 6. Order, and what the author holds at each checkpoint
 
-| Phase | Work | The author then holds |
+| When | Work | The author then holds |
 |---|---|---|
-| 1, now | Tracks 0 and 1; trials 2.1, 2.2 and the two first tasks of 2.4 if he says yes | **Checkpoint 1**: the table of failures; the map of his agents' real work and a first queue of proposals; the size of the standard packages work; the judges; a Froglet-first text and a lookup pack that his own agents can use the same day |
-| 2 | Track S; track P; the rest of 2.4; track 3 decided; deep examples grown | **Checkpoint 2**: every program compiles without C#; baselines on the reference compiler; a public corpus |
-| 3 | Tracks 3 and 4 | **Checkpoint 3**: the language changes and `frog` for agents, judged on the final judges |
-| 4, if earned | Track 5 | – |
+| Phase 0 | Decision 0 | The right to start |
+| Checkpoint 1a, about 10 sessions | P1.1 to P1.4 | The table of failures and the split of the cost; the size of the library work; a Froglet-first text and a lookup pack his agents can use |
+| Checkpoint 1b, about 31 more | P1.5 to P1.8; Q1, Q2, Q4, J1 if he says yes | The map of real work and a first queue; the judges; deep examples to copy; baselines |
+| Checkpoint 2 | P2.1; P2.2 as soon as decisions 2 and 5 allow | Every program compiles without C#; baselines on the reference compiler; a public corpus |
+| Checkpoint 3 | Phase 3 | The language changes and `frog` for agents, judged on the final judges |
 
-If S proves too large, phases 1 and the publication still stand: they need no change to the compiler.
+If P2.1 proves too large, phase 1 and the publication still stand: they need no change to the compiler.
 
 ## 7. Measures
 
-Surface. The final judge is the blind suite: 60 tasks, three runs, 180 attempts, which tells 95 % from 90 % but
-not from 93 %. A first answer is one call to the model.
+Surface. The final judge is the blind suite of 120 tasks. With 120 tasks a pass rate near 90 % is known to about
+five points either way, so 95 % cannot be told from 90 % on one count. A before and an after are compared task by
+task: a gain is taken as real when at least eight more tasks start passing than stop passing, with two that stop
+at most. A first answer is one call to the model.
 
 | | Measure | Today | Aim |
 |---|---|---|---|
-| S1a | First answer passes as written, Haiku 5.5 | 16 of 30 on the exam; 58 of 120 on wide | Set at checkpoint 1 from 0.1: everything that is not kind A |
-| S1b | First answer passes after `frog fix` | 28 of 30 on the exam; 82 of 120 on wide (with the box) | 171 of 180 |
-| S1c | S1b minus S1a: what only a repair rescues | 12 of 30; 24 of 120 | Must not grow from one checkpoint to the next |
-| S2 | S1b for Haiku 4.5 | 108 of 200 (with the box) | 162 of 180 |
-| S3 | Tokens of one attempt over Python's, without the agent tool's fixed share | 2.6 to 4.4 | No aim before trial 2.1 |
-| S4 | Programs that compile and give a wrong result | not counted | counted, then near Python's |
+| S1a | First answer passes as written, Haiku 5.5 | 16 of 30 on the exam; 58 of 120 on wide | Set at checkpoint 1a from P1.1: everything that is not kind A |
+| S1b | First answer passes after compile-time repairs | 28 of 30 and 82 of 120 with the whole box; lower with compile-time rules only (P1.1) | 114 of 120 |
+| S1c | S1b minus S1a: what only a repair rescues | 12 of 30; 24 of 120 (whole box) | Must not grow from one checkpoint to the next |
+| S2 | S1b for a weaker model: Haiku 4.5, and an open model if Q5 runs | 108 of 200 (whole box) | 108 of 120 |
+| S3 | Tokens of one attempt over Python's, without the agent tool's fixed share, input and output apart, on the tasks that have a Python twin | 2.6 to 4.4 | 1.3, provisional until Q1 |
+| S4 | First answers that run and give a wrong result | In every run report; not gathered here | Near Python's |
 
-Depth, with the driver of 0.5 and a weak model. Aims are set after trial 2.4.
+Depth, with the driver and a weak model. Aims are set after Q4.
 
 | | Measure |
 |---|---|
-| D0 | Areas that have a task whose reference passes, of the twelve |
-| D1 | Rounds of check until the tests pass |
-| D2 | Tokens until the tests pass |
-| D3 | Lost episodes: three failing rounds in a row on the same code, or a task abandoned |
-| D4 | Lookups made, and the tokens they returned |
+| D1 | Areas that have a task whose reference passes, of the twelve |
+| D2 | Rounds of check until the tests pass |
+| D3 | Tokens until the tests pass |
+| D4 | Lost episodes: three failing rounds in a row on the same code, or a task abandoned |
 | D5 | Tasks solved with the feature the task called for |
 
 Health, at every checkpoint.
 
 | | Measure | Bound |
 |---|---|---|
-| H1 | Passes turned into fails by a repair, over all stored answers and all valid Froglet in the repository | 0 |
-| H2 | Repair rules: how many, and uses of each (R7) | each rule earns its place |
-| H3 | Changes of meaning, and additions to the library, without R6's evidence and the author's yes | 0 |
-| H4 | Hosted-model calls and tokens spent, per step | named before, counted after |
-| H5 | Open decisions past the step they block | 0 |
-| H6 | Sessions spent on this plan after version 4 | 1 per checkpoint |
+| H1 | Passes turned into fails by a repair, over the stored answers and, once `frog fix` exists, over all the Froglet of the repository | 0 |
+| H2 | Repair rules: how many, and uses of each | Each rule earns its place (R2) |
+| H3 | Changes of meaning, and additions to the library, without R1's evidence and the author's yes | 0 |
+| H4 | Model calls and tokens spent through the harness and the driver, per step | Named before, counted after |
+| H5 | Open decisions past the step they block; sessions spent on this plan | 0; one per checkpoint |
 
 ## 8. Decisions for the author
 
 | # | Decision | Blocks | If no answer |
 |---|---|---|---|
-| 1 | Is serving the standard packages from Froglet part of this plan, and with what ceiling? | Tracks S, 3, 4 | Asked again with 0.3's estimate; tracks 0, 1 and P go on |
-| 2 | What is public, and where? | Track P | Nothing is published |
-| 3 | What Froglet never aligns (R1) | Track 3 | No text changes meaning; only compile-time refusals, and additions and repairs under R6 |
-| 4 | Which trials, and when | Track 2 | None runs; track 1 is then judged by replays alone |
-| 5 | The traps of appendix A | 3.2 | Each failure moves to compile time; nothing else changes |
-| 6 | The lines of the harvest's queue | What 0.2 feeds | A line not answered stays a proposal |
-| 7 | The machine for open models | Track 5 | Track 5 does not start |
-| 8 | When the Froglet-written `frog` replaces the C# one for users | Tracks 3 and 4 reaching users | At checkpoint 2 |
+| 0 | The dated line in `SPEC.md` and the `TASK.md` of phase 1 | Everything | Nothing starts |
+| 1 | Is serving the standard packages from Froglet part of this plan, and with what ceiling? | P2.1, phase 3 | Asked again with P1.2's estimate; phase 1 and the publication go on |
+| 2 | What is public, and where? | P2.2 | Nothing is published |
+| 3 | What Froglet never aligns (R1) | P3.2 | No text changes meaning; only compile-time refusals, and additions under R1 |
+| 4 | Which trials and judge runs, and when | Q1 to Q5, J1 to J3 | None runs; the text and the pack go to his agents unjudged and their stop rules wait |
+| 5 | A ruling on each trap of appendix A: keep, or will change | P2.2 for the examples that use it; P3.2 | Those examples are left out of the publication; nothing changes |
+| 6 | The lines of the harvest's queue that touch the language | What P1.5 proposes | A line not answered stays a proposal |
+| 7 | The machine for open models | Q5, appendix C | Neither starts |
+| 8 | When the Froglet-written `frog` replaces the C# one for users | Phase 3 reaching users | At checkpoint 2 |
 
-## 9. Drifts, and what guards against each
-
-| Drift | Guard | Signal |
-|---|---|---|
-| Froglet becomes another language through small yeses, in meaning or in vocabulary | R1, R6 on additions too; track 3's order of preference | H3 |
-| Froglet is taught as a delta of Kotlin for good | 1.1 and trial 2.1 | today's text still the default after checkpoint 1 without a measure that justifies it |
-| Two dialects | R3: no forgiving mode | a file that `frog check` refuses after `frog fix` |
-| Repairs replace knowledge | S1c | S1c grows |
-| The score is optimised, not the use | R5; depth measures; a weak model as the target | S1b rises while D1 to D5 do not move |
-| The judges become a development set | R5: final judges only at checkpoints | a decision inside a track that cites a final judge |
-| The judges leak into training data | R5: private, unpublished, a fifth replaced each year | a model that passes a judge and fails its replacement |
-| Rules pile up and one misfires | R2, R7 | H1 above 0; H2 growing |
-| The series breaks silently | R12 | a run without a model id |
-| Two compilers drift apart | R11 | a comparison graded by two compilers |
-| The author's agents are taken for users | 0.5: an empty setting; 2.2's caveat | an aim justified by the logs alone |
-| The public corpus teaches machine style | R9: the author's programs first, machine-written marked | – |
-| The plan becomes the product | R13 | H6 |
-| The tooling becomes the product | Track 1 ships first; stop rules on tracks 4 and 5 | – |
-| Calls multiply | R8, H4 | H4 above what was named |
-| The logs leak | R10 | an excerpt in the repository |
-| Decisions pile up | Section 8: each has a default | H5 |
-
-## 10. Limits, even if all of it works
+## 9. Limits, even if all of it works
 
 - A model cannot know what it has never seen. In depth it must look things up, which costs tokens; the fair
   comparison there is an unfamiliar library in Python, and this plan does not run it.
+- **What a weak model gets in depth.** Before phase 3: verified examples to find and projects to copy. After it:
+  failures refused when compiling, messages that state the rule, hints that name the feature. For plugins and the
+  interface that is three examples and two tasks per area: the plan can show that a weak model fails there, not
+  promise that it copes.
 - No repair guarantees what a program means. Tasks graded by their output cannot see wrong code beyond their tests.
-- Only Claude is measured on purpose. The logs come from privileged agents, not from a user's.
+- Only Claude is measured on purpose, unless Q5 runs. The logs come from privileged agents, not from a user's.
 - The judges are sent to a hosted provider at every run; replacing a fifth each year limits the harm, no more.
+- The measures that exist are those the frozen C# harness reports; a new one needs a script beside it.
 - One person decides and reviews: the plan moves at the speed of his answers.
 - Each generation of models brings other habits; an aim tied to one model ages with it.
 - Nothing here measures adoption.
 
-## 11. Not verified
+## 10. Not verified
 
-- The comparison of the two compilers: another agent's report, on 81 programs.
-- Whether the language can add a method to an existing type from source.
-- Every figure of appendix C, and the licences of the candidate models.
+- The comparison of the two compilers (another agent's report, on 81 programs); the count of 13 providers beyond
+  the compiler's own message; Haiku 4.5's output figures on the core suite (1,963 and 3,831, in the run reports on
+  the agents machine).
+- That a command exists to print what a provider generates (P1.2) or a type's members (P1.4).
 - Section 2.2 beyond its counts; the share of application work in the logs; that the names of the throwaway files
   mean what they seem to.
-- That an agent can be confined to a folder on the agents machine (0.5).
-- Every cost of section 5.
+- That an agent can be confined to a folder on the agents machine (P1.6).
+- Every figure of appendix C, and every cost of section 5.
 
-## 12. Left to the builder
+## 11. Left to the builder
 
-The format of a repair and of an alias annotation; how `frog` talks to a local model; the fence around
+The format of a repair; the format of the hints a library's author may attach to a member so that a message
+recognises a foreign name (never a second name); how `frog` talks to a local model; the fence around
 model-written Froglet when the Froglet-written compiler grades; the exact pages of the lookup pack; the scripts of
-0.1, 0.2 and 0.5.
+P1.1, P1.5 and P1.6.
 
-## 13. What can start tomorrow
+## 12. What can start the day decision 0 is taken
 
-0.1, 0.3 and 0.5 as written. 0.2, its script first. Both halves of 0.4. 1.1, and 1.2 as soon as 0.3 has printed
-the sources. Nothing here needs a decision or a model call.
+P1.1, P1.2, P1.3 and P1.6 at once. P1.4 as soon as P1.2 has found where a type's members come from. P1.5, its
+script first. P1.7: the surface suite at once, the depth tasks after P1.6. P1.8 at once. None of them calls a
+model through the harness or the driver; all of them are agent sessions, about 41 for the phase.
 
-## 14. History
+## 13. History
 
 - **Version 1** (18adf25d): five kinds of failure, one layer each, a local corrector, a loop. A builder's reading
   found nine open questions, seven wrong figures and four contradictions.
 - **The author's objections**: no translation from Kotlin; Froglet has its own rules and changes; version 1 only
   treats the surface.
-- **Self-review** (336be2bf): ten weak points, among them a token ratio flattered by a fixed share, an aim resting
-  on a guess, small samples, the standard packages blocking everything, a corrector that may not pay.
+- **Self-review** (336be2bf): ten weak points, among them a token ratio flattered by a fixed share, small
+  samples, the standard packages blocking everything, a corrector that may not pay.
 - **Version 2** (f9b45819): two regimes; a first count of the agents' logs; nine kinds of failure; rules against
-  the drifts; tracks with stop rules; the corrector and the loop demoted to experiments.
+  the drifts; stop rules; the corrector and the loop demoted to experiments.
 - **Review 1** would not start it as written. Kept: a driver for depth; the privacy rule made consistent; traps
   kept out of what is published; `frog fix` as a command instead of a mode; one reference compiler per comparison;
   stop rules, costs and defaults everywhere; eight figures corrected. Not kept: retiring the exam; a script-only
-  reading of the logs.
-- **Version 3** (aeb95271).
-- **Review 2**, a pre-mortem by a language designer: the author would wait months for anything usable, because
-  all of it sat behind the standard packages; depth would stay unmeasured, the hard areas dropping out first;
-  episodes an agent gave up were not counted; several stop rules could never fire; the examples are blind in depth;
-  an avoided feature leaves no error; "feeds itself" was only said; additions could drift the vocabulary towards
-  Kotlin; the short text frames Froglet as a delta of Kotlin; the token aim was plainly out of reach; the plan
-  itself was becoming the product. Kept: all of these (track 1, D0 and D5, unclosed episodes, the queue of 0.2,
-  R6 on additions, 1.1, S3 without an aim and the arithmetic of 2.1, S1c, final and development judges, R13,
-  costs raised). Not kept: dropping `frog fix` as a translation from Kotlin: the author asked for the box himself,
-  and R3 bounds it to a foreign word inside a Froglet program.
-- **Version 4**: this one.
+  reading of the logs. **Version 3** (aeb95271).
+- **Review 2**, a pre-mortem by a language designer: the author would wait months for anything usable; depth would
+  stay unmeasured; episodes an agent gave up were not counted; several stop rules could never fire; an avoided
+  feature leaves no error; "feeds itself" was only said; additions could drift the vocabulary; the short text
+  frames Froglet as a delta of Kotlin. Kept: all of these. Not kept: dropping `frog fix` as a translation from
+  Kotlin (the author asked for the box himself; R2 bounds it). **Version 4** (ed6186c5).
+- **Review 3**, by the engineer who would start it, with an audit of 66 figures (58 right). Kept: the token excess
+  is mostly the text given, not the model's hesitation, so the aim of 1.3 returns; three rules of the box act
+  after a run-time error, which a repair tool cannot do, so "after the box" overstates it (kind F, P1.1's replay);
+  no step could start under the present `TASK.md` and `SPEC.md` (phase 0); 120 blind tasks and a task-by-task
+  comparison instead of three runs counted as independent; Python twins for S3; the judges kept apart from the
+  pack; the queue capped and feeding the pack by itself; starting projects moved to phase 1; an early checkpoint
+  after ten sessions; the judge runs sized; an open model run at home; thirteen rules cut to eight, tracks to
+  phases, eighteen measures to sixteen; the usage examples do cover async, actors and stores. Not kept: dropping
+  the measure for a weaker model, which is what the author asked about.
+- **Version 5**: this one.
 
-## Appendix A. Traps and inconsistencies
+## Appendix A. Traps and late failures
 
-Options are listed in the order of preference of track 3. "Lines" are error lines in the logs (2.2).
+"Lines" are error lines in the logs (section 2.2). For the late failures (kind F) the first option changes no
+meaning and is P3.1's; for the others the author rules "keep" or "will change" (decision 5).
 
-| # | Today | Seen | Options |
-|---|---|---|---|
-| T1 | `s[i]` on a String fails at run time (FLET2503) | The most frequent failure on the small tasks; 33 lines | Refuse it when compiling, with the fix; or make it work |
-| T2 | `0..n` excludes `n`; Kotlin includes it, Rust excludes it | In the short text | Keep and teach; or add `..<` and `..=` and refuse a bare `..` |
-| T3 | `substring(start, length)`; Kotlin, Java, JavaScript take `(start, end)` | In the short text; FLET3002, 97 lines | Keep and teach; or two names that cannot be confused |
-| T4 | `"$x"` prints `$x`; Froglet interpolates `"${x}"` | In the short text | A warning when `$name` matches a name in scope |
-| T5 | `map[k]` fails at run time on a missing key (FLET2502) | 4 (Sonnet); 35 lines | Keep; or refuse when the key cannot be proved present; or return `V?` |
-| T6 | `"n=" + n` with a `var` fails at run time (FLET2001) | Writers' reports; 42 lines | Refuse it when compiling, with `str(n)`; or accept `String + anything` |
-| T7 | An untyped lambda where `fun(Int): Int` is expected fails at run time (FLET2005, FLET2006) | 1 (Sonnet); 261 lines | Refuse it when compiling; or infer the parameter types |
-| T8 | `xs = []` fails on a typed local; a field default wants `= []` and refuses `List<Int>()` (FLET1405) | 3 and 1; FLET1215 767 lines, FLET1405 272 | One rule for both places |
-| T9 | A field needs `this.`; Kotlin and Java take the bare name | 2; it made a box rule misfire | A certain repair to `this.name` when the name is a field and no local has it; or accept the bare name |
-| T10 | A Float prints without `.0` | In the short text | Keep and teach; or change printed output |
+| # | Kind | Today | Seen | Options |
+|---|---|---|---|---|
+| T1 | F | `s[i]` on a String fails at run time (FLET2503) | The most frequent failure on the small tasks; 33 lines | Refuse it when compiling, with the fix; or make it work |
+| T2 | C | `0..n` excludes `n`; Kotlin includes it, Rust excludes it | In the short text | Keep and teach; or add `..<` and `..=` and refuse a bare `..` |
+| T3 | C | `substring(start, length)`; Kotlin, Java, JavaScript take `(start, end)` | In the short text; FLET3002, 97 lines | Keep and teach; or two names that cannot be confused |
+| T4 | C | `"$x"` prints `$x`; Froglet interpolates `"${x}"` | In the short text | A warning when `$name` matches a name in scope |
+| T5 | F | `map[k]` fails at run time on a missing key (FLET2502) | 4 (Sonnet); 35 lines | Keep; or refuse when the key cannot be proved present; or return `V?` |
+| T6 | F | `"n=" + n` with a `var` fails at run time (FLET2001) | Writers' reports; 42 lines | Refuse it when compiling, with `str(n)`; or accept `String + anything` |
+| T7 | F | An untyped lambda where `fun(Int): Int` is expected fails at run time (FLET2005, FLET2006) | 1 (Sonnet); 261 lines | Refuse it when compiling; or infer the parameter types |
+| T8 | A | `xs = []` fails on a typed local; a field default wants `= []` and refuses `List<Int>()` (FLET1405) | 3 and 1; FLET1215 767 lines, FLET1405 272 | One rule for both places |
+| T9 | A | A field needs `this.`; Kotlin and Java take the bare name | 2; it made a box rule misfire | A certain repair to `this.name` when the name is a field and no local has it; or accept the bare name |
+| T10 | C | A Float prints without `.0` | In the short text | Keep and teach; or change printed output |
 
 ## Appendix B. What the writers of the examples looked for and did not find
 
-Measured on the C# engine, to be measured again on the reference compiler. Each is a candidate under R6, to be
+Measured on the C# engine, to be measured again on the reference compiler. Each is a candidate under R1, to be
 named in Froglet's own way. String: `split`, `lastIndexOf`, `trimStart`, `padStart`, `repeat`, `compareTo`, parsing
 a number, a loop over characters. List: `insert`, `remove(value)`, `sorted`, `reversed`, `first`, `sortBy`,
 `addAll`, `+`, `removeLast`. Map: `keys`, `values`, `getOrDefault`. Set: `union`, building from a list. Reported
 as missing features, each to be checked: generic classes, methods in enums and records, match guards, tuples,
 varargs, default methods in interfaces.
 
-## Appendix C. The local corrector: sizes and machine
+## Appendix C. Two experiments, after phase 3, if earned
 
-It receives the lines a diagnostic points at, the diagnostic, and the members of the type involved (about 200
-tokens), and returns those lines corrected (about 60). The compiler judges several candidates and keeps the first
-that passes. Its correction is written to the file and shown as a diff. `frog` works without it.
+**The local corrector.** It receives the lines a diagnostic points at, the diagnostic, and the members of the
+type involved (about 200 tokens), and returns those lines corrected (about 60). The compiler judges several
+candidates and keeps the first that passes. Its correction is written to the file and shown as a diff. `frog`
+works without it. First a trial with an existing open model, no training, on what still fails after phase 3, on
+the surface and in depth. It continues only if it lowers the hosted tokens per solved task, or the rounds per
+depth task, by a tenth or more, within 2 GB of memory and 5 seconds per correction on the author's laptop.
 
 | | Small specialised model | Small code model, adjusted |
 |---|---|---|
@@ -512,6 +517,9 @@ compiler as judge repaired 90.5 % of Python syntax errors and 71.7 % of C compil
 [RAP-Gen](https://arxiv.org/pdf/2309.06057) (220 million parameters matched 770 million on fixing code);
 [a test on an i5 without a graphics card](https://dev.to/ymir/how-i-tested-5-small-llms-on-a-weak-pc-intel-i5-no-gpu-and-found-a-winner-55cm);
 [a guide to models under 3 billion parameters](https://insiderllm.com/guides/best-models-under-3b-parameters/).
+
+**A loop that generates programs.** One round by hand, with the author's yes for its calls. It continues only if
+it gives him at least five proposals he accepts that the harvest of real work (P1.5) had not already given.
 
 ## Appendix D. The commands behind section 2.2
 
