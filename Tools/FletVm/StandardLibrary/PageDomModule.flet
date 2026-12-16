@@ -175,10 +175,13 @@ fun domFunctionId(qualifiedName: String): Int {
         "std.dom.$Location.pathname" => { return 1155; }
         "std.dom.$Location.search" => { return 1156; }
         "std.dom.$Location.hash" => { return 1157; }
-        "std.dom.$Location.href" => { return 1158; }
-        "std.dom.$Event.state" => { return 1159; }
-        "std.dom.$Console.log" => { return 1160; }
-        "std.dom.$Console.error" => { return 1161; }
+        "std.dom.$Location.hash=" => { return 1158; }
+        "std.dom.$Location.href" => { return 1159; }
+        "std.dom.$Event.state" => { return 1160; }
+        "std.dom.$Event.oldURL" => { return 1161; }
+        "std.dom.$Event.newURL" => { return 1162; }
+        "std.dom.$Console.log" => { return 1163; }
+        "std.dom.$Console.error" => { return 1164; }
         _ => { return -1; }
     }
 }
@@ -310,9 +313,9 @@ export class PageDomModule : IFletHostModule {
         if (id < 1146) { return this.callEvent(vm, id, arguments); }
         if (id < 1150) { return this.callWindow(vm, id, arguments); }
         if (id < 1155) { return this.callHistory(vm, id, arguments); }
-        if (id < 1159) { return this.callLocation(vm, id, arguments); }
-        if (id < 1160) { return this.callEvent(vm, id, arguments); }
-        if (id < 1162) { return this.callConsole(vm, id, arguments); }
+        if (id < 1160) { return this.callLocation(vm, id, arguments); }
+        if (id < 1163) { return this.callEvent(vm, id, arguments); }
+        if (id < 1165) { return this.callConsole(vm, id, arguments); }
         return this.unsupported(vm, id);
     }
 
@@ -596,7 +599,9 @@ export class PageDomModule : IFletHostModule {
             1143 => { return (arguments[0] as Event).detail; }
             1144 => { return (arguments[0] as Event).repeat; }
             1145 => { return (arguments[0] as Event).deltaX; }
-            1159 => { return (arguments[0] as Event).state; }
+            1160 => { return (arguments[0] as Event).state; }
+            1161 => { return (arguments[0] as Event).oldURL; }
+            1162 => { return (arguments[0] as Event).newURL; }
             _ => { return this.unsupported(vm, id); }
         }
     }
@@ -641,15 +646,19 @@ export class PageDomModule : IFletHostModule {
             1155 => { return (arguments[0] as Location).pathname; }
             1156 => { return (arguments[0] as Location).search; }
             1157 => { return (arguments[0] as Location).hash; }
-            1158 => { return (arguments[0] as Location).href; }
+            1158 => {
+                (arguments[0] as Location).hash = arguments[1] as String;
+                return null;
+            }
+            1159 => { return (arguments[0] as Location).href; }
             _ => { return this.unsupported(vm, id); }
         }
     }
 
     fun callConsole(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? {
         match (id) {
-            1160 => { (arguments[0] as Console).log(vm.toDisplayString(arguments[1])); return null; }
-            1161 => { (arguments[0] as Console).error(vm.toDisplayString(arguments[1])); return null; }
+            1163 => { (arguments[0] as Console).log(vm.toDisplayString(arguments[1])); return null; }
+            1164 => { (arguments[0] as Console).error(vm.toDisplayString(arguments[1])); return null; }
             _ => { return this.unsupported(vm, id); }
         }
     }
