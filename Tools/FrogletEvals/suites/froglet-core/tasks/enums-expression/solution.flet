@@ -1,0 +1,19 @@
+enum Expr { Num(Int), Add(Expr, Expr), Mul(Expr, Expr), Neg(Expr) }
+
+fun evaluate(expr: Expr): Int {
+    return match (expr) {
+        Expr.Num(value) => value,
+        Expr.Add(left, right) => evaluate(left) + evaluate(right),
+        Expr.Mul(left, right) => evaluate(left) * evaluate(right),
+        Expr.Neg(inner) => -evaluate(inner)
+    }
+}
+
+fun show(expr: Expr): String {
+    return match (expr) {
+        Expr.Num(value) => str(value),
+        Expr.Add(left, right) => "(${show(left)} + ${show(right)})",
+        Expr.Mul(left, right) => "(${show(left)} * ${show(right)})",
+        Expr.Neg(inner) => "-${show(inner)}"
+    }
+}

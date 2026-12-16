@@ -1,0 +1,7 @@
+for (n in 1..6) {
+    var line = "1"
+    for (k in 2..n + 1) {
+        line = line + " " + str(k)
+    }
+    print(line)
+}

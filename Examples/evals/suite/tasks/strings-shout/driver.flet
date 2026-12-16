@@ -1,0 +1,3 @@
+print(shout("hi"))
+print(shout("Froglet"))
+print(shout(""))

@@ -1,0 +1,9 @@
+{
+  "name": "evals-example",
+  "language": "Froglet",
+  "fences": ["froglet", "flet"],
+  "extension": ".flet",
+  "grader": "froglet",
+  "system": "You write Froglet, a statically checked scripting language whose source files end in .flet.",
+  "maxInstructions": 1000000
+}

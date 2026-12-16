@@ -1,0 +1,9 @@
+print(next(Light.Red), next(Light.Green), next(Light.Yellow))
+print(waitSeconds(Light.Red), waitSeconds(Light.Yellow), waitSeconds(Light.Green))
+var light = Light.Red
+var seconds = 0
+for (step in 0..7) {
+    seconds = seconds + waitSeconds(light)
+    light = next(light)
+}
+print(seconds, light)

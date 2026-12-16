@@ -1,0 +1,1 @@
+Write a function `largest` that takes a list of integers and returns the largest one, or null when the list is empty. Then write `largestOr`, which takes a list of integers and a fallback integer and returns the largest value, or the fallback when the list is empty.

@@ -1,0 +1,7 @@
+from_five = makeCounter(5)
+from_zero = makeCounter(0)
+print(from_five(), from_five(), from_zero(), from_five(), from_zero())
+negative = makeCounter(-2)
+negative()
+negative()
+print(negative())

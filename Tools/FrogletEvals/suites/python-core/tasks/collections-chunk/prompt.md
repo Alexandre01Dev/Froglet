@@ -1,0 +1,1 @@
+Write a function `chunk` that takes a list of integers and a size (an integer of at least 1) and returns a list of lists of integers: the values in their order, cut into consecutive groups of `size` values. The last group holds what is left and may be shorter. An empty list gives an empty list.

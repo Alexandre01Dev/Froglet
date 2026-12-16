@@ -1,0 +1,7 @@
+print(isPalindrome("racecar"))
+print(isPalindrome("Never odd or even"))
+print(isPalindrome("abc"))
+print(isPalindrome(""))
+print(isPalindrome("Ab"))
+print(isPalindrome("A b A"))
+print(isPalindrome("ab ba x"))

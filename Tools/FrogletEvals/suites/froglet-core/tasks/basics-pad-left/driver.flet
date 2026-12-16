@@ -1,0 +1,7 @@
+print("[" + padLeft("7", 3) + "]")
+print(padLeft(text: "7", width: 3, fill: "0"))
+print(padLeft(width: 4, text: "ab"))
+print(padLeft("abc", 2))
+print("[" + padLeft("", 2, "-") + "]")
+print(padLeft("x", 1, "*"))
+print(padLeft(fill: ".", text: "end", width: 6))

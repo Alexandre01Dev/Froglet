@@ -23,3 +23,6 @@ __pycache__/
 
 # Stryker.NET output
 StrykerOutput/
+
+# frog-evals run output
+.frog-evals/

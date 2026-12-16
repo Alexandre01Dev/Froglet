@@ -1,0 +1,15 @@
+fun unique(values: List<Int>): List<Int> {
+    List<Int> result = []
+    for (i in 0..values.length) {
+        var later = false
+        for (j in i + 1..values.length) {
+            if (values[j] == values[i]) {
+                later = true
+            }
+        }
+        if (!later) {
+            result.add(values[i])
+        }
+    }
+    return result
+}

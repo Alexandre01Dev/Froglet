@@ -1,0 +1,16 @@
+fun largest(values: List<Int>): Int? {
+    if (values.length == 0) {
+        return null
+    }
+    var best = values[0]
+    for (value in values) {
+        if (value > best) {
+            best = value
+        }
+    }
+    return best
+}
+
+fun largestOr(values: List<Int>, fallback: Int): Int {
+    return largest(values) ?? fallback
+}

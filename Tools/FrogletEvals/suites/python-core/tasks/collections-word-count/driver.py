@@ -1,0 +1,5 @@
+counts = wordCounts(["a", "b", "a", "c", "a", "b"])
+print(counts["a"], counts["b"], counts["c"], len(counts))
+print(len(wordCounts([])))
+print(wordCounts(["x"])["x"])
+print(len(wordCounts(["A", "a", "A"])), wordCounts(["A", "a", "A"])["A"])

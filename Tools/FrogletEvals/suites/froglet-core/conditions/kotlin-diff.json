@@ -1,0 +1,6 @@
+{
+  "description": "\"Froglet reads like Kotlin, here are the differences\" (context/kotlin-diff.md) in the system prompt, one answer.",
+  "context": ["context/kotlin-diff.md"],
+  "maxRounds": 1,
+  "feedback": "none"
+}

@@ -1,0 +1,6 @@
+Item pen = Item(name: "pen", price: 150, quantity: 4)
+Item morePens = restocked(pen, 6)
+print(morePens.name, morePens.price, morePens.quantity, pen.quantity)
+print(stockValue([pen, morePens]))
+print(stockValue([]))
+print(stockValue([Item(name: "cup", price: 999, quantity: 0), restocked(Item(name: "box", price: 3, quantity: 1), 2)]))

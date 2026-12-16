@@ -1,0 +1,6 @@
+Point origin = Point(x: 0, y: 0)
+Point shifted = moved(origin, 3, -4)
+print(shifted.x, shifted.y, origin.x, origin.y)
+print(manhattan(origin, shifted), manhattan(shifted, origin), manhattan(shifted, shifted))
+print(moved(shifted, -3, 4) == origin)
+print(manhattan(Point(x: -2, y: 5), Point(x: 3, y: -1)))

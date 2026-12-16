@@ -1,0 +1,6 @@
+Expr sample = Expr.Add(Expr.Num(2), Expr.Mul(Expr.Num(3), Expr.Neg(Expr.Num(4))))
+print(evaluate(sample))
+print(show(sample))
+print(evaluate(Expr.Num(7)), show(Expr.Neg(Expr.Neg(Expr.Num(1)))))
+Expr product = Expr.Mul(Expr.Add(Expr.Num(1), Expr.Num(2)), Expr.Num(-3))
+print(evaluate(product), show(product))

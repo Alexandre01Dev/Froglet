@@ -1,0 +1,8 @@
+print(gcd(12, 18))
+print(gcd(18, 12))
+print(gcd(7, 13))
+print(gcd(0, 5))
+print(gcd(9, 0))
+print(gcd(0, 0))
+print(gcd(1071, 462))
+print(gcd(100, 100))

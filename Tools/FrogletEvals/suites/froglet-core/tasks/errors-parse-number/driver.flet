@@ -1,0 +1,3 @@
+print(parseNumber("42"), parseNumber("-17"), parseNumber("007"), parseNumber("0"))
+print(parseNumber(""), parseNumber("-"), parseNumber("4x2"), parseNumber("--1"), parseNumber(" 1"))
+print(sumAll(["1", "2", "-3"]), sumAll([]), sumAll(["5", "x", ""]), sumAll(["5", "", "x"]))

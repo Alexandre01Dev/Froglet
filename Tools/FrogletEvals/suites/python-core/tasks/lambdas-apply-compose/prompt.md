@@ -1,0 +1,1 @@
+Write `applyTwice`, which takes a function from an integer to an integer and an integer, and returns the result of applying the function twice. Then write `compose`, which takes two such functions, `f` and `g`, and returns a new function from an integer to an integer that computes `f(g(x))`.

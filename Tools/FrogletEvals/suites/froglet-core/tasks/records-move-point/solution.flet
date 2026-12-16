@@ -1,0 +1,13 @@
+record Point { x: Int, y: Int }
+
+fun moved(point: Point, dx: Int, dy: Int): Point {
+    return point with { x: point.x + dx, y: point.y + dy }
+}
+
+fun distance1(a: Int, b: Int): Int {
+    return if (a > b) a - b else b - a
+}
+
+fun manhattan(a: Point, b: Point): Int {
+    return distance1(a.x, b.x) + distance1(a.y, b.y)
+}

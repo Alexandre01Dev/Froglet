@@ -1,0 +1,1 @@
+Write a function `reverseWords` that takes a string of words separated by single spaces and returns the same words in reverse order, separated by single spaces. The empty string gives the empty string. For example, `reverseWords("the quick fox")` returns `fox quick the`.

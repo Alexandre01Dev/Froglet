@@ -1,0 +1,6 @@
+print(greet("Ada"))
+print(greet(null))
+print(greet(""))
+Map<String, String> book = {"ada": "555-0100"}
+print("${phoneOf(book, "ada")}", "${phoneOf(book, "bob")}")
+print(greet(phoneOf(book, "bob")), greet(phoneOf(book, "ada")))

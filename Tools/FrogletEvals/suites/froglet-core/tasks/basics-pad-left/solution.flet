@@ -1,0 +1,7 @@
+fun padLeft(text: String, width: Int, fill: String = " "): String {
+    var result = text
+    while (result.length < width) {
+        result = fill + result
+    }
+    return result
+}

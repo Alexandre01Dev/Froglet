@@ -1,0 +1,12 @@
+fun byLength(words: List<String>): List<String> {
+    words.sort((a: String, b: String) -> a.length - b.length)
+    return words
+}
+
+fun totalLength(words: List<String>): Int {
+    return words.map((word: String) -> word.length).sum()
+}
+
+fun longWords(words: List<String>, minimum: Int): List<String> {
+    return words.filter((word: String) -> word.length >= minimum)
+}

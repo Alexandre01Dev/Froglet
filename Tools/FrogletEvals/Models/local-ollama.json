@@ -1,0 +1,12 @@
+// A local model behind an OpenAI-compatible endpoint: Ollama serves one at http://localhost:11434/v1
+// (`ollama pull qwen2.5-coder:7b` first); for llama.cpp's llama-server use http://localhost:8080/v1 and the
+// model name it loaded. No key: add "apiKeyEnv": "NAME_OF_THE_VARIABLE" for an endpoint that needs one.
+{
+  "name": "local-ollama",
+  "kind": "openai",
+  "baseUrl": "http://localhost:11434/v1",
+  "model": "qwen2.5-coder:7b",
+  "temperature": 0,
+  "maxOutputTokens": 4000,
+  "timeoutSeconds": 600
+}

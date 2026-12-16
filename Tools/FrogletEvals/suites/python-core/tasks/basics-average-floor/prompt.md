@@ -1,0 +1,1 @@
+Write a function `averageFloor` that takes a list of integers and returns their average rounded down to an integer, that is towards negative infinity: the average of 1 and 2 is 1, and the average of -1 and -2 is -2. It returns 0 for an empty list.

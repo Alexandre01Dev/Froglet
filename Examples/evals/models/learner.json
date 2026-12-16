@@ -1,0 +1,6 @@
+// A scripted model: its answers are files under answers/, one per task, or one per round (answers/<task>/<round>.md).
+{
+  "name": "learner",
+  "kind": "scripted",
+  "answers": "answers"
+}

@@ -1,0 +1,17 @@
+enum Light { Red, Yellow, Green }
+
+fun next(light: Light): Light {
+    return match (light) {
+        Light.Red => Light.Yellow,
+        Light.Yellow => Light.Green,
+        Light.Green => Light.Red
+    }
+}
+
+fun waitSeconds(light: Light): Int {
+    return match (light) {
+        Light.Red => 30,
+        Light.Yellow => 5,
+        Light.Green => 25
+    }
+}

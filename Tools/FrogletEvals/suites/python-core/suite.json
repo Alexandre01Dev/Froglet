@@ -1,0 +1,12 @@
+{
+  "name": "python-core",
+  "language": "Python",
+  "fences": ["python", "py"],
+  "extension": ".py",
+  "grader": "command",
+  "graderCommand": ["py|python3", "{suite}/grade.py", "{candidate}", "{task}"],
+  "graderTimeoutSeconds": 60,
+  "system": "You write Python 3, standard library only. Write a complete .py file that does what the task asks.",
+  "replyFormat": "Reply with the complete .py file in one ```python code block and nothing else. Do not add example calls or prints unless the task asks for them.",
+  "retryFormat": "Fix the file. Reply with the complete corrected .py file in one ```python code block and nothing else."
+}

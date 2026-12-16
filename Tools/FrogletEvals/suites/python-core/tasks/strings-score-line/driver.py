@@ -1,0 +1,6 @@
+print(scoreLine("Ada", 3))
+print(scoreLine("Bob", 1))
+print(scoreLine("Cy", 0))
+print(scoreLine("Di", -1))
+print(scoreLine("Ed", -12))
+print("[" + scoreLine("", 1000000) + "]")

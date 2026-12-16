@@ -1,0 +1,8 @@
+print(divide(7, 2), divide(-7, 2), divide(0, 5), divide(9, -3))
+print(divideOr(1, 0, -1), divideOr(9, 3, 0))
+try {
+    divide(1, 0)
+    print("no error")
+} catch (failure: Error) {
+    print(failure.code, failure.message)
+}

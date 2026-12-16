@@ -1,0 +1,6 @@
+{
+  "description": "No context, up to 3 answers, each failure answered with the traceback or the first wrong check.",
+  "context": [],
+  "maxRounds": 3,
+  "feedback": "diagnostics"
+}

@@ -1,0 +1,22 @@
+fun reverseWords(text: String): String {
+    List<String> words = []
+    var current = ""
+    for (i in 0..text.length) {
+        String character = text.substring(i, 1)
+        if (character == " ") {
+            words.add(current)
+            current = ""
+        } else {
+            current = current + character
+        }
+    }
+    if (text.length > 0) {
+        words.add(current)
+    }
+    var result = ""
+    for (i in 0..words.length) {
+        String word = words[words.length - 1 - i]
+        result = if (i == 0) word else result + " " + word
+    }
+    return result
+}

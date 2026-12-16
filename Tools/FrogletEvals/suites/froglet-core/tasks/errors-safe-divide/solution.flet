@@ -1,0 +1,14 @@
+fun divide(a: Int, b: Int): Int {
+    if (b == 0) {
+        throw Error("DIV_ZERO", "cannot divide by zero")
+    }
+    return a / b
+}
+
+fun divideOr(a: Int, b: Int, fallback: Int): Int {
+    try {
+        return divide(a, b)
+    } catch (error: Error) {
+        return fallback
+    }
+}
