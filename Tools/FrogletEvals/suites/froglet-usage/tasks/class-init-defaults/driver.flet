@@ -1,0 +1,6 @@
+var a = Window()
+var b = Window(1024)
+var c = Window(title: "editor", height: 400)
+print(a.width, a.height, a.title)
+print(b.width, b.height, b.title)
+print(c.width, c.height, c.title)

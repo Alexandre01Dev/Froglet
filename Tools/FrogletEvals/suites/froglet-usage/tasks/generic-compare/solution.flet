@@ -1,0 +1,9 @@
+fun best<T>(items: List<T>, better: fun(T, T): Bool): T {
+    var top = items[0]
+    for (item in items) {
+        if (better(item, top)) {
+            top = item
+        }
+    }
+    return top
+}

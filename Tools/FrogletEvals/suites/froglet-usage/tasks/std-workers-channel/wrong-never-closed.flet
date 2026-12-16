@@ -1,0 +1,16 @@
+fun produce(out: WorkerChannel<Int>, count: Int) {
+    for (i in 0..count) {
+        await out.send(i * i)
+    }
+}
+
+fun squaresFromWorker(count: Int): List<Int> {
+    var channel = WorkerChannel<Int>(capacity: 4)
+    var worker = Worker.spawn(produce, channel, count)
+    List<Int> received = []
+    for await (n in channel) {
+        received.add(n)
+    }
+    await worker.join()
+    return received
+}

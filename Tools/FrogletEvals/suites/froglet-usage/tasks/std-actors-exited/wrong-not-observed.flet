@@ -1,0 +1,11 @@
+import std.actors.{ spawn, send, exited }
+
+async fun fragile(state: Int, message: Int): Int {
+    throw Error("Boom", "asked to fail")
+}
+
+fun runFragile(): String {
+    var actor = spawn(name: "", initial: 0, handle: fragile)
+    await send(actor, 1)
+    return "sent"
+}

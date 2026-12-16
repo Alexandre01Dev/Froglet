@@ -1,0 +1,23 @@
+import std.actors.{ Reply, Supervisor, Strategy, spawn, send, call, answer }
+
+enum Tally { Add(Int), Crash, Get(Reply<Int>) }
+
+async fun tally(total: Int, message: Tally): Int {
+    match (message) {
+        Tally.Add(n) => { return total + n }
+        Tally.Crash => { throw Error("Boom", "asked to fail") }
+        Tally.Get(reply) => { answer(reply, total); return total }
+    }
+}
+
+fun groupAfterCrash(): String {
+    var supervisor = Supervisor("pair", Strategy.OneForOne)
+    var left = spawn(name: "left", initial: 0, handle: tally, supervisor: supervisor)
+    var right = spawn(name: "right", initial: 0, handle: tally, supervisor: supervisor)
+    await send(left, Tally.Add(3))
+    await send(right, Tally.Add(4))
+    await send(left, Tally.Crash)
+    Int l = await call(left, fun(reply: Reply<Int>): Tally { return Tally.Get(reply) })
+    Int r = await call(right, fun(reply: Reply<Int>): Tally { return Tally.Get(reply) })
+    return "left ${l}, right ${r}"
+}

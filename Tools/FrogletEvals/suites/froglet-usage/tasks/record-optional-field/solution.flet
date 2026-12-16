@@ -1,0 +1,8 @@
+record User {
+    name: String,
+    email: String?
+}
+
+fun contact(u: User): String {
+    return u.email ?? "no email"
+}

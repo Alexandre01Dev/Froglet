@@ -1,0 +1,10 @@
+var todo = [1]
+var i = 0
+while (i < todo.length) {
+    var n = todo[i]
+    if (n < 8) {
+        todo.add(n * 2)
+    }
+    i += 1
+}
+print(todo)

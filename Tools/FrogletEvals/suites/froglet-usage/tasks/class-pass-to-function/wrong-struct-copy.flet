@@ -1,0 +1,7 @@
+struct Score {
+    var points: Int = 0
+}
+
+fun award(score: Score, amount: Int) {
+    score.points += amount
+}

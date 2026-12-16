@@ -1,0 +1,8 @@
+fun clampScore(score: Int, low: Int, high: Int): Int {
+    if (score < low) {
+        return low
+    }
+    if (score > high) {
+        return high
+    }
+}

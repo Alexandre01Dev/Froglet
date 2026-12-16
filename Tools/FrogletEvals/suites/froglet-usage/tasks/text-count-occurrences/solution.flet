@@ -1,0 +1,12 @@
+fun countOf(text: String, part: String): Int {
+    var count = 0
+    var rest = text
+    var at = rest.indexOf(part)
+    while (at >= 0) {
+        count += 1
+        rest = rest.substring(at + part.length)
+        at = rest.indexOf(part)
+    }
+    return count
+}
+print(countOf("banana", "an"), countOf("aaaa", "aa"), countOf("frog", "x"))

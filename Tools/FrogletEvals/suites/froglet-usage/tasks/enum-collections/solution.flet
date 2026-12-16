@@ -1,0 +1,9 @@
+enum Fruit { Apple, Pear, Plum }
+
+fun tally(basket: List<Fruit>): Map<Fruit, Int> {
+    Map<Fruit, Int> counts = {}
+    for (f in basket) {
+        counts[f] = (counts.get(f) ?? 0) + 1
+    }
+    return counts
+}

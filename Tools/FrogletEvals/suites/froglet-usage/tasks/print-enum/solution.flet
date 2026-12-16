@@ -1,0 +1,5 @@
+enum Status { Waiting, Done(String) }
+
+Status a = Status.Waiting
+Status b = Status.Done("frog.zip")
+print("${typeOf(a)}.${a}", b)

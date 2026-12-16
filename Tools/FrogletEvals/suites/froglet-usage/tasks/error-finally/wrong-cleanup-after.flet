@@ -1,0 +1,8 @@
+fun load(name: String): Int {
+    print("open", name)
+    if (name == "broken") {
+        throw Error("PARSE", "bad data in ${name}")
+    }
+    print("close", name)
+    return name.length
+}

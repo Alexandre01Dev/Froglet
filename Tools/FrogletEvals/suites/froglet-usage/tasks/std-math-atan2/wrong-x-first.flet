@@ -1,0 +1,5 @@
+include std.math as math
+
+fun angleDegrees(x: Float, y: Float): Float {
+    return math.atan2(x, y) * 180.0 / math.PI
+}

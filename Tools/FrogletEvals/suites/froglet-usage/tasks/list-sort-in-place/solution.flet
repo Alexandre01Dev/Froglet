@@ -1,0 +1,3 @@
+var scores = [42, 7, 19]
+scores.sort()
+print(scores)

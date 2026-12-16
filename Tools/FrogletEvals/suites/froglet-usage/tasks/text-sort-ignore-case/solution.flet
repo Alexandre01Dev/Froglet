@@ -1,0 +1,11 @@
+fun byLower(a: String, b: String): Int {
+    if (a.toLower() == b.toLower()) {
+        return 0
+    }
+    List<String> pair = [a.toLower(), b.toLower()]
+    pair.sort()
+    return if (pair[0] == a.toLower()) -1 else 1
+}
+List<String> names = ["pear", "Banana", "apple", "Cherry"]
+names.sort(byLower)
+print(names)

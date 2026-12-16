@@ -1,0 +1,2 @@
+var addThree = adder(3)
+print(addThree(4), adder(10)(1))

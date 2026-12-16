@@ -1,0 +1,13 @@
+include std.streams as checks
+fun check() {
+    checks.Stream<Int> clicks = checks.generate(fun(sink: checks.Sink<Int>) {
+        await checks.push(sink, 1)
+        await checks.push(sink, 2)
+        await checks.push(sink, 3)
+        await sleep(200ms)
+        await checks.push(sink, 4)
+        await checks.push(sink, 5)
+    })
+    print(await acceptedClicks(clicks))
+}
+check().detach()

@@ -1,0 +1,11 @@
+fun check() {
+    var channel = boundedQueue()
+    List<String> log = []
+    fill(channel, log).detach()
+    await sleep(10ms)
+    print(log)
+    print(await channel.receive())
+    await sleep(10ms)
+    print(log)
+}
+check().detach()

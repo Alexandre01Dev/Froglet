@@ -1,0 +1,9 @@
+import std.sync.{ Semaphore, Permit }
+
+fun useOnce(gate: Semaphore): String {
+    Permit permit = await gate.acquire()
+    var during = gate.permits()
+    permit.release()
+    permit.release()
+    return "free during: ${during}, free after: ${gate.permits()}, waiting: ${gate.waiting()}"
+}

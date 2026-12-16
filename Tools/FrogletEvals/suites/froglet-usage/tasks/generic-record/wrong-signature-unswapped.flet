@@ -1,0 +1,8 @@
+record Pair<A, B> {
+    first: A,
+    second: B
+}
+
+fun swap<A, B>(p: Pair<A, B>): Pair<A, B> {
+    return Pair(first: p.first, second: p.second)
+}

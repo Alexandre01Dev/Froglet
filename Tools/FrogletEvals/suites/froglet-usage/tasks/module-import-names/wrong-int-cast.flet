@@ -1,0 +1,9 @@
+import std.math.{floor, ceil}
+
+fun bucket(value: Float): Int {
+    return Int(value / 10.0)
+}
+
+fun bucketTop(value: Float): Int {
+    return Int(ceil(value / 10.0)) * 10
+}

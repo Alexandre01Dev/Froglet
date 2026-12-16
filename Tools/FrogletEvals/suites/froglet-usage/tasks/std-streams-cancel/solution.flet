@@ -1,0 +1,12 @@
+import std.sync.{ Received }
+import std.streams.{ Stream, cancel }
+
+fun streamContains(numbers: Stream<Int>, wanted: Int): Bool {
+    for await (n in numbers) {
+        if (n == wanted) {
+            cancel(numbers)
+            return true
+        }
+    }
+    return false
+}

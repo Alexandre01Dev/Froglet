@@ -1,0 +1,3 @@
+var file = "report.pdf.bak"
+print(file.startsWith("report"), file.endsWith(".bak"))
+print(file.endsWith(".pdf"), file.endsWith(".BAK"))

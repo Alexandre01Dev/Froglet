@@ -1,0 +1,15 @@
+interface Shape {
+    fun area(): Float
+}
+
+class Square {
+    var side: Float
+
+    init(side: Float) {
+        this.side = side
+    }
+
+    fun area(): Float {
+        return this.side * this.side
+    }
+}

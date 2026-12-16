@@ -1,0 +1,12 @@
+fun withCommas(n: Int): String {
+    var digits = str(n)
+    var out = ""
+    for (i in 0..digits.length) {
+        if (i > 0 && (digits.length - i) % 3 == 0) {
+            out += ","
+        }
+        out += digits.substring(i, 1)
+    }
+    return out
+}
+print(withCommas(1234567), withCommas(999), withCommas(1000))

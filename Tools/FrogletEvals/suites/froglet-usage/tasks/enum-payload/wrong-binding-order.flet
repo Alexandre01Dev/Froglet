@@ -1,0 +1,11 @@
+enum Shape {
+    Circle(Float),
+    Rect(Float, Float)
+}
+
+fun describe(s: Shape): String {
+    return match (s) {
+        Shape.Circle(r) => "circle r=${r}",
+        Shape.Rect(height, width) => "rect ${width}x${height}"
+    }
+}

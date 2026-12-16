@@ -1,0 +1,6 @@
+fun check() {
+    var started = now()
+    print(await lookupWithTimeout())
+    print("waited less than 150ms:", now() - started < 150ms)
+}
+check().detach()

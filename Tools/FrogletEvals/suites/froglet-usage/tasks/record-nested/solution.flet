@@ -1,0 +1,13 @@
+record Square {
+    file: Int,
+    rank: Int
+}
+
+record Piece {
+    name: String,
+    at: Square
+}
+
+fun stepUp(p: Piece): Piece {
+    return p with { at: p.at with { rank: p.at.rank + 1 } }
+}

@@ -1,0 +1,3 @@
+Int done = 3
+Int total = 8
+print(done * 100 / total, (Float(done) * 100 / total).toFixed(1) + "%")

@@ -1,0 +1,5 @@
+var names = ["Ada", "Kat", "Mo"]
+var scores = [7, 9]
+for (i in 0..names.length) {
+    print(names[i], scores[i])
+}

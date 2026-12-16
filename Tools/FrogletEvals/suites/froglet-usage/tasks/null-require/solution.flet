@@ -1,0 +1,9 @@
+fun requireName(name: String?): String {
+    return name ?? throw Error("MISSING", "name is required")
+}
+print(requireName("Ada"))
+try {
+    print(requireName(null))
+} catch (e) {
+    print(e.code, e.message)
+}

@@ -1,0 +1,9 @@
+class Lamp {
+    var lit: Bool = false
+    var switches: Int = 0
+
+    fun toggle() {
+        this.lit = !this.lit
+        this.switches += 1
+    }
+}

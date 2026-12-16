@@ -1,0 +1,4 @@
+var letters = ["a", "b", "c", "d", "e"]
+print(letters.removeAt(3))
+print(letters.removeAt(1))
+print(letters)

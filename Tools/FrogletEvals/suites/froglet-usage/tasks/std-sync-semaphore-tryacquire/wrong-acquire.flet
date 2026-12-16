@@ -1,0 +1,9 @@
+import std.sync.{ Semaphore }
+
+fun tryStart(gate: Semaphore, job: String): String {
+    var permit = gate.acquire()
+    if (permit == null) {
+        return "${job}: busy"
+    }
+    return "${job}: started"
+}

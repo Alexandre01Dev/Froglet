@@ -1,0 +1,21 @@
+include std.parallel as parallel
+
+fun load(name: String): String {
+    if (name == "") { throw Error("Empty", "no file name") }
+    return "loaded ${name}"
+}
+
+fun loadBoth(): Int {
+    var outcomes = await parallel.allResults([
+        fun(): String { return load("level1") },
+        fun(): String { return load("") }
+    ])
+    var failures = 0
+    for (outcome in outcomes) {
+        match (outcome) {
+            Ok(text) => { }
+            Err(error) => { failures = failures + 1 }
+        }
+    }
+    return failures
+}

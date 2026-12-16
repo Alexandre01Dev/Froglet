@@ -1,0 +1,4 @@
+fun check() {
+    print(await renderOnFastCore(60))
+}
+check().detach()

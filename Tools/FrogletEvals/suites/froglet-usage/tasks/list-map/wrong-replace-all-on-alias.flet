@@ -1,0 +1,4 @@
+var prices = [4, 10]
+var doubled = prices
+doubled.replaceAll(p -> p * 2)
+print(doubled, prices)

@@ -1,0 +1,3 @@
+var kat = Hero(name: "Kat", level: 1)
+var stronger = levelUp(kat)
+print(kat, stronger)

@@ -1,0 +1,2 @@
+print(continuousGrowth(1000.0, 0.05, 10.0), continuousGrowth(100.0, 1.0, 1.0), continuousGrowth(50.0, -0.5, 2.0))
+print(math.exp(0.0), math.exp(1.0) == math.E, math.E)

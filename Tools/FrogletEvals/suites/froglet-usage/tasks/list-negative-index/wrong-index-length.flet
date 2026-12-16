@@ -1,0 +1,4 @@
+var xs = [10, 20, 30]
+print(xs[xs.length], xs[-2], xs.last)
+xs[-1] = 99
+print(xs)

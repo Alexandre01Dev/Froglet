@@ -1,0 +1,4 @@
+for (row in table(-20, 40, 20)) {
+    print(row)
+}
+print(toCelsius(98.6), table(37, 37, 1))

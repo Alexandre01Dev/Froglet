@@ -1,0 +1,10 @@
+record Runner {
+    name: String,
+    time: Int
+}
+
+fun ranking(runners: List<Runner>): List<Runner> {
+    var sorted = runners
+    sorted.sort(fun(a: Runner, b: Runner): Int => a.time - b.time)
+    return sorted
+}

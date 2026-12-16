@@ -1,0 +1,3 @@
+var o = parse(["--port", "8080", "a.txt", "-v", "b.txt"])
+print(o.verbose, o.port, o.files)
+print(parse([]))

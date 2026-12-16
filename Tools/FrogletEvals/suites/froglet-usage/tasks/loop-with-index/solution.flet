@@ -1,0 +1,4 @@
+var names = ["Ada", "Kat", "Ada"]
+for (i, name in names.enumerate()) {
+    print(i, name)
+}

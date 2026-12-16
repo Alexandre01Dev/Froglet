@@ -1,0 +1,21 @@
+import std.actors.{ Reply, Supervisor, Strategy, spawn, send, call, answer, stop, isRunning, restartCount }
+
+enum Job { Crash, Ping(Reply<Int>) }
+
+fun slowJob(done: Int, message: Job): Int {
+    await sleep(10ms)
+    match (message) {
+        Job.Crash => { throw Error("Boom", "asked to fail") }
+        Job.Ping(reply) => { answer(reply, done); return done + 1 }
+    }
+}
+
+fun lifecycle(): List<String> {
+    var supervisor = Supervisor("watch", Strategy.OneForOne)
+    var actor = spawn(name: "worker", initial: 0, handle: slowJob, supervisor: supervisor)
+    await send(actor, Job.Crash)
+    List<String> seen = ["restarts ${restartCount(actor)}, running ${isRunning(actor)}"]
+    await stop(actor)
+    seen.add("after stop: running ${isRunning(actor)}")
+    return seen
+}

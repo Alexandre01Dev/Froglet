@@ -1,0 +1,4 @@
+fun check() {
+    print(await shout(["hey", "you"]))
+}
+check().detach()

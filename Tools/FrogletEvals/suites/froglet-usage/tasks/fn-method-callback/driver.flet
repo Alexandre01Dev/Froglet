@@ -1,0 +1,5 @@
+var c = Clicker()
+var press = bind(c)
+press()
+press()
+print(c.clicks)

@@ -1,0 +1,12 @@
+import std.sync.{ Channel }
+
+fun fill(channel: Channel, log: List<String>) {
+    for (i in 1..5) {
+        await channel.send(i)
+        log.add("sent ${i}")
+    }
+}
+
+fun boundedQueue(): Channel {
+    return Channel(capacity: 2)
+}

@@ -1,0 +1,3 @@
+include std.sync as checks
+var gate = checks.Semaphore(1)
+print(tryStart(gate, "backup"), tryStart(gate, "report"), gate.permits())

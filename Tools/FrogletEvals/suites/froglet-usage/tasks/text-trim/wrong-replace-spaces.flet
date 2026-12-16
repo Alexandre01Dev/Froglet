@@ -1,0 +1,3 @@
+var raw = "  \tfrog \n"
+var clean = raw.replace(" ", "")
+print("[${clean}]", clean.length)

@@ -1,0 +1,7 @@
+fun readAt(values: List<Int>, index: Int): Result<Int, Error> {
+    try {
+        return Ok(values[index])
+    } catch (e: Error) {
+        return Ok(0)
+    }
+}

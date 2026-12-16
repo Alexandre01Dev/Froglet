@@ -1,0 +1,2 @@
+print(workOrder([Task(title: "email", urgency: 1), Task(title: "fire", urgency: 9), Task(title: "bug", urgency: 5), Task(title: "lunch", urgency: 1)], 3))
+print(workOrder([], 3))

@@ -1,0 +1,4 @@
+fun items(n: Int): String {
+    return "${n} item${if (n == 1) "" else "s"}"
+}
+print(items(0), items(1), items(2))

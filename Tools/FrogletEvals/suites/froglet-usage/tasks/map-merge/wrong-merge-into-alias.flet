@@ -1,0 +1,7 @@
+Map<String, Int> a = {x: 1, y: 2}
+Map<String, Int> b = {y: 20, z: 30}
+var merged = a
+for (k, v in b) {
+    merged[k] = v
+}
+print(merged, a)

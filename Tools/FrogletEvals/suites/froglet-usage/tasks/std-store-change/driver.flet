@@ -1,0 +1,6 @@
+List<String> conflicts = ["lives"]
+List<String> written = []
+var old = store.fieldsOf(["lives", "Int", 3])
+var change = store.Change(old, [], conflicts, fun(name: String, value: Any?): Void { written.add("${name}=${value ?? "null"}") }, fun(name: String): Void { conflicts.removeAt(conflicts.indexOf(name)) })
+migrateLives(change)
+print(written, conflicts, change.had("lives"), change.had("hearts"))

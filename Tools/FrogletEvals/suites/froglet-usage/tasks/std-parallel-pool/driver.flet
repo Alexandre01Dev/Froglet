@@ -1,0 +1,4 @@
+fun check() {
+    print(await wordCounts(["one two three", "  frog ", ""]))
+}
+check().detach()

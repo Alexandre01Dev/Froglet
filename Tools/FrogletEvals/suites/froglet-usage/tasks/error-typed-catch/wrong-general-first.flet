@@ -1,0 +1,21 @@
+class NetworkError extends Error {
+    String host;
+}
+
+fun fetch(host: String) {
+    if (host == "") {
+        throw Error("ARGUMENT", "no host given")
+    }
+    throw NetworkError(host)
+}
+
+fun attempt(host: String): String {
+    try {
+        fetch(host)
+    } catch (e: Error) {
+        return "other problem: ${e.code}"
+    } catch (e: NetworkError) {
+        return "network down for ${e.host}"
+    }
+    return "ok"
+}

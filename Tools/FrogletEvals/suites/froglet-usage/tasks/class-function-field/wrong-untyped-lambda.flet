@@ -1,0 +1,13 @@
+class Button {
+    var label: String
+    var onClick: fun(String): String
+
+    init(label: String) {
+        this.label = label
+        this.onClick = text -> "clicked ${text}"
+    }
+
+    fun click(): String {
+        return this.onClick(this.label)
+    }
+}

@@ -1,0 +1,6 @@
+try {
+    withLog()
+    print("finished")
+} catch (e: Error) {
+    print("handled above:", e.message)
+}

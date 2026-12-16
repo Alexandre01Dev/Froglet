@@ -1,0 +1,3 @@
+var words = ["pear", "Fig", "apple"]
+words.sort((a, b) -> if (a.toLower() < b.toLower()) -1 else 1)
+print(words)

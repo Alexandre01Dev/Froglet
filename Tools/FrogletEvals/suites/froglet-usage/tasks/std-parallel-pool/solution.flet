@@ -1,0 +1,22 @@
+include std.parallel as parallel
+
+const io = parallel.pool(2)
+
+fun wordCount(text: String): Int {
+    var words = 0
+    var inWord = false
+    for (i in 0..text.length) {
+        var space = text.substring(i, 1) == " "
+        if (!space && !inWord) {
+            words = words + 1
+        }
+        inWord = !space
+    }
+    return words
+}
+
+fun wordCounts(texts: List<String>): List<Int> {
+    var counts = await parallel.map(texts, wordCount, on: io)
+    parallel.shutdown(io)
+    return counts
+}

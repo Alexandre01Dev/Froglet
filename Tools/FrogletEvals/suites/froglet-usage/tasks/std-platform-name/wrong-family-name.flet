@@ -1,0 +1,12 @@
+include std.platform as platform
+
+fun homeVariable(): String {
+    var system = platform.name()
+    if (system == "unix") {
+        return "HOME"
+    }
+    if (system == "web") {
+        return "none"
+    }
+    return "USERPROFILE"
+}

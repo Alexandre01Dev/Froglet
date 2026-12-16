@@ -1,0 +1,17 @@
+enum Job { Print(String), Sum(List<Int>) }
+
+fun run(job: Job): String {
+    match (job) {
+        .Print(text) => {
+            var line = text.trim()
+            return "printed ${line}"
+        }
+        .Sum(values) => {
+            var total = 0
+            for (v in values) {
+                total += v
+            }
+            return "sum ${total}"
+        }
+    }
+}

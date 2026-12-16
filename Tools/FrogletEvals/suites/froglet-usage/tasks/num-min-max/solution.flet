@@ -1,0 +1,4 @@
+List<Int> scores = [72, 90, 85]
+print(min(scores), max(scores), max(3, 7))
+List<Int> none = []
+print(none.max() ?? 0)

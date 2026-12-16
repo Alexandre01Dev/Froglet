@@ -1,0 +1,8 @@
+include std.math as math
+
+fun digitCount(n: Int): Int {
+    if (n == 0) {
+        return 1
+    }
+    return Int(math.log10(Float(n))) + 1
+}

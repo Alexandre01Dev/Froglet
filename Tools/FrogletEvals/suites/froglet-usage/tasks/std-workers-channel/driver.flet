@@ -1,0 +1,4 @@
+fun check() {
+    print(await squaresFromWorker(6))
+}
+check().detach()

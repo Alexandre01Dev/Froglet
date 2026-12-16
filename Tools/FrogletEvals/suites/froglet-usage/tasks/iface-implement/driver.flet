@@ -1,0 +1,6 @@
+Square sq = Square(3.0)
+Any thing = sq
+print(sq.area(), thing is Shape)
+if (thing is Shape s) {
+    print("a shape of area ${s.area()}")
+}

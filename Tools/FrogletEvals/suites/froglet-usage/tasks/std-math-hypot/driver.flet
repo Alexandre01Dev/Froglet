@@ -1,0 +1,2 @@
+var huge = math.pow(10.0, 200.0)
+print(vectorLength(3.0, 4.0), vectorLength(-5.0, 12.0), vectorLength(3.0 * huge, 4.0 * huge))

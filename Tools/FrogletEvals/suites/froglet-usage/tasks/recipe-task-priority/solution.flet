@@ -1,0 +1,17 @@
+record Task { title: String, urgency: Int }
+
+fun workOrder(tasks: List<Task>, limit: Int): List<String> {
+    PriorityQueue<Task> queue = PriorityQueue()
+    for (t in tasks) {
+        queue.push(t, -t.urgency)
+    }
+    List<String> order = []
+    while (queue.length > 0 && order.length < limit) {
+        var next = queue.pop()
+        order.add("${next.title} (${next.urgency})")
+    }
+    if (queue.length > 0) {
+        order.add("${queue.length} more waiting")
+    }
+    return order
+}

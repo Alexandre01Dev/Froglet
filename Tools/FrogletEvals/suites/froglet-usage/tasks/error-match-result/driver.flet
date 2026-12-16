@@ -1,0 +1,5 @@
+print(ageOrZero(30), ageOrZero(-4))
+match (parseAge(-1)) {
+    Ok(age) => print("age", age),
+    Err(reason) => print("refused:", reason)
+}

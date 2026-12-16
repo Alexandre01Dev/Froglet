@@ -1,0 +1,8 @@
+Set<Int> a = [1, 2, 3].toSet()
+Set<Int> b = [2, 3, 4].toSet()
+Set<Int> both = a.filter(x -> b.contains(x)).toSet()
+Set<Int> either = a
+for (x in b) {
+    either.add(x)
+}
+print(both, either, a)

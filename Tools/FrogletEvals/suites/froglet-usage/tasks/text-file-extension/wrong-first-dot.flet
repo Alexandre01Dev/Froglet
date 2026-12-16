@@ -1,0 +1,8 @@
+fun extension(name: String): String {
+    var dot = name.indexOf(".")
+    if (dot < 0) {
+        return ""
+    }
+    return name.substring(dot + 1)
+}
+print(extension("archive.tar.gz"), "[${extension("README")}]")

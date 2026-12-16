@@ -1,0 +1,4 @@
+print(describe(Mark.Dot(Point(x: 0, y: 0))))
+print(describe(Mark.Dot(Point(x: 0, y: 5))))
+print(describe(Mark.Line(Point(x: 0, y: 0), Point(x: 4, y: 4))))
+print(describe(Mark.Line(Point(x: 1, y: 0), Point(x: 4, y: 4))))

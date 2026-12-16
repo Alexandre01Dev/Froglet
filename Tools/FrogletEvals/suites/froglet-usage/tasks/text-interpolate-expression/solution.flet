@@ -1,0 +1,4 @@
+var price = 4
+var count = 3
+print("Total: ${price * count}")
+print("Shout: ${"frog".toUpper()}, items: ${[1, 2, 3].length}")

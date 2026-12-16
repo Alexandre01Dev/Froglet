@@ -1,0 +1,11 @@
+enum Move { Step(Int, Int), Stop }
+
+fun kind(m: Move): String {
+    return match (m) {
+        .Step(0, 0) => "stay",
+        .Step(0, dy) => "vertical ${dy}",
+        .Step(dx, 0) => "horizontal ${dx}",
+        .Step(dx, dy) => "diagonal",
+        .Stop => "stop"
+    }
+}

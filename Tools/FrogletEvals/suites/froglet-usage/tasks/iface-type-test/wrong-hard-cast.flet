@@ -1,0 +1,14 @@
+interface Named {
+    fun name(): String
+}
+
+class Frog : Named {
+    fun name(): String { return "frog" }
+}
+
+class Rock { }
+
+fun nameOf(thing: Any): String {
+    Named named = thing as Named
+    return named.name()
+}

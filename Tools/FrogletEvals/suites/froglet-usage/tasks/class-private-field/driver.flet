@@ -1,0 +1,4 @@
+var w = Wallet()
+w.deposit(5)
+w.deposit(-3)
+print(w.coinCount())

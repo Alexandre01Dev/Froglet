@@ -1,0 +1,3 @@
+var text = "one fish, two fish"
+print(text.replace("f.sh", "frog"))
+print(text.replace("Fish", "frog"))

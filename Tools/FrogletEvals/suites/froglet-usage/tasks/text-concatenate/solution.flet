@@ -1,0 +1,5 @@
+var first = "Ada"
+var last = "Lovelace"
+print(first + " " + last)
+var count = 3
+print("Total: " + str(count))

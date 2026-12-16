@@ -1,0 +1,4 @@
+fun firstThree(xs: List<Int>): List<Int> {
+    return xs[:3]
+}
+print(firstThree([5, 6, 7, 8]), firstThree([5]))

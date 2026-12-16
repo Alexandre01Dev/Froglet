@@ -1,0 +1,9 @@
+fun repeat(text: String, times: Int): String {
+    var out = ""
+    for (i in 1..times) {
+        out += text
+    }
+    return out
+}
+print(repeat("ab", 3))
+print("[" + repeat("-", 0) + "]")

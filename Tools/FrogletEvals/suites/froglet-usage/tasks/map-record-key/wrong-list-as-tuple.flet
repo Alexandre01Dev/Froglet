@@ -1,0 +1,4 @@
+Map<List<Int>, String> board = {}
+board[[0, 1]] = "X"
+print(board.get([0, 1]) ?? "empty")
+print(board.get([1, 1]) ?? "empty")

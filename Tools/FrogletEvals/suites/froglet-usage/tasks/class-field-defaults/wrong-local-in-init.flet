@@ -1,0 +1,11 @@
+class Settings {
+    var volume: Int
+    var muted: Bool = false
+    var title: String = "untitled"
+    var tags: List<String> = []
+    var limits: Map<String, Int> = {}
+
+    init() {
+        var volume = 5
+    }
+}

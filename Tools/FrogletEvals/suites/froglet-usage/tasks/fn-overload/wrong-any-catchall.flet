@@ -1,0 +1,6 @@
+fun size(value: Any): Int {
+    if (value is String s) {
+        return s.length
+    }
+    return 0
+}

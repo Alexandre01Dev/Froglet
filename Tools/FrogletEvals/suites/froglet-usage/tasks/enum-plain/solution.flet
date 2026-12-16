@@ -1,0 +1,5 @@
+enum Weekday { Mon, Tue, Wed, Thu, Fri, Sat, Sun }
+
+fun isWeekend(day: Weekday): Bool {
+    return day == Weekday.Sat || day == Weekday.Sun
+}

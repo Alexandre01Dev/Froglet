@@ -1,0 +1,7 @@
+fun move(x: Int, y: Int, dx: Int = 0, dy: Int = 0): String {
+    return "(${x + dx}, ${y + dy})"
+}
+
+fun up(x: Int, y: Int): String {
+    return move(x, y, 1)
+}

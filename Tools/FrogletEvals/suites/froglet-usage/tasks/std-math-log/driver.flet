@@ -1,0 +1,2 @@
+print(growthRate(100, 250, 10.0), growthRate(100, 100, 5.0), growthRate(400, 100, 2.0))
+print(math.log(1.0), math.log(math.E), math.log(0.0))

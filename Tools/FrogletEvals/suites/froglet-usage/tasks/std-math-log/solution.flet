@@ -1,0 +1,6 @@
+include std.math as math
+
+fun growthRate(start: Int, end: Int, years: Float): Float {
+    var rate = math.log(Float(end) / Float(start)) / years
+    return math.round(rate * 10000.0) / 10000.0
+}

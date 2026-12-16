@@ -1,0 +1,7 @@
+fun ratio(a: Float, b: Float): Float? {
+    if (b == 0.0) {
+        return null
+    }
+    return a / b
+}
+print("${ratio(1.0, 4.0)} ${ratio(1.0, 0.0)}")

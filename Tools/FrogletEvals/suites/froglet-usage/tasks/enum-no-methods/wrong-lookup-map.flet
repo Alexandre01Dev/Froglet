@@ -1,0 +1,12 @@
+enum Dir { North, East, South, West }
+
+Map<Dir, Dir> opposites = {}
+
+fun opposite(d: Dir): Dir {
+    if (opposites.length == 0) {
+        opposites[Dir.North] = Dir.South
+        opposites[Dir.South] = Dir.North
+        opposites[Dir.East] = Dir.West
+    }
+    return opposites[d]
+}

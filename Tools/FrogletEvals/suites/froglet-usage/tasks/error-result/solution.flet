@@ -1,0 +1,6 @@
+fun divide(a: Int, b: Int): Result<Int, String> {
+    if (b == 0) {
+        return Err("cannot divide ${a} by zero")
+    }
+    return Ok(a / b)
+}

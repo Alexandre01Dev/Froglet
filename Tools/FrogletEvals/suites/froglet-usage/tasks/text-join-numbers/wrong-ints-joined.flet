@@ -1,0 +1,3 @@
+List<Int> scores = [90, 72, 85]
+List<String> texts = scores.map(s -> str(s))
+print(scores.join(" | "))

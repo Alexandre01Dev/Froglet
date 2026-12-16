@@ -1,0 +1,6 @@
+import std.streams.{ Stream, filter, take }
+
+fun firstEvens(numbers: Stream<Int>, count: Int): Stream<Int> {
+    var evens = filter(numbers, fun(n: Int): Bool { return n % 2 == 0 })
+    return take(evens, count)
+}

@@ -1,0 +1,5 @@
+List<String> names = ["Ada", "Grace", "Alan"]
+print(names.join(", "))
+print(names.join())
+List<String> none = []
+print("[" + none.join(", ") + "]")

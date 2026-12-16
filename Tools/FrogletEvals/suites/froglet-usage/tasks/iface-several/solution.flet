@@ -1,0 +1,17 @@
+interface Named {
+    fun name(): String
+}
+
+interface Swimmer {
+    fun swim(): String
+}
+
+class Frog : Named, Swimmer {
+    fun name(): String {
+        return "frog"
+    }
+
+    fun swim(): String {
+        return "${this.name()} swims"
+    }
+}

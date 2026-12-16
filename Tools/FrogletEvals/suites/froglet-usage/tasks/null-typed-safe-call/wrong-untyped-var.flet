@@ -1,0 +1,5 @@
+Map<String, String> notes = {mon: "gym"}
+for (day in ["mon", "tue"]) {
+    var note = notes.get(day)
+    print(day, note?.length ?? -1)
+}

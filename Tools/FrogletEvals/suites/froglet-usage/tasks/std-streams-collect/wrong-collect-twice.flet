@@ -1,0 +1,9 @@
+import std.streams.{ Stream, collect }
+
+fun average(numbers: Stream<Int>): Float {
+    var sum = 0
+    for (n in await collect(numbers)) {
+        sum = sum + n
+    }
+    return Float(sum) / Float((await collect(numbers)).length)
+}

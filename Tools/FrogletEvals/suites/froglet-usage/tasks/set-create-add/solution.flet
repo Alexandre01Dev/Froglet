@@ -1,0 +1,3 @@
+Set<String> seen = Set()
+print(seen.add("home"), seen.add("park"), seen.add("home"))
+print(seen, seen.length)

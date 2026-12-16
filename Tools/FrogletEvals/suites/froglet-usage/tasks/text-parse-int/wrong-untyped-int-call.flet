@@ -1,0 +1,4 @@
+fun parseInt(text) {
+    return Int(text)
+}
+print(parseInt("42") + parseInt(" -7 "))

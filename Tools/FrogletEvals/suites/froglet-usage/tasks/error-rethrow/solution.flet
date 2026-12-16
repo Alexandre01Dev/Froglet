@@ -1,0 +1,12 @@
+fun risky() {
+    throw Error("DISK", "sector unreadable")
+}
+
+fun withLog() {
+    try {
+        risky()
+    } catch (e: Error) {
+        print("log:", e.code)
+        throw;
+    }
+}

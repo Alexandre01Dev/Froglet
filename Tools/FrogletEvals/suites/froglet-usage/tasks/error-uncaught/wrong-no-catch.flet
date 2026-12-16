@@ -1,0 +1,10 @@
+fun pay(balance: Int, amount: Int): Int {
+    if (amount > balance) {
+        throw Error("FUNDS", "cannot pay ${amount}")
+    }
+    return balance - amount
+}
+
+fun safePay(balance: Int, amount: Int): Int {
+    return pay(balance, amount)
+}

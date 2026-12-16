@@ -1,0 +1,2 @@
+List<fun(Int): Int> steps = [fun(x: Int): Int => x + 1, fun(x: Int): Int => x * 10, fun(x: Int): Int => x - 3]
+print(runSteps(2, steps))

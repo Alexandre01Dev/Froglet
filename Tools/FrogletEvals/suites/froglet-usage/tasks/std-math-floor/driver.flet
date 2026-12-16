@@ -1,0 +1,1 @@
+print(cellOf(25.0, 10.0), cellOf(-5.0, 10.0), cellOf(-10.0, 10.0), cellOf(0.0, 10.0), cellOf(9.99, 10.0))

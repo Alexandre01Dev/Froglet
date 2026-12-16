@@ -1,0 +1,7 @@
+fun double(x: Int): Int {
+    return x * 2
+}
+
+fun report(label: String) {
+    print("[report] ${label}")
+}

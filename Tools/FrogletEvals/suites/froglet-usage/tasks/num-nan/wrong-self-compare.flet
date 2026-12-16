@@ -1,0 +1,4 @@
+include std.math as math
+
+Float x = math.sqrt(-1.0)
+print(x, x != x, 2.0 != 2.0)

@@ -1,0 +1,3 @@
+var file = "report.pdf.bak"
+print(file.contains("report"), file.contains(".bak"))
+print(file.contains(".pdf"), file.contains(".BAK"))

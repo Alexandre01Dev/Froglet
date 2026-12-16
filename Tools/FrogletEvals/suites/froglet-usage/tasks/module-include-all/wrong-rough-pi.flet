@@ -1,0 +1,5 @@
+include std.math
+
+fun circleArea(radius: Float): Float {
+    return 3.14 * pow(radius, 2.0)
+}

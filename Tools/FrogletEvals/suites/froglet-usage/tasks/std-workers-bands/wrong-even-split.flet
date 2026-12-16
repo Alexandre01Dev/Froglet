@@ -1,0 +1,8 @@
+fun rowsPerWorker(height: Int, workers: Int): List<String> {
+    List<String> parts = []
+    var size = height / workers
+    for (i in 0..workers) {
+        parts.add("${i * size}..${(i + 1) * size}")
+    }
+    return parts
+}

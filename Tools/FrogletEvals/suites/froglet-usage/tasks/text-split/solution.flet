@@ -1,0 +1,13 @@
+fun split(text: String, separator: String): List<String> {
+    List<String> parts = []
+    var rest = text
+    var at = rest.indexOf(separator)
+    while (at >= 0) {
+        parts.add(rest.substring(0, at))
+        rest = rest.substring(at + separator.length)
+        at = rest.indexOf(separator)
+    }
+    parts.add(rest)
+    return parts
+}
+print(split("a,b,,c", ","), split("solo", ",").length)

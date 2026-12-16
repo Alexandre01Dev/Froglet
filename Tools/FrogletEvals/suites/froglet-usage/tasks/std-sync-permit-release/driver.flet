@@ -1,0 +1,6 @@
+include std.sync as checks
+fun check() {
+    var gate = checks.Semaphore(1)
+    print(await useOnce(gate))
+}
+check().detach()

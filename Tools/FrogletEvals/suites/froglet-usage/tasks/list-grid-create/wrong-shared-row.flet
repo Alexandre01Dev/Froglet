@@ -1,0 +1,5 @@
+List<Int> row = []
+row.resize(3, 0)
+List<List<Int>> grid = [row, row]
+grid[0][1] = 5
+print(grid)

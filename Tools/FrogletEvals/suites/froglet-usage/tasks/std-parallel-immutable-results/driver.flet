@@ -1,0 +1,4 @@
+fun check() {
+    print(await allDigits([123, 45, 9]))
+}
+check().detach()

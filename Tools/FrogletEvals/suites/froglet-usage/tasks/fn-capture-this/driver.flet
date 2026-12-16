@@ -1,0 +1,7 @@
+var t = Tally()
+var byOne = t.adder(1)
+var byTen = t.adder(10)
+byOne()
+byTen()
+byOne()
+print(t.count)

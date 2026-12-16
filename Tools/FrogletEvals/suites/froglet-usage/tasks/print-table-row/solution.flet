@@ -1,0 +1,10 @@
+fun pad(text: String, width: Int): String {
+    var out = text
+    while (out.length < width) {
+        out += " "
+    }
+    return out
+}
+for (row in [["Ada", "36"], ["Grace", "85"]]) {
+    print(pad(row[0], 7) + "|" + pad(row[1], 4) + "|")
+}

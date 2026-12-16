@@ -1,0 +1,7 @@
+fun circleArea(radius: Float): Float {
+    return 3.14 * radius * radius
+}
+
+fun circumference(radius: Float): Float {
+    return 2.0 * 3.14 * radius
+}

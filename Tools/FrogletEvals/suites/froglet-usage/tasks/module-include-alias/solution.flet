@@ -1,0 +1,9 @@
+include std.math as math
+
+fun distance(x: Float, y: Float): Float {
+    return math.sqrt(x * x + y * y)
+}
+
+fun roundTo2(value: Float): Float {
+    return math.round(value * 100.0) / 100.0
+}

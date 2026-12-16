@@ -1,0 +1,8 @@
+enum Shot { At(Int), Miss }
+
+fun result(shot: Shot, target: Int): String {
+    return match (shot) {
+        .At(target) => "hit",
+        .Miss => "miss"
+    }
+}

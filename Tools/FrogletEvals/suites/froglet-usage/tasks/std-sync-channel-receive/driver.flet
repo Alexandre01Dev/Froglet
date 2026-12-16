@@ -1,0 +1,10 @@
+include std.sync as checks
+fun check() {
+    var channel = checks.Channel()
+    await channel.send("ping")
+    await channel.send("pong")
+    await channel.send("extra")
+    print(await firstTwo(channel))
+    print(channel.size())
+}
+check().detach()

@@ -1,0 +1,7 @@
+Map<String, Int> conf = {"width": 800, "height": 9000}
+for (name in ["width", "height", "depth"]) {
+    match (setting(conf, name, 4000)) {
+        Ok(v) => print(name, v),
+        Err(e) => print(explain(e))
+    }
+}

@@ -1,0 +1,6 @@
+Map<String, Int> prices = {tea: 3, cake: 5}
+var items = prices.map((item, price) -> item)
+for (item in items) {
+    prices[item] = prices[item] * 2
+}
+print(prices)

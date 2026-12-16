@@ -1,0 +1,3 @@
+var scores = [2, 3]
+Float average = Float(scores.sum()) / scores.length
+print(average)

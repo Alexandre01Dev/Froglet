@@ -1,0 +1,17 @@
+class Pet { }
+
+class Dog extends Pet {
+    fun bark(): String {
+        return "woof"
+    }
+}
+
+fun sound(pet: Pet): String {
+    if (pet is Pet) {
+        return "silence"
+    }
+    if (pet is Dog dog) {
+        return dog.bark()
+    }
+    return "?"
+}

@@ -1,0 +1,18 @@
+include std.math as math
+
+fun toFahrenheit(celsius: Int): Float {
+    return Float(celsius) * 9.0 / 5.0 + 32.0
+}
+
+fun toCelsius(fahrenheit: Float): Float {
+    return math.round((fahrenheit - 32.0) * 5.0 / 9.0 * 10.0) / 10.0
+}
+
+fun table(from: Int, to: Int, step: Int): List<String> {
+    List<String> rows = []
+    for (c in from..to + 1 step step) {
+        var f = toFahrenheit(c)
+        rows.add("${c} C = ${f} F, back to ${toCelsius(f)} C")
+    }
+    return rows
+}

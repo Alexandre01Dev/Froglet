@@ -1,0 +1,13 @@
+import std.sync.{ Channel, Received }
+
+fun readAll(channel: Channel): List<Any?> {
+    List<Any?> values = []
+    while (true) {
+        Received step = await channel.next()
+        values.add(step.value)
+        if (step.done) {
+            break
+        }
+    }
+    return values
+}

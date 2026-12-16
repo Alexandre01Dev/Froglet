@@ -1,0 +1,5 @@
+fun pause(): Duration {
+    var started = now()
+    sleep(60ms).detach()
+    return now() - started
+}

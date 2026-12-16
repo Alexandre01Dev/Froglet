@@ -1,0 +1,8 @@
+fun at(xs: List<Int>, i: Int, fallback: Int): Int {
+    if (i >= 0 && i < xs.length) {
+        return xs[i]
+    }
+    return fallback
+}
+var xs = [10, 20, 30]
+print(at(xs, 1, 0), at(xs, 5, 0), at(xs, -1, 0))

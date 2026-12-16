@@ -1,0 +1,4 @@
+var names = ["Ada", "Kat"]
+for (name in names) {
+    print("Hello, $name")
+}

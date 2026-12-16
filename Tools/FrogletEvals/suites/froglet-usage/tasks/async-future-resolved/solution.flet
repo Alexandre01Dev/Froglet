@@ -1,0 +1,16 @@
+var cache: Map<String, String> = {"home": "<h1>home</h1>"}
+
+fun download(page: String): String {
+    await sleep(5ms)
+    return "<h1>${page}</h1>"
+}
+
+fun page(name: String): Future<String> {
+    if (name == "") {
+        return Future.failed(Error("NoPage", "empty page name"))
+    }
+    if (cache.containsKey(name)) {
+        return Future.resolved(cache[name])
+    }
+    return download(name)
+}

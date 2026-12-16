@@ -1,0 +1,4 @@
+Map<String, Int> cart = {}
+print(cart == {})
+cart["tea"] = 1
+print(cart == {})

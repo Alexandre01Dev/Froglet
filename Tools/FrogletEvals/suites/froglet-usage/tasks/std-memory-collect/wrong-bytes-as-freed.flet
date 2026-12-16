@@ -1,0 +1,7 @@
+include std.memory as memory
+
+fun endOfLevel(): String {
+    var freed = memory.bytes()
+    var waiting = memory.collectFor(2000)
+    return "freed ${freed} cells, ${waiting} still waiting"
+}

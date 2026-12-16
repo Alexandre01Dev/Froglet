@@ -1,0 +1,15 @@
+record Point {
+    x: Int,
+    y: Int
+}
+
+enum Mark { Dot(Point), Line(Point, Point) }
+
+fun describe(m: Mark): String {
+    return match (m) {
+        .Dot(Point { x: 0 }) => "dot at the origin",
+        .Dot(p) => "dot at ${p.x},${p.y}",
+        .Line(Point { x: 0, y: 0 }, end) => "line from the origin to ${end}",
+        .Line(_, _) => "line"
+    }
+}

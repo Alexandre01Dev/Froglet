@@ -1,0 +1,4 @@
+fun check() {
+    print(await describeAll([4, 0, 10]))
+}
+check().detach()

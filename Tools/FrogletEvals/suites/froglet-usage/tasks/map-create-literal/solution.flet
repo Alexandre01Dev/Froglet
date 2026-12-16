@@ -1,0 +1,3 @@
+var id = "ada"
+Map<String, Int> ages = {(id): 36, kat: 30}
+print(ages, ages.length)

@@ -1,0 +1,8 @@
+async fun loadName(id: Int): String {
+    return "user${id}"
+}
+
+fun greeting(id: Int): String {
+    var name = loadName(id)
+    return "hello ${name}"
+}

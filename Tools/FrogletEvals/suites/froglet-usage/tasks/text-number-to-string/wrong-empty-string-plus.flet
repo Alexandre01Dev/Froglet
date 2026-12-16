@@ -1,0 +1,8 @@
+var n = 42
+var x = 2.50
+fun text(value) {
+    return "" + value
+}
+String a = text(n)
+String b = text(x)
+print(a + "/" + b, a.length, b.length)

@@ -1,0 +1,4 @@
+var mine = Score()
+award(mine, 5)
+award(mine, 2)
+print(mine.points)

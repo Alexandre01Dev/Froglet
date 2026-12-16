@@ -1,0 +1,2 @@
+print(attempt("frog.example"))
+print(attempt(""))

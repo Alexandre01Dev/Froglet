@@ -1,0 +1,5 @@
+var n = 42
+var x = 2.50
+String a = str(n)
+String b = String(x)
+print(a + "/" + b, a.length, b.length)

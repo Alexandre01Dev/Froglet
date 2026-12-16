@@ -1,0 +1,6 @@
+fun check() {
+    var started = now()
+    print(await allPrices())
+    print("together:", now() - started < 150ms)
+}
+check().detach()

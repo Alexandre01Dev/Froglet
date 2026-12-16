@@ -1,0 +1,7 @@
+Map<String, Int> stock = {}
+stock["pear"] = 3
+stock["apple"] = 5
+stock["fig"] = 1
+for (fruit, count in stock) {
+    print(fruit, count)
+}

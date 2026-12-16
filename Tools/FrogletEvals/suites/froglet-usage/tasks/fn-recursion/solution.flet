@@ -1,0 +1,14 @@
+Map<Int, Int> known = {}
+
+fun fib(n: Int): Int {
+    if (n < 2) {
+        return n
+    }
+    Int? cached = known.get(n)
+    if (cached != null) {
+        return cached
+    }
+    var result = fib(n - 1) + fib(n - 2)
+    known[n] = result
+    return result
+}

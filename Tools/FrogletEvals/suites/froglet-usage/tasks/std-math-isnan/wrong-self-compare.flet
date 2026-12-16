@@ -1,0 +1,9 @@
+include std.math as math
+
+fun squareRootText(x: Float): String {
+    var root = math.sqrt(x)
+    if (root != root) {
+        return "no real root"
+    }
+    return str(root)
+}

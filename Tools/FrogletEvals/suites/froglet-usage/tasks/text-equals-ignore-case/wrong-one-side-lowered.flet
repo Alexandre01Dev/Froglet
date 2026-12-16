@@ -1,0 +1,4 @@
+var a = "Frog"
+var b = "FR" + "og"
+print(a == b)
+print(a.toLower() == b)

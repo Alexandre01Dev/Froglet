@@ -1,0 +1,1 @@
+print(Temperature(21.5).celsius, Temperature.fromFahrenheit(212.0).celsius)

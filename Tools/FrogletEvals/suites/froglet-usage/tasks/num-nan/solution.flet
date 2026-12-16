@@ -1,0 +1,4 @@
+include std.math as math
+
+Float x = math.sqrt(-1.0)
+print(x, math.isNaN(x), math.isNaN(2.0))

@@ -1,0 +1,8 @@
+fun fetchPrice(item: String, delay: Duration): Int {
+    await sleep(delay)
+    return item.length
+}
+
+fun allPrices(): List<Int> {
+    return [await fetchPrice("tea", 60ms), await fetchPrice("coffee", 60ms), await fetchPrice("milk", 60ms)]
+}

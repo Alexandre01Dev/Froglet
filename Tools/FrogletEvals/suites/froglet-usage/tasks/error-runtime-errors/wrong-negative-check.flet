@@ -1,0 +1,14 @@
+fun safeRatio(a: Int, b: Int): String {
+    try {
+        return str(a / b)
+    } catch (e: Error) {
+        return "${e.code}: ${e.message}"
+    }
+}
+
+fun safeItem(items: List<String>, index: Int): String {
+    if (index < 0) {
+        return "FLET2501"
+    }
+    return items[index]
+}

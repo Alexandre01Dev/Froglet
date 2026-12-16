@@ -1,0 +1,7 @@
+class Order {
+    readonly id: Int
+    var status: String = "new"
+
+    init(id: Int) {
+    }
+}

@@ -1,0 +1,4 @@
+fun check() {
+    print(await fastestMirror())
+}
+check().detach()

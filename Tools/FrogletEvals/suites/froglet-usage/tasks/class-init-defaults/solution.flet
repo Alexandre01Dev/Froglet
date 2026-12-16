@@ -1,0 +1,11 @@
+class Window {
+    var width: Int
+    var height: Int
+    var title: String
+
+    init(width: Int = 800, height: Int = 600, title: String = "app") {
+        this.width = width
+        this.height = height
+        this.title = title
+    }
+}

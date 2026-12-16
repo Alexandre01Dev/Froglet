@@ -1,0 +1,5 @@
+var name = "Ada Lovelace"
+var upper = name.toUpper()
+print(upper)
+print(name.toLower())
+print(name)

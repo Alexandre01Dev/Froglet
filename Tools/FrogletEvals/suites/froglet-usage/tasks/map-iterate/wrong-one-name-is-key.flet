@@ -1,0 +1,4 @@
+Map<String, Int> votes = {pear: 3, apple: 5}
+for (count in votes) {
+    print("count: ${count}")
+}

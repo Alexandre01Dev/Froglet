@@ -1,0 +1,8 @@
+fun show(result: Any) {
+    if (result is Future) {
+        print(await result)
+    } else {
+        print(result)
+    }
+}
+show(counts()).detach()

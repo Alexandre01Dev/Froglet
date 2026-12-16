@@ -1,0 +1,3 @@
+var visits = ["home", "shop", "home", "park", "shop"]
+var unique = visits.toSet()
+print(unique)

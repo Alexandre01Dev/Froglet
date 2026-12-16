@@ -1,0 +1,5 @@
+var a = Ticket()
+var b = Ticket()
+print(a.number, b.number, Ticket.issued)
+Ticket.reset()
+print(Ticket.issued, Ticket().number)

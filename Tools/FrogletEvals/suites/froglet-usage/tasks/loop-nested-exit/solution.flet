@@ -1,0 +1,11 @@
+fun firstPair(xs: List<Int>, target: Int): String {
+    for (i in 0..xs.length) {
+        for (j in i + 1..xs.length) {
+            if (xs[i] + xs[j] == target) {
+                return "${xs[i]} + ${xs[j]}"
+            }
+        }
+    }
+    return "none"
+}
+print(firstPair([1, 4, 6, 3], 7))

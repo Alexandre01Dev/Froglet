@@ -1,0 +1,10 @@
+Map<String, Int> votes = {pear: 3, apple: 5, fig: 5}
+var best = ""
+var bestCount = -1
+for (fruit, count in votes) {
+    if (count >= bestCount) {
+        best = fruit
+        bestCount = count
+    }
+}
+print(best, bestCount)

@@ -1,0 +1,1 @@
+print(squareRootText(16.0), squareRootText(-4.0), squareRootText(2.0))

@@ -1,0 +1,21 @@
+import std.actors.{ ActorRef, Reply, spawn, trySend, answer }
+
+enum Tally { Add(Int), Crash, Get(Reply<Int>) }
+
+async fun tally(total: Int, message: Tally): Int {
+    match (message) {
+        Tally.Add(n) => { return total + n }
+        Tally.Crash => { throw Error("Boom", "asked to fail") }
+        Tally.Get(reply) => { answer(reply, total); return total }
+    }
+}
+
+fun offer(actor: ActorRef<Tally>, values: List<Int>): Int {
+    var refused = 0
+    for (v in values) {
+        if (!trySend(actor, Tally.Add(v))) {
+            refused = refused + 1
+        }
+    }
+    return refused
+}

@@ -1,0 +1,5 @@
+fun check() {
+    print(await runUnless(false))
+    print(await runUnless(true))
+}
+check().detach()

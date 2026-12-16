@@ -1,0 +1,4 @@
+fun reverse(text: String): String {
+    return text[::-1]
+}
+print(reverse("stressed"), "[" + reverse("") + "]")

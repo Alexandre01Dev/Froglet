@@ -1,0 +1,5 @@
+List<String> parts = []
+for (i in 1..4) {
+    parts.add(str(i * i))
+}
+print(parts.join(" "))

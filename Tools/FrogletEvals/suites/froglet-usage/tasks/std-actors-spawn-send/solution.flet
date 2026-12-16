@@ -1,0 +1,20 @@
+import std.actors.{ spawn, send, stop }
+
+enum Log { Line(String) }
+
+fun printer(count: Int, message: Log): Int {
+    await sleep(5ms)
+    match (message) {
+        Log.Line(text) => { print("${count + 1}: ${text}") }
+    }
+    return count + 1
+}
+
+fun logAll(lines: List<String>) {
+    var actor = spawn(name: "printer", initial: 0, handle: printer)
+    for (line in lines) {
+        await send(actor, Log.Line(line))
+    }
+    await stop(actor)
+    print("all handled")
+}

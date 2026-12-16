@@ -1,0 +1,17 @@
+class Greeter {
+    var greeting: String = "Hello"
+
+    fun greet(name: String): String {
+        return "${this.greeting}, ${name}"
+    }
+}
+
+class LoudGreeter extends Greeter {
+    init() {
+        this.greeting = "Hey"
+    }
+
+    override fun greet(name: String): String {
+        return super.greet(name).toUpper() + "!"
+    }
+}

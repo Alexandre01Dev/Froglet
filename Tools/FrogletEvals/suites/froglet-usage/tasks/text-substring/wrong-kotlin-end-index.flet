@@ -1,0 +1,5 @@
+var text = "Hello, World"
+var start = 7
+var end = 12
+print(text.substring(start, end))
+print(text.substring(0, 5))

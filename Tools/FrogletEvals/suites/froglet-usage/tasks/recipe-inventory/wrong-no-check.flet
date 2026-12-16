@@ -1,0 +1,20 @@
+class Inventory {
+    var stock: Map<String, Int> = {}
+
+    fun add(name: String, count: Int) {
+        this.stock[name] = this.stock.get(name, 0) + count
+    }
+
+    fun remove(name: String, count: Int): Result<Int, String> {
+        var have = this.stock.get(name, 0)
+        this.stock[name] = have - count
+        return Ok(have - count)
+    }
+}
+
+fun describe(result: Result<Int, String>): String {
+    return match (result) {
+        Ok(left) => "ok, ${left} left",
+        Err(reason) => "refused: ${reason}"
+    }
+}

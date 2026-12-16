@@ -1,0 +1,16 @@
+include std.parallel as parallel
+
+fun inverse(n: Int): Int {
+    if (n == 0) {
+        throw Error("Zero", "no inverse of 0")
+    }
+    return 100 / n
+}
+
+fun describeAll(numbers: List<Int>): List<String> {
+    List<String> lines = []
+    for (value in await parallel.map(numbers, inverse)) {
+        lines.add("ok ${value}")
+    }
+    return lines
+}

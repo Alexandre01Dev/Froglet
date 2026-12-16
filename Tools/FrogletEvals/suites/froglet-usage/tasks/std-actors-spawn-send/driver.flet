@@ -1,0 +1,4 @@
+fun check() {
+    await logAll(["boot", "load", "ready"])
+}
+check().detach()

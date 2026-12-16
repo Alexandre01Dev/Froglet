@@ -1,0 +1,18 @@
+enum Turnstile { Locked, Unlocked }
+
+fun next(state: Turnstile, input: String): Turnstile {
+    return match (state) {
+        Turnstile.Locked => if (input == "coin") Turnstile.Unlocked else Turnstile.Locked,
+        Turnstile.Unlocked => if (input == "push") Turnstile.Locked else Turnstile.Unlocked
+    }
+}
+
+fun run(inputs: List<String>): List<String> {
+    List<String> trace = []
+    var state = Turnstile.Locked
+    for (input in inputs) {
+        state = next(state, input)
+        trace.add("${input} -> ${state}")
+    }
+    return trace
+}

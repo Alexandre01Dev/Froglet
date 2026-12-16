@@ -1,0 +1,5 @@
+include std.math as math
+
+Float dx = 3
+Float dy = 4
+print(math.pow(dx * dx + dy * dy, 1 / 2), math.pow(2, 1 / 2))

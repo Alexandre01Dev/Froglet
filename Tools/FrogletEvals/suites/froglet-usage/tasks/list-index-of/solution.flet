@@ -1,0 +1,9 @@
+var colors = ["red", "green", "blue"]
+for (wanted in ["green", "pink"]) {
+    var at = colors.indexOf(wanted)
+    if (at == -1) {
+        print(wanted, "not found")
+    } else {
+        print(wanted, "at", at)
+    }
+}

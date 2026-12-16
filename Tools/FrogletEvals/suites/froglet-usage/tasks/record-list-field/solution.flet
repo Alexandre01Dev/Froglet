@@ -1,0 +1,16 @@
+record Hand {
+    owner: String,
+    cards: List<Int>
+}
+
+fun sameHand(a: Hand, b: Hand): Bool {
+    if (a.owner != b.owner || a.cards.length != b.cards.length) {
+        return false
+    }
+    for (i in 0..a.cards.length) {
+        if (a.cards[i] != b.cards[i]) {
+            return false
+        }
+    }
+    return true
+}

@@ -1,0 +1,4 @@
+fun squares(xs: List<Int>): String {
+    var values = pool for (x in xs) { x * x }
+    return "${values}"
+}

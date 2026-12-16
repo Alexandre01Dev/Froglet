@@ -1,0 +1,8 @@
+include std.platform as platform
+
+fun storageFor(): String {
+    if (platform.name() != "native") {
+        return "browser storage"
+    }
+    return "files on disk"
+}

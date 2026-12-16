@@ -1,0 +1,5 @@
+var p = Playlist()
+p.add("Intro")
+var mine = p.all()
+mine.add("Bonus")
+print(p.all(), mine)

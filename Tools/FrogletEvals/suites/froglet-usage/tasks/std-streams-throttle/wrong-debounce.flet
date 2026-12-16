@@ -1,0 +1,5 @@
+import std.streams.{ Stream, debounce, collect }
+
+fun acceptedClicks(clicks: Stream<Int>): List<Int> {
+    return await collect(debounce(clicks, 100ms))
+}

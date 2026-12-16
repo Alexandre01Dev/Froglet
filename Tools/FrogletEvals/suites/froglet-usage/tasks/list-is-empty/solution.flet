@@ -1,0 +1,4 @@
+List<String> names = []
+print(names.length == 0)
+names.add("Ada")
+print(names.length == 0, names)

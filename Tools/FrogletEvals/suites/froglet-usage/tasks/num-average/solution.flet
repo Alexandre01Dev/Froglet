@@ -1,0 +1,4 @@
+List<Int> scores = [3, 4, 4]
+Int total = scores.sum()
+Float average = Float(total) / scores.length
+print(total, average)

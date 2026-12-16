@@ -1,0 +1,7 @@
+var names = ["ada", "kat", "mo"]
+var ages = [36, 30]
+Map<String, Int> ageOf = {}
+for (i in 0..names.length) {
+    ageOf[names[i]] = ages[i]
+}
+print(ageOf)

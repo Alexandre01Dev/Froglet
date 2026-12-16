@@ -1,0 +1,20 @@
+fun countPrimes(limit: Int): Int {
+    var count = 0
+    for (n in 2..limit) {
+        var prime = true
+        var d = 2
+        while (d * d <= n) {
+            if (n % d == 0) {
+                prime = false
+                break
+            }
+            d = d + 1
+        }
+        if (prime) {
+            count = count + 1
+        }
+    }
+    return count
+}
+
+var primesBelow = Worker.spawn(countPrimes, 1000).join()

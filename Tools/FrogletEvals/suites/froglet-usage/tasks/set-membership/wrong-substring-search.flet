@@ -1,0 +1,4 @@
+var banned = "spam scam"
+for (word in ["hello", "scam", "am"]) {
+    print(word, banned.contains(word))
+}

@@ -1,0 +1,10 @@
+fun double(x: Int): Int {
+    return x * 2
+}
+
+fun applyAll(values: List<Int>, f: fun(Int): Int): List<Int> {
+    for (i in 0..values.length) {
+        values[i] = f(values[i])
+    }
+    return values
+}

@@ -1,0 +1,3 @@
+Map<String, Int> prices = {tea: 3, cake: 5}
+var labels = prices.map((item, price) -> "${price} EUR")
+print(labels)

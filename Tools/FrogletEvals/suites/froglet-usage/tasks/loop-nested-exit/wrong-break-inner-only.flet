@@ -1,0 +1,11 @@
+var xs = [1, 4, 6, 3]
+var found = "none"
+for (i in 0..xs.length) {
+    for (j in i + 1..xs.length) {
+        if (xs[i] + xs[j] == 7) {
+            found = "${xs[i]} + ${xs[j]}"
+            break
+        }
+    }
+}
+print(found)

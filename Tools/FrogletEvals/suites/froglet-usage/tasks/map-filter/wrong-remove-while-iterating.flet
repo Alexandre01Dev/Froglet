@@ -1,0 +1,7 @@
+Map<String, Int> prices = {tea: 3, cake: 5, pie: 8}
+for (item, price in prices) {
+    if (price >= 6) {
+        prices.remove(item)
+    }
+}
+print(prices)

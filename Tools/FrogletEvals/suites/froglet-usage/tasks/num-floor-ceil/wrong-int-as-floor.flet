@@ -1,0 +1,4 @@
+include std.math as math
+
+print(Int(2.5), Int(2.5) + 1, Int(-2.5), Int(-2.5) + 1)
+print(Int(-2.5))

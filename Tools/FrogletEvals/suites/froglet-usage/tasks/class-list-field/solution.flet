@@ -1,0 +1,11 @@
+class Playlist {
+    private var songs: List<String> = []
+
+    fun add(song: String) {
+        this.songs.add(song)
+    }
+
+    fun all(): List<String> {
+        return this.songs.clone()
+    }
+}

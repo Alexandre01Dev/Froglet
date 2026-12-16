@@ -1,0 +1,5 @@
+var names = ["Ada", "Kat", "Mo"]
+var scores = [7, 9]
+for (name, score in names.zip(scores)) {
+    print(name, score)
+}

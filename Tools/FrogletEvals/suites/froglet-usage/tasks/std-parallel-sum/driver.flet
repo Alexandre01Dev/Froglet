@@ -1,0 +1,4 @@
+fun check() {
+    print(await sumOfSquares(10), await sumOfSquares(100), await sumOfSquares(1))
+}
+check().detach()

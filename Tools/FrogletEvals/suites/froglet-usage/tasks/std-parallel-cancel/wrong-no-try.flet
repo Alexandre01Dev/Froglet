@@ -1,0 +1,14 @@
+include std.parallel as parallel
+
+fun double(n: Int): Int {
+    return n * 2
+}
+
+fun runUnless(stopFirst: Bool): String {
+    var token = parallel.cancelToken()
+    if (stopFirst) {
+        parallel.cancel(token)
+    }
+    var doubled = await parallel.map([1, 2, 3], double, cancel: token)
+    return "done ${doubled}"
+}

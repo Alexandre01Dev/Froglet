@@ -1,0 +1,4 @@
+record Player { name: String, score: Int }
+List<Player> players = [Player(name: "Kat", score: 7), Player(name: "Mo", score: 9), Player(name: "Ada", score: 7)]
+players.sort((a: Player, b: Player) -> b.score - a.score)
+print(players.map(p -> p.name))

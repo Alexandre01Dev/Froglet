@@ -1,0 +1,8 @@
+Set<Int> a = [1, 2, 3].toSet()
+Set<Int> b = [2, 3, 4].toSet()
+for (x in a) {
+    if (b.contains(x)) {
+        a.remove(x)
+    }
+}
+print(a)

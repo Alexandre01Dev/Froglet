@@ -1,0 +1,6 @@
+{
+  "description": "No context, up to 3 answers, each failure answered with the compiler's diagnostics or the run's error.",
+  "context": [],
+  "maxRounds": 3,
+  "feedback": "diagnostics"
+}

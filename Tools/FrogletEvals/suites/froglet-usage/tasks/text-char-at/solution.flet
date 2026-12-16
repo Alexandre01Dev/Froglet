@@ -1,0 +1,4 @@
+var word = "frog"
+var first = word.substring(0, 1)
+var last = word.substring(word.length - 1, 1)
+print(first, last)

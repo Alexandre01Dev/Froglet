@@ -1,0 +1,26 @@
+record Options { verbose: Bool, port: Int, files: List<String> }
+
+fun digits(text: String): Int {
+    var value = 0
+    for (i in 0..text.length) {
+        value = value * 10 + "0123456789".indexOf(text.substring(i, 1))
+    }
+    return value
+}
+
+fun parse(args: List<String>): Options {
+    var options = Options(verbose: false, port: 80, files: List<String>())
+    var i = 0
+    while (i < args.length) {
+        var arg = args[i]
+        if (arg == "-v" || arg == "--verbose") {
+            options = options with { verbose: true }
+        } else if (arg == "--port" && i + 1 < args.length) {
+            options = options with { port: digits(args[i + 1]) }
+        } else {
+            options.files.add(arg)
+        }
+        i = i + 1
+    }
+    return options
+}

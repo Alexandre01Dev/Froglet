@@ -1,0 +1,11 @@
+fun fetchScore(): Int {
+    await sleep(5ms)
+    return 42
+}
+
+fun main() {
+    var score = await fetchScore()
+    print("score", score)
+}
+
+main().detach()

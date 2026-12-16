@@ -1,0 +1,8 @@
+fun trimStart(text: String): String {
+    var i = 0
+    while (i < text.length && text.substring(i, 1) == " ") {
+        i += 1
+    }
+    return text.substring(i)
+}
+print("[" + trimStart("   frog  ") + "]")

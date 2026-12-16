@@ -1,0 +1,7 @@
+include std.parallel as parallel
+
+fun cube(n: Int): Int {
+    return n * n * n
+}
+
+var cubes = parallel.map([1, 2, 3, 4, 5], cube)

@@ -1,0 +1,7 @@
+var values = [10, 20, 30]
+for (i in [1, 5]) {
+    match (readAt(values, i)) {
+        Ok(v) => print("value", v),
+        Err(e) => print("error", e.code)
+    }
+}

@@ -1,0 +1,2 @@
+var rex = Dog("Rex", "collie")
+print(rex.name, rex.breed, rex is Animal)

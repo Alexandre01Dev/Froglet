@@ -1,0 +1,4 @@
+fun sameItems(a: List<Int>, b: List<Int>): Bool {
+    return a.length == b.length && a.zip(b).all((x, y) -> x == y)
+}
+print(sameItems([1, 2, 3], [1, 2, 3]), sameItems([1, 2], [1, 2, 3]))

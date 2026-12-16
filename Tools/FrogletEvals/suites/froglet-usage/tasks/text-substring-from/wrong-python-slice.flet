@@ -1,0 +1,3 @@
+var path = "/home/ada/notes.txt"
+print(path[6:])
+print("[" + path.substring(path.length) + "]")

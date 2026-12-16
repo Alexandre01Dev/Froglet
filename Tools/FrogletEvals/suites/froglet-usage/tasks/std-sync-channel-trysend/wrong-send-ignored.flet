@@ -1,0 +1,9 @@
+import std.sync.{ Channel }
+
+fun offerAll(channel: Channel, values: List<Int>): Int {
+    var dropped = 0
+    for (value in values) {
+        channel.send(value)
+    }
+    return dropped
+}

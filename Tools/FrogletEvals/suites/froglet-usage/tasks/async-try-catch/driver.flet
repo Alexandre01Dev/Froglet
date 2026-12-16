@@ -1,0 +1,5 @@
+fun check() {
+    print(await loadOrDefault("forest"))
+    print(await loadOrDefault(""))
+}
+check().detach()

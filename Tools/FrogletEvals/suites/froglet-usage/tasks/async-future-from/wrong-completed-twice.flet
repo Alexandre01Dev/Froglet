@@ -1,0 +1,10 @@
+fun withCallback(value: Int, callback: fun(Int): Void) {
+    callback(value * 10)
+}
+
+fun tenfold(value: Int): Future<Int> {
+    return Future.from(fun(complete: fun(Result<Int, Error>): Void) {
+        withCallback(value, fun(result: Int): Void { complete(Ok(result)) })
+        complete(Ok(0))
+    })
+}

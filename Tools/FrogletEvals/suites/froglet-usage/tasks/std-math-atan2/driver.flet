@@ -1,0 +1,1 @@
+print(angleDegrees(1.0, 0.0), angleDegrees(0.0, 1.0), angleDegrees(-1.0, 0.0), angleDegrees(0.0, -1.0), angleDegrees(1.0, 1.0))

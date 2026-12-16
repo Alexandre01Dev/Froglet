@@ -1,0 +1,4 @@
+Int count = 3
+Float price = 1.5
+var total = count * price
+print(total, typeOf(total))

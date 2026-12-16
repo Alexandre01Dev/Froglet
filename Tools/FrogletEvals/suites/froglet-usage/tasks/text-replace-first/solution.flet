@@ -1,0 +1,8 @@
+fun replaceFirst(text: String, old: String, replacement: String): String {
+    var at = text.indexOf(old)
+    if (at < 0) {
+        return text
+    }
+    return text.substring(0, at) + replacement + text.substring(at + old.length)
+}
+print(replaceFirst("one fish, two fish", "fish", "frog"))

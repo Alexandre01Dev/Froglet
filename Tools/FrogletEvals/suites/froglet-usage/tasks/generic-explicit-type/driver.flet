@@ -1,0 +1,4 @@
+List<Float> a = wrap<Float>(1)
+a.add(0.5)
+var b = wrap(1)
+print(a, b, typeOf(b[0]))

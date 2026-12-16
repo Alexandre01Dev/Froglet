@@ -1,0 +1,19 @@
+include std.parallel as parallel
+
+fun countDivisible(by: Int, limit: Int): Int {
+    var count = 0
+    for (i in 1..limit) {
+        if (i % by == 0) {
+            count = count + 1
+        }
+    }
+    return count
+}
+
+fun counts(): String {
+    var both = parallel.all([
+        fun(): Int { return countDivisible(3, 1000) },
+        fun(): Int { return countDivisible(7, 1000) }
+    ])
+    return "${both}"
+}

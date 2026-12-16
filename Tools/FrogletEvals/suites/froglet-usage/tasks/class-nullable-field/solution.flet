@@ -1,0 +1,13 @@
+class Contact {
+    var name: String
+    var phone: String? = null
+
+    init(name: String) {
+        this.name = name
+    }
+
+    fun label(): String {
+        String shown = this.phone ?? "no phone"
+        return "${this.name}: ${shown}"
+    }
+}

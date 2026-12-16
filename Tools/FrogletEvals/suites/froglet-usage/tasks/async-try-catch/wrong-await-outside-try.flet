@@ -1,0 +1,17 @@
+fun loadLevel(name: String): String {
+    await sleep(5ms)
+    if (name == "") {
+        throw Error("NoName", "a level needs a name")
+    }
+    return "level ${name}"
+}
+
+fun loadOrDefault(name: String): String {
+    Future<String> pending = Future.resolved("")
+    try {
+        pending = loadLevel(name)
+    } catch (error: Error) {
+        return "default level (${error.code})"
+    }
+    return await pending
+}

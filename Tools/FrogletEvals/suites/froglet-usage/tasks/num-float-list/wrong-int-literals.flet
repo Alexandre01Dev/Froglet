@@ -1,0 +1,3 @@
+List<Float> weights = [1, 2, 3]
+Float first = weights[0]
+print(weights[0] / 2, first / 2, weights.sum() / 4)

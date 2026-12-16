@@ -1,0 +1,10 @@
+fun orThrow(result: Result<Int, String>): Int {
+    return match (result) {
+        Ok(value) => value,
+        Err(message) => -1
+    }
+}
+
+fun parsePort(n: Int): Result<Int, String> {
+    return if (n > 0 && n < 65536) Ok(n) else Err("bad port ${n}")
+}

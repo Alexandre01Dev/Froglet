@@ -1,0 +1,4 @@
+Float tiny = 0.00001
+Float huge = 10000000000000000000000.0
+print(tiny.toFixed(5), huge.toFixed(0))
+print(tiny, huge)

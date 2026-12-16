@@ -1,0 +1,9 @@
+fun compareText(a: String, b: String): Int {
+    if (a == b) {
+        return 0
+    }
+    List<String> pair = [a, b]
+    pair.sort()
+    return if (pair[0] == a) -1 else 1
+}
+print(compareText("apple", "banana"), compareText("pear", "apple"), compareText("Zoo", "apple"))

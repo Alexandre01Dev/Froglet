@@ -1,0 +1,4 @@
+fun trimStart(text: String): String {
+    return text.trim()
+}
+print("[" + trimStart("   frog  ") + "]")

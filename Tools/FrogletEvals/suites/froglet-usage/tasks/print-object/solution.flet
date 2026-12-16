@@ -1,0 +1,9 @@
+class Player {
+    var name: String = "Ada"
+    var score: Int = 3
+
+    fun toString(): String {
+        return "${this.name} (${this.score})"
+    }
+}
+print(Player())

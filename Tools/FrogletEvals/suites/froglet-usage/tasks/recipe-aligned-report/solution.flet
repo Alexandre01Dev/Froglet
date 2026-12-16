@@ -1,0 +1,27 @@
+fun padRight(text: String, width: Int): String {
+    var result = text
+    while (result.length < width) {
+        result = result + " "
+    }
+    return result
+}
+
+fun padLeft(text: String, width: Int): String {
+    var result = text
+    while (result.length < width) {
+        result = " " + result
+    }
+    return result
+}
+
+fun report(names: List<String>, amounts: List<Int>): List<String> {
+    var width = 4
+    for (name in names) {
+        width = max(width, name.length)
+    }
+    List<String> lines = [padRight("Item", width) + " | " + padLeft("Qty", 5)]
+    for (i in 0..names.length) {
+        lines.add(padRight(names[i], width) + " | " + padLeft(str(amounts[i]), 5))
+    }
+    return lines
+}

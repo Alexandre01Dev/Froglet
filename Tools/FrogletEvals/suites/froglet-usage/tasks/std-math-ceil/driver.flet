@@ -1,0 +1,1 @@
+print(pagesNeeded(45, 10), pagesNeeded(40, 10), pagesNeeded(0, 10), pagesNeeded(1, 10))

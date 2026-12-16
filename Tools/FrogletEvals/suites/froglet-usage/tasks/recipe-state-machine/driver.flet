@@ -1,0 +1,3 @@
+for (line in run(["push", "coin", "coin", "push", "push"])) {
+    print(line)
+}

@@ -1,0 +1,11 @@
+enum Suit { Clubs, Diamonds, Hearts, Spades }
+
+List<Suit> allSuits = [Suit.Clubs, Suit.Diamonds, Suit.Hearts, Suit.Spades]
+
+fun deckLine(): String {
+    List<String> names = []
+    for (i in 0..allSuits.length) {
+        names.add("${i + 1}:${allSuits[i]}")
+    }
+    return names.join(" ")
+}

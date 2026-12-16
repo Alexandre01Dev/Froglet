@@ -1,0 +1,11 @@
+record Box<T> {
+    items: List<T>
+}
+
+fun put<T>(box: Box<T>, item: T) {
+    box.items.add(item)
+}
+
+fun count<T>(box: Box<T>): Int {
+    return box.items.length
+}

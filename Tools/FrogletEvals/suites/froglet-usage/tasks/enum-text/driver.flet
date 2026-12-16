@@ -1,0 +1,2 @@
+print(str(Level.High), "level ${Level.Mid}")
+print("${parseLevel("Low")} ${parseLevel("max")}")

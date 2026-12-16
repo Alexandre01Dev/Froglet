@@ -1,0 +1,9 @@
+include std.store as store
+
+fun describeFields(flat: List<Any?>): List<String> {
+    List<String> lines = []
+    for (field in store.fieldsOf(flat)) {
+        lines.add("${field.name}: ${field.type}")
+    }
+    return lines
+}

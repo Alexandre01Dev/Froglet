@@ -1,0 +1,5 @@
+fun check() {
+    print(startNamed())
+    print(await totalOf("scores"), await totalOf("nobody"))
+}
+check().detach()

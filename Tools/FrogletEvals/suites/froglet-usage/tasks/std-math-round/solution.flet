@@ -1,0 +1,5 @@
+include std.math as math
+
+fun nearest(x: Float): Int {
+    return Int(math.round(x))
+}

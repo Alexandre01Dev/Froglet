@@ -1,0 +1,7 @@
+fun compareText(a, b) {
+    if (a == b) {
+        return 0
+    }
+    return if (a < b) -1 else 1
+}
+print(compareText("apple", "banana"), compareText("pear", "apple"), compareText("Zoo", "apple"))

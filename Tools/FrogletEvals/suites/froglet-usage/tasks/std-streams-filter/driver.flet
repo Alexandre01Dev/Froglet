@@ -1,0 +1,6 @@
+include std.streams as checks
+fun check() {
+    var log = checks.streamOf(["INFO start", "ERROR disk full", "INFO retry", "ERROR timeout"])
+    print(await checks.collect(errorsOnly(log)))
+}
+check().detach()

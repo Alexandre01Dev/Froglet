@@ -1,0 +1,8 @@
+var recent = Deque<Int>()
+for (x in [1, 2, 3, 4, 5]) {
+    recent.pushBack(x)
+    if (recent.length > 3) {
+        recent.popFront()
+    }
+}
+print(recent)

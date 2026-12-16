@@ -1,0 +1,3 @@
+Map<String, Int> prices = {tea: 3, cake: 5, pie: 8}
+var cheap = prices.filter((item, price) -> price < 6)
+print(cheap, prices)

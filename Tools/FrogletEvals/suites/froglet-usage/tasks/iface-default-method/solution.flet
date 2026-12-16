@@ -1,0 +1,19 @@
+interface Greeter {
+    fun name(): String
+    fun greet(): String
+}
+
+abstract class BaseGreeter : Greeter {
+    fun greet(): String {
+        return "hello from ${this.name()}"
+    }
+}
+
+class Frog extends BaseGreeter {
+    fun name(): String { return "frog" }
+}
+
+class Toad extends BaseGreeter {
+    fun name(): String { return "toad" }
+    override fun greet(): String { return "ribbit" }
+}

@@ -1,0 +1,2 @@
+print(best([3, 9, 4], fun(a: Int, b: Int): Bool { return a > b }))
+print(best(["frog", "axolotl", "newt"], fun(a: String, b: String): Bool { return a.length > b.length }))

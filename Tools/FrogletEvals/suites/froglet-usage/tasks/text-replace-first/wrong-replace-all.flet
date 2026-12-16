@@ -1,0 +1,4 @@
+fun replaceFirst(text: String, old: String, replacement: String): String {
+    return text.replace(old, replacement)
+}
+print(replaceFirst("one fish, two fish", "fish", "frog"))

@@ -1,0 +1,4 @@
+List<List<Int>> grid = [[1, 2], [3, 4]]
+for (row in grid) {
+    print(row.map(n -> str(n)).join(" "))
+}

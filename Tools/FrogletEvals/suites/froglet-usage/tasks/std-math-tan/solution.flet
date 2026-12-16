@@ -1,0 +1,6 @@
+include std.math as math
+
+fun heightFromAngle(distance: Float, degrees: Float): Float {
+    var height = distance * math.tan(degrees * math.PI / 180.0)
+    return math.round(height * 100.0) / 100.0
+}

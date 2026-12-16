@@ -1,0 +1,3 @@
+Toad t = Toad()
+Any thing = t
+print(t.name(), t.legs, thing is Named, thing is Animal)

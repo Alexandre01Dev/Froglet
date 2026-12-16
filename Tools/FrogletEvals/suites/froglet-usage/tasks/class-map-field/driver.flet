@@ -1,0 +1,5 @@
+var wc = WordCounter()
+for (w in ["a", "b", "a"]) {
+    wc.add(w)
+}
+print(wc.counts, wc.counts["a"])

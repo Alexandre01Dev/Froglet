@@ -1,0 +1,9 @@
+class Card {
+    var suit: String
+    var rank: Int
+
+    init(suit: String, rank: Int) {
+        this.suit = suit
+        this.rank = rank
+    }
+}

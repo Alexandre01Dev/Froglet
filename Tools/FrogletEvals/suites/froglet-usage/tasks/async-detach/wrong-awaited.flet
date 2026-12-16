@@ -1,0 +1,10 @@
+fun saveInBackground(log: List<String>) {
+    log.add("saving")
+    await sleep(10ms)
+    log.add("saved")
+}
+
+fun clickSave(log: List<String>) {
+    await saveInBackground(log)
+    log.add("button released")
+}

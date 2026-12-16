@@ -1,0 +1,4 @@
+var scores = [42, 7, 19]
+var ranked = scores
+ranked.sort()
+print(scores, ranked)

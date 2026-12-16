@@ -1,0 +1,10 @@
+var words = ["fig", "kiwi", "pear", "yam"]
+Map<Int, List<String>> byLength = {}
+for (w in words) {
+    if (!byLength.containsKey(w.length)) {
+        List<String> group = []
+        byLength[w.length] = group
+    }
+    byLength[w.length].add(w)
+}
+print(byLength)

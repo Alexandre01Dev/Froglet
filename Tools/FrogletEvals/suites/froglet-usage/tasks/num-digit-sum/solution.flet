@@ -1,0 +1,10 @@
+fun digitSum(n: Int): Int {
+    var rest = if (n < 0) -n else n
+    var sum = 0
+    while (rest > 0) {
+        sum += rest % 10
+        rest /= 10
+    }
+    return sum
+}
+print(digitSum(1234), digitSum(-907))

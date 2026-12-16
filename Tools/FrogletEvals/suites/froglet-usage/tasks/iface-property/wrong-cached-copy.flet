@@ -1,0 +1,17 @@
+interface Labeled {
+    fun label(): String
+}
+
+class Tag : Labeled {
+    var text: String
+    readonly cached: String
+
+    init(text: String) {
+        this.text = text
+        this.cached = "#" + text
+    }
+
+    fun label(): String {
+        return this.cached
+    }
+}

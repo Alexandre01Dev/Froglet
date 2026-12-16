@@ -1,0 +1,6 @@
+try {
+    save("slot-1.json")
+} catch (e: SaveError) {
+    print(e.code, e.message)
+    print("retry with", e.path)
+}

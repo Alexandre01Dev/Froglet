@@ -1,0 +1,2 @@
+print(closeEnough(0.1 + 0.2, 0.3, 0.000001), closeEnough(1.0, 5.0, 0.5), closeEnough(5.0, 1.0, 0.5), 0.1 + 0.2 == 0.3)
+print(math.abs(-3), math.abs(2.5))

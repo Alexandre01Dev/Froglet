@@ -1,0 +1,6 @@
+var team = ["Ada", "Kat", "Mo"]
+for (i in 0..team.length) {
+    for (j in i + 1..team.length) {
+        print(team[i], "vs", team[j])
+    }
+}

@@ -1,0 +1,8 @@
+fun floorDiv(a: Int, b: Int): Int {
+    var q = a / b
+    if (a % b != 0 && (a < 0) != (b < 0)) {
+        q -= 1
+    }
+    return q
+}
+print(-7 / 2, floorDiv(-7, 2), floorDiv(7, 2))

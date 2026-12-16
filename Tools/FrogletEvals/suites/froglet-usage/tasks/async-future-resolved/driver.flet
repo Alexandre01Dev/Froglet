@@ -1,0 +1,9 @@
+fun check() {
+    print(await page("home"), await page("about"))
+    try {
+        await page("")
+    } catch (error: Error) {
+        print(error.code)
+    }
+}
+check().detach()

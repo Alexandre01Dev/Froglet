@@ -1,0 +1,18 @@
+fun isEmpty(): Bool {
+    return true
+}
+
+class Basket {
+    var items: List<String> = []
+
+    fun isEmpty(): Bool {
+        return this.items.length == 0
+    }
+
+    fun summary(): String {
+        if (isEmpty()) {
+            return "empty"
+        }
+        return "${this.items.length} items"
+    }
+}

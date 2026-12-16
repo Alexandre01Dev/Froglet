@@ -1,0 +1,9 @@
+List<String> names = ["Ada", "Grace", "Alan"]
+var line = ""
+for (name in names) {
+    line += name + ", "
+}
+print(line)
+print(names.join())
+List<String> none = []
+print("[" + none.join(", ") + "]")

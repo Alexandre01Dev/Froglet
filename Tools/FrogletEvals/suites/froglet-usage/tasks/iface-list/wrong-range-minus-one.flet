@@ -1,0 +1,19 @@
+interface Priced {
+    fun price(): Int
+}
+
+class Book : Priced {
+    fun price(): Int { return 12 }
+}
+
+class Lamp : Priced {
+    fun price(): Int { return 30 }
+}
+
+fun total(items: List<Priced>): Int {
+    var sum = 0
+    for (i in 0..items.length - 1) {
+        sum += items[i].price()
+    }
+    return sum
+}

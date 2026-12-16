@@ -1,0 +1,4 @@
+var p = Pair(first: "frog", second: 3)
+var q = swap(p)
+print(p, q)
+print(typeOf(q.first), typeOf(q.second))

@@ -1,0 +1,13 @@
+class Cell {
+    var row: Int
+    var col: Int
+
+    init(row: Int, col: Int) {
+        this.row = row
+        this.col = col
+    }
+}
+
+fun mark(board: Map<Cell, String>, row: Int, col: Int, who: String) {
+    board[Cell(row: row, col: col)] = who
+}

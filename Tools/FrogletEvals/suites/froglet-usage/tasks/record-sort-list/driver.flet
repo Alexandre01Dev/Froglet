@@ -1,0 +1,3 @@
+var race = [Runner(name: "Mo", time: 52), Runner(name: "Kat", time: 48), Runner(name: "Ada", time: 50)]
+print(ranking(race))
+print(race[0].name)

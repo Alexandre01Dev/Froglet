@@ -1,0 +1,3 @@
+Int? even = findFirst([3, 8, 6], fun(n: Int): Bool { return n % 2 == 0 })
+String? long = findFirst(["frog", "toad"], fun(s: String): Bool { return s.length > 9 })
+print("${even} ${long}", long ?? "none")

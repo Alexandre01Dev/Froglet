@@ -1,0 +1,4 @@
+print("She said \"hi\"")
+print("col1\tcol2")
+print("C:\\new\\table")
+print("cost: \$5, or ${2 + 3} dollars")

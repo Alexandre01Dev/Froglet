@@ -1,0 +1,6 @@
+include std.streams as checks
+fun check() {
+    print(await checks.collect(firstEvens(checks.streamOf([1, 3, 4, 7, 8, 10, 12]), 2)))
+    print(await checks.collect(firstEvens(checks.streamOf([5, 6]), 3)))
+}
+check().detach()

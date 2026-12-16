@@ -1,0 +1,6 @@
+Map<String, Int> ages = {kat: 30, mo: 25, ada: 30}
+Map<Int, String> nameByAge = {}
+for (name, age in ages) {
+    nameByAge[age] = name
+}
+print(nameByAge)

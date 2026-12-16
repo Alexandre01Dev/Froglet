@@ -1,0 +1,1 @@
+print(Weekday.Mon, isWeekend(Weekday.Sat), isWeekend(Weekday.Tue))
