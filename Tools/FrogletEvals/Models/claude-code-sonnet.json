@@ -1,0 +1,22 @@
+// The latest Claude Sonnet through Claude Code's non-interactive mode (`claude -p`). It uses the login of the Claude
+// Code installed on the machine: a subscription's usage limits, or API billing when ANTHROPIC_API_KEY is set.
+// What makes it a plain model call: --safe-mode turns off CLAUDE.md, skills, plugins, hooks and MCP servers,
+// --tools "" removes every tool, --system-prompt replaces Claude Code's own prompt. Not --bare: it ignores the login.
+// Claude Code still adds about 570 tokens of its own to every call (measured on 2.1.335, 2026-12-16), the same
+// under every condition. It caches the prompt, so the tokens sent are the sum of three counters.
+// `is_error` is how it reports a usage limit while exiting with code 0: such an attempt is tried again on resume.
+{
+  "name": "claude-code-sonnet",
+  "kind": "command",
+  "model": "sonnet",
+  "timeoutSeconds": 600,
+  "command": [
+    "claude", "-p", "--model", "{model}", "--safe-mode", "--tools", "", "--strict-mcp-config",
+    "--disable-slash-commands", "--no-session-persistence", "--output-format", "json", "--system-prompt", "{system}"
+  ],
+  "stdin": "{prompt}",
+  "reply": "result",
+  "inputTokens": "usage.input_tokens+usage.cache_creation_input_tokens+usage.cache_read_input_tokens",
+  "outputTokens": "usage.output_tokens",
+  "errorFlag": "is_error"
+}

@@ -15,6 +15,14 @@ namespace Froglet.Evals.Models;
 /// <param name="Command"><c>command</c>: the program and its arguments; see <see cref="CommandClient"/> for the placeholders.</param>
 /// <param name="Stdin"><c>command</c>: what is written to the program's standard input, with the same placeholders.</param>
 /// <param name="Reply"><c>command</c>: where the reply's text is in the JSON the program prints; omit when it prints the text itself.</param>
+/// <param name="InputTokens">
+/// <c>command</c>: where the count of tokens sent is in that JSON; several paths joined by <c>+</c> are added up, for
+/// a program that counts cached tokens apart. <paramref name="OutputTokens"/> reads the same way.
+/// </param>
+/// <param name="ErrorFlag">
+/// <c>command</c>: where that JSON says <c>true</c> when the program failed although it exited with code 0 (a usage
+/// limit reached); the attempt is then recorded as not answered, and tried again when the run resumes.
+/// </param>
 /// <param name="Answers"><c>scripted</c>: the folder of answers, relative to the profile.</param>
 /// <param name="LeadingAtEscape">
 /// <c>command</c>: what replaces a leading <c>@</c> of a text placed in <c>{system_json}</c> or <c>{messages_json}</c>.
@@ -36,7 +44,8 @@ public sealed record ModelProfile(
     string? InputTokens = null,
     string? OutputTokens = null,
     string? Answers = null,
-    string? LeadingAtEscape = null)
+    string? LeadingAtEscape = null,
+    string? ErrorFlag = null)
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
     {

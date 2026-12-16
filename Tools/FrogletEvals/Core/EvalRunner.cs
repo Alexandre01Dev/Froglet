@@ -66,7 +66,8 @@ public sealed class EvalRunner(EvalSuite suite, IGrader grader, IModelClient mod
     /// <summary>
     /// Runs every task under every condition, <see cref="RunOptions.Trials"/> times. With an output folder, each
     /// attempt is appended to <c>results.jsonl</c> as it ends and its replies are kept under <c>attempts/</c>; an
-    /// attempt already in that file is not run again, so an interrupted run resumes.
+    /// attempt the model answered in that file is not run again, so an interrupted run resumes, and one it did not
+    /// answer (a usage limit, a timeout) is tried again.
     /// </summary>
     public async Task<IReadOnlyList<AttemptRecord>> RunAsync(
         IReadOnlyList<EvalTask> tasks,
@@ -82,7 +83,7 @@ public sealed class EvalRunner(EvalSuite suite, IGrader grader, IModelClient mod
         {
             Directory.CreateDirectory(output);
             resultsPath = Path.Combine(output, ResultsFileName);
-            done.AddRange(ReadResults(resultsPath));
+            done.AddRange(ReadResults(resultsPath).Where(attempt => attempt.Error is null));
         }
         HashSet<string> known = done.Select(attempt => attempt.Key).ToHashSet(StringComparer.Ordinal);
 
@@ -206,20 +207,33 @@ public sealed class EvalRunner(EvalSuite suite, IGrader grader, IModelClient mod
         return new AttemptRecord(suite.Settings.Name, model.Name, condition.Name, task.Id, task.Category, trial, solvedAt, rounds, error);
     }
 
-    /// <summary>The attempts a results file holds; a line that does not read (a run cut mid-write) is skipped.</summary>
+    /// <summary>
+    /// The attempts a results file holds. A line that does not read (a run cut mid-write) is skipped, and when an
+    /// attempt is there twice (tried again after the model gave no answer) the later line stands.
+    /// </summary>
     public static IReadOnlyList<AttemptRecord> ReadResults(string path)
     {
         List<AttemptRecord> attempts = [];
         if (!File.Exists(path))
             return attempts;
+        Dictionary<string, int> places = new(StringComparer.Ordinal);
         foreach (string line in File.ReadLines(path))
         {
             if (string.IsNullOrWhiteSpace(line))
                 continue;
             try
             {
-                if (JsonSerializer.Deserialize<AttemptRecord>(line, JsonOptions) is { } attempt)
+                if (JsonSerializer.Deserialize<AttemptRecord>(line, JsonOptions) is not { } attempt)
+                    continue;
+                if (places.TryGetValue(attempt.Key, out int place))
+                {
+                    attempts[place] = attempt;
+                }
+                else
+                {
+                    places[attempt.Key] = attempts.Count;
                     attempts.Add(attempt);
+                }
             }
             catch (JsonException)
             {

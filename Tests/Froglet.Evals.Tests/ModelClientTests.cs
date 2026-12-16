@@ -185,6 +185,24 @@ public sealed class CommandClientTests
     }
 
     [Fact]
+    public void AddsUpTokenCountersAndRefusesAReportedError()
+    {
+        ModelProfile profile = new("cli", "command", Command: ["x"], Reply: "result",
+            InputTokens: "usage.input_tokens+usage.cache_creation_input_tokens+usage.cache_read_input_tokens",
+            OutputTokens: "usage.output_tokens", ErrorFlag: "is_error");
+
+        ModelReply reply = CommandClient.Read(
+            """{"is_error":false,"result":"ok","usage":{"input_tokens":2,"cache_creation_input_tokens":572,"cache_read_input_tokens":0,"output_tokens":4}}""",
+            profile);
+
+        Assert.Equal(new ModelReply("ok", 574, 4), reply);
+        ModelException limit = Assert.Throws<ModelException>(
+            () => CommandClient.Read("""{"is_error":true,"result":"Usage limit reached"}""", profile));
+        Assert.Contains("Usage limit reached", limit.Message);
+        Assert.Null(CommandClient.Sum(JsonNode.Parse("{}"), "usage.input_tokens+usage.other"));
+    }
+
+    [Fact]
     public async Task RunsAProgramAndReadsWhatItPrints()
     {
         using TempFolder folder = new();

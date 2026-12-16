@@ -136,12 +136,12 @@ public sealed class CommandClient : IModelClient
         try
         {
             JsonNode? root = JsonNode.Parse(printed);
+            // A program may exit with code 0 and say in its JSON that it failed (a usage limit): never an answer to grade.
+            if (profile.ErrorFlag is { } flag && At(root, flag) is JsonValue failed && failed.TryGetValue(out bool isError) && isError)
+                throw new ModelException($"The program reported an error: {Excerpt(At(root, profile.Reply)?.ToString() ?? printed)}");
             string text = At(root, profile.Reply)?.GetValue<string>()
                 ?? throw new ModelException($"Nothing at '{profile.Reply}' in what the program printed: {Excerpt(printed)}");
-            return new ModelReply(
-                text,
-                profile.InputTokens is null ? null : At(root, profile.InputTokens)?.GetValue<int>(),
-                profile.OutputTokens is null ? null : At(root, profile.OutputTokens)?.GetValue<int>());
+            return new ModelReply(text, Sum(root, profile.InputTokens), Sum(root, profile.OutputTokens));
         }
         catch (Exception exception) when (exception is JsonException or InvalidOperationException or FormatException)
         {
@@ -164,6 +164,23 @@ public sealed class CommandClient : IModelClient
                 return null;
         }
         return node;
+    }
+
+    /// <summary>
+    /// The counters at <paramref name="paths"/>, added up: one dotted path, or several joined by <c>+</c> for a
+    /// program that counts cached tokens apart. Null when none of them is there.
+    /// </summary>
+    internal static int? Sum(JsonNode? root, string? paths)
+    {
+        if (paths is null)
+            return null;
+        int? total = null;
+        foreach (string path in paths.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (At(root, path) is { } counter)
+                total = (total ?? 0) + counter.GetValue<int>();
+        }
+        return total;
     }
 
     private static string Excerpt(string text) => text.Length <= 300 ? text : text[..300] + "…";

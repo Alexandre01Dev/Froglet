@@ -113,6 +113,29 @@ public sealed class EvalRunnerTests
     }
 
     [Fact]
+    public async Task AnAttemptTheModelDidNotAnswerIsTriedAgainWhenTheRunResumes()
+    {
+        using TempFolder folder = new();
+        EvalSuite suite = EvalSuite.Load(Suites.WriteSumSuite(folder));
+        string output = folder.Full("out");
+        ScriptedClient limited = new("model", _ => throw new ModelException("usage limit reached"));
+        ScriptedClient working = new("model", _ => Suites.Fenced(Suites.SumSolution));
+
+        await new EvalRunner(suite, new FrogletGrader(), limited)
+            .RunAsync(suite.Tasks, suite.SelectConditions("once"), new RunOptions(OutputDirectory: output), CancellationToken.None);
+        IReadOnlyList<AttemptRecord> resumed = await new EvalRunner(suite, new FrogletGrader(), working)
+            .RunAsync(suite.Tasks, suite.SelectConditions("once"), new RunOptions(OutputDirectory: output), CancellationToken.None);
+
+        AttemptRecord attempt = Assert.Single(resumed);
+        Assert.Null(attempt.Error);
+        Assert.Equal(1, attempt.SolvedAtRound);
+        // Both lines stay in the file; the later one stands.
+        string results = Path.Combine(output, EvalRunner.ResultsFileName);
+        Assert.Equal(2, File.ReadAllLines(results).Length);
+        Assert.Equal(1, Assert.Single(EvalRunner.ReadResults(results)).SolvedAtRound);
+    }
+
+    [Fact]
     public async Task AResultsLineCutMidWriteIsSkipped()
     {
         using TempFolder folder = new();

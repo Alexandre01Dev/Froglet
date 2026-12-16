@@ -115,6 +115,12 @@ path given to `--model`):
   a string of the piped body that starts with `@` by the file it names, and round 2 sends the model's own reply
   back: the profile sets `leadingAtEscape` to `\@`, so a reply that starts with `@path` stays text and uploads
   nothing. Set it in any profile whose program reads `@` that way.
+  `Models/claude-code-sonnet.json` calls Claude Code's non-interactive mode (`claude -p`) with every
+  customization and tool turned off: a plain model call on the login of the installed Claude Code (a subscription's
+  usage limits rather than API billing). One call was made with it on 2026-12-16 (Claude Code 2.1.335). Claude Code
+  adds about 570 tokens of its own to every call, and reports cached tokens apart: `inputTokens` may join several
+  paths with `+`. `errorFlag` names the field that says `true` when the program failed while exiting with code 0 (a
+  usage limit): the attempt is recorded as not answered and tried again when the same `run` command is repeated.
 - `scripted`: answers read from a folder (`<task>.md`, or `<task>/<round>.md`), for dry runs and tests
   (see `Examples/evals`).
 
