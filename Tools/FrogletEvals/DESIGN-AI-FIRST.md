@@ -411,3 +411,81 @@ One trial per figure does not separate two results that are close: three trials 
 - Every figure of the corrector's table, and the licences of the candidate models.
 - That a shorter text, or telling the model about repairs, reduces its output tokens: a hypothesis.
 - What MoonBit measures on its side; its tools were described earlier in this work from memory.
+
+## 13. Weak points, limits and drifts
+
+Written on 2026-12-16 after the author's objections: this design covers the surface of the language only, and he
+asked where it is solid and where it is not.
+
+### What holds
+
+- The diagnosis is measured: the logic is right (Python passes everywhere), the failures are few in kind, and a
+  pass that calls no model lifted 38 of 60 to 57 of 60 on tasks no rule was written from.
+- The two rules of every repair: valid Froglet is never rewritten, and a compile follows.
+- Traps are named as what no tool can fix, and left to the author.
+- Repairs that need a type or a scope sit in the compiler: this answers the one defect the box showed.
+- Steps 1 and 2 call no model, and the corrector is built only if a trial earns it.
+
+### What is fragile
+
+1. **Surface only.** The 100 tasks are single files of a few dozen lines. Nothing is measured on a project with
+   several files, on packages, on async under real use, on `pool`, actors, stores, plugins, the interface, native
+   builds or permissions. There the model has no habit to repair: it does not know the thing exists. Section 6.6 is
+   a sketch for that, not a design. The targets of section 8 say nothing about it.
+2. **The token target rests on a guess.** G2 needs the output tokens to fall, and nothing shows that a shorter text
+   or a lenient compiler makes a model deliberate less. Haiku 4.5 writes 2,000 to 7,400 output tokens per attempt;
+   no repair touches that.
+3. **The ratio to Python is flattered.** About 560 tokens of every call are Claude Code's own. With that share
+   removed (a calculation from the handover's figures, not a measure), a solved Froglet task costs about 3.4 to 6.5
+   times Python's, not 2.3 to 4.
+4. **Small samples.** One trial per figure; 15 exam tasks; one family of models. 28 of 30 does not tell 95 % from
+   80 %. Every rule comes from Claude's mistakes: G4 (any AI tool) is not supported by any measure.
+5. **"Certain" will sometimes be wrong.** A repair assumes which language the model had in mind. The box already
+   read a Kotlin habit as a Python one. M6 only sees a harm on a task that has checks; real code has none.
+6. **Repairing in memory was this document's call, not a finding.** It leaves on disk a file that is not Froglet:
+   other tools and readers see invalid code, the model keeps writing the form, and the lenient table becomes a
+   second dialect whatever the specification says. To be settled by a measure against writing the file.
+7. **The critical path is someone else's large job.** Nothing of steps 3 and 4 can land or be measured before the
+   standard packages are served from Froglet (13 providers in C#). Its size is unknown.
+8. **Changing `..` or `substring` touches every existing Froglet program**, the compiler written in Froglet
+   included, and the notes and skills of every agent that learned today's meaning.
+9. **The corrector may not pay.** One round of the compiler's messages already takes the models from 72 to 76 %
+   up to 88 %. The corrector must beat that round in cost, while adding a download, a training set and a retraining
+   at each change of the language. Its selling argument is stronger than its measured benefit, which is nil today.
+10. **The loop can fool itself.** Its own exam comes from the same generator as its tasks. An open model's mistakes
+    are not those of the models people use. Rules only pile up: nothing retires one.
+
+### What it cannot do even if it works
+
+- Make a model know what it has never seen. Beyond the surface a model must look things up, and that costs tokens:
+  the fair comparison there is an unfamiliar library in Python, not Python's core.
+- Fix a wrong idea, or guarantee what a repaired program means.
+- Hold when the models change: each generation brings other habits, and a target tied to one model ages with it.
+- Win adoption alone. Public code that the next models are trained on is the slowest lever and probably the
+  strongest; this design puts it last, and its delay is the longest.
+
+### Drifts to watch
+
+- Froglet becomes Kotlin through many small yeses, each reasonable.
+- Two dialects: what models write and what the specification says; code that compiles only through `frog`.
+- The score is optimised instead of the use: rules shaped by the families of tasks that measure them.
+- Rules accumulate, one misfires in a real project, and trust is lost: one silent wrong repair costs more than a
+  hundred saved retries.
+- The tooling becomes the product, while the blockers are in the language and in its self-hosting.
+- Fresh measures multiply: 300 calls a step, times models, times trials, on the author's subscription.
+- Model-written code is published unreviewed and the next models learn from it.
+
+### What to change before approving
+
+1. Add the missing half: measure depth with a tool-using agent on real tasks, and read where agents already got
+   lost: 589 of the 1,128 session logs of the coding agents on the author's PC mention a Froglet diagnostic code
+   (counted 2026-12-16, content not read).
+2. Publish early, beside step 1: it has the longest delay and needs no code.
+3. Test the guess of point 2 first: it is 100 calls and G2 depends on it.
+4. Settle memory against disk by a measure, and add a strict mode, the default outside an agent's session, where
+   no lenient form is accepted.
+5. Write down what Froglet will never align, and give every lenient rule an entry bar (seen with at least two
+   families of models) and an expiry.
+6. Report the ratio to Python without the fixed share, over three trials, on a blind suite of 60 tasks or more.
+7. Size the work on the standard packages before committing to steps 3 and 4.
+8. Treat the corrector and the loop as experiments with a stop rule, not as steps.
