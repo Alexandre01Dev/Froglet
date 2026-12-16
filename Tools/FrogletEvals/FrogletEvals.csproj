@@ -25,5 +25,7 @@
   <ItemGroup>
     <None Include="suites/**" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Models/**/*.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The repair box's rules, beside the code that reads them (Repair/RepairRules.cs), same letter case. -->
+    <None Include="Repair/**/*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

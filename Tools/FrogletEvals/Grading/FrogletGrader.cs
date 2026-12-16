@@ -60,6 +60,12 @@ public sealed class FrogletGrader : IGrader
                 .ToList();
             StringBuilder feedback = new();
             feedback.Append($"The file does not compile ({Plural(errors.Count, "error", "errors")}).\n");
+            List<GradeDiagnostic> places = [];
+            foreach (Diagnostic error in errors)
+            {
+                int line = Math.Clamp(text.GetPosition(Math.Clamp(error.Span.Start, 0, text.Length)).Line, 1, text.LineCount);
+                places.Add(new GradeDiagnostic(error.Code, line > composed.CandidateLines ? 0 : line, error.Message));
+            }
             foreach (Diagnostic error in errors.Take(ShownErrors))
             {
                 TextPosition position = text.GetPosition(Math.Clamp(error.Span.Start, 0, text.Length));
@@ -77,7 +83,7 @@ public sealed class FrogletGrader : IGrader
                 feedback.Append($"\n({errors.Count - ShownErrors} more.)\n");
 
             string[] codes = errors.Select(error => error.Code).Distinct(StringComparer.Ordinal).ToArray();
-            return new GradeResult(GradeOutcome.CompileError, codes, WithExplanations(feedback, codes, explain));
+            return new GradeResult(GradeOutcome.CompileError, codes, WithExplanations(feedback, codes, explain)) { Diagnostics = places };
         }
 
         if (run.BudgetExceeded)
@@ -101,7 +107,8 @@ public sealed class FrogletGrader : IGrader
                 feedback.Append($": {failure.Message}\n");
             }
             string[] codes = [failure.Code];
-            return new GradeResult(GradeOutcome.RuntimeError, codes, WithExplanations(feedback, codes, explain));
+            GradeDiagnostic place = new(failure.Code, line >= 1 && line <= composed.CandidateLines ? line : 0, failure.Message);
+            return new GradeResult(GradeOutcome.RuntimeError, codes, WithExplanations(feedback, codes, explain)) { Diagnostics = [place] };
         }
 
         IReadOnlyList<string> actual = Checks(run.Output, task.Driver is not null);

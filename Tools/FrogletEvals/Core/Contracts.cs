@@ -51,7 +51,17 @@ public enum GradeOutcome
 public sealed record GradeResult(GradeOutcome Outcome, IReadOnlyList<string> Codes, string Feedback)
 {
     public bool Passed => Outcome == GradeOutcome.Passed;
+
+    /// <summary>
+    /// The errors behind <see cref="Codes"/>, with their place, in the order the grader reported them: every compile
+    /// error, or the one run-time error. Empty when the grader does not say where (a command grader).
+    /// </summary>
+    public IReadOnlyList<GradeDiagnostic> Diagnostics { get; init; } = [];
 }
+
+/// <summary>One error the grader found.</summary>
+/// <param name="Line">The line of the candidate it is reported at, from 1; 0 when it is not in the candidate (the hidden checks) or has no line.</param>
+public sealed record GradeDiagnostic(string Code, int Line, string Message);
 
 /// <summary>Decides whether a candidate solves a task. The one part of the harness that knows the language.</summary>
 public interface IGrader

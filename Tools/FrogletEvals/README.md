@@ -156,6 +156,47 @@ dotnet $evals compare --a "$env:TEMP\frog-evals\froglet-reference" --b "$env:TEM
 at round 1 with its range, solved, and the cost per attempt and per solved task, in tokens, or in characters
 (`chars`) when the model reported no tokens: never compare a token figure with a character figure.
 
+## The repair box
+
+A pass that fixes, with no model call, the mistakes a model makes from the habits of other languages (`s[i]` on a
+String, `Boolean`, `(Int) -> Int` as a type, `map[k]` on a missing key…). `repair` replays a stored run through it:
+
+```powershell
+dotnet $evals repair --run "$env:TEMP\frog-evals\reference"
+```
+
+For each attempt it takes the first answer as stored (`attempts/<condition>/<task>/t<trial>-r1.flet`), runs the box,
+grades the result, and prints per model and condition: attempts, passed at round 1 as stored, passed after the box,
+rescued, and, for conditions with several rounds, what the model solved itself; then applications and rescues per
+rule, and every attempt still failing with its first remaining diagnostic. It writes `repair.md`, `repair.jsonl` and
+the changed answers (`candidates/`) to `<run>-repair` (or `--out`), and refuses an `--out` inside the run: it never
+modifies `results.jsonl` or `attempts/`. Options: `--suite` (the run's suite; default `froglet-core`), `--rules`,
+`--parallel N` (default 4). Example with a scripted model: `Examples/evals/README.md`.
+
+**How it decides** (`Repair/RepairBox.cs`):
+
+- It acts only on an error the grader reports with a line in the candidate: a compile error, or a run-time error. A
+  candidate that passes, or prints a wrong result, is returned as it came, byte for byte; the box never reads the
+  expected output.
+- For each reported error in order, it tries the rules that answer its code and message: each place the rule's
+  pattern matches on the reported line on its own, left to right, then all of them together. A rewrite is kept only
+  when, graded again, that error (same code, same line) is gone, the outcome did not fall back (a file that ran does
+  not stop compiling), and no new error appeared on a changed line; otherwise it is reverted. At most 60 rewrites are
+  graded per candidate; every kept one is recorded (rule, line, before, after).
+
+**The rules are data**: `Repair/froglet-rules.json`, beside the code that reads it. A rule gives the diagnostic it
+answers (`code`, and `message`, a regular expression whose named groups `{msg:name}` can be used in `find` and
+`replace`), `find` (a regular expression on the line), `replace` (one line), `scope` (`line` or `file`), the
+`languages` that write the form, `why` the rewrite cannot change what the writer meant, and `examples` (model,
+condition, task, line of a stored answer that showed the mistake). A rule is added only for a mistake seen in stored
+answers.
+
+**No guessing between languages.** A form is rewritten only when every language that writes it means the same, or
+when the type checker separates the readings (`map[k]` → `map.get(k)`, which is `V?` and compiles only where the code
+expects a missing value). Forms that compile under two readings with different results (`s.substring(a, b)`, `0..n`,
+`"$x"`, `/` and `%` on Ints) are listed under `ambiguous`, with each language's reading and no rewrite; the file fails
+to load if one of them carries a `find` or `replace`.
+
 ## Limits
 
 - A real run costs money (a provider) or GPU time (a local model); 25 tasks × 8 conditions × 3 trials is 600

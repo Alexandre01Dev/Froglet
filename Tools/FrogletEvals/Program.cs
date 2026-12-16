@@ -3,6 +3,7 @@ using System.Text.Json;
 using Froglet.Evals;
 using Froglet.Evals.Grading;
 using Froglet.Evals.Models;
+using Froglet.Evals.Repair;
 
 return await Cli.RunAsync(args, Console.Out, Console.Error);
 
@@ -19,6 +20,7 @@ internal static class Cli
                              [--trials N] [--parallel N] [--out <folder>] [--allow-unsandboxed]
           frog-evals report  --out <folder>
           frog-evals compare --a <run folder> --b <run folder>
+          frog-evals repair  --run <run folder> [--suite <folder>] [--rules <file.json>] [--out <folder>] [--parallel N]
 
         list     the tasks and the conditions of a suite
         verify   checks the suite with no model: every reference solution passes, and none passes another task
@@ -26,6 +28,9 @@ internal static class Cli
         run      asks the model, grades its answers, writes results.jsonl, summary.md and summary.json
         report   writes the summary again from a results.jsonl
         compare  puts two runs side by side (say Froglet and Python), on the task ids both hold
+        repair   replays a stored run through the repair box, with no model: each first answer, fixed by the rules
+                 of Repair/froglet-rules.json where the grader reports a known mistake, graded again; writes
+                 repair.md, repair.jsonl and the changed answers to <run folder>-repair (or --out), never into the run
 
         --suite      default: the froglet-core suite that ships with the tool
         --model      'reference' answers with the reference solutions (a dry run); otherwise a profile: a .json
@@ -55,6 +60,7 @@ internal static class Cli
                 "run" => await RunCommandAsync(options, output),
                 "report" => Report(options, output),
                 "compare" => Compare(options, output),
+                "repair" => RepairCommand(options, output),
                 _ => throw new EvalException($"Unknown command '{arguments[0]}'. Run frog-evals help."),
             };
         }
@@ -203,6 +209,29 @@ internal static class Cli
                 : throw new EvalException($"No {EvalRunner.ResultsFileName} in '{folder}'.");
         }
         output.Write(EvalReport.CompareMarkdown(Results("a"), Results("b")));
+        return 0;
+    }
+
+    private static int RepairCommand(Options options, TextWriter output)
+    {
+        string run = Path.GetFullPath(options.Required("run"));
+        EvalSuite suite = Suite(options);
+        if (suite.Settings.Grader != "froglet")
+            throw new EvalException($"Suite '{suite.Settings.Name}' is graded by '{suite.Settings.Grader}'; the repair box needs the froglet grader, which says where each error is.");
+        RepairRuleSet rules = RepairRuleSet.Load(options.Value("rules") ?? RepairRuleSet.DefaultPath);
+        string target = Path.GetFullPath(options.Value("out") ?? RepairReplay.DefaultOutput(run));
+        string resolvedRun = Path.TrimEndingDirectorySeparator(run);
+        if (string.Equals(Path.TrimEndingDirectorySeparator(target), resolvedRun, StringComparison.Ordinal)
+            || target.StartsWith(resolvedRun + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+        {
+            throw new EvalException($"--out '{target}' is inside the run: the replay never writes into the run it reads.");
+        }
+
+        IReadOnlyList<RepairedAttempt> attempts = RepairReplay.Replay(run, suite, new FrogletGrader(), new RepairBox(rules), options.Integer("parallel", 4));
+        string markdown = RepairReplay.Markdown(run, attempts);
+        RepairReplay.Write(target, markdown, attempts, suite.Settings.Extension);
+        output.WriteLine(markdown);
+        output.WriteLine($"Written: {Path.Combine(target, RepairReplay.SummaryFileName)}");
         return 0;
     }
 

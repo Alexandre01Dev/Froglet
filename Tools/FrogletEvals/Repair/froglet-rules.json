@@ -1,0 +1,234 @@
+{
+  "language": "Froglet",
+  "rules": [
+    {
+      "id": "string-index",
+      "code": "FLET2503",
+      "message": "^Type 'String' does not support indexing",
+      "find": "\\b([A-Za-z_]\\w*)\\[(?!\\s*-)([^\\[\\]]+)\\]",
+      "replace": "$1.substring($2, 1)",
+      "scope": "line",
+      "languages": ["Python", "JavaScript", "TypeScript", "Ruby", "PHP", "Kotlin", "C#"],
+      "why": "Every reading is the character at index i, counted from 0: a one-character String (Python, JavaScript, Ruby, PHP) or a Char (Kotlin, C#). Froglet has no Char and writes s.substring(i, 1) (start, length). A Char-only use (arithmetic, a Char literal, ordering with <) does not compile on a String, so such a rewrite is reverted. A negative index (Python's from the end) is not matched.",
+      "examples": [
+        { "model": "claude-code-sonnet", "condition": "skill", "task": "strings-palindrome", "line": "String c = text[i]" },
+        { "model": "claude-code-sonnet", "condition": "skill", "task": "errors-parse-number", "line": "if (text[0] == \"-\") {" },
+        { "model": "claude-code-haiku", "condition": "skill-check", "task": "strings-palindrome", "line": "String c = text[index]" }
+      ]
+    },
+    {
+      "id": "map-missing-key",
+      "code": "FLET2502",
+      "message": "^Map does not contain key",
+      "find": "\\b([A-Za-z_]\\w*)\\[([^\\[\\]]+)\\](?!\\s*=(?!=))",
+      "replace": "$1.get($2)",
+      "scope": "line",
+      "languages": ["Kotlin", "JavaScript", "TypeScript", "Ruby", "Lua", "Python", "C#"],
+      "why": "Two readings of map[k] on a missing key: no value (Kotlin null, JavaScript undefined, Ruby and Lua nil) or an error (Python KeyError, C# KeyNotFoundException, and Froglet). The type checker tells them apart: map.get(k) is V?, which compiles only where the code handles a missing value (compares with null, returns V?, uses ??), as the no-value reading needs; code written for the error reading uses a V, the rewrite does not compile there and is reverted. An assignment target (map[k] = v) is not matched.",
+      "examples": [
+        { "model": "claude-code-sonnet", "condition": "skill", "task": "collections-unique", "line": "if (seen[v] == null) {" },
+        { "model": "claude-code-sonnet", "condition": "skill", "task": "nullable-greeting", "line": "return phones[name]" },
+        { "model": "claude-code-haiku", "condition": "skill-check", "task": "nullable-greeting", "line": "return phones[name]" }
+      ]
+    },
+    {
+      "id": "boolean-type",
+      "code": "FLET1214",
+      "message": "^Unknown type 'Boolean'",
+      "find": "\\bBoolean\\b",
+      "replace": "Bool",
+      "scope": "line",
+      "languages": ["Kotlin", "Java", "Scala"],
+      "why": "The type of true and false in every language that names it Boolean; Froglet names it Bool.",
+      "examples": [
+        { "model": "claude-code-sonnet", "condition": "kotlin-diff", "task": "collections-primes", "line": "fun isPrime(n: Int): Boolean {" },
+        { "model": "claude-code-haiku", "condition": "kotlin-diff", "task": "classes-bank-account", "line": "fun withdraw(amount: Int): Boolean {" }
+      ]
+    },
+    {
+      "id": "let-or-val",
+      "code": "FLET1214",
+      "message": "^Unknown type '(?<keyword>let|val)'",
+      "find": "^(\\s*){msg:keyword}(?=\\s+[A-Za-z_])",
+      "replace": "$1var",
+      "scope": "line",
+      "languages": ["Kotlin", "Scala", "Swift", "Rust", "JavaScript", "TypeScript"],
+      "why": "Each declares a local and gives it the value; val (Kotlin, Scala) and let (Swift, Rust) also forbid reassigning it, let (JavaScript) does not. Froglet has no read-only local: var only adds the right to reassign, which a program written with val or let never uses, so what it computes is the same. Rust's let mut is not matched.",
+      "examples": [
+        { "model": "claude-code-sonnet", "condition": "kotlin-diff", "task": "strings-score-line", "line": "let unit = if (score == 1 || score == -1) \"point\" else \"points\"" },
+        { "model": "claude-code-haiku", "condition": "kotlin-diff", "task": "basics-pad-left", "line": "val missing = width - text.length" }
+      ]
+    },
+    {
+      "id": "arrow-function-type",
+      "code": "FLET1103",
+      "message": "found OpenParenthesisToken",
+      "find": "(?<=:\\s*)\\(([^()]*)\\)\\s*->\\s*([A-Za-z_][\\w.]*(?:<[^<>()]*>)?\\??)",
+      "replace": "fun($1): $2",
+      "scope": "line",
+      "languages": ["Kotlin", "Swift"],
+      "why": "Written where a type goes, (A) -> B is the type of a function from A to B in every language that writes it; Froglet writes fun(A): B. The pattern needs a ':' before it (a parameter's or a return type), so a lambda expression is not matched. Several on one line are rewritten together when none alone removes the error.",
+      "examples": [
+        { "model": "claude-code-sonnet", "condition": "skill", "task": "lambdas-apply-compose", "line": "fun applyTwice(f: (Int) -> Int, x: Int): Int {" },
+        { "model": "claude-code-sonnet", "condition": "skill", "task": "lambdas-counter", "line": "fun makeCounter(start: Int): () -> Int {" },
+        { "model": "claude-code-haiku", "condition": "skill-check", "task": "lambdas-apply-compose", "line": "fun applyTwice(f: (Int) -> Int, x: Int): Int {" }
+      ]
+    },
+    {
+      "id": "empty-list-assignment",
+      "code": "FLET1215",
+      "message": "^Cannot assign a value of type 'List<Any>' to variable '(?<name>[A-Za-z_]\\w*)' of type '(?<type>List<[^']+>)'",
+      "find": "(?<=\\b{msg:name}\\s*=\\s*)\\[\\s*\\]",
+      "replace": "{msg:type}()",
+      "scope": "line",
+      "languages": ["Python", "JavaScript", "TypeScript", "Swift", "Kotlin"],
+      "why": "An empty list is an empty list in every language. Froglet types a bare [] as List<Any> outside a declaration; the variable's own element type, read from the error message, makes it List<Int>().",
+      "examples": [
+        { "model": "claude-code-sonnet", "condition": "skill", "task": "collections-chunk", "line": "current = []" },
+        { "model": "claude-code-haiku", "condition": "skill", "task": "collections-chunk", "line": "current = []" }
+      ]
+    },
+    {
+      "id": "list-literal-return",
+      "code": "FLET1217",
+      "message": "returns '(?<type>List<[^']+>)', but this expression is 'List<Any>'",
+      "find": "(?<=\\breturn\\s+)(\\[[^\\[\\]]*\\])\\s*$",
+      "replace": "$1 as {msg:type}",
+      "scope": "line",
+      "languages": ["Python", "JavaScript", "TypeScript", "Swift", "Kotlin"],
+      "why": "A list of these values, of the type the function declares, in every language. Froglet types the literal List<Any> when its elements are untyped var locals; `as` (no run-time check, measured) gives it the declared type, and checks nothing less than the var locals already did. Not guarded: a literal that really mixes types would also be cast.",
+      "examples": [
+        { "model": "claude-code-sonnet", "condition": "skill", "task": "basics-average-floor", "line": "return [q, rem]" }
+      ]
+    },
+    {
+      "id": "lower-case-method",
+      "code": "FLET1213",
+      "message": "^Undefined native method '(?<method>toLowerCase|lowercase)'",
+      "find": "\\.{msg:method}\\(\\s*\\)",
+      "replace": ".toLower()",
+      "scope": "line",
+      "languages": ["Java", "JavaScript", "TypeScript", "Kotlin"],
+      "why": "The whole String in lower case: toLowerCase() (Java, JavaScript, older Kotlin), lowercase() (Kotlin). Froglet names it toLower(). Not checked: letters outside ASCII (Java's toLowerCase() without a locale follows the machine's).",
+      "examples": [
+        { "model": "claude-code-sonnet", "condition": "skill-check", "task": "strings-palindrome", "line": "String lowered = text.toLowerCase()" },
+        { "model": "claude-code-haiku", "condition": "kotlin-diff", "task": "strings-palindrome", "line": "var t = s.lowercase()" },
+        { "model": "claude-code-haiku", "condition": "skill", "task": "strings-palindrome", "line": "cleaned = cleaned + ch.toLowerCase()" }
+      ]
+    },
+    {
+      "id": "enum-class",
+      "code": "FLET1103",
+      "message": "found ClassKeyword",
+      "find": "\\benum\\s+class\\b",
+      "replace": "enum",
+      "scope": "line",
+      "languages": ["Kotlin"],
+      "why": "Kotlin's enum class is an enumeration of named values, which Froglet writes enum.",
+      "examples": [
+        { "model": "claude-code-haiku", "condition": "kotlin-diff", "task": "enums-traffic-light", "line": "enum class Light { Red, Yellow, Green }" }
+      ]
+    },
+    {
+      "id": "enum-payload-labels",
+      "code": "FLET1103",
+      "message": "^Expected CloseParenthesisToken, found ColonToken",
+      "find": "(?<=^\\s*(?:enum\\s+\\w+\\s*\\{\\s*)?[A-Z]\\w*\\((?:[^()]*,)?\\s*)[a-z_]\\w*\\s*:\\s*",
+      "replace": "",
+      "scope": "line",
+      "languages": ["Swift", "Kotlin"],
+      "why": "A label names a payload of an enum case (Swift's case num(value: Int), a Kotlin sealed class's constructor). Froglet's payloads are positional and are matched in the declared order, which is the order the labels were written, so each value stays in its place. Only a line that starts with a capitalised case name is matched, not a call.",
+      "examples": [
+        { "model": "claude-code-sonnet", "condition": "kotlin-diff", "task": "enums-expression", "line": "Num(value: Int)," }
+      ]
+    },
+    {
+      "id": "untyped-block-lambda",
+      "code": "FLET2006",
+      "message": "expects return type '(?<type>fun\\(\\): [^']+)', but returned 'Function'",
+      "find": "\\(\\)\\s*->\\s*\\{",
+      "replace": "{msg:type} {",
+      "scope": "line",
+      "languages": ["Java", "JavaScript", "TypeScript", "C#"],
+      "why": "() -> { ... } (Java; => in JavaScript and C#) is a function with no parameter and a block body everywhere. Froglet's untyped lambda does not take the declared function type; fun(): T { ... } with the type the error message names does.",
+      "examples": [
+        { "model": "claude-code-sonnet", "condition": "kotlin-diff", "task": "lambdas-counter", "line": "return () -> {" },
+        { "model": "claude-code-haiku", "condition": "kotlin-diff", "task": "lambdas-counter", "line": "return () -> {" }
+      ]
+    },
+    {
+      "id": "assignment-declares",
+      "code": "FLET1202",
+      "message": "^Undefined name '(?<name>[A-Za-z_]\\w*)'",
+      "find": "^(\\s*)(?={msg:name}\\s*=(?!=))",
+      "replace": "$1var ",
+      "scope": "line",
+      "alsoReportedElsewhere": true,
+      "languages": ["Python", "Ruby"],
+      "why": "In Python and Ruby a first assignment declares the local; Froglet declares it with var. Applied only when the same name is also reported undefined on another line (assigned here, read there), so a misspelt name assigned once is not turned into a new variable.",
+      "examples": [
+        { "model": "claude-code-sonnet", "condition": "kotlin-diff", "task": "nullable-greeting", "line": "n = name ?? \"\"" },
+        { "model": "claude-code-haiku", "condition": "kotlin-diff", "task": "nullable-greeting", "line": "n = name ?? \"\"" }
+      ]
+    }
+  ],
+  "ambiguous": [
+    {
+      "id": "substring-two-arguments",
+      "form": "s.substring(a, b)",
+      "readings": {
+        "Kotlin": "from index a to index b, b excluded",
+        "Java": "from index a to index b, b excluded",
+        "JavaScript": "from index a to index b, b excluded",
+        "C#": "b characters from index a",
+        "Froglet": "b characters from index a (\"abcdef\".substring(1, 3) is \"bcd\", measured)"
+      },
+      "why": "Compiles under both readings and gives a different String whenever a is not 0."
+    },
+    {
+      "id": "range-two-dots",
+      "form": "a..b",
+      "readings": {
+        "Kotlin": "a to b, b included",
+        "Ruby": "a to b, b included",
+        "Rust": "a to b, b excluded (..= includes it)",
+        "Froglet": "a to b, b excluded (for (i in 0..3) runs 3 times, measured)"
+      },
+      "why": "A loop over it compiles under both readings and runs once more or once less."
+    },
+    {
+      "id": "dollar-interpolation",
+      "form": "\"$x\"",
+      "readings": {
+        "Kotlin": "the value of x",
+        "Groovy": "the value of x",
+        "Dart": "the value of x",
+        "Froglet": "the two characters $x as written (Froglet interpolates \"${x}\"; measured)"
+      },
+      "why": "Compiles under both readings and prints a different text."
+    },
+    {
+      "id": "integer-division",
+      "form": "a / b with two Ints",
+      "readings": {
+        "Python": "a fraction (7 / 2 is 3.5); // floors",
+        "JavaScript": "a fraction (7 / 2 is 3.5)",
+        "Kotlin": "an Int rounded toward zero",
+        "Java": "an int rounded toward zero",
+        "Froglet": "an Int rounded toward zero (7 / 2 is 3, -7 / 2 is -3, measured)"
+      },
+      "why": "Compiles under both readings and gives a different number when b does not divide a."
+    },
+    {
+      "id": "remainder-of-negative",
+      "form": "a % b with a negative a",
+      "readings": {
+        "Python": "the sign of b (-7 % 2 is 1)",
+        "Kotlin": "the sign of a (-7 % 2 is -1)",
+        "JavaScript": "the sign of a (-7 % 2 is -1)",
+        "Froglet": "the sign of a (-7 % 2 is -1, measured)"
+      },
+      "why": "Compiles under both readings and gives a different number for a negative a."
+    }
+  ]
+}

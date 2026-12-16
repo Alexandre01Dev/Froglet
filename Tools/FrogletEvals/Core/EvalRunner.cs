@@ -242,6 +242,7 @@ public sealed class EvalRunner(EvalSuite suite, IGrader grader, IModelClient mod
         return attempts;
     }
 
-    private static string FileName(string name) =>
+    /// <summary>The folder name of a condition under <c>attempts/</c>.</summary>
+    internal static string FileName(string name) =>
         new(name.Select(character => char.IsLetterOrDigit(character) || character is '-' or '_' or '.' or '+' ? character : '_').ToArray());
 }
