@@ -35,8 +35,8 @@ Where this plan stands against his words:
 - **"Not a very strong model"**: measured with Claude's small models, and with an open model run at home if he
   allows it (Q5).
 - **The local corrector** is an experiment that must earn its place (appendix C), not a promised layer.
-- **"Feeds itself"**: each new error of an agent at work becomes a verified example by itself; a change to the
-  language is proposed to him and waits for his yes (P1.5).
+- **"Feeds itself"**: the errors his agents hit most at work become verified examples by themselves; a change
+  to the language is proposed to him and waits for his yes (P1.5).
 
 ## 2. What is known
 
@@ -80,7 +80,8 @@ His coding agents have written real Froglet for months. Their session logs are o
 (105 from Codex, 1,023 from Claude Code). Counted with the commands of appendix D, which take out only the lines
 that match `error FLET…: `:
 
-- 278 sessions contain a compiler error line; 21,642 lines; 336 different codes; 20 codes make 71 % of the lines.
+- About 280 sessions contain a compiler error line (278 by one pattern, 280 by the other); 21,642 lines; 336
+  different codes; 20 codes make 71 % of the lines.
 - Counting each error once (same code, same first 64 characters of the message): 4,312 different errors. Names,
   members and types 46 %; classes 14 %; run time 11 %; the web backend 8 %; parsing 6 %; interface markup 3 %;
   modules 2 %. Counting lines instead, parsing is 33 %: a parse message names nothing and repeats word for word.
@@ -107,8 +108,8 @@ and skills at hand, so what they hit is a lower bound of what a newcomer's agent
 
 ### 2.3 The tools written in Froglet, and the examples
 
-- The `frog` command exists in Froglet (`Tools/FrogCliSelfHost`), on branch `work/dec15-integration` on the forge,
-  not on main.
+- The `frog` command exists in Froglet (`Tools/FrogCliSelfHost`), on branch `work/dec15-integration` on the forge
+  (f9ba1c96 on 2026-12-17), not on main.
 - Checked on 2026-12-16 with the binary built from `feat/selfhost-cli` on 15 December: it accepts a program without
   a standard package and refuses `include std.math` (FLETSH04: the standard packages are served by 13 "generated
   module providers", C# code that produces Froglet source). **No program that uses a standard package compiles
@@ -184,7 +185,7 @@ twice applies. No step of phase 1 calls a model through the harness or the drive
 harness. Under `CONVENTIONS.md` no step below may start as things are. Needed: a dated line in `SPEC.md` (the C#
 compiler is frozen; the Froglet-written compiler becomes the reference when the library is served from Froglet;
 measuring scripts may be shell scripts, tools that ship are written in Froglet), and a `TASK.md` per phase that
-lists its files. Cost: ten minutes of his, one session of an agent.
+lists its files and says whether its steps may run side by side: today's says one task at a time. Cost: ten minutes of his, one session of an agent.
 
 ### Phase 1: evidence, and something his agents can use
 
@@ -231,7 +232,7 @@ cost; the size of the library work; a text and a pack that his own agents can us
 - A *round* is one command of an agent that compiles, runs or tests Froglet and whose result holds an error line.
   An *episode* is a run of rounds in one session on the same project folder, or on the same file when the command
   names one. It is *closed* by such a command with no error line, and *unclosed* if the session ends first: an
-  unclosed episode is counted as lost. A session is *application work* or *compiler work* by its working folder
+  unclosed episode is counted as abandoned. A session is *application work* or *compiler work* by its working folder
   and its commands.
 - Output 1, the map: per area, the episodes of application work, their rounds, their codes, the unclosed ones,
   the throwaway files written to probe the language, and whether the pack's files were opened.
@@ -240,7 +241,8 @@ cost; the size of the library work; a text and a pack that his own agents can us
   way, or takes the nearest real member from the pack, and the compiler verifies it. **A verified example enters
   the pack at once**, marked machine-written, and is listed for the author afterwards: it changes nothing in the
   language. Whatever would change the language, a repair rule or a message of the compiler is a line he accepts
-  or refuses (R1). This is how Froglet feeds on real work: knowledge by itself, the language by his yes.
+  or refuses (R1); an accepted line gets its example too. This is how Froglet feeds on real work: knowledge by
+  itself, the language by his yes.
 - The 30 longest and the 30 unclosed episodes of application work are read by an agent (R7) and sorted with
   section 4.
 - Stops: if fewer than 100 episodes of application work exist, the logs cannot carry the map and the depth tasks
@@ -284,13 +286,14 @@ examples; and, if he allowed the trials, the baselines.
 | Q2 | Examples from the pack, fetched by keyword and added to the prompt | 150 calls | Whether lookup helps on the surface |
 | Q3 | For the five heaviest codes: the model's next answer after today's message and after the new one | about 100 calls | Whether a message is worth building (P3.4) |
 | Q4 | A tool-using agent on the depth tasks, without and with the pack. Two tasks first, to measure what a task costs; the other 22 runs are asked with that figure | 2 tasks, then 22 runs | The depth baseline and its aims; the worth of the pack |
-| Q5 | An open model run at home writes the blind suite | no subscription; his machine | What "not a very strong model" means outside Claude |
+| Q5 | At checkpoint 1b, with J1: an open model run at home writes the blind suite | no subscription; his machine | What "not a very strong model" means outside Claude |
 | J1 | At checkpoint 1b: the blind suite and its twins | 140 calls | The surface baseline |
 | J2 | At checkpoint 2: stored answers replayed on the new reference; Q4 again | no call; Q4's measured size | The baselines of R8 |
 | J3 | At checkpoint 3: the blind suite, its twins and the 12 final depth tasks | 140 calls and 12 runs | Whether the aims are met |
 
 Q1, Q2, Q3, J1 and J3 are about 830 calls. The cost of an agent run is not known and is measured before it is
-asked. An exploratory trial runs once; a figure that goes into a public claim needs three runs.
+asked. An exploratory trial runs once; a figure that goes into a public claim needs three runs: for J3 that is
+280 calls more.
 
 ### Phase 2: the library served from Froglet, and publication
 
@@ -302,7 +305,8 @@ it. The critical path of everything in the compiler.
 - Stops: the author sets a ceiling after P1.2. If the first two packages cost more than twice their estimate, the
   work stops; phase 1 and the publication stand without it.
 
-**P2.2 Publication.** It waits only for decisions 2 and 5, so it may come before P2.1. One command rebuilds the
+**P2.2 Publication.** It waits only for decision 2, so it may come before P2.1; decision 5 says which examples
+it may hold. One command rebuilds the
 public copy from the repository. It leaves out every judge (R4), everything unverified (R6), and every example
 that uses a form of appendix A the author has not ruled "keep": what is published is what the next models will
 learn *(guess: 6 to 18 months later)*.
@@ -344,7 +348,7 @@ Two experiments come after, if earned: appendix C.
 | Phase 0 | Decision 0 | The right to start |
 | Checkpoint 1a, about 10 sessions | P1.1 to P1.4 | The table of failures and the split of the cost; the size of the library work; a Froglet-first text and a lookup pack his agents can use |
 | Checkpoint 1b, about 31 more | P1.5 to P1.8; Q1, Q2, Q4, J1 if he says yes | The map of real work and a first queue; the judges; deep examples to copy; baselines |
-| Checkpoint 2 | P2.1; P2.2 as soon as decisions 2 and 5 allow | Every program compiles without C#; baselines on the reference compiler; a public corpus |
+| Checkpoint 2 | P2.1; P2.2 as soon as decision 2 allows | Every program compiles without C#; baselines on the reference compiler; a public corpus |
 | Checkpoint 3 | Phase 3 | The language changes and `frog` for agents, judged on the final judges |
 
 If P2.1 proves too large, phase 1 and the publication still stand: they need no change to the compiler.
@@ -354,7 +358,8 @@ If P2.1 proves too large, phase 1 and the publication still stand: they need no 
 Surface. The final judge is the blind suite of 120 tasks. With 120 tasks a pass rate near 90 % is known to about
 five points either way, so 95 % cannot be told from 90 % on one count. A before and an after are compared task by
 task: a gain is taken as real when at least eight more tasks start passing than stop passing, with two that stop
-at most. A first answer is one call to the model.
+at most. A first answer is one call to the model. "Today" counts 15 or 60 tasks under two texts; the aims count
+120 blind tasks under one text.
 
 | | Measure | Today | Aim |
 |---|---|---|---|
@@ -435,8 +440,9 @@ P1.1, P1.5 and P1.6.
 
 ## 12. What can start the day decision 0 is taken
 
-P1.1, P1.2, P1.3 and P1.6 at once. P1.4 as soon as P1.2 has found where a type's members come from. P1.5, its
-script first. P1.7: the surface suite at once, the depth tasks after P1.6. P1.8 at once. None of them calls a
+P1.1, P1.2, P1.3 and P1.6 need nothing else. P1.4 waits for P1.2 to find where a type's members come from. P1.5:
+its script first. P1.7: the surface suite needs nothing else, the depth tasks wait for P1.6. P1.8 needs nothing
+else. They run one after another unless decision 0 allows several at a time. None of them calls a
 model through the harness or the driver; all of them are agent sessions, about 41 for the phase.
 
 ## 13. History
@@ -467,6 +473,8 @@ model through the harness or the driver; all of them are agent sessions, about 4
   after ten sessions; the judge runs sized; an open model run at home; thirteen rules cut to eight, tracks to
   phases, eighteen measures to sixteen; the usage examples do cover async, actors and stores. Not kept: dropping
   the measure for a weaker model, which is what the author asked about.
+- **Review 4**, a check that nothing still blocks: fit for approval; ten small corrections made (two counts that
+  disagreed, one word used for two things, a trial that used a final judge outside a checkpoint).
 - **Version 5**: this one.
 
 ## Appendix A. Traps and late failures
