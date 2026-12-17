@@ -1311,7 +1311,7 @@ static void fletllvm_bind_results(FletLlvmModule *mod) {
 void fletllvm_is_enum_variant(const FrogletValue *val, int32_t enum_id, int32_t variant_idx, FrogletValue *out) {
     (void)enum_id;
     bool ok = val->kind == FROGLET_ENUM && (int32_t)val->auxiliary == variant_idx;
-    if (!ok && val->kind == FROGLET_ENUM && fletllvm_result_defs != NULL) {
+    if (val->kind == FROGLET_ENUM && fletllvm_result_defs != NULL) {
         const FrogletRecordDef *definition = froglet_as_record(*val)->header.definition;
         if (definition >= fletllvm_result_defs && definition < fletllvm_result_defs + fletllvm_result_def_count)
             ok = (int32_t)(definition - fletllvm_result_defs) == variant_idx;
