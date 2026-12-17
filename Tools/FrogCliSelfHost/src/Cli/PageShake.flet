@@ -269,6 +269,31 @@ fun leadingInt(text: String): Int {
     return value;
 }
 
+/// The interpreter's lines `case N:` (and `case N:case M:`) kept: those of an operation a module holds.
+fun cutOperations(text: String, operationNames: List<String>, usage: PageUsage): String {
+    var from = 0;
+    List<String> out = [];
+    while (from < text.length) {
+        Int newline = indexFrom(text, "\n", from);
+        Int end = if (newline < 0) text.length else newline + 1;
+        String line = text.substring(from, end - from);
+        from = end;
+        if (!line.startsWith("case ")) {
+            out.add(line);
+            continue;
+        }
+        Int first = leadingInt(line.substring(5, line.length - 5));
+        var keep = first < 0 || first >= operationNames.length || usage.ops.containsKey(operationNames[first]);
+        Int colon = line.indexOf(":");
+        if (!keep && colon > 0 && line.substring(colon + 1, line.length - colon - 1).startsWith("case ")) {
+            Int second = leadingInt(line.substring(colon + 6, line.length - colon - 6));
+            keep = second < 0 || second >= operationNames.length || usage.ops.containsKey(operationNames[second]);
+        }
+        if (keep) { out.add(line); }
+    }
+    return out.join("");
+}
+
 /// The names of the OPS statement's strings, in order.
 fun operationNamesOf(text: String): List<String> {
     List<String> names = [];
@@ -394,6 +419,7 @@ export fun cutRuntime(script: String, usage: PageUsage): String {
         dropped.add(drop);
         if (s.kind == "const" && s.name == "NATIVE") { s.text = cutNatives(s.text, usage); }
         if (s.kind == "const" && s.name == "$mem") { s.text = cutMembers(s.text, usage); }
+        if (s.kind == "function" && s.name == "run" && operationNames.length > 0) { s.text = cutOperations(s.text, operationNames, usage); }
     }
     // The statements that may go, by the name they declare; every other statement is a root.
     Map<String, Int> declared = {};
