@@ -1,0 +1,4 @@
+caught FLET2507 first requires a non-empty SortedSet.
+caught FLET2507 last requires a non-empty SortedMap.
+caught FLET2507 removeLast() requires a non-empty PersistentList.
+[exit 0]
