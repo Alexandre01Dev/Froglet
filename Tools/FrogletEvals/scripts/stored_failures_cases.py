@@ -16,9 +16,11 @@ first one the harness stored for that answer and `nn` counts the cases of that c
     failing.flet   the stored answer
     today.txt      what the compiler named by --frog prints for `check candidate.flet` on that answer
     new.txt        a copy of today.txt: q3_suite.py asks for the file, and that arm is not run in this trial
+    expected.txt   what the reference solution prints on that compiler, after the driver's marker when the
+                   task has a driver
 
 `<out>/cases.tsv` lists case, condition, task, trial and code. An answer with no stored code, or whose file is
-missing, is counted and left out. More than 99 cases of one code are refused: a case name has two digits.
+missing, or whose reference does not run, is counted and left out. More than 99 cases of one code are refused: a case name has two digits.
 
 Stored answers are a model's answers to judge tasks. The script copies and counts them and prints codes and
 counts only, never a line of an answer or of a message; `--out` belongs outside the repository. No model is
@@ -38,6 +40,10 @@ import shutil
 import subprocess
 import sys
 import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import q3_suite  # noqa: E402
 
 CANDIDATE = "candidate.flet"  # the name the harness gives the model's file (FrogletGrader)
 PER_CODE = 99
@@ -79,6 +85,20 @@ def compiler_message(frog, answer):
         shutil.rmtree(scratch, ignore_errors=True)
 
 
+def reference_lines(frog, task_folder):
+    """The lines the task's solution prints, as the harness compares them; None when it does not run."""
+    driver_path = os.path.join(task_folder, "driver.flet")
+    driver = q3_suite.read_text(driver_path) if os.path.isfile(driver_path) else None
+    scratch = tempfile.mkdtemp(prefix="stored-failure-")
+    try:
+        q3_suite.write_text(os.path.join(scratch, "solution.flet"),
+                            q3_suite.composed(q3_suite.read_text(os.path.join(task_folder, "solution.flet")), driver))
+        status, output = q3_suite.run(frog, ["run", "solution.flet"], scratch)
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+    return q3_suite.checked_lines(output, driver is not None) if status == 0 else None
+
+
 def write_cases(run, suite, frog, out):
     """Writes the cases and cases.tsv; returns ({code: count}, {reason: count of answers left out})."""
     if os.path.exists(out):
@@ -86,7 +106,7 @@ def write_cases(run, suite, frog, out):
     tasks = os.path.join(suite, "tasks")
     if not os.path.isdir(tasks):
         raise Refused(f"'{suite}' has no tasks folder: --suite is the suite the run used.")
-    per_code, left_out, lines = {}, {}, []
+    per_code, left_out, lines, references = {}, {}, [], {}
     for condition, task, trial, code in failures(read_rows(run)):
         answer = os.path.join(run, "attempts", condition, task, f"t{trial}-r1.flet")
         task_folder = os.path.join(tasks, task)
@@ -97,6 +117,11 @@ def write_cases(run, suite, frog, out):
             status, message = compiler_message(frog, answer)
             if status == 0:
                 reason = "compiles now"
+        if reason is None:
+            if task not in references:
+                references[task] = reference_lines(frog, task_folder)
+            if not references[task]:
+                reason = "reference does not run"
         if reason is not None:
             left_out[reason] = left_out.get(reason, 0) + 1
             continue
@@ -114,6 +139,8 @@ def write_cases(run, suite, frog, out):
         for name in ("today.txt", "new.txt"):
             with open(os.path.join(folder, name), "w", encoding="utf-8", newline="") as file:
                 file.write(message)
+        with open(os.path.join(folder, "expected.txt"), "w", encoding="utf-8", newline="\n") as file:
+            file.write("\n".join(references[task]) + "\n")
         lines.append("\t".join((case, condition, task, str(trial), code)))
     if not lines:
         raise Refused("No stored answer became a case.")

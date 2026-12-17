@@ -3,7 +3,7 @@
     py -I -m unittest discover -s Tools/FrogletEvals/scripts -p "test_stored_failures_cases.py"
 
 No model and no Froglet compiler: the compiler is a Python file that prints a fixed message for a program that
-holds the word `wrong`, and exits 0 otherwise.
+holds the word `wrong`, and exits 0 otherwise; `run` prints what each `print(...)` line holds.
 """
 
 import contextlib
@@ -19,8 +19,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import q3_suite  # noqa: E402
 import stored_failures_cases  # noqa: E402
 
-FAKE_FROG = """import sys
+FAKE_FROG = """import re, sys
 text = open(sys.argv[2], encoding="utf-8").read()
+if sys.argv[1] == "run":
+    for line in text.split("\\n"):
+        printed = re.match(r'print\\("?(.*?)"?\\)$', line)
+        if printed:
+            print(printed.group(1))
+    sys.exit(0)
 if "wrong" in text:
     print("error FLET1214: Unknown type in " + sys.argv[2])
     sys.exit(1)
@@ -104,6 +110,8 @@ class StoredFailures(unittest.TestCase):
         self.assertEqual(read(os.path.join(case, "driver.flet")), "print(two())\n")
         self.assertTrue(read(os.path.join(case, "today.txt")).startswith("error FLET1214: Unknown type in candidate.flet"))
         self.assertEqual(read(os.path.join(case, "today.txt")), read(os.path.join(case, "new.txt")))
+        self.assertEqual(read(os.path.join(case, "expected.txt")), "two()\n")
+        self.assertEqual(read(os.path.join(self.out, "FLET1214-01", "expected.txt")), "1\n")
         self.assertFalse(os.path.exists(os.path.join(self.out, "FLET1214-01", "driver.flet")))
         os.remove(os.path.join(self.out, "cases.tsv"))
         self.assertEqual([case_id for case_id, _, _ in q3_suite.load_cases(self.out)],
