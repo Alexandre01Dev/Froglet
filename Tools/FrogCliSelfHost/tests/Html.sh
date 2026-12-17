@@ -270,6 +270,8 @@ boot=$src/html_boot.flet
     step build "\"build\", \"--target\", \"web\", \"$c/main.flet\", \"-o\", \"$work/web\""
     step build-nobody "\"build\", \"--target\", \"web\", \"$c/nobody/main.flet\", \"-o\", \"$work/web-nobody\""
     step build-screen "\"build\", \"--target\", \"web\", \"$c/screen.fletx\", \"-o\", \"$work/web-screen\""
+    step build-screen-keep "\"build\", \"--target\", \"web\", \"$c/screen.fletx\", \"-o\", \"$work/web-screen-keep\", \"--keep-all\""
+    step build-keep "\"build\", \"--target\", \"web\", \"$c/main.flet\", \"-o\", \"$work/web-keep\", \"--keep-all\""
     step build-mix "\"build\", \"--target\", \"web\", \"$c/mix/mix.flet\", \"-o\", \"$work/web-mix\""
     step run "\"run\", \"$c/main.flet\""
     step styled "\"check\", \"--warnings\", \"$c/styled/styled.flet\""
@@ -369,7 +371,14 @@ check "build: no index.html beside the page" test ! -f "$work/web/index.html"
 check "build: a page with no </body> gets the script at its end" sh -c "tail -1 '$work/web-nobody/page.html' | grep -q 'main.js'"
 check "one runtime: the program's module imports froglet-vm.js" grep -qx 'import {run} from "./froglet-vm.js";' "$work/web/main.js"
 check "one runtime: froglet-vm.js is written beside the program's page" test -s "$work/web/froglet-vm.js"
-check "one runtime: the program's page and the screen's page load the same froglet-vm.js" cmp -s "$work/web/froglet-vm.js" "$work/web-screen/froglet-vm.js"
+# Each build writes the runtime cut to what its pages use (Cli/PageShake.flet); --keep-all writes all of it.
+check "one runtime: with --keep-all, the program's page and the screen's page load the same froglet-vm.js" cmp -s "$work/web-keep/froglet-vm.js" "$work/web-screen-keep/froglet-vm.js"
+check "one runtime: with --keep-all, froglet-vm.js has no usage line" sh -c "! head -1 '$work/web-keep/froglet-vm.js' | grep -q '^/\*fvm '"
+for w in web:main web-screen:screen; do
+    check "cut, ${w%%:*}: froglet-vm.js starts with the line that says what it was cut for" sh -c "head -1 '$work/${w%%:*}/froglet-vm.js' | grep -q '^/\*fvm [0-9]*-[0-9]* n=.* m=.* o=[0-9,]*\*/\$'"
+    check "cut, ${w%%:*}: froglet-vm.js is smaller than the whole runtime" sh -c "[ \$(wc -c < '$work/${w%%:*}/froglet-vm.js') -lt \$(wc -c < '$work/web-keep/froglet-vm.js') ]"
+    check "cut, ${w%%:*}: ${w#*:}.js is smaller than with --keep-all" sh -c "[ \$(wc -c < '$work/${w%%:*}/${w#*:}.js') -lt \$(wc -c < '$work/${w%%:*}-keep/${w#*:}.js') ]"
+done
 check "one runtime: no .mjs module any more" sh -c "! ls '$work/web' | grep -q '\\.mjs\$'"
 check "one runtime: no source imports Cli.WebRuntime" sh -c "! grep -rq 'import Cli.WebRuntime' '$src'"
 check "one runtime: Cli/PageRuntime.flet is what web/generate.sh writes" bash "$root/Tools/FrogCliSelfHost/web/generate.sh" --check
@@ -425,6 +434,9 @@ fi
 if [ -z "$browser" ] || ! command -v python3 >/dev/null 2>&1 || [ ! -f "$work/web/counter.html" ]; then
     skip "browser: no headless Chromium (or python3, or no page built): the counter is not clicked"
     skip "browser: no exception"
+    skip "browser, --keep-all: the counter clicked twice"
+    skip "browser, screen (cut runtime): the badge reads Ready"
+    skip "browser, screen: no exception"
     skip "browser: addStyle sets the class and the data- attribute of a CSS style value"
     skip "browser, styled: no exception"
     skip "browser, Int and Float: the page shows what the C# frog prints"
@@ -433,7 +445,8 @@ else
     cat > "$work/click.py" <<'PYTHON'
 # click.py <browser> <web folder> <page> <element id> <clicks> <text id>: serves the folder on 127.0.0.1, opens the
 # page in a headless Chromium over its DevTools pipe, clicks the element with the mouse, prints "text: <text of the
-# other element>", then the page's console messages and exceptions.
+# other element>" (a <text id> that starts with "." is a class: the first element with it), then the page's console
+# messages and exceptions.
 import fcntl, functools, json, os, shutil, signal, subprocess, sys, tempfile, threading, time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
@@ -537,7 +550,8 @@ try:
         for kind in ("mouseMoved", "mousePressed", "mouseReleased"):
             send("Input.dispatchMouseEvent", {"type": kind, "x": box[0], "y": box[1], "button": "left", "clickCount": 1}, session)
         time.sleep(0.1)
-    print("text: " + str(evaluate(session, "document.getElementById(%s).textContent" % json.dumps(text_id))))
+    found = ("document.querySelector(%s)" if text_id.startswith(".") else "document.getElementById(%s)") % json.dumps(text_id)
+    print("text: " + str(evaluate(session, found + ".textContent")))
 except Exception as e:
     print("failed: " + str(e))
     code = 5
@@ -561,6 +575,14 @@ PYTHON
     echo "browser: $(head -1 "$work/browser.log")"
     check "browser: two clicks on the counter, the paragraph says Clicked 2 times" grep -qx "text: Clicked 2 times" "$work/browser.log"
     check "browser: no exception" sh -c "! grep -q '^exception:' '$work/browser.log'"
+    LD_LIBRARY_PATH="${libs}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" timeout 120 python3 "$work/click.py" "$browser" \
+        "$work/web-keep" counter.html more 2 line > "$work/browser-keep.log" 2>&1
+    check "browser, --keep-all: the counter clicked twice" sh -c "grep -qx 'text: Clicked 2 times' '$work/browser-keep.log' && ! grep -q '^exception:' '$work/browser-keep.log'"
+    LD_LIBRARY_PATH="${libs}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" timeout 120 python3 "$work/click.py" "$browser" \
+        "$work/web-screen" screen.html none 0 .badge > "$work/browser-screen.log" 2>&1
+    echo "browser, screen: $(head -1 "$work/browser-screen.log")"
+    check "browser, screen (cut runtime): the badge reads Ready" grep -qx "text: Ready" "$work/browser-screen.log"
+    check "browser, screen: no exception" sh -c "! grep -q '^exception:' '$work/browser-screen.log'"
     LD_LIBRARY_PATH="${libs}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" timeout 120 python3 "$work/click.py" "$browser" \
         "$work/web-styled" styled.html go 1 line > "$work/browser-styled.log" 2>&1
     echo "browser, styled: $(head -1 "$work/browser-styled.log")"
