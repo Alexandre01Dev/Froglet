@@ -829,6 +829,9 @@ export fun fieldNameHint(source: SourceText, span: TextSpan, name: String, class
 
 /// The hint for a parse error, or null when its tokens are not a construct the rules know.
 export fun parseHint(diagnostic: Diagnostic, source: SourceText): Hint? {
+    if (diagnostic.code == "FLET1001" && diagnostic.message == "Unexpected character '|'.") {
+        return rustClosure(source, diagnostic.span.start);
+    }
     if (diagnostic.code != "FLET1101" && diagnostic.code != "FLET1102" && diagnostic.code != "FLET1103" && diagnostic.code != "FLET1106") {
         return null;
     }
@@ -843,6 +846,24 @@ export fun parseHint(diagnostic: Diagnostic, source: SourceText): Hint? {
         hint = foreignHeader(t, k);
         if (hint != null) {
             return hint;
+        }
+        hint = wordOperators(t, k);
+        if (hint != null) {
+            return hint;
+        }
+        hint = bracedIfExpression(t, k);
+        if (hint != null) {
+            return hint;
+        }
+        hint = expressionBody(t, k);
+        if (hint != null) {
+            return hint;
+        }
+        if (diagnostic.code != "FLET1106") {
+            hint = foreignOnLine(t, k);
+            if (hint != null) {
+                return hint;
+            }
         }
     }
     if (diagnostic.code != "FLET1106") {
@@ -1081,6 +1102,315 @@ fun foreignHeader(t: TokenView, k: Int): Hint? {
             else "Froglet names its types Int, Float, String, Bool, List, Map and Set: fun name(a: Int): List<Int> { ... }.";
     }
     return leveled(help, t.rewrite(t.pos(first), t.end(last), written), exact[0]);
+}
+
+/// Kotlin's `if` as an expression with its branches in braces, `var a = if (x < 0) { -x } else { x }`: Froglet reads a
+/// brace after the condition as a map literal; its `if` expression takes the branches bare, `if (x < 0) -x else x`.
+/// The `if` must follow `=`, `return`, `(` or `,`, every branch is one expression on the line (no `:` or `;` at its
+/// top), and the chain ends with `else`. Null otherwise.
+fun bracedIfExpression(t: TokenView, k: Int): Hint? {
+    Int first = t.lineFirst(k);
+    Int last = t.lineLast(k);
+    var at = first;
+    while (at <= last && t.kind(at) != SyntaxKind.IfKeyword) {
+        at += 1;
+    }
+    if (at > last || at == first) {
+        return null;
+    }
+    SyntaxKind before = t.kind(at - 1);
+    if (!(before == SyntaxKind.EqualsToken || before == SyntaxKind.ReturnKeyword || before == SyntaxKind.OpenParenthesisToken ||
+        before == SyntaxKind.CommaToken)) {
+        return null;
+    }
+    Int start = at;
+    var out = "";
+    var ended = false;
+    while (at <= last) {
+        if (t.kind(at) == SyntaxKind.IfKeyword) {
+            if (t.kind(at + 1) != SyntaxKind.OpenParenthesisToken) {
+                return null;
+            }
+            Int close = t.closing(at + 1);
+            if (close < 0) {
+                return null;
+            }
+            out = out + "if " + t.span(at + 1, close) + " ";
+            at = close + 1;
+        }
+        if (t.kind(at) != SyntaxKind.OpenBraceToken) {
+            return null;
+        }
+        Int brace = t.closing(at);
+        if (brace < 0 || brace == at + 1 || t.findTop(at + 1, brace, SyntaxKind.ColonToken) >= 0 ||
+            t.findTop(at + 1, brace, SyntaxKind.SemicolonToken) >= 0 || t.findTop(at + 1, brace, SyntaxKind.CommaToken) >= 0 || t.findTop(at + 1, brace, SyntaxKind.ReturnKeyword) >= 0) {
+            return null;
+        }
+        out = out + t.span(at + 1, brace - 1);
+        at = brace + 1;
+        if (ended) {
+            break;
+        }
+        if (t.kind(at) != SyntaxKind.ElseKeyword) {
+            return null;
+        }
+        out = out + " else ";
+        at += 1;
+        if (t.kind(at) != SyntaxKind.IfKeyword) {
+            ended = true;
+        }
+    }
+    if (!ended) {
+        return null;
+    }
+    // What follows the chain on the line (a ')' or ';') stays.
+    String rest = if (at <= last) t.source.getText(TextSpan(t.end(at - 1), t.end(last) - t.end(at - 1))) else "";
+    return sure("An 'if' expression takes its branches without braces in Froglet: if (c) a else b (braces after the condition are a map).",
+        t.rewrite(t.pos(start), t.end(last), out + rest));
+}
+
+/// Python's `and`, `or` and `not` between conditions, `if (a > 0 and not done) {`: Froglet's `&&`, `||` and `!`, every
+/// one of the line. Python's `not in` and `is not` have no word-for-word form: null.
+fun wordOperators(t: TokenView, k: Int): Hint? {
+    List<String> words = ["and", "or", "not"];
+    if (!(words.contains(t.text(k)) || words.contains(t.text(k - 1)))) {
+        return null;
+    }
+    Int first = t.lineFirst(k);
+    Int last = t.lineLast(k);
+    var out = "";
+    var gap = t.pos(first);
+    var at = first;
+    var changed = false;
+    var negated = false;
+    var compared = false;
+    while (at <= last) {
+        out = out + t.source.getText(TextSpan(gap, t.pos(at) - gap));
+        SyntaxKind kind = t.kind(at);
+        if (negated && (kind == SyntaxKind.EqualsEqualsToken || kind == SyntaxKind.BangEqualsToken || kind == SyntaxKind.LessToken ||
+            kind == SyntaxKind.GreaterToken || kind == SyntaxKind.LessOrEqualsToken || kind == SyntaxKind.GreaterOrEqualsToken)) {
+            compared = true;
+        }
+        String text = if (t.kind(at) == SyntaxKind.IdentifierToken) t.text(at) else "";
+        SyntaxKind next = t.kind(at + 1);
+        Bool operandNext = next == SyntaxKind.IdentifierToken || next == SyntaxKind.OpenParenthesisToken || next == SyntaxKind.NumberToken ||
+            next == SyntaxKind.TrueKeyword || next == SyntaxKind.FalseKeyword || next == SyntaxKind.ThisKeyword || next == SyntaxKind.StringToken;
+        if ((text == "and" || text == "or") && at > first && closesOperand(t.kind(at - 1)) && operandNext) {
+            out = out + (if (text == "and") "&&" else "||");
+            changed = true;
+            gap = t.end(at);
+        } else if (text == "not" && operandNext && (at == first || !closesOperand(t.kind(at - 1))) && t.kind(at - 1) != SyntaxKind.IsKeyword) {
+            if (t.text(at + 1) == "in") {
+                return null;
+            }
+            out = out + "!";
+            changed = true;
+            negated = true;
+            gap = t.pos(at + 1);
+        } else if (text == "not") {
+            return null;
+        } else {
+            out = out + t.text(at);
+            gap = t.end(at);
+        }
+        at += 1;
+    }
+    if (!changed) {
+        return null;
+    }
+    // `not a == b` is `!(a == b)` in Python and `(!a) == b` as written here: a comparison after a `not`, to check.
+    return leveled("Froglet joins conditions with '&&' and '||' and negates with '!', not 'and', 'or', 'not'.",
+        t.rewrite(t.pos(first), t.end(last), out), !compared);
+}
+
+/// Whether a token of this kind can end an operand (a name, a literal, a call's or an index's closing bracket).
+fun closesOperand(kind: SyntaxKind): Bool {
+    return kind == SyntaxKind.IdentifierToken || kind == SyntaxKind.NumberToken || kind == SyntaxKind.StringToken ||
+        kind == SyntaxKind.InterpolatedStringToken || kind == SyntaxKind.CloseParenthesisToken || kind == SyntaxKind.CloseBracketToken ||
+        kind == SyntaxKind.TrueKeyword || kind == SyntaxKind.FalseKeyword || kind == SyntaxKind.NullKeyword || kind == SyntaxKind.ThisKeyword;
+}
+
+/// Kotlin's expression body, `fun area(): Int = w * h`: Froglet's function has a block, `fun area(): Int { return w * h }`.
+/// Certain when the return type is written; without one, the function's type is to check. The expression ends on the line.
+fun expressionBody(t: TokenView, k: Int): Hint? {
+    Int first = t.lineFirst(k);
+    var last = t.lineLast(k);
+    var head = first;
+    while (head < last && t.kind(head) != SyntaxKind.FunKeyword) {
+        head += 1;
+    }
+    if (t.kind(head) != SyntaxKind.FunKeyword || t.kind(head + 1) != SyntaxKind.IdentifierToken) {
+        return null;
+    }
+    for (i in first..head) {
+        if (t.kind(i) != SyntaxKind.PrivateKeyword && t.kind(i) != SyntaxKind.StaticKeyword && t.kind(i) != SyntaxKind.OverrideKeyword &&
+            t.text(i) != "override" && t.text(i) != "open") {
+            return null;
+        }
+    }
+    var open = head + 2;
+    if (t.kind(open) == SyntaxKind.LessToken) {
+        open = angleClose(t, open) + 1;
+    }
+    if (open <= 0 || t.kind(open) != SyntaxKind.OpenParenthesisToken) {
+        return null;
+    }
+    Int close = t.closing(open);
+    if (close < 0) {
+        return null;
+    }
+    Bool typed = t.kind(close + 1) == SyntaxKind.ColonToken;
+    Int eq = if (typed) t.findTop(close + 2, last + 1, SyntaxKind.EqualsToken) else (if (t.kind(close + 1) == SyntaxKind.EqualsToken) close + 1 else -1);
+    if (eq < 0 || eq >= last || !closesOperand(t.kind(last))) {
+        return null;
+    }
+    return leveled("A function's body is a block in Froglet: fun area(): Int { return w * h }, not '= expression'.",
+        t.rewrite(t.pos(eq), t.end(last), "{ return ${t.span(eq + 1, last)} }"), typed);
+}
+
+/// Forms of other languages that Froglet never accepts anywhere on a line, the first of them on the error's line: Rust's
+/// inclusive range `a..=b` (`a..b + 1`, the same Ints), its closure `|a, b| body` (`(a, b) -> body`, `|| body` as
+/// `() -> body`), and the function type `fn(A) -> R` of Rust (`func` of Go and Swift) as `fun(A): R`. Each is
+/// recognised by its tokens: `..` then `=` touching it; `|` where an expression starts, names and commas, `|`; `fn`
+/// touching `(` where a type starts. Null when the line has none.
+fun foreignOnLine(t: TokenView, k: Int): Hint? {
+    Int first = t.lineFirst(k);
+    Int last = t.lineLast(k);
+    if (first < 0 || last < first) {
+        return null;
+    }
+    for (i in first..(last + 1)) {
+        SyntaxKind kind = t.kind(i);
+        if (kind == SyntaxKind.DotDotToken && t.kind(i + 1) == SyntaxKind.EqualsToken && t.adjacent(i, i + 1) && i + 2 <= last &&
+            !headerWithoutBrackets(t, first)) {
+            String help = "Froglet's range 'a..b' excludes b: Rust's 'a..=b' is 'a..b + 1'.";
+            if (t.kind(i + 2) == SyntaxKind.NumberToken) {
+                Int? bound = tryParseInt(t.text(i + 2));
+                if (bound != null) {
+                    return sure(help, t.rewrite(t.pos(i), t.end(i + 2), "..${bound + 1}"));
+                }
+            }
+            SyntaxKind next = t.kind(i + 3);
+            Bool alone = i + 2 == last || !(next == SyntaxKind.DotToken || next == SyntaxKind.OpenParenthesisToken || next == SyntaxKind.OpenBracketToken);
+            if (t.kind(i + 2) == SyntaxKind.IdentifierToken && alone) {
+                return sure(help, t.rewrite(t.pos(i), t.end(i + 2), "..(${t.text(i + 2)} + 1)"));
+            }
+            return Hint(help, null);
+        }
+        SyntaxKind before = if (i > first) t.kind(i - 1) else SyntaxKind.OpenParenthesisToken;
+        Bool startsExpression = before == SyntaxKind.OpenParenthesisToken || before == SyntaxKind.CommaToken ||
+            before == SyntaxKind.EqualsToken || before == SyntaxKind.ReturnKeyword;
+        if (kind == SyntaxKind.PipePipeToken && startsExpression && i < last) {
+            return sure("Froglet writes a lambda 'x -> x * 2', not Rust's '|x| x * 2': one without parameters is '() -> ...'.",
+                t.rewrite(t.pos(i), t.end(i), "() ->"));
+        }
+        if (kind == SyntaxKind.PipeToken && startsExpression) {
+            List<String> names = [];
+            var j = i + 1;
+            while (j <= last && t.kind(j) == SyntaxKind.IdentifierToken) {
+                names.add(t.text(j));
+                j += 1;
+                if (t.kind(j) != SyntaxKind.CommaToken) {
+                    break;
+                }
+                j += 1;
+            }
+            if (names.length > 0 && j < last && t.kind(j) == SyntaxKind.PipeToken) {
+                String parameters = if (names.length == 1) names[0] else "(${names.join(", ")})";
+                return sure("Froglet writes a lambda 'x -> x * 2', not Rust's '|x| x * 2'.", t.rewrite(t.pos(i), t.end(j), "${parameters} ->"));
+            }
+        }
+        Bool typeStarts = before == SyntaxKind.ColonToken || before == SyntaxKind.LessToken || before == SyntaxKind.CommaToken ||
+            before == SyntaxKind.ArrowToken;
+        if (kind == SyntaxKind.IdentifierToken && ["fn", "func", "Fn", "Func"].contains(t.text(i)) && i > first && typeStarts &&
+            t.kind(i + 1) == SyntaxKind.OpenParenthesisToken && t.adjacent(i, i + 1)) {
+            Hint? typed = functionTypeFrom(t, i + 1, i);
+            if (typed != null) {
+                return typed;
+            }
+        }
+    }
+    return null;
+}
+
+/// Rust's closure `|x| x * 2` (`|a, b| a + b`): Froglet's lambda `x -> x * 2` (`(a, b) -> a + b`). The lexer refuses
+/// '|' alone (FLET1001), so the closure is read from the text: '|', names and commas, '|', where an expression starts
+/// (after '(', ',', '=' or 'return'). Null for a closure with typed parameters or none.
+fun rustClosure(source: SourceText, at: Int): Hint? {
+    Int line = source.getPosition(at).line - 1;
+    Int lineStart = source.getLineStart(line);
+    String text = source.getText(TextSpan(lineStart, source.getLineEnd(line) - lineStart));
+    Int open = at - lineStart;
+    if (open < 0 || open >= text.length || text.substring(open, 1) != "|") {
+        return null;
+    }
+    var before = open - 1;
+    while (before >= 0 && text.substring(before, 1) == " ") {
+        before -= 1;
+    }
+    String head = text.substring(0, before + 1);
+    if (!(before < 0 || ["(", ",", "="].contains(text.substring(before, 1)) || head.endsWith("return"))) {
+        return null;
+    }
+    var close = open + 1;
+    while (close < text.length && text.substring(close, 1) != "|") {
+        String c = text.substring(close, 1);
+        if (!(isNameChar(c) || c == "," || c == " ")) {
+            return null;
+        }
+        close += 1;
+    }
+    if (close >= text.length) {
+        return null;
+    }
+    List<String> names = [];
+    var name = "";
+    for (i in (open + 1)..(close + 1)) {
+        String c = if (i == close) "," else text.substring(i, 1);
+        if (c == ",") {
+            if (name.trim().length == 0) {
+                return null;
+            }
+            names.add(name.trim());
+            name = "";
+        } else {
+            name = name + c;
+        }
+    }
+    if (names.length == 0) {
+        return null;
+    }
+    String parameters = if (names.length == 1) names[0] else "(${names.join(", ")})";
+    return sure("Froglet writes a lambda 'x -> x * 2', not Rust's '|x| x * 2'.",
+        rewriteLine(source, at, lineStart + close + 1, "${parameters} ->"));
+}
+
+/// Whether the line starting at token `first` is an `if`, `while`, `for` or `match` header without its brackets: the
+/// hint of the brackets writes the whole header, its range included.
+fun headerWithoutBrackets(t: TokenView, first: Int): Bool {
+    SyntaxKind kind = t.kind(first);
+    Bool header = kind == SyntaxKind.IfKeyword || kind == SyntaxKind.WhileKeyword || kind == SyntaxKind.ForKeyword || t.text(first) == "match";
+    return header && t.kind(first + 1) != SyntaxKind.OpenParenthesisToken;
+}
+
+/// Rust's inclusive range in a text: `a..=20` as `a..21`, `a..=n` as `a..(n + 1)`; null when the bound is neither a
+/// whole number nor a name, or the text has no `..=`.
+fun inclusiveRange(text: String): String? {
+    Int at = text.indexOf("..=");
+    if (at < 0) {
+        return null;
+    }
+    String bound = text.substring(at + 3, text.length - at - 3).trim();
+    Int? number = tryParseInt(bound);
+    if (number != null) {
+        return "${text.substring(0, at)}..${(number as Int) + 1}";
+    }
+    for (i in 0..bound.length) {
+        if (!isNameChar(bound.substring(i, 1))) {
+            return null;
+        }
+    }
+    return if (bound.length == 0) null else "${text.substring(0, at)}..(${bound} + 1)";
 }
 
 /// `fun add(a: Int) -> Int {` (Rust, Swift, Python's annotations): the return type follows a colon. The parser
@@ -1681,6 +2011,14 @@ fun conditionWithoutParentheses(t: TokenView, k: Int): Hint? {
             return Hint(help, null);
         }
         String collection = t.span(inAt + 1, last - 1);
+        if (collection.contains("..=")) {
+            String? range = inclusiveRange(collection);
+            if (range == null) {
+                return Hint(help, null);
+            }
+            collection = range as String;
+            help = help + " Froglet's range 'a..b' excludes b: Rust's 'a..=b' is 'a..b + 1'.";
+        }
         if (collection.startsWith("range(")) {
             String? range = pythonRange(collection);
             if (range == null) {
@@ -1689,7 +2027,11 @@ fun conditionWithoutParentheses(t: TokenView, k: Int): Hint? {
             collection = range;
         }
         inside = "${t.span(k, inAt - 1)} in ${collection}";
-    } else if (t.kind(last) == SyntaxKind.ColonToken) {
+    } else {
+        // A word inside a string stays: such a condition is not rewritten.
+        if (inside.contains("\"") && (hasWord(inside, "and") || hasWord(inside, "or"))) {
+            return Hint(help, null);
+        }
         inside = inside.replace(" and ", " && ").replace(" or ", " || ");
         if (hasWord(inside, "not")) {
             return Hint(help, null);
@@ -1881,6 +2223,11 @@ fun comprehension(t: TokenView, k: Int): Hint? {
 
 /// `f: (Int) -> Int` as `f: fun(Int): Int`.
 fun functionType(t: TokenView, k: Int): Hint? {
+    return functionTypeFrom(t, k, k);
+}
+
+/// As functionType, the rewrite starting at token `from` (`fn` of Rust's `fn(Int) -> Int`, Go's `func`).
+fun functionTypeFrom(t: TokenView, k: Int, from: Int): Hint? {
     Int close = t.closing(k);
     if (close < 0 || t.kind(close + 1) != SyntaxKind.ArrowToken || t.kind(close + 2) != SyntaxKind.IdentifierToken) {
         return null;
@@ -1912,7 +2259,7 @@ fun functionType(t: TokenView, k: Int): Hint? {
     }
     String result = t.span(close + 2, last);
     String written = if (k + 1 == close) "fun(): ${result}" else "fun(${parameters}): ${result}";
-    return sure("A function type is written 'fun(A): R' in Froglet, not '(A) -> R'.", t.rewrite(t.pos(k), t.end(last), written));
+    return sure("A function type is written 'fun(A): R' in Froglet, not '(A) -> R'.", t.rewrite(t.pos(from), t.end(last), written));
 }
 
 // ==== FLET1213 / FLET1218: a member the type does not have ====

@@ -231,6 +231,31 @@ fun f(words: List<String>): Int {
 }
 print(f(["a", "bcd"]))
 X
+cat > "$f/foreign3.flet" <<'X'
+fun absolute(x: Int): Int {
+    var a = if (x < 0) { -x } else { x }
+    return a
+}
+
+fun grade(score: Int): String {
+    return if (score >= 90) { "A" } else if (score >= 70) { "B" } else { "C" }
+}
+
+fun area(w: Int, h: Int): Int = w * h
+
+fun inside(x: Int, low: Int, high: Int): Bool {
+    var done = false
+    if (x >= low and x < high and not done) {
+        return true
+    }
+    return false
+}
+
+print(absolute(-4))
+print(grade(75))
+print(area(3, 4))
+print(inside(5, 0, 10))
+X
 cat > "$f/project/project.pad" <<'X'
 project fixme {
     version = "0.1.0"
@@ -261,6 +286,7 @@ calls=(
     "foreign1|\"fix\", \"$f/foreign1.flet\""
     "foreign2|\"fix\", \"$f/foreign2.flet\""
     "foreign2b|\"fix\", \"$f/foreign2b.flet\""
+    "foreign3|\"fix\", \"$f/foreign3.flet\""
     "check-certain|\"check\", \"$f/certain.flet\""
 )
 boot=$src/fix_boot.flet
@@ -354,5 +380,12 @@ check 'foreign2: the repaired file prints what it means' test "$(cd "$f" && HOME
 check 'foreign syntax 2b: the brackets go on around an accepted len()' has foreign2b '  + if (len(w) >= 2) {'
 check 'foreign syntax 2b: compiles after its repair' has foreign2b 'foreign2b.flet compiles after 1 repair.'
 check 'foreign2b: the repaired file prints what it means' test "$(cd "$f" && HOME="$work/home" USERPROFILE="$work/home" timeout 120 "$csfrog" run foreign2b.flet 2>&1)" = '1'
+check 'foreign syntax 3: an if expression without braces' has foreign3 '  + var a = if (x < 0) -x else x'
+check 'foreign syntax 3: an expression body as a block' has foreign3 '  + fun area(w: Int, h: Int): Int { return w * h }'
+check 'foreign syntax 3: an else-if chain without braces' has foreign3 '  + return if (score >= 90) "A" else if (score >= 70) "B" else "C"'
+check 'foreign3: the repaired file prints what it means' test "$(cd "$f" && HOME="$work/home" USERPROFILE="$work/home" timeout 120 "$csfrog" run foreign3.flet 2>&1)" = '4
+B
+12
+true'
 echo "$((total - failed)) of $total checks pass"
 [ "$failed" -eq 0 ]
