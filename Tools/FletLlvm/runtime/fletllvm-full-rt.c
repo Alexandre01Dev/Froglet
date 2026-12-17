@@ -949,8 +949,9 @@ static bool fletllvm_matches_type_const(FletLlvmModule *mod, const FrogletValue 
     struct FletLlvmTypeTest *test = &mod->type_tests[idx];
     if (test->mode == FLETLLVM_TT_UNSET)
         fletllvm_classify_type(test, type_name);
+    /* Null is answered by the full test: Optional<T> and Void accept it too. */
     if (val->kind == FROGLET_NULL)
-        return test->null_ok;
+        return fletllvm_matches_type_name(mod, val, type_name);
     switch (test->mode) {
     case FLETLLVM_TT_ANY: return true;
     case FLETLLVM_TT_KIND: return val->kind == test->kind;
