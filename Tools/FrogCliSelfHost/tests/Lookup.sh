@@ -133,7 +133,7 @@ missing_one_line() { # <name>: exit 1 and one line naming the folder it looked i
         printf '%s\n' "$out" | grep -qF "$work/empty-home/.frog/ai" &&
         printf '%s\n' "$out" | grep -qF "installer"
 }
-same_tree() { diff -r -x AGENTS.md -x .mcp.json "$1" "$2"; }
+same_tree() { diff -r -x AGENTS.md -x CLAUDE.md -x .mcp.json "$1" "$2"; }
 
 help_lists() { has help "example <word|id>" && has help "doc <Type|package|T.member>" && has help "brief [--lines]" && has help "--template <s>"; }
 rules=$ai/text/froglet-rules.md
@@ -182,6 +182,7 @@ check "new <name> --template <starter>: a copy of the starter" same_tree "$start
 check "new <name> --template <starter>: writes AGENTS.md naming frog example" grep -q 'frog example split' "$p/fromstarter/AGENTS.md"
 check "new <name> --template <starter>: AGENTS.md keeps the grep lines" grep -q 'grep -n -i -A 8' "$p/fromstarter/AGENTS.md"
 check "new <name> --template <starter>: AGENTS.md is short (under 60 lines)" test "$(wc -l < "$p/fromstarter/AGENTS.md")" -lt 60
+check "new <name> --template <starter>: writes CLAUDE.md importing AGENTS.md" grep -qx '@AGENTS.md' "$p/fromstarter/CLAUDE.md"
 check "new <name> --template <starter>: writes .mcp.json" grep -qF '"froglet": { "type": "stdio", "command": "frog", "args": ["mcp"] }' "$p/fromstarter/.mcp.json"
 check "new <name> --template <starter>: says how to run it" has template "Run: "
 check "new --template <area>/<starter>: the area form" same_tree "$ai/starters/interface/counter" "$p/counter"
