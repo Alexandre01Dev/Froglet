@@ -1,0 +1,6 @@
+[plugin] hello, Ada!
+score: 43
+score: 44
+version: greeter 1
+greeter unloaded
+after unload: FLET3113

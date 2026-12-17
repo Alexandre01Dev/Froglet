@@ -1,0 +1,13 @@
+// Uses the package in ../lobby, declared in project.pad as a path dependency.
+import lobby.{open, PROTOCOL};
+import lobby.api.*;
+
+class Greeter : Listener {
+    fun onJoin(player: String): String { return "hi " + player; }
+}
+
+var network = open("lobby-1");
+print(network.join(Greeter(), "bob"));
+print(network.join(Greeter(), "amy"));
+print(network.info());
+print("protocol", PROTOCOL);

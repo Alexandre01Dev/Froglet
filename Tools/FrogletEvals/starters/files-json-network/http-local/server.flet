@@ -1,0 +1,24 @@
+include http;
+
+record Tally { name: String, votes: Int }
+
+// The state lives in the program: every handler runs on the same thread, one at a time.
+Map<String, Int> votes = {}
+
+var server = HttpServer()
+server.post("/votes/{name}", fun(request: HttpRequest, response: HttpResponse) {
+    var name = str(request.params.get("name", ""))
+    votes[name] = (votes.get(name) ?? 0) + 1
+    response.status(201).json(Tally(name: name, votes: votes[name]))
+})
+server.get("/votes", fun(request: HttpRequest, response: HttpResponse) {
+    response.json(votes)
+})
+// A handler may stop the server; the run ends once nothing is left to do.
+server.route("DELETE", "/votes", fun(request: HttpRequest, response: HttpResponse) {
+    votes.clear()
+    response.text("cleared")
+    server.stop()
+})
+server.listen(18085)
+print("listening on", server.url)

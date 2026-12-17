@@ -1,0 +1,17 @@
+// A plugin that never stops: its fuel stops it, and the game goes on.
+//   frog build --bytecode spinner.flet -o build/spinner.fletbc
+import game.api.{HostApi, Mod};
+
+export class Spinner : Mod {
+    fun onEnable(api: HostApi) {
+        api.log("spinning");
+    }
+
+    fun score(points: Int): Int {
+        var total = 0;
+        while (true) {
+            total = total + points;
+        }
+        return total;
+    }
+}

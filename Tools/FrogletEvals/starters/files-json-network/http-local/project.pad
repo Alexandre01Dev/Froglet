@@ -1,0 +1,6 @@
+project votes {
+    include std
+    platforms desktop
+    capability net "127.0.0.1:18085"
+    capability process "Calls the HTTP API with curl."
+}

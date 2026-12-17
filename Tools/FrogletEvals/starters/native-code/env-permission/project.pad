@@ -1,0 +1,4 @@
+project colors {
+    include std
+    capability env "FROG_*"
+}

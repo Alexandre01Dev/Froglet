@@ -1,0 +1,22 @@
+// A game whose player plugin keeps its state across a reload (std.store). Build both versions, then run it:
+//   frog build --bytecode player_v1.flet -o build/player_v1.fletbc
+//   frog build --bytecode player_v2.flet -o build/player_v2.fletbc
+//   frog run host.flet
+include std.plugins as plugins;
+include std.store as store;
+import game.api.{Player};
+
+// The host's policy for this plugin: a store field whose type changes in a way that loses data refuses the reload.
+Player hero = plugins.load<Player>("build/player_v1.fletbc", retyped: store.OnRetyped.refuse);
+plugins.Plugin p = plugins.of(hero);
+print(hero.earn(10));
+print(hero.earn(10));
+
+// coins: Int -> Float is kept, bonus is dropped, level is added.
+p.reload("build/player_v2.fletbc");
+print("reload 2:");
+for (line in p.report()) {
+    print("  " + line);
+}
+hero = p.main();
+print(hero.earn(10));

@@ -1,0 +1,2 @@
+FROG_COLOR is not set
+FLET3006 the variable 'PATH' is not among those granted (FROG_*): add it to the 'capability env' line of project.pad.

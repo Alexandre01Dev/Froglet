@@ -1,0 +1,5 @@
+ok    counter_test.flet › testFirst
+ok    counter_test.flet › testAlsoFirst
+ok    counter_test.flet › testLater
+3 tests passed
+  1 file

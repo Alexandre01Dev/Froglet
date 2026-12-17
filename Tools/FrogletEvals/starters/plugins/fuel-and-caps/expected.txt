@@ -1,0 +1,5 @@
+spinner stopped: FLET5001
+fuel spent: true still loaded: true
+reader without caps: FLET3112
+reader score: 7
+unknown cap: FLET3112

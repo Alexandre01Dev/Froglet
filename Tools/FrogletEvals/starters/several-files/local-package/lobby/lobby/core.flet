@@ -1,0 +1,13 @@
+import lobby.api.{Network, Listener, Info};
+
+// internal: the package's own modules see it, the app that depends on the package does not.
+internal class LocalNetwork : Network {
+    var name: String = "";
+    var players: Int = 0;
+    init(name: String) { this.name = name; }
+    fun join(listener: Listener, player: String): String {
+        this.players = this.players + 1;
+        return listener.onJoin(player) + " in " + this.name + "!";
+    }
+    fun info(): Info { return Info(name: this.name, size: this.players); }
+}

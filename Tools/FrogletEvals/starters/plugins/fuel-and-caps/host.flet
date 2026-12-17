@@ -1,0 +1,37 @@
+// A game that runs plugins under limits: fuel (an instruction budget per call) and caps (what they may reach).
+// Build the plugins, then run the game:
+//   frog build --bytecode spinner.flet -o build/spinner.fletbc
+//   frog build --bytecode reader.flet -o build/reader.fletbc
+//   frog run host.flet
+include std.plugins as plugins;
+import game.api.{HostApi, Mod};
+
+// A plugin that loops forever runs out of fuel; the game catches the error and goes on.
+Mod spinner = plugins.load<Mod>("build/spinner.fletbc", fuel: 10000);
+try {
+    spinner.score(1);
+}
+catch (error: Error) {
+    print("spinner stopped:", error.code);
+}
+print("fuel spent:", plugins.of(spinner).fuelSpent() >= 10000, "still loaded:", plugins.alive(spinner));
+
+// A plugin that calls std.fs without the fs capability is refused at load.
+try {
+    plugins.load<Mod>("build/reader.fletbc");
+}
+catch (error: Error) {
+    print("reader without caps:", error.code);
+}
+
+// Given a folder to read, it loads; a plugin never gets more than its host holds (project.pad).
+Mod reader = plugins.load<Mod>("build/reader.fletbc", caps: ["fs-read:build"]);
+print("reader score:", reader.score(7));
+
+// A cap that does not exist is refused too.
+try {
+    plugins.load<Mod>("build/reader.fletbc", caps: ["teleport"]);
+}
+catch (error: Error) {
+    print("unknown cap:", error.code);
+}
