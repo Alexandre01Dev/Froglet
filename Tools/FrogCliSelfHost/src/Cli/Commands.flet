@@ -125,6 +125,8 @@ fun loadHost(args: CliArguments): FletHost {
     // This frog claims .moss files with MOSS ported to Froglet (Tools/FletSelfHost/Moss): `include "app.moss" as s;`
     // compiles, and a wrong style, property, value or variant is an error at its place.
     chosen.mossProvider = true;
+    // And .css files (Tools/FletSelfHost/Css): `include "app.css" as css;` gives one style per class of the file.
+    chosen.cssProvider = true;
     return chosen;
 }
 
