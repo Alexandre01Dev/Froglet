@@ -1,0 +1,3 @@
+candidate.flet:1:8 FLET1103 Expected 'in', found a name. Froglet walks a collection with 'in', not 'of'.
+  write: for (x in [1, 2]) {
+error: Compilation failed: 1 error(s)

@@ -1,0 +1,4 @@
+fun bounds(xs: List<Int>): List<Int> {
+    return xs[0], xs[1]
+}
+print(bounds([1, 2]).length)

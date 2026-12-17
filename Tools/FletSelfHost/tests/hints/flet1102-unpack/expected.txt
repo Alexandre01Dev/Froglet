@@ -1,0 +1,3 @@
+candidate.flet:2:7 FLET1102 Expected an expression, found '*'. Froglet has no '*' to spread a list into arguments: pass the list, or turn its elements into one String with map and join.
+  write: print(parts.map(x -> str(x)).join(" "))
+error: Compilation failed: 1 error(s)

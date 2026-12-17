@@ -1,0 +1,2 @@
+candidate.flet:1:13 FLET1103 Expected ')', found a name. Froglet has no 'downTo': a range counts up, a..b from a to b - 1; walk it and compute the index from the end.
+error: Compilation failed: 1 error(s)

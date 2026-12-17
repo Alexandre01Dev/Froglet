@@ -1,0 +1,2 @@
+record Size(width: Int, height: Int)
+print(Size(width: 2, height: 3).width)

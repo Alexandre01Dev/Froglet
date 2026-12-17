@@ -1,0 +1,3 @@
+candidate.flet:2:18 FLET1213 Undefined native method 'sorted'. List has no method 'sorted': copy it with xs[:], then sort() sorts the copy in place.
+  write: var ordered = xs[:]; ordered.sort()
+error: Compilation failed: 1 error(s)

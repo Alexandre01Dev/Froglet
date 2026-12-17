@@ -3,6 +3,8 @@ import Diagnostics.Diagnostic.{Diagnostic};
 import Text.TextPosition.{TextPosition};
 import Text.TextSpan.{TextSpan};
 import Host.Files.{readAllText, FileText};
+import Text.SourceText.{SourceText};
+import Diagnostics.Hints.{withParseHints, spellTokenKinds};
 include std.cli as cli;
 
 fun splitSourceLines(text: String): List<String> {
@@ -34,11 +36,27 @@ fun repeatStr(unit: String, count: Int): String {
     return parts.join("");
 }
 
-export fun printDiagnostics(diagnostics: List<Diagnostic>, showWarnings: Bool): Int {
+fun readSource(path: String): SourceText? {
+    FileText? ft = readAllText(path);
+    if (ft == null) {
+        return null;
+    }
+    return SourceText.fromCodes(ft.text, ft.codes, path);
+}
+
+/// Prints the diagnostics in `format`: "human" (the default: message, location, source line, caret) or "agent" (one
+/// line per diagnostic, `file:line:col CODE message`, then `  write: <line>` when a hint knows the corrected line).
+/// A hint (Diagnostics/Hints.flet) adds a sentence after the message; after a parse error recognised as a foreign
+/// construct, the file's later parse errors, which follow from it, are not printed. Returns the errors printed.
+export fun printDiagnostics(diagnostics: List<Diagnostic>, showWarnings: Bool, format: String = "human"): Int {
+    List<Diagnostic> shown = withParseHints(diagnostics, fun(path: String): SourceText? => readSource(path));
+    if (format == "agent") {
+        return printAgentDiagnostics(shown, showWarnings);
+    }
     Map<String, List<String>> fileCache = {};
     var errors = 0;
     var warnings = 0;
-    for (d in diagnostics) {
+    for (d in shown) {
         String sevStr = str(d.severity);
         Bool isError = sevStr.endsWith("Error");
         if (isError) {
@@ -74,7 +92,37 @@ export fun printDiagnostics(diagnostics: List<Diagnostic>, showWarnings: Bool): 
             Int caretPad = if (colNo > 1) colNo - 1 else 0;
             cli.eprint("${pad} | ${repeatStr(" ", caretPad)}${repeatStr("^", caretLen)}");
         }
+        String? help = d.help;
+        if (help != null) {
+            cli.eprint("  = help: ${help}");
+        }
+        String? write = d.write;
+        if (write != null) {
+            cli.eprint("  = write: ${write}");
+        }
         cli.eprint("");
+    }
+    return errors;
+}
+
+/// `--format agent`: `file:line:col CODE message hint`, token kinds spelled as source text, then the `write:` line.
+fun printAgentDiagnostics(diagnostics: List<Diagnostic>, showWarnings: Bool): Int {
+    var errors = 0;
+    for (d in diagnostics) {
+        Bool isError = str(d.severity).endsWith("Error");
+        if (isError) {
+            errors += 1;
+        } else if (!showWarnings) {
+            continue;
+        }
+        String message = spellTokenKinds(d.message);
+        String? help = d.help;
+        String text = if (help != null) "${message} ${help}" else message;
+        cli.eprint("${d.filePath}:${d.position.line}:${d.position.column} ${d.code} ${text}");
+        String? write = d.write;
+        if (write != null) {
+            cli.eprint("  write: ${write}");
+        }
     }
     return errors;
 }

@@ -1,0 +1,3 @@
+var left = 3
+left--
+print(left)

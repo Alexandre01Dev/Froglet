@@ -1,0 +1,3 @@
+candidate.flet:1:6 FLET1103 Expected a name, found 'const'. A 'for' header names its variable with no 'var', 'let' or 'const', and walks with 'in': for (x in xs).
+  write: for (x in [1, 2]) {
+error: Compilation failed: 1 error(s)

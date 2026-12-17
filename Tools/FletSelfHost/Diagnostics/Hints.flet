@@ -1,0 +1,1504 @@
+// What is wrong at the place of a diagnostic, and the Froglet form that is right there, built by rule from what the
+// compiler knows at that point: step P3.4 of Tools/FrogletEvals/DESIGN-AI-FIRST.md, for the five codes that cost the
+// most rounds (FLET1216, FLET1103, FLET1101, FLET1213, FLET1102; trial Q3). Not a port of a C# file: the C# compiler is
+// frozen and prints today's messages.
+//
+// A hint never changes a diagnostic's code, message or location, which the parity tests compare with the C#
+// compiler's (Tests/Froglet.Tests/SelfHost): it fills the diagnostic's `help` (one sentence, after the message) and
+// `write` (the line as Froglet wants it), which `frog check` prints. A rule gives a `write` line only where it is right
+// for every program that reaches it; elsewhere it names the form and leaves the line to the reader.
+//
+// - Parse errors (FLET1101, FLET1102, FLET1103): `withParseHints` reads the tokens around the first parse error of a
+//   file. When they are a known foreign construct (Kotlin's trailing lambda, Python's `elif`, Go's `if` without
+//   parentheses...), the hint names Froglet's form, and the file's later parse errors, which that construct caused, are
+//   dropped from what is printed.
+// - Checker errors (FLET1213, FLET1218, FLET1216): the bytecode compiler calls `memberHint` and `argumentHint` with the
+//   types it inferred.
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+import Lexing.Lexer.{Lexer};
+import Syntax.SyntaxKind.{SyntaxKind};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Diagnostics.Diagnostic.{Diagnostic};
+import Hosting.FletHost.{NativeMemberDescriptor, NativeMemberKind, FletNativeParameterInfo};
+import Text.TextPosition.{TextPosition};
+import Host.Numbers.{tryParseInt};
+
+/// One hint: the sentence added to the message, and the corrected line when the rule knows it.
+export class Hint {
+    var help: String;
+    var write: String? = null;
+
+    init(help: String, write: String?) {
+        this.help = help;
+        this.write = write;
+    }
+}
+
+// ==== Source text ====
+
+/// The line holding `start`, with the text from `start` to `end` (on that line) replaced, trimmed; null when the range
+/// runs past the line.
+export fun rewriteLine(source: SourceText, start: Int, end: Int, replacement: String): String? {
+    if (start < 0 || end < start || end > source.length()) {
+        return null;
+    }
+    Int line = source.getPosition(start).line - 1;
+    Int lineStart = source.getLineStart(line);
+    Int lineEnd = source.getLineEnd(line);
+    if (end > lineEnd) {
+        return null;
+    }
+    String before = source.getText(TextSpan(lineStart, start - lineStart));
+    String after = source.getText(TextSpan(end, lineEnd - end));
+    return (before + replacement + after).trim();
+}
+
+/// The trimmed text of the line holding `position`.
+fun lineTextAt(source: SourceText, position: Int): String {
+    Int line = source.getPosition(position).line - 1;
+    Int lineStart = source.getLineStart(line);
+    return source.getText(TextSpan(lineStart, source.getLineEnd(line) - lineStart)).trim();
+}
+
+/// End of the call whose name ends at `nameEnd`: past the ')' matching the '(' right after the name (spaces allowed
+/// before it), on the same line; -1 when the name is not called there.
+fun callEnd(source: SourceText, nameEnd: Int): Int {
+    Int line = source.getPosition(nameEnd).line - 1;
+    Int lineEnd = source.getLineEnd(line);
+    var at = nameEnd;
+    while (at < lineEnd && source.getText(TextSpan(at, 1)) == " ") {
+        at += 1;
+    }
+    if (at >= lineEnd || source.getText(TextSpan(at, 1)) != "(") {
+        return -1;
+    }
+    var depth = 0;
+    var inString = false;
+    while (at < lineEnd) {
+        String c = source.getText(TextSpan(at, 1));
+        if (inString) {
+            if (c == "\\") {
+                at += 1;
+            } else if (c == "\"") {
+                inString = false;
+            }
+        } else if (c == "\"") {
+            inString = true;
+        } else if (c == "(") {
+            depth += 1;
+        } else if (c == ")") {
+            depth -= 1;
+            if (depth == 0) {
+                return at + 1;
+            }
+        }
+        at += 1;
+    }
+    return -1;
+}
+
+/// The text between the parentheses of the call that ends at `end`, opened at the first '(' from `nameEnd`.
+fun callArguments(source: SourceText, nameEnd: Int, end: Int): String {
+    var open = nameEnd;
+    while (source.getText(TextSpan(open, 1)) != "(") {
+        open += 1;
+    }
+    return source.getText(TextSpan(open + 1, end - open - 2)).trim();
+}
+
+/// Whether `word` occurs in `text` as a whole identifier.
+fun hasWord(text: String, word: String): Bool {
+    var from = 0;
+    while (from <= text.length - word.length) {
+        String rest = text.substring(from);
+        Int at = rest.indexOf(word);
+        if (at < 0) {
+            return false;
+        }
+        Int start = from + at;
+        Int end = start + word.length;
+        Bool leftOk = start == 0 || !isNameChar(text.substring(start - 1, 1));
+        Bool rightOk = end >= text.length || !isNameChar(text.substring(end, 1));
+        if (leftOk && rightOk) {
+            return true;
+        }
+        from = start + 1;
+    }
+    return false;
+}
+
+fun isNameChar(c: String): Bool {
+    return c.length == 1 && "abcdefghijklmnopqrstuvwxyz0123456789_".contains(c.toLower());
+}
+
+/// A name that does not occur in `text`, for a lambda's parameter.
+fun freshName(text: String, preferred: String): String {
+    for (candidate in [preferred, "x", "item", "value", "element"]) {
+        if (!hasWord(text, candidate)) {
+            return candidate;
+        }
+    }
+    return "element";
+}
+
+/// Whether `text` is a name or a chain of names (`a`, `a.b`, `this.items`), which needs no parentheses before a
+/// postfix form.
+fun isSimpleOperand(text: String): Bool {
+    if (text.length == 0) {
+        return false;
+    }
+    for (i in 0..text.length) {
+        String c = text.substring(i, 1);
+        if (!isNameChar(c) && c != ".") {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// The operand as it may stand before `.member` or `[..]`.
+fun asOperand(text: String): String {
+    if (isSimpleOperand(text) || (text.endsWith(")") && !text.contains(" "))) {
+        return text;
+    }
+    return "(${text})";
+}
+
+/// How a long expression is named in a message: itself when short, else its head.
+fun shortly(text: String): String {
+    if (text.length <= 32) {
+        return text;
+    }
+    Int open = text.indexOf("(");
+    if (open > 0 && open <= 32) {
+        return text.substring(0, open) + "(...)";
+    }
+    return "this argument";
+}
+
+// ==== Parse errors: FLET1101, FLET1102, FLET1103 ====
+
+/// The tokens of one file, as the parser reads them (BadToken dropped), with the helpers the rules use.
+class TokenView {
+    var source: SourceText;
+    var items: List<SyntaxToken>;
+
+    init(source: SourceText) {
+        this.source = source;
+        List<SyntaxToken> kept = [];
+        this.items = kept;
+        Lexer lexer = Lexer(source);
+        for (token in lexer.lexAll()) {
+            if (token.kind != SyntaxKind.BadToken && token.kind != SyntaxKind.NewLineToken) {
+                this.items.add(token);
+            }
+        }
+    }
+
+    fun valid(i: Int): Bool {
+        return i >= 0 && i < this.items.length;
+    }
+
+    fun kind(i: Int): SyntaxKind {
+        if (!this.valid(i)) {
+            return SyntaxKind.EndOfFileToken;
+        }
+        return this.items[i].kind;
+    }
+
+    fun text(i: Int): String {
+        if (!this.valid(i)) {
+            return "";
+        }
+        return this.items[i].text;
+    }
+
+    /// The token's text when it is an identifier, else "".
+    fun word(i: Int): String {
+        if (this.kind(i) != SyntaxKind.IdentifierToken) {
+            return "";
+        }
+        return this.items[i].text;
+    }
+
+    fun pos(i: Int): Int {
+        if (!this.valid(i)) {
+            return this.source.length();
+        }
+        return this.items[i].position;
+    }
+
+    fun end(i: Int): Int {
+        if (!this.valid(i)) {
+            return this.source.length();
+        }
+        return this.items[i].position + this.items[i].text.length;
+    }
+
+    fun line(i: Int): Int {
+        return this.source.getPosition(clampPosition(this.pos(i), this.source.length())).line;
+    }
+
+    fun sameLine(i: Int, j: Int): Bool {
+        return this.valid(i) && this.valid(j) && this.kind(i) != SyntaxKind.EndOfFileToken &&
+            this.kind(j) != SyntaxKind.EndOfFileToken && this.line(i) == this.line(j);
+    }
+
+    /// Whether token j starts right where token i ends.
+    fun adjacent(i: Int, j: Int): Bool {
+        return this.valid(i) && this.valid(j) && this.end(i) == this.pos(j);
+    }
+
+    /// The first token at or after `position`.
+    fun indexAt(position: Int): Int {
+        for (i in 0..this.items.length) {
+            if (this.items[i].position >= position) {
+                return i;
+            }
+        }
+        return this.items.length - 1;
+    }
+
+    /// The first token of the line of token i.
+    fun lineFirst(i: Int): Int {
+        var at = i;
+        while (at > 0 && this.sameLine(at - 1, i)) {
+            at -= 1;
+        }
+        return at;
+    }
+
+    /// The last token of the line of token i.
+    fun lineLast(i: Int): Int {
+        var at = i;
+        while (this.sameLine(at + 1, i)) {
+            at += 1;
+        }
+        return at;
+    }
+
+    /// The token closing the bracket opened at i ('(', '[' or '{'), on the same line; -1 when there is none.
+    fun closing(i: Int): Int {
+        SyntaxKind open = this.kind(i);
+        SyntaxKind close = if (open == SyntaxKind.OpenParenthesisToken) SyntaxKind.CloseParenthesisToken
+            else if (open == SyntaxKind.OpenBracketToken) SyntaxKind.CloseBracketToken else SyntaxKind.CloseBraceToken;
+        var depth = 0;
+        var at = i;
+        while (this.sameLine(at, i)) {
+            if (this.kind(at) == open) {
+                depth += 1;
+            } else if (this.kind(at) == close) {
+                depth -= 1;
+                if (depth == 0) {
+                    return at;
+                }
+            }
+            at += 1;
+        }
+        return -1;
+    }
+
+    /// The token opening the bracket closed at i, on the same line; -1 when there is none.
+    fun opening(i: Int): Int {
+        SyntaxKind close = this.kind(i);
+        SyntaxKind open = if (close == SyntaxKind.CloseParenthesisToken) SyntaxKind.OpenParenthesisToken
+            else if (close == SyntaxKind.CloseBracketToken) SyntaxKind.OpenBracketToken else SyntaxKind.OpenBraceToken;
+        var depth = 0;
+        var at = i;
+        while (at >= 0 && this.sameLine(at, i)) {
+            if (this.kind(at) == close) {
+                depth += 1;
+            } else if (this.kind(at) == open) {
+                depth -= 1;
+                if (depth == 0) {
+                    return at;
+                }
+            }
+            at -= 1;
+        }
+        return -1;
+    }
+
+    /// The source text from the start of token i to the end of token j.
+    fun span(i: Int, j: Int): String {
+        return this.between(this.pos(i), this.end(j));
+    }
+
+    fun between(start: Int, end: Int): String {
+        if (end <= start) {
+            return "";
+        }
+        return this.source.getText(TextSpan(start, end - start)).trim();
+    }
+
+    /// The text from the start of token i to the start of token j, the identifiers named `word` read as `replacement`.
+    fun spanRenaming(i: Int, j: Int, word: String, replacement: String): String {
+        var out = "";
+        var gap = this.pos(i);
+        var at = i;
+        while (at < j) {
+            out = out + this.source.getText(TextSpan(gap, this.pos(at) - gap));
+            out = out + (if (this.word(at) == word) replacement else this.text(at));
+            gap = this.end(at);
+            at += 1;
+        }
+        return out.trim();
+    }
+
+    /// The line of token i with the text from `start` to `end` replaced.
+    fun rewrite(start: Int, end: Int, replacement: String): String? {
+        return rewriteLine(this.source, start, end, replacement);
+    }
+
+    /// The first token of kind `kind` from i to j (excluded) at bracket depth 0; -1 when there is none.
+    fun findTop(i: Int, j: Int, kind: SyntaxKind): Int {
+        var depth = 0;
+        var at = i;
+        while (at < j) {
+            SyntaxKind k = this.kind(at);
+            if (depth == 0 && k == kind) {
+                return at;
+            }
+            if (k == SyntaxKind.OpenParenthesisToken || k == SyntaxKind.OpenBracketToken || k == SyntaxKind.OpenBraceToken) {
+                depth += 1;
+            } else if (k == SyntaxKind.CloseParenthesisToken || k == SyntaxKind.CloseBracketToken || k == SyntaxKind.CloseBraceToken) {
+                depth -= 1;
+            }
+            at += 1;
+        }
+        return -1;
+    }
+
+    /// The items of i..j (excluded) split at the commas of depth 0, as text.
+    fun splitTop(i: Int, j: Int): List<String> {
+        List<String> parts = [];
+        var start = i;
+        while (start < j) {
+            Int comma = this.findTop(start, j, SyntaxKind.CommaToken);
+            Int stop = if (comma < 0) j else comma;
+            parts.add(this.span(start, stop - 1));
+            start = stop + 1;
+        }
+        return parts;
+    }
+}
+
+fun clampPosition(value: Int, length: Int): Int {
+    if (value < 0) {
+        return 0;
+    }
+    if (value > length) {
+        return length;
+    }
+    return value;
+}
+
+fun isParseCode(code: String): Bool {
+    return code.startsWith("FLET10") || code.startsWith("FLET11");
+}
+
+/// The diagnostics to print: for each file, the first parse error gets a hint when its tokens are a known foreign
+/// construct, and then the file's later parse errors, which follow from it, are dropped. `read` gives a file's
+/// source (null when it cannot be read: no hint for that file).
+export fun withParseHints(diagnostics: List<Diagnostic>, read: fun(String): SourceText?): List<Diagnostic> {
+    List<Diagnostic> kept = [];
+    Map<String, Bool> seen = {};
+    Map<String, Bool> recognised = {};
+    for (diagnostic in diagnostics) {
+        if (!isParseCode(diagnostic.code)) {
+            kept.add(diagnostic);
+            continue;
+        }
+        String file = diagnostic.filePath;
+        if (recognised.containsKey(file)) {
+            continue;
+        }
+        if (!seen.containsKey(file)) {
+            seen[file] = true;
+            if (diagnostic.help == null) {
+                SourceText? source = read(file);
+                if (source != null) {
+                    // A hint is never worth a failed compilation: one that throws is dropped.
+                    Hint? hint = null;
+                    try {
+                        hint = parseHint(diagnostic, source);
+                    } catch (error) {
+                        hint = null;
+                    }
+                    if (hint != null) {
+                        diagnostic.help = hint.help;
+                        diagnostic.write = hint.write;
+                        recognised[file] = true;
+                    }
+                }
+            }
+        }
+        kept.add(diagnostic);
+    }
+    return kept;
+}
+
+/// The hint for a parse error, or null when its tokens are not a construct the rules know.
+export fun parseHint(diagnostic: Diagnostic, source: SourceText): Hint? {
+    if (diagnostic.code != "FLET1101" && diagnostic.code != "FLET1102" && diagnostic.code != "FLET1103") {
+        return null;
+    }
+    TokenView t = TokenView(source);
+    if (t.items.length == 0) {
+        return null;
+    }
+    Int k = t.indexAt(diagnostic.span.start);
+    // The error token may be a line break, which the view leaves out: k is then the next line's first token.
+    Hint? hint = null;
+    if (diagnostic.code == "FLET1101") {
+        hint = hint1101(t, k, diagnostic.message);
+    } else if (diagnostic.code == "FLET1102") {
+        hint = hint1102(t, k, diagnostic.message, diagnostic.span.start);
+    } else {
+        hint = hint1103(t, k, diagnostic.message);
+    }
+    return hint;
+}
+
+// ---- FLET1101: a statement ended, and another token follows on its line ----
+
+fun hint1101(t: TokenView, k: Int, message: String): Hint? {
+    String p = t.word(k - 1);
+    String w = t.word(k);
+    Bool inClass = message.contains("class members");
+
+    if (p == "let" && w == "mut") {
+        return Hint("Froglet has no 'let mut': a variable is declared with 'var'.", t.rewrite(t.pos(k - 1), t.end(k), "var"));
+    }
+    if ((p == "def" || p == "fn" || p == "func" || p == "function") && w.length > 0 && t.kind(k + 1) == SyntaxKind.OpenParenthesisToken) {
+        Int last = t.lineLast(k);
+        String? write = if (t.kind(last) == SyntaxKind.OpenBraceToken) t.rewrite(t.pos(k - 1), t.end(k - 1), "fun") else null;
+        return Hint("Froglet declares a function with 'fun': fun ${w}(name: Type): Type { ... }.", write);
+    }
+    if (p == "new" && w.length > 0) {
+        return Hint("Froglet has no 'new': an object is built by calling its class, ${w}(...).", t.rewrite(t.pos(k - 1), t.pos(k), ""));
+    }
+    if ((w == "elif" || w == "elsif" || w == "elseif") && t.kind(k - 1) == SyntaxKind.CloseBraceToken) {
+        return Hint("Froglet writes 'else if', not '${w}'.", t.rewrite(t.pos(k), t.end(k), "else if"));
+    }
+    if (p == "raise" && t.lineFirst(k - 1) == k - 1) {
+        return Hint("Froglet throws with 'throw', not 'raise'.", t.rewrite(t.pos(k - 1), t.end(k - 1), "throw"));
+    }
+    if (p == "del" && w.length > 0 && t.kind(k + 1) == SyntaxKind.OpenBracketToken) {
+        Int close = t.closing(k + 1);
+        String help = "Froglet has no 'del': a list element is removed by its index with removeAt(i), a map entry with remove(key).";
+        if (close == k + 3 && t.lineLast(k) == close) {
+            if (t.kind(k + 2) == SyntaxKind.NumberToken) {
+                return Hint(help, t.rewrite(t.pos(k - 1), t.end(close), "${w}.removeAt(${t.text(k + 2)})"));
+            }
+            if (t.kind(k + 2) == SyntaxKind.StringToken) {
+                return Hint(help, t.rewrite(t.pos(k - 1), t.end(close), "${w}.remove(${t.text(k + 2)})"));
+            }
+        }
+        return Hint(help, null);
+    }
+    if (p == "final" && w.length > 0) {
+        Int name = if (t.kind(k + 1) == SyntaxKind.IdentifierToken) k + 1 else k;
+        String help = if (inClass) "Froglet has no 'final': a field is declared with 'var'; a value that never changes with 'const'."
+            else "Froglet has no 'final': a value that never changes is declared with 'const'.";
+        String? write = if (!inClass && t.kind(name + 1) == SyntaxKind.EqualsToken && t.lineFirst(k - 1) == k - 1)
+            t.rewrite(t.pos(k - 1), t.end(name), "const ${t.text(name)}") else null;
+        return Hint(help, write);
+    }
+    if (p == "data" && t.kind(k) == SyntaxKind.ClassKeyword && t.kind(k + 1) == SyntaxKind.IdentifierToken &&
+        t.kind(k + 2) == SyntaxKind.OpenParenthesisToken) {
+        return Hint("Froglet has no 'data class': a record lists its fields in braces, record ${t.text(k + 1)} { field: Type, ... }.",
+            recordWrite(t, k - 1, k + 1));
+    }
+    if ((p == "open" || p == "data" || p == "inner") && (t.kind(k) == SyntaxKind.ClassKeyword || t.kind(k) == SyntaxKind.FunKeyword)) {
+        String help = if (p == "open") "Froglet has no 'open': every class can be extended as it is, and a method overridden with 'override'."
+            else "Froglet has no '${p}' modifier: write the declaration without it.";
+        return Hint(help, t.rewrite(t.pos(k - 1), t.pos(k), ""));
+    }
+    if (t.text(k - 1) == "record" && t.kind(k) == SyntaxKind.IdentifierToken && t.kind(k + 1) == SyntaxKind.OpenParenthesisToken) {
+        return Hint("A record lists its fields in braces after its name, not in parentheses: record ${w} { field: Type, ... }.",
+            recordWrite(t, k - 1, k));
+    }
+    if (t.kind(k) == SyntaxKind.OpenParenthesisToken && t.kind(k - 1) == SyntaxKind.IdentifierToken && t.text(k - 2) == "record") {
+        return Hint("A record lists its fields in braces after its name, not in parentheses: record ${t.text(k - 1)} { field: Type, ... }.",
+            recordWrite(t, k - 2, k - 1));
+    }
+    if (t.kind(k) == SyntaxKind.CommaToken && t.kind(t.lineFirst(k)) == SyntaxKind.ReturnKeyword) {
+        Int first = t.lineFirst(k);
+        Int last = t.lineLast(k);
+        if (t.kind(last) == SyntaxKind.SemicolonToken) {
+            last -= 1;
+        }
+        return Hint("A function returns one value; Froglet has no tuples: return a list (or a record) and declare that type.",
+            t.rewrite(t.pos(first), t.end(last), "return [${t.span(first + 1, last)}]"));
+    }
+    if (t.kind(k) == SyntaxKind.OpenBraceToken) {
+        return trailingLambda(t, k);
+    }
+    return null;
+}
+
+/// `record Name(a: A, b: B)` or `data class Name(val a: A, ...)` from token `from` (the keyword or modifier) with the
+/// name at `name`, as `record Name { a: A, b: B }`; null unless each field is `name: Type` and nothing but an empty
+/// body follows on the line.
+fun recordWrite(t: TokenView, from: Int, name: Int): String? {
+    Int open = name + 1;
+    Int close = t.closing(open);
+    if (close < 0) {
+        return null;
+    }
+    List<String> fields = [];
+    for (part in t.splitTop(open + 1, close)) {
+        var field = part;
+        if (field.startsWith("val ") || field.startsWith("var ")) {
+            field = field.substring(4).trim();
+        }
+        Int colon = field.indexOf(":");
+        if (colon <= 0 || field.contains("=") || !isSimpleOperand(field.substring(0, colon).trim())) {
+            return null;
+        }
+        fields.add(field);
+    }
+    Int last = t.lineLast(close);
+    Bool emptyBody = last == close + 2 && t.kind(close + 1) == SyntaxKind.OpenBraceToken && t.kind(close + 2) == SyntaxKind.CloseBraceToken;
+    if (last != close && !emptyBody) {
+        return null;
+    }
+    return t.rewrite(t.pos(from), t.end(last), "record ${t.text(name)} { ${fields.join(", ")} }");
+}
+
+/// Kotlin's `xs.filter { it > 2 }` (and `xs.fold(0) { acc, x -> ... }` is left alone): the lambda inside the
+/// parentheses with `it` named.
+fun trailingLambda(t: TokenView, k: Int): Hint? {
+    // The call: `.name {` or `.name(...) {`.
+    Int nameAt = -1;
+    Int open = -1;
+    if (t.kind(k - 1) == SyntaxKind.CloseParenthesisToken) {
+        open = t.opening(k - 1);
+        nameAt = open - 1;
+    } else if (t.kind(k - 1) == SyntaxKind.IdentifierToken) {
+        nameAt = k - 1;
+    }
+    if (nameAt < 1 || t.kind(nameAt) != SyntaxKind.IdentifierToken || t.kind(nameAt - 1) != SyntaxKind.DotToken) {
+        return null;
+    }
+    String help = "A lambda goes inside the call's parentheses and names its parameter: Froglet has no trailing '{ }' block and no 'it'.";
+    Int close = t.closing(k);
+    if (close < 0) {
+        return Hint(help, null);
+    }
+    Int arrow = t.findTop(k + 1, close, SyntaxKind.ArrowToken);
+    String lambda = "";
+    if (arrow >= 0) {
+        String parameters = t.span(k + 1, arrow - 1);
+        if (parameters.contains(",")) {
+            lambda = "(${parameters}) -> ${t.span(arrow + 1, close - 1)}";
+        } else {
+            lambda = "${parameters} -> ${t.span(arrow + 1, close - 1)}";
+        }
+    } else {
+        String body = t.span(k + 1, close - 1);
+        if (!hasWord(body, "it")) {
+            return Hint(help, null);
+        }
+        String name = freshName(body, "x");
+        lambda = "${name} -> ${t.spanRenaming(k + 1, close, "it", name)}";
+    }
+    if (open >= 0) {
+        if (open == k - 2) {
+            return Hint(help, t.rewrite(t.pos(open), t.end(close), "(${lambda})"));
+        }
+        return Hint(help, t.rewrite(t.pos(k - 1), t.end(close), ", ${lambda})"));
+    }
+    return Hint(help, t.rewrite(t.end(nameAt), t.end(close), "(${lambda})"));
+}
+
+// ---- FLET1102: an operand was wanted ----
+
+fun hint1102(t: TokenView, k: Int, message: String, errorAt: Int): Hint? {
+    SyntaxKind kk = t.kind(k);
+    // The error token may be a line break, absent from the view: then the tokens before it are those before k.
+    Bool atLineBreak = t.pos(k) > errorAt;
+
+    if (!atLineBreak && kk == SyntaxKind.DotDotToken && t.kind(k + 1) == SyntaxKind.DotToken && t.adjacent(k, k + 1)) {
+        return Hint("Froglet has no spread '...' in a list: start the list, then add the elements in a loop.", spreadWrite(t, k));
+    }
+    if (!atLineBreak && kk == SyntaxKind.ColonToken && t.kind(k - 1) == SyntaxKind.OpenBracketToken && t.kind(k + 1) == SyntaxKind.CloseBracketToken) {
+        return Hint("An empty map is written '{}' in Froglet, not '[:]'.", t.rewrite(t.pos(k - 1), t.end(k + 1), "{}"));
+    }
+    if (!atLineBreak && kk == SyntaxKind.StarToken && t.kind(k - 1) == SyntaxKind.StarToken && t.adjacent(k - 1, k)) {
+        String help = "Froglet has no power operator '**': multiply, or call math.pow(x, y) (a Float) from std.math.";
+        String base = t.text(k - 2);
+        String exponent = t.text(k + 1);
+        Bool simpleBase = t.kind(k - 2) == SyntaxKind.IdentifierToken || t.kind(k - 2) == SyntaxKind.NumberToken;
+        Bool endsThere = !t.sameLine(k + 1, k + 2) || t.kind(k + 2) == SyntaxKind.CloseParenthesisToken ||
+            t.kind(k + 2) == SyntaxKind.SemicolonToken || t.kind(k + 2) == SyntaxKind.CommaToken;
+        Bool lowPrecedenceBefore = t.kind(k - 3) != SyntaxKind.DotToken && t.kind(k - 3) != SyntaxKind.StarToken &&
+            t.kind(k - 3) != SyntaxKind.SlashToken && t.kind(k - 3) != SyntaxKind.PercentToken && t.kind(k - 3) != SyntaxKind.MinusToken;
+        if (simpleBase && endsThere && lowPrecedenceBefore && (exponent == "2" || exponent == "3")) {
+            String product = if (exponent == "2") "${base} * ${base}" else "${base} * ${base} * ${base}";
+            return Hint(help, t.rewrite(t.pos(k - 2), t.end(k + 1), product));
+        }
+        return Hint(help, null);
+    }
+    if (!atLineBreak && kk == SyntaxKind.StarToken && (t.kind(k - 1) == SyntaxKind.OpenParenthesisToken || t.kind(k - 1) == SyntaxKind.CommaToken)) {
+        String help = "Froglet has no '*' to spread a list into arguments: pass the list, or turn its elements into one String with map and join.";
+        if (t.kind(k - 1) == SyntaxKind.OpenParenthesisToken && t.word(k - 2) == "print" && t.kind(k + 1) == SyntaxKind.IdentifierToken &&
+            t.kind(k + 2) == SyntaxKind.CloseParenthesisToken) {
+            String list = t.text(k + 1);
+            String name = freshName(list, "x");
+            return Hint(help, t.rewrite(t.pos(k), t.end(k + 1), "${list}.map(${name} -> str(${name})).join(\" \")"));
+        }
+        return Hint(help, null);
+    }
+    if (!atLineBreak && kk == SyntaxKind.LessToken && t.kind(k - 1) == SyntaxKind.DotDotToken && t.adjacent(k - 1, k)) {
+        return Hint("Froglet has no '..<': 'a..b' already excludes b.", t.rewrite(t.pos(k - 1), t.end(k), ".."));
+    }
+    if (!atLineBreak && kk == SyntaxKind.EqualsToken && t.kind(k - 1) == SyntaxKind.DotDotToken && t.adjacent(k - 1, k)) {
+        String help = "Froglet has no '..=': 'a..b' excludes b, so a range that includes b is a..(b + 1).";
+        Int upper = k + 1;
+        SyntaxKind after = t.kind(upper + 1);
+        if ((t.kind(upper) == SyntaxKind.IdentifierToken || t.kind(upper) == SyntaxKind.NumberToken) &&
+            (after == SyntaxKind.CloseParenthesisToken || after == SyntaxKind.OpenBraceToken || after == SyntaxKind.CloseBracketToken)) {
+            return Hint(help, t.rewrite(t.pos(k - 1), t.end(upper), "..(${t.text(upper)} + 1)"));
+        }
+        return Hint(help, null);
+    }
+    // `x++` / `x--`: the line break (or ')' / ';') after a doubled '+' or '-'.
+    Int before = k - 1;
+    if ((t.kind(before) == SyntaxKind.PlusToken && t.kind(before - 1) == SyntaxKind.PlusToken) ||
+        (t.kind(before) == SyntaxKind.MinusToken && t.kind(before - 1) == SyntaxKind.MinusToken)) {
+        if (t.adjacent(before - 1, before) && (atLineBreak || kk == SyntaxKind.CloseParenthesisToken || kk == SyntaxKind.SemicolonToken)) {
+            String op = if (t.kind(before) == SyntaxKind.PlusToken) "+" else "-";
+            String help = "Froglet has no '${op}${op}' after a variable: write '${op}= 1' as its own statement.";
+            Int first = t.lineFirst(before);
+            if (first == before - 2 && t.kind(first) == SyntaxKind.IdentifierToken && (atLineBreak || kk == SyntaxKind.SemicolonToken)) {
+                return Hint(help, t.rewrite(t.pos(first), t.end(before), "${t.text(first)} ${op}= 1"));
+            }
+            return Hint(help, null);
+        }
+    }
+    if (!atLineBreak && kk == SyntaxKind.EqualsToken && t.adjacent(k - 1, k) &&
+        (t.kind(k - 1) == SyntaxKind.EqualsEqualsToken || t.kind(k - 1) == SyntaxKind.BangEqualsToken)) {
+        String wrong = t.text(k - 1) + "=";
+        String right = t.text(k - 1);
+        return Hint("Froglet has no '${wrong}': '${right}' compares values (two Strings by their text).", t.rewrite(t.pos(k - 1), t.end(k), right));
+    }
+    if (!atLineBreak && t.kind(k - 1) == SyntaxKind.OpenParenthesisToken && t.word(k - 2) == "foreach" &&
+        (kk == SyntaxKind.VarKeyword || kk == SyntaxKind.ConstKeyword || t.word(k) == "let")) {
+        String help = "Froglet has no 'foreach': a loop over a collection is 'for (x in xs)', with no 'var' in its header.";
+        if (t.kind(k + 1) == SyntaxKind.IdentifierToken && t.kind(k + 2) == SyntaxKind.InKeyword) {
+            return Hint(help, t.rewrite(t.pos(k - 2), t.end(k + 1), "for (${t.text(k + 1)}"));
+        }
+        return Hint(help, null);
+    }
+    if (!atLineBreak && kk == SyntaxKind.ReturnKeyword && t.kind(k - 1) == SyntaxKind.OpenBraceToken &&
+        t.kind(k - 2) == SyntaxKind.ArrowToken && t.text(k - 2) == "=>") {
+        return lambdaBlock(t, k);
+    }
+    if (!atLineBreak && kk == SyntaxKind.DotToken && t.kind(k + 1) == SyntaxKind.NumberToken && t.adjacent(k, k + 1)) {
+        return Hint("A Float literal starts with a digit in Froglet: write '0.${t.text(k + 1)}', not '.${t.text(k + 1)}'.",
+            t.rewrite(t.pos(k), t.end(k + 1), "0.${t.text(k + 1)}"));
+    }
+    return null;
+}
+
+/// `[a, ...xs, b]` as the line `NAME = [a]; for (x in xs) { NAME.add(x) }; NAME.add(b)`; null unless the line is a
+/// declaration or an assignment of that list alone.
+fun spreadWrite(t: TokenView, k: Int): String? {
+    Int open = k;
+    while (open >= 0 && t.sameLine(open, k) && t.kind(open) != SyntaxKind.OpenBracketToken) {
+        open -= 1;
+    }
+    if (open < 2 || t.kind(open - 1) != SyntaxKind.EqualsToken || t.kind(open - 2) != SyntaxKind.IdentifierToken) {
+        return null;
+    }
+    Int close = t.closing(open);
+    Int last = t.lineLast(open);
+    if (close < 0 || (close != last && !(close + 1 == last && t.kind(last) == SyntaxKind.SemicolonToken))) {
+        return null;
+    }
+    String name = t.text(open - 2);
+    Int first = t.lineFirst(open);
+    String head = t.span(first, open - 1);
+    List<String> steps = [];
+    var started = false;
+    for (part in t.splitTop(open + 1, close)) {
+        Bool spread = part.startsWith("...");
+        String item = if (spread) part.substring(3).trim() else part;
+        if (!started) {
+            started = true;
+            if (spread) {
+                steps.add("${head} ${asOperand(item)}[:]");
+            } else {
+                steps.add("${head} [${item}]");
+            }
+            continue;
+        }
+        if (spread) {
+            String element = freshName(item + " " + name, "x");
+            steps.add("for (${element} in ${item}) { ${name}.add(${element}) }");
+        } else {
+            steps.add("${name}.add(${item})");
+        }
+    }
+    if (steps.length == 0) {
+        return null;
+    }
+    return steps.join("; ");
+}
+
+/// `(n) => { return n * 2 }` as `n -> n * 2`.
+fun lambdaBlock(t: TokenView, k: Int): Hint? {
+    String help = "After '=>' a lambda takes one expression, not a '{ }' block: write 'x -> expression' (or fun(x: T): R { ... }).";
+    Int brace = k - 1;
+    Int arrow = k - 2;
+    Int close = t.closing(brace);
+    if (close < 0 || t.findTop(k + 1, close, SyntaxKind.SemicolonToken) >= 0) {
+        return Hint(help, null);
+    }
+    String body = t.span(k + 1, close - 1);
+    String parameters = "";
+    Int from = arrow - 1;
+    if (t.kind(arrow - 1) == SyntaxKind.CloseParenthesisToken) {
+        from = t.opening(arrow - 1);
+        if (from < 0) {
+            return Hint(help, null);
+        }
+        String inside = t.span(from + 1, arrow - 2);
+        parameters = if (inside.contains(",") || inside.contains(":") || inside.length == 0) "(${inside})" else inside;
+    } else if (t.kind(arrow - 1) == SyntaxKind.IdentifierToken) {
+        parameters = t.text(arrow - 1);
+    } else {
+        return Hint(help, null);
+    }
+    return Hint(help, t.rewrite(t.pos(from), t.end(close), "${parameters} -> ${body}"));
+}
+
+// ---- FLET1103: inside a known construct, one token was wanted and another found ----
+
+fun hint1103(t: TokenView, k: Int, message: String): Hint? {
+    SyntaxKind kk = t.kind(k);
+    String w = t.word(k);
+    Bool wantsOpenParen = message.startsWith("Expected OpenParenthesisToken");
+    Bool wantsCloseParen = message.startsWith("Expected CloseParenthesisToken");
+    Bool wantsOpenBrace = message.startsWith("Expected OpenBraceToken");
+
+    SyntaxKind header = t.kind(k - 1);
+    if (wantsOpenParen && (header == SyntaxKind.IfKeyword || header == SyntaxKind.WhileKeyword || header == SyntaxKind.ForKeyword)) {
+        return conditionWithoutParentheses(t, k);
+    }
+    if (message.startsWith("Expected InKeyword") && w == "of") {
+        return Hint("Froglet walks a collection with 'in', not 'of'.", t.rewrite(t.pos(k), t.end(k), "in"));
+    }
+    Int lineStart = t.lineFirst(k);
+    if (t.kind(lineStart) == SyntaxKind.ForKeyword && t.kind(lineStart + 1) == SyntaxKind.OpenParenthesisToken) {
+        Hint? hint = forHeader(t, lineStart);
+        if (hint != null) {
+            return hint;
+        }
+    }
+    if (wantsCloseParen && (w == "until" || w == "downTo")) {
+        if (w == "until") {
+            return Hint("Froglet has no 'until': 'a..b' already stops before b.", t.rewrite(t.end(k - 1), t.pos(k + 1), ".."));
+        }
+        return Hint("Froglet has no 'downTo': a range counts up, a..b from a to b - 1; walk it and compute the index from the end.", null);
+    }
+    if (wantsOpenBrace && kk == SyntaxKind.OpenParenthesisToken && t.kind(k - 1) == SyntaxKind.IdentifierToken && t.kind(k - 2) == SyntaxKind.ClassKeyword) {
+        return primaryConstructor(t, k);
+    }
+    if (kk == SyntaxKind.ColonToken && t.kind(k - 1) == SyntaxKind.QuestionToken && t.adjacent(k - 1, k)) {
+        return Hint("Froglet's fallback for null is '??', not '?:'.", t.rewrite(t.pos(k - 1), t.end(k), "??"));
+    }
+    if (wantsOpenBrace && w == "implements") {
+        Int first = t.lineFirst(k);
+        Bool extendsToo = t.findTop(first, k, SyntaxKind.ExtendsKeyword) >= 0;
+        String help = "A class names its interfaces after ':', not after 'implements': class Name : Interface { ... }.";
+        if (extendsToo) {
+            return Hint(help, null);
+        }
+        return Hint(help, t.rewrite(t.pos(k), t.end(k), ":"));
+    }
+    if (message.startsWith("Expected CloseBracketToken") && kk == SyntaxKind.ForKeyword) {
+        return comprehension(t, k);
+    }
+    if (message.startsWith("Expected IdentifierToken") && kk == SyntaxKind.OpenParenthesisToken && t.kind(k - 1) == SyntaxKind.ColonToken) {
+        return functionType(t, k);
+    }
+    return null;
+}
+
+/// `if t > 30 {`, `while x < 3 {`, `for x in xs {`, and Python's trailing ':'.
+fun conditionWithoutParentheses(t: TokenView, k: Int): Hint? {
+    String keyword = t.text(k - 1);
+    var help = if (keyword == "for") "A 'for' header is written in parentheses in Froglet: 'for (x in xs) { ... }'."
+        else "${article(keyword).substring(0, 1).toUpper()}${article(keyword).substring(1)} '${keyword}' condition is written in parentheses in Froglet: '${keyword} (condition) { ... }'.";
+    Int last = t.lineLast(k);
+    if (last <= k || (t.kind(last) != SyntaxKind.OpenBraceToken && t.kind(last) != SyntaxKind.ColonToken)) {
+        return Hint(help, null);
+    }
+    String inside = t.span(k, last - 1);
+    if (keyword == "for") {
+        Int inAt = t.findTop(k, last, SyntaxKind.InKeyword);
+        if (inAt < 0) {
+            return Hint(help, null);
+        }
+        String collection = t.span(inAt + 1, last - 1);
+        if (collection.startsWith("range(")) {
+            String? range = pythonRange(collection);
+            if (range == null) {
+                return Hint(help, null);
+            }
+            collection = range;
+        }
+        inside = "${t.span(k, inAt - 1)} in ${collection}";
+    } else if (t.kind(last) == SyntaxKind.ColonToken) {
+        inside = inside.replace(" and ", " && ").replace(" or ", " || ");
+        if (hasWord(inside, "not")) {
+            return Hint(help, null);
+        }
+    }
+    if (t.kind(last) == SyntaxKind.ColonToken) {
+        help = help + " A block is in braces, closed by '}' after its last line.";
+    }
+    return Hint(help, t.rewrite(t.pos(k), t.end(last), "(${inside}) {"));
+}
+
+/// Python's `range(n)` and `range(a, b)` as `0..n` and `a..b`; null for a step or an expression with a space.
+fun pythonRange(text: String): String? {
+    if (!text.endsWith(")")) {
+        return null;
+    }
+    String inside = text.substring(6, text.length - 7);
+    List<String> parts = [];
+    var rest = inside;
+    while (true) {
+        Int comma = rest.indexOf(",");
+        if (comma < 0) {
+            parts.add(rest.trim());
+            break;
+        }
+        parts.add(rest.substring(0, comma).trim());
+        rest = rest.substring(comma + 1);
+    }
+    for (part in parts) {
+        if (!isSimpleOperand(part)) {
+            return null;
+        }
+    }
+    if (parts.length == 1) {
+        return "0..${parts[0]}";
+    }
+    if (parts.length == 2) {
+        return "${parts[0]}..${parts[1]}";
+    }
+    return null;
+}
+
+/// The header of `for (` at token `forAt`: a three-part `for`, or `for (var x of xs)`.
+fun forHeader(t: TokenView, forAt: Int): Hint? {
+    Int open = forAt + 1;
+    Int close = t.closing(open);
+    if (close < 0) {
+        return null;
+    }
+    Int firstSemicolon = t.findTop(open + 1, close, SyntaxKind.SemicolonToken);
+    if (firstSemicolon < 0) {
+        // `for (const x of xs)`, `for (let x in xs)`.
+        Int name = open + 2;
+        Bool declared = t.kind(open + 1) == SyntaxKind.VarKeyword || t.kind(open + 1) == SyntaxKind.ConstKeyword || t.word(open + 1) == "let";
+        if (declared && t.kind(name) == SyntaxKind.IdentifierToken && (t.word(name + 1) == "of" || t.kind(name + 1) == SyntaxKind.InKeyword)) {
+            return Hint("A 'for' header names its variable with no 'var', 'let' or 'const', and walks with 'in': for (x in xs).",
+                t.rewrite(t.pos(open + 1), t.end(name + 1), "${t.text(name)} in"));
+        }
+        return null;
+    }
+    String help = "Froglet has no three-part 'for': loop over a range, where 'a..b' includes a and excludes b.";
+    Int secondSemicolon = t.findTop(firstSemicolon + 1, close, SyntaxKind.SemicolonToken);
+    if (secondSemicolon < 0) {
+        return Hint(help, null);
+    }
+    // Initialisation: [var|let|Int|int] i = a
+    Int at = open + 1;
+    if (t.kind(at) == SyntaxKind.VarKeyword || t.word(at) == "let" || t.word(at) == "Int" || t.word(at) == "int" || t.word(at) == "auto") {
+        at += 1;
+    }
+    if (t.kind(at) != SyntaxKind.IdentifierToken || t.kind(at + 1) != SyntaxKind.EqualsToken) {
+        return Hint(help, null);
+    }
+    String name = t.text(at);
+    String lower = t.span(at + 2, firstSemicolon - 1);
+    // Condition: i < b or i <= b
+    Int c = firstSemicolon + 1;
+    if (t.text(c) != name || (t.kind(c + 1) != SyntaxKind.LessToken && t.kind(c + 1) != SyntaxKind.LessOrEqualsToken)) {
+        return Hint(help, null);
+    }
+    String upper = t.span(c + 2, secondSemicolon - 1);
+    if (t.kind(c + 1) == SyntaxKind.LessOrEqualsToken) {
+        Int? bound = if (secondSemicolon == c + 3 && t.kind(c + 2) == SyntaxKind.NumberToken) tryParseInt(t.text(c + 2)) else null;
+        upper = if (bound != null) str(bound + 1) else "(${upper} + 1)";
+    } else if (!isSimpleOperand(upper)) {
+        upper = "(${upper})";
+    }
+    if (!isSimpleOperand(lower)) {
+        lower = "(${lower})";
+    }
+    // Step: i++, ++i, i += 1, i += k
+    Int s = secondSemicolon + 1;
+    String step = "";
+    Bool plusPlus = (t.text(s) == name && t.kind(s + 1) == SyntaxKind.PlusToken && t.kind(s + 2) == SyntaxKind.PlusToken && s + 3 == close) ||
+        (t.kind(s) == SyntaxKind.PlusToken && t.kind(s + 1) == SyntaxKind.PlusToken && t.text(s + 2) == name && s + 3 == close);
+    if (!plusPlus) {
+        if (t.text(s) == name && t.kind(s + 1) == SyntaxKind.PlusEqualsToken && t.kind(s + 2) == SyntaxKind.NumberToken && s + 3 == close) {
+            if (t.text(s + 2) != "1") {
+                step = " step ${t.text(s + 2)}";
+            }
+        } else {
+            return Hint(help, null);
+        }
+    }
+    return Hint(help, t.rewrite(t.pos(open + 1), t.end(close - 1), "${name} in ${lower}..${upper}${step}"));
+}
+
+/// Kotlin's `class Name(var a: A, var b: B) {` as fields, then `init` setting them.
+fun primaryConstructor(t: TokenView, k: Int): Hint? {
+    String className = t.text(k - 1);
+    String help = "A class takes no parameters after its name: declare the fields in its body and set them in 'init'.";
+    Int close = t.closing(k);
+    if (close < 0) {
+        return Hint(help, null);
+    }
+    List<String> fields = [];
+    List<String> parameters = [];
+    List<String> sets = [];
+    for (part in t.splitTop(k + 1, close)) {
+        var field = part;
+        if (field.startsWith("val ") || field.startsWith("var ")) {
+            field = field.substring(4).trim();
+        }
+        Int colon = field.indexOf(":");
+        if (colon <= 0 || field.contains("=")) {
+            return Hint(help, null);
+        }
+        String name = field.substring(0, colon).trim();
+        if (!isSimpleOperand(name) || name.contains(".")) {
+            return Hint(help, null);
+        }
+        String type = field.substring(colon + 1).trim();
+        fields.add("var ${name}: ${type}");
+        parameters.add("${name}: ${type}");
+        sets.add("this.${name} = ${name}");
+    }
+    if (fields.length == 0) {
+        return Hint(help, null);
+    }
+    Int last = t.lineLast(close);
+    String tail = "";
+    if (last == close) {
+        tail = " }";
+    } else if (!(last == close + 1 && t.kind(last) == SyntaxKind.OpenBraceToken)) {
+        return Hint(help, null);
+    }
+    String body = "${fields.join("; ")}; init(${parameters.join(", ")}) { ${sets.join("; ")} }";
+    return Hint(help, t.rewrite(t.pos(k), t.end(last), " { ${body}${tail}"));
+}
+
+/// Python's `[f(x) for x in xs if c]` as `xs.filter(x -> c).map(x -> f(x))`.
+fun comprehension(t: TokenView, k: Int): Hint? {
+    String help = "Froglet has no list comprehension: use map, and filter for an 'if'.";
+    Int open = k;
+    while (open >= 0 && t.sameLine(open, k) && t.kind(open) != SyntaxKind.OpenBracketToken) {
+        open -= 1;
+    }
+    if (open < 0 || t.kind(open) != SyntaxKind.OpenBracketToken) {
+        return Hint(help, null);
+    }
+    Int close = t.closing(open);
+    if (close < 0 || t.kind(k + 1) != SyntaxKind.IdentifierToken || t.kind(k + 2) != SyntaxKind.InKeyword) {
+        return Hint(help, null);
+    }
+    String name = t.text(k + 1);
+    String element = t.span(open + 1, k - 1);
+    Int ifAt = t.findTop(k + 3, close, SyntaxKind.IfKeyword);
+    Int collectionEnd = if (ifAt >= 0) ifAt else close;
+    String collection = t.span(k + 3, collectionEnd - 1);
+    if (!isSimpleOperand(collection)) {
+        return Hint(help, null);
+    }
+    var chain = collection;
+    if (ifAt >= 0) {
+        String condition = t.span(ifAt + 1, close - 1);
+        chain = chain + ".filter(${name} -> ${condition})";
+    }
+    if (element != name) {
+        chain = chain + ".map(${name} -> ${element})";
+    }
+    return Hint(help, t.rewrite(t.pos(open), t.end(close), chain));
+}
+
+/// `f: (Int) -> Int` as `f: fun(Int): Int`.
+fun functionType(t: TokenView, k: Int): Hint? {
+    Int close = t.closing(k);
+    if (close < 0 || t.kind(close + 1) != SyntaxKind.ArrowToken || t.kind(close + 2) != SyntaxKind.IdentifierToken) {
+        return null;
+    }
+    String parameters = t.span(k + 1, close - 1);
+    // The result type: a name, its type arguments, and '?'.
+    Int last = close + 2;
+    if (t.kind(last + 1) == SyntaxKind.LessToken) {
+        var depth = 0;
+        var at = last + 1;
+        while (t.sameLine(at, k)) {
+            if (t.kind(at) == SyntaxKind.LessToken) {
+                depth += 1;
+            } else if (t.kind(at) == SyntaxKind.GreaterToken) {
+                depth -= 1;
+                if (depth == 0) {
+                    break;
+                }
+            }
+            at += 1;
+        }
+        if (depth != 0) {
+            return null;
+        }
+        last = at;
+    }
+    if (t.kind(last + 1) == SyntaxKind.QuestionToken) {
+        last += 1;
+    }
+    String result = t.span(close + 2, last);
+    String written = if (k + 1 == close) "fun(): ${result}" else "fun(${parameters}): ${result}";
+    return Hint("A function type is written 'fun(A): R' in Froglet, not '(A) -> R'.", t.rewrite(t.pos(k), t.end(last), written));
+}
+
+// ==== FLET1213 / FLET1218: a member the type does not have ====
+
+/// The hint for `receiver.name` (a call when `isCall`) on a value of the runtime type `typeName`, whose real members
+/// are `members`. `receiverSpan` and `nameSpan` locate the receiver and the name in `source`.
+export fun memberHint(source: SourceText, typeName: String, name: String, isCall: Bool, receiverSpan: TextSpan, nameSpan: TextSpan, members: List<NativeMemberDescriptor>): Hint? {
+    if (members.length == 0) {
+        return null;
+    }
+    String kindWord = if (isCall) "method" else "property";
+    String receiver = source.getText(receiverSpan).trim();
+    Int nameEnd = nameSpan.end();
+    Int end = if (isCall) callEnd(source, nameEnd) else nameEnd;
+    String args = if (isCall && end > 0) callArguments(source, nameEnd, end) else "";
+    String nearest = "Nearest ${typeName} members: " + nearestMembers(name, members) + ".";
+    String head = "${typeName} has no ${kindWord} '${name}'";
+
+    // A property called as a method: `w.length()`, `s.isEmpty()`.
+    NativeMemberDescriptor? property = memberNamed(members, name);
+    if (isCall && property != null && property.kind == NativeMemberKind.Property) {
+        String? write = if (end > 0 && args.length == 0) rewriteLine(source, nameSpan.start, end, name) else null;
+        return Hint("'${name}' is a property of ${typeName}, not a method: write it without parentheses.", write);
+    }
+
+    String lower = name.toLower();
+    // Renamed methods: another language's name for a member Froglet has.
+    String? renamed = renamedMember(typeName, lower);
+    if (renamed != null && memberNamed(members, renamed) != null) {
+        NativeMemberDescriptor target = memberNamed(members, renamed) ?? members[0];
+        Bool targetIsProperty = target.kind == NativeMemberKind.Property;
+        String shown = if (targetIsProperty) renamed else "${renamed}(${formatParameters(target)})";
+        String help = "${head}; Froglet's is '${shown}'.";
+        String? write = null;
+        if (targetIsProperty) {
+            if (!isCall || args.length == 0) {
+                write = rewriteLine(source, nameSpan.start, if (isCall && end > 0) end else nameEnd, renamed);
+            }
+        } else if (isCall) {
+            write = rewriteLine(source, nameSpan.start, nameEnd, renamed);
+        }
+        return Hint(help, write);
+    }
+
+    if (typeName == "String" && lower == "charat" && isCall && end > 0 && memberNamed(members, "substring") != null) {
+        return Hint("${head}: one character is a one-letter String, s.substring(i, 1).",
+            rewriteLine(source, nameSpan.start, end, "substring(${args}, 1)"));
+    }
+    if (typeName == "String" && lower == "split") {
+        return Hint("${head}: walk the text with substring(i, 1) and cut at the separator. ${nearest}", null);
+    }
+    if (lower == "isempty" && isCall && args.length == 0 && memberNamed(members, "length") != null) {
+        Int start = receiverSpan.start;
+        String before = source.getText(TextSpan(0, start));
+        Bool negated = before.trim().endsWith("!") && !before.trim().endsWith("!=");
+        if (negated) {
+            Int bang = before.length - 1;
+            while (source.getText(TextSpan(bang, 1)) != "!") {
+                bang -= 1;
+            }
+            return Hint("${head}; test its length: ${receiver}.length > 0.", rewriteLine(source, bang, end, "${asOperand(receiver)}.length > 0"));
+        }
+        return Hint("${head}; test its length: ${receiver}.length == 0.", rewriteLine(source, start, end, "${asOperand(receiver)}.length == 0"));
+    }
+    if (typeName == "Map" && (lower == "keys" || lower == "keyset" || lower == "values" || lower == "items" || lower == "entries" || lower == "entryset")) {
+        String help = "${head}: 'for (key in map)' walks the keys, 'for (key, value in map)' both.";
+        String lineBefore = source.getText(TextSpan(source.getLineStart(source.getPosition(receiverSpan.start).line - 1),
+            receiverSpan.start - source.getLineStart(source.getPosition(receiverSpan.start).line - 1)));
+        Bool inForHeader = lineBefore.trim().startsWith("for (") && lineBefore.trim().endsWith(" in");
+        if ((lower == "keys" || lower == "keyset") && inForHeader && (!isCall || (end > 0 && args.length == 0))) {
+            return Hint(help, rewriteLine(source, receiverSpan.end(), if (isCall) end else nameEnd, ""));
+        }
+        return Hint(help, null);
+    }
+    if (typeName == "Map" && (lower == "getordefault" || lower == "getor") && memberNamed(members, "get") != null) {
+        return Hint("${head}; Froglet's is get(key, fallback).", rewriteLine(source, nameSpan.start, nameEnd, "get"));
+    }
+    if (typeName == "List" && (lower == "reverse" || lower == "reversed")) {
+        String help = "${head}; a reversed copy is the slice xs[::-1].";
+        if (!isCall || end < 0 || args.length > 0) {
+            return Hint(help, null);
+        }
+        String line = lineTextAt(source, receiverSpan.start);
+        String call = source.getText(TextSpan(receiverSpan.start, end - receiverSpan.start));
+        if (line == call || line == call + ";") {
+            return Hint(help, "${receiver} = ${asOperand(receiver)}[::-1]");
+        }
+        return Hint(help, rewriteLine(source, receiverSpan.start, end, "${asOperand(receiver)}[::-1]"));
+    }
+    if (typeName == "List" && (lower == "sorted") && memberNamed(members, "sort") != null) {
+        String help = "${head}: copy it with xs[:], then sort() sorts the copy in place.";
+        String line = lineTextAt(source, receiverSpan.start);
+        String call = if (end > 0) source.getText(TextSpan(receiverSpan.start, end - receiverSpan.start)) else "";
+        if (isCall && args.length == 0 && line.startsWith("var ") && (line.endsWith(" = " + call) || line.endsWith(" = " + call + ";"))) {
+            String variable = line.substring(4, line.indexOf(" = ") - 4).trim();
+            if (isSimpleOperand(variable)) {
+                return Hint(help, "var ${variable} = ${asOperand(receiver)}[:]; ${variable}.sort()");
+            }
+        }
+        return Hint(help, null);
+    }
+    return Hint("${head}. ${nearest}", null);
+}
+
+/// Another language's name for a member, and Froglet's, by type; null when the table has none.
+fun renamedMember(typeName: String, lower: String): String? {
+    if (lower == "size" || lower == "count" || lower == "len" || lower == "length") {
+        return "length";
+    }
+    if (typeName == "String") {
+        if (lower == "touppercase" || lower == "upper" || lower == "uppercase" || lower == "uppercased") {
+            return "toUpper";
+        }
+        if (lower == "tolowercase" || lower == "lower" || lower == "lowercase" || lower == "lowercased") {
+            return "toLower";
+        }
+        if (lower == "strip" || lower == "trimmed") {
+            return "trim";
+        }
+        if (lower == "includes" || lower == "has") {
+            return "contains";
+        }
+        if (lower == "startswith" || lower == "hasprefix") {
+            return "startsWith";
+        }
+        if (lower == "endswith" || lower == "hassuffix") {
+            return "endsWith";
+        }
+        if (lower == "find") {
+            return "indexOf";
+        }
+    }
+    if (typeName == "List") {
+        if (lower == "push" || lower == "append") {
+            return "add";
+        }
+        if (lower == "includes" || lower == "has") {
+            return "contains";
+        }
+    }
+    if (typeName == "Map") {
+        if (lower == "has" || lower == "haskey" || lower == "contains" || lower == "containskey") {
+            return "containsKey";
+        }
+    }
+    if (typeName == "Set") {
+        if (lower == "has" || lower == "includes") {
+            return "contains";
+        }
+    }
+    return null;
+}
+
+fun memberNamed(members: List<NativeMemberDescriptor>, name: String): NativeMemberDescriptor? {
+    for (member in members) {
+        if (member.name == name) {
+            return member;
+        }
+    }
+    return null;
+}
+
+/// `start: Int, length: Int` (an optional parameter in brackets).
+fun formatParameters(member: NativeMemberDescriptor): String {
+    List<String> shown = [];
+    for (parameter in member.parameters()) {
+        String one = "${parameter.name}: ${parameter.typeName}";
+        shown.add(if (parameter.isOptional) "[${one}]" else one);
+    }
+    return shown.join(", ");
+}
+
+/// A member as it is used: `length: Int`, `substring(start: Int, [length: Int]): String`.
+fun formatMember(member: NativeMemberDescriptor): String {
+    String result = member.returnTypeName() ?? "";
+    String tail = if (result.length > 0 && result != "Void") ": ${result}" else "";
+    if (member.kind == NativeMemberKind.Property) {
+        return "${member.name}${tail}";
+    }
+    return "${member.name}(${formatParameters(member)})${tail}";
+}
+
+/// The five members whose names are nearest to `name`, with their signatures.
+fun nearestMembers(name: String, members: List<NativeMemberDescriptor>): String {
+    List<NativeMemberDescriptor> left = members[:];
+    List<String> chosen = [];
+    String lower = name.toLower();
+    while (chosen.length < 5 && left.length > 0) {
+        var best = 0;
+        var bestScore = 1000000;
+        for (i in 0..left.length) {
+            Int score = nameDistance(lower, left[i].name.toLower());
+            if (score < bestScore) {
+                best = i;
+                bestScore = score;
+            }
+        }
+        chosen.add(formatMember(left[best]));
+        left.removeAt(best);
+    }
+    return chosen.join(", ");
+}
+
+/// Edit distance, made smaller when one name holds the other or they share a start.
+fun nameDistance(a: String, b: String): Int {
+    if (a == b) {
+        return 0;
+    }
+    Int distance = levenshtein(a, b);
+    if (a.contains(b) || b.contains(a)) {
+        Int gap = if (a.length > b.length) a.length - b.length else b.length - a.length;
+        return if (gap < distance) gap else distance;
+    }
+    var shared = 0;
+    while (shared < a.length && shared < b.length && a.substring(shared, 1) == b.substring(shared, 1)) {
+        shared += 1;
+    }
+    return distance * 2 - (if (shared > 3) 3 else shared);
+}
+
+fun levenshtein(a: String, b: String): Int {
+    List<Int> previous = [];
+    for (j in 0..(b.length + 1)) {
+        previous.add(j);
+    }
+    for (i in 1..(a.length + 1)) {
+        List<Int> current = [i];
+        for (j in 1..(b.length + 1)) {
+            Int cost = if (a.substring(i - 1, 1) == b.substring(j - 1, 1)) 0 else 1;
+            Int deletion = previous[j] + 1;
+            Int insertion = current[j - 1] + 1;
+            Int substitution = previous[j - 1] + cost;
+            var smallest = deletion;
+            if (insertion < smallest) {
+                smallest = insertion;
+            }
+            if (substitution < smallest) {
+                smallest = substitution;
+            }
+            current.add(smallest);
+        }
+        previous = current;
+    }
+    return previous[b.length];
+}
+
+// ==== FLET1216: an argument of another type ====
+
+/// What the bytecode compiler knows of an argument beyond its type, for `argumentHint`.
+export class ArgumentFacts {
+    /// The argument is `receiver.get(key)` on a Map, with one argument.
+    var mapGet: Bool = false;
+    /// The argument is a call of an async function.
+    var asyncCall: Bool = false;
+    /// The parameter's type is an enum: its cases.
+    var enumCases: List<String> = [];
+    /// The argument is a String literal: its text.
+    var stringLiteral: String? = null;
+    /// The parameter's type is a record and the argument a map literal: the record's fields as `name: Type`, and the
+    /// literal's entries as `key: value`, keys unquoted.
+    var recordFields: List<String> = [];
+    var mapEntries: List<String> = [];
+    var argumentIsMapLiteral: Bool = false;
+
+    init() {
+    }
+}
+
+/// A literal of the type, for a fallback; null for other types.
+fun fallbackFor(typeName: String): String? {
+    if (typeName == "String") {
+        return "\"\"";
+    }
+    if (typeName == "Int") {
+        return "0";
+    }
+    if (typeName == "Float") {
+        return "0.0";
+    }
+    if (typeName == "Bool") {
+        return "false";
+    }
+    return null;
+}
+
+/// The type argument of `Wrapper<T>` (the first one), or null.
+fun firstTypeArgument(typeName: String, wrapper: String): String? {
+    if (!typeName.startsWith(wrapper + "<") || !typeName.endsWith(">")) {
+        return null;
+    }
+    String inside = typeName.substring(wrapper.length + 1, typeName.length - wrapper.length - 2);
+    var depth = 0;
+    for (i in 0..inside.length) {
+        String c = inside.substring(i, 1);
+        if (c == "<") {
+            depth += 1;
+        } else if (c == ">") {
+            depth -= 1;
+        } else if (c == "," && depth == 0) {
+            return inside.substring(0, i).trim();
+        }
+    }
+    return inside.trim();
+}
+
+/// The hint for an argument of type `argumentType` given to `parameterName`, which needs `parameterType`. The argument
+/// is at `argumentSpan` in `source`.
+export fun argumentHint(source: SourceText, argumentSpan: TextSpan, parameterName: String, parameterType: String, argumentType: String, facts: ArgumentFacts): Hint? {
+    String argument = source.getText(argumentSpan).trim();
+    String named = shortly(argument);
+    Int start = argumentSpan.start;
+    Int end = argumentSpan.end();
+    String needs = "'${parameterName}' needs ${article(parameterType)} '${parameterType}'";
+
+    if (argumentType == parameterType + "?") {
+        String? fallback = fallbackFor(parameterType);
+        if (facts.mapGet && argument.endsWith(")")) {
+            String help = "${named} is ${article(argumentType)} '${argumentType}', null when the key is missing; ${needs}: give get a fallback, get(key, fallback).";
+            if (fallback == null) {
+                return Hint(help, null);
+            }
+            return Hint(help, rewriteLine(source, end - 1, end, ", ${fallback})"));
+        }
+        String help = "${named} is ${article(argumentType)} '${argumentType}', which may be null; ${needs}: add a fallback with '??', or test for null first.";
+        if (fallback == null) {
+            return Hint(help, null);
+        }
+        return Hint(help, rewriteLine(source, start, end, "${argument} ?? ${fallback}"));
+    }
+    if (parameterType == "Int" && argumentType == "Float") {
+        return Hint("${named} gives a 'Float'; ${needs}: convert with Int(...).", rewriteLine(source, start, end, "Int(${argument})"));
+    }
+    String? okType = firstTypeArgument(argumentType, "Result");
+    if (okType != null && okType == parameterType) {
+        String help = "${named} is ${article(argumentType)} '${argumentType}', not ${article(parameterType)} '${parameterType}': read it with match, arms Ok(v) => and Err(e) =>.";
+        String line = lineTextAt(source, start);
+        if (line.startsWith("print(") && !line.endsWith("{") && !hasWord(line, "v") && !hasWord(line, "e")) {
+            String? inner = rewriteLine(source, start, end, "v");
+            if (inner != null && !inner.endsWith(";")) {
+                return Hint(help, "match (${argument}) { Ok(v) => ${inner}, Err(e) => print(e) }");
+            }
+        }
+        return Hint(help, null);
+    }
+    String? futureType = firstTypeArgument(argumentType, "Future");
+    if (futureType != null && futureType == parameterType) {
+        String what = if (facts.asyncCall) "${named} is async and gives" else "${named} gives";
+        return Hint("${what} ${article(argumentType)} '${argumentType}'; ${needs}: await it.", rewriteLine(source, start, end, "await ${argument}"));
+    }
+    if (facts.enumCases.length > 0 && argumentType == "String") {
+        String? literal = facts.stringLiteral;
+        if (literal != null) {
+            for (name in facts.enumCases) {
+                if (name.toLower() == literal.toLower()) {
+                    return Hint("${argument} is a 'String'; ${needs}: name the case, ${parameterType}.${name}.",
+                        rewriteLine(source, start, end, "${parameterType}.${name}"));
+                }
+            }
+        }
+        List<String> cases = [];
+        for (name in facts.enumCases) {
+            if (cases.length < 6) {
+                cases.add("${parameterType}.${name}");
+            }
+        }
+        return Hint("${named} is a 'String'; ${needs}: name one of its cases, ${cases.join(", ")}.", null);
+    }
+    if (facts.argumentIsMapLiteral && facts.recordFields.length > 0) {
+        List<String> names = [];
+        for (field in facts.recordFields) {
+            names.add(field.substring(0, field.indexOf(":")).trim());
+        }
+        String help = "This map literal is not ${article(parameterType)} '${parameterType}'; ${needs}: build the record, ${parameterType}(${facts.recordFields.join(", ")}).";
+        if (facts.mapEntries.length != names.length) {
+            return Hint(help, null);
+        }
+        List<String> ordered = [];
+        for (field in names) {
+            String? found = null;
+            for (entry in facts.mapEntries) {
+                if (entry.startsWith(field + ":")) {
+                    found = entry;
+                }
+            }
+            if (found == null) {
+                return Hint(help, null);
+            }
+            ordered.add(found);
+        }
+        return Hint(help, rewriteLine(source, start, end, "${parameterType}(${ordered.join(", ")})"));
+    }
+    if (parameterType == "String" && (argumentType == "Int" || argumentType == "Float" || argumentType == "Bool")) {
+        return Hint("${named} is ${article(argumentType)} '${argumentType}'; ${needs}: convert with str(...).", rewriteLine(source, start, end, "str(${argument})"));
+    }
+    String? listElement = firstTypeArgument(parameterType, "List");
+    String? setElement = firstTypeArgument(argumentType, "Set");
+    if (listElement != null && setElement != null && listElement == setElement) {
+        return Hint("${named} is ${article(argumentType)} '${argumentType}'; ${needs}: convert it with toList().",
+            rewriteLine(source, start, end, "${asOperand(argument)}.toList()"));
+    }
+    String? setParameter = firstTypeArgument(parameterType, "Set");
+    String? listArgument = firstTypeArgument(argumentType, "List");
+    if (setParameter != null && listArgument != null && setParameter == listArgument) {
+        return Hint("${named} is ${article(argumentType)} '${argumentType}'; ${needs}: convert it with toSet().",
+            rewriteLine(source, start, end, "${asOperand(argument)}.toSet()"));
+    }
+    return null;
+}
+
+/// "an" before a vowel, else "a".
+fun article(word: String): String {
+    String first = word.substring(0, 1).toLower();
+    return if (first == "a" || first == "e" || first == "i" || first == "o" || first == "u") "an" else "a";
+}
+
+// ==== Printing ====
+
+/// A token kind as source text, for the agent format: `OpenParenthesisToken` is `'('`.
+export fun spellTokenKinds(message: String): String {
+    var out = message;
+    for (pair in [["OpenParenthesisToken", "'('"], ["CloseParenthesisToken", "')'"], ["OpenBraceToken", "'{'"],
+        ["CloseBraceToken", "'}'"], ["OpenBracketToken", "'['"], ["CloseBracketToken", "']'"], ["ColonToken", "':'"],
+        ["SemicolonToken", "';'"], ["CommaToken", "','"], ["ArrowToken", "'->'"],
+        ["IdentifierToken", "a name"], ["NumberToken", "a number"], ["StringToken", "a string"],
+        ["InKeyword", "'in'"], ["ForKeyword", "'for'"], ["VarKeyword", "'var'"], ["ConstKeyword", "'const'"],
+        ["IfKeyword", "'if'"], ["ReturnKeyword", "'return'"], ["EndOfFileToken", "the end of the file"],
+        ["NewLineToken", "a line break"], ["QuestionToken", "'?'"]]) {
+        out = out.replace(pair[0], pair[1]);
+    }
+    return out.replace("\r", "").replace("\n", "\\n");
+}

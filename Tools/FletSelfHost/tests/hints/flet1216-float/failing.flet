@@ -1,0 +1,4 @@
+fun stars(n: Int): Int {
+    return n
+}
+print(stars(2.5 * 2.0))

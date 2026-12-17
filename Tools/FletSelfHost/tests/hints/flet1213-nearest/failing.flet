@@ -1,0 +1,2 @@
+var s = "frog"
+print(s.substr(1))

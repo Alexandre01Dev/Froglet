@@ -1,0 +1,3 @@
+candidate.flet:2:14 FLET1102 Expected an expression, found '='. Froglet has no '..=': 'a..b' excludes b, so a range that includes b is a..(b + 1).
+  write: for (i in 1..(n + 1)) {
+error: Compilation failed: 1 error(s)

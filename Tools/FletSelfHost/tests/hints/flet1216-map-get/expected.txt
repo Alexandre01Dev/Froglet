@@ -1,0 +1,3 @@
+candidate.flet:5:13 FLET1216 Argument for parameter 'text' expects 'String', but received 'String?'. m.get("a") is a 'String?', null when the key is missing; 'text' needs a 'String': give get a fallback, get(key, fallback).
+  write: print(shout(m.get("a", "")))
+error: Compilation failed: 1 error(s)

@@ -27,6 +27,9 @@ export class Diagnostic {
     /// Only diagnostics with analyzer provenance may be suppressed by `@allow`.
     var origin: FletDiagnosticOrigin;
     var help: String? = null;
+    /// The line as Froglet wants it, when a hint knows it (Diagnostics/Hints.flet); `frog check` prints it after the
+    /// message. Not part of the C# Diagnostic: the parity dumps do not show it.
+    var write: String? = null;
     var notes: List<String> = [];
     var fixes: List<FletDiagnosticFix> = [];
     /// The platforms whose program the diagnostic holds on, when it holds on some of the targeted platforms only.

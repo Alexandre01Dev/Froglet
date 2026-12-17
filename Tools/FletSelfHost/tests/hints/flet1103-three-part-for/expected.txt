@@ -1,0 +1,3 @@
+candidate.flet:1:10 FLET1103 Expected 'in', found a name. Froglet has no three-part 'for': loop over a range, where 'a..b' includes a and excludes b.
+  write: for (i in 0..3) {
+error: Compilation failed: 1 error(s)
