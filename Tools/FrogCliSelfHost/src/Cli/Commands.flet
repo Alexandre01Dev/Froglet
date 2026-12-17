@@ -69,7 +69,7 @@ fun printHelp() {
     print("  --cc <path>                  Path to clang compiler");
     print("  --runtime <folder>           Froglet runtime: an install's runtime folder or a checkout (default: FROG_REPO_ROOT,");
     print("                               then <folder of frog>/../runtime, then a checkout above frog or the current folder)");
-    print("  --chunks <n>                 Functions per LLVM IR unit (default: 128)");
+    print("  --chunks <n>                 Functions per LLVM IR unit (default: 16, one unit up to 128 functions)");
     print("  --warnings                   Display warnings in addition to errors");
     print("  -v, --version | -h, --help   Version / help");
 }
@@ -416,7 +416,7 @@ fun cmdBuild(args: CliArguments): Int {
         if (entryFn == null && proj != null) {
             entryFn = proj.startupFunction;
         }
-        Int chunks = tryParseInt(args.getValue("chunks") ?? "128") ?? 128;
+        Int chunks = chunksFor(args, mod.functions.length);
         String workDir = combine(tc.cacheDir, "work_${baseName}");
         Bool ok = buildNativeFromBytecode(tc, bcBytes, outPath, entryFn, args.hasFlag("dev"), chunks, workDir, args.hasFlag("verbose"));
         if (!ok) {
@@ -429,6 +429,16 @@ fun cmdBuild(args: CliArguments): Int {
         return 0;
     }
     return 0;
+}
+
+/// Functions per LLVM IR unit: --chunks, else one unit for a program of 128 functions or fewer and units of 16 for a
+/// larger one, so that a change compiles one small unit again (Cli/NativeToolchain.flet, FullUnits).
+fun chunksFor(args: CliArguments, functionCount: Int): Int {
+    String? given = args.getValue("chunks");
+    if (given != null) {
+        return tryParseInt(given as String) ?? 128;
+    }
+    return if (functionCount <= 128) 128 else 16;
 }
 
 fun cmdRun(args: CliArguments): Int {
@@ -462,7 +472,7 @@ fun cmdRun(args: CliArguments): Int {
     if (entryFn == null && runProj != null) {
         entryFn = runProj.startupFunction;
     }
-    Int chunks = tryParseInt(args.getValue("chunks") ?? "128") ?? 128;
+    Int chunks = chunksFor(args, (res.module as BytecodeModule).functions.length);
     // Default --dev (-O1) for fast `frog run` turnaround unless --release was requested.
     Bool dev = !args.hasFlag("release");
     if (!buildNativeFromBytecode(tc, bcBytes, binPath, entryFn, dev, chunks, workDir, args.hasFlag("verbose"))) {

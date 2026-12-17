@@ -1,9 +1,9 @@
 // Native LLVM + Clang toolchain driver in pure Froglet (zero .NET dependency).
-import Host.Files.{writeAllText, createFolder, environmentVariable};
+import Host.Files.{writeAllText, writeAllBytes, createFolder, environmentVariable};
 import Host.FileSystem.{fileExists, getDirectoryName, getFileName, combine, getFullPath, currentDirectory};
 import Llvm.Bytecode.Module.{Module, readModule};
-import Cli.BuildCache.{cachesDisabled};
-import Llvm.Ir.FullEmitter.{emitFullModule, emitFullModuleUnits};
+import Cli.BuildCache.{cachesDisabled, compilerIdentity};
+import Llvm.Ir.FullEmitter.{emitFullModule, FullUnits};
 include std.cli as cli;
 include std.fs as fs;
 include std.process as process;
@@ -420,6 +420,11 @@ export class IrObjectCache {
     var sizes: List<Int> = [];
     var reused: Int = 0;
     var runtimeReused: Int = 0;
+    // Units reused on their key alone, their IR not written (scheduleUnit).
+    var unwritten: Int = 0;
+    // What each unit compiled in this build was written from (`<object>.from`), written with its stamp by publish.
+    var sourcePaths: List<String> = [];
+    var sourceKeys: List<String> = [];
 
     init(tc: ToolchainPaths) {
         try {
@@ -485,11 +490,73 @@ export class IrObjectCache {
         return true;
     }
 
+    /// The key of function unit `i` (FullUnits.key) with the frog's identity, or null when the unit has none or the
+    /// frog's identity is unknown: such a unit's IR is always written and compared with the last one (schedule).
+    fun unitKey(units: FullUnits, i: Int): String? {
+        String? identity = compilerIdentity();
+        if (identity == null || !units.holdsFunctions(i) || this.compiler == "" || cachesDisabled()) {
+            return null;
+        }
+        return "frog ${identity}\n" + units.key(i);
+    }
+
+    /// Whether the object of a unit whose key is `from` can be reused without writing its IR: its stamp (clang and
+    /// the command) and its `<object>.from` (the key, then the SHA-256 of the object as it was compiled) match. The
+    /// object's digest is checked afterwards for every candidate at once (verifyCandidates). A missing, truncated or
+    /// foreign file is a miss.
+    fun candidate(tc: ToolchainPaths, optFlag: String, llPath: String, objPath: String, from: String): String? {
+        String cmd = "\"${tc.clang}\" ${optFlag} -Wno-override-module -c \"${llPath}\" -o \"${objPath}\"";
+        String stamp = objPath + ".key";
+        String fromPath = objPath + ".from";
+        if (!fileExists(objPath) || !fileExists(stamp) || !fileExists(fromPath)) {
+            return null;
+        }
+        try {
+            if (fs.readText(stamp) != this.compiler + "\n" + cmd) {
+                return null;
+            }
+            String recorded = fs.readText(fromPath);
+            String prefix = from + "\nobject ";
+            if (!recorded.startsWith(prefix) || recorded.length != prefix.length + 64) {
+                return null;
+            }
+            return recorded.substring(prefix.length, 64);
+        } catch (e: Error) {
+            return null;
+        }
+    }
+
+    /// One LLVM unit of `units` that is not reused on its key: its IR is written and compared with the last one
+    /// (schedule). Its key file is emptied first, so that an interrupted build never leaves it beside another object;
+    /// publish writes it again, with the digest of the object, once the object is compiled (or found unchanged).
+    fun scheduleUnit(tc: ToolchainPaths, optFlag: String, llPath: String, objPath: String, units: FullUnits, i: Int, from: String?, cmds: List<String>): Bool {
+        String fromPath = objPath + ".from";
+        if (fileExists(fromPath) && !writeAllText(fromPath, "")) {
+            cli.eprint("error: cannot prepare LLVM unit ${llPath}");
+            return false;
+        }
+        if (!this.schedule(tc, optFlag, llPath, objPath, units.unitIr(i), cmds)) {
+            return false;
+        }
+        if (from != null) {
+            this.sourcePaths.add(objPath);
+            this.sourceKeys.add(from as String);
+        }
+        return true;
+    }
+
     fun publish(): Void {
         if (this.compiler != "" && !cachesDisabled()) {
             for (i in 0..this.stamps.length) {
                 if (!writeAllText(this.stamps[i], this.keys[i])) {
                     cli.eprint("warning: cannot cache LLVM unit ${this.stamps[i]}");
+                }
+            }
+            List<String?> digests = objectDigests(this.sourcePaths);
+            for (i in 0..this.sourcePaths.length) {
+                String? digest = digests[i];
+                if (digest != null) {
+                    writeAllText(this.sourcePaths[i] + ".from", this.sourceKeys[i] + "\nobject " + (digest as String));
                 }
             }
         }
@@ -521,13 +588,121 @@ fun runtimeSources(tc: ToolchainPaths): String? {
     return parts.join("\n");
 }
 
-/// Builds a standalone native executable from bytecode bytes via FletLlvm + clang + froglet-rt.
+/// The SHA-256 of each file, in order (null: unreadable), from one `sha256sum` (null for every file when it fails).
+fun objectDigests(paths: List<String>): List<String?> {
+    List<String?> digests = [];
+    for (path in paths) {
+        digests.add(null);
+    }
+    if (paths.length == 0 || isWindowsHost()) {
+        return digests;
+    }
+    try {
+        // One line a file, in the order given: "<64 hex digits>  <path>"; a file it cannot read gives no line.
+        List<String> command = ["-c", "sha256sum -- \"\$@\" 2>/dev/null; true", "sh"];
+        for (path in paths) {
+            command.add(path);
+        }
+        String out = process.output("sh", command);
+        Map<String, String> byPath = {};
+        var rest = out;
+        while (rest.length > 0) {
+            Int end = rest.indexOf("\n");
+            String line = if (end < 0) rest else rest.substring(0, end);
+            rest = if (end < 0) "" else rest.substring(end + 1, rest.length - end - 1);
+            if (line.length > 66 && line.substring(64, 2) == "  ") {
+                byPath[line.substring(66, line.length - 66)] = line.substring(0, 64);
+            }
+        }
+        for (i in 0..paths.length) {
+            digests[i] = byPath.get(paths[i]);
+        }
+    } catch (e: Error) {
+        return digests;
+    }
+    return digests;
+}
+
+/// The process id of this frog (the shell's parent: process.output starts the program directly).
+fun ownProcessId(): String {
+    try {
+        return process.output("sh", ["-c", "echo \$PPID"]).trim();
+    } catch (e: Error) {
+        return "0";
+    }
+}
+
+/// Takes `<workDir>.lock` for this build: a folder holding the frog's process id, made under a temporary name and
+/// renamed into place, so that it never exists without its id. A lock whose process has ended is taken over. False
+/// when another running build holds it. Windows: no lock is taken (true).
+fun lockWorkDir(workDir: String, pid: String): Bool {
+    if (isWindowsHost()) {
+        return true;
+    }
+    String lock = workDir + ".lock";
+    for (attempt in 0..3) {
+        if (process.run("sh", ["-c", "d=\"\$1.\$2\"; mkdir -p \"\$d\" && echo \"\$2\" > \"\$d/pid\" && mv -T \"\$d\" \"\$1\" 2>/dev/null || { rm -rf \"\$d\"; exit 1; }", "sh", lock, pid]) == 0) {
+            return true;
+        }
+        String holder = "";
+        try {
+            holder = fs.readText(combine(lock, "pid")).trim();
+        } catch (e: Error) {
+            holder = "";
+        }
+        if (holder != "" && process.run("sh", ["-c", "kill -0 \"\$1\" 2>/dev/null", "sh", holder]) == 0) {
+            return false;
+        }
+        // Its build has ended without removing it: taken over.
+        process.run("rm", ["-rf", lock]);
+    }
+    return false;
+}
+
+fun unlockWorkDir(workDir: String): Void {
+    if (!isWindowsHost()) {
+        process.run("rm", ["-rf", workDir + ".lock"]);
+    }
+}
+
+/// Builds a standalone native executable from bytecode bytes via FletLlvm + clang + froglet-rt. The LLVM units are
+/// kept in `workDir` for the next build; two builds of the same program at once do not share it: the second one
+/// works in a folder of its own, removed after, and reuses nothing.
 export fun buildNativeFromBytecode(tc: ToolchainPaths, bytecodeBytes: List<UInt8>, outputExePath: String, entryFuncName: String?, devMode: Bool, chunksPerUnit: Int, workDir: String, verbose: Bool): Bool {
+    String pid = ownProcessId();
+    if (lockWorkDir(workDir, pid)) {
+        Bool built = false;
+        try {
+            built = buildNativeIn(tc, bytecodeBytes, outputExePath, entryFuncName, devMode, chunksPerUnit, workDir, verbose);
+        } finally {
+            unlockWorkDir(workDir);
+        }
+        return built;
+    }
+    String own = "${workDir}-${pid}";
+    if (verbose) {
+        print("  another build is using ${workDir}: this one compiles every unit in ${own}");
+    }
+    Bool built = false;
+    try {
+        built = buildNativeIn(tc, bytecodeBytes, outputExePath, entryFuncName, devMode, chunksPerUnit, own, verbose);
+    } finally {
+        process.run("rm", ["-rf", own]);
+    }
+    return built;
+}
+
+fun buildNativeIn(tc: ToolchainPaths, bytecodeBytes: List<UInt8>, outputExePath: String, entryFuncName: String?, devMode: Bool, chunksPerUnit: Int, workDir: String, verbose: Bool): Bool {
     if (chunksPerUnit < 1) {
         cli.eprint("error: --chunks must be positive");
         return false;
     }
     createFolder(workDir);
+    // The bytecode the LLVM units were written from, kept beside them: what tests/RebuildTime.sh compares with a build
+    // from scratch.
+    if (!writeAllBytes(combine(workDir, "module.fletbc"), bytecodeBytes)) {
+        cli.eprint("warning: cannot keep the bytecode in ${workDir}");
+    }
     String optFlag = if (devMode) "-O1" else "-O2";
     String rtObj = combine(tc.cacheDir, if (devMode) "froglet-rt-dev.o" else "froglet-rt-rel.o");
     String fullRtObj = combine(tc.cacheDir, if (devMode) "fletllvm-full-rt-dev.o" else "fletllvm-full-rt-rel.o");
@@ -548,6 +723,9 @@ export fun buildNativeFromBytecode(tc: ToolchainPaths, bytecodeBytes: List<UInt8
     }
     var emitStarted = now();
     Module mod = readModule(bytecodeBytes);
+    if (verbose) {
+        print("  bytecode read in ${now() - emitStarted}");
+    }
     List<String> objFiles = [];
     if (mod.functions.length <= chunksPerUnit) {
         String llPath = combine(workDir, "module.ll");
@@ -558,23 +736,58 @@ export fun buildNativeFromBytecode(tc: ToolchainPaths, bytecodeBytes: List<UInt8
         }
         objFiles.add(objPath);
     } else {
-        List<String> units = emitFullModuleUnits(mod, chunksPerUnit, entryFuncName);
+        FullUnits units = FullUnits(mod, chunksPerUnit, entryFuncName);
         if (verbose) {
-            print("  emitting ${units.length} LLVM IR units (${mod.functions.length} functions)...");
+            print("  emitting ${units.count()} LLVM IR units (${mod.functions.length} functions)...");
         }
-        for (i in 0..units.length) {
+        List<String?> keys = [];
+        List<String> candidatePaths = [];
+        List<String> candidateDigests = [];
+        List<Int> candidateUnits = [];
+        for (i in 0..units.count()) {
             String llPath = combine(workDir, "unit_${i}.ll");
             String objPath = combine(workDir, "unit_${i}.o");
-            if (!cache.schedule(tc, optFlag, llPath, objPath, units[i], cmds)) {
+            objFiles.add(objPath);
+            String? from = cache.unitKey(units, i);
+            keys.add(from);
+            if (from != null) {
+                String? digest = cache.candidate(tc, optFlag, llPath, objPath, from as String);
+                if (digest != null) {
+                    candidatePaths.add(objPath);
+                    candidateDigests.add(digest as String);
+                    candidateUnits.add(i);
+                }
+            }
+        }
+        // A candidate is reused when its object is the one compiled for its key, byte for byte.
+        List<Bool> reuse = [];
+        for (i in 0..units.count()) {
+            reuse.add(false);
+        }
+        List<String?> found = objectDigests(candidatePaths);
+        for (c in 0..candidatePaths.length) {
+            if (found[c] != null && found[c] == candidateDigests[c]) {
+                reuse[candidateUnits[c]] = true;
+            }
+        }
+        if (verbose) {
+            print("  unit keys computed in ${now() - emitStarted}");
+        }
+        for (i in 0..units.count()) {
+            if (reuse[i]) {
+                cache.reused += 1;
+                cache.unwritten += 1;
+                continue;
+            }
+            if (!cache.scheduleUnit(tc, optFlag, combine(workDir, "unit_${i}.ll"), objFiles[i], units, i, keys[i], cmds)) {
                 return false;
             }
-            objFiles.add(objPath);
         }
     }
 
     if (verbose) {
         print("  reused ${cache.runtimeReused} of 2 runtime objects");
-        print("  reused ${cache.reused} of ${objFiles.length} LLVM objects");
+        print("  reused ${cache.reused} of ${objFiles.length} LLVM objects (${cache.unwritten} on their key, their IR not written)");
         print("  LLVM IR written in ${now() - emitStarted}");
     }
 
