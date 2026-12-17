@@ -4,7 +4,7 @@
 import Host.Files.{readAllBytes, readAllText, writeAllBytes, createFolder, listDir, environmentVariable, FileText};
 import Host.FileSystem.{fileExists, isDirectory, combine, lastIndexOf};
 import Host.Chars.{stringFromUtf8, codeUnitsOf};
-import Cli.AgentFiles.{agentsText, writeIfAbsent, writeMcpEntry};
+import Cli.AgentFiles.{agentsText, writeIfAbsent, writeMcpEntry, writeClaudeEntry};
 
 /// What a lookup prints and the exit code it gives; `toError` sends the text to standard error.
 export class LookupAnswer {
@@ -50,7 +50,7 @@ fun missingAnswer(root: String, needed: String): LookupAnswer? {
         return null;
     }
     String where = if (isDirectory(root)) needed else root;
-    LookupAnswer answer = LookupAnswer("frog: ${where} is missing: the Froglet installer puts the AI folder there (FROG_AI_HOME when set, else ~/.frog/ai).", 1);
+    LookupAnswer answer = LookupAnswer("frog: ${where} is missing: run the Froglet installer again (it writes the AI folder there), or set FROG_AI_HOME to an AI folder.", 1);
     answer.toError = true;
     return answer;
 }
@@ -904,6 +904,7 @@ export fun newFromTemplate(dir: String, name: String, template: String?): Lookup
     List<String> out = [
         "Created '${name}' in ${dir} from the starter ${starter.area}/${starter.name} (${copied} files): ${starter.purpose}",
         "  ${writeIfAbsent(dir, "AGENTS.md", agentsText(name))}",
+        "  ${writeClaudeEntry(dir)}",
         "  ${writeMcpEntry(dir)}"
     ];
     String? run = runLine(dir);

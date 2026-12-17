@@ -17,7 +17,7 @@ import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, buildNativeFromByt
 import Cli.WebEmitter.{emitWebBuild, findIncludedPage};
 import Cli.PageWriter.{writeScreenPage, screenCss};
 import Cli.LibEmitter.{buildCLibrary};
-import Cli.AgentFiles.{agentsText, skillText, skillRelativePath, uiFletxText, uiMossText, writeIfAbsent, writeMcpEntry};
+import Cli.AgentFiles.{agentsText, skillRelativePath, claudeSkillRelativePath, uiFletxText, uiMossText, writeIfAbsent, writeMcpEntry, writeClaudeEntry, writeProjectSkills, writeUserSkill, noteCompileFailure, briefHintAfter};
 import Cli.Mcp.{runMcpServer};
 import Cli.Lookup.{LookupAnswer, lookupExample, lookupDoc, briefText, newFromTemplate};
 import Cli.Fix.{runFix, laterRounds, LaterRounds};
@@ -32,6 +32,7 @@ export fun cliVersion(): String {
 
 fun printHelp() {
     print(cliVersion());
+    print("AI agent: run frog brief before writing Froglet; frog new <name> writes the project's AGENTS.md.");
     print("");
     print("Usage: frog <command> [options] [file.flet] [-- program-args...]");
     print("");
@@ -51,7 +52,7 @@ fun printHelp() {
     print("  doc <Type|package|T.member>  A type or package: its members (--all: the whole page); FLETnnnn too");
     print("  brief [--lines]              The rules to read before writing Froglet (--lines: lines for AGENTS.md)");
     print("  init                         Initialize a Froglet project in the current folder");
-    print("  ai skills [folder]           Write the agent skill, AGENTS.md and .mcp.json of a project");
+    print("  ai skills [folder] [--user]  Write a project's agent skill, AGENTS.md, CLAUDE.md, .mcp.json (--user: the skill in ~/.claude)");
     print("  mcp                          Serve the MCP tools over stdio (frog_check, frog_explain, frog_example, frog_doc)");
     print("  lower [file]                 Emit compiled module / bytecode disassembly dump");
     print("  explain <code>               Explain a diagnostic code (e.g. FLET1101)");
@@ -199,6 +200,7 @@ fun compileEntry(entryPath: String, args: CliArguments): FrontendResult {
     }
     if (errors > 0) {
         cli.eprint("error: Compilation failed: ${errors} error(s)");
+        if (format == "human") { noteCompileFailure(entryPath); }
     }
     return FrontendResult(compiled.module, host, errors);
 }
@@ -536,7 +538,7 @@ fun cmdNewOrInit(args: CliArguments, isNew: Bool): Int {
     if (!fileExists(combine(dir, "main.flet"))) {
         writeAllText(combine(dir, "main.flet"), mainSrc);
     }
-    List<String> written = [writeIfAbsent(dir, "AGENTS.md", agentsText(name)), writeMcpEntry(dir)];
+    List<String> written = [writeIfAbsent(dir, "AGENTS.md", agentsText(name)), writeClaudeEntry(dir), writeMcpEntry(dir)];
     if (args.hasFlag("ui")) {
         written.add(writeIfAbsent(dir, "ui/app.fletx", uiFletxText(name)));
         written.add(writeIfAbsent(dir, "ui/app.moss", uiMossText()));
@@ -559,24 +561,30 @@ fun printAnswer(answer: LookupAnswer): Int {
     return answer.code;
 }
 
-/// `frog ai skills [folder]`: the skill, AGENTS.md and .mcp.json of the project the folder (default: here) is in.
+/// `frog ai skills [folder]`: the skill (`.agents/skills` and `.claude/skills`), AGENTS.md, CLAUDE.md and .mcp.json of
+/// the project the folder (default: here) is in. `frog ai skills --user`: only the skill, in the person's own folder.
 fun cmdAi(args: CliArguments): Int {
     String? sub = args.firstPositional();
     if (sub == null || sub != "skills") {
-        cli.eprint("usage: frog ai skills [folder]   (writes ${skillRelativePath()}, AGENTS.md and .mcp.json)");
+        cli.eprint("usage: frog ai skills [folder] [--user]   (writes ${skillRelativePath()}, ${claudeSkillRelativePath()}, AGENTS.md, CLAUDE.md and .mcp.json; --user: only the skill, in ~/${claudeSkillRelativePath()})");
         return 2;
     }
-    String start = if (args.positionals.length > 1) getFullPath(args.positionals[1]) else currentDirectory();
-    String dir = findProjectRoot(start) ?? start;
-    ProjectManifest? proj = loadProjectManifest(dir);
-    String name = if (proj != null && proj.name.length > 0) proj.name else getFileName(dir);
-    List<String> lines = [
-        writeIfAbsent(dir, skillRelativePath(), skillText(name)),
-        writeIfAbsent(dir, "AGENTS.md", agentsText(name)),
-        writeMcpEntry(dir)
-    ];
+    List<String> lines = [];
+    if (args.hasFlag("user")) {
+        lines = writeUserSkill();
+        print("The Froglet skill for Claude Code, in your own folder:");
+    } else {
+        String start = if (args.positionals.length > 1) getFullPath(args.positionals[1]) else currentDirectory();
+        String dir = findProjectRoot(start) ?? start;
+        ProjectManifest? proj = loadProjectManifest(dir);
+        String name = if (proj != null && proj.name.length > 0) proj.name else getFileName(dir);
+        lines = writeProjectSkills(dir);
+        lines.add(writeIfAbsent(dir, "AGENTS.md", agentsText(name)));
+        lines.add(writeClaudeEntry(dir));
+        lines.add(writeMcpEntry(dir));
+        print("Agent files of '${name}' in ${dir}:");
+    }
     var failed = false;
-    print("Agent files of '${name}' in ${dir}:");
     for (line in lines) {
         print("  ${line}");
         if (line.startsWith("error:")) {
@@ -724,10 +732,10 @@ export fun runCli(rawArgs: List<String>): Int {
         printHelp();
         return 0;
     }
-    if (args.command == "check") { return cmdCheck(args); }
+    if (args.command == "check") { return briefHintAfter(cmdCheck(args)); }
     if (args.command == "fix") { return runFix(args, loadHost(args)); }
-    if (args.command == "build") { return cmdBuild(args); }
-    if (args.command == "run") { return cmdRun(args); }
+    if (args.command == "build") { return briefHintAfter(cmdBuild(args)); }
+    if (args.command == "run") { return briefHintAfter(cmdRun(args)); }
     if (args.command == "test") { return cmdTest(args); }
     if (args.command == "new") { return cmdNewOrInit(args, true); }
     if (args.command == "init") { return cmdNewOrInit(args, false); }
