@@ -773,10 +773,11 @@ fun nativeResult(name: String, arguments: List<Int>): Int {
         return 2;
     }
     // print(a, b, ...): each argument's text, one space between them, as the virtual machine writes them. A null
-    // argument takes no slot on the JVM stack, so it is refused here rather than counted.
+    // argument (type 4) takes no slot on the JVM stack and is not a value type, so it is refused; a type not known
+    // yet (0) waits for the next round of the analysis, as for one argument.
     if (arguments.length > 1 && name == "std.print") {
         for (a in arguments) {
-            if (a == 0 || !isValueType(a) || a == 6 || isObject(a)) {
+            if (a != 0 && (!isValueType(a) || a == 6 || isObject(a))) {
                 return 9;
             }
         }
