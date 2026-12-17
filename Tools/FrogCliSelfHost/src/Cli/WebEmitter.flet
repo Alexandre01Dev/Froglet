@@ -8,7 +8,8 @@ import Text.SourceText.{SourceText};
 import Html.HtmlParser.{HtmlDocument, HtmlNode, parseHtml};
 import Hosting.FletHost.{FletHost};
 import Bytecode.BytecodeModule.{BytecodeModule};
-import Cli.PageWriter.{writePageModule};
+import Cli.PageWriter.{writePageModule, writePageRuntime};
+import Cli.PageShake.{PageUsage};
 
 /// The HTML page the entry file includes (`include "page.html" as page;`), if one of its includes is a document: its
 /// full path. Read from the entry's lines, as Diagnostics/MossHints.flet reads the .moss includes.
@@ -114,11 +115,13 @@ fun emitPage(pagePath: String, moduleFile: String, outDir: String): Bool {
     return true;
 }
 
-/// Writes the program's page (or index.html), <name>.js and froglet-vm.js into outDir. Answers null, or what went
+/// Writes the program's page (or index.html), <name>.js and froglet-vm.js into outDir; keepAll: every function and the
+/// whole runtime (--keep-all). Answers null, or what went
 /// wrong.
-export fun emitWebBuild(mod: BytecodeModule, host: FletHost, name: String, outDir: String, pagePath: String? = null): String? {
+export fun emitWebBuild(mod: BytecodeModule, host: FletHost, name: String, outDir: String, pagePath: String? = null, keepAll: Bool = false): String? {
     createFolder(outDir);
-    String? failure = writePageModule(mod, host, name, outDir, false);
+    PageUsage usage = PageUsage(keepAll);
+    String? failure = writePageModule(mod, host, name, outDir, false, usage) ?? writePageRuntime(outDir, usage);
     if (failure != null) {
         return failure;
     }

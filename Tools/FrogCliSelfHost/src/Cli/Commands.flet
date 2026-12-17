@@ -16,7 +16,8 @@ import Cli.Diagnostics.{printDiagnostics, explainDiagnostic, hintedDiagnostics, 
 import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, buildNativeFromBytecode, isWindowsHost, toolchainCacheDir, nativeCacheKey};
 import Cli.BuildCache.{BuildCache, openBuildCache, beginBuildObservation, endBuildObservation};
 import Cli.WebEmitter.{emitWebBuild, findIncludedPage};
-import Cli.PageWriter.{writeScreenPage, screenCss};
+import Cli.PageWriter.{writeScreenPage, writePageRuntime, screenCss};
+import Cli.PageShake.{PageUsage};
 import Cli.LibEmitter.{buildCLibrary};
 import Cli.AgentFiles.{agentsText, skillRelativePath, claudeSkillRelativePath, uiFletxText, uiMossText, writeIfAbsent, writeMcpEntry, writeClaudeEntry, writeProjectSkills, writeUserSkill, noteCompileFailure, briefHintAfter};
 import Cli.Mcp.{runMcpServer};
@@ -43,7 +44,7 @@ fun printHelp() {
     print("  build --native [file]        Compile to a standalone native executable (LLVM + clang)");
     print("  build --llvm [file]          Compile to a standalone native executable via FletLlvm");
     print("  build --bytecode [file]      Compile to a .fletbc bytecode file");
-    print("  build --target web [file]    Build ES module (.mjs) and index.html for web");
+    print("  build --target web [file]    Build ES module (.mjs) and index.html for web (--keep-all: no cut)");
     print("  build --lib [file]           Build a C ABI library (.h, .dll/.so, .lib/.a)");
     print("  run [file] [-- args...]      Compile and run natively (--native / --llvm)");
     print("  test [path] [--filter name]  Discover and run Froglet tests");
@@ -258,6 +259,8 @@ fun buildScreens(args: CliArguments, input: String): Int {
     if (failed) {
         return 1;
     }
+    // One runtime for the whole build: the union of what its screens use, written once after every module.
+    PageUsage usage = PageUsage(args.hasFlag("keep-all"));
     for (index in 0..files.length) {
         String file = files[index];
         FrontendResult res = results[index];
@@ -273,12 +276,19 @@ fun buildScreens(args: CliArguments, input: String): Int {
             }
             sheet = name + ".css";
         }
-        String? failure = writeScreenPage(built, res.host, name, outDir, sheet);
+        String? failure = writeScreenPage(built, res.host, name, outDir, sheet, usage);
         if (failure != null) {
             cli.eprint("error: ${getFileName(file)}: ${failure}.");
             return 1;
         }
         written.add(name);
+    }
+    if (written.length > 0) {
+        String? runtimeFailure = writePageRuntime(outDir, usage);
+        if (runtimeFailure != null) {
+            cli.eprint("error: ${runtimeFailure as String}.");
+            return 1;
+        }
     }
     if (!args.hasFlag("quiet")) {
         print("Built the screens for the web: ${outDir}");
@@ -373,7 +383,7 @@ fun cmdBuild(args: CliArguments): Int {
         // A program that includes an HTML page is built into that page (Cli/WebEmitter.flet); its module runs on
         // froglet-vm.js, the runtime of a screen's page too.
         String? page = findIncludedPage(target.entryPath);
-        String? webFailure = emitWebBuild(mod, res.host, baseName, outDir, page);
+        String? webFailure = emitWebBuild(mod, res.host, baseName, outDir, page, args.hasFlag("keep-all"));
         if (webFailure != null) {
             cli.eprint("error: web build failed: ${webFailure as String}.");
             return 1;
