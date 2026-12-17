@@ -62,15 +62,50 @@ Map<String, String> capitals = {"fr": "Paris"}
 print(banner(capitals.get("fr")))
 X
 # Six kinds of repair (more than five): refused. The same repair six times is one kind: repeated.flet is repaired.
+# Another language's syntax and type names count as one kind (syntaxmany.flet, below), so the six kinds here are
+# members and names of other libraries.
 cat > "$f/toomany.flet" <<'X'
-enum class Color { Red, Green }
-fun positive(x: Int): Boolean { return x > 0 }
-let start = 2
 var xs = [1, 2]
-print(xs.size)
-var flag = True
-var none = nil
-print(positive(start), flag, none)
+xs.Add(3)
+var s = "frog"
+print(s.length())
+var m = {"a": 1}
+m.put("b", 2)
+var n = Math.max(3, 4)
+var o: String? = nil
+var st = Set<Int>()
+print(st.size(), xs.size, n, o)
+X
+# Another language's syntax on every line, more than five rules and more than twenty repairs: one kind, repaired.
+cat > "$f/syntaxmany.flet" <<'X'
+fn sum_to(n: int) -> int {
+    let mut total = 0
+    for i in 0..n {
+        total += i
+    }
+    return total
+}
+fn double_all(xs: List<int>) -> List<int> {
+    let mut out = List<int>()
+    for x in xs {
+        out.add(x * 2)
+    }
+    return out
+}
+let a = sum_to(4)
+let b = sum_to(5)
+let c = sum_to(6)
+let d = double_all([a, b, c])
+let e = 1
+let g = 2
+let h = 3
+let j = 4
+let k = 5
+let l = 6
+let p = 7
+let q = 8
+let r = 9
+print(d, e + g + h + j + k + l + p + q + r)
 X
 cat > "$f/repeated.flet" <<'X'
 var xs = [1, 2, 3]
@@ -120,6 +155,192 @@ fun count() {
 }
 count()
 X
+cat > "$f/foreign1.flet" <<'X'
+class Square {
+    val side: Int
+
+    init(side: Int) {
+        this.side = side
+    }
+
+    open fun area(): Int {
+        return this.side * this.side
+    }
+}
+
+fn twice(n: i32) -> i32 {
+    total: Int = n * 2
+    return total
+}
+
+pub fn label(sq: Square, names: Vec<String>) -> Option<String> {
+    if (names.length == 0) {
+        return null
+    }
+    return "${names[0]}: ${sq.area()}"
+}
+
+func half(n int) int {
+    return n / 2
+}
+
+fun apply(f: fn(i64) -> i64, x: i64) -> i64 {
+    return f(x)
+}
+
+print(twice(21))
+print(label(Square(3), ["sq"]) ?? "none")
+print(half(9))
+print(apply(fun(v: Int): Int { return v + 1 }, 4))
+X
+cat > "$f/foreign2.flet" <<'X'
+enum Light {
+    Red,
+    Green
+}
+
+fun wait(light: Light): Int {
+    return match light {
+        Light.Red => 30,
+        Light.Green => 20
+    }
+}
+
+fun longest(words: List<String>): Int {
+    var best = 0
+    for (w in words) {
+        if w.length > best {
+            best = w.length
+        }
+    }
+    return best
+}
+
+print(wait(Light.Red))
+print(longest(["ab", "frog"]))
+X
+cat > "$f/foreign2b.flet" <<'X'
+fun f(words: List<String>): Int {
+    var n = 0
+    for (w in words) {
+        if len(w) >= 2 {
+            n += 1
+        }
+    }
+    return n
+}
+print(f(["a", "bcd"]))
+X
+cat > "$f/foreign3.flet" <<'X'
+fun absolute(x: Int): Int {
+    var a = if (x < 0) { -x } else { x }
+    return a
+}
+
+fun grade(score: Int): String {
+    return if (score >= 90) { "A" } else if (score >= 70) { "B" } else { "C" }
+}
+
+fun area(w: Int, h: Int): Int = w * h
+
+fun inside(x: Int, low: Int, high: Int): Bool {
+    var done = false
+    if (x >= low and x < high and not done) {
+        return true
+    }
+    return false
+}
+
+print(absolute(-4))
+print(grade(75))
+print(area(3, 4))
+print(inside(5, 0, 10))
+X
+cat > "$f/foreignB10.flet" <<'X'
+class Stock {
+    var counts: Map<String, Int> = {}
+
+    fun add(name: String, n: Int) {
+        held = counts.get(name) ?? 0
+        counts.put(name, held + n)
+    }
+
+    fun total(): Int {
+        var sum = 0
+        for (k in this.counts) {
+            sum += this.counts[k]
+        }
+        return sum
+    }
+}
+
+fun lookup(m: Map<String, Int>, key: String): Int {
+    v = m.get(key) ?? -1
+    return v
+}
+
+var s = Stock()
+s.add("apple", 3)
+s.add("apple", 2)
+print(s.total())
+print(lookup({"a": 1}, "b"))
+X
+# A chained repair has one link: a field reached with this. whose line then shows two foreign members is left.
+cat > "$f/chain2.flet" <<'X'
+class Stock {
+    var counts: Map<String, Int> = {}
+
+    fun add(name: String) {
+        counts.put(name, counts.size)
+    }
+}
+var s = Stock()
+s.add("a")
+print(s.counts.length)
+X
+# The pair of a chained repair stops when either category is skipped; the report names both rules.
+cat > "$f/chainskip.flet" <<'X'
+class Stock {
+    var counts: Map<String, Int> = {}
+
+    fun add(name: String, n: Int) {
+        held = counts.get(name) ?? 0
+        counts.put(name, held + n)
+    }
+
+    fun total(): Int {
+        var sum = 0
+        for (k in this.counts) {
+            sum += this.counts[k]
+        }
+        return sum
+    }
+}
+
+fun lookup(m: Map<String, Int>, key: String): Int {
+    v = m.get(key) ?? -1
+    return v
+}
+
+var s = Stock()
+s.add("apple", 3)
+s.add("apple", 2)
+print(s.total())
+print(lookup({"a": 1}, "b"))
+X
+cp "$f/chainskip.flet" "$f/chainrep.flet"
+cp "$f/chain2.flet" "$f/chain2.orig"
+cat > "$f/keysfor.flet" <<'X'
+var stock = {"pens": 3, "cups": 5};
+for (item in stock.keys()) {
+    print(item);
+}
+var names = "";
+for (item in stock.keys()) {
+    names = names + item + ";";
+}
+print(names);
+X
 cat > "$f/project/project.pad" <<'X'
 project fixme {
     version = "0.1.0"
@@ -130,7 +351,7 @@ cp "$f/compiles.flet" "$f/project/main.flet"
 # Two repairs in one file, over two rounds (a parse error first, then a checker error), with Windows line ends.
 printf 'let mut count = 0\r\nvar word = "frog"\r\ncount = word.length()\r\nprint(count)\r\n' > "$f/project/lib/count.flet"
 printf 'var count = 0\r\nvar word = "frog"\r\ncount = word.length\r\nprint(count)\r\n' > "$f/project/lib/count.expected"
-for x in compiles tocheck toomany dry ported-check repeated; do cp "$f/$x.flet" "$f/$x.orig"; done
+for x in compiles tocheck toomany syntaxmany dry ported-check repeated; do cp "$f/$x.flet" "$f/$x.orig"; done
 cp "$f/project/main.flet" "$f/project/main.orig"
 
 # ── one program: each call prints "=== <name>", then the CLI's output, then "exit <code>" ──
@@ -140,12 +361,22 @@ calls=(
     "certain|\"fix\", \"$f/certain.flet\""
     "tocheck|\"fix\", \"$f/tocheck.flet\""
     "toomany|\"fix\", \"$f/toomany.flet\""
+    "syntaxmany|\"fix\", \"$f/syntaxmany.flet\""
     "repeated|\"fix\", \"$f/repeated.flet\""
     "dry|\"fix\", \"--dry-run\", \"$f/dry.flet\""
     "ported|\"fix\", \"$f/ported.flet\""
     "ported-check|\"fix\", \"$f/ported-check.flet\""
     "project|\"fix\", \"$f/project\""
     "project-again|\"fix\", \"$f/project\""
+    "foreign1|\"fix\", \"$f/foreign1.flet\""
+    "foreign2|\"fix\", \"$f/foreign2.flet\""
+    "foreign2b|\"fix\", \"$f/foreign2b.flet\""
+    "foreign3|\"fix\", \"$f/foreign3.flet\""
+    "foreignB10|\"fix\", \"$f/foreignB10.flet\""
+    "chain2|\"fix\", \"$f/chain2.flet\""
+    "chainskip|\"fix\", \"--dry-run\", \"--skip\", \"maps\", \"$f/chainskip.flet\""
+    "chainrep|\"fix\", \"--dry-run\", \"--report\", \"$f/chain.json\", \"$f/chainrep.flet\""
+    "keysfor|\"fix\", \"$f/keysfor.flet\""
     "check-certain|\"check\", \"$f/certain.flet\""
 )
 boot=$src/fix_boot.flet
@@ -197,6 +428,9 @@ check "too many: refused in one line" lines toomany 1
 check "too many: as not being Froglet" has toomany "refused: $f/toomany.flet needs more than 5 kinds of repair (or 20 repairs), so it is not Froglet yet"
 check "too many: exit 1" exits toomany 1
 check "too many: the file is untouched" cmp "$f/toomany.flet" "$f/toomany.orig"
+check "syntax: another language's syntax counts as one kind, not refused" lacks syntaxmany "refused:"
+check "syntax: the file compiles after its 20 repairs" has syntaxmany "syntaxmany.flet compiles after 20 repairs."
+check "syntax: exit 0" exits syntaxmany 0
 check "repeated: one kind of repair six times is not refused" lacks repeated "refused:"
 check "repeated: the six repairs applied" has repeated "compiles after 6 repairs."
 check "repeated: exit 0" exits repeated 0
@@ -220,5 +454,45 @@ check "project: exit 0" exits project 0
 check "project: the file is rewritten, its line ends kept" cmp "$f/project/lib/count.flet" "$f/project/lib/count.expected"
 check "project: the file that compiles is byte for byte the same" cmp "$f/project/main.flet" "$f/project/main.orig"
 check "project: once fixed, nothing to fix" has project-again "nothing to fix: the 2 .flet files of $f/project compile."
+check 'foreign syntax 1: compiles after its 8 repairs' has foreign1 'foreign1.flet compiles after 8 repairs.'
+check 'foreign syntax 1: a Rust header in one repair' has foreign1 '  + fun twice(n: Int): Int {'
+check 'foreign syntax 1: a typed local gets var' has foreign1 '  + var total: Int = n * 2'
+check 'foreign syntax 1: a val field becomes var' has foreign1 '  + var side: Int'
+check 'foreign1: the repaired file prints what it means' test "$(cd "$f" && HOME="$work/home" USERPROFILE="$work/home" timeout 120 "$csfrog" run foreign1.flet 2>&1)" = '42
+sq: 9
+4
+5'
+check 'foreign syntax 2: compiles after its 2 repairs' has foreign2 'foreign2.flet compiles after 2 repairs.'
+check 'foreign syntax 2: a Rust match gets its brackets' has foreign2 '  + return match (light) {'
+check 'foreign syntax 2: an if without brackets' has foreign2 '  + if (w.length > best) {'
+check 'foreign2: the repaired file prints what it means' test "$(cd "$f" && HOME="$work/home" USERPROFILE="$work/home" timeout 120 "$csfrog" run foreign2.flet 2>&1)" = '30
+4'
+check 'foreign syntax 2b: the brackets go on around an accepted len()' has foreign2b '  + if (len(w) >= 2) {'
+check 'foreign syntax 2b: compiles after its repair' has foreign2b 'foreign2b.flet compiles after 1 repair.'
+check 'foreign2b: the repaired file prints what it means' test "$(cd "$f" && HOME="$work/home" USERPROFILE="$work/home" timeout 120 "$csfrog" run foreign2b.flet 2>&1)" = '1'
+check 'foreign syntax 3: an if expression without braces' has foreign3 '  + var a = if (x < 0) -x else x'
+check 'foreign syntax 3: an expression body as a block' has foreign3 '  + fun area(w: Int, h: Int): Int { return w * h }'
+check 'foreign syntax 3: an else-if chain without braces' has foreign3 '  + return if (score >= 90) "A" else if (score >= 70) "B" else "C"'
+check 'foreign3: the repaired file prints what it means' test "$(cd "$f" && HOME="$work/home" USERPROFILE="$work/home" timeout 120 "$csfrog" run foreign3.flet 2>&1)" = '4
+B
+12
+true'
+check 'names 1: a field gets this and its Map put in one change' has foreignB10 '  + this.counts[name] = (held + n)'
+check 'names 1: a one-letter name is new when used again' has foreignB10 '  + var v = m.get(key) ?? -1'
+check 'names 1: compiles after its repairs' has foreignB10 'foreignB10.flet compiles after 5 repairs.'
+check 'foreignB10: the repaired file prints what it means' test "$(cd "$f" && HOME="$work/home" USERPROFILE="$work/home" timeout 120 "$csfrog" run foreignB10.flet 2>&1)" = '5
+-1'
+check "chain: two links needed, the field repair is undone and says why" has chain2 "undone $f/chain2.flet:5 FLET1202 names hint.FLET1202.is-a-field-of-a-method: it adds FLET1213 at line 5"
+check "chain: that file is left as it was" cmp "$f/chain2.flet" "$f/chain2.orig"
+check "chain: --skip maps stops the pair (the field repair is undone)" has chainskip "undone $f/chainskip.flet:6 FLET1202"
+check "chain: --skip maps writes no map rule" lacks chainskip "map.put()"
+check "chain: the dry run shows the second link with its rule" has chainrep "FLET1213 maps map.put()"
+check "chain: the report names the first link" grep -qF "hint.FLET1202.is-a-field-of-a-method" "$f/chain.json"
+check "chain: the report names the second link" grep -qF "map.put()" "$f/chain.json"
+check 'maps 2: a for over keys() walks the map itself' has keysfor '  + for (item in stock) {'
+check 'maps 2: both loops repaired, and it compiles' has keysfor 'keysfor.flet compiles after 2 repairs.'
+check 'keysfor: the repaired file prints what it means' test "$(cd "$f" && HOME="$work/home" USERPROFILE="$work/home" timeout 120 "$csfrog" run keysfor.flet 2>&1)" = 'pens
+cups
+pens;cups;'
 echo "$((total - failed)) of $total checks pass"
 [ "$failed" -eq 0 ]

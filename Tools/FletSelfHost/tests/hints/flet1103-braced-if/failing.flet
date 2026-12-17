@@ -1,0 +1,5 @@
+fun magnitude(x: Int): Int {
+    var m = if (x < 0) { -x } else { x }
+    return m
+}
+print(magnitude(-9))

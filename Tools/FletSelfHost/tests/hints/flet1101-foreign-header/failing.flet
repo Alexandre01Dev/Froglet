@@ -1,0 +1,7 @@
+fn scale(v: i64, by: Vec<i64>) -> Option<i64> {
+    if (by.length == 0) {
+        return null
+    }
+    return v * by[0]
+}
+print(scale(3, [5]) ?? 0)
