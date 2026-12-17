@@ -1,0 +1,7 @@
+{
+  "description": "text/interfaces.md, then the whole starters/interface/counter screen and style sheet as one worked example (read in place from the starter, between the three short frames of context/), one answer.",
+  "context": ["../../text/interfaces.md", "context/example-1.md", "../../starters/interface/counter/app.fletx",
+              "context/example-2.md", "../../starters/interface/counter/app.moss", "context/example-3.md"],
+  "maxRounds": 1,
+  "feedback": "none"
+}

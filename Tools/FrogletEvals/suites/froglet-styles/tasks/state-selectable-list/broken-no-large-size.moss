@@ -1,0 +1,20 @@
+style list {
+    display: flex
+    direction: column
+    gap: 4px
+    padding: 8px
+}
+
+style item {
+    padding: 8px 12px
+    background: #ffffff
+    font-weight: 400
+    variant selected {
+        background: #ddddee
+        font-weight: 600
+    }
+    variant size: small | default medium {
+        small { font-size: 12px }
+        medium { font-size: 14px }
+    }
+}

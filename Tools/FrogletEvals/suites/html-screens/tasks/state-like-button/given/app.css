@@ -1,0 +1,36 @@
+/* The look of the like button: the plain CSS twin of froglet-screens' app.moss for this screen. */
+:root {
+    --ink: #1b2130;
+    --accent: #d6336c;
+    --panel: #ffffff;
+}
+
+.card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px;
+    border-radius: 8px;
+    background: var(--panel);
+    color: var(--ink);
+}
+
+.likeButton {
+    padding: 6px 12px;
+    border-radius: 6px;
+    color: var(--ink);
+}
+
+.likeButton.liked {
+    color: var(--accent);
+    font-weight: 700;
+}
+
+.count {
+    font-size: 18px;
+}
+
+.link {
+    padding: 2px 6px;
+    color: #52525b;
+}

@@ -1,0 +1,16 @@
+[
+  {"text": "#likes", "equals": "Likes: 0"},
+  {"text": "#like", "equals": "Like"},
+  {"style": "#like", "property": "font-weight", "equals": "400"},
+  {"click": "#like"},
+  {"click": "#like"},
+  {"click": "#like"},
+  {"text": "#likes", "equals": "Likes: 3"},
+  {"style": "#like", "property": "font-weight", "equals": "700"},
+  {"style": "#like", "property": "color", "equals": "rgb(214, 51, 108)"},
+  {"click": "#reset"},
+  {"text": "#likes", "equals": "Likes: 0"},
+  {"style": "#like", "property": "font-weight", "equals": "400"},
+  {"click": "#like"},
+  {"text": "#likes", "equals": "Likes: 1"}
+]

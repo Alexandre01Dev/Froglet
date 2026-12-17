@@ -1,0 +1,11 @@
+include std.dom;
+include "app.moss" as s;
+
+export fun App(): Node {
+    state value = 0;
+    return <div class={s.row}>
+        <button id="minus" class={s.step(off: value <= 0)} onClick={fun(e: Event) { if (value > 0) { value -= 1; } }}>-</button>
+        <span id="value" class={s.value}>{value}</span>
+        <button id="plus" class={s.step(off: value >= 5)} onClick={fun(e: Event) { value += 1; }}>+</button>
+    </div>;
+}

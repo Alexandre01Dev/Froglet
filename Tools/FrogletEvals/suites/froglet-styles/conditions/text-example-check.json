@@ -1,0 +1,7 @@
+{
+  "description": "As text-example, with a second answer fed by the grader's output (the build's diagnostics, the page's error, or the first wrong check).",
+  "context": ["../../text/interfaces.md", "context/example-1.md", "../../starters/interface/counter/app.fletx",
+              "context/example-2.md", "../../starters/interface/counter/app.moss", "context/example-3.md"],
+  "maxRounds": 2,
+  "feedback": "diagnostics"
+}

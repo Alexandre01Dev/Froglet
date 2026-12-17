@@ -1,0 +1,26 @@
+page {
+    body {
+        margin: 0
+        background: #fafafa
+    }
+}
+
+style gallery {
+    display: grid
+    grid: 1fr 1fr 1fr
+    gap: 12px
+    width: 600px
+    padding: 16px
+}
+
+style tile {
+    padding: 8px
+    radius: 4px
+    background: #ffffff
+    color: #18181b
+}
+
+style featuredTile extends tile {
+    border: 2px solid #15803d
+    font-weight: 700
+}

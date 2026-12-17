@@ -1,0 +1,15 @@
+// A toolbar: a title on the left, two actions on the right. The look comes from app.moss.
+include std.dom;
+include "app.moss" as s;
+
+export fun App(): Node {
+    return <div class={s.shell}>
+        <header id="bar" class={s.bar}>
+            <span id="title" class={s.title}>Inbox</span>
+            <div id="actions" class={s.actions}>
+                <button id="refresh" class={s.action}>Refresh</button>
+                <button id="compose" class={s.action}>Compose</button>
+            </div>
+        </header>
+    </div>;
+}

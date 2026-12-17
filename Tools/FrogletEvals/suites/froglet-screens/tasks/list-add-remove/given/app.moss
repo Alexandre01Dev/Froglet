@@ -1,0 +1,50 @@
+// The look of the shopping list. Each style is a typed value in app.fletx.
+tokens {
+    ink: #1b2130
+    accent: #15803d
+    line: #e4e4e7
+}
+
+style page {
+    display: flex
+    direction: column
+    gap: 12px
+    padding: 16px
+    color: ink
+}
+
+style form {
+    display: flex
+    direction: row
+    gap: 8px
+}
+
+style list {
+    display: flex
+    direction: column
+    gap: 4px
+    padding: 0
+    margin: 0
+}
+
+style row {
+    display: flex
+    direction: row
+    justify: space-between
+    align: center
+    padding: 4px 8px
+    border: 1px solid line
+    radius: 6px
+}
+
+style add {
+    padding: 4px 12px
+    background: accent
+    color: #ffffff
+    radius: 6px
+}
+
+style remove {
+    padding: 2px 8px
+    color: #b91c1c
+}

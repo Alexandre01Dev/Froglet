@@ -1,0 +1,24 @@
+include std.dom;
+include "app.moss" as s;
+
+const fruits: List<String> = ["Apple", "Banana", "Cherry", "Grape", "Mango"];
+
+fun matching(query: String): List<String> {
+    const wanted = query.trim();
+    var found: List<String> = [];
+    for (f in fruits) {
+        if (f.contains(wanted)) { found.add(f); }
+    }
+    return found;
+}
+
+export fun App(): Node {
+    state query: String = "";
+    derived shown: List<String> = matching(query);
+    return <div class={s.page}>
+        <input id="search" class={s.search} placeholder="Search" onInput={fun(e: Event) { query = e.target.value; }}/>
+        <p id="matches" class={s.note}>{shown.length} matches</p>
+        <ul id="fruits" class={s.list}>{for (f in shown) key(f) <li class={s.fruit}>{f}</li>}</ul>
+        {if (shown.length == 0) <p id="empty" class={s.note}>No fruit matches.</p>}
+    </div>;
+}

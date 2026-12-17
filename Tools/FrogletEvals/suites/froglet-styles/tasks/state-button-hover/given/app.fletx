@@ -1,0 +1,12 @@
+// Two buttons, a plain one and a dangerous one. The look comes from app.moss.
+include std.dom;
+include "app.moss" as s;
+
+export fun App(): Node {
+    state clicks = 0;
+    return <div id="row" class={s.row}>
+        <button id="save" class={s.button} onClick={fun(e: Event) { clicks += 1; }}>Save</button>
+        <button id="delete" class={s.button(danger: true)} onClick={fun(e: Event) { clicks += 1; }}>Delete</button>
+        <span id="clicks">{clicks}</span>
+    </div>;
+}

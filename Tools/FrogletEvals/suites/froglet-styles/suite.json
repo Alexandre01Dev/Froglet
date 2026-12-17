@@ -1,0 +1,12 @@
+{
+  "name": "froglet-styles",
+  "language": "MOSS",
+  "fences": ["moss", "css", "scss"],
+  "extension": ".moss",
+  "grader": "command",
+  "graderCommand": ["python3|py", "{suite}/../../scripts/screen_grade.py", "{candidate}", "{task}"],
+  "graderTimeoutSeconds": 60,
+  "system": "You write MOSS, the typed style sheets of Froglet screens: a .moss file of tokens and named styles with variants, that a .fletx screen includes and uses as typed values. Write the complete app.moss that the task asks for.",
+  "replyFormat": "Reply with the complete app.moss in one ```moss code block and nothing else.",
+  "retryFormat": "Fix the file. Reply with the complete corrected app.moss in one ```moss code block and nothing else."
+}

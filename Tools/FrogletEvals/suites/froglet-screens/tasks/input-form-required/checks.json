@@ -1,0 +1,19 @@
+[
+  {"exists": "input#name"},
+  {"exists": "input#email"},
+  {"text": "#error", "equals": "Fill in both fields."},
+  {"style": "#error", "property": "color", "equals": "rgb(185, 28, 28)"},
+  {"visible": "#ready", "equals": false},
+  {"input": "#name", "text": "Ada"},
+  {"text": "#error", "equals": "Fill in both fields."},
+  {"visible": "#ready", "equals": false},
+  {"input": "#email", "text": "ada@example.com"},
+  {"visible": "#error", "equals": false},
+  {"text": "#ready", "equals": "Ready to send."},
+  {"style": "#ready", "property": "color", "equals": "rgb(21, 128, 61)"},
+  {"input": "#name", "text": ""},
+  {"text": "#error", "equals": "Fill in both fields."},
+  {"visible": "#ready", "equals": false},
+  {"input": "#name", "text": "   "},
+  {"text": "#error", "equals": "Fill in both fields."}
+]

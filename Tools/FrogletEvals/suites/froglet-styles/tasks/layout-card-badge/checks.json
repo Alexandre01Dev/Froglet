@@ -1,0 +1,23 @@
+[
+  {"style": "#card", "property": "display", "equals": "flex"},
+  {"style": "#card", "property": "flex-direction", "equals": "column"},
+  {"style": "#card", "property": "row-gap", "equals": "8px"},
+  {"style": "#card", "property": "padding-top", "equals": "12px"},
+  {"style": "#card", "property": "padding-left", "equals": "12px"},
+  {"style": "#card", "property": "border-top-left-radius", "equals": "8px"},
+  {"style": "#card", "property": "background-color", "equals": "rgb(255, 255, 255)"},
+  {"style": "#title", "property": "font-size", "equals": "18px"},
+  {"style": "#title", "property": "font-weight", "equals": "600"},
+  {"style": "#plain", "property": "padding-left", "equals": "10px"},
+  {"style": "#plain", "property": "padding-top", "equals": "2px"},
+  {"style": "#plain", "property": "border-top-left-radius", "equals": "999px"},
+  {"style": "#plain", "property": "font-weight", "equals": "400"},
+  {"style": "#plain", "property": "background-color", "equals": "rgb(228, 228, 231)"},
+  {"style": "#plain", "property": "color", "equals": "rgb(24, 24, 27)"},
+  {"style": "#green", "property": "font-weight", "equals": "700"},
+  {"style": "#green", "property": "background-color", "equals": "rgb(220, 252, 231)"},
+  {"style": "#green", "property": "color", "equals": "rgb(22, 101, 52)"},
+  {"style": "#amber", "property": "font-weight", "equals": "400"},
+  {"style": "#amber", "property": "background-color", "equals": "rgb(254, 243, 199)"},
+  {"style": "#amber", "property": "color", "equals": "rgb(146, 64, 14)"}
+]

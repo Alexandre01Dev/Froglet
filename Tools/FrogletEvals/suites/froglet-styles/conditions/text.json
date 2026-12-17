@@ -1,0 +1,6 @@
+{
+  "description": "The text an agent gets about interfaces (Tools/FrogletEvals/text/interfaces.md, read in place) in the system prompt, one answer.",
+  "context": ["../../text/interfaces.md"],
+  "maxRounds": 1,
+  "feedback": "none"
+}

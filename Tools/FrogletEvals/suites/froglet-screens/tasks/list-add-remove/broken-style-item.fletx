@@ -1,0 +1,41 @@
+include std.dom;
+include "app.moss" as s;
+
+record Item { id: Int, text: String }
+
+fun appended(items: List<Item>, item: Item): List<Item> {
+    var next: List<Item> = [];
+    for (it in items) { next.add(it); }
+    next.add(item);
+    return next;
+}
+
+fun without(items: List<Item>, id: Int): List<Item> {
+    var next: List<Item> = [];
+    for (it in items) {
+        if (it.id != id) { next.add(it); }
+    }
+    return next;
+}
+
+export fun App(): Node {
+    state items: List<Item> = [];
+    state draft: String = "";
+    state nextId = 1;
+    return <div class={s.page}>
+        <div class={s.form}>
+            <input id="new" placeholder="Item" onInput={fun(e: Event) { draft = e.target.value; }}/>
+            <button id="add" class={s.add} onClick={fun(e: Event) {
+                const text = draft.trim();
+                if (text != "") {
+                    items = appended(items, Item(id: nextId, text: text));
+                    nextId += 1;
+                }
+            }}>Add</button>
+        </div>
+        <ul id="items" class={s.list}>{for (it in items) key(it.id) <li class={s.item}>
+            <span>{it.text}</span>
+            <button class={s.remove} onClick={fun(e: Event) { items = without(items, it.id); }}>Remove</button>
+        </li>}</ul>
+    </div>;
+}

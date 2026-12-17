@@ -1,0 +1,22 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Details</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="box">
+    <button id="toggle" class="toggle">Show details</button>
+    <div id="details" class="panel" hidden>Shipping takes 3 days.</div>
+</div>
+<script>
+const toggle = document.getElementById("toggle");
+const details = document.getElementById("details");
+toggle.addEventListener("click", () => {
+    details.hidden = !details.hidden;
+    toggle.textContent = details.hidden ? "Show details" : "Hide details";
+});
+</script>
+</body>
+</html>

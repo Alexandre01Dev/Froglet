@@ -1,0 +1,22 @@
+[
+  {"style": "#bar", "property": "display", "equals": "flex"},
+  {"style": "#bar", "property": "flex-direction", "equals": "row"},
+  {"style": "#bar", "property": "justify-content", "equals": "space-between"},
+  {"style": "#bar", "property": "align-items", "equals": "center"},
+  {"style": "#bar", "property": "height", "equals": "48px"},
+  {"style": "#bar", "property": "padding-top", "equals": "0px"},
+  {"style": "#bar", "property": "padding-left", "equals": "16px"},
+  {"style": "#bar", "property": "padding-right", "equals": "16px"},
+  {"style": "#bar", "property": "border-top-width", "equals": "1px"},
+  {"style": "#bar", "property": "border-top-style", "equals": "solid"},
+  {"style": "#bar", "property": "border-top-color", "equals": "rgb(228, 228, 231)"},
+  {"style": "#bar", "property": "border-top-left-radius", "equals": "8px"},
+  {"style": "#bar", "property": "color", "equals": "rgb(24, 24, 27)"},
+  {"style": "#title", "property": "font-size", "equals": "18px"},
+  {"style": "#title", "property": "font-weight", "equals": "600"},
+  {"style": "#actions", "property": "display", "equals": "flex"},
+  {"style": "#actions", "property": "flex-direction", "equals": "row"},
+  {"style": "#actions", "property": "column-gap", "equals": "8px"},
+  {"style": "#refresh", "property": "padding-left", "equals": "10px"},
+  {"style": "#compose", "property": "padding-top", "equals": "4px"}
+]
