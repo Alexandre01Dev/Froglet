@@ -31,15 +31,29 @@ fun maxRepairs(): Int {
     return 5;
 }
 
-/// The most repairs in all, whatever their kinds: a bound on the work, not a judgement on the file.
+/// The most repairs in all, whatever their kinds, the repairs of another language's syntax apart: a bound on the work,
+/// not a judgement on the file.
 fun maxTotalRepairs(): Int {
     return 20;
 }
 
+/// The most repairs of another language's syntax and type names (isSyntaxRepair) in one file. Together they count as
+/// one kind: `fn`, `->`, `let`, `int` and a condition without parentheses are one habit, writing Rust, that a file
+/// repeats on every line (the 64 answers a small model rescued in the trial of 2026-12-17 were mostly that).
+fun maxSyntaxRepairs(): Int {
+    return 60;
+}
+
 /// The most rounds of the repair loop. A round keeps at least one repair or ends the loop, and a file is refused past
-/// maxTotalRepairs() repairs, so the loop cannot run more rounds than that, plus the one that finds nothing.
+/// maxTotalRepairs() + maxSyntaxRepairs() repairs, so the loop cannot run more rounds than that, plus the one that
+/// finds nothing.
 fun maxRounds(): Int {
-    return maxTotalRepairs() + 1;
+    return maxTotalRepairs() + maxSyntaxRepairs() + 1;
+}
+
+/// A repair of the syntax or of a type name of another language (categories syntax and types).
+fun isSyntaxRepair(r: LineRepair): Bool {
+    return r.category == "syntax" || r.category == "types";
 }
 
 /// The most candidate forms tried against the checker in one file (each costs one compilation).
@@ -70,16 +84,21 @@ fun isNameChar(c: String): Bool {
     return c.length == 1 && (c.toLower() != c.toUpper() || "0123456789_".contains(c));
 }
 
-/// Whether `repairs` are too many: more than maxRepairs() kinds, or more than maxTotalRepairs() in all.
+/// Whether `repairs` are too many: more than maxRepairs() kinds (the repairs of another language's syntax counting as
+/// one), more than maxSyntaxRepairs() of those, or more than maxTotalRepairs() of the others.
 fun tooMany(repairs: List<LineRepair>): Bool {
-    if (repairs.length > maxTotalRepairs()) {
-        return true;
-    }
+    var syntax = 0;
     Map<String, Bool> kinds = {};
     for (r in repairs) {
-        if (!isScreenSlip(r)) {
+        if (isSyntaxRepair(r)) {
+            syntax += 1;
+            kinds["syntax of another language"] = true;
+        } else if (!isScreenSlip(r)) {
             kinds[r.rule] = true;
         }
+    }
+    if (syntax > maxSyntaxRepairs() || repairs.length - syntax > maxTotalRepairs()) {
+        return true;
     }
     return kinds.length > maxRepairs();
 }
@@ -447,12 +466,27 @@ fun plannedAt(d: Diagnostic, fix: FileFix, source: SourceText, settings: FixSett
         TableMatch proved = tableMatch(d, fix, source, settings);
         if (tableOverrides(proved, before.trim(), write)) {
             LineRepair? fromTable = tableRepairAt(d, proved, line, before);
-            if (fromTable != null) {
+            // A row whose Froglet form is the line as written (`len(xs)`, accepted) repairs nothing here.
+            if (fromTable != null && (fromTable as LineRepair).after != (fromTable as LineRepair).before) {
                 LineRepair chosen = fromTable as LineRepair;
                 chosen.overrides = hintRuleName(d, fix.text);
                 return chosen;
             }
-            return null;
+            // At a parse error, a rule with no certain form of its own whose foreign text the hint's write keeps as it
+            // is (`len(w)` in `if len(w) > 2 {`) names another mistake of the line than the hint's (the brackets):
+            // the hint's write goes on, and the rule meets its own error once the parser gets past this one.
+            // A row Froglet accepts with another meaning (`len(s)`) is not what the parser stopped at either.
+            String note = proved.explanation ?? "";
+            var keeps = phaseOf(d.code) == 0 && (proved.repairs.length > 0 || note.startsWith("Accepted"));
+            for (t in proved.repairs) {
+                String foreign = changedPart(t.write, before.trim());
+                if (foreign.length > 0 && !write.contains(foreign)) {
+                    keeps = false;
+                }
+            }
+            if (!keeps) {
+                return null;
+            }
         }
         LineRepair r = LineRepair(line, d.code, before.trim(), write, ruleKey(d.code, d.help));
         r.category = hintCategory(d);
@@ -487,6 +521,16 @@ fun tableOverrides(match: TableMatch, before: String, write: String): Bool {
     FormRule matched = rule as FormRule;
     if (matched.shape >= 4 && (matched.head.length < 2 || !match.overlaps)) {
         return false;
+    }
+    // A member row with no certain form (`m.keys()`, to check: a live view or an iterator where a value is wanted)
+    // leaves the hint whose write only takes the member away in a for header (`for (k in m.keys())` -> `for (k in m)`):
+    // there the loop walks the same keys, as the table's own row for the for header says.
+    if (matched.shape == 1 && before.startsWith("for (") && !(match.repairs.length == 1 && match.repairs[0].certain)) {
+        String member = "." + matched.memberName + (if (matched.isCall) "()" else "");
+        Int at = before.indexOf(member);
+        if (at > 0 && before.substring(0, at) + before.substring(at + member.length, before.length - at - member.length) == write) {
+            return false;
+        }
     }
     if (match.repairs.length == 0) {
         return match.explanation != null;
@@ -791,9 +835,24 @@ fun repairFile(fix: FileFix, host: FletHost, settings: FixSettings) {
                         break;
                     }
                 } else {
-                    r.reason = why as String;
-                    fix.undone.add(r);
-                    rejected["${r.before}\n${r.after}"] = true;
+                    LineRepair? chained = if (r.joinsNext) null else chainedRepair(fix, r, tried, oneChecked.left, currentText, currentLeft, settings, host);
+                    if (chained != null) {
+                        LineRepair second = chained as LineRepair;
+                        r.excused = second.excused;
+                        kept.add(r);
+                        kept.add(second);
+                        List<LineRepair> pair = [LineRepair(r.line, r.code, r.before, second.after, r.rule)];
+                        List<Int> pairLineOf = [];
+                        currentText = applyRepairs(currentText, pair, pairLineOf);
+                        Checked pairChecked = checkText(fix.path, currentText, host);
+                        currentLeft = pairChecked.left;
+                        checked = pairChecked;
+                        next = currentText;
+                    } else {
+                        r.reason = why as String;
+                        fix.undone.add(r);
+                        rejected["${r.before}\n${r.after}"] = true;
+                    }
                 }
             }
             if (kept.length == 0) {
@@ -882,6 +941,46 @@ fun repairFile(fix: FileFix, host: FletHost, settings: FixSettings) {
     if (tooMany(all)) {
         fix.refused = true;
     }
+}
+
+/// A repair the judge refused because the compiler, now able to see past its error, finds another one on the repaired
+/// line (`amounts.put(k, v)` in a method: once it is `this.amounts.put(k, v)`, Map has no `put`), followed by the
+/// repair the rules give for that error on the same line, the two judged as one change of the line. Returns the second
+/// repair (its `before` is the first one's `after`), or null when there is none or the pair is refused as well.
+fun chainedRepair(fix: FileFix, r: LineRepair, tried: String, triedLeft: List<Diagnostic>, currentText: String, currentLeft: List<Diagnostic>, settings: FixSettings, host: FletHost): LineRepair? {
+    String saved = fix.text;
+    fix.text = tried;
+    SourceText source = SourceText.from(tried, fix.path);
+    LineRepair? found = null;
+    for (d in triedLeft) {
+        if (d.position.line != r.line || phaseOf(d.code) != 2) {
+            continue;
+        }
+        found = plannedAt(d, fix, source, settings);
+        if (found != null) {
+            break;
+        }
+    }
+    fix.text = saved;
+    if (found == null) {
+        return null;
+    }
+    LineRepair second = found as LineRepair;
+    if (second.joinsNext || second.before == second.after || second.after == r.before) {
+        return null;
+    }
+    LineRepair pair = LineRepair(r.line, r.code, r.before, second.after, r.rule);
+    pair.message = r.message;
+    List<LineRepair> one = [pair];
+    List<Int> lineOf = [];
+    String text = applyRepairs(currentText, one, lineOf);
+    Checked checked = checkText(fix.path, text, host);
+    List<String> excuses = [];
+    if (judge(one, currentLeft, checked.left, lineOf, text, excuses) != null) {
+        return null;
+    }
+    second.excused = excuses;
+    return second;
 }
 
 /// Prints what was done to one file; writes it unless `dryRun`. Returns 0 when the file compiles at the end.

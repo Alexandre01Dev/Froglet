@@ -1,0 +1,17 @@
+def count_vowels(text: str) -> int {
+    total: int = 0
+    for i in 0..text.length {
+        c: str = text.substring(i, 1)
+        if c == "a" or c == "e" or c == "i" or c == "o" or c == "u" {
+            total += 1
+        }
+    }
+    return total
+}
+
+def both(a: bool, b: bool) -> bool {
+    return a and not b
+}
+
+print(count_vowels("froglet"))
+print(both(true, false))

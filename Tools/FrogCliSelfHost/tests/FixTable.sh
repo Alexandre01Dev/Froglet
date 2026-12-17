@@ -424,10 +424,10 @@ check "bundled: setHeader on a class of the user's is left alone" cmp "$f/http-o
 fixes() { section "$log" "$1" | grep -c "^fixed $f/$1.flet:"; }
 check "in a row: fun f(a: Int) -> Int, the return type after a colon" has arrow "fixed $f/arrow.flet:1 FLET1101 syntax hint.FLET1101.froglet-writes-a-functions-return-type"
 check "in a row: fun f(a: Int) -> Int compiles" has arrow "$f/arrow.flet compiles after 1 repair."
-check "in a row: def, then -> on the same line, two fixed lines" test "$(fixes defarrow)" = 2
-check "in a row: def ... -> Int compiles" has defarrow "$f/defarrow.flet compiles after 2 repairs."
-check "in a row: three function types on one line, three fixed lines" test "$(fixes ftype)" = 3
-check "in a row: the function types compile" has ftype "$f/ftype.flet compiles after 3 repairs."
+check "in a row: def, then -> on the same line, the whole header in one fixed line" test "$(fixes defarrow)" = 1
+check "in a row: def ... -> Int compiles" has defarrow "$f/defarrow.flet compiles after 1 repair."
+check "in a row: three function types on one line, one fixed line" test "$(fixes ftype)" = 1
+check "in a row: the function types compile" has ftype "$f/ftype.flet compiles after 1 repair."
 check "in a row: a class whose members need public dropped, then fun, then fun" test "$(fixes klass)" = 3
 check "in a row: the class compiles" has klass "$f/klass.flet compiles after 3 repairs."
 check "in a row: a header in parentheses, then size twice" test "$(fixes header)" = 3

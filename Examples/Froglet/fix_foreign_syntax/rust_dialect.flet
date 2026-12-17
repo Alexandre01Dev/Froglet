@@ -1,0 +1,27 @@
+fn sum_to(n: i64) -> i64 {
+    let mut total = 0
+    for (i in 0..n + 1) {
+        total += i
+    }
+    return total
+}
+
+fn first_long(words: Vec<String>, min: i64) -> Option<String> {
+    for (w in words) {
+        if w.length >= min {
+            return w
+        }
+    }
+    return null
+}
+
+fn sign(x: i64) -> String {
+    return match x > 0 {
+        true => "positive",
+        false => "not positive"
+    }
+}
+
+print(sum_to(10))
+print(first_long(["ox", "frog", "toad"], 3) ?? "none")
+print(sign(-2))
