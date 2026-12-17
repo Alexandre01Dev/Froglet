@@ -1455,7 +1455,8 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
         List<String> symbols = [];
         for (function in writer.functions) { symbols.add(function.symbol); }
         print("  ${headerPath}");
-        print("  ${symbols.length} functions exported: ${symbols.join(", ")}");
+        String noun = if (symbols.length == 1) "function" else "functions";
+        print("  ${symbols.length} ${noun} exported: ${symbols.join(", ")}");
     }
     return true;
 }
