@@ -13,6 +13,7 @@ import Hosting.FletHost.{FletHost};
 import CompileDriver.{compileSource, CompiledSource};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Diagnostics.Hints.{withHints, spellTokenKinds};
+import Diagnostics.MossHints.{withMossHints};
 import Cli.CliArgs.{CliArguments};
 
 /// The most kinds of repair a file may need, applied and to check together: beyond, it is not Froglet written with a
@@ -156,7 +157,7 @@ fun isError(d: Diagnostic): Bool {
 fun compileText(fix: FileFix, text: String, host: FletHost): Bool {
     SourceText source = SourceText.from(text, fix.path);
     CompiledSource compiled = compileSource(source, host);
-    List<Diagnostic> hinted = withHints(compiled.diagnostics, fun(p: String): SourceText? {
+    var read = fun(p: String): SourceText? {
         if (p == fix.path) {
             return source;
         }
@@ -165,7 +166,8 @@ fun compileText(fix: FileFix, text: String, host: FletHost): Bool {
             return null;
         }
         return SourceText.fromCodes(other.text, other.codes, p);
-    });
+    };
+    List<Diagnostic> hinted = withMossHints(withHints(compiled.diagnostics, read), read);
     List<Diagnostic> left = [];
     var errors = 0;
     for (d in hinted) {

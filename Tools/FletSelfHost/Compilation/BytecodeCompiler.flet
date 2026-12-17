@@ -4909,7 +4909,58 @@ export class BytecodeCompiler {
         return fallback;
     }
 
+    /// _calledMembers (BytecodeCompiler.Ui.cs): the member accesses being compiled or typed as a call's callee, by
+    /// span; none of them is a style's value.
+    var calledMembers: Map<String, Bool> = {};
+
+    static fun memberKey(memberAccess: MemberAccessExpressionSyntax): String {
+        TextSpan span = memberAccess.span();
+        return "${span.start}:${span.length}";
+    }
+
+    /// IsStyleRead: `s.card`, with `s` the alias of an included .moss file and `card` a function whose parameters
+    /// all have defaults, reads as `s.card()` unless it is a call's callee.
+    fun isStyleRead(memberAccess: MemberAccessExpressionSyntax, function: FunctionBuilder): Bool {
+        if (this.calledMembers.containsKey(BytecodeCompiler.memberKey(memberAccess))) {
+            return false;
+        }
+        if (memberAccess.receiver is NameExpressionSyntax receiver) {
+            if (!this.currentModule.source.styleAliases.contains(receiver.identifierToken.text)) {
+                return false;
+            }
+            for (parameter in function.parameters) {
+                if (parameter.defaultValue == null) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        return false;
+    }
+
+    static fun styleReadCall(memberAccess: MemberAccessExpressionSyntax): CallExpressionSyntax {
+        Int at = memberAccess.nameToken.position;
+        List<ExpressionSyntax> none = [];
+        return CallExpressionSyntax(memberAccess, SyntaxToken(SyntaxKind.OpenParenthesisToken, at, ""), none, SyntaxToken(SyntaxKind.CloseParenthesisToken, at, ""));
+    }
+
     fun compileCallExpression(callSyntax: CallExpressionSyntax, expectedType: String? = null) {
+        if (callSyntax.target is MemberAccessExpressionSyntax callee) {
+            String key = BytecodeCompiler.memberKey(callee);
+            if (!this.calledMembers.containsKey(key)) {
+                this.calledMembers[key] = true;
+                try {
+                    this.compileCallExpressionCore(callSyntax, expectedType);
+                } finally {
+                    this.calledMembers.remove(key);
+                }
+                return;
+            }
+        }
+        this.compileCallExpressionCore(callSyntax, expectedType);
+    }
+
+    fun compileCallExpressionCore(callSyntax: CallExpressionSyntax, expectedType: String? = null) {
         CallExpressionSyntax call = callSyntax;
         if (call.target is MemberAccessExpressionSyntax && this.uiCall(call, true, expectedType) != null) { return; }
         if (this.compileCopy(call)) { return; }
@@ -5295,6 +5346,10 @@ export class BytecodeCompiler {
             function = this.tryResolveFunction(qualifiedName);
         }
         if (qualifiedName != null && function != null) {
+            if (this.isStyleRead(memberAccess, function)) {
+                this.compileCallExpression(BytecodeCompiler.styleReadCall(memberAccess));
+                return;
+            }
             FunctionBuilder? chosen = this.trySelectFunctionValue(memberAccess, qualifiedName, function);
             if (chosen == null) {
                 return;
@@ -7098,6 +7153,21 @@ export class BytecodeCompiler {
     /// C#'s switch expression: each arm is tried in order, a type test then its `when` guard; a guard that fails
     /// goes on to the next arm.
     fun inferExpressionType(expression: ExpressionSyntax): String {
+        // A call's callee is never read as a style's value (s.card is s.card(), but not the s.card of s.card()).
+        if (expression is CallExpressionSyntax call) {
+            if (call.target is MemberAccessExpressionSyntax callee) {
+                String key = BytecodeCompiler.memberKey(callee);
+                if (!this.calledMembers.containsKey(key)) {
+                    this.calledMembers[key] = true;
+                    try {
+                        String calledType = this.inferExpressionTypeCore(expression);
+                        return if (this.usesReadViews) this.applyReadView(expression, calledType) else calledType;
+                    } finally {
+                        this.calledMembers.remove(key);
+                    }
+                }
+            }
+        }
         String type = this.inferExpressionTypeCore(expression);
         return if (this.usesReadViews) this.applyReadView(expression, type) else type;
     }
@@ -7360,6 +7430,9 @@ export class BytecodeCompiler {
         if (qualifiedName != null) {
             FunctionBuilder? function = this.tryResolveFunction(qualifiedName);
             if (function != null) {
+                if (this.isStyleRead(memberAccess, function)) {
+                    return this.inferExpressionType(BytecodeCompiler.styleReadCall(memberAccess));
+                }
                 return this.inferFunctionValueType(memberAccess, function);
             }
         }

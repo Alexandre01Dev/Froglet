@@ -5,6 +5,7 @@ import Text.TextSpan.{TextSpan};
 import Host.Files.{readAllText, FileText};
 import Text.SourceText.{SourceText};
 import Diagnostics.Hints.{withHints, spellTokenKinds};
+import Diagnostics.MossHints.{withMossHints};
 include std.cli as cli;
 
 fun splitSourceLines(text: String): List<String> {
@@ -109,7 +110,7 @@ export fun printDiagnostics(diagnostics: List<Diagnostic>, showWarnings: Bool, f
 
 /// The diagnostics with their hints (Diagnostics/Hints.flet), the files read from disk.
 export fun hintedDiagnostics(diagnostics: List<Diagnostic>): List<Diagnostic> {
-    return withHints(diagnostics, fun(path: String): SourceText? => readSource(path));
+    return withMossHints(withHints(diagnostics, fun(path: String): SourceText? => readSource(path)), fun(path: String): SourceText? => readSource(path));
 }
 
 /// A source line as `--format agent-line` prints it: trimmed, 120 characters at most.
