@@ -1,0 +1,10 @@
+interface Shape {
+    fun area(): Float
+}
+class Circle extends Shape {
+    var r: Float = 1.0
+    fun area(): Float {
+        return 3.0 * this.r * this.r
+    }
+}
+print(Circle().area())

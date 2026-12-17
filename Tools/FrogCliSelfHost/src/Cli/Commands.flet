@@ -12,14 +12,14 @@ import Ccmel.BytecodeWriter.{writeBytecode};
 import Cli.DefaultHostSurface.{defaultHostSurfaceText};
 import Cli.CliArgs.{CliArguments, parseCliArgs};
 import Cli.ProjectManifest.{ProjectManifest, ProjectDependency, findProjectRoot, loadProjectManifest, readLockfilePackages, writeLockfile};
-import Cli.Diagnostics.{printDiagnostics, explainDiagnostic};
+import Cli.Diagnostics.{printDiagnostics, explainDiagnostic, hintedDiagnostics, printAgentReport};
 import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, buildNativeFromBytecode, isWindowsHost};
 import Cli.WebEmitter.{emitWebBuild};
 import Cli.LibEmitter.{buildCLibrary};
 import Cli.AgentFiles.{agentsText, skillText, skillRelativePath, uiFletxText, uiMossText, writeIfAbsent, writeMcpEntry, mossMissingNote};
 import Cli.Mcp.{runMcpServer};
 import Cli.Lookup.{LookupAnswer, lookupExample, lookupDoc, briefText, newFromTemplate};
-import Cli.Fix.{runFix};
+import Cli.Fix.{runFix, laterRounds, LaterRounds};
 import Diagnostics.Diagnostic.{Diagnostic};
 include std.cli as cli;
 include std.process as process;
@@ -175,7 +175,17 @@ fun compileEntry(entryPath: String, args: CliArguments): FrontendResult {
     SourceText source = SourceText.fromCodes(ft.text, ft.codes, entryPath);
     CompiledSource compiled = compileSource(source, host);
     Bool showWarnings = args.hasFlag("warnings");
-    Int errors = printDiagnostics(compiled.diagnostics, showWarnings, args.getValue("format") ?? "human");
+    String format = args.getValue("format") ?? "human";
+    var errors = 0;
+    if (args.command == "check" && (format == "agent" || format == "agent-line")) {
+        // One run reports what frog fix --dry-run would reach: after the certain repairs, applied in memory, the
+        // errors they uncover (a parse error hides the checker's), each with its own hint. No file is changed.
+        List<Diagnostic> shown = hintedDiagnostics(compiled.diagnostics);
+        LaterRounds later = laterRounds(entryPath, ft.text, shown, host);
+        errors = printAgentReport(shown, later.diagnostics, later.lines, showWarnings, format == "agent-line");
+    } else {
+        errors = printDiagnostics(compiled.diagnostics, showWarnings, format);
+    }
     if (compiled.module == null && errors == 0) {
         errors = 1;
     }

@@ -1,0 +1,3 @@
+candidate.flet:2:5 FLET1106 A class body can contain only fields, a constructor, and methods. Froglet writes Kotlin's 'suspend fun' as 'async fun': a caller gets a Future and writes 'await f(x)', and delay(100) is 'await sleep(100ms)'.
+  write: async fun load(name: String): Int {
+error: Compilation failed: 1 error(s)

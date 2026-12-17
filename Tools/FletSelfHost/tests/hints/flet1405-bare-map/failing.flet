@@ -1,0 +1,11 @@
+class Tally {
+    var counts: Map<String, Int> = Map<String, Int>()
+
+    fun bump(word: String) {
+        counts[word] = (counts.get(word) ?? 0) + 1
+    }
+}
+var t = Tally()
+t.bump("a")
+t.bump("a")
+print(t.counts["a"])

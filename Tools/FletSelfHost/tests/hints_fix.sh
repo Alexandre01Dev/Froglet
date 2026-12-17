@@ -3,7 +3,8 @@
 # expected-output.txt has a failing.flet whose hint is certain. The script copies each failing.flet, runs the
 # Froglet-written `frog fix` on it (hosted on the C# `frog run --il`, one process for all, as Fix.sh does), checks that
 # fix says the file compiles, then runs the repaired file with the C# `frog run` and compares what it prints with
-# expected-output.txt: the repair is what the author meant.
+# expected-output.txt: the repair is what the author meant. A folder holding fix-tocheck.txt instead is a guard: its repair must stay to check, so frog fix
+# applies nothing ("fixed" is not printed) and prints each line of fix-tocheck.txt (the file read as candidate.flet).
 #
 #   Tools/FletSelfHost/tests/hints_fix.sh [<work folder>] [--frog <C# frog>]
 #
@@ -43,7 +44,7 @@ names=()
 {
     echo 'import Cli.Commands.{runCli};'
     for d in "$here"/hints/*/; do
-        [ -f "$d/expected-output.txt" ] || continue
+        [ -f "$d/expected-output.txt" ] || [ -f "$d/fix-tocheck.txt" ] || continue
         name=$(basename "$d")
         names+=("$name")
         mkdir -p "$work/cases/$name"
@@ -60,7 +61,19 @@ total=0; failed=0
 for name in "${names[@]}"; do
     total=$((total + 1))
     out=$(awk -v s="=== $name" '$0 == s {f = 1; next} /^=== / {f = 0} f' "$work/run.log")
-    printf '%s\n' "$out" > "$work/cases/$name/fix.txt"
+    printf '%s\n' "$out" | sed "s#$work/cases/$name/candidate.flet#candidate.flet#g" > "$work/cases/$name/fix.txt"
+    if [ -f "$here/hints/$name/fix-tocheck.txt" ]; then
+        bad=0
+        grep -q '^fixed ' "$work/cases/$name/fix.txt" && bad=1
+        while IFS= read -r want; do
+            grep -qxF -- "$want" "$work/cases/$name/fix.txt" || bad=1
+        done < "$here/hints/$name/fix-tocheck.txt"
+        if [ $bad -eq 0 ]; then echo "ok   $name (stays to check)"; else
+            echo "FAIL $name: the repair should stay to check"; head -8 "$work/cases/$name/fix.txt" | sed 's/^/     /'
+            failed=$((failed + 1))
+        fi
+        continue
+    fi
     if ! printf '%s\n' "$out" | grep -q "compiles after [0-9]* repair" || ! printf '%s\n' "$out" | grep -qx "exit 0"; then
         echo "FAIL $name: frog fix did not make it compile"; printf '%s\n' "$out" | head -8 | sed 's/^/     /'
         failed=$((failed + 1)); continue
@@ -74,5 +87,5 @@ for name in "${names[@]}"; do
         failed=$((failed + 1))
     fi
 done
-echo "$((total - failed)) of $total certain repairs compile after frog fix and print their expected output"
+echo "$((total - failed)) of $total cases pass: certain repairs compile after frog fix and print their expected output, guards stay to check"
 [ $failed -eq 0 ] && [ $total -gt 0 ]

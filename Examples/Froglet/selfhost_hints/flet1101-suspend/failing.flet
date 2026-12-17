@@ -1,0 +1,8 @@
+suspend fun fetchUser(id: String): Int {
+    return id.length
+}
+fun main() {
+    var n = await fetchUser("abc")
+    print(n)
+}
+main().detach()

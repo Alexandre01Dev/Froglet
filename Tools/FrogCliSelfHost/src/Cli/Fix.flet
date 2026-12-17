@@ -15,11 +15,52 @@ import Diagnostics.Diagnostic.{Diagnostic};
 import Diagnostics.Hints.{withHints, spellTokenKinds};
 import Cli.CliArgs.{CliArguments};
 
-/// The most repairs a file may need, applied and to check together: beyond, it is not Froglet written with a slip but
-/// another language, and is refused. Trial Q3 (50 programs, each with one habit of another language) needs at most
-/// two; HANDOVER-p3-fix.md gives the measure.
+/// The most kinds of repair a file may need, applied and to check together: beyond, it is not Froglet written with a
+/// few habits of another language but that language, and is refused. A kind is a rule (ruleKey): the same habit
+/// repeated (eight first assignments without `var`) counts once. Trial Q3 (50 programs, each with one habit of another
+/// language) needs at most two; HANDOVER-p3-fix.md and HANDOVER-p3-messages-3.md give the measures.
 fun maxRepairs(): Int {
     return 5;
+}
+
+/// The most repairs in all, whatever their kinds: a bound on the work, not a judgement on the file.
+fun maxTotalRepairs(): Int {
+    return 20;
+}
+
+/// The rule behind a repair: its code and help sentence, the quoted names blanked ('x' and 'total' are one rule).
+export fun ruleKey(code: String, help: String?): String {
+    String text = help ?? "";
+    var out = "";
+    var inside = false;
+    for (i in 0..text.length) {
+        String c = text.substring(i, 1);
+        // A quote after a letter is an apostrophe (Froglet's), not the start of a quoted name.
+        Bool opens = c == "'" && !inside && (i == 0 || !isNameChar(text.substring(i - 1, 1)));
+        if (opens || (c == "'" && inside)) {
+            inside = !inside;
+            out = out + (if (inside) "'_" else "'");
+        } else if (!inside) {
+            out = out + c;
+        }
+    }
+    return "${code} ${out}";
+}
+
+fun isNameChar(c: String): Bool {
+    return c.length == 1 && (c.toLower() != c.toUpper() || "0123456789_".contains(c));
+}
+
+/// Whether `repairs` are too many: more than maxRepairs() kinds, or more than maxTotalRepairs() in all.
+fun tooMany(repairs: List<LineRepair>): Bool {
+    if (repairs.length > maxTotalRepairs()) {
+        return true;
+    }
+    Map<String, Bool> kinds = {};
+    for (r in repairs) {
+        kinds[r.rule] = true;
+    }
+    return kinds.length > maxRepairs();
 }
 
 /// One line changed (or to check): where, the diagnostic's code, the line before and after (trimmed).
@@ -28,12 +69,15 @@ class LineRepair {
     var code: String;
     var before: String;
     var after: String;
+    /// The rule that gave it (ruleKey).
+    var rule: String;
 
-    init(line: Int, code: String, before: String, after: String) {
+    init(line: Int, code: String, before: String, after: String, rule: String) {
         this.line = line;
         this.code = code;
         this.before = before;
         this.after = after;
+        this.rule = rule;
     }
 }
 
@@ -169,13 +213,17 @@ fun repairFile(fix: FileFix, host: FletHost) {
                 continue;
             }
             touched[line] = true;
-            round.add(LineRepair(line, d.code, before.trim(), write));
+            round.add(LineRepair(line, d.code, before.trim(), write, ruleKey(d.code, d.help)));
             lines.contents[line - 1] = indentOf(before) + write;
         }
         if (round.length == 0) {
             break;
         }
-        if (fix.applied.length + round.length > maxRepairs()) {
+        List<LineRepair> all = fix.applied[:];
+        for (r in round) {
+            all.add(r);
+        }
+        if (tooMany(all)) {
             fix.refused = true;
             return;
         }
@@ -198,10 +246,14 @@ fun repairFile(fix: FileFix, host: FletHost) {
         String? write = d.write;
         Int line = d.position.line;
         if (write != null && !d.writeIsCertain && line >= 1 && line <= lines.contents.length) {
-            fix.toCheck.add(LineRepair(line, d.code, lines.contents[line - 1].trim(), write));
+            fix.toCheck.add(LineRepair(line, d.code, lines.contents[line - 1].trim(), write, ruleKey(d.code, d.help)));
         }
     }
-    if (fix.applied.length + fix.toCheck.length > maxRepairs()) {
+    List<LineRepair> all = fix.applied[:];
+    for (r in fix.toCheck) {
+        all.add(r);
+    }
+    if (tooMany(all)) {
         fix.refused = true;
     }
 }
@@ -219,7 +271,7 @@ fun reportFile(fix: FileFix, dryRun: Bool, quietWhenClean: Bool): Int {
         return 0;
     }
     if (fix.refused) {
-        print("refused: ${fix.shown} needs more than ${maxRepairs()} repairs, so it is not Froglet yet; rewrite it in Froglet (`frog brief` gives the rules). The file is untouched.");
+        print("refused: ${fix.shown} needs more than ${maxRepairs()} kinds of repair (or ${maxTotalRepairs()} repairs), so it is not Froglet yet; rewrite it in Froglet (`frog brief` gives the rules). The file is untouched.");
         return 1;
     }
     for (r in fix.applied) {
@@ -261,6 +313,91 @@ fun reportFile(fix: FileFix, dryRun: Bool, quietWhenClean: Bool): Int {
     String errors = if (fix.left.length == 1) "1 error" else "${fix.left.length} errors";
     print("${fix.shown} still fails after ${count}${written}: ${errors} left.");
     return 1;
+}
+
+/// What `frog check --format agent` adds after the diagnostics of a file (later rounds): the errors that the file's
+/// certain repairs, applied in memory as `frog fix --dry-run` does, let the compiler reach, each with the source line
+/// it points at (the repaired text). A write is one line for one line, so the line numbers are the original file's.
+export class LaterRounds {
+    var diagnostics: List<Diagnostic> = [];
+    var lines: List<String> = [];
+}
+
+fun printedKey(d: Diagnostic): String {
+    return "${d.filePath}|${d.position.line}|${d.code}|${d.message}";
+}
+
+/// The later rounds of `path` (its text `original`, its diagnostics `first` with their hints): apply the certain
+/// writes of the file's errors, compile again, keep the errors not printed yet, and go on while certain writes are
+/// left, within frog fix's limits (tooMany) and never twice the same text. Nothing is written.
+export fun laterRounds(path: String, original: String, first: List<Diagnostic>, host: FletHost): LaterRounds {
+    LaterRounds out = LaterRounds();
+    FileFix fix = FileFix(path, path);
+    fix.text = original;
+    List<Diagnostic> current = [];
+    Map<String, Bool> printed = {};
+    for (d in first) {
+        printed[printedKey(d)] = true;
+        if (isError(d) && d.filePath == path) {
+            current.add(d);
+        }
+    }
+    Map<String, Bool> seen = {};
+    seen[original] = true;
+    List<LineRepair> applied = [];
+    while (true) {
+        Lines lines = Lines(fix.text);
+        Map<Int, Bool> touched = {};
+        List<LineRepair> round = [];
+        for (d in current) {
+            String? write = d.write;
+            Int line = d.position.line;
+            if (write == null || !d.writeIsCertain || line < 1 || line > lines.contents.length || touched.containsKey(line)) {
+                continue;
+            }
+            String before = lines.contents[line - 1];
+            if (before.trim() == write) {
+                continue;
+            }
+            touched[line] = true;
+            round.add(LineRepair(line, d.code, before.trim(), write, ruleKey(d.code, d.help)));
+            lines.contents[line - 1] = indentOf(before) + write;
+        }
+        if (round.length == 0) {
+            break;
+        }
+        List<LineRepair> all = applied[:];
+        for (r in round) {
+            all.add(r);
+        }
+        if (tooMany(all)) {
+            break;
+        }
+        String next = lines.join();
+        if (seen.containsKey(next)) {
+            break;
+        }
+        seen[next] = true;
+        applied = all;
+        fix.text = next;
+        Bool compiles = compileText(fix, next, host);
+        Lines now = Lines(next);
+        for (d in fix.left) {
+            String key = printedKey(d);
+            if (printed.containsKey(key)) {
+                continue;
+            }
+            printed[key] = true;
+            out.diagnostics.add(d);
+            Int line = d.position.line;
+            out.lines.add(if (line >= 1 && line <= now.contents.length) now.contents[line - 1] else "");
+        }
+        if (compiles) {
+            break;
+        }
+        current = fix.left;
+    }
+    return out;
 }
 
 /// The .flet files under `dir`, sorted, skipping hidden folders and build outputs.

@@ -1,0 +1,2 @@
+import math.floor;
+print(Int(floor(2.5)))

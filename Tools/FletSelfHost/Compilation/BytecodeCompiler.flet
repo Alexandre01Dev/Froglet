@@ -18,7 +18,7 @@ import Compilation.Semantics.TypeAnalysisFacts.{TypeAnalysisFacts};
 import Compilation.SourceModuleGraph.{ConstantModuleBinding, ResolvedModuleImport, SourceModuleGraph, SourceModule};
 import Diagnostics.Diagnostic.{Diagnostic, FletDiagnosticEdit, FletDiagnosticFix, FletDiagnosticSeverity};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
-import Diagnostics.Hints.{Hint, ArgumentFacts, memberHint, argumentHint, unknownTypeHint, undefinedNameHint, stdModulesOf};
+import Diagnostics.Hints.{Hint, ArgumentFacts, memberHint, argumentHint, unknownTypeHint, undefinedNameHint, stdModulesOf, fieldNameHint, nearestNames};
 import Host.Chars.{codeUnitsOf, isLetterOrDigit, isLetter};
 import Host.IntroSort.{introSort, introSortInts};
 import Host.Ordinal.{compareOrdinal, orderByOrdinal};
@@ -3770,6 +3770,7 @@ export class BytecodeCompiler {
                 this.report("FLET1206", "Cannot assign to constant '${name}'.", assignment.identifierToken.span());
             } else {
                 this.report("FLET1202", "Undefined name '${name}'.", assignment.identifierToken.span());
+                this.tryHintAssignedName(name, assignment.identifierToken.span());
             }
             this.compileExpression(assignment.expression);
             if (!valueRequired) {
@@ -6205,7 +6206,115 @@ export class BytecodeCompiler {
     /// Step P3.4, second set: after a FLET1202 where a name is read, Froglet's form of another language's name, the
     /// include of a std module, or the nearest names in scope with their kinds (Diagnostics/Hints.flet,
     /// undefinedNameHint).
+    /// Step P3.4: a field of the current class read or assigned without `this.`: the hint names the field (true).
+    fun tryHintField(name: String, span: TextSpan): Bool {
+        try {
+            FunctionBuilder? function = this.currentFunction;
+            if (function == null || function.isStatic) {
+                return false;
+            }
+            ClassBuilder? owner = function.declaringClass;
+            if (owner == null) {
+                return false;
+            }
+            ClassBuilder declaring = owner as ClassBuilder;
+            if (!declaring.fields.containsKey(name)) {
+                return false;
+            }
+            List<String> bare = [];
+            for (key in declaring.fields) {
+                if (this.tryLookupVariable(key) == null) {
+                    bare.add(key);
+                }
+            }
+            SourceText text = this.currentModule.source.syntaxTree.text;
+            Hint? hint = fieldNameHint(text, span, name, declaring.name, bare);
+            if (hint == null) {
+                return false;
+            }
+            this.attachHint("FLET1202", span, hint);
+            return true;
+        } catch (error) {
+            return false;
+        }
+    }
+
+    /// Step P3.4: FLET1202 on `name = value`. A field gets `this.`; otherwise the diagnostic records whether the name is
+    /// new (no top-level name of that spelling, no name in scope near it) and the near names, for Hints.checkHint.
+    fun tryHintAssignedName(name: String, span: TextSpan) {
+        if (this.tryHintField(name, span)) {
+            return;
+        }
+        try {
+            List<String> names = [];
+            List<String> kinds = [];
+            this.namesInScope(names, kinds);
+            FunctionBuilder? function = this.currentFunction;
+            if (function != null && function.declaringClass != null) {
+                ClassBuilder declaring = function.declaringClass as ClassBuilder;
+                for (key in declaring.fields) {
+                    names.add(key);
+                    kinds.add("field");
+                }
+            }
+            if (this.diagnostics.items.length == 0) {
+                return;
+            }
+            Diagnostic last = this.diagnostics.items[this.diagnostics.items.length - 1];
+            if (last.code != "FLET1202" || last.span.start != this.mapGlueSpan(span).start) {
+                return;
+            }
+            // Only a variable or a field can be the name meant by an assignment: a function, class or enum cannot.
+            List<String> assignable = [];
+            for (i in 0..names.length) {
+                if (kinds[i] == "variable" || kinds[i] == "field") {
+                    assignable.add(names[i]);
+                }
+            }
+            List<String> near = nearestNames(name, assignable);
+            last.nearNames = near;
+            last.nameIsNew = near.length == 0 && !names.contains(name);
+        } catch (error) {
+        }
+    }
+
+    /// The names a hint may offer at this point, with their kind: variables of every scope, functions, classes, enums,
+    /// records, the host's global functions.
+    fun namesInScope(names: List<String>, kinds: List<String>) {
+        for (scope in this.scopes) {
+            for (key in scope) {
+                names.add(key);
+                kinds.add("variable");
+            }
+        }
+        for (key in this.currentModule.functions) {
+            names.add(key);
+            kinds.add("function");
+        }
+        for (key in this.currentModule.classes) {
+            names.add(key);
+            kinds.add("class");
+        }
+        for (key in this.currentModule.enums) {
+            names.add(key);
+            kinds.add("enum");
+        }
+        for (key in this.currentModule.records.named) {
+            names.add(key);
+            kinds.add("record");
+        }
+        for (key in this.host.functionsByName) {
+            if (!key.contains(".") && !key.startsWith("_")) {
+                names.add(key);
+                kinds.add("function");
+            }
+        }
+    }
+
     fun tryHintUndefinedName(name: String, span: TextSpan) {
+        if (this.tryHintField(name, span)) {
+            return;
+        }
         try {
             List<String> names = [];
             List<String> kinds = [];

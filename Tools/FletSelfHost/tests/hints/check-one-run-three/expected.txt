@@ -1,0 +1,7 @@
+candidate.flet:3:9 FLET1101 Expected ';' or a line break between statements. Froglet writes Kotlin's 'suspend fun' as 'async fun': a caller gets a Future and writes 'await f(x)', and delay(100) is 'await sleep(100ms)'.
+  write: async fun load(id: String): Int {
+candidate.flet:8:5 FLET1106 A class body can contain only fields, a constructor, and methods. A field is declared with 'var': var radius: Type.
+  write: var radius: Float
+candidate.flet:1:1 FLET1302 Unable to read imported module 'math.flet'. 'PI' is in std.math: import from there by name, and the uses stay as they are.
+  write: import std.math.{PI}
+error: Compilation failed: 3 error(s)

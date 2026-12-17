@@ -49,9 +49,11 @@ fun readSource(path: String): SourceText? {
 /// A hint (Diagnostics/Hints.flet) adds a sentence after the message; after a parse error recognised as a foreign
 /// construct, the file's later parse errors, which follow from it, are not printed. Returns the errors printed.
 export fun printDiagnostics(diagnostics: List<Diagnostic>, showWarnings: Bool, format: String = "human"): Int {
-    List<Diagnostic> shown = withHints(diagnostics, fun(path: String): SourceText? => readSource(path));
-    if (format == "agent") {
-        return printAgentDiagnostics(shown, showWarnings);
+    List<Diagnostic> shown = hintedDiagnostics(diagnostics);
+    if (format == "agent" || format == "agent-line") {
+        List<Diagnostic> none = [];
+        List<String> noLines = [];
+        return printAgentReport(shown, none, noLines, showWarnings, format == "agent-line");
     }
     Map<String, List<String>> fileCache = {};
     var errors = 0;
@@ -105,10 +107,31 @@ export fun printDiagnostics(diagnostics: List<Diagnostic>, showWarnings: Bool, f
     return errors;
 }
 
-/// `--format agent`: `file:line:col CODE message hint`, token kinds spelled as source text, then the `write:` line.
-fun printAgentDiagnostics(diagnostics: List<Diagnostic>, showWarnings: Bool): Int {
+/// The diagnostics with their hints (Diagnostics/Hints.flet), the files read from disk.
+export fun hintedDiagnostics(diagnostics: List<Diagnostic>): List<Diagnostic> {
+    return withHints(diagnostics, fun(path: String): SourceText? => readSource(path));
+}
+
+/// A source line as `--format agent-line` prints it: trimmed, 120 characters at most.
+fun shownLine(line: String): String {
+    String trimmed = line.trim();
+    return if (trimmed.length > 120) trimmed.substring(0, 120) else trimmed;
+}
+
+/// `--format agent`: `file:line:col CODE message hint`, token kinds spelled as source text, then the `write:` line;
+/// then the diagnostics of the later rounds (`later`, Cli.Fix.laterRounds), in the same form. `--format agent-line`
+/// (`withLines`): the same, and a diagnostic with no hint is followed by `  line: <the source line it points at>`
+/// (`laterLines` for the later rounds, read from the repaired text).
+export fun printAgentReport(shown: List<Diagnostic>, later: List<Diagnostic>, laterLines: List<String>, showWarnings: Bool, withLines: Bool): Int {
+    Map<String, List<String>> fileCache = {};
+    List<Diagnostic> diagnostics = shown[:];
+    for (d in later) {
+        diagnostics.add(d);
+    }
     var errors = 0;
+    var index = -1;
     for (d in diagnostics) {
+        index += 1;
         Bool isError = str(d.severity).endsWith("Error");
         if (isError) {
             errors += 1;
@@ -122,6 +145,28 @@ fun printAgentDiagnostics(diagnostics: List<Diagnostic>, showWarnings: Bool): In
         String? write = d.write;
         if (write != null) {
             cli.eprint("  write: ${write}");
+        }
+        if (withLines && help == null) {
+            var source = "";
+            if (index >= shown.length) {
+                source = laterLines[index - shown.length];
+            } else {
+                if (!fileCache.containsKey(d.filePath)) {
+                    FileText? ft = readAllText(d.filePath);
+                    if (ft != null) {
+                        fileCache[d.filePath] = splitSourceLines(ft.text);
+                    } else {
+                        List<String> empty = [];
+                        fileCache[d.filePath] = empty;
+                    }
+                }
+                List<String> srcLines = fileCache[d.filePath];
+                Int lineNo = d.position.line;
+                if (lineNo >= 1 && lineNo <= srcLines.length) {
+                    source = srcLines[lineNo - 1];
+                }
+            }
+            cli.eprint("  line: ${shownLine(source)}");
         }
     }
     return errors;

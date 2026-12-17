@@ -1,0 +1,15 @@
+interface Named {
+    fun name(): String
+}
+interface Aged {
+    fun age(): Int
+}
+class Frog extends Named : Aged {
+    fun name(): String {
+        return "frog"
+    }
+    fun age(): Int {
+        return 2
+    }
+}
+print(Frog().name(), Frog().age())

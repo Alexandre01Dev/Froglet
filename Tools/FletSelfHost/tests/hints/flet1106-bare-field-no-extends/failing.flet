@@ -1,0 +1,6 @@
+class Counter {
+    count: Int
+}
+var c = Counter()
+c.count = 4
+print(c.count)

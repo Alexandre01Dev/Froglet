@@ -61,7 +61,18 @@ fun banner(name: String): String {
 Map<String, String> capitals = {"fr": "Paris"}
 print(banner(capitals.get("fr")))
 X
+# Six kinds of repair (more than five): refused. The same repair six times is one kind: repeated.flet is repaired.
 cat > "$f/toomany.flet" <<'X'
+enum class Color { Red, Green }
+fun positive(x: Int): Boolean { return x > 0 }
+let start = 2
+var xs = [1, 2]
+print(xs.size)
+var flag = True
+var none = nil
+print(positive(start), flag, none)
+X
+cat > "$f/repeated.flet" <<'X'
 var xs = [1, 2, 3]
 print(xs.size)
 print(xs.size + 1)
@@ -119,7 +130,7 @@ cp "$f/compiles.flet" "$f/project/main.flet"
 # Two repairs in one file, over two rounds (a parse error first, then a checker error), with Windows line ends.
 printf 'let mut count = 0\r\nvar word = "frog"\r\ncount = word.length()\r\nprint(count)\r\n' > "$f/project/lib/count.flet"
 printf 'var count = 0\r\nvar word = "frog"\r\ncount = word.length\r\nprint(count)\r\n' > "$f/project/lib/count.expected"
-for x in compiles tocheck toomany dry ported-check; do cp "$f/$x.flet" "$f/$x.orig"; done
+for x in compiles tocheck toomany dry ported-check repeated; do cp "$f/$x.flet" "$f/$x.orig"; done
 cp "$f/project/main.flet" "$f/project/main.orig"
 
 # ── one program: each call prints "=== <name>", then the CLI's output, then "exit <code>" ──
@@ -129,6 +140,7 @@ calls=(
     "certain|\"fix\", \"$f/certain.flet\""
     "tocheck|\"fix\", \"$f/tocheck.flet\""
     "toomany|\"fix\", \"$f/toomany.flet\""
+    "repeated|\"fix\", \"$f/repeated.flet\""
     "dry|\"fix\", \"--dry-run\", \"$f/dry.flet\""
     "ported|\"fix\", \"$f/ported.flet\""
     "ported-check|\"fix\", \"$f/ported-check.flet\""
@@ -182,9 +194,12 @@ check "to check: no write line repeated under it" lacks tocheck "  write: "
 check "to check: exit 1" exits tocheck 1
 check "to check: the file is untouched" cmp "$f/tocheck.flet" "$f/tocheck.orig"
 check "too many: refused in one line" lines toomany 1
-check "too many: as not being Froglet" has toomany "refused: $f/toomany.flet needs more than 5 repairs, so it is not Froglet yet"
+check "too many: as not being Froglet" has toomany "refused: $f/toomany.flet needs more than 5 kinds of repair (or 20 repairs), so it is not Froglet yet"
 check "too many: exit 1" exits toomany 1
 check "too many: the file is untouched" cmp "$f/toomany.flet" "$f/toomany.orig"
+check "repeated: one kind of repair six times is not refused" lacks repeated "refused:"
+check "repeated: the six repairs applied" has repeated "compiles after 6 repairs."
+check "repeated: exit 0" exits repeated 0
 check "dry run: prints the change" has dry "  + print(\"\${cart.length} items\")"
 check "dry run: says nothing is written" has dry "(dry run: nothing written)"
 check "dry run: exit 0" exits dry 0
@@ -195,9 +210,9 @@ check "ported: Boolean, let and a typed empty list" has ported "  + xs = List<In
 check "ported: five repairs, and it compiles" has ported "compiles after 5 repairs."
 check "ported: the file is rewritten" cmp "$f/ported.flet" "$f/ported.expected"
 check "ported, to check: the cast of a list literal" has ported-check "  + return [a, b] as List<Int>"
-check "ported, to check: var at the first assignment" has ported-check "  + var total = 0"
+check "ported, to check: var at the first assignment, now certain (a new name)" has ported-check "fixed $f/ported-check.flet:8 FLET1202"
 check "ported, to check: exit 1" exits ported-check 1
-check "ported, to check: the file is untouched" cmp "$f/ported-check.flet" "$f/ported-check.orig"
+check "ported, to check: the cast is not applied" grep -qF "    return [a, b]" "$f/ported-check.flet"
 check "project: the refused file's two repairs, over two rounds" has project "fixed lib/count.flet:1 FLET1101"
 check "project: the second one" has project "fixed lib/count.flet:3 FLET1213"
 check "project: the file that compiles is not named" lacks project "main.flet"
