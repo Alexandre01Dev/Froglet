@@ -1,0 +1,208 @@
+// The build cache of `frog build --native` and `frog build --bytecode`: a build whose inputs are all unchanged gives
+// the program (or the bytecode) the last build made, without compiling anything.
+//
+// A slot per entry file and mode, under <cache>/builds (<cache> is ~/.frog/cache/selfhost-rt: emptying that folder
+// empties every cache). A slot holds four files:
+//   key       the compiler's identity (the SHA-256 of the running frog), the mode, the entry, the arguments that can
+//             change the result, the current folder and, for a native build, clang's path and version and the text of
+//             every runtime source (NativeToolchain.runtimeSources); written last, so an interrupted store leaves none
+//   index     the paths the last build observed (Host/InputLog.flet): files read, paths probed, folders listed,
+//             environment variables read, one per line with its kind
+//   record    what it observed of each, in full: a file's whole text, a folder's names, a variable's value
+//   artifact  the program or the bytecode it wrote
+// Reuse needs the same key and, observing every path of the index again, the same record, character for character.
+// Nothing is keyed by a date. FROG_NO_CACHE=1 turns this cache and the object caches off.
+import Host.Chars.{codeUnitsOf};
+import Host.InputLog.{startInputLog, stopInputLog, inputLogUnsafe, inputLogRecord, inputLogIndex, replayInputs};
+import Host.Files.{writeAllText, createFolder, environmentVariable};
+import Host.FileSystem.{combine, getFileNameWithoutExtension, currentDirectory, separator};
+import Cli.CliArgs.{CliArguments};
+include std.fs as fs;
+include std.cli as cli;
+include std.process as process;
+
+/// FROG_NO_CACHE=1: no cache of the native build is read or written (this one, the LLVM objects, the runtime objects).
+export fun cachesDisabled(): Bool {
+    try {
+        String? value = environmentVariable("FROG_NO_CACHE");
+        return value != null && value != "" && value != "0";
+    } catch (e: Error) {
+        // A host that does not grant the variable (a project.pad's capability env) has not set it.
+        return false;
+    }
+}
+
+var identityKnown = false;
+var identity: String? = null;
+
+/// The SHA-256 of the running frog's executable, in hexadecimal; null when it cannot be known. A frog hosted by the C#
+/// frog (std.cli.frogPath is the host's) has no identity of its own here: the sources it runs are not in the host's
+/// program, so it never uses the cache. A native frog finds its executable through /proc (Linux); elsewhere, none.
+export fun compilerIdentity(): String? {
+    if (identityKnown) {
+        return identity;
+    }
+    identityKnown = true;
+    if (cli.frogPath() != null) {
+        return null;
+    }
+    try {
+        // The shell's parent is this frog: process.output starts the program directly.
+        String out = process.output("sh", ["-c", "exe=\$(readlink /proc/\$PPID/exe) && [ -f \"\$exe\" ] && sha256sum \"\$exe\""]).trim();
+        identity = firstDigest(out);
+    } catch (e: Error) {
+        identity = null;
+    }
+    return identity;
+}
+
+/// The digest sha256sum prints first: 64 hexadecimal digits before a space; null when `text` does not start so.
+fun firstDigest(text: String): String? {
+    Int space = text.indexOf(" ");
+    if (space != 64) {
+        return null;
+    }
+    String digest = text.substring(0, 64);
+    String hex = "0123456789abcdef";
+    var valid = true;
+    for (i in 0..64) {
+        if (!hex.contains(digest.substring(i, 1))) {
+            valid = false;
+        }
+    }
+    if (!valid) {
+        return null;
+    }
+    return digest;
+}
+
+/// A short number from `text`, to name a slot (not a key: the key file holds the whole key).
+fun slotNumber(text: String): Int {
+    var h = 7;
+    for (code in codeUnitsOf(text)) {
+        h = (h * 31 + code) % 1000000007;
+    }
+    return h;
+}
+
+export class BuildCache {
+    var enabled: Bool = false;
+    var slot: String = "";
+    var key: String = "";
+
+    fun keyPath(): String { return combine(this.slot, "key"); }
+    fun indexPath(): String { return combine(this.slot, "index"); }
+    fun recordPath(): String { return combine(this.slot, "record"); }
+    fun artifactPath(): String { return combine(this.slot, "artifact"); }
+
+    /// Whether the last build of this slot can stand for this one; when it can, its artifact is copied to `outPath`.
+    fun reuse(outPath: String): Bool {
+        if (!this.enabled || !fs.exists(this.keyPath()) || !fs.exists(this.artifactPath())) {
+            return false;
+        }
+        try {
+            if (fs.readText(this.keyPath()) != this.key) {
+                return false;
+            }
+            String? now = replayInputs(fs.readText(this.indexPath()));
+            if (now == null || now != fs.readText(this.recordPath())) {
+                return false;
+            }
+        } catch (e: Error) {
+            return false;
+        }
+        return copyFile(this.artifactPath(), outPath);
+    }
+
+    /// Keeps what this build observed and the artifact it wrote at `outPath`, unless it observed something the record
+    /// cannot hold exactly.
+    fun store(outPath: String): Void {
+        if (!this.enabled || inputLogUnsafe()) {
+            return;
+        }
+        createFolder(this.slot);
+        // The key goes first and last: a store cut short leaves a slot no key matches.
+        if (!writeAllText(this.keyPath(), "")) {
+            return;
+        }
+        if (!copyFile(outPath, this.artifactPath()) || !writeAllText(this.indexPath(), inputLogIndex()) ||
+            !writeAllText(this.recordPath(), inputLogRecord())) {
+            return;
+        }
+        writeAllText(this.keyPath(), this.key);
+    }
+}
+
+/// Starts recording what the build observes (Host/InputLog.flet). Called before anything of the build is read.
+export fun beginBuildObservation(): Void {
+    startInputLog();
+}
+
+/// Stops recording: what the compiler read is in the record; what the toolchain reads after it is keyed apart.
+export fun endBuildObservation(): Void {
+    stopInputLog();
+}
+
+/// The cache of one build: `mode` (native or bytecode), the entry file, `extra` (for a native build: the toolchain and
+/// its runtime sources). Disabled when FROG_NO_CACHE is set, when --warnings asks for diagnostics a reuse would not
+/// print, or when the compiler's identity is unknown.
+export fun openBuildCache(cacheDir: String, args: CliArguments, mode: String, entryPath: String, extra: String): BuildCache {
+    BuildCache cache = BuildCache();
+    if (cachesDisabled() || args.hasFlag("warnings")) {
+        return cache;
+    }
+    String? id = compilerIdentity();
+    if (id == null) {
+        return cache;
+    }
+    List<String> lines = ["frog build cache 1", "compiler ${id}", "mode ${mode}", "entry ${entryPath}",
+        "cwd ${currentDirectory()}", "separator ${separator()}", "command ${args.command}"];
+    List<String> valueNames = [];
+    for (name in args.values) {
+        valueNames.add(name);
+    }
+    valueNames.sort();
+    for (name in valueNames) {
+        if (name != "output") {
+            lines.add("value ${name}=${args.values[name]}");
+        }
+    }
+    List<String> flagNames = [];
+    for (name in args.flags) {
+        flagNames.add(name);
+    }
+    flagNames.sort();
+    for (name in flagNames) {
+        if (name != "verbose" && name != "quiet" && args.flags[name]) {
+            lines.add("flag ${name}");
+        }
+    }
+    for (positional in args.positionals) {
+        lines.add("positional ${positional}");
+    }
+    lines.add(extra);
+    cache.key = lines.join("\n");
+    String name = "${getFileNameWithoutExtension(entryPath)}-${mode}-${slotNumber(entryPath + "\n" + mode)}";
+    cache.slot = combine(combine(cacheDir, "builds"), name);
+    cache.enabled = true;
+    return cache;
+}
+
+/// Copies a file, the executable bit kept, through a temporary file renamed into place (a running program can be
+/// replaced, not overwritten).
+export fun copyFile(from: String, to: String): Bool {
+    String temporary = to + ".copying";
+    try {
+        if (separator() == "\\") {
+            process.output("cmd", ["/c", "copy", "/y", "/b", from, temporary]);
+            process.output("cmd", ["/c", "move", "/y", temporary, to]);
+        } else {
+            if (process.run("cp", ["-f", from, temporary]) != 0 || process.run("mv", ["-f", temporary, to]) != 0) {
+                return false;
+            }
+        }
+    } catch (e: Error) {
+        return false;
+    }
+    return fs.exists(to) && !fs.exists(temporary);
+}

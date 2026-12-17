@@ -4,8 +4,10 @@
 # tree, which is what a user of the self-hosted frog runs to rebuild it.
 #
 #   Tools/FrogCliSelfHost/selfcompile.sh --bootstrap      # once: make $OUT/frog (C# frog on its VM, then itself)
-#   Tools/FrogCliSelfHost/selfcompile.sh                  # one self-compilation, LLVM objects reused when unchanged
-#   Tools/FrogCliSelfHost/selfcompile.sh --cold --runs 3  # three, each with an empty object cache
+#   Tools/FrogCliSelfHost/selfcompile.sh                  # one self-compilation, through the caches: an unchanged tree
+#                                                         # gives the last program back (Cli/BuildCache.flet), and the
+#                                                         # LLVM objects of unchanged units are reused
+#   Tools/FrogCliSelfHost/selfcompile.sh --cold --runs 3  # three, each with every cache emptied first
 #   Tools/FrogCliSelfHost/selfcompile.sh --fixed-point    # also: the new frog compiles the tree to the same bytecode
 #
 # OUT (default ~/build/frog-selfhost): src/ the assembled tree, home/ the object cache (USERPROFILE of the runs),
@@ -75,9 +77,10 @@ for run in $(seq 1 "$runs"); do
 done
 
 if [ "$fixed" = 1 ]; then
-    # The bytecode is the compiler's output: the running frog and the frog it built must write the same bytes.
-    "$FROG" build --bytecode --entry main -o "$OUT/stage-a.fletbc" "$OUT/src/main.flet" > /dev/null
-    "$OUT/frog-next" build --bytecode --entry main -o "$OUT/stage-b.fletbc" "$OUT/src/main.flet" > /dev/null
+    # The bytecode is the compiler's output: the running frog and the frog it built must write the same bytes. Both
+    # compile (FROG_NO_CACHE=1): two identical programs would otherwise share the build cache's answer.
+    FROG_NO_CACHE=1 "$FROG" build --bytecode --entry main -o "$OUT/stage-a.fletbc" "$OUT/src/main.flet" > /dev/null
+    FROG_NO_CACHE=1 "$OUT/frog-next" build --bytecode --entry main -o "$OUT/stage-b.fletbc" "$OUT/src/main.flet" > /dev/null
     if cmp -s "$OUT/stage-a.fletbc" "$OUT/stage-b.fletbc"; then
         echo "fixed point: same bytecode ($(sha256sum < "$OUT/stage-a.fletbc" | cut -c1-16))"
     else
