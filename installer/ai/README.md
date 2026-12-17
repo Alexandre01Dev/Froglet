@@ -16,6 +16,8 @@ To point an agent here, put this line in the project's `AGENTS.md` or `CLAUDE.md
 4. `starters/README.md`: small runnable projects, by area. Copy one; do not start from an empty file.
 5. `examples/site/`: one screen and its style, built into a web page.
 6. `pack/`, when this release has it: the lookup pack. Search it with grep before you guess a member.
+   Each example it names is a folder `pack/examples/<id>/`: `solution.flet`, `prompt.md` with its exact
+   output, and `driver.flet` when something calls the example.
 
 ## Commands
 

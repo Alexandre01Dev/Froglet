@@ -10,6 +10,9 @@
 #   text/            Tools/FrogletEvals/text/*.md: the rules, the examples, the interfaces
 #   starters/        Tools/FrogletEvals/starters/: small runnable projects, by area
 #   pack/            Tools/FrogletEvals/pack/, the lookup pack, when that folder exists
+#   pack/examples/   the usage examples the pack names: <id>/solution.flet, prompt.md, and driver.flet when
+#                    something calls the example. The pack names them by their folder in the repository, which an
+#                    installed machine does not have, so its lines are rewritten to ~/.frog/ai/pack/...
 #
 # POSIX sh: install.sh runs it too.
 set -eu
@@ -33,4 +36,23 @@ cp "$evals"/text/*.md "$dest/text/"
 cp -R "$evals/starters" "$dest/starters"
 if [ -d "$evals/pack" ]; then
     cp -R "$evals/pack" "$dest/pack"
+    usage="$evals/suites/froglet-usage/tasks"
+    if [ -d "$usage" ]; then
+        for task in "$usage"/*/; do
+            id=$(basename "$task")
+            if [ -f "$task/solution.flet" ]; then
+                mkdir -p "$dest/pack/examples/$id"
+                for name in solution.flet prompt.md driver.flet; do
+                    if [ -f "$task/$name" ]; then
+                        cp "$task/$name" "$dest/pack/examples/$id/$name"
+                    fi
+                done
+            fi
+        done
+        find "$dest/pack" -name '*.md' -type f ! -path '*/examples/*' | while IFS= read -r file; do
+            sed -e 's#Tools/FrogletEvals/suites/froglet-usage/tasks/#~/.frog/ai/pack/examples/#g' \
+                -e 's#Tools/FrogletEvals/pack/#~/.frog/ai/pack/#g' "$file" > "$file.tmp"
+            mv "$file.tmp" "$file"
+        done
+    fi
 fi
