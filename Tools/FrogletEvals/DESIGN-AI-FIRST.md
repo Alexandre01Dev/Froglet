@@ -37,8 +37,9 @@ Where this plan stands against his words:
   while a text is given. The aim is 1.3: a text of 150 tokens and an answer as short as Python's would give that
   (a calculation). Trial Q1 says whether the answer can shrink.
 - **Where Froglet can do better than Python.** Python is cheap on what every model has memorised. On code no
-  model has seen, a private library or a new package, Python fails when it runs, while Froglet has types, an
-  interface file a model can read in one go and a compiler that answers. The second aim is therefore that not
+  model has seen, a private library or a new package, Python has what the library's author wrote down, type
+  hints when there are some, and otherwise fails when it runs; Froglet has types everywhere, an interface file a
+  model can read in one go and a compiler that answers. The second aim is therefore that not
   knowing a library costs less in Froglet than in Python (Q6). It is a hypothesis until measured.
 - **"One shot nearly everywhere"** has an aim on the surface only. In depth the aim is set after a first baseline.
 - **"Not a very strong model"**: measured with Claude's small models, and with an open model run at home if he
@@ -160,7 +161,7 @@ and skills at hand, so what they hit is a lower bound of what a newcomer's agent
 
 | | Rule | Guards against | Signal |
 |---|---|---|---|
-| R1 | **Froglet stays Froglet.** The author keeps a list of what is never aligned with another language; until it is written, no step changes what valid Froglet means. Any change to the language or its library, an addition included, needs evidence and his yes, unless decision 9 lets it through. Evidence: ten sessions in the logs, two of them from the smaller family of models, or five stored first answers from two models. A new name follows Froglet's naming, not another language's | Froglet becoming another language through small yeses, in meaning or in vocabulary | H3 |
+| R1 | **Froglet stays Froglet.** The author keeps a list of what is never aligned with another language; until it is written, no step changes what valid Froglet means. Any change to the language or its library, an addition included, needs evidence and his yes, unless decision 9 lets it through. A new feature no log can ask for (P3.8, P3.9) needs his yes alone. Evidence: ten sessions in the logs, two of them from the smaller family of models, or five stored first answers from two models. A new name follows Froglet's naming, not another language's | Froglet becoming another language through small yeses, in meaning or in vocabulary | H3 |
 | R2 | **One dialect, safe repairs.** `frog check`, `run`, `build` and `test` accept canonical Froglet only, always. Repairing is an explicit command, `frog fix`: it acts only on text the compiler refuses, never on a program that compiles; it rewrites the file, compiles again and prints what it changed; a file that needs more than a few repairs is refused as not being Froglet. A rule that nothing uses for twelve months, among answers and sessions that did not serve to write it, is removed | Two dialects; rules that pile up; repairs replacing knowledge | H1, H2, S1c |
 | R3 | **Measure before building; the plan is not the product.** Every step has an output, a result that stops it and a cost named before; at twice its cost it stops and reports. After this version the plan changes only when a stop rule fires or the author decides; a checkpoint amends it by a page at most and hands him something he can use | Building on guesses; the plan rewritten instead of the work done | H5 |
 | R4 | **Judges are private and feed nothing.** They feed no rule, no example and no text. They are kept outside `suites/`, outside what the lookup pack indexes and outside what is published. Final judges are used at checkpoints only; decisions inside a phase use the development judges. A fifth of the final judges is replaced each year | The score optimised instead of the use; judges leaking into training data | The pack builder fails if it meets a judge; a decision inside a phase that cites a final judge |
@@ -182,7 +183,7 @@ first; every item of phase 3 has a stop rule); decisions piling up (each has a d
 | C. Trap | It compiles, runs, and means something else than the writer meant | `0..n`, `substring(a, b)`, `"$x"` | The author's ruling; no tool may touch it |
 | D. Own construct | Froglet writes it its own way | `match`, `record … with`, `init` | Teach: text, example, message |
 | E. Unknown feature | The model does not know it exists: it invents a name or avoids the feature | `pool`, a store, a plugin | Lookup, starting project, a hint that names it |
-| F. Late failure | It compiles, then fails when running | `s[i]` on a String, an untyped lambda, a Future nobody awaits, a permission | The compiler refuses it and states the rule; this changes no meaning |
+| F. Late failure | It compiles, then fails when running | `s[i]` on a String, an untyped lambda, a Future nobody awaits, a permission | The compiler refuses it and states the rule, when the refusal is right for every program that reaches it; otherwise it is a change for the author (decision 9) |
 | G. Project mechanics | Files, modules, manifests, build | a module that cannot be read | Starting project, message with the fix |
 | H. Backend gap | Valid Froglet that one backend refuses | `try` in the web build | Close the gap, or refuse it when compiling |
 | I. The model's mistake | A wrong result with none of the forms above | | Ordinary feedback |
@@ -236,7 +237,7 @@ providers' sources instead: reading is not editing.
 - Cost: 3 sessions.
 
 **P1.3 A Froglet-first text.** Today's short text opens with "Froglet reads like Kotlin. Only the differences".
-The new one presents Froglet's own constructs and rules first and names no other language. For interfaces it says what is the web's: the tags, and CSS. Two forms: as rules,
+The new one presents Froglet's own constructs and rules first and names no other language. For interfaces it teaches typed MOSS as recipes, as `DESIGN-INTERFACES.md` says (U1.1). Two forms: as rules,
 and as examples to copy. Each line is tied to a verified example, so a change of the language that breaks the
 example breaks the text's build.
 - Judged by Q1. Stops: if neither form does as well as today's text, today's stays and the reason is written.
@@ -254,7 +255,7 @@ reported.
 - Judged by Q2 on the surface and Q4 in depth. Stops: if it moves neither, it is not grown; the examples stay.
 - Cost: 3 sessions.
 
-**Checkpoint 1a**, after about 12 sessions (P1.9 runs with these). The author holds: the table of failures and
+**Checkpoint 1a**, after about 13 sessions (P1.9 runs with these). The author holds: the table of failures and
 the true split of the cost; the size of the library work; a text and a pack that his own agents can use the same
 day; a way for an agent to see the screen it wrote.
 
@@ -316,7 +317,9 @@ little:
 - a script that builds a screen for the web and captures it with the headless browser already on the agents
   machine, so that an agent sees what it made. First check that the `frog` of that machine was built with
   MOSS: `LILYFRAME_ROOT` is not set there today, and an include of a `.moss` file then fails (FLET1280).
-- Judged by Q7. Cost: 2 sessions; the rest of that plan has its own costs.
+- Before them, that plan's probe U0, with his yes: what the native host draws of a plain sheet and of MOSS.
+- Judged by Q7. Stop: if Q7 shows no large gap with HTML and CSS, the rest of that plan is judged on its own
+  merits. Cost: 3 sessions; the rest of that plan has its own costs.
 
 **Checkpoint 1b.** The author holds: the map of his agents' real work and a first queue; the judges; the deep
 examples; and, if he allowed the trials, the baselines.
@@ -330,7 +333,7 @@ examples; and, if he allowed the trials, the baselines.
 | Q3 | For the five heaviest codes: the model's next answer after today's message and after the new one | about 100 calls | Whether a message is worth building (P3.4) |
 | Q4 | A tool-using agent on the depth tasks, without and with the pack. Two tasks first, to measure what a task costs; the other 22 runs are asked with that figure | 2 tasks, then 22 runs | The depth baseline and its aims; the worth of the pack |
 | Q5 | At checkpoint 1b, with J1: an open model run at home writes the blind suite | no subscription; his machine | What "not a very strong model" means outside Claude |
-| Q6 | Unseen code, asked once Q4 has measured what a run costs. One description gives the same small library in Python and in Froglet, with the same names and the same documentation, written by an agent that never sees the tasks; Python gets type hints and a type checker. Six tasks, each run with a library the model knows and with this one, in both languages: what is compared is how much not knowing the library adds in each language | 24 runs; three times for a claim | Whether "not knowing a library costs less in Froglet" can be said (D6) |
+| Q6 | Unseen code, asked once Q4 has measured what a run costs. One description gives the same small library in Python and in Froglet, with the same names and the same documentation, written by an agent that never sees the tasks; Python gets type hints and a type checker. Six tasks, each run in both languages with a library the model knows (in Python a real, widely used one; in Froglet a port of it with the same names and the same documentation) and with the invented one: what is compared is how much not knowing the library adds in each language | 24 runs; three times for a claim | Whether "not knowing a library costs less in Froglet" can be said (D6) |
 | Q7 | Interfaces (`DESIGN-INTERFACES.md`). Six screens described in words and kept as judges; the same model writes each in HTML and CSS, in `.fletx` as things are, in `.fletx` with plain CSS, and in `.fletx` with typed MOSS, with the same help and the same number of builds; then the same session is asked for three changes. All built for the web, put through the same scripted actions and captured in the same browser. Scored against a list of the elements and states each screen must have, then compared side by side by the author and by a second judge, neither knowing which is which. Later, once more on the rewritten MOSS | 24 runs, then 6 | Where the gap comes from, whether typed MOSS lowers what a model produces, and how each way holds when changes are asked for (D7) |
 | J1 | At checkpoint 1b: the blind suite and its twins | 140 calls | The surface baseline |
 | J2 | At checkpoint 2: stored answers replayed on the new reference; Q4 again | no call; Q4's measured size | The baselines of R8 |
@@ -339,7 +342,7 @@ examples; and, if he allowed the trials, the baselines.
 Q1, Q2, Q3, J1 and J3 are about 830 calls. Q4, Q6 and Q7 are 78 agent runs; J2 runs Q4's 24 again and J3 adds
 12. The cost of an agent run is not known and is measured before it is asked. Writing Q6's library and tasks and
 Q7's six descriptions costs about 4 sessions more. An exploratory trial runs once; a figure that goes into a public claim needs three runs: for J3 that is
-280 calls more.
+280 calls and 24 depth runs more, for Q6 48 runs more.
 
 ### Phase 2: the library served from Froglet, and publication
 
@@ -366,7 +369,9 @@ In the Froglet-written compiler and `Tools/FrogCliSelfHost`, in this order. A ne
 where that compiler keeps its codes; if a convention still asks for a C# file, the step stops and asks.
 
 - P3.1 **Late failures refused when compiling** (kind F), the most frequent first: `s[i]` on a String, an untyped
-  lambda, a String joined to a `var`, a Future nobody awaits. This changes no meaning.
+  lambda, a String joined to a `var`. Only refusals that are right for every program that reaches them (decision
+  9). A Future nobody awaits fails only when the Future fails: refusing it stops programs that run, and waits
+  for his yes.
 - P3.2 **The traps and gaps the author ruled on** (decisions 3 and 5, R1). For a trap, in order of preference:
   two names that cannot be confused, then a change of meaning. Every change of existing behaviour ships with a
   formatter rule that moves existing code with the same meaning, and the compiler must compile itself to the same
@@ -407,8 +412,8 @@ The experiments that use his machine and not his subscription run beside all thi
 | When | Work | The author then holds |
 |---|---|---|
 | Phase 0 | Decision 0 | The right to start |
-| Checkpoint 1a, about 12 sessions | P1.1 to P1.4, P1.9 | The table of failures and the split of the cost; the size of the library work; a Froglet-first text and a lookup pack his agents can use |
-| Checkpoint 1b, about 31 more | P1.5 to P1.8; Q1, Q2, Q4, Q6, Q7, J1 if he says yes | The map of real work and a first queue; the judges; deep examples to copy; what makes interfaces basic; baselines |
+| Checkpoint 1a, about 13 sessions | P1.1 to P1.4, P1.9 | The table of failures and the split of the cost; the size of the library work; a Froglet-first text and a lookup pack his agents can use |
+| Checkpoint 1b, about 35 more (31 for P1.5 to P1.8, 4 to write what Q6 and Q7 need) | P1.5 to P1.8; Q1, Q2, Q4, Q6, Q7, J1 if he says yes | The map of real work and a first queue; the judges; deep examples to copy; what makes interfaces basic; baselines |
 | Checkpoint 2 | P2.1; P2.2 as soon as decision 2 allows | Every program compiles without C#; baselines on the reference compiler; a public corpus |
 | Checkpoint 3 | Phase 3 | The language changes and `frog` for agents, judged on the final judges |
 
@@ -441,7 +446,7 @@ Depth, with the driver and a weak model. Aims are set after Q4.
 | D4 | Lost episodes: three failing rounds in a row on the same code, or a task abandoned |
 | D5 | Tasks solved with the feature the task called for |
 | D6 | What not knowing a library adds, in rounds and tokens, in Froglet and in Python (Q6). Aim: less in Froglet |
-| D7 | Interfaces: the share of the required elements and states that are present and work under scripted actions; how often two judges who do not know which is which prefer one way's screen to another's; of three changes asked for afterwards, how many are done without breaking the rest (Q7). Aim: no gap with HTML and CSS |
+| D7 | Interfaces: the share of the required elements and states that are present and work under scripted actions; how often two judges who do not know which is which prefer one way's screen to another's; of three changes asked for afterwards, how many are done without breaking the rest (Q7). Aim: no large gap with HTML and CSS; six screens show nothing finer |
 
 Health, at every checkpoint.
 
@@ -463,25 +468,26 @@ Health, at every checkpoint.
 | 3 | What Froglet never aligns (R1) | P3.2 | No text changes meaning; only compile-time refusals, and additions under R1 |
 | 4 | Which trials and judge runs, and when | Q1 to Q7, J1 to J3 | None runs; the text and the pack go to his agents unjudged and their stop rules wait |
 | 5 | A ruling on each trap of appendix A: keep, or will change | P2.2 for the examples that use it; P3.2 | Those examples are left out of the publication; nothing changes |
-| 6 | The lines of the harvest's queue that touch the language | What P1.5 proposes | A line not answered stays a proposal |
+| 6 | The lines of the harvest's queue that touch the language, except what decision 9 lets through | What P1.5 proposes | A line not answered stays a proposal |
 | 7 | The machine for open models | Q5, appendix C | Neither starts |
 | 8 | When the Froglet-written `frog` replaces the C# one for users | Phase 3 reaching users | At checkpoint 2 |
-| 9 | Three classes of change, so that he is not the bottleneck. By itself: a verified example, a page of the pack, a generated task. Told afterwards: a message of the compiler; a repair rule that passes H1; a late failure refused when compiling, when the refusal is right for every program that reaches it and all the Froglet of the repository and of the public corpus still compiles. His yes: whatever changes what a text means, adds a name, adds a feature, or stops code that compiled and ran | The pace of phase 3; the queue of P1.5 | No: all of it waits for his yes, as P1.5 and decision 6 say |
+| 9 | Three classes of change, so that he is not the bottleneck. By itself: a verified example, a page of the pack, a generated task. Told afterwards: a message of the compiler; a repair rule that passes H1; a late failure refused when compiling, when the refusal is right for every program that reaches it and all the Froglet of the repository and of the public corpus still compiles. His yes: whatever changes what a text means, adds a name, adds a feature, or stops code that compiled and ran | The pace of phase 3; the queue of P1.5 | No: the second and third classes wait for his yes, as decision 6 says; the first goes on, as P1.5 says |
 
 ## 9. Limits, and what breaks each
 
-Every cell of the third column is a step, a trial or a measure that exists in this plan.
+Every cell of the third column is a step, a trial, a measure, a decision or an appendix item of this plan, or its
+companion document.
 
 | Limit | What breaks it | In the plan | What stays |
 |---|---|---|---|
 | A model cannot know what it has never seen, and a text costs tokens | Tools that answer before the model writes (the pack, the MCP server); publication, so that the next models have seen Froglet; for open models, one adjusted on verified Froglet. Counting by session shows the text's real weight, once per session and not once per task: it does not shrink it | P1.4, P2.2, C4, D3 | A hosted model knows Froglet only after it was trained on it; the text is still paid once per session |
 | Python is known by heart | Compete where nothing is known by heart: code no model has seen | Q6, D6 | On exercises every model has memorised, Python stays cheaper |
-| A weak model is lost in depth | Projects to copy; late failures refused when compiling | P1.8, P3.1 | What a hosted model writes cannot be held to a grammar; C2 and C3 would do it for a model run at home, and are parked |
+| A weak model is lost in depth | Projects to copy; late failures refused when compiling | P1.8, P3.1 | What a hosted model writes cannot be held to a grammar; C2 and C3 would do it for a model run at home: C2 is in between, C3 is parked |
 | Interfaces come out basic | Show the result as a picture; real CSS inside MOSS's typed styles; the traps and silent cases closed; a native host that says what it does not draw | P1.9, Q7, D7, P3.10, `DESIGN-INTERFACES.md` | Taste; natively, what the host has not reached |
 | No repair guarantees what a program means | Contracts, tests generated from them, two engines compared | P3.9 | A wrong statement of what was wanted |
 | Only Claude is measured; each generation brings other habits | An open model at home; the judges run again on each new model by one script; a translator for a public benchmark, so that anyone runs any model | Q5, C1, P1.7, C7 | Models nobody can run or pay for |
 | Judges leak and are few | Families with parameters, drawn fresh at each run | P1.7 | A family can be learned too: a fifth is still replaced each year |
-| The language changes, and what models learned goes stale | Editions and a certain migration; a text and a pack generated from the language | P3.8, P1.3, P1.4 | A change of meaning without a change of text: R1 forbids it |
+| The language changes, and what models learned goes stale | Editions and a certain migration; a pack generated from the language, and a text whose every line is tied to a verified example | P3.8, P1.3, P1.4 | A change of meaning without a change of text: R1 forbids it |
 | One person decides | Three classes of change; a default for every decision | Decision 9, section 8 | His yes on meaning, names and features |
 | Only his agents feed it; adoption is not measured | Once public, counts that need nobody's leave: downloads, public projects. A report from users' machines is parked (C6) | P2.2 | Until C6 exists, only his own agents feed the queue |
 | The measures are those of a frozen harness | Scripts beside it, then the harness written again in Froglet | P3.11 | – |
@@ -523,10 +529,11 @@ P1.1, P1.5 and P1.6.
 P1.1, P1.2, P1.3 and P1.6 need nothing else. P1.4 waits for P1.2 to find where a type's members come from. P1.5:
 its script first. P1.7: the surface suite needs nothing else, the depth tasks wait for P1.6. P1.8 needs nothing
 else. P1.9 needs nothing else. They run one after another unless decision 0 allows several at a time. None of them calls a
-model through the harness or the driver; all of them are agent sessions, about 43 for the phase.
+model through the harness or the driver; all of them are agent sessions, about 48 for the phase, the paperwork's one session apart.
 
-If only five can be done: P1.1, P1.4 with its lines for the MCP server, P1.9, P1.3 and P1.6. Parked until the
-author asks for them: P3.8, P3.9, the experiments C2, C3, C6 and C8, and the final depth tasks of P1.7.
+If only five can be done: P1.1, P1.4 with its lines for the MCP server (started from the `.fleti` files if P1.2
+is not done), P1.9, P1.3 and P1.6. Parked until the author asks for them: P3.8, P3.9, the experiments C3, C6
+and C8, and the final depth tasks of P1.7.
 
 ## 13. History
 
@@ -573,6 +580,10 @@ author asks for them: P3.8, P3.9, the experiments C2, C3, C6 and C8, and the fin
   an analysis of the two languages against what a model already knows: `DESIGN-INTERFACES.md`.
 - **Review 6**, of the interface plan, and the author's answer to it: plain CSS first would lose the typed
   variants and break on later changes. That plan now keeps MOSS's typed styles and puts real CSS inside them.
+- **Review 7**, a second look at version 6: Q6 could not run, since no Froglet library is known to a model (its
+  known arm is now a port of a known library); the experiments were judged on the blind suite against R4; a late
+  failure may be refused only when the refusal is right for every program; the counts of sessions left out what
+  the trials need written. All kept.
 - **Version 6**: this one.
 
 ## Appendix A. Traps and late failures
@@ -604,8 +615,9 @@ varargs, default methods in interfaces.
 
 ## Appendix C. Experiments on the author's machine
 
-They use his machine, not his subscription (decision 7), and may start as soon as the blind suite exists. Each
-continues only if it beats the one before it on the blind suite, by the task-by-task rule of section 7.
+They use his machine, not his subscription (decision 7), and may start as soon as the blind suite exists. Each of
+C1 to C5 continues only if it beats the one before it on the development judges, by the task-by-task rule of
+section 7, and that is confirmed on the blind suite at the next checkpoint (R4). C6 to C8 have their own rules.
 
 Within reach of one person with one graphics card: C1, C4, C5, C7. In between: C2. Parked, because they are
 months of work or a service to run: C3, C6, C8.
@@ -613,8 +625,8 @@ months of work or a service to run: C3, C6, C8.
 - **C1. An open model writes Froglet** (Q5): the baseline for "not a very strong model" outside Claude.
 - **C2. Writing held to the grammar.** For a model run locally one can refuse, token by token, whatever Froglet's
   grammar refuses. Froglet's parser is written by hand, so the grammar file is written by hand too, for the core
-  of the syntax, and checked against the 402 examples, which it must all accept. Parse errors, a third of the
-  error lines in the logs, then become rare.
+  of the syntax, and checked against the 402 examples, which it must all accept. For a model run at home, parse
+  errors then become rare; in the logs, which are those of hosted models, they are a third of the error lines.
 - **C3. Writing held to the members and types that exist.** The compiler says which members exist at the cursor
   and the model may write only those: the first error of the logs becomes impossible. Prior work on other
   languages: with such a monitor a model of 1.1 billion parameters compiled more often than a far larger one
