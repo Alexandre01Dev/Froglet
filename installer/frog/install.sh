@@ -1,6 +1,12 @@
 #!/bin/sh
 # Installs `frog`, the command-line tool of Froglet, into ~/.frog/bin. The binary is standalone: it embeds the
 # .NET runtime, so nothing else needs to be installed. macOS and Linux; Windows has install.ps1 next to this file.
+# The release's ai/ folder (the language's text, starters and examples for an AI agent) goes to ~/.frog/ai.
+#
+# PATH: ~/.frog/env adds ~/.frog/bin to PATH once. The installer sources it from ~/.profile (login shells, the
+# desktop session), ~/.bash_profile or ~/.bash_login when one exists, the top of ~/.bashrc (before its "not
+# interactive" return, so `ssh host frog` works), ~/.zshenv (every zsh) and fish's conf.d. A second install adds
+# nothing. Without a terminal to ask (an agent, a script), it adds the lines: --no-modify-path prevents it.
 #
 #   curl -fsSL <release>/install.sh | sh             # download the newest release, then ask about PATH
 #   curl -fsSL <release>/install.sh | sh -s -- --yes # and add it to PATH without asking
@@ -57,7 +63,7 @@ while [ $# -gt 0 ]; do
             ;;
         --from=*) from="${1#--from=}" ;;
         -h|--help)
-            sed -n '2,20p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//' || true
+            sed -n '2,28p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//' || true
             exit 0
             ;;
         -*) fail "unknown option '$1'." "Options: --yes, --no-modify-path, --from <file|url>, --setup, --no-registry" ;;
@@ -199,11 +205,20 @@ fi
 mkdir -p "$WORK/unpacked"
 case "$from" in
     *.tar.gz|*.tgz)
-        tar -xzf "$from" -C "$WORK/unpacked" frog 2>/dev/null ||
+        # frog, and ai/ when the release has it (releases up to 0.1.2 hold frog alone).
+        { tar -xzf "$from" -C "$WORK/unpacked" 2>/dev/null && [ -f "$WORK/unpacked/frog" ]; } ||
             fail "the archive $(basename "$from") holds no frog binary."
         ;;
     *) cp "$from" "$WORK/unpacked/frog" ;;
 esac
+# The agent's folder: the release's, else, run from a checkout, the one assembled from the checkout.
+ai_source=""
+if [ -f "$WORK/unpacked/ai/README.md" ]; then
+    ai_source="$WORK/unpacked/ai"
+elif [ -n "$script_dir" ] && [ -f "$script_dir/../ai/assemble.sh" ] &&
+    sh "$script_dir/../ai/assemble.sh" "$script_dir/../.." "$WORK/ai" >/dev/null 2>&1; then
+    ai_source="$WORK/ai"
+fi
 chmod +x "$WORK/unpacked/frog"
 # A file downloaded by a browser carries the macOS quarantine flag, which would block the first launch.
 if [ "$os" = osx ] && command -v xattr >/dev/null 2>&1; then
@@ -230,6 +245,17 @@ mkdir -p "$BIN"
 cp "$WORK/unpacked/frog" "$BIN/.frog.new"
 mv -f "$BIN/.frog.new" "$BIN/frog"
 
+# The agent's folder replaces the one of an earlier install, whole: a file the new release dropped goes too.
+AI="$FROG_HOME/ai"
+ai_installed=no
+if [ -n "$ai_source" ]; then
+    rm -rf "$FROG_HOME/.ai.new"
+    cp -R "$ai_source" "$FROG_HOME/.ai.new"
+    rm -rf "$AI"
+    mv "$FROG_HOME/.ai.new" "$AI"
+    ai_installed=yes
+fi
+
 # ───────────────────────────── registry ─────────────────────────────
 
 # The package registry, for every project, unless one is already chosen (frog reads ~/.frog/config).
@@ -241,66 +267,119 @@ fi
 
 # ───────────────────────────── PATH ─────────────────────────────
 
-# The line to add, written with $HOME when possible so a synced dotfile works on another account too.
-case "$BIN" in
-    "$HOME"/*) bin_shown="\$HOME/${BIN#"$HOME"/}" ;;
-    *) bin_shown="$BIN" ;;
-esac
+# A path as a shell reads it between double quotes: with $HOME when possible, so a synced dotfile works on another
+# account too, and with \ " $ ` escaped.
+quoted_path() {
+    case "$1" in
+        "$HOME"/*) printf '$HOME/%s' "$(printf '%s' "${1#"$HOME"/}" | sed 's/[\\"$`]/\\&/g')" ;;
+        *) printf '%s' "$1" | sed 's/[\\"$`]/\\&/g' ;;
+    esac
+}
+shown() { # a file's name for a message
+    case "$1" in
+        "$HOME"/*) printf '~/%s' "${1#"$HOME"/}" ;;
+        *) printf '%s' "$1" ;;
+    esac
+}
+bin_q="$(quoted_path "$BIN")"
+ENV_FILE="$FROG_HOME/env"
+env_q="$(quoted_path "$ENV_FILE")"
+
+# ~/.frog/env: frog's folder on PATH, once, however many startup files source it. Written at each install.
+{
+    printf '# frog, the Froglet tool: puts its folder on PATH once. Written by install.sh; the shells source it.\n'
+    printf 'case ":${PATH:-}:" in\n'
+    printf '    *:"%s":*) ;;\n' "$bin_q"
+    printf '    *) export PATH="%s${PATH:+:$PATH}" ;;\n' "$bin_q"
+    printf 'esac\n'
+} > "$ENV_FILE"
+source_line="if [ -f \"$env_q\" ]; then . \"$env_q\"; fi"
+marker="# frog, the Froglet tool (added by install.sh)"
 
 shell_name="$(basename "${SHELL:-sh}")"
-case "$shell_name" in
-    zsh)
-        profile="${ZDOTDIR:-$HOME}/.zshrc"
-        path_line="export PATH=\"$bin_shown:\$PATH\""
-        ;;
-    bash)
-        # macOS terminals open login shells, which read .bash_profile; Linux terminals read .bashrc.
-        if [ "$os" = osx ]; then profile="$HOME/.bash_profile"; else profile="$HOME/.bashrc"; fi
-        path_line="export PATH=\"$bin_shown:\$PATH\""
-        ;;
-    fish)
-        profile="${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d/frog.fish"
-        path_line="fish_add_path \"$BIN\""
-        ;;
-    *)
-        profile="$HOME/.profile"
-        path_line="export PATH=\"$bin_shown:\$PATH\""
-        ;;
-esac
-case "$profile" in
-    "$HOME"/*) profile_shown="~/${profile#"$HOME"/}" ;;
-    *) profile_shown="$profile" ;;
-esac
+fish_file="${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d/frog.fish"
+fish_line="if not contains -- \"$BIN\" \$PATH; set -gx PATH \"$BIN\" \$PATH; end"
+
+# Calls <command> <file> <top|end> for each startup file the source line goes in.
+each_startup_file() {
+    # Login shells (sh, dash, bash without a .bash_profile) and the desktop session: what an IDE or an agent
+    # started from the desktop inherits.
+    "$1" "$HOME/.profile" end
+    # A bash login shell reads the first of these and then not ~/.profile.
+    if [ -f "$HOME/.bash_profile" ]; then
+        "$1" "$HOME/.bash_profile" end
+    elif [ -f "$HOME/.bash_login" ]; then
+        "$1" "$HOME/.bash_login" end
+    fi
+    # Interactive bash, and bash run by ssh for a command: at the top, before .bashrc returns when not interactive.
+    if [ -f "$HOME/.bashrc" ] || [ "$shell_name" = bash ]; then
+        "$1" "$HOME/.bashrc" top
+    fi
+    # Every zsh reads .zshenv: interactive, login, and `zsh -c`.
+    if [ "$shell_name" = zsh ] || [ "$os" = osx ] || command -v zsh >/dev/null 2>&1 || [ -f "${ZDOTDIR:-$HOME}/.zshrc" ]; then
+        "$1" "${ZDOTDIR:-$HOME}/.zshenv" end
+    fi
+}
+has_line() {
+    [ -f "$1" ] && { grep -F "$env_q" "$1" >/dev/null 2>&1 || grep -F "$ENV_FILE" "$1" >/dev/null 2>&1; }
+}
+missing_files=""
+note_missing() {
+    has_line "$1" || missing_files="$missing_files $(shown "$1")"
+}
+written_files=""
+write_line() {
+    has_line "$1" && return 0
+    mkdir -p "$(dirname "$1")"
+    if [ "$2" = top ] && [ -s "$1" ]; then
+        # Rewritten in place (not moved): a symbolic link to a dotfile repository stays one.
+        { printf '%s\n%s\n\n' "$marker" "$source_line"; cat "$1"; } > "$WORK/startup"
+        cat "$WORK/startup" > "$1"
+    else
+        if [ -s "$1" ] && [ -n "$(tail -c 1 "$1")" ]; then printf '\n' >> "$1"; fi
+        printf '\n%s\n%s\n' "$marker" "$source_line" >> "$1"
+    fi
+    written_files="$written_files $(shown "$1")"
+}
+fish_wanted=no
+if [ "$shell_name" = fish ] || [ -d "${XDG_CONFIG_HOME:-$HOME/.config}/fish" ]; then fish_wanted=yes; fi
 
 on_path=no
 case ":${PATH:-}:" in *":$BIN:"*) on_path=yes ;; esac
-already_written=no
-if [ -f "$profile" ] && grep -F "$BIN" "$profile" >/dev/null 2>&1; then already_written=yes; fi
-if [ -f "$profile" ] && grep -F "$bin_shown" "$profile" >/dev/null 2>&1; then already_written=yes; fi
 
 path_changed=no
-if [ "$on_path" = no ] && [ "$already_written" = no ] && [ "$modify_path" != no ]; then
-    answer=""
-    if [ "$assume_yes" = yes ]; then
-        answer=y
-    elif (true < /dev/tty) 2>/dev/null; then
-        # Piped into sh, the script's standard input is the script itself: the question goes to the terminal.
-        # (Probed in a subshell: a failed redirection on exec would end a POSIX shell.)
-        printf 'Add frog to PATH in %s? [Y/n] ' "$profile_shown" > /dev/tty
-        read -r answer < /dev/tty || answer=n
-        [ -n "$answer" ] || answer=y
-    else
-        answer=n
-        say "No terminal to ask: $profile_shown is left unchanged."
+if [ "$modify_path" != no ]; then
+    each_startup_file note_missing
+    if [ "$fish_wanted" = yes ] && ! grep -F "$BIN" "$fish_file" >/dev/null 2>&1; then
+        missing_files="$missing_files $(shown "$fish_file")"
     fi
-    case "$answer" in
-        [yY]*)
-            mkdir -p "$(dirname "$profile")"
-            if [ -s "$profile" ] && [ -n "$(tail -c 1 "$profile")" ]; then printf '\n' >> "$profile"; fi
-            printf '\n# frog, the Froglet tool (added by install.sh)\n%s\n' "$path_line" >> "$profile"
-            path_changed=yes
-            ;;
-    esac
+    if [ -n "$missing_files" ]; then
+        answer=""
+        if [ "$assume_yes" = yes ]; then
+            answer=y
+        elif (true < /dev/tty) 2>/dev/null; then
+            # Piped into sh, the script's standard input is the script itself: the question goes to the terminal.
+            # (Probed in a subshell: a failed redirection on exec would end a POSIX shell.)
+            printf 'Add frog to PATH in%s? [Y/n] ' "$missing_files" > /dev/tty
+            read -r answer < /dev/tty || answer=n
+            [ -n "$answer" ] || answer=y
+        else
+            # An agent or a script: a frog it cannot find is worse than a line it did not ask for.
+            answer=y
+            say "No terminal to ask: frog goes on PATH in$missing_files (--no-modify-path leaves them alone)."
+        fi
+        case "$answer" in
+            [yY]*)
+                each_startup_file write_line
+                if [ "$fish_wanted" = yes ] && ! grep -F "$BIN" "$fish_file" >/dev/null 2>&1; then
+                    mkdir -p "$(dirname "$fish_file")"
+                    printf '%s\n%s\n' "$marker" "$fish_line" > "$fish_file"
+                    written_files="$written_files $(shown "$fish_file")"
+                fi
+                path_changed=yes
+                ;;
+        esac
+    fi
 fi
 
 # ───────────────────────────── done ─────────────────────────────
@@ -319,24 +398,41 @@ say "  .-'         '-.   $BIN/frog"
 say " (   '._____.'   )"
 say "  '-..._______..-'"
 say ""
-if [ "$on_path" = yes ]; then
-    :
-elif [ "$path_changed" = yes ]; then
-    say "PATH updated in $profile_shown. For this terminal:"
-    say "  $path_line"
-elif [ "$already_written" = yes ]; then
-    say "$profile_shown already adds frog to PATH; open a new terminal to use it."
+if [ "$path_changed" = yes ]; then
+    say "PATH: frog added in$written_files. New terminals find frog."
+elif [ "$modify_path" = no ]; then
+    say "PATH left unchanged (--no-modify-path). To find frog, add this line to your shell's startup file:"
+    say "  $source_line"
+elif [ -z "$missing_files" ]; then
+    say "PATH: your startup files already add frog."
 else
-    say "To use frog, add this line to $profile_shown:"
-    say "  $path_line"
+    say "PATH left unchanged. To find frog, add this line to your shell's startup file:"
+    say "  $source_line"
+fi
+if [ "$on_path" = no ]; then
+    say "For this terminal:  . \"$env_q\""
+    say "An editor or an agent started before now does not see frog until it is restarted."
 fi
 if [ "$registry_written" = yes ]; then
-    say "Package registry: $REGISTRY_URL (in $FROG_HOME/config)."
+    say "Package registry: $REGISTRY_URL (in $(shown "$FROG_HOME/config"))."
+fi
+if [ "$ai_installed" = yes ]; then
+    say "For an AI agent: $(shown "$AI")/README.md (the language's text, starters and examples, offline)."
 fi
 
 # ───────────────────────────── the rest ─────────────────────────────
 
-# The language server, the VS Code extension and FrogLight: frog setup asks for each.
+# A first project, in a temporary folder: no network, no question, under a second. It shows that frog runs here.
+mkdir -p "$WORK/check"
+if (cd "$WORK/check" && "$BIN/frog" new hello > "$WORK/check.log" 2>&1 && cd hello &&
+    "$BIN/frog" run > "$WORK/check.out" 2>> "$WORK/check.log"); then
+    say "Checked: a new project runs here ($(head -n 1 "$WORK/check.out"))."
+else
+    say "warning: a new project did not run here: $(grep -m1 . "$WORK/check.log" 2>/dev/null || true)"
+    say "  frog doctor says what is missing."
+fi
+
+# The language server, the VS Code extension and FrogLight: frog setup downloads them and asks for each.
 if [ "$run_setup" = ask ] && [ "$assume_yes" = no ] && (true < /dev/tty) 2>/dev/null; then
     printf '\nInstall the language server and the VS Code extension now (frog setup)? [Y/n] ' > /dev/tty
     read -r answer < /dev/tty || answer=n
@@ -348,9 +444,14 @@ if [ "$run_setup" = yes ]; then
 fi
 
 say ""
-say "To start:"
-say "  frog new hello"
+say "Next:"
+say "  frog new hello            a project (frog new hello --ui: with a screen, ui/app.fletx and its style)"
 say "  cd hello"
-say "  frog run"
-say ""
-say "frog doctor shows what is installed around frog; frog setup installs the rest."
+say "  frog run                  run it; frog test runs its tests"
+say "  frog run --native         compile it with the C compiler, then run it"
+say "  frog build --target web   build it for a browser, into ../hello-web"
+say "  frog ai skills            give an AI agent the project's skill and .mcp.json"
+if [ "$run_setup" != yes ]; then
+    say "Not run: frog setup, which downloads the language server and the VS Code extension and asks first."
+fi
+say "frog doctor shows what is installed around frog."

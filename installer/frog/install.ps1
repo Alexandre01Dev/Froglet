@@ -1,6 +1,9 @@
 # Installs `frog`, the command-line tool of Froglet, into %USERPROFILE%\.frog\bin. The binary is standalone: it
 # embeds the .NET runtime, so nothing else needs to be installed. macOS and Linux have install.sh next to this file;
 # Windows also has a setup program (frog-setup-<version>-win-x64.exe) in the same release.
+# The release's ai\ folder (the language's text, starters and examples for an AI agent) goes to ~\.frog\ai.
+# PATH is the user's Path in the registry, which every new process reads. Without a console to ask (an agent, a
+# script), frog is added to it: -NoModifyPath prevents it.
 #
 #   irm <release>/install.ps1 | iex                         # download the newest release, then ask about PATH
 #   $env:FROG_YES = '1'; irm <release>/install.ps1 | iex    # add it to PATH without asking
@@ -178,8 +181,21 @@ try {
     New-Item -ItemType Directory -Path $Bin -Force | Out-Null
     Copy-Item -LiteralPath $candidate -Destination $target -Force
 
+    # The agent's folder replaces the one of an earlier install, whole: a file the new release dropped goes too.
+    # Releases up to 0.1.2 have none.
+    $ai = Join-Path $FrogHome 'ai'
+    $aiInstalled = $false
+    $aiSource = Join-Path $unpacked 'ai'
+    if (Test-Path -LiteralPath (Join-Path $aiSource 'README.md')) {
+        if (Test-Path -LiteralPath $ai) { Remove-Item -LiteralPath $ai -Recurse -Force }
+        Copy-Item -LiteralPath $aiSource -Destination $ai -Recurse
+        $aiInstalled = $true
+    }
+
     # ---- PATH ----
 
+    # A question needs a console whose input is the keyboard: an agent's PowerShell is "interactive" but redirected.
+    $canAsk = [Environment]::UserInteractive -and $Host.UI.RawUI -and -not [Console]::IsInputRedirected
     $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
     if (-not $userPath) { $userPath = '' }
     $entries = $userPath -split ';' | Where-Object { $_ -ne '' } | ForEach-Object { $_.TrimEnd('\') }
@@ -189,9 +205,13 @@ try {
         $answer = 'n'
         if ($Yes) {
             $answer = 'y'
-        } elseif ([Environment]::UserInteractive -and $Host.UI.RawUI) {
+        } elseif ($canAsk) {
             $answer = Read-Host 'Add frog to your user PATH? [Y/n]'
             if (-not $answer) { $answer = 'y' }
+        } else {
+            # An agent or a script: a frog it cannot find is worse than a PATH entry it did not ask for.
+            $answer = 'y'
+            Write-Host 'No console to ask: frog goes on your user PATH (-NoModifyPath leaves it alone).'
         }
         if ($answer -match '^[yY]') {
             $newPath = if ($userPath) { $userPath.TrimEnd(';') + ';' + $Bin } else { $Bin }
@@ -236,17 +256,45 @@ try {
     Write-Host ''
     if ($pathChanged) {
         Write-Host 'User PATH updated: new terminals will find frog (this one does too).'
+        Write-Host 'An editor or an agent started before now does not see frog until it is restarted.'
     } elseif (-not $onUserPath) {
         Write-Host "frog works in this terminal. For the next ones, add $Bin to your user PATH."
     }
     if ($registryWritten) {
         Write-Host "Package registry: $RegistryUrl (in $config)."
     }
+    if ($aiInstalled) {
+        Write-Host "For an AI agent: $(Join-Path $ai 'README.md') (the language's text, starters and examples, offline)."
+    }
+
+    # A first project, in a temporary folder: no network, no question, under a second. It shows that frog runs here.
+    $check = Join-Path $work 'check'
+    New-Item -ItemType Directory -Path $check | Out-Null
+    $checked = ''
+    try {
+        Push-Location -LiteralPath $check
+        try {
+            & $target new hello *> $null
+            if ($LASTEXITCODE -eq 0) {
+                Set-Location -LiteralPath (Join-Path $check 'hello')
+                $checked = (& $target run 2>$null | Select-Object -First 1)
+                if ($LASTEXITCODE -ne 0) { $checked = '' }
+            }
+        } finally {
+            Pop-Location
+        }
+    } catch { $checked = '' }
+    if ($checked) {
+        Write-Host "Checked: a new project runs here ($checked)."
+    } else {
+        Write-Host 'warning: a new project did not run here. frog doctor says what is missing.' -ForegroundColor Yellow
+    }
 
     # ---- the rest: language server, VS Code extension, FrogLight ----
 
+    # frog setup downloads them and asks for each: never run without a yes.
     $runSetup = $Setup
-    if (-not $runSetup -and [Environment]::UserInteractive -and $Host.UI.RawUI -and -not $Yes) {
+    if (-not $runSetup -and $canAsk -and -not $Yes) {
         Write-Host ''
         $answer = Read-Host 'Install the language server and the VS Code extension now (frog setup)? [Y/n]'
         $runSetup = (-not $answer) -or ($answer -match '^[yYoO]')
@@ -256,12 +304,17 @@ try {
         & $target setup --yes
     }
     Write-Host ''
-    Write-Host 'To start:'
-    Write-Host '  frog new hello'
+    Write-Host 'Next:'
+    Write-Host '  frog new hello            a project (frog new hello --ui: with a screen, ui\app.fletx and its style)'
     Write-Host '  cd hello'
-    Write-Host '  frog run'
-    Write-Host ''
-    Write-Host 'frog doctor shows what is installed around frog; frog setup installs the rest.'
+    Write-Host '  frog run                  run it; frog test runs its tests'
+    Write-Host '  frog run --native         compile it with a C compiler (clang or MSVC), then run it'
+    Write-Host '  frog build --target web   build it for a browser, into ..\hello-web'
+    Write-Host '  frog ai skills            give an AI agent the project''s skill and .mcp.json'
+    if (-not $runSetup) {
+        Write-Host 'Not run: frog setup, which downloads the language server and the VS Code extension and asks first.'
+    }
+    Write-Host 'frog doctor shows what is installed around frog.'
 } finally {
     Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
 }

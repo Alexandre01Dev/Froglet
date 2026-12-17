@@ -1,0 +1,13 @@
+// One screen: an App component with one state. Its look is in app.moss, beside it.
+// Build the folder, not the file: frog build --target web ui -o out writes out/app.html, app.css and app.js.
+include std.dom;
+include "app.moss" as s;
+
+export fun App(): Node {
+    state clicks = 0;
+    return <main class={s.page}>
+        <h1 class={s.title}>Hello</h1>
+        <button class={s.button(primary: true)} onClick={fun(e: Event) { clicks += 1; }}>Hop</button>
+        <p class={s.note(size: NoteSize.small)}>The frog hopped {clicks} times.</p>
+    </main>;
+}

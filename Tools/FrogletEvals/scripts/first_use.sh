@@ -18,7 +18,9 @@
 #   --browser <path>      a headless Chromium to render the screen (default: chromium, chromium-browser,
 #                         google-chrome or chrome-headless-shell on PATH); none found: that step is skipped
 #
-# Output: one line per step, "ok <step>" or "FAIL <step>: <reason>". Exit code: the number of failed steps.
+# Output: one line per step, "ok <step> [<seconds> s]" or "FAIL <step>: <reason> [<seconds> s]", then a line
+# "total: <seconds> s, <steps> steps, <failed> failed". A step's seconds run from the end of the step before it.
+# Exit code: the number of failed steps.
 # Every step runs under `env -i` with HOME set to the newcomer's home: nothing of the caller's account leaks in.
 # Safe to run twice: each run makes its projects in a new folder; the install is the installer's own reinstall.
 set -u
@@ -40,15 +42,37 @@ while [ $# -gt 0 ]; do
         --release) release="${2:?--release needs a folder or an address}"; shift ;;
         --installer) installer="${2:?--installer needs a file}"; shift ;;
         --browser) browser="${2:?--browser needs a path}"; shift ;;
-        -h|--help) sed -n '2,24p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,25p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "first_use.sh: unknown option $1" >&2; exit 64 ;;
     esac
     shift
 done
 
 fails=0
-ok() { printf 'ok %s\n' "$*"; }
-fail() { printf 'FAIL %s: %s\n' "$1" "$2"; fails=$((fails + 1)); }
+steps=0
+# Milliseconds, from bash's EPOCHREALTIME (its decimal mark follows the locale), else whole seconds from date.
+now_ms() {
+    local t="${EPOCHREALTIME:-}"
+    if [ -n "$t" ]; then t="${t/[.,]/}"; echo $((10#$t / 1000)); else echo $(($(date +%s) * 1000)); fi
+}
+seconds_of() { printf '%d.%d' $(($1 / 1000)) $((($1 % 1000) / 100)); }
+start_ms="$(now_ms)"
+last_ms="$start_ms"
+step_time() { # sets took: the seconds since the last step ended
+    local now
+    now="$(now_ms)"
+    took="$(seconds_of $((now - last_ms)))"
+    last_ms="$now"
+    steps=$((steps + 1))
+}
+ok() { step_time; printf 'ok %s [%s s]\n' "$*" "$took"; }
+fail() { step_time; printf 'FAIL %s: %s [%s s]\n' "$1" "$2" "$took"; fails=$((fails + 1)); }
+made_base=""
+finish() {
+    printf 'total: %s s, %d steps, %d failed\n' "$(seconds_of $(($(now_ms) - start_ms)))" "$steps" "$fails"
+    if [ -n "$made_base" ] && [ "$keep" = no ]; then rm -rf "$made_base"; fi
+}
+trap finish EXIT
 # The first line of a log that says what went wrong, shortened.
 reason_of() {
     local line
@@ -76,7 +100,6 @@ fi
 ok "prerequisites (download, tar, C compiler $cc_found${notes:+; absent:$notes})"
 
 # ───────────────────────────── the newcomer's home ─────────────────────────────
-made_base=""
 if [ -z "$home" ]; then
     made_base="$(mktemp -d "${TMPDIR:-/tmp}/first-use.XXXXXX")" || { fail home "cannot make a temporary folder"; exit "$fails"; }
     home="$made_base/new user"
@@ -99,10 +122,6 @@ mkdir -p "$logs"
 # Projects go in a folder whose name holds a space and a non-ASCII letter.
 projects="$home/my projects é/$stamp"
 mkdir -p "$projects"
-cleanup() {
-    if [ -n "$made_base" ] && [ "$keep" = no ]; then rm -rf "$made_base"; fi
-}
-trap cleanup EXIT
 
 frog_bin="$home/.frog/bin"
 # A terminal opened after the install: what the installer's PATH line gives (step path-interactive checks it).
@@ -168,14 +187,47 @@ how="forge"; [ ${#base_env[@]} -gt 0 ] && how="fallback ${base_env[0]#FROG_DOWNL
 grep -q 'checksum was not verified' "$logs/install.log" && how="$how, checksum not verified"
 grep -q 'reinstalled' "$logs/install.log" && how="$how, reinstalled"
 ok "install ($version, from $how)"
+# With --yes the installer runs no frog setup: its last lines must say what to type next.
+said=""
+for words in 'frog new' 'frog run' 'frog run --native' 'frog build --target web' 'frog ai skills' 'frog setup'; do
+    grep -qF -- "$words" "$logs/install.log" || said="$said '$words'"
+done
+if [ -z "$said" ]; then ok "install-says-next (new, run, run --native, build --target web, ai skills, setup)"
+else fail install-says-next "the installer's last lines do not name:$said"; fi
 
 # ───────────────────────────── 3. PATH in a new terminal, and for an agent ─────────────────────────────
-found="$(env -i HOME="$home" PATH="$BASE_PATH" TERM=dumb bash -ic 'command -v frog' 2>/dev/null | tail -n 1)"
+# Each shell starts with the PATH of a machine where nothing was installed; only its startup files can add frog.
+path_of() { # <shell and its options…>: the frog that shell finds
+    env -i HOME="$home" PATH="$BASE_PATH" TERM=dumb "$@" 'command -v frog' 2>/dev/null | tail -n 1
+}
+found="$(path_of bash -ic)"
 if [ "$found" = "$frog_bin/frog" ]; then ok "path-interactive (a new terminal finds frog)"
 else fail path-interactive "a new interactive bash does not find frog (got '$found')"; fi
-found="$(env -i HOME="$home" PATH="$BASE_PATH" bash -lc 'command -v frog' 2>/dev/null | tail -n 1)"
-if [ "$found" = "$frog_bin/frog" ]; then ok "path-login-shell (a non-interactive login shell finds frog)"
+found="$(path_of bash -lc)"
+if [ "$found" = "$frog_bin/frog" ]; then ok "path-login-shell (bash -lc finds frog: an agent, an IDE, .mcp.json's 'frog')"
 else fail path-login-shell "bash -lc does not find frog: install.sh appends PATH to ~/.bashrc, which returns early when not interactive; an agent, an IDE or .mcp.json's 'frog' will not find it"; fi
+found="$(path_of sh -lc)"
+if [ "$found" = "$frog_bin/frog" ]; then ok "path-sh-login (sh -lc, the desktop session's login shell, finds frog)"
+else fail path-sh-login "sh -lc does not find frog (got '$found'): ~/.profile does not add it"; fi
+# What bash does for `ssh host <command>`: not interactive, not a login shell, yet it reads ~/.bashrc.
+found="$(env -i HOME="$home" PATH="$BASE_PATH" TERM=dumb bash -c '. "$HOME/.bashrc"; command -v frog' 2>/dev/null | tail -n 1)"
+if [ "$found" = "$frog_bin/frog" ]; then ok "path-ssh-command (bash -c reading ~/.bashrc, as for ssh host frog, finds frog)"
+else fail path-ssh-command "a non-interactive bash that reads ~/.bashrc does not find frog (got '$found')"; fi
+if command -v zsh >/dev/null 2>&1; then
+    found="$(path_of zsh -c)"
+    if [ "$found" = "$frog_bin/frog" ]; then ok "path-zsh (zsh -c finds frog)"
+    else fail path-zsh "zsh -c does not find frog (got '$found')"; fi
+else
+    ok "path-zsh: skipped, zsh is not installed here"
+fi
+# Nothing twice: each startup file sources ~/.frog/env at most once, however many installs ran.
+twice=""
+for f in .profile .bashrc .bash_profile .bash_login .zshenv; do
+    n="$(grep -c '\.frog/env' "$home/$f" 2>/dev/null || true)"
+    [ "${n:-0}" -le 1 ] || twice="$twice $f($n)"
+done
+if [ -z "$twice" ]; then ok "path-once (no startup file names ~/.frog/env twice)"
+else fail path-once "a startup file was written twice:$twice"; fi
 
 # ───────────────────────────── 4. doctor ─────────────────────────────
 if frog_in "$home" "$logs/doctor.log" doctor; then ok "doctor ($(grep -m1 -E 'Nothing is missing|missing' "$logs/doctor.log" | tr -s ' ' | cut -c1-60))"
@@ -195,6 +247,10 @@ if [ -d "$hello" ]; then
     else fail build "frog build exits $? in a new app project: $(reason_of "$logs/build.log" | cut -c1-120)"; fi
     if frog_in "$hello" "$logs/run-native.log" run --native && grep -q . "$logs/run-native.log"; then ok "build-native (frog run --native with $cc_found)"
     else fail build-native "$(reason_of "$logs/run-native.log")"; fi
+    # The web build the installer names: the project into ../hello-web.
+    if frog_in "$hello" "$logs/build-web.log" build --target web && [ -n "$(ls -A "$projects/hello-web" 2>/dev/null)" ]; then
+        ok "build-web (frog build --target web wrote hello-web/)"
+    else fail build-web "$(reason_of "$logs/build-web.log")"; fi
 fi
 
 # ───────────────────────────── 6. the same with no network ─────────────────────────────
@@ -208,8 +264,18 @@ else
 fi
 
 # ───────────────────────────── 7. a screen: .fletx and .moss ─────────────────────────────
-if grep -qiE 'fletx|screen|window|gui' <(in_home "$frog_bin/frog" help new 2>&1 | grep -i template); then ok "screen-template (frog new offers one)"
-else fail screen-template "frog new has no template with a .fletx screen or a .moss style (templates: $(in_home "$frog_bin/frog" help new 2>&1 | grep -o -m1 '[a-z]*|[a-z|]*'))"; fi
+# `frog new <name> --ui` (since 0.1.1): ui/app.fletx and its style ui/app.moss. The audit's first version looked
+# for a template name in `frog help new` and missed the option.
+windowed="$projects/windowed"
+if frog_in "$projects" "$logs/new-ui.log" new windowed --ui && [ -f "$windowed/ui/app.fletx" ] && [ -f "$windowed/ui/app.moss" ]; then
+    ok "screen-template (frog new --ui wrote ui/app.fletx and ui/app.moss)"
+else fail screen-template "frog new --ui wrote no ui/app.fletx and ui/app.moss: $(reason_of "$logs/new-ui.log")"; fi
+# Built as frog new prints it: the folder ui, into a page with its CSS.
+if [ -d "$windowed/ui" ]; then
+    if frog_in "$windowed" "$logs/screen-ui.log" build --target web ui -o out && [ -f "$windowed/out/app.html" ] && [ -f "$windowed/out/app.css" ]; then
+        ok "screen-build-ui (frog build --target web ui -o out: app.html, app.css, app.js)"
+    else fail screen-build-ui "$(reason_of "$logs/screen-ui.log")"; fi
+fi
 
 screen="$projects/screen"
 frog_in "$projects" "$logs/new-screen.log" new screen
@@ -342,10 +408,38 @@ if [ -d "$hello" ]; then
     fi
 fi
 
-# The language's text, examples and lookup pack, on the disk after the install.
-text="$(find "$home/.frog" -maxdepth 4 \( -iname '*.md' -o -iname 'examples' -o -iname '*.fletx' -o -iname 'book*' \) 2>/dev/null | head -n 3 | tr '\n' ' ')"
-if [ -n "$text" ]; then ok "text-on-disk ($text)"
-else fail text-on-disk "the install puts no text, example nor pack under ~/.frog: an agent offline has only the skill's summary"; fi
+# The language's text, starters, examples and lookup pack, on the disk after the install: ~/.frog/ai.
+ai="$home/.frog/ai"
+absent=""
+for f in README.md text/froglet-rules.md text/froglet-examples.md text/interfaces.md starters/README.md \
+    examples/site/README.md examples/site/ui/app.fletx examples/site/ui/app.moss; do
+    [ -f "$ai/$f" ] || absent="$absent $f"
+done
+if [ -z "$absent" ]; then
+    pack="no pack in this release"
+    [ -d "$ai/pack" ] && pack="pack/ with $(find "$ai/pack" -type f | wc -l) files"
+    ok "text-on-disk (~/.frog/ai: README.md, text/ $(find "$ai/text" -name '*.md' | wc -l) files, starters/ $(find "$ai/starters" -name README.md | wc -l) READMEs, examples/site, $pack)"
+else
+    fail text-on-disk "~/.frog/ai lacks:$absent: an agent offline has only the skill's summary"
+fi
+# The shipped screen, copied and built by the line `Run:` of its README, as an agent would.
+if [ -f "$ai/examples/site/README.md" ]; then
+    site="$projects/site"
+    cp -R "$ai/examples/site" "$site"
+    run_line="$(sed -n 's/^Run: //p' "$site/README.md" | head -n 1)"
+    if [ -n "$run_line" ] && (cd "$site" && in_home timeout 600 bash -c "$run_line") > "$logs/example-site.log" 2>&1 &&
+        [ -f "$site/out/app.html" ] && [ -f "$site/out/app.css" ]; then
+        ok "example-site ($run_line: app.html, app.css, app.js)"
+    else fail example-site "'$run_line' in the shipped example: $(reason_of "$logs/example-site.log")"; fi
+    if [ -n "$browser" ] && [ -f "$site/out/app.html" ]; then
+        HOME="$home" timeout 60 "$browser" --headless --no-sandbox --disable-gpu --allow-file-access-from-files \
+            --user-data-dir="$home/tmp/browser" --virtual-time-budget=3000 --dump-dom "file://$site/out/app.html" \
+            > "$logs/render-example.html" 2> "$logs/render-example.err"
+        if grep -q 'class="lf-' "$logs/render-example.html" && grep -q 'The frog hopped' "$logs/render-example.html"; then
+            ok "example-render (the shipped screen mounts with its style classes)"
+        else fail example-render "the shipped screen does not mount: $(reason_of "$logs/render-example.err")"; fi
+    fi
+fi
 
 if [ "$keep" = yes ] || [ -z "$made_base" ]; then echo "home: $home (logs: $logs)"; fi
 exit "$fails"

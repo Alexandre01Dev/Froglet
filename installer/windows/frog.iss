@@ -120,6 +120,8 @@ Name: "path"; Description: "{cm:TaskPath}"
 [Files]
 Source: "{#Payload}\frog.exe"; DestDir: "{app}\bin"; Flags: ignoreversion; Components: frog
 Source: "{#Payload}\release.json"; DestDir: "{app}\share"; Flags: ignoreversion; Components: frog
+; What an AI agent reads offline, the ai folder of frog's archive: ~\.frog\ai, replaced whole at each install.
+Source: "{#Payload}\ai\*"; DestDir: "{app}\ai"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist; Components: frog
 Source: "{#Payload}\froglet-lsp-win-x64.zip"; DestDir: "{app}\share"; Flags: ignoreversion; Components: lsp
 #if Vsix != ""
 Source: "{#Payload}\{#Vsix}"; DestDir: "{app}\share"; Flags: ignoreversion; Components: vscode
@@ -144,6 +146,9 @@ Filename: "{cmd}"; Parameters: "/c """"{code:VsCodeLauncher}"" --uninstall-exten
   Flags: runhidden; RunOnceId: "RemoveVsCodeExtension"; Components: vscode
 #endif
 
+[InstallDelete]
+Type: filesandordirs; Name: "{app}\ai"
+
 [UninstallDelete]
 ; What frog setup and frog update --self put beside frog.
 Type: files; Name: "{app}\bin\froglet-lsp.exe"
@@ -154,6 +159,7 @@ Type: files; Name: "{app}\bin\*.new"
 Type: files; Name: "{app}\bin\.installed"
 ; The project window frog new --gui opens (FrogLight's archive carries it).
 Type: filesandordirs; Name: "{app}\bin\project-window"
+Type: filesandordirs; Name: "{app}\ai"
 Type: files; Name: "{app}\setup.log"
 Type: dirifempty; Name: "{app}\bin"
 Type: dirifempty; Name: "{app}\share"
