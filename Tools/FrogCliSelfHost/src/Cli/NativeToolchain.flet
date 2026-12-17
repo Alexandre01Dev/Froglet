@@ -1,6 +1,6 @@
 // Native LLVM + Clang toolchain driver in pure Froglet (zero .NET dependency).
 import Host.Files.{writeAllText, createFolder, environmentVariable};
-import Host.FileSystem.{fileExists, getDirectoryName, combine, getFullPath, currentDirectory};
+import Host.FileSystem.{fileExists, getDirectoryName, getFileName, combine, getFullPath, currentDirectory};
 import Llvm.Bytecode.Module.{Module, readModule};
 import Llvm.Ir.FullEmitter.{emitFullModule, emitFullModuleUnits};
 include std.cli as cli;
@@ -276,6 +276,7 @@ export class IrObjectCache {
     var keys: List<String> = [];
     var sizes: List<Int> = [];
     var reused: Int = 0;
+    var runtimeReused: Int = 0;
 
     init(tc: ToolchainPaths) {
         try {
@@ -313,6 +314,34 @@ export class IrObjectCache {
         return true;
     }
 
+    /// One runtime object (froglet-rt or fletllvm-full-rt). Its stamp holds the compiler, the command and the text of
+    /// every runtime source it can include (runtimeSources), so that an object built from other sources, or by an older
+    /// frog that wrote no stamp, is compiled again and never linked. Without sources (unreadable) it is never reused.
+    fun scheduleRuntime(objPath: String, cmd: String, sources: String?, cmds: List<String>): Bool {
+        String stamp = objPath + ".key";
+        String key = this.compiler + "\n" + cmd + "\n" + (sources ?? "");
+        if (this.compiler != "" && sources != null && fileExists(objPath) && fileExists(stamp)) {
+            try {
+                if (fs.readText(stamp) == key) {
+                    this.runtimeReused += 1;
+                    return true;
+                }
+            } catch (e: Error) {
+                // Treat an unreadable stamp as a miss.
+            }
+        }
+        // Invalidate first: an interrupted or failed compile must never leave the old stamp beside a new object.
+        if (!writeAllText(stamp, "")) {
+            cli.eprint("error: cannot prepare runtime object ${objPath}");
+            return false;
+        }
+        cmds.add(cmd);
+        this.sizes.add(0);
+        this.stamps.add(stamp);
+        this.keys.add(if (sources == null) "" else key);
+        return true;
+    }
+
     fun publish(): Void {
         if (this.compiler != "") {
             for (i in 0..this.stamps.length) {
@@ -322,6 +351,31 @@ export class IrObjectCache {
             }
         }
     }
+}
+
+/// What the runtime objects are built from: the two runtime .c files and every header of the two runtime folders,
+/// each as its name and its text, sorted by name. Null when a folder or a file cannot be read.
+fun runtimeSources(tc: ToolchainPaths): String? {
+    List<String> parts = [];
+    try {
+        for (dir in [tc.nativeRtDir, tc.llvmRtDir]) {
+            List<String> names = [];
+            for (entry in fs.list(dir)) {
+                String name = getFileName(entry);
+                if (name.endsWith(".h") || name == "froglet-rt.c" || name == "fletllvm-full-rt.c") {
+                    names.add(name);
+                }
+            }
+            names.sort();
+            for (name in names) {
+                parts.add(name);
+                parts.add(fs.readText(combine(dir, name)));
+            }
+        }
+    } catch (e: Error) {
+        return null;
+    }
+    return parts.join("\n");
 }
 
 /// Builds a standalone native executable from bytecode bytes via FletLlvm + clang + froglet-rt.
@@ -342,13 +396,12 @@ export fun buildNativeFromBytecode(tc: ToolchainPaths, bytecodeBytes: List<UInt8
     String rtDefines = if (isWindowsHost()) "-DFROGLET_STANDALONE=1 -DFROGLET_RT_WORKERS=1" else "-DFROGLET_STANDALONE=1 -DFROGLET_RT_WORKERS=1 -D_GNU_SOURCE";
     List<String> cmds = [];
     IrObjectCache cache = IrObjectCache(tc);
-    if (!fileExists(rtObj)) {
-        cmds.add("\"${tc.clang}\" -std=c11 ${optFlag} ${rtDefines} -I\"${tc.nativeRtDir}\" -c \"${rtC}\" -o \"${rtObj}\"");
-        cache.sizes.add(0);
+    String? rtSources = runtimeSources(tc);
+    if (!cache.scheduleRuntime(rtObj, "\"${tc.clang}\" -std=c11 ${optFlag} ${rtDefines} -I\"${tc.nativeRtDir}\" -c \"${rtC}\" -o \"${rtObj}\"", rtSources, cmds)) {
+        return false;
     }
-    if (!fileExists(fullRtObj)) {
-        cmds.add("\"${tc.clang}\" -std=c11 ${optFlag} ${rtDefines} -I\"${tc.nativeRtDir}\" -c \"${fullRtC}\" -o \"${fullRtObj}\"");
-        cache.sizes.add(0);
+    if (!cache.scheduleRuntime(fullRtObj, "\"${tc.clang}\" -std=c11 ${optFlag} ${rtDefines} -I\"${tc.nativeRtDir}\" -c \"${fullRtC}\" -o \"${fullRtObj}\"", rtSources, cmds)) {
+        return false;
     }
     var emitStarted = now();
     Module mod = readModule(bytecodeBytes);
@@ -377,6 +430,7 @@ export fun buildNativeFromBytecode(tc: ToolchainPaths, bytecodeBytes: List<UInt8
     }
 
     if (verbose) {
+        print("  reused ${cache.runtimeReused} of 2 runtime objects");
         print("  reused ${cache.reused} of ${objFiles.length} LLVM objects");
         print("  LLVM IR written in ${now() - emitStarted}");
     }
