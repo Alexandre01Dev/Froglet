@@ -101,6 +101,14 @@ export class FletNarrowingAnalysis {
     var facts: List<FletNarrowingFact> = [];
     var lost: List<FletLostNarrowing> = [];
     var text: SourceText?;
+    // Indexes of `facts` and `lost` by path and by stretch of text (FletNarrowingAnalysis.bucketSize characters a
+    // stretch): a lookup reads only what may contain its position, in the order of the lists. The lists only grow,
+    // so each index catches up from where it stopped; a negative span or position falls back to the whole list.
+    var factIndex: Map<String, List<FletNarrowingFact>> = {};
+    var indexedFacts: Int = 0;
+    var lostIndex: Map<String, List<FletLostNarrowing>> = {};
+    var indexedLost: Int = 0;
+    var unindexed: Bool = false;
 
     init(text: SourceText?) {
         this.text = text;
@@ -133,7 +141,7 @@ export class FletNarrowingAnalysis {
     fun findFacts(path: String, position: Int): List<FletNarrowingFact> {
         FletLostNarrowing? lostInside = this.findLostInside(path, position, null);
         List<FletNarrowingFact> selected = [];
-        for (fact in this.facts) {
+        for (fact in this.factsAround(path, position)) {
             if (fact.path != path || !FletNarrowingAnalysis.contains(fact.region, position)) {
                 continue;
             }
@@ -178,7 +186,7 @@ export class FletNarrowingAnalysis {
         }
         // OrderBy(Region.Length).FirstOrDefault(): the first of the shortest.
         FletNarrowingFact? fact = null;
-        for (candidate in this.facts) {
+        for (candidate in this.factsAround(path, position)) {
             if (candidate.path != path || !FletNarrowingAnalysis.contains(candidate.region, position)) {
                 continue;
             }
@@ -197,7 +205,7 @@ export class FletNarrowingAnalysis {
 
     fun findLostInside(path: String, position: Int, within: TextSpan?): FletLostNarrowing? {
         FletLostNarrowing? best = null;
-        for (candidate in this.lost) {
+        for (candidate in this.lostAround(path, position)) {
             if (candidate.path != path || !FletNarrowingAnalysis.contains(candidate.region, position)) {
                 continue;
             }
@@ -213,6 +221,84 @@ export class FletNarrowingAnalysis {
             }
         }
         return best;
+    }
+
+    static fun bucketSize(): Int {
+        return 2048;
+    }
+
+    static fun bucketKey(path: String, bucket: Int): String {
+        return "${bucket} ${path}";
+    }
+
+    /// The facts about `path` whose region may contain `position`, in the order of `facts`.
+    fun factsAround(path: String, position: Int): List<FletNarrowingFact> {
+        while (this.indexedFacts < this.facts.length) {
+            FletNarrowingFact fact = this.facts[this.indexedFacts];
+            this.indexedFacts += 1;
+            if (fact.region.start < 0 || fact.region.length < 0) {
+                this.unindexed = true;
+            } else if (fact.region.length > 0) {
+                Int first = fact.region.start / FletNarrowingAnalysis.bucketSize();
+                Int last = (fact.region.end() - 1) / FletNarrowingAnalysis.bucketSize();
+                var bucket = first;
+                while (bucket <= last) {
+                    String key = FletNarrowingAnalysis.bucketKey(fact.path, bucket);
+                    List<FletNarrowingFact>? list = this.factIndex.get(key);
+                    if (list == null) {
+                        List<FletNarrowingFact> created = [fact];
+                        this.factIndex[key] = created;
+                    } else {
+                        list.add(fact);
+                    }
+                    bucket += 1;
+                }
+            }
+        }
+        if (this.unindexed || position < 0) {
+            return this.facts;
+        }
+        List<FletNarrowingFact>? found = this.factIndex.get(FletNarrowingAnalysis.bucketKey(path, position / FletNarrowingAnalysis.bucketSize()));
+        if (found == null) {
+            List<FletNarrowingFact> none = [];
+            return none;
+        }
+        return found;
+    }
+
+    /// The lost narrowings of `path` whose region may contain `position`, in the order of `lost`.
+    fun lostAround(path: String, position: Int): List<FletLostNarrowing> {
+        while (this.indexedLost < this.lost.length) {
+            FletLostNarrowing candidate = this.lost[this.indexedLost];
+            this.indexedLost += 1;
+            if (candidate.region.start < 0 || candidate.region.length < 0) {
+                this.unindexed = true;
+            } else if (candidate.region.length > 0) {
+                Int first = candidate.region.start / FletNarrowingAnalysis.bucketSize();
+                Int last = (candidate.region.end() - 1) / FletNarrowingAnalysis.bucketSize();
+                var bucket = first;
+                while (bucket <= last) {
+                    String key = FletNarrowingAnalysis.bucketKey(candidate.path, bucket);
+                    List<FletLostNarrowing>? list = this.lostIndex.get(key);
+                    if (list == null) {
+                        List<FletLostNarrowing> created = [candidate];
+                        this.lostIndex[key] = created;
+                    } else {
+                        list.add(candidate);
+                    }
+                    bucket += 1;
+                }
+            }
+        }
+        if (this.unindexed || position < 0) {
+            return this.lost;
+        }
+        List<FletLostNarrowing>? found = this.lostIndex.get(FletNarrowingAnalysis.bucketKey(path, position / FletNarrowingAnalysis.bucketSize()));
+        if (found == null) {
+            List<FletLostNarrowing> none = [];
+            return none;
+        }
+        return found;
     }
 
     static fun contains(span: TextSpan, position: Int): Bool {

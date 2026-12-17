@@ -694,6 +694,8 @@ export class BytecodeCompiler {
     var host: FletHost;
     var diagnostics: DiagnosticBag;
     var constants: List<FletValue> = [];
+    var constantIndex: Map<String, Int> = {};
+    var floatConstants: List<Int> = [];
     var instructions: List<Instruction> = [];
     var globalNames: List<String> = [];
     var scopes: List<Map<String, VariableSymbol>> = [];
@@ -7577,20 +7579,43 @@ export class BytecodeCompiler {
     }
 
     fun addConstant(value: FletValue): Int {
-        var existing = -1;
-        for (index in 0..this.constants.length) {
-            FletValue candidate = this.constants[index];
-            if (candidate.kind == value.kind && candidate.sameConstant(value)) {
-                existing = index;
-                break;
+        // The first constant sameConstant finds equal: found by key for the kinds it compares by an exact key, by a
+        // scan of the Float and Length constants for those (-0 equals 0, NaN equals NaN); other kinds equal nothing.
+        String? key = BytecodeCompiler.constantKey(value);
+        if (key != null) {
+            Int? existing = this.constantIndex.get(key as String);
+            if (existing != null) {
+                return existing;
             }
+            this.constants.add(value);
+            this.constantIndex[key as String] = this.constants.length - 1;
+            return this.constants.length - 1;
         }
-        if (existing >= 0) {
-            return existing;
+        if (value.kind == FletValueKind.Float || value.kind == FletValueKind.Length) {
+            for (index in this.floatConstants) {
+                FletValue candidate = this.constants[index];
+                if (candidate.kind == value.kind && candidate.sameConstant(value)) {
+                    return index;
+                }
+            }
+            this.constants.add(value);
+            this.floatConstants.add(this.constants.length - 1);
+            return this.constants.length - 1;
         }
-
         this.constants.add(value);
         return this.constants.length - 1;
+    }
+
+    static fun constantKey(value: FletValue): String? {
+        return match (value.kind) {
+            FletValueKind.Null => "n",
+            FletValueKind.Bool => if (value.boolValue) "b1" else "b0",
+            FletValueKind.Integer => "i${value.integerValue}",
+            FletValueKind.String => "s" + value.stringValue,
+            FletValueKind.PersistentList => "pl",
+            FletValueKind.PersistentMap => "pm",
+            _ => null
+        };
     }
 
     static fun toFletValue(value: Any?): FletValue {
@@ -11743,14 +11768,39 @@ export class BytecodeCompiler {
         for (function in functions) {
             entries.add(function.entryPoint);
         }
+        // LocalName's candidates (the module's locals as -1, then each function's) in the order its answer prefers
+        // them: the greatest entry first, and of equal entries the last considered. The first candidate holding a
+        // matching local is LocalName's answer; slotPositions lists, for each slot, the candidates that have one.
+        List<Int> order = [];
+        for (function in -1..functionLocals.length) {
+            order.add(function);
+        }
+        introSort(order, fun(left: Int, right: Int): Int => BytecodeCompiler.compareValuePointCandidates(left, right, entries));
+        List<Int> orderEntries = [];
+        Map<String, List<Int>> slotPositions = {};
+        for (position in 0..order.length) {
+            Int function = order[position];
+            orderEntries.add(if (function < 0) 0 else entries[function]);
+            List<FletLocalVariableInfo> locals = if (function < 0) moduleLocals else functionLocals[function];
+            for (local in locals) {
+                String key = "${local.slot} ${local.isGlobalSlot}";
+                List<Int>? positions = slotPositions.get(key);
+                if (positions == null) {
+                    List<Int> created = [position];
+                    slotPositions[key] = created;
+                } else if (positions[positions.length - 1] != position) {
+                    positions.add(position);
+                }
+            }
+        }
         List<FletValuePoint> points = [];
         for (index in 0..this.instructions.length) {
             Instruction instruction = this.instructions[index];
             String? name = null;
             if (instruction.opCode == OpCode.StoreLocal) {
-                name = BytecodeCompiler.buildValuePointsLocalName(index, instruction.operand, false, moduleLocals, functionLocals, entries);
+                name = BytecodeCompiler.indexedValuePointsLocalName(index, instruction.operand, false, moduleLocals, functionLocals, order, orderEntries, slotPositions);
             } else if (instruction.opCode == OpCode.StoreGlobal) {
-                name = BytecodeCompiler.buildValuePointsLocalName(index, instruction.operand, true, moduleLocals, functionLocals, entries);
+                name = BytecodeCompiler.indexedValuePointsLocalName(index, instruction.operand, true, moduleLocals, functionLocals, order, orderEntries, slotPositions);
                 if (name == null) {
                     if (instruction.operand >= 0 && instruction.operand < this.globalNames.length) {
                         name = this.globalNames[instruction.operand];
@@ -11803,6 +11853,59 @@ export class BytecodeCompiler {
             return null;
         }
         return best.name;
+    }
+
+    static fun compareValuePointCandidates(left: Int, right: Int, entries: List<Int>): Int {
+        Int leftEntry = if (left < 0) 0 else entries[left];
+        Int rightEntry = if (right < 0) 0 else entries[right];
+        if (leftEntry != rightEntry) {
+            return if (leftEntry > rightEntry) -1 else 1;
+        }
+        if (left == right) {
+            return 0;
+        }
+        return if (left > right) -1 else 1;
+    }
+
+    /// buildValuePointsLocalName's answer, read from buildValuePoints' candidate order and slot lists.
+    static fun indexedValuePointsLocalName(instruction: Int, slot: Int, isGlobalSlot: Bool, moduleLocals: List<FletLocalVariableInfo>, functionLocals: List<List<FletLocalVariableInfo>>, order: List<Int>, orderEntries: List<Int>, slotPositions: Map<String, List<Int>>): String? {
+        List<Int>? positions = slotPositions.get("${slot} ${isGlobalSlot}");
+        if (positions == null) {
+            return null;
+        }
+        // The first candidate whose entry is at most the instruction (orderEntries is decreasing).
+        var low = 0;
+        var high = orderEntries.length;
+        while (low < high) {
+            Int middle = low + (high - low) / 2;
+            if (orderEntries[middle] <= instruction) {
+                high = middle;
+            } else {
+                low = middle + 1;
+            }
+        }
+        Int firstValid = low;
+        var from = 0;
+        var to = positions.length;
+        while (from < to) {
+            Int middle = from + (to - from) / 2;
+            if (positions[middle] >= firstValid) {
+                to = middle;
+            } else {
+                from = middle + 1;
+            }
+        }
+        for (at in from..positions.length) {
+            Int function = order[positions[at]];
+            List<FletLocalVariableInfo> locals = if (function < 0) moduleLocals else functionLocals[function];
+            for (local in locals) {
+                if (local.slot == slot && local.isGlobalSlot == isGlobalSlot &&
+                    instruction + 1 >= local.startInstruction && instruction < local.endInstruction) {
+                    return local.name;
+                }
+            }
+        }
+        return null;
     }
 
     /// BuildValuePoints' local function UpvalueName.
