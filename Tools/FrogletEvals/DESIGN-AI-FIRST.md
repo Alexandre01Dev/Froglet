@@ -255,7 +255,7 @@ reported.
 - Judged by Q2 on the surface and Q4 in depth. Stops: if it moves neither, it is not grown; the examples stay.
 - Cost: 3 sessions.
 
-**Checkpoint 1a**, after about 13 sessions (P1.9 runs with these). The author holds: the table of failures and
+**Checkpoint 1a**, after about 14 sessions (P1.9 and the audit of P1.10 run with these). The author holds: the table of failures and
 the true split of the cost; the size of the library work; a text and a pack that his own agents can use the same
 day; a way for an agent to see the screen it wrote.
 
@@ -322,10 +322,22 @@ little:
 - Judged by Q7, which comes at checkpoint 1b and decides what of that plan follows. Stop: R3's rule on cost.
   Cost: 3 sessions (U1.1 one, counted here and not in P1.3; U1.2 two); the rest of that plan has its own costs.
 
+**P1.10 The first-use path.** The author's requirement of 2026-12-17: a person who has just installed Froglet on
+a machine that holds nothing else has a fluid first use, coherent and automatic.
+- First an audit, on a clean account of the agents machine: install with the installer as a user would, create
+  a project, build it, run it, style it, and start an agent in it. Every manual step, environment variable,
+  missing file and silent failure is listed with its cause, in the order a newcomer meets them. The path is a
+  script, run again after each fix.
+- Then each line is closed in that order, without C#: what the installer ships (MOSS, the text, the pack, the
+  examples), what a new project holds (the lines of an agent's instruction file, the entry of the MCP server),
+  and what a message says when something is missing. A line that cannot be closed without the frozen C# is
+  reported with the step of this plan that closes it.
+- Judged by F1. Stop: R3's rule on cost. Cost: 1 session for the audit; the rest is sized by its list.
+
 **Checkpoint 1b.** The author holds: the map of his agents' real work and a first queue; the judges; the deep
 examples; and, if he allowed the trials, the baselines.
 
-### Trials and judge runs. Each needs the author's yes. Haiku 5.5 unless said: the weak model is the target.
+### Trials and judge runs. Each needs the author's yes. Haiku 5.5 at low effort unless said: the weak model is the target.
 
 | | Question | Size, one run | Decides |
 |---|---|---|---|
@@ -413,7 +425,7 @@ The experiments that use his machine and not his subscription run beside all thi
 | When | Work | The author then holds |
 |---|---|---|
 | Phase 0 | Decision 0 | The right to start |
-| Checkpoint 1a, about 13 sessions | P1.1 to P1.4, P1.9 | The table of failures and the split of the cost; the size of the library work; a Froglet-first text and a lookup pack his agents can use |
+| Checkpoint 1a, about 14 sessions | P1.1 to P1.4, P1.9, the audit of P1.10 | The table of failures and the split of the cost; the size of the library work; a Froglet-first text and a lookup pack his agents can use |
 | Checkpoint 1b, about 35 more (31 for P1.5 to P1.8, 4 to write what Q6 and Q7 need) | P1.5 to P1.8; Q1, Q2, Q4, Q5, Q6, Q7, J1 if he says yes | The map of real work and a first queue; the judges; deep examples to copy; what makes interfaces basic; baselines |
 | Checkpoint 2 | P2.1; P2.2 as soon as decision 2 allows | Every program compiles without C#; baselines on the reference compiler; a public corpus |
 | Checkpoint 3 | Phase 3 | The language changes and `frog` for agents, judged on the final judges |
@@ -458,6 +470,7 @@ Health, at every checkpoint.
 | H3 | Changes of meaning, and additions to the library, without R1's evidence and the author's yes | 0 |
 | H4 | Model calls and tokens spent through the harness and the driver, per step | Named before, counted after |
 | H5 | Open decisions past the step they block; sessions spent on this plan | 0; one per checkpoint |
+| F1 | First use: on a clean account, from the installer to a styled screen that runs and an agent that finds the text, the pack and the tools: the manual steps, and the failures (P1.10) | 0 of each. Today: not measured |
 
 ## 8. Decisions for the author
 
@@ -529,8 +542,9 @@ P1.1, P1.5 and P1.6.
 
 P1.1, P1.2, P1.3 and P1.6 need nothing else. P1.4 waits for P1.2 to find where a type's members come from. P1.5:
 its script first. P1.7: the surface suite needs nothing else, the depth tasks wait for P1.6. P1.8 needs nothing
-else. P1.9 needs nothing else. They run one after another unless decision 0 allows several at a time. None of them calls a
-model through the harness or the driver; all of them are agent sessions, about 48 for the phase, the paperwork's one session apart.
+else. P1.9 needs nothing else. The audit of P1.10 needs nothing else. Decision 0 (2026-12-17) lets steps whose files do not overlap run side
+by side. None of them calls a
+model through the harness or the driver; all of them are agent sessions, about 49 for the phase, the paperwork's one session apart.
 
 If only five can be done: P1.1, P1.4 with its lines for the MCP server (started from the `.fleti` files if P1.2
 is not done), P1.9, P1.3 and P1.6. Parked until the author asks for them: P3.8, P3.9, the experiments C3, C6
@@ -588,6 +602,8 @@ and C8, and the final depth tasks of P1.7.
 - **Review 8**: fit for approval. Four leftovers corrected: a sentence of appendix A that still said "changes no
   meaning"; P1.9's stop rule, which could not fire; whether P1.9 waits for the probe U0 (it does not); what
   "the one before it" means in appendix C.
+- **Approved** by the author on 2026-12-17 ("implement everything, then test on Haiku at low effort"), which is
+  decision 0. One requirement added the same day: the first use after a fresh install is fluid (P1.10, F1).
 - **Version 6**: this one.
 
 ## Appendix A. Traps and late failures
