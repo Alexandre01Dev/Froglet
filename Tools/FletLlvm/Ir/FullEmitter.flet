@@ -986,7 +986,12 @@ class FullWriter {
             // CreateCollection(kindTag, fromSource)
             Int base = depth - op2;
             String dst = this.slotPtr(base);
-            this.line("call void @fletllvm_create_collection(i32 ${op1}, ptr %tmp, ptr %status)");
+            // With a source (op2 == 1), the collection starts with the source's elements: PersistentList<T>(list).
+            if (op2 == 1) {
+                this.line("call void @fletllvm_create_collection_from(i32 ${op1}, ptr ${dst}, ptr %tmp, ptr %status)");
+            } else {
+                this.line("call void @fletllvm_create_collection(i32 ${op1}, ptr %tmp, ptr %status)");
+            }
             this.checkStatus(depth, tIps, tDepths, tTypes);
             this.releaseRange(base, depth);
             this.line("call void @fletllvm_val_move(ptr ${dst}, ptr %tmp)");
@@ -1121,6 +1126,7 @@ fun emitRuntimeDecls(out: List<String>) {
     out.add("declare void @fletllvm_create_list(ptr, i32, ptr, ptr)");
     out.add("declare void @fletllvm_create_map(ptr, i32, ptr, ptr)");
     out.add("declare void @fletllvm_create_collection(i32, ptr, ptr)");
+    out.add("declare void @fletllvm_create_collection_from(i32, ptr, ptr, ptr)");
     out.add("declare void @fletllvm_get_index(ptr, ptr, ptr, ptr)");
     out.add("declare void @fletllvm_set_index(ptr, ptr, ptr, ptr)");
     out.add("declare void @fletllvm_slice_list(ptr, ptr, ptr, ptr, ptr, ptr)");
