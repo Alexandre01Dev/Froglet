@@ -1,0 +1,7 @@
+Int a = 3037000500
+try {
+    print(a * a)
+} catch (e: Error) {
+    print("caught", e.code, e.message)
+}
+print(3037000499 * 3037000499)

@@ -1,0 +1,8 @@
+List<String> parts = []
+for (i in 0..5) {
+    parts.add(str(i))
+}
+print(parts.join(","))
+print(range(0, 21, 5))
+print(range(5, 0, -2))
+print(range(0, 0, 1))

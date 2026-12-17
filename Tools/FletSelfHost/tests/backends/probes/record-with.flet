@@ -1,0 +1,4 @@
+record Hero { name: String, level: Int }
+var h = Hero(name: "Ada", level: 1)
+var h2 = h with { level: h.level + 1 }
+print(h, h2)

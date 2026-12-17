@@ -1,0 +1,13 @@
+List<Int> xs = []
+try {
+    print(xs.pop())
+} catch (e: Error) {
+    print("caught", e.code, e.message)
+}
+try {
+    print(xs.last)
+} catch (e: Error) {
+    print("caught", e.code, e.message)
+}
+xs.add(4)
+print(xs.pop(), xs)

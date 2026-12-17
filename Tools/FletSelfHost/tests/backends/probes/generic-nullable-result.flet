@@ -1,0 +1,9 @@
+fun findFirst<T>(xs: List<T>, ok: fun(T): Bool): T? {
+    for (x in xs) {
+        if (ok(x)) {
+            return x
+        }
+    }
+    return null
+}
+print(findFirst([1, 2, 3], x -> x > 1) ?? -1, findFirst([1], x -> x > 5) ?? -1)

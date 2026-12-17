@@ -1,0 +1,9 @@
+var huge = 1.0
+for (i in 0..30) {
+    huge *= 10.0
+}
+try {
+    print(Int(huge))
+} catch (e: Error) {
+    print("caught", e.code, e.message)
+}

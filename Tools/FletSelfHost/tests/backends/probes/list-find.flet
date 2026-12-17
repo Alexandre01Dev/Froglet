@@ -1,0 +1,2 @@
+var xs = [3, 1, 2]
+print(xs.find(x -> x < 3) ?? -1, xs.find(x -> x > 9) ?? -1)

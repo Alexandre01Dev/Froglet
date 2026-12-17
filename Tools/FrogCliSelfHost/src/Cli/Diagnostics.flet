@@ -217,6 +217,12 @@ export fun explainDiagnostic(code: String): String? {
     if (c.startsWith("FLETC15")) {
         return "${c}: Native C backend limitation.\nThe native backend could not lower this construct; use --llvm or --vm, or simplify the construct.";
     }
+    if (c == "FLETJVM1001") {
+        return "FLETJVM1001: The JVM backend (FletJvm) cannot compile this construct yet.\nFletJvm compiles Int, Float, Bool, String, Lists of those, records and classes; a Map, a closure, an enum value or the text of an object is refused at compile time, naming the function and the instruction. Run the program with --vm or build it with --native instead.";
+    }
+    if (c.startsWith("FLETVM0")) {
+        return "${c}: The virtual machine written in Froglet (FletVm) refused the module.\nThe module uses an opcode, a native function or a member FletVm does not have; it stops before running that part. Run the program with --vm or build it with --native instead.";
+    }
     if (c == "FLETLLVM1001") {
         return "FLETLLVM1001: FletLlvm scalar fast-path refusal.\nThe function uses non-scalar features; FletLlvm automatically uses full-language IR in auto/full mode.";
     }

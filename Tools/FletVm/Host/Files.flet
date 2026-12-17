@@ -5,6 +5,10 @@ extern "c" fun fclose(stream: Pointer): Int32
 extern "c" fun fread(ref buffer: List<UInt8>, size: Int, count: Int, stream: Pointer): Int
 extern "c" fun fwrite(ref buffer: List<UInt8>, size: Int, count: Int, stream: Pointer): Int
 extern "c" fun getenv(name: String): String?
+extern "c" fun fdopen(descriptor: Int32, mode: String): Pointer?
+extern "c" fun fputs(text: String, stream: Pointer): Int32
+extern "c" fun fflush(stream: Pointer?): Int32
+extern "c" fun exit(status: Int32)
 
 /// The bytes of the file `path`, or null when it cannot be opened.
 export fun readAllBytes(path: String): List<UInt8>? {
@@ -61,4 +65,23 @@ export fun fileExists(path: String): Bool {
     }
     fclose(stream);
     return true;
+}
+
+/// Writes `line` and a line break to the error output (file descriptor 2), after what the program printed.
+export fun writeErrorLine(line: String) {
+    fflush(null);
+    Pointer? stream = fdopen(2, "w");
+    if (stream == null) {
+        print(line);
+        return;
+    }
+    fputs("${line}\n", stream);
+    fflush(stream);
+}
+
+/// Ends the process with `status`, as a C program's exit does.
+export fun exitProcess(status: Int) {
+    fflush(null);
+    Int32 code = status;
+    exit(code);
 }

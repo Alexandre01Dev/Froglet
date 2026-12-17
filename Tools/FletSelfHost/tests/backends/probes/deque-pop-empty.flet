@@ -1,0 +1,6 @@
+var d = Deque<Int>()
+try {
+    print(d.popFront())
+} catch (e: Error) {
+    print("caught", e.code, e.message)
+}

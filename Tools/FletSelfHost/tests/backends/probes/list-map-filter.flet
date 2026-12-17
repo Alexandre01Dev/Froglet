@@ -1,0 +1,5 @@
+var xs = [1, 2, 3, 4, 5]
+print(xs.map(x -> x * x))
+print(xs.filter(x -> x % 2 == 1))
+print(xs.map(x -> "n${x}"))
+print(xs.map(x -> x * 0.5))

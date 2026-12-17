@@ -1,0 +1,7 @@
+Float zero = 0.0
+try {
+    Float inf = 1.0 / zero
+    print(inf, -inf)
+} catch (e: Error) {
+    print("caught", e.code, e.message)
+}

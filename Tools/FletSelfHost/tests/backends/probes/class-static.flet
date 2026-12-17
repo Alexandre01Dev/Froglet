@@ -1,0 +1,16 @@
+class Ticket {
+    static var issued: Int = 0
+    readonly number: Int
+    init() {
+        Ticket.issued += 1
+        this.number = Ticket.issued
+    }
+    static fun reset() {
+        Ticket.issued = 0
+    }
+}
+var a = Ticket()
+var b = Ticket()
+print(a.number, b.number, Ticket.issued)
+Ticket.reset()
+print(Ticket().number)

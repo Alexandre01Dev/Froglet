@@ -1,0 +1,18 @@
+class SaveError extends Error {
+    var path: String = ""
+    init(path: String, reason: String) {
+        this.code = "SAVE"
+        this.message = "cannot save ${path}: ${reason}"
+        this.path = path
+    }
+}
+try {
+    throw SaveError("/tmp/x", "disk full")
+} catch (e: SaveError) {
+    print("save", e.code, e.message, e.path)
+}
+try {
+    throw SaveError("/y", "busy")
+} catch (e: Error) {
+    print("error", e.code, e.message)
+}

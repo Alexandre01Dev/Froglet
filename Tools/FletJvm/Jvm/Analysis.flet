@@ -764,6 +764,25 @@ fun nativeResult(name: String, arguments: List<Int>): Int {
         }
         return if (name == "std.print") 4 else 5;
     }
+    // print(): an empty line.
+    if (arguments.length == 0 && name == "std.print") {
+        return 4;
+    }
+    // max and min of two Ints: Math.max and Math.min of longs.
+    if (arguments.length == 2 && (name == "std.max" || name == "std.min") && arguments[0] == 2 && arguments[1] == 2) {
+        return 2;
+    }
+    // print(a, b, ...): each argument's text, one space between them, as the virtual machine writes them. A null
+    // argument (type 4) takes no slot on the JVM stack and is not a value type, so it is refused; a type not known
+    // yet (0) waits for the next round of the analysis, as for one argument.
+    if (arguments.length > 1 && name == "std.print") {
+        for (a in arguments) {
+            if (a != 0 && (!isValueType(a) || a == 6 || isObject(a))) {
+                return 9;
+            }
+        }
+        return 4;
+    }
     Int host = jvmHostResult(name, arguments);
     if (host != 0) {
         return host;
