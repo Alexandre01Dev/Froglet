@@ -291,7 +291,10 @@ class Browser:
                     [path, "--headless", "--no-sandbox", "--disable-gpu", "--remote-debugging-pipe",
                      "--user-data-dir=" + profile, "--hide-scrollbars", "--no-first-run",
                      "--no-default-browser-check", "--disable-extensions", "--disable-background-networking",
-                     "--disable-sync", "--mute-audio", "--font-render-hinting=none", "about:blank"],
+                     "--disable-sync", "--mute-audio", "--font-render-hinting=none",
+                     # A candidate's script must not reach the network: every request but one to the loopback
+                     # address, where the page is served, goes to a proxy that does not exist.
+                     "--proxy-server=127.0.0.1:1", "about:blank"],
                     env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=log, close_fds=False,
                     start_new_session=True, preexec_fn=child)
         finally:
