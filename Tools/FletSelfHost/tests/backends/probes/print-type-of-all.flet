@@ -1,0 +1,7 @@
+class C { }
+record R { x: Int }
+enum E { A }
+print(typeOf(1), typeOf(1.5), typeOf("s"), typeOf(true))
+print(typeOf([1]), typeOf({"a": 1}), typeOf([1].toSet()))
+print(typeOf(C()), typeOf(R(x: 1)), typeOf(E.A))
+print(typeOf(fun(x: Int): Int => x))

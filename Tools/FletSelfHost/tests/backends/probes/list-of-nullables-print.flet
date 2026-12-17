@@ -1,0 +1,4 @@
+List<Int?> xs = [1, null, 3]
+print(xs)
+List<String?> ss = ["a", null]
+print(ss)

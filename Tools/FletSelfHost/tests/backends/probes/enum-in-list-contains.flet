@@ -1,0 +1,3 @@
+enum Fruit { Apple, Pear, Plum }
+var basket = [Fruit.Apple, Fruit.Plum]
+print(basket.contains(Fruit.Plum), basket.contains(Fruit.Pear), basket.indexOf(Fruit.Plum))

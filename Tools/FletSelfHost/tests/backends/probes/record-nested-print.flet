@@ -1,0 +1,3 @@
+record Inner { v: Float }
+record Outer { name: String, inner: Inner, tags: List<String> }
+print(Outer(name: "o", inner: Inner(v: 1.5), tags: ["a"]))

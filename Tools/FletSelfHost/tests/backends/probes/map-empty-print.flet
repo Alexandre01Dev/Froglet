@@ -1,0 +1,3 @@
+Map<String, Int> m = {}
+print(m, m.length)
+print({})

@@ -1,0 +1,6 @@
+enum Fruit { Apple, Pear }
+Map<Fruit, Int> m = {}
+m[Fruit.Pear] = 2
+m[Fruit.Apple] = 1
+m[Fruit.Pear] = m[Fruit.Pear] + 1
+print(m)

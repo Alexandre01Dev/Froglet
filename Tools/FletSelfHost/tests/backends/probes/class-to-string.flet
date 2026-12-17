@@ -1,0 +1,17 @@
+class Point {
+    var x: Int
+    var y: Int
+    init(x: Int, y: Int) {
+        this.x = x
+        this.y = y
+    }
+    fun toString(): String {
+        return "(${this.x}, ${this.y})"
+    }
+}
+var p = Point(1, -2)
+print(p)
+print("at ${p}")
+print([p, Point(0, 0)])
+Map<String, Point> m = {"o": Point(0, 0)}
+print(m)

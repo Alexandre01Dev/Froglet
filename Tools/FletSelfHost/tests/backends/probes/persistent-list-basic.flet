@@ -1,0 +1,7 @@
+PersistentList<Int> p = PersistentList<Int>()
+var p2 = p.add(1).add(2)
+var p3 = p2.set(0, 9)
+print(p, p2, p3, p3.length, p3[1])
+for (x in p3) {
+    print(x)
+}

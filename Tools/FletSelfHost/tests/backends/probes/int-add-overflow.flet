@@ -1,0 +1,9 @@
+Int big = 4611686018427387904
+Int max = big + (big - 1)
+print(max)
+try {
+    print(max + 1)
+} catch (e: Error) {
+    print("caught", e.code, e.message)
+}
+print("after")

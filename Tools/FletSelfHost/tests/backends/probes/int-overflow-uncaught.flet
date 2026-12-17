@@ -1,0 +1,5 @@
+Int big = 4611686018427387904
+Int max = big + (big - 1)
+print("before")
+print(max + 1)
+print("after")

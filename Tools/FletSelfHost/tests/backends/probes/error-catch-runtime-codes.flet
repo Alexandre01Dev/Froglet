@@ -1,0 +1,9 @@
+List<Int> xs = [1]
+Map<String, Int> m = {}
+Int zero = 0
+List<String> codes = []
+try { print(xs[2]) } catch (e: Error) { codes.add(e.code) }
+try { print(m["k"]) } catch (e: Error) { codes.add(e.code) }
+try { print(1 / zero) } catch (e: Error) { codes.add(e.code) }
+try { print("ab".substring(5, 1)) } catch (e: Error) { codes.add(e.code) }
+print(codes)

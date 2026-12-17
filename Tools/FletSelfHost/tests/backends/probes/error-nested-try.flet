@@ -1,0 +1,14 @@
+try {
+    try {
+        throw Error("A", "first")
+    } catch (e: Error) {
+        print("inner", e.code)
+        throw Error("B", "second")
+    } finally {
+        print("inner finally")
+    }
+} catch (e: Error) {
+    print("outer", e.code, e.message)
+} finally {
+    print("outer finally")
+}

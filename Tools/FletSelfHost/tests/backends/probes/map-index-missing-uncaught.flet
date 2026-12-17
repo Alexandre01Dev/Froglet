@@ -1,0 +1,4 @@
+Map<String, Int> m = {"a": 1}
+print("before")
+print(m["z"])
+print("after")

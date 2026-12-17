@@ -1,0 +1,8 @@
+var jobs = PriorityQueue<String>()
+jobs.push("backup", 5)
+jobs.push("outage", 1)
+jobs.push("email", 3)
+print(jobs)
+while (jobs.length > 0) {
+    print(jobs.pop())
+}
