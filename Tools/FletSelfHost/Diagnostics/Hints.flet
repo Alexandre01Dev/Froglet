@@ -1141,6 +1141,10 @@ fun bracedIfExpression(t: TokenView, k: Int): Hint? {
         return null;
     }
     Int start = at;
+    // Another mistake earlier on the line (`val a: Int = if ...`) is the error's own: this rule waits for it.
+    if (k < start) {
+        return null;
+    }
     var out = "";
     var ended = false;
     while (at <= last) {
@@ -1278,7 +1282,7 @@ fun expressionBody(t: TokenView, k: Int): Hint? {
     }
     Bool typed = t.kind(close + 1) == SyntaxKind.ColonToken;
     Int eq = if (typed) t.findTop(close + 2, last + 1, SyntaxKind.EqualsToken) else (if (t.kind(close + 1) == SyntaxKind.EqualsToken) close + 1 else -1);
-    if (eq < 0 || eq >= last || !closesOperand(t.kind(last))) {
+    if (eq < 0 || eq >= last || !closesOperand(t.kind(last)) || k < eq) {
         return null;
     }
     return leveled("A function's body is a block in Froglet: fun area(): Int { return w * h }, not '= expression'.",
@@ -2045,11 +2049,16 @@ fun conditionWithoutParentheses(t: TokenView, k: Int): Hint? {
         }
         inside = "${t.span(k, inAt - 1)} in ${collection}";
     } else {
-        // A word inside a string stays: such a condition is not rewritten.
-        if (inside.contains("\"") && (hasWord(inside, "and") || hasWord(inside, "or"))) {
-            return Hint(help, null);
+        // Python's `and` and `or` between the condition's operands, token by token: a word inside a string stays.
+        var joined = "";
+        var gap = t.pos(k);
+        for (i in k..last) {
+            joined = joined + t.source.getText(TextSpan(gap, t.pos(i) - gap));
+            String word = if (t.kind(i) == SyntaxKind.IdentifierToken) t.text(i) else "";
+            joined = joined + (if (word == "and") "&&" else (if (word == "or") "||" else t.text(i)));
+            gap = t.end(i);
         }
-        inside = inside.replace(" and ", " && ").replace(" or ", " || ");
+        inside = joined;
         if (hasWord(inside, "not")) {
             return Hint(help, null);
         }

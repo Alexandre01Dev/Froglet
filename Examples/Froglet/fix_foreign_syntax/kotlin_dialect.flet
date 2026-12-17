@@ -1,0 +1,22 @@
+class Counter {
+    val step: Int
+
+    init(step: Int) {
+        this.step = step
+    }
+
+    open fun next(value: Int): Int {
+        return value + this.step
+    }
+}
+
+fun area(w: Int, h: Int): Int = w * h
+
+fun absolute(x: Int): Int {
+    val a: Int = if (x < 0) { -x } else { x }
+    return a
+}
+
+print(Counter(5).next(1))
+print(area(3, 4))
+print(absolute(-7))
