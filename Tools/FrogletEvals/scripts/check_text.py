@@ -9,7 +9,7 @@ No line names another programming language or framework. A text stays under 150 
   py -I Tools/FrogletEvals/scripts/check_text.py --write-contexts
 
 --write-contexts checks froglet-rules.md and froglet-examples.md, then copies them without their tags into
-suites/froglet-core/context/, the folder the harness's conditions read. Exit code: 0 clean, 1 on any error.
+trials/q1/context/, the folder the conditions of trial Q1 read. Exit code: 0 clean, 1 on any error.
 Standard library only.
 """
 
@@ -24,7 +24,7 @@ EVALS = os.path.dirname(HERE)
 DEFAULT_REPO = os.path.dirname(os.path.dirname(EVALS))
 DEFAULT_TASKS = os.path.join(EVALS, "suites", "froglet-usage", "tasks")
 DEFAULT_TEXT = os.path.join(EVALS, "text")
-DEFAULT_CONTEXT = os.path.join(EVALS, "suites", "froglet-core", "context")
+DEFAULT_CONTEXT = os.path.join(EVALS, "trials", "q1", "context")
 
 CONTEXT_TEXTS = ["froglet-rules.md", "froglet-examples.md"]
 DOC_TAG_FILE = "interfaces.md"
