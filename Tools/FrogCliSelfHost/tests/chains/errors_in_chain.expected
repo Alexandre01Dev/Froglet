@@ -1,0 +1,8 @@
+error FLET1216: Argument for member parameter 'replacement' expects 'String', but received 'Int'.
+  --> errors_in_chain.flet:3:27
+error FLET1205: Method 'replace' expects 2 argument(s), but received 1.
+  --> errors_in_chain.flet:3:12
+error FLET1213: Undefined native method 'nothere'.
+  --> errors_in_chain.flet:3:61
+error: Compilation failed: 3 error(s)
+build failed

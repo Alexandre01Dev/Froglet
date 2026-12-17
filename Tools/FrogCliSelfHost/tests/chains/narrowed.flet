@@ -1,0 +1,13 @@
+// A receiver narrowed by a condition inside the same expression.
+class Node {
+    var name: String = "";
+    var next: Node? = null;
+    init(name: String) { this.name = name; }
+    fun label(): String { return this.name; }
+}
+Node? head = Node("first");
+(head as Node).next = Node("second");
+Bool ok = head != null && head.label().replace("f", "F").replace("i", "I").replace("r", "R").toUpper().length == 5;
+print(ok);
+String second = if (head != null && head.next != null) (head.next as Node).label().replace("s", "S").replace("e", "E").replace("c", "C").toLower() else "none";
+print(second);
