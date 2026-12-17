@@ -12,7 +12,7 @@ import Cli.DefaultHostSurface.{defaultHostSurfaceText};
 import Cli.ProjectManifest.{ProjectManifest, loadProjectManifest};
 import Cli.Diagnostics.{explainDiagnostic};
 import Cli.Json.{JsonValue, parseJson, jsonQuote};
-import Cli.AgentFiles.{mossMissingNote};
+import Diagnostics.MossHints.{withMossHints};
 import Cli.Lookup.{LookupAnswer, lookupExample, lookupDoc};
 include std.cli as cli;
 
@@ -92,12 +92,12 @@ fun checkForMcp(path: String, cwd: String): CheckOutcome {
         return outcome;
     }
     FletHost host = FletHost.parse(defaultHostSurfaceText());
+    host.mossProvider = true;
     List<String> files = sourcesOf(target);
     List<String> items = [];
     Map<String, Bool> seen = {};
     var errors = 0;
     var warnings = 0;
-    var moss = false;
     for (file in files) {
         FileText? ft = readAllText(file);
         if (ft == null) {
@@ -105,7 +105,11 @@ fun checkForMcp(path: String, cwd: String): CheckOutcome {
             return outcome;
         }
         CompiledSource compiled = compileSource(SourceText.fromCodes(ft.text, ft.codes, file), host);
-        for (d in compiled.diagnostics) {
+        List<Diagnostic> hinted = withMossHints(compiled.diagnostics, fun(path: String): SourceText? {
+            FileText? loaded = readAllText(path);
+            return if (loaded == null) null else SourceText.fromCodes((loaded as FileText).text, (loaded as FileText).codes, path);
+        });
+        for (d in hinted) {
             String key = "${d.filePath}:${d.position.line}:${d.position.column}:${d.code}";
             if (seen.containsKey(key)) {
                 continue;
@@ -113,9 +117,6 @@ fun checkForMcp(path: String, cwd: String): CheckOutcome {
             seen[key] = true;
             Bool isError = str(d.severity).endsWith("Error");
             if (isError) { errors += 1; } else { warnings += 1; }
-            if (d.code == "FLET1280" && d.message.contains(".moss")) {
-                moss = true;
-            }
             items.add(diagnosticJson(d, isError));
         }
         if (compiled.module == null && compiled.diagnostics.length == 0) {
@@ -133,9 +134,6 @@ fun checkForMcp(path: String, cwd: String): CheckOutcome {
         "\"diagnostics\":[${items.join(",")}]",
         "\"truncated\":false"
     ];
-    if (moss) {
-        fields.add("\"note\":${jsonQuote(mossMissingNote())}");
-    }
     outcome.json = "{${fields.join(",")}}";
     return outcome;
 }

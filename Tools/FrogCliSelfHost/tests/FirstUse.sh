@@ -133,7 +133,7 @@ check "new: exits 0" exits new 0
 check "build: a bare frog build in the new project exits 0" exits build 0
 check "build: it built the project's native program" test -x "$p/hello/build/hello"
 check "check: frog check takes a .fletx file" exits check-plain 0
-check "check: a .fletx including a .moss says MOSS is missing" has check-moss "has no MOSS compiler"
+check "check: a .fletx including a .moss checks (MOSS in Froglet)" exits check-moss 0
 check "screen-build-file: frog build --target web app.fletx refuses" exits build-file 1
 check "screen-build-file: in one line naming the folder form" has build-file "frog build --target web <folder> -o out"
 check "screen-build-file: no half result on disk" test ! -e "$p/screen/web-file"
@@ -144,11 +144,11 @@ check "ai-skills-content: the skill names MOSS" grep -qi 'moss' "$skill"
 check "ai-skills-content: the skill names the path of the text and examples" grep -qiE '(\.frog|share|/docs?/|https?://)[^ ]*(book|guide|spec|examples?|docs?)' "$skill"
 check "ai-skills-content: an entry agents load (AGENTS.md)" test -f "$p/hello/AGENTS.md"
 check "new --ui: writes ui/app.fletx and ui/app.moss" test -f "$p/windowed/ui/app.fletx" -a -f "$p/windowed/ui/app.moss"
-check "doctor: says in one line that MOSS is missing" has doctor "moss:      missing"
+check "doctor: says in one line what MOSS does here" has doctor "moss:      checks"
 check "mcp: initialize answers" mcp 1 '"protocolVersion":"2025-06-18"'
 check "mcp: tools/list names frog_check" mcp 2 '"name":"frog_check"'
 check "mcp-check-fletx: frog_check takes the screen (isError false)" mcp 3 '"isError":false'
-check "mcp-check-fletx: and reports the missing MOSS provider" mcp 3 'FLET1280'
+check "mcp-check-fletx: and the screen with its style is ok" mcp 3 '\"ok\":true'
 check "mcp-check-fletx: a .fletx without a style checks ok" mcp 4 '\"ok\":true'
 check "mcp: frog_check of the project folder is ok" mcp 5 '\"ok\":true'
 check "mcp: frog_explain answers" mcp 6 '"isError":false'

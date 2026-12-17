@@ -1,0 +1,333 @@
+// Hints for the mistakes a screen makes with its MOSS styles (step P3.10 of Tools/FrogletEvals/DESIGN-AI-FIRST.md),
+// in the manner of Diagnostics/Hints.flet: a hint never changes a diagnostic's code, message or place; it fills the
+// diagnostic's `help` with the nearest accepted forms, five at most, read from the .moss file itself.
+//
+// - A style that does not exist (`s.crad`: FLET1202 on `s`, FLET1213 on `crad`): the styles of the file nearest to it.
+// - A variant that does not exist (`s.item(active: true)`, FLET1290): the parameters the style takes, with their types.
+// - An option that does not exist (`ItemSize.huge`: FLET1202, FLET1213): the options of the choice.
+// - A property the registry does not know, without a near one (LF1101): the five nearest properties.
+// Not a port of a C# file: the C# compiler prints the messages alone.
+import Diagnostics.Diagnostic.{Diagnostic};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+import Host.Chars.{codeUnitsOf};
+import Host.Files.{readAllText, FileText};
+import Host.FileSystem.{getDirectoryName, combine, getFullPath, getFileName, endsWithIgnoreCase};
+import Moss.MossModule.{mossLoadModule, mossIdentifier, MossModuleResult};
+import Moss.MossResolver.{MossResolvedSheet, MossResolvedStyle, MossResolvedVariant};
+import Moss.MossRegistry.{MossRegistry};
+import Moss.MossText.{suggestionDistance};
+
+/// One `include "file.moss" as alias;` of a source file, and what the .moss file gives.
+class MossInclude {
+    var alias: String = "";
+    var path: String = "";
+    var sheet: MossResolvedSheet? = null;
+
+    init(alias: String, path: String) {
+        this.alias = alias;
+        this.path = path;
+    }
+}
+
+export fun withMossHints(diagnostics: List<Diagnostic>, read: fun(String): SourceText?): List<Diagnostic> {
+    Map<String, List<MossInclude>> includesByFile = {};
+    Map<String, SourceText> sources = {};
+    for (diagnostic in diagnostics) {
+        if (diagnostic.help != null) {
+            continue;
+        }
+        if (diagnostic.code == "LF1101") {
+            diagnostic.help = propertyHint(diagnostic.message);
+            continue;
+        }
+        if (diagnostic.code != "FLET1202" && diagnostic.code != "FLET1213" && diagnostic.code != "FLET1290") {
+            continue;
+        }
+        String file = diagnostic.filePath;
+        if (file.startsWith("<")) {
+            continue;
+        }
+        if (!includesByFile.containsKey(file)) {
+            SourceText? text = read(file);
+            List<MossInclude> found = [];
+            if (text != null) {
+                sources[file] = text as SourceText;
+                found = mossIncludesOf(text as SourceText);
+            }
+            includesByFile[file] = found;
+        }
+        List<MossInclude> includes = includesByFile[file];
+        if (includes.length == 0) {
+            continue;
+        }
+        diagnostic.help = mossHint(diagnostic, sources[file], includes);
+    }
+    return diagnostics;
+}
+
+/// The .moss includes of a source file, read from its lines (`include "app.moss" as s;`), each loaded once.
+fun mossIncludesOf(source: SourceText): List<MossInclude> {
+    List<MossInclude> includes = [];
+    String? directory = getDirectoryName(getFullPath(source.filePath));
+    for (lineIndex in 0..source.lineCount()) {
+        Int lineStart = source.getLineStart(lineIndex);
+        String text = source.getText(TextSpan(lineStart, source.getLineEnd(lineIndex) - lineStart)).trim();
+        if (!text.startsWith("include \"")) {
+            continue;
+        }
+        String rest = text.substring(9, text.length - 9);
+        Int close = rest.indexOf("\"");
+        if (close < 0) {
+            continue;
+        }
+        String path = rest.substring(0, close);
+        if (!endsWithIgnoreCase(path, ".moss")) {
+            continue;
+        }
+        String after = rest.substring(close + 1, rest.length - close - 1).trim();
+        if (!after.startsWith("as ")) {
+            continue;
+        }
+        String alias = leadingName(after.substring(3, after.length - 3).trim());
+        if (alias.length == 0 || directory == null) {
+            continue;
+        }
+        MossInclude entry = MossInclude(alias, getFullPath(combine(directory as String, path)));
+        SourceText? moss = readMoss(entry.path);
+        if (moss != null) {
+            MossModuleResult result = mossLoadModule(moss as SourceText);
+            if (result.problems.length == 0) {
+                entry.sheet = result.sheet;
+            }
+        }
+        includes.add(entry);
+    }
+    return includes;
+}
+
+fun readMoss(path: String): SourceText? {
+    FileText? file = readAllText(path);
+    if (file == null) {
+        return null;
+    }
+    FileText got = file as FileText;
+    return SourceText.fromCodes(got.text, got.codes, path);
+}
+
+fun isNameCode(code: Int): Bool {
+    return (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code == 95;
+}
+
+/// The name at the start of `text`.
+fun leadingName(text: String): String {
+    List<Int> codes = codeUnitsOf(text);
+    var end = 0;
+    while (end < codes.length && isNameCode(codes[end])) {
+        end += 1;
+    }
+    return text.substring(0, end);
+}
+
+/// The text between the first pair of single quotes of a message, or "".
+fun firstQuoted(message: String): String {
+    Int open = message.indexOf("'");
+    if (open < 0) {
+        return "";
+    }
+    String rest = message.substring(open + 1, message.length - open - 1);
+    Int close = rest.indexOf("'");
+    return if (close < 0) "" else rest.substring(0, close);
+}
+
+/// The second quoted text of a message, or "".
+fun secondQuoted(message: String): String {
+    Int open = message.indexOf("'");
+    if (open < 0) {
+        return "";
+    }
+    String rest = message.substring(open + 1, message.length - open - 1);
+    Int close = rest.indexOf("'");
+    if (close < 0) {
+        return "";
+    }
+    return firstQuoted(rest.substring(close + 1, rest.length - close - 1));
+}
+
+/// `candidates`, nearest to `name` first, five at most (ties keep their order).
+export fun nearestForms(name: String, candidates: List<String>): List<String> {
+    List<String> left = candidates[:];
+    List<String> chosen = [];
+    while (chosen.length < 5 && left.length > 0) {
+        var best = 0;
+        var bestDistance = suggestionDistance(name, left[0]);
+        for (i in 1..left.length) {
+            Int distance = suggestionDistance(name, left[i]);
+            if (distance < bestDistance) {
+                best = i;
+                bestDistance = distance;
+            }
+        }
+        chosen.add(left[best]);
+        left.removeAt(best);
+    }
+    return chosen;
+}
+
+fun quotedList(items: List<String>): String {
+    List<String> quoted = [];
+    for (item in items) {
+        quoted.add("`" + item + "`");
+    }
+    return quoted.join(", ");
+}
+
+fun propertyHint(message: String): String? {
+    if (!message.endsWith("use a property from the LilyFrame style registry")) {
+        return null;
+    }
+    Int open = message.indexOf("`");
+    if (open < 0) {
+        return null;
+    }
+    String rest = message.substring(open + 1, message.length - open - 1);
+    Int close = rest.indexOf("`");
+    if (close < 0) {
+        return null;
+    }
+    List<String> names = nearestForms(rest.substring(0, close), MossRegistry.get().allNames());
+    return "the nearest properties: " + quotedList(names) + ".";
+}
+
+/// The name before `.` ending just before `start`, or "".
+fun receiverBefore(source: SourceText, start: Int): String {
+    if (start < 2 || source.charAt(start - 1) != 46) {
+        return "";
+    }
+    var at = start - 1;
+    while (at > 0 && isNameCode(source.charAt(at - 1))) {
+        at -= 1;
+    }
+    return source.getText(TextSpan(at, start - 1 - at));
+}
+
+/// The name after `.` starting just after `end`, or "".
+fun memberAfter(source: SourceText, end: Int): String {
+    if (end >= source.length() || source.charAt(end) != 46) {
+        return "";
+    }
+    var at = end + 1;
+    while (at < source.length() && isNameCode(source.charAt(at))) {
+        at += 1;
+    }
+    return source.getText(TextSpan(end + 1, at - end - 1));
+}
+
+fun mossHint(diagnostic: Diagnostic, source: SourceText, includes: List<MossInclude>): String? {
+    if (diagnostic.code == "FLET1290") {
+        return parameterHint(diagnostic.message, includes);
+    }
+    String receiver = "";
+    String member = "";
+    if (diagnostic.code == "FLET1202") {
+        receiver = firstQuoted(diagnostic.message);
+        member = memberAfter(source, diagnostic.span.end());
+    } else {
+        member = firstQuoted(diagnostic.message);
+        receiver = receiverBefore(source, diagnostic.span.start);
+    }
+    if (receiver.length == 0 || member.length == 0) {
+        return null;
+    }
+    for (entry in includes) {
+        MossResolvedSheet? sheet = entry.sheet;
+        if (sheet == null) {
+            continue;
+        }
+        if (entry.alias == receiver) {
+            return styleHint(entry, sheet as MossResolvedSheet, member);
+        }
+        String? options = optionHint(entry, sheet as MossResolvedSheet, receiver, member);
+        if (options != null) {
+            return options;
+        }
+    }
+    return null;
+}
+
+fun styleHint(entry: MossInclude, sheet: MossResolvedSheet, member: String): String {
+    List<String> names = [];
+    for (style in sheet.styles) {
+        names.add(mossIdentifier(style.name, false));
+    }
+    if (sheet.tokens.length > 0) {
+        names.add("tokens");
+    }
+    List<String> forms = [];
+    for (name in nearestForms(member, names)) {
+        forms.add(entry.alias + "." + name);
+    }
+    return "${getFileName(entry.path)} has no style `${member}`; the nearest: " + quotedList(forms) + ".";
+}
+
+fun optionHint(entry: MossInclude, sheet: MossResolvedSheet, receiver: String, member: String): String? {
+    for (style in sheet.styles) {
+        for (variant in style.variants) {
+            if (!variant.isChoice || variant.declaredIn != style.name) {
+                continue;
+            }
+            String enumName = mossIdentifier(style.name, true) + mossIdentifier(variant.name, true);
+            if (enumName != receiver) {
+                continue;
+            }
+            List<String> options = [];
+            for (option in variant.options) {
+                options.add(mossIdentifier(option, false));
+            }
+            List<String> forms = [];
+            for (option in nearestForms(member, options)) {
+                forms.add(enumName + "." + option);
+            }
+            return "`${enumName}` has no option `${member}`; the nearest: " + quotedList(forms) + ".";
+        }
+    }
+    return null;
+}
+
+fun parameterHint(message: String, includes: List<MossInclude>): String? {
+    String function = firstQuoted(message);
+    String parameter = secondQuoted(message);
+    Int dot = function.indexOf(".");
+    if (dot < 0 || parameter.length == 0) {
+        return null;
+    }
+    String alias = function.substring(0, dot);
+    String name = function.substring(dot + 1, function.length - dot - 1);
+    for (entry in includes) {
+        MossResolvedSheet? sheet = entry.sheet;
+        if (entry.alias != alias || sheet == null) {
+            continue;
+        }
+        for (style in (sheet as MossResolvedSheet).styles) {
+            if (mossIdentifier(style.name, false) != name) {
+                continue;
+            }
+            if (style.variants.length == 0) {
+                return "`${function}` takes no argument: the style ${style.name} has no variant.";
+            }
+            List<String> names = [];
+            Map<String, String> typed = {};
+            for (variant in style.variants) {
+                String parameterName = mossIdentifier(variant.name, false);
+                names.add(parameterName);
+                typed[parameterName] = if (variant.isChoice) parameterName + ": " + mossIdentifier(style.name, true) + mossIdentifier(variant.name, true) else parameterName + ": Bool";
+            }
+            List<String> forms = [];
+            for (nearest in nearestForms(parameter, names)) {
+                forms.add(typed[nearest]);
+            }
+            return "`${function}` takes " + quotedList(forms) + ".";
+        }
+    }
+    return null;
+}
