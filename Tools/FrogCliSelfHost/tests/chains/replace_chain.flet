@@ -1,0 +1,5 @@
+// Six chained calls: before the memo of inferExpressionType this took 55 s to check (about ten times more per call).
+fun f(s: String): String {
+    return s.replace("a", "b").replace("a", "b").replace("a", "b").replace("a", "b").replace("a", "b").replace("a", "b");
+}
+print(f("abc"));
