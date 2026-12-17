@@ -6,6 +6,8 @@ export class CliArguments {
     var passthrough: List<String> = [];
     var flags: Map<String, Bool> = {};
     var values: Map<String, String> = {};
+    /// Every value of an option given more than once (`frog fix --skip a --skip b`), in order.
+    var repeated: Map<String, List<String>> = {};
     var error: String? = null;
 
     fun hasFlag(name: String): Bool {
@@ -17,6 +19,14 @@ export class CliArguments {
             return this.values[name];
         }
         return null;
+    }
+
+    fun getValues(name: String): List<String> {
+        if (this.repeated.containsKey(name)) {
+            return this.repeated[name];
+        }
+        List<String> none = [];
+        return none;
     }
 
     fun firstPositional(): String? {
@@ -31,7 +41,8 @@ fun isValueOption(name: String): Bool {
     return name == "output" || name == "target" || name == "entry" || name == "cc" ||
            name == "name" || name == "filter" || name == "format" || name == "malloc" ||
            name == "port" || name == "max-instructions" || name == "surface" ||
-           name == "runtime" || name == "chunks" || name == "template";
+           name == "runtime" || name == "chunks" || name == "template" ||
+           name == "skip" || name == "only" || name == "report";
 }
 
 fun isKnownFlag(name: String): Bool {
@@ -41,7 +52,15 @@ fun isKnownFlag(name: String): Bool {
            name == "plain" || name == "no-color" || name == "verbose" || name == "quiet" ||
            name == "dump" || name == "ast" || name == "ir" || name == "warnings" ||
            name == "all" || name == "json" || name == "keep-ir" || name == "ui" || name == "lines" ||
-           name == "dry-run" || name == "user" || name == "keep-all";
+           name == "dry-run" || name == "list" || name == "user" || name == "rules" || name == "keep-all";
+}
+
+fun remember(parsed: CliArguments, name: String, value: String) {
+    if (!parsed.repeated.containsKey(name)) {
+        List<String> fresh = [];
+        parsed.repeated[name] = fresh;
+    }
+    parsed.repeated[name].add(value);
 }
 
 export fun parseCliArgs(raw: List<String>): CliArguments {
@@ -95,6 +114,7 @@ export fun parseCliArgs(raw: List<String>): CliArguments {
                     return parsed;
                 }
                 parsed.values[optName] = optVal;
+                remember(parsed, optName, optVal);
                 i += 1;
                 continue;
             }
@@ -110,6 +130,7 @@ export fun parseCliArgs(raw: List<String>): CliArguments {
                     return parsed;
                 }
                 parsed.values[rest] = raw[i + 1];
+                remember(parsed, rest, raw[i + 1]);
                 i += 2;
                 continue;
             }

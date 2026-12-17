@@ -98,3 +98,58 @@ bash Tools/FletSelfHost/tests/foreign_forms.sh <C# frog> /tmp/ff --rows 641-767
 `--rows` takes line numbers of the file (the header is line 1); each part runs in four to ten
 minutes. Without `--rows` the whole table is checked in one go (longer than ten minutes). Each run prints one `FAIL`
 line per failing row and ends with `N of M rows proved`; it exits 0 when every row is proved.
+
+## In `frog fix`
+
+`frog fix` (Tools/FrogCliSelfHost/src/Cli/Fix.flet) repairs with this table, through
+Tools/FletSelfHost/Diagnostics/FixTable.flet. The table reaches the compiler as data: `bash generate.sh` writes
+Tools/FletSelfHost/Diagnostics/ForeignFormsData.flet from this file and from every `Bundled/<package>/foreign-forms.tsv`;
+run it after each change to a table (`generate.sh --check` exits 1 when the module is out of date, and FixTable.sh
+checks it). `frog check` prints the same messages as before; the table writes only in `frog fix`.
+
+Each row becomes one rule, named and filed in a category:
+
+| kind and on | category | rule name | matched at |
+|---|---|---|---|
+| member on String | strings | `string.<member>` or `string.<member>()` | FLET1213/1218/1205/1403 whose receiver the compiler typed as `on` |
+| member on List | lists | `list.<member>()` | idem |
+| member on Map | maps | `map.<member>()` | idem |
+| member on Set | sets | `set.<member>()` | idem |
+| member on Int, Float | numbers | `int.<member>()` | idem |
+| member on Optional | optionals | `optional.<member>()` | idem |
+| kind markup…, or on Event | markup | as above, by its kind | as above |
+| kind moss… | moss | as above | as above |
+| kind type | types | as above | as above |
+| function | the category of its `on`, else syntax | `<head>()`, e.g. `len()` | a call at the error's span with the same number of arguments |
+| anything else (statements, operators, keywords) | syntax | the foreign tokens it replaces, e.g. `===` | the error's line, as tokens |
+
+The hand-written hints keep their categories (FLET1202/1204: names; FLET1214–1217: types; FLET19xx: markup; LF:
+moss; parse errors: syntax; FLET1213/1218 by the receiver's type) and their names, `hint.<code>.<words of the
+message>`. When a hint writes a certain line, it wins over the table; the table repairs only where no hint writes.
+
+A row's level decides what `frog fix` does: `certain`, the repair is applied; `to check`, applied only where one of
+the shapes of `agree-when` or `intent-when` that FixTable.flet recognises holds at that place (a string literal
+receiver or argument, an ASCII-only receiver, a first argument that is the literal 0, a literal index, a comparator
+given), else proposed (`to check ...`) and not applied; `never`, only its note is printed under the error (`table:`).
+A rule never rewrites a member of a class of the user's: it matches by the type the compiler checked.
+
+Every applied repair is checked: the file is compiled again, and the repair is kept only if its error is gone and no
+new error appears; else it is undone and printed as `undone`. Rounds go on while one keeps a repair, at most 21 (20
+repairs per file is the most `frog fix` applies). When a row's form, or several rows, give more than one Froglet
+line, each is compiled in memory and only those that compile are proposed, never applied.
+
+### A library's table
+
+A library ships its own `foreign-forms.tsv` beside its `project.pad`, with the same columns and an optional
+`category` column (its sub-category: `geometry.vectors`). A bundled package's table lives at
+`Bundled/<package>/foreign-forms.tsv` and is compiled into the generated module; a project's library (a dependency
+with `path = "..."`, or a folder `.frog/packages/<name>`) is read when `frog fix` runs. Its rows may only reach the
+library: a member row's `on` must be a type the library declares, a function row's Froglet form must call one of its
+functions or modules, and a file is repaired by it only when it includes or imports the library. Other rows are
+refused, and `frog fix --list` prints them. Examples/Froglet/fix_table_library is a complete example.
+
+`frog fix --skip <category>` and `--only <category>` (both repeatable, a library's name takes all its sub-categories)
+choose the categories; a project turns some off in its project.pad with `fix { skip = [lists, std.http] }`, read by
+the Froglet frog only (the C# frog's manifest loader refuses the setting). `--list` prints each category, its number
+of rules, its origin and whether it is on; `--report <file>` writes every applied, undone, proposed and refused repair
+as JSON (file, line, code, rule, category, library).
