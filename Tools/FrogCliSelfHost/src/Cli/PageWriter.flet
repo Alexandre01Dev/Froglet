@@ -7,7 +7,7 @@
 // uses it too) and the runtime once per build by writePageRuntime: every page of a build loads the same froglet-vm.js,
 // cut to what the build's modules use (Cli/PageShake.flet; --keep-all writes all of it).
 import Host.Files.{writeAllText, createFolder, readAllText, FileText};
-import Host.FileSystem.{combine};
+import Host.FileSystem.{combine, getDirectoryName, getFileName, getFullPath};
 import Host.Chars.{utf8Bytes, stringFromUtf8};
 import Moss.MossText.{MossDiagnosticBag};
 import Moss.MossParser.{mossParse};
@@ -511,4 +511,40 @@ export fun screenCss(mod: BytecodeModule, folder: String): String? {
     }
     if (sheets.length == 0) { return null; }
     return sheets.join("\n");
+}
+
+/// The style sheets of the .moss files the module's sources include, as the C# frog writes them beside a site's page
+/// (FletPage.StyleSheetsOf): `<name>.css` for `<name>.moss`, by name, each .moss file found from the source that
+/// includes it (`include "../styles/project.moss" as s;`), so a component of a subfolder finds it too.
+export fun mossSheetsOf(mod: BytecodeModule): Map<String, String> {
+    Map<String, String> sheets = {};
+    Set<String> seen = Set<String>();
+    for (source in mod.sources) {
+        String path = source.filePath;
+        if (path.startsWith("<") || (!path.endsWith(".fletx") && !path.endsWith(".flet"))) { continue; }
+        String folder = getDirectoryName(path) ?? "";
+        String whole = source.toString();
+        var lineStart = 0;
+        for (i in 0..whole.length + 1) {
+            if (i < whole.length && whole.substring(i, 1) != "\n") { continue; }
+            String trimmed = whole.substring(lineStart, i - lineStart).trim();
+            lineStart = i + 1;
+            if (!trimmed.startsWith("include \"")) { continue; }
+            String rest = trimmed.substring(9);
+            Int quote = rest.indexOf("\"");
+            if (quote <= 0) { continue; }
+            String relative = rest.substring(0, quote);
+            if (!relative.toLower().endsWith(".moss")) { continue; }
+            String file = getFullPath(combine(folder, relative));
+            if (seen.contains(file)) { continue; }
+            seen.add(file);
+            FileText? loaded = readAllText(file);
+            if (loaded == null) { continue; }
+            FileText text = loaded as FileText;
+            MossDiagnosticBag diagnostics = MossDiagnosticBag();
+            String name = getFileName(file);
+            sheets[name.substring(0, name.length - 5) + ".css"] = mossCss(mossResolve(mossParse(SourceText.fromCodes(text.text, text.codes, file), diagnostics), diagnostics));
+        }
+    }
+    return sheets;
 }
