@@ -1,0 +1,231 @@
+// The CSS of a resolved MOSS sheet, for the page the Froglet-written frog builds of a screen. It follows LilyFrame's
+// AtomicCssEmitter and CssTokenExporter (src/LilyFrame.Style/Moss, C#) in what it writes and in what order, with the
+// classes the self-hosted MOSS module names (Moss/MossModule.flet): one class per style (`moss-card`), per yes/no
+// variant or option (`moss-card-active`, `moss-card-size-small`, named after the style that declares the variant) and
+// per `when` (`moss-card-when-1`), where the C# writes one atomic class per declaration (`lf-6ee4d30a7f80`).
+//
+//   @layer lf-page,lf-elements,lf-base,lf-variants.v0,…,lf-combos.c0,…;   the cascade layers, in the C#'s order
+//   @layer lf-page{…}            the page base (without a `page { }` section), the C#'s text
+//   :root{--lf-ink:#1b2130;}     the tokens
+//   @layer lf-elements{body{…}}  the rules of a `page { }` section
+//   @layer lf-base{.moss-card{…}.moss-card:hover{…}}            each style, its parent's blocks first
+//   @layer lf-variants.v<i>{.moss-card-active{…}}               the i-th variant of each style
+//   @layer lf-combos.c<i>{.moss-card-when-1{…}}                 the i-th `when` of each style, after its ancestors
+//
+// Not written: breakpoint blocks (`@medium { }`, the C# wraps them in @media), keyframes and the `animation` that
+// names them, the declarations a theme (`@dark`) restates.
+import Moss.MossResolver.{MossResolvedSheet, MossResolvedStyle, MossResolvedVariant, MossResolvedCombination, MossResolvedTerm, MossResolvedAncestor, MossResolvedToken, MossBlockRecord, MossCondition, statePseudo, stateIndex};
+import Moss.MossRegistry.{MossProperty};
+import Moss.MossValueParser.{MossValue};
+
+/// The page base of a sheet without a `page { }` section (LilyFrame's MossPageBase, as the C# frog writes it).
+export fun mossPageBaseCss(): String {
+    List<String> parts = [
+        "@layer lf-page{:where(html){font-family:sans-serif;font-size:16px;line-height:1.2;font-weight:400;color:#000000;letter-spacing:normal;text-align:start;white-space:normal;cursor:auto;-webkit-text-size-adjust:100%;text-size-adjust:100%}",
+        ":where(body){margin:0;display:block}",
+        ":where(div,span,h1,h2,h3,h4,h5,h6,p,a,img,ul,ol,li,hr,iframe){box-sizing:content-box;position:relative;margin:0;padding:0;border:0 none;font-size:inherit;font-weight:inherit;color:inherit;overflow:visible;list-style:none}",
+        ":where(div,ul,ol,li,hr,iframe){display:flex}",
+        ":where(span,h1,h2,h3,h4,h5,h6,p,a){display:block}",
+        ":where(img){display:block}",
+        ":where(span,h1,h2,h3,h4,h5,h6,p,a)>:where(span,a){display:inline}",
+        ":where(a){cursor:pointer;text-decoration:underline}}"];
+    return parts.join("");
+}
+
+/// PropertyDefinition.EmitCss: the CSS declarations of one MOSS declaration, `name:value` each.
+export fun mossCssDeclarations(property: MossProperty, value: MossValue): List<String> {
+    String name = property.name;
+    String css = value.css;
+    if (name == "maxWidth" || name == "maxHeight") {
+        return [property.mossName + ":" + (if (css == "auto") "none" else css)];
+    }
+    if (name == "ellipsis") {
+        if (css == "true") { return ["overflow:hidden", "text-overflow:ellipsis", "white-space:nowrap"]; }
+        return ["text-overflow:clip", "white-space:normal"];
+    }
+    if (name == "backdropFilter") {
+        return ["-webkit-backdrop-filter:" + css, "backdrop-filter:" + css];
+    }
+    var target = property.mossName;
+    if (name == "direction") { target = "flex-direction"; }
+    if (name == "wrap") { target = "flex-wrap"; }
+    if (name == "justify") { target = "justify-content"; }
+    if (name == "align") { target = "align-items"; }
+    if (name == "grow") { target = "flex-grow"; }
+    if (name == "shrink") { target = "flex-shrink"; }
+    if (name == "basis") { target = "flex-basis"; }
+    if (name == "radius") { target = "border-radius"; }
+    if (name == "shadow") { target = "box-shadow"; }
+    if (name == "grid") { target = "grid-template-columns"; }
+    return [target + ":" + css];
+}
+
+/// AtomicCssEmitter.ConditionOrder, for the blocks of one class: the base, a platform's base, the states, the
+/// platform's states.
+fun conditionOrder(c: MossCondition): Int {
+    Int state = if (c.state == null) 0 else stateIndex(c.state) + 1;
+    if (c.platform != null) {
+        return if (c.state == null) 5 else 1000 + state;
+    }
+    if (c.breakpoint == null && c.state == null && c.qualifier == null && c.element == null) { return 0; }
+    return 10 + state;
+}
+
+/// MossPlatforms.WebSelector: a platform's rule under the root's attribute.
+fun platformSelector(platform: String): String {
+    if (platform == "web" || platform == "native") { return "[data-lily-target=" + platform + "] "; }
+    return "[data-lily-platform~=" + platform + "] ";
+}
+
+/// The rules of a part's blocks under `selector` (one class, with its ancestors before it), in condition order.
+fun blockRules(prefix: String, selector: String, blocks: Map<String, MossBlockRecord>, out: List<String>) {
+    List<MossBlockRecord> ordered = [];
+    for (key in blocks) {
+        MossBlockRecord block = blocks[key];
+        if (block.properties.length == 0 || block.condition.breakpoint != null) { continue; }
+        var at = ordered.length;
+        while (at > 0 && conditionOrder(ordered[at - 1].condition) > conditionOrder(block.condition)) {
+            at -= 1;
+        }
+        List<MossBlockRecord> moved = [];
+        for (i in 0..ordered.length) {
+            if (i == at) { moved.add(block); }
+            moved.add(ordered[i]);
+        }
+        if (at == ordered.length) { moved.add(block); }
+        ordered = moved;
+    }
+    for (block in ordered) {
+        MossCondition c = block.condition;
+        var text = prefix;
+        String? platform = c.platform;
+        if (platform != null) { text = platformSelector(platform as String) + text; }
+        text = text + selector + (c.qualifier ?? "");
+        String? state = c.state;
+        if (state != null) { text = text + statePseudo(state as String); }
+        text = text + (c.element ?? "");
+        List<String> declarations = [];
+        for (i in 0..block.properties.length) {
+            for (d in mossCssDeclarations(block.properties[i], block.values[i])) { declarations.add(d); }
+        }
+        out.add(text + "{" + declarations.join(";") + ";}");
+    }
+}
+
+/// The class a style gives a variant, or one of its options (MossModuleGenerator).
+fun variantClass(variant: MossResolvedVariant, option: String?): String {
+    String base = "moss-" + variant.declaredIn + "-" + variant.name;
+    return if (option == null) base else base + "-" + (option as String);
+}
+
+/// The selector of `when in other(variant):hover`: the other style's class and those of its terms.
+fun ancestorSelector(sheet: MossResolvedSheet, ancestor: MossResolvedAncestor): String {
+    var text = ".moss-" + ancestor.style;
+    MossResolvedStyle? style = sheet.findStyle(ancestor.style);
+    for (term in ancestor.terms) {
+        var cls = "moss-" + ancestor.style + "-" + term.variant;
+        if (style != null) {
+            MossResolvedVariant? variant = (style as MossResolvedStyle).findVariant(term.variant);
+            if (variant != null) { cls = variantClass(variant as MossResolvedVariant, term.option); }
+        }
+        text = text + (if (term.negated) ":not(." + cls + ")" else "." + cls);
+    }
+    String? state = ancestor.state;
+    if (state != null) {
+        String s = state as String;
+        text = text + (if (s.startsWith(":")) statePseudo(s.substring(1)) else s);
+    }
+    return text + (ancestor.attribute ?? "") + " ";
+}
+
+/// The style and its parents, the farthest first.
+fun styleChain(sheet: MossResolvedSheet, style: MossResolvedStyle): List<MossResolvedStyle> {
+    List<MossResolvedStyle> chain = [style];
+    MossResolvedStyle at = style;
+    var guard = 0;
+    while (at.extendsName != null && guard < 64) {
+        MossResolvedStyle? parent = sheet.findStyle(at.extendsName as String);
+        if (parent == null) { break; }
+        at = parent as MossResolvedStyle;
+        List<MossResolvedStyle> longer = [at];
+        for (s in chain) { longer.add(s); }
+        chain = longer;
+        guard += 1;
+    }
+    return chain;
+}
+
+/// The CSS of a sheet: the page base (or the `page { }` rules), the tokens, the styles, their variants and `when`s.
+export fun mossCss(sheet: MossResolvedSheet): String {
+    List<String> base = [];
+    List<List<String>> variantLayers = [];
+    List<List<String>> comboLayers = [];
+    Set<String> written = Set<String>();
+    for (style in sheet.styles) {
+        String own = ".moss-" + style.name;
+        for (link in styleChain(sheet, style)) {
+            blockRules("", own, link.blocks, base);
+        }
+        for (v in 0..style.variants.length) {
+            MossResolvedVariant variant = style.variants[v];
+            while (variantLayers.length <= v) {
+                List<String> empty = [];
+                variantLayers.add(empty);
+            }
+            if (!variant.isChoice) {
+                String cls = variantClass(variant, null);
+                if (!written.contains(cls)) {
+                    written.add(cls);
+                    blockRules("", "." + cls, variant.blocks, variantLayers[v]);
+                }
+                continue;
+            }
+            for (option in variant.optionBlocks) {
+                String cls = variantClass(variant, option);
+                if (!written.contains(cls)) {
+                    written.add(cls);
+                    blockRules("", "." + cls, variant.optionBlocks[option], variantLayers[v]);
+                }
+            }
+        }
+        for (w in 0..style.combinations.length) {
+            MossResolvedCombination combination = style.combinations[w];
+            while (comboLayers.length <= w) {
+                List<String> empty = [];
+                comboLayers.add(empty);
+            }
+            var prefix = "";
+            for (ancestor in combination.ancestors) { prefix = prefix + ancestorSelector(sheet, ancestor); }
+            blockRules(prefix, ".moss-" + style.name + "-when-" + str(w + 1), combination.blocks, comboLayers[w]);
+        }
+    }
+    List<String> layers = ["lf-page", "lf-elements", "lf-base"];
+    if (variantLayers.length == 0) { layers.add("lf-variants"); }
+    for (i in 0..variantLayers.length) { layers.add("lf-variants.v" + str(i)); }
+    if (comboLayers.length == 0) { layers.add("lf-combos"); }
+    for (i in 0..comboLayers.length) { layers.add("lf-combos.c" + str(i)); }
+    List<String> out = ["@layer " + layers.join(",") + ";"];
+    if (!sheet.hasPage) {
+        out.add(mossPageBaseCss());
+    }
+    if (sheet.tokens.length > 0) {
+        List<String> tokens = [];
+        for (token in sheet.tokens) { tokens.add("--lf-" + token.name.replace(".", "-") + ":" + token.cssText + ";"); }
+        out.add(":root{" + tokens.join("") + "}");
+    }
+    if (sheet.pageBlocks.length > 0) {
+        List<String> rules = [];
+        for (i in 0..sheet.pageBlocks.length) {
+            blockRules("", sheet.pageSelectors[i].join(","), sheet.pageBlocks[i], rules);
+        }
+        out.add("@layer lf-elements{" + rules.join("\n") + "}");
+    }
+    out.add("@layer lf-base{" + base.join("\n") + "}");
+    for (i in 0..variantLayers.length) {
+        out.add("@layer lf-variants.v" + str(i) + "{" + variantLayers[i].join("\n") + "}");
+    }
+    for (i in 0..comboLayers.length) {
+        out.add("@layer lf-combos.c" + str(i) + "{" + comboLayers[i].join("\n") + "}");
+    }
+    return out.join("\n") + "\n";
+}

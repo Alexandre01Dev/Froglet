@@ -399,7 +399,7 @@ check "a style with no variant takes no argument" has more-wrong '= help: `css.c
 check "an option through the alias" has more-wrong 'error FLET1345: `css.BadgeTone` has no option `amberr`'
 check "no write line when no class is at distance 1" has more-wrong-agent 'FLET1343 `css.zzz`'
 check "three mistakes, three errors" count more-wrong-agent ' FLET134[345] ' 3
-check "build --target web keeps its refusal" has build-web "no page writer"
+check "build --target web of the screen writes its page (feat/page-writer)" has build-web "Built the screens for the web"
 for code in FLET1340 FLET1341 FLET1342 FLET1343 FLET1344 FLET1345; do
     check "frog explain $code" has "explain-$code" "$code: "
 done

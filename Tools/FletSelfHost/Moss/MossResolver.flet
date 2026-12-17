@@ -4,8 +4,9 @@
 // ancestor terms and page rules, each declaration checked against the property registry and its grammar. It reports
 // the LF11xx diagnostics with the C# messages, in the C# order, and keeps what a module needs of the result: each
 // style's variants, options and combinations, and each token's CSS text. Not kept, because only the CSS emitter
-// reads them: the declarations of each condition block, the order of the blocks, the markers and selectors of
-// ancestor terms, and the declarations restated under a theme.
+// reads them: the markers and selectors of ancestor terms, and the declarations restated under a theme. The
+// declarations of each block are kept (MossBlockRecord.properties and values) for the page writer's CSS
+// (Moss/MossCss.flet).
 import Text.TextSpan.{TextSpan};
 import Moss.MossText.{MossDiagnosticBag, suggestBest, sortOrdinal, cssStringSerialize};
 import Moss.MossSyntax.{MossValueNode, NumberNode, IdentifierNode, MossMemberNode, DeclarationNode, BlockNode, StateBlockNode, BreakpointBlockNode, VariantOptionSyntax, VariantNode, VariantOptionBlockNode, WhenTermSyntax, WhenAncestorSyntax, WhenNode, AttributeBlockNode, ElementBlockNode, PageRuleNode, KeyframeNode, MossItemNode, TokensNode, PageNode, BreakpointsNode, StyleNode, KeyframesNode, MossFile, ValueListNode};
@@ -55,7 +56,7 @@ fun isTheme(name: String): Bool {
 }
 
 /// StyleStates.CssPseudoClass of a state's MOSS name.
-fun statePseudo(state: String): String {
+export fun statePseudo(state: String): String {
     if (state == "hover") { return ":hover"; }
     if (state == "focus") { return ":focus-visible"; }
     if (state == "active") { return ":active"; }
@@ -104,10 +105,13 @@ export class MossCondition {
     }
 }
 
-/// A block of declarations, as much of it as the checks read: the declaration that comes first by property order.
-class MossBlockRecord {
+/// A block of declarations: its condition, the declaration that comes first by property order (for the checks), and
+/// its declarations in the order written (for the CSS).
+export class MossBlockRecord {
     var condition: MossCondition;
     var count: Int = 0;
+    var properties: List<MossProperty> = [];
+    var values: List<MossValue> = [];
     var firstOrder: Int = 0;
     var firstSpan: TextSpan;
 
@@ -126,6 +130,9 @@ export class MossResolvedVariant {
     var options: List<String> = [];
     var defaultOption: String? = null;
     var declaredIn: String = "";
+    /// The blocks of a yes/no variant, and of each option of a choice (for the CSS).
+    var blocks: Map<String, MossBlockRecord> = {};
+    var optionBlocks: Map<String, Map<String, MossBlockRecord>> = {};
 
     init(name: String, isChoice: Bool, options: List<String>, defaultOption: String?, declaredIn: String) {
         this.name = name;
@@ -192,6 +199,7 @@ export class MossResolvedCombination {
     var terms: List<MossResolvedTerm> = [];
     var ancestors: List<MossResolvedAncestor> = [];
     var declaredIn: String = "";
+    var blocks: Map<String, MossBlockRecord> = {};
 
     init(terms: List<MossResolvedTerm>, ancestors: List<MossResolvedAncestor>, declaredIn: String) {
         this.terms = terms;
@@ -206,6 +214,8 @@ export class MossResolvedStyle {
     var extendsName: String? = null;
     var variants: List<MossResolvedVariant> = [];
     var combinations: List<MossResolvedCombination> = [];
+    /// The style's own blocks, by condition (for the CSS); a parent's are its parent's.
+    var blocks: Map<String, MossBlockRecord> = {};
 
     init(name: String, extendsName: String?) {
         this.name = name;
@@ -237,6 +247,10 @@ export class MossResolvedToken {
 export class MossResolvedSheet {
     var styles: List<MossResolvedStyle> = [];
     var tokens: List<MossResolvedToken> = [];
+    /// Whether the sheet has a `page { }` section, and its rules: the selectors and the blocks of each (for the CSS).
+    var hasPage: Bool = false;
+    var pageSelectors: List<List<String>> = [];
+    var pageBlocks: List<Map<String, MossBlockRecord>> = [];
 
     init() {
     }
@@ -664,6 +678,7 @@ class MossResolver {
         MossResolvedStyle result = MossResolvedStyle(node.name, node.extendsName);
         result.variants = variants;
         result.combinations = combinations;
+        result.blocks = blocks;
         this.resolved[name] = result;
         this.settled.add(name);
         return result;
@@ -821,6 +836,8 @@ class MossResolver {
                 got.firstSpan = declaration.span;
             }
             got.count += 1;
+            got.properties.add(property);
+            got.values.add(value);
             if (own == null) {
                 this.addThemed(declaration, property, value, condition);
             }
@@ -901,9 +918,11 @@ class MossResolver {
                     }
                 }
                 if (!variant.isChoice) {
-                    this.resolveBody(variant.body, context);
+                    Map<String, MossBlockRecord> body = this.resolveBody(variant.body, context);
                     if (valid) {
-                        variants.add(MossResolvedVariant(variant.name, false, [], null, node.name));
+                        MossResolvedVariant made = MossResolvedVariant(variant.name, false, [], null, node.name);
+                        made.blocks = body;
+                        variants.add(made);
                     }
                     continue;
                 }
@@ -929,9 +948,10 @@ class MossResolver {
                     defaultOption = option.name;
                 }
                 Set<String> withBlocks = Set<String>();
+                Map<String, Map<String, MossBlockRecord>> optionBlocks = {};
                 for (inner in variant.body.members) {
                     if (inner is VariantOptionBlockNode block) {
-                        this.resolveBody(block.body, context);
+                        Map<String, MossBlockRecord> optionBody = this.resolveBody(block.body, context);
                         if (!options.contains(block.option)) {
                             String? suggestion = suggestBest(block.option, options);
                             String help = if (suggestion == null) "list `${block.option}` in the header: `variant ${variant.name}: … | ${block.option}`" else "did you mean `${suggestion as String}`?";
@@ -943,10 +963,13 @@ class MossResolver {
                             continue;
                         }
                         withBlocks.add(block.option);
+                        optionBlocks[block.option] = optionBody;
                     }
                 }
                 if (valid && options.length > 0) {
-                    variants.add(MossResolvedVariant(variant.name, true, options, defaultOption ?? options[0], node.name));
+                    MossResolvedVariant made = MossResolvedVariant(variant.name, true, options, defaultOption ?? options[0], node.name);
+                    made.optionBlocks = optionBlocks;
+                    variants.add(made);
                 }
             }
         }
@@ -1071,7 +1094,7 @@ class MossResolver {
     fun resolveCombinations(node: StyleNode, variants: List<MossResolvedVariant>, combinations: List<MossResolvedCombination>, context: MossBodyContext) {
         for (member in node.body.members) {
             if (member is WhenNode whenNode) {
-                this.resolveBody(whenNode.body, context);
+                Map<String, MossBlockRecord> whenBlocks = this.resolveBody(whenNode.body, context);
                 List<MossResolvedTerm> terms = [];
                 var valid = true;
                 for (term in whenNode.terms) {
@@ -1103,7 +1126,9 @@ class MossResolver {
                     this.diagnostics.report("LF1133", span, "style `${node.name}` already has a `when` for " + parts.join(" and "), "merge the two blocks into one");
                     continue;
                 }
-                combinations.add(MossResolvedCombination(terms, ancestors, node.name));
+                MossResolvedCombination made = MossResolvedCombination(terms, ancestors, node.name);
+                made.blocks = whenBlocks;
+                combinations.add(made);
             }
         }
     }
@@ -1144,6 +1169,7 @@ class MossResolver {
         MossBodyContext context = MossBodyContext("page");
         for (item in this.file.items) {
             if (item is PageNode page) {
+                sheet.hasPage = true;
                 for (member in page.body.members) {
                     if (member is PageRuleNode rule) {
                         this.resolvePageRule(rule, sheet, context);
@@ -1174,7 +1200,8 @@ class MossResolver {
                     "a page rule names elements by their tag, in lower case (`button`, `td`), `*` for every " + "element, or a pseudo-element of the page (`::scrollbar`)");
             }
         }
-        this.checkPageRuleBody(rule.body, pseudo, context);
+        sheet.pageSelectors.add(rule.selectors);
+        sheet.pageBlocks.add(this.checkPageRuleBody(rule.body, pseudo, context));
         for (member in rule.body.members) {
             if (member is WhenNode whenNode) {
                 if (whenNode.terms.length > 0 || whenNode.ancestors.length == 0) {
@@ -1193,10 +1220,10 @@ class MossResolver {
     }
 
     /// The `Add` of ResolvePageRules: a pseudo-element of the page takes declarations and states only.
-    fun checkPageRuleBody(body: BlockNode, pseudo: Bool, context: MossBodyContext) {
+    fun checkPageRuleBody(body: BlockNode, pseudo: Bool, context: MossBodyContext): Map<String, MossBlockRecord> {
         Map<String, MossBlockRecord> blocks = this.resolveBody(body, context);
         if (!pseudo) {
-            return;
+            return blocks;
         }
         MossBlockRecord? nested = null;
         for (key in blocks) {
@@ -1214,6 +1241,7 @@ class MossResolver {
             this.diagnostics.report("LF1141", (nested as MossBlockRecord).firstSpan, "a pseudo-element of the page takes declarations and states only",
                 "write the structural condition, the attribute or the other pseudo-element in a rule of " + "its own");
         }
+        return blocks;
     }
 }
 
@@ -1240,7 +1268,7 @@ fun blockScope(condition: MossCondition, breakpoints: List<String>): Int {
     return 0;
 }
 
-fun stateIndex(state: String?): Int {
+export fun stateIndex(state: String?): Int {
     if (state == null) {
         return 0;
     }

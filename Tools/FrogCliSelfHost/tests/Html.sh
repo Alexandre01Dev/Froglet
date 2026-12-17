@@ -363,7 +363,8 @@ check "fragment: two roots refused" has frag-two "error FLET1774: This HTML file
 check "fragment: two roots, agent" has agent-frag-two "$c/two.html:1:15 FLET1774"
 check "fragment: two roots, agent-line" has line-frag-two "$c/two.html:1:15 FLET1774"
 check "fragment: a slot and a data- attribute of one name: FLET1772 with both places" has frag-twice "The parameter 'label' is given twice, at 1:34 and 1:7"
-check "fragment: frog build --target web of the screen keeps today's refusal" has build-screen "cannot build them into a page yet"
+check "fragment: frog build --target web of the screen exits 0 (feat/page-writer)" exits build-screen 0
+check "fragment: and its page is written where -o says" test -f "$work/web-screen/screen.html"
 
 check "css: a style value on a handle checks" has styled "OK styled.flet"
 check "css: a class one letter from a defined one is FLET1778, a warning, at it" has styled "warning FLET1778: The class 'crad' is defined by none of the stylesheets this page links (app.css); they define 'card'."
