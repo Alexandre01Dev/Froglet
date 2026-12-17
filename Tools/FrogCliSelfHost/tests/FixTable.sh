@@ -232,6 +232,65 @@ var s = Sender()
 s.setHeader("X-Frog", "1")
 print(s.n)
 X
+# Repairs in a row: each one lets the parser or the checker reach the next error, which was hidden, not caused.
+printf 'fun add(a: Int, b: Int) -> Int {\n    return a + b\n}\nprint(add(2, 3))\n' > "$f/arrow.flet"
+printf 'def add(a: Int, b: Int) -> Int {\n    return a + b\n}\nprint(add(2, 3))\n' > "$f/defarrow.flet"
+cat > "$f/ftype.flet" <<'X'
+fun compose(f: (Int) -> Int, g: (Int) -> Int): (Int) -> Int {
+    return fun(x: Int): Int { return f(g(x)); }
+}
+print(compose(fun(x: Int): Int { return x + 1; }, fun(x: Int): Int { return x * 2; })(5))
+X
+cat > "$f/klass.flet" <<'X'
+class Counter {
+    var count: Int = 0
+    public void inc() {
+        this.count += 1
+    }
+    int get() {
+        return this.count
+    }
+}
+var c = Counter()
+c.inc()
+print(c.get())
+X
+cat > "$f/header.flet" <<'X'
+var xs = [1, 2, 3]
+if xs.size > 2 {
+    print("big")
+}
+print(xs.size)
+X
+cat > "$f/known.flet" <<'X'
+fun known(phones: Map<string, string>, name: string): Bool {
+    return phones.has(name)
+}
+print(known({"ann": "1"}, "ann"))
+X
+# The same hint on two classes of other names: one rule name.
+cat > "$f/stock.flet" <<'X'
+class Stock {
+    var count: Int = 0
+    fun add() {
+        count += 1
+    }
+}
+var s = Stock()
+s.add()
+print(s.count)
+X
+cat > "$f/ring.flet" <<'X'
+class RingBuffer {
+    var count: Int = 0
+    fun add() {
+        count += 1
+    }
+}
+var r = RingBuffer()
+r.add()
+print(r.count)
+X
 for x in user undone clean skip1 skip2 only1 report proj/main lib/meter lib/shuffle http-other; do cp "$f/$x.flet" "$f/$x.orig"; done
 cat > "$work/calls" <<X
 list|"fix", "$f/list.flet"
@@ -252,6 +311,14 @@ lib-list|"fix", "--list", "$f/lib"
 http|"fix", "$f/http.flet"
 http-check|"check", "$f/http.flet"
 http-other|"fix", "$f/http-other.flet"
+arrow|"fix", "$f/arrow.flet"
+defarrow|"fix", "$f/defarrow.flet"
+ftype|"fix", "$f/ftype.flet"
+klass|"fix", "$f/klass.flet"
+header|"fix", "$f/header.flet"
+known|"fix", "$f/known.flet"
+stock|"fix", "$f/stock.flet"
+ring|"fix", "$f/ring.flet"
 X
 frog_batch checks "$work/calls"
 log=$work/checks.log
@@ -306,5 +373,22 @@ check "bundled: setHeader on an HttpResponse" has http "  + response.header(\"X-
 check "bundled: getHeader on an HttpRequest" has http "  + response.text(request.header(\"Host\") ?? \"none\");"
 check "bundled: frog check then passes" exits http-check 0
 check "bundled: setHeader on a class of the user's is left alone" cmp "$f/http-other.flet" "$f/http-other.orig"
+fixes() { section "$log" "$1" | grep -c "^fixed $f/$1.flet:"; }
+check "in a row: fun f(a: Int) -> Int, the return type after a colon" has arrow "fixed $f/arrow.flet:1 FLET1101 syntax hint.FLET1101.froglet-writes-a-functions-return-type"
+check "in a row: fun f(a: Int) -> Int compiles" has arrow "$f/arrow.flet compiles after 1 repair."
+check "in a row: def, then -> on the same line, two fixed lines" test "$(fixes defarrow)" = 2
+check "in a row: def ... -> Int compiles" has defarrow "$f/defarrow.flet compiles after 2 repairs."
+check "in a row: three function types on one line, three fixed lines" test "$(fixes ftype)" = 3
+check "in a row: the function types compile" has ftype "$f/ftype.flet compiles after 3 repairs."
+check "in a row: a class whose members need public dropped, then fun, then fun" test "$(fixes klass)" = 3
+check "in a row: the class compiles" has klass "$f/klass.flet compiles after 3 repairs."
+check "in a row: a header in parentheses, then size twice" test "$(fixes header)" = 3
+check "in a row: the header compiles" has header "$f/header.flet compiles after 3 repairs."
+check "in a row: a type that once known reveals a member error" test "$(fixes known)" = 2
+check "in a row: it compiles" has known "$f/known.flet compiles after 2 repairs."
+check "in a row: no repair of these was undone" bash -c "! grep -q '^undone $f/\(arrow\|defarrow\|ftype\|klass\|header\|known\)' '$log'"
+rulename() { section "$log" "$1" | sed -n "s|^fixed $f/$1.flet:4 FLET1202 names \\(hint[^ ]*\\).*|\\1|p"; }
+check "rule names: one hint on two classes has one name ($(rulename stock))" test -n "$(rulename stock)" -a "$(rulename stock)" = "$(rulename ring)"
+check "rule names: no class name in it" bash -c "! echo '$(rulename stock)' | grep -qi 'stock\\|ring'"
 echo "$((total - failed)) of $total checks pass"
 [ "$failed" -eq 0 ]

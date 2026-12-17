@@ -348,26 +348,63 @@ fun typeCategory(typeName: String): String {
 }
 
 /// A hint's rule, named from its code and the first words of its help (the quoted names left out).
-fun hintRuleName(d: Diagnostic): String {
+fun hintRuleName(d: Diagnostic, fileText: String): String {
+    // The hint's own words: its help without its quoted names and without any name of the program (`Stock` in
+    // "is a field of Stock"), so that one hint has one name whatever the program.
+    Map<String, Bool> programNames = {};
+    for (name in namesOf(fileText)) {
+        programNames[name] = true;
+    }
     String key = ruleKey(d.code, d.help);
-    String text = key.substring(d.code.length).toLower();
     List<String> words = [];
+    for (word in namesOf(key.substring(d.code.length).replace("'s ", "s "))) {
+        if (words.length >= 6) {
+            break;
+        }
+        String lower = word.toLower();
+        if (programNames.containsKey(word) && !stableWord(lower)) {
+            continue;
+        }
+        var letters = "";
+        for (i in 0..lower.length) {
+            String c = lower.substring(i, 1);
+            if ("abcdefghijklmnopqrstuvwxyz".contains(c)) {
+                letters = letters + c;
+            }
+        }
+        if (letters.length > 0) {
+            words.add(letters);
+        }
+    }
+    return "hint.${d.code}." + words.join("-");
+}
+
+/// The words made of letters, digits and `_` in `text`, in order.
+fun namesOf(text: String): List<String> {
+    List<String> out = [];
     var word = "";
     for (i in 0..text.length) {
         String c = text.substring(i, 1);
-        if ("abcdefghijklmnopqrstuvwxyz".contains(c)) {
+        if (isNameChar(c)) {
             word = word + c;
         } else {
-            if (word.length > 0 && words.length < 6) {
-                words.add(word);
+            if (word.length > 0) {
+                out.add(word);
             }
             word = "";
         }
     }
-    if (word.length > 0 && words.length < 6) {
-        words.add(word);
+    if (word.length > 0) {
+        out.add(word);
     }
-    return "hint.${d.code}." + words.join("-");
+    return out;
+}
+
+/// Words a hint's help may share with a program and keep: English glue words and Froglet's own words.
+fun stableWord(lower: String): Bool {
+    return ["a", "an", "the", "is", "of", "in", "to", "for", "with", "and", "or", "not", "as", "it", "be", "by", "on", "at", "from", "has", "no", "its", "this", "that",
+        "froglet", "fun", "var", "const", "if", "else", "for", "while", "return", "import", "include", "class", "init", "list", "map", "set",
+        "string", "int", "float", "bool", "void", "any", "true", "false", "null", "new", "write", "writes", "use", "name", "type", "value"].contains(lower);
 }
 
 /// Whether the file uses the library of `table`: it includes or imports one of its modules.
@@ -409,14 +446,14 @@ fun plannedAt(d: Diagnostic, fix: FileFix, source: SourceText, settings: FixSett
             LineRepair? fromTable = tableRepairAt(d, proved, line, before);
             if (fromTable != null) {
                 LineRepair chosen = fromTable as LineRepair;
-                chosen.overrides = hintRuleName(d);
+                chosen.overrides = hintRuleName(d, fix.text);
                 return chosen;
             }
             return null;
         }
         LineRepair r = LineRepair(line, d.code, before.trim(), write, ruleKey(d.code, d.help));
         r.category = hintCategory(d);
-        r.name = hintRuleName(d);
+        r.name = hintRuleName(d, fix.text);
         r.certain = true;
         r.joinsNext = d.writeJoinsNext;
         r.message = d.message;
@@ -433,14 +470,19 @@ fun plannedAt(d: Diagnostic, fix: FileFix, source: SourceText, settings: FixSett
     return tableRepairAt(d, tableMatch(d, fix, source, settings), line, before);
 }
 
-/// Whether a table's match overrules a hint's certain write at the same error. Only a rule anchored at the error (a
-/// member or a call, matched by the receiver's checked type or the call's span) does: a rule of tokens matches words of
-/// the error's line whatever the error says. It overrules when it writes another form: none of its writes is the
+/// Whether a table's match overrules a hint's certain write at the same error. A rule anchored at the error (a member
+/// or a call, matched by the receiver's checked type or the call's span) does, and a rule of two tokens or more (`x as
+/// i64`); a rule of one word (`void`, `Boolean`) matches that word anywhere on the error's line, whatever the error
+/// says, and does not. It overrules when it writes another form: none of its writes is the
 /// hint's, and the hint's line lacks the text each of them puts in place of the foreign form; a row with no Froglet
 /// form (level never) overrules any write.
 fun tableOverrides(match: TableMatch, before: String, write: String): Bool {
     FormRule? rule = match.rule;
-    if (rule == null || (rule as FormRule).shape == 4) {
+    if (rule == null) {
+        return false;
+    }
+    FormRule matched = rule as FormRule;
+    if (matched.shape >= 4 && (matched.head.length < 2 || !match.overlaps)) {
         return false;
     }
     if (match.repairs.length == 0) {
@@ -517,7 +559,11 @@ fun applyRepairs(text: String, repairs: List<LineRepair>, lineOf: List<Int>): St
 
 /// Lex and parse errors come before the checker's: a file with one never reaches the checker.
 fun phaseOf(code: String): Int {
-    return if (isParseCode(code)) 0 else 1;
+    if (isParseCode(code)) {
+        return 0;
+    }
+    // An import the module graph cannot resolve (FLET1301-FLET1309) stops the file before the checker.
+    return if (code.startsWith("FLET130")) 1 else 2;
 }
 
 fun errorKey(code: String, message: String, line: Int): String {
@@ -525,8 +571,10 @@ fun errorKey(code: String, message: String, line: Int): String {
 }
 
 /// Whether `repairs`, applied together, did what they should: each one's error is gone, and no error is new except
-/// one the repaired errors hid (a checker error after a parse error), outside the text a repair changed. Null when
-/// they did; otherwise why not.
+/// one the repaired errors hid, outside the text a repair wrote: a checker error behind a parse error, a parse error
+/// after the first repaired text, a checker error on an untouched line when the file has no more errors than before.
+/// Null when they did;
+/// otherwise why not.
 fun judge(repairs: List<LineRepair>, before: List<Diagnostic>, after: List<Diagnostic>, lineOf: List<Int>, newText: String): String? {
     Map<String, Int> was = {};
     var firstPhase = 9;
@@ -539,11 +587,11 @@ fun judge(repairs: List<LineRepair>, before: List<Diagnostic>, after: List<Diagn
     }
     Map<String, Int> now = {};
     Map<Int, LineRepair> touched = {};
-    var lastTouched = 0;
+    var firstTouched = 0;
     for (r in repairs) {
         touched[r.line] = r;
-        if (r.line > lastTouched) {
-            lastTouched = r.line;
+        if (firstTouched == 0 || r.line < firstTouched) {
+            firstTouched = r.line;
         }
     }
     Lines newLines = Lines(newText);
@@ -556,24 +604,74 @@ fun judge(repairs: List<LineRepair>, before: List<Diagnostic>, after: List<Diagn
         if (now[key] <= had) {
             continue;
         }
-        // A new error: caused by the repair when the checker could already see it, or when it sits in what a repair
-        // wrote. The parser stops at its first error: a parse error after the repaired lines was hidden, not caused.
+        // A new error: caused by the repair when the compiler could already see it, or when it sits in what a repair
+        // wrote. A checker error behind a parse error was hidden; so was a parse error after the first repaired text,
+        // since the parser stops at its first error (`fun f(a: Int) -> Int`: once `fun` is written, `->` is next).
         Bool inWrite = touched.containsKey(oldLine) && newLine >= 1 && newLine <= newLines.contents.length &&
             inChangedText(touched[oldLine].before, newLines.contents[newLine - 1], d.position.column);
-        Bool hidden = phaseOf(d.code) > firstPhase || (firstPhase == 0 && oldLine > lastTouched);
-        if (!hidden || inWrite) {
+        Bool afterRepair = oldLine > firstTouched || (oldLine == firstTouched && newLine >= 1 && newLine <= newLines.contents.length &&
+            afterChangedText(touched[oldLine].before, newLines.contents[newLine - 1], d.position.column));
+        Bool hidden = phaseOf(d.code) > firstPhase || (firstPhase == 0 && afterRepair);
+        // A checker error on a line no repair touched, while the file has no more errors than before, was hidden by
+        // the repaired one (`Map<string, string>`: once the type is known, its members are checked).
+        Bool revealed = !hidden && phaseOf(d.code) == 2 && after.length <= before.length && !touched.containsKey(oldLine);
+        // Behind a parse or an import error the checker never ran: what it says now, even inside a repaired line (`if xs.size > 2`
+        // in parentheses), it would have said before.
+        Bool behindParse = firstPhase < 2 && phaseOf(d.code) == 2;
+        if (behindParse) {
+            continue;
+        }
+        if (inWrite || (!hidden && !revealed)) {
             return "it adds ${d.code} at line ${newLine}: ${d.message}";
         }
     }
     for (r in repairs) {
         String key = errorKey(r.code, r.message, r.line);
         Int had = if (was.containsKey(key)) was[key] else 0;
-        Int still = if (now.containsKey(key)) now[key] else 0;
+        // The same error after the repaired text is the next one of the line (`f: (Int) -> Int, g: (Int) -> Int`:
+        // each round repairs one), not the one repaired.
+        var still = 0;
+        for (d in after) {
+            Int newLine = d.position.line;
+            Int oldLine = if (newLine >= 1 && newLine <= lineOf.length) lineOf[newLine - 1] else newLine;
+            if (oldLine != r.line || errorKey(d.code, d.message, oldLine) != key) {
+                continue;
+            }
+            Bool next = newLine >= 1 && newLine <= newLines.contents.length &&
+                pastChangedText(r.before, newLines.contents[newLine - 1], d.position.column, true);
+            if (!next) {
+                still += 1;
+            }
+        }
         if (had > 0 && still >= had) {
             return "its ${r.code} is still reported";
         }
     }
     return null;
+}
+
+/// Whether `column` (from 1) of the new line comes after the part that differs from the old line (trimmed).
+fun afterChangedText(oldTrimmed: String, newLine: String, column: Int): Bool {
+    return pastChangedText(oldTrimmed, newLine, column, false);
+}
+
+/// As afterChangedText; with `orAt`, also at the very end of it (the token after a deleted word: `public void f()`
+/// once `public ` is gone).
+fun pastChangedText(oldTrimmed: String, newLine: String, column: Int, orAt: Bool): Bool {
+    String indent = indentOf(newLine);
+    String updated = newLine.substring(indent.length);
+    var prefix = 0;
+    while (prefix < oldTrimmed.length && prefix < updated.length && oldTrimmed.substring(prefix, 1) == updated.substring(prefix, 1)) {
+        prefix += 1;
+    }
+    var suffix = 0;
+    while (suffix < oldTrimmed.length - prefix && suffix < updated.length - prefix &&
+        oldTrimmed.substring(oldTrimmed.length - 1 - suffix, 1) == updated.substring(updated.length - 1 - suffix, 1)) {
+        suffix += 1;
+    }
+    Int at = column - 1 - indent.length;
+    Int end = updated.length - suffix;
+    return at > end || (orAt && at == end);
 }
 
 /// Whether `column` (from 1) of the new line falls in the part that differs from the old line (trimmed).
@@ -714,7 +812,7 @@ fun repairFile(fix: FileFix, host: FletHost, settings: FixSettings) {
             if (!d.writeIsCertain) {
                 LineRepair r = LineRepair(line, d.code, lines.contents[line - 1].trim(), write, ruleKey(d.code, d.help));
                 r.category = hintCategory(d);
-                r.name = hintRuleName(d);
+                r.name = hintRuleName(d, fix.text);
                 r.message = d.message;
                 if (settings.enabled(r.category)) {
                     fix.toCheck.add(r);
@@ -1218,7 +1316,7 @@ export fun fixSettings(args: CliArguments, root: String?): FixSettings {
 
 /// `frog fix --list`: the categories known for this project, how many rules each has, where they come from, whether
 /// they are on; then the rows a library's table had refused.
-fun printCategories(settings: FixSettings, where: String): Int {
+fun printCategories(settings: FixSettings, where: String, withRules: Bool): Int {
     print("frog fix categories for ${where}:");
     Map<String, Int> counts = {};
     Map<String, String> origins = {};
@@ -1242,6 +1340,15 @@ fun printCategories(settings: FixSettings, where: String): Int {
         String rules = if (counts[c] == 1) "1 rule" else "${counts[c]} rules";
         String hints = if (coreCategories().contains(c)) ", and hints" else "";
         print("  ${c}: ${rules}${hints}, ${origins[c]}, ${settings.offBecause(c)}");
+        if (withRules) {
+            for (table in settings.tables) {
+                for (rule in table.rules) {
+                    if (rule.category == c) {
+                        print("    ${rule.name}");
+                    }
+                }
+            }
+        }
     }
     for (table in settings.tables) {
         for (refused in table.refused) {
@@ -1347,12 +1454,13 @@ export fun runFix(args: CliArguments, host: FletHost): Int {
     String? root = findProjectRoot(if (isDirectory(full)) full else (getDirectoryName(full) ?? full));
     FixSettings settings = fixSettings(args, root);
     if (args.hasFlag("list")) {
-        return printCategories(settings, root ?? full);
+        return printCategories(settings, root ?? full, args.hasFlag("rules"));
     }
     String shownGiven = given ?? "";
     Bool dryRun = args.hasFlag("dry-run");
     List<String> entries = [];
-    String? reportPath = args.getValue("report");
+    String? reportGiven = args.getValue("report");
+    String? reportPath = if (reportGiven == null) null else getFullPath(reportGiven as String);
     if (isDirectory(full)) {
         List<String> files = [];
         collectFletFiles(full, files);

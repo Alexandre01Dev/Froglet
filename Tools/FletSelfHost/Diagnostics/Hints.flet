@@ -845,6 +845,12 @@ export fun parseHint(diagnostic: Diagnostic, source: SourceText): Hint? {
             return hint;
         }
     }
+    if (diagnostic.code == "FLET1101" || diagnostic.code == "FLET1102") {
+        hint = arrowReturnHint(t, k);
+        if (hint != null) {
+            return hint;
+        }
+    }
     if (diagnostic.code == "FLET1101") {
         hint = hint1101(t, k, diagnostic.message);
     } else if (diagnostic.code == "FLET1102") {
@@ -855,6 +861,17 @@ export fun parseHint(diagnostic: Diagnostic, source: SourceText): Hint? {
         hint = hint1103(t, k, diagnostic.message);
     }
     return hint;
+}
+
+/// `fun add(a: Int) -> Int {` (Rust, Swift, Python's annotations): the return type follows a colon. The parser
+/// reports FLET1101 or FLET1102 at the arrow.
+fun arrowReturnHint(t: TokenView, k: Int): Hint? {
+    Int arrow = if (t.text(k) == "->") k else (if (t.text(k + 1) == "->") k + 1 else -1);
+    if (arrow > 0 && t.kind(arrow - 1) == SyntaxKind.CloseParenthesisToken && t.sameLine(arrow, k) &&
+        t.kind(t.lineFirst(arrow)) == SyntaxKind.FunKeyword && t.kind(t.lineLast(arrow)) == SyntaxKind.OpenBraceToken) {
+        return sure("Froglet writes a function's return type after a colon, not '->': fun name(a: Int): Int { ... }.", t.rewrite(t.end(arrow - 1), t.end(arrow), ":"));
+    }
+    return null;
 }
 
 // ---- FLET1101: a statement ended, and another token follows on its line ----

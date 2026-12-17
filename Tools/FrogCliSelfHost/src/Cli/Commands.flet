@@ -39,7 +39,7 @@ fun printHelp() {
     print("Commands:");
     print("  check [file]                 Typecheck and verify a file or project");
     print("  fix <file|folder> [--dry-run] Apply the certain repairs to a file the compiler refuses, print the rest");
-    print("  fix --skip|--only <category>  Turn categories of repairs off (repeatable); --list prints them; --report <file>");
+    print("  fix --skip|--only <category>  Turn categories of repairs off (repeatable); --list [--rules] prints them; --report <file>");
     print("  build --native [file]        Compile to a standalone native executable (LLVM + clang)");
     print("  build --llvm [file]          Compile to a standalone native executable via FletLlvm");
     print("  build --bytecode [file]      Compile to a .fletbc bytecode file");
