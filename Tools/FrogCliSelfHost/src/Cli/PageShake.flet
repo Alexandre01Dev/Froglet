@@ -219,6 +219,45 @@ fun cutNatives(text: String, usage: PageUsage): String {
     return text.substring(0, open + 1) + kept.join(",") + text.substring(close, text.length - close);
 }
 
+/// $mem's cases kept: a run of labels goes with its body when none of its names is used, unless it is the last case
+/// of its switch (its body then holds the switch's end).
+fun cutMembers(text: String, usage: PageUsage): String {
+    List<Int> starts = [];
+    List<Int> ends = [];
+    List<String> names = [];
+    var at = indexFrom(text, "case\"", 0);
+    while (at >= 0) {
+        Int quote = indexFrom(text, "\"", at + 5);
+        if (quote < 0 || text.substring(quote, 2) != "\":") { break; }
+        starts.add(at);
+        ends.add(quote + 2);
+        names.add(text.substring(at + 5, quote - at - 5));
+        at = indexFrom(text, "case\"", quote + 2);
+    }
+    List<String> out = [];
+    var copied = 0;
+    var k = 0;
+    while (k < starts.length) {
+        var j = k;
+        while (j + 1 < starts.length && starts[j + 1] == ends[j]) { j += 1; }
+        var used = false;
+        for (m in k..j + 1) {
+            if (usage.members.containsKey(names[m])) { used = true; }
+        }
+        if (!used && j + 1 < starts.length) {
+            Int segmentEnd = starts[j + 1];
+            String segment = text.substring(starts[k], segmentEnd - starts[k]);
+            if (!segment.contains("switch(") && !segment.contains("else")) {
+                out.add(text.substring(copied, starts[k] - copied));
+                copied = segmentEnd;
+            }
+        }
+        k = j + 1;
+    }
+    out.add(text.substring(copied, text.length - copied));
+    return out.join("");
+}
+
 /// The digits at the start of `text`, as an Int (-1 when there are none).
 fun leadingInt(text: String): Int {
     List<Int> c = codeUnitsOf(text.substring(0, if (text.length < 8) text.length else 8));
@@ -354,6 +393,7 @@ export fun cutRuntime(script: String, usage: PageUsage): String {
         Bool drop = s.kind == "for" && s.text.contains("addEventListener") && !listeners;
         dropped.add(drop);
         if (s.kind == "const" && s.name == "NATIVE") { s.text = cutNatives(s.text, usage); }
+        if (s.kind == "const" && s.name == "$mem") { s.text = cutMembers(s.text, usage); }
     }
     // The statements that may go, by the name they declare; every other statement is a root.
     Map<String, Int> declared = {};
