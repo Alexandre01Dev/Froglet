@@ -61,7 +61,7 @@ project frog_selfhost {
     froglet     = "0.1"
     include std
     capability process "Invoke clang/linker and run compiled programs"
-    capability env CC, CCMEL_CWD, FROG_CWD, FROGLET_CC, FROG_REPO_ROOT, HOME, INCLUDE, PWD, USERPROFILE, WINDIR
+    capability env CC, CCMEL_CWD, FROG_CWD, FROGLET_CC, FROG_REPO_ROOT, HOME, INCLUDE, PWD, USERPROFILE, WINDIR, FROG_RUNTIME_GC_THRESHOLD
     capability fs "/"
 }
 PAD
