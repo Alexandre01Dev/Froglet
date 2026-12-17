@@ -77,9 +77,9 @@ project frog_selfhost {
 }
 PAD
 
-# The hosted compiler, 250 probes per process.
+# The hosted compiler, 100 probes per process (a loaded machine runs about 170 in ten minutes).
 : > "$work/check.log"
-split -l 250 -d "$work/manifest.tsv" "$work/batch."
+split -l 100 -d "$work/manifest.tsv" "$work/batch."
 for b in "$work"/batch.*; do
     cp "$here/foreign_forms_boot.flet" "$src/ffboot.flet"
     awk -F '\t' '{ printf "probe(\"%s\", \"%s/%s\");\n", $1, $2, $3 }' "$b" >> "$src/ffboot.flet"
