@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Checks what a newcomer meets at the first use of the frog written in Froglet: the steps build, screen-build-file,
-# agent-instructions, agent-mcp-entry, ai-skills-content and mcp-check-fletx of first_use.sh (branch feat/evals,
-# Tools/FrogletEvals/scripts/first_use.sh). The CLI runs hosted on the C# frog's IL tier, as the self-hosted frog
-# cannot yet compile itself in time: the script assembles the CLI's sources (as assemble.ps1 does) into the work
-# folder and calls Cli.Commands.runCli from one program, the MCP requests coming on its standard input.
+# Checks what a newcomer meets at the first use of the frog written in Froglet: the steps build, screen-build-file
+# (now a page: the build writes it), agent-instructions, agent-mcp-entry, ai-skills-content and mcp-check-fletx of
+# first_use.sh (branch feat/evals, Tools/FrogletEvals/scripts/first_use.sh).
+# The CLI runs hosted on the C# frog's IL tier, as the self-hosted frog cannot yet compile itself in time: the script
+# assembles the CLI's sources (as assemble.ps1 does) into the work folder and calls Cli.Commands.runCli from one
+# program, the MCP requests coming on its standard input.
 #
 #   Tools/FrogCliSelfHost/tests/FirstUse.sh <C# frog> <work folder>
 #
@@ -72,6 +73,14 @@ export fun App(): Node {
     return <div>Plain</div>;
 }
 EOF
+mkdir -p "$p/screen/broken"
+cat > "$p/screen/broken/app.fletx" <<'EOF'
+include std.dom;
+
+export fun App(): Node {
+    return <div>{missing}</div>;
+}
+EOF
 
 # ── one program: each call prints "=== <name>", then the CLI's output, then "exit <code>" ──
 calls=(
@@ -81,6 +90,7 @@ calls=(
     "check-moss|\"check\", \"$p/screen/site/app.fletx\""
     "build-file|\"build\", \"--target\", \"web\", \"$p/screen/site/app.fletx\", \"-o\", \"$p/screen/web-file\""
     "build-folder|\"build\", \"--target\", \"web\", \"$p/screen/site\", \"-o\", \"$p/screen/web\""
+    "build-broken|\"build\", \"--target\", \"web\", \"$p/screen/broken\", \"-o\", \"$p/screen/web-broken\""
     "ai-skills|\"ai\", \"skills\""
     "new-ui|\"new\", \"$p/windowed\", \"--ui\""
     "doctor|\"doctor\""
@@ -134,10 +144,13 @@ check "build: a bare frog build in the new project exits 0" exits build 0
 check "build: it built the project's native program" test -x "$p/hello/build/hello"
 check "check: frog check takes a .fletx file" exits check-plain 0
 check "check: a .fletx including a .moss checks (MOSS in Froglet)" exits check-moss 0
-check "screen-build-file: frog build --target web app.fletx refuses" exits build-file 1
-check "screen-build-file: in one line naming the folder form" has build-file "frog build --target web <folder> -o out"
-check "screen-build-file: no half result on disk" test ! -e "$p/screen/web-file"
-check "screen-build-folder: refuses the same way" exits build-folder 1
+check "screen-build-file: frog build --target web app.fletx exits 0" exits build-file 0
+check "screen-build-file: it says where the page is" has build-file "Built the screens for the web: $p/screen/web-file"
+check "screen-build-file: the page, its module, its runtime and its CSS are there" test -f "$p/screen/web-file/app.html" -a -f "$p/screen/web-file/app.js" -a -f "$p/screen/web-file/froglet-vm.js" -a -f "$p/screen/web-file/app.css"
+check "screen-build-folder: frog build --target web <folder> exits 0" exits build-folder 0
+check "screen-build-folder: the page and its files are in -o" test -f "$p/screen/web/app.html" -a -f "$p/screen/web/app.js" -a -f "$p/screen/web/froglet-vm.js" -a -f "$p/screen/web/app.css"
+check "screen-build-broken: a screen with a compile error exits 1" exits build-broken 1
+check "screen-build-broken: no half result on disk" test ! -e "$p/screen/web-broken"
 check "ai skills: exits 0" exits ai-skills 0
 check "ai-skills-content: the skill names .fletx" grep -qi 'fletx' "$skill"
 check "ai-skills-content: the skill names MOSS" grep -qi 'moss' "$skill"
