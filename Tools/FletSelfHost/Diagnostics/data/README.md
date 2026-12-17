@@ -28,6 +28,26 @@ The file is tab-separated, with a header. In a cell, `\n` is a line break, `\t` 
 | `agree-when` | for a row that is not `always`: the shapes for which every reading gives the same Froglet code, each `shape :: Froglet example => expected output`, separated by ` \|\| ` |
 | `intent-when` | for a row that is not `always`: the shapes that reveal which reading the writer meant, each `shape :: foreign example => Froglet example => expected output`, separated by ` \|\| ` |
 
+## Silent traps
+
+A silent trap is a foreign form the compiler accepts with another meaning than it has in at least one language of
+`from`: `today` is `accepted` and `same` is `mostly` or `differs`, and the note starts with "Accepted with another
+meaning" and gives the value each language prints. The probe prints the Froglet result, so the proof pins what Froglet
+does. These rows are the list from which linter warnings can be chosen; `HANDOVER-box-names.md` lists them.
+
+## The columns agree-when and intent-when
+
+A row whose `same` is `mostly` or `differs` may say when a rewrite is safe anyway and how to tell what the writer meant:
+
+- `agree-when`: argument shapes for which every reading gives the same Froglet code, so a rule may write it as
+  certain there. Each item is `shape :: Froglet example => expected output`.
+- `intent-when`: syntactic shapes that reveal which reading was meant, with the Froglet form for each. Each item is
+  `shape :: foreign example => Froglet example => expected output`.
+
+Items are separated by ` || `. The proof writes one probe per item (folders `a<i>` and `i<i>` beside the row's
+probes), compiles it and, for a runnable template, checks its output.
+
+
 ## Placeholders and probe templates
 
 A `.flet` probe starts with `include std.math as math;` and these names, which the forms use as placeholders:
@@ -71,9 +91,10 @@ On a machine with a C# `frog` built with MOSS (`dotnet build Tools/FrogCli -c De
 ```
 bash Tools/FletSelfHost/tests/foreign_forms.sh <C# frog> /tmp/ff --rows 2-260
 bash Tools/FletSelfHost/tests/foreign_forms.sh <C# frog> /tmp/ff --rows 261-520
-bash Tools/FletSelfHost/tests/foreign_forms.sh <C# frog> /tmp/ff --rows 521-800
+bash Tools/FletSelfHost/tests/foreign_forms.sh <C# frog> /tmp/ff --rows 521-640
+bash Tools/FletSelfHost/tests/foreign_forms.sh <C# frog> /tmp/ff --rows 641-767
 ```
 
-`--rows` takes line numbers of the file (the header is line 1); each part of about 260 rows runs in four to eight
+`--rows` takes line numbers of the file (the header is line 1); each part runs in four to ten
 minutes. Without `--rows` the whole table is checked in one go (longer than ten minutes). Each run prints one `FAIL`
 line per failing row and ends with `N of M rows proved`; it exits 0 when every row is proved.
