@@ -330,6 +330,19 @@ print(lookup({"a": 1}, "b"))
 X
 cp "$f/chainskip.flet" "$f/chainrep.flet"
 cp "$f/chain2.flet" "$f/chain2.orig"
+cat > "$f/keysfor.flet" <<'X'
+fun main() {
+    var stock = {"pens": 3, "cups": 5};
+    for (item in stock.keys()) {
+        print(item);
+    }
+    var names = "";
+    for (item in stock.keys()) {
+        names = names + item + ";";
+    }
+    print(names);
+}
+X
 cat > "$f/project/project.pad" <<'X'
 project fixme {
     version = "0.1.0"
@@ -365,6 +378,7 @@ calls=(
     "chain2|\"fix\", \"$f/chain2.flet\""
     "chainskip|\"fix\", \"--dry-run\", \"--skip\", \"maps\", \"$f/chainskip.flet\""
     "chainrep|\"fix\", \"--dry-run\", \"--report\", \"$f/chain.json\", \"$f/chainrep.flet\""
+    "keysfor|\"fix\", \"$f/keysfor.flet\""
     "check-certain|\"check\", \"$f/certain.flet\""
 )
 boot=$src/fix_boot.flet
@@ -417,7 +431,7 @@ check "too many: as not being Froglet" has toomany "refused: $f/toomany.flet nee
 check "too many: exit 1" exits toomany 1
 check "too many: the file is untouched" cmp "$f/toomany.flet" "$f/toomany.orig"
 check "syntax: another language's syntax counts as one kind, not refused" lacks syntaxmany "refused:"
-check "syntax: the file compiles after its 24 repairs" has syntaxmany "syntaxmany.flet compiles after 24 repairs."
+check "syntax: the file compiles after its 20 repairs" has syntaxmany "syntaxmany.flet compiles after 20 repairs."
 check "syntax: exit 0" exits syntaxmany 0
 check "repeated: one kind of repair six times is not refused" lacks repeated "refused:"
 check "repeated: the six repairs applied" has repeated "compiles after 6 repairs."
@@ -477,5 +491,10 @@ check "chain: --skip maps writes no map rule" lacks chainskip "map.put()"
 check "chain: the dry run shows the second link with its rule" has chainrep "FLET1213 maps map.put()"
 check "chain: the report names the first link" grep -qF "hint.FLET1202.is-a-field-of-a-method" "$f/chain.json"
 check "chain: the report names the second link" grep -qF "map.put()" "$f/chain.json"
+check 'maps 2: a for over keys() walks the map itself' has keysfor '  + for (item in stock) {'
+check 'maps 2: both loops repaired, and it compiles' has keysfor 'keysfor.flet compiles after 2 repairs.'
+check 'keysfor: the repaired file prints what it means' test "$(cd "$f" && HOME="$work/home" USERPROFILE="$work/home" timeout 120 "$csfrog" run keysfor.flet 2>&1)" = 'pens
+cups
+pens;cups;'
 echo "$((total - failed)) of $total checks pass"
 [ "$failed" -eq 0 ]

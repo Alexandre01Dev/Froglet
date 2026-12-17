@@ -522,6 +522,16 @@ fun tableOverrides(match: TableMatch, before: String, write: String): Bool {
     if (matched.shape >= 4 && (matched.head.length < 2 || !match.overlaps)) {
         return false;
     }
+    // A member row with no certain form (`m.keys()`, to check: a live view or an iterator where a value is wanted)
+    // leaves the hint whose write only takes the member away in a for header (`for (k in m.keys())` -> `for (k in m)`):
+    // there the loop walks the same keys, as the table's own row for the for header says.
+    if (matched.shape == 1 && before.startsWith("for (") && !(match.repairs.length == 1 && match.repairs[0].certain)) {
+        String member = "." + matched.memberName + (if (matched.isCall) "()" else "");
+        Int at = before.indexOf(member);
+        if (at > 0 && before.substring(0, at) + before.substring(at + member.length, before.length - at - member.length) == write) {
+            return false;
+        }
+    }
     if (match.repairs.length == 0) {
         return match.explanation != null;
     }
