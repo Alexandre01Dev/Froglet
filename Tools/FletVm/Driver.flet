@@ -30,20 +30,44 @@ export interface FletVmSetup {
 
 /// runFileWithBudget, with `setup` (when not null) given the machine before it runs.
 export fun runFileWithSetup(path: String, budget: Int, setup: FletVmSetup?): Int {
+    FletVmOutcome outcome = runFileOutcome(path, budget, setup);
+    if (outcome.status == 2) {
+        print("Cannot read ${path}.");
+    } else if (outcome.status == 1) {
+        print("#fletvm-error ${outcome.code}: ${outcome.message}");
+    }
+    return outcome.status;
+}
+
+/// How a run ended: status 0 when the program ran to its end, 1 when it failed or was refused (`code` and `message`
+/// say why; a refusal's code starts with FLETVM), 2 when the file could not be read.
+export class FletVmOutcome {
+    var status: Int = 0;
+    var code: String = "";
+    var message: String = "";
+}
+
+/// runFileWithSetup without printing the failure: the caller decides where it goes (main.flet writes it to the error
+/// output, as `frog run --vm` does).
+export fun runFileOutcome(path: String, budget: Int, setup: FletVmSetup?): FletVmOutcome {
+    FletVmOutcome outcome = FletVmOutcome();
     List<UInt8>? bytes = readAllBytes(path);
     if (bytes == null) {
-        print("Cannot read ${path}.");
-        return 2;
+        outcome.status = 2;
+        return outcome;
     }
     var module: BytecodeModule? = null;
     try {
         module = readBytecode(bytes);
     } catch (error: Error) {
-        print("#fletvm-error ${error.code}: ${error.message}");
-        return 1;
+        outcome.status = 1;
+        outcome.code = error.code;
+        outcome.message = error.message;
+        return outcome;
     }
     if (module == null) {
-        return 1;
+        outcome.status = 1;
+        return outcome;
     }
     FletVirtualMachine vm = FletVirtualMachine(module, hostModule());
     applyTypedSetting(vm);
@@ -53,10 +77,11 @@ export fun runFileWithSetup(path: String, budget: Int, setup: FletVmSetup?): Int
     FletExecutionResult result = vm.executeWithBudget(budget);
     FletRuntimeError? failure = result.error;
     if (!result.isSuccess && failure != null) {
-        print("#fletvm-error ${failure.code}: ${failure.message}");
-        return 1;
+        outcome.status = 1;
+        outcome.code = failure.code;
+        outcome.message = failure.message;
     }
-    return 0;
+    return outcome;
 }
 
 /// The speed bench's run (bench/README.md): reads and loads the file once, then executes it `repeat` times on the same
