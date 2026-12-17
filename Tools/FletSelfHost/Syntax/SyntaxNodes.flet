@@ -136,6 +136,12 @@ export class InteropDirectiveSyntax extends StatementSyntax {
     override fun properties(): List<SyntaxProperty> {
         return [property("InteropWord", this.interopWord), property("Language", this.language)];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        return children;
+    }
 }
 
 export class ForeignImportDeclarationSyntax extends StatementSyntax {
@@ -172,6 +178,12 @@ export class ForeignImportDeclarationSyntax extends StatementSyntax {
             property("ModuleLiteral", this.moduleLiteral), property("AsKeyword", this.asKeyword),
             property("Alias", this.alias), property("ModuleName", this.moduleName()), property("LocalName", this.localName())];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        return children;
+    }
 }
 
 export class UseDeclarationSyntax extends StatementSyntax {
@@ -197,6 +209,12 @@ export class UseDeclarationSyntax extends StatementSyntax {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("UseKeyword", this.useKeyword), property("PathSegments", this.pathSegments), property("DotTokens", this.dotTokens), property("FeatureQualifiedName", this.featureQualifiedName())];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        return children;
     }
 }
 
@@ -260,6 +278,12 @@ export class IncludeDeclarationSyntax extends StatementSyntax {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("IncludeKeyword", this.includeKeyword), property("PathSegments", this.pathSegments), property("DotTokens", this.dotTokens), property("AsKeyword", this.asKeyword), property("Alias", this.alias), property("PathLiteral", this.pathLiteral), property("UsingKeyword", this.usingKeyword), property("ReaderTokens", this.readerTokens), property("ReaderName", this.readerName()), property("IsPathInclude", this.isPathInclude()), property("FilePath", this.filePath()), property("ModuleQualifiedName", this.moduleQualifiedName()), property("IsAliased", this.isAliased()), property("WithKeyword", this.withKeyword), property("SyntaxKeyword", this.syntaxKeyword)];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        return children;
     }
 }
 
@@ -327,6 +351,12 @@ export class ImportDeclarationSyntax extends StatementSyntax {
     override fun properties(): List<SyntaxProperty> {
         return [property("ImportKeyword", this.importKeyword), property("PathSegments", this.pathSegments), property("DotTokens", this.dotTokens), property("OpenBraceToken", this.openBraceToken), property("ImportedNames", this.importedNames), property("CommaTokens", this.commaTokens), property("CloseBraceToken", this.closeBraceToken), property("StarToken", this.starToken), property("IsGrouped", this.isGrouped()), property("IsWildcard", this.isWildcard()), property("QualifiedName", this.qualifiedName()), property("ModuleQualifiedName", this.moduleQualifiedName()), property("ImportedName", this.importedName()), property("WithKeyword", this.withKeyword), property("SyntaxKeyword", this.syntaxKeyword)];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        return children;
+    }
 }
 
 export class ExcludeDeclarationSyntax extends StatementSyntax {
@@ -353,6 +383,12 @@ export class ExcludeDeclarationSyntax extends StatementSyntax {
     override fun properties(): List<SyntaxProperty> {
         return [property("ExcludeKeyword", this.excludeKeyword), property("PathSegments", this.pathSegments), property("DotTokens", this.dotTokens), property("ModuleQualifiedName", this.moduleQualifiedName())];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        return children;
+    }
 }
 
 export class ExportDeclarationSyntax extends StatementSyntax {
@@ -378,6 +414,16 @@ export class ExportDeclarationSyntax extends StatementSyntax {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("ExportKeyword", this.exportKeyword), property("IsInternal", this.isInternal()), property("Declaration", this.declaration)];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.declaration;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        return children;
     }
 }
 
@@ -425,6 +471,28 @@ export class ClassDeclarationSyntax extends StatementSyntax {
     override fun properties(): List<SyntaxProperty> {
         return [property("AbstractKeyword", this.abstractKeyword), property("IsAbstract", this.isAbstract()), property("ClassKeyword", this.classKeyword), property("IsStruct", this.isStruct()), property("Identifier", this.identifier), property("ExtendsKeyword", this.extendsKeyword), property("BaseType", this.baseType), property("InterfaceColonToken", this.interfaceColonToken), property("InterfaceTypes", this.interfaceTypes), property("InterfaceCommaTokens", this.interfaceCommaTokens), property("OpenBraceToken", this.openBraceToken), property("Members", this.members), property("CloseBraceToken", this.closeBraceToken)];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.baseType;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        for (item2 in this.interfaceTypes) {
+            Any? element2 = item2;
+            if (element2 is SyntaxNode node2) {
+                children.add(node2);
+            }
+        }
+        for (item3 in this.members) {
+            Any? element3 = item3;
+            if (element3 is SyntaxNode node3) {
+                children.add(node3);
+            }
+        }
+        return children;
+    }
 }
 
 export class InterfaceDeclarationSyntax extends StatementSyntax {
@@ -456,6 +524,24 @@ export class InterfaceDeclarationSyntax extends StatementSyntax {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("InterfaceKeyword", this.interfaceKeyword), property("Identifier", this.identifier), property("InterfaceColonToken", this.interfaceColonToken), property("BaseInterfaces", this.baseInterfaces), property("InterfaceCommaTokens", this.interfaceCommaTokens), property("OpenBraceToken", this.openBraceToken), property("Members", this.members), property("CloseBraceToken", this.closeBraceToken)];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        for (item1 in this.baseInterfaces) {
+            Any? element1 = item1;
+            if (element1 is SyntaxNode node1) {
+                children.add(node1);
+            }
+        }
+        for (item2 in this.members) {
+            Any? element2 = item2;
+            if (element2 is SyntaxNode node2) {
+                children.add(node2);
+            }
+        }
+        return children;
     }
 }
 
@@ -509,6 +595,28 @@ export class CompilationUnitSyntax extends SyntaxNode {
     override fun properties(): List<SyntaxProperty> {
         return [property("SelectionHeaders", this.selectionHeaders), property("Statements", this.statements), property("EndOfFileToken", this.endOfFileToken), property("StrictDirective", this.strictDirective), property("IsStrict", this.isStrict())];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.selectionHeaders;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        } else if (value1 is List items1) {
+            for (item1 in items1) {
+                if (item1 is SyntaxNode itemNode1) {
+                    children.add(itemNode1);
+                }
+            }
+        }
+        for (item2 in this.statements) {
+            Any? element2 = item2;
+            if (element2 is SyntaxNode node2) {
+                children.add(node2);
+            }
+        }
+        return children;
+    }
 }
 
 export class VariableDeclarationSyntax extends StatementSyntax {
@@ -555,6 +663,20 @@ export class VariableDeclarationSyntax extends StatementSyntax {
     override fun properties(): List<SyntaxProperty> {
         return [property("Keyword", this.keyword), property("RefKeyword", this.refKeyword), property("IsReference", this.isReference()), property("PrivateKeyword", this.privateKeyword), property("ReadonlyKeyword", this.readonlyKeyword), property("IsPrivate", this.isPrivate()), property("IsReadonly", this.isReadonly()), property("StaticKeyword", this.staticKeyword), property("IsStatic", this.isStatic()), property("Identifier", this.identifier), property("ColonToken", this.colonToken), property("Type", this.type), property("IsTypeFirst", this.isTypeFirst()), property("EqualsToken", this.equalsToken), property("Initializer", this.initializer), property("HasInitializer", this.hasInitializer())];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.type;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        Any? value2 = this.initializer;
+        if (value2 is SyntaxNode node2) {
+            children.add(node2);
+        }
+        return children;
+    }
 }
 
 export class BlockStatementSyntax extends StatementSyntax {
@@ -576,6 +698,18 @@ export class BlockStatementSyntax extends StatementSyntax {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("OpenBraceToken", this.openBraceToken), property("Statements", this.statements), property("CloseBraceToken", this.closeBraceToken)];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        for (item1 in this.statements) {
+            Any? element1 = item1;
+            if (element1 is SyntaxNode node1) {
+                children.add(node1);
+            }
+        }
+        return children;
     }
 }
 
@@ -603,6 +737,24 @@ export class IfStatementSyntax extends StatementSyntax {
     override fun properties(): List<SyntaxProperty> {
         return [property("IfKeyword", this.ifKeyword), property("Condition", this.condition), property("ThenStatement", this.thenStatement), property("ElseKeyword", this.elseKeyword), property("ElseStatement", this.elseStatement)];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.condition;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        Any? value2 = this.thenStatement;
+        if (value2 is SyntaxNode node2) {
+            children.add(node2);
+        }
+        Any? value3 = this.elseStatement;
+        if (value3 is SyntaxNode node3) {
+            children.add(node3);
+        }
+        return children;
+    }
 }
 
 export class WhileStatementSyntax extends StatementSyntax {
@@ -624,6 +776,20 @@ export class WhileStatementSyntax extends StatementSyntax {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("WhileKeyword", this.whileKeyword), property("Condition", this.condition), property("Body", this.body)];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.condition;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        Any? value2 = this.body;
+        if (value2 is SyntaxNode node2) {
+            children.add(node2);
+        }
+        return children;
     }
 }
 
@@ -669,6 +835,20 @@ export class ForStatementSyntax extends StatementSyntax {
         return [property("AwaitKeyword", this.awaitKeyword), property("ForKeyword", this.forKeyword), property("OpenParenthesisToken", this.openParenthesisToken), property("Identifier", this.identifier), property("CommaTokens", this.commaTokens), property("AdditionalIdentifiers", this.additionalIdentifiers), property("InKeyword", this.inKeyword), property("Collection", this.collection), property("CloseParenthesisToken", this.closeParenthesisToken), property("Body", this.body)];
     }
 
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.collection;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        Any? value2 = this.body;
+        if (value2 is SyntaxNode node2) {
+            children.add(node2);
+        }
+        return children;
+    }
+
     /// The value's name of `for (key, value in map)`: the second name when the loop names exactly two, null otherwise.
     fun getValueIdentifier(): SyntaxToken? {
         return if (this.additionalIdentifiers.length == 1) this.additionalIdentifiers[0] else null;
@@ -688,6 +868,12 @@ export class BreakStatementSyntax extends StatementSyntax {
     override fun properties(): List<SyntaxProperty> {
         return [property("BreakKeyword", this.breakKeyword)];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        return children;
+    }
 }
 
 export class ContinueStatementSyntax extends StatementSyntax {
@@ -702,6 +888,12 @@ export class ContinueStatementSyntax extends StatementSyntax {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("ContinueKeyword", this.continueKeyword)];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        return children;
     }
 }
 
@@ -722,6 +914,16 @@ export class DeferStatementSyntax extends StatementSyntax {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("DeferKeyword", this.deferKeyword), property("Expression", this.expression)];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.expression;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        return children;
     }
 }
 
@@ -744,6 +946,20 @@ export class UsingStatementSyntax extends StatementSyntax {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("UsingKeyword", this.usingKeyword), property("Declaration", this.declaration), property("Body", this.body)];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.declaration;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        Any? value2 = this.body;
+        if (value2 is SyntaxNode node2) {
+            children.add(node2);
+        }
+        return children;
     }
 }
 
@@ -769,6 +985,26 @@ export class TryStatementSyntax extends StatementSyntax {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("TryKeyword", this.tryKeyword), property("TryBody", this.tryBody), property("CatchClauses", this.catchClauses), property("FinallyClause", this.finallyClause)];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.tryBody;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        for (item2 in this.catchClauses) {
+            Any? element2 = item2;
+            if (element2 is SyntaxNode node2) {
+                children.add(node2);
+            }
+        }
+        Any? value3 = this.finallyClause;
+        if (value3 is SyntaxNode node3) {
+            children.add(node3);
+        }
+        return children;
     }
 }
 
@@ -796,6 +1032,20 @@ export class CatchClauseSyntax extends SyntaxNode {
     override fun properties(): List<SyntaxProperty> {
         return [property("CatchKeyword", this.catchKeyword), property("OpenParenthesisToken", this.openParenthesisToken), property("ErrorParameter", this.errorParameter), property("CloseParenthesisToken", this.closeParenthesisToken), property("Body", this.body)];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.errorParameter;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        Any? value2 = this.body;
+        if (value2 is SyntaxNode node2) {
+            children.add(node2);
+        }
+        return children;
+    }
 }
 
 export class FinallyClauseSyntax extends SyntaxNode {
@@ -815,6 +1065,16 @@ export class FinallyClauseSyntax extends SyntaxNode {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("FinallyKeyword", this.finallyKeyword), property("Body", this.body)];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.body;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        return children;
     }
 }
 
@@ -836,6 +1096,16 @@ export class ThrowStatementSyntax extends StatementSyntax {
     override fun properties(): List<SyntaxProperty> {
         return [property("ThrowKeyword", this.throwKeyword), property("Expression", this.expression)];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.expression;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        return children;
+    }
 }
 
 export class ThrowExpressionSyntax extends ExpressionSyntax {
@@ -855,6 +1125,16 @@ export class ThrowExpressionSyntax extends ExpressionSyntax {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("ThrowKeyword", this.throwKeyword), property("Expression", this.expression)];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.expression;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        return children;
     }
 }
 
@@ -879,6 +1159,20 @@ export class IsExpressionSyntax extends ExpressionSyntax {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("Expression", this.expression), property("IsKeyword", this.isKeyword), property("Type", this.type), property("BindingIdentifier", this.bindingIdentifier)];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.expression;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        Any? value2 = this.type;
+        if (value2 is SyntaxNode node2) {
+            children.add(node2);
+        }
+        return children;
     }
 }
 
@@ -905,6 +1199,24 @@ export class RangeExpressionSyntax extends ExpressionSyntax {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("Start", this.start), property("DotDotToken", this.dotDotToken), property("End", this.end), property("StepToken", this.stepToken), property("Step", this.step)];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.start;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        Any? value2 = this.end;
+        if (value2 is SyntaxNode node2) {
+            children.add(node2);
+        }
+        Any? value3 = this.step;
+        if (value3 is SyntaxNode node3) {
+            children.add(node3);
+        }
+        return children;
     }
 }
 
@@ -974,6 +1286,22 @@ export class TypeReferenceSyntax extends SyntaxNode {
     override fun properties(): List<SyntaxProperty> {
         return [property("WorkerToken", this.workerToken), property("IsWorker", this.isWorker()), property("NameToken", this.nameToken), property("PathSegments", this.pathSegments), property("DotTokens", this.dotTokens), property("LessToken", this.lessToken), property("TypeArguments", this.typeArguments), property("CommaTokens", this.commaTokens), property("GreaterToken", this.greaterToken), property("QuestionToken", this.questionToken), property("FunctionOpenToken", this.functionOpenToken), property("FunctionCloseToken", this.functionCloseToken), property("FunctionColonToken", this.functionColonToken), property("FunctionReturnType", this.functionReturnType), property("IsFunction", this.isFunction()), property("IsNullable", this.isNullable()), property("BaseName", this.baseName()), property("Name", this.name())];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        for (item1 in this.typeArguments) {
+            Any? element1 = item1;
+            if (element1 is SyntaxNode node1) {
+                children.add(node1);
+            }
+        }
+        Any? value2 = this.functionReturnType;
+        if (value2 is SyntaxNode node2) {
+            children.add(node2);
+        }
+        return children;
+    }
 }
 
 export class ParameterSyntax extends SyntaxNode {
@@ -1032,6 +1360,24 @@ export class ParameterSyntax extends SyntaxNode {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("CloneKeyword", this.cloneKeyword), property("IsClone", this.isClone()), property("ReadonlyKeyword", this.readonlyKeyword), property("IsReadonly", this.isReadonly()), property("Identifier", this.identifier), property("RefKeyword", this.refKeyword), property("IsReference", this.isReference()), property("ColonToken", this.colonToken), property("Type", this.type), property("CountKeyword", this.countKeyword), property("CountType", this.countType), property("EqualsToken", this.equalsToken), property("DefaultValue", this.defaultValue), property("HasDefault", this.hasDefault())];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.type;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        Any? value2 = this.countType;
+        if (value2 is SyntaxNode node2) {
+            children.add(node2);
+        }
+        Any? value3 = this.defaultValue;
+        if (value3 is SyntaxNode node3) {
+            children.add(node3);
+        }
+        return children;
     }
 }
 
@@ -1146,6 +1492,30 @@ export class FunctionDeclarationSyntax extends StatementSyntax {
     override fun properties(): List<SyntaxProperty> {
         return [property("AsyncKeyword", this.asyncKeyword), property("IsAsync", this.isAsync()), property("ExternKeyword", this.externKeyword), property("ExternLibrary", this.externLibrary), property("ExternAsKeyword", this.externAsKeyword), property("ExternSymbol", this.externSymbol), property("ExternFreeKeyword", this.externFreeKeyword), property("ExternFreeSymbol", this.externFreeSymbol), property("ExternFreeSymbolName", this.externFreeSymbolName()), property("IsExtern", this.isExtern()), property("IsExternBlockMember", this.isExternBlockMember()), property("ExternHeaderSpan", this.externHeaderSpan()), property("ExternLibraryName", this.externLibraryName()), property("ExternSymbolName", this.externSymbolName()), property("OverrideKeyword", this.overrideKeyword), property("IsOverride", this.isOverride()), property("AbstractKeyword", this.abstractKeyword), property("IsAbstract", this.isAbstract()), property("StaticKeyword", this.staticKeyword), property("IsStatic", this.isStatic()), property("FunKeyword", this.funKeyword), property("Identifier", this.identifier), property("TypeParameters", this.typeParameters), property("OpenParenthesisToken", this.openParenthesisToken), property("Parameters", this.parameters), property("CloseParenthesisToken", this.closeParenthesisToken), property("ReturnTypeColonToken", this.returnTypeColonToken), property("ReturnType", this.returnType), property("Body", this.body), property("HasBody", this.hasBody())];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.typeParameters;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        for (item2 in this.parameters) {
+            Any? element2 = item2;
+            if (element2 is SyntaxNode node2) {
+                children.add(node2);
+            }
+        }
+        Any? value3 = this.returnType;
+        if (value3 is SyntaxNode node3) {
+            children.add(node3);
+        }
+        Any? value4 = this.body;
+        if (value4 is SyntaxNode node4) {
+            children.add(node4);
+        }
+        return children;
+    }
 }
 
 export class ConstructorDeclarationSyntax extends StatementSyntax {
@@ -1175,6 +1545,22 @@ export class ConstructorDeclarationSyntax extends StatementSyntax {
     override fun properties(): List<SyntaxProperty> {
         return [property("InitKeyword", this.initKeyword), property("NameToken", this.nameToken), property("OpenParenthesisToken", this.openParenthesisToken), property("Parameters", this.parameters), property("CloseParenthesisToken", this.closeParenthesisToken), property("Body", this.body)];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        for (item1 in this.parameters) {
+            Any? element1 = item1;
+            if (element1 is SyntaxNode node1) {
+                children.add(node1);
+            }
+        }
+        Any? value2 = this.body;
+        if (value2 is SyntaxNode node2) {
+            children.add(node2);
+        }
+        return children;
+    }
 }
 
 export class ReturnStatementSyntax extends StatementSyntax {
@@ -1198,6 +1584,16 @@ export class ReturnStatementSyntax extends StatementSyntax {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("ReturnKeyword", this.returnKeyword), property("Expression", this.expression)];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.expression;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        return children;
     }
 }
 
@@ -1233,6 +1629,22 @@ export class EventDeclarationSyntax extends StatementSyntax {
     override fun properties(): List<SyntaxProperty> {
         return [property("AsyncKeyword", this.asyncKeyword), property("IsAsync", this.isAsync()), property("OnKeyword", this.onKeyword), property("PathSegments", this.pathSegments), property("Parameters", this.parameters), property("Body", this.body), property("EventName", this.eventName())];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        for (item1 in this.parameters) {
+            Any? element1 = item1;
+            if (element1 is SyntaxNode node1) {
+                children.add(node1);
+            }
+        }
+        Any? value2 = this.body;
+        if (value2 is SyntaxNode node2) {
+            children.add(node2);
+        }
+        return children;
+    }
 }
 
 export class EventContractDeclarationSyntax extends StatementSyntax {
@@ -1258,6 +1670,18 @@ export class EventContractDeclarationSyntax extends StatementSyntax {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("EventKeyword", this.eventKeyword), property("Identifier", this.identifier), property("OpenParenthesisToken", this.openParenthesisToken), property("Parameters", this.parameters), property("CloseParenthesisToken", this.closeParenthesisToken)];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        for (item1 in this.parameters) {
+            Any? element1 = item1;
+            if (element1 is SyntaxNode node1) {
+                children.add(node1);
+            }
+        }
+        return children;
     }
 }
 
@@ -1289,6 +1713,18 @@ export class EmitStatementSyntax extends StatementSyntax {
     override fun properties(): List<SyntaxProperty> {
         return [property("EmitKeyword", this.emitKeyword), property("PathSegments", this.pathSegments), property("OpenParenthesisToken", this.openParenthesisToken), property("Arguments", this.arguments), property("CloseParenthesisToken", this.closeParenthesisToken), property("EventName", this.eventName())];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        for (item1 in this.arguments) {
+            Any? element1 = item1;
+            if (element1 is SyntaxNode node1) {
+                children.add(node1);
+            }
+        }
+        return children;
+    }
 }
 
 export class ExpressionStatementSyntax extends StatementSyntax {
@@ -1303,6 +1739,16 @@ export class ExpressionStatementSyntax extends StatementSyntax {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("Expression", this.expression)];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.expression;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        return children;
     }
 }
 
@@ -1324,6 +1770,22 @@ export class LiteralExpressionSyntax extends ExpressionSyntax {
     override fun properties(): List<SyntaxProperty> {
         return [property("LiteralToken", this.literalToken), property("Value", this.value())];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.value();
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        } else if (value1 is List items1) {
+            for (item1 in items1) {
+                if (item1 is SyntaxNode itemNode1) {
+                    children.add(itemNode1);
+                }
+            }
+        }
+        return children;
+    }
 }
 
 export abstract class InterpolatedStringPartSyntax extends SyntaxNode {
@@ -1344,6 +1806,12 @@ export class InterpolatedStringTextPartSyntax extends InterpolatedStringPartSynt
     override fun properties(): List<SyntaxProperty> {
         return [property("Value", this.value)];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        return children;
+    }
 }
 
 export class InterpolatedStringExpressionPartSyntax extends InterpolatedStringPartSyntax {
@@ -1360,6 +1828,16 @@ export class InterpolatedStringExpressionPartSyntax extends InterpolatedStringPa
 
     override fun properties(): List<SyntaxProperty> {
         return [property("Expression", this.expression)];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.expression;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        return children;
     }
 }
 
@@ -1378,6 +1856,18 @@ export class InterpolatedStringExpressionSyntax extends ExpressionSyntax {
     override fun properties(): List<SyntaxProperty> {
         return [property("InterpolatedStringToken", this.interpolatedStringToken), property("Parts", this.parts)];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        for (item1 in this.parts) {
+            Any? element1 = item1;
+            if (element1 is SyntaxNode node1) {
+                children.add(node1);
+            }
+        }
+        return children;
+    }
 }
 
 export class NameExpressionSyntax extends ExpressionSyntax {
@@ -1392,6 +1882,12 @@ export class NameExpressionSyntax extends ExpressionSyntax {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("IdentifierToken", this.identifierToken)];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        return children;
     }
 }
 
@@ -1412,6 +1908,16 @@ export class ReferenceExpressionSyntax extends ExpressionSyntax {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("RefKeyword", this.refKeyword), property("Target", this.target)];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.target;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        return children;
     }
 }
 
@@ -1437,6 +1943,16 @@ export class AssignmentExpressionSyntax extends ExpressionSyntax {
     override fun properties(): List<SyntaxProperty> {
         return [property("IdentifierToken", this.identifierToken), property("OperatorToken", this.operatorToken), property("EqualsToken", this.equalsToken()), property("Expression", this.expression)];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.expression;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        return children;
+    }
 }
 
 export class MemberAssignmentExpressionSyntax extends ExpressionSyntax {
@@ -1460,6 +1976,20 @@ export class MemberAssignmentExpressionSyntax extends ExpressionSyntax {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("Target", this.target), property("OperatorToken", this.operatorToken), property("EqualsToken", this.equalsToken()), property("Expression", this.expression)];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.target;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        Any? value2 = this.expression;
+        if (value2 is SyntaxNode node2) {
+            children.add(node2);
+        }
+        return children;
     }
 }
 
@@ -1485,6 +2015,20 @@ export class IndexAssignmentExpressionSyntax extends ExpressionSyntax {
     override fun properties(): List<SyntaxProperty> {
         return [property("Target", this.target), property("OperatorToken", this.operatorToken), property("EqualsToken", this.equalsToken()), property("Expression", this.expression)];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.target;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        Any? value2 = this.expression;
+        if (value2 is SyntaxNode node2) {
+            children.add(node2);
+        }
+        return children;
+    }
 }
 
 export class UnaryExpressionSyntax extends ExpressionSyntax {
@@ -1504,6 +2048,16 @@ export class UnaryExpressionSyntax extends ExpressionSyntax {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("OperatorToken", this.operatorToken), property("Operand", this.operand)];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.operand;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        return children;
     }
 }
 
@@ -1527,6 +2081,20 @@ export class BinaryExpressionSyntax extends ExpressionSyntax {
     override fun properties(): List<SyntaxProperty> {
         return [property("Left", this.left), property("OperatorToken", this.operatorToken), property("Right", this.right)];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.left;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        Any? value2 = this.right;
+        if (value2 is SyntaxNode node2) {
+            children.add(node2);
+        }
+        return children;
+    }
 }
 
 export class ParenthesizedExpressionSyntax extends ExpressionSyntax {
@@ -1548,6 +2116,16 @@ export class ParenthesizedExpressionSyntax extends ExpressionSyntax {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("OpenParenthesisToken", this.openParenthesisToken), property("Expression", this.expression), property("CloseParenthesisToken", this.closeParenthesisToken)];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.expression;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        return children;
     }
 }
 
@@ -1572,6 +2150,16 @@ export class MemberAccessExpressionSyntax extends ExpressionSyntax {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("Receiver", this.receiver), property("DotToken", this.dotToken), property("IsSafe", this.isSafe()), property("NameToken", this.nameToken)];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.receiver;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        return children;
     }
 }
 
@@ -1598,6 +2186,20 @@ export class IndexExpressionSyntax extends ExpressionSyntax {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("Receiver", this.receiver), property("OpenBracketToken", this.openBracketToken), property("IsSafe", this.isSafe()), property("Index", this.index), property("CloseBracketToken", this.closeBracketToken)];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.receiver;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        Any? value2 = this.index;
+        if (value2 is SyntaxNode node2) {
+            children.add(node2);
+        }
+        return children;
     }
 }
 
@@ -1630,6 +2232,28 @@ export class SliceExpressionSyntax extends ExpressionSyntax {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("Receiver", this.receiver), property("OpenBracketToken", this.openBracketToken), property("Start", this.start), property("FirstColonToken", this.firstColonToken), property("End", this.end), property("SecondColonToken", this.secondColonToken), property("Step", this.step), property("CloseBracketToken", this.closeBracketToken)];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.receiver;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        Any? value2 = this.start;
+        if (value2 is SyntaxNode node2) {
+            children.add(node2);
+        }
+        Any? value3 = this.end;
+        if (value3 is SyntaxNode node3) {
+            children.add(node3);
+        }
+        Any? value4 = this.step;
+        if (value4 is SyntaxNode node4) {
+            children.add(node4);
+        }
+        return children;
     }
 }
 
@@ -1674,6 +2298,22 @@ export class CallExpressionSyntax extends ExpressionSyntax {
     override fun properties(): List<SyntaxProperty> {
         return [property("Target", this.target), property("OpenParenthesisToken", this.openParenthesisToken), property("Arguments", this.arguments), property("CloseParenthesisToken", this.closeParenthesisToken)];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.target;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        for (item2 in this.arguments) {
+            Any? element2 = item2;
+            if (element2 is SyntaxNode node2) {
+                children.add(node2);
+            }
+        }
+        return children;
+    }
 }
 
 export class GenericConstructionExpressionSyntax extends ExpressionSyntax {
@@ -1698,6 +2338,22 @@ export class GenericConstructionExpressionSyntax extends ExpressionSyntax {
     override fun properties(): List<SyntaxProperty> {
         return [property("Type", this.type), property("OpenParenthesisToken", this.openParenthesisToken), property("Arguments", this.arguments), property("CloseParenthesisToken", this.closeParenthesisToken)];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.type;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        for (item2 in this.arguments) {
+            Any? element2 = item2;
+            if (element2 is SyntaxNode node2) {
+                children.add(node2);
+            }
+        }
+        return children;
+    }
 }
 
 export class ListExpressionSyntax extends ExpressionSyntax {
@@ -1719,6 +2375,18 @@ export class ListExpressionSyntax extends ExpressionSyntax {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("OpenBracketToken", this.openBracketToken), property("Elements", this.elements), property("CloseBracketToken", this.closeBracketToken)];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        for (item1 in this.elements) {
+            Any? element1 = item1;
+            if (element1 is SyntaxNode node1) {
+                children.add(node1);
+            }
+        }
+        return children;
     }
 }
 
@@ -1742,6 +2410,20 @@ export class MapEntrySyntax extends SyntaxNode {
     override fun properties(): List<SyntaxProperty> {
         return [property("Key", this.key), property("ColonToken", this.colonToken), property("Value", this.value)];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.key;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        Any? value2 = this.value;
+        if (value2 is SyntaxNode node2) {
+            children.add(node2);
+        }
+        return children;
+    }
 }
 
 export class MapExpressionSyntax extends ExpressionSyntax {
@@ -1763,6 +2445,18 @@ export class MapExpressionSyntax extends ExpressionSyntax {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("OpenBraceToken", this.openBraceToken), property("Entries", this.entries), property("CloseBraceToken", this.closeBraceToken)];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        for (item1 in this.entries) {
+            Any? element1 = item1;
+            if (element1 is SyntaxNode node1) {
+                children.add(node1);
+            }
+        }
+        return children;
     }
 }
 
@@ -1826,6 +2520,30 @@ export class AnonymousFunctionExpressionSyntax extends ExpressionSyntax {
     override fun properties(): List<SyntaxProperty> {
         return [property("AsyncKeyword", this.asyncKeyword), property("IsAsync", this.isAsync()), property("FunKeyword", this.funKeyword), property("OpenParenthesisToken", this.openParenthesisToken), property("Parameters", this.parameters), property("CloseParenthesisToken", this.closeParenthesisToken), property("ReturnTypeColonToken", this.returnTypeColonToken), property("ReturnType", this.returnType), property("Body", this.body), property("ArrowToken", this.arrowToken), property("ExpressionBody", this.expressionBody)];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        for (item1 in this.parameters) {
+            Any? element1 = item1;
+            if (element1 is SyntaxNode node1) {
+                children.add(node1);
+            }
+        }
+        Any? value2 = this.returnType;
+        if (value2 is SyntaxNode node2) {
+            children.add(node2);
+        }
+        Any? value3 = this.body;
+        if (value3 is SyntaxNode node3) {
+            children.add(node3);
+        }
+        Any? value4 = this.expressionBody;
+        if (value4 is SyntaxNode node4) {
+            children.add(node4);
+        }
+        return children;
+    }
 }
 
 // ==== Froglet/Syntax/ArgumentSyntax.cs ====
@@ -1855,6 +2573,16 @@ export class NamedArgumentSyntax extends ExpressionSyntax {
     override fun properties(): List<SyntaxProperty> {
         return [property("NameToken", this.nameToken), property("ColonToken", this.colonToken), property("Expression", this.expression), property("Name", this.name())];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.expression;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        return children;
+    }
 }
 
 // ==== Froglet/Syntax/AsyncLoweredSyntax.cs ====
@@ -1878,6 +2606,20 @@ export class LoweredAwaitStatementSyntax extends StatementSyntax {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("Future", this.future), property("Continuation", this.continuation), property("RawValueName", this.rawValueName), property("AwaitSpan", this.awaitSpan)];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.future;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        Any? value2 = this.continuation;
+        if (value2 is SyntaxNode node2) {
+            children.add(node2);
+        }
+        return children;
     }
 }
 
@@ -1906,6 +2648,16 @@ export class LoweredTypedDeclarationSyntax extends StatementSyntax {
     override fun properties(): List<SyntaxProperty> {
         return [property("Identifier", this.identifier), property("Initializer", this.initializer)];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.initializer;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        return children;
+    }
 }
 
 /// The source of a `for (item in x?)` that awaits, in its async lowering. The compiler decides by the type of `x`,
@@ -1929,6 +2681,16 @@ export class LoweredOptionalSourceExpressionSyntax extends ExpressionSyntax {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("Propagation", this.propagation), property("CollectionName", this.collectionName)];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.propagation;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        return children;
     }
 }
 
@@ -1955,6 +2717,24 @@ export class LoweredPropagationExpressionSyntax extends ExpressionSyntax {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("Operand", this.operand), property("QuestionToken", this.questionToken), property("ErrorName", this.errorName), property("ErrorBody", this.errorBody), property("DeclaredReturnType", this.declaredReturnType)];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.operand;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        Any? value2 = this.errorBody;
+        if (value2 is SyntaxNode node2) {
+            children.add(node2);
+        }
+        Any? value3 = this.declaredReturnType;
+        if (value3 is SyntaxNode node3) {
+            children.add(node3);
+        }
+        return children;
     }
 }
 
@@ -1983,6 +2763,20 @@ export class LoweredCompletionStatementSyntax extends StatementSyntax {
     override fun properties(): List<SyntaxProperty> {
         return [property("FutureName", this.futureName), property("Value", this.value), property("IsError", this.isError), property("IsReturn", this.isReturn), property("DeclaredReturnType", this.declaredReturnType), property("FunctionName", this.functionName)];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.value;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        Any? value2 = this.declaredReturnType;
+        if (value2 is SyntaxNode node2) {
+            children.add(node2);
+        }
+        return children;
+    }
 }
 
 export class LoweredRootReturnStatementSyntax extends StatementSyntax {
@@ -1999,6 +2793,12 @@ export class LoweredRootReturnStatementSyntax extends StatementSyntax {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("FutureName", this.futureName)];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        return children;
     }
 }
 
@@ -2041,6 +2841,22 @@ export class LoweredIterationExpressionSyntax extends ExpressionSyntax {
     override fun properties(): List<SyntaxProperty> {
         return [property("Part", this.part), property("CollectionName", this.collectionName), property("IndexName", this.indexName), property("VersionName", this.versionName), property("CollectionSpan", this.collectionSpan), property("IdentifierSpan", this.identifierSpan)];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.part;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        } else if (value1 is List items1) {
+            for (item1 in items1) {
+                if (item1 is SyntaxNode itemNode1) {
+                    children.add(itemNode1);
+                }
+            }
+        }
+        return children;
+    }
 }
 
 export class LoweredRangeValueExpressionSyntax extends ExpressionSyntax {
@@ -2063,6 +2879,16 @@ export class LoweredRangeValueExpressionSyntax extends ExpressionSyntax {
     override fun properties(): List<SyntaxProperty> {
         return [property("Value", this.value), property("Role", this.role), property("IsStep", this.isStep())];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.value;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        return children;
+    }
 }
 
 export class LoweredCheckStatementSyntax extends StatementSyntax {
@@ -2082,6 +2908,16 @@ export class LoweredCheckStatementSyntax extends StatementSyntax {
     override fun properties(): List<SyntaxProperty> {
         return [property("Resource", this.resource), property("CatchParameter", this.catchParameter)];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.catchParameter;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        return children;
+    }
 }
 
 export class LoweredAwaitedValueStatementSyntax extends StatementSyntax {
@@ -2100,6 +2936,12 @@ export class LoweredAwaitedValueStatementSyntax extends StatementSyntax {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("Name", this.name), property("RawName", this.rawName)];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        return children;
     }
 }
 
@@ -2123,6 +2965,16 @@ export class AwaitExpressionSyntax extends ExpressionSyntax {
     override fun properties(): List<SyntaxProperty> {
         return [property("AwaitKeyword", this.awaitKeyword), property("Operand", this.operand)];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.operand;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        return children;
+    }
 }
 
 /// Marks a lowered node that creates a closure (no C# type implements it today).
@@ -2145,6 +2997,16 @@ export class FutureCompletionStatementSyntax extends StatementSyntax {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("Future", this.future), property("Result", this.result)];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.result;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        return children;
     }
 }
 
@@ -2175,6 +3037,20 @@ export class CastExpressionSyntax extends ExpressionSyntax {
     override fun properties(): List<SyntaxProperty> {
         return [property("Expression", this.expression), property("AsKeyword", this.asKeyword), property("QuestionToken", this.questionToken), property("Type", this.type), property("IsSafe", this.isSafe())];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.expression;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        Any? value2 = this.type;
+        if (value2 is SyntaxNode node2) {
+            children.add(node2);
+        }
+        return children;
+    }
 }
 
 /// `Type name` in a match arm: a runtime type test that binds the narrowed value.
@@ -2198,6 +3074,16 @@ export class TypePatternSyntax extends MatchPatternSyntax {
     override fun properties(): List<SyntaxProperty> {
         return [property("Type", this.type), property("Identifier", this.identifier), property("Discards", this.discards())];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.type;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        return children;
+    }
 }
 
 // ==== Froglet/Syntax/ChildBlockSyntax.cs ====
@@ -2215,6 +3101,16 @@ export class ChildBlockSyntax extends ExpressionSyntax {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("Body", this.body)];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.body;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        return children;
     }
 }
 
@@ -2236,6 +3132,18 @@ export class EnumVariantSyntax extends SyntaxNode {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("Identifier", this.identifier), property("PayloadTypes", this.payloadTypes)];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        for (item1 in this.payloadTypes) {
+            Any? element1 = item1;
+            if (element1 is SyntaxNode node1) {
+                children.add(node1);
+            }
+        }
+        return children;
     }
 }
 
@@ -2265,6 +3173,22 @@ export class EnumDeclarationSyntax extends StatementSyntax {
     override fun properties(): List<SyntaxProperty> {
         return [property("EnumKeyword", this.enumKeyword), property("Identifier", this.identifier), property("TypeParameters", this.typeParameters), property("OpenBrace", this.openBrace), property("Variants", this.variants), property("CloseBrace", this.closeBrace)];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.typeParameters;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        for (item2 in this.variants) {
+            Any? element2 = item2;
+            if (element2 is SyntaxNode node2) {
+                children.add(node2);
+            }
+        }
+        return children;
+    }
 }
 
 export abstract class MatchPatternSyntax extends SyntaxNode {
@@ -2283,6 +3207,12 @@ export class MatchBindingPatternSyntax extends MatchPatternSyntax {
     override fun properties(): List<SyntaxProperty> {
         return [property("Identifier", this.identifier)];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        return children;
+    }
 }
 
 export class MatchWildcardPatternSyntax extends MatchPatternSyntax {
@@ -2298,6 +3228,12 @@ export class MatchWildcardPatternSyntax extends MatchPatternSyntax {
     override fun properties(): List<SyntaxProperty> {
         return [property("Wildcard", this.wildcard)];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        return children;
+    }
 }
 
 export class MatchLiteralPatternSyntax extends MatchPatternSyntax {
@@ -2312,6 +3248,16 @@ export class MatchLiteralPatternSyntax extends MatchPatternSyntax {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("Expression", this.expression)];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.expression;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        return children;
     }
 }
 
@@ -2334,6 +3280,18 @@ export class EnumVariantPatternSyntax extends MatchPatternSyntax {
     override fun properties(): List<SyntaxProperty> {
         return [property("EnumName", this.enumName), property("VariantName", this.variantName), property("PayloadPatterns", this.payloadPatterns)];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        for (item1 in this.payloadPatterns) {
+            Any? element1 = item1;
+            if (element1 is SyntaxNode node1) {
+                children.add(node1);
+            }
+        }
+        return children;
+    }
 }
 
 export class ContextualMemberAccessExpressionSyntax extends ExpressionSyntax {
@@ -2353,6 +3311,12 @@ export class ContextualMemberAccessExpressionSyntax extends ExpressionSyntax {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("DotToken", this.dotToken), property("MemberName", this.memberName)];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        return children;
     }
 }
 
@@ -2424,6 +3388,32 @@ export class ExtensionDeclarationSyntax extends StatementSyntax {
     override fun properties(): List<SyntaxProperty> {
         return [property("Definition", this.definition), property("FeatureName", this.featureName), property("KeywordToken", this.keywordToken), property("Captures", this.captures)];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.definition;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        } else if (value1 is List items1) {
+            for (item1 in items1) {
+                if (item1 is SyntaxNode itemNode1) {
+                    children.add(itemNode1);
+                }
+            }
+        }
+        Any? value2 = this.captures;
+        if (value2 is SyntaxNode node2) {
+            children.add(node2);
+        } else if (value2 is List items2) {
+            for (item2 in items2) {
+                if (item2 is SyntaxNode itemNode2) {
+                    children.add(itemNode2);
+                }
+            }
+        }
+        return children;
+    }
 }
 
 export class ExtensionExpressionSyntax extends ExpressionSyntax {
@@ -2450,6 +3440,32 @@ export class ExtensionExpressionSyntax extends ExpressionSyntax {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("Definition", this.definition), property("FeatureName", this.featureName), property("KeywordToken", this.keywordToken), property("Captures", this.captures)];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.definition;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        } else if (value1 is List items1) {
+            for (item1 in items1) {
+                if (item1 is SyntaxNode itemNode1) {
+                    children.add(itemNode1);
+                }
+            }
+        }
+        Any? value2 = this.captures;
+        if (value2 is SyntaxNode node2) {
+            children.add(node2);
+        } else if (value2 is List items2) {
+            for (item2 in items2) {
+                if (item2 is SyntaxNode itemNode2) {
+                    children.add(itemNode2);
+                }
+            }
+        }
+        return children;
     }
 }
 
@@ -2500,6 +3516,18 @@ export class AnnotationStatementSyntax extends StatementSyntax {
     override fun properties(): List<SyntaxProperty> {
         return [property("AtToken", this.atToken), property("PathSegments", this.pathSegments), property("OpenParenthesisToken", this.openParenthesisToken), property("Arguments", this.arguments), property("CloseParenthesisToken", this.closeParenthesisToken), property("QualifiedName", this.qualifiedName())];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        for (item1 in this.arguments) {
+            Any? element1 = item1;
+            if (element1 is SyntaxNode node1) {
+                children.add(node1);
+            }
+        }
+        return children;
+    }
 }
 
 // ==== Froglet/Syntax/ExternBlockSyntax.cs ====
@@ -2534,6 +3562,18 @@ export class ExternBlockSyntax extends StatementSyntax {
     override fun properties(): List<SyntaxProperty> {
         return [property("ExternKeyword", this.externKeyword), property("Library", this.library), property("OpenBraceToken", this.openBraceToken), property("Members", this.members), property("CloseBraceToken", this.closeBraceToken), property("LibraryName", this.libraryName())];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        for (item1 in this.members) {
+            Any? element1 = item1;
+            if (element1 is SyntaxNode node1) {
+                children.add(node1);
+            }
+        }
+        return children;
+    }
 }
 
 /// `handle Database close sqlite3_close_v2`, inside an extern block: an opaque handle type the compiler makes a
@@ -2564,6 +3604,12 @@ export class ExternHandleDeclarationSyntax extends StatementSyntax {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("HandleKeyword", this.handleKeyword), property("Identifier", this.identifier), property("CloseKeyword", this.closeKeyword), property("CloseSymbol", this.closeSymbol), property("Library", this.library), property("LibraryName", this.libraryName())];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        return children;
     }
 }
 
@@ -2596,6 +3642,20 @@ export class ExternConstantDeclarationSyntax extends StatementSyntax {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("ConstKeyword", this.constKeyword), property("Identifier", this.identifier), property("ColonToken", this.colonToken), property("Type", this.type), property("EqualsToken", this.equalsToken), property("Value", this.value), property("Library", this.library)];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.type;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        Any? value2 = this.value;
+        if (value2 is SyntaxNode node2) {
+            children.add(node2);
+        }
+        return children;
     }
 }
 
@@ -2632,6 +3692,12 @@ export class TypeParameterListSyntax extends SyntaxNode {
     override fun properties(): List<SyntaxProperty> {
         return [property("LessToken", this.lessToken), property("Parameters", this.parameters), property("CommaTokens", this.commaTokens), property("GreaterToken", this.greaterToken), property("Names", this.names())];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        return children;
+    }
 }
 
 // ==== Froglet/Syntax/IfExpressionSyntax.cs ====
@@ -2663,6 +3729,24 @@ export class IfExpressionSyntax extends ExpressionSyntax {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("IfKeyword", this.ifKeyword), property("OpenParenthesisToken", this.openParenthesisToken), property("Condition", this.condition), property("CloseParenthesisToken", this.closeParenthesisToken), property("ThenExpression", this.thenExpression), property("ElseKeyword", this.elseKeyword), property("ElseExpression", this.elseExpression)];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.condition;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        Any? value2 = this.thenExpression;
+        if (value2 is SyntaxNode node2) {
+            children.add(node2);
+        }
+        Any? value3 = this.elseExpression;
+        if (value3 is SyntaxNode node3) {
+            children.add(node3);
+        }
+        return children;
     }
 }
 
@@ -2696,6 +3780,28 @@ export class MatchArmSyntax extends SyntaxNode {
     override fun properties(): List<SyntaxProperty> {
         return [property("Pattern", this.pattern), property("Wildcard", this.wildcard), property("VariantPattern", this.variantPattern), property("Arrow", this.arrow), property("Value", this.value), property("Body", this.body)];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.pattern;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        Any? value2 = this.variantPattern;
+        if (value2 is SyntaxNode node2) {
+            children.add(node2);
+        }
+        Any? value3 = this.value;
+        if (value3 is SyntaxNode node3) {
+            children.add(node3);
+        }
+        Any? value4 = this.body;
+        if (value4 is SyntaxNode node4) {
+            children.add(node4);
+        }
+        return children;
+    }
 }
 
 export class MatchStatementSyntax extends StatementSyntax {
@@ -2725,6 +3831,22 @@ export class MatchStatementSyntax extends StatementSyntax {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("Keyword", this.keyword), property("OpenParenthesis", this.openParenthesis), property("Subject", this.subject), property("CloseParenthesis", this.closeParenthesis), property("OpenBrace", this.openBrace), property("Arms", this.arms), property("CloseBrace", this.closeBrace)];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.subject;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        for (item2 in this.arms) {
+            Any? element2 = item2;
+            if (element2 is SyntaxNode node2) {
+                children.add(node2);
+            }
+        }
+        return children;
     }
 }
 
@@ -2756,6 +3878,22 @@ export class MatchExpressionSyntax extends ExpressionSyntax {
     override fun properties(): List<SyntaxProperty> {
         return [property("Keyword", this.keyword), property("OpenParenthesis", this.openParenthesis), property("Subject", this.subject), property("CloseParenthesis", this.closeParenthesis), property("OpenBrace", this.openBrace), property("Arms", this.arms), property("CloseBrace", this.closeBrace)];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.subject;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        for (item2 in this.arms) {
+            Any? element2 = item2;
+            if (element2 is SyntaxNode node2) {
+                children.add(node2);
+            }
+        }
+        return children;
+    }
 }
 
 // ==== Froglet/Syntax/MoveSyntax.cs ====
@@ -2777,6 +3915,16 @@ export class MoveExpressionSyntax extends ExpressionSyntax {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("MoveKeyword", this.moveKeyword), property("Target", this.target)];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.target;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        return children;
     }
 }
 
@@ -2804,6 +3952,16 @@ export class NewtypeDeclarationSyntax extends StatementSyntax {
     override fun properties(): List<SyntaxProperty> {
         return [property("TypeKeyword", this.typeKeyword), property("Identifier", this.identifier), property("EqualsToken", this.equalsToken), property("UnderlyingType", this.underlyingType)];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.underlyingType;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        return children;
+    }
 }
 
 // ==== Froglet/Syntax/RecordPatternSyntax.cs ====
@@ -2827,6 +3985,16 @@ export class RecordFieldPatternSyntax extends SyntaxNode {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("FieldName", this.fieldName), property("ColonToken", this.colonToken), property("Pattern", this.pattern)];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.pattern;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        return children;
     }
 }
 
@@ -2856,6 +4024,18 @@ export class RecordPatternSyntax extends MatchPatternSyntax {
     override fun properties(): List<SyntaxProperty> {
         return [property("TypePath", this.typePath), property("TypeName", this.typeName()), property("OpenBrace", this.openBrace), property("Fields", this.fields), property("CloseBrace", this.closeBrace)];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        for (item1 in this.fields) {
+            Any? element1 = item1;
+            if (element1 is SyntaxNode node1) {
+                children.add(node1);
+            }
+        }
+        return children;
+    }
 }
 
 // ==== Froglet/Syntax/RecordSyntax.cs ====
@@ -2879,6 +4059,16 @@ export class RecordFieldSyntax extends SyntaxNode {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("Identifier", this.identifier), property("ColonToken", this.colonToken), property("Type", this.type)];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.type;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        return children;
     }
 }
 
@@ -2908,6 +4098,22 @@ export class RecordDeclarationSyntax extends StatementSyntax {
     override fun properties(): List<SyntaxProperty> {
         return [property("RecordKeyword", this.recordKeyword), property("Identifier", this.identifier), property("TypeParameters", this.typeParameters), property("OpenBrace", this.openBrace), property("Fields", this.fields), property("CloseBrace", this.closeBrace)];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.typeParameters;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        for (item2 in this.fields) {
+            Any? element2 = item2;
+            if (element2 is SyntaxNode node2) {
+                children.add(node2);
+            }
+        }
+        return children;
+    }
 }
 
 export class RecordWithExpressionSyntax extends ExpressionSyntax {
@@ -2934,6 +4140,22 @@ export class RecordWithExpressionSyntax extends ExpressionSyntax {
     override fun properties(): List<SyntaxProperty> {
         return [property("Receiver", this.receiver), property("WithKeyword", this.withKeyword), property("OpenBrace", this.openBrace), property("Updates", this.updates), property("CloseBrace", this.closeBrace)];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.receiver;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        for (item2 in this.updates) {
+            Any? element2 = item2;
+            if (element2 is SyntaxNode node2) {
+                children.add(node2);
+            }
+        }
+        return children;
+    }
 }
 
 // ==== Froglet/Syntax/ResultSyntax.cs ====
@@ -2955,6 +4177,16 @@ export class ResultPropagationExpressionSyntax extends ExpressionSyntax {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("Expression", this.expression), property("QuestionToken", this.questionToken)];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.expression;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        return children;
     }
 }
 
@@ -2993,6 +4225,30 @@ export class WhenPlatformArmSyntax extends SyntaxNode {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("Names", this.names), property("Wildcard", this.wildcard), property("Arrow", this.arrow), property("Value", this.value), property("Body", this.body), property("Result", this.result())];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        Any? value1 = this.value;
+        if (value1 is SyntaxNode node1) {
+            children.add(node1);
+        }
+        Any? value2 = this.body;
+        if (value2 is SyntaxNode node2) {
+            children.add(node2);
+        }
+        Any? value3 = this.result();
+        if (value3 is SyntaxNode node3) {
+            children.add(node3);
+        } else if (value3 is List items3) {
+            for (item3 in items3) {
+                if (item3 is SyntaxNode itemNode3) {
+                    children.add(itemNode3);
+                }
+            }
+        }
+        return children;
     }
 }
 
@@ -3039,6 +4295,18 @@ export class WhenPlatformStatementSyntax extends StatementSyntax : IWhenPlatform
     override fun properties(): List<SyntaxProperty> {
         return [property("WhenToken", this.whenToken), property("PlatformToken", this.platformToken), property("OpenBrace", this.openBrace), property("Arms", this.arms), property("CloseBrace", this.closeBrace), property("IsValue", this.isValue())];
     }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        for (item1 in this.arms) {
+            Any? element1 = item1;
+            if (element1 is SyntaxNode node1) {
+                children.add(node1);
+            }
+        }
+        return children;
+    }
 }
 
 export class WhenPlatformExpressionSyntax extends ExpressionSyntax : IWhenPlatformSyntax {
@@ -3071,5 +4339,17 @@ export class WhenPlatformExpressionSyntax extends ExpressionSyntax : IWhenPlatfo
 
     override fun properties(): List<SyntaxProperty> {
         return [property("WhenToken", this.whenToken), property("PlatformToken", this.platformToken), property("OpenBrace", this.openBrace), property("Arms", this.arms), property("CloseBrace", this.closeBrace), property("IsValue", this.isValue())];
+    }
+
+    /// The nodes of properties(), in its order, without building it (SyntaxNodeChildren.of's answer).
+    override fun getChildren(): List<SyntaxNode> {
+        List<SyntaxNode> children = [];
+        for (item1 in this.arms) {
+            Any? element1 = item1;
+            if (element1 is SyntaxNode node1) {
+                children.add(node1);
+            }
+        }
+        return children;
     }
 }
