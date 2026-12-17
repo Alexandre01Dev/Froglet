@@ -1,0 +1,3 @@
+candidate.flet:1:13 FLET1214 Unknown type 'Object'. Froglet writes 'Any' for 'Object'.
+  write: fun show(o: Any): String {
+error: Compilation failed: 1 error(s)

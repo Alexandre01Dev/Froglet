@@ -1,0 +1,6 @@
+class Queue {
+    var waiting = mutableListOf()
+}
+var q = Queue()
+q.waiting.add(1)
+print(q.waiting.length)

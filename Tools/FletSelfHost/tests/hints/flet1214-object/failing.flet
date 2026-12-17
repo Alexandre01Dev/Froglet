@@ -1,0 +1,4 @@
+fun show(o: Object): String {
+    return "<" + str(o) + ">"
+}
+print(show(1))

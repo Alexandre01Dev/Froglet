@@ -1,0 +1,3 @@
+candidate.flet:1:12 FLET1214 Unknown type 'ArrayList'. Froglet writes 'List' for 'ArrayList'.
+  write: var names: List<String> = []
+error: Compilation failed: 1 error(s)

@@ -1,0 +1,3 @@
+candidate.flet:1:1 FLET1202 Undefined name 'console'. Froglet prints a line with print(...).
+  write: print("hello")
+error: Compilation failed: 1 error(s)

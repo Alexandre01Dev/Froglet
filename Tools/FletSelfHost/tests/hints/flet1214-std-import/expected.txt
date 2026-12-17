@@ -1,0 +1,2 @@
+candidate.flet:1:22 FLET1214 Unknown type 'Channel'. 'Channel' is in std.sync: add 'import std.sync.{Channel};' at the top of the file. It takes no type argument.
+error: Compilation failed: 1 error(s)

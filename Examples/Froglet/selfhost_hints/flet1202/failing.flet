@@ -1,0 +1,2 @@
+// FLET1202: Java's System.out.println; the hint gives Froglet's print, and the member errors it caused are not printed.
+System.out.println("hello")

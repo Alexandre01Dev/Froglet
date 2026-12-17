@@ -1,0 +1,8 @@
+fun total(xs: Vec<i32>): i32 {
+    var sum = 0
+    for (x in xs) {
+        sum += x
+    }
+    return sum
+}
+print(total([1, 2, 3]))

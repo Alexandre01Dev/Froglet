@@ -1,0 +1,3 @@
+candidate.flet:2:7 FLET1202 Undefined name 'totl'. Nearest names: total (variable).
+  write: print(total)
+error: Compilation failed: 1 error(s)

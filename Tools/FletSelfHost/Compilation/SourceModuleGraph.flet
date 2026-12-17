@@ -31,6 +31,7 @@ import Text.TextSpan.{TextSpan};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Syntax.SyntaxNodes.{NameExpressionSyntax};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Diagnostics.Hints.{Hint, importHint, stdModulesOf};
 import Hosting.FletHost.{FletHost, NativeFunctionDescriptor, NativeEventDescriptor, FletFeatureManifest, FletModuleInfo, FletBuildTarget, FletFeaturePermission};
 import Hosting.FletFeatureRegistry.{FletFeatureRegistry};
 import Hosting.FletModuleProviders.{FletProviderModuleInfo};
@@ -2428,6 +2429,7 @@ export class SourceModuleGraphBuilder {
         FileText? source = readAllText(modulePath);
         if (source == null) {
             this.report("FLET1302", "Unable to read imported module '${modulePath}'.", importingModule, importValue.span());
+            this.hintImport(importingModule, importValue.span());
             return null;
         }
 
@@ -2585,6 +2587,7 @@ export class SourceModuleGraphBuilder {
         FileText? source = readAllText(modulePath);
         if (source == null) {
             this.report("FLET1302", "Unable to read imported module '${modulePath}'.", includingModule, includeValue.span());
+            this.hintImport(includingModule, includeValue.span());
             return null;
         }
 
@@ -2813,6 +2816,28 @@ export class SourceModuleGraphBuilder {
                 continue;
             }
             this.report("FLET1735", "Package '${package.name}' auto-includes native module '${includeName}', which this host does not register.", module, TextSpan(0, 0));
+        }
+    }
+
+    /// Step P3.4, second set: after a FLET1302, what Froglet has for another language's package or a std module that
+    /// is not there (Diagnostics/Hints.flet, importHint). The message stays the C# compiler's. A hint that throws is
+    /// dropped.
+    fun hintImport(module: SourceModule, span: TextSpan) {
+        try {
+            if (this.diagnostics.items.length == 0) {
+                return;
+            }
+            Diagnostic last = this.diagnostics.items[this.diagnostics.items.length - 1];
+            if (last.code != "FLET1302" || last.help != null) {
+                return;
+            }
+            Hint? hint = importHint(module.syntaxTree.text, span, stdModulesOf(this.host));
+            if (hint != null) {
+                last.help = hint.help;
+                last.write = hint.write;
+                last.writeIsCertain = hint.certain;
+            }
+        } catch (error) {
         }
     }
 
