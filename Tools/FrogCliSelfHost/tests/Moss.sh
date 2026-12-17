@@ -247,6 +247,7 @@ same_errors() { # <case>: the same errors, in the same order
 }
 same_exit() { [ "$(cat "$cases/$1/cs.exit")" = "$(section "$1" | sed -n 's/^exit //p' | tail -1)" ]; }
 has() { section "$1" | grep -qF -- "$2"; }
+lacks() { ! section "$1" | grep -qF -- "$2"; }
 for n in "${names[@]}"; do
     count=$(errors < "$cases/$n/cs.log" | wc -l)
     check "$n: same diagnostics as the C# frog ($count)" same_errors "$n"
@@ -263,6 +264,7 @@ check "hint: an unknown option names the options" has screen-option '= help: `It
 check "hint: an unknown property without a near one names five properties" sh -c "section() { awk -v s='=== screen-property' '\$0 == s {f = 1; next} /^=== / {f = 0} f' '$work/run.log'; }; section | grep -q '= help: the nearest properties: \`[a-z-]*\`, \`[a-z-]*\`, \`[a-z-]*\`, \`[a-z-]*\`, \`[a-z-]*\`.'"
 check "screen-fletx: a .fletx screen with its style checks" has screen-fletx "exit 0"
 check "agent format: the style mistake in one line, with its hint" has agent-style-name 'main.flet:4:19 FLET1213 Undefined native property '"'"'crad'"'"'. app.moss has no style `crad`; the nearest: `s.card`'
-check "agent format: no write line for a style hint" sh -c "! awk '\$0 == \"=== agent-style-name\" {f = 1; next} /^=== / {f = 0} f' '$work/run.log' | grep -q '^  write:'"
+check "agent format: the one name at edit distance 1 as a write line (to check)" has agent-style-name '  write: print(className(s.card));'
+check "agent format: no FLET1202 on the alias, which exists" lacks agent-style-name "FLET1202 Undefined name 's'"
 echo "$((total - failed)) of $total checks pass"
 [ "$failed" -eq 0 ]

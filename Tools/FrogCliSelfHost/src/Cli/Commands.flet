@@ -12,7 +12,7 @@ import Ccmel.BytecodeWriter.{writeBytecode};
 import Cli.DefaultHostSurface.{defaultHostSurfaceText};
 import Cli.CliArgs.{CliArguments, parseCliArgs};
 import Cli.ProjectManifest.{ProjectManifest, ProjectDependency, findProjectRoot, loadProjectManifest, readLockfilePackages, writeLockfile};
-import Cli.Diagnostics.{printDiagnostics, explainDiagnostic, hintedDiagnostics, printAgentReport};
+import Cli.Diagnostics.{printDiagnostics, explainDiagnostic, hintedDiagnostics, agentDiagnostics, printAgentReport};
 import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, buildNativeFromBytecode, isWindowsHost};
 import Cli.WebEmitter.{emitWebBuild};
 import Cli.LibEmitter.{buildCLibrary};
@@ -172,7 +172,7 @@ fun compileEntry(entryPath: String, args: CliArguments): FrontendResult {
     if (args.command == "check" && (format == "agent" || format == "agent-line")) {
         // One run reports what frog fix --dry-run would reach: after the certain repairs, applied in memory, the
         // errors they uncover (a parse error hides the checker's), each with its own hint. No file is changed.
-        List<Diagnostic> shown = hintedDiagnostics(compiled.diagnostics);
+        List<Diagnostic> shown = agentDiagnostics(compiled.diagnostics);
         LaterRounds later = laterRounds(entryPath, ft.text, shown, host);
         errors = printAgentReport(shown, later.diagnostics, later.lines, showWarnings, format == "agent-line");
     } else {
