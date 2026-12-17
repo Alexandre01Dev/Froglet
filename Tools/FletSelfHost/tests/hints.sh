@@ -7,5 +7,10 @@
 #   Tools/FletSelfHost/tests/hints.sh [<work folder>]
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
+# The getChildren() overrides syntax_children.py generates must match the properties() they mirror.
+py=$(command -v python3 || command -v py)
+for file in Syntax/SyntaxNodes.flet Compilation/AsyncLowerer.flet; do
+    "$py" "$here/syntax_children.py" "$here/../$file" --check || exit 1
+done
 work=${1:-$(mktemp -d "${TMPDIR:-/tmp}/hints.XXXXXX")}
 exec "$here/q3_messages.sh" --cases "$here/hints" --out "$work/out" --work "$work/run" --check
