@@ -116,7 +116,12 @@ def run_model(a, label, model, replier, rows, left, grade_flet):
         if not ok:
             log(f"{label}: the machine is busy (load {load:.1f}, {avail} MB available); not starting a server")
             return None, 5
-    code = cb.stage_correct(ba, rows, rundir, left, (lambda: Replier(replier)) if replier else None)
+    try:
+        code = cb.stage_correct(ba, rows, rundir, left, (lambda: Replier(replier)) if replier else None)
+    except (OSError, RuntimeError, subprocess.SubprocessError) as e:  # a request timed out, the server died
+        log(f"{label}: the correction stopped ({type(e).__name__}: {e}) at load {os.getloadavg()[0]:.1f}; "
+            f"the files done are kept, run again to resume")
+        return None, 3
     if code:
         return None, code
     code = cb.stage_grade(ba, rundir, left, grade_flet)
