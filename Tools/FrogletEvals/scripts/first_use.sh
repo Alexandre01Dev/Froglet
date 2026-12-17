@@ -426,7 +426,7 @@ fi
 if [ -f "$ai/examples/site/README.md" ]; then
     site="$projects/site"
     cp -R "$ai/examples/site" "$site"
-    run_line="$(sed -n 's/^Run: //p' "$site/README.md" | head -n 1)"
+    run_line="$(sed -n 's/^Run: //p' "$site/README.md" | head -n 1 | tr -d '\r')"
     if [ -n "$run_line" ] && (cd "$site" && in_home timeout 600 bash -c "$run_line") > "$logs/example-site.log" 2>&1 &&
         [ -f "$site/out/app.html" ] && [ -f "$site/out/app.css" ]; then
         ok "example-site ($run_line: app.html, app.css, app.js)"
