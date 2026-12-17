@@ -1,0 +1,14 @@
+class-function-field	*	the C# engine is the one that is wrong: `frog check` accepts an untyped lambda stored in a `fun(String): String` field, then the C# VM stops with FLET2403; a backend that runs it is not copying that bug
+closure-untyped-lambda-argument	*	the C# engine is the one that is wrong: `frog check` accepts an untyped lambda passed to a `fun(Int): Int` parameter, then the C# VM stops with FLET2005; a backend that runs it is not copying that bug
+class-error-subclass	il	C# IL tier (frozen): a subclass of Error that sets `this.code` fails with FLET3004
+error-uncaught-custom	il	C# IL tier (frozen): an uncaught Error subclass ends the process with a .NET InvalidOperationException
+int-add-overflow	il	C# IL tier (frozen): the message is .NET's ("Arithmetic operation resulted in an overflow.")
+int-sub-overflow	il	C# IL tier (frozen): the message is .NET's
+int-mul-overflow	il	C# IL tier (frozen): the message is .NET's
+int-neg-overflow	il	C# IL tier (frozen): the message is .NET's
+int-min-div-minus-one	il	C# IL tier (frozen): .NET's message
+int-division-by-zero	il	C# IL tier (frozen): the message is .NET's ("Attempted to divide by zero.")
+int-modulo-by-zero	il	C# IL tier (frozen): the message is .NET's
+float-infinity	il	C# IL tier (frozen): "Froglet division by zero." where the VM says "Division by zero."
+float-modulo-by-zero	il	C# IL tier (frozen): "Froglet division by zero." where the VM says "Division by zero."
+text-char-index-out-of-range	*	the C# engine is arguably the one that is wrong: `frog check` accepts indexing a String, which no tier supports, and the VM fails at run time with FLET2503

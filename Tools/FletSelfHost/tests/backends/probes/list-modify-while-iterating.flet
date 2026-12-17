@@ -1,0 +1,11 @@
+var xs = [1, 2, 3]
+try {
+    for (x in xs) {
+        if (x == 2) {
+            xs.add(9)
+        }
+    }
+    print("no error", xs)
+} catch (e: Error) {
+    print("caught", e.code, e.message)
+}

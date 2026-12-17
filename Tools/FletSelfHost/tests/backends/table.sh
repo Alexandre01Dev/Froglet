@@ -9,7 +9,7 @@
 # keeps the assembled CLI, the binaries and the results (about 100 MB at most; remove it afterwards).
 # Without a stage every stage runs in turn (about 30 minutes). Each stage stays under 10 minutes:
 #   expected        writes probes/<name>.expected from `frog run --vm` (only when a probe was added or changed)
-#   cs <k>          chunk k (0, 1, 2, ...) on the C# IL tier (`frog run --il`) and the C# C backend (`frog build --native`)
+#   cs <k|all>      chunk k (0, 1, 2, ...) on the C# IL tier (`frog run --il`) and the C# C backend (`frog build --native`)
 #   build <k>       chunk k compiled by the Froglet-written compiler, hosted on the C# IL tier as one process:
 #                   a native program (FletLlvm, `build --native`) and a bytecode file (`build --bytecode`) per probe
 #   run <k>         chunk k run: the native programs, FletVm on the bytecode, FletJvm on the bytecode then java
@@ -20,7 +20,7 @@
 # The backends (columns): il (C# IL tier), c (C# C backend, clang), llvm (Froglet-written compiler + FletLlvm, clang),
 # fletvm (Froglet-written compiler + FletVm, built natively from Tools/FletVm by the C# C backend), jvm (Froglet-written
 # compiler + FletJvm hosted on the C# VM, then java). What a run prints is compared as: its standard output, then
-# "[exit <status>]", then "[error <code>]" with the first FLET code of a line of its error output that says "error".
+# "[exit <status>]", then "[error <code>]" with the first FLET code of its error output (warnings aside).
 # A cell is: same; differs; refused at compile time (<code>); crashes (a signal or 20 s without ending); not built.
 set -u
 csfrog=$(cd "$(dirname "${1:?usage: table.sh <C# frog> <work folder> [stage]}")" && pwd)/$(basename "$1")
@@ -51,7 +51,7 @@ normalize() {
     sed 's/[[:space:]]*$//' "$1" | awk '{l[n++]=$0} END{e=n; while(e>0 && l[e-1]=="") e--; for(i=0;i<e;i++) print l[i]}'
     echo "[exit $3]"
     local code
-    code=$(grep -i 'error' "$2" 2>/dev/null | grep -v '^warning' | grep -o -m1 'FLET[A-Z]*[0-9]\+' | head -n 1)
+    code=$(grep -v '^warning' "$2" 2>/dev/null | grep -o -m1 'FLET[A-Z]*[0-9]\+' | head -n 1)
     [ -n "$code" ] && echo "[error $code]"
     return 0
 }
@@ -101,12 +101,17 @@ stage_cs() {
     for p in $(chunk_probes "$1"); do
         (cd "$probes" && timeout 30 "$csfrog" run --il "$p.flet" > "$d/$p.il.out" 2> "$d/$p.il.err" < /dev/null)
         local rc=$?
-        if grep -q 'Compilation failed' "$d/$p.il.err"; then record il "$p" refused "$(refusal "$d/$p.il.err")"
+        if grep -q 'Compilation failed\|cannot compile this program' "$d/$p.il.err"; then record il "$p" refused "$(refusal "$d/$p.il.err")"
         else judge il "$p" "$d/$p.il.out" "$d/$p.il.err" $rc; fi
         rm -f "$work/bin/c/$p"
         (cd "$probes" && FROGLET_CC=$cc timeout 120 "$csfrog" build --native "$p.flet" -o "$work/bin/c/$p" \
             > "$d/$p.c.build" 2>&1 < /dev/null)
-        if [ ! -x "$work/bin/c/$p" ]; then record c "$p" refused "$(refusal "$d/$p.c.build")"; continue; fi
+        local brc=$?
+        if [ ! -x "$work/bin/c/$p" ]; then
+            if [ $brc -ge 124 ]; then record c "$p" crashes "the compiler stopped with status $brc"
+            else record c "$p" refused "$(refusal "$d/$p.c.build")"; fi
+            continue
+        fi
         (cd "$probes" && timeout 20 "$work/bin/c/$p" > "$d/$p.c.out" 2> "$d/$p.c.err" < /dev/null)
         judge c "$p" "$d/$p.c.out" "$d/$p.c.err" $?
         rm -f "$work/bin/c/$p"
@@ -138,6 +143,8 @@ stage_build() {
     assemble_cli
     local boot=$work/src/backends_boot_$1.flet calls="" n=0
     mkdir -p "$work/bin/llvm" "$work/bin/fbc" "$work/build" "$work/home"
+    # The runtime's objects are cached by name, not by content: compile them again from this tree.
+    rm -f "$work"/home/.frog/cache/selfhost-rt/*.o
     {
         echo 'import Cli.Commands.{runCli};'
         for p in $(chunk_probes "$1"); do
@@ -197,7 +204,12 @@ stage_run() {
         fi
         if [ -x "$work/bin/fletvm" ]; then
             (cd "$probes" && FLETVM_FILE=$bc timeout 20 "$work/bin/fletvm" > "$d/$p.fletvm.out" 2> "$d/$p.fletvm.err" < /dev/null)
-            judge fletvm "$p" "$d/$p.fletvm.out" "$d/$p.fletvm.err" $?
+            local vrc=$?
+            # FletVm refuses a module it cannot run with "error FLETVM...: ..." and status 1, before the program runs.
+            local vcode
+            vcode=$(grep -o -m1 '^error FLETVM[0-9]*' "$d/$p.fletvm.err" | sed 's/^error //')
+            if [ -n "$vcode" ] && [ $vrc -eq 1 ] && [ ! -s "$d/$p.fletvm.out" ]; then record fletvm "$p" refused "$vcode"
+            else judge fletvm "$p" "$d/$p.fletvm.out" "$d/$p.fletvm.err" $vrc; fi
         else
             record fletvm "$p" "not built" "FletVm did not build: $(grep -m1 error "$work/fletvm-build.log")"
         fi
@@ -278,7 +290,7 @@ stage_table() {
 
 case $stage in
     expected) stage_expected ;;
-    cs) stage_cs "$arg" ;;
+    cs) if [ "$arg" = all ]; then for k in $(seq 0 $(( $(chunk_count) - 1 ))); do stage_cs "$k"; done; else stage_cs "$arg"; fi ;;
     build) stage_build "$arg" ;;
     run) stage_run "$arg" ;;
     table) stage_table ;;
