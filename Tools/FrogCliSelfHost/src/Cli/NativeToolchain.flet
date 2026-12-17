@@ -224,12 +224,14 @@ export fun buildNativeFromBytecode(tc: ToolchainPaths, bytecodeBytes: List<UInt8
     String rtC = combine(tc.nativeRtDir, "froglet-rt.c");
     String fullRtC = combine(tc.llvmRtDir, "fletllvm-full-rt.c");
 
+    // glibc declares strdup, realpath and PATH_MAX under -std=c11 only with _GNU_SOURCE, set before any header.
+    String rtDefines = if (isWindowsHost()) "-DFROGLET_STANDALONE=1" else "-DFROGLET_STANDALONE=1 -D_GNU_SOURCE";
     List<String> cmds = [];
     if (!fileExists(rtObj)) {
-        cmds.add("\"${tc.clang}\" -std=c11 ${optFlag} -DFROGLET_STANDALONE=1 -I\"${tc.nativeRtDir}\" -c \"${rtC}\" -o \"${rtObj}\"");
+        cmds.add("\"${tc.clang}\" -std=c11 ${optFlag} ${rtDefines} -I\"${tc.nativeRtDir}\" -c \"${rtC}\" -o \"${rtObj}\"");
     }
     if (!fileExists(fullRtObj)) {
-        cmds.add("\"${tc.clang}\" -std=c11 ${optFlag} -DFROGLET_STANDALONE=1 -I\"${tc.nativeRtDir}\" -c \"${fullRtC}\" -o \"${fullRtObj}\"");
+        cmds.add("\"${tc.clang}\" -std=c11 ${optFlag} ${rtDefines} -I\"${tc.nativeRtDir}\" -c \"${fullRtC}\" -o \"${fullRtObj}\"");
     }
 
     IrObjectCache cache = IrObjectCache(tc);
