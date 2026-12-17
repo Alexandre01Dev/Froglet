@@ -190,6 +190,28 @@ export fun runParallelBuild(tc: ToolchainPaths, compiles: List<String>, sizes: L
     for (i in order) {
         lines.add(compiles[i]);
     }
+    // A host that stops a child process after a time limit (the C# virtual machine stops one after 30 s) gets the
+    // compiles in groups of FROG_STEP_JOBS, each group its own process, then the link in another.
+    Int stepJobs = digitsValue(environmentVariable("FROG_STEP_JOBS") ?? "");
+    if (stepJobs > 0) {
+        var first = 0;
+        var group = 0;
+        while (first < lines.length) {
+            List<String> part = [];
+            var k = first;
+            while (k < lines.length && k < first + stepJobs) {
+                part.add(lines[k]);
+                k += 1;
+            }
+            Int rc = runCompileGroup(part, stepJobs, combine(workDir, "compiles_${group}.txt"), combine(workDir, "build_step_${group}.sh"));
+            if (rc != 0) {
+                return rc;
+            }
+            first = k;
+            group += 1;
+        }
+        return runBuildBatch(tc, finals, workDir);
+    }
     String listPath = combine(workDir, "compiles.txt");
     if (!writeAllText(listPath, lines.join("\n") + "\n")) {
         return 1;
@@ -206,6 +228,35 @@ export fun runParallelBuild(tc: ToolchainPaths, compiles: List<String>, sizes: L
         sh.add(cmd);
     }
     String shPath = combine(workDir, "build_step.sh");
+    if (!writeAllText(shPath, sh.join("\n") + "\n")) {
+        return 1;
+    }
+    return process.run("sh", [shPath]);
+}
+
+/// The value of a string of decimal digits; 0 when it is empty or holds anything else.
+fun digitsValue(text: String): Int {
+    String digits = "0123456789";
+    var value = 0;
+    for (i in 0..text.length) {
+        Int digit = digits.indexOf(text.substring(i, 1));
+        if (digit < 0) {
+            return 0;
+        }
+        value = value * 10 + digit;
+    }
+    return value;
+}
+
+/// Runs independent compiles in one child process, `jobs` at a time.
+fun runCompileGroup(lines: List<String>, jobs: Int, listPath: String, shPath: String): Int {
+    if (!writeAllText(listPath, lines.join("\n") + "\n")) {
+        return 1;
+    }
+    List<String> sh = [];
+    sh.add("#!/bin/sh");
+    sh.add("set -e");
+    sh.add("tr '\\n' '\\000' < \"${listPath}\" | xargs -0 -n 1 -P ${jobs} sh -c");
     if (!writeAllText(shPath, sh.join("\n") + "\n")) {
         return 1;
     }
