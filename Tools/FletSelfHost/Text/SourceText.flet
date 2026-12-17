@@ -94,6 +94,11 @@ export class SourceText {
         return this.codes[index];
     }
 
+    /// The code units themselves, for a reader that walks many of them (the lexer): one call instead of one per unit.
+    fun codeUnits(): List<Int> {
+        return this.codes;
+    }
+
     /// `_text[index].ToString()`: the code unit at index as a one-character String.
     fun charText(index: Int): String {
         return this.text.substring(index, 1);
