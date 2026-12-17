@@ -2008,6 +2008,8 @@ void fletllvm_set_index(const FrogletValue *container, const FrogletValue *index
             return;
         FletLlvmMapEntry *e = (FletLlvmMapEntry *)(void *)froglet_map_entry_of(map, &fletllvm_any_map_def, slot);
         froglet_assign(&e->value, *val);
+        /* Every store moves the version, a replaced value included (FletMap.Set), so a loop over the map fails. */
+        froglet_map_touch(map);
         return;
     }
     froglet_fail(status, "FLET2005", "Value cannot be index-assigned.");
@@ -3113,6 +3115,9 @@ void fletllvm_call_native_method(FletLlvmModule *mod, const FrogletValue *receiv
         if (strcmp(m, "add") == 0 && argc == 1) {
             int64_t before = set->count;
             fletllvm_map_store(set, &fletllvm_any_set_def, args[0], status);
+            /* An added element moves the version (FletSet.Add); one already there does not. */
+            if (set->count > before)
+                froglet_map_touch(set);
             froglet_move(out, froglet_from_bool(set->count > before));
         } else if (strcmp(m, "contains") == 0 && argc == 1) {
             froglet_move(out, froglet_from_bool(fletllvm_map_find(set, &fletllvm_any_set_def, args[0], status) >= 0));
