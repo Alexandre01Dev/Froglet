@@ -1,0 +1,13 @@
+import clashhelp.{bonus};
+
+/// A library whose export `score` has the name of a function of the module it imports (declared first there).
+
+/// Twice x.
+export fun score(x: Int): Int {
+    return x * 2;
+}
+
+/// The imported module's own score of x.
+export fun viaHelper(x: Int): Int {
+    return bonus(x);
+}

@@ -1,0 +1,36 @@
+/// Explicit C symbols, overloads and a class with a subclass (c-abi.md, "Explicit symbols" and "Classes").
+
+@symbol("geo_area_of_circle")
+export fun area(radius: Float): Float {
+    return radius * radius * 3.0;
+}
+
+export fun area(width: Float, height: Float): Float {
+    return width * height;
+}
+
+/// A point in the plane.
+export class Point {
+    var x: Float = 0.0;
+    var y: Float = 0.0;
+    init(x: Float, y: Float) {
+        this.x = x;
+        this.y = y;
+    }
+    @symbol("geo_point_norm2")
+    fun norm2(): Float {
+        return this.x * this.x + this.y * this.y;
+    }
+}
+
+/// A point with a height.
+export class Point3 extends Point {
+    var z: Float = 0.0;
+    init(x: Float, y: Float, z: Float) {
+        super(x, y);
+        this.z = z;
+    }
+    fun volume(): Float {
+        return this.x * this.y * this.z;
+    }
+}
