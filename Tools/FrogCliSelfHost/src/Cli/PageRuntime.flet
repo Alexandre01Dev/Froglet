@@ -258,7 +258,7 @@ fun pageRuntimePart2(out: List<String>) {
     out.add("[D+\"document\"]:()=>document,[D+\"window\"]:()=>window,[D+\"console\"]:()=>console,[D+\"history\"]:()=>history,[D+\"location\"]:()=>location,");
     out.add("[D+\"setTimeout\"]:(f,d)=>\$fl.timer(f,d,false),[D+\"setInterval\"]:(f,d)=>\$fl.timer(f,d,true),");
     out.add("[D+\"clearTimeout\"]:i=>\$fl.clear(i),[D+\"clearInterval\"]:i=>\$fl.clear(i),[D+\"send\"]:(c,p)=>\$fl.send(c,p),");
-    out.add("[D+\"onMessage\"]:f=>\$fl.onMessage(f),[D+\"__nodeKey\"]:e=>\$fl.key(e),");
+    out.add("[D+\"onMessage\"]:f=>\$fl.onMessage(f),[D+\"__nodeKey\"]:e=>\$fl.key(e),[D+\"__bindJson\"]:(e,j)=>\$fg(\$nn(e),j),");
     out.add("[D+\"\$Document.getElementById\"]:(d,i)=>\$nn(d).getElementById(i),[D+\"\$Document.querySelector\"]:(d,s)=>\$nn(d).querySelector(s),");
     out.add("[D+\"\$Document.querySelectorAll\"]:(d,s)=>Array.from(\$nn(d).querySelectorAll(s)),[D+\"\$Document.createElement\"]:(d,t)=>\$fl.create(\$nn(d),t),");
     out.add("[D+\"\$Document.createTextNode\"]:(d,t)=>\$nn(d).createTextNode(t),[D+\"\$Document.createDocumentFragment\"]:d=>\$nn(d).createDocumentFragment(),");

@@ -1,5 +1,8 @@
-// froglet-vm.js: runs a screen's bytecode in the browser, for the page writer of the frog written in Froglet
-// (Tools/FrogCliSelfHost/src/Cli/PageWriter.flet). The built page loads <name>.js, which imports this file and hands
+// froglet-vm.js: runs a module's bytecode in the browser, for `frog build --target web` of the frog written in Froglet:
+// the page of a screen (.fletx, Tools/FrogCliSelfHost/src/Cli/PageWriter.flet) and the page a program includes
+// (`include "counter.html" as page;`, Cli/WebEmitter.flet), both written by PageWriter.flet's writePageModule. A
+// program's page handles (page.more.onClick, page.line.setText) are ordinary Froglet classes the compiler writes on
+// std.dom (Html/HtmlModule.flet), so they run on the NATIVE table below. The built page loads <name>.js, which imports this file and hands
 // it the compiled module: its constants, its instructions, its functions, records, enums and classes, and the names
 // of the host functions it calls. Nothing is translated ahead of time: each function's instructions are interpreted
 // here, with the values of Froglet.Js/Web/froglet-lib.js (written before this file in the built froglet-vm.js), so a
@@ -65,7 +68,7 @@ const NATIVE={
 [D+"document"]:()=>document,[D+"window"]:()=>window,[D+"console"]:()=>console,[D+"history"]:()=>history,[D+"location"]:()=>location,
 [D+"setTimeout"]:(f,d)=>$fl.timer(f,d,false),[D+"setInterval"]:(f,d)=>$fl.timer(f,d,true),
 [D+"clearTimeout"]:i=>$fl.clear(i),[D+"clearInterval"]:i=>$fl.clear(i),[D+"send"]:(c,p)=>$fl.send(c,p),
-[D+"onMessage"]:f=>$fl.onMessage(f),[D+"__nodeKey"]:e=>$fl.key(e),
+[D+"onMessage"]:f=>$fl.onMessage(f),[D+"__nodeKey"]:e=>$fl.key(e),[D+"__bindJson"]:(e,j)=>$fg($nn(e),j),
 [D+"$Document.getElementById"]:(d,i)=>$nn(d).getElementById(i),[D+"$Document.querySelector"]:(d,s)=>$nn(d).querySelector(s),
 [D+"$Document.querySelectorAll"]:(d,s)=>Array.from($nn(d).querySelectorAll(s)),[D+"$Document.createElement"]:(d,t)=>$fl.create($nn(d),t),
 [D+"$Document.createTextNode"]:(d,t)=>$nn(d).createTextNode(t),[D+"$Document.createDocumentFragment"]:d=>$nn(d).createDocumentFragment(),
