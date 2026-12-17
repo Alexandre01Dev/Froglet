@@ -1,0 +1,8 @@
+include std.dom;
+include "app.css" as css;
+
+export fun App(): Node {
+    return <div class={css.card}>
+        <span class={css.badge(strong: true, tone: BadgeTone.green)}>Ready</span>
+    </div>;
+}

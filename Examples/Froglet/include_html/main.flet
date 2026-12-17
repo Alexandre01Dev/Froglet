@@ -1,0 +1,9 @@
+// The page is counter.html as a browser opens it; this file is its script. `page.more` is the element with id="more".
+include std.dom;
+include "counter.html" as page;
+
+var count = 0;
+page.more.onClick(fun(e: Event) {
+    count += 1;
+    page.line.setText("Clicked ${count} times");
+});

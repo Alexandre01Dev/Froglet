@@ -219,8 +219,30 @@ export fun explainDiagnostic(code: String): String? {
     if (c == "FLET6001" || c == "FLET6002") {
         return "${c}: Invalid or incompatible .fletbc bytecode file.\nRebuild the module with the current version of frog.";
     }
+    String? html = explainHtmlInclude(c);
+    if (html != null) {
+        return html;
+    }
     if (c.startsWith("FLETC15")) {
         return "${c}: Native C backend limitation.\nThe native backend could not lower this construct; use --llvm or --vm, or simplify the construct.";
+    }
+    if (c == "FLET1340") {
+        return "FLET1340: An included CSS file does not parse.\n`include \"app.css\" as css;` reads the file's selectors as a browser does; a block never closed, a `}` that closes no block or a comment never closed stops it. The diagnostic gives the line and column in the CSS file.";
+    }
+    if (c == "FLET1341") {
+        return "FLET1341: Two names of an included CSS file give the same Froglet name, or one gives a keyword.\nEach class is a member in camelCase (`.card-title` is `css.cardTitle`), each `[data-tone=\"...\"]` of a class a parameter `tone` of an enum such as `BadgeTone`, each value an option. Rename one of the two names in the CSS file; the message names both.";
+    }
+    if (c == "FLET1342") {
+        return "FLET1342: Two CSS files included by one program define the same class.\nClasses are never renamed (the files are served as written), so a page serving both mixes their rules for the class. Keep the class in one file or rename it in one.";
+    }
+    if (c == "FLET1343") {
+        return "FLET1343: The included CSS file has no class that gives this member.\n`css.card` reads the class `.card` of the file included `as css`; the help lists the nearest classes. Fix the name in the code, or add the class to the CSS file.";
+    }
+    if (c == "FLET1344") {
+        return "FLET1344: A style of an included CSS file has no parameter of this name.\nA class that only appears beside another (`.badge.strong`) is a yes/no variant, `css.badge(strong: true)`; a `[data-tone=\"green\"]` on its element is a choice, `css.badge(tone: BadgeTone.green)`. The help lists what the style takes.";
+    }
+    if (c == "FLET1345") {
+        return "FLET1345: A choice of an included CSS file has no option of this name.\nThe options of `BadgeTone` are the values the CSS file gives `[data-tone=\"...\"]` on `.badge`, in camelCase. The help lists the nearest options.";
     }
     if (c == "FLETJVM1001") {
         return "FLETJVM1001: The JVM backend (FletJvm) cannot compile this construct yet.\nFletJvm compiles Int, Float, Bool, String, Lists of those, records and classes; a Map, a closure, an enum value or the text of an object is refused at compile time, naming the function and the instruction. Run the program with --vm or build it with --native instead.";
@@ -230,6 +252,38 @@ export fun explainDiagnostic(code: String): String? {
     }
     if (c == "FLETLLVM1001") {
         return "FLETLLVM1001: FletLlvm scalar fast-path refusal.\nThe function uses non-scalar features; FletLlvm automatically uses full-language IR in auto/full mode.";
+    }
+    return null;
+}
+
+/// The codes of `include "page.html" as page;` (Tools/FletSelfHost/Html).
+fun explainHtmlInclude(c: String): String? {
+    if (c == "FLET1770") {
+        return "FLET1770: An included HTML file cannot be read.\nA tag, a quoted attribute value or a comment is never closed, or an element whose end tag matters (a <div>, a <span>) is closed by another element's end tag or not at all. The diagnostic is at its place in the HTML file. Example: <div id=\"a\"><span>1</div> -> write <div id=\"a\"><span>1</span></div>.";
+    }
+    if (c == "FLET1771") {
+        return "FLET1771: The included page has no element with this id.\n`include \"counter.html\" as page;` gives one member per id of the page: page.more is the element with id=\"more\" (an id such as main-title is the member mainTitle). Check the id in the HTML file; the message lists the nearest ids. Example: page.mroe.onClick(...) -> page.more.onClick(...).";
+    }
+    if (c == "FLET1772") {
+        return "FLET1772: Two names of an included HTML file collide, or one cannot be a Froglet name.\nIn a page: the same id twice, two ids giving the same member (main-title and mainTitle), an id that is a keyword (class) or the name of a handle type. In a fragment: two parameters of the same name, a second unnamed <slot>. The message gives both places in the HTML file: rename one.";
+    }
+    if (c == "FLET1773") {
+        return "FLET1773: The component an HTML fragment gives has no such parameter.\n`include \"badge.html\" as Badge;` makes <Badge .../> a component: each named <slot> of the file and each data- attribute of its root element is a String parameter (data-tone is tone), an unnamed <slot> takes the children. Example: <Badge labl=\"Ready\"/> -> <Badge label=\"Ready\"/>.";
+    }
+    if (c == "FLET1774") {
+        return "FLET1774: An included HTML file is neither a page nor a fragment a component can return.\nA page has a doctype, an <html> or a <body>; a fragment has one root element and no text beside it, and holds nothing a .fletx file refuses (<script>, <style>, <iframe>, <template>...). Give the fragment one root element, or make the file a page.";
+    }
+    if (c == "FLET1775") {
+        return "FLET1775: A page handle's value is read and written with methods.\nFroglet has no property getters or setters: page.line.text is page.line.text(), page.line.text = \"Hi\" is page.line.setText(\"Hi\"). The same holds for hidden, disabled, value, checked, src, alt and href. `frog fix` rewrites the line.";
+    }
+    if (c == "FLET1776") {
+        return "FLET1776: A program that includes an HTML page runs in a browser.\nIts handles find their elements in the page's document, which `frog run` does not have. Build it with `frog build --target web main.flet -o out` and open the page written in out/ (served over http, as a module script requires).";
+    }
+    if (c == "FLET1777") {
+        return "FLET1777: A component's data- parameter takes a value its CSS file does not style.\nWhen the root of an included fragment has a class that an included CSS file styles with a choice on the same data- attribute (.badge[data-tone=green]), the parameter takes one of the values the CSS file writes. Example: <Badge tone=\"gren\"/> -> <Badge tone=\"green\"/>.";
+    }
+    if (c == "FLET1778") {
+        return "FLET1778: A class of an included page is one letter away from a class its stylesheets define (a warning, shown with --warnings).\nThe page uses a class that none of the local stylesheets it links defines, and exactly one class they define is one edit away. Example: class=\"crad\" -> class=\"card\".";
     }
     return null;
 }

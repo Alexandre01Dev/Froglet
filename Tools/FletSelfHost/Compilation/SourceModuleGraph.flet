@@ -29,11 +29,17 @@ import Syntax.SyntaxNodes.{TypeParameterListSyntax};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Moss.MossModule.{mossLoadModule, MossModuleResult, MossModuleProblem};
+import Html.HtmlModule.{htmlLoadModule, HtmlModuleResult, HtmlPageMember, HtmlParameter, htmlEditDistance, htmlNearest, htmlHandleProperties, htmlClassWarnings};
+import Css.CssModule.{CssEnumInfo};
+import Diagnostics.Diagnostic.{FletDiagnosticSeverity};
+import Html.HtmlParser.{HtmlDocument, HtmlNode, HtmlProblem};
+import Syntax.SyntaxNodes.{MemberAccessExpressionSyntax, CallExpressionSyntax, NamedArgumentSyntax, MemberAssignmentExpressionSyntax};
+import Css.CssModule.{cssLoadModule, CssModuleResult, CssModuleInfo};
 import Moss.MossText.{sortOrdinal};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Syntax.SyntaxNodes.{NameExpressionSyntax};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
-import Diagnostics.Hints.{Hint, importHint, stdModulesOf};
+import Diagnostics.Hints.{Hint, importHint, stdModulesOf, nearestNames, rewriteLine};
 import Hosting.FletHost.{FletHost, NativeFunctionDescriptor, NativeEventDescriptor, FletFeatureManifest, FletModuleInfo, FletBuildTarget, FletFeaturePermission};
 import Hosting.FletFeatureRegistry.{FletFeatureRegistry};
 import Hosting.FletModuleProviders.{FletProviderModuleInfo};
@@ -99,6 +105,22 @@ export class SourceModule {
     /// StyleAliases: the aliases of the .moss files this module includes, whose functions read as calls (`s.card` is
     /// `s.card()`, BytecodeCompiler.isStyleRead).
     var styleAliases: Set<String>;
+    /// The aliases of the HTML pages this module includes (Html/HtmlModule.flet): their functions read as calls too
+    /// (`page.more` is `page.more()`).
+    var pageAliases: Set<String>;
+    /// Spans where the compiler's errors follow from one the graph reported (a page with no such id, a component with
+    /// no such parameter, an HTML file that could not be read): BytecodeCompiler.report keeps them quiet.
+    var quietSpans: List<TextSpan> = [];
+    /// The HTML fragments this module includes as components, by alias, and their files: their data- parameters are
+    /// checked against the CSS files the module includes once all its includes are read (FLET1777).
+    var fragmentAliases: Map<String, HtmlModuleResult> = {};
+    var fragmentPaths: Map<String, String> = {};
+    /// Warnings about the HTML files this module includes (FLET1778): CompileDriver adds them after the compile.
+    var htmlWarnings: List<Diagnostic> = [];
+    /// The CSS files this module includes, by alias (Css/CssModule.flet), and the aliases in include order: what
+    /// Css/CssReferences.flet checks the names read through them against.
+    var cssAliases: Map<String, CssModuleInfo> = {};
+    var cssAliasOrder: List<String> = [];
 
     init(syntaxTree: SyntaxTree, sourceIndex: Int, isEntry: Bool, package: FletInstalledPackage? = null) {
         this.syntaxTree = syntaxTree;
@@ -109,6 +131,7 @@ export class SourceModule {
         this.excludedAutoIncludes = Set<String>();
         this.internalExports = Set<String>();
         this.styleAliases = Set<String>();
+        this.pageAliases = Set<String>();
     }
 }
 
@@ -980,6 +1003,16 @@ export class SourceModuleGraphBuilder {
     /// self-hosted compiler runs, Moss/MossModule.flet). A file that failed is in mossFailed.
     var mossSourceModules: Map<String, SourceModule> = {};
     var mossFailed: Set<String>;
+    /// The modules HTML files generated (Html/HtmlModule.flet), what each file gave, and the files that failed.
+    var htmlSourceModules: Map<String, SourceModule> = {};
+    var htmlResults: Map<String, HtmlModuleResult> = {};
+    var htmlFailed: Set<String>;
+    /// The module a .css file generated (Css/CssModule.flet), by canonical path, and what it holds; a file that failed is
+    /// in cssFailed. cssClassFiles: each class of the CSS files loaded so far, with the file that names it first.
+    var cssSourceModules: Map<String, SourceModule> = {};
+    var cssInfos: Map<String, CssModuleInfo> = {};
+    var cssFailed: Set<String>;
+    var cssClassFiles: Map<String, String> = {};
     var validatedPackages: Set<String>;
     /// _generatedModules, by SourceModule.sourceIndex.
     var generatedModules: Set<Int>;
@@ -996,6 +1029,8 @@ export class SourceModuleGraphBuilder {
         this.diagnostics = DiagnosticBag();
         this.validatedPackages = Set<String>();
         this.mossFailed = Set<String>();
+        this.htmlFailed = Set<String>();
+        this.cssFailed = Set<String>();
         this.generatedModules = Set<Int>();
         String entryPath = entryTree.text.filePath;
         if (!SourceModuleGraphBuilder.isMemoryPath(entryPath)) {
@@ -1239,6 +1274,7 @@ export class SourceModuleGraphBuilder {
             }
         }
 
+        this.checkComponentOptions(module);
         this.checkForeignImports(module);
         this.resolveAutoIncludes(module, importedNames);
         this.resolveFeatures(module);
@@ -1642,14 +1678,34 @@ export class SourceModuleGraphBuilder {
             return;
         }
 
-        if (this.host.mossProvider) {
+        if (this.host.htmlProvider && (extension.toLower() == ".html" || extension.toLower() == ".htm")) {
+            this.resolveHtmlInclude(module, includeValue, alias, relativePath, fullPath, importedNames);
+            return;
+        }
+        if (this.host.mossProvider || this.host.cssProvider || this.host.htmlProvider) {
             // The host claims .moss: Froglet.Moss's MossSourceModuleProvider, ported (Moss/MossModule.flet).
-            if (extension.toLower() == ".moss") {
+            if (this.host.mossProvider && extension.toLower() == ".moss") {
                 this.resolveMossInclude(module, includeValue, alias, relativePath, fullPath, importedNames);
                 return;
             }
+            // The host claims .css: a CSS file read as a browser reads it, one style per class (Css/CssModule.flet).
+            if (this.host.cssProvider && extension.toLower() == ".css") {
+                this.resolveCssInclude(module, includeValue, alias, relativePath, fullPath, importedNames);
+                return;
+            }
+            List<String> claimed = [];
+            if (this.host.cssProvider) {
+                claimed.add(".css");
+            }
+            if (this.host.htmlProvider) {
+                claimed.add(".htm");
+                claimed.add(".html");
+            }
+            if (this.host.mossProvider) {
+                claimed.add(".moss");
+            }
             String handledHere = if (extension.length == 0) relativePath else extension;
-            this.report("FLET1280", "No source module provider handles '${handledHere}' files (claimed extensions: .moss).", module, pathSpan);
+            this.report("FLET1280", "No source module provider handles '${handledHere}' files (claimed extensions: " + claimed.join(", ") + ").", module, pathSpan);
             return;
         }
         if (this.host.sourceModuleProviderCount == 0) {
@@ -1697,6 +1753,350 @@ export class SourceModuleGraphBuilder {
         module.styleAliases.add(alias as String);
     }
 
+    /// The .html arm of ResolvePathInclude, behind FletHost.htmlProvider (Html/HtmlModule.flet): a page's alias names
+    /// its ids (`page.more` reads as `page.more()`), a fragment's alias is its component. A use of the alias that the
+    /// file cannot answer (`page.mroe`, `<Badge labl=…/>`) is reported here, once, and the compiler's follow-on
+    /// errors on that line are not (SourceModule.quietSpans).
+    fun resolveHtmlInclude(module: SourceModule, includeValue: IncludeDeclarationSyntax, alias: String?, relativePath: String, fullPath: String, importedNames: Set<String>) {
+        if (alias == null) {
+            this.report("FLET1281", "A constant module needs an alias: include \"${relativePath}\" as name.", module, includeValue.span());
+            return;
+        }
+        String name = alias as String;
+        String key = SourceModuleGraphBuilder.canonicalKey(fullPath);
+        if (!this.htmlSourceModules.containsKey(key) && !this.htmlFailed.contains(key)) {
+            this.loadHtmlModule(fullPath, key, module, includeValue);
+        }
+        SourceModule? sourced = this.htmlSourceModules.get(key);
+        HtmlModuleResult? loaded = this.htmlResults.get(key);
+        if (sourced == null || loaded == null) {
+            // The file's own error was reported: the uses of its alias are not reported again.
+            this.quietAliasUses(module, name, null, fullPath);
+            return;
+        }
+        SourceModule target = sourced as SourceModule;
+        HtmlModuleResult info = loaded as HtmlModuleResult;
+        if (info.isPage) {
+            this.addSourceModuleExports(module, includeValue, name, target, importedNames);
+            module.pageAliases.add(name);
+            this.quietAliasUses(module, name, info, fullPath);
+            this.checkPropertyForms(module, name, info);
+            return;
+        }
+        // A fragment: the alias is the component itself, as `import Badge.{Badge}` makes it.
+        module.moduleAliases.remove(name);
+        importedNames.remove(name);
+        this.addResolvedImport(module, includeValue.span(), name, target, info.componentName, null, null, importedNames, false);
+        this.checkComponentUses(module, name, info, fullPath);
+        module.fragmentAliases[name] = info;
+        module.fragmentPaths[name] = fullPath;
+    }
+
+    fun loadHtmlModule(fullPath: String, key: String, includingModule: SourceModule, includeValue: IncludeDeclarationSyntax) {
+        FileText? read = readAllText(fullPath);
+        if (read == null) {
+            this.report("FLET1302", "Unable to read included file '${fullPath}'.", includingModule, includeValue.span());
+            this.htmlFailed.add(key);
+            return;
+        }
+        FileText file = read as FileText;
+        SourceText source = SourceText.fromCodes(file.text, file.codes, fullPath);
+        HtmlModuleResult result = htmlLoadModule(source, this.host.cssProvider);
+        HtmlDocument? parsedDocument = result.document;
+        if (result.isPage && parsedDocument != null) {
+            for (warning in htmlClassWarnings(source, parsedDocument as HtmlDocument)) {
+                Int from = clamp(warning.span.start, 0, source.length());
+                TextSpan at = TextSpan.fromBounds(from, clamp(warning.span.end(), from, source.length()));
+                Diagnostic diagnostic = Diagnostic(warning.code, warning.message, source.filePath, at, source.getPosition(from));
+                diagnostic.severity = FletDiagnosticSeverity.Warning;
+                includingModule.htmlWarnings.add(diagnostic);
+            }
+        }
+        for (problem in result.problems) {
+            Int start = clamp(problem.span.start, 0, source.length());
+            TextSpan span = TextSpan.fromBounds(start, clamp(problem.span.end(), start, source.length()));
+            this.diagnostics.report(problem.code, problem.message, source, span);
+        }
+        this.providerModules.add(FletProviderModuleInfo(includeValue.moduleQualifiedName(), fullPath, false, null));
+        String? generated = result.source;
+        if (generated == null || result.problems.length > 0) {
+            this.htmlFailed.add(key);
+            return;
+        }
+        // A fragment is .fletx markup: its virtual file ends with .fletx so that the lexer reads the markup.
+        String virtualPath = "<" + getFileName(fullPath) + ">" + (if (result.isPage) "" else ".fletx");
+        String text = generated as String;
+        SyntaxTree tree = this.parseModuleTree(FileText(text, codeUnitsOf(text)), virtualPath);
+        if (tree.diagnostics.length > 0) {
+            // What .fletx refuses in the markup, said at the fragment's root in the HTML file.
+            HtmlNode? root = null;
+            HtmlDocument? document = result.document;
+            if (document != null) {
+                List<HtmlNode> roots = (document as HtmlDocument).rootElements();
+                if (roots.length > 0) {
+                    root = roots[0];
+                }
+            }
+            TextSpan at = if (root == null) TextSpan(0, 0) else (root as HtmlNode).span;
+            for (d in tree.diagnostics) {
+                this.diagnostics.report("FLET1774", "This fragment cannot be a component: as .fletx markup, ${d.code}: ${d.message}", source, at);
+            }
+            this.htmlFailed.add(key);
+            return;
+        }
+        SourceModule sourceModule = this.createModule(tree, false, null);
+        this.generatedModules.add(sourceModule.sourceIndex);
+        this.generatedModuleNames[sourceModule.sourceIndex] = includeValue.moduleQualifiedName();
+        String moduleKey = SourceModuleGraphBuilder.canonicalKey(virtualPath + "#" + key);
+        this.modulesByPath[moduleKey] = sourceModule;
+        this.visitModule(sourceModule, moduleKey);
+        this.htmlSourceModules[key] = sourceModule;
+        this.htmlResults[key] = result;
+    }
+
+    /// Each `alias.name` of the module: a name the page has no id for is FLET1771 at the name, with the nearest ids
+    /// (and, when one id is one edit away, the line with it, to check); the compiler's errors from there to the end
+    /// of the line follow from it and are kept quiet. With no page (`info` null, the file failed), every use is quiet.
+    fun quietAliasUses(module: SourceModule, alias: String, info: HtmlModuleResult?, htmlPath: String) {
+        SourceText text = module.syntaxTree.text;
+        for (node in module.syntaxTree.root.descendantsAndSelf()) {
+            if (node is MemberAccessExpressionSyntax access) {
+                if (access.receiver is NameExpressionSyntax receiver) {
+                    if (receiver.identifierToken.text != alias) {
+                        continue;
+                    }
+                    String member = access.nameToken.text;
+                    if (info != null && (info as HtmlModuleResult).member(member) != null) {
+                        continue;
+                    }
+                    TextSpan nameSpan = access.nameToken.span();
+                    module.quietSpans.add(TextSpan.fromBounds(access.span().start, SourceModuleGraphBuilder.lineEndAt(text, access.span().start)));
+                    if (info == null) {
+                        continue;
+                    }
+                    HtmlModuleResult page = info as HtmlModuleResult;
+                    List<String> near = htmlNearest(member, page.memberNames());
+                    String nearText = if (near.length == 0) "" else "; nearest: " + near.join(", ");
+                    String idsText = if (page.members.length == 0) "it has no id" else "${page.members.length} id(s)" + nearText;
+                    this.report("FLET1771", "The page '${getFileName(htmlPath)}' has no element with the id '${member}' (${idsText}).", module, nameSpan);
+                    List<String> close = [];
+                    for (candidate in near) {
+                        if (htmlEditDistance(member, candidate) == 1) {
+                            close.add(candidate);
+                        }
+                    }
+                    if (close.length == 1) {
+                        Diagnostic last = this.diagnostics.items[this.diagnostics.items.length - 1];
+                        last.help = "'${getFileName(htmlPath)}' has the id '${(page.member(close[0]) as HtmlPageMember).id}': ${alias}.${close[0]}.";
+                        last.write = rewriteLine(text, nameSpan.start, nameSpan.end(), close[0]);
+                        last.writeIsCertain = false;
+                    }
+                }
+            } else if (node is NameExpressionSyntax bare) {
+                if (info == null && bare.identifierToken.text == alias) {
+                    module.quietSpans.add(TextSpan.fromBounds(bare.span().start, SourceModuleGraphBuilder.lineEndAt(text, bare.span().start)));
+                }
+            }
+        }
+    }
+
+    /// A handle's value written as a property (`page.line.text = "…"`, FLET1775): Froglet has no setters, a handle has
+    /// `setText(…)`; read as one (`page.line.text`): a handle has `text()`. The line with the call is certain.
+    fun checkPropertyForms(module: SourceModule, alias: String, info: HtmlModuleResult) {
+        SourceText text = module.syntaxTree.text;
+        Set<String> handled = Set<String>();
+        for (node in module.syntaxTree.root.descendantsAndSelf()) {
+            if (node is CallExpressionSyntax call) {
+                handled.add(SourceModuleGraphBuilder.spanKey(call.target.span()));
+                continue;
+            }
+            if (node is MemberAssignmentExpressionSyntax assignment) {
+                String? property = SourceModuleGraphBuilder.handleProperty(assignment.target, alias, info);
+                if (property == null) {
+                    continue;
+                }
+                String name = property as String;
+                handled.add(SourceModuleGraphBuilder.spanKey(assignment.target.span()));
+                String setter = "set" + name.substring(0, 1).toUpper() + name.substring(1, name.length - 1);
+                String receiverText = text.getText(assignment.target.receiver.span());
+                TextSpan whole = assignment.span();
+                module.quietSpans.add(TextSpan.fromBounds(whole.start, SourceModuleGraphBuilder.lineEndAt(text, whole.start)));
+                this.report("FLET1775", "A handle's '${name}' is written with ${setter}(…): Froglet has no property setters.", module, assignment.target.nameToken.span());
+                if (assignment.operatorToken.text == "=") {
+                    Diagnostic last = this.diagnostics.items[this.diagnostics.items.length - 1];
+                    String value = text.getText(assignment.expression.span());
+                    last.write = rewriteLine(text, whole.start, whole.end(), "${receiverText}.${setter}(${value})");
+                    last.writeIsCertain = last.write != null;
+                }
+                continue;
+            }
+            if (node is MemberAccessExpressionSyntax access) {
+                if (handled.contains(SourceModuleGraphBuilder.spanKey(access.span()))) {
+                    continue;
+                }
+                String? property = SourceModuleGraphBuilder.handleProperty(access, alias, info);
+                if (property == null) {
+                    continue;
+                }
+                String name = property as String;
+                TextSpan whole = access.span();
+                module.quietSpans.add(TextSpan.fromBounds(whole.start, SourceModuleGraphBuilder.lineEndAt(text, whole.start)));
+                this.report("FLET1775", "A handle's '${name}' is read with ${name}(): Froglet has no property getters.", module, access.nameToken.span());
+                Diagnostic last = this.diagnostics.items[this.diagnostics.items.length - 1];
+                last.write = rewriteLine(text, whole.start, whole.end(), text.getText(whole) + "()");
+                last.writeIsCertain = last.write != null;
+            }
+        }
+    }
+
+    static fun spanKey(span: TextSpan): String {
+        return "${span.start}:${span.length}";
+    }
+
+    /// `alias.id.name` where `id` is a member of the page and `name` a value its handle reads with `name()`.
+    static fun handleProperty(access: MemberAccessExpressionSyntax, alias: String, info: HtmlModuleResult): String? {
+        if (access.receiver is MemberAccessExpressionSyntax inner) {
+            if (inner.receiver is NameExpressionSyntax receiver) {
+                if (receiver.identifierToken.text != alias) {
+                    return null;
+                }
+                HtmlPageMember? member = info.member(inner.nameToken.text);
+                if (member == null) {
+                    return null;
+                }
+                String name = access.nameToken.text;
+                if (htmlHandleProperties((member as HtmlPageMember).handle).contains(name)) {
+                    return name;
+                }
+            }
+        }
+        return null;
+    }
+
+    /// Each call of a fragment's component (`<Badge label="Ready"/>` is `Badge(label: "Ready")`): a named argument the
+    /// component has no parameter for is FLET1773 at its name, with the nearest parameters.
+    fun checkComponentUses(module: SourceModule, alias: String, info: HtmlModuleResult, htmlPath: String) {
+        SourceText text = module.syntaxTree.text;
+        List<String> names = info.parameterNames();
+        if (info.takesChildren) {
+            names.add("children");
+        }
+        for (node in module.syntaxTree.root.descendantsAndSelf()) {
+            if (node is CallExpressionSyntax call) {
+                if (call.target is NameExpressionSyntax callee) {
+                    if (callee.identifierToken.text != alias) {
+                        continue;
+                    }
+                    for (argument in call.arguments) {
+                        if (argument is NamedArgumentSyntax named) {
+                            String given = named.nameToken.text;
+                            if (names.contains(given)) {
+                                continue;
+                            }
+                            List<String> near = htmlNearest(given, names);
+                            String accepted = if (names.length == 0) "it takes none" else "it takes " + names.join(", ");
+                            String nearText = if (near.length == 0) "" else "; nearest: " + near.join(", ");
+                            TextSpan nameSpan = named.nameToken.span();
+                            module.quietSpans.add(TextSpan.fromBounds(call.span().start, (if (call.span().end() > nameSpan.end()) call.span().end() else nameSpan.end())));
+                            this.report("FLET1773", "The component '${alias}' ('${getFileName(htmlPath)}') has no parameter '${given}' (${accepted}${nearText}).", module, nameSpan);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// FLET1777: a fragment's `data-` parameter whose root class is a style of an included CSS file with a choice on
+    /// that attribute takes one of the values the CSS file writes; a string given that is not one is said at it.
+    fun checkComponentOptions(module: SourceModule) {
+        if (module.cssAliasOrder.length == 0) {
+            return;
+        }
+        SourceText text = module.syntaxTree.text;
+        for (alias in module.fragmentAliases) {
+            HtmlModuleResult info = module.fragmentAliases[alias];
+            Map<String, CssEnumInfo> choices = {};
+            Map<String, String> choiceFiles = {};
+            List<String> chosen = [];
+            for (parameter in info.parameters) {
+                if (parameter.attribute.length == 0) {
+                    continue;
+                }
+                for (cssAlias in module.cssAliasOrder) {
+                    CssModuleInfo css = module.cssAliases[cssAlias];
+                    for (enumName in css.enums) {
+                        CssEnumInfo choice = css.enums[enumName];
+                        if (choice.attribute == parameter.attribute && info.rootClasses.contains(choice.className) && !choices.containsKey(parameter.name)) {
+                            choices[parameter.name] = choice;
+                            choiceFiles[parameter.name] = css.fileName;
+                            chosen.add(parameter.name);
+                        }
+                    }
+                }
+            }
+            if (chosen.length == 0) {
+                continue;
+            }
+            for (node in module.syntaxTree.root.descendantsAndSelf()) {
+                if (node is CallExpressionSyntax call) {
+                    if (call.target is NameExpressionSyntax callee) {
+                        if (callee.identifierToken.text != alias) {
+                            continue;
+                        }
+                        for (argument in call.arguments) {
+                            if (argument is NamedArgumentSyntax named) {
+                                String given = named.nameToken.text;
+                                if (!choices.containsKey(given)) {
+                                    continue;
+                                }
+                                if (named.expression is LiteralExpressionSyntax literal) {
+                                    Any? value = literal.literalToken.value;
+                                    if (!(value is String)) {
+                                        continue;
+                                    }
+                                    String written = value as String;
+                                    CssEnumInfo choice = choices[given];
+                                    if (choice.values.contains(written)) {
+                                        continue;
+                                    }
+                                    List<String> near = htmlNearest(written, choice.values);
+                                    String nearText = if (near.length == 0) "" else "; nearest: " + near.join(", ");
+                                    TextSpan at = literal.span();
+                                    this.report("FLET1777", "The component '${alias}' ('${getFileName(module.fragmentPaths[alias])}') sets ${choice.attribute} on .${choice.className}, which '${choiceFiles[given]}' styles for ${choice.values.join(", ")}: '${written}' is none of them${nearText}.", module, at);
+                                    List<String> close = [];
+                                    for (candidate in near) {
+                                        if (htmlEditDistance(written, candidate) == 1) {
+                                            close.add(candidate);
+                                        }
+                                    }
+                                    if (close.length == 1) {
+                                        Diagnostic last = this.diagnostics.items[this.diagnostics.items.length - 1];
+                                        last.help = "'${choiceFiles[given]}' styles ${choice.attribute}=\"${close[0]}\".";
+                                        last.write = rewriteLine(text, at.start, at.end(), "\"" + close[0] + "\"");
+                                        last.writeIsCertain = false;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    static fun lineEndAt(text: SourceText, position: Int): Int {
+        var i = position;
+        Int length = text.length();
+        while (i < length) {
+            Int c = text.charAt(i);
+            if (c == 10 || c == 13) {
+                break;
+            }
+            i += 1;
+        }
+        return i;
+    }
+
     fun loadMossModule(fullPath: String, key: String, includingModule: SourceModule, includeValue: IncludeDeclarationSyntax) {
         FileText? read = readAllText(fullPath);
         if (read == null) {
@@ -1733,6 +2133,97 @@ export class SourceModuleGraphBuilder {
         this.modulesByPath[moduleKey] = sourceModule;
         this.visitModule(sourceModule, moduleKey);
         this.mossSourceModules[key] = sourceModule;
+    }
+
+    /// The .css arm, as resolveMossInclude: the alias, the file, its diagnostics on the CSS text, the generated module
+    /// compiled under "<app.css>", its exports under the alias and its enums under their own names, the alias a style
+    /// alias and a CSS alias (Css/CssReferences.flet).
+    fun resolveCssInclude(module: SourceModule, includeValue: IncludeDeclarationSyntax, alias: String?, relativePath: String, fullPath: String, importedNames: Set<String>) {
+        if (alias == null) {
+            this.report("FLET1281", "A constant module needs an alias: include \"${relativePath}\" as name.", module, includeValue.span());
+            return;
+        }
+        String key = SourceModuleGraphBuilder.canonicalKey(fullPath);
+        if (!this.cssSourceModules.containsKey(key) && !this.cssFailed.contains(key)) {
+            this.loadCssModule(fullPath, key, module, includeValue);
+        }
+        SourceModule? sourced = this.cssSourceModules.get(key);
+        if (sourced == null) {
+            return;
+        }
+        SourceModule target = sourced as SourceModule;
+        this.addSourceModuleExports(module, includeValue, alias, target, importedNames);
+        List<String> names = [];
+        for (name in target.exports) {
+            names.add(name);
+        }
+        sortOrdinal(names);
+        for (name in names) {
+            if (target.exports[name] is EnumDeclarationSyntax && !importedNames.contains(name)) {
+                this.addIncludedImport(module, includeValue.span(), null, name, target, name, null, null, importedNames);
+            }
+        }
+        module.styleAliases.add(alias as String);
+        if (!module.cssAliases.containsKey(alias as String)) {
+            module.cssAliasOrder.add(alias as String);
+        }
+        module.cssAliases[alias as String] = this.cssInfos[key];
+    }
+
+    fun loadCssModule(fullPath: String, key: String, includingModule: SourceModule, includeValue: IncludeDeclarationSyntax) {
+        FileText? read = readAllText(fullPath);
+        if (read == null) {
+            this.report("FLET1302", "Unable to read included file '${fullPath}'.", includingModule, includeValue.span());
+            this.cssFailed.add(key);
+            return;
+        }
+        FileText file = read as FileText;
+        SourceText source = SourceText.fromCodes(file.text, file.codes, fullPath);
+        CssModuleResult result = cssLoadModule(source);
+        for (problem in result.problems) {
+            Int start = clamp(problem.span.start, 0, source.length());
+            TextSpan span = TextSpan.fromBounds(start, clamp(problem.span.end(), start, source.length()));
+            this.diagnostics.report(problem.code, problem.message, source, span);
+        }
+        this.providerModules.add(FletProviderModuleInfo(includeValue.moduleQualifiedName(), fullPath, false, null));
+        String? generated = result.source;
+        if (generated == null || result.problems.length > 0) {
+            this.cssFailed.add(key);
+            return;
+        }
+        // A class two CSS files of the program define: a page serving both mixes their rules. Said once per class.
+        CssModuleInfo info = result.info;
+        for (i in 0..info.classes.length) {
+            String className = info.classes[i];
+            String? other = this.cssClassFiles.get(className);
+            if (other == null) {
+                this.cssClassFiles[className] = fullPath;
+                continue;
+            }
+            String first = getFileName(other as String);
+            String second = getFileName(fullPath);
+            if (first == second) {
+                first = other as String;
+                second = fullPath;
+            }
+            this.diagnostics.report("FLET1342", "The class '.${className}' is in both ${first} and ${second}, two CSS files this program includes: a page that serves both mixes their rules for it. Keep it in one file or rename one.", source, info.classSpans[i]);
+        }
+        String virtualPath = "<" + getFileName(fullPath) + ">";
+        String text = generated as String;
+        SyntaxTree tree = this.parseModuleTree(FileText(text, codeUnitsOf(text)), virtualPath);
+        if (tree.diagnostics.length > 0) {
+            this.diagnostics.addRange(tree.diagnostics);
+            this.cssFailed.add(key);
+            return;
+        }
+        SourceModule sourceModule = this.createModule(tree, false, null);
+        this.generatedModules.add(sourceModule.sourceIndex);
+        this.generatedModuleNames[sourceModule.sourceIndex] = includeValue.moduleQualifiedName();
+        String moduleKey = SourceModuleGraphBuilder.canonicalKey(virtualPath + "#" + key);
+        this.modulesByPath[moduleKey] = sourceModule;
+        this.visitModule(sourceModule, moduleKey);
+        this.cssSourceModules[key] = sourceModule;
+        this.cssInfos[key] = info;
     }
 
     /// LoadConstantModule's check of a provider's exports (ported; LoadConstantModule itself is not, FLETSH04).

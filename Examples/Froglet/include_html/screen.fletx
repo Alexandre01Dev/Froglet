@@ -1,0 +1,8 @@
+// badge.html is a fragment (one root element): its alias is a component. `label` is its named slot, `tone` its
+// data-tone attribute, both Strings with the file's values as defaults.
+include std.dom;
+include "badge.html" as Badge;
+
+export fun App(): Node {
+    return <div><Badge label="Ready" tone="green" /></div>;
+}
