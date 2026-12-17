@@ -136,6 +136,9 @@ const NATIVE={
 [D+"$Location.pathname"]:l=>l.pathname,[D+"$Location.search"]:l=>l.search,[D+"$Location.hash"]:l=>l.hash,
 [D+"$Location.hash="]:(l,v)=>(l.hash=v),[D+"$Location.href"]:l=>l.href,
 [D+"$Console.log"]:(c,v)=>$fl.log(v),[D+"$Console.error"]:(c,v)=>$fl.error(v),
+// std.project in a page, as the C# frog's web build has it: a web page cannot run frog, available() says so
+// beforehand and a call fails with FLET3006 (StandardProjectModule.cs), so a window of frog's shows its notice.
+"nativeproject.available":()=>false,"nativeproject.ask":()=>$E("FLET3006","std.project: a web page cannot run frog."),
 "std.print":$P,"std.str":$S,"std.String":$S,"std.len":$L,"std.typeOf":$tn,
 "std.Int":v=>$I(v)?v:$fI(v),"std.Float":v=>new $F($fF(v)),
 "std.min":(a,b)=>b===undefined?a.reduce((x,y)=>$mn(x,y)):$mn(a,b),"std.max":(a,b)=>b===undefined?a.reduce((x,y)=>$mx(x,y)):$mx(a,b),
