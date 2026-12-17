@@ -466,12 +466,27 @@ fun plannedAt(d: Diagnostic, fix: FileFix, source: SourceText, settings: FixSett
         TableMatch proved = tableMatch(d, fix, source, settings);
         if (tableOverrides(proved, before.trim(), write)) {
             LineRepair? fromTable = tableRepairAt(d, proved, line, before);
-            if (fromTable != null) {
+            // A row whose Froglet form is the line as written (`len(xs)`, accepted) repairs nothing here.
+            if (fromTable != null && (fromTable as LineRepair).after != (fromTable as LineRepair).before) {
                 LineRepair chosen = fromTable as LineRepair;
                 chosen.overrides = hintRuleName(d, fix.text);
                 return chosen;
             }
-            return null;
+            // At a parse error, a rule with no certain form of its own whose foreign text the hint's write keeps as it
+            // is (`len(w)` in `if len(w) > 2 {`) names another mistake of the line than the hint's (the brackets):
+            // the hint's write goes on, and the rule meets its own error once the parser gets past this one.
+            // A row Froglet accepts with another meaning (`len(s)`) is not what the parser stopped at either.
+            String note = proved.explanation ?? "";
+            var keeps = phaseOf(d.code) == 0 && (proved.repairs.length > 0 || note.startsWith("Accepted"));
+            for (t in proved.repairs) {
+                String foreign = changedPart(t.write, before.trim());
+                if (foreign.length > 0 && !write.contains(foreign)) {
+                    keeps = false;
+                }
+            }
+            if (!keeps) {
+                return null;
+            }
         }
         LineRepair r = LineRepair(line, d.code, before.trim(), write, ruleKey(d.code, d.help));
         r.category = hintCategory(d);

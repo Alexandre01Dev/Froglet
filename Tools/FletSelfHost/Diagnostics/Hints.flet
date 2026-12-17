@@ -1111,6 +1111,14 @@ fun hint1101(t: TokenView, k: Int, message: String): Hint? {
         t.findTop(k, t.lineLast(k) + 1, SyntaxKind.EqualsToken) > k + 1) {
         return sure("A local variable is declared with 'var': var ${p}: Type = value.", t.rewrite(t.pos(k - 1), t.pos(k - 1), "var "));
     }
+    // Rust's `match value {`: Froglet's match takes its value in brackets, `match (value) {`.
+    if (p == "match" && t.sameLine(k - 1, k) && (t.lineFirst(k - 1) == k - 1 || t.kind(k - 2) == SyntaxKind.ReturnKeyword ||
+        t.kind(k - 2) == SyntaxKind.EqualsToken) &&
+        t.kind(t.lineLast(k)) == SyntaxKind.OpenBraceToken && t.lineLast(k) > k && t.kind(k) != SyntaxKind.OpenParenthesisToken) {
+        Int brace = t.lineLast(k);
+        return sure("Froglet's match takes its value in brackets: match (value) { pattern => result, _ => other }.",
+            t.rewrite(t.pos(k), t.pos(brace), "(${t.span(k, brace - 1)}) "));
+    }
     if (p == "let" && w == "mut") {
         return sure("Froglet has no 'let mut': a variable is declared with 'var'.", t.rewrite(t.pos(k - 1), t.end(k), "var"));
     }

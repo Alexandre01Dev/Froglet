@@ -193,6 +193,44 @@ print(label(Square(3), ["sq"]) ?? "none")
 print(half(9))
 print(apply(fun(v: Int): Int { return v + 1 }, 4))
 X
+cat > "$f/foreign2.flet" <<'X'
+enum Light {
+    Red,
+    Green
+}
+
+fun wait(light: Light): Int {
+    return match light {
+        Light.Red => 30,
+        Light.Green => 20
+    }
+}
+
+fun longest(words: List<String>): Int {
+    var best = 0
+    for (w in words) {
+        if w.length > best {
+            best = w.length
+        }
+    }
+    return best
+}
+
+print(wait(Light.Red))
+print(longest(["ab", "frog"]))
+X
+cat > "$f/foreign2b.flet" <<'X'
+fun f(words: List<String>): Int {
+    var n = 0
+    for (w in words) {
+        if len(w) >= 2 {
+            n += 1
+        }
+    }
+    return n
+}
+print(f(["a", "bcd"]))
+X
 cat > "$f/project/project.pad" <<'X'
 project fixme {
     version = "0.1.0"
@@ -221,6 +259,8 @@ calls=(
     "project|\"fix\", \"$f/project\""
     "project-again|\"fix\", \"$f/project\""
     "foreign1|\"fix\", \"$f/foreign1.flet\""
+    "foreign2|\"fix\", \"$f/foreign2.flet\""
+    "foreign2b|\"fix\", \"$f/foreign2b.flet\""
     "check-certain|\"check\", \"$f/certain.flet\""
 )
 boot=$src/fix_boot.flet
@@ -306,5 +346,13 @@ check 'foreign1: the repaired file prints what it means' test "$(cd "$f" && HOME
 sq: 9
 4
 5'
+check 'foreign syntax 2: compiles after its 2 repairs' has foreign2 'foreign2.flet compiles after 2 repairs.'
+check 'foreign syntax 2: a Rust match gets its brackets' has foreign2 '  + return match (light) {'
+check 'foreign syntax 2: an if without brackets' has foreign2 '  + if (w.length > best) {'
+check 'foreign2: the repaired file prints what it means' test "$(cd "$f" && HOME="$work/home" USERPROFILE="$work/home" timeout 120 "$csfrog" run foreign2.flet 2>&1)" = '30
+4'
+check 'foreign syntax 2b: the brackets go on around an accepted len()' has foreign2b '  + if (len(w) >= 2) {'
+check 'foreign syntax 2b: compiles after its repair' has foreign2b 'foreign2b.flet compiles after 1 repair.'
+check 'foreign2b: the repaired file prints what it means' test "$(cd "$f" && HOME="$work/home" USERPROFILE="$work/home" timeout 120 "$csfrog" run foreign2b.flet 2>&1)" = '1'
 echo "$((total - failed)) of $total checks pass"
 [ "$failed" -eq 0 ]
