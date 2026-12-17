@@ -2,7 +2,9 @@
 # The weight of the pages `frog build --target web` writes: a fixed set of pages built by <frog>, then, per page, one
 # line per file written and their total, in bytes raw, with gzip -9 and with brotli quality 11 (tests/page_size.mjs,
 # Node's zlib: only for measuring). Then each page is opened in headless Chromium (as Html.sh's click.py opens one,
-# from a server on 127.0.0.1, every other host unreachable) and must show what it shows after a click or a key.
+# from a server on 127.0.0.1, every other host unreachable) and must show what it shows after a click or a key. Each
+# page is built twice, as built by default (cut to what it uses) and with --keep-all, and a summary puts both totals
+# side by side.
 #
 #   bash Tools/FrogCliSelfHost/tests/PageSize.sh <frog> <work folder>
 #
@@ -34,6 +36,15 @@ if [ -n "${PAGE_SIZE_EXTRA:-}" ]; then PAGES+=("$PAGE_SIZE_EXTRA"); fi
 field() { printf '%s' "$1" | cut -d'|' -f"$2"; }
 absolute() { case "$1" in /*) printf '%s' "$1" ;; *) printf '%s' "$root/$1" ;; esac; }
 
+# Each page is built twice: as `frog build --target web` writes it (the runtime and the module cut to what the page
+# uses) and with --keep-all (everything, as before the cut), into out/<page> and out/<page>--keep-all.
+BUILDS=()
+for page in "${PAGES[@]}"; do
+    BUILDS+=("$page|")
+    BUILDS+=("$(field "$page" 1)--keep-all|$(printf '%s' "$page" | cut -d'|' -f2-6)|--keep-all")
+done
+PAGES=("${BUILDS[@]}")
+
 # The builds.
 : > "$work/batch.txt"
 for page in "${PAGES[@]}"; do
@@ -42,10 +53,15 @@ for page in "${PAGES[@]}"; do
     mkdir -p "$out"
     find "$out" -mindepth 1 -delete
     rm -f "$work/out/$name.log" "$work/out/$name.code"
-    printf 'build\t--target\tweb\t%s\t-o\t%s\n' "$(absolute "$(field "$page" 2)")" "$out" >> "$work/batch.txt"
+    flag=$(field "$page" 7)
+    printf 'build\t--target\tweb\t%s\t-o\t%s%s\n' "$(absolute "$(field "$page" 2)")" "$out" "${flag:+$'\t'$flag}" >> "$work/batch.txt"
 done
 if [ "$(basename "$frog")" = "frog-hosted.sh" ]; then
     bash "$frog" --batch "$work/batch.txt" > "$work/batch.log" 2>&1
+    if ! grep -q "^frog-hosted-batch-done$" "$work/batch.log"; then
+        # frog-hosted.sh drops what comes before the first run: a frog whose sources do not compile says nothing here.
+        echo "FAIL  the hosted frog did not finish its batch (do its sources compile? run frog-hosted.sh build ... alone to see)"
+    fi
     i=0
     for page in "${PAGES[@]}"; do
         name=$(field "$page" 1)
@@ -58,7 +74,8 @@ else
     for page in "${PAGES[@]}"; do
         name=$(field "$page" 1)
         input=$(absolute "$(field "$page" 2)")
-        (cd "$(dirname "$input")" && timeout 600 "$frog" build --target web "$input" -o "$work/out/$name") \
+        flag=$(field "$page" 7)
+        (cd "$(dirname "$input")" && timeout 600 "$frog" build --target web "$input" -o "$work/out/$name" $flag) \
             > "$work/out/$name.log" 2>&1
         echo $? > "$work/out/$name.code"
     done
@@ -74,15 +91,24 @@ for page in "${PAGES[@]}"; do
         continue
     fi
     why=$(grep -m1 -i -E 'error|exception|fail' "$work/out/$name.log" || head -1 "$work/out/$name.log")
-    echo "FAIL  $name: frog build --target web $(field "$page" 2) exited ${code:-without a code} and wrote no $(field "$page" 3): ${why:-no output}"
+    echo "FAIL  $name: frog build --target web $(field "$page" 2) $(field "$page" 7) exited ${code:-without a code} and wrote no $(field "$page" 3): ${why:-no output}"
     failures=$((failures + 1))
 done
 
 # The sizes.
 for page in "${built[@]}"; do
     name=$(field "$page" 1)
-    echo "page $name ($(field "$page" 2))"
-    node "$here/page_size.mjs" "$work/out/$name"
+    echo "page $name ($(field "$page" 2) $(field "$page" 7))"
+    node "$here/page_size.mjs" "$work/out/$name" | tee "$work/out/$name.size"
+done
+# Both totals side by side: the page as built, and with --keep-all.
+echo "summary (bytes raw / gzip -9 / brotli 11)          as built                --keep-all"
+for page in "${built[@]}"; do
+    name=$(field "$page" 1)
+    case "$name" in *--keep-all) continue ;; esac
+    cut=$(awk '$1 == "total" {print $2 " / " $3 " / " $4}' "$work/out/$name.size" 2>/dev/null)
+    all=$(awk '$1 == "total" {print $2 " / " $3 " / " $4}' "$work/out/$name--keep-all.size" 2>/dev/null)
+    printf '  %-16s %28s %28s\n' "$name" "$cut" "${all:--}"
 done
 
 # The pages in a browser.

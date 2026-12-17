@@ -1,0 +1,25 @@
+// What the modules of one build use of the page runtime (froglet-vm.js, Cli/PageRuntime.flet), gathered by
+// Cli/PageWriter.flet's moduleJson while it leaves out the functions a page never reaches. The runtime itself is still
+// written whole: its cut comes in the next steps (HANDOVER-web-weight.md). `--keep-all` keeps every function.
+
+/// What the modules of one build call of the runtime. `all`: keep everything (`--keep-all`).
+export class PageUsage {
+    var all: Bool = false;
+    var natives: Map<String, Bool> = {};
+    var members: Map<String, Bool> = {};
+    var ops: Map<String, Bool> = {};
+
+    init(all: Bool) {
+        this.all = all;
+    }
+}
+
+/// What a froglet-vm.js already in the folder was cut for: nothing is cut yet, so the runtime is written whole.
+export fun addExistingUsage(existing: String, whole: String, usage: PageUsage) {
+    usage.all = true;
+}
+
+/// The runtime as it is written: whole, for now.
+export fun cutRuntime(script: String, usage: PageUsage): String {
+    return script;
+}
