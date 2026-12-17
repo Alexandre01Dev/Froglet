@@ -311,8 +311,8 @@ Three per area. An agent starts by copying one: no change to `frog` is needed.
 
 **P1.9 Interfaces.** Their plan is `DESIGN-INTERFACES.md`. Two of its steps belong to checkpoint 1a and cost
 little:
-- the text for interfaces: where CSS goes (a file beside the page, never a `style` element) and each CSS habit
-  with its MOSS form;
+- the text for interfaces: where styles go, each habit of a model with the form to write, and the traps that
+  give no error;
 - a script that builds a screen for the web and captures it with the headless browser already on the agents
   machine, so that an agent sees what it made. First check that the `frog` of that machine was built with
   MOSS: `LILYFRAME_ROOT` is not set there today, and an include of a `.moss` file then fails (FLET1280).
@@ -331,7 +331,7 @@ examples; and, if he allowed the trials, the baselines.
 | Q4 | A tool-using agent on the depth tasks, without and with the pack. Two tasks first, to measure what a task costs; the other 22 runs are asked with that figure | 2 tasks, then 22 runs | The depth baseline and its aims; the worth of the pack |
 | Q5 | At checkpoint 1b, with J1: an open model run at home writes the blind suite | no subscription; his machine | What "not a very strong model" means outside Claude |
 | Q6 | Unseen code, asked once Q4 has measured what a run costs. One description gives the same small library in Python and in Froglet, with the same names and the same documentation, written by an agent that never sees the tasks; Python gets type hints and a type checker. Six tasks, each run with a library the model knows and with this one, in both languages: what is compared is how much not knowing the library adds in each language | 24 runs; three times for a claim | Whether "not knowing a library costs less in Froglet" can be said (D6) |
-| Q7 | Interfaces (`DESIGN-INTERFACES.md`). Six screens described in words and kept as judges; the same model writes each in HTML and CSS, in `.fletx` as things are, in `.fletx` told to style in plain CSS, and in `.fletx` told to style in typed MOSS; later, once more with that plan's material. All built for the web and captured in the same browser. Scored against a list of the elements and states each screen must have, then compared side by side by the author and by a second judge, neither knowing which is which | 24 runs, then 6 | Where the gap comes from, whether typed MOSS lowers what a model produces, and whether the material closes the gap (D7) |
+| Q7 | Interfaces (`DESIGN-INTERFACES.md`). Six screens described in words and kept as judges; the same model writes each in HTML and CSS, in `.fletx` as things are, in `.fletx` with plain CSS, and in `.fletx` with typed MOSS, with the same help and the same number of builds; then the same session is asked for three changes. All built for the web, put through the same scripted actions and captured in the same browser. Scored against a list of the elements and states each screen must have, then compared side by side by the author and by a second judge, neither knowing which is which. Later, once more on the rewritten MOSS | 24 runs, then 6 | Where the gap comes from, whether typed MOSS lowers what a model produces, and how each way holds when changes are asked for (D7) |
 | J1 | At checkpoint 1b: the blind suite and its twins | 140 calls | The surface baseline |
 | J2 | At checkpoint 2: stored answers replayed on the new reference; Q4 again | no call; Q4's measured size | The baselines of R8 |
 | J3 | At checkpoint 3: the blind suite, its twins and the 12 final depth tasks | 140 calls and 12 runs | Whether the aims are met |
@@ -441,7 +441,7 @@ Depth, with the driver and a weak model. Aims are set after Q4.
 | D4 | Lost episodes: three failing rounds in a row on the same code, or a task abandoned |
 | D5 | Tasks solved with the feature the task called for |
 | D6 | What not knowing a library adds, in rounds and tokens, in Froglet and in Python (Q6). Aim: less in Froglet |
-| D7 | Interfaces: the share of the required elements and states that are present, and how often two judges who do not know which is which prefer the `.fletx` screen to its HTML twin (Q7). Aim: no gap |
+| D7 | Interfaces: the share of the required elements and states that are present and work under scripted actions; how often two judges who do not know which is which prefer one way's screen to another's; of three changes asked for afterwards, how many are done without breaking the rest (Q7). Aim: no gap with HTML and CSS |
 
 Health, at every checkpoint.
 
@@ -477,7 +477,7 @@ Every cell of the third column is a step, a trial or a measure that exists in th
 | A model cannot know what it has never seen, and a text costs tokens | Tools that answer before the model writes (the pack, the MCP server); publication, so that the next models have seen Froglet; for open models, one adjusted on verified Froglet. Counting by session shows the text's real weight, once per session and not once per task: it does not shrink it | P1.4, P2.2, C4, D3 | A hosted model knows Froglet only after it was trained on it; the text is still paid once per session |
 | Python is known by heart | Compete where nothing is known by heart: code no model has seen | Q6, D6 | On exercises every model has memorised, Python stays cheaper |
 | A weak model is lost in depth | Projects to copy; late failures refused when compiling | P1.8, P3.1 | What a hosted model writes cannot be held to a grammar; C2 and C3 would do it for a model run at home, and are parked |
-| Interfaces come out basic | Say where CSS goes; show the result as a picture; a way from CSS to MOSS; MOSS and the native host brought level with CSS | P1.9, Q7, D7, P3.10, `DESIGN-INTERFACES.md` | Taste |
+| Interfaces come out basic | Show the result as a picture; real CSS inside MOSS's typed styles; the traps and silent cases closed; a native host that says what it does not draw | P1.9, Q7, D7, P3.10, `DESIGN-INTERFACES.md` | Taste; natively, what the host has not reached |
 | No repair guarantees what a program means | Contracts, tests generated from them, two engines compared | P3.9 | A wrong statement of what was wanted |
 | Only Claude is measured; each generation brings other habits | An open model at home; the judges run again on each new model by one script; a translator for a public benchmark, so that anyone runs any model | Q5, C1, P1.7, C7 | Models nobody can run or pay for |
 | Judges leak and are few | Families with parameters, drawn fresh at each run | P1.7 | A family can be learned too: a fifth is still replaced each year |
@@ -571,6 +571,8 @@ author asks for them: P3.8, P3.9, the experiments C2, C3, C6 and C8, and the fin
   refused; three experiments were research in disguise (parked). All kept.
 - **The author, later that day**: a plan of its own for MOSS and `.fletx`, so that they do what CSS does, with
   an analysis of the two languages against what a model already knows: `DESIGN-INTERFACES.md`.
+- **Review 6**, of the interface plan, and the author's answer to it: plain CSS first would lose the typed
+  variants and break on later changes. That plan now keeps MOSS's typed styles and puts real CSS inside them.
 - **Version 6**: this one.
 
 ## Appendix A. Traps and late failures
