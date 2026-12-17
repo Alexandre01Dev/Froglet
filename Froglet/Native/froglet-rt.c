@@ -5090,12 +5090,20 @@ static bool froglet_read_affinity(FrogletValue value, int *kind, int64_t *core, 
 }
 
 #if defined(__linux__)
+#ifdef _GNU_SOURCE
+/* With _GNU_SOURCE glibc declares them itself, with its own types. */
+#include <sched.h>
+#include <sys/resource.h>
+#define FROGLET_AFFINITY_MASK(mask) ((const cpu_set_t *)(const void *)(mask))
+#else
 /* Declared here: glibc hides them under a strict -std=c11. */
 extern int sched_setaffinity(int pid, size_t size, const void *mask);
 extern int setpriority(int which, unsigned who, int priority);
+#define FROGLET_AFFINITY_MASK(mask) (mask)
+#endif
 
 static bool froglet_pin_linux(const uint64_t *mask, size_t words) {
-    return sched_setaffinity(0, words * sizeof(uint64_t), mask) == 0;
+    return sched_setaffinity(0, words * sizeof(uint64_t), FROGLET_AFFINITY_MASK(mask)) == 0;
 }
 
 /* The cores of one kind a hybrid CPU lists (cpu_core, cpu_atom), into `mask`; false when it lists none. */
