@@ -1,0 +1,30 @@
+// The look of the stepper. Each style is a typed value in app.fletx.
+tokens {
+    ink: #1b2130
+    accent: #3d63dd
+}
+
+style row {
+    display: flex
+    direction: row
+    align: center
+    gap: 12px
+    padding: 12px
+    color: ink
+}
+
+style step {
+    width: 32px
+    height: 32px
+    radius: 16px
+    background: accent
+    color: #ffffff
+    variant off {
+        opacity: 0.4
+    }
+}
+
+style value {
+    font-size: 20px
+    font-weight: 600
+}

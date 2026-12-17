@@ -1,0 +1,24 @@
+import clash2help.{bonus2};
+
+/// A library that declares its `score` last, after a class whose method is also named `score`, and imports a module
+/// with a `score` of its own.
+
+/// A card with a method named like the export.
+export class Card {
+    init() {}
+
+    /// Always seven.
+    fun score(): Int {
+        return 7;
+    }
+}
+
+/// The imported module's own score of x.
+export fun total(x: Int): Int {
+    return bonus2(x);
+}
+
+/// Three times x.
+export fun score(x: Int): Int {
+    return x * 3;
+}

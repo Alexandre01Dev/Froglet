@@ -1,0 +1,24 @@
+/// Failures a C caller reads back as a status, an error code and a message (c-abi.md, "Status and errors").
+
+/// A division: a zero divisor is FLET2002.
+export fun divide(a: Int, b: Int): Int {
+    return a / b;
+}
+
+/// The program's own error, thrown.
+export fun refuse(code: String): Int {
+    throw Error(code, "refused: " + code);
+}
+
+/// A Result: Err is the status ERRORS_ERR with its text.
+export fun parse(text: String): Result<Int, String> {
+    if (text.length == 0) {
+        return Err("empty");
+    }
+    return Ok(text.length * 10);
+}
+
+/// A product that can overflow: FLET2003.
+export fun grow(a: Int): Int {
+    return a * a;
+}

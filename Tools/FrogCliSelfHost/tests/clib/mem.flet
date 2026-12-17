@@ -1,0 +1,8 @@
+/// The runtime's world seen from C (c-abi.md, "Memory").
+
+/// The length of a list of `n` numbers, made and dropped.
+export fun fill(n: Int): Int {
+    List<Int> items = [];
+    for (index in 0..n) { items.add(index); }
+    return items.length;
+}

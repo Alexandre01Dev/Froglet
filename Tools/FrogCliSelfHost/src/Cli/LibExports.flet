@@ -1,0 +1,584 @@
+// What a module exports to C, read from its syntax for `frog build --lib` (Docs/froglet/c-abi.md): the bytecode keeps
+// no trace of `export`, and the doc comments and @symbol names the header carries exist only in the source. The
+// Froglet port of the C# frog's FletCLibraryExports.FromSyntax: every `export fun`, then one glue function per member
+// of an exported class (`fun __flet_c_7(x: Float, y: Float): Point { return Point(x, y); }`), compiled with the
+// module so that a member is an ordinary function to the mapping (Cli/LibEmitter.flet).
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Syntax.SyntaxKind.{SyntaxKind};
+import Syntax.SyntaxNodes.{StatementSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, ClassDeclarationSyntax, InterfaceDeclarationSyntax, RecordDeclarationSyntax, EnumDeclarationSyntax, VariableDeclarationSyntax, ConstructorDeclarationSyntax, AnnotationStatementSyntax, AnnotationArgumentSyntax, ExpressionSyntax, CompilationUnitSyntax, ParameterSyntax, LiteralExpressionSyntax, TypeReferenceSyntax};
+import Text.TextPosition.{TextPosition};
+import Syntax.SyntaxToken.{SyntaxToken};
+
+/// The prefix of every glue function's name, which no module function may share.
+export fun gluePrefix(): String {
+    return "__flet_c_";
+}
+
+/// One function the library exports: an `export fun`, or a member of an exported class called through its glue.
+export class LibExport {
+    /// The bytecode name of the function the wrapper calls: the export's (an overload's carries its parameter types:
+    /// `area(Circle)`), or its glue's.
+    var name: String;
+    var documentation: String?;
+    var line: Int;
+    var isGeneric: Bool = false;
+    var isAsync: Bool = false;
+    var isExtern: Bool = false;
+    /// The C symbol @symbol gives it, and the line of that @symbol.
+    var symbol: String? = null;
+    var symbolLine: Int = 0;
+    /// A member: the generated symbol without the library's prefix (`Point_polar`), how a diagnostic names it and the
+    /// Froglet line the header shows.
+    var memberSymbol: String? = null;
+    var description: String? = null;
+    var signature: String? = null;
+    /// A top-level export: the glue function, declared in the entry module, that calls it. The wrapper calls the glue,
+    /// whose name is the library's own, because an imported module may declare a function of the same name: the
+    /// bytecode names a function by its name only. Null when no glue could be written (see addCall).
+    var calls: String? = null;
+
+    init(name: String, documentation: String?, line: Int) {
+        this.name = name;
+        this.documentation = documentation;
+        this.line = line;
+    }
+
+    fun isMember(): Bool {
+        return this.memberSymbol != null;
+    }
+}
+
+/// A refusal or a warning, with its code (FLETC1515, FLETC1516, FLETC1518).
+export class LibProblem {
+    var code: String;
+    var message: String;
+
+    init(code: String, message: String) {
+        this.code = code;
+        this.message = message;
+    }
+}
+
+export class LibExports {
+    /// Every `export fun`, then every member of an exported class, in source order.
+    var functions: List<LibExport> = [];
+    var members: List<LibExport> = [];
+    /// The `///` comment of each record, enum and class the module declares, by name.
+    var typeDocumentation: Map<String, String> = {};
+    /// A `///` block at the top of the file, before a blank line.
+    var moduleDocumentation: String? = null;
+    /// The exported classes and interfaces, and the exported records and enums.
+    var classes: List<String> = [];
+    var types: List<String> = [];
+    /// The glue functions' source, compiled with the module.
+    var glue: String = "";
+    var problems: List<LibProblem> = [];
+    var leftOut: List<LibProblem> = [];
+
+    fun all(): List<LibExport> {
+        List<LibExport> every = [];
+        for (f in this.functions) { every.add(f); }
+        for (m in this.members) { every.add(m); }
+        return every;
+    }
+}
+
+class SymbolChoice {
+    var symbol: String? = null;
+    var line: Int = 0;
+}
+
+class ExportsReader {
+    var text: SourceText;
+    var result: LibExports;
+    var glueCount: Int = 0;
+    var glue: List<String> = [];
+
+    init(text: SourceText) {
+        this.text = text;
+        this.result = LibExports();
+    }
+
+    fun lineAt(position: Int): Int {
+        return this.text.getPosition(position).line;
+    }
+
+    fun lineText(index: Int): String {
+        return this.text.getText(TextSpan.fromBounds(this.text.getLineStart(index), this.text.getLineEnd(index)));
+    }
+
+    /// The `///` lines directly above the line of `position`, joined; a blank line or any other line ends the block.
+    fun documentationBefore(position: Int): String? {
+        Int line = this.lineAt(position) - 1;
+        List<String> lines = [];
+        var index = line - 1;
+        while (index >= 0) {
+            String content = this.lineText(index).trim();
+            if (!content.startsWith("///")) {
+                break;
+            }
+            lines.add(content.substring(3).trim());
+            index -= 1;
+        }
+        if (lines.length == 0) {
+            return null;
+        }
+        List<String> ordered = [];
+        var back = lines.length - 1;
+        while (back >= 0) {
+            ordered.add(lines[back]);
+            back -= 1;
+        }
+        return ordered.join("\n");
+    }
+
+    fun moduleDocumentation(): String? {
+        List<String> lines = [];
+        var index = 0;
+        while (index < this.text.lineCount()) {
+            String content = this.lineText(index).trim();
+            if (!content.startsWith("///")) {
+                break;
+            }
+            lines.add(content.substring(3).trim());
+            index += 1;
+        }
+        if (lines.length == 0 || index >= this.text.lineCount() || this.lineText(index).trim().length != 0) {
+            return null;
+        }
+        return lines.join("\n");
+    }
+
+    fun symbolOf(annotations: List<AnnotationStatementSyntax>): SymbolChoice {
+        SymbolChoice choice = SymbolChoice();
+        for (annotation in annotations) {
+            if (annotation.qualifiedName() != "symbol") {
+                continue;
+            }
+            Int at = this.lineAt(annotation.span().start);
+            if (choice.symbol != null) {
+                this.result.problems.add(LibProblem("FLETC1516", "A second @symbol on line ${at}: a declaration has one C symbol."));
+                continue;
+            }
+            String? name = null;
+            if (annotation.arguments.length == 1) {
+                AnnotationArgumentSyntax argument = annotation.arguments[0];
+                ExpressionSyntax given = argument.value;
+                if (given is LiteralExpressionSyntax literal) {
+                    Any? value = literal.literalToken.value;
+                    if (value is String written) {
+                        name = written;
+                    }
+                }
+            }
+            if (name == null) {
+                this.result.problems.add(LibProblem("FLETC1516", "The @symbol on line ${at} needs one string, the C symbol: @symbol(\"geo_area_of_circle\")."));
+                continue;
+            }
+            choice.symbol = name;
+            choice.line = at;
+        }
+        return choice;
+    }
+
+    fun leave(message: String) {
+        this.result.leftOut.add(LibProblem("FLETC1518", message));
+    }
+
+    fun read(statements: List<StatementSyntax>) {
+        // A function declared several times is an overload set: each member's bytecode name carries its types.
+        Map<String, Int> declared = {};
+        for (statement in statements) {
+            StatementSyntax inner = unwrap(statement);
+            if (inner is FunctionDeclarationSyntax counted) {
+                declared[counted.identifier.text] = (declared.get(counted.identifier.text) ?? 0) + 1;
+            }
+        }
+        List<AnnotationStatementSyntax> pending = [];
+        for (statement in statements) {
+            if (statement is AnnotationStatementSyntax annotation) {
+                pending.add(annotation);
+                continue;
+            }
+            List<AnnotationStatementSyntax> annotations = pending;
+            List<AnnotationStatementSyntax> emptied = [];
+            pending = emptied;
+            StatementSyntax declaration = unwrap(statement);
+            // An internal declaration stays inside the package: only export crosses to C.
+            var exported = false;
+            if (statement is ExportDeclarationSyntax wrapped) {
+                exported = !wrapped.isInternal();
+            }
+            Int anchor = if (annotations.length > 0) annotations[0].span().start else statement.span().start;
+            String? documentation = this.documentationBefore(anchor);
+            SymbolChoice symbol = this.symbolOf(annotations);
+            var symbolUsed = false;
+            Int line = this.lineAt(statement.span().start);
+            if (declaration is FunctionDeclarationSyntax function) {
+                if (exported) {
+                    String name = if ((declared.get(function.identifier.text) ?? 0) > 1) overloadName(function) else function.identifier.text;
+                    LibExport entry = LibExport(name, documentation, line);
+                    entry.isGeneric = function.typeParameters != null;
+                    entry.isAsync = function.isAsync();
+                    entry.isExtern = function.isExtern();
+                    entry.symbol = symbol.symbol;
+                    entry.symbolLine = symbol.line;
+                    if (!entry.isGeneric && !entry.isAsync && !entry.isExtern) {
+                        entry.calls = this.addCall(function);
+                    }
+                    this.result.functions.add(entry);
+                    symbolUsed = true;
+                }
+            } else if (declaration is ClassDeclarationSyntax klass) {
+                if (documentation != null && !this.result.typeDocumentation.containsKey(klass.identifier.text)) {
+                    this.result.typeDocumentation[klass.identifier.text] = documentation ?? "";
+                }
+                if (exported) {
+                    this.readClass(klass);
+                }
+            } else if (declaration is InterfaceDeclarationSyntax face) {
+                if (documentation != null && !this.result.typeDocumentation.containsKey(face.identifier.text)) {
+                    this.result.typeDocumentation[face.identifier.text] = documentation ?? "";
+                }
+                if (exported) {
+                    this.readInterface(face);
+                }
+            } else if (declaration is RecordDeclarationSyntax recordDeclaration) {
+                if (documentation != null && !this.result.typeDocumentation.containsKey(recordDeclaration.identifier.text)) {
+                    this.result.typeDocumentation[recordDeclaration.identifier.text] = documentation ?? "";
+                }
+                if (exported) {
+                    this.result.types.add(recordDeclaration.identifier.text);
+                }
+            } else if (declaration is EnumDeclarationSyntax enumeration) {
+                if (documentation != null && !this.result.typeDocumentation.containsKey(enumeration.identifier.text)) {
+                    this.result.typeDocumentation[enumeration.identifier.text] = documentation ?? "";
+                }
+                if (exported) {
+                    this.result.types.add(enumeration.identifier.text);
+                }
+            } else if (declaration is VariableDeclarationSyntax variable) {
+                if (exported) {
+                    this.leave("The exported variable '${variable.identifier.text}' (line ${line}) is not in the C library: a global crosses only through a function. Export one that returns it.");
+                }
+            }
+            if (symbol.symbol != null && !symbolUsed) {
+                this.result.problems.add(LibProblem("FLETC1516", "The @symbol(\"${symbol.symbol ?? ""}\") on line ${symbol.line} names nothing: it goes before an 'export fun', or a constructor or method of an exported class."));
+            }
+        }
+    }
+
+    fun readClass(klass: ClassDeclarationSyntax) {
+        String name = klass.identifier.text;
+        if (klass.isStruct()) {
+            this.leave("The exported struct '${name}' (line ${this.lineAt(klass.span().start)}) is not in the C library: a struct is copied on every assignment, which a handle cannot be. Export a class, or a record of scalars, instead.");
+            return;
+        }
+        this.result.classes.add(name);
+        var unnamed = 0;
+        Map<String, Int> named = {};
+        for (member in klass.members) {
+            if (member is ConstructorDeclarationSyntax constructor) {
+                if (constructor.nameToken is SyntaxToken key) {
+                    named[key.text] = (named.get(key.text) ?? 0) + 1;
+                } else {
+                    unnamed += 1;
+                }
+            } else if (member is FunctionDeclarationSyntax method) {
+                named[method.identifier.text] = (named.get(method.identifier.text) ?? 0) + 1;
+            }
+        }
+        // A class without an init is still built with Point(), which crosses as <lib>_Point_new.
+        if (unnamed == 0 && !klass.isAbstract()) {
+            this.addMember("${name}_new", "the constructor '${name}()'", "init ${name}()", null, this.lineAt(klass.span().start), null, 0,
+                "(): ${name} {\n    return ${name}();\n}");
+        }
+        List<AnnotationStatementSyntax> pending = [];
+        for (member in klass.members) {
+            if (member is AnnotationStatementSyntax annotation) {
+                pending.add(annotation);
+                continue;
+            }
+            List<AnnotationStatementSyntax> annotations = pending;
+            List<AnnotationStatementSyntax> emptied = [];
+            pending = emptied;
+            Int anchor = if (annotations.length > 0) annotations[0].span().start else member.span().start;
+            String? documentation = this.documentationBefore(anchor);
+            SymbolChoice symbol = this.symbolOf(annotations);
+            var symbolUsed = false;
+            Int line = this.lineAt(member.span().start);
+            if (member is ConstructorDeclarationSyntax constructor) {
+                if (!klass.isAbstract()) {
+                    String? constructorName = null;
+                    if (constructor.nameToken is SyntaxToken token) {
+                        constructorName = token.text;
+                    }
+                    String shown = if (constructorName == null) "${name}(${parameters(constructor.parameters)})" else "${name}.${constructorName ?? ""}(${parameters(constructor.parameters)})";
+                    var hasRef = false;
+                    for (p in constructor.parameters) {
+                        if (p.isReference()) { hasRef = true; }
+                    }
+                    if (hasRef) {
+                        this.leave("The constructor '${shown}' (line ${line}) is not in the C library: a 'ref' parameter has no C counterpart.");
+                    } else {
+                        String given = constructorName ?? "";
+                        Bool overloaded = if (constructorName == null) unnamed > 1 else (named.get(given) ?? 0) > 1;
+                        String stem = if (constructorName == null) "${name}_new" else "${name}_${given}";
+                        String call = if (constructorName == null) name else "${name}.${given}";
+                        String memberSymbol = if (overloaded) "${stem}_${suffix(constructor.parameters)}" else stem;
+                        this.addMember(memberSymbol, "the constructor '${shown}'", "init ${shown}", documentation, line, symbol.symbol, symbol.line,
+                            "(${parameters(constructor.parameters)}): ${name} {\n    return ${call}(${arguments(constructor.parameters)});\n}");
+                        symbolUsed = true;
+                    }
+                }
+            } else if (member is FunctionDeclarationSyntax method) {
+                symbolUsed = this.readMethod(name, method, (named.get(method.identifier.text) ?? 0) > 1, documentation, line, symbol);
+            } else if (member is VariableDeclarationSyntax field) {
+                if (!field.isPrivate()) {
+                    this.readField(name, field, documentation, line);
+                }
+            }
+            if (symbol.symbol != null && !symbolUsed) {
+                this.result.problems.add(LibProblem("FLETC1516", "The @symbol(\"${symbol.symbol ?? ""}\") on line ${symbol.line} names nothing a C library exports: it goes before a constructor or a method."));
+            }
+        }
+    }
+
+    fun readInterface(face: InterfaceDeclarationSyntax) {
+        String name = face.identifier.text;
+        this.result.classes.add(name);
+        Map<String, Int> named = {};
+        for (member in face.members) {
+            if (member is FunctionDeclarationSyntax function) {
+                named[function.identifier.text] = (named.get(function.identifier.text) ?? 0) + 1;
+            }
+        }
+        List<AnnotationStatementSyntax> pending = [];
+        for (member in face.members) {
+            if (member is AnnotationStatementSyntax annotation) {
+                pending.add(annotation);
+                continue;
+            }
+            List<AnnotationStatementSyntax> annotations = pending;
+            List<AnnotationStatementSyntax> emptied = [];
+            pending = emptied;
+            if (member is FunctionDeclarationSyntax method) {
+                Int anchor = if (annotations.length > 0) annotations[0].span().start else member.span().start;
+                SymbolChoice symbol = this.symbolOf(annotations);
+                this.readMethod(name, method, (named.get(method.identifier.text) ?? 0) > 1, this.documentationBefore(anchor), this.lineAt(member.span().start), symbol);
+            }
+        }
+    }
+
+    /// A method or a static method; true when an @symbol before it was consumed.
+    fun readMethod(owner: String, method: FunctionDeclarationSyntax, overloaded: Bool, documentation: String?, line: Int, symbol: SymbolChoice): Bool {
+        String methodName = method.identifier.text;
+        String shown = "${owner}.${methodName}(${parameters(method.parameters)})";
+        String kind = if (method.isStatic()) "static method" else "method";
+        var hasRef = false;
+        var hasSelf = false;
+        for (p in method.parameters) {
+            if (p.isReference()) { hasRef = true; }
+            if (p.identifier.text == "self") { hasSelf = true; }
+        }
+        if (method.typeParameters != null || method.isAsync() || hasRef) {
+            String why = if (method.typeParameters != null) "it is generic, and a C symbol has one signature" else if (method.isAsync()) "it is async, and its Future cannot be awaited from C" else "a 'ref' parameter has no C counterpart";
+            this.leave("The ${kind} '${shown}' (line ${line}) is not in the C library: ${why}.");
+            return symbol.symbol != null;
+        }
+        var returns = "";
+        if (method.returnType is TypeReferenceSyntax returnType) {
+            String returned = returnType.name();
+            if (returned != "Void") {
+                returns = ": ${returned}";
+            }
+        }
+        String receiver = if (hasSelf) "receiver" else "self";
+        var params = parameters(method.parameters);
+        if (!method.isStatic()) {
+            List<String> all = ["${receiver}: ${owner}"];
+            for (p in method.parameters) { all.add(parameter(p)); }
+            params = all.join(", ");
+        }
+        String target = if (method.isStatic()) owner else receiver;
+        String call = "${target}.${methodName}(${arguments(method.parameters)})";
+        String body = if (returns.length == 0) "    ${call};" else "    return ${call};";
+        String stem = "${owner}_${methodName}";
+        String memberSymbol = if (overloaded) "${stem}_${suffix(method.parameters)}" else stem;
+        String declared = if (method.isStatic()) "static fun" else "fun";
+        this.addMember(memberSymbol, "the ${kind} '${shown}'", "${declared} ${shown}${returns}", documentation, line, symbol.symbol, symbol.line,
+            "(${params})${returns} {\n${body}\n}");
+        return true;
+    }
+
+    /// A public field: a getter, and a setter unless it is readonly or const.
+    fun readField(owner: String, field: VariableDeclarationSyntax, documentation: String?, line: Int) {
+        String fieldName = field.identifier.text;
+        String shown = "${owner}.${fieldName}";
+        var fieldType = "";
+        if (field.type is TypeReferenceSyntax declared) {
+            fieldType = declared.name();
+        } else {
+            this.leave("The field '${shown}' (line ${line}) is not in the C library: it has no declared type, and its getter needs one. Write its type: var count: Int = 0.");
+            return;
+        }
+        String holder = if (field.isStatic()) owner else "self";
+        String receiver = if (field.isStatic()) "" else "self: ${owner}";
+        String isStatic = if (field.isStatic()) "static " else "";
+        this.addMember("${owner}_get_${fieldName}", "the getter of the field '${shown}'", "${isStatic}${shown}: ${fieldType}, read", documentation, line, null, 0,
+            "(${receiver}): ${fieldType} {\n    return ${holder}.${fieldName};\n}");
+        var mutable = false;
+        if (field.keyword is SyntaxToken keyword) {
+            mutable = keyword.kind == SyntaxKind.VarKeyword && !field.isReadonly();
+        }
+        if (mutable) {
+            String params = if (field.isStatic()) "value: ${fieldType}" else "self: ${owner}, value: ${fieldType}";
+            this.addMember("${owner}_set_${fieldName}", "the setter of the field '${shown}'", "${isStatic}${shown}: ${fieldType}, written", null, line, null, 0,
+                "(${params}) {\n    ${holder}.${fieldName} = value;\n}");
+        }
+    }
+
+    /// The glue of a top-level export: `fun __flet_c_N(<its parameters>): <its type> { return <name>(<arguments>); }`,
+    /// compiled in the entry module, where the name resolves to the module's own function as any call there does.
+    /// Null, and the export is then looked up by its name, when the glue could not call it with the same parameters:
+    /// a parameter without a type or a `ref` one (both refused anyway), or one named like the function.
+    fun addCall(function: FunctionDeclarationSyntax): String? {
+        String target = function.identifier.text;
+        for (p in function.parameters) {
+            if (p.isReference() || p.identifier.text == target) { return null; }
+            var typed = false;
+            if (p.type is TypeReferenceSyntax declared) { typed = declared.name().length > 0; }
+            if (!typed) { return null; }
+        }
+        var returns = "";
+        if (function.returnType is TypeReferenceSyntax returnType) {
+            String returned = returnType.name();
+            if (returned != "Void") {
+                returns = ": ${returned}";
+            }
+        }
+        String call = "${target}(${arguments(function.parameters)})";
+        String body = if (returns.length == 0) "    ${call};" else "    return ${call};";
+        String name = "${gluePrefix()}${this.glueCount}";
+        this.glueCount += 1;
+        this.glue.add("fun ${name}(${parameters(function.parameters)})${returns} {\n${body}\n}\n\n");
+        return name;
+    }
+
+    fun addMember(memberSymbol: String, description: String, signature: String, documentation: String?, line: Int, symbol: String?, symbolLine: Int, declaration: String) {
+        String name = "${gluePrefix()}${this.glueCount}";
+        this.glueCount += 1;
+        this.glue.add("fun ${name}${declaration}\n\n");
+        LibExport member = LibExport(name, documentation, line);
+        member.symbol = symbol;
+        member.symbolLine = symbolLine;
+        member.memberSymbol = memberSymbol;
+        member.description = description;
+        member.signature = signature;
+        this.result.members.add(member);
+    }
+}
+
+fun unwrap(statement: StatementSyntax): StatementSyntax {
+    if (statement is ExportDeclarationSyntax wrapped) {
+        return wrapped.declaration;
+    }
+    return statement;
+}
+
+fun parameter(p: ParameterSyntax): String {
+    if (p.type is TypeReferenceSyntax t) {
+        return "${p.identifier.text}: ${t.name()}";
+    }
+    return p.identifier.text;
+}
+
+fun parameters(list: List<ParameterSyntax>): String {
+    List<String> parts = [];
+    for (p in list) { parts.add(parameter(p)); }
+    return parts.join(", ");
+}
+
+fun arguments(list: List<ParameterSyntax>): String {
+    List<String> parts = [];
+    for (p in list) { parts.add(p.identifier.text); }
+    return parts.join(", ");
+}
+
+fun typeOf(p: ParameterSyntax): String {
+    if (p.type is TypeReferenceSyntax t) {
+        return t.name().replace(" ", "");
+    }
+    return "Any";
+}
+
+/// The bytecode name of one member of an overload set, as the compiler forms it: `area(Circle)`.
+fun overloadName(function: FunctionDeclarationSyntax): String {
+    List<String> parts = [];
+    for (p in function.parameters) {
+        parts.add((if (p.isReference()) "ref " else "") + typeOf(p));
+    }
+    return "${function.identifier.text}(${parts.join(",")})";
+}
+
+/// An overload's readable suffix, by the rule the module's own overloads follow.
+fun suffix(list: List<ParameterSyntax>): String {
+    List<String> parts = [];
+    for (p in list) { parts.add(typeOf(p)); }
+    return readableSuffix("x(${parts.join(",")})") ?? "none";
+}
+
+fun isAsciiLetterOrDigit(character: String): Bool {
+    return "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789".indexOf(character) >= 0;
+}
+
+/// FletOverloadNames.ReadableSuffix: the parameter types of an overload name, lower case, joined with '_'.
+export fun readableSuffix(name: String): String? {
+    Int open = name.indexOf("(");
+    if (open < 0 || !name.endsWith(")")) {
+        return null;
+    }
+    String inside = name.substring(open + 1, name.length - open - 2);
+    if (inside.length == 0) {
+        return "none";
+    }
+    var out = "";
+    var separator = false;
+    for (index in 0..inside.length) {
+        String character = inside.substring(index, 1);
+        if (isAsciiLetterOrDigit(character)) {
+            if (separator && out.length > 0) {
+                out = out + "_";
+            }
+            out = out + character.toLower();
+            separator = false;
+        } else {
+            separator = true;
+        }
+    }
+    return out;
+}
+
+/// FletOverloadNames.SourceName: the name before its parameter list.
+export fun sourceName(name: String): String {
+    Int open = name.indexOf("(");
+    return if (open < 0) name else name.substring(0, open);
+}
+
+/// FletOverloadNames.ReadableIdentifier: `area(Circle)` is `area_circle`.
+export fun readableIdentifier(name: String): String {
+    String source = sourceName(name).replace(".", "_");
+    String? tail = readableSuffix(name);
+    return if (tail == null) source else "${source}_${tail}";
+}
+
+/// The exports of the module `tree` is the syntax of.
+export fun readExports(tree: SyntaxTree): LibExports {
+    ExportsReader reader = ExportsReader(tree.text);
+    reader.read(tree.root.statements);
+    reader.result.moduleDocumentation = reader.moduleDocumentation();
+    reader.result.glue = reader.glue.join("");
+    return reader.result;
+}

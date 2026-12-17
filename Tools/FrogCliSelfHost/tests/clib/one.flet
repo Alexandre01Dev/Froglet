@@ -1,0 +1,9 @@
+/// One of two libraries linked into one program.
+
+var made = 1;
+
+/// Which library this is, and how many calls it saw.
+export fun which(): Int {
+    made = made + 1;
+    return 1000 + made;
+}

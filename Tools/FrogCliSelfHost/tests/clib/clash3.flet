@@ -1,0 +1,14 @@
+import clashhelp.{bonus};
+
+/// A library whose export `score` has a parameter named `score` too, so that no glue can call it, beside an imported
+/// module's own `score`: the library cannot tell the two apart and refuses to build.
+
+/// Four times x.
+export fun score(score: Int): Int {
+    return score * 4;
+}
+
+/// The imported module's own score of x.
+export fun viaHelper(x: Int): Int {
+    return bonus(x);
+}

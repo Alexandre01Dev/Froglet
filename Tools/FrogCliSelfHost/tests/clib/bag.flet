@@ -1,0 +1,43 @@
+/// Lists and maps cross as handles (c-abi.md, "Handles").
+
+/// The squares below a count.
+export fun squares(count: Int): List<Int> {
+    List<Int> items = [];
+    for (index in 0..count) {
+        items.add(index * index);
+    }
+    return items;
+}
+
+/// The sum of a list.
+export fun total(items: List<Int>): Int {
+    var sum = 0;
+    for (item in items) {
+        sum += item;
+    }
+    return sum;
+}
+
+/// Adds a value to the list the handle holds.
+export fun push(items: List<Int>, value: Int) {
+    items.add(value);
+}
+
+/// How often each word of a line appears.
+export fun tally(line: String): Map<String, Int> {
+    Map<String, Int> counts = {};
+    var start = 0;
+    for (index in 0..(line.length + 1)) {
+        if (index == line.length || line.substring(index, 1) == " ") {
+            String word = line.substring(start, index - start);
+            counts[word] = (counts.get(word) ?? 0) + 1;
+            start = index + 1;
+        }
+    }
+    return counts;
+}
+
+/// How often a word appears.
+export fun count(counts: Map<String, Int>, word: String): Int {
+    return counts.get(word) ?? 0;
+}

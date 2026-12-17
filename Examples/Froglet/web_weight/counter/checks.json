@@ -1,0 +1,21 @@
+[
+  {"text": "#value", "equals": "0"},
+  {"style": "#minus", "property": "opacity", "equals": "0.4"},
+  {"style": "#plus", "property": "opacity", "equals": "1"},
+  {"click": "#minus"},
+  {"text": "#value", "equals": "0"},
+  {"click": "#plus"},
+  {"text": "#value", "equals": "1"},
+  {"style": "#minus", "property": "opacity", "equals": "1"},
+  {"click": "#plus"},
+  {"click": "#plus"},
+  {"click": "#plus"},
+  {"click": "#plus"},
+  {"text": "#value", "equals": "5"},
+  {"style": "#plus", "property": "opacity", "equals": "0.4"},
+  {"click": "#plus"},
+  {"text": "#value", "equals": "5"},
+  {"click": "#minus"},
+  {"text": "#value", "equals": "4"},
+  {"style": "#plus", "property": "opacity", "equals": "1"}
+]
