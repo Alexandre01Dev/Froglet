@@ -1,0 +1,173 @@
+// Rebuilds Tools/FrogCliSelfHost/src/Cli/DefaultHostSurface.flet, the host surface the self-hosted `frog` embeds,
+// from Tools/Ccmel/host-surface.txt (written from the C# providers) and the CLI's own modules in
+// Tools/FrogCliSelfHost/surface/cli-host-surface.txt, whose `@n` fields become function ids after the last one of
+// host-surface.txt.
+//
+// From the repository root:
+//   frog run Tools/FrogCliSelfHost/surface/generate.flet                           # rewrite the file
+//   FROG_SURFACE_CHECK=1 frog run Tools/FrogCliSelfHost/surface/generate.flet      # fail when it is stale
+// A program that receives its arguments (the self-hosted frog's native binary) also takes `<root> [--check]`.
+include std.fs as fs;
+include std.cli as cli;
+include std.env as env;
+
+String surfacePath = "Tools/Ccmel/host-surface.txt";
+String overlayPath = "Tools/FrogCliSelfHost/surface/cli-host-surface.txt";
+String outputPath = "Tools/FrogCliSelfHost/src/Cli/DefaultHostSurface.flet";
+Int linesPerChunk = 100;
+Int charactersPerChunk = 32000;
+
+fun readLines(path: String): List<String> {
+    List<UInt8> bytes = fs.readBytes(path);
+    List<String> lines = [];
+    List<UInt8> current = [];
+    for (b in bytes) {
+        Int code = Int(b);
+        if (code == 10) {
+            lines.add(fromUtf8(current));
+            current.clear();
+        } else if (code != 13) {
+            current.add(b);
+        }
+    }
+    if (current.length > 0) {
+        lines.add(fromUtf8(current));
+    }
+    return lines;
+}
+
+fun splitTabs(line: String): List<String> {
+    List<String> fields = [];
+    var rest = line;
+    var at = rest.indexOf("\t");
+    while (at >= 0) {
+        fields.add(rest.substring(0, at));
+        rest = rest.substring(at + 1);
+        at = rest.indexOf("\t");
+    }
+    fields.add(rest);
+    return fields;
+}
+
+fun digitsValue(text: String): Int? {
+    if (text.length == 0) {
+        return null;
+    }
+    var value = 0;
+    for (i in 0..text.length) {
+        Int digit = "0123456789".indexOf(text.substring(i, 1));
+        if (digit < 0) {
+            return null;
+        }
+        value = value * 10 + digit;
+    }
+    return value;
+}
+
+fun renumbered(line: String, firstId: Int): String {
+    List<String> fields = splitTabs(line);
+    for (i in 0..fields.length) {
+        String field = fields[i];
+        if (field.startsWith("@")) {
+            Int? offset = digitsValue(field.substring(1));
+            if (offset != null) {
+                fields[i] = str(firstId + offset);
+            }
+        }
+    }
+    return fields.join("\t");
+}
+
+fun escaped(text: String): String {
+    var out = text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\$", "\\\$");
+    return out.replace("\t", "\\t").replace("\r", "\\r").replace("\n", "\\n");
+}
+
+fun surfaceLines(root: String): List<String> {
+    List<String> lines = [];
+    var functions = 0;
+    for (line in readLines("${root}/${surfacePath}")) {
+        if (line.length == 0) {
+            continue;
+        }
+        if (line.startsWith("function\t")) {
+            functions = functions + 1;
+        }
+        lines.add(line);
+    }
+    for (line in readLines("${root}/${overlayPath}")) {
+        if (line.length == 0 || line.startsWith("#")) {
+            continue;
+        }
+        lines.add(renumbered(line, functions));
+    }
+    return lines;
+}
+
+fun flet(lines: List<String>): String {
+    List<String> out = [];
+    out.add("// Embedded Froglet standard host surface (native + OS/CLI modules). Generated from Tools/Ccmel/host-surface.txt");
+    out.add("// and Tools/FrogCliSelfHost/surface/cli-host-surface.txt by Tools/FrogCliSelfHost/surface/generate.flet: do not edit.");
+    var chunks = 0;
+    var inChunk = 0;
+    var characters = 0;
+    for (line in lines) {
+        if (inChunk > 0 && (inChunk >= linesPerChunk || characters + line.length > charactersPerChunk)) {
+            out.add("}");
+            inChunk = 0;
+            characters = 0;
+        }
+        if (inChunk == 0) {
+            out.add("fun surfaceChunk${chunks}(out: List<String>) {");
+            chunks = chunks + 1;
+        }
+        // Concatenated, not interpolated: an interpolated value is displayed, and a display stops at 16 KiB.
+        out.add("    out.add(\"" + escaped(line) + "\");");
+        inChunk = inChunk + 1;
+        characters = characters + line.length;
+    }
+    if (inChunk > 0) {
+        out.add("}");
+    }
+    out.add("export fun defaultHostSurfaceText(): String {");
+    out.add("    List<String> lines = [];");
+    for (i in 0..chunks) {
+        out.add("    surfaceChunk${i}(lines);");
+    }
+    out.add("    return lines.join(\"\\n\");");
+    out.add("}");
+    return out.join("\n") + "\n";
+}
+
+fun main(): Int {
+    List<String> args = cli.args();
+    // `frog run` resolves relative paths against this folder.
+    var root = "../../..";
+    var check = env.get("FROG_SURFACE_CHECK") == "1";
+    for (arg in args) {
+        if (arg == "--check") {
+            check = true;
+        } else {
+            root = arg;
+        }
+    }
+    String text = flet(surfaceLines(root));
+    String target = "${root}/${outputPath}";
+    if (check) {
+        String current = if (fs.exists(target)) fs.readText(target).replace("\r\n", "\n") else "";
+        if (current != text) {
+            cli.eprint("${outputPath} is out of date: run Tools/FrogCliSelfHost/surface/generate.flet");
+            return 1;
+        }
+        print("${outputPath} is up to date");
+        return 0;
+    }
+    fs.writeText(target, text);
+    print("wrote ${outputPath}");
+    return 0;
+}
+
+Int status = main();
+if (status != 0) {
+    panic("generate.flet failed with status ${status}");
+}

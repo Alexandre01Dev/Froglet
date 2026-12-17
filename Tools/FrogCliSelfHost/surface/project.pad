@@ -1,0 +1,11 @@
+// Rebuilds the host surface the self-hosted frog embeds (see generate.flet).
+project frog_surface_generator {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "Regenerates Tools/FrogCliSelfHost/src/Cli/DefaultHostSurface.flet from Tools/Ccmel/host-surface.txt"
+    license     = "MPL-2.0"
+    include std
+    capability env FROG_SURFACE_CHECK
+    capability fs-read "../../Ccmel", "."
+    capability fs "../src/Cli"
+}

@@ -1,0 +1,15 @@
+# The self-hosted CLI's own host modules, appended to Tools/Ccmel/host-surface.txt by generate.flet.
+# A field @n becomes the function id n places after the last function of host-surface.txt.
+function	@0	std.cli	args	std.cli.args	0	0	0	1	\N	0	None	1	List<String>	0	0	0
+function	@1	std.cli	eprint	std.cli.eprint	1	1	0	0	\N	0	None	1	Null	0	0	1	text	Any	0	0
+function	@2	std.cli	readLine	std.cli.readLine	0	0	0	1	\N	0	None	1	String?	0	0	0
+function	@3	std.cli	readAll	std.cli.readAll	0	0	0	1	\N	0	None	1	String	0	0	0
+function	@4	std.cli	isTerminal	std.cli.isTerminal	0	0	0	0	\N	0	None	1	Bool	0	0	0
+function	@5	std.cli	frogPath	std.cli.frogPath	0	0	0	1	\N	0	None	1	String?	0	0	0
+functionName	std.cli.args	@0
+functionName	std.cli.eprint	@1
+functionName	std.cli.readLine	@2
+functionName	std.cli.readAll	@3
+functionName	std.cli.isTerminal	@4
+functionName	std.cli.frogPath	@5
+module	std.cli	std.cli	\N	windows, macos, linux	463
