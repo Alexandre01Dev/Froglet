@@ -1,0 +1,6 @@
+/// A wrong @symbol: refused with FLETC1516 (c-abi.md, "Explicit symbols").
+
+@symbol("2bad")
+export fun one(): Int {
+    return 1;
+}

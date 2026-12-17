@@ -1327,6 +1327,9 @@ fun printProblems(file: String, problems: List<LibProblem>, asErrors: Bool) {
         String prefix = if (asErrors) "" else "warning: ";
         cli.eprint("  ${prefix}[${p.code}] ${p.message}");
     }
+    if (asErrors && problems.length > 0) {
+        cli.eprint("  → frog explain ${problems[0].code} says why; Docs/froglet/c-abi.md lists what crosses the C ABI.");
+    }
 }
 
 fun quoted(path: String): String {

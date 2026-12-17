@@ -33,6 +33,36 @@ cargo run --offline
 
 `build.rs` links `../build/libscoring.a`, or the folder `SCORING_LIB_DIR` names.
 
+## With the Froglet-written frog
+
+The frog written in Froglet (`Tools/FrogCliSelfHost`, a native executable built by
+`Tools/FrogCliSelfHost/selfcompile.sh`) builds the same library through its LLVM backend: the same header, the same
+functions, the same answers. The callers above are unchanged. It finds the runtime sources through `FROG_REPO_ROOT`
+(the repository) and needs clang, since the module is compiled from LLVM IR.
+
+```bash
+export FROG_REPO_ROOT=/path/to/the/repository
+frog build --lib scoring.flet -o build             # build/scoring.h, build/libscoring.a, build/libscoring.so
+cc -std=c11 -I build main.c build/libscoring.a -lm -o scores
+./scores
+python3 scoring.py build/libscoring.so
+(cd rust && cargo run --offline)
+```
+
+`build/src/` then holds the module as LLVM IR (`scoring.ll`), the exported functions (`scoring_lib.c`) and the runtime
+unit (`fletllvm-lib.c` with the runtime files it includes), instead of the C backend's one C file.
+
+PowerShell, not run (the library has only been built and called on Linux):
+
+```powershell
+$env:FROG_REPO_ROOT = "C:\path\to\the\repository"
+frog build --lib scoring.flet -o build             # build\scoring.h, build\scoring_static.lib, build\scoring.dll
+clang -std=c11 -I build main.c build\scoring_static.lib -o scores.exe
+.\scores.exe
+```
+
+`Tools/FrogCliSelfHost/tests/CLibrary.sh` checks all of this against the C# frog's library.
+
 ## What it prints
 
 ```text

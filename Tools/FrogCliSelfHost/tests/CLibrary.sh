@@ -124,6 +124,13 @@ nm -D --defined-only "$work/new/scoring/libscoring.$so" 2>/dev/null | awk 'NF ==
 check "the shared library exports the header's functions and nothing else" \
     "$(cmp -s "$work/new/symbols" "$work/new/dynamic" && echo 1)" "diff $work/new/symbols $work/new/dynamic"
 
+if [ "$so" = so ]; then
+    soname() { readelf -d "$1" 2>/dev/null | sed -n 's/.*SONAME.*\[\(.*\)\].*/\1/p'; }
+    check "the shared library has the reference's soname, and no local symbols left (-s)" \
+        "$([ "$(soname "$work/new/scoring/libscoring.so")" = libscoring.so ] && [ "$(soname "$work/ref/scoring/libscoring.so")" = libscoring.so ] && [ -z "$(nm "$work/new/scoring/libscoring.so" 2>/dev/null)" ] && echo 1)" \
+        "readelf -d $work/new/scoring/libscoring.so"
+fi
+
 # ── one check per promise: a library of tests/clib/, a C caller, both frogs ──
 # promise <check name> <library> <caller.c> [expected lines...]: both outputs the same, and holding each expected line.
 promise() {
@@ -168,6 +175,43 @@ promise "the runtime created and destroyed twice in one process; one at a time; 
 promise "top-level code that fails: the runtime holds the error and refuses calls" failing failing.c \
     "create: status 2, set: yes, code 'NOT_READY'" "a call: status 3"
 
+promise "the error path of each kind of call clears its result; empty collections; an enum value outside its variants" \
+    edges edges.c \
+    "String result: status 2, code 'NO_WORD', message 'no word', result cleared: yes" \
+    "record result: status 2, code 'NO_SPOT', message 'no spot', result cleared: yes" \
+    "enum result: status 2, code 'NO_COLOUR', message 'no colour', result cleared: yes" \
+    "handle result: status 2, code 'NO_LIST', message 'no list', result cleared: yes" \
+    "constructor: status 2, code 'NEGATIVE', message 'a box holds no negative value', result cleared: yes" \
+    "method: status 2, code 'FLET2002'" "its size: status 0, 0" "a count in it: status 0, 0" \
+    "Green's name: status 0, 'green'" "a colour outside the enum: status 3, code 'FLETC1517'"
+promise "the memory functions: create_with, stats, collect, trim, on_pressure" mem mem.c \
+    "create_with NULL: status 0" "fill: status 0, 1000" "stats: status 0, size kept: yes, allocations counted: yes" \
+    "stats of a NULL runtime: status 3"
+
+# refusal <check name> <library> <code>: both frogs refuse the module with the code, in the same words.
+refusal() {
+    local name=$1 lib=$2 code=$3 which
+    cp "$here/clib/$lib.flet" "$work/$lib.flet"
+    for which in ref new; do
+        build "$which" "$work/$lib.flet" "$work/$which/$lib"
+        # The words compared, not the line breaks: the C# frog wraps its messages at the terminal's width.
+        tr '\n' ' ' < "$work/$which/$lib.log" | tr -s ' ' | grep -o "\[$code\].*" > "$work/$which/$lib.refusal"
+    done
+    check "$name" \
+        "$([ -s "$work/new/$lib.refusal" ] && cmp -s "$work/ref/$lib.refusal" "$work/new/$lib.refusal" && [ ! -e "$work/new/$lib/lib$lib.a" ] && echo 1)" \
+        "diff $work/ref/$lib.refusal $work/new/$lib.refusal"
+}
+refusal "an export taking a nullable is refused with FLETC1515, in the reference's words" refused FLETC1515
+refusal "a wrong @symbol is refused with FLETC1516, in the reference's words" badsymbol FLETC1516
+
+# A class member that cannot cross is left out with FLETC1518 and listed in the header; the rest is built.
+cp "$here/clib/leftout.flet" "$work/leftout.flet"
+build ref "$work/leftout.flet" "$work/ref/leftout" --static
+build new "$work/leftout.flet" "$work/new/leftout" --static
+check "a member that cannot cross is left out with FLETC1518 and listed in the header, as the reference does" \
+    "$([ -f "$work/new/leftout/libleftout.a" ] && grep -q FLETC1518 "$work/new/leftout/leftout.h" && grep -q FLETC1518 "$work/new/leftout.log" && cmp -s "$work/ref/leftout/leftout.h" "$work/new/leftout/leftout.h" && echo 1)" \
+    "diff $work/ref/leftout/leftout.h $work/new/leftout/leftout.h"
+
 # Two libraries in one process: both static archives linked into one program.
 cp "$here/clib/one.flet" "$here/clib/two.flet" "$work/"
 pairok=1
@@ -195,6 +239,19 @@ check "--cc chooses the compiler" "$([ -f "$work/new/cc/libscoring.a" ] && echo 
 build new "$work/scoring.flet" "$work/new/again" --static
 check "two builds of the same module are the same bytes" \
     "$(cmp -s "$work/new/again/libscoring.a" "$work/new/static-only/libscoring.a" && cmp -s "$work/new/again/scoring.h" "$work/new/static-only/scoring.h" && echo 1)"
+# The build cache of `frog build` (Cli/BuildCache.flet) leaves --lib out: an unchanged module built again into the same
+# folder gives the same files, and a changed exported signature is built again, not served from the last build.
+printf '/// Doubles.\nexport fun twice(x: Int): Int {\n    return x * 2;\n}\n' > "$work/sig.flet"
+build new "$work/sig.flet" "$work/new/sig" --static
+cp "$work/new/sig/sig.h" "$work/new/sig-first.h"
+cp "$work/new/sig/libsig.a" "$work/new/sig-first.a"
+build new "$work/sig.flet" "$work/new/sig" --static
+sameok=$(cmp -s "$work/new/sig/sig.h" "$work/new/sig-first.h" && cmp -s "$work/new/sig/libsig.a" "$work/new/sig-first.a" && echo 1)
+printf '/// Doubles.\nexport fun twice(x: Float): Float {\n    return x * 2.0;\n}\n' > "$work/sig.flet"
+build new "$work/sig.flet" "$work/new/sig" --static
+check "built again into the same folder: unchanged, the same files; a changed signature, a new header and library" \
+    "$([ "$sameok" = 1 ] && grep -q 'double x, double \*result' "$work/new/sig/sig.h" && ! cmp -s "$work/new/sig/libsig.a" "$work/new/sig-first.a" && echo 1)" \
+    "$work/new/sig.log"
 printf 'fun hidden(): Int { return 1; }\n' > "$work/nothing.flet"
 build new "$work/nothing.flet" "$work/new/nothing"
 check "a module that exports nothing is refused with FLETC1516" \
