@@ -1,0 +1,13 @@
+/// Starts a child that takes 45 seconds with std.process, as a harness that called its model directly would.
+include std.process as process;
+
+fun main() {
+    try {
+        var printed = process.output("bash", ["-c", "sleep 45; echo answered"])
+        print("answered:", printed.trim())
+    } catch (error: Error) {
+        print("stopped:", error.code, error.message)
+    }
+}
+
+main()

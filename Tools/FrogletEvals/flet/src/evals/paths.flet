@@ -1,0 +1,91 @@
+/// Paths as .NET's Path does them on Linux: absolute from a base folder, "." and ".." resolved.
+include evals.text as text;
+include std.fs as fs;
+
+/// Path.GetFullPath(path), relative to `base` (the folder the harness was started in).
+export fun full(path: String, base: String): String {
+    var joined = if (path.startsWith("/")) path else base + "/" + path
+    List<String> kept = []
+    for (part in text.split(joined, "/")) {
+        if (part == "" || part == ".") {
+            continue
+        }
+        if (part == "..") {
+            if (kept.length > 0) {
+                kept.pop()
+            }
+            continue
+        }
+        kept.add(part)
+    }
+    var result = "/" + kept.join("/")
+    // GetFullPath keeps a trailing separator.
+    if (path.endsWith("/") && result != "/") {
+        result = result + "/"
+    }
+    return result
+}
+
+/// Path.Combine(a, b).
+export fun combine(a: String, b: String): String {
+    if (b.startsWith("/") || a == "") {
+        return b
+    }
+    return if (a.endsWith("/")) a + b else a + "/" + b
+}
+
+/// Path.GetFileName.
+export fun fileName(path: String): String {
+    var parts = text.split(path, "/")
+    return parts[parts.length - 1]
+}
+
+/// Path.GetDirectoryName.
+export fun directory(path: String): String {
+    var parts = text.split(path, "/")
+    parts.pop()
+    var joined = parts.join("/")
+    return if (joined == "") "/" else joined
+}
+
+/// Path.GetFileNameWithoutExtension.
+export fun stem(path: String): String {
+    var name = fileName(path)
+    var dot = -1
+    var at = name.indexOf(".")
+    var offset = 0
+    while (at >= 0) {
+        dot = offset + at
+        offset = dot + 1
+        at = name.substring(offset).indexOf(".")
+    }
+    return if (dot < 0) name else name.substring(0, dot)
+}
+
+/// Path.TrimEndingDirectorySeparator.
+export fun trimSeparator(path: String): String {
+    return if (path.length > 1 && path.endsWith("/")) path.substring(0, path.length - 1) else path
+}
+
+/// Whether the path is a folder.
+export fun isFolder(path: String): Bool {
+    if (!fs.exists(path)) {
+        return false
+    }
+    try {
+        fs.list(path)
+        return true
+    } catch (error: Error) {
+        return false
+    }
+}
+
+/// Whether the path is a file.
+export fun isFile(path: String): Bool {
+    return fs.exists(path) && !isFolder(path)
+}
+
+/// The names of a folder, ordinal order.
+export fun names(folder: String): List<String> {
+    return text.sorted(fs.list(folder))
+}

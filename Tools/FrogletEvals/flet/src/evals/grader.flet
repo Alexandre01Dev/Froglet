@@ -1,0 +1,646 @@
+/// The Froglet grader (Grading/FrogletGrader.cs), with the compiler as a parameter: the candidate, then the
+/// task's driver, written as one file `candidate.flet` in a folder of its own beside a manifest that forbids
+/// files, environment, network, processes, the machine's processes and native code, and run by
+/// `<frog> run --max-instructions <budget>` under a time limit, its output kept to 64 Ki characters. It passes
+/// when what the driver prints is what it prints after the reference solution.
+include evals.text as text;
+include evals.suite as suites;
+include evals.jobs as jobs;
+include std.fs as fs;
+include std.json as json;
+
+export const marker = "==== checks ===="
+export const languageContext = "froglet-language"
+const outputLimit = 65536
+const streamLimit = 1048576
+const shownErrors = 8
+const explainedCodes = 3
+
+/// The manifest each candidate runs under: the capabilities a model's code must never reach are forbidden, and
+/// none is granted (frog run grants no file, variable or endpoint without a capability line).
+export const sandboxManifest = "project candidate {\n    version = \"0.1.0\"\n    froglet = \"0.1\"\n    include std\n    forbid ffi\n    forbid fs\n    forbid env\n    forbid net\n    forbid process\n    forbid system\n}\n"
+
+/// The standard modules the C# grader's engine does not provide (FLET1725 there), and native code (FLET1850 there). frog run has them all; the
+/// manifest above forbids those that reach files, variables, the network, programs or the machine, and these are
+/// refused before frog runs, with the C# engine's code, so that a candidate gets the same verdict from both.
+const absentModules = ["cli", "codec", "dom", "env", "fory", "fs", "http", "json", "plugins", "process", "project", "system", "trace"]
+
+/// What the C# engine adds to FLET1725 for each of absentModules (the platforms of the module's package).
+fun platformsOf(name: String): String {
+    if (name == "cli") {
+        return " It runs on windows, macos, linux."
+    }
+    if (name == "env") {
+        return " It runs on windows, macos, linux, android, ios."
+    }
+    if (name == "fs" || name == "process") {
+        return " It runs on windows, macos, linux, android."
+    }
+    return ""
+}
+
+fun isNameCharacter(c: String): Bool {
+    if (c == "") {
+        return false
+    }
+    List<UInt8> bytes = toUtf8(c)
+    Int b = bytes[0]
+    return (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95
+}
+
+/// The include and import lines of a program that name a module of absentModules, as frog would print them.
+export fun refusals(program: String): String {
+    List<String> printed = []
+    var number = 0
+    for (line in text.split(program, "\n")) {
+        number = number + 1
+        var trimmed = text.trimStart(line)
+        if (trimmed.startsWith("export ")) {
+            trimmed = text.trimStart(trimmed.substring(7))
+        }
+        if (trimmed.startsWith("extern \"")) {
+            var named = trimmed.indexOf(" fun ")
+            var open = trimmed.indexOf("(")
+            if (named > 0 && open > named) {
+                if (printed.length > 0) {
+                    printed.add("")
+                }
+                printed.add("error FLET1850: Extern function '" + trimmed.substring(named + 5, open - named - 5).trim() +
+                    "' calls native code, which this host does not allow. A host enables native libraries with " +
+                    "FletHostBuilder.AllowNativeLibraries().")
+                printed.add("  --> candidate.flet:" + str(number) + ":" + str(line.indexOf("extern") + 1))
+            }
+            continue
+        }
+        if (!trimmed.startsWith("include ") && !trimmed.startsWith("import ")) {
+            continue
+        }
+        for (name in absentModules) {
+            var word = "std." + name
+            var at = line.indexOf(word)
+            if (at < 0) {
+                continue
+            }
+            var after = line.substring(at + word.length)
+            var next = if (after.length > 0) after.substring(0, 1) else ""
+            if (isNameCharacter(next)) {
+                continue
+            }
+            if (printed.length > 0) {
+                printed.add("")
+            }
+            printed.add("error FLET1725: Module '" + word + "' ships with Froglet in package '" + word +
+                "', but the host compiling this program does not provide it (a native build for linux)." + platformsOf(name))
+            printed.add("  --> candidate.flet:" + str(number) + ":" + str(at + 1))
+            break
+        }
+    }
+    return printed.join("\n")
+}
+
+/// outcome: passed, noCode, compileError, runtimeError, budgetExceeded, wrongOutput (GradeOutcome, camelCase).
+export record Grade {
+    outcome: String,
+    codes: List<String>,
+    feedback: String
+}
+
+export record Composed {
+    program: String,
+    candidateLines: Int
+}
+
+/// One error frog printed: `error CODE: message`, then `--> file:line:column`, then maybe `= help: ...`.
+export record Problem {
+    code: String,
+    message: String,
+    file: String,
+    line: Int,
+    column: Int,
+    help: String
+}
+
+export record Explanation {
+    code: String,
+    cause: String,
+    help: String,
+    failing: String?,
+    fixed: String?
+}
+
+export fun graded(outcome: String, codes: List<String>, feedback: String): Grade {
+    return Grade(outcome: outcome, codes: codes, feedback: feedback)
+}
+
+export fun compose(task: suites.Task, candidate: String): Composed {
+    var body = text.trimEnd(text.normalize(candidate)) + "\n"
+    var count = text.split(body, "\n").length - 1
+    String? driver = task.driver
+    if (driver == null) {
+        return Composed(program: body, candidateLines: count)
+    }
+    return Composed(program: body + "\nprint(\"" + marker + "\")\n" + driver, candidateLines: count)
+}
+
+/// The lines to compare: all of them, or those after the last marker when a driver printed them.
+export fun checks(output: String, afterMarker: Bool): List<String> {
+    List<String> all = []
+    for (line in text.split(output.replace("\r\n", "\n"), "\n")) {
+        all.add(text.trimEnd(line))
+    }
+    List<String> lines = []
+    var from = 0
+    if (afterMarker) {
+        var at = -1
+        var index = 0
+        for (line in all) {
+            if (line == marker) {
+                at = index
+            }
+            index = index + 1
+        }
+        if (at < 0) {
+            return lines
+        }
+        from = at + 1
+    }
+    var end = all.length
+    while (end > from && all[end - 1].length == 0) {
+        end = end - 1
+    }
+    var i = from
+    while (i < end) {
+        lines.add(all[i])
+        i = i + 1
+    }
+    return lines
+}
+
+fun firstDifference(expected: List<String>, actual: List<String>): Int {
+    var shared = if (expected.length < actual.length) expected.length else actual.length
+    var index = 0
+    while (index < shared) {
+        if (expected[index] != actual[index]) {
+            return index
+        }
+        index = index + 1
+    }
+    return if (expected.length == actual.length) -1 else shared
+}
+
+fun digitsValue(raw: String): Int {
+    var value = 0
+    if (raw == "") {
+        return -1
+    }
+    for (b in toUtf8(raw)) {
+        Int d = b
+        if (d < 48 || d > 57) {
+            return -1
+        }
+        value = value * 10 + (d - 48)
+    }
+    return value
+}
+
+/// The errors of what frog printed on its standard error, in its order. Warnings and the closing line are left out.
+export fun problems(err: String): List<Problem> {
+    List<Problem> found = []
+    var lines = text.lines(err)
+    var i = 0
+    while (i < lines.length) {
+        var line = lines[i]
+        i = i + 1
+        if (!line.startsWith("error ")) {
+            continue
+        }
+        var rest = line.substring(6)
+        var colon = rest.indexOf(": ")
+        if (colon <= 0 || rest.substring(0, colon).contains(" ")) {
+            continue
+        }
+        var code = rest.substring(0, colon)
+        var message = rest.substring(colon + 2)
+        var file = ""
+        var lineNumber = 0
+        var column = 0
+        var help = ""
+        // Continuation lines of the message, up to the location.
+        while (i < lines.length) {
+            var next = lines[i]
+            var trimmed = text.trimStart(next)
+            if (trimmed.startsWith("--> ")) {
+                var place = trimmed.substring(4)
+                var parts = text.split(place, ":")
+                if (parts.length >= 3) {
+                    column = digitsValue(parts[parts.length - 1])
+                    lineNumber = digitsValue(parts[parts.length - 2])
+                    parts.pop()
+                    parts.pop()
+                    file = parts.join(":")
+                }
+                i = i + 1
+                break
+            }
+            if (next == "" || next.startsWith("error") || next.startsWith("warning") || trimmed.startsWith("= ") || trimmed.startsWith("|") || trimmed.startsWith("→")) {
+                break
+            }
+            message = message + "\n" + next
+            i = i + 1
+        }
+        // The snippet, then a help line maybe, up to the blank line or the next problem.
+        while (i < lines.length) {
+            var next = lines[i]
+            var trimmed = text.trimStart(next)
+            if (next == "" || next.startsWith("error") || next.startsWith("warning") || next.startsWith("info") || next.startsWith("hint")) {
+                break
+            }
+            if (trimmed.startsWith("= help: ") && help == "") {
+                help = trimmed.substring(8)
+            }
+            i = i + 1
+        }
+        if (column < 0) {
+            column = 0
+        }
+        if (lineNumber < 0) {
+            lineNumber = 0
+        }
+        found.add(Problem(code: code, message: message, file: file, line: lineNumber, column: column, help: help))
+    }
+    return found
+}
+
+fun plural(count: Int, singular: String, plural: String): String {
+    return str(count) + " " + (if (count == 1) singular else plural)
+}
+
+/// Locations.LineText: the line, cut at 240 characters.
+fun lineText(programLines: List<String>, line: Int): String {
+    if (line < 1 || line > programLines.length) {
+        return ""
+    }
+    var content = text.trimEndChars(programLines[line - 1], "\r\n")
+    return if (content.length > 240) content.substring(0, 240) + "…" else content
+}
+
+/// Whether frog's location names the candidate's file.
+fun inCandidate(problem: Problem): Bool {
+    return problem.file == "candidate.flet" || problem.file.endsWith("/candidate.flet")
+}
+
+/// What one grading leaves: the job's result read back, or what a model's reply held.
+export class Grader {
+    var frog: String
+    var root: String
+    var timeoutSeconds: Int
+    var expected: Map<String, List<String>> = {}
+    var explanationsLoaded: Bool = false
+    var explanations: Map<String, Explanation> = {}
+    var catalogue: Map<String, Explanation> = {}
+    var asked: Map<String, Bool> = {}
+    /// 1: `<frog> mcp` answers; -1: it does not (explain --json then); 0: not tried yet.
+    var mcp: Int = 0
+    var skillLoaded: Bool = false
+    var skill: String? = null
+
+    init(frog: String, root: String, timeoutSeconds: Int) {
+        this.frog = frog
+        this.root = root
+        this.timeoutSeconds = timeoutSeconds
+    }
+
+    /// A text a condition may put in the system prompt (@key), or null.
+    fun context(key: String): String? {
+        if (key != languageContext) {
+            return null
+        }
+        if (!this.skillLoaded) {
+            this.skillLoaded = true
+            this.skill = languageSkill(this.frog, this.root)
+        }
+        return this.skill
+    }
+
+    /// A code's explanation, as the C# grader's (the MCP server's catalogue): asked of `<frog> mcp`
+    /// (frog_explain), once per code. When that frog has no MCP server, from `<frog> explain --json` instead.
+    fun explanation(code: String): Explanation? {
+        if (this.explanations.containsKey(code)) {
+            return this.explanations[code]
+        }
+        if (this.asked.containsKey(code)) {
+            return null
+        }
+        this.asked[code] = true
+        if (this.mcp >= 0) {
+            McpAnswer answer = askMcp(this.frog, this.root, code)
+            if (answer.answered) {
+                this.mcp = 1
+                Explanation? found = answer.explanation
+                if (found != null) {
+                    this.explanations[code] = found
+                }
+                return found
+            }
+            if (this.mcp == 0) {
+                this.mcp = -1
+            }
+        }
+        if (!this.explanationsLoaded) {
+            this.explanationsLoaded = true
+            loadExplanations(this.frog, this.catalogue)
+        }
+        if (this.catalogue.containsKey(code)) {
+            return this.catalogue[code]
+        }
+        return null
+    }
+
+    /// Writes the program and starts `frog run` on it as job `id`.
+    fun startRun(id: String, program: String, budget: Int) {
+        var folder = jobs.folderOf(this.root, id)
+        fs.createFolder(folder)
+        fs.writeText(folder + "/candidate.flet", program)
+        fs.writeText(folder + "/project.pad", sandboxManifest)
+        var refused = refusals(program)
+        if (refused != "") {
+            fs.writeText(folder + "/refusal.txt", refused + "\n")
+            jobs.start(this.root, id, folder, "cat refusal.txt >&2\n(exit 1)", "")
+            return
+        }
+        var body = "timeout -k 5 " + str(this.timeoutSeconds) + " " + this.frog + " run --max-instructions " + str(budget) +
+            " candidate.flet 2> frog-err.txt | { head -c " + str(streamLimit) + "; cat > /dev/null; }\n" +
+            "c=\${PIPESTATUS[0]}\nhead -c " + str(streamLimit) + " frog-err.txt >&2\n(exit $c)"
+        jobs.start(this.root, id, folder, body, "")
+    }
+
+    fun withExplanations(feedback: String, codes: List<String>, explain: Bool): String {
+        if (!explain) {
+            return feedback
+        }
+        List<String> parts = [feedback]
+        var taken = 0
+        for (code in codes) {
+            if (taken >= explainedCodes) {
+                break
+            }
+            taken = taken + 1
+            Explanation? found = this.explanation(code)
+            if (found == null) {
+                continue
+            }
+            parts.add("\nAbout " + found.code + ": " + text.trimChars(found.cause, " \n\t\r") + "\n")
+            if (!text.isBlank(found.help)) {
+                parts.add("How to fix it: " + text.trimChars(found.help, " \n\t\r") + "\n")
+            }
+            String? failing = found.failing
+            String? fixed = found.fixed
+            if (failing != null && fixed != null) {
+                parts.add("This fails:\n```froglet\n" + text.trimEnd(failing) + "\n```\n")
+                parts.add("This works:\n```froglet\n" + text.trimEnd(fixed) + "\n```\n")
+            }
+        }
+        return parts.join("")
+    }
+}
+
+export fun expectedKey(task: suites.Task): String {
+    return task.id + "\n" + task.solution + "\n" + (task.driver ?? "")
+}
+
+/// The output the job printed, cut as the C# engine's 64 Ki character capture cuts it.
+fun printed(result: jobs.JobResult): String {
+    var out = result.out
+    return if (out.length > outputLimit) out.substring(0, outputLimit) else out
+}
+
+fun timedOut(result: jobs.JobResult): Bool {
+    return result.code == 124 || result.code == 137
+}
+
+/// What the reference run says: the expected lines, or the problem that makes the task unusable.
+export record Reference {
+    lines: List<String>,
+    problem: String?
+}
+
+export fun readReference(grader: Grader, task: suites.Task, result: jobs.JobResult): Reference {
+    List<String> none = []
+    if (timedOut(result)) {
+        return Reference(lines: none, problem: "Task '" + task.id + "': the reference solution fails when it runs (it was stopped after " + str(grader.timeoutSeconds) + " s).")
+    }
+    var found = problems(result.err)
+    if (result.code != 0) {
+        var compile = result.code == 1
+        if (found.length == 0) {
+            var kind = if (compile) "does not compile" else "fails when it runs"
+            return Reference(lines: none, problem: "Task '" + task.id + "': the reference solution " + kind + " (frog exited with code " + str(result.code) + ": " + text.trimChars(result.err, " \n\t\r") + ").")
+        }
+        var first = found[0]
+        var kind = if (compile) "does not compile" else "fails when it runs"
+        return Reference(lines: none, problem: "Task '" + task.id + "': the reference solution " + kind + " (" + first.code + " at line " + str(first.line) + " of solution + driver: " + first.message + ").")
+    }
+    var lines = checks(printed(result), task.driver != null)
+    if (lines.length == 0) {
+        return Reference(lines: none, problem: "Task '" + task.id + "': the reference solution prints nothing to compare, so every candidate would pass.")
+    }
+    grader.expected[expectedKey(task)] = lines
+    return Reference(lines: lines, problem: null)
+}
+
+/// Grades a candidate from what its run left (FrogletGrader.Grade).
+export fun readGrade(grader: Grader, task: suites.Task, candidate: String, result: jobs.JobResult, explain: Bool): Grade {
+    List<String> none = []
+    var composed = compose(task, candidate)
+    var programLines = text.split(composed.program, "\n")
+    var lineCount = programLines.length
+    if (timedOut(result)) {
+        return graded("budgetExceeded", none,
+            "The file compiles, but the run was stopped after " + str(grader.timeoutSeconds) + " s: a loop does not end, or the work is far too slow.")
+    }
+    var found = problems(result.err)
+    if (result.code == 1) {
+        List<String> parts = ["The file does not compile (" + plural(found.length, "error", "errors") + ").\n"]
+        var shown = 0
+        List<String> codes = []
+        for (problem in found) {
+            if (!codes.contains(problem.code)) {
+                codes.add(problem.code)
+            }
+            if (shown >= shownErrors) {
+                continue
+            }
+            shown = shown + 1
+            var line = if (inCandidate(problem)) problem.line else 1
+            var column = if (inCandidate(problem)) problem.column else 1
+            if (line < 1) {
+                line = 1
+            }
+            if (line > lineCount) {
+                line = lineCount
+            }
+            parts.add("\n" + problem.code)
+            if (line > composed.candidateLines) {
+                parts.add(" in the code that checks your file: ")
+            } else {
+                parts.add(" at line " + str(line) + ", column " + str(column) + ": ")
+            }
+            parts.add(problem.message + "\n")
+            parts.add("    " + text.trimChars(lineText(programLines, line), " \t\n\r") + "\n")
+            if (!text.isBlank(problem.help)) {
+                parts.add("    help: " + problem.help + "\n")
+            }
+        }
+        if (found.length > shownErrors) {
+            parts.add("\n(" + str(found.length - shownErrors) + " more.)\n")
+        }
+        if (found.length == 0) {
+            parts.add("\n" + text.trimChars(result.err, " \n\t\r") + "\n")
+        }
+        return graded("compileError", codes, grader.withExplanations(parts.join(""), codes, explain))
+    }
+    if (result.code != 0) {
+        if (found.length == 0) {
+            return graded("runtimeError", none, "The file compiles but fails when it runs: frog exited with code " + str(result.code) + ".\n" + text.trimChars(result.err, " \n\t\r") + "\n")
+        }
+        var failure = found[0]
+        if (failure.code == "FLET5001") {
+            return graded("budgetExceeded", [failure.code],
+                "The file compiles, but the run was stopped after " + str(task.maxInstructions) + " instructions: a loop does not end, or the work is far too slow.")
+        }
+        var line = if (inCandidate(failure)) failure.line else 0
+        List<String> parts = ["The file compiles but fails when it runs: " + failure.code]
+        if (line >= 1 && line <= lineCount) {
+            parts.add(if (line > composed.candidateLines) " while this check ran" else " at line " + str(line))
+            parts.add(": " + failure.message + "\n    " + text.trimChars(lineText(programLines, line), " \t\n\r") + "\n")
+        } else {
+            parts.add(": " + failure.message + "\n")
+        }
+        List<String> codes = [failure.code]
+        return graded("runtimeError", codes, grader.withExplanations(parts.join(""), codes, explain))
+    }
+    List<String> expected = grader.expected.get(expectedKey(task), none)
+    var actual = checks(printed(result), task.driver != null)
+    var difference = firstDifference(expected, actual)
+    if (difference < 0) {
+        return graded("passed", none, "")
+    }
+    var wanted = if (difference < expected.length) expected[difference] else "(nothing more)"
+    var got = if (difference < actual.length) actual[difference] else "(nothing)"
+    var where = if (task.driver == null) "line " + str(difference + 1) + " of what it prints is wrong"
+        else "check " + str(difference + 1) + " of " + str(expected.length) + " gives a different result"
+    return graded("wrongOutput", none,
+        "The file compiles and runs, but " + where + ".\n  expected: " + wanted + "\n  got:      " + got + "\n")
+}
+
+/// The language section of the skill `<frog> ai skills` writes, as `frog ai skills` holds AgentSkills.Language.
+fun languageSkill(frog: String, root: String): String? {
+    var folder = root + "/skill"
+    fs.createFolder(folder)
+    try {
+        jobs.shell("cd " + jobs.quote(folder) + " && " + frog + " ai skills . > /dev/null 2>&1; true")
+    } catch (error: Error) {
+        return null
+    }
+    var path = folder + "/.agents/skills/froglet/SKILL.md"
+    if (!fs.exists(path)) {
+        return null
+    }
+    List<String> kept = []
+    var inside = false
+    for (line in text.lines(fs.readText(path))) {
+        if (line.startsWith("<!-- frog:begin language")) {
+            inside = true
+            continue
+        }
+        if (line.startsWith("<!-- frog:end language")) {
+            break
+        }
+        if (inside) {
+            kept.add(line)
+        }
+    }
+    if (kept.length == 0) {
+        return null
+    }
+    return text.trimChars(kept.join("\n"), " \n\t\r")
+}
+
+fun textOrNull(node: Json, name: String): String? {
+    Json? value = node.get(name)
+    if (value == null || value.isNull) {
+        return null
+    }
+    return value.text
+}
+
+export record McpAnswer {
+    answered: Bool,
+    explanation: Explanation?
+}
+
+/// Asks `<frog> mcp` for frog_explain of one code, over JSON-RPC on its standard input (30 s at most).
+fun askMcp(frog: String, root: String, code: String): McpAnswer {
+    var requests = root + "/mcp-" + code + ".jsonl"
+    fs.writeText(requests,
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2024-11-05\"," +
+        "\"capabilities\":{},\"clientInfo\":{\"name\":\"frog-evals\",\"version\":\"1\"}}}\n" +
+        "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n" +
+        "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"frog_explain\"," +
+        "\"arguments\":{\"code\":" + text.jsonString(code) + "}}}\n")
+    var script = "coproc M { exec " + frog + " mcp 2> /dev/null; }\n" +
+        "cat " + jobs.quote(requests) + " >&\"\${M[1]}\"\n" +
+        "while IFS= read -r -t 30 line <&\"\${M[0]}\"; do\n" +
+        "    case \"\$line\" in *'\"id\":3,'*) printf '%s\\n' \"\$line\"; break ;; esac\n" +
+        "done\n" +
+        "kill \"\$M_PID\" 2> /dev/null; true"
+    var none: Explanation? = null
+    var raw = ""
+    try {
+        raw = jobs.shell(script)
+    } catch (error: Error) {
+        return McpAnswer(answered: false, explanation: none)
+    }
+    Json? parsed = json.tryParse(raw.trim())
+    if (parsed == null) {
+        return McpAnswer(answered: false, explanation: none)
+    }
+    Json? result = parsed.get("result")
+    if (result == null) {
+        return McpAnswer(answered: false, explanation: none)
+    }
+    Json? content = result.get("structuredContent")
+    if (content == null || content.isNull) {
+        return McpAnswer(answered: true, explanation: none)
+    }
+    String? known = textOrNull(content, "known")
+    String? cause = textOrNull(content, "cause")
+    if (known != "true" || cause == null) {
+        return McpAnswer(answered: true, explanation: none)
+    }
+    return McpAnswer(answered: true, explanation: Explanation(code: textOrNull(content, "code") ?? code, cause: cause,
+        help: textOrNull(content, "help") ?? "", failing: textOrNull(content, "failingExample"),
+        fixed: textOrNull(content, "fixedExample")))
+}
+
+/// Every explanation `<frog> explain --json` knows.
+fun loadExplanations(frog: String, into: Map<String, Explanation>) {
+    var raw = ""
+    try {
+        raw = jobs.shell(frog + " explain --json 2> /dev/null; true")
+    } catch (error: Error) {
+        return
+    }
+    Json? parsed = json.tryParse(raw)
+    if (parsed == null) {
+        return
+    }
+    for (item in parsed.items()) {
+        String? code = textOrNull(item, "code")
+        if (code == null) {
+            continue
+        }
+        into[code] = Explanation(code: code, cause: textOrNull(item, "reason") ?? "", help: textOrNull(item, "help") ?? "",
+            failing: textOrNull(item, "failing"), fixed: textOrNull(item, "fixed"))
+    }
+}

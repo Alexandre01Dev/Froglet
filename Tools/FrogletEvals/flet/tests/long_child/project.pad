@@ -1,0 +1,8 @@
+// project.pad — what std.process does with a child that runs 45 seconds (tests/long_child.sh).
+project longchild {
+    version = "0.1.0"
+    froglet = "0.1"
+    include std
+    startup { file = "main.flet" }
+    capability process "starts bash, which waits 45 seconds"
+}

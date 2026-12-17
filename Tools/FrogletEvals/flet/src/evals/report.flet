@@ -1,0 +1,748 @@
+/// Attempts, results.jsonl, and the figures that compare conditions (Core/EvalRunner.cs records, Core/EvalReport.cs).
+include evals.text as text;
+include std.fs as fs;
+include std.json as json;
+include std.math as math;
+
+export const resultsFileName = "results.jsonl"
+
+/// One answer and its grade. `elapsedMs` is kept as the text written in results.jsonl.
+export record Round {
+    round: Int,
+    outcome: String,
+    codes: List<String>,
+    inputTokens: Int?,
+    outputTokens: Int?,
+    promptChars: Int,
+    replyChars: Int,
+    elapsedMs: String
+}
+
+export record Attempt {
+    suite: String,
+    model: String,
+    condition: String,
+    task: String,
+    category: String,
+    trial: Int,
+    solvedAtRound: Int?,
+    rounds: List<Round>,
+    error: String?
+}
+
+export fun key(attempt: Attempt): String {
+    return attempt.model + "\n" + attempt.condition + "\n" + attempt.task + "\n" + str(attempt.trial)
+}
+
+/// The attempt as one line of results.jsonl, as System.Text.Json writes the C# record (camelCase, nulls left out).
+export fun toJson(attempt: Attempt): String {
+    List<String> rounds = []
+    for (round in attempt.rounds) {
+        List<String> fields = ["\"round\":" + str(round.round), "\"outcome\":" + text.jsonString(round.outcome),
+            "\"codes\":" + text.jsonStrings(round.codes)]
+        Int? input = round.inputTokens
+        Int? output = round.outputTokens
+        if (input != null) {
+            fields.add("\"inputTokens\":" + str(input))
+        }
+        if (output != null) {
+            fields.add("\"outputTokens\":" + str(output))
+        }
+        fields.add("\"promptChars\":" + str(round.promptChars))
+        fields.add("\"replyChars\":" + str(round.replyChars))
+        fields.add("\"elapsedMs\":" + round.elapsedMs)
+        rounds.add("{" + fields.join(",") + "}")
+    }
+    List<String> fields = ["\"suite\":" + text.jsonString(attempt.suite), "\"model\":" + text.jsonString(attempt.model),
+        "\"condition\":" + text.jsonString(attempt.condition), "\"task\":" + text.jsonString(attempt.task),
+        "\"category\":" + text.jsonString(attempt.category), "\"trial\":" + str(attempt.trial)]
+    Int? solved = attempt.solvedAtRound
+    if (solved != null) {
+        fields.add("\"solvedAtRound\":" + str(solved))
+    }
+    fields.add("\"rounds\":[" + rounds.join(",") + "]")
+    String? error = attempt.error
+    if (error != null) {
+        fields.add("\"error\":" + text.jsonString(error))
+    }
+    return "{" + fields.join(",") + "}"
+}
+
+/// A member of a results line, any case (System.Text.Json reads with the camelCase policy, case-sensitive; the
+/// files the tool writes use one case only).
+fun field(node: Json, name: String): Json? {
+    Json? value = node.get(name)
+    if (value == null || value.isNull) {
+        return null
+    }
+    return value
+}
+
+fun fieldText(node: Json, name: String): String {
+    Json? value = field(node, name)
+    return if (value == null) "" else value.text
+}
+
+fun fieldInt(node: Json, name: String): Int? {
+    Json? value = field(node, name)
+    return if (value == null) null else value.int
+}
+
+fun outcomeName(raw: String): String {
+    // JsonStringEnumConverter reads names in any case.
+    var lower = raw.toLower()
+    for (name in ["passed", "noCode", "compileError", "runtimeError", "budgetExceeded", "wrongOutput"]) {
+        if (name.toLower() == lower) {
+            return name
+        }
+    }
+    return raw
+}
+
+fun parseAttempt(node: Json): Attempt? {
+    if (!node.isObject) {
+        return null
+    }
+    List<Round> rounds = []
+    Json? list = field(node, "rounds")
+    if (list != null) {
+        for (item in list.items()) {
+            List<String> codes = []
+            Json? codeList = field(item, "codes")
+            if (codeList != null) {
+                for (code in codeList.items()) {
+                    codes.add(code.text)
+                }
+            }
+            rounds.add(Round(round: fieldInt(item, "round") ?? 0, outcome: outcomeName(fieldText(item, "outcome")), codes: codes,
+                inputTokens: fieldInt(item, "inputTokens"), outputTokens: fieldInt(item, "outputTokens"),
+                promptChars: fieldInt(item, "promptChars") ?? 0, replyChars: fieldInt(item, "replyChars") ?? 0,
+                elapsedMs: if (field(item, "elapsedMs") == null) "0" else fieldText(item, "elapsedMs")))
+        }
+    }
+    Json? error = field(node, "error")
+    return Attempt(suite: fieldText(node, "suite"), model: fieldText(node, "model"), condition: fieldText(node, "condition"),
+        task: fieldText(node, "task"), category: fieldText(node, "category"), trial: fieldInt(node, "trial") ?? 0,
+        solvedAtRound: fieldInt(node, "solvedAtRound"), rounds: rounds, error: if (error == null) null else error.text)
+}
+
+/// EvalRunner.ReadResults: lines that do not read are skipped; an attempt there twice keeps its later line, at its
+/// first place.
+export fun readResults(path: String): List<Attempt> {
+    List<Attempt> attempts = []
+    if (!fs.exists(path)) {
+        return attempts
+    }
+    Map<String, Int> places = {}
+    for (line in text.split(fs.readText(path), "\n")) {
+        if (text.isBlank(line)) {
+            continue
+        }
+        Json? node = json.tryParse(line)
+        if (node == null) {
+            continue
+        }
+        Attempt? attempt = parseAttempt(node)
+        if (attempt == null) {
+            continue
+        }
+        var k = key(attempt)
+        if (places.containsKey(k)) {
+            attempts[places.get(k, 0)] = attempt
+        } else {
+            places[k] = attempts.length
+            attempts.add(attempt)
+        }
+    }
+    return attempts
+}
+
+export record Count {
+    key: String,
+    value: Int
+}
+
+export record CategorySummary {
+    category: String,
+    attempts: Int,
+    passedFirst: Int,
+    solved: Int
+}
+
+export record ConditionSummary {
+    model: String,
+    condition: String,
+    attempts: Int,
+    errors: Int,
+    passedFirst: Int,
+    solved: Int,
+    meanRoundsWhenSolved: Float,
+    inputTokens: Int,
+    outputTokens: Int,
+    tokensKnown: Bool,
+    promptChars: Int,
+    replyChars: Int,
+    firstRoundOutcomes: List<Count>,
+    firstRoundCodes: List<Count>,
+    categories: List<CategorySummary>
+}
+
+export record Summary {
+    suite: String,
+    conditions: List<ConditionSummary>
+}
+
+fun passAtFirst(row: ConditionSummary): Float {
+    return if (row.attempts == 0) 0.0 else Float(row.passedFirst) / Float(row.attempts)
+}
+
+fun solvedRate(row: ConditionSummary): Float {
+    return if (row.attempts == 0) 0.0 else Float(row.solved) / Float(row.attempts)
+}
+
+/// Values counted, most frequent first, then in ordinal order.
+fun countValues(values: List<String>): List<Count> {
+    Map<String, Int> counts = {}
+    for (value in values) {
+        counts[value] = counts.get(value, 0) + 1
+    }
+    List<String> keys = []
+    for (k in counts) {
+        keys.add(k)
+    }
+    keys.sort()
+    List<Count> ordered = []
+    // Stable selection by count, keys already in ordinal order.
+    Set<String> placed = Set()
+    while (ordered.length < keys.length) {
+        var best = ""
+        var bestCount = -1
+        for (k in keys) {
+            if (placed.contains(k)) {
+                continue
+            }
+            var c = counts.get(k, 0)
+            if (c > bestCount) {
+                best = k
+                bestCount = c
+            }
+        }
+        placed.add(best)
+        ordered.add(Count(key: best, value: bestCount))
+    }
+    return ordered
+}
+
+fun outcomeLabel(outcome: String): String {
+    if (outcome == "noCode") {
+        return "no code"
+    }
+    if (outcome == "compileError") {
+        return "does not compile"
+    }
+    if (outcome == "runtimeError") {
+        return "fails when run"
+    }
+    if (outcome == "budgetExceeded") {
+        return "does not end"
+    }
+    if (outcome == "wrongOutput") {
+        return "wrong result"
+    }
+    return "passed"
+}
+
+/// The distinct values, in ordinal order.
+fun distinctSorted(values: List<String>): List<String> {
+    Set<String> seen = Set()
+    List<String> distinct = []
+    for (value in values) {
+        if (seen.add(value)) {
+            distinct.add(value)
+        }
+    }
+    distinct.sort()
+    return distinct
+}
+
+export fun summarize(attempts: List<Attempt>): Summary {
+    List<String> groupKeys = []
+    List<String> models = []
+    for (attempt in attempts) {
+        models.add(attempt.model)
+    }
+    List<ConditionSummary> conditions = []
+    for (model in distinctSorted(models)) {
+        List<String> names = []
+        for (attempt in attempts) {
+            if (attempt.model == model) {
+                names.add(attempt.condition)
+            }
+        }
+        for (condition in distinctSorted(names)) {
+            List<Attempt> group = []
+            for (attempt in attempts) {
+                if (attempt.model == model && attempt.condition == condition) {
+                    group.add(attempt)
+                }
+            }
+            conditions.add(summarizeGroup(model, condition, group))
+        }
+    }
+    return Summary(suite: if (attempts.length > 0) attempts[0].suite else "", conditions: conditions)
+}
+
+fun summarizeGroup(model: String, condition: String, group: List<Attempt>): ConditionSummary {
+    List<Attempt> answered = []
+    for (attempt in group) {
+        if (attempt.error == null && attempt.rounds.length > 0) {
+            answered.add(attempt)
+        }
+    }
+    var passedFirst = 0
+    var solved = 0
+    var solvedRounds = 0
+    var inputTokens = 0
+    var outputTokens = 0
+    var roundCount = 0
+    var allKnown = true
+    var promptChars = 0
+    var replyChars = 0
+    List<String> outcomes = []
+    List<String> codes = []
+    List<String> categories = []
+    for (attempt in answered) {
+        Int? at = attempt.solvedAtRound
+        if (at != null) {
+            solved = solved + 1
+            solvedRounds = solvedRounds + at
+            if (at == 1) {
+                passedFirst = passedFirst + 1
+            }
+        }
+        if (at == null || at != 1) {
+            Round first = attempt.rounds[0]
+            outcomes.add(outcomeLabel(first.outcome))
+            for (code in first.codes) {
+                codes.add(code)
+            }
+        }
+        for (round in attempt.rounds) {
+            roundCount = roundCount + 1
+            Int? input = round.inputTokens
+            Int? output = round.outputTokens
+            if (input == null || output == null) {
+                allKnown = false
+            }
+            inputTokens = inputTokens + (input ?? 0)
+            outputTokens = outputTokens + (output ?? 0)
+            promptChars = promptChars + round.promptChars
+            replyChars = replyChars + round.replyChars
+        }
+        categories.add(attempt.category)
+    }
+    List<CategorySummary> byCategory = []
+    for (category in distinctSorted(categories)) {
+        var count = 0
+        var first = 0
+        var done = 0
+        for (attempt in answered) {
+            if (attempt.category != category) {
+                continue
+            }
+            count = count + 1
+            Int? at = attempt.solvedAtRound
+            if (at != null) {
+                done = done + 1
+                if (at == 1) {
+                    first = first + 1
+                }
+            }
+        }
+        byCategory.add(CategorySummary(category: category, attempts: count, passedFirst: first, solved: done))
+    }
+    return ConditionSummary(model: model, condition: condition, attempts: answered.length, errors: group.length - answered.length,
+        passedFirst: passedFirst, solved: solved,
+        meanRoundsWhenSolved: if (solved == 0) 0.0 else Float(solvedRounds) / Float(solved),
+        inputTokens: inputTokens, outputTokens: outputTokens, tokensKnown: roundCount > 0 && allKnown,
+        promptChars: promptChars, replyChars: replyChars,
+        firstRoundOutcomes: countValues(outcomes), firstRoundCodes: countValues(codes), categories: byCategory)
+}
+
+/// The 95 % Wilson interval of a proportion.
+export fun wilsonLow(successes: Int, total: Int): Float {
+    if (total == 0) {
+        return 0.0
+    }
+    var z = 1.96
+    var n = Float(total)
+    var p = Float(successes) / n
+    var denominator = 1.0 + z * z / n
+    var centre = (p + z * z / (2.0 * n)) / denominator
+    var margin = z * math.sqrt(p * (1.0 - p) / n + z * z / (4.0 * n * n)) / denominator
+    var low = centre - margin
+    return if (low > 0.0) low else 0.0
+}
+
+export fun wilsonHigh(successes: Int, total: Int): Float {
+    if (total == 0) {
+        return 1.0
+    }
+    var z = 1.96
+    var n = Float(total)
+    var p = Float(successes) / n
+    var denominator = 1.0 + z * z / n
+    var centre = (p + z * z / (2.0 * n)) / denominator
+    var margin = z * math.sqrt(p * (1.0 - p) / n + z * z / (4.0 * n * n)) / denominator
+    var high = centre + margin
+    return if (high < 1.0) high else 1.0
+}
+
+/// A double written with a .NET custom format of `decimals` places ("0", "0.00"): the value is first taken to 15
+/// significant digits, as .NET's custom formats do, then rounded half away from zero.
+export fun formatFixed(value: Float, decimals: Int): String {
+    var negative = value < 0.0
+    var magnitude = if (negative) -value else value
+    var shown = str(magnitude)
+    // Digits and the position of the decimal point, from the shortest round-trip text (maybe with an exponent).
+    var mantissa = shown
+    var exponent = 0
+    var e = shown.indexOf("E")
+    if (e < 0) {
+        e = shown.indexOf("e")
+    }
+    if (e >= 0) {
+        mantissa = shown.substring(0, e)
+        Json? parsed = json.tryParse(shown.substring(e + 1).replace("+", ""))
+        exponent = if (parsed == null) 0 else parsed.int
+    }
+    var dot = mantissa.indexOf(".")
+    var digits = if (dot < 0) mantissa else mantissa.substring(0, dot) + mantissa.substring(dot + 1)
+    var point = (if (dot < 0) mantissa.length else dot) + exponent
+    // Leading zeros out, keeping the point where it belongs.
+    while (digits.length > 1 && digits.startsWith("0")) {
+        digits = digits.substring(1)
+        point = point - 1
+    }
+    List<Int> d = []
+    for (b in toUtf8(digits)) {
+        Int c = b
+        d.add(c - 48)
+    }
+    d = roundDigits(d, 15)
+    if (d.length > 15 && digits.length > 15) {
+        d.pop()
+        point = point + 1
+    }
+    // d holds the significant digits, the point after `point` of them; now round to `decimals` places.
+    var keep = point + decimals
+    if (keep < 0) {
+        d = [0]
+        point = 1
+        keep = point + decimals
+    }
+    if (keep < d.length) {
+        var up = d[keep] >= 5
+        List<Int> kept = []
+        var i = 0
+        while (i < keep) {
+            kept.add(d[i])
+            i = i + 1
+        }
+        if (up) {
+            var j = kept.length - 1
+            var carry = true
+            while (j >= 0 && carry) {
+                kept[j] = kept[j] + 1
+                if (kept[j] == 10) {
+                    kept[j] = 0
+                    j = j - 1
+                } else {
+                    carry = false
+                }
+            }
+            if (carry) {
+                List<Int> grown = [1]
+                for (digit in kept) {
+                    grown.add(digit)
+                }
+                kept = grown
+                point = point + 1
+            }
+        }
+        d = kept
+    }
+    // Write the integer part and `decimals` places.
+    List<String> whole = []
+    var index = 0
+    if (point <= 0) {
+        whole.add("0")
+    }
+    while (index < point) {
+        whole.add(if (index < d.length) str(d[index]) else "0")
+        index = index + 1
+    }
+    List<String> fraction = []
+    var f = 0
+    while (f < decimals) {
+        var at = point + f
+        fraction.add(if (at >= 0 && at < d.length) str(d[at]) else "0")
+        f = f + 1
+    }
+    var result = whole.join("")
+    if (decimals > 0) {
+        result = result + "." + fraction.join("")
+    }
+    var isZero = true
+    for (b in toUtf8(result)) {
+        Int c = b
+        if (c >= 49 && c <= 57) {
+            isZero = false
+        }
+    }
+    return if (negative && !isZero) "-" + result else result
+}
+
+/// The digits rounded half away from zero to `count` significant digits (a carry may add a digit in front; the
+/// caller's point is then one further).
+fun roundDigits(digits: List<Int>, count: Int): List<Int> {
+    if (digits.length <= count) {
+        return digits
+    }
+    List<Int> kept = []
+    var i = 0
+    while (i < count) {
+        kept.add(digits[i])
+        i = i + 1
+    }
+    if (digits[count] >= 5) {
+        var j = count - 1
+        var carry = true
+        while (j >= 0 && carry) {
+            kept[j] = kept[j] + 1
+            if (kept[j] == 10) {
+                kept[j] = 0
+                j = j - 1
+            } else {
+                carry = false
+            }
+        }
+        if (carry) {
+            // 999… became 1000…: one digit more, which the caller reads as a point one place further.
+            List<Int> grown = [1]
+            for (digit in kept) {
+                grown.add(digit)
+            }
+            return grown
+        }
+    }
+    return kept
+}
+
+fun percent(value: Float): String {
+    return formatFixed(value * 100.0, 0) + " %"
+}
+
+fun perAttempt(row: ConditionSummary, tokens: Int): String {
+    return if (row.tokensKnown && row.attempts > 0) formatFixed(Float(tokens) / Float(row.attempts), 0) else "–"
+}
+
+export fun markdown(summary: Summary): String {
+    List<String> t = ["# frog-evals: " + summary.suite + "\n\n"]
+    if (summary.conditions.length == 0) {
+        t.add("No attempt recorded.\n")
+        return t.join("")
+    }
+    t.add("| Model | Condition | Attempts | Pass at round 1 | 95 % range | Solved | Rounds when solved | Input tokens / attempt | Output tokens / attempt | Tokens per solved task |\n")
+    t.add("|---|---|---:|---:|---:|---:|---:|---:|---:|---:|\n")
+    for (row in summary.conditions) {
+        var low = wilsonLow(row.passedFirst, row.attempts)
+        var high = wilsonHigh(row.passedFirst, row.attempts)
+        t.add("| " + row.model + " | " + row.condition + " | " + str(row.attempts) + " | " + percent(passAtFirst(row)) + " | " +
+            percent(low) + "–" + percent(high) + " | ")
+        t.add(percent(solvedRate(row)) + " | " + (if (row.solved == 0) "–" else formatFixed(row.meanRoundsWhenSolved, 2)) + " | ")
+        t.add(perAttempt(row, row.inputTokens) + " | " + perAttempt(row, row.outputTokens) + " | ")
+        t.add((if (row.tokensKnown && row.solved > 0) formatFixed(Float(row.inputTokens + row.outputTokens) / Float(row.solved), 0) else "–") + " |\n")
+    }
+    var anyUnknown = false
+    var anyErrors = false
+    for (row in summary.conditions) {
+        if (!row.tokensKnown) {
+            anyUnknown = true
+        }
+        if (row.errors > 0) {
+            anyErrors = true
+        }
+    }
+    if (anyUnknown) {
+        t.add("\nA dash in a token column: the model reported no token counts. Characters sent and received, per attempt:\n\n")
+        t.add("| Model | Condition | Characters sent | Characters received |\n|---|---|---:|---:|\n")
+        for (row in summary.conditions) {
+            if (!row.tokensKnown && row.attempts > 0) {
+                t.add("| " + row.model + " | " + row.condition + " | " + formatFixed(Float(row.promptChars) / Float(row.attempts), 0) + " | " +
+                    formatFixed(Float(row.replyChars) / Float(row.attempts), 0) + " |\n")
+            }
+        }
+    }
+    if (anyErrors) {
+        List<String> parts = []
+        for (row in summary.conditions) {
+            if (row.errors > 0) {
+                parts.add(row.model + " / " + row.condition + ": " + str(row.errors))
+            }
+        }
+        t.add("\nAttempts the model did not answer (not counted above): " + parts.join(", ") + ".\n")
+    }
+    t.add("\n## How first answers fail\n\n")
+    for (row in summary.conditions) {
+        t.add("- **" + row.model + " / " + row.condition + "**: ")
+        if (row.firstRoundOutcomes.length == 0) {
+            t.add("every first answer passed.\n")
+            continue
+        }
+        List<String> outcomes = []
+        for (pair in row.firstRoundOutcomes) {
+            outcomes.add(pair.key + " " + str(pair.value))
+        }
+        t.add(outcomes.join(", "))
+        if (row.firstRoundCodes.length > 0) {
+            List<String> codes = []
+            for (pair in row.firstRoundCodes) {
+                if (codes.length < 10) {
+                    codes.add(pair.key + " ×" + str(pair.value))
+                }
+            }
+            t.add("; codes: " + codes.join(", "))
+        }
+        t.add(".\n")
+    }
+    t.add("\n## Pass at round 1 by category\n\n")
+    List<String> all = []
+    for (row in summary.conditions) {
+        for (category in row.categories) {
+            all.add(category.category)
+        }
+    }
+    var categories = distinctSorted(all)
+    List<String> aligns = []
+    for (category in categories) {
+        aligns.add("---:|")
+    }
+    t.add("| Model | Condition | " + categories.join(" | ") + " |\n")
+    t.add("|---|---|" + aligns.join("") + "\n")
+    for (row in summary.conditions) {
+        t.add("| " + row.model + " | " + row.condition + " | ")
+        List<String> cells = []
+        for (name in categories) {
+            var cell = "–"
+            for (category in row.categories) {
+                if (category.category == name) {
+                    cell = str(category.passedFirst) + "/" + str(category.attempts)
+                }
+            }
+            cells.add(cell)
+        }
+        t.add(cells.join(" | "))
+        t.add(" |\n")
+    }
+    return t.join("")
+}
+
+fun countsJson(counts: List<Count>, indent: String): String {
+    if (counts.length == 0) {
+        return "[]"
+    }
+    List<String> items = []
+    for (pair in counts) {
+        items.add(indent + "  {\n" + indent + "    \"key\": " + text.jsonString(pair.key) + ",\n" + indent + "    \"value\": " + str(pair.value) + "\n" + indent + "  }")
+    }
+    return "[\n" + items.join(",\n") + "\n" + indent + "]"
+}
+
+/// summary.json as System.Text.Json writes EvalSummary indented (two spaces), with the computed properties last.
+export fun summaryJson(summary: Summary): String {
+    List<String> rows = []
+    for (row in summary.conditions) {
+        var i = "      "
+        List<String> categories = []
+        for (category in row.categories) {
+            categories.add(i + "  {\n" + i + "    \"category\": " + text.jsonString(category.category) + ",\n" + i + "    \"attempts\": " +
+                str(category.attempts) + ",\n" + i + "    \"passedFirst\": " + str(category.passedFirst) + ",\n" + i + "    \"solved\": " +
+                str(category.solved) + "\n" + i + "  }")
+        }
+        List<String> fields = [
+            i + "\"model\": " + text.jsonString(row.model),
+            i + "\"condition\": " + text.jsonString(row.condition),
+            i + "\"attempts\": " + str(row.attempts),
+            i + "\"errors\": " + str(row.errors),
+            i + "\"passedFirst\": " + str(row.passedFirst),
+            i + "\"solved\": " + str(row.solved),
+            i + "\"meanRoundsWhenSolved\": " + text.number(row.meanRoundsWhenSolved),
+            i + "\"inputTokens\": " + str(row.inputTokens),
+            i + "\"outputTokens\": " + str(row.outputTokens),
+            i + "\"tokensKnown\": " + (if (row.tokensKnown) "true" else "false"),
+            i + "\"promptChars\": " + str(row.promptChars),
+            i + "\"replyChars\": " + str(row.replyChars),
+            i + "\"firstRoundOutcomes\": " + countsJson(row.firstRoundOutcomes, i),
+            i + "\"firstRoundCodes\": " + countsJson(row.firstRoundCodes, i),
+            i + "\"categories\": " + (if (categories.length == 0) "[]" else "[\n" + categories.join(",\n") + "\n" + i + "]"),
+            i + "\"passAtFirst\": " + text.number(passAtFirst(row)),
+            i + "\"solvedRate\": " + text.number(solvedRate(row))
+        ]
+        if (row.solved > 0) {
+            fields.add(i + "\"tokensPerSolved\": " + text.number(Float(row.inputTokens + row.outputTokens) / Float(row.solved)))
+        }
+        rows.add("    {\n" + fields.join(",\n") + "\n    }")
+    }
+    var conditions = if (rows.length == 0) "[]" else "[\n" + rows.join(",\n") + "\n  ]"
+    return "{\n  \"suite\": " + text.jsonString(summary.suite) + ",\n  \"conditions\": " + conditions + "\n}\n"
+}
+
+/// Two runs side by side, on the task ids both hold (EvalReport.CompareMarkdown).
+export fun compareMarkdown(first: List<Attempt>, second: List<Attempt>): String {
+    Set<String> firstTasks = Set()
+    Set<String> secondTasks = Set()
+    for (attempt in first) {
+        firstTasks.add(attempt.task)
+    }
+    for (attempt in second) {
+        secondTasks.add(attempt.task)
+    }
+    Set<String> shared = Set()
+    for (attempt in first) {
+        if (secondTasks.contains(attempt.task)) {
+            shared.add(attempt.task)
+        }
+    }
+    List<String> t = ["# frog-evals: comparison\n\n"]
+    t.add(str(shared.length) + " tasks in both runs")
+    if (firstTasks.length > shared.length || secondTasks.length > shared.length) {
+        t.add(" (left out: " + str(firstTasks.length - shared.length) + " of the first run, " + str(secondTasks.length - shared.length) + " of the second)")
+    }
+    t.add(".\n\n")
+    if (shared.length == 0) {
+        t.add("No task id is in both runs: nothing to compare.\n")
+        return t.join("")
+    }
+    t.add("| Suite | Model | Condition | Attempts | Pass at round 1 | 95 % range | Solved | Cost per attempt | Cost per solved task |\n")
+    t.add("|---|---|---|---:|---:|---:|---:|---:|---:|\n")
+    for (run in [first, second]) {
+        List<Attempt> kept = []
+        for (attempt in run) {
+            if (shared.contains(attempt.task)) {
+                kept.add(attempt)
+            }
+        }
+        var summary = summarize(kept)
+        for (row in summary.conditions) {
+            var cost = if (row.tokensKnown) Float(row.inputTokens + row.outputTokens) else Float(row.promptChars + row.replyChars)
+            var unit = if (row.tokensKnown) "tokens" else "chars"
+            var each = if (row.attempts == 0) "–" else formatFixed(cost / Float(row.attempts), 0) + " " + unit
+            var perSolved = if (row.solved == 0) "–" else formatFixed(cost / Float(row.solved), 0) + " " + unit
+            t.add("| " + summary.suite + " | " + row.model + " | " + row.condition + " | " + str(row.attempts) + " | " + percent(passAtFirst(row)) + " | ")
+            t.add(percent(wilsonLow(row.passedFirst, row.attempts)) + "–" + percent(wilsonHigh(row.passedFirst, row.attempts)) + " | " +
+                percent(solvedRate(row)) + " | " + each + " | " + perSolved + " |\n")
+        }
+    }
+    return t.join("")
+}

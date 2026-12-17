@@ -1,0 +1,323 @@
+/// Text helpers the harness needs and the standard library does not have: splitting, trimming given characters,
+/// padding, ordinal comparison, and JSON strings written exactly as .NET's System.Text.Json writes them (the C#
+/// harness's files are the reference).
+
+/// The parts of `text` between occurrences of `separator` (an empty text gives one empty part).
+export fun split(text: String, separator: String): List<String> {
+    List<String> parts = []
+    var rest = text
+    var at = rest.indexOf(separator)
+    while (at >= 0) {
+        parts.add(rest.substring(0, at))
+        rest = rest.substring(at + separator.length)
+        at = rest.indexOf(separator)
+    }
+    parts.add(rest)
+    return parts
+}
+
+/// "\r\n" and "\r" become "\n".
+export fun normalize(text: String): String {
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+}
+
+/// The lines of a text whose line ends are normalized first.
+export fun lines(text: String): List<String> {
+    return split(normalize(text), "\n")
+}
+
+/// The text without the trailing characters that are in `chars`.
+fun trimEndWhere(text: String, chars: String): String {
+    var end = text.length
+    while (end > 0 && chars.contains(text.substring(end - 1, 1))) {
+        end = end - 1
+    }
+    return text.substring(0, end)
+}
+
+fun trimStartWhere(text: String, chars: String): String {
+    var start = 0
+    while (start < text.length && chars.contains(text.substring(start, 1))) {
+        start = start + 1
+    }
+    return text.substring(start)
+}
+
+const whitespace = " \n\t\r"
+
+/// C#'s TrimEnd(): white space at the end.
+export fun trimEnd(text: String): String {
+    return trimEndWhere(text, whitespace)
+}
+
+/// C#'s TrimStart().
+export fun trimStart(text: String): String {
+    return trimStartWhere(text, whitespace)
+}
+
+/// C#'s Trim(chars) / TrimEnd(chars) for the given characters.
+export fun trimChars(text: String, chars: String): String {
+    return trimStartWhere(trimEndWhere(text, chars), chars)
+}
+
+export fun trimEndChars(text: String, chars: String): String {
+    return trimEndWhere(text, chars)
+}
+
+export fun isBlank(text: String?): Bool {
+    if (text == null) {
+        return true
+    }
+    return trimEnd(text).length == 0
+}
+
+export fun padRight(text: String, width: Int): String {
+    var padded = text
+    while (padded.length < width) {
+        padded = padded + " "
+    }
+    return padded
+}
+
+/// -1, 0 or 1 as C#'s ordinal comparison (the list sort is ordinal).
+export fun compareOrdinal(a: String, b: String): Int {
+    if (a == b) {
+        return 0
+    }
+    List<String> both = [a, b]
+    both.sort()
+    return if (both[0] == a) -1 else 1
+}
+
+/// The strings sorted ordinally, as a new list.
+export fun sorted(values: List<String>): List<String> {
+    List<String> copy = []
+    for (value in values) {
+        copy.add(value)
+    }
+    copy.sort()
+    return copy
+}
+
+const hexDigits = "0123456789ABCDEF"
+
+export fun hex4(value: Int): String {
+    return hexDigits.substring(value / 4096 % 16, 1) + hexDigits.substring(value / 256 % 16, 1) +
+        hexDigits.substring(value / 16 % 16, 1) + hexDigits.substring(value % 16, 1)
+}
+
+/// Whether System.Text.Json's default encoder writes this ASCII byte as it is.
+fun plainAscii(b: Int): Bool {
+    if (b < 32 || b >= 127) {
+        return false
+    }
+    // " & ' + < > \ ` are escaped by JavaScriptEncoder.Default.
+    return b != 34 && b != 38 && b != 39 && b != 43 && b != 60 && b != 62 && b != 92 && b != 96
+}
+
+fun escapeUnit(unit: Int): String {
+    if (unit == 10) {
+        return "\\n"
+    }
+    if (unit == 13) {
+        return "\\r"
+    }
+    if (unit == 9) {
+        return "\\t"
+    }
+    if (unit == 8) {
+        return "\\b"
+    }
+    if (unit == 12) {
+        return "\\f"
+    }
+    if (unit == 92) {
+        return "\\\\"
+    }
+    return "\\u" + hex4(unit)
+}
+
+/// A JSON string literal, as System.Text.Json writes it with its default encoder: every character outside printable
+/// ASCII, and " & ' + < > `, as \uXXXX (uppercase), \n \r \t \b \f and \\ short.
+export fun jsonString(text: String): String {
+    List<UInt8> bytes = toUtf8(text)
+    List<String> out = ["\""]
+    List<UInt8> run = []
+    var i = 0
+    var count = bytes.length
+    while (i < count) {
+        Int b = bytes[i]
+        if (plainAscii(b)) {
+            run.add(bytes[i])
+            i = i + 1
+            continue
+        }
+        if (run.length > 0) {
+            out.add(fromUtf8(run))
+            run.clear()
+        }
+        if (b < 128) {
+            out.add(escapeUnit(b))
+            i = i + 1
+            continue
+        }
+        var point = 0
+        var extra = 0
+        if (b >= 240) {
+            point = b % 8
+            extra = 3
+        } else if (b >= 224) {
+            point = b % 16
+            extra = 2
+        } else {
+            point = b % 32
+            extra = 1
+        }
+        var k = 1
+        while (k <= extra && i + k < count) {
+            Int next = bytes[i + k]
+            point = point * 64 + next % 64
+            k = k + 1
+        }
+        i = i + extra + 1
+        if (point >= 65536) {
+            var rest = point - 65536
+            out.add("\\u" + hex4(55296 + rest / 1024))
+            out.add("\\u" + hex4(56320 + rest % 1024))
+        } else {
+            out.add("\\u" + hex4(point))
+        }
+    }
+    if (run.length > 0) {
+        out.add(fromUtf8(run))
+    }
+    out.add("\"")
+    return out.join("")
+}
+
+/// A JSON array of strings, compact.
+export fun jsonStrings(values: List<String>): String {
+    List<String> parts = []
+    for (value in values) {
+        parts.add(jsonString(value))
+    }
+    return "[" + parts.join(",") + "]"
+}
+
+/// A double as .NET writes it ("R": the shortest text that reads back the same).
+export fun number(value: Float): String {
+    return str(value)
+}
+
+/// Math.Round(ms, 1) of a duration given in microseconds, written as .NET writes the double (no ".0").
+export fun tenthsOfMs(micros: Int): String {
+    var tenths = micros / 100
+    var rest = micros % 100
+    if (rest > 50 || (rest == 50 && tenths % 2 == 1)) {
+        tenths = tenths + 1
+    }
+    var whole = tenths / 10
+    var digit = tenths % 10
+    return if (digit == 0) str(whole) else str(whole) + "." + str(digit)
+}
+
+/// JSON text with its // and /* */ comments and trailing commas removed, so std.json reads what System.Text.Json
+/// reads with ReadCommentHandling.Skip and AllowTrailingCommas.
+export fun jsonLenient(text: String): String {
+    List<UInt8> bytes = toUtf8(text)
+    List<UInt8> out = []
+    var i = 0
+    var count = bytes.length
+    var inString = false
+    while (i < count) {
+        Int b = bytes[i]
+        if (inString) {
+            out.add(bytes[i])
+            if (b == 92 && i + 1 < count) {
+                out.add(bytes[i + 1])
+                i = i + 2
+                continue
+            }
+            if (b == 34) {
+                inString = false
+            }
+            i = i + 1
+            continue
+        }
+        if (b == 34) {
+            inString = true
+            out.add(bytes[i])
+            i = i + 1
+            continue
+        }
+        if (b == 47 && i + 1 < count) {
+            Int next = bytes[i + 1]
+            if (next == 47) {
+                while (i < count) {
+                    Int c = bytes[i]
+                    if (c == 10) {
+                        break
+                    }
+                    i = i + 1
+                }
+                continue
+            }
+            if (next == 42) {
+                i = i + 2
+                while (i + 1 < count) {
+                    Int c = bytes[i]
+                    Int d = bytes[i + 1]
+                    if (c == 42 && d == 47) {
+                        break
+                    }
+                    i = i + 1
+                }
+                i = i + 2
+                continue
+            }
+        }
+        if (b == 44) {
+            // A comma followed only by white space and comments before } or ] is dropped.
+            var j = i + 1
+            var trailing = false
+            while (j < count) {
+                Int c = bytes[j]
+                if (c == 32 || c == 10 || c == 13 || c == 9) {
+                    j = j + 1
+                    continue
+                }
+                if (c == 47 && j + 1 < count) {
+                    Int d = bytes[j + 1]
+                    if (d == 47) {
+                        while (j < count) {
+                            Int e = bytes[j]
+                            if (e == 10) {
+                                break
+                            }
+                            j = j + 1
+                        }
+                        continue
+                    }
+                }
+                trailing = c == 125 || c == 93
+                break
+            }
+            if (trailing) {
+                i = i + 1
+                continue
+            }
+        }
+        out.add(bytes[i])
+        i = i + 1
+    }
+    return fromUtf8(out)
+}
+
+/// C#'s "0" format of a double: rounded half away from zero, no decimals.
+export fun fixed0(value: Float): String {
+    return value.toFixed(0)
+}
+
+export fun fixed2(value: Float): String {
+    return value.toFixed(2)
+}

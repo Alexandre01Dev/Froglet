@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# frog-evals in Froglet, from any folder: runs src/main.flet with frog and exits with the harness's own status
+# (frog run itself exits 0 when a program ends normally). FROG_EVALS_HOST names the frog that runs the harness
+# (default: frog on PATH); --frog names the one that grades, a separate choice.
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+status="$(mktemp "${TMPDIR:-/tmp}/frog-evals-status.XXXXXX")"
+FROG_EVALS_STATUS="$status" ${FROG_EVALS_HOST:-frog} run "$here/src/main.flet" -- "$@"
+code=$?
+if [ "$code" -eq 0 ] && [ -s "$status" ]; then
+    code="$(cat "$status")"
+fi
+rm -f "$status"
+exit "$code"
