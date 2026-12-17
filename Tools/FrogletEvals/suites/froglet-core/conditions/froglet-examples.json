@@ -1,0 +1,6 @@
+{
+  "description": "Short verified Froglet programs to copy (context/froglet-examples.md, written by scripts/check_text.py --write-contexts) in the system prompt, one answer.",
+  "context": ["context/froglet-examples.md"],
+  "maxRounds": 1,
+  "feedback": "none"
+}
