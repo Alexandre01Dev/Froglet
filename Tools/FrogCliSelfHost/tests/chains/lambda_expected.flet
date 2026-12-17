@@ -1,0 +1,8 @@
+// A lambda argument whose parameter type comes from the expected type, inside a chain of calls.
+fun twice(f: fun(Int): Int, x: Int): Int {
+    return f(f(x));
+}
+List<String> words = ["frog", "toad", "newt"];
+String joined = words.map(fun(w) => w.toUpper()).map(fun(w) => w.replace("O", "0")).filter(fun(w) => w.length == 4).join("-").replace("-", "+").toLower();
+print(joined);
+print(twice(fun(n) => n * 3, 2));

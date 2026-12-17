@@ -1,0 +1,9 @@
+// No overload takes a Bool, in the middle of a chain: one error, once.
+class Box {
+    var text: String = "";
+    init(text: String) { this.text = text; }
+    fun with(n: Int): Box { return Box(this.text + "#${n}"); }
+    fun with(s: String): Box { return Box(this.text + "/" + s); }
+    fun show(): String { return this.text; }
+}
+print(Box("a").with(1).with(true).with(2).show().toUpper());

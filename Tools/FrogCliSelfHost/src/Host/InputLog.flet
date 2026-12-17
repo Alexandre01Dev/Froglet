@@ -1,0 +1,153 @@
+// What a build observed of the world outside the compiler, recorded while Cli/BuildCache.flet asks for it: each file
+// read (its text), each path probed (whether it exists, whether it is a folder), each folder listed (its names) and
+// each environment variable read (its value). Host/Files.flet and Host/FileSystem.flet, through which every read of
+// the compiler and the CLI goes, note what they see here. A build's result is reused only when observing the same
+// paths again, in the same order, gives the same record, character for character (replayInputs).
+include std.fs as fs;
+include std.env as env;
+
+var recording = false;
+var unsafe = false;
+List<String> recordParts = [];
+List<String> indexLines = [];
+Set<String> seen = Set<String>();
+
+/// Starts a new record (the previous one is dropped).
+export fun startInputLog(): Void {
+    recording = true;
+    unsafe = false;
+    recordParts = List<String>();
+    indexLines = List<String>();
+    seen = Set<String>();
+}
+
+/// Stops recording; the record stays readable.
+export fun stopInputLog(): Void {
+    recording = false;
+}
+
+/// Whether something was observed that the record cannot hold exactly (bytes read, a path with a tab or a line
+/// break): such a build is never reused.
+export fun inputLogUnsafe(): Bool {
+    return unsafe;
+}
+
+/// The record: every observation, in the order of the first time each was made.
+export fun inputLogRecord(): String {
+    return recordParts.join("");
+}
+
+/// The index: one line per observation, its kind and its path separated by a tab.
+export fun inputLogIndex(): String {
+    return indexLines.join("\n");
+}
+
+/// Notes one observation: what `kind` (read, exists, dir, list, env) gave for `path`.
+export fun noteInput(kind: String, path: String, value: String): Void {
+    if (!recording) {
+        return;
+    }
+    if (path.contains("\t") || path.contains("\n") || path.contains("\r")) {
+        unsafe = true;
+        return;
+    }
+    String id = kind + "\t" + path;
+    if (seen.contains(id)) {
+        return;
+    }
+    seen.add(id);
+    indexLines.add(id);
+    recordParts.add(observationText(kind, path, value));
+}
+
+/// Marks the record as one that cannot be trusted (bytes were read).
+export fun noteUnsafeInput(): Void {
+    if (recording) {
+        unsafe = true;
+    }
+}
+
+fun observationText(kind: String, path: String, value: String): String {
+    return "${kind}\t${path}\t${value.length}\n${value}\n";
+}
+
+/// What reading `path` as Host/Files.readAllText does gives: its text, or a marker when it is missing or unreadable.
+export fun observedText(path: String): String {
+    if (!fs.exists(path)) {
+        return "A";
+    }
+    try {
+        return "T" + fs.readText(path);
+    } catch (error: Error) {
+        return "U";
+    }
+}
+
+export fun observedExists(path: String): String {
+    if (path.length == 0) {
+        return "0";
+    }
+    return if (fs.exists(path)) "1" else "0";
+}
+
+export fun observedIsDirectory(path: String): String {
+    if (path.length == 0 || !fs.exists(path)) {
+        return "0";
+    }
+    try {
+        fs.list(path);
+        return "1";
+    } catch (error: Error) {
+        return "0";
+    }
+}
+
+export fun observedListing(path: String): String {
+    try {
+        List<String> names = fs.list(path);
+        return "T" + names.join("\n");
+    } catch (error: Error) {
+        return "U";
+    }
+}
+
+export fun observedEnvironment(name: String): String {
+    String? value = env.get(name);
+    return if (value == null) "U" else "T" + (value as String);
+}
+
+/// The record that observing again every path of `index` (inputLogIndex) gives now; null when the index is not one.
+export fun replayInputs(index: String): String? {
+    if (index.length == 0) {
+        return "";
+    }
+    List<String> parts = [];
+    String rest = index;
+    while (rest.length > 0) {
+        Int end = rest.indexOf("\n");
+        String line = if (end < 0) rest else rest.substring(0, end);
+        rest = if (end < 0) "" else rest.substring(end + 1);
+        Int tab = line.indexOf("\t");
+        if (tab < 0) {
+            return null;
+        }
+        String kind = line.substring(0, tab);
+        String path = line.substring(tab + 1);
+        String value = "";
+        if (kind == "read") {
+            value = observedText(path);
+        } else if (kind == "exists") {
+            value = observedExists(path);
+        } else if (kind == "dir") {
+            value = observedIsDirectory(path);
+        } else if (kind == "list") {
+            value = observedListing(path);
+        } else if (kind == "env") {
+            value = observedEnvironment(path);
+        } else {
+            return null;
+        }
+        parts.add(observationText(kind, path, value));
+    }
+    return parts.join("");
+}
