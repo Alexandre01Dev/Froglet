@@ -245,8 +245,15 @@ class FullWriter {
     var pool: StringPool;
     var out: List<String> = [];
     var extraGlobals: List<String> = [];
+    // The functions the bodies written so far call (CallFlet), so that a unit declares only those.
+    var called: Map<Int, Bool> = {};
     var temp: Int = 0;
     var labelCounter: Int = 0;
+    // The first instruction of the body being written: labels and private globals are named from it, so that the IR of
+    // a function does not change when a function before it grows or shrinks (an LLVM unit whose functions did not
+    // change then keeps its object).
+    var base: Int = 0;
+    var fnName: String = "";
 
     init(module: Module, pool: StringPool) {
         this.module = module;
@@ -326,7 +333,7 @@ class FullWriter {
             this.releaseRange(catchDepth, curDepth);
             String catchSlot = this.slotPtr(catchDepth);
             this.line("call void @fl_val_move(ptr ${catchSlot}, ptr ${dst})");
-            this.line("br label %L${catchIp}");
+            this.line("br label %L${catchIp - this.base}");
             if (h > 0) {
                 this.out.add("${missLbl}:");
             }
@@ -341,6 +348,8 @@ class FullWriter {
         Int allocStack = if (flow.maxStack > 4) flow.maxStack else 4;
         this.temp = 0;
         this.labelCounter = 0;
+        this.base = start;
+        this.fnName = fnName;
 
         this.out.add("define void @${fnName}(ptr %mod, ptr %env, ptr %args, i32 %argc, ptr %ret, ptr %status) {");
         this.out.add("entry:");
@@ -377,7 +386,7 @@ class FullWriter {
         }
 
         if (start < end) {
-            this.line("br label %L${start}");
+            this.line("br label %L0");
         } else {
             this.line("br label %epilogue");
         }
@@ -388,7 +397,7 @@ class FullWriter {
             if (depth < 0) {
                 continue;
             }
-            this.out.add("L${ip}:");
+            this.out.add("L${ip - this.base}:");
             Int op = this.module.ops[ip];
             Int op1 = this.module.operands[ip];
             Int op2 = this.module.operands2[ip];
@@ -398,7 +407,7 @@ class FullWriter {
             Bool terminated = this.emitInstruction(ip, op, op1, op2, depth, tIps, tDepths, tTypes, isTopLevel);
             if (!terminated) {
                 if (ip + 1 < end && flow.depthAt[rel + 1] >= 0) {
-                    this.line("br label %L${ip + 1}");
+                    this.line("br label %L${ip + 1 - this.base}");
                 } else {
                     this.line("br label %epilogue");
                 }
@@ -617,7 +626,7 @@ class FullWriter {
         }
         if (op == 31) {
             // Jump
-            this.line("br label %L${op1}");
+            this.line("br label %L${op1 - this.base}");
             return true;
         }
         if (op == 32) {
@@ -626,7 +635,7 @@ class FullWriter {
             String truth = this.fresh();
             this.line("${truth} = call i1 @fletllvm_is_truthy(ptr ${condPtr})");
             this.line("call void @fl_val_release(ptr ${condPtr})");
-            this.line("br i1 ${truth}, label %L${ip + 1}, label %L${op1}");
+            this.line("br i1 ${truth}, label %L${ip + 1 - this.base}, label %L${op1 - this.base}");
             return true;
         }
         if (op == 33) {
@@ -634,6 +643,7 @@ class FullWriter {
             Int base = depth - op2;
             String argPtr = this.slotPtr(base);
             this.line("call void @fl_val_init_null(ptr %callret)");
+            this.called[op1] = true;
             this.line("call void @flet_fn_${op1}(ptr %mod, ptr null, ptr ${argPtr}, i32 ${op2}, ptr %callret, ptr %status)");
             this.checkStatus(depth, tIps, tDepths, tTypes);
             this.releaseRange(base, depth);
@@ -870,8 +880,8 @@ class FullWriter {
             if (capCount == 0) {
                 this.line("call void @fletllvm_make_closure(ptr %mod, i32 ${op1}, ptr %env, ptr %locals, ptr null, ptr null, i32 0, ptr ${dst}, ptr %status)");
             } else {
-                String srcArr = "@.cap_src_${ip}";
-                String idxArr = "@.cap_idx_${ip}";
+                String srcArr = "@.cap_src_${this.fnName}_${ip - this.base}";
+                String idxArr = "@.cap_idx_${this.fnName}_${ip - this.base}";
                 List<String> srcs = [];
                 List<String> idxs = [];
                 for (c in target.captures) {
@@ -1221,7 +1231,15 @@ fun emitRuntimeDecls(out: List<String>) {
 }
 
 fun emitModuleInitAndEntry(module: Module, pool: StringPool, entryFuncName: String?, out: List<String>) {
-    out.add("define void @fletllvm_init_module(ptr %mod, ptr %status) {");
+    emitModuleInit(module, pool, out);
+    emitProgramMain(module, entryFuncName, out);
+}
+
+/// The module's initialization: every table (globals, natives, constants, functions, classes, enums, records), one
+/// call each. It runs once, and clang takes most of a unit's time to optimize its tens of thousands of calls (44 s of
+/// the self-hosted frog's unit at -O2, 3 s with optnone): it is not optimized.
+fun emitModuleInit(module: Module, pool: StringPool, out: List<String>) {
+    out.add("define void @fletllvm_init_module(ptr %mod, ptr %status) noinline optnone {");
     out.add("entry:");
     out.add("  call void @fletllvm_mod_init(ptr %mod, i32 ${module.globalNames.length}, i32 ${module.constants.length}, i32 ${module.functions.length}, i32 ${module.classes.length}, i32 ${module.enums.length}, i32 ${module.records.length}, i32 ${module.nativeNames.length}, ptr %status)");
     for (g in 0..module.globalNames.length) {
@@ -1337,7 +1355,10 @@ fun emitModuleInitAndEntry(module: Module, pool: StringPool, entryFuncName: Stri
     out.add("  ret void");
     out.add("}");
     out.add("");
+}
 
+/// The program's entry, @fletllvm_program_main; gives the index of the entry function it calls (-1: none).
+fun emitProgramMain(module: Module, entryFuncName: String?, out: List<String>): Int {
     // Program entry: run top-level @flet_top, then entry function (if named and 0-arg), returning Int exit code if Int.
     var entryId = -1;
     if (entryFuncName != null) {
@@ -1375,6 +1396,7 @@ fun emitModuleInitAndEntry(module: Module, pool: StringPool, entryFuncName: Stri
     out.add("  ret i32 0");
     out.add("}");
     out.add("");
+    return entryId;
 }
 
 /// Emits the entire module as one standalone LLVM IR (.ll) translation unit supporting all 82 opcodes.
@@ -1408,64 +1430,201 @@ export fun emitFullModule(module: Module, entryFuncName: String? = null): String
     return out.join("\n");
 }
 
-/// Splits a large module across multiple LLVM IR translation units (unit 0 holds init + top + entry; units 1..N hold
-/// batches of `funcsPerUnit` functions each) so clang can compile them in parallel.
+/// Splits a large module across multiple LLVM IR translation units so clang can compile them in parallel, and again
+/// only those whose IR changed (FullUnits).
 export fun emitFullModuleUnits(module: Module, funcsPerUnit: Int, entryFuncName: String? = null): List<String> {
-    Int batch = if (funcsPerUnit < 1) 128 else funcsPerUnit;
+    FullUnits layout = FullUnits(module, funcsPerUnit, entryFuncName);
     List<String> units = [];
+    for (i in 0..layout.count()) {
+        units.add(layout.unitIr(i));
+    }
+    return units;
+}
 
-    // Unit 0: module init + flet_top + program_main + external declarations of all flet_fn_*
-    StringPool pool0 = StringPool();
-    FullWriter w0 = FullWriter(module, pool0);
-    List<Int> emptyCaps = [];
-    w0.emitBody("flet_top", -1, 0, regionEnd(module, 0), 0, 0, emptyCaps, true);
-    List<String> initOut = [];
-    emitModuleInitAndEntry(module, pool0, entryFuncName, initOut);
-
-    List<String> u0 = [];
-    u0.add("; Generated by FletLlvm FullEmitter — unit 0 (module metadata & entry).");
-    u0.add("");
-    emitRuntimeDecls(u0);
-    for (fi in 0..module.functions.length) {
-        u0.add("declare void @flet_fn_${fi}(ptr, ptr, ptr, i32, ptr, ptr)");
+/// The end of each function's code, by function index: the next entry point after its own, else the end of the code
+/// (regionEnd), found with one sort instead of a scan of every function for each function.
+fun functionRegionEnds(module: Module): List<Int> {
+    List<Int> starts = [];
+    for (f in module.functions) {
+        starts.add(f.entryPoint);
     }
-    u0.add("");
-    pool0.emitGlobals(u0);
-    for (g in w0.extraGlobals) {
-        u0.add(g);
-    }
-    u0.add("");
-    for (line in w0.out) {
-        u0.add(line);
-    }
-    for (line in initOut) {
-        u0.add(line);
-    }
-    units.add(u0.join("\n"));
-
-    // Subsequent units: batches of functions
-    var startIdx = 0;
-    var unitNum = 1;
-    while (startIdx < module.functions.length) {
-        var endIdx = startIdx + batch;
-        if (endIdx > module.functions.length) {
-            endIdx = module.functions.length;
-        }
-        StringPool pool = StringPool();
-        FullWriter w = FullWriter(module, pool);
-        for (fi in startIdx..endIdx) {
-            Function f = module.functions[fi];
-            w.emitBody("flet_fn_${fi}", fi, f.entryPoint, regionEnd(module, f.entryPoint), f.localCount, f.parameters.length, f.capturedLocals, false);
-        }
-        List<String> u = [];
-        u.add("; Generated by FletLlvm FullEmitter — unit ${unitNum} (functions ${startIdx}..${endIdx - 1}).");
-        u.add("");
-        emitRuntimeDecls(u);
-        for (fi in 0..module.functions.length) {
-            if (fi < startIdx || fi >= endIdx) {
-                u.add("declare void @flet_fn_${fi}(ptr, ptr, ptr, i32, ptr, ptr)");
+    starts.sort();
+    List<Int> ends = [];
+    for (f in module.functions) {
+        var lo = 0;
+        var hi = starts.length;
+        while (lo < hi) {
+            Int mid = (lo + hi) / 2;
+            if (starts[mid] <= f.entryPoint) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
             }
         }
+        ends.add(if (lo < starts.length) starts[lo] else module.ops.length);
+    }
+    return ends;
+}
+
+/// The `declare` of every function the writer's bodies call and that the unit does not define, by ascending index.
+fun calledDeclarations(w: FullWriter, from: Int, to: Int, out: List<String>) {
+    List<Int> ids = [];
+    for (id in w.called) {
+        if (id < from || id >= to) {
+            ids.add(id);
+        }
+    }
+    ids.sort();
+    for (id in ids) {
+        out.add("declare void @flet_fn_${id}(ptr, ptr, ptr, i32, ptr, ptr)");
+    }
+}
+
+/// The LLVM units of a module: unit 0 holds the top-level code and the program's entry; units 1..N the functions,
+/// `funcsPerUnit` at a time by index; the last unit the module's initialization (every table: constants, names,
+/// functions, classes, enums, records), which a changed message or a new name changes, and which is not optimized
+/// (it runs once). A unit declares only the functions it calls, so that its text, and its object, change only when
+/// its own functions do: a function's labels are numbered from its first instruction (FullWriter.base).
+export class FullUnits {
+    var module: Module;
+    var batch: Int;
+    var entryFuncName: String?;
+    var ends: List<Int>;
+
+    init(module: Module, funcsPerUnit: Int, entryFuncName: String?) {
+        this.module = module;
+        this.batch = if (funcsPerUnit < 1) 128 else funcsPerUnit;
+        this.entryFuncName = entryFuncName;
+        this.ends = functionRegionEnds(module);
+    }
+
+    fun functionUnits(): Int {
+        return (this.module.functions.length + this.batch - 1) / this.batch;
+    }
+
+    fun count(): Int {
+        return this.functionUnits() + 2;
+    }
+
+    /// Whether unit `i` holds functions (and has a key, `key(i)`).
+    fun holdsFunctions(i: Int): Bool {
+        return i >= 1 && i <= this.functionUnits();
+    }
+
+    fun firstFunction(i: Int): Int {
+        return (i - 1) * this.batch;
+    }
+
+    fun lastFunctionExcluded(i: Int): Int {
+        Int end = i * this.batch;
+        return if (end > this.module.functions.length) this.module.functions.length else end;
+    }
+
+    /// Everything the IR of function unit `i` is written from: for each of its functions, its index, its size, its
+    /// locals, parameters and captured locals, and each instruction (opcode and operands), with the two things an
+    /// instruction reads elsewhere in the module: the arity of an enum variant (MakeEnum, and the stack depth it
+    /// pops) and the captures of a closure's function (MakeClosure). Two modules that give unit `i` the same key give
+    /// it the same IR from the same emitter: the key of a cache entry also holds the emitter's identity (the frog's).
+    fun key(i: Int): String {
+        Int from = this.firstFunction(i);
+        Int to = this.lastFunctionExcluded(i);
+        List<String> parts = ["fletllvm unit key 1", "unit ${i} of ${this.count()}: functions ${from} to ${to}"];
+        for (fi in from..to) {
+            Function f = this.module.functions[fi];
+            Int start = f.entryPoint;
+            Int end = this.ends[fi];
+            List<String> locals = [];
+            for (slot in f.capturedLocals) {
+                locals.add("${slot}");
+            }
+            parts.add("f ${fi} ${end - start} ${f.localCount} ${f.parameters.length} [${locals.join(" ")}]");
+            List<String> code = [];
+            for (ip in start..end) {
+                Int op = this.module.ops[ip];
+                Int op1 = this.module.operands[ip];
+                Int op2 = this.module.operands2[ip];
+                if (op == 67) {
+                    code.add("${op} ${op1} ${op2} a${enumVariantArity(this.module, op1, op2)}");
+                } else if (op == 60) {
+                    List<String> captures = [];
+                    for (c in this.module.functions[op1].captures) {
+                        captures.add("${c.source}.${c.index}");
+                    }
+                    code.add("${op} ${op1} ${op2} c${captures.join(",")}");
+                } else if (op == 31 || op == 32) {
+                    // Jump, JumpIfFalse: the target relative to the function, as the IR names it.
+                    code.add("${op} r${op1 - start} ${op2}");
+                } else {
+                    code.add("${op} ${op1} ${op2}");
+                }
+            }
+            parts.add(code.join(";"));
+        }
+        return parts.join("\n");
+    }
+
+    /// The IR of unit `i`.
+    fun unitIr(i: Int): String {
+        Module module = this.module;
+        List<String> u = [];
+        if (i == 0) {
+            StringPool pool0 = StringPool();
+            FullWriter w0 = FullWriter(module, pool0);
+            List<Int> emptyCaps = [];
+            w0.emitBody("flet_top", -1, 0, regionEnd(module, 0), 0, 0, emptyCaps, true);
+            List<String> mainOut = [];
+            Int entryId = emitProgramMain(module, this.entryFuncName, mainOut);
+            if (entryId >= 0) {
+                w0.called[entryId] = true;
+            }
+            u.add("; Generated by FletLlvm FullEmitter — unit 0 (top-level code and entry).");
+            u.add("");
+            emitRuntimeDecls(u);
+            calledDeclarations(w0, 0, 0, u);
+            u.add("");
+            pool0.emitGlobals(u);
+            for (g in w0.extraGlobals) {
+                u.add(g);
+            }
+            u.add("");
+            for (line in w0.out) {
+                u.add(line);
+            }
+            for (line in mainOut) {
+                u.add(line);
+            }
+            return u.join("\n");
+        }
+        if (i == this.count() - 1) {
+            StringPool pool = StringPool();
+            List<String> initOut = [];
+            emitModuleInit(module, pool, initOut);
+            u.add("; Generated by FletLlvm FullEmitter — unit ${i} (module initialization).");
+            u.add("");
+            emitRuntimeDecls(u);
+            for (fi in 0..module.functions.length) {
+                u.add("declare void @flet_fn_${fi}(ptr, ptr, ptr, i32, ptr, ptr)");
+            }
+            u.add("");
+            pool.emitGlobals(u);
+            u.add("");
+            for (line in initOut) {
+                u.add(line);
+            }
+            return u.join("\n");
+        }
+        Int from = this.firstFunction(i);
+        Int to = this.lastFunctionExcluded(i);
+        StringPool pool = StringPool();
+        FullWriter w = FullWriter(module, pool);
+        for (fi in from..to) {
+            Function f = module.functions[fi];
+            w.emitBody("flet_fn_${fi}", fi, f.entryPoint, this.ends[fi], f.localCount, f.parameters.length, f.capturedLocals, false);
+        }
+        u.add("; Generated by FletLlvm FullEmitter — unit ${i} (functions ${from}..${to - 1}).");
+        u.add("");
+        emitRuntimeDecls(u);
+        calledDeclarations(w, from, to, u);
         u.add("");
         pool.emitGlobals(u);
         for (g in w.extraGlobals) {
@@ -1475,9 +1634,6 @@ export fun emitFullModuleUnits(module: Module, funcsPerUnit: Int, entryFuncName:
         for (line in w.out) {
             u.add(line);
         }
-        units.add(u.join("\n"));
-        startIdx = endIdx;
-        unitNum += 1;
+        return u.join("\n");
     }
-    return units;
 }
