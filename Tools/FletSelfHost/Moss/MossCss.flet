@@ -13,7 +13,9 @@
 //   @layer lf-combos.c<i>{.moss-card-when-1{…}}                 the i-th `when` of each style, after its ancestors
 //
 // Not written: breakpoint blocks (`@medium { }`, the C# wraps them in @media), keyframes and the `animation` that
-// names them, the declarations a theme (`@dark`) restates.
+// names them. A theme's block (`@dark`, written or restated from a themed token) is written twice, as the C# does:
+// under `:where(:root)[data-theme=dark] ` and, inside `@media (prefers-color-scheme:dark)`, under
+// `:where(:root):not([data-theme]) `.
 import Moss.MossResolver.{MossResolvedSheet, MossResolvedStyle, MossResolvedVariant, MossResolvedCombination, MossResolvedTerm, MossResolvedAncestor, MossResolvedToken, MossBlockRecord, MossCondition, statePseudo, stateIndex};
 import Moss.MossRegistry.{MossProperty};
 import Moss.MossValueParser.{MossValue};
@@ -46,6 +48,11 @@ export fun mossCssDeclarations(property: MossProperty, value: MossValue): List<S
     if (name == "backdropFilter") {
         return ["-webkit-backdrop-filter:" + css, "backdrop-filter:" + css];
     }
+    // PropertyRegistry.Prefixed: the -webkit- twin first, for engines that only know it (-webkit-user-select in
+    // Safari, -webkit-app-region in Electron and Chromium windows).
+    if (name == "userSelect" || name == "appRegion") {
+        return ["-webkit-" + property.mossName + ":" + css, property.mossName + ":" + css];
+    }
     var target = property.mossName;
     if (name == "direction") { target = "flex-direction"; }
     if (name == "wrap") { target = "flex-wrap"; }
@@ -77,8 +84,23 @@ fun platformSelector(platform: String): String {
     return "[data-lily-platform~=" + platform + "] ";
 }
 
+/// MossPlatforms.WebForms: the forms a platform block's rules take, as pairs (media query or "", scope). A theme
+/// has two: the root that chose it (`data-theme`), and under the system's colour scheme the root that chose none.
+fun platformForms(platform: String): List<String> {
+    if (platform == "light" || platform == "dark") {
+        return ["", ":where(:root)[data-theme=" + platform + "] ", "(prefers-color-scheme:" + platform + ")", ":where(:root):not([data-theme]) "];
+    }
+    return ["", platformSelector(platform)];
+}
+
 /// The rules of a part's blocks under `selector` (one class, with its ancestors before it), in condition order.
 fun blockRules(prefix: String, selector: String, blocks: Map<String, MossBlockRecord>, out: List<String>) {
+    blockRulesOf(prefix, [selector], blocks, out);
+}
+
+/// The rules of a part's blocks under each of `subjects` (a page rule's elements), in condition order. On `html` a
+/// theme's or platform's scope is part of the same compound: the root element is not inside itself.
+fun blockRulesOf(prefix: String, subjects: List<String>, blocks: Map<String, MossBlockRecord>, out: List<String>) {
     List<MossBlockRecord> ordered = [];
     for (key in blocks) {
         MossBlockRecord block = blocks[key];
@@ -97,18 +119,33 @@ fun blockRules(prefix: String, selector: String, blocks: Map<String, MossBlockRe
     }
     for (block in ordered) {
         MossCondition c = block.condition;
-        var text = prefix;
-        String? platform = c.platform;
-        if (platform != null) { text = platformSelector(platform as String) + text; }
-        text = text + selector + (c.qualifier ?? "");
+        var tail = c.qualifier ?? "";
         String? state = c.state;
-        if (state != null) { text = text + statePseudo(state as String); }
-        text = text + (c.element ?? "");
+        if (state != null) { tail = tail + statePseudo(state as String); }
+        tail = tail + (c.element ?? "");
         List<String> declarations = [];
         for (i in 0..block.properties.length) {
             for (d in mossCssDeclarations(block.properties[i], block.values[i])) { declarations.add(d); }
         }
-        out.add(text + "{" + declarations.join(";") + ";}");
+        String body = "{" + declarations.join(";") + ";}";
+        String? platform = c.platform;
+        List<String> forms = if (platform == null) ["", ""] else platformForms(platform as String);
+        var f = 0;
+        while (f < forms.length) {
+            String media = forms[f];
+            String scope = forms[f + 1];
+            List<String> selectors = [];
+            for (subject in subjects) {
+                if (subject == "html" && scope.length > 0 && prefix.length == 0) {
+                    selectors.add("html" + scope.substring(0, scope.length - 1) + tail);
+                } else {
+                    selectors.add(scope + prefix + subject + tail);
+                }
+            }
+            String rule = selectors.join(",") + body;
+            out.add(if (media.length == 0) rule else "@media " + media + "{" + rule + "}");
+            f += 2;
+        }
     }
 }
 
@@ -216,7 +253,7 @@ export fun mossCss(sheet: MossResolvedSheet): String {
     if (sheet.pageBlocks.length > 0) {
         List<String> rules = [];
         for (i in 0..sheet.pageBlocks.length) {
-            blockRules("", sheet.pageSelectors[i].join(","), sheet.pageBlocks[i], rules);
+            blockRulesOf("", sheet.pageSelectors[i], sheet.pageBlocks[i], rules);
         }
         out.add("@layer lf-elements{" + rules.join("\n") + "}");
     }
