@@ -155,6 +155,44 @@ fun count() {
 }
 count()
 X
+cat > "$f/foreign1.flet" <<'X'
+class Square {
+    val side: Int
+
+    init(side: Int) {
+        this.side = side
+    }
+
+    open fun area(): Int {
+        return this.side * this.side
+    }
+}
+
+fn twice(n: i32) -> i32 {
+    total: Int = n * 2
+    return total
+}
+
+pub fn label(sq: Square, names: Vec<String>) -> Option<String> {
+    if (names.length == 0) {
+        return null
+    }
+    return "${names[0]}: ${sq.area()}"
+}
+
+func half(n int) int {
+    return n / 2
+}
+
+fun apply(f: fn(i64) -> i64, x: i64) -> i64 {
+    return f(x)
+}
+
+print(twice(21))
+print(label(Square(3), ["sq"]) ?? "none")
+print(half(9))
+print(apply(fun(v: Int): Int { return v + 1 }, 4))
+X
 cat > "$f/project/project.pad" <<'X'
 project fixme {
     version = "0.1.0"
@@ -182,6 +220,7 @@ calls=(
     "ported-check|\"fix\", \"$f/ported-check.flet\""
     "project|\"fix\", \"$f/project\""
     "project-again|\"fix\", \"$f/project\""
+    "foreign1|\"fix\", \"$f/foreign1.flet\""
     "check-certain|\"check\", \"$f/certain.flet\""
 )
 boot=$src/fix_boot.flet
@@ -259,5 +298,13 @@ check "project: exit 0" exits project 0
 check "project: the file is rewritten, its line ends kept" cmp "$f/project/lib/count.flet" "$f/project/lib/count.expected"
 check "project: the file that compiles is byte for byte the same" cmp "$f/project/main.flet" "$f/project/main.orig"
 check "project: once fixed, nothing to fix" has project-again "nothing to fix: the 2 .flet files of $f/project compile."
+check 'foreign syntax 1: compiles after its 8 repairs' has foreign1 'foreign1.flet compiles after 8 repairs.'
+check 'foreign syntax 1: a Rust header in one repair' has foreign1 '  + fun twice(n: Int): Int {'
+check 'foreign syntax 1: a typed local gets var' has foreign1 '  + var total: Int = n * 2'
+check 'foreign syntax 1: a val field becomes var' has foreign1 '  + var side: Int'
+check 'foreign1: the repaired file prints what it means' test "$(cd "$f" && HOME="$work/home" USERPROFILE="$work/home" timeout 120 "$csfrog" run foreign1.flet 2>&1)" = '42
+sq: 9
+4
+5'
 echo "$((total - failed)) of $total checks pass"
 [ "$failed" -eq 0 ]

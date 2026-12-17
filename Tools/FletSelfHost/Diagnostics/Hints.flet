@@ -839,6 +839,12 @@ export fun parseHint(diagnostic: Diagnostic, source: SourceText): Hint? {
     Int k = t.indexAt(diagnostic.span.start);
     // The error token may be a line break, which the view leaves out: k is then the next line's first token.
     Hint? hint = null;
+    if (t.valid(k) && t.pos(t.lineFirst(k)) <= diagnostic.span.start) {
+        hint = foreignHeader(t, k);
+        if (hint != null) {
+            return hint;
+        }
+    }
     if (diagnostic.code != "FLET1106") {
         hint = ternary(t, k);
         if (hint != null) {
@@ -861,6 +867,220 @@ export fun parseHint(diagnostic: Diagnostic, source: SourceText): Hint? {
         hint = hint1103(t, k, diagnostic.message);
     }
     return hint;
+}
+
+// ---- A function header written in another language ----
+
+/// The commas of depth 0 between tokens i and j (excluded), angle brackets counted as brackets (`Map<String, Int>`).
+fun commasAtTop(t: TokenView, i: Int, j: Int): List<Int> {
+    List<Int> commas = [];
+    var depth = 0;
+    var at = i;
+    while (at < j) {
+        SyntaxKind kind = t.kind(at);
+        if (kind == SyntaxKind.OpenParenthesisToken || kind == SyntaxKind.OpenBracketToken || kind == SyntaxKind.OpenBraceToken ||
+            kind == SyntaxKind.LessToken) {
+            depth += 1;
+        } else if (kind == SyntaxKind.CloseParenthesisToken || kind == SyntaxKind.CloseBracketToken || kind == SyntaxKind.CloseBraceToken ||
+            kind == SyntaxKind.GreaterToken) {
+            depth -= 1;
+        } else if (kind == SyntaxKind.GreaterGreaterToken) {
+            depth -= 2;
+        } else if (kind == SyntaxKind.CommaToken && depth == 0) {
+            commas.add(at);
+        }
+        at += 1;
+    }
+    return commas;
+}
+
+/// The type written by tokens i..j (included) in Froglet's spelling: another language's names of types as Froglet's
+/// (`i32` Int, `Vec<T>` List<T>, `HashMap<K, V>` Map<K, V>, `bool` Bool, `string` String), `Option<T>` as `T?`, and a
+/// function type `fn(A) -> R`, `func(A) R` or `(A) -> R` as `fun(A): R`. `exact[0]` becomes false when a renamed type
+/// does not mean the same in every program (foreignTypeIsExact). Null for a form it does not know (a reference `&T`, a
+/// slice `[]T`, a trait object).
+fun frogletTypeOf(t: TokenView, i: Int, j: Int, exact: List<Bool>): String? {
+    if (i > j || !t.valid(j)) {
+        return null;
+    }
+    Bool fnWord = ["fn", "func", "Fn", "Func", "FnMut", "FnOnce"].contains(t.text(i)) && t.kind(i + 1) == SyntaxKind.OpenParenthesisToken;
+    Int open = if (fnWord) i + 1 else (if (t.kind(i) == SyntaxKind.OpenParenthesisToken || t.kind(i) == SyntaxKind.FunKeyword) i else -1);
+    if (t.kind(i) == SyntaxKind.FunKeyword) {
+        open = if (t.kind(i + 1) == SyntaxKind.OpenParenthesisToken) i + 1 else -1;
+    }
+    if (open >= 0) {
+        Int close = t.closing(open);
+        if (close < 0 || close >= j) {
+            return null;
+        }
+        Int result = if (t.kind(close + 1) == SyntaxKind.ArrowToken || t.kind(close + 1) == SyntaxKind.ColonToken) close + 2
+            else (if (t.text(i) == "func") close + 1 else -1);
+        if (result < 0 || result > j) {
+            return null;
+        }
+        List<String> parameters = [];
+        if (close > open + 1) {
+            var from = open + 1;
+            List<Int> commas = commasAtTop(t, open + 1, close);
+            commas.add(close);
+            for (comma in commas) {
+                String? one = frogletTypeOf(t, from, comma - 1, exact);
+                if (one == null) {
+                    return null;
+                }
+                parameters.add(one as String);
+                from = comma + 1;
+            }
+        }
+        String? returned = frogletTypeOf(t, result, j, exact);
+        if (returned == null) {
+            return null;
+        }
+        return "fun(${parameters.join(", ")}): ${returned}";
+    }
+    if (t.text(i) == "Option" && t.kind(i + 1) == SyntaxKind.LessToken && t.kind(j) == SyntaxKind.GreaterToken && angleClose(t, i + 1) == j) {
+        String? inner = frogletTypeOf(t, i + 2, j - 1, exact);
+        return if (inner == null) null else "${inner}?";
+    }
+    var out = "";
+    var at = i;
+    while (at <= j) {
+        SyntaxKind kind = t.kind(at);
+        if (kind == SyntaxKind.IdentifierToken) {
+            String name = t.text(at);
+            String? renamed = foreignTypeName(name);
+            if (renamed != null && !foreignTypeIsExact(name)) {
+                exact[0] = false;
+            }
+            out = out + (renamed ?? name);
+        } else if (kind == SyntaxKind.CommaToken) {
+            out = out + ", ";
+        } else if (kind == SyntaxKind.LessToken || kind == SyntaxKind.GreaterToken || kind == SyntaxKind.GreaterGreaterToken ||
+            kind == SyntaxKind.QuestionToken || kind == SyntaxKind.DotToken) {
+            out = out + t.text(at);
+        } else {
+            return null;
+        }
+        at += 1;
+    }
+    return out;
+}
+
+/// A function's header in the spelling of Rust, Go, Swift, JavaScript or Python's annotations, on one line ending
+/// with '{': `fn area(w: i32, h: i32) -> i32 {`, `pub fn f<T>(x: Vec<T>) -> Option<T> {`, `func f(a int) int {`,
+/// `function f(a: number): string {`, `def f(a: int) -> int {`, and an unnamed one after `return`, `=`, `(` or `,`
+/// (`return fn(x: i32) -> i32 {`), written as Froglet's `fun name(a: Type): Type {` in one repair, its types renamed
+/// as frogletTypeOf does. Certain when every renamed type is exact. Null when the line is not such a header, holds a
+/// receiver (`self`, `&self`), or is Froglet already.
+fun foreignHeader(t: TokenView, k: Int): Hint? {
+    Int first = t.lineFirst(k);
+    Int last = t.lineLast(k);
+    if (first < 0 || last <= first || t.kind(last) != SyntaxKind.OpenBraceToken) {
+        return null;
+    }
+    var at = first;
+    var kept = "";
+    while (at < last) {
+        SyntaxKind kind = t.kind(at);
+        if (t.text(at) == "pub" || t.text(at) == "public") {
+            at += 1;
+        } else if (kind == SyntaxKind.PrivateKeyword || kind == SyntaxKind.StaticKeyword || t.text(at) == "async" ||
+            kind == SyntaxKind.ExportKeyword || kind == SyntaxKind.OverrideKeyword) {
+            kept = kept + t.text(at) + " ";
+            at += 1;
+        } else {
+            break;
+        }
+    }
+    // An unnamed function is an expression: what comes before it on the line stays.
+    var head = at;
+    while (head < last && !(["fn", "def", "func", "function"].contains(t.text(head)) || t.kind(head) == SyntaxKind.FunKeyword)) {
+        head += 1;
+    }
+    if (head >= last) {
+        return null;
+    }
+    Bool named = t.kind(head + 1) == SyntaxKind.IdentifierToken;
+    if (head != at) {
+        SyntaxKind before = t.kind(head - 1);
+        if (named || !(before == SyntaxKind.ReturnKeyword || before == SyntaxKind.EqualsToken || before == SyntaxKind.OpenParenthesisToken ||
+            before == SyntaxKind.CommaToken)) {
+            return null;
+        }
+        kept = t.source.getText(TextSpan(t.pos(first), t.pos(head) - t.pos(first)));
+    }
+    var open = if (named) head + 2 else head + 1;
+    var generics = "";
+    if (named && t.kind(open) == SyntaxKind.LessToken) {
+        Int g = angleClose(t, open);
+        if (g < 0) {
+            return null;
+        }
+        generics = t.span(open, g);
+        open = g + 1;
+    }
+    if (t.kind(open) != SyntaxKind.OpenParenthesisToken) {
+        return null;
+    }
+    Int close = t.closing(open);
+    if (close < 0 || close >= last) {
+        return null;
+    }
+    List<Bool> exact = [true];
+    List<String> parameters = [];
+    if (close > open + 1) {
+        var from = open + 1;
+        List<Int> commas = commasAtTop(t, open + 1, close);
+        commas.add(close);
+        for (comma in commas) {
+            Int to = comma - 1;
+            if (to < from || t.kind(from) != SyntaxKind.IdentifierToken || ["self", "mut"].contains(t.text(from))) {
+                return null;
+            }
+            Int eq = t.findTop(from, comma, SyntaxKind.EqualsToken);
+            Int typeEnd = if (eq > 0) eq - 1 else to;
+            // Go writes `a int`; elsewhere a parameter without ':' is Froglet's own `Int a`, left as it is.
+            if (t.kind(from + 1) != SyntaxKind.ColonToken && t.text(head) != "func") {
+                return null;
+            }
+            Int typeStart = if (t.kind(from + 1) == SyntaxKind.ColonToken) from + 2 else from + 1;
+            String? type = frogletTypeOf(t, typeStart, typeEnd, exact);
+            if (type == null) {
+                return null;
+            }
+            String fallback = if (eq > 0) " = ${t.span(eq + 1, to)}" else "";
+            parameters.add("${t.text(from)}: ${type}${fallback}");
+            from = comma + 1;
+        }
+    }
+    var returned = "";
+    if (close + 1 < last) {
+        Int from = if (t.kind(close + 1) == SyntaxKind.ArrowToken || t.kind(close + 1) == SyntaxKind.ColonToken) close + 2 else close + 1;
+        String? type = frogletTypeOf(t, from, last - 1, exact);
+        if (type == null) {
+            return null;
+        }
+        returned = ": ${type}";
+    }
+    String name = if (named) " ${t.text(head + 1)}" else "";
+    String written = "${kept}fun${name}${generics}(${parameters.join(", ")})${returned} {";
+    if (written == t.span(first, last)) {
+        return null;
+    }
+    // A header already written with 'fun' keeps the help of what is foreign in it.
+    var help = "Froglet declares a function as 'fun name(a: Type): Type { ... }': 'fun', the types after the names, the return type after ':'.";
+    if (t.kind(head) == SyntaxKind.FunKeyword) {
+        var typeArrow = false;
+        for (i in open..close) {
+            if (t.kind(i) == SyntaxKind.ArrowToken) {
+                typeArrow = true;
+            }
+        }
+        help = if (t.kind(close + 1) == SyntaxKind.ArrowToken) "Froglet writes a function's return type after a colon, not '->': fun name(a: Int): Int { ... }."
+            else if (typeArrow) "A function type is written 'fun(A): R' in Froglet, not '(A) -> R'."
+            else "Froglet names its types Int, Float, String, Bool, List, Map and Set: fun name(a: Int): List<Int> { ... }.";
+    }
+    return leveled(help, t.rewrite(t.pos(first), t.end(last), written), exact[0]);
 }
 
 /// `fun add(a: Int) -> Int {` (Rust, Swift, Python's annotations): the return type follows a colon. The parser
@@ -886,6 +1106,11 @@ fun hint1101(t: TokenView, k: Int, message: String): Hint? {
     String w = t.word(k);
     Bool inClass = message.contains("class members");
 
+    // Kotlin's and TypeScript's local `name: Type = value` without its keyword (Python's annotated assignment).
+    if (!inClass && t.kind(k) == SyntaxKind.ColonToken && t.kind(k - 1) == SyntaxKind.IdentifierToken && t.lineFirst(k) == k - 1 &&
+        t.findTop(k, t.lineLast(k) + 1, SyntaxKind.EqualsToken) > k + 1) {
+        return sure("A local variable is declared with 'var': var ${p}: Type = value.", t.rewrite(t.pos(k - 1), t.pos(k - 1), "var "));
+    }
     if (p == "let" && w == "mut") {
         return sure("Froglet has no 'let mut': a variable is declared with 'var'.", t.rewrite(t.pos(k - 1), t.end(k), "var"));
     }
@@ -2845,6 +3070,15 @@ fun hint1106(t: TokenView, k: Int, message: String): Hint? {
     }
     if (w == "suspend" && t.kind(k + 1) == SyntaxKind.FunKeyword) {
         return sure(suspendHelp(), t.rewrite(t.pos(k), t.end(k), "async"));
+    }
+    // Kotlin's field `val side: Int` (or `let`): Froglet's field starts with 'var'.
+    if ((w == "val" || w == "let") && t.lineFirst(k) == k && t.kind(k + 1) == SyntaxKind.IdentifierToken &&
+        (t.kind(k + 2) == SyntaxKind.ColonToken || t.kind(k + 2) == SyntaxKind.EqualsToken)) {
+        return sure("A field is declared with 'var', not '${w}': var ${t.text(k + 1)}: Type.", t.rewrite(t.pos(k), t.end(k), "var"));
+    }
+    // Kotlin's `open fun`: every method can be overridden as it is.
+    if (w == "open" && t.lineFirst(k) == k && (t.kind(k + 1) == SyntaxKind.FunKeyword || t.kind(k + 1) == SyntaxKind.OverrideKeyword)) {
+        return sure("Froglet has no 'open': every method can be overridden, with 'override'.", t.rewrite(t.pos(k), t.pos(k + 1), ""));
     }
     // TypeScript's field `name: Type` (or `name: Type = value`): Froglet's field starts with 'var'.
     if (w.length > 0 && t.lineFirst(k) == k && t.kind(k + 1) == SyntaxKind.ColonToken && t.word(k + 2).length > 0) {
