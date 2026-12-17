@@ -28,6 +28,8 @@ import Syntax.SyntaxNodes.{ParameterSyntax, IWhenPlatformSyntax, WhenPlatformArm
 import Syntax.SyntaxNodes.{TypeParameterListSyntax};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
+import Moss.MossModule.{mossLoadModule, MossModuleResult, MossModuleProblem};
+import Moss.MossText.{sortOrdinal};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Syntax.SyntaxNodes.{NameExpressionSyntax};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
@@ -44,7 +46,7 @@ import Compilation.FletExternGlueSynthesis.{FletExternGlueSynthesis};
 import Compilation.ModuleGrammar.{ModuleGrammar};
 import Host.Files.{readAllText, FileText};
 import Syntax.CcmelLanguage.{withCcmelHelpers};
-import Host.FileSystem.{fileExists, getFullPath, getDirectoryName, combine, combineAll, getExtension, getFileNameWithoutExtension, isPathRooted, endsWithIgnoreCase, lastIndexOf};
+import Host.FileSystem.{fileExists, getFullPath, getDirectoryName, combine, combineAll, getExtension, getFileNameWithoutExtension, getFileName, isPathRooted, endsWithIgnoreCase, lastIndexOf};
 import Host.Ordinal.{orderByOrdinal};
 import Host.Chars.{codeUnitsOf, isLetter, isLetterOrDigit};
 
@@ -92,6 +94,9 @@ export class SourceModule {
     /// The names among `exports` and `constantExports` declared `internal`: exported to the modules of the same
     /// package only (SourceModuleGraphBuilder.samePackage).
     var internalExports: Set<String>;
+    /// StyleAliases: the aliases of the .moss files this module includes, whose functions read as calls (`s.card` is
+    /// `s.card()`, BytecodeCompiler.isStyleRead).
+    var styleAliases: Set<String>;
 
     init(syntaxTree: SyntaxTree, sourceIndex: Int, isEntry: Bool, package: FletInstalledPackage? = null) {
         this.syntaxTree = syntaxTree;
@@ -101,6 +106,7 @@ export class SourceModule {
         this.moduleAliases = Set<String>();
         this.excludedAutoIncludes = Set<String>();
         this.internalExports = Set<String>();
+        this.styleAliases = Set<String>();
     }
 }
 
@@ -967,6 +973,10 @@ export class SourceModuleGraphBuilder {
     /// _constantModulesByPath: read by LoadConstantModule, not ported (FLETSH04).
     var constantModulesByPath: Map<String, FletConstantModule?> = {};
     var providerModules: List<FletProviderModuleInfo> = [];
+    /// _providerSourceModules: the module a .moss file generated, by canonical path (MOSS is the only provider the
+    /// self-hosted compiler runs, Moss/MossModule.flet). A file that failed is in mossFailed.
+    var mossSourceModules: Map<String, SourceModule> = {};
+    var mossFailed: Set<String>;
     var validatedPackages: Set<String>;
     /// _generatedModules, by SourceModule.sourceIndex.
     var generatedModules: Set<Int>;
@@ -982,6 +992,7 @@ export class SourceModuleGraphBuilder {
         this.platforms = platforms;
         this.diagnostics = DiagnosticBag();
         this.validatedPackages = Set<String>();
+        this.mossFailed = Set<String>();
         this.generatedModules = Set<Int>();
         String entryPath = entryTree.text.filePath;
         if (!SourceModuleGraphBuilder.isMemoryPath(entryPath)) {
@@ -1628,6 +1639,16 @@ export class SourceModuleGraphBuilder {
             return;
         }
 
+        if (this.host.mossProvider) {
+            // The host claims .moss: Froglet.Moss's MossSourceModuleProvider, ported (Moss/MossModule.flet).
+            if (extension.toLower() == ".moss") {
+                this.resolveMossInclude(module, includeValue, alias, relativePath, fullPath, importedNames);
+                return;
+            }
+            String handledHere = if (extension.length == 0) relativePath else extension;
+            this.report("FLET1280", "No source module provider handles '${handledHere}' files (claimed extensions: .moss).", module, pathSpan);
+            return;
+        }
         if (this.host.sourceModuleProviderCount == 0) {
             // _host.SourceModuleProviders.TryGetValue(extension, ...) finds nothing in an empty table.
             String claimed = "no extension is claimed by this host";
@@ -1640,6 +1661,75 @@ export class SourceModuleGraphBuilder {
         // the constant module (LoadConstantModule) and binds it: module.ConstantModules[alias] =
         // new ConstantModuleBinding(alias, constantModule, fullPath, include.Span). Providers run C# code.
         this.report("FLETSH04", "The host registers ${this.host.sourceModuleProviderCount} source module provider(s), which run C# code; the self-hosted compiler cannot tell whether one handles '${extension}' files, nor run it.", module, pathSpan);
+    }
+
+    /// The .moss arm of ResolvePathInclude and LoadConstantModule: the alias, the file, the provider's diagnostics on
+    /// the .moss text, the generated module compiled under "<app.moss>", its exports under the alias and its enums
+    /// under their own names, the alias a style alias.
+    fun resolveMossInclude(module: SourceModule, includeValue: IncludeDeclarationSyntax, alias: String?, relativePath: String, fullPath: String, importedNames: Set<String>) {
+        if (alias == null) {
+            this.report("FLET1281", "A constant module needs an alias: include \"${relativePath}\" as name.", module, includeValue.span());
+            return;
+        }
+        String key = SourceModuleGraphBuilder.canonicalKey(fullPath);
+        if (!this.mossSourceModules.containsKey(key) && !this.mossFailed.contains(key)) {
+            this.loadMossModule(fullPath, key, module, includeValue);
+        }
+        SourceModule? sourced = this.mossSourceModules.get(key);
+        if (sourced == null) {
+            return;
+        }
+        SourceModule target = sourced as SourceModule;
+        this.addSourceModuleExports(module, includeValue, alias, target, importedNames);
+        List<String> names = [];
+        for (name in target.exports) {
+            names.add(name);
+        }
+        sortOrdinal(names);
+        for (name in names) {
+            if (target.exports[name] is EnumDeclarationSyntax) {
+                this.addIncludedImport(module, includeValue.span(), null, name, target, name, null, null, importedNames);
+            }
+        }
+        module.styleAliases.add(alias as String);
+    }
+
+    fun loadMossModule(fullPath: String, key: String, includingModule: SourceModule, includeValue: IncludeDeclarationSyntax) {
+        FileText? read = readAllText(fullPath);
+        if (read == null) {
+            this.report("FLET1302", "Unable to read included file '${fullPath}'.", includingModule, includeValue.span());
+            this.mossFailed.add(key);
+            return;
+        }
+        FileText file = read as FileText;
+        SourceText source = SourceText.fromCodes(file.text, file.codes, fullPath);
+        MossModuleResult result = mossLoadModule(source);
+        for (problem in result.problems) {
+            Int start = clamp(problem.span.start, 0, source.length());
+            TextSpan span = TextSpan.fromBounds(start, clamp(problem.span.end(), start, source.length()));
+            this.diagnostics.report(problem.code, problem.message, source, span);
+        }
+        this.providerModules.add(FletProviderModuleInfo(includeValue.moduleQualifiedName(), fullPath, false, null));
+        String? generated = result.source;
+        if (generated == null || result.problems.length > 0) {
+            this.mossFailed.add(key);
+            return;
+        }
+        String virtualPath = "<" + getFileName(fullPath) + ">";
+        String text = generated as String;
+        SyntaxTree tree = this.parseModuleTree(FileText(text, codeUnitsOf(text)), virtualPath);
+        if (tree.diagnostics.length > 0) {
+            this.diagnostics.addRange(tree.diagnostics);
+            this.mossFailed.add(key);
+            return;
+        }
+        SourceModule sourceModule = this.createModule(tree, false, null);
+        this.generatedModules.add(sourceModule.sourceIndex);
+        this.generatedModuleNames[sourceModule.sourceIndex] = includeValue.moduleQualifiedName();
+        String moduleKey = SourceModuleGraphBuilder.canonicalKey(virtualPath + "#" + key);
+        this.modulesByPath[moduleKey] = sourceModule;
+        this.visitModule(sourceModule, moduleKey);
+        this.mossSourceModules[key] = sourceModule;
     }
 
     /// LoadConstantModule's check of a provider's exports (ported; LoadConstantModule itself is not, FLETSH04).
