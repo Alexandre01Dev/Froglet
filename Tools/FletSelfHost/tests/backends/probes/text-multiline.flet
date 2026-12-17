@@ -1,0 +1,4 @@
+List<String> lines = ["Dear Ada,", "", "See you soon."]
+var letter = lines.join("\n")
+print(letter)
+print(letter.length)

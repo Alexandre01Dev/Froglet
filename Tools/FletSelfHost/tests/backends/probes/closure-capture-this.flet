@@ -1,0 +1,11 @@
+class Clicker {
+    var clicks: Int = 0
+    fun handler(): fun(): Void {
+        return fun() { this.clicks += 1 }
+    }
+}
+var c = Clicker()
+var h = c.handler()
+h()
+h()
+print(c.clicks)

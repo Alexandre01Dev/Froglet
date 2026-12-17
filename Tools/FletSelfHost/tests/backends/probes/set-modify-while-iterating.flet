@@ -1,0 +1,22 @@
+Set<Int> s = [1, 2].toSet()
+try {
+    for (x in s) {
+        s.add(x)
+    }
+    print("adding what is there changes nothing", s)
+    for (x in s) {
+        s.add(x + 10)
+    }
+    print("no error", s)
+} catch (e: Error) {
+    print("caught", e.code, e.message)
+}
+Map<String, Int> m = {"a": 1}
+try {
+    for (k, v in m) {
+        m[k] = v + 1
+    }
+    print("no error", m)
+} catch (e: Error) {
+    print("caught", e.code, e.message)
+}

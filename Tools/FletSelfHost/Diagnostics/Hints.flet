@@ -1943,7 +1943,11 @@ export fun argumentHint(source: SourceText, argumentSpan: TextSpan, parameterNam
         return sure(help, rewriteLine(source, start, end, "${parameterType}(${ordered.join(", ")})"));
     }
     if (parameterType == "String" && (argumentType == "Int" || argumentType == "Float" || argumentType == "Bool")) {
-        return sure("${named} is ${article(argumentType)} '${argumentType}'; ${needs}: convert with str(...).", rewriteLine(source, start, end, "str(${argument})"));
+        // Certain only where the String is printed or written as text: there, the text of the value is what was meant.
+        // Anywhere else (a membership test, a comparison, a map key, a function of the user) str(...) changes which
+        // value is looked for or compared, and so what the program does: to check.
+        return leveled("${named} is ${article(argumentType)} '${argumentType}'; ${needs}: convert with str(...).",
+            rewriteLine(source, start, end, "str(${argument})"), isTextSink(calleeOf(source, start)));
     }
     String? listElement = firstTypeArgument(parameterType, "List");
     String? setElement = firstTypeArgument(argumentType, "Set");
@@ -1958,6 +1962,38 @@ export fun argumentHint(source: SourceText, argumentSpan: TextSpan, parameterNam
             rewriteLine(source, start, end, "${asOperand(argument)}.toSet()"));
     }
     return null;
+}
+
+/// The name of the function or method whose call's parentheses hold `position`: `eprint` for `cli.eprint(x)`; "" when
+/// there is none on the line.
+fun calleeOf(source: SourceText, position: Int): String {
+    TokenView t = TokenView(source);
+    var at = t.indexAt(position) - 1;
+    var depth = 0;
+    while (at >= 0 && t.sameLine(at, t.indexAt(position))) {
+        SyntaxKind kind = t.kind(at);
+        if (kind == SyntaxKind.CloseParenthesisToken || kind == SyntaxKind.CloseBracketToken || kind == SyntaxKind.CloseBraceToken) {
+            depth += 1;
+        } else if (kind == SyntaxKind.OpenBracketToken || kind == SyntaxKind.OpenBraceToken) {
+            if (depth == 0) {
+                return "";
+            }
+            depth -= 1;
+        } else if (kind == SyntaxKind.OpenParenthesisToken) {
+            if (depth == 0) {
+                return t.word(at - 1);
+            }
+            depth -= 1;
+        }
+        at -= 1;
+    }
+    return "";
+}
+
+/// The std functions whose String parameter is only printed or written as text (print, std.cli eprint, std.fs
+/// writeText and appendText).
+fun isTextSink(name: String): Bool {
+    return ["print", "eprint", "writeText", "appendText"].contains(name);
 }
 
 /// "an" before a vowel, else "a".

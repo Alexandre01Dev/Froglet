@@ -1,0 +1,15 @@
+fun size(n: Int): String {
+    return match (n) {
+        0 => "none",
+        1 => "one",
+        _ => "many"
+    }
+}
+fun level(t: String): Int {
+    return match (t) {
+        "low" => 1,
+        "high" => 3,
+        _ => 0
+    }
+}
+print(size(0), size(1), size(7), level("high"), level("x"))

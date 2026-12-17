@@ -1,0 +1,26 @@
+// The style of the two screens beside it: a card, and a badge with a yes/no variant and a choice.
+tokens {
+    color.text: #1b2130
+    color.ok: #1f7a3a
+    color.warn: #a15c00
+}
+
+style card {
+    display: flex
+    direction: column
+    gap: 8px
+    padding: 12px
+    radius: 8px
+}
+
+style badge {
+    padding: 2px 6px
+    color: color.text
+    variant strong {
+        font-weight: 700
+    }
+    variant tone: default plain | green | amber {
+        green { color: color.ok }
+        amber { color: color.warn }
+    }
+}

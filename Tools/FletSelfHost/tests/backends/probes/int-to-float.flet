@@ -1,0 +1,5 @@
+Float distance = 7
+print(distance / 2)
+Int steps = 7
+print(Float(steps) / 2)
+print(Float(4611686018427387904))

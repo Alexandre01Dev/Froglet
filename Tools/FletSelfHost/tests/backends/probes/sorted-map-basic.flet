@@ -1,0 +1,8 @@
+var m = SortedMap<String, Int>()
+m["pear"] = 1
+m["apple"] = 2
+m["fig"] = 3
+print(m)
+for (k, v in m) {
+    print(k, v)
+}

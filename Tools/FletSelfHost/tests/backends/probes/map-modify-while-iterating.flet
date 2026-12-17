@@ -1,0 +1,9 @@
+Map<String, Int> m = {"a": 1, "b": 2}
+try {
+    for (k, v in m) {
+        m["c"] = 3
+    }
+    print("no error", m)
+} catch (e: Error) {
+    print("caught", e.code, e.message)
+}

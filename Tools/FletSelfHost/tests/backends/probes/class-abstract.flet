@@ -1,0 +1,16 @@
+abstract class Account {
+    var balance: Int = 100
+    abstract fun fee(): Int
+    fun monthEnd() {
+        this.balance -= this.fee()
+    }
+}
+class Basic extends Account {
+    override fun fee(): Int {
+        return 3
+    }
+}
+var a = Basic()
+a.monthEnd()
+a.monthEnd()
+print(a.balance)

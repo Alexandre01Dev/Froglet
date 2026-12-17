@@ -1,0 +1,10 @@
+class Pet { }
+class Dog extends Pet { }
+class Cat extends Pet { }
+Pet p = Cat()
+try {
+    var d = p as Dog
+    print("cast ok")
+} catch (e: Error) {
+    print("caught", e.code, e.message)
+}

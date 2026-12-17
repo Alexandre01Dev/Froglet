@@ -1,0 +1,9 @@
+List<Int>? scores = null
+for (s in scores?) {
+    print(s)
+}
+print("none yet")
+scores = [3, 4]
+for (s in scores?) {
+    print(s)
+}

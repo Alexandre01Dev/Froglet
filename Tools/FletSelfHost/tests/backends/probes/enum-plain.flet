@@ -1,0 +1,5 @@
+enum Weekday { Mon, Tue, Wed }
+var d = Weekday.Tue
+print(d, d == Weekday.Tue, d == Weekday.Mon)
+print([Weekday.Mon, Weekday.Wed])
+print("day ${d}")

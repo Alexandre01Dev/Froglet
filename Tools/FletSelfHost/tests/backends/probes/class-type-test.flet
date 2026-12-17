@@ -1,0 +1,16 @@
+class Pet { }
+class Dog extends Pet {
+    fun bark(): String {
+        return "woof"
+    }
+}
+class Cat extends Pet { }
+fun sound(pet: Pet): String {
+    return match (pet) {
+        Dog dog => dog.bark(),
+        _ => "silence"
+    }
+}
+print(sound(Dog()), sound(Cat()))
+Pet p = Dog()
+print(p is Dog, p is Cat, p is Pet)

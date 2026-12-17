@@ -10,7 +10,9 @@ vm="$1"; dir="${2:-$HOME/fvm/corpus}"
 same=0; differ=0; refused=0
 for bc in "$dir"/*.fletbc; do
     id=$(basename "$bc" .fletbc)
-    actual=$(cd "$dir" && FLETVM_FILE="$bc" timeout 120 "$vm" 2>&1)
+    # FletVm writes a failure as `frog run --vm` does, "error CODE: message" as the last line, on the error output;
+    # the corpus files hold it as Driver.flet's line.
+    actual=$(cd "$dir" && FLETVM_FILE="$bc" timeout 120 "$vm" 2>&1 | sed '$ s/^error \([^ :]*\): /#fletvm-error \1: /')
     expected=$(cat "$dir/$id.expected")
     if [[ "$actual" == "$expected" ]]; then
         same=$((same+1))

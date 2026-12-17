@@ -1,0 +1,6 @@
+Float a = 1.0
+Float b = 0.5
+Float c = 1.0 / 3.0
+print("a=${a} b=${b} c=${c}")
+Float big = 1000000000000000000000.0
+print(str(2.0), str(big * big))

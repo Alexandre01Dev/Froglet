@@ -1,0 +1,5 @@
+List<Int> none = []
+List<List<Int>> grid = [[1, 2], [3, 4], none]
+print(grid)
+List<List<String>> words = [["a"], ["b", ""]]
+print(words)

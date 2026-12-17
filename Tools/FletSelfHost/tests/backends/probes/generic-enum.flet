@@ -1,0 +1,8 @@
+enum Tree<T> { Leaf(T), Node(Tree<T>, Tree<T>) }
+fun count<T>(t: Tree<T>): Int {
+    return match (t) {
+        .Leaf(v) => 1,
+        .Node(a, b) => count(a) + count(b)
+    }
+}
+print(count(Tree.Node(Tree.Leaf(1), Tree.Node(Tree.Leaf(2), Tree.Leaf(3)))))
