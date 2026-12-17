@@ -136,6 +136,21 @@ fun classJson(mod: BytecodeModule, cls: FletClass, newFunction: List<Int>): Stri
     return "[${jsonText(cls.name)},${jsonList(names)},${jsonList(fields)},{${entries.join(",")}},${structFlag}]";
 }
 
+/// Whether an operation's first operand is the index of a constant (the runtime reads K[a]).
+fun takesConstant(op: String): Bool {
+    return op == "LoadConstant" || op == "CheckType" || op == "TypeIs" || op == "CastType" || namesMember(op);
+}
+
+/// The new index of constant `old`, given one the first time it is named.
+fun constantSlot(old: Int, index: Map<Int, Int>, order: List<Int>): Int {
+    if (old < 0) { return old; }
+    Int? known = index.get(old);
+    if (known != null) { return known as Int; }
+    index[old] = order.length;
+    order.add(old);
+    return order.length - 1;
+}
+
 /// Whether an operation names a member by a constant (the String of its first operand).
 fun namesMember(op: String): Bool {
     return op == "CallObjectMethod" || op == "CallNativeMethod" || op == "GetNativeProperty" || op == "CreateNativePropertyReference";
@@ -270,6 +285,11 @@ export fun moduleJson(mod: BytecodeModule, host: FletHost, showsScreen: Bool, us
     List<String> code = [];
     Int topLocals = 1;
     var written = 0;
+    // The constants the kept code names, in the order it names them, renumbered: not for a module with classes, whose
+    // field defaults the runtime reads as constant indexes too.
+    Bool compact = !usage.all && mod.classes.length == 0;
+    Map<Int, Int> constantIndex = {};
+    List<Int> constantOrder = [];
     for (i in 0..n) {
         if (!keptInstruction[i]) { continue; }
         Instruction instruction = mod.instructions[i];
@@ -302,7 +322,10 @@ export fun moduleJson(mod: BytecodeModule, host: FletHost, showsScreen: Bool, us
         if (i < firstEntry && (name == "LoadLocal" || name == "StoreLocal") && instruction.operand + 1 > topLocals) {
             topLocals = instruction.operand + 1;
         }
-        String triple = str(op) + "," + str(operand) + "," + str(instruction.operand2);
+        Int operand2 = instruction.operand2;
+        if (compact && takesConstant(name)) { operand = constantSlot(operand, constantIndex, constantOrder); }
+        if (compact && name == "EnterTry") { operand2 = constantSlot(operand2, constantIndex, constantOrder); }
+        String triple = str(op) + "," + str(operand) + "," + str(operand2);
         if (code.length > 0 && written % 64 != 0) {
             code[code.length - 1] = code[code.length - 1] + "," + triple;
         } else {
@@ -311,7 +334,11 @@ export fun moduleJson(mod: BytecodeModule, host: FletHost, showsScreen: Bool, us
         written += 1;
     }
     List<String> consts = [];
-    for (c in mod.constants) { consts.add(constantJson(c)); }
+    if (compact) {
+        for (k in constantOrder) { consts.add(constantJson(mod.constants[k])); }
+    } else {
+        for (c in mod.constants) { consts.add(constantJson(c)); }
+    }
     List<String> funcs = [];
     for (i in 0..mod.functions.length) {
         if (keep[i]) { funcs.add(functionJson(mod.functions[i], newAt[entries[i]])); }
