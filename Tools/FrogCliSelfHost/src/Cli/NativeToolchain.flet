@@ -192,7 +192,13 @@ export fun runParallelBuild(tc: ToolchainPaths, compiles: List<String>, sizes: L
     }
     // A host that stops a child process after a time limit (the C# virtual machine stops one after 30 s) gets the
     // compiles in groups of FROG_STEP_JOBS, each group its own process, then the link in another.
-    Int stepJobs = digitsValue(environmentVariable("FROG_STEP_JOBS") ?? "");
+    // A host whose manifest does not grant the variable (the hosted test scripts) refuses to read it: read as unset.
+    var stepText = "";
+    try {
+        stepText = environmentVariable("FROG_STEP_JOBS") ?? "";
+    } catch (error: Error) {
+    }
+    Int stepJobs = digitsValue(stepText);
     if (stepJobs > 0) {
         var first = 0;
         var group = 0;
