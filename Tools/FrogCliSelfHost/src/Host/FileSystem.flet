@@ -4,6 +4,24 @@ include std.env as env;
 include std.process as process;
 
 var cachedCwd: String? = null;
+var cachedSeparator: String? = null;
+
+/// The host's directory separator: `\` on Windows (WINDIR is set), `/` elsewhere.
+export fun directorySeparator(): String {
+    String? known = cachedSeparator;
+    if (known != null) {
+        return known;
+    }
+    String? windir = env.get("WINDIR");
+    String separator = if (windir != null && windir.length > 0) "\\" else "/";
+    cachedSeparator = separator;
+    return separator;
+}
+
+// The path helpers below work with `\`; a path they return uses the host's separator.
+fun hostPath(path: String): String {
+    return if (directorySeparator() == "\\") path else path.replace("\\", "/");
+}
 
 export fun fileExists(path: String): Bool {
     if (path.length == 0) {
@@ -127,7 +145,7 @@ export fun getFullPath(path: String): String {
             }
         }
     } else if (normalized.length >= 2 && normalized.substring(0, 2) == "\\\\") {
-        return normalized;
+        return hostPath(normalized);
     } else if (normalized.substring(0, 1) == "\\") {
         String current = currentDirectory();
         if (current.length >= 2 && hasDrive(current)) {
@@ -175,7 +193,7 @@ export fun getFullPath(path: String): String {
     if (trailingSeparator && segments.length > 0) {
         result = result + "\\";
     }
-    return result;
+    return hostPath(result);
 }
 
 fun normalizeDirectorySeparators(path: String): String {
@@ -199,7 +217,7 @@ fun normalizeDirectorySeparators(path: String): String {
         }
         index += 1;
     }
-    return result;
+    return hostPath(result);
 }
 
 export fun getDirectoryName(path: String): String? {
@@ -234,7 +252,7 @@ export fun combine(first: String, second: String): String {
         return second;
     }
     Bool hasSeparator = isDirectorySeparator(first.substring(first.length - 1, 1)) || isDirectorySeparator(second.substring(0, 1));
-    return if (hasSeparator) first + second else first + "\\" + second;
+    return if (hasSeparator) first + second else first + directorySeparator() + second;
 }
 
 export fun combineAll(parts: List<String>): String {
@@ -255,7 +273,7 @@ export fun combineAll(parts: List<String>): String {
         } else if (isDirectorySeparator(result.substring(result.length - 1, 1)) || isDirectorySeparator(part.substring(0, 1))) {
             result = result + part;
         } else {
-            result = result + "\\" + part;
+            result = result + directorySeparator() + part;
         }
     }
     return result;
