@@ -34,7 +34,10 @@ export fun withMossHints(diagnostics: List<Diagnostic>, read: fun(String): Sourc
     Map<String, List<MossInclude>> includesByFile = {};
     Map<String, SourceText> sources = {};
     for (diagnostic in diagnostics) {
-        if (diagnostic.help != null) {
+        // A name read through a .moss alias or one of its enums: the general FLET1202 hint (Hints.flet) knows the
+        // names in scope, not the styles and options of the .moss file, so the MOSS hint replaces it when it applies.
+        Bool replaces = diagnostic.code == "FLET1202" || diagnostic.code == "FLET1213";
+        if (diagnostic.help != null && !replaces) {
             continue;
         }
         if (diagnostic.code == "LF1101") {
@@ -61,7 +64,13 @@ export fun withMossHints(diagnostics: List<Diagnostic>, read: fun(String): Sourc
         if (includes.length == 0) {
             continue;
         }
-        diagnostic.help = mossHint(diagnostic, sources[file], includes);
+        String? hint = mossHint(diagnostic, sources[file], includes);
+        if (hint != null) {
+            // The general hint's line (s.ItemSize.huge for ItemSize.huge) goes with it: it would keep the mistake.
+            diagnostic.help = hint;
+            diagnostic.write = null;
+            diagnostic.writeIsCertain = false;
+        }
     }
     return diagnostics;
 }

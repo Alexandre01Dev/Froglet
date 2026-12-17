@@ -3,7 +3,7 @@
 # frog built with LilyFrame's MOSS compiler, step P3.10 of Tools/FrogletEvals/DESIGN-AI-FIRST.md:
 #
 # - every .moss file of the repository and the broken styles below (oops-*): the same diagnostics, code, line, column
-#   and message, in the same order;
+#   and message, in the same order (less the follow-on errors the Froglet frog hides after a hinted FLET1202);
 # - screens: a correct one (exit 0), an unknown style name, an unknown property, a wrong value, a wrong variant, a
 #   wrong option, a missing .moss file: the same diagnostics and exit code;
 # - apart, the hint lines of the Froglet frog (`= help:`), which the C# frog does not print: the nearest accepted forms;
@@ -232,10 +232,18 @@ check() { # <name> <condition as a command…>
     total=$((total + 1))
     if "$@" >/dev/null 2>&1; then echo "ok   $name"; else echo "FAIL $name"; failed=$((failed + 1)); fi
 }
-same_errors() { # <case>: the same errors, in the same order, and at least the C#'s exit code
+# The C#'s errors without those the Froglet frog hides on purpose: a FLET1213/FLET1218 on the line of a FLET1202 that
+# got a hint is a follow-on of it (`ItemSize.huge`: 'huge'), Hints.flet withoutFollowOns.
+expected_errors() { # <case>
+    awk 'FNR == NR {shown[$0] = 1; split($2, a, ":"); if ($1 == "FLET1202") hinted[a[1] ":" a[2]] = 1; next}
+         {split($2, a, ":"); if (($1 == "FLET1213" || $1 == "FLET1218") && (a[1] ":" a[2]) in hinted && !($0 in shown)) next; print}' \
+        "$cases/$1/fl.txt" "$cases/$1/cs.txt"
+}
+same_errors() { # <case>: the same errors, in the same order
     errors < "$cases/$1/cs.log" > "$cases/$1/cs.txt"
     section "$1" | errors > "$cases/$1/fl.txt"
-    cmp -s "$cases/$1/cs.txt" "$cases/$1/fl.txt" || { diff "$cases/$1/cs.txt" "$cases/$1/fl.txt" | head -5 >&2; return 1; }
+    expected_errors "$1" > "$cases/$1/cs-shown.txt"
+    cmp -s "$cases/$1/cs-shown.txt" "$cases/$1/fl.txt" || { diff "$cases/$1/cs-shown.txt" "$cases/$1/fl.txt" | head -5 >&2; return 1; }
 }
 same_exit() { [ "$(cat "$cases/$1/cs.exit")" = "$(section "$1" | sed -n 's/^exit //p' | tail -1)" ]; }
 has() { section "$1" | grep -qF -- "$2"; }
