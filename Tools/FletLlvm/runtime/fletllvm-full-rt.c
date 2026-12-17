@@ -3452,6 +3452,7 @@ static const FrogletWorkerProgram fletllvm_worker_program = {
 #ifndef FLETLLVM_NO_MAIN
 int main(int argc, char **argv) {
     froglet_cli_set_args(argc, argv);
+    froglet_cli_sync_pwd();
     FletLlvmModule mod;
     FrogletStatus status = FROGLET_OK;
     fletllvm_init_module(&mod, &status);

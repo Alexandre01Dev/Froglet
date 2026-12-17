@@ -4895,6 +4895,7 @@ typedef struct FrogletRuntimeGrants {
 
 FROGLET_RT_API void froglet_cli_set_args(int argc, char **argv);
 FROGLET_RT_API void froglet_cli_set_frog_path(const char *path);
+FROGLET_RT_API void froglet_cli_sync_pwd(void);
 FROGLET_RT_API void froglet_grants_init(const FrogletRuntimeGrants *grants);
 
 FROGLET_RT_API FrogletValue froglet_std_cli_args(const FrogletListDef *string_list_def, FrogletStatus *status);

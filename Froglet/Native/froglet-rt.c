@@ -5861,6 +5861,32 @@ FROGLET_RT_API void froglet_cli_set_frog_path(const char *path) {
     froglet_cli_frog_executable = path;
 }
 
+/*
+ * PWD made to name the process's working folder, as a POSIX shell does at start-up. A program started with another
+ * working folder by something that is not a shell (an agent harness, an editor, CI, Python's subprocess with cwd=)
+ * inherits its parent's PWD, which then names the wrong folder; the frog written in Froglet takes its working folder
+ * from PWD. Kept as it is when it is absolute, has no `.` or `..` segment and names the same folder as getcwd (so a
+ * shell's path through a symbolic link stays); set to getcwd otherwise, also when missing. Windows keeps a working
+ * folder per process that the frog reads through `cmd /c cd`, and usually has no PWD: nothing is done there.
+ */
+FROGLET_RT_API void froglet_cli_sync_pwd(void) {
+#if !defined(_WIN32)
+    char cwd[PATH_MAX];
+    if (getcwd(cwd, sizeof cwd) == NULL)
+        return;
+    const char *pwd = getenv("PWD");
+    if (pwd != NULL && pwd[0] == '/' && strstr(pwd, "/./") == NULL && strstr(pwd, "/../") == NULL) {
+        size_t len = strlen(pwd);
+        bool dotted = (len >= 2 && strcmp(pwd + len - 2, "/.") == 0) || (len >= 3 && strcmp(pwd + len - 3, "/..") == 0);
+        struct stat named, actual;
+        if (!dotted && stat(pwd, &named) == 0 && stat(".", &actual) == 0 && named.st_dev == actual.st_dev &&
+                named.st_ino == actual.st_ino)
+            return;
+    }
+    setenv("PWD", cwd, 1);
+#endif
+}
+
 FROGLET_RT_API void froglet_grants_init(const FrogletRuntimeGrants *grants) {
     if (grants != NULL)
         froglet_runtime_grants = *grants;
