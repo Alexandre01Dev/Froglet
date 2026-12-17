@@ -109,6 +109,14 @@ export class ByteSource {
 
     /// A zigzag-encoded signed integer: raw / 2, negated (minus one) when raw is odd.
     fun readLong(): Int {
+        // One byte (below 128): most operands. No list of groups for it.
+        if (this.position < this.end) {
+            Int first = this.data[this.position];
+            if (first < 128) {
+                this.position += 1;
+                return if (first % 2 == 1) 0 - first / 2 - 1 else first / 2;
+            }
+        }
         List<Int> groups = this.readGroups();
         var half = groups[0] / 2;
         var weight = 64;
@@ -126,6 +134,13 @@ export class ByteSource {
 
     /// An index or a size.
     fun readIndex(): Int {
+        if (this.position < this.end) {
+            Int first = this.data[this.position];
+            if (first < 128) {
+                this.position += 1;
+                return first;
+            }
+        }
         Int offset = this.position;
         List<Int> groups = this.readGroups();
         if (groups.length > 5) {
@@ -159,10 +174,7 @@ export class ByteSource {
     fun readUtf8(): String {
         Int length = this.readIndex();
         this.need(length);
-        List<UInt8> bytes = [];
-        for (i in this.position..this.position + length) {
-            bytes.add(this.data[i]);
-        }
+        List<UInt8> bytes = this.data[this.position:this.position + length];
         this.position += length;
         return fromUtf8(bytes);
     }
