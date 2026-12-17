@@ -15,7 +15,7 @@ import Cli.ProjectManifest.{ProjectManifest, ProjectDependency, findProjectRoot,
 import Cli.Diagnostics.{printDiagnostics, explainDiagnostic, hintedDiagnostics, agentDiagnostics, printAgentReport};
 import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, buildNativeFromBytecode, isWindowsHost};
 import Cli.WebEmitter.{emitWebBuild, findIncludedPage};
-import Cli.PageWriter.{writeScreenPage};
+import Cli.PageWriter.{writeScreenPage, screenCss};
 import Cli.LibEmitter.{buildCLibrary};
 import Cli.AgentFiles.{agentsText, skillText, skillRelativePath, uiFletxText, uiMossText, writeIfAbsent, writeMcpEntry};
 import Cli.Mcp.{runMcpServer};
@@ -234,7 +234,18 @@ fun buildScreens(args: CliArguments, input: String): Int {
             return 1;
         }
         String name = getFileNameWithoutExtension(file);
-        String? failure = writeScreenPage(res.module as BytecodeModule, res.host, name, outDir, null);
+        BytecodeModule built = res.module as BytecodeModule;
+        String? css = screenCss(built, getDirectoryName(file) ?? folder);
+        String? sheet = null;
+        if (css != null) {
+            createFolder(outDir);
+            if (!writeAllText(combine(outDir, name + ".css"), css as String)) {
+                cli.eprint("error: cannot write ${name}.css.");
+                return 1;
+            }
+            sheet = name + ".css";
+        }
+        String? failure = writeScreenPage(built, res.host, name, outDir, sheet);
         if (failure != null) {
             cli.eprint("error: ${getFileName(file)}: ${failure}.");
             return 1;
@@ -243,8 +254,7 @@ fun buildScreens(args: CliArguments, input: String): Int {
     }
     if (!args.hasFlag("quiet")) {
         print("Built the screens for the web: ${outDir}");
-        for (name in written) { print("  ${name}.html, ${name}.js, froglet-vm.js"); }
-        print("  no CSS is written yet: the page writer of this frog does not port MOSS's CSS emitter yet");
+        for (name in written) { print("  ${name}.html, ${name}.js, froglet-vm.js, and ${name}.css when it includes a .moss file"); }
     }
     return 0;
 }

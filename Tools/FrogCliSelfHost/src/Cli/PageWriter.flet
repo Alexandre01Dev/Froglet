@@ -1,10 +1,14 @@
 // The page writer of `frog build --target web` for a screen (.fletx): the page (<name>.html, with the templates its
 // markup clones), the module (<name>.js: the screen's bytecode, which the page runs) and the page runtime
-// (froglet-vm.js: an interpreter of the bytecode and std.dom's natives, Cli/PageRuntime.flet), and the screen's style
-// sheet when the caller has one. The C# frog writes JavaScript from the bytecode instead (Froglet.Js/Web); this one runs
+// (froglet-vm.js: an interpreter of the bytecode and std.dom's natives, Cli/PageRuntime.flet), and <name>.css, the CSS
+// of the .moss files the screen includes (Moss/MossCss.flet). The C# frog writes JavaScript from the bytecode instead (Froglet.Js/Web); this one runs
 // the bytecode the Froglet compiler made, so what a value is, and its members, are found when the page runs.
-import Host.Files.{writeAllText, createFolder};
+import Host.Files.{writeAllText, createFolder, readAllText, FileText};
 import Host.FileSystem.{combine};
+import Moss.MossText.{MossDiagnosticBag};
+import Moss.MossParser.{mossParse};
+import Moss.MossResolver.{mossResolve};
+import Moss.MossCss.{mossCss};
 import Text.SourceText.{SourceText};
 import Hosting.FletHost.{FletHost, NativeFunctionDescriptor};
 import Bytecode.BytecodeModule.{BytecodeModule};
@@ -267,4 +271,22 @@ export fun writeScreenPage(mod: BytecodeModule, host: FletHost, name: String, ou
         return "cannot write ${name}.html";
     }
     return null;
+}
+
+/// The CSS of the .moss files the module includes (its sources named `<x.moss>`), read from the screen's folder; null
+/// when it includes none.
+export fun screenCss(mod: BytecodeModule, folder: String): String? {
+    List<String> sheets = [];
+    for (source in mod.sources) {
+        String path = source.filePath;
+        if (!path.startsWith("<") || !path.endsWith(".moss>")) { continue; }
+        String file = combine(folder, path.substring(1, path.length - 2));
+        FileText? loaded = readAllText(file);
+        if (loaded == null) { continue; }
+        FileText text = loaded as FileText;
+        MossDiagnosticBag diagnostics = MossDiagnosticBag();
+        sheets.add(mossCss(mossResolve(mossParse(SourceText.fromCodes(text.text, text.codes, file), diagnostics), diagnostics)));
+    }
+    if (sheets.length == 0) { return null; }
+    return sheets.join("\n");
 }
