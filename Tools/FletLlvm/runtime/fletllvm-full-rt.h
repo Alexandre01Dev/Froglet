@@ -109,6 +109,8 @@ void fletllvm_type_is(FletLlvmModule *mod, const FrogletValue *val, int32_t type
 void fletllvm_cast_type(FletLlvmModule *mod, const FrogletValue *val, int32_t type_const_idx, FrogletValue *out, FrogletStatus *status);
 void fletllvm_create_error(const FrogletValue *args, int32_t argc, FrogletValue *out, FrogletStatus *status);
 void fletllvm_throw(const FrogletValue *val, FrogletStatus *status);
+void fletllvm_rethrow(FrogletStatus *status);
+void fletllvm_leave_catch(void);
 void fletllvm_catch_status(FletLlvmModule *mod, int32_t catch_type_const, FrogletStatus *status, FrogletValue *out, bool *matched);
 
 /* ── References (ref parameters & lvalues) ───────────────────────────────────────────────────────────────── */

@@ -789,8 +789,13 @@ class FullWriter {
             this.checkStatus(depth, tIps, tDepths, tTypes);
             return false;
         }
-        if (op == 50 || op == 51 || op == 52) {
-            // EnterTry, LeaveTry, LeaveCatch: structured in flow graph
+        if (op == 52) {
+            // LeaveCatch: the handler's error leaves the stack of caught errors a bare throw rethrows from.
+            this.line("call void @fletllvm_leave_catch()");
+            return false;
+        }
+        if (op == 50 || op == 51) {
+            // EnterTry, LeaveTry: structured in flow graph
             return false;
         }
         if (op == 53) {
@@ -799,6 +804,9 @@ class FullWriter {
                 String v = this.slotPtr(depth - 1);
                 this.line("call void @fletllvm_throw(ptr ${v}, ptr %status)");
                 this.line("call void @fletllvm_val_release(ptr ${v})");
+            } else {
+                // A bare throw (and the end of a finally reached by an error) rethrows the error last caught.
+                this.line("call void @fletllvm_rethrow(ptr %status)");
             }
             this.checkStatus(if (op1 == 0) depth - 1 else depth, tIps, tDepths, tTypes);
             this.line("br label %epilogue");
@@ -1096,6 +1104,8 @@ fun emitRuntimeDecls(out: List<String>) {
     out.add("declare void @fletllvm_cast_type(ptr, ptr, i32, ptr, ptr)");
     out.add("declare void @fletllvm_create_error(ptr, i32, ptr, ptr)");
     out.add("declare void @fletllvm_throw(ptr, ptr)");
+    out.add("declare void @fletllvm_rethrow(ptr)");
+    out.add("declare void @fletllvm_leave_catch()");
     out.add("declare void @fletllvm_catch_status(ptr, i32, ptr, ptr, ptr)");
     out.add("declare void @fletllvm_ref_local(ptr, ptr, ptr)");
     out.add("declare void @fletllvm_ref_global(ptr, i32, ptr, ptr)");
