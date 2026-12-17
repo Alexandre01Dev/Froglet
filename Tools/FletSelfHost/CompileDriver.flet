@@ -11,7 +11,7 @@ import Syntax.SyntaxTree.{SyntaxTree};
 import Hosting.FletHost.{FletHost, NativeMemberDescriptor};
 import ProjectSystem.FletEdition.{FletEdition};
 import ProjectSystem.FletProjectSettings.{FletProjectSettings};
-import Compilation.SourceModuleGraph.{SourceModuleGraph, SourceModuleGraphBuilder, SourceModuleGraphResult, EmptyExtensionPipeline, DefaultPlatformSelection};
+import Compilation.SourceModuleGraph.{SourceModuleGraph, SourceModule, SourceModuleGraphBuilder, SourceModuleGraphResult, EmptyExtensionPipeline, DefaultPlatformSelection};
 import Compilation.FletSourceSynthesis.{FletSourceSynthesis};
 import Text.TextSpan.{TextSpan};
 import Hosting.FletHost.{FletBuildTarget};
@@ -19,6 +19,7 @@ import Compilation.BytecodeCompiler.{BytecodeCompiler, FletCompilationResult};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Driver.{processList};
 import Syntax.CcmelLanguage.{enableCcmelExtensions, ccmelExtensions, takeNewHelperRequests, withCcmelHelpers};
+import Css.CssReferences.{cssCheckReferences};
 
 /// What compileSource gives: the module, or null when a diagnostic stopped the compilation, and the diagnostics.
 export class CompiledSource {
@@ -95,7 +96,21 @@ fun compileSourceOnce(entrySource: SourceText, host: FletHost): CompiledSource {
     BytecodeCompiler compiler = BytecodeCompiler(graph.graph as SourceModuleGraph, host, FletEdition.Gradual);
     compiler.selectedPlatform = selection.platform;
     FletCompilationResult result = compiler.compile();
-    return CompiledSource(result.module, pipeline.withAllows(result.diagnostics));
+    List<Diagnostic> diagnostics = result.diagnostics;
+    if (host.cssProvider) {
+        // A wrong name read through an included CSS file is said once, naming the file (Css/CssReferences.flet).
+        diagnostics = cssCheckReferences(graph.graph as SourceModuleGraph, diagnostics);
+    }
+    if (host.htmlProvider) {
+        // A class of an included page that its stylesheets miss by one letter (FLET1778, a warning).
+        for (included in (graph.graph as SourceModuleGraph).modules) {
+            SourceModule module = included;
+            for (warning in module.htmlWarnings) {
+                diagnostics.add(warning);
+            }
+        }
+    }
+    return CompiledSource(result.module, pipeline.withAllows(diagnostics));
 }
 
 /// The compile stage over a list file (Driver.processList), against the host whose native surface

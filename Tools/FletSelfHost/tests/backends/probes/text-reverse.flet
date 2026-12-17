@@ -1,0 +1,6 @@
+String s = "abc"
+var r = ""
+for (i in 0..s.length) {
+    r = s.substring(i, 1) + r
+}
+print(r)

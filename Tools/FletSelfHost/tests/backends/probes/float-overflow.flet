@@ -1,0 +1,7 @@
+var big = 1.0
+for (i in 0..308) {
+    big *= 10.0
+}
+print(big)
+print(big * 10.0, -big * 10.0)
+print(big * 10.0 - big * 10.0)

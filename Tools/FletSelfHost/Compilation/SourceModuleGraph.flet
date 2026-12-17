@@ -29,9 +29,12 @@ import Syntax.SyntaxNodes.{TypeParameterListSyntax};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Moss.MossModule.{mossLoadModule, MossModuleResult, MossModuleProblem};
-import Html.HtmlModule.{htmlLoadModule, HtmlModuleResult, HtmlPageMember, htmlEditDistance, htmlNearest, htmlHandleProperties};
+import Html.HtmlModule.{htmlLoadModule, HtmlModuleResult, HtmlPageMember, HtmlParameter, htmlEditDistance, htmlNearest, htmlHandleProperties, htmlClassWarnings};
+import Css.CssModule.{CssEnumInfo};
+import Diagnostics.Diagnostic.{FletDiagnosticSeverity};
 import Html.HtmlParser.{HtmlDocument, HtmlNode, HtmlProblem};
 import Syntax.SyntaxNodes.{MemberAccessExpressionSyntax, CallExpressionSyntax, NamedArgumentSyntax, MemberAssignmentExpressionSyntax};
+import Css.CssModule.{cssLoadModule, CssModuleResult, CssModuleInfo};
 import Moss.MossText.{sortOrdinal};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Syntax.SyntaxNodes.{NameExpressionSyntax};
@@ -108,6 +111,16 @@ export class SourceModule {
     /// Spans where the compiler's errors follow from one the graph reported (a page with no such id, a component with
     /// no such parameter, an HTML file that could not be read): BytecodeCompiler.report keeps them quiet.
     var quietSpans: List<TextSpan> = [];
+    /// The HTML fragments this module includes as components, by alias, and their files: their data- parameters are
+    /// checked against the CSS files the module includes once all its includes are read (FLET1777).
+    var fragmentAliases: Map<String, HtmlModuleResult> = {};
+    var fragmentPaths: Map<String, String> = {};
+    /// Warnings about the HTML files this module includes (FLET1778): CompileDriver adds them after the compile.
+    var htmlWarnings: List<Diagnostic> = [];
+    /// The CSS files this module includes, by alias (Css/CssModule.flet), and the aliases in include order: what
+    /// Css/CssReferences.flet checks the names read through them against.
+    var cssAliases: Map<String, CssModuleInfo> = {};
+    var cssAliasOrder: List<String> = [];
 
     init(syntaxTree: SyntaxTree, sourceIndex: Int, isEntry: Bool, package: FletInstalledPackage? = null) {
         this.syntaxTree = syntaxTree;
@@ -994,6 +1007,12 @@ export class SourceModuleGraphBuilder {
     var htmlSourceModules: Map<String, SourceModule> = {};
     var htmlResults: Map<String, HtmlModuleResult> = {};
     var htmlFailed: Set<String>;
+    /// The module a .css file generated (Css/CssModule.flet), by canonical path, and what it holds; a file that failed is
+    /// in cssFailed. cssClassFiles: each class of the CSS files loaded so far, with the file that names it first.
+    var cssSourceModules: Map<String, SourceModule> = {};
+    var cssInfos: Map<String, CssModuleInfo> = {};
+    var cssFailed: Set<String>;
+    var cssClassFiles: Map<String, String> = {};
     var validatedPackages: Set<String>;
     /// _generatedModules, by SourceModule.sourceIndex.
     var generatedModules: Set<Int>;
@@ -1011,6 +1030,7 @@ export class SourceModuleGraphBuilder {
         this.validatedPackages = Set<String>();
         this.mossFailed = Set<String>();
         this.htmlFailed = Set<String>();
+        this.cssFailed = Set<String>();
         this.generatedModules = Set<Int>();
         String entryPath = entryTree.text.filePath;
         if (!SourceModuleGraphBuilder.isMemoryPath(entryPath)) {
@@ -1254,6 +1274,7 @@ export class SourceModuleGraphBuilder {
             }
         }
 
+        this.checkComponentOptions(module);
         this.checkForeignImports(module);
         this.resolveAutoIncludes(module, importedNames);
         this.resolveFeatures(module);
@@ -1661,15 +1682,30 @@ export class SourceModuleGraphBuilder {
             this.resolveHtmlInclude(module, includeValue, alias, relativePath, fullPath, importedNames);
             return;
         }
-        if (this.host.mossProvider) {
+        if (this.host.mossProvider || this.host.cssProvider || this.host.htmlProvider) {
             // The host claims .moss: Froglet.Moss's MossSourceModuleProvider, ported (Moss/MossModule.flet).
-            if (extension.toLower() == ".moss") {
+            if (this.host.mossProvider && extension.toLower() == ".moss") {
                 this.resolveMossInclude(module, includeValue, alias, relativePath, fullPath, importedNames);
                 return;
             }
+            // The host claims .css: a CSS file read as a browser reads it, one style per class (Css/CssModule.flet).
+            if (this.host.cssProvider && extension.toLower() == ".css") {
+                this.resolveCssInclude(module, includeValue, alias, relativePath, fullPath, importedNames);
+                return;
+            }
+            List<String> claimed = [];
+            if (this.host.cssProvider) {
+                claimed.add(".css");
+            }
+            if (this.host.htmlProvider) {
+                claimed.add(".htm");
+                claimed.add(".html");
+            }
+            if (this.host.mossProvider) {
+                claimed.add(".moss");
+            }
             String handledHere = if (extension.length == 0) relativePath else extension;
-            String claimedHere = if (this.host.htmlProvider) ".htm, .html, .moss" else ".moss";
-            this.report("FLET1280", "No source module provider handles '${handledHere}' files (claimed extensions: ${claimedHere}).", module, pathSpan);
+            this.report("FLET1280", "No source module provider handles '${handledHere}' files (claimed extensions: " + claimed.join(", ") + ").", module, pathSpan);
             return;
         }
         if (this.host.sourceModuleProviderCount == 0) {
@@ -1752,6 +1788,8 @@ export class SourceModuleGraphBuilder {
         importedNames.remove(name);
         this.addResolvedImport(module, includeValue.span(), name, target, info.componentName, null, null, importedNames, false);
         this.checkComponentUses(module, name, info, fullPath);
+        module.fragmentAliases[name] = info;
+        module.fragmentPaths[name] = fullPath;
     }
 
     fun loadHtmlModule(fullPath: String, key: String, includingModule: SourceModule, includeValue: IncludeDeclarationSyntax) {
@@ -1763,7 +1801,17 @@ export class SourceModuleGraphBuilder {
         }
         FileText file = read as FileText;
         SourceText source = SourceText.fromCodes(file.text, file.codes, fullPath);
-        HtmlModuleResult result = htmlLoadModule(source);
+        HtmlModuleResult result = htmlLoadModule(source, this.host.cssProvider);
+        HtmlDocument? parsedDocument = result.document;
+        if (result.isPage && parsedDocument != null) {
+            for (warning in htmlClassWarnings(source, parsedDocument as HtmlDocument)) {
+                Int from = clamp(warning.span.start, 0, source.length());
+                TextSpan at = TextSpan.fromBounds(from, clamp(warning.span.end(), from, source.length()));
+                Diagnostic diagnostic = Diagnostic(warning.code, warning.message, source.filePath, at, source.getPosition(from));
+                diagnostic.severity = FletDiagnosticSeverity.Warning;
+                includingModule.htmlWarnings.add(diagnostic);
+            }
+        }
         for (problem in result.problems) {
             Int start = clamp(problem.span.start, 0, source.length());
             TextSpan span = TextSpan.fromBounds(start, clamp(problem.span.end(), start, source.length()));
@@ -1958,6 +2006,84 @@ export class SourceModuleGraphBuilder {
         }
     }
 
+    /// FLET1777: a fragment's `data-` parameter whose root class is a style of an included CSS file with a choice on
+    /// that attribute takes one of the values the CSS file writes; a string given that is not one is said at it.
+    fun checkComponentOptions(module: SourceModule) {
+        if (module.cssAliasOrder.length == 0) {
+            return;
+        }
+        SourceText text = module.syntaxTree.text;
+        for (alias in module.fragmentAliases) {
+            HtmlModuleResult info = module.fragmentAliases[alias];
+            Map<String, CssEnumInfo> choices = {};
+            Map<String, String> choiceFiles = {};
+            List<String> chosen = [];
+            for (parameter in info.parameters) {
+                if (parameter.attribute.length == 0) {
+                    continue;
+                }
+                for (cssAlias in module.cssAliasOrder) {
+                    CssModuleInfo css = module.cssAliases[cssAlias];
+                    for (enumName in css.enums) {
+                        CssEnumInfo choice = css.enums[enumName];
+                        if (choice.attribute == parameter.attribute && info.rootClasses.contains(choice.className) && !choices.containsKey(parameter.name)) {
+                            choices[parameter.name] = choice;
+                            choiceFiles[parameter.name] = css.fileName;
+                            chosen.add(parameter.name);
+                        }
+                    }
+                }
+            }
+            if (chosen.length == 0) {
+                continue;
+            }
+            for (node in module.syntaxTree.root.descendantsAndSelf()) {
+                if (node is CallExpressionSyntax call) {
+                    if (call.target is NameExpressionSyntax callee) {
+                        if (callee.identifierToken.text != alias) {
+                            continue;
+                        }
+                        for (argument in call.arguments) {
+                            if (argument is NamedArgumentSyntax named) {
+                                String given = named.nameToken.text;
+                                if (!choices.containsKey(given)) {
+                                    continue;
+                                }
+                                if (named.expression is LiteralExpressionSyntax literal) {
+                                    Any? value = literal.literalToken.value;
+                                    if (!(value is String)) {
+                                        continue;
+                                    }
+                                    String written = value as String;
+                                    CssEnumInfo choice = choices[given];
+                                    if (choice.values.contains(written)) {
+                                        continue;
+                                    }
+                                    List<String> near = htmlNearest(written, choice.values);
+                                    String nearText = if (near.length == 0) "" else "; nearest: " + near.join(", ");
+                                    TextSpan at = literal.span();
+                                    this.report("FLET1777", "The component '${alias}' ('${getFileName(module.fragmentPaths[alias])}') sets ${choice.attribute} on .${choice.className}, which '${choiceFiles[given]}' styles for ${choice.values.join(", ")}: '${written}' is none of them${nearText}.", module, at);
+                                    List<String> close = [];
+                                    for (candidate in near) {
+                                        if (htmlEditDistance(written, candidate) == 1) {
+                                            close.add(candidate);
+                                        }
+                                    }
+                                    if (close.length == 1) {
+                                        Diagnostic last = this.diagnostics.items[this.diagnostics.items.length - 1];
+                                        last.help = "'${choiceFiles[given]}' styles ${choice.attribute}=\"${close[0]}\".";
+                                        last.write = rewriteLine(text, at.start, at.end(), "\"" + close[0] + "\"");
+                                        last.writeIsCertain = false;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     static fun lineEndAt(text: SourceText, position: Int): Int {
         var i = position;
         Int length = text.length();
@@ -2007,6 +2133,97 @@ export class SourceModuleGraphBuilder {
         this.modulesByPath[moduleKey] = sourceModule;
         this.visitModule(sourceModule, moduleKey);
         this.mossSourceModules[key] = sourceModule;
+    }
+
+    /// The .css arm, as resolveMossInclude: the alias, the file, its diagnostics on the CSS text, the generated module
+    /// compiled under "<app.css>", its exports under the alias and its enums under their own names, the alias a style
+    /// alias and a CSS alias (Css/CssReferences.flet).
+    fun resolveCssInclude(module: SourceModule, includeValue: IncludeDeclarationSyntax, alias: String?, relativePath: String, fullPath: String, importedNames: Set<String>) {
+        if (alias == null) {
+            this.report("FLET1281", "A constant module needs an alias: include \"${relativePath}\" as name.", module, includeValue.span());
+            return;
+        }
+        String key = SourceModuleGraphBuilder.canonicalKey(fullPath);
+        if (!this.cssSourceModules.containsKey(key) && !this.cssFailed.contains(key)) {
+            this.loadCssModule(fullPath, key, module, includeValue);
+        }
+        SourceModule? sourced = this.cssSourceModules.get(key);
+        if (sourced == null) {
+            return;
+        }
+        SourceModule target = sourced as SourceModule;
+        this.addSourceModuleExports(module, includeValue, alias, target, importedNames);
+        List<String> names = [];
+        for (name in target.exports) {
+            names.add(name);
+        }
+        sortOrdinal(names);
+        for (name in names) {
+            if (target.exports[name] is EnumDeclarationSyntax && !importedNames.contains(name)) {
+                this.addIncludedImport(module, includeValue.span(), null, name, target, name, null, null, importedNames);
+            }
+        }
+        module.styleAliases.add(alias as String);
+        if (!module.cssAliases.containsKey(alias as String)) {
+            module.cssAliasOrder.add(alias as String);
+        }
+        module.cssAliases[alias as String] = this.cssInfos[key];
+    }
+
+    fun loadCssModule(fullPath: String, key: String, includingModule: SourceModule, includeValue: IncludeDeclarationSyntax) {
+        FileText? read = readAllText(fullPath);
+        if (read == null) {
+            this.report("FLET1302", "Unable to read included file '${fullPath}'.", includingModule, includeValue.span());
+            this.cssFailed.add(key);
+            return;
+        }
+        FileText file = read as FileText;
+        SourceText source = SourceText.fromCodes(file.text, file.codes, fullPath);
+        CssModuleResult result = cssLoadModule(source);
+        for (problem in result.problems) {
+            Int start = clamp(problem.span.start, 0, source.length());
+            TextSpan span = TextSpan.fromBounds(start, clamp(problem.span.end(), start, source.length()));
+            this.diagnostics.report(problem.code, problem.message, source, span);
+        }
+        this.providerModules.add(FletProviderModuleInfo(includeValue.moduleQualifiedName(), fullPath, false, null));
+        String? generated = result.source;
+        if (generated == null || result.problems.length > 0) {
+            this.cssFailed.add(key);
+            return;
+        }
+        // A class two CSS files of the program define: a page serving both mixes their rules. Said once per class.
+        CssModuleInfo info = result.info;
+        for (i in 0..info.classes.length) {
+            String className = info.classes[i];
+            String? other = this.cssClassFiles.get(className);
+            if (other == null) {
+                this.cssClassFiles[className] = fullPath;
+                continue;
+            }
+            String first = getFileName(other as String);
+            String second = getFileName(fullPath);
+            if (first == second) {
+                first = other as String;
+                second = fullPath;
+            }
+            this.diagnostics.report("FLET1342", "The class '.${className}' is in both ${first} and ${second}, two CSS files this program includes: a page that serves both mixes their rules for it. Keep it in one file or rename one.", source, info.classSpans[i]);
+        }
+        String virtualPath = "<" + getFileName(fullPath) + ">";
+        String text = generated as String;
+        SyntaxTree tree = this.parseModuleTree(FileText(text, codeUnitsOf(text)), virtualPath);
+        if (tree.diagnostics.length > 0) {
+            this.diagnostics.addRange(tree.diagnostics);
+            this.cssFailed.add(key);
+            return;
+        }
+        SourceModule sourceModule = this.createModule(tree, false, null);
+        this.generatedModules.add(sourceModule.sourceIndex);
+        this.generatedModuleNames[sourceModule.sourceIndex] = includeValue.moduleQualifiedName();
+        String moduleKey = SourceModuleGraphBuilder.canonicalKey(virtualPath + "#" + key);
+        this.modulesByPath[moduleKey] = sourceModule;
+        this.visitModule(sourceModule, moduleKey);
+        this.cssSourceModules[key] = sourceModule;
+        this.cssInfos[key] = info;
     }
 
     /// LoadConstantModule's check of a provider's exports (ported; LoadConstantModule itself is not, FLETSH04).

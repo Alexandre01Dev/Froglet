@@ -1,0 +1,2 @@
+print(toUtf8("aé"))
+print(toUtf8("😀").length)

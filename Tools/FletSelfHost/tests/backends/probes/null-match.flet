@@ -1,0 +1,8 @@
+fun show(n: Int?): String {
+    return match (n) {
+        null => "nothing",
+        0 => "zero",
+        _ => "some"
+    }
+}
+print(show(null), show(0), show(5))

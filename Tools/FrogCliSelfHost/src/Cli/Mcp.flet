@@ -94,6 +94,7 @@ fun checkForMcp(path: String, cwd: String): CheckOutcome {
     FletHost host = FletHost.parse(defaultHostSurfaceText());
     host.mossProvider = true;
     host.htmlProvider = true;
+    host.cssProvider = true;
     List<String> files = sourcesOf(target);
     List<String> items = [];
     Map<String, Bool> seen = {};

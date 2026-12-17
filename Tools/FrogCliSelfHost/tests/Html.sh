@@ -172,6 +172,41 @@ printf 'include std.dom;\ninclude "script.html" as Bad;\n\nexport fun App(): Nod
 printf 'include std.dom;\ninclude "two.html" as Two;\n\nexport fun App(): Node {\n    return <div><Two/></div>;\n}\n' > "$c/frag-two.fletx"
 printf 'include std.dom;\ninclude "twice.html" as Twice;\n\nexport fun App(): Node {\n    return <div><Twice/></div>;\n}\n' > "$c/frag-twice.fletx"
 
+# with an included CSS file (feat/include-css): a style value on a handle, a component's data- parameter against the
+# CSS file's choices, a class of the page its stylesheet misses by one letter
+mkdir -p "$c/styled"
+cat > "$c/styled/app.css" <<'F'
+.card { display: flex; }
+.badge { padding: 2px 8px; }
+.badge.strong { font-weight: 700; }
+.badge[data-tone="green"] { color: green; }
+.badge[data-tone="amber"] { color: orange; }
+F
+cat > "$c/styled/styled.html" <<'F'
+<!doctype html>
+<html><head><link rel="stylesheet" href="app.css"></head>
+<body>
+  <div class="card">
+    <p id="line" class="crad zzz">Plain</p>
+    <button id="go">Go</button>
+  </div>
+</body></html>
+F
+cat > "$c/styled/styled.flet" <<'F'
+include std.dom;
+include "styled.html" as page;
+include "app.css" as css;
+
+page.go.onClick(fun(e: Event) {
+    page.line.addStyle(css.badge(strong: true, tone: BadgeTone.green));
+    page.line.setText(if (page.line.hasClass("strong") && page.line.attribute("data-tone") == "green") "Styled" else "Plain");
+});
+F
+printf '<span class="badge" data-tone="green"><slot name="label">Ready</slot></span>\n' > "$c/styled/tone-badge.html"
+for t in gren amber; do
+    printf 'include std.dom;\ninclude "app.css" as css;\ninclude "tone-badge.html" as Badge;\n\nexport fun Screen(): Node {\n    return <div><Badge label="Go" tone="%s" /></div>;\n}\n' "$t" > "$c/styled/tone-$t.fletx"
+done
+
 # ── the frog written in Froglet: one hosted program, each step between "=== <name>" and "exit <code>" ──
 boot=$src/html_boot.flet
 {
@@ -213,7 +248,14 @@ boot=$src/html_boot.flet
     step build-nobody "\"build\", \"--target\", \"web\", \"$c/nobody/main.flet\", \"-o\", \"$work/web-nobody\""
     step build-screen "\"build\", \"--target\", \"web\", \"$c/screen.fletx\", \"-o\", \"$work/web-screen\""
     step run "\"run\", \"$c/main.flet\""
-    for code in FLET1770 FLET1771 FLET1772 FLET1773 FLET1774 FLET1775 FLET1776; do
+    step styled "\"check\", \"--warnings\", \"$c/styled/styled.flet\""
+    step agent-styled "\"check\", \"--warnings\", \"--format\", \"agent\", \"$c/styled/styled.flet\""
+    step styled-quiet "\"check\", \"$c/styled/styled.flet\""
+    step build-styled "\"build\", \"--target\", \"web\", \"$c/styled/styled.flet\", \"-o\", \"$work/web-styled\""
+    step tone-gren "\"check\", \"$c/styled/tone-gren.fletx\""
+    step agent-tone-gren "\"check\", \"--format\", \"agent\", \"$c/styled/tone-gren.fletx\""
+    step tone-amber "\"check\", \"$c/styled/tone-amber.fletx\""
+    for code in FLET1770 FLET1771 FLET1772 FLET1773 FLET1774 FLET1775 FLET1776 FLET1777 FLET1778; do
         step "explain-$code" "\"explain\", \"$code\""
     done
     echo "print(\"=== flag-off\"); print(\"exit \${flagOff(\"$c/main.flet\", true)}\");"
@@ -323,6 +365,19 @@ check "fragment: two roots, agent-line" has line-frag-two "$c/two.html:1:15 FLET
 check "fragment: a slot and a data- attribute of one name: FLET1772 with both places" has frag-twice "The parameter 'label' is given twice, at 1:34 and 1:7"
 check "fragment: frog build --target web of the screen keeps today's refusal" has build-screen "cannot build them into a page yet"
 
+check "css: a style value on a handle checks" has styled "OK styled.flet"
+check "css: a class one letter from a defined one is FLET1778, a warning, at it" has styled "warning FLET1778: The class 'crad' is defined by none of the stylesheets this page links (app.css); they define 'card'."
+check "css: FLET1778 at the class in the HTML file" has agent-styled "$c/styled/styled.html:5:25 FLET1778"
+check "css: a class far from every defined one is not warned about" hasnt styled "'zzz'"
+check "css: without --warnings, no warning" hasnt styled-quiet "FLET1778"
+check "css: the build" exits build-styled 0
+check "css: the stylesheet copied" test -f "$work/web-styled/app.css"
+check "css: a component's data- value outside the CSS file's choices is FLET1777" has tone-gren "error FLET1777: The component 'Badge' ('tone-badge.html') sets data-tone on .badge, which 'app.css' styles for green, amber: 'gren' is none of them; nearest: green."
+check "css: FLET1777 at the value" has tone-gren "--> $c/styled/tone-gren.fletx:6:40"
+check "css: FLET1777, one diagnostic" one_error tone-gren
+check "css: FLET1777, agent, with the line to check" has agent-tone-gren '  write: return <div><Badge label="Go" tone="green" /></div>;'
+check "css: a value the CSS file styles checks" has tone-amber "OK tone-amber.fletx"
+
 # a real browser: the counter clicked twice
 browser="${CAPTURE_BROWSER:-}"
 if [ -z "$browser" ]; then
@@ -338,6 +393,8 @@ fi
 if [ -z "$browser" ] || ! command -v python3 >/dev/null 2>&1 || [ ! -f "$work/web/counter.html" ]; then
     skip "browser: no headless Chromium (or python3, or no page built): the counter is not clicked"
     skip "browser: no exception"
+    skip "browser: addStyle sets the class and the data- attribute of a CSS style value"
+    skip "browser, styled: no exception"
 else
     cat > "$work/click.py" <<'PYTHON'
 # click.py <browser> <web folder> <page> <element id> <clicks> <text id>: serves the folder on 127.0.0.1, opens the
@@ -470,6 +527,11 @@ PYTHON
     echo "browser: $(head -1 "$work/browser.log")"
     check "browser: two clicks on the counter, the paragraph says Clicked 2 times" grep -qx "text: Clicked 2 times" "$work/browser.log"
     check "browser: no exception" sh -c "! grep -q '^exception:' '$work/browser.log'"
+    LD_LIBRARY_PATH="${libs}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" timeout 120 python3 "$work/click.py" "$browser" \
+        "$work/web-styled" styled.html go 1 line > "$work/browser-styled.log" 2>&1
+    echo "browser, styled: $(head -1 "$work/browser-styled.log")"
+    check "browser: addStyle sets the class and the data- attribute of a CSS style value" grep -qx "text: Styled" "$work/browser-styled.log"
+    check "browser, styled: no exception" sh -c "! grep -q '^exception:' '$work/browser-styled.log'"
 fi
 
 echo "$((total - failed)) of $total checks pass"

@@ -255,6 +255,9 @@ export class FletHost {
     /// Whether this host claims .html and .htm files (Html/HtmlModule.flet): a page's ids, a fragment's component.
     /// Set only by the self-hosted `frog`, as mossProvider.
     var htmlProvider: Bool = false;
+    /// Whether this host claims .css files (Css/CssModule.flet): `include "app.css" as css;` gives one style per class.
+    /// Not part of the C# host surface either: only the self-hosted `frog` sets it.
+    var cssProvider: Bool = false;
     var generatedModuleProviderCount: Int = 0;
     /// The module names of GeneratedModuleProviders, when the surface lists them (generatedModule lines): an import
     /// of another name is a file, as in C#. A missing generatedSource still needs the provider (FLETSH04).

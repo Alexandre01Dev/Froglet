@@ -1,0 +1,5 @@
+fun main() {
+    List<Int> xs = [1, 2, 3]
+    print(await pool for (x in xs) { x * x })
+}
+main().detach()

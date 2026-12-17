@@ -1,0 +1,4 @@
+Map<String, Int> m = {"a": 1}
+print(m.get("a") ?? -1, m.get("z") ?? -1)
+Int? got = m.get("z")
+print("${got}")

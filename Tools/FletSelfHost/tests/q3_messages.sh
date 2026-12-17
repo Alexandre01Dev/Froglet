@@ -14,7 +14,8 @@
 # today.txt, whether the first diagnostic carries a specific line, and how many diagnostics are printed now and today.
 # --format human prints the compiler's default format; agent (the default) prints `file:line:col CODE message`;
 # agent-line adds, under a diagnostic with no hint, `  line: <the source line>`.
-# A case folder holding format.txt (one word) is checked in that format instead.
+# A case folder holding format.txt (one word) is checked in that format instead; its .moss files are copied beside
+# candidate.flet.
 # Any folder of <name>/failing.flet works: for one file, mkdir -p /tmp/one/x && cp file.flet /tmp/one/x/failing.flet,
 # run with --cases /tmp/one --out /tmp/one/out, and read /tmp/one/out/x.txt (no summary without a today.txt).
 # --check compares each <case>.txt with the expected.txt of its case folder, when there is one, and exits 1 when one
@@ -80,6 +81,7 @@ names=()
         names+=("$(basename "$d")")
         mkdir -p "$work/cases/$lc"
         cp "$d/failing.flet" "$work/cases/$lc/candidate.flet"
+        for m in "$d"/*.moss; do [ -f "$m" ] && cp "$m" "$work/cases/$lc/"; done
         n=$((n + 1))
         fmt=$format; [ -f "$d/format.txt" ] && fmt=$(tr -d '[:space:]' < "$d/format.txt")
         echo "fun c$n() { cli.eprint(\"=== $lc\"); runCli([\"check\", \"--format\", \"$fmt\", \"$work/cases/$lc/candidate.flet\"]); }"

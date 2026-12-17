@@ -1,0 +1,10 @@
+class Window {
+    var width: Int
+    var title: String
+    init(width: Int = 800, title: String = "app") {
+        this.width = width
+        this.title = title
+    }
+}
+var w = Window(title: "doc")
+print(w.width, w.title, Window().title, Window(10).width)

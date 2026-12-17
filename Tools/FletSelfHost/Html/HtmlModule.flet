@@ -20,6 +20,10 @@ import Host.FileSystem.{getFileName};
 import Host.Chars.{codeUnitsOf};
 import Moss.MossModule.{mossIdentifier, mossQuote};
 import Html.HtmlParser.{HtmlDocument, HtmlNode, HtmlAttribute, HtmlProblem, parseHtml, isVoidElement, decodeReferences};
+import Css.CssModule.{cssApplyStyleSource};
+import Css.CssSheet.{CssSheet, cssReadSheet};
+import Host.Files.{readAllText, FileText};
+import Host.FileSystem.{getDirectoryName, combine};
 
 /// One id of a page: the member it gives, the element's tag and the handle type.
 export class HtmlPageMember {
@@ -44,6 +48,8 @@ export class HtmlParameter {
     var defaultValue: String = "";
     /// "slot" or "data".
     var origin: String = "";
+    /// A `data-` parameter: the attribute as written (`data-tone`).
+    var attribute: String = "";
     var span: TextSpan;
 
     init(name: String, defaultValue: String, origin: String, span: TextSpan) {
@@ -63,6 +69,8 @@ export class HtmlModuleResult {
     var componentName: String = "";
     var parameters: List<HtmlParameter> = [];
     var takesChildren: Bool = false;
+    /// A fragment: its root element's classes.
+    var rootClasses: List<String> = [];
     var document: HtmlDocument? = null;
 
     init() {
@@ -147,7 +155,7 @@ fun isName(name: String): Bool {
     return name.length > 0 && SyntaxFacts.getKeywordKind(name) == SyntaxKind.IdentifierToken;
 }
 
-export fun htmlLoadModule(source: SourceText): HtmlModuleResult {
+export fun htmlLoadModule(source: SourceText, withStyles: Bool = false): HtmlModuleResult {
     HtmlModuleResult result = HtmlModuleResult();
     HtmlDocument document = parseHtml(source);
     result.document = document;
@@ -157,7 +165,7 @@ export fun htmlLoadModule(source: SourceText): HtmlModuleResult {
     }
     if (document.isPage()) {
         result.isPage = true;
-        generatePage(source, document, result);
+        generatePage(source, document, result, withStyles);
     } else {
         generateFragment(source, document, result);
     }
@@ -166,7 +174,7 @@ export fun htmlLoadModule(source: SourceText): HtmlModuleResult {
 
 // ── a page ──
 
-fun generatePage(source: SourceText, document: HtmlDocument, result: HtmlModuleResult) {
+fun generatePage(source: SourceText, document: HtmlDocument, result: HtmlModuleResult, withStyles: Bool) {
     String fileName = source.filePath;
     Map<String, HtmlAttribute> byId = {};
     Map<String, HtmlAttribute> byMember = {};
@@ -215,8 +223,13 @@ fun generatePage(source: SourceText, document: HtmlDocument, result: HtmlModuleR
     List<String> lines = [];
     lines.add("// The page " + fileName + ", read by `include`: one function per id, returning a handle on the element.");
     lines.add("include std.dom;");
+    if (withStyles) {
+        lines.add("include std.ui;");
+        lines.add(cssApplyStyleSource("applyCssStyle"));
+        lines.add(removeStyleSource());
+    }
     lines.add("");
-    handleClasses(lines);
+    handleClasses(lines, withStyles);
     for (m in result.members) {
         lines.add("export fun ${m.member}(): ${m.handle} { return ${m.handle}(${mossQuote(m.id)}); }");
     }
@@ -224,7 +237,7 @@ fun generatePage(source: SourceText, document: HtmlDocument, result: HtmlModuleR
 }
 
 /// The members every handle has, then those of its kind.
-fun handleClasses(lines: List<String>) {
+fun handleClasses(lines: List<String>, withStyles: Bool) {
     for (typeName in htmlHandleTypeNames()) {
         lines.add("export class ${typeName} {");
         lines.add("    var id: String = \"\";");
@@ -246,6 +259,12 @@ fun handleClasses(lines: List<String>) {
         lines.add("    fun removeClass(name: String) { this.element().classList.remove(name); }");
         lines.add("    fun hasClass(name: String): Bool { return this.element().classList.contains(name); }");
         lines.add("    fun onClick(listener: fun(Event): Void) { this.element().addEventListener(\"click\", listener); }");
+        if (withStyles) {
+            lines.add("    /// A style value of an included CSS file: its classes added, its data- attributes set.");
+            lines.add("    fun addStyle(style: Style) { applyCssStyle(this.element(), style); }");
+            lines.add("    /// Its classes and its data- attributes taken away.");
+            lines.add("    fun removeStyle(style: Style) { removeCssStyle(this.element(), style); }");
+        }
         if (typeName == "HtmlButton" || typeName == "HtmlInput") {
             lines.add("    fun disabled(): Bool { return this.element().disabled; }");
             lines.add("    fun setDisabled(value: Bool) { this.element().disabled = value; }");
@@ -274,6 +293,128 @@ fun handleClasses(lines: List<String>) {
         lines.add("}");
         lines.add("");
     }
+}
+
+/// The Froglet source of `removeCssStyle(element, style)`: the inverse of Css/CssModule.flet's applyCssStyle.
+fun removeStyleSource(): String {
+    return [
+        "fun removeCssStyle(element: Element, style: Style) {",
+        "    var rest = className(style).trim();",
+        "    while (rest.length > 0) {",
+        "        var word = rest;",
+        "        const space = rest.indexOf(\" \");",
+        "        if (space < 0) {",
+        "            rest = \"\";",
+        "        } else {",
+        "            word = rest.substring(0, space);",
+        "            rest = rest.substring(space + 1, rest.length - space - 1).trim();",
+        "        }",
+        "        const equals = word.indexOf(\"=\");",
+        "        if (equals < 0) {",
+        "            element.classList.remove(word);",
+        "        } else {",
+        "            element.removeAttribute(word.substring(0, equals));",
+        "        }",
+        "    }",
+        "}",
+        ""
+    ].join("\n");
+}
+
+/// The classes of a page that none of its linked local stylesheets defines, when exactly one class they define is one
+/// edit away (FLET1778, a warning): a class without a rule is common, a near miss is likely a typo. Nothing when the
+/// page links no stylesheet that reads.
+export fun htmlClassWarnings(source: SourceText, document: HtmlDocument): List<HtmlProblem> {
+    List<HtmlProblem> warnings = [];
+    List<String> defined = [];
+    List<String> sheets = [];
+    String folder = getDirectoryName(source.filePath) ?? "";
+    for (element in document.elements()) {
+        if (element.tag != "link") {
+            continue;
+        }
+        String rel = (element.attributeValue("rel") ?? "").toLower();
+        String href = element.attributeValue("href") ?? "";
+        if (!rel.contains("stylesheet") || href.length == 0 || href.contains(":") || href.startsWith("/")) {
+            continue;
+        }
+        FileText? read = readAllText(combine(folder, href));
+        if (read == null) {
+            continue;
+        }
+        CssSheet sheet = cssReadSheet(SourceText.fromCodes((read as FileText).text, (read as FileText).codes, combine(folder, href)));
+        if (sheet.problem != null) {
+            continue;
+        }
+        sheets.add(href);
+        for (name in sheet.classes) {
+            if (!defined.contains(name)) {
+                defined.add(name);
+            }
+        }
+    }
+    if (sheets.length == 0) {
+        return warnings;
+    }
+    for (element in document.elements()) {
+        HtmlAttribute? found = element.attribute("class");
+        if (found == null) {
+            continue;
+        }
+        HtmlAttribute attribute = found as HtmlAttribute;
+        String value = attribute.value ?? "";
+        var i = 0;
+        while (i < value.length) {
+            while (i < value.length && isClassBlank(value.substring(i, 1))) {
+                i += 1;
+            }
+            Int start = i;
+            while (i < value.length && !isClassBlank(value.substring(i, 1))) {
+                i += 1;
+            }
+            if (i == start) {
+                continue;
+            }
+            String name = value.substring(start, i - start);
+            if (defined.contains(name)) {
+                continue;
+            }
+            List<String> near = [];
+            for (candidate in defined) {
+                if (htmlEditDistance(name, candidate) == 1) {
+                    near.add(candidate);
+                }
+            }
+            if (near.length == 1) {
+                TextSpan at = TextSpan(attribute.valueSpan.start + start, name.length);
+                warnings.add(HtmlProblem("FLET1778", "The class '${name}' is defined by none of the stylesheets this page links (${sheets.join(", ")}); they define '${near[0]}'.", at));
+            }
+        }
+    }
+    return warnings;
+}
+
+/// The class names of a `class` value.
+fun classWords(value: String): List<String> {
+    List<String> words = [];
+    var i = 0;
+    while (i < value.length) {
+        while (i < value.length && isClassBlank(value.substring(i, 1))) {
+            i += 1;
+        }
+        Int start = i;
+        while (i < value.length && !isClassBlank(value.substring(i, 1))) {
+            i += 1;
+        }
+        if (i > start) {
+            words.add(value.substring(start, i - start));
+        }
+    }
+    return words;
+}
+
+fun isClassBlank(c: String): Bool {
+    return c == " " || c == "\t" || c == "\n" || c == "\r";
 }
 
 // ── a fragment ──
@@ -325,6 +466,14 @@ fun generateFragment(source: SourceText, document: HtmlDocument, result: HtmlMod
     for (attribute in root.attributes) {
         if (attribute.name.startsWith("data-") && attribute.name.length > 5) {
             addParameter(source, result, seen, attribute.name.substring(5, attribute.name.length - 5), attribute.value ?? "", "data", attribute.nameSpan);
+            if (result.parameters.length > 0 && result.parameters[result.parameters.length - 1].origin == "data") {
+                result.parameters[result.parameters.length - 1].attribute = attribute.name;
+            }
+        }
+    }
+    for (word in classWords(root.attributeValue("class") ?? "")) {
+        if (word.trim().length > 0) {
+            result.rootClasses.add(word.trim());
         }
     }
     if (result.problems.length > 0) {

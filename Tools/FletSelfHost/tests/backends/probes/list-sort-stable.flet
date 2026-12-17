@@ -1,0 +1,4 @@
+record Runner { name: String, time: Int }
+List<Runner> rs = [Runner(name: "a", time: 3), Runner(name: "b", time: 1), Runner(name: "c", time: 3), Runner(name: "d", time: 1)]
+rs.sort((x: Runner, y: Runner) -> x.time - y.time)
+print(rs.map(r -> r.name))

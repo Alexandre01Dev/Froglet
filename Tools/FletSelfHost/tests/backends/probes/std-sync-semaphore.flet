@@ -1,0 +1,15 @@
+import std.sync.{ Semaphore, Permit }
+fun work(sem: Semaphore, log: List<String>, name: String) {
+    Permit p = await sem.acquire()
+    log.add("in ${name}")
+    var x = await Future.resolved(0)
+    log.add("out ${name}")
+    p.release()
+}
+fun main() {
+    var sem = Semaphore(1)
+    List<String> log = []
+    await Future.all([work(sem, log, "a"), work(sem, log, "b")])
+    print(log)
+}
+main().detach()

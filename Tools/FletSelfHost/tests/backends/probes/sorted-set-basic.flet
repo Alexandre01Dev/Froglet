@@ -1,0 +1,6 @@
+var marks = SortedSet<Int>()
+for (x in [50, 10, 90, 30]) {
+    marks.add(x)
+}
+print(marks, marks.first, marks.last)
+print(marks.floor(40) ?? -1, marks.ceiling(40) ?? -1, marks.floor(5) ?? -1)

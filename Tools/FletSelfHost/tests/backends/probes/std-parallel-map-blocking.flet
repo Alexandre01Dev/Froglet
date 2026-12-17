@@ -1,0 +1,5 @@
+include std.parallel as parallel
+fun cube(n: Int): Int {
+    return n * n * n
+}
+print(parallel.mapBlocking([1, 2, 3, 4, 5], cube))
