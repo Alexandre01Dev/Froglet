@@ -1,7 +1,7 @@
 """Draws a blind suite of frog-evals tasks from task families with parameters (DESIGN-AI-FIRST.md, P1.7).
 
     draw_suite.py --families <dir> --seed <int> --per-family <n> --out <suite dir>
-                  [--python-out <suite dir>] [--oracle-out <dir>] [--only <id,id>]
+                  [--python-out <suite dir>] [--rust-out <suite dir>] [--oracle-out <dir>] [--only <id,id>]
     draw_suite.py --families <dir> --list
 
 A family is a folder `<dir>/<family-id>/` holding `family.json`, `expected.py` and template files with
@@ -30,7 +30,8 @@ AREAS = ("values", "functions", "null-errors", "collections", "strings", "classe
          "modules", "io")
 
 HOLE = re.compile(r"\{\{\s*([A-Za-z_][A-Za-z0-9_]*)(?:\.([A-Za-z_][A-Za-z0-9_]*))?\s*\}\}")
-WRONG = re.compile(r"^wrong-[a-z0-9-]+\.(flet|py)$")
+WRONG = re.compile(r"^wrong-[a-z0-9-]+\.(flet|py|rs)$")
+WRONG_LANGUAGE = {"flet": "froglet", "py": "python", "rs": "rust"}
 
 # Template file of a family -> (language, name of the file in the task folder).
 FIXED_TEMPLATES = {
@@ -41,8 +42,14 @@ FIXED_TEMPLATES = {
     "statement.py.md": ("python", "prompt.md"),
     "reference.py": ("python", "solution.py"),
     "driver.py": ("python", "driver.py"),
+    "statement.rs.md": ("rust", "prompt.md"),
+    "reference.rs": ("rust", "solution.rs"),
+    "driver.rs": ("rust", "driver.rs"),
 }
-REQUIRED = {"froglet": ("statement.md", "reference.flet"), "python": ("statement.py.md", "reference.py")}
+REQUIRED = {"froglet": ("statement.md", "reference.flet"), "python": ("statement.py.md", "reference.py"),
+            "rust": ("statement.rs.md", "reference.rs")}
+TWIN_FLAG = {"python": "python_twin", "rust": "rust_twin"}
+TWIN_NAME = {"python": "Python", "rust": "Rust"}
 NOT_TEMPLATES = {"family.json", "expected.py"}
 MAX_NESTING = 4
 ENUMERATION_LIMIT = 100_000
@@ -98,6 +105,13 @@ class Family:
     def python_twin(self):
         return self.declaration["python_twin"]
 
+    @property
+    def rust_twin(self):
+        return self.declaration.get("rust_twin", False)
+
+    def twin(self, language):
+        return self.python_twin if language == "python" else self.rust_twin
+
     def _check_declaration(self):
         d = self.declaration
         for key in ("id", "area", "python_twin", "parameters"):
@@ -111,9 +125,11 @@ class Family:
             raise FamilyError(f"Family '{self.id}': area '{d['area']}' is not one of {', '.join(AREAS)}.")
         if not isinstance(d["python_twin"], bool):
             raise FamilyError(f"Family '{self.id}': python_twin must be true or false.")
+        if not isinstance(d.get("rust_twin", False), bool):
+            raise FamilyError(f"Family '{self.id}': rust_twin must be true or false.")
         if not isinstance(d["parameters"], dict) or not d["parameters"]:
             raise FamilyError(f"Family '{self.id}': parameters must be a non-empty object of named parameters.")
-        unknown = set(d) - {"id", "area", "python_twin", "parameters", "constraints", "description"}
+        unknown = set(d) - {"id", "area", "python_twin", "rust_twin", "parameters", "constraints", "description"}
         if unknown:
             raise FamilyError(f"Family '{self.id}': family.json has unknown keys: {', '.join(sorted(unknown))}.")
 
@@ -141,14 +157,15 @@ class Family:
             if name in FIXED_TEMPLATES:
                 language, target = FIXED_TEMPLATES[name]
             elif WRONG.match(name):
-                language, target = ("froglet" if name.endswith(".flet") else "python"), name
+                language, target = WRONG_LANGUAGE[name.rsplit(".", 1)[1]], name
             else:
                 raise FamilyError(f"Family '{self.id}': '{name}' is not a file of the format (README, 'A family').")
             templates[name] = (language, target, read_text(path))
         for language, names in REQUIRED.items():
-            if language == "python" and not self.python_twin:
-                if any(lang == "python" for lang, _, _ in templates.values()):
-                    raise FamilyError(f"Family '{self.id}': it has Python files but python_twin is false.")
+            if language in TWIN_FLAG and not self.twin(language):
+                if any(lang == language for lang, _, _ in templates.values()):
+                    raise FamilyError(f"Family '{self.id}': it has {TWIN_NAME[language]} files but "
+                                      f"{TWIN_FLAG[language]} is false.")
                 continue
             for name in names:
                 if name not in templates:
@@ -270,7 +287,7 @@ class Family:
 
     def render(self, params):
         """The task files of one instance: {language: {file name: text}}."""
-        files = {"froglet": {}, "python": {}}
+        files = {"froglet": {}, "python": {}, "rust": {}}
         for name, (language, target, text) in self.templates.items():
             files[language][target] = fill(text, params, f"{self.id}/{name}")
         return files
@@ -369,7 +386,7 @@ def flet_string(text):
     return '"' + text.replace("\\", "\\\\").replace('"', '\\"').replace("$", "\\$").replace("\t", "\\t") + '"'
 
 
-def draw_suite(families, seed, per_family, out, python_out=None, oracle_out=None):
+def draw_suite(families, seed, per_family, out, python_out=None, oracle_out=None, rust_out=None):
     """Writes the suites; returns the list of (instance id, family, params)."""
     if per_family < 1:
         raise FamilyError("--per-family must be at least 1.")
@@ -384,6 +401,10 @@ def draw_suite(families, seed, per_family, out, python_out=None, oracle_out=None
         prepare(python_out)
         copy_settings(os.path.join(SUITES, "python-core"), python_out, f"python-blind-{seed}")
         shutil.copyfile(os.path.join(SUITES, "python-core", "grade.py"), os.path.join(python_out, "grade.py"))
+    if rust_out:
+        prepare(rust_out)
+        copy_settings(os.path.join(SUITES, "rust-core"), rust_out, f"rust-blind-{seed}")
+        shutil.copyfile(os.path.join(SUITES, "rust-core", "grade.py"), os.path.join(rust_out, "grade.py"))
     if oracle_out:
         prepare(oracle_out)
         copy_settings(os.path.join(SUITES, "froglet-core"), os.path.join(oracle_out, "suite"), f"froglet-blind-oracle-{seed}")
@@ -397,7 +418,8 @@ def draw_suite(families, seed, per_family, out, python_out=None, oracle_out=None
         record = {"id": instance_id, "family": family.id, "area": family.area,
                   "params": {name: key_of(value) for name, value in params.items()}}
         manifest.append(record)
-        targets = [("froglet", out)] + ([("python", python_out)] if python_out and family.python_twin else [])
+        targets = [("froglet", out)] + ([("python", python_out)] if python_out and family.python_twin else []) \
+            + ([("rust", rust_out)] if rust_out and family.rust_twin else [])
         for language, suite in targets:
             folder = os.path.join(suite, "tasks", instance_id)
             for name, text in sorted(files[language].items()):
@@ -423,6 +445,11 @@ def draw_suite(families, seed, per_family, out, python_out=None, oracle_out=None
                  {i for i, f, _ in instances if f.python_twin}]
         write_text(os.path.join(python_out, "draw.json"),
                    json.dumps({"seed": seed, "per_family": per_family, "instances": twins}, indent=2) + "\n")
+    if rust_out:
+        twins = [entry for entry in manifest if entry["id"] in
+                 {i for i, f, _ in instances if f.rust_twin}]
+        write_text(os.path.join(rust_out, "draw.json"),
+                   json.dumps({"seed": seed, "per_family": per_family, "instances": twins}, indent=2) + "\n")
     return instances
 
 
@@ -435,7 +462,7 @@ def list_families(families, stream):
         for family in members:
             count = family.distinct_instances()
             shown = "more than %d combinations" % ENUMERATION_LIMIT if count is None else f"{count} instances"
-            twin = ", Python twin" if family.python_twin else ""
+            twin = (", Python twin" if family.python_twin else "") + (", Rust twin" if family.rust_twin else "")
             print(f"  {family.id}: {shown}{twin}", file=stream)
     missing = [area for area in AREAS if not any(family.area == area for family in families)]
     if missing:
@@ -450,6 +477,7 @@ def main(argv=None):
     parser.add_argument("--per-family", type=int, dest="per_family")
     parser.add_argument("--out", help="the Froglet suite to write (must not exist, or be empty)")
     parser.add_argument("--python-out", dest="python_out", help="the Python suite of the twin families")
+    parser.add_argument("--rust-out", dest="rust_out", help="the Rust suite of the twin families")
     parser.add_argument("--oracle-out", dest="oracle_out", help="a suite and a scripted model that check expected.py")
     parser.add_argument("--only", help="comma-separated family ids to draw from")
     args = parser.parse_args(argv)
@@ -461,13 +489,16 @@ def main(argv=None):
             return 0
         if args.seed is None or args.per_family is None or not args.out:
             raise FamilyError("--seed, --per-family and --out are needed to draw (or --list).")
-        instances = draw_suite(families, args.seed, args.per_family, args.out, args.python_out, args.oracle_out)
+        instances = draw_suite(families, args.seed, args.per_family, args.out, args.python_out, args.oracle_out,
+                               args.rust_out)
     except FamilyError as error:
         print(f"draw_suite: {error}", file=sys.stderr)
         return 2
     twins = sum(1 for _, family, _ in instances if family.python_twin)
+    rust_twins = sum(1 for _, family, _ in instances if family.rust_twin)
     print(f"{len(instances)} instances from {len(families)} families, seed {args.seed}, written to {args.out}"
           + (f"; {twins} Python twins to {args.python_out}" if args.python_out else "")
+          + (f"; {rust_twins} Rust twins to {args.rust_out}" if args.rust_out else "")
           + (f"; oracle check to {args.oracle_out}" if args.oracle_out else ""))
     return 0
 
