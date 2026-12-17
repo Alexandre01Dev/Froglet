@@ -31,15 +31,29 @@ fun maxRepairs(): Int {
     return 5;
 }
 
-/// The most repairs in all, whatever their kinds: a bound on the work, not a judgement on the file.
+/// The most repairs in all, whatever their kinds, the repairs of another language's syntax apart: a bound on the work,
+/// not a judgement on the file.
 fun maxTotalRepairs(): Int {
     return 20;
 }
 
+/// The most repairs of another language's syntax and type names (isSyntaxRepair) in one file. Together they count as
+/// one kind: `fn`, `->`, `let`, `int` and a condition without parentheses are one habit, writing Rust, that a file
+/// repeats on every line (the 64 answers a small model rescued in the trial of 2026-12-17 were mostly that).
+fun maxSyntaxRepairs(): Int {
+    return 60;
+}
+
 /// The most rounds of the repair loop. A round keeps at least one repair or ends the loop, and a file is refused past
-/// maxTotalRepairs() repairs, so the loop cannot run more rounds than that, plus the one that finds nothing.
+/// maxTotalRepairs() + maxSyntaxRepairs() repairs, so the loop cannot run more rounds than that, plus the one that
+/// finds nothing.
 fun maxRounds(): Int {
-    return maxTotalRepairs() + 1;
+    return maxTotalRepairs() + maxSyntaxRepairs() + 1;
+}
+
+/// A repair of the syntax or of a type name of another language (categories syntax and types).
+fun isSyntaxRepair(r: LineRepair): Bool {
+    return r.category == "syntax" || r.category == "types";
 }
 
 /// The most candidate forms tried against the checker in one file (each costs one compilation).
@@ -70,16 +84,21 @@ fun isNameChar(c: String): Bool {
     return c.length == 1 && (c.toLower() != c.toUpper() || "0123456789_".contains(c));
 }
 
-/// Whether `repairs` are too many: more than maxRepairs() kinds, or more than maxTotalRepairs() in all.
+/// Whether `repairs` are too many: more than maxRepairs() kinds (the repairs of another language's syntax counting as
+/// one), more than maxSyntaxRepairs() of those, or more than maxTotalRepairs() of the others.
 fun tooMany(repairs: List<LineRepair>): Bool {
-    if (repairs.length > maxTotalRepairs()) {
-        return true;
-    }
+    var syntax = 0;
     Map<String, Bool> kinds = {};
     for (r in repairs) {
-        if (!isScreenSlip(r)) {
+        if (isSyntaxRepair(r)) {
+            syntax += 1;
+            kinds["syntax of another language"] = true;
+        } else if (!isScreenSlip(r)) {
             kinds[r.rule] = true;
         }
+    }
+    if (syntax > maxSyntaxRepairs() || repairs.length - syntax > maxTotalRepairs()) {
+        return true;
     }
     return kinds.length > maxRepairs();
 }

@@ -62,15 +62,50 @@ Map<String, String> capitals = {"fr": "Paris"}
 print(banner(capitals.get("fr")))
 X
 # Six kinds of repair (more than five): refused. The same repair six times is one kind: repeated.flet is repaired.
+# Another language's syntax and type names count as one kind (syntaxmany.flet, below), so the six kinds here are
+# members and names of other libraries.
 cat > "$f/toomany.flet" <<'X'
-enum class Color { Red, Green }
-fun positive(x: Int): Boolean { return x > 0 }
-let start = 2
 var xs = [1, 2]
-print(xs.size)
-var flag = True
-var none = nil
-print(positive(start), flag, none)
+xs.Add(3)
+var s = "frog"
+print(s.length())
+var m = {"a": 1}
+m.put("b", 2)
+var n = Math.max(3, 4)
+var o: String? = nil
+var st = Set<Int>()
+print(st.size(), xs.size, n, o)
+X
+# Another language's syntax on every line, more than five rules and more than twenty repairs: one kind, repaired.
+cat > "$f/syntaxmany.flet" <<'X'
+fn sum_to(n: int) -> int {
+    let mut total = 0
+    for i in 0..n {
+        total += i
+    }
+    return total
+}
+fn double_all(xs: List<int>) -> List<int> {
+    let mut out = List<int>()
+    for x in xs {
+        out.add(x * 2)
+    }
+    return out
+}
+let a = sum_to(4)
+let b = sum_to(5)
+let c = sum_to(6)
+let d = double_all([a, b, c])
+let e = 1
+let g = 2
+let h = 3
+let j = 4
+let k = 5
+let l = 6
+let p = 7
+let q = 8
+let r = 9
+print(d, e + g + h + j + k + l + p + q + r)
 X
 cat > "$f/repeated.flet" <<'X'
 var xs = [1, 2, 3]
@@ -130,7 +165,7 @@ cp "$f/compiles.flet" "$f/project/main.flet"
 # Two repairs in one file, over two rounds (a parse error first, then a checker error), with Windows line ends.
 printf 'let mut count = 0\r\nvar word = "frog"\r\ncount = word.length()\r\nprint(count)\r\n' > "$f/project/lib/count.flet"
 printf 'var count = 0\r\nvar word = "frog"\r\ncount = word.length\r\nprint(count)\r\n' > "$f/project/lib/count.expected"
-for x in compiles tocheck toomany dry ported-check repeated; do cp "$f/$x.flet" "$f/$x.orig"; done
+for x in compiles tocheck toomany syntaxmany dry ported-check repeated; do cp "$f/$x.flet" "$f/$x.orig"; done
 cp "$f/project/main.flet" "$f/project/main.orig"
 
 # ── one program: each call prints "=== <name>", then the CLI's output, then "exit <code>" ──
@@ -140,6 +175,7 @@ calls=(
     "certain|\"fix\", \"$f/certain.flet\""
     "tocheck|\"fix\", \"$f/tocheck.flet\""
     "toomany|\"fix\", \"$f/toomany.flet\""
+    "syntaxmany|\"fix\", \"$f/syntaxmany.flet\""
     "repeated|\"fix\", \"$f/repeated.flet\""
     "dry|\"fix\", \"--dry-run\", \"$f/dry.flet\""
     "ported|\"fix\", \"$f/ported.flet\""
@@ -197,6 +233,9 @@ check "too many: refused in one line" lines toomany 1
 check "too many: as not being Froglet" has toomany "refused: $f/toomany.flet needs more than 5 kinds of repair (or 20 repairs), so it is not Froglet yet"
 check "too many: exit 1" exits toomany 1
 check "too many: the file is untouched" cmp "$f/toomany.flet" "$f/toomany.orig"
+check "syntax: another language's syntax counts as one kind, not refused" lacks syntaxmany "refused:"
+check "syntax: the file compiles after its 24 repairs" has syntaxmany "syntaxmany.flet compiles after 24 repairs."
+check "syntax: exit 0" exits syntaxmany 0
 check "repeated: one kind of repair six times is not refused" lacks repeated "refused:"
 check "repeated: the six repairs applied" has repeated "compiles after 6 repairs."
 check "repeated: exit 0" exits repeated 0
