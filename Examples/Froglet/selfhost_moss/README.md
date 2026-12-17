@@ -46,16 +46,22 @@ error FLET1202: Undefined name 'BadgeTone'.
 error: Compilation failed: 5 error(s)
 ```
 
-`--format agent`, one line per error:
+`--format agent` (and `--format agent-line`, the same here: every diagnostic has a hint), one line per mistake:
 
 ```
-Examples/Froglet/selfhost_moss/wrong.fletx:6:24 FLET1922 The type of an attribute is not known here: an attribute takes a String, an Int, a Float, a Bool, a Style or a String?. Give the value a type.
-Examples/Froglet/selfhost_moss/wrong.fletx:6:24 FLET1202 Undefined name 's'. app.moss has no style `crad`; the nearest: `s.card`, `s.badge`, `s.tokens`.
 Examples/Froglet/selfhost_moss/wrong.fletx:6:26 FLET1213 Undefined native property 'crad'. app.moss has no style `crad`; the nearest: `s.card`, `s.badge`, `s.tokens`.
+  write: return <div class={s.card}>
 Examples/Froglet/selfhost_moss/wrong.fletx:7:30 FLET1290 Function 's.badge' has no parameter named 'bold'. `s.badge` takes `tone: BadgeTone`, `strong: Bool`.
-Examples/Froglet/selfhost_moss/wrong.fletx:8:36 FLET1202 Undefined name 'BadgeTone'. `BadgeTone` has no option `gren`; the nearest: `BadgeTone.green`, `BadgeTone.plain`, `BadgeTone.amber`.
-error: Compilation failed: 5 error(s)
+Examples/Froglet/selfhost_moss/wrong.fletx:8:46 FLET1213 Undefined native property 'gren'. `BadgeTone` has no option `gren`; the nearest: `BadgeTone.green`, `BadgeTone.plain`, `BadgeTone.amber`.
+  write: <span class={s.badge(tone: BadgeTone.green)}>Ready</span>
+error: Compilation failed: 3 error(s)
 ```
+
+In the agent formats a style or an option that `app.moss` does not have is one diagnostic, at the wrong name, with the
+MOSS hint (`Diagnostics/MossHints.flet`, oneLinePerMossMistake): the FLET1202 on `s` or `BadgeTone`, which exist, and
+the FLET1922 of the same attribute follow from it and are not printed. When exactly one name is at edit distance 1 of
+the wrong one (`crad` and `card`, `gren` and `green`), a `write:` line gives it; it is to check (`frog fix` does not
+apply it). The human format above is left as the compiler reports it.
 
 The frog prints the file's full path; it is shortened to the repository path above. The codes, places and messages
 are the ones the C# frog with MOSS gives for the same mistakes in a `.flet` file (the C# `frog check` does not take a

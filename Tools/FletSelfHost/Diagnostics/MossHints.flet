@@ -17,6 +17,7 @@ import Moss.MossModule.{mossLoadModule, mossIdentifier, MossModuleResult};
 import Moss.MossResolver.{MossResolvedSheet, MossResolvedStyle, MossResolvedVariant};
 import Moss.MossRegistry.{MossRegistry, MossProperty};
 import Moss.MossText.{suggestionDistance};
+import Diagnostics.Hints.{rewriteLine};
 
 /// One `include "file.moss" as alias;` of a source file, and what the .moss file gives.
 class MossInclude {
@@ -73,6 +74,122 @@ export fun withMossHints(diagnostics: List<Diagnostic>, read: fun(String): Sourc
         }
     }
     return diagnostics;
+}
+
+/// `frog check --format agent`: one line per MOSS mistake. A style or an option the included .moss file does not have
+/// (`s.crad`, `BadgeTone.gren`) makes the compiler report the receiver as undefined (FLET1202 on `s`, false for the
+/// reader), the member (FLET1213 on `crad`) and what follows from the expression (FLET1922 on an attribute's type).
+/// Here the FLET1213 at the wrong name stands for it, with the MOSS hint, in the place of the FLET1202; the others of
+/// the same expression are dropped. A wrong name with exactly one nearest name at edit distance 1 gets a `write:` line
+/// with that name, to check (a typo is likely, not certain). `raw` is the compiler's list, before the follow-ons of
+/// the general hints were dropped. The human format is left as the compiler reports it.
+export fun oneLinePerMossMistake(shown: List<Diagnostic>, raw: List<Diagnostic>, read: fun(String): SourceText?): List<Diagnostic> {
+    var result = shown[:];
+    for (d in shown) {
+        String? help = d.help;
+        if (help == null) {
+            continue;
+        }
+        String text = help as String;
+        if (d.code == "FLET1290" && text.startsWith("`") && text.contains("` takes `")) {
+            SourceText? source = read(d.filePath);
+            if (source != null) {
+                d.write = typoWrite(source as SourceText, d.span.start, secondQuoted(d.message), namesIn(text, ":"));
+                d.writeIsCertain = false;
+            }
+            continue;
+        }
+        if (d.code != "FLET1202" || !(text.contains(" has no style `") || text.contains(" has no option `"))) {
+            continue;
+        }
+        Int memberStart = d.span.end() + 1;
+        Diagnostic? found = null;
+        for (r in raw) {
+            if (r.code == "FLET1213" && r.filePath == d.filePath && r.span.start == memberStart) {
+                found = r;
+            }
+        }
+        if (found == null) {
+            continue;
+        }
+        Diagnostic member = found as Diagnostic;
+        member.help = text;
+        member.write = null;
+        member.writeIsCertain = false;
+        SourceText? source = read(d.filePath);
+        if (source != null) {
+            member.write = typoWrite(source as SourceText, member.span.start, firstQuoted(member.message), namesIn(text, "."));
+        }
+        List<Diagnostic> next = [];
+        for (x in result) {
+            if (x == d) {
+                next.add(member);
+            } else if (x == member || (x.filePath == d.filePath && x.span.start == d.span.start)) {
+                continue;
+            } else {
+                next.add(x);
+            }
+        }
+        result = next;
+    }
+    return result;
+}
+
+/// The names of a hint's list (`s.card`, `BadgeTone.green`, `tone: BadgeTone`): after `separator` "." the part after
+/// the last dot, after ":" the part before the colon.
+fun namesIn(help: String, separator: String): List<String> {
+    List<String> names = [];
+    var rest = help;
+    while (true) {
+        Int open = rest.indexOf("`");
+        if (open < 0) {
+            break;
+        }
+        String after = rest.substring(open + 1, rest.length - open - 1);
+        Int close = after.indexOf("`");
+        if (close < 0) {
+            break;
+        }
+        String item = after.substring(0, close);
+        rest = after.substring(close + 1, after.length - close - 1);
+        if (separator == ":") {
+            Int colon = item.indexOf(":");
+            if (colon > 0) {
+                names.add(item.substring(0, colon));
+            }
+        } else {
+            var dot = -1;
+            for (i in 0..item.length) {
+                if (item.substring(i, 1) == ".") {
+                    dot = i;
+                }
+            }
+            if (dot > 0) {
+                names.add(item.substring(dot + 1, item.length - dot - 1));
+            }
+        }
+    }
+    return names;
+}
+
+/// The line with the wrong name at `start` replaced by the one name of `names` at edit distance 1, when there is
+/// exactly one; null otherwise.
+fun typoWrite(source: SourceText, start: Int, wrong: String, names: List<String>): String? {
+    if (wrong.length == 0) {
+        return null;
+    }
+    String? chosen = null;
+    var count = 0;
+    for (name in names) {
+        if (name != wrong && suggestionDistance(wrong, name) == 1) {
+            chosen = name;
+            count += 1;
+        }
+    }
+    if (count != 1 || source.getText(TextSpan(start, wrong.length)) != wrong) {
+        return null;
+    }
+    return rewriteLine(source, start, start + wrong.length, chosen as String);
 }
 
 /// The .moss includes of a source file, read from its lines (`include "app.moss" as s;`), each loaded once.
