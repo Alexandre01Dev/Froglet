@@ -158,11 +158,66 @@ export fun runBuildBatch(tc: ToolchainPaths, commands: List<String>, workDir: St
     return process.run("sh", [shPath]);
 }
 
+/// Runs `compiles`, which do not depend on one another, then `finals` in order. Outside Windows the compiles run at
+/// once, as many as the machine has processors (FROG_JOBS overrides), the largest first; on Windows, in order.
+export fun runParallelBuild(tc: ToolchainPaths, compiles: List<String>, sizes: List<Int>, finals: List<String>, workDir: String): Int {
+    if (isWindowsHost()) {
+        List<String> all = [];
+        for (cmd in compiles) {
+            all.add(cmd);
+        }
+        for (cmd in finals) {
+            all.add(cmd);
+        }
+        return runBuildBatch(tc, all, workDir);
+    }
+    // Longest processing time first: the largest unit starts first, so it is not the last one left.
+    List<Int> order = [];
+    for (i in 0..compiles.length) {
+        var at = order.length;
+        while (at > 0 && sizes[order[at - 1]] < sizes[i]) {
+            at -= 1;
+        }
+        order.add(i);
+        var k = order.length - 1;
+        while (k > at) {
+            order[k] = order[k - 1];
+            k -= 1;
+        }
+        order[at] = i;
+    }
+    List<String> lines = [];
+    for (i in order) {
+        lines.add(compiles[i]);
+    }
+    String listPath = combine(workDir, "compiles.txt");
+    if (!writeAllText(listPath, lines.join("\n") + "\n")) {
+        return 1;
+    }
+    // One command a line; xargs -0 takes no quote from them, and each runs as `sh -c <line>`.
+    List<String> sh = [];
+    sh.add("#!/bin/sh");
+    sh.add("set -e");
+    sh.add("max=\${FROG_JOBS:-\$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}");
+    if (compiles.length > 0) {
+        sh.add("tr '\\n' '\\000' < \"${listPath}\" | xargs -0 -n 1 -P \"\$max\" sh -c");
+    }
+    for (cmd in finals) {
+        sh.add(cmd);
+    }
+    String shPath = combine(workDir, "build_step.sh");
+    if (!writeAllText(shPath, sh.join("\n") + "\n")) {
+        return 1;
+    }
+    return process.run("sh", [shPath]);
+}
+
 /// One batch of LLVM units. The generated .ll file is the exact input snapshot.
 export class IrObjectCache {
     var compiler: String = "";
     var stamps: List<String> = [];
     var keys: List<String> = [];
+    var sizes: List<Int> = [];
     var reused: Int = 0;
 
     init(tc: ToolchainPaths) {
@@ -195,6 +250,7 @@ export class IrObjectCache {
             return false;
         }
         cmds.add(cmd);
+        this.sizes.add(ir.length);
         this.stamps.add(stamp);
         this.keys.add(key);
         return true;
@@ -225,14 +281,16 @@ export fun buildNativeFromBytecode(tc: ToolchainPaths, bytecodeBytes: List<UInt8
     String fullRtC = combine(tc.llvmRtDir, "fletllvm-full-rt.c");
 
     List<String> cmds = [];
+    IrObjectCache cache = IrObjectCache(tc);
     if (!fileExists(rtObj)) {
         cmds.add("\"${tc.clang}\" -std=c11 ${optFlag} -DFROGLET_STANDALONE=1 -I\"${tc.nativeRtDir}\" -c \"${rtC}\" -o \"${rtObj}\"");
+        cache.sizes.add(0);
     }
     if (!fileExists(fullRtObj)) {
         cmds.add("\"${tc.clang}\" -std=c11 ${optFlag} -DFROGLET_STANDALONE=1 -I\"${tc.nativeRtDir}\" -c \"${fullRtC}\" -o \"${fullRtObj}\"");
+        cache.sizes.add(0);
     }
-
-    IrObjectCache cache = IrObjectCache(tc);
+    var emitStarted = now();
     Module mod = readModule(bytecodeBytes);
     List<String> objFiles = [];
     if (mod.functions.length <= chunksPerUnit) {
@@ -260,6 +318,7 @@ export fun buildNativeFromBytecode(tc: ToolchainPaths, bytecodeBytes: List<UInt8
 
     if (verbose) {
         print("  reused ${cache.reused} of ${objFiles.length} LLVM objects");
+        print("  LLVM IR written in ${now() - emitStarted}");
     }
 
     // Write linker response file (@objs.rsp) so even 50+ object files never hit command-line length limits.
@@ -280,12 +339,16 @@ export fun buildNativeFromBytecode(tc: ToolchainPaths, bytecodeBytes: List<UInt8
         createFolder(outParent);
     }
     String linkExtra = if (isWindowsHost()) "" else "-lm -lpthread";
-    cmds.add("\"${tc.clang}\" ${optFlag} @\"${rspPath}\" ${linkExtra} -o \"${outputExePath}\"");
+    List<String> finals = ["\"${tc.clang}\" ${optFlag} @\"${rspPath}\" ${linkExtra} -o \"${outputExePath}\""];
 
-    Int rc = runBuildBatch(tc, cmds, workDir);
+    var clangStarted = now();
+    Int rc = runParallelBuild(tc, cmds, cache.sizes, finals, workDir);
     if (rc != 0) {
         cli.eprint("error: clang failed with exit code ${rc}");
         return false;
+    }
+    if (verbose) {
+        print("  clang and link in ${now() - clangStarted}");
     }
     cache.publish();
     return true;
