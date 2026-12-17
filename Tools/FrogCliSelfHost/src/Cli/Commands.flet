@@ -15,6 +15,7 @@ import Cli.ProjectManifest.{ProjectManifest, ProjectDependency, findProjectRoot,
 import Cli.Diagnostics.{printDiagnostics, explainDiagnostic, hintedDiagnostics, agentDiagnostics, printAgentReport};
 import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, buildNativeFromBytecode, isWindowsHost};
 import Cli.WebEmitter.{emitWebBuild};
+import Cli.PageWriter.{writeScreenPage};
 import Cli.LibEmitter.{buildCLibrary};
 import Cli.AgentFiles.{agentsText, skillText, skillRelativePath, uiFletxText, uiMossText, writeIfAbsent, writeMcpEntry};
 import Cli.Mcp.{runMcpServer};
@@ -204,14 +205,52 @@ fun cmdCheck(args: CliArguments): Int {
     return 0;
 }
 
+/// build --target web of a screen (a .fletx file) or of a folder of screens: each .fletx file is compiled, a compile
+/// error stops the build, and each screen with an App gets its page (Cli/PageWriter.flet).
+fun buildScreens(args: CliArguments, input: String): Int {
+    List<String> files = [];
+    String folder = input;
+    if (input.endsWith(".fletx")) {
+        files.add(input);
+        folder = getDirectoryName(input) ?? currentDirectory();
+    } else {
+        List<String> entries = [];
+        List<String>? listed = listDir(input);
+        if (listed != null) { entries = listed as List<String>; }
+        entries.sort();
+        for (entry in entries) {
+            if (entry.endsWith(".fletx")) { files.add(combine(input, entry)); }
+        }
+    }
+    String outDir = getFullPath(args.getValue("output") ?? combine(folder, "build/web"));
+    List<String> written = [];
+    for (file in files) {
+        FrontendResult res = compileEntry(file, args);
+        if (res.module == null || res.errorCount > 0) {
+            return 1;
+        }
+        String name = getFileNameWithoutExtension(file);
+        String? failure = writeScreenPage(res.module as BytecodeModule, res.host, name, outDir, null);
+        if (failure != null) {
+            cli.eprint("error: ${getFileName(file)}: ${failure}.");
+            return 1;
+        }
+        written.add(name);
+    }
+    if (!args.hasFlag("quiet")) {
+        print("Built the screens for the web: ${outDir}");
+        for (name in written) { print("  ${name}.html, ${name}.js, froglet-vm.js"); }
+        print("  no CSS is written yet: the page writer of this frog does not port MOSS's CSS emitter yet");
+    }
+    return 0;
+}
+
 fun cmdBuild(args: CliArguments): Int {
     String? targetOpt = args.getValue("target");
     Bool wantWeb = targetOpt != null && targetOpt == "web";
     String? screen = args.firstPositional();
     if (wantWeb && screen != null && (screen.endsWith(".fletx") || isScreenFolder(getFullPath(screen)))) {
-        // The web emitter of this frog writes a module and no page or CSS: refuse rather than drop the style.
-        cli.eprint("error: this frog, written in Froglet, checks a screen and its .moss style (frog check) but cannot build them into a page yet: it has no page writer; the released frog builds the screen's folder with `frog build --target web <folder> -o out`.");
-        return 1;
+        return buildScreens(args, getFullPath(screen as String));
     }
     ResolvedTarget target = resolveEntryTarget(args);
     if (target.error != null) {

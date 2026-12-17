@@ -4824,6 +4824,16 @@ export class BytecodeCompiler {
             this.compileCallExpression(CallExpressionSyntax(each, call.openParenthesisToken, call.arguments, call.closeParenthesisToken), expectedType);
             return "List<Element>";
         }
+        if (name == "fx_value" && call.arguments.length == 3 && this.uiReads(call.arguments[2])) {
+            // A field whose value reads a state follows it: the value is bound as the attribute "value" (fx_bS), which a
+            // page sets as the field's value too, so assigning the state after the person typed still shows in the field.
+            Int at = target.nameToken.position;
+            List<ExpressionSyntax> bound = [call.arguments[0], call.arguments[1],
+                LiteralExpressionSyntax(SyntaxToken(SyntaxKind.StringToken, at, "\"value\"", "value")), call.arguments[2]];
+            MemberAccessExpressionSyntax attribute = MemberAccessExpressionSyntax(target.receiver, target.dotToken,
+                SyntaxToken(SyntaxKind.IdentifierToken, at, "fx_a"));
+            return this.uiCall(CallExpressionSyntax(attribute, call.openParenthesisToken, bound, call.closeParenthesisToken), generating, expectedType);
+        }
         Int index = 0;
         String allowed = " S I F N L E OS OI OF ON ";
         String what = "a child";

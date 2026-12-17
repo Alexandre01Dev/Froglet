@@ -1,0 +1,302 @@
+// froglet-vm.js: runs a screen's bytecode in the browser, for the page writer of the frog written in Froglet
+// (Tools/FrogCliSelfHost/src/Cli/PageWriter.flet). The built page loads <name>.js, which imports this file and hands
+// it the compiled module: its constants, its instructions, its functions, records, enums and classes, and the names
+// of the host functions it calls. Nothing is translated ahead of time: each function's instructions are interpreted
+// here, with the values of Froglet.Js/Web/froglet-lib.js (written before this file in the built froglet-vm.js), so a
+// value's members are found when the page runs: a state or a derived value whose type was not written works.
+//
+// std.ui, the Froglet that markup, state, derived and effect compile to, is part of the module; what it calls of the
+// page (std.dom) is the table NATIVE below, each entry the browser's own call or a $fl helper of froglet-lib.js, as
+// Froglet/StandardLibrary/Dom/DomApi.cs names them for the C# web build. Two differences with that table: setting the
+// attribute "value" of a field also sets the field's value, and toggling "checked" also sets the box's checked state,
+// so that a field or a box bound to a state follows it after the person typed or clicked.
+
+class $Thr{constructor(v){this.v=v}}
+
+// The operations, by name: the module lists the names its instructions use, mapped to these indexes when it loads.
+const OPS=["LoadConstant","LoadGlobal","StoreGlobal","LoadLocal","StoreLocal","CreateLocalReference","CreateGlobalReference",
+"CreateObjectFieldReference","CreateNativePropertyReference","CreateIndexReference","LoadReference","StoreReference",
+"StoreReferenceDiscard","CheckType","TypeIs","CopyValue","Duplicate","Add","Subtract","Multiply","Divide","Remainder",
+"Negate","Not","Equal","NotEqual","Less","LessOrEqual","Greater","GreaterOrEqual","ToBoolean","Jump","JumpIfFalse",
+"CallFlet","CallObjectMethod","CallNative","CreateObject","CreateError","GetObjectField","SetObjectField",
+"InitializeObjectField","CreateList","CreateMap","GetIndex","SetIndex","SliceList","GetIterationVersion",
+"GetIterationCount","GetIterationItem","CheckRangeStep","EnterTry","LeaveTry","LeaveCatch","Throw","GetNativeProperty",
+"CallNativeMethod","Return","Pop","Halt","AppendChildren","MakeClosure","LoadUpvalue","StoreUpvalue",
+"CreateUpvalueReference","CallValue","FreshLocalCell","FreshGlobalCell","MakeEnum","IsEnumVariant","GetEnumPayload",
+"MakeRecord","CopyRecord","GetRecordField","UpdateRecordField","CallExtern","CreateCollection","CreateFuture",
+"CompleteFuture","CompletedFuture","FutureThen","CastType","GetIterationValue"];
+
+// A failure of the runtime as a Froglet Error value ({c, m, e: 1}), for a catch.
+const $te=x=>x instanceof $Thr?x.v:x&&typeof x.code=="string"?$er(x.code,String(x.message).startsWith(x.code+": ")?String(x.message).slice(x.code.length+2):String(x.message)):$er("FLET3000",String(x&&x.message||x));
+const $msg=v=>v&&v.e===1?v.c+": "+v.m:v instanceof $O?$S(v):String(v);
+
+// The DOM types a type name may name, for is, as and the checks of a declared type.
+const DOMT={Element:()=>typeof Element!="undefined"?Element:null,Node:()=>typeof Node!="undefined"?Node:null,
+Text:()=>typeof Text!="undefined"?Text:null,DocumentFragment:()=>typeof DocumentFragment!="undefined"?DocumentFragment:null,
+Event:()=>typeof Event!="undefined"?Event:null,Document:()=>typeof Document!="undefined"?Document:null};
+
+// Whether a value is of a type named as the compiler names it; a name this runtime does not know answers true (the
+// compiler checked the program already: a check here only catches what a value of unknown type turns out to be).
+const $is=(v,t)=>{
+if(t.endsWith("?"))return v===null||$is(v,t.slice(0,-1));
+if(t=="Any")return true;
+if(t=="Null"||t=="Void")return v===null;
+if(v===null)return t.startsWith("fun(")?false:!(t=="Int"||t=="Float"||t=="Number"||t=="String"||t=="Bool"||t.startsWith("List")||t.startsWith("Map")||t=="Element"||t=="Node"||t=="Text"||t=="Error");
+switch(t){case"Int":return $I(v);case"Float":case"Number":return $I(v)||v instanceof $F;case"String":case"Style":case"__ui.Style":return typeof v=="string";
+case"Bool":return typeof v=="boolean";case"Error":return v.e===1||v instanceof $O&&(v.c.n=="Error"||v.c.a.includes("Error"))}
+if(t.startsWith("List<")||t=="List")return Array.isArray(v);
+if(t.startsWith("Map<")||t=="Map")return v instanceof Map;
+if(t.startsWith("fun(")||t=="Function")return typeof v=="function";
+if(DOMT[t]){const k=DOMT[t]();return k?v instanceof k:true}
+if(v instanceof $R)return v.d.n==t||!R_NAMES.has(t)&&!E_NAMES.has(t)&&!C_NAMES.has(t);
+if(v instanceof $N)return v.d.n==t||!R_NAMES.has(t)&&!E_NAMES.has(t)&&!C_NAMES.has(t);
+if(v instanceof $O)return v.c.n==t||v.c.a.includes(t)||!R_NAMES.has(t)&&!E_NAMES.has(t)&&!C_NAMES.has(t);
+if(R_NAMES.has(t)||E_NAMES.has(t)||C_NAMES.has(t))return false;
+return true};
+let R_NAMES=new Set,E_NAMES=new Set,C_NAMES=new Set;
+// The value a place of this type holds: an Int given to a Float place is a Float (the virtual machine's StoreAs).
+const $fa=(v,t)=>(typeof v=="number"||typeof v=="bigint")&&(t=="Float"||t=="Float?")?new $F(Number(v)):v;
+
+// std.dom: the flat natives the compiler calls (receiver first), as DomApi.cs writes them for the web.
+const $tog=(e,n,f)=>{const r=$fl.toggleAttribute(e,n,f);if(n=="checked"&&"checked" in e&&e.checked!==r)e.checked=r;return r};
+const $sat=(e,n,v)=>{$fl.setAttribute(e,n,v);if(n=="value"&&"value" in e&&e.value!==v)e.value=v;return null};
+const D="std.dom.";
+const NATIVE={
+[D+"document"]:()=>document,[D+"window"]:()=>window,[D+"console"]:()=>console,[D+"history"]:()=>history,[D+"location"]:()=>location,
+[D+"setTimeout"]:(f,d)=>$fl.timer(f,d,false),[D+"setInterval"]:(f,d)=>$fl.timer(f,d,true),
+[D+"clearTimeout"]:i=>$fl.clear(i),[D+"clearInterval"]:i=>$fl.clear(i),[D+"send"]:(c,p)=>$fl.send(c,p),
+[D+"onMessage"]:f=>$fl.onMessage(f),[D+"__nodeKey"]:e=>$fl.key(e),
+[D+"$Document.getElementById"]:(d,i)=>$nn(d).getElementById(i),[D+"$Document.querySelector"]:(d,s)=>$nn(d).querySelector(s),
+[D+"$Document.querySelectorAll"]:(d,s)=>Array.from($nn(d).querySelectorAll(s)),[D+"$Document.createElement"]:(d,t)=>$fl.create($nn(d),t),
+[D+"$Document.createTextNode"]:(d,t)=>$nn(d).createTextNode(t),[D+"$Document.createDocumentFragment"]:d=>$nn(d).createDocumentFragment(),
+[D+"$Document.body"]:d=>$nn(d).body,[D+"$Document.documentElement"]:d=>$nn(d).documentElement,[D+"$Document.title"]:d=>$nn(d).title,
+[D+"$Document.title="]:(d,v)=>($nn(d).title=v),[D+"$Document.activeElement"]:d=>$fl.active($nn(d)),
+[D+"$Element.textContent"]:e=>$nn(e).textContent,[D+"$Element.textContent="]:(e,v)=>$fl.text($nn(e),v),
+[D+"$Element.id"]:e=>$nn(e).id,[D+"$Element.id="]:(e,v)=>($nn(e).id=v),[D+"$Element.className"]:e=>$nn(e).className,
+[D+"$Element.className="]:(e,v)=>($nn(e).className=v),[D+"$Element.tagName"]:e=>$nn(e).tagName,
+[D+"$Element.getAttribute"]:(e,n)=>$nn(e).getAttribute(n),[D+"$Element.setAttribute"]:(e,n,v)=>$sat($nn(e),n,v),
+[D+"$Element.removeAttribute"]:(e,n)=>$nn(e).removeAttribute(n),[D+"$Element.hasAttribute"]:(e,n)=>$nn(e).hasAttribute(n),
+[D+"$Element.toggleAttribute"]:(e,n,f)=>$tog($nn(e),n,f),[D+"$Element.classList"]:e=>$nn(e).classList,[D+"$Element.style"]:e=>$nn(e).style,
+[D+"$Element.append"]:(e,n)=>$fl.append($nn(e),n),[D+"$Element.appendChild"]:(e,n)=>$fl.appendChild($nn(e),n),
+[D+"$Element.prepend"]:(e,n)=>$fl.prepend($nn(e),n),[D+"$Element.remove"]:e=>$nn(e).remove(),[D+"$Element.replaceChildren"]:e=>$fl.empty($nn(e)),
+[D+"$Element.insertBefore"]:(e,n,c)=>$fl.insertBefore($nn(e),n,c===undefined?null:c),[D+"$Element.replaceWith"]:(e,n)=>$fl.replaceWith($nn(e),n),
+[D+"$Element.before"]:(e,n)=>$fl.before($nn(e),n),[D+"$Element.after"]:(e,n)=>$fl.after($nn(e),n),
+[D+"$Element.querySelector"]:(e,s)=>$nn(e).querySelector(s),[D+"$Element.querySelectorAll"]:(e,s)=>Array.from($nn(e).querySelectorAll(s)),
+[D+"$Element.closest"]:(e,s)=>$fl.closest($nn(e),s),[D+"$Element.matches"]:(e,s)=>$fl.matches($nn(e),s),
+[D+"$Element.parentElement"]:e=>$nn(e).parentElement,[D+"$Element.children"]:e=>Array.from($nn(e).children),
+[D+"$Element.firstElementChild"]:e=>$nn(e).firstElementChild,[D+"$Element.lastElementChild"]:e=>$nn(e).lastElementChild,
+[D+"$Element.nextElementSibling"]:e=>$nn(e).nextElementSibling,[D+"$Element.previousElementSibling"]:e=>$nn(e).previousElementSibling,
+[D+"$Element.childElementCount"]:e=>$nn(e).childElementCount,[D+"$Element.cloneNode"]:(e,d)=>$nn(e).cloneNode(d),
+[D+"$Element.content"]:e=>$fl.content($nn(e)),[D+"$Element.dataset"]:e=>$nn(e),
+[D+"$Element.value"]:e=>$fl.value($nn(e)),[D+"$Element.value="]:(e,v)=>$fl.setValue($nn(e),v),
+[D+"$Element.checked"]:e=>$nn(e).checked===true,[D+"$Element.checked="]:(e,v)=>($nn(e).checked=v),
+[D+"$Element.disabled"]:e=>$nn(e).hasAttribute("disabled"),[D+"$Element.disabled="]:(e,v)=>$fl.flag($nn(e),"disabled",v),
+[D+"$Element.hidden"]:e=>$nn(e).hasAttribute("hidden"),[D+"$Element.hidden="]:(e,v)=>$fl.flag($nn(e),"hidden",v),
+[D+"$Element.focus"]:e=>$fl.focus($nn(e)),[D+"$Element.blur"]:e=>$fl.blur($nn(e)),
+[D+"$Element.scrollIntoView"]:e=>$nn(e).scrollIntoView({block:"nearest",inline:"nearest"}),
+[D+"$Element.scrollTop"]:e=>Math.round($nn(e).scrollTop),[D+"$Element.scrollTop="]:(e,v)=>($nn(e).scrollTop=v),
+[D+"$Element.scrollLeft"]:e=>Math.round($nn(e).scrollLeft),[D+"$Element.scrollLeft="]:(e,v)=>($nn(e).scrollLeft=v),
+[D+"$Element.clientWidth"]:e=>$nn(e).clientWidth,[D+"$Element.clientHeight"]:e=>$nn(e).clientHeight,
+[D+"$Element.offsetLeft"]:e=>Math.round($nn(e).offsetLeft??0),[D+"$Element.offsetTop"]:e=>Math.round($nn(e).offsetTop??0),
+[D+"$Element.offsetWidth"]:e=>Math.round($nn(e).offsetWidth??0),[D+"$Element.offsetHeight"]:e=>Math.round($nn(e).offsetHeight??0),
+[D+"$Element.getBoundingClientRect"]:e=>$nn(e).getBoundingClientRect(),
+[D+"$DOMRect.left"]:r=>Math.round(r.left),[D+"$DOMRect.x"]:r=>Math.round(r.x),[D+"$DOMRect.top"]:r=>Math.round(r.top),
+[D+"$DOMRect.y"]:r=>Math.round(r.y),[D+"$DOMRect.width"]:r=>Math.round(r.width),[D+"$DOMRect.height"]:r=>Math.round(r.height),
+[D+"$DOMRect.right"]:r=>Math.round(r.right),[D+"$DOMRect.bottom"]:r=>Math.round(r.bottom),
+[D+"$DOMTokenList.add"]:(l,t)=>l.add(t),[D+"$DOMTokenList.remove"]:(l,t)=>l.remove(t),
+[D+"$DOMTokenList.toggle"]:(l,t,f)=>f===undefined?l.toggle(t):l.toggle(t,f),[D+"$DOMTokenList.contains"]:(l,t)=>l.contains(t),
+[D+"$DOMTokenList.replace"]:(l,a,b)=>l.replace(a,b),
+[D+"$DOMStringMap.get"]:(e,n)=>$fl.dget(e,n),[D+"$DOMStringMap.set"]:(e,n,v)=>$fl.dset(e,n,v),
+[D+"$DOMStringMap.delete"]:(e,n)=>$fl.ddel(e,n),[D+"$DOMStringMap.has"]:(e,n)=>$fl.dhas(e,n),
+[D+"$Text.data"]:t=>$nn(t).data,[D+"$Text.data="]:(t,v)=>$fl.tdata($nn(t),v),[D+"$Text.textContent"]:t=>$nn(t).data,
+[D+"$Text.textContent="]:(t,v)=>$fl.tdata($nn(t),v),[D+"$Text.remove"]:t=>$nn(t).remove(),[D+"$Text.parentElement"]:t=>$nn(t).parentElement,
+[D+"$Node.remove"]:n=>($nn(n).remove&&n.remove(),null),
+[D+"$DocumentFragment.textContent"]:f=>$nn(f).textContent,[D+"$DocumentFragment.append"]:(f,n)=>$fl.append($nn(f),n),
+[D+"$DocumentFragment.prepend"]:(f,n)=>$fl.prepend($nn(f),n),[D+"$DocumentFragment.replaceChildren"]:f=>$nn(f).replaceChildren(),
+[D+"$DocumentFragment.querySelector"]:(f,s)=>$nn(f).querySelector(s),[D+"$DocumentFragment.querySelectorAll"]:(f,s)=>Array.from($nn(f).querySelectorAll(s)),
+[D+"$DocumentFragment.children"]:f=>Array.from($nn(f).children),[D+"$DocumentFragment.firstElementChild"]:f=>$nn(f).firstElementChild,
+[D+"$DocumentFragment.lastElementChild"]:f=>$nn(f).lastElementChild,[D+"$DocumentFragment.childElementCount"]:f=>$nn(f).childElementCount,
+[D+"$DocumentFragment.cloneNode"]:(f,d)=>$nn(f).cloneNode(d),
+[D+"$CSSStyleDeclaration.setProperty"]:(s,p,v)=>$fl.setStyle(s,p,v),[D+"$CSSStyleDeclaration.removeProperty"]:(s,p)=>s.removeProperty(p),
+[D+"$CSSStyleDeclaration.getPropertyValue"]:(s,p)=>s.getPropertyValue(p),
+[D+"$Event.type"]:e=>e.type,[D+"$Event.target"]:e=>$fl.element(e.target),[D+"$Event.currentTarget"]:e=>$fl.element(e.currentTarget),
+[D+"$Event.key"]:e=>e.key??"",[D+"$Event.code"]:e=>e.code??"",[D+"$Event.shiftKey"]:e=>e.shiftKey===true,
+[D+"$Event.ctrlKey"]:e=>e.ctrlKey===true,[D+"$Event.altKey"]:e=>e.altKey===true,[D+"$Event.metaKey"]:e=>e.metaKey===true,
+[D+"$Event.clientX"]:e=>Math.round(e.clientX??0),[D+"$Event.clientY"]:e=>Math.round(e.clientY??0),[D+"$Event.button"]:e=>e.button??0,
+[D+"$Event.deltaY"]:e=>Math.round(e.deltaY??0),[D+"$Event.deltaX"]:e=>Math.round(e.deltaX??0),
+[D+"$Event.preventDefault"]:e=>e.preventDefault(),[D+"$Event.stopPropagation"]:e=>e.stopPropagation(),
+[D+"$Event.data"]:e=>e.data??null,[D+"$Event.detail"]:e=>e.detail??0,[D+"$Event.repeat"]:e=>e.repeat===true,
+[D+"$Event.state"]:e=>typeof e.state=="string"?e.state:null,[D+"$Event.oldURL"]:e=>e.oldURL??"",[D+"$Event.newURL"]:e=>e.newURL??"",
+[D+"$Window.innerWidth"]:w=>w.innerWidth,[D+"$Window.innerHeight"]:w=>w.innerHeight,
+[D+"$History.pushState"]:(h,s,u)=>h.pushState(s,"",u),[D+"$History.replaceState"]:(h,s,u)=>h.replaceState(s,"",u),
+[D+"$History.back"]:h=>h.back(),[D+"$History.length"]:h=>h.length,[D+"$History.state"]:h=>typeof h.state=="string"?h.state:null,
+[D+"$Location.pathname"]:l=>l.pathname,[D+"$Location.search"]:l=>l.search,[D+"$Location.hash"]:l=>l.hash,
+[D+"$Location.hash="]:(l,v)=>(l.hash=v),[D+"$Location.href"]:l=>l.href,
+[D+"$Console.log"]:(c,v)=>$fl.log(v),[D+"$Console.error"]:(c,v)=>$fl.error(v),
+"std.print":$P,"std.str":$S,"std.String":$S,"std.len":$L,"std.typeOf":$tn,
+"std.Int":v=>$I(v)?v:$fI(v),"std.Float":v=>new $F($fF(v)),
+"std.min":(a,b)=>b===undefined?a.reduce((x,y)=>$mn(x,y)):$mn(a,b),"std.max":(a,b)=>b===undefined?a.reduce((x,y)=>$mx(x,y)):$mx(a,b),
+"std.clamp":(v,a,b)=>v instanceof $F||a instanceof $F||b instanceof $F?new $F($fc($fn(v),$fn(a),$fn(b))):$cl(v,a,b),
+"std.panic":m=>$E("FLET2010",m),"std.assert":(c,m)=>$as(c,m),"std.range":$rg,"std.now":()=>new $F($nw())};
+// std.dom.$Element.addEventListener and the like: the listener helpers of every type that has them.
+for(const t of["Document","Element","Window"]){NATIVE[D+"$"+t+".addEventListener"]=(o,y,f)=>$fl.on($nn(o),y,f);NATIVE[D+"$"+t+".removeEventListener"]=(o,y,f)=>$fl.off($nn(o),y,f)}
+
+// The members of the values that are not objects of a class: String, List, Map, Int and Float (the virtual machine's
+// native members of these types), found by the value's kind when the page runs.
+const $cmp=(a,b)=>typeof a=="string"&&typeof b=="string"?(a<b?-1:a>b?1:0):$C("<",a,b)?-1:$C(">",a,b)?1:0;
+const $mem=(o,n,a,prop)=>{
+if(typeof o=="string")switch(n){
+case"length":return o.length;case"isEmpty":return o.length===0;case"value":return o;
+case"contains":return o.includes($sa(a[0],"contains expects a String argument."));case"startsWith":return o.startsWith(a[0]);
+case"endsWith":return o.endsWith(a[0]);case"indexOf":return o.indexOf(a[0]);case"lastIndexOf":return o.lastIndexOf(a[0]);
+case"substring":return $ss(o,a[0],a[1]);case"replace":return $sr(o,a[0],a[1]);case"trim":return $st(o);
+case"trimStart":return o.replace(/^\s+/,"");case"trimEnd":return o.replace(/\s+$/,"");
+case"toUpper":return $su(o);case"toLower":return $sl(o);case"split":return o.split(a[0]);
+case"repeat":return o.repeat(a[0]);case"padStart":return o.padStart(a[0],a[1]===undefined?" ":a[1]);
+case"padEnd":return o.padEnd(a[0],a[1]===undefined?" ":a[1]);case"charAt":return o.charAt(a[0]);
+case"chars":return Array.from(o);case"toString":return o}
+else if(Array.isArray(o))switch(n){
+case"length":return o.length;case"isEmpty":return o.length===0;case"last":return $ll(o);
+case"first":return o.length?o[0]:$E("FLET2507","first requires a non-empty List.");
+case"add":return $la(o,a[0]);case"addAll":for(const x of a[0])o.push(x);$V(o);return null;
+case"insert":{const i=a[0];if(typeof i!="number"||i<0||i>o.length)$E("FLET3002","insert index must be within the List bounds.");o.splice(i,0,a[1]);$V(o);return null}
+case"removeAt":return $lr(o,a[0]);case"remove":{const i=$lx(o,a[0]);if(i<0)return false;o.splice(i,1);$V(o);return true}
+case"contains":return $lc(o,a[0]);case"indexOf":return $lx(o,a[0]);case"clear":return $lk(o);case"pop":return $lp(o);
+case"truncate":return $lt(o,a[0]);case"sort":return a.length?$lo(o,a[0]):$lo(o);case"reverse":o.reverse();$V(o);return null;
+case"join":return o.map($S).join(a.length?a[0]:"");case"copy":case"toList":return o.slice();
+case"map":return o.map(x=>a[0](x));case"filter":case"where":return o.filter(x=>$t(a[0](x)));
+case"any":return o.some(x=>$t(a[0](x)));case"all":return o.every(x=>$t(a[0](x)));
+case"find":{for(const x of o)if($t(a[0](x)))return x;return null}case"forEach":for(const x of o.slice())a[0](x);return null;
+case"count":return a.length?o.filter(x=>$t(a[0](x))).length:o.length;case"sum":return o.reduce((x,y)=>$X("+",x,y),0);
+case"sorted":{const c=o.slice();a.length?$lo(c,a[0]):$lo(c);return c}case"reversed":return o.slice().reverse();
+case"slice":return $ls(o,a[0]??null,a[1]??null,null)}
+else if(o instanceof Map)switch(n){
+case"length":return o.size;case"isEmpty":return o.size===0;case"containsKey":return $mh(o,a[0]);
+case"get":return a.length>1?$mg(o,a[0],a[1]):$mg(o,a[0]);case"set":return $ms(o,a[0],a[1]);case"remove":return $mr(o,a[0]);
+case"clear":return $mk(o);case"keys":return[...o.keys()];case"values":return[...o.values()]}
+else if(o instanceof $F||$I(o))switch(n){
+case"toFixed":return $tf($fn(o),a[0]);case"abs":return o instanceof $F?new $F(Math.abs(o.f)):o<0?$n(o):o;
+case"toString":return $S(o);case"isNaN":return o instanceof $F&&Number.isNaN(o.f)}
+else if(o instanceof $R){const i=o.d.f.indexOf(n);if(i>=0&&prop)return o.v[i]}
+else if(o instanceof $O){const i=o.c.fn.indexOf(n);if(i>=0&&prop)return o.f[i];const m=o.c.m[n];if(m!==undefined)return m(o,...a)}
+else if(o===null||o===undefined)$E("FLET3304",`The receiver of '${n}' is null.`);
+else if(typeof o=="object"||typeof o=="function"){const v=o[n];if(prop)return v===undefined?null:v;if(typeof v=="function")return v.apply(o,a)}
+$E("FLET2404",`A '${$tn(o)}' has no member '${n}' here.`)};
+
+// Flattens what markup collects as children (AppendChildren).
+const $kids=(l,v)=>{if(Array.isArray(v)){for(const x of v)$kids(l,x)}else l.push(v);$V(l)};
+
+export function run(M){
+// Where the page runs, as froglet-page.js marks it for CSS ([data-platform=web], [data-form-factor=mobile]).
+{const r=document.documentElement;r.setAttribute("data-platform","web");r.setAttribute("data-form-factor",$pf())}
+const C=Int32Array.from(M.code);
+const map=M.ops.map(n=>{const i=OPS.indexOf(n);if(i<0)throw new Error("froglet: unknown operation "+n);return i});
+for(let i=0;i<C.length;i+=3)C[i]=map[C[i]];
+const K=M.consts.map(c=>c!==null&&typeof c=="object"?("F" in c?new $F(Number(c.F)):"I" in c?BigInt(c.I):null):c);
+const G=[];for(let i=0;i<M.globals;i++)G.push({v:null});
+const RD=M.records.map(r=>({n:r[0],f:r[1],fl:r[2]}));
+const ED=M.enums.map(e=>({n:e[0],k:e[1]}));
+R_NAMES=new Set(RD.map(r=>r.n));E_NAMES=new Set(ED.map(e=>e.n));
+const FN=M.funcs.map(f=>{const cell=new Uint8Array(Math.max(f[3],1));for(const s of f[4])cell[s]=1;
+return{n:f[0],e:f[1],p:f[2],l:f[3],cap:f[4],caps:f[5],fp:f[6],rf:f[7],cell}});
+const CD=M.classes.map(c=>({n:c[0],a:c[1],fn:c[2].map(x=>x[0]),fd:c[2],m:{},s:c[4]}));
+C_NAMES=new Set(CD.map(c=>c.n));
+CD.forEach((c,i)=>{const ms=M.classes[i][3];for(const k in ms){const id=ms[k];c.m[k]=(r,...a)=>exec(id,[r,...a],null)}
+c.f=()=>c.fd.map(d=>d[2]==1?[]:d[2]==2?new Map:d[1]<0?null:K[d[1]])});
+const NT=[];for(const id in M.natives){const n=M.natives[id];NT[id]=NATIVE[n]||((...a)=>$E("FLET3301",`${n} is not in the page written by this frog yet.`))}
+const FV=[];
+const mk=(fid,cs)=>{const F=FN[fid];if(!cs.length&&FV[fid])return FV[fid];const f=(...a)=>exec(fid,a,cs);
+Object.defineProperty(f,"length",{value:F.p});if(!cs.length)FV[fid]=f;return f};
+const exec=(fid,args,cs)=>frame(FN[fid],args,cs);
+const frame=(F,args,cs)=>{
+const L=new Array(F.l);for(let i=0;i<F.l;i++)L[i]=i<args.length?args[i]===undefined?null:args[i]:null;
+for(const i of F.fp)L[i]=$fa(L[i],"Float");
+const cell=F.cell;for(const s of F.cap)L[s]={v:L[s]};
+const S=[];let ip=F.e,H=null,CE=null;
+for(;;){try{for(;;){const o=C[ip*3],a=C[ip*3+1],b=C[ip*3+2];ip++;
+switch(o){
+case 0:S.push(K[a]);break;
+case 1:S.push(G[a].v);break;
+case 2:G[a].v=S.pop();break;
+case 3:S.push(cell[a]?L[a].v:L[a]);break;
+case 4:if(cell[a])L[a].v=S.pop();else L[a]=S.pop();break;
+case 5:S.push(cell[a]?{g:()=>L[a].v,s:x=>L[a].v=x}:{g:()=>L[a],s:x=>L[a]=x});break;
+case 6:S.push({g:()=>G[a].v,s:x=>G[a].v=x});break;
+case 7:S.push($or(S.pop(),a));break;
+case 8:{const r=S.pop(),n=K[a];S.push({g:()=>r[n],s:x=>r[n]=x});break}
+case 9:{const i=S.pop(),c=S.pop();S.push($xr(c,i));break}
+case 10:S.push(S.pop().g());break;
+case 11:{const v=S.pop();S.pop().s(v);S.push(v);break}
+case 12:{const v=S.pop();S.pop().s(v);break}
+case 13:{const t=K[a],v=S[S.length-1];if(!$is(v,t))$E("FLET2005",`Expected a value of type '${t}', found '${$tn(v)}'.`);S[S.length-1]=$fa(v,t);break}
+case 14:S.push($is(S.pop(),K[a]));break;
+case 15:S.push($sv(S.pop()));break;
+case 16:S.push(S[S.length-1]);break;
+case 17:{const y=S.pop(),x=S.pop();S.push($X("+",x,y));break}
+case 18:{const y=S.pop(),x=S.pop();S.push($X("-",x,y));break}
+case 19:{const y=S.pop(),x=S.pop();S.push($X("*",x,y));break}
+case 20:{const y=S.pop(),x=S.pop();S.push($X("/",x,y));break}
+case 21:{const y=S.pop(),x=S.pop();S.push($X("%",x,y));break}
+case 22:S.push($N0(S.pop()));break;
+case 23:S.push(!$t(S.pop()));break;
+case 24:{const y=S.pop(),x=S.pop();S.push($q(x,y));break}
+case 25:{const y=S.pop(),x=S.pop();S.push(!$q(x,y));break}
+case 26:{const y=S.pop(),x=S.pop();S.push($cmp(x,y)<0);break}
+case 27:{const y=S.pop(),x=S.pop();S.push($cmp(x,y)<=0);break}
+case 28:{const y=S.pop(),x=S.pop();S.push($cmp(x,y)>0);break}
+case 29:{const y=S.pop(),x=S.pop();S.push($cmp(x,y)>=0);break}
+case 30:S.push($t(S.pop()));break;
+case 31:ip=a;break;
+case 32:if(!$t(S.pop()))ip=a;break;
+case 33:{const v=S.splice(S.length-b,b);S.push(exec(a,v,null));break}
+case 34:{const v=S.splice(S.length-b,b),r=S.pop();S.push($mem(r,K[a],v,false));break}
+case 35:{const v=S.splice(S.length-b,b),r=NT[a](...v);S.push(r===undefined?null:r);break}
+case 36:S.push(new $O(CD[a]));break;
+case 37:{const m=S.pop(),c=a==2?S.pop():"FLET4000";S.push($er(c,m));break}
+case 38:S.push(S.pop().f[a]);break;
+case 39:case 40:{const v=S.pop(),r=S.pop();r.f[a]=v;S.push(v);break}
+case 41:S.push(S.splice(S.length-a,a));break;
+case 42:{const v=S.splice(S.length-2*a,2*a),e=[];for(let i=0;i<v.length;i+=2)e.push([v[i],v[i+1]]);S.push($M(e));break}
+case 43:{const i=S.pop(),c=S.pop();S.push(typeof c=="string"?(()=>{const j=$ix(c.length,i);return j<0?$E("FLET2501","String index must be an Int within bounds."):c[j]})():$gi(c,i));break}
+case 44:{const v=S.pop(),i=S.pop(),c=S.pop();S.push($si(c,i,v));break}
+case 45:{const s=S.pop(),e=S.pop(),f=S.pop(),l=S.pop();S.push($ls(l,f,e,s));break}
+case 46:S.push($iv(S.pop()));break;
+case 47:{const v=S.pop(),c=S.pop();S.push($ic(c,v));break}
+case 48:{const v=S.pop(),i=S.pop(),c=S.pop();S.push($ii(c,i,v));break}
+case 49:$rs(S[S.length-1]);break;
+case 50:(H||(H=[])).push({ip:a,t:K[b],sp:S.length});break;
+case 51:H.pop();break;
+case 52:CE.pop();break;
+case 53:{if(a==1)throw new $Thr(CE.pop());const v=S.pop();throw new $Thr(v&&(v.e===1||v instanceof $O)?v:$er("FLET4000",$S(v)))}
+case 54:S.push($mem(S.pop(),K[a],[],true));break;
+case 55:{const v=S.splice(S.length-b,b),r=S.pop();S.push($mem(r,K[a],v,false));break}
+case 56:{const v=S.pop();return F.rf?$fa(v,"Float"):v}
+case 57:S.pop();break;
+case 58:return null;
+case 59:{const v=S.pop(),l=S.pop();$kids(l,v);break}
+case 60:{const T=FN[a],c=T.caps.map(([k,s])=>k==0?L[s]:k==1?cs[s]:G[s]);S.push(mk(a,c));break}
+case 61:S.push(cs[a].v);break;
+case 62:cs[a].v=S.pop();break;
+case 63:{const c=cs[a];S.push({g:()=>c.v,s:x=>c.v=x});break}
+case 64:{const v=S.splice(S.length-b,b),f=S.pop();S.push($cv(f,b)(...v));break}
+case 65:L[a]={v:L[a].v};break;
+case 66:G[a]={v:G[a].v};break;
+case 67:{const d=ED[a],n=M.enums[a][2][b];S.push(n?new $N(d,b,S.splice(S.length-n,n)):$ne(d,b));break}
+case 68:{const v=S.pop();S.push(v instanceof $N&&v.d===ED[a]&&v.k===b);break}
+case 69:S.push($np(S.pop(),a));break;
+case 70:{const d=RD[a],v=S.splice(S.length-b,b);for(const i of d.fl)v[i]=$fa(v[i],"Float");S.push(new $R(d,v));break}
+case 71:{const r=S.pop();S.push(new $R(r.d,r.v.slice()));break}
+case 72:S.push($sv(S.pop().v[a]));break;
+case 73:{const v=S.pop(),r=S.pop();S.push($ru(r,a,r.d.fl.includes(a)?$fa(v,"Float"):v));break}
+case 80:{const t=K[a],v=S[S.length-1];if(!$is(v,t))$E("FLET2012",`Cannot cast a '${$tn(v)}' to '${t}'.`);break}
+case 81:{const v=S.pop(),i=S.pop(),c=S.pop();S.push($iw(c,i,v));break}
+default:$E("FLET3301",`The operation ${OPS[o]} is not in the page written by this frog yet.`)}}}
+catch(x){if(!H||!H.length)throw x;const v=$te(x);let h=null;
+while(H.length){const c=H.pop();if(c.t=="Any"||c.t=="Any?"||(c.t=="Error"?v.e===1||v instanceof $O&&$is(v,"Error"):$is(v,c.t))){h=c;break}}
+if(!h)throw x;S.length=h.sp;S.push(v);(CE||(CE=[])).push(v);ip=h.ip}}};
+// The top-level code, then the screen in the page's body (FletPage.SynthesizeStart: a start the file declares runs
+// instead).
+const fail=x=>{console.error("froglet: "+$msg($te(x)));throw x};
+try{frame({e:M.top,l:M.topLocals,p:0,cap:[],caps:[],fp:[],rf:0,cell:new Uint8Array(Math.max(M.topLocals,1))},[],[])}catch(x){fail(x)}
+try{if(M.start>=0)exec(M.start,[],[]);else if(M.app>=0)$fl.append(document.body,exec(M.app,[],[]))}catch(x){fail(x)}
+return{call:(name,...a)=>{const i=FN.findIndex(f=>f.n==name);return i<0?undefined:exec(i,a,[])}}}

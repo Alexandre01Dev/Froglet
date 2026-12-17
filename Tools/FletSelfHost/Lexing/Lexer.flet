@@ -73,6 +73,21 @@ export class Lexer {
     private var taken: Int = 0;
     private var markupDepth: Int = 0;
 
+    /// The templates the root elements of the markup lexed so far clone: id (fx-…) to HTML (FletMarkupInfo.Templates).
+    /// A page writer reads them with templatesOf, which lexes one file anew.
+    static var markupTemplates: Map<String, String> = {};
+
+    /// FletMarkupInfo.TemplatesOf: the templates of a .fletx file's markup, by id; none for another file.
+    static fun templatesOf(source: SourceText): Map<String, String> {
+        Map<String, String> found = {};
+        if (!source.filePath.toLower().endsWith(".fletx")) { return found; }
+        Lexer.markupTemplates = found;
+        Lexer(source).lexAll();
+        Map<String, String> empty = {};
+        Lexer.markupTemplates = empty;
+        return found;
+    }
+
     /// Lexer.MaxInterpolationDepth: how many string interpolations may nest inside each other; deeper is FLET1007.
     static fun maxInterpolationDepth(): Int {
         return 8;
@@ -409,6 +424,7 @@ export class Lexer {
             if (parent == null) {
                 String html = if (svgRoot) "<svg data-fx-svg>" + template.html + "</svg>" else template.html;
                 String id = templateId(html);
+                Lexer.markupTemplates[id] = html;
                 // Long forms are built one operation per statement to bound expression nesting.
                 if (template.operations.length > 32) {
                     String holes = "__fx_h" + str(start);

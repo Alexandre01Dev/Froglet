@@ -1,0 +1,270 @@
+// The page writer of `frog build --target web` for a screen (.fletx): the page (<name>.html, with the templates its
+// markup clones), the module (<name>.js: the screen's bytecode, which the page runs) and the page runtime
+// (froglet-vm.js: an interpreter of the bytecode and std.dom's natives, Cli/PageRuntime.flet), and the screen's style
+// sheet when the caller has one. The C# frog writes JavaScript from the bytecode instead (Froglet.Js/Web); this one runs
+// the bytecode the Froglet compiler made, so what a value is, and its members, are found when the page runs.
+import Host.Files.{writeAllText, createFolder};
+import Host.FileSystem.{combine};
+import Text.SourceText.{SourceText};
+import Hosting.FletHost.{FletHost, NativeFunctionDescriptor};
+import Bytecode.BytecodeModule.{BytecodeModule};
+import Bytecode.Instruction.{Instruction};
+import Bytecode.FletFunction.{FletFunction, FletCapture, FletParameterInfo, FletRecordDefinition, FletRecordFieldDefinition, FletEnumDefinition, FletEnumVariantDefinition};
+import Bytecode.FletClass.{FletClass, FletField, FletMethod};
+import Runtime.FletValue.{FletValue};
+import Lexing.Lexer.{Lexer};
+import Cli.PageRuntime.{pageRuntimeScript};
+
+/// The text after the last dot: `OpCode.LoadConstant` is LoadConstant (str of an enum value).
+fun lastName(text: String): String {
+    var rest = text;
+    var at = rest.indexOf(".");
+    while (at >= 0) {
+        rest = rest.substring(at + 1);
+        at = rest.indexOf(".");
+    }
+    return rest;
+}
+
+/// A JSON string literal.
+export fun jsonText(text: String): String {
+    var s = text.replace("\\", "\\\\");
+    s = s.replace("\"", "\\\"");
+    s = s.replace("\n", "\\n");
+    s = s.replace("\r", "\\r");
+    s = s.replace("\t", "\\t");
+    return "\"" + s + "\"";
+}
+
+fun jsonList(items: List<String>): String {
+    return "[" + items.join(",") + "]";
+}
+
+fun jsonInts(items: List<Int>): String {
+    List<String> texts = [];
+    for (i in items) { texts.add(str(i)); }
+    return jsonList(texts);
+}
+
+fun isFloatType(name: String?): Bool {
+    return name != null && (name == "Float" || name == "Float?");
+}
+
+/// A constant as the page runtime reads it: null, a Bool, an Int (a number, or {"I": text} past 2^53), a String,
+/// a Float ({"F": text}); another kind (a length) is null.
+fun constantJson(value: FletValue): String {
+    String kind = lastName(str(value.kind));
+    if (kind == "Bool") { return if (value.boolValue) "true" else "false"; }
+    if (kind == "Integer") {
+        Int n = value.integerValue;
+        if (n > 9007199254740991 || n < -9007199254740991) { return "{\"I\":\"" + str(n) + "\"}"; }
+        return str(n);
+    }
+    if (kind == "Float") { return "{\"F\":\"" + str(value.floatValue) + "\"}"; }
+    if (kind == "String") { return jsonText(value.stringValue); }
+    return "null";
+}
+
+fun functionJson(f: FletFunction): String {
+    List<String> captures = [];
+    for (capture in f.captures) {
+        String source = lastName(str(capture.source));
+        Int kind = if (source == "Local") 0 else (if (source == "Upvalue") 1 else 2);
+        captures.add("[${kind},${capture.slot}]");
+    }
+    List<Int> floats = [];
+    for (i in 0..f.parameters.length) {
+        FletParameterInfo parameter = f.parameters[i];
+        if (!parameter.isReference && isFloatType(parameter.runtimeTypeName ?? parameter.typeName)) { floats.add(i); }
+    }
+    Int returnsFloat = if (isFloatType(f.runtimeReturnTypeName ?? f.returnTypeName)) 1 else 0;
+    return "[${jsonText(f.name)},${f.entryPoint},${f.parameters.length},${f.localCount},${jsonInts(f.capturedLocals)}," +
+        "${jsonList(captures)},${jsonInts(floats)},${returnsFloat}]";
+}
+
+fun classJson(mod: BytecodeModule, cls: FletClass): String {
+    List<String> names = [];
+    for (name in cls.assignableTypeNames) { names.add(jsonText(name)); }
+    for (name in cls.interfaceNames) { names.add(jsonText(name)); }
+    List<String> fields = [];
+    for (field in cls.fields) {
+        String kind = lastName(str(field.defaultKind));
+        Int empty = if (kind == "EmptyList") 1 else (if (kind == "EmptyMap") 2 else 0);
+        fields.add("[${jsonText(field.name)},${constantJson(field.defaultValue)},${empty}]");
+    }
+    // The methods of the class and of its bases, the class's own last (an override replaces the base's).
+    List<FletClass> chain = [];
+    FletClass? at = cls;
+    var guard = 0;
+    while (at != null && guard < 64) {
+        FletClass current = at as FletClass;
+        chain.add(current);
+        Int? base = current.baseClassId;
+        at = if (base != null && (base as Int) >= 0 && (base as Int) < mod.classes.length) mod.classes[base as Int] else null;
+        guard += 1;
+    }
+    Map<String, Int> methods = {};
+    var level = chain.length - 1;
+    while (level >= 0) {
+        FletClass c = chain[level];
+        level -= 1;
+        for (method in c.methods) {
+            if (method.functionId >= 0) { methods[method.name] = method.functionId; }
+        }
+    }
+    List<String> entries = [];
+    for (name in methods) { entries.add("${jsonText(name)}:${methods[name]}"); }
+    Int structFlag = if (cls.isStruct) 1 else 0;
+    return "[${jsonText(cls.name)},${jsonList(names)},${jsonList(fields)},{${entries.join(",")}},${structFlag}]";
+}
+
+/// The module as the page runtime takes it (froglet-vm.js, run).
+export fun moduleJson(mod: BytecodeModule, host: FletHost): String {
+    List<String> out = [];
+    Map<String, Int> opIndex = {};
+    List<String> opNames = [];
+    Map<Int, String> natives = {};
+    List<String> code = [];
+    Int firstEntry = mod.instructions.length;
+    for (f in mod.functions) {
+        if (f.entryPoint < firstEntry) { firstEntry = f.entryPoint; }
+    }
+    Int topLocals = 1;
+    for (i in 0..mod.instructions.length) {
+        Instruction instruction = mod.instructions[i];
+        String name = lastName(str(instruction.opCode));
+        Int? known = opIndex.get(name);
+        Int op = 0;
+        if (known == null) {
+            op = opNames.length;
+            opIndex[name] = op;
+            opNames.add(jsonText(name));
+        } else {
+            op = known as Int;
+        }
+        if (name == "CallNative" && !natives.containsKey(instruction.operand)) {
+            NativeFunctionDescriptor native = host.getFunction(instruction.operand);
+            natives[instruction.operand] = native.qualifiedName;
+        }
+        if (i < firstEntry && (name == "LoadLocal" || name == "StoreLocal") && instruction.operand + 1 > topLocals) {
+            topLocals = instruction.operand + 1;
+        }
+        String triple = str(op) + "," + str(instruction.operand) + "," + str(instruction.operand2);
+        if (code.length > 0 && i % 64 != 0) {
+            code[code.length - 1] = code[code.length - 1] + "," + triple;
+        } else {
+            code.add(triple);
+        }
+    }
+    List<String> consts = [];
+    for (c in mod.constants) { consts.add(constantJson(c)); }
+    List<String> funcs = [];
+    Int app = -1;
+    Int start = -1;
+    for (i in 0..mod.functions.length) {
+        FletFunction f = mod.functions[i];
+        funcs.add(functionJson(f));
+        if (f.name == "App" && app < 0) { app = i; }
+        if (f.name == "start" && start < 0) { start = i; }
+    }
+    List<String> records = [];
+    for (record in mod.records) {
+        List<String> names = [];
+        List<Int> floats = [];
+        for (i in 0..record.fields.length) {
+            FletRecordFieldDefinition field = record.fields[i];
+            names.add(jsonText(field.name));
+            if (isFloatType(field.runtimeTypeName ?? field.typeName)) { floats.add(i); }
+        }
+        records.add("[${jsonText(record.name)},${jsonList(names)},${jsonInts(floats)}]");
+    }
+    List<String> enums = [];
+    for (definition in mod.enums) {
+        List<String> names = [];
+        List<Int> payloads = [];
+        for (variant in definition.variants) {
+            names.add(jsonText(variant.name));
+            payloads.add(variant.payloadTypes.length);
+        }
+        enums.add("[${jsonText(definition.name)},${jsonList(names)},${jsonInts(payloads)}]");
+    }
+    List<String> classes = [];
+    for (cls in mod.classes) { classes.add(classJson(mod, cls)); }
+    List<String> nativeEntries = [];
+    for (id in natives) { nativeEntries.add("\"${id}\":${jsonText(natives[id])}"); }
+    // Concatenated, not interpolated: the C# virtual machine that hosts this frog shortens an interpolated value
+    // past 16 KB ("<output-limit>").
+    out.add("{\"ops\":" + jsonList(opNames) + ",");
+    out.add("\"globals\":" + str(mod.globalNames.length) + ",\"top\":0,\"topLocals\":" + str(topLocals) + ",\"app\":" + str(app) + ",\"start\":" + str(start) + ",");
+    out.add("\"natives\":{" + nativeEntries.join(",") + "},");
+    out.add("\"records\":" + jsonList(records) + ",");
+    out.add("\"enums\":" + jsonList(enums) + ",");
+    out.add("\"classes\":" + jsonList(classes) + ",");
+    out.add("\"consts\":" + jsonList(consts) + ",");
+    out.add("\"funcs\":[\n" + funcs.join(",\n") + "],");
+    out.add("\"code\":[" + code.join(",\n") + "]}");
+    return out.join("\n");
+}
+
+/// The templates the module's markup clones, from every .fletx source, by id.
+export fun templatesOfModule(mod: BytecodeModule): Map<String, String> {
+    Map<String, String> all = {};
+    for (source in mod.sources) {
+        Map<String, String> found = Lexer.templatesOf(source);
+        for (id in found) { all[id] = found[id]; }
+    }
+    return all;
+}
+
+fun escapeHtmlText(text: String): String {
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+}
+
+/// The page: the templates, the style sheet when there is one, the module.
+export fun pageHtml(name: String, templates: Map<String, String>, styleSheet: String?): String {
+    List<String> ids = [];
+    for (id in templates) { ids.add(id); }
+    ids.sort();
+    List<String> out = [];
+    out.add("<!-- generated by frog build: do not edit, the next build writes it again -->");
+    out.add("<!doctype html>");
+    out.add("<html>");
+    out.add("<head>");
+    out.add("<meta charset=\"utf-8\">");
+    out.add("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">");
+    out.add("<title>${escapeHtmlText(name)}</title>");
+    if (styleSheet != null) {
+        out.add("<link rel=\"stylesheet\" href=\"${styleSheet as String}\">");
+    }
+    out.add("</head>");
+    out.add("<body>");
+    if (ids.length > 0) {
+        out.add("<!--fletx-templates-->");
+        for (id in ids) { out.add("<template id=\"" + id + "\">" + templates[id] + "</template>"); }
+        out.add("<!--/fletx-templates-->");
+    }
+    out.add("<script type=\"module\" src=\"${name}.js\"></script>");
+    out.add("</body>");
+    out.add("</html>");
+    return out.join("\n") + "\n";
+}
+
+/// Writes <name>.html, <name>.js and froglet-vm.js into outDir; styleSheet names the CSS file the page links (written
+/// by the caller), or null. Answers null, or what went wrong.
+export fun writeScreenPage(mod: BytecodeModule, host: FletHost, name: String, outDir: String, styleSheet: String?): String? {
+    if (!createFolder(outDir)) { return "cannot create the folder '${outDir}'"; }
+    Bool hasApp = false;
+    for (f in mod.functions) {
+        if (f.name == "App" || f.name == "start") { hasApp = true; }
+    }
+    if (!hasApp) { return "the screen has no App to show: a screen declares export fun App(): Node"; }
+    List<String> parts = ["// Generated by frog build --target web (the frog written in Froglet). Do not edit.",
+        "import {run} from \"./froglet-vm.js\";", "run(" + moduleJson(mod, host) + ");", ""];
+    String script = parts.join("\n");
+    if (!writeAllText(combine(outDir, "${name}.js"), script)) { return "cannot write ${name}.js"; }
+    if (!writeAllText(combine(outDir, "froglet-vm.js"), pageRuntimeScript())) { return "cannot write froglet-vm.js"; }
+    if (!writeAllText(combine(outDir, "${name}.html"), pageHtml(name, templatesOfModule(mod), styleSheet))) {
+        return "cannot write ${name}.html";
+    }
+    return null;
+}
