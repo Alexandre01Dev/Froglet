@@ -1,0 +1,5 @@
+// A target of WebApps.sh: the page is under content/, what it imports under shell/, the project's sources folder.
+project sources_folder {
+    include std
+    sources = "shell"
+}

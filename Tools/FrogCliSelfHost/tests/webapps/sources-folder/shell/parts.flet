@@ -1,0 +1,4 @@
+/// What the page of content/ says, found in shell/ because project.pad says `sources = "shell"`.
+export fun pressed(times: Int): String {
+    return "Pressed ${times} times";
+}

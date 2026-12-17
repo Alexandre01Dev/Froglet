@@ -1034,7 +1034,10 @@ export class SourceModuleGraphBuilder {
         this.generatedModules = Set<Int>();
         String entryPath = entryTree.text.filePath;
         if (!SourceModuleGraphBuilder.isMemoryPath(entryPath)) {
-            this.sourceRoot = getDirectoryName(getFullPath(entryPath));
+            String? entryFolder = getDirectoryName(getFullPath(entryPath));
+            // Dotted paths resolve from the project's sources folder when its project.pad names one, as in C#
+            // (SourceModuleGraph.cs: a test beside the sources imports them as the entry does); else from the entry's.
+            this.sourceRoot = if (entryFolder == null) null else SourceModuleGraphBuilder.manifestSourcesFolder(entryFolder as String) ?? entryFolder;
         }
 
         this.sources.add(entryTree.text);
@@ -3433,6 +3436,53 @@ export class SourceModuleGraphBuilder {
             }
         }
         this.diagnostics.report(code, message, module.syntaxTree.text, at);
+    }
+
+    /// The sources folder of the project `folder` belongs to: the nearest project.pad at or above it, when it says
+    /// `sources = "<folder>"`, gives that folder (relative to the project.pad), where dotted paths resolve as the
+    /// C# compiler resolves them (FROGLET_SPEC.md §15.1.3: `sources = "shell"` makes `import site.{Page}` read
+    /// shell/site.fletx from a page under content/). Null when no project.pad is found or it names no sources folder.
+    static fun manifestSourcesFolder(folder: String): String? {
+        String? current = folder;
+        while (current != null) {
+            String here = current as String;
+            FileText? pad = readAllText(combine(here, "project.pad"));
+            if (pad != null) {
+                String text = (pad as FileText).text;
+                var start = 0;
+                for (i in 0..text.length + 1) {
+                    if (i < text.length && text.substring(i, 1) != "\n") {
+                        continue;
+                    }
+                    String line = text.substring(start, i - start).trim();
+                    start = i + 1;
+                    if (!line.startsWith("sources")) {
+                        continue;
+                    }
+                    String rest = line.substring(7).trim();
+                    if (!rest.startsWith("=")) {
+                        continue;
+                    }
+                    rest = rest.substring(1).trim();
+                    if (rest.length < 2 || rest.substring(0, 1) != "\"") {
+                        continue;
+                    }
+                    String quoted = rest.substring(1);
+                    Int close = quoted.indexOf("\"");
+                    if (close <= 0) {
+                        continue;
+                    }
+                    return getFullPath(combine(here, quoted.substring(0, close)));
+                }
+                return null;
+            }
+            String? parent = getDirectoryName(here);
+            if (parent == null || parent == here) {
+                return null;
+            }
+            current = parent;
+        }
+        return null;
     }
 
     static fun isMemoryPath(path: String): Bool {

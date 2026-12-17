@@ -1,0 +1,10 @@
+include std.dom;
+import parts.{pressed};
+
+export fun App(): Node {
+    state count = 0;
+    return <div>
+        <button id="more" onClick={fun(e: Event) { count += 1; }}>More</button>
+        <p id="count">{pressed(count)}</p>
+    </div>;
+}
