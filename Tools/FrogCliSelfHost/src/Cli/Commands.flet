@@ -136,7 +136,7 @@ fun compileEntry(entryPath: String, args: CliArguments): FrontendResult {
     SourceText source = SourceText.fromCodes(ft.text, ft.codes, entryPath);
     CompiledSource compiled = compileSource(source, host);
     Bool showWarnings = args.hasFlag("warnings");
-    Int errors = printDiagnostics(compiled.diagnostics, showWarnings);
+    Int errors = printDiagnostics(compiled.diagnostics, showWarnings, args.getValue("format") ?? "human");
     if (compiled.module == null && errors == 0) {
         errors = 1;
     }
