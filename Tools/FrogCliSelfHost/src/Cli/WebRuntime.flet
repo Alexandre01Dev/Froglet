@@ -1,3 +1,4 @@
+// NO LONGER USED: nothing imports this file; Tools/FrogCliSelfHost/web/froglet-vm.js (Cli/PageRuntime.flet) replaced it.
 // The JavaScript virtual machine of `frog build --target web` (Cli/WebEmitter.flet): it runs the module's
 // bytecode in a browser. Locals, globals, objects, closures with their cells, references, lists and maps, the
 // std natives a page needs and std.dom's natives, each mapped to the DOM member of the same name. In chunks:

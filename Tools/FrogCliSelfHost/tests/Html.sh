@@ -9,6 +9,9 @@
 #   aliases, the host flag off;
 # - `frog build --target web` writes the page with its module script and its stylesheet, and a real browser (headless
 #   Chromium from the Playwright cache) clicks the counter twice and reads `Clicked 2 times`;
+# - one web runtime (HANDOVER-web-runtime-one.md): the program's page loads main.js, which imports froglet-vm.js, the
+#   same file a screen's page loads; no source imports Cli/WebRuntime.flet; Cli/PageRuntime.flet is what
+#   web/generate.sh writes; a program that mixes Int and Float shows in the browser the text the C# frog prints;
 # - a fragment (one root element): a component for a .fletx screen, the same function and instruction counts as the
 #   .fletx component it stands for, an unknown parameter FLET1773 with the nearest names, `frog build --target web`
 #   of the screen still refused;
@@ -137,6 +140,26 @@ printf 'include std.dom;\ninclude "ids.html";\nprint(1);\n' > "$c/no-alias.flet"
 mkdir -p "$c/nobody"
 printf '<!doctype html>\n<title>t</title>\n<button id="b">b</button>\n' > "$c/nobody/page.html"
 printf 'include std.dom;\ninclude "page.html" as page;\npage.b.onClick(fun(e: Event) { page.b.setText("ok"); });\n' > "$c/nobody/main.flet"
+# Int and Float on a page: the same function in a program with a page (mix.flet) and in a plain one (mix-cli.flet)
+mkdir -p "$c/mix"
+printf '<!doctype html>\n<html>\n<body>\n<button id="go">Go</button>\n<p id="out">-</p>\n</body>\n</html>\n' > "$c/mix/mix.html"
+cat > "$c/mix/calc.txt" <<'F'
+fun describe(): String {
+    Float half = 5.0 / 2.0;
+    Float whole = 4.0 / 2.0;
+    Int q = 7 / 2;
+    Float scaled = Float(q) * 1.5;
+    Int back = Int(scaled);
+    Float sum = whole + half;
+    List<Float> xs = [1.0, 2.0, 3.5];
+    Float total = 0.0;
+    for (x in xs) { total += x; }
+    return "${q} ${whole} ${half} ${scaled} ${back} ${sum} ${total} ${7 % 3} ${-7 / 2} ${whole == 2.0}";
+}
+F
+{ printf 'include std.dom;\ninclude "mix.html" as page;\n\n'; cat "$c/mix/calc.txt"
+  printf '\npage.go.onClick(fun(e: Event) { page.out.setText(describe()); });\n'; } > "$c/mix/mix.flet"
+{ cat "$c/mix/calc.txt"; printf '\nprint(describe());\n'; } > "$c/mix/mix-cli.flet"
 # fragments
 cat > "$c/Badge.fletx" <<'F'
 include std.dom;
@@ -247,6 +270,7 @@ boot=$src/html_boot.flet
     step build "\"build\", \"--target\", \"web\", \"$c/main.flet\", \"-o\", \"$work/web\""
     step build-nobody "\"build\", \"--target\", \"web\", \"$c/nobody/main.flet\", \"-o\", \"$work/web-nobody\""
     step build-screen "\"build\", \"--target\", \"web\", \"$c/screen.fletx\", \"-o\", \"$work/web-screen\""
+    step build-mix "\"build\", \"--target\", \"web\", \"$c/mix/mix.flet\", \"-o\", \"$work/web-mix\""
     step run "\"run\", \"$c/main.flet\""
     step styled "\"check\", \"--warnings\", \"$c/styled/styled.flet\""
     step agent-styled "\"check\", \"--warnings\", \"--format\", \"agent\", \"$c/styled/styled.flet\""
@@ -337,12 +361,19 @@ check "flag off, no provider at all: as before" has flag-off-no-moss "FLET1280 N
 # the web page
 check "build: exits 0" exits build 0
 check "build: the page" test -f "$work/web/counter.html"
-check "build: the module" test -f "$work/web/main.mjs"
+check "build: the module" test -f "$work/web/main.js"
 check "build: the stylesheet copied" cmp -s "$work/web/counter.css" "$c/counter.css"
-check "build: one module script, before </body>" sh -c "[ \$(grep -c '<script type=\"module\" src=\"./main.mjs\"></script>' '$work/web/counter.html') = 1 ] && grep -B1 '^</body></html>' '$work/web/counter.html' | grep -q 'main.mjs'"
-check "build: the page otherwise unchanged" sh -c "grep -v 'main.mjs' '$work/web/counter.html' | cmp -s - '$c/counter.html'"
+check "build: one module script, before </body>" sh -c "[ \$(grep -c '<script type=\"module\" src=\"./main.js\"></script>' '$work/web/counter.html') = 1 ] && grep -B1 '^</body></html>' '$work/web/counter.html' | grep -q 'main.js'"
+check "build: the page otherwise unchanged" sh -c "grep -v 'main.js' '$work/web/counter.html' | cmp -s - '$c/counter.html'"
 check "build: no index.html beside the page" test ! -f "$work/web/index.html"
-check "build: a page with no </body> gets the script at its end" sh -c "tail -1 '$work/web-nobody/page.html' | grep -q 'main.mjs'"
+check "build: a page with no </body> gets the script at its end" sh -c "tail -1 '$work/web-nobody/page.html' | grep -q 'main.js'"
+check "one runtime: the program's module imports froglet-vm.js" grep -qx 'import {run} from "./froglet-vm.js";' "$work/web/main.js"
+check "one runtime: froglet-vm.js is written beside the program's page" test -s "$work/web/froglet-vm.js"
+check "one runtime: the program's page and the screen's page load the same froglet-vm.js" cmp -s "$work/web/froglet-vm.js" "$work/web-screen/froglet-vm.js"
+check "one runtime: no .mjs module any more" sh -c "! ls '$work/web' | grep -q '\\.mjs\$'"
+check "one runtime: no source imports Cli.WebRuntime" sh -c "! grep -rq 'import Cli.WebRuntime' '$src'"
+check "one runtime: Cli/PageRuntime.flet is what web/generate.sh writes" bash "$root/Tools/FrogCliSelfHost/web/generate.sh" --check
+check "Int and Float: the page of a program that mixes them builds" exits build-mix 0
 check "run: FLET1776 names frog build --target web" has run "error FLET1776: 'main.flet' includes the page 'counter.html', whose elements exist in a browser only: build it with \`frog build --target web main.flet -o out\`"
 check "run: exits 1" exits run 1
 for code in FLET1770 FLET1771 FLET1772 FLET1773 FLET1774 FLET1775 FLET1776; do
@@ -396,6 +427,8 @@ if [ -z "$browser" ] || ! command -v python3 >/dev/null 2>&1 || [ ! -f "$work/we
     skip "browser: no exception"
     skip "browser: addStyle sets the class and the data- attribute of a CSS style value"
     skip "browser, styled: no exception"
+    skip "browser, Int and Float: the page shows what the C# frog prints"
+    skip "browser, Int and Float: no exception"
 else
     cat > "$work/click.py" <<'PYTHON'
 # click.py <browser> <web folder> <page> <element id> <clicks> <text id>: serves the folder on 127.0.0.1, opens the
@@ -533,6 +566,15 @@ PYTHON
     echo "browser, styled: $(head -1 "$work/browser-styled.log")"
     check "browser: addStyle sets the class and the data- attribute of a CSS style value" grep -qx "text: Styled" "$work/browser-styled.log"
     check "browser, styled: no exception" sh -c "! grep -q '^exception:' '$work/browser-styled.log'"
+    # The C# frog runs the same function in a plain program; the old web runtime divided two whole Floats as Ints
+    # (5.0 / 2.0 gave 2), froglet-vm.js keeps Int and Float apart.
+    (cd "$c/mix" && timeout 300 "$csfrog" run mix-cli.flet) > "$work/mix-cs.log" 2>&1
+    echo "C# frog, Int and Float: $(tail -1 "$work/mix-cs.log")"
+    LD_LIBRARY_PATH="${libs}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" timeout 120 python3 "$work/click.py" "$browser" \
+        "$work/web-mix" mix.html go 1 out > "$work/browser-mix.log" 2>&1
+    echo "browser, Int and Float: $(head -1 "$work/browser-mix.log")"
+    check "browser, Int and Float: the page shows what the C# frog prints" sh -c "[ -n \"\$(tail -1 '$work/mix-cs.log')\" ] && grep -qxF \"text: \$(tail -1 '$work/mix-cs.log')\" '$work/browser-mix.log' && grep -qxF 'text: 3 2 2.5 4.5 4 4.5 6.5 1 -3 true' '$work/browser-mix.log'"
+    check "browser, Int and Float: no exception" sh -c "! grep -q '^exception:' '$work/browser-mix.log'"
 fi
 
 echo "$((total - failed)) of $total checks pass"
