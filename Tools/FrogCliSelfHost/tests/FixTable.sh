@@ -291,6 +291,49 @@ var r = RingBuffer()
 r.add()
 print(r.count)
 X
+# Rewrites that only look like a row's form (the audit of the judge's relaxations): a keyword the row deletes in another
+# place, a keyword put for a word in another statement, a match arm's '=>', a List's rule on a Set.
+cat > "$f/keepvar.flet" <<'X'
+fun sign(neg: Bool, n: Int): Int {
+    var r = if (neg) { -n } else { n }
+    const g: String = if (neg) { "minus" } else { "plus" }
+    print(g)
+    return r
+}
+print(sign(true, 3))
+X
+cat > "$f/keepclass.flet" <<'X'
+class Account:
+    def deposit(self, amount):
+        self.total = amount
+X
+cat > "$f/valfield.flet" <<'X'
+class Square {
+    val side: Int
+    init(side: Int) {
+        this.side = side
+    }
+}
+print(Square(3).side)
+X
+cat > "$f/matcharm.flet" <<'X'
+fun half(n: Int): Int {
+    match (n % 2) {
+        0 => return n / 2,
+        _ => return -1
+    }
+}
+print(half(4))
+X
+cat > "$f/setsort.flet" <<'X'
+var st = Set<Int>()
+st.add(3)
+st.add(1)
+var zs = sorted(st)
+var copy = [...st]
+print(zs, copy)
+X
+for x in keepvar keepclass valfield matcharm setsort; do cp "$f/$x.flet" "$f/$x.orig"; done
 for x in user undone clean skip1 skip2 only1 report proj/main lib/meter lib/shuffle http-other; do cp "$f/$x.flet" "$f/$x.orig"; done
 cat > "$work/calls" <<X
 list|"fix", "$f/list.flet"
@@ -319,6 +362,11 @@ header|"fix", "$f/header.flet"
 known|"fix", "$f/known.flet"
 stock|"fix", "$f/stock.flet"
 ring|"fix", "$f/ring.flet"
+keepvar|"fix", "--dry-run", "$f/keepvar.flet"
+keepclass|"fix", "--dry-run", "$f/keepclass.flet"
+valfield|"fix", "--dry-run", "$f/valfield.flet"
+matcharm|"fix", "--dry-run", "$f/matcharm.flet"
+setsort|"fix", "--dry-run", "$f/setsort.flet"
 X
 frog_batch checks "$work/calls"
 log=$work/checks.log
@@ -390,5 +438,12 @@ check "in a row: no repair of these was undone" bash -c "! grep -q '^undone $f/\
 rulename() { section "$log" "$1" | sed -n "s|^fixed $f/$1.flet:4 FLET1202 names \\(hint[^ ]*\\).*|\\1|p"; }
 check "rule names: one hint on two classes has one name ($(rulename stock))" test -n "$(rulename stock)" -a "$(rulename stock)" = "$(rulename ring)"
 check "rule names: no class name in it" bash -c "! echo '$(rulename stock)' | grep -qi 'stock\\|ring'"
+check "audit: a declaration's var is never deleted" lacks keepvar "  + r = if"
+check "audit: a declaration's const is never deleted" lacks keepvar "  + g: String = if"
+check "audit: a class keyword is never deleted" lacks keepclass "  + Account:"
+check "audit: a field's val does not become const" lacks valfield "  + const side: Int"
+check "audit: a match arm's => is left as it is" lacks matcharm "  + 0 -> return"
+check "audit: a List's sorted copy is not applied on a Set" lacks setsort "fixed $f/setsort.flet:4"
+check "audit: a spread of a Set is copied with toList(), not [:]" has setsort "  + var copy = st.toList()"
 echo "$((total - failed)) of $total checks pass"
 [ "$failed" -eq 0 ]

@@ -345,6 +345,14 @@ export class FormTemplate {
     var operator: Bool = false;
     /// The names the form binds or reads of its own (`v` in `v -> v * 2`): renamed when an argument uses them.
     var binders: List<String> = [];
+    /// Token rules that delete (`enum class` as `enum`, `for (const v of xs)` as `for (v in xs)`) or put one keyword for
+    /// a word (`val y = 1` as `const y = 1`): the keyword or symbol next to the tokens in the row's foreign form (before,
+    /// after, and the second after), "" when it is a name, a literal or nothing. The rule applies only where the line
+    /// has the same neighbours: `const g = 1` keeps its `const`, a field `val side: Int` does not become `const`.
+    var deletes: Bool = false;
+    var before: String = "";
+    var after: String = "";
+    var after2: String = "";
 
     init(row: FormRow) {
         this.row = row;
@@ -848,6 +856,42 @@ fun hasTopLevel(tokens: List<Tok>, texts: List<String>): Bool {
 /// The runs of tokens that differ between the two forms (a longest common subsequence of their texts), each a rule of
 /// its own when it is safe to rewrite alone: it holds a name, or is one symbol of several characters, and no literal
 /// and no name of the program (one the other form has too). All of a row's runs, or none.
+/// The text a deletion's neighbour must have on the line: a keyword or a symbol as it is; a name or a literal, which
+/// stands for any of its kind, "".
+fun contextToken(t: Tok): String {
+    List<String> declaring = ["enum", "class", "struct", "record", "interface", "data", "def", "fn", "func", "function",
+        "let", "val", "public", "private", "static", "open", "override", "foreach"];
+    if (t.kind == 4 || (t.kind == 1 && (isKeyword(t.text) || declaring.contains(t.text)))) {
+        return t.text;
+    }
+    return "";
+}
+
+/// Whether a token rule may apply to `tokens[i:i + count]`: one of its forms rewrites something, or deletes with the
+/// neighbours it had in its row.
+fun contextHolds(rule: FormRule, tokens: List<Tok>, i: Int, count: Int): Bool {
+    for (form in rule.forms) {
+        if (!form.deletes) {
+            return true;
+        }
+        // A statement's boundary in the row (`;`, `{`, `}`) is also the start or the end of the line.
+        Bool boundaryBefore = [";", "{", "}"].contains(form.before) && i == 0;
+        Bool boundaryAfter = [";", "{", "}"].contains(form.after) && i + count == tokens.length;
+        // Where an expression starts in the row (`= new P(3)`), any place an expression starts on the line will do
+        // (`print(new Map(...))`).
+        List<String> opens = ["=", "(", ",", "[", "return"];
+        Bool sameStart = i > 0 && opens.contains(form.before) && opens.contains(tokens[i - 1].text);
+        Bool beforeOk = form.before.length == 0 || boundaryBefore || sameStart || (i > 0 && tokens[i - 1].text == form.before);
+        Bool afterOk = form.after.length == 0 || boundaryAfter || (i + count < tokens.length && tokens[i + count].text == form.after);
+        Bool after2Ok = form.after2.length == 0 || ([";", "{", "}"].contains(form.after2) && i + count + 1 == tokens.length) ||
+            (i + count + 1 < tokens.length && tokens[i + count + 1].text == form.after2);
+        if (beforeOk && afterOk && after2Ok) {
+            return true;
+        }
+    }
+    return false;
+}
+
 fun addTokenRules(table: FormTable, row: FormRow, foreign: List<Tok>, frogletAll: List<Tok>): Bool {
     if (row.froglet.length == 0 || row.level == "never") {
         return false;
@@ -874,7 +918,7 @@ fun addTokenRules(table: FormTable, row: FormRow, foreign: List<Tok>, frogletAll
     while (i >= 0) {
         var j = m - 1;
         while (j >= 0) {
-            if (foreign[i].text == froglet[j].text) {
+            if (sameToken(foreign[i].text, froglet[j].text)) {
                 lcs[i][j] = lcs[i + 1][j + 1] + 1;
             } else {
                 lcs[i][j] = if (lcs[i + 1][j] >= lcs[i][j + 1]) lcs[i + 1][j] else lcs[i][j + 1];
@@ -901,7 +945,7 @@ fun addTokenRules(table: FormTable, row: FormRow, foreign: List<Tok>, frogletAll
     var runA = -1;
     var runB = -1;
     while (a < n || b < m) {
-        if (a < n && b < m && foreign[a].text == froglet[b].text) {
+        if (a < n && b < m && sameToken(foreign[a].text, froglet[b].text)) {
             if (runA >= 0) {
                 List<Int> run = [runA, a, runB, b];
                 runs.add(run);
@@ -965,6 +1009,20 @@ fun addTokenRules(table: FormTable, row: FormRow, foreign: List<Tok>, frogletAll
         FormTemplate template = FormTemplate(row);
         template.replacement = replacements[k];
         template.writable = true;
+        // A deletion, or one word for another (`val` as `const`), keeps the keywords and symbols around it in the row:
+        // `val y = 1` is `const y = 1`, but a field `val side: Int` is not `const side: Int`.
+        if (replacements[k].length == 0 || (heads[k].length == 1 && heads[k][0].kind == 1 && isKeyword(replacements[k]))) {
+            template.deletes = true;
+            List<Int> run = runs[k];
+            template.before = if (run[0] > 0) contextToken(foreign[run[0] - 1]) else "";
+            // A deletion is known by what comes before it (`enum class`, `for (const`); a modifier dropped at a
+            // statement's start (`public`) takes whatever declaration follows. One keyword for a word is known by the
+            // shape of its statement (`val y =`).
+            if (replacements[k].length > 0) {
+                template.after = if (run[1] < n) contextToken(foreign[run[1]]) else "";
+                template.after2 = if (run[1] + 1 < n) contextToken(foreign[run[1] + 1]) else "";
+            }
+        }
         String key = "T|" + head.join(" ");
         String category = categoryFor(table, row);
         addToRule(table, key, template, fun(): FormRule {
@@ -1493,6 +1551,9 @@ fun matchTable(d: Diagnostic, source: SourceText, table: FormTable, enabled: fun
             if (same && i > 0 && (tokens[i - 1].text == "." || tokens[i - 1].text == "?.")) {
                 same = false;
             }
+            if (same && rule.shape == 4 && !contextHolds(rule, tokens, i, rule.head.length)) {
+                same = false;
+            }
             if (same) {
                 Int first = tokens[i].start;
                 Int last = tokens[i + rule.head.length - 1].end();
@@ -1560,7 +1621,8 @@ fun matchTable(d: Diagnostic, source: SourceText, table: FormTable, enabled: fun
                 continue;
             }
             TableRepair repair = TableRepair(rule, form, write);
-            repair.certain = form.row.level == "certain";
+            repair.certain = form.row.level == "certain" &&
+                (rule.shape != 5 || form.row.kind != "member" || receiversShown(textBetween(source, 0, source.length()), form.row.onType, binds[f]));
             result.repairs.add(repair);
         }
         settle(result);
@@ -1569,6 +1631,109 @@ fun matchTable(d: Diagnostic, source: SourceText, table: FormTable, enabled: fun
 }
 
 /// Two forms that write the same line are one; the line is certain only when both are.
+/// The placeholders of the core table that stand for a receiver of `onType` (probeNames).
+fun receiverSlots(onType: String): List<String> {
+    if (onType == "String") {
+        return ["s", "t"];
+    }
+    if (onType == "List") {
+        return ["xs", "ys", "ws"];
+    }
+    if (onType == "Map") {
+        return ["m"];
+    }
+    if (onType == "Set") {
+        return ["st"];
+    }
+    return List<String>();
+}
+
+/// The collection type a declaration's tokens show for the name before them: `xs: List<Int>`, `List<Int> xs`,
+/// `var xs = [`, `var m = {`, `var st = Set<`, `var s = "`; "" when they show none.
+fun typeShownAt(tokens: List<Tok>, at: Int): String {
+    List<String> kinds = ["String", "List", "Map", "Set"];
+    if (at + 2 < tokens.length && tokens[at + 1].text == ":" && kinds.contains(tokens[at + 2].text)) {
+        return tokens[at + 2].text;
+    }
+    if (at + 2 < tokens.length && tokens[at + 1].text == "=" && at > 0 && ["var", "const", "let", "val"].contains(tokens[at - 1].text)) {
+        Tok value = tokens[at + 2];
+        if (value.text == "[") {
+            return "List";
+        }
+        if (value.text == "{") {
+            return "Map";
+        }
+        if (value.kind == 3 && value.text.startsWith("\"")) {
+            return "String";
+        }
+        if (kinds.contains(value.text)) {
+            return value.text;
+        }
+    }
+    // `List<Int> xs`: the type's name, its arguments, then the name.
+    var back = at - 1;
+    if (back >= 0 && tokens[back].text == ">") {
+        var depth = 0;
+        while (back >= 0) {
+            if (tokens[back].text == ">") {
+                depth += 1;
+            } else if (tokens[back].text == "<") {
+                depth -= 1;
+                if (depth == 0) {
+                    break;
+                }
+            }
+            back -= 1;
+        }
+        back -= 1;
+    }
+    if (back >= 0 && back < at && kinds.contains(tokens[back].text) && (back == 0 || tokens[back - 1].text != ".")) {
+        return tokens[back].text;
+    }
+    return "";
+}
+
+/// Whether the file shows that each receiver a pattern rule bound has the row's type: every declaration of the name the
+/// file holds is of that type, and there is one. `[...st]` rewritten as `st[:]` compiles on a Set and fails when it
+/// runs, so a rule written for one type never applies on a name whose type the file does not show.
+fun receiversShown(text: String, onType: String, bound: Map<String, String>): Bool {
+    List<String> slots = receiverSlots(onType);
+    if (slots.length == 0) {
+        return true;
+    }
+    List<Tok> tokens = solid(tokenize(text));
+    for (slot in slots) {
+        if (!bound.containsKey(slot)) {
+            continue;
+        }
+        String name = bound[slot];
+        if (name.startsWith("\"")) {
+            if (onType != "String") {
+                return false;
+            }
+            continue;
+        }
+        var shown = false;
+        for (i in 0..tokens.length) {
+            if (tokens[i].text != name || tokens[i].kind != 1 || (i > 0 && tokens[i - 1].text == ".")) {
+                continue;
+            }
+            String type = typeShownAt(tokens, i);
+            if (type.length == 0) {
+                continue;
+            }
+            if (type != onType) {
+                return false;
+            }
+            shown = true;
+        }
+        if (!shown) {
+            return false;
+        }
+    }
+    return true;
+}
+
 fun lowerToCheck(result: TableMatch, write: String, form: FormTemplate) {
     for (r in result.repairs) {
         if (r.write == write && form.row.level != "certain") {
