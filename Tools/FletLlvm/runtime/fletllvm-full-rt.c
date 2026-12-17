@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "fletllvm-process.h"
+#include "fletllvm-case-tables.h"
 
 /* ── Runtime type descriptors ────────────────────────────────────────────────────────────────────────────── */
 
@@ -2832,19 +2833,11 @@ void fletllvm_call_native_method(FletLlvmModule *mod, const FrogletValue *receiv
             if (idx < 0 || idx >= s->length) froglet_fail(status, FROGLET_LIST_INDEX, "String index out of bounds.");
             else froglet_move(out, froglet_from_i64((int64_t)froglet_text_unit(s, idx)));
         } else if (strcmp(m, "toLower") == 0 || strcmp(m, "toUpper") == 0) {
+            /* ToUpperInvariant and ToLowerInvariant, as the virtual machine: every code point, through the .NET
+               tables of fletllvm-case-tables.h. */
             bool up = strcmp(m, "toUpper") == 0;
-            const FrogletString *s = froglet_as_text(*receiver);
-            FrogletString *dst = froglet_text_allocate(s->length, s->wide, status);
-            if (dst != NULL) {
-                for (int64_t i = 0; i < s->length; i++) {
-                    uint16_t u = froglet_text_unit(s, i);
-                    if (u < 128) u = (uint16_t)(up ? toupper((int)u) : tolower((int)u));
-                    if (dst->wide) froglet_text_wide_units(dst)[i] = u;
-                    else froglet_text_bytes(dst)[i] = (uint8_t)u;
-                }
-                dst->length = s->length;
-                froglet_move(out, froglet_from_text(dst));
-            }
+            froglet_move(out, froglet_text_change_case(*receiver, false, up ? &flet_case_upper : &flet_case_lower,
+                NULL, status));
         } else if (strcmp(m, "split") == 0 && argc == 1 && args[0].kind == FROGLET_STRING) {
             const FrogletString *hay = froglet_as_text(*receiver);
             const FrogletString *sep = froglet_as_text(args[0]);
