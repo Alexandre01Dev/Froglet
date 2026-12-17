@@ -37,7 +37,9 @@ class StringPool {
     fun emitGlobals(out: List<String>) {
         for (i in 0..this.literals.length) {
             Int len = this.byteLengths[i] + 1;
-            out.add("@.str.${i} = private unnamed_addr constant [${len} x i8] c\"${this.literals[i]}\\00\"");
+            // Concatenated, not interpolated: the C# engine that runs stage 1 of the bootstrap cuts an interpolated
+            // String at 16,384 characters (FletValueDisplayContext), and an embedded package source is longer.
+            out.add("@.str.${i} = private unnamed_addr constant [${len} x i8] c\"" + this.literals[i] + "\\00\"");
         }
     }
 }
