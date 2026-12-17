@@ -790,7 +790,16 @@ export class BytecodeCompiler {
     }
     // ==== Froglet/Compilation/BytecodeCompiler.cs (lines 40-1462) ====
 
+    /// How long each step of the last compile() took, then the files whose bodies took longest ("<step>: <seconds>"),
+    /// for `frog build --verbose` (CompileDriver.lastPhaseTimes).
+    var phaseTimes: List<String> = [];
+    /// Whether compile() prints a progress line about once a second while it checks the function bodies (`frog build
+    /// --verbose`, CompileDriver.setCompileProgress): "bodies N of M, <file>, <seconds> s".
+    var reportProgress: Bool = false;
+
     fun compile(): FletCompilationResult {
+        this.phaseTimes = List<String>();
+        var stepStart = now();
         for (sourceModule in this.sourceGraph.modules) {
             this.setCurrentModule(this.moduleStateOf(sourceModule));
             for (statement in sourceModule.syntaxTree.root.statements) {
@@ -847,11 +856,15 @@ export class BytecodeCompiler {
             }
         }
 
+        this.phaseTimes.add("declarations: ${now() - stepStart}");
+        stepStart = now();
         this.linkImports();
 
         this.resolveTypeHierarchies();
         this.validateInheritedValueMethods();
         this.validateOverloadSets();
+        this.phaseTimes.add("imports linked, hierarchies resolved: ${now() - stepStart}");
+        stepStart = now();
 
         this.setCurrentModule(this.moduleStateOf(this.sourceGraph.entry));
         for (statement in this.sourceGraph.entry.syntaxTree.root.statements) {
@@ -905,12 +918,28 @@ export class BytecodeCompiler {
         this.emitDeferredScope(this.deferredScopes[this.deferredScopes.length - 1]);
         this.emitOp(OpCode.Halt, this.sourceGraph.entry.syntaxTree.root.endOfFileToken.span());
 
+        this.phaseTimes.add("module variables and top-level code: ${now() - stepStart}");
+        stepStart = now();
         // The list grows while functions compile (closures, lowered bodies): the count is read each time.
+        Map<String, Duration> fileSeconds = {};
         var functionIndex = 0;
+        var lastProgress = now();
         while (functionIndex < this.functionBuilders.length) {
-            this.compileFunction(this.functionBuilders[functionIndex]);
+            FunctionBuilder timed = this.functionBuilders[functionIndex];
+            if (this.reportProgress && now() - lastProgress > 1s) {
+                lastProgress = now();
+                print("  bodies ${functionIndex} of ${this.functionBuilders.length}, ${timed.module.source.syntaxTree.text.filePath}, ${now() - stepStart} s");
+            }
+            var bodyStart = now();
+            this.compileFunction(timed);
+            String bodyFile = timed.module.source.syntaxTree.text.filePath;
+            Duration spent = now() - bodyStart;
+            Duration? before = fileSeconds.get(bodyFile);
+            fileSeconds[bodyFile] = if (before == null) spent else (before as Duration) + spent;
             functionIndex += 1;
         }
+        this.phaseTimes.add("function bodies checked and emitted (${this.functionBuilders.length}): ${now() - stepStart}");
+        stepStart = now();
 
         this.patchCapturedLoopCells();
         this.validateRealTimeClosureBytecode();
@@ -918,6 +947,8 @@ export class BytecodeCompiler {
         this.validateWorkerTypePlacements();
         this.analyzeMoves();
         this.analyzeWorkerSpawnSites();
+        this.phaseTimes.add("whole-program analyses (captured cells, aliases, moves, workers): ${now() - stepStart}");
+        stepStart = now();
 
         if (this.diagnostics.count() > 0) {
             return FletCompilationResult(null, this.diagnosticsAndWarnings(), this.sourceGraph.features);
@@ -945,6 +976,24 @@ export class BytecodeCompiler {
         }
         BytecodeModule module = BytecodeModule(this.sourceGraph.sources[:], this.constants[:], this.instructions[:], this.globalNames[:], this.buildExportedGlobals(), functions, classes, enums, records, eventHandlers, this.externs[:], this.buildDebugInfo(functions));
         this.analyzeWorkerStatics(module);
+        this.phaseTimes.add("module assembled (functions, classes, debug information): ${now() - stepStart}");
+        // The ten files whose bodies took longest.
+        List<String> files = [];
+        for (file in fileSeconds) {
+            files.add(file);
+        }
+        for (rank in 0..10) {
+            var best = -1;
+            for (i in 0..files.length) {
+                if (best < 0 || fileSeconds[files[i]] > fileSeconds[files[best]]) {
+                    best = i;
+                }
+            }
+            if (best >= 0) {
+                this.phaseTimes.add("  bodies of ${files[best]}: ${fileSeconds[files[best]]}");
+                files.removeAt(best);
+            }
+        }
         if (this.diagnostics.count() > 0) {
             return FletCompilationResult(null, this.diagnosticsAndWarnings(), this.sourceGraph.features);
         }
@@ -7171,7 +7220,53 @@ export class BytecodeCompiler {
 
     /// C#'s switch expression: each arm is tried in order, a type test then its `when` guard; a guard that fails
     /// goes on to the next arm.
+    /// The types of the calls and member accesses inferred during the outermost inferExpressionType still running, by
+    /// node: inferring a call infers its receiver many times over (each rule of inferCallExpressionType that looks at
+    /// it), so a chain of n calls cost about ten to the n inferences; with this, each node of the chain is inferred
+    /// once. A type is reused only within the outermost inference that computed it (the table is emptied when it
+    /// returns) and only when the calls being inferred around it (calledMembers, which changes how a callee reads) are
+    /// the same as when it was computed.
+    var inferredTypes: Map<ExpressionSyntax, String> = {};
+    var inferredContexts: Map<ExpressionSyntax, String> = {};
+    var inferenceDepth: Int = 0;
+
+    /// The members whose calls are being inferred, sorted: the context a remembered type was computed in.
+    fun calledMembersContext(): String {
+        List<String> keys = [];
+        for (key in this.calledMembers) {
+            keys.add(key);
+        }
+        keys.sort();
+        return keys.join("\n");
+    }
+
     fun inferExpressionType(expression: ExpressionSyntax): String {
+        Bool remembered = expression is CallExpressionSyntax || expression is MemberAccessExpressionSyntax;
+        String context = if (remembered && this.inferenceDepth > 0) this.calledMembersContext() else "";
+        if (remembered && this.inferenceDepth > 0) {
+            String? known = this.inferredTypes.get(expression);
+            if (known != null && this.inferredContexts.get(expression) == context) {
+                return known as String;
+            }
+        }
+        this.inferenceDepth += 1;
+        try {
+            String result = this.inferExpressionTypeUncached(expression);
+            if (remembered && this.inferenceDepth > 1) {
+                this.inferredTypes[expression] = result;
+                this.inferredContexts[expression] = context;
+            }
+            return result;
+        } finally {
+            this.inferenceDepth -= 1;
+            if (this.inferenceDepth == 0) {
+                this.inferredTypes.clear();
+                this.inferredContexts.clear();
+            }
+        }
+    }
+
+    fun inferExpressionTypeUncached(expression: ExpressionSyntax): String {
         // A call's callee is never read as a style's value (s.card is s.card(), but not the s.card of s.card()).
         if (expression is CallExpressionSyntax call) {
             if (call.target is MemberAccessExpressionSyntax callee) {

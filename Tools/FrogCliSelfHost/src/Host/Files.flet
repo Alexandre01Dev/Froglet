@@ -1,5 +1,6 @@
 // Pure Froglet filesystem & environment helpers (zero extern "c", uses std.fs / std.env).
 import Host.Chars.{codeUnitsOf};
+import Host.InputLog.{noteInput, noteUnsafeInput};
 include std.fs as fs;
 include std.env as env;
 
@@ -13,6 +14,7 @@ export class FileText {
 }
 
 export fun readAllBytes(path: String): List<UInt8>? {
+    noteUnsafeInput();
     if (!fs.exists(path)) {
         return null;
     }
@@ -24,13 +26,17 @@ export fun readAllBytes(path: String): List<UInt8>? {
 }
 
 export fun readAllText(path: String): FileText? {
+    // Each branch notes what it saw as Host/InputLog.observedText would (Cli/BuildCache.flet).
     if (!fs.exists(path)) {
+        noteInput("read", path, "A");
         return null;
     }
     try {
         String text = fs.readText(path);
+        noteInput("read", path, "T" + text);
         return FileText(text, codeUnitsOf(text));
     } catch (error: Error) {
+        noteInput("read", path, "U");
         return null;
     }
 }
@@ -64,12 +70,17 @@ export fun createFolder(path: String): Bool {
 
 export fun listDir(path: String): List<String>? {
     try {
-        return fs.list(path);
+        List<String> names = fs.list(path);
+        noteInput("list", path, "T" + names.join("\n"));
+        return names;
     } catch (error: Error) {
+        noteInput("list", path, "U");
         return null;
     }
 }
 
 export fun environmentVariable(name: String): String? {
-    return env.get(name);
+    String? value = env.get(name);
+    noteInput("env", name, if (value == null) "U" else "T" + (value as String));
+    return value;
 }

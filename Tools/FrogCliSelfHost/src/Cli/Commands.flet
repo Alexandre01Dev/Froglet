@@ -7,13 +7,14 @@ import Hosting.FletHost.{FletHost};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.FletFunction.{FletFunction};
 import Dump.ModuleDump.{writeModuleDump};
-import CompileDriver.{compileSource, CompiledSource};
+import CompileDriver.{compileSource, CompiledSource, lastPhaseTimes, setCompileProgress};
 import Ccmel.BytecodeWriter.{writeBytecode};
 import Cli.DefaultHostSurface.{defaultHostSurfaceText};
 import Cli.CliArgs.{CliArguments, parseCliArgs};
 import Cli.ProjectManifest.{ProjectManifest, ProjectDependency, findProjectRoot, loadProjectManifest, readLockfilePackages, writeLockfile};
 import Cli.Diagnostics.{printDiagnostics, explainDiagnostic, hintedDiagnostics, agentDiagnostics, printAgentReport};
-import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, buildNativeFromBytecode, isWindowsHost};
+import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, buildNativeFromBytecode, isWindowsHost, toolchainCacheDir, nativeCacheKey};
+import Cli.BuildCache.{BuildCache, openBuildCache, beginBuildObservation, endBuildObservation};
 import Cli.WebEmitter.{emitWebBuild, findIncludedPage};
 import Cli.PageWriter.{writeScreenPage, screenCss};
 import Cli.LibEmitter.{buildCLibrary};
@@ -287,6 +288,8 @@ fun buildScreens(args: CliArguments, input: String): Int {
 }
 
 fun cmdBuild(args: CliArguments): Int {
+    // Everything the build reads from here on is recorded, for the build cache (Cli/BuildCache.flet).
+    beginBuildObservation();
     String? targetOpt = args.getValue("target");
     Bool wantWeb = targetOpt != null && targetOpt == "web";
     String? screen = args.firstPositional();
@@ -302,8 +305,41 @@ fun cmdBuild(args: CliArguments): Int {
     Bool wantLib = args.hasFlag("lib");
     Bool wantNative = args.hasFlag("native") || args.hasFlag("ccmel") || args.hasFlag("llvm") || (!wantWeb && !wantBytecode && !wantLib);
 
+    ProjectManifest? proj = target.project;
+    String baseName = if (proj != null && proj.name.length > 0) proj.name else getFileNameWithoutExtension(target.entryPath);
+    String defaultOutDir = combine(getDirectoryName(target.entryPath) ?? currentDirectory(), "build");
+
     var started = now();
+    // A build whose inputs are all unchanged gives what the last one wrote, compiling nothing (Cli/BuildCache.flet).
+    BuildCache cache = BuildCache();
+    String cachedOut = "";
+    if (wantBytecode) {
+        cachedOut = getFullPath(args.getValue("output") ?? combine(defaultOutDir, "${baseName}.fletbc"));
+        cache = openBuildCache(toolchainCacheDir(), args, "bytecode", getFullPath(target.entryPath), "");
+    } else if (wantNative && !wantWeb && !wantLib) {
+        String ext = if (isWindowsHost()) ".exe" else "";
+        cachedOut = getFullPath(args.getValue("output") ?? combine(defaultOutDir, "${baseName}${ext}"));
+        if (isDirectory(cachedOut)) {
+            cachedOut = combine(cachedOut, "${baseName}${ext}");
+        }
+        ToolchainPaths early = resolveToolchain(args.getValue("cc"), args.getValue("runtime"));
+        if (early.error == null) {
+            cache = openBuildCache(early.cacheDir, args, "native", getFullPath(target.entryPath), nativeCacheKey(early, args.hasFlag("dev")));
+        }
+    }
+    if (cache.reuse(cachedOut)) {
+        endBuildObservation();
+        if (args.hasFlag("verbose")) {
+            print("  nothing the last build read has changed: its result reused in ${now() - started}");
+        }
+        if (!args.hasFlag("quiet")) {
+            print(if (wantBytecode) "Built bytecode: ${cachedOut} (reused)" else "Built native executable: ${cachedOut} (reused)");
+        }
+        return 0;
+    }
+    setCompileProgress(args.hasFlag("verbose"));
     FrontendResult res = compileEntry(target.entryPath, args);
+    endBuildObservation();
     if (res.module == null || res.errorCount > 0) {
         return 1;
     }
@@ -312,20 +348,20 @@ fun cmdBuild(args: CliArguments): Int {
     List<UInt8> bcBytes = writeBytecode(mod, res.host);
     if (args.hasFlag("verbose")) {
         print("  compiled in ${compiled - started}, bytecode written in ${now() - compiled}");
+        for (phase in lastPhaseTimes()) {
+            print("    ${phase}");
+        }
     }
-    ProjectManifest? proj = target.project;
-    String baseName = if (proj != null && proj.name.length > 0) proj.name else getFileNameWithoutExtension(target.entryPath);
-    String defaultOutDir = combine(getDirectoryName(target.entryPath) ?? currentDirectory(), "build");
 
     if (wantBytecode) {
-        String outPath = args.getValue("output") ?? combine(defaultOutDir, "${baseName}.fletbc");
-        String fullOut = getFullPath(outPath);
+        String fullOut = cachedOut;
         String? parent = getDirectoryName(fullOut);
         if (parent != null) { createFolder(parent); }
         if (!writeAllBytes(fullOut, bcBytes)) {
             cli.eprint("error: cannot write '${fullOut}'.");
             return 1;
         }
+        cache.store(fullOut);
         if (!args.hasFlag("quiet")) {
             print("Built bytecode: ${fullOut} (${bcBytes.length} bytes)");
         }
@@ -375,11 +411,7 @@ fun cmdBuild(args: CliArguments): Int {
     }
 
     if (wantNative) {
-        String ext = if (isWindowsHost()) ".exe" else "";
-        String outPath = getFullPath(args.getValue("output") ?? combine(defaultOutDir, "${baseName}${ext}"));
-        if (isDirectory(outPath)) {
-            outPath = combine(outPath, "${baseName}${ext}");
-        }
+        String outPath = cachedOut;
         String? entryFn = args.getValue("entry");
         if (entryFn == null && proj != null) {
             entryFn = proj.startupFunction;
@@ -390,6 +422,7 @@ fun cmdBuild(args: CliArguments): Int {
         if (!ok) {
             return 1;
         }
+        cache.store(outPath);
         if (!args.hasFlag("quiet")) {
             print("Built native executable: ${outPath}");
         }

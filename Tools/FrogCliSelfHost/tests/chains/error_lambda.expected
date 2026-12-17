@@ -1,0 +1,4 @@
+error FLET1224: Operator '*' requires numeric operands, but found 'String' and 'Int'.
+  --> error_lambda.flet:3:37
+error: Compilation failed: 1 error(s)
+build failed
