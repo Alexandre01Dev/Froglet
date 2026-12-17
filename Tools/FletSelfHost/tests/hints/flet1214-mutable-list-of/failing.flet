@@ -1,0 +1,3 @@
+var xs = mutableListOf<Int>()
+xs.add(2)
+print(xs.length)

@@ -1,0 +1,3 @@
+candidate.flet:3:5 FLET1106 A class body can contain only fields, a constructor, and methods. Froglet's constructor is 'init(...)'.
+  write: init(name: String) {
+error: Compilation failed: 1 error(s)

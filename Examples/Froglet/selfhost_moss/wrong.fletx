@@ -1,0 +1,10 @@
+// The same screen with three mistakes: a style, a variant and an option that app.moss does not have.
+include std.dom;
+include "app.moss" as s;
+
+export fun App(): Node {
+    return <div class={s.crad}>
+        <span class={s.badge(bold: true)}>Plain</span>
+        <span class={s.badge(tone: BadgeTone.gren)}>Ready</span>
+    </div>;
+}

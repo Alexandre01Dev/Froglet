@@ -1,5 +1,5 @@
 // What `frog new`, `frog init` and `frog ai skills` write for an AI agent (AGENTS.md, the skill, .mcp.json), the
-// screen template of `frog new --ui`, and the one line said where this frog has no MOSS compiler.
+// screen template of `frog new --ui`, and the one line said where this frog cannot build a screen into a page.
 // The texts point at `~/.frog/ai`, the folder the installer lays out (installer/ai/README.md).
 import Host.Files.{readAllText, writeAllText, createFolder, FileText};
 import Host.FileSystem.{fileExists, combine, getDirectoryName};
@@ -9,9 +9,10 @@ export fun skillRelativePath(): String {
     return ".agents/skills/froglet/SKILL.md";
 }
 
-/// Said once, in one line, wherever a `.moss` style or a screen meets this frog.
-export fun mossMissingNote(): String {
-    return "note: this frog is the one written in Froglet and has no MOSS compiler yet: a .moss style (and a .fletx screen that includes one) neither checks nor builds here; the released frog builds a screen folder with `frog build --target web ui -o out`.";
+/// Said once, in one line, where a screen would have to become a page: this frog checks a `.moss` style and the
+/// `.fletx` screens that include it (MOSS ported to Froglet), but writes no page nor CSS.
+export fun mossPageNote(): String {
+    return "note: this frog is the one written in Froglet: it checks a .moss style and the .fletx screens that include it, but has no page writer yet, so it does not build a screen into a page; the released frog builds a screen folder with `frog build --target web ui -o out`.";
 }
 
 /// The `.mcp.json` entry that registers `frog mcp` under the name the audit and `frog ai skills` use.
@@ -115,8 +116,8 @@ export fun skillText(name: String): String {
         "",
         "## This frog",
         "",
-        "`frog version` says which frog runs. The frog written in Froglet (`-selfhost`) has no MOSS compiler yet: a `.fletx`",
-        "that includes a `.moss` reports FLET1280 there. Say so; do not drop the styles.",
+        "`frog version` says which frog runs. The frog written in Froglet (`-selfhost`) checks a `.moss` style and the",
+        "`.fletx` screens that include it, but does not build a screen into a page yet. Say so; do not drop the styles.",
         ""
     ];
     return lines.join("\n");

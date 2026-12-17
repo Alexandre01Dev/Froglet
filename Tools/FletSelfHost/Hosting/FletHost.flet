@@ -249,6 +249,9 @@ export class FletHost {
     /// _moduleAliases: the older paths of renamed bundled modules (http for std.http), with the module each names.
     var moduleAliases: Map<String, String> = {};
     var sourceModuleProviderCount: Int = 0;
+    /// Whether this host claims .moss files with MOSS, ported to Froglet (Moss/MossModule.flet). Not part of the C#
+    /// host surface: only the self-hosted `frog` sets it, for the hosts it builds itself.
+    var mossProvider: Bool = false;
     var generatedModuleProviderCount: Int = 0;
     /// The module names of GeneratedModuleProviders, when the surface lists them (generatedModule lines): an import
     /// of another name is a file, as in C#. A missing generatedSource still needs the provider (FLETSH04).

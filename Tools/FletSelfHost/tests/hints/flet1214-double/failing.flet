@@ -1,0 +1,4 @@
+fun half(x: Double): Double {
+    return x / 2.0
+}
+print(half(5.0))

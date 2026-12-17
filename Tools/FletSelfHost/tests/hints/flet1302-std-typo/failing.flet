@@ -1,0 +1,2 @@
+include std.jsn as json;
+print(1)

@@ -1,0 +1,4 @@
+fun first(s: String): Char {
+    return s.substring(0, 1)
+}
+print(first("frog"))
