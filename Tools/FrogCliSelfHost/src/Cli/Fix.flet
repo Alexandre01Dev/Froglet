@@ -116,6 +116,9 @@ class LineRepair {
     var message: String = "";
     /// Why it was undone.
     var reason: String = "";
+    /// The relaxations of the judge that let it be kept (judge: later-stage, after-first-repair, revealed,
+    /// next-occurrence, behind-parse-in-write), for the report.
+    var excused: List<String> = [];
     /// Proposed candidates: every Froglet form that checks.
     var alternatives: List<String> = [];
 
@@ -575,7 +578,7 @@ fun errorKey(code: String, message: String, line: Int): String {
 /// after the first repaired text, a checker error on an untouched line when the file has no more errors than before.
 /// Null when they did;
 /// otherwise why not.
-fun judge(repairs: List<LineRepair>, before: List<Diagnostic>, after: List<Diagnostic>, lineOf: List<Int>, newText: String): String? {
+fun judge(repairs: List<LineRepair>, before: List<Diagnostic>, after: List<Diagnostic>, lineOf: List<Int>, newText: String, excuses: List<String>): String? {
     Map<String, Int> was = {};
     var firstPhase = 9;
     for (d in before) {
@@ -619,11 +622,13 @@ fun judge(repairs: List<LineRepair>, before: List<Diagnostic>, after: List<Diagn
         // in parentheses), it would have said before.
         Bool behindParse = firstPhase < 2 && phaseOf(d.code) == 2;
         if (behindParse) {
+            excuses.add(if (inWrite) "behind-parse-in-write" else "later-stage");
             continue;
         }
         if (inWrite || (!hidden && !revealed)) {
             return "it adds ${d.code} at line ${newLine}: ${d.message}";
         }
+        excuses.add(if (phaseOf(d.code) > firstPhase) "later-stage" else (if (hidden) "after-first-repair" else "revealed"));
     }
     for (r in repairs) {
         String key = errorKey(r.code, r.message, r.line);
@@ -641,6 +646,8 @@ fun judge(repairs: List<LineRepair>, before: List<Diagnostic>, after: List<Diagn
                 pastChangedText(r.before, newLines.contents[newLine - 1], d.position.column, true);
             if (!next) {
                 still += 1;
+            } else {
+                excuses.add("next-occurrence");
             }
         }
         if (had > 0 && still >= had) {
@@ -756,8 +763,12 @@ fun repairFile(fix: FileFix, host: FletHost, settings: FixSettings) {
         }
         Checked checked = checkText(fix.path, next, host);
         List<LineRepair> kept = [];
-        if (judge(round, fix.left, checked.left, lineOf, next) == null) {
+        List<String> excuses = [];
+        if (judge(round, fix.left, checked.left, lineOf, next, excuses) == null) {
             kept = round;
+            for (r in round) {
+                r.excused = excuses;
+            }
         } else {
             var currentText = fix.text;
             var currentLeft = fix.left;
@@ -766,8 +777,10 @@ fun repairFile(fix: FileFix, host: FletHost, settings: FixSettings) {
                 List<Int> oneLineOf = [];
                 String tried = applyRepairs(currentText, one, oneLineOf);
                 Checked oneChecked = checkText(fix.path, tried, host);
-                String? why = judge(one, currentLeft, oneChecked.left, oneLineOf, tried);
+                List<String> oneExcuses = [];
+                String? why = judge(one, currentLeft, oneChecked.left, oneLineOf, tried, oneExcuses);
                 if (why == null) {
+                    r.excused = oneExcuses;
                     kept.add(r);
                     currentText = tried;
                     currentLeft = oneChecked.left;
@@ -845,7 +858,8 @@ fun repairFile(fix: FileFix, host: FletHost, settings: FixSettings) {
             List<LineRepair> alone = [one];
             String tried = applyRepairs(fix.text, alone, oneLineOf);
             Checked oneChecked = checkText(fix.path, tried, host);
-            if (judge(alone, fix.left, oneChecked.left, oneLineOf, tried) == null) {
+            List<String> candidateExcuses = [];
+            if (judge(alone, fix.left, oneChecked.left, oneLineOf, tried, candidateExcuses) == null) {
                 proposal.alternatives.add(t.write);
                 proposal.category = t.rule.category;
                 proposal.name = t.rule.name;
@@ -1402,6 +1416,15 @@ fun reportEntry(status: String, fix: FileFix, r: LineRepair, after: String): Str
     }
     if (r.overrides.length > 0) {
         fields.add("\"instead_of\": ${jsonString(r.overrides)}");
+    }
+    if (r.excused.length > 0) {
+        List<String> names = [];
+        for (e in r.excused) {
+            if (!names.contains(e)) {
+                names.add(e);
+            }
+        }
+        fields.add("\"excused\": ${jsonString(names.join(" "))}");
     }
     return "  {" + fields.join(", ") + "}";
 }
