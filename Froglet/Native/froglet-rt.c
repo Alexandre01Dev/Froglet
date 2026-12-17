@@ -215,6 +215,12 @@ typedef struct FrogletNodes {
 #ifndef FROGLET_CYCLE_THRESHOLD
 #define FROGLET_CYCLE_THRESHOLD 4096u
 #endif
+/* The collector's threshold a world gets when neither its host nor FROGLET_GC_THRESHOLD gives one: 0, adaptive from
+ * FROGLET_CYCLE_THRESHOLD. A build sets another for one program's own runtime object (FROG_RUNTIME_GC_THRESHOLD of
+ * Tools/FrogCliSelfHost's NativeToolchain: the self-hosted frog is built with 4 000 000). */
+#ifndef FROGLET_DEFAULT_GC_THRESHOLD
+#define FROGLET_DEFAULT_GC_THRESHOLD 0
+#endif
 
 /* The default automatic trim threshold (FrogletWorldConfig.trim_threshold_bytes). */
 #ifndef FROGLET_TRIM_THRESHOLD
@@ -427,8 +433,10 @@ static FrogletSettings froglet_settings_resolve(const FrogletWorldConfig *config
         profile != NULL ? profile->quota_bytes : 0);
     settings.pressure_percent = froglet_setting(FROGLET_CONFIG_GET(config, pressure_percent),
         "FROGLET_MEMORY_PRESSURE", 80);
-    /* 0 when neither the host nor the environment gives one: FROGLET_CYCLE_THRESHOLD, adaptive (froglet_gc_adapt). */
-    settings.gc_threshold = froglet_setting(FROGLET_CONFIG_GET(config, gc_threshold), "FROGLET_GC_THRESHOLD", 0);
+    /* FROGLET_DEFAULT_GC_THRESHOLD when neither the host nor the environment gives one; 0 is FROGLET_CYCLE_THRESHOLD,
+     * adaptive (froglet_gc_adapt). FROGLET_GC_THRESHOLD=0 gives that default back to a program built with another. */
+    settings.gc_threshold = froglet_setting(FROGLET_CONFIG_GET(config, gc_threshold), "FROGLET_GC_THRESHOLD",
+        FROGLET_DEFAULT_GC_THRESHOLD);
     settings.pool_capacity = froglet_setting(FROGLET_CONFIG_GET(config, pool_capacity), "FROGLET_POOL_CAPACITY",
         FROGLET_POOL_CAPACITY);
     settings.fail_at = froglet_setting(FROGLET_CONFIG_GET(config, fail_at), "FROGLET_FAIL_ALLOC_AT", 0);
