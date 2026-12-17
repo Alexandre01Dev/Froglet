@@ -1,0 +1,16 @@
+/// Strings in and out as UTF-8 bytes and a length (c-abi.md, "Strings").
+
+/// The text in capitals, with a bang.
+export fun shout(text: String): String {
+    return text.toUpper() + "!";
+}
+
+/// The text as it came.
+export fun echo(text: String): String {
+    return text;
+}
+
+/// How long the text is, as the virtual machine counts it.
+export fun size(text: String): Int {
+    return text.length;
+}
