@@ -121,34 +121,34 @@ check() {
 
 write_program 0 "x * x"
 build first
-check first first "" 15
+check first first "" 19
 
-write_program 1 "x * x + 0 * x"
+write_program 1 "x * x - x + x"
 build body
-check body body 1 15
+check body body 1 19
 
-write_program 2 "x * x + 0 * x"
+write_program 2 "x * x - x + x"
 printf 'X' | dd of="$units/unit_1.o" bs=1 seek=100 conv=notrunc status=none
 build corrupted
-check corrupted corrupted 1 15
+check corrupted corrupted 1 19
 
-write_program 3 "x * x + 0 * x"
+write_program 3 "x * x - x + x"
 head -c 50 "$units/unit_2.o" > "$units/unit_2.o.cut" && mv "$units/unit_2.o.cut" "$units/unit_2.o"
 head -c 20 "$units/unit_3.o.from" > "$units/unit_3.o.from.cut" && mv "$units/unit_3.o.from.cut" "$units/unit_3.o.from"
 build truncated
-check truncated truncated 2 15
+check truncated truncated 2 19
 
-write_program 4 "x * x + 0 * x"
+write_program 4 "x * x - x + x"
 sed -i '1s/^frog [0-9a-f]*/frog 0000000000000000000000000000000000000000000000000000000000000000/' "$units/unit_4.o.from"
 build foreign
-check foreign foreign 1 15
+check foreign foreign 1 19
 
 write_program 5 "x * x"
 build together1 &
 first_pid=$!
 build together2
 wait "$first_pid"
-check together together1 "" 15
+check together together1 "" 19
 total=$((total + 1))
 if cmp -s "$work/out/together2" "$work/out/scratch" && [ ! -e "$units.lock" ] && ! ls -d "$units"-* > /dev/null 2>&1; then
     passed=$((passed + 1))
@@ -164,7 +164,7 @@ wait "$dead"
 mkdir -p "$units.lock"
 echo "$dead" > "$units.lock/pid"
 build stale
-check stale stale 0 15
+check stale stale 0 19
 total=$((total + 1))
 if [ ! -e "$units.lock" ]; then
     passed=$((passed + 1))

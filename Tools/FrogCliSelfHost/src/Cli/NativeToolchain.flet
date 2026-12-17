@@ -500,47 +500,53 @@ export class IrObjectCache {
         return "frog ${identity}\n" + units.key(i);
     }
 
-    /// Whether the object of a unit whose key is `from` can be reused without writing its IR: its stamp (clang and
-    /// the command) and its `<object>.from` (the key, then the SHA-256 of the object as it was compiled) match. The
-    /// object's digest is checked afterwards for every candidate at once (verifyCandidates). A missing, truncated or
-    /// foreign file is a miss.
-    fun candidate(tc: ToolchainPaths, optFlag: String, llPath: String, objPath: String, from: String): String? {
+    /// What `<object>.from` records of a unit's object: the key it was compiled for ("" for a unit without one) and
+    /// the SHA-256 of the object as it was compiled, when its stamp (clang and the command) is this build's; null when
+    /// a file is missing, unreadable, truncated or written for another command. The object's digest is checked
+    /// afterwards for every unit at once: no object is reused, on its key or on an unchanged IR, unless it is the
+    /// object compiled then, byte for byte.
+    fun recorded(tc: ToolchainPaths, optFlag: String, llPath: String, objPath: String): List<String>? {
         String cmd = "\"${tc.clang}\" ${optFlag} -Wno-override-module -c \"${llPath}\" -o \"${objPath}\"";
         String stamp = objPath + ".key";
         String fromPath = objPath + ".from";
-        if (!fileExists(objPath) || !fileExists(stamp) || !fileExists(fromPath)) {
+        if (this.compiler == "" || cachesDisabled() || !fileExists(objPath) || !fileExists(stamp) || !fileExists(fromPath)) {
             return null;
         }
         try {
             if (fs.readText(stamp) != this.compiler + "\n" + cmd) {
                 return null;
             }
-            String recorded = fs.readText(fromPath);
-            String prefix = from + "\nobject ";
-            if (!recorded.startsWith(prefix) || recorded.length != prefix.length + 64) {
+            String text = fs.readText(fromPath);
+            // "<key>\nobject <64 hexadecimal digits>"
+            if (text.length < 72 || text.substring(text.length - 72, 8) != "\nobject ") {
                 return null;
             }
-            return recorded.substring(prefix.length, 64);
+            return [text.substring(0, text.length - 72), text.substring(text.length - 64, 64)];
         } catch (e: Error) {
             return null;
         }
     }
 
-    /// One LLVM unit of `units` that is not reused on its key: its IR is written and compared with the last one
-    /// (schedule). Its key file is emptied first, so that an interrupted build never leaves it beside another object;
-    /// publish writes it again, with the digest of the object, once the object is compiled (or found unchanged).
-    fun scheduleUnit(tc: ToolchainPaths, optFlag: String, llPath: String, objPath: String, units: FullUnits, i: Int, from: String?, cmds: List<String>): Bool {
+    /// One LLVM unit not reused on its key: its IR is written and compared with the last one (schedule), whose object
+    /// is reused only when `trusted` (its digest checked). Its key file is emptied first, so that an interrupted build
+    /// never leaves it beside another object; publish writes it again, with the digest of the object.
+    fun scheduleUnit(tc: ToolchainPaths, optFlag: String, llPath: String, objPath: String, units: FullUnits, i: Int, from: String?, trusted: Bool, cmds: List<String>): Bool {
         String fromPath = objPath + ".from";
         if (fileExists(fromPath) && !writeAllText(fromPath, "")) {
+            cli.eprint("error: cannot prepare LLVM unit ${llPath}");
+            return false;
+        }
+        String stamp = objPath + ".key";
+        if (!trusted && fileExists(stamp) && !writeAllText(stamp, "")) {
             cli.eprint("error: cannot prepare LLVM unit ${llPath}");
             return false;
         }
         if (!this.schedule(tc, optFlag, llPath, objPath, units.unitIr(i), cmds)) {
             return false;
         }
-        if (from != null) {
+        if (this.compiler != "" && !cachesDisabled()) {
             this.sourcePaths.add(objPath);
-            this.sourceKeys.add(from as String);
+            this.sourceKeys.add(from ?? "");
         }
         return true;
     }
@@ -743,43 +749,48 @@ fun buildNativeIn(tc: ToolchainPaths, bytecodeBytes: List<UInt8>, outputExePath:
         List<String?> keys = [];
         List<String> candidatePaths = [];
         List<String> candidateDigests = [];
+        List<String> candidateKeys = [];
         List<Int> candidateUnits = [];
         for (i in 0..units.count()) {
             String llPath = combine(workDir, "unit_${i}.ll");
             String objPath = combine(workDir, "unit_${i}.o");
             objFiles.add(objPath);
-            String? from = cache.unitKey(units, i);
-            keys.add(from);
-            if (from != null) {
-                String? digest = cache.candidate(tc, optFlag, llPath, objPath, from as String);
-                if (digest != null) {
-                    candidatePaths.add(objPath);
-                    candidateDigests.add(digest as String);
-                    candidateUnits.add(i);
-                }
+            keys.add(cache.unitKey(units, i));
+            List<String>? record = cache.recorded(tc, optFlag, llPath, objPath);
+            if (record != null) {
+                candidatePaths.add(objPath);
+                candidateKeys.add(record[0]);
+                candidateDigests.add(record[1]);
+                candidateUnits.add(i);
             }
         }
-        // A candidate is reused when its object is the one compiled for its key, byte for byte.
-        List<Bool> reuse = [];
+        // An object is trusted when it is, byte for byte, the one compiled then; reused without writing its IR when it
+        // was also compiled for this key.
+        List<Bool> trusted = [];
+        List<Bool> onKey = [];
         for (i in 0..units.count()) {
-            reuse.add(false);
+            trusted.add(false);
+            onKey.add(false);
         }
         List<String?> found = objectDigests(candidatePaths);
         for (c in 0..candidatePaths.length) {
             if (found[c] != null && found[c] == candidateDigests[c]) {
-                reuse[candidateUnits[c]] = true;
+                Int unit = candidateUnits[c];
+                trusted[unit] = true;
+                String? key = keys[unit];
+                onKey[unit] = key != null && key == candidateKeys[c];
             }
         }
         if (verbose) {
             print("  unit keys computed in ${now() - emitStarted}");
         }
         for (i in 0..units.count()) {
-            if (reuse[i]) {
+            if (onKey[i]) {
                 cache.reused += 1;
                 cache.unwritten += 1;
                 continue;
             }
-            if (!cache.scheduleUnit(tc, optFlag, combine(workDir, "unit_${i}.ll"), objFiles[i], units, i, keys[i], cmds)) {
+            if (!cache.scheduleUnit(tc, optFlag, combine(workDir, "unit_${i}.ll"), objFiles[i], units, i, keys[i], trusted[i], cmds)) {
                 return false;
             }
         }
