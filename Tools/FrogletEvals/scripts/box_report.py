@@ -212,6 +212,44 @@ def main(argv=None):
             f"{c} {app[(c, 'train')]} train / {app[(c, 'test')]} test" for c in sorted({c for c, _ in app})) + ".")
         md.append("")
 
+    # ---- Per category and per rule (a replay of a `frog fix` that names its rules)
+    named = [r for r in rows if r.get("applied_rules", "-") != "-" or r.get("undone_rules", "-") != "-"]
+    if named:
+        cats = collections.defaultdict(lambda: collections.Counter())
+        rules = collections.defaultdict(lambda: collections.Counter())
+        for r in named:
+            kept = [x for x in r.get("applied_rules", "-").split("|") if x != "-"]
+            back = [x for x in r.get("undone_rules", "-").split("|") if x != "-"]
+            for x in kept:
+                rules[x][("kept", r["half"])] += 1
+            for x in back:
+                rules[x][("undone", r["half"])] += 1
+            for cat in sorted({x.split("/", 1)[0] for x in kept}):
+                cats[cat][("files", r["half"])] += 1
+                if failed(r) and r["grade_after"] == "passed":
+                    cats[cat][("rescued", r["half"])] += 1
+                if not failed(r) and r["grade_after"] != "passed":
+                    cats[cat][("broken", r["half"])] += 1
+        md += ["### Per category", "",
+               "A file counts under each category that repaired at least one of its lines. Rescued: a failed answer "
+               "that passes its task after `frog fix`. Broken: a passed answer that no longer passes.", "",
+               "| Category | Files, train | Rescued, train | Broken, train | Files, test | Rescued, test | "
+               "Broken, test |", "|---|---:|---:|---:|---:|---:|---:|"]
+        for cat in sorted(cats):
+            c = cats[cat]
+            md.append(f"| {cat} | {c[('files', 'train')]} | {c[('rescued', 'train')]} | {c[('broken', 'train')]} | "
+                      f"{c[('files', 'test')]} | {c[('rescued', 'test')]} | {c[('broken', 'test')]} |")
+        md += ["", "### Per rule", "",
+               "Repairs kept and repairs taken back (`undone`), one line of a file each.", "",
+               "| Category | Rule | Kept, train | Undone, train | Kept, test | Undone, test |",
+               "|---|---|---:|---:|---:|---:|"]
+        for x in sorted(rules, key=lambda x: (-sum(rules[x].values()), x)):
+            c = rules[x]
+            cat, rule = x.split("/", 1)
+            md.append(f"| {cat} | `{rule}` | {c[('kept', 'train')]} | {c[('undone', 'train')]} | "
+                      f"{c[('kept', 'test')]} | {c[('undone', 'test')]} |")
+        md.append("")
+
     # ---- The feed: per code
     md += ["## The feed", "", "### Per diagnostic code", "",
            "The first diagnostic of the Froglet-written `frog check` on the failed first answer (before the fix); "

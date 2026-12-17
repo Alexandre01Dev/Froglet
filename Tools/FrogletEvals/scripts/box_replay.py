@@ -40,7 +40,8 @@ import time
 
 REPLAY_COLUMNS = ("id", "half", "kind", "gsuite", "task", "outcome", "code",
                   "before_codes", "fix_result", "applied", "applied_codes", "tocheck", "tocheck_codes",
-                  "changed", "after_clean", "after_codes", "grade_after", "grade_after_code", "grade_before")
+                  "changed", "after_clean", "after_codes", "grade_after", "grade_after_code", "grade_before",
+                  "applied_rules", "undone", "undone_rules")
 SEP = "=== box "
 EMPTY_RULES = {"language": "Froglet", "rules": []}
 DIAG = re.compile(r"^(?P<file>[^\s:]+):(?P<line>\d+):(?P<col>\d+) (?P<code>[A-Z]+\d+) (?P<msg>.*)$")
@@ -218,8 +219,22 @@ def exit_of(text):
     return ex[-1].split(" ", 1)[1].strip() if ex else "?"
 
 
+# A repair `frog fix` made. Before the table of foreign forms: `fixed <file>:<line> <code>`. Since it is wired in:
+# `fixed <file>:<line> <code> <category> <rule>`, with ` (instead of <rule>)` after it when a proved form replaced a
+# hint's write. A repair it took back: `undone <file>:<line> <code> <category> <rule>: <reason>`.
+FIXED = re.compile(r"^fixed \S+:\d+ (?P<code>[A-Z]+\d+)(?: (?P<cat>\S+) (?P<rule>.+?))?(?: \(instead of [^)]*\))?$",
+                   re.M)
+UNDONE = re.compile(r"^undone \S+:\d+ (?P<code>[A-Z]+\d+) (?P<cat>\S+) (?P<rule>.+?): ", re.M)
+
+
+def rule_name(m):
+    """`<category>/<rule>` of a fixed or undone line; `-/<code>` for a line of the format without categories."""
+    return f"{m.group('cat')}/{m.group('rule')}" if m.group("cat") else f"-/{m.group('code')}"
+
+
 def fix_summary(text):
-    applied = re.findall(r"^fixed \S+:\d+ (\S+)$", text, re.M)
+    fixed = list(FIXED.finditer(text))
+    applied = [m.group("code") for m in fixed]
     tocheck = re.findall(r"^to check \S+:\d+ (\S+), not applied:$", text, re.M)
     if re.search(r"^refused: ", text, re.M):
         result = "refused"
@@ -231,7 +246,7 @@ def fix_summary(text):
         result = "still-fails"
     else:
         result = "other"
-    return result, applied, tocheck
+    return result, applied, tocheck, [rule_name(m) for m in fixed], [rule_name(m) for m in UNDONE.finditer(text)]
 
 
 def summarize(row, out):
@@ -239,7 +254,7 @@ def summarize(row, out):
     read = lambda n: open(os.path.join(case, n), encoding="utf-8", errors="replace").read() \
         if os.path.isfile(os.path.join(case, n)) else ""
     before, fix, after = read("before.txt"), read("fix.txt"), read("after.txt")
-    result, applied, tocheck = fix_summary(fix)
+    result, applied, tocheck, rules, undone = fix_summary(fix)
     name = "app.fletx" if row["kind"] == ".fletx" else "candidate.flet"
     a = open(os.path.join(case, "original" + row["kind"]), "rb").read()
     b = open(os.path.join(case, name), "rb").read()
@@ -251,6 +266,7 @@ def summarize(row, out):
         "changed": "yes" if a != b else "no",
         "after_clean": "yes" if exit_of(after) == "0" and not after_codes else "no",
         "after_codes": ",".join(after_codes) or "-",
+        "applied_rules": "|".join(rules) or "-", "undone": str(len(undone)), "undone_rules": "|".join(undone) or "-",
     }
 
 

@@ -23,6 +23,25 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import box_replay  # noqa: E402
 import box_report  # noqa: E402
 
+
+class FixLines(unittest.TestCase):
+    """The lines of `frog fix`, in the format before the table of foreign forms and in the one that names rules."""
+
+    def test_format_without_categories(self):
+        text = "fixed a.flet:3 FLET1101\n  - fn f()\n  + fun f()\na.flet compiles after 1 repair.\nexit 0\n"
+        self.assertEqual(box_replay.fix_summary(text), ("compiles", ["FLET1101"], [], ["-/FLET1101"], []))
+
+    def test_format_with_categories(self):
+        text = ("fixed /w/a.flet:2 FLET1213 lists list.Add()\n  - xs.Add(4)\n  + xs.add(4)\n"
+                "fixed /w/a.flet:5 FLET1218 maps map.put() (instead of hint.FLET1218.map-has-no-method)\n"
+                "undone /w/a.flet:7 FLET1101 syntax hint.FLET1101.a-function: it adds FLET1102 at line 7: Expected "
+                "an expression, found '->'.\n  + fun f()\n"
+                "to check /w/a.flet:9 FLET1216, not applied:\n"
+                "/w/a.flet still fails after 2 repairs: 1 error left.\nexit 1\n")
+        self.assertEqual(box_replay.fix_summary(text),
+                         ("still-fails", ["FLET1213", "FLET1218"], ["FLET1216"],
+                          ["lists/list.Add()", "maps/map.put()"], ["syntax/hint.FLET1101.a-function"]))
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 CORE = os.path.join(HERE, "..", "suites", "froglet-core", "tasks")
 
