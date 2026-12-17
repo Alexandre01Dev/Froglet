@@ -1622,7 +1622,173 @@ void fletllvm_create_map(const FrogletValue *pairs, int32_t pair_count, FrogletV
     froglet_move(out, v);
 }
 
+/* SortedSet and SortedMap (tags 22 and 23, BytecodeCompiler.valueKindNumber). The C runtime's B+tree needs its key
+   kind, which CreateCollection does not carry: the tree is made with the Int layout and takes the layout of its first
+   key's kind (Int, Float or String) while it has no node yet. A map's values are held as values of any kind. */
+static const FrogletSortedDef fletllvm_sorted_defs[6] = {
+    { "SortedSet<Int>", FROGLET_INTEGER, FROGLET_NULL, (uint16_t)sizeof(int64_t), 0 },
+    { "SortedSet<Float>", FROGLET_FLOAT, FROGLET_NULL, (uint16_t)sizeof(double), 0 },
+    { "SortedSet<String>", FROGLET_STRING, FROGLET_NULL, (uint16_t)sizeof(FrogletValue), 0 },
+    { "SortedMap<Int, Any>", FROGLET_INTEGER, FROGLET_MAP_ANY, (uint16_t)sizeof(int64_t), (uint16_t)sizeof(FrogletValue) },
+    { "SortedMap<Float, Any>", FROGLET_FLOAT, FROGLET_MAP_ANY, (uint16_t)sizeof(double), (uint16_t)sizeof(FrogletValue) },
+    { "SortedMap<String, Any>", FROGLET_STRING, FROGLET_MAP_ANY, (uint16_t)sizeof(FrogletValue), (uint16_t)sizeof(FrogletValue) }
+};
+
+static bool fletllvm_is_sorted(const FrogletValue *value) {
+    return value->kind == FROGLET_SORTED_SET || value->kind == FROGLET_SORTED_MAP;
+}
+
+/* Writes `key` as the tree's layout holds keys into `buffer` (a FrogletValue's room). `storing`: the key is about
+   to be stored, so an empty tree with no node takes the layout of the key's kind. False, with nothing reported,
+   when a probe cannot be in the tree; false with a failure for a key no sorted collection holds. */
+static bool fletllvm_sorted_key(const FrogletValue *container, const FrogletValue *key, bool storing, char *buffer,
+        FrogletStatus *status) {
+    FrogletSortedTree *tree = froglet_as_sorted(*container);
+    int family = key->kind == FROGLET_INTEGER ? 0 : key->kind == FROGLET_FLOAT ? 1 : key->kind == FROGLET_STRING ? 2 : -1;
+    if (family < 0) {
+        froglet_fail(status, "FLET2005", "A SortedSet or SortedMap key is an Int, a Float or a String.");
+        return false;
+    }
+    if (storing && tree->root == NULL)
+        tree->definition = &fletllvm_sorted_defs[(container->kind == FROGLET_SORTED_MAP ? 3 : 0) + family];
+    uint8_t held = tree->definition->key_kind;
+    if (held == FROGLET_STRING || key->kind == FROGLET_STRING) {
+        if (held != key->kind) {
+            if (storing)
+                froglet_fail(status, "FLET2005", "A sorted collection holds keys of one family: numbers or Strings.");
+            return false;
+        }
+        memcpy(buffer, key, sizeof *key);
+        return true;
+    }
+    if (held == FROGLET_FLOAT) {
+        double number = key->kind == FROGLET_FLOAT ? froglet_as_f64(*key) : (double)froglet_as_i64(*key);
+        memcpy(buffer, &number, sizeof number);
+        return true;
+    }
+    int64_t integer;
+    if (key->kind == FROGLET_INTEGER) {
+        integer = froglet_as_i64(*key);
+    } else {
+        double number = froglet_as_f64(*key);
+        if (!(number >= -9223372036854775808.0 && number < 9223372036854775808.0) || (double)(int64_t)number != number) {
+            if (storing)
+                froglet_fail(status, "FLET2005", "This SortedSet or SortedMap holds Int keys.");
+            return false;
+        }
+        integer = (int64_t)number;
+    }
+    memcpy(buffer, &integer, sizeof integer);
+    return true;
+}
+
+/* The key held at `at`, as a value of its own (counted when it is a String). */
+static FrogletValue fletllvm_sorted_key_value(const FrogletSortedDef *definition, const char *at) {
+    if (definition->key_kind == FROGLET_INTEGER) {
+        int64_t integer;
+        memcpy(&integer, at, sizeof integer);
+        return froglet_from_i64(integer);
+    }
+    if (definition->key_kind == FROGLET_FLOAT) {
+        double number;
+        memcpy(&number, at, sizeof number);
+        return froglet_from_f64(number);
+    }
+    FrogletValue text;
+    memcpy(&text, at, sizeof text);
+    return froglet_retain(text);
+}
+
+static FrogletValue fletllvm_sorted_value_value(const char *at) {
+    FrogletValue value;
+    memcpy(&value, at, sizeof value);
+    return froglet_retain(value);
+}
+
+static bool fletllvm_sorted_property(const FrogletValue *receiver, const char *prop, FrogletValue *out,
+        FrogletStatus *status) {
+    FrogletSortedTree *tree = froglet_as_sorted(*receiver);
+    const FrogletSortedDef *definition = tree->definition;
+    int64_t count = froglet_sorted_count(tree);
+    if (strcmp(prop, "length") == 0 || strcmp(prop, "count") == 0) {
+        froglet_move(out, froglet_from_i64(count));
+    } else if (strcmp(prop, "isEmpty") == 0) {
+        froglet_move(out, froglet_from_bool(count == 0));
+    } else if (strcmp(prop, "first") == 0 || strcmp(prop, "last") == 0) {
+        if (count == 0) {
+            froglet_fail(status, FROGLET_COLLECTION_EMPTY, receiver->kind == FROGLET_SORTED_MAP
+                ? "The SortedMap is empty." : "The SortedSet is empty.");
+            return true;
+        }
+        const char *at = prop[0] == 'f' ? froglet_sorted_first(tree, definition) : froglet_sorted_last(tree, definition);
+        froglet_move(out, fletllvm_sorted_key_value(definition, at));
+    } else {
+        return false;
+    }
+    return true;
+}
+
+static bool fletllvm_sorted_method(const FrogletValue *receiver, const char *m, const FrogletValue *args, int32_t argc,
+        FrogletValue *out, FrogletStatus *status) {
+    FrogletSortedTree *tree = froglet_as_sorted(*receiver);
+    bool map = receiver->kind == FROGLET_SORTED_MAP;
+    char key[sizeof(FrogletValue)];
+    if (argc == 0 && strcmp(m, "clear") == 0) {
+        froglet_sorted_clear(tree, tree->definition);
+        froglet_move(out, froglet_null());
+        return true;
+    }
+    if (argc == 1 && !map && strcmp(m, "add") == 0) {
+        if (!fletllvm_sorted_key(receiver, &args[0], true, key, status))
+            return true;
+        int added = froglet_sorted_set_add(tree, tree->definition, key, status);
+        if (added >= 0)
+            froglet_move(out, froglet_from_bool(added > 0));
+        return true;
+    }
+    if (argc == 2 && map && strcmp(m, "set") == 0) {
+        if (!fletllvm_sorted_key(receiver, &args[0], true, key, status))
+            return true;
+        FrogletValue value = froglet_retain(args[1]);
+        if (froglet_sorted_map_set(tree, tree->definition, key, &value, status))
+            froglet_assign(out, args[1]);
+        else
+            froglet_release(&value);
+        return true;
+    }
+    bool is_contains = strcmp(m, map ? "containsKey" : "contains") == 0;
+    bool is_remove = strcmp(m, "remove") == 0;
+    bool is_get = map && strcmp(m, "get") == 0;
+    bool is_floor = strcmp(m, "floor") == 0;
+    bool is_ceiling = strcmp(m, "ceiling") == 0;
+    if (argc != 1 || !(is_contains || is_remove || is_get || is_floor || is_ceiling))
+        return false;
+    if (!fletllvm_sorted_key(receiver, &args[0], false, key, status)) {
+        if (!froglet_failed(status))
+            froglet_move(out, is_contains || is_remove ? froglet_from_bool(false) : froglet_null());
+        return true;
+    }
+    const FrogletSortedDef *definition = tree->definition;
+    if (is_contains) {
+        froglet_move(out, froglet_from_bool(froglet_sorted_contains(tree, definition, key)));
+    } else if (is_remove) {
+        froglet_move(out, froglet_from_bool(froglet_sorted_remove(tree, definition, key)));
+    } else if (is_get) {
+        const char *at = froglet_sorted_lookup(tree, definition, key);
+        froglet_move(out, at == NULL ? froglet_null() : fletllvm_sorted_value_value(at));
+    } else {
+        const char *at = is_floor ? froglet_sorted_floor(tree, definition, key) : froglet_sorted_ceiling(tree, definition, key);
+        froglet_move(out, at == NULL ? froglet_null() : fletllvm_sorted_key_value(definition, at));
+    }
+    return true;
+}
+
 void fletllvm_create_collection(int32_t kind_tag, FrogletValue *out, FrogletStatus *status) {
+    if (kind_tag == 22 || kind_tag == 23) {
+        froglet_move(out, froglet_sorted_new(&fletllvm_sorted_defs[kind_tag == 23 ? 3 : 0],
+            kind_tag == 23 ? FROGLET_SORTED_MAP : FROGLET_SORTED_SET, status));
+        return;
+    }
     /* The tag is the value kind's number (BytecodeCompiler.valueKindNumber): 18 is a Deque, std.sync's queues. */
     if (kind_tag == 18) {
         froglet_move(out, froglet_deque_new(&fletllvm_any_list_def, status));
@@ -1692,6 +1858,19 @@ void fletllvm_get_index(const FrogletValue *container, const FrogletValue *index
             froglet_assign(out, ((const FrogletValue *)list->items)[i]);
         return;
     }
+    if (container->kind == FROGLET_SORTED_MAP) {
+        char key[sizeof(FrogletValue)];
+        FrogletSortedTree *tree = froglet_as_sorted(*container);
+        const char *at = fletllvm_sorted_key(container, index, false, key, status)
+            ? froglet_sorted_lookup(tree, tree->definition, key) : NULL;
+        if (at == NULL) {
+            if (!froglet_failed(status))
+                froglet_fail(status, FROGLET_MAP_MISSING_KEY, "SortedMap does not contain the key.");
+            return;
+        }
+        froglet_move(out, fletllvm_sorted_value_value(at));
+        return;
+    }
     if (container->kind == FROGLET_MAP) {
         FrogletMap *map = froglet_as_map(*container);
         int64_t slot = fletllvm_map_find(map, &fletllvm_any_map_def, *index, status);
@@ -1739,6 +1918,13 @@ void fletllvm_set_index(const FrogletValue *container, const FrogletValue *index
         else
             froglet_assign(&((FrogletValue *)list->items)[i], *val);
         list->version++;
+        return;
+    }
+    if (container->kind == FROGLET_SORTED_MAP) {
+        FrogletValue pair[2] = { *index, *val };
+        FrogletValue stored = froglet_null();
+        (void)fletllvm_sorted_method(container, "set", pair, 2, &stored, status);
+        froglet_release(&stored);
         return;
     }
     if (container->kind == FROGLET_MAP) {
@@ -1795,6 +1981,10 @@ void fletllvm_slice_list(const FrogletValue *container, const FrogletValue *star
 }
 
 void fletllvm_iter_version(const FrogletValue *container, FrogletValue *out, FrogletStatus *status) {
+    if (fletllvm_is_sorted(container)) {
+        froglet_move(out, froglet_from_i64((int64_t)froglet_as_sorted(*container)->version));
+        return;
+    }
     if (container->kind == FROGLET_LIST)
         froglet_move(out, froglet_from_i64(froglet_as_list(*container)->version));
     else if (container->kind == FROGLET_MAP || container->kind == FROGLET_SET)
@@ -1807,6 +1997,12 @@ void fletllvm_iter_version(const FrogletValue *container, FrogletValue *out, Fro
 
 void fletllvm_iter_count(const FrogletValue *container, const FrogletValue *version, FrogletValue *out, FrogletStatus *status) {
     int64_t ver = froglet_as_i64(*version);
+    if (fletllvm_is_sorted(container)) {
+        FrogletSortedTree *tree = froglet_as_sorted(*container);
+        if ((int64_t)tree->version != ver) { froglet_fail(status, "FLET2502", "Collection was modified during iteration."); return; }
+        froglet_move(out, froglet_from_i64(froglet_sorted_count(tree)));
+        return;
+    }
     if (container->kind == FROGLET_LIST) {
         FrogletList *l = froglet_as_list(*container);
         if (l->version != ver) { froglet_fail(status, "FLET2502", "Collection was modified during iteration."); return; }
@@ -1827,6 +2023,15 @@ void fletllvm_iter_count(const FrogletValue *container, const FrogletValue *vers
 void fletllvm_iter_item(const FrogletValue *container, const FrogletValue *index, const FrogletValue *version, FrogletValue *out, FrogletStatus *status) {
     int64_t pos = froglet_as_i64(*index);
     int64_t ver = froglet_as_i64(*version);
+    if (fletllvm_is_sorted(container)) {
+        FrogletSortedTree *tree = froglet_as_sorted(*container);
+        if ((int64_t)tree->version != ver || pos < 0 || pos >= froglet_sorted_count(tree)) {
+            froglet_fail(status, "FLET2502", "Collection was modified during iteration.");
+            return;
+        }
+        froglet_move(out, fletllvm_sorted_key_value(tree->definition, froglet_sorted_key_at(tree, tree->definition, pos)));
+        return;
+    }
     if (container->kind == FROGLET_LIST) {
         FrogletList *list = froglet_as_list(*container);
         if (list->version != ver) {
@@ -1856,6 +2061,16 @@ void fletllvm_iter_item(const FrogletValue *container, const FrogletValue *index
 }
 
 void fletllvm_iter_value(const FrogletValue *container, const FrogletValue *index, const FrogletValue *version, FrogletValue *out, FrogletStatus *status) {
+    if (container->kind == FROGLET_SORTED_MAP) {
+        FrogletSortedTree *tree = froglet_as_sorted(*container);
+        int64_t pos = froglet_as_i64(*index);
+        if ((int64_t)tree->version != froglet_as_i64(*version) || pos < 0 || pos >= froglet_sorted_count(tree)) {
+            froglet_fail(status, "FLET2502", "Collection was modified during iteration.");
+            return;
+        }
+        froglet_move(out, fletllvm_sorted_value_value(froglet_sorted_value_at(tree, tree->definition, pos)));
+        return;
+    }
     if (container->kind != FROGLET_MAP) {
         froglet_fail(status, "FLET2503", "Expected Map for value iteration.");
         return;
@@ -2372,6 +2587,12 @@ void fletllvm_get_native_prop(FletLlvmModule *mod, const FrogletValue *receiver,
         }
     }
 #endif
+    if (fletllvm_is_sorted(receiver)) {
+        if (!fletllvm_sorted_property(receiver, prop, out, status))
+            froglet_fail(status, "FLET2005", "The sorted collection has no property of that name.");
+        free(prop);
+        return;
+    }
     if (receiver->kind == FROGLET_PRIORITY_QUEUE) {
         int64_t count = froglet_as_queue(*receiver)->count;
         if (strcmp(prop, "length") == 0 || strcmp(prop, "count") == 0)
@@ -2490,6 +2711,14 @@ void fletllvm_call_native_method(FletLlvmModule *mod, const FrogletValue *receiv
         }
     }
 #endif
+    if (fletllvm_is_sorted(receiver)) {
+        if (!fletllvm_sorted_method(receiver, m, args, argc, out, status)) {
+            fprintf(stderr, "[fletllvm] unsupported sorted collection method: %s (argc=%d)\n", m, argc);
+            froglet_fail(status, "FLET3001", "Unsupported SortedSet or SortedMap method.");
+        }
+        free(m);
+        return;
+    }
     /* String methods */
     if (receiver->kind == FROGLET_STRING) {
         if (strcmp(m, "substring") == 0 && (argc == 1 || argc == 2)) {
