@@ -1,0 +1,3 @@
+// FLET1302: a std type imported from a module that does not exist; the hint names the module that has it.
+import std.channels.{Channel};
+print("ok")

@@ -1,0 +1,6 @@
+class Scores {
+    var byName: Map<String, Int> = HashMap()
+}
+var scores = Scores()
+scores.byName["tad"] = 7
+print(scores.byName["tad"])

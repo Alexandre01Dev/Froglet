@@ -1,0 +1,2 @@
+candidate.flet:1:7 FLET1202 Undefined name 'zorblax'.
+error: Compilation failed: 1 error(s)

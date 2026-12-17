@@ -1,0 +1,6 @@
+// FLET1405: a field default built by a call; the hint shows the two lines Froglet wants.
+class Engine { var power: Int = 3 }
+class Car {
+    var engine: Engine = Engine()
+}
+print(Car().engine.power)

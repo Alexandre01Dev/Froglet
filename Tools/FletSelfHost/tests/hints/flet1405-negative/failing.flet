@@ -1,0 +1,3 @@
+class Cursor {
+    var index: Int = -1
+}

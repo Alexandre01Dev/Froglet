@@ -1,0 +1,6 @@
+class Bird {
+    func sing() {
+        print("tweet")
+    }
+}
+Bird().sing()

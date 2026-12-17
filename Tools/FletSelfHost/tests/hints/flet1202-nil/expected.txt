@@ -1,0 +1,3 @@
+candidate.flet:1:16 FLET1202 Undefined name 'nil'. Froglet's empty value is 'null'.
+  write: String? name = null
+error: Compilation failed: 1 error(s)
