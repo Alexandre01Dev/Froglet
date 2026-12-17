@@ -21,12 +21,11 @@ complete form. To start a project of that kind, copy the folder and change it; d
 | `files-json-network` | `read-write-file`, `json-typed` (JSON to and from records), `http-local` (a server and a client on loopback) |
 | `plugins` | `host-and-plugin` (a plugin typed by a shared interface), `fuel-and-caps` (a budget and granted capabilities), `store-reload` (state kept across a reload) |
 | `native-code` | `extern-zlib` (a C library through `extern`), `env-permission` (a capability the manifest grants). No starter builds with the native backend: see below |
-| `interface` | |
+| `interface` | `counter` (a state, a click, MOSS styles), `todo-form` (a list fed by a form), `themed-forms` (light and dark, a phone and a desktop form). They need a `frog` with MOSS: release 0.1.2 builds them; a development build without LilyFrame gives FLET1280 |
 
 An area with no working program to cut from has no starter: it is reported, not invented.
 
-Two are reported on 2026-12-17. `interface` waits for a `frog` built with MOSS (the development build gives
-FLET1280). A starter for the native backend waits for `Froglet/Native/froglet-rt.c` to build on Linux: it calls
+One is reported on 2026-12-17. A starter for the native backend waits for `Froglet/Native/froglet-rt.c` to build on Linux: it calls
 `strdup` and uses `PATH_MAX` without the declarations they need, so `frog run --native` fails there with gcc and
 with clang.
 

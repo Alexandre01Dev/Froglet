@@ -1,0 +1,31 @@
+// The counter's look. Each style is a typed value in app.fletx (s.card, s.line(note: true)).
+tokens {
+    color.text: #1b2130
+    color.accent: #3d63dd
+    color.panel: #ffffff
+}
+
+style card {
+    display: flex
+    direction: column
+    gap: 6px
+    padding: 12px
+    radius: 8px
+    background: color.panel
+    color: color.text
+}
+
+style button {
+    padding: 6px 12px
+    radius: 6px
+    background: color.accent
+    color: color.panel
+}
+
+style line {
+    padding: 4px 8px
+    variant note {
+        color: color.accent
+        font-weight: 600
+    }
+}

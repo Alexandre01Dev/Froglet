@@ -1,0 +1,18 @@
+// A page with a light and a dark theme (app.moss: tokens, then tokens @dark) and two forms: Badge.mobile.fletx
+// replaces Badge on a phone, and the @mobile blocks of app.moss change sizes there.
+include std.dom;
+include "app.moss" as s;
+import Badge.{Badge};
+
+export fun App(): Node {
+    return <main class={s.shell}>
+        <header class={s.bar}>
+            <span class={s.title}>Mail</span>
+            <Badge text="Inbox" count={3}/>
+        </header>
+        <section class={s.card}>
+            <p>Three new messages.</p>
+            <p class={s.muted}>The colours come from the theme; the sizes from the form of the device.</p>
+        </section>
+    </main>;
+}

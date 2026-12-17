@@ -1,0 +1,4 @@
+project todo {
+    targets web
+    include std
+}

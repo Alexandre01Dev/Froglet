@@ -1,0 +1,8 @@
+// A badge, as shown on a desktop or a tablet. Badge.mobile.fletx beside it replaces Badge on a phone: the page's
+// root says which (data-form-factor), one build holds both.
+include std.dom;
+include "app.moss" as s;
+
+export fun Badge(text: String, count: Int = 1): Node {
+    return <span class={s.badge}>{text} ({count})</span>;   // "Inbox (3)"
+}
