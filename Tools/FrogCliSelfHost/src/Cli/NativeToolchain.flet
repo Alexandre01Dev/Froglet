@@ -93,25 +93,31 @@ fun findRepoRootFrom(start: String?): String? {
 
 /// The folders of PATH, in order; null when PATH cannot be read (a host that does not grant it).
 fun pathFolders(): List<String>? {
-    String? path = null;
+    var path = "";
+    var readable = true;
     try {
-        path = environmentVariable("PATH");
+        path = environmentVariable("PATH") ?? "";
     } catch (e: Error) {
+        readable = false;
+    }
+    if (!readable) {
         return null;
     }
     List<String> folders = [];
-    if (path == null) {
-        return folders;
-    }
     String sep = if (isWindowsHost()) ";" else ":";
-    var rest = path as String;
+    var rest = path;
     while (rest.length > 0) {
         Int at = rest.indexOf(sep);
-        String folder = if (at >= 0) rest.substring(0, at) else rest;
+        var folder = rest;
+        var next = "";
+        if (at >= 0) {
+            folder = rest.substring(0, at);
+            next = rest.substring(at + 1);
+        }
         if (folder.length > 0) {
             folders.add(folder);
         }
-        rest = if (at >= 0) rest.substring(at + 1) else "";
+        rest = next;
     }
     return folders;
 }
@@ -152,13 +158,15 @@ fun frogFolder(): String? {
         return getDirectoryName(named);
     }
     if (!isWindowsHost()) {
+        var exe = "";
         try {
-            String exe = process.output("sh", ["-c", "readlink /proc/\$PPID/exe 2>/dev/null || ps -o comm= -p \$PPID"]).trim();
-            if (exe.startsWith("/") && fileExists(exe)) {
-                return getDirectoryName(exe);
-            }
+            exe = process.output("sh", ["-c", "readlink /proc/\$PPID/exe 2>/dev/null || ps -o comm= -p \$PPID"]).trim();
         } catch (e: Error) {
             // No shell, or no way to name the executable: PATH below.
+            exe = "";
+        }
+        if (exe.startsWith("/") && fileExists(exe)) {
+            return getDirectoryName(exe);
         }
     }
     String? onPath = findOnPath(if (isWindowsHost()) "frog.exe" else "frog");
