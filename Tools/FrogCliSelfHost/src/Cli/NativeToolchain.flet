@@ -91,35 +91,151 @@ fun findRepoRootFrom(start: String?): String? {
     return null;
 }
 
-export fun resolveToolchain(requestedCc: String?, requestedRuntime: String?): ToolchainPaths {
-    ToolchainPaths tc = ToolchainPaths();
-    String? cc = findClang(requestedCc);
-    if (cc == null) {
-        tc.error = "No clang compiler found. Install LLVM (clang) or pass --cc <path>.";
-        return tc;
+/// The folders of PATH, in order; null when PATH cannot be read (a host that does not grant it).
+fun pathFolders(): List<String>? {
+    String? path = null;
+    try {
+        path = environmentVariable("PATH");
+    } catch (e: Error) {
+        return null;
     }
-    tc.clang = cc;
-    tc.vcvars = findVcVars();
+    List<String> folders = [];
+    if (path == null) {
+        return folders;
+    }
+    String sep = if (isWindowsHost()) ";" else ":";
+    var rest = path as String;
+    while (rest.length > 0) {
+        Int at = rest.indexOf(sep);
+        String folder = if (at >= 0) rest.substring(0, at) else rest;
+        if (folder.length > 0) {
+            folders.add(folder);
+        }
+        rest = if (at >= 0) rest.substring(at + 1) else "";
+    }
+    return folders;
+}
 
-    String? repoRoot = requestedRuntime;
-    if (repoRoot == null) {
-        repoRoot = environmentVariable("FROG_REPO_ROOT");
+/// The first `name` on PATH, or null.
+fun findOnPath(name: String): String? {
+    List<String>? folders = pathFolders();
+    if (folders == null) {
+        return null;
     }
-    if (repoRoot == null) {
-        String? selfExe = cli.frogPath();
-        if (selfExe != null) {
-            repoRoot = findRepoRootFrom(getDirectoryName(selfExe));
+    for (folder in folders as List<String>) {
+        String candidate = combine(folder, name);
+        if (fileExists(candidate)) {
+            return candidate;
         }
     }
-    if (repoRoot == null) {
-        repoRoot = findRepoRootFrom(currentDirectory());
+    return null;
+}
+
+/// Whether the compiler `cc` can be started: a path that exists, or a name found on PATH. True when PATH cannot be
+/// read, so that a host that hides it is not refused.
+fun compilerFound(cc: String): Bool {
+    if (cc.contains("/") || cc.contains("\\")) {
+        return fileExists(cc);
     }
-    if (repoRoot == null) {
-        tc.error = "Could not locate Froglet native runtime (Froglet/Native/froglet-rt.c and Tools/FletLlvm/runtime/fletllvm-full-rt.c). Set FROG_REPO_ROOT or pass --runtime <repo-root>.";
+    List<String>? folders = pathFolders();
+    if (folders == null) {
+        return true;
+    }
+    return findOnPath(cc) != null || (isWindowsHost() && findOnPath(cc + ".exe") != null);
+}
+
+/// The folder of the running frog: the one its host names (std.cli.frogPath), else, outside Windows, the executable of
+/// this process (the parent of a shell it starts: /proc on Linux, ps on macOS), else the first frog on PATH.
+fun frogFolder(): String? {
+    String? named = cli.frogPath();
+    if (named != null && named.length > 0) {
+        return getDirectoryName(named);
+    }
+    if (!isWindowsHost()) {
+        try {
+            String exe = process.output("sh", ["-c", "readlink /proc/\$PPID/exe 2>/dev/null || ps -o comm= -p \$PPID"]).trim();
+            if (exe.startsWith("/") && fileExists(exe)) {
+                return getDirectoryName(exe);
+            }
+        } catch (e: Error) {
+            // No shell, or no way to name the executable: PATH below.
+        }
+    }
+    String? onPath = findOnPath(if (isWindowsHost()) "frog.exe" else "frog");
+    if (onPath != null) {
+        return getDirectoryName(onPath);
+    }
+    return null;
+}
+
+/// Points tc at the runtime under `root`: an install's runtime folder (native/ and llvm/, laid out by
+/// installer/runtime/assemble.sh) or a checkout (Froglet/Native and Tools/FletLlvm/runtime). False when it holds neither.
+fun useRuntimeIn(tc: ToolchainPaths, root: String): Bool {
+    String installedNative = combine(root, "native");
+    String installedLlvm = combine(root, "llvm");
+    if (fileExists(combine(installedNative, "froglet-rt.c")) && fileExists(combine(installedLlvm, "fletllvm-full-rt.c"))) {
+        tc.nativeRtDir = installedNative;
+        tc.llvmRtDir = installedLlvm;
+        return true;
+    }
+    String repoNative = combine(combine(root, "Froglet"), "Native");
+    String repoLlvm = combine(combine(combine(root, "Tools"), "FletLlvm"), "runtime");
+    if (fileExists(combine(repoNative, "froglet-rt.c")) && fileExists(combine(repoLlvm, "fletllvm-full-rt.c"))) {
+        tc.nativeRtDir = repoNative;
+        tc.llvmRtDir = repoLlvm;
+        return true;
+    }
+    return false;
+}
+
+/// The runtime is looked for in --runtime, then FROG_REPO_ROOT, then beside the executable (<folder of frog>/../runtime,
+/// where an installer puts it), then in a checkout above the executable or the current folder.
+export fun resolveToolchain(requestedCc: String?, requestedRuntime: String?): ToolchainPaths {
+    ToolchainPaths tc = ToolchainPaths();
+    String? given = requestedRuntime;
+    String givenBy = "--runtime";
+    if (given == null) {
+        given = environmentVariable("FROG_REPO_ROOT");
+        givenBy = "FROG_REPO_ROOT";
+    }
+    if (given != null) {
+        if (!useRuntimeIn(tc, given as String)) {
+            tc.error = "${givenBy} names ${given}, which holds no Froglet runtime (native/froglet-rt.c and llvm/fletllvm-full-rt.c, or a checkout's Froglet/Native and Tools/FletLlvm/runtime).";
+            return tc;
+        }
+    } else {
+        String? selfDir = frogFolder();
+        String? installed = null;
+        if (selfDir != null) {
+            String? prefix = getDirectoryName(selfDir as String);
+            if (prefix != null) {
+                installed = combine(prefix as String, "runtime");
+            }
+        }
+        var found = installed != null && useRuntimeIn(tc, installed as String);
+        if (!found && selfDir != null) {
+            String? repoRoot = findRepoRootFrom(selfDir);
+            found = repoRoot != null && useRuntimeIn(tc, repoRoot as String);
+        }
+        if (!found) {
+            String? repoRoot = findRepoRootFrom(currentDirectory());
+            found = repoRoot != null && useRuntimeIn(tc, repoRoot as String);
+        }
+        if (!found) {
+            String where = installed ?? "the runtime folder beside frog's bin folder";
+            tc.error = "The Froglet runtime is missing from this install: frog run, frog test and frog build need it (frog check and frog build --bytecode do not).\n  Looked in: ${where}\n  Fix: reinstall Froglet, then run `frog doctor`.";
+            return tc;
+        }
+    }
+
+    String? cc = findClang(requestedCc);
+    if (cc == null || !compilerFound(cc as String)) {
+        String name = cc ?? "clang";
+        tc.error = "No C compiler found: frog run, frog test and frog build compile your program with clang, and `${name}` is not on PATH (frog check and frog build --bytecode need none). Install it, then run `frog doctor`:\n  Linux:   sudo apt install clang   (Fedora: sudo dnf install clang)\n  macOS:   xcode-select --install\n  Windows: winget install LLVM.LLVM, and the Visual Studio Build Tools (C++ workload) for the linker and headers";
         return tc;
     }
-    tc.nativeRtDir = combine(combine(repoRoot, "Froglet"), "Native");
-    tc.llvmRtDir = combine(combine(combine(repoRoot, "Tools"), "FletLlvm"), "runtime");
+    tc.clang = cc as String;
+    tc.vcvars = findVcVars();
 
     String home = environmentVariable("USERPROFILE") ?? environmentVariable("HOME") ?? currentDirectory();
     tc.cacheDir = combine(combine(combine(home, ".frog"), "cache"), "selfhost-rt");
