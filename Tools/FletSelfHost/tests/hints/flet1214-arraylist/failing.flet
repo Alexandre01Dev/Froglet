@@ -1,0 +1,3 @@
+var names: ArrayList<String> = []
+names.add("pad")
+print(names.length)

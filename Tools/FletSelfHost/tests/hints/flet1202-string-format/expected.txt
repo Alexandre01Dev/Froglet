@@ -1,0 +1,2 @@
+candidate.flet:2:7 FLET1202 Undefined name 'String'. Froglet formats with interpolation: "total: ${x}".
+error: Compilation failed: 1 error(s)

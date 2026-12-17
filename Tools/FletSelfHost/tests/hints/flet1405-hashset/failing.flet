@@ -1,0 +1,6 @@
+class Seen {
+    var words: Set<String> = HashSet()
+}
+var seen = Seen()
+seen.words.add("pad")
+print(seen.words.length)

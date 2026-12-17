@@ -1,0 +1,33 @@
+// SortedMap and SortedSet in a native program: keys of each family, indexing, iteration in key order, first and
+// last, floor and ceiling, display.
+var scores = SortedMap<String, Int>()
+scores["kiwi"] = 7
+scores["banana"] = 2
+scores["cherry"] = 4
+scores["banana"] = 9
+for (name, score in scores) {
+    print(name, score)
+}
+print(scores.first, scores.last, scores.length)
+print(scores["cherry"], scores.containsKey("kiwi"), scores.containsKey("plum"))
+print(scores.get("plum") ?? -1)
+print(scores)
+var ids = SortedSet<Int>()
+for (x in [42, 7, 19, 7, 100]) {
+    ids.add(x)
+}
+print(ids, ids.length, ids.first, ids.last)
+print(ids.contains(19), ids.contains(20))
+print(ids.floor(50) ?? -1, ids.ceiling(50) ?? -1, ids.ceiling(101) ?? -1)
+ids.remove(42)
+for (x in ids) {
+    print("id", x)
+}
+var byYear = SortedMap<Int, String>()
+byYear[1999] = "late"
+byYear[1066] = "early"
+print(byYear, byYear.floor(2000) ?? 0)
+var words = SortedSet<String>()
+words.add("pear")
+words.add("apple")
+print(words, words.length)

@@ -1,0 +1,8 @@
+// FLET1106: a Java constructor in a class body; the hint writes Froglet's init.
+class Point {
+    var x: Int
+    Point(int x) {
+        this.x = x
+    }
+}
+print(Point(3).x)

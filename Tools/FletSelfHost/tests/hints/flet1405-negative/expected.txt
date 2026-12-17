@@ -1,0 +1,2 @@
+candidate.flet:2:22 FLET1405 Class field defaults must be literals or empty collection expressions. Declare 'var index: Int' and set 'this.index = -1' in init.
+error: Compilation failed: 1 error(s)

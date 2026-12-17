@@ -1,0 +1,4 @@
+class Base {
+    protected var level: Int = 1
+}
+print(Base().level)

@@ -18,7 +18,7 @@ import Compilation.Semantics.TypeAnalysisFacts.{TypeAnalysisFacts};
 import Compilation.SourceModuleGraph.{ConstantModuleBinding, ResolvedModuleImport, SourceModuleGraph, SourceModule};
 import Diagnostics.Diagnostic.{Diagnostic, FletDiagnosticEdit, FletDiagnosticFix, FletDiagnosticSeverity};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
-import Diagnostics.Hints.{Hint, ArgumentFacts, memberHint, argumentHint};
+import Diagnostics.Hints.{Hint, ArgumentFacts, memberHint, argumentHint, unknownTypeHint, undefinedNameHint, stdModulesOf};
 import Host.Chars.{codeUnitsOf, isLetterOrDigit, isLetter};
 import Host.IntroSort.{introSort, introSortInts};
 import Host.Ordinal.{compareOrdinal, orderByOrdinal};
@@ -3758,6 +3758,7 @@ export class BytecodeCompiler {
         }
 
         this.report("FLET1202", "Undefined name '${name.identifierToken.text}'.", name.span());
+        this.tryHintUndefinedName(name.identifierToken.text, name.span());
         this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), name.span());
     }
 
@@ -6230,6 +6231,73 @@ export class BytecodeCompiler {
         }
     }
 
+    /// Step P3.4, second set: after a FLET1214, Froglet's name of another language's type, the import of a std type, or
+    /// the nearest types this module knows (Diagnostics/Hints.flet, unknownTypeHint).
+    fun tryHintUnknownType(name: String, span: TextSpan) {
+        try {
+            List<String> types = FletTypeFacts.builtInTypeNames();
+            for (key in this.currentModule.classes) {
+                types.add(key);
+            }
+            for (key in this.currentModule.enums) {
+                types.add(key);
+            }
+            for (key in this.currentModule.records.named) {
+                types.add(key);
+            }
+            for (key in this.currentModule.newtypes) {
+                types.add(key);
+            }
+            for (key in this.host.nativeTypes) {
+                types.add(key);
+            }
+            SourceText text = this.currentModule.source.syntaxTree.text;
+            this.attachHint("FLET1214", span, unknownTypeHint(text, span, name, types));
+        } catch (error) {
+        }
+    }
+
+    /// Step P3.4, second set: after a FLET1202 where a name is read, Froglet's form of another language's name, the
+    /// include of a std module, or the nearest names in scope with their kinds (Diagnostics/Hints.flet,
+    /// undefinedNameHint).
+    fun tryHintUndefinedName(name: String, span: TextSpan) {
+        try {
+            List<String> names = [];
+            List<String> kinds = [];
+            for (scope in this.scopes) {
+                for (key in scope) {
+                    names.add(key);
+                    kinds.add("variable");
+                }
+            }
+            for (key in this.currentModule.functions) {
+                names.add(key);
+                kinds.add("function");
+            }
+            for (key in this.currentModule.classes) {
+                names.add(key);
+                kinds.add("class");
+            }
+            for (key in this.currentModule.enums) {
+                names.add(key);
+                kinds.add("enum");
+            }
+            for (key in this.currentModule.records.named) {
+                names.add(key);
+                kinds.add("record");
+            }
+            for (key in this.host.functionsByName) {
+                if (!key.contains(".") && !key.startsWith("_")) {
+                    names.add(key);
+                    kinds.add("function");
+                }
+            }
+            SourceText text = this.currentModule.source.syntaxTree.text;
+            this.attachHint("FLET1202", span, undefinedNameHint(text, span, name, names, kinds, stdModulesOf(this.host)));
+        } catch (error) {
+        }
+    }
+
     fun tryHintArgument(parameterName: String, parameterType: String, argumentType: String, argument: ExpressionSyntax) {
         try {
             this.hintArgument(parameterName, parameterType, argumentType, argument);
@@ -6361,6 +6429,7 @@ export class BytecodeCompiler {
         String baseName = typeReference.baseName();
         if (baseName.length > 0 && !this.host.isKnownType(baseName) && !this.currentModule.classes.containsKey(baseName) && !this.currentModule.records.containsKey(baseName) && !this.currentModule.newtypes.containsKey(baseName) && this.tryResolveEnum(baseName) == null) {
             this.report("FLET1214", "Unknown type '${baseName}'.", typeReference.nameToken.span());
+            this.tryHintUnknownType(baseName, typeReference.nameToken.span());
         }
 
         for (argument in typeReference.typeArguments) {
