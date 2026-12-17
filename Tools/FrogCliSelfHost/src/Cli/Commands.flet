@@ -358,15 +358,16 @@ fun cmdBuild(args: CliArguments): Int {
     }
 
     if (wantLib) {
-        String libName = args.getValue("name") ?? baseName;
+        // The C library of Docs/froglet/c-abi.md (Cli/LibEmitter.flet): it compiles the module again with the glue of
+        // its exported classes, and names the library after --name, else the project or the file.
         String outDir = getFullPath(args.getValue("output") ?? defaultOutDir);
         Bool wantStatic = args.hasFlag("static") || !args.hasFlag("shared");
         Bool wantShared = args.hasFlag("shared") || !args.hasFlag("static");
-        if (!buildCLibrary(tc, bcBytes, libName, outDir, wantStatic, wantShared, args.hasFlag("dev"))) {
+        if (!buildCLibrary(tc, target.entryPath, res.host, args.getValue("name"), baseName, outDir, wantStatic, wantShared, args.hasFlag("dev"), args.hasFlag("quiet"))) {
             return 1;
         }
         if (!args.hasFlag("quiet")) {
-            print("Built C library '${libName}' in ${outDir}");
+            print("Built C library in ${outDir}");
         }
         return 0;
     }
