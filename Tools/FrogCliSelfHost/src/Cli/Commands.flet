@@ -16,7 +16,10 @@ import Cli.Diagnostics.{printDiagnostics, explainDiagnostic, hintedDiagnostics, 
 import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, buildNativeFromBytecode, isWindowsHost, toolchainCacheDir, nativeCacheKey};
 import Cli.BuildCache.{BuildCache, openBuildCache, beginBuildObservation, endBuildObservation};
 import Cli.WebEmitter.{emitWebBuild, findIncludedPage};
-import Cli.PageWriter.{writeScreenPage, writePageRuntime, screenCss};
+import Cli.PageWriter.{writeScreenPage, writePageModule, writePageRuntime, screenCss};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Syntax.SyntaxNodes.{StatementSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, CompilationUnitSyntax, ParameterSyntax};
+import Syntax.SyntaxToken.{SyntaxToken};
 import Cli.PageShake.{PageUsage};
 import Cli.LibEmitter.{buildCLibrary};
 import Cli.AgentFiles.{agentsText, skillRelativePath, claudeSkillRelativePath, uiFletxText, uiMossText, writeIfAbsent, writeMcpEntry, writeClaudeEntry, writeProjectSkills, writeUserSkill, noteCompileFailure, briefHintAfter};
@@ -225,25 +228,108 @@ fun cmdCheck(args: CliArguments): Int {
     return 0;
 }
 
-/// build --target web of a screen (a .fletx file) or of a folder of screens: each .fletx file is compiled, a compile
-/// error stops the build, and each screen with an App gets its page (Cli/PageWriter.flet).
-fun buildScreens(args: CliArguments, input: String): Int {
-    List<String> files = [];
-    String folder = input;
-    if (input.endsWith(".fletx")) {
-        files.add(input);
-        folder = getDirectoryName(input) ?? currentDirectory();
-    } else {
-        List<String> entries = [];
-        List<String>? listed = listDir(input);
-        if (listed != null) { entries = listed as List<String>; }
-        entries.sort();
-        for (entry in entries) {
-            // A form variant (Badge.mobile.fletx) is compiled with the file it replaces, not alone.
-            if (entry.endsWith(".fletx") && !entry.substring(0, entry.length - 6).contains(".")) { files.add(combine(input, entry)); }
+/// Whether the .fletx file at `path` is an application, as the C# frog's site build decides it (FletPage.IsApplication):
+/// it exports App, and every parameter of App has a default. A file that does not parse counts as one, so that the
+/// build compiles it and says what is wrong with it.
+fun isApplicationFile(path: String): Bool {
+    FileText? read = readAllText(path);
+    if (read == null) {
+        return false;
+    }
+    SyntaxTree tree = SyntaxTree.parse(SourceText.fromCodes((read as FileText).text, (read as FileText).codes, path));
+    if (tree.diagnostics.length > 0) {
+        return true;
+    }
+    CompilationUnitSyntax unit = tree.root;
+    List<StatementSyntax> statements = unit.statements;
+    for (statement in statements) {
+        if (statement is ExportDeclarationSyntax exported) {
+            StatementSyntax declaration = exported.declaration;
+            if (declaration is FunctionDeclarationSyntax function) {
+                SyntaxToken identifier = function.identifier;
+                if (identifier.text == "App") {
+                    List<ParameterSyntax> parameters = function.parameters;
+                    for (parameter in parameters) {
+                        ParameterSyntax one = parameter;
+                        if (one.defaultValue == null) {
+                            return false;
+                        }
+                    }
+                    return true;
+                }
+            }
         }
     }
+    return false;
+}
+
+/// The applications of a folder of screens, its subfolders too, as the C# frog's site build finds them
+/// (FletWebSite.Build): each .fletx file that is an application (isApplicationFile) and has no page of its own beside
+/// it (a <name>.html that frog did not write, which names its logic itself). A form variant (Badge.mobile.fletx) is
+/// compiled with the file it replaces, a component (a .fletx with no App) with the screens that import it; the folders
+/// .lily (a native build's) and the build's own output are left out. Paths relative to `folder`, in order.
+fun applicationsUnder(folder: String, relative: String, outDir: String, found: List<String>) {
+    String here = if (relative == "") folder else combine(folder, relative);
+    if (getFullPath(here) == outDir) {
+        return;
+    }
+    List<String> entries = [];
+    List<String>? listed = listDir(here);
+    if (listed != null) { entries = listed as List<String>; }
+    entries.sort();
+    for (entry in entries) {
+        String path = combine(here, entry);
+        String inner = if (relative == "") entry else combine(relative, entry);
+        if (isDirectory(path)) {
+            if (entry != ".lily") {
+                applicationsUnder(folder, inner, outDir, found);
+            }
+            continue;
+        }
+        if (!entry.endsWith(".fletx") || entry.substring(0, entry.length - 6).contains(".")) {
+            continue;
+        }
+        FileText? page = readAllText(combine(here, entry.substring(0, entry.length - 6) + ".html"));
+        if (page != null && !(page as FileText).text.startsWith("<!-- generated by frog build")) {
+            continue;
+        }
+        if (isApplicationFile(path)) {
+            found.add(inner);
+        }
+    }
+}
+
+/// build --target web of a screen (a .fletx file) or of a folder of screens. A folder builds its applications
+/// (applicationsUnder), each into its page at the same place under the output; a file builds into its page when it
+/// has an App (or a start), else into its module alone, as the C# frog builds a component. Each file is compiled, a
+/// compile error stops the build (Cli/PageWriter.flet).
+fun buildScreens(args: CliArguments, input: String): Int {
+    List<String> files = [];
+    // Each file's folder under the output, "" for the output itself.
+    List<String> places = [];
+    String folder = input;
+    Bool single = input.endsWith(".fletx");
+    if (single) {
+        folder = getDirectoryName(input) ?? currentDirectory();
+    }
     String outDir = getFullPath(args.getValue("output") ?? combine(folder, "build/web"));
+    if (single) {
+        files.add(input);
+        places.add("");
+    } else {
+        List<String> found = [];
+        applicationsUnder(input, "", outDir, found);
+        for (relative in found) {
+            files.add(combine(input, relative));
+            places.add(getDirectoryName(relative) ?? "");
+        }
+        if (files.length == 0) {
+            if (!args.hasFlag("quiet")) {
+                print("No screen of ${input} exports App (a .fletx file that does is an application): no page written.");
+            }
+            return 0;
+        }
+    }
     List<String> written = [];
     // Every screen is compiled (and checked, Diagnostics/ScreenChecks.flet) before anything is written: one mistake
     // anywhere leaves no page, not even a half result.
@@ -265,23 +351,50 @@ fun buildScreens(args: CliArguments, input: String): Int {
         String file = files[index];
         FrontendResult res = results[index];
         String name = getFileNameWithoutExtension(file);
+        String place = places[index];
+        String pageDir = if (place == "") outDir else combine(outDir, place);
+        // The way from the page's folder up to the build's, where froglet-vm.js is.
+        var runtime = "./froglet-vm.js";
+        if (place != "") {
+            runtime = "../froglet-vm.js";
+            String slashed = place.replace("\\", "/");
+            for (i in 0..slashed.length) {
+                if (slashed.substring(i, 1) == "/") { runtime = "../" + runtime; }
+            }
+        }
         BytecodeModule built = res.module as BytecodeModule;
+        Bool hasApp = false;
+        for (f in built.functions) {
+            if (f.name == "App" || f.name == "start") { hasApp = true; }
+        }
+        if (!hasApp) {
+            // A component built alone: its module, which a page of its own can load, as the C# frog writes it.
+            createFolder(pageDir);
+            String? moduleFailure = writePageModule(built, res.host, name, pageDir, false, usage, runtime);
+            if (moduleFailure != null) {
+                cli.eprint("error: ${getFileName(file)}: ${moduleFailure as String}.");
+                return 1;
+            }
+            written.add("${name}.js (no App: no page)");
+            continue;
+        }
         String? css = screenCss(built, getDirectoryName(file) ?? folder);
         String? sheet = null;
         if (css != null) {
-            createFolder(outDir);
-            if (!writeAllText(combine(outDir, name + ".css"), css as String)) {
+            createFolder(pageDir);
+            if (!writeAllText(combine(pageDir, name + ".css"), css as String)) {
                 cli.eprint("error: cannot write ${name}.css.");
                 return 1;
             }
             sheet = name + ".css";
         }
-        String? failure = writeScreenPage(built, res.host, name, outDir, sheet, usage);
+        String? failure = writeScreenPage(built, res.host, name, pageDir, sheet, usage, runtime);
         if (failure != null) {
             cli.eprint("error: ${getFileName(file)}: ${failure}.");
             return 1;
         }
-        written.add(name);
+        String shown = if (place == "") name else combine(place, name);
+        written.add("${shown}.html, ${shown}.js, froglet-vm.js, and ${shown}.css when it includes a .moss file");
     }
     if (written.length > 0) {
         String? runtimeFailure = writePageRuntime(outDir, usage);
@@ -292,7 +405,7 @@ fun buildScreens(args: CliArguments, input: String): Int {
     }
     if (!args.hasFlag("quiet")) {
         print("Built the screens for the web: ${outDir}");
-        for (name in written) { print("  ${name}.html, ${name}.js, froglet-vm.js, and ${name}.css when it includes a .moss file"); }
+        for (line in written) { print("  ${line}"); }
     }
     return 0;
 }
