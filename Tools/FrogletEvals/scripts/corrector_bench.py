@@ -647,7 +647,14 @@ def summarize(rundir, half):
             hwm = max(hwm, int(f[2]))
             loads += [float(f[3]), float(f[4])]
     rowsn = [len({(x["kind"], x["on"], x["foreign"]) for x in r["rows"]}) for r in res]
+    # Broke further: the model's last candidate has more errors than the file it was given (it is not kept).
+    worse = [r for r in res if not r["clean"] and r["rounds"]
+             and r["rounds"][-1].get("errors_after", 0) > len(r["codes_in"])]
+    per_file = sorted(sum(x["secs"] for x in r["rounds"]) for r in res if r["rounds"])
+    median_file = per_file[len(per_file) // 2] if len(per_file) % 2 else \
+        (sum(per_file[len(per_file) // 2 - 1:len(per_file) // 2 + 1]) / 2 if per_file else 0)
     return {"tried": len(res), "clean": len(clean), "passed": len(passed), "graded": len(graded),
+            "worse": len(worse), "median_file_s": median_file,
             "clean_fail": len(graded) - len(passed), "calls": len(calls),
             "mean_s": sum(x["secs"] for x in calls) / len(calls) if calls else 0,
             "worst_s": max((x["secs"] for x in calls), default=0),
@@ -661,16 +668,17 @@ def summarize(rundir, half):
 def stage_report(a):
     out = []
     runs = sorted(d for d in os.listdir(a.out) if os.path.isdir(os.path.join(a.out, d, "files")))
-    out.append("| run | half | tried | compile | pass | compile, fail tests | not graded | mean s | worst s | "
-               "tokens in | tokens out | rows | server MB | load |")
-    out.append("|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|")
+    out.append("| run | half | tried | compile | pass | compile, fail tests | not graded | broke further | "
+               "median s a file | mean s a call | worst s a call | tokens in | tokens out | rows | server MB | load |")
+    out.append("|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|")
     for half in ("test", "train"):
         for run in runs:
             s = summarize(os.path.join(a.out, run), half)
             if not s["tried"]:
                 continue
             out.append(f"| {run} | {half} | {s['tried']} | {s['clean']} | {s['passed']} | {s['clean_fail']} | "
-                       f"{s['clean'] - s['graded']} | {s['mean_s']:.2f} | {s['worst_s']:.2f} | {s['tin']:.0f} | "
+                       f"{s['clean'] - s['graded']} | {s['worse']} | {s['median_file_s']:.1f} | "
+                       f"{s['mean_s']:.2f} | {s['worst_s']:.2f} | {s['tin']:.0f} | "
                        f"{s['tout']:.0f} | {s['rows_mean']:.1f} | {s['hwm_mb']:.0f} | "
                        f"{s['load'][0]:.0f}-{s['load'][1]:.0f} |")
     out.append("")
