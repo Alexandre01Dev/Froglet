@@ -41,6 +41,15 @@ export class Diagnostic {
     var nameIsNew: Bool = false;
     /// FLET1202 on `name = value`: the names in scope near the name, when there are some.
     var nearNames: List<String> = [];
+    /// FLET1213, FLET1218, FLET1205 and FLET1403 on a member: the runtime type of the receiver as the compiler checked it (List,
+    /// String, a class's name), and where the receiver and the member's name are; `frog fix` matches the rows of the
+    /// tables of foreign forms by it (Diagnostics/FixTable.flet). Not part of the C# Diagnostic either.
+    var receiverType: String? = null;
+    var receiverStart: Int = 0;
+    var receiverEnd: Int = 0;
+    var memberStart: Int = 0;
+    var memberEnd: Int = 0;
+    var memberIsCall: Bool = false;
     var notes: List<String> = [];
     var fixes: List<FletDiagnosticFix> = [];
     /// The platforms whose program the diagnostic holds on, when it holds on some of the targeted platforms only.

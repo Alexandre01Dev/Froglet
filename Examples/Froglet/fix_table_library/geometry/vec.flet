@@ -1,0 +1,43 @@
+// A small library: a 2D vector and the distance between two points. Its table of foreign forms
+// (foreign-forms.tsv, beside project.pad) lets `frog fix` repair the names other vector libraries use.
+include std.math as math;
+
+/// A 2D vector.
+export class Vec2 {
+    var x: Float;
+    var y: Float;
+
+    init(x: Float, y: Float) {
+        this.x = x;
+        this.y = y;
+    }
+
+    /// Its length.
+    fun length(): Float {
+        return math.sqrt(this.x * this.x + this.y * this.y);
+    }
+
+    /// This vector plus `other`, a new vector.
+    fun plus(other: Vec2): Vec2 {
+        return Vec2(this.x + other.x, this.y + other.y);
+    }
+
+    /// This vector times `k`, a new vector.
+    fun scaled(k: Float): Vec2 {
+        return Vec2(this.x * k, this.y * k);
+    }
+
+    /// The dot product.
+    fun dot(other: Vec2): Float {
+        return this.x * other.x + this.y * other.y;
+    }
+
+    fun toString(): String {
+        return "(${this.x}, ${this.y})";
+    }
+}
+
+/// The distance between two points.
+export fun distance(a: Vec2, b: Vec2): Float {
+    return Vec2(b.x - a.x, b.y - a.y).length();
+}

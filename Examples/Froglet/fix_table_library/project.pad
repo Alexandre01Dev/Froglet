@@ -1,0 +1,8 @@
+project fix_table_demo {
+    version = "0.1.0"
+    froglet = "0.1"
+    include std
+    dependencies {
+        geometry { path = "geometry" }
+    }
+}
