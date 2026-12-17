@@ -1,0 +1,12 @@
+// A card with a title and three badges. The look comes from app.moss.
+include std.dom;
+include "app.moss" as s;
+
+export fun App(): Node {
+    return <div id="card" class={s.card}>
+        <h2 id="title" class={s.title}>Release 1.4</h2>
+        <span id="plain" class={s.badge}>draft</span>
+        <span id="green" class={s.badge(strong: true, tone: BadgeTone.green)}>passed</span>
+        <span id="amber" class={s.badge(tone: BadgeTone.amber)}>pending</span>
+    </div>;
+}

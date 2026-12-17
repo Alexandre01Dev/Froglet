@@ -1,0 +1,12 @@
+// A gallery of tiles on a three-column grid; the first tile is a featured one. The look comes from app.moss.
+include std.dom;
+include "app.moss" as s;
+
+export fun App(): Node {
+    return <main id="gallery" class={s.gallery}>
+        <div id="first" class={s.featuredTile}>Pond</div>
+        <div id="second" class={s.tile}>Lily</div>
+        <div id="third" class={s.tile}>Reed</div>
+        <div id="fourth" class={s.tile}>Stone</div>
+    </main>;
+}

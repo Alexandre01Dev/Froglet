@@ -1,0 +1,6 @@
+{
+  "description": "No context about MOSS or Froglet, one answer: what the model already knows.",
+  "context": [],
+  "maxRounds": 1,
+  "feedback": "none"
+}

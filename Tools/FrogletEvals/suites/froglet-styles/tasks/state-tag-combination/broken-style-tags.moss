@@ -1,0 +1,25 @@
+style box {
+    display: flex
+    direction: row
+    align: center
+    gap: 8px
+    padding: 12px
+}
+
+style tags {
+    padding: 2px 8px
+    border: 1px solid #d4d4d8
+    color: #52525b
+    font-weight: 400
+    variant active {
+        color: #3d63dd
+        border: 1px solid #3d63dd
+    }
+    variant size: small | default normal {
+        small { font-size: 11px }
+        normal { font-size: 14px }
+    }
+    when active and size.small {
+        font-weight: 700
+    }
+}
