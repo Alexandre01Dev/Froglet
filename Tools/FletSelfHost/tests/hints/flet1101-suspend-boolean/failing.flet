@@ -1,0 +1,8 @@
+suspend fun isValid(name: String): Boolean {
+    return name.length > 2
+}
+fun main() {
+    var ok = await isValid("frog")
+    print(ok)
+}
+main().detach()

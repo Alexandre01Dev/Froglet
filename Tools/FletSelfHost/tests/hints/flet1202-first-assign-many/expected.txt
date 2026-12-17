@@ -1,0 +1,15 @@
+candidate.flet:2:5 FLET1202 Undefined name 'apples'. 'apples' is assigned here before it is declared: Froglet declares a variable with 'var' at its first assignment.
+  write: var apples = stock.get("apple") ?? 0
+candidate.flet:3:5 FLET1202 Undefined name 'pears'. 'pears' is assigned here before it is declared: Froglet declares a variable with 'var' at its first assignment.
+  write: var pears = stock.get("pear") ?? 0
+candidate.flet:4:5 FLET1202 Undefined name 'plums'. 'plums' is assigned here before it is declared: Froglet declares a variable with 'var' at its first assignment.
+  write: var plums = stock.get("plum") ?? 0
+candidate.flet:5:5 FLET1202 Undefined name 'figs'. 'figs' is assigned here before it is declared: Froglet declares a variable with 'var' at its first assignment.
+  write: var figs = stock.get("fig") ?? 0
+candidate.flet:6:5 FLET1202 Undefined name 'kiwis'. 'kiwis' is assigned here before it is declared: Froglet declares a variable with 'var' at its first assignment.
+  write: var kiwis = stock.get("kiwi") ?? 0
+candidate.flet:7:5 FLET1202 Undefined name 'limes'. 'limes' is assigned here before it is declared: Froglet declares a variable with 'var' at its first assignment.
+  write: var limes = stock.get("lime") ?? 0
+candidate.flet:8:5 FLET1202 Undefined name 'total'. 'total' is assigned here before it is declared: Froglet declares a variable with 'var' at its first assignment.
+  write: var total = apples + pears + plums + figs + kiwis + limes
+error: Compilation failed: 7 error(s)

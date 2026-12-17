@@ -1,0 +1,2 @@
+print(typeOf(1), typeOf(1.5), typeOf("a"), typeOf(true))
+print(typeOf([1]), typeOf({"a": 1}))

@@ -1,0 +1,12 @@
+class Animal {
+    fun speak(): String {
+        return "..."
+    }
+}
+class Dog extends Animal {
+    age: Int
+    init(age: Int) {
+        this.age = age
+    }
+}
+print(Dog(3).age)

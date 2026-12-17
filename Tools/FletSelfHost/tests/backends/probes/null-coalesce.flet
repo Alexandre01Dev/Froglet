@@ -1,0 +1,7 @@
+String? input = null
+var name = input ?? "guest"
+print(name)
+Int? stored = 0
+print(stored ?? 10)
+Int? none = null
+print(none ?? 10)

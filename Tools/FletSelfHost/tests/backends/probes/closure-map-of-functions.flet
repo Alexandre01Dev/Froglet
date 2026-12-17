@@ -1,0 +1,2 @@
+Map<String, fun(Int, Int): Int> ops = {"add": (a, b) -> a + b, "mul": (a, b) -> a * b}
+print(ops["add"](3, 4), ops["mul"](3, 4))

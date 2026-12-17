@@ -5,8 +5,8 @@
 // The top level calls `start` rather than declaring a `main`: `frog run --native` takes a parameterless `main` of the
 // entry file as the program's entry function and runs it after the top level, printing its result, where the
 // virtual machine and IL tiers run the top level only.
-import Host.Files.{environmentVariable};
-import Driver.{runFileWithSetup, runFileTimedWithSetup, FletVmSetup};
+import Host.Files.{environmentVariable, writeErrorLine, exitProcess};
+import Driver.{runFileOutcome, runFileTimedWithSetup, FletVmSetup, FletVmOutcome};
 import Host.NativeTier.{prepareNativeTier};
 import Host.JitTier.{prepareJitTier};
 import Host.HybridExport.{exportJitProgram};
@@ -35,7 +35,19 @@ fun start(): Int {
     if (repeat != null && repeat.length > 0) {
         return runFileTimedWithSetup(path, digitsValue(repeat), NativeTierSetup());
     }
-    return runFileWithSetup(path, -1, NativeTierSetup());
+    // As `frog run --vm`: what the program printed on the standard output, a failure on the error output as
+    // "error CODE: message", and status 2 when the program failed (1 when FletVm refused the module, 2 when the file
+    // could not be read).
+    FletVmOutcome outcome = runFileOutcome(path, -1, NativeTierSetup());
+    if (outcome.status == 2) {
+        writeErrorLine("error: cannot read ${path}.");
+        exitProcess(2);
+    }
+    if (outcome.status == 1) {
+        writeErrorLine("error ${outcome.code}: ${outcome.message}");
+        exitProcess(if (outcome.code.startsWith("FLETVM")) 1 else 2);
+    }
+    return 0;
 }
 
 /// The value of a run of decimal digits; what follows the first non-digit is ignored.

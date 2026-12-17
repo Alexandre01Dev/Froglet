@@ -1,0 +1,9 @@
+class Shape {
+    fun area(): Float {
+        return 0.0
+    }
+}
+class Square extends Shape {
+    name: String = "square"
+}
+print(Square().name)

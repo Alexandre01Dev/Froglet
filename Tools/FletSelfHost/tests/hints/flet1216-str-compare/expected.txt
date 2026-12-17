@@ -1,0 +1,3 @@
+candidate.flet:5:16 FLET1216 Argument for parameter 'b' expects 'String', but received 'Int'. 3 is an 'Int'; 'b' needs a 'String': convert with str(...).
+  write: if (same(code, str(3))) {
+error: Compilation failed: 1 error(s)

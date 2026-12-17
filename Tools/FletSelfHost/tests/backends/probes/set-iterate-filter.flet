@@ -1,0 +1,8 @@
+Set<Int> a = [1, 2, 3].toSet()
+Set<Int> b = [2, 3, 4].toSet()
+print(a.filter(x -> b.contains(x)).toSet())
+List<Int> seen = []
+for (x in b) {
+    seen.add(x)
+}
+print(seen)

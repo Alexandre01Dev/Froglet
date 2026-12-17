@@ -1,0 +1,11 @@
+fun helper(): Int {
+    return 1
+}
+
+suspend fun count(word: String): Int {
+    return word.length + helper()
+}
+fun main() {
+    print(await count("tad"))
+}
+main().detach()

@@ -1,0 +1,3 @@
+candidate.flet:4:22 FLET1422 Type 'Shape' is an interface and cannot be extended as a class. 'Shape' is an interface: a class implements it after ':', class Name : Shape { ... }; 'extends' takes a class.
+  write: class Circle : Shape {
+error: Compilation failed: 1 error(s)

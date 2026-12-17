@@ -1,0 +1,3 @@
+String s = "abcabc"
+print(s.indexOf("c"), s.indexOf("bc"), s.indexOf("z"), s.indexOf(""))
+print("héllo".indexOf("l"), "a😀b".indexOf("b"))

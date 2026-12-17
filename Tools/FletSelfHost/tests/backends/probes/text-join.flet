@@ -1,0 +1,4 @@
+print(["a", "b", "c"].join("-"))
+List<String> none = []
+print("[" + none.join(",") + "]")
+print(["x"].join(", "))

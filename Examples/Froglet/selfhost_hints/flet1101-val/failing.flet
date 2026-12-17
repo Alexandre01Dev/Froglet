@@ -1,0 +1,5 @@
+fun hasStock(stock: Map<String, Int>, item: String, need: Int): Bool {
+    val have: Int = stock.get(item) ?? 0
+    return have >= need
+}
+print(hasStock({"a": 2}, "a", 1))

@@ -1,0 +1,7 @@
+fun f(xs: List<Int>) {
+    for (x in xs) {
+        doubled = x * 2
+        print(doubled)
+    }
+}
+f([1, 2])

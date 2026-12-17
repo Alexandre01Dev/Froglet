@@ -1,0 +1,11 @@
+var xs = [1, 2, 3]
+try {
+    print(xs[3])
+} catch (e: Error) {
+    print("caught", e.code, e.message)
+}
+try {
+    print(xs[-4])
+} catch (e: Error) {
+    print("caught", e.code, e.message)
+}

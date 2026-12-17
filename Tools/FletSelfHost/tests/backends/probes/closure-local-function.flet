@@ -1,0 +1,7 @@
+fun outer(n: Int): Int {
+    fun inner(k: Int): Int {
+        return k * n
+    }
+    return inner(3) + inner(4)
+}
+print(outer(2))

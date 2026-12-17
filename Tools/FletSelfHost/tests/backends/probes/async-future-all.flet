@@ -1,0 +1,8 @@
+fun price(item: String): Int {
+    var n = await Future.resolved(item.length)
+    return n
+}
+fun main() {
+    print(await Future.all([price("tea"), price("coffee"), price("milk")]))
+}
+main().detach()

@@ -1,0 +1,16 @@
+fun loadLevel(name: String): String {
+    var n = await Future.resolved(name)
+    if (n == "") {
+        throw Error("NoName", "a level needs a name")
+    }
+    return "level ${n}"
+}
+fun main() {
+    try {
+        print(await loadLevel("one"))
+        print(await loadLevel(""))
+    } catch (error: Error) {
+        print("caught", error.code, error.message)
+    }
+}
+main().detach()

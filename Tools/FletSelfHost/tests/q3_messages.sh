@@ -4,7 +4,7 @@
 # repository: the Froglet-written `frog check` (Tools/FrogCliSelfHost) is called in one process, case after case,
 # through Cli.Commands.runCli, the way HANDOVER-std-from-froglet.md hosts it.
 #
-#   Tools/FletSelfHost/tests/q3_messages.sh --cases <folder> --out <folder> [--format agent|human] [--work <folder>]
+#   Tools/FletSelfHost/tests/q3_messages.sh --cases <folder> --out <folder> [--format agent|agent-line|human] [--work <folder>]
 #                                           [--frog <C# frog>] [--check]
 #
 # Writes in --out one <case>.txt per case (the case's name in lower case, as q3_suite.py names its tasks): what the
@@ -12,7 +12,10 @@
 # today.txt; another path in the case folder (FLET1302 names the module file it looked for) is printed relative to it.
 # Then summary.tsv (one row per case) and summary.txt (per code): the first code and message against
 # today.txt, whether the first diagnostic carries a specific line, and how many diagnostics are printed now and today.
-# --format human prints the compiler's default format; agent (the default) prints `file:line:col CODE message`.
+# --format human prints the compiler's default format; agent (the default) prints `file:line:col CODE message`;
+# agent-line adds, under a diagnostic with no hint, `  line: <the source line>`.
+# A case folder holding format.txt (one word) is checked in that format instead; its .moss files are copied beside
+# candidate.flet.
 # Any folder of <name>/failing.flet works: for one file, mkdir -p /tmp/one/x && cp file.flet /tmp/one/x/failing.flet,
 # run with --cases /tmp/one --out /tmp/one/out, and read /tmp/one/out/x.txt (no summary without a today.txt).
 # --check compares each <case>.txt with the expected.txt of its case folder, when there is one, and exits 1 when one
@@ -32,7 +35,7 @@ while [ $# -gt 0 ]; do
         *) echo "unknown argument $1" >&2; exit 2;;
     esac
 done
-[ -n "$cases" ] && [ -n "$out" ] || { echo "usage: q3_messages.sh --cases <folder> --out <folder> [--format agent|human] [--work <folder>] [--frog <C# frog>]" >&2; exit 2; }
+[ -n "$cases" ] && [ -n "$out" ] || { echo "usage: q3_messages.sh --cases <folder> --out <folder> [--format agent|agent-line|human] [--work <folder>] [--frog <C# frog>]" >&2; exit 2; }
 [ -x "$frog" ] || { echo "no C# frog at $frog: dotnet build Tools/FrogCli -c Debug" >&2; exit 2; }
 cases=$(cd "$cases" && pwd)
 mkdir -p "$out"; out=$(cd "$out" && pwd)
@@ -78,8 +81,10 @@ names=()
         names+=("$(basename "$d")")
         mkdir -p "$work/cases/$lc"
         cp "$d/failing.flet" "$work/cases/$lc/candidate.flet"
+        for m in "$d"/*.moss; do [ -f "$m" ] && cp "$m" "$work/cases/$lc/"; done
         n=$((n + 1))
-        echo "fun c$n() { cli.eprint(\"=== $lc\"); runCli([\"check\", \"--format\", \"$format\", \"$work/cases/$lc/candidate.flet\"]); }"
+        fmt=$format; [ -f "$d/format.txt" ] && fmt=$(tr -d '[:space:]' < "$d/format.txt")
+        echo "fun c$n() { cli.eprint(\"=== $lc\"); runCli([\"check\", \"--format\", \"$fmt\", \"$work/cases/$lc/candidate.flet\"]); }"
     done
     for i in $(seq 1 $n); do echo "c$i();"; done
     echo 'cli.eprint("=== end");'
@@ -124,7 +129,7 @@ first() {
 count() { grep -c -E '^(error|warning) FLET[0-9]+: |^[^ ]+:[0-9]+:[0-9]+ FLET[0-9]+ ' "$1"; }
 # The agent format spells token kinds as source text (Hints.spellTokenKinds): today's message, spelled the same way.
 spell() {
-    if [ "$format" != agent ]; then printf '%s' "$1"; return; fi
+    case $format in agent|agent-line) ;; *) printf '%s' "$1"; return;; esac
     printf '%s' "$1" | sed -e "s/OpenParenthesisToken/'('/g" -e "s/CloseParenthesisToken/')'/g" -e "s/OpenBraceToken/'{'/g" \
         -e "s/CloseBraceToken/'}'/g" -e "s/OpenBracketToken/'['/g" -e "s/CloseBracketToken/']'/g" -e "s/ColonToken/':'/g" \
         -e "s/SemicolonToken/';'/g" -e "s/CommaToken/','/g" -e "s/ArrowToken/'->'/g" -e "s/IdentifierToken/a name/g" \

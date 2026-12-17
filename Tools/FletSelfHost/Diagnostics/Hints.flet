@@ -561,7 +561,8 @@ export fun withHints(diagnostics: List<Diagnostic>, read: fun(String): SourceTex
 }
 
 fun isCheckHintCode(code: String): Bool {
-    return code == "FLET1214" || code == "FLET1215" || code == "FLET1217" || code == "FLET1202" || code == "FLET1405";
+    return code == "FLET1214" || code == "FLET1215" || code == "FLET1217" || code == "FLET1202" || code == "FLET1405" ||
+        code == "FLET1422";
 }
 
 /// The texts between single quotes in a message: "Unknown type 'let'." gives ["let"].
@@ -601,6 +602,9 @@ fun checkHint(diagnostic: Diagnostic, source: SourceText, all: List<Diagnostic>)
     }
     Int k = t.indexAt(diagnostic.span.start);
     String message = diagnostic.message;
+    if (diagnostic.code == "FLET1422") {
+        return extendsInterfaceHint(t, k, names[0]);
+    }
     if (diagnostic.code == "FLET1214" && message.startsWith("Unknown type 'Boolean'") && t.word(k) == "Boolean") {
         Int first = t.lineFirst(k);
         Int last = t.lineLast(k);
@@ -630,6 +634,9 @@ fun checkHint(diagnostic: Diagnostic, source: SourceText, all: List<Diagnostic>)
     }
     if (diagnostic.code == "FLET1202" && message.startsWith("Undefined name") && t.word(k) == names[0] &&
         t.lineFirst(k) == k && t.kind(k + 1) == SyntaxKind.EqualsToken) {
+        if (diagnostic.nameIsNew) {
+            return firstAssignmentHint(diagnostic, t, k, names[0], all);
+        }
         // Only where the same name is also undefined on another line (assigned here, read there), and on the first
         // such assignment: a name assigned once and never read may be a misspelling. A guess about scope: to check.
         Int line = diagnostic.position.line;
@@ -648,12 +655,159 @@ fun checkHint(diagnostic: Diagnostic, source: SourceText, all: List<Diagnostic>)
             }
         }
         if (!elsewhere) {
-            return null;
+            // Assigned once and read nowhere: a misspelling of a near name, when there is one (to check).
+            List<String> near1 = diagnostic.nearNames;
+            if (near1.length == 0) {
+                return null;
+            }
+            return Hint("Nearest names: ${near1.join(", ")}.", if (oneNearest(names[0], near1)) t.rewrite(t.pos(k), t.end(k), near1[0]) else null);
         }
-        return Hint("'${names[0]}' is assigned here before it is declared: Froglet declares a variable with 'var' at its first assignment.",
+        String near = if (diagnostic.nearNames.length > 0) " Nearest names: ${diagnostic.nearNames.join(", ")}." else "";
+        return Hint("'${names[0]}' is assigned here before it is declared: Froglet declares a variable with 'var' at its first assignment.${near}",
             t.rewrite(t.pos(k), t.pos(k), "var "));
     }
     return null;
+}
+
+/// The help of the first assignment of a name declared nowhere.
+fun firstAssignmentHelp(name: String): String {
+    return "'${name}' is assigned here before it is declared: Froglet declares a variable with 'var' at its first assignment.";
+}
+
+/// FLET1202 on `name = value`, where the compiler found `name` nowhere (no local, parameter, field or top-level name)
+/// and no name in scope near it (nearestNames: an edit distance of 1 for 4 letters, 2 up to 8, 3 above): `var` is
+/// added. Certain when it cannot change what the program does: this is the name's first use in the file, the value
+/// does not read it, and every later use of it is inside the block holding the assignment (so the declaration's scope
+/// covers them all). Otherwise, as a declaration that must go before the block, to check.
+fun firstAssignmentHint(diagnostic: Diagnostic, t: TokenView, k: Int, name: String, all: List<Diagnostic>): Hint? {
+    String help = firstAssignmentHelp(name);
+    String? write = t.rewrite(t.pos(k), t.pos(k), "var ");
+    // The block holding the assignment: its '{' and '}' (the whole file at the top level).
+    var depth = 0;
+    var open = -1;
+    var at = k - 1;
+    while (at >= 0) {
+        if (t.kind(at) == SyntaxKind.CloseBraceToken) {
+            depth += 1;
+        } else if (t.kind(at) == SyntaxKind.OpenBraceToken) {
+            if (depth == 0) {
+                open = at;
+                break;
+            }
+            depth -= 1;
+        }
+        at -= 1;
+    }
+    Int blockStart = if (open < 0) 0 else t.pos(open);
+    var blockEnd = t.source.length();
+    if (open >= 0) {
+        depth = 0;
+        at = open;
+        while (t.valid(at) && t.kind(at) != SyntaxKind.EndOfFileToken) {
+            if (t.kind(at) == SyntaxKind.OpenBraceToken) {
+                depth += 1;
+            } else if (t.kind(at) == SyntaxKind.CloseBraceToken) {
+                depth -= 1;
+                if (depth == 0) {
+                    blockEnd = t.pos(at);
+                    break;
+                }
+            }
+            at += 1;
+        }
+    }
+    var certain = true;
+    var outside = false;
+    var reads = false;
+    for (other in all) {
+        if (other == diagnostic || other.filePath != diagnostic.filePath || other.message != diagnostic.message ||
+            (other.code != "FLET1202" && other.code != "FLET1215")) {
+            continue;
+        }
+        if (other.span.start < diagnostic.span.start) {
+            // Used before: not the first assignment. An earlier assignment has the hint, a read is to check.
+            Int j = t.indexAt(other.span.start);
+            if (t.lineFirst(j) == j && t.kind(j + 1) == SyntaxKind.EqualsToken) {
+                return null;
+            }
+            certain = false;
+        } else if (other.position.line == diagnostic.position.line) {
+            certain = false;
+            reads = true;
+        } else if (other.span.start >= blockEnd || other.span.start < blockStart) {
+            certain = false;
+            outside = true;
+        }
+    }
+    if (reads) {
+        help = "${help} The value reads '${name}' before it has one: declare it with a starting value on a line before.";
+    }
+    if (outside) {
+        help = "${help} It is used after this block too: declare it before the block, var ${name}: Type = ..., and assign it here.";
+    }
+    return leveled(help, write, certain);
+}
+
+/// FLET1422 `Type 'I' is an interface and cannot be extended as a class.` at the name after `extends`: a class
+/// implements an interface after ':' (`class A extends I : J` becomes `class A : I, J`). Certain: the compiler checked
+/// that I is an interface, and ':' is the only way a class can take it.
+fun extendsInterfaceHint(t: TokenView, k: Int, base: String): Hint? {
+    if (t.word(k) != base || t.text(k - 1) != "extends") {
+        return null;
+    }
+    String help = "'${base}' is an interface: a class implements it after ':', class Name : ${base} { ... }; 'extends' takes a class.";
+    if (t.kind(k + 1) == SyntaxKind.OpenBraceToken) {
+        return sure(help, t.rewrite(t.pos(k - 1), t.end(k), ": ${base}"));
+    }
+    if (t.kind(k + 1) == SyntaxKind.ColonToken) {
+        return sure(help, t.rewrite(t.pos(k - 1), t.end(k + 1), ": ${base},"));
+    }
+    return Hint(help, null);
+}
+
+/// FLET1202 on a field of the class whose method reads or assigns it without `this.`: every such field of the line
+/// (`bareFields`: the class's fields that are not names in scope there) gets `this.`. Certain: the name is undefined
+/// as it stands, and the field is the only thing it can name.
+export fun fieldNameHint(source: SourceText, span: TextSpan, name: String, className: String, bareFields: List<String>): Hint? {
+    TokenView t = TokenView(source);
+    if (t.items.length == 0) {
+        return null;
+    }
+    Int k = t.indexAt(span.start);
+    if (t.word(k) != name && t.valid(k - 1) && t.pos(k - 1) <= span.start && span.start < t.end(k - 1)) {
+        // Inside a string's interpolation, "${name}": the token is the string.
+        k -= 1;
+    }
+    Bool interpolated = t.kind(k) == SyntaxKind.InterpolatedStringToken && t.text(k).contains("$" + "{${name}}");
+    if (t.word(k) != name && !interpolated) {
+        return null;
+    }
+    Int first = t.lineFirst(k);
+    Int last = t.lineLast(k);
+    var out = "";
+    var gap = t.pos(first);
+    var at = first;
+    while (at <= last) {
+        out = out + source.getText(TextSpan(gap, t.pos(at) - gap));
+        String word = t.word(at);
+        // Not a member (`x.name`), a named argument (`name: v`), a declared name, a loop variable or a lambda parameter.
+        Bool declared = t.kind(at - 1) == SyntaxKind.VarKeyword || t.kind(at - 1) == SyntaxKind.ConstKeyword ||
+            t.kind(at + 1) == SyntaxKind.InKeyword || t.kind(at + 1) == SyntaxKind.ArrowToken || t.kind(at + 1) == SyntaxKind.ColonToken;
+        if (word.length > 0 && bareFields.contains(word) && t.kind(at - 1) != SyntaxKind.DotToken && !declared) {
+            out = out + "this." + word;
+        } else if (t.kind(at) == SyntaxKind.InterpolatedStringToken) {
+            var text = t.text(at);
+            for (field in bareFields) {
+                text = text.replace("$" + "{${field}}", "$" + "{this.${field}}");
+            }
+            out = out + text;
+        } else {
+            out = out + t.text(at);
+        }
+        gap = t.end(at);
+        at += 1;
+    }
+    return sure("'${name}' is a field of ${className}: a method reaches it as this.${name}.", rewriteLine(source, t.pos(first), t.end(last), out.trim()));
 }
 
 /// The hint for a parse error, or null when its tokens are not a construct the rules know.
@@ -682,6 +836,11 @@ export fun parseHint(diagnostic: Diagnostic, source: SourceText): Hint? {
 
 // ---- FLET1101: a statement ended, and another token follows on its line ----
 
+/// Kotlin's `suspend fun`: Froglet's asynchronous function (Tools/FrogletEvals/suites/froglet-usage, async-declare).
+fun suspendHelp(): String {
+    return "Froglet writes Kotlin's 'suspend fun' as 'async fun': a caller gets a Future and writes 'await f(x)', and delay(100) is 'await sleep(100ms)'.";
+}
+
 fun hint1101(t: TokenView, k: Int, message: String): Hint? {
     String p = t.word(k - 1);
     String w = t.word(k);
@@ -689,6 +848,12 @@ fun hint1101(t: TokenView, k: Int, message: String): Hint? {
 
     if (p == "let" && w == "mut") {
         return sure("Froglet has no 'let mut': a variable is declared with 'var'.", t.rewrite(t.pos(k - 1), t.end(k), "var"));
+    }
+    if (p == "suspend" && t.kind(k) == SyntaxKind.FunKeyword) {
+        return sure(suspendHelp(), t.rewrite(t.pos(k - 1), t.end(k - 1), "async"));
+    }
+    if ((p == "val" || p == "let") && t.lineFirst(k - 1) == k - 1 && w.length > 0 && t.kind(k + 1) == SyntaxKind.ColonToken) {
+        return sure("Froglet declares a variable with 'var', not '${p}'.", t.rewrite(t.pos(k - 1), t.end(k - 1), "var"));
     }
     if ((p == "def" || p == "fn" || p == "func" || p == "function") && w.length > 0 && t.kind(k + 1) == SyntaxKind.OpenParenthesisToken) {
         Int last = t.lineLast(k);
@@ -1778,7 +1943,11 @@ export fun argumentHint(source: SourceText, argumentSpan: TextSpan, parameterNam
         return sure(help, rewriteLine(source, start, end, "${parameterType}(${ordered.join(", ")})"));
     }
     if (parameterType == "String" && (argumentType == "Int" || argumentType == "Float" || argumentType == "Bool")) {
-        return sure("${named} is ${article(argumentType)} '${argumentType}'; ${needs}: convert with str(...).", rewriteLine(source, start, end, "str(${argument})"));
+        // Certain only where the String is printed or written as text: there, the text of the value is what was meant.
+        // Anywhere else (a membership test, a comparison, a map key, a function of the user) str(...) changes which
+        // value is looked for or compared, and so what the program does: to check.
+        return leveled("${named} is ${article(argumentType)} '${argumentType}'; ${needs}: convert with str(...).",
+            rewriteLine(source, start, end, "str(${argument})"), isTextSink(calleeOf(source, start)));
     }
     String? listElement = firstTypeArgument(parameterType, "List");
     String? setElement = firstTypeArgument(argumentType, "Set");
@@ -1793,6 +1962,38 @@ export fun argumentHint(source: SourceText, argumentSpan: TextSpan, parameterNam
             rewriteLine(source, start, end, "${asOperand(argument)}.toSet()"));
     }
     return null;
+}
+
+/// The name of the function or method whose call's parentheses hold `position`: `eprint` for `cli.eprint(x)`; "" when
+/// there is none on the line.
+fun calleeOf(source: SourceText, position: Int): String {
+    TokenView t = TokenView(source);
+    var at = t.indexAt(position) - 1;
+    var depth = 0;
+    while (at >= 0 && t.sameLine(at, t.indexAt(position))) {
+        SyntaxKind kind = t.kind(at);
+        if (kind == SyntaxKind.CloseParenthesisToken || kind == SyntaxKind.CloseBracketToken || kind == SyntaxKind.CloseBraceToken) {
+            depth += 1;
+        } else if (kind == SyntaxKind.OpenBracketToken || kind == SyntaxKind.OpenBraceToken) {
+            if (depth == 0) {
+                return "";
+            }
+            depth -= 1;
+        } else if (kind == SyntaxKind.OpenParenthesisToken) {
+            if (depth == 0) {
+                return t.word(at - 1);
+            }
+            depth -= 1;
+        }
+        at -= 1;
+    }
+    return "";
+}
+
+/// The std functions whose String parameter is only printed or written as text (print, std.cli eprint, std.fs
+/// writeText and appendText).
+fun isTextSink(name: String): Bool {
+    return ["print", "eprint", "writeText", "appendText"].contains(name);
 }
 
 /// "an" before a vowel, else "a".
@@ -1821,7 +2022,7 @@ export fun spellTokenKinds(message: String): String {
 // ==== Step P3.4, second set: FLET1214, FLET1202, FLET1302, FLET1106, FLET1405 ====
 
 /// The names among `candidates` near `name` (edit distance, case ignored), nearest first, at most five.
-fun nearestNames(name: String, candidates: List<String>): List<String> {
+export fun nearestNames(name: String, candidates: List<String>): List<String> {
     String lower = name.toLower();
     Int limit = if (name.length <= 4) 1 else if (name.length <= 8) 2 else 3;
     List<String> names = [];
@@ -2309,6 +2510,12 @@ export fun importHint(source: SourceText, span: TextSpan, stdModules: List<Strin
     String module = moduleSegments.join(".");
     String lowerPath = segments.join(".").toLower();
     String first = segments[0];
+    if ((first == "math" || first == "Math" || module == "kotlin.math" || module == "java.lang.Math") && symbols.length > 0 && !wildcard) {
+        Hint? math = mathImportHint(t, k, symbols);
+        if (math != null) {
+            return math;
+        }
+    }
     Bool foreign = ["java", "javax", "kotlin", "kotlinx", "scala", "android", "System", "Microsoft", "os"].contains(first);
     if (!foreign && first != "std") {
         return null;
@@ -2355,6 +2562,56 @@ export fun importHint(source: SourceText, span: TextSpan, stdModules: List<Strin
     }
     String? write = if (oneNearest(module, near)) t.rewrite(t.pos(segmentAt[0]), t.end(segmentAt[moduleCount - 1]), near[0]) else null;
     return Hint("No module '${module}'. Nearest: ${near.join(", ")}.", write);
+}
+
+/// The exports of std.math (its generated source in the host surface, Tools/FrogCliSelfHost/src/Cli/DefaultHostSurface.flet).
+fun stdMathExports(): List<String> {
+    return ["PI", "E", "sqrt", "sin", "cos", "tan", "atan2", "exp", "log", "log10", "pow", "hypot", "abs", "floor", "ceil",
+        "round", "isNaN", "isFinite"];
+}
+
+/// `import math.PI`, `import math.{sqrt, PI}`, `import kotlin.math.sqrt`: the names are std.math's, imported by name
+/// from there, and the uses stay as they are (certain); max and min are built in. A name std.math spells another way
+/// (`pi`) is to check, the uses change too.
+fun mathImportHint(t: TokenView, k: Int, symbols: List<String>): Hint? {
+    List<String> exports = stdMathExports();
+    List<String> kept = [];
+    List<String> renamed = [];
+    List<String> from = [];
+    List<String> unknown = [];
+    for (symbol in symbols) {
+        if (exports.contains(symbol)) {
+            kept.add(symbol);
+        } else if (symbol == "max" || symbol == "min") {
+            continue;
+        } else {
+            var match = "";
+            for (e in exports) {
+                if (e.toLower() == symbol.toLower()) {
+                    match = e;
+                }
+            }
+            if (match.length > 0) {
+                kept.add(match);
+                renamed.add(match);
+                from.add(symbol);
+            } else {
+                unknown.add(symbol);
+            }
+        }
+    }
+    if (unknown.length > 0) {
+        return Hint("std.math has no '${unknown[0]}': it has PI, E, sqrt, pow, abs, floor, ceil, round, sin, cos, tan, atan2, exp, log, log10, hypot, isNaN, isFinite; max and min are built in.", null);
+    }
+    if (kept.length == 0) {
+        return Hint("max and min are built into Froglet: delete this line.", null);
+    }
+    String? write = t.rewrite(t.pos(k), t.end(lastBeforeSemicolon(t, k)), "import std.math.{${kept.join(", ")}}");
+    if (renamed.length > 0) {
+        return Hint("Froglet's math is std.math, which names it '${renamed[0]}': import it from there and write ${renamed[0]} where you wrote ${from[0]}.", write);
+    }
+    String verb = if (kept.length == 1) "is" else "are";
+    return sure("'${kept.join("', '")}' ${verb} in std.math: import from there by name, and the uses stay as they are.", write);
 }
 
 // ---- FLET1106: a member a class or interface body cannot hold ----
@@ -2446,6 +2703,13 @@ fun hint1106(t: TokenView, k: Int, message: String): Hint? {
             return sure("An interface method starts with 'fun'.", t.rewrite(t.pos(k), t.pos(k), "fun "));
         }
         return null;
+    }
+    if (w == "suspend" && t.kind(k + 1) == SyntaxKind.FunKeyword) {
+        return sure(suspendHelp(), t.rewrite(t.pos(k), t.end(k), "async"));
+    }
+    // TypeScript's field `name: Type` (or `name: Type = value`): Froglet's field starts with 'var'.
+    if (w.length > 0 && t.lineFirst(k) == k && t.kind(k + 1) == SyntaxKind.ColonToken && t.word(k + 2).length > 0) {
+        return sure("A field is declared with 'var': var ${w}: Type.", t.rewrite(t.pos(k), t.pos(k), "var "));
     }
     if (w == "public") {
         return sure("Class members are public unless marked 'private': drop 'public'.", t.rewrite(t.pos(k), t.pos(k + 1), ""));
@@ -2566,7 +2830,7 @@ fun fieldDefaultHint(t: TokenView, k: Int): Hint? {
     }
     Bool emptyCall = t.kind(j) == SyntaxKind.OpenParenthesisToken && t.kind(j + 1) == SyntaxKind.CloseParenthesisToken && j + 1 == last;
     if (collection != null && emptyCall) {
-        String help = "A typed collection field starts empty by itself: declare it without a value.";
+        String help = "A typed collection field starts empty by itself: declare it without a value.${thisNote(t, k, name)}";
         Bool collectionType = false;
         for (prefix in ["List", "Map", "Set", "Deque", "SortedSet", "SortedMap", "PriorityQueue"]) {
             if (type == prefix || type.startsWith("${prefix}<")) {
@@ -2595,6 +2859,18 @@ fun fieldDefaultHint(t: TokenView, k: Int): Hint? {
         shownType = if (head.length > 0 && t.kind(k + 1) == SyntaxKind.OpenParenthesisToken && head.substring(0, 1) != head.substring(0, 1).toLower()) head else "Type";
     }
     return Hint("Declare 'var ${name}: ${shownType}' and set 'this.${name} = ${shortly(t.span(k, last))}' in init.", null);
+}
+
+/// " Methods reach it as this.name." when the file reads or assigns the field `name` without `this.` (the FLET1202 of
+/// those uses carries the write); "" otherwise.
+fun thisNote(t: TokenView, k: Int, name: String): String {
+    Int line = t.line(k);
+    for (i in 0..t.items.length) {
+        if (t.word(i) == name && t.kind(i - 1) != SyntaxKind.DotToken && t.kind(i - 1) != SyntaxKind.VarKeyword && t.line(i) != line) {
+            return " Methods reach it as this.${name}.";
+        }
+    }
+    return "";
 }
 
 // ---- Follow-on errors of a recognised construct ----
@@ -2636,9 +2912,9 @@ fun withoutFollowOns(diagnostics: List<Diagnostic>, read: fun(String): SourceTex
     List<Diagnostic> kept = [];
     for (d in diagnostics) {
         var drop = false;
-        if (d.code == "FLET1214") {
+        if (d.code == "FLET1214" || (d.code == "FLET1202" && d.help != null)) {
             for (shown in kept) {
-                if (shown.code == "FLET1214" && shown.filePath == d.filePath && shown.position.line == d.position.line &&
+                if (shown.code == d.code && shown.filePath == d.filePath && shown.position.line == d.position.line &&
                     shown.help == d.help && shown.write == d.write) {
                     drop = true;
                 }
@@ -2668,6 +2944,15 @@ fun withoutFollowOns(diagnostics: List<Diagnostic>, read: fun(String): SourceTex
         if (!drop && (d.code == "FLET1213" || d.code == "FLET1218") && untypedFieldFiles.contains(d.filePath) &&
             d.message.startsWith("Type 'Null' has no")) {
             drop = true;
+        }
+        // A name whose first assignment got the `var` hint: its later uses follow from it.
+        if (!drop && d.code == "FLET1202") {
+            for (name in names) {
+                if (name != d && name.filePath == d.filePath && name.message == d.message && name.span.start < d.span.start &&
+                    name.help != null && (name.help as String).contains("is assigned here before it is declared")) {
+                    drop = true;
+                }
+            }
         }
         if (!drop && d.code == "FLET1433") {
             for (field in fields) {

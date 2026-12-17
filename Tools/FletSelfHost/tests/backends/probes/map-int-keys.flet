@@ -1,0 +1,5 @@
+Map<Int, String> m = {}
+m[3] = "c"
+m[1] = "a"
+m[-2] = "z"
+print(m, m[1])
