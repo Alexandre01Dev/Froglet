@@ -187,6 +187,38 @@ fun indexFrom(text: String, what: String, from: Int): Int {
     return if (at < 0) -1 else at + from;
 }
 
+/// NATIVE's entries kept: those the modules call; an entry whose name this cannot read stays.
+fun cutNatives(text: String, usage: PageUsage): String {
+    List<Int> c = codeUnitsOf(text);
+    List<Int> depth = depthsOf(c);
+    var open = -1;
+    var close = -1;
+    for (i in 0..c.length) {
+        if (open < 0 && c[i] == 123 && depth[i] == 0) { open = i; }
+        if (c[i] == 125 && depth[i] == 0) { close = i; }
+    }
+    if (open < 0 || close <= open) { return text; }
+    List<String> kept = [];
+    var from = open + 1;
+    for (i in open + 1..close + 1) {
+        if (i == close || (c[i] == 44 && depth[i] == 1)) {
+            String entry = text.substring(from, i - from).trim();
+            from = i + 1;
+            if (entry.length == 0) { continue; }
+            String name = "";
+            if (entry.startsWith("[D+\"")) {
+                Int end = indexFrom(entry, "\"]", 4);
+                if (end > 0) { name = "std.dom." + entry.substring(4, end - 4); }
+            } else if (entry.startsWith("\"")) {
+                Int end = indexFrom(entry, "\"", 1);
+                if (end > 0) { name = entry.substring(1, end - 1); }
+            }
+            if (name == "" || usage.natives.containsKey(name)) { kept.add(entry); }
+        }
+    }
+    return text.substring(0, open + 1) + kept.join(",") + text.substring(close, text.length - close);
+}
+
 /// The digits at the start of `text`, as an Int (-1 when there are none).
 fun leadingInt(text: String): Int {
     List<Int> c = codeUnitsOf(text.substring(0, if (text.length < 8) text.length else 8));
@@ -313,10 +345,15 @@ export fun cutRuntime(script: String, usage: PageUsage): String {
     for (s in statements) {
         if (s.kind == "const" && s.name == "OPS") { operationNames = operationNamesOf(s.text); }
     }
+    var listeners = false;
+    for (name in usage.natives) {
+        if (name.endsWith("EventListener")) { listeners = true; }
+    }
     List<Bool> dropped = [];
     for (s in statements) {
-        Bool drop = false;
+        Bool drop = s.kind == "for" && s.text.contains("addEventListener") && !listeners;
         dropped.add(drop);
+        if (s.kind == "const" && s.name == "NATIVE") { s.text = cutNatives(s.text, usage); }
     }
     // The statements that may go, by the name they declare; every other statement is a root.
     Map<String, Int> declared = {};
