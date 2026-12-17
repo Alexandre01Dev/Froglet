@@ -9,8 +9,13 @@
 # changed by a comment, and the programs built. The repository's runtime is the one beside this script.
 # 1. A build from the marked copy fills the cache: its program has the marker (the copy is really used).
 # 2. A build from the repository's runtime, with that cache: its program has no marker and runs.
-# 3. A second build with nothing changed compiles no runtime object: same modification times, "reused 2 of 2".
-# 4. A build from the copy whose only change is a comment in a header compiles both runtime objects again.
+# 3. A second build with nothing changed is answered by the build cache (Cli/BuildCache.flet): "(reused)", the
+#    runtime objects' modification times unchanged.
+# 4. The program changed (so the build cache misses) and the runtime unchanged: the program is compiled again, the
+#    runtime objects are not: "reused 2 of 2 runtime objects", times unchanged. This proves the runtime-object cache
+#    on its own. (FROG_NO_CACHE=1 would not do: it turns off the runtime objects' reuse too.)
+# 5. A build from the copy whose only change is a comment in a header compiles both runtime objects again.
+# 6. FROG_NO_CACHE=1 reuses nothing: the program is compiled and both runtime objects are built again.
 # Last line: "N of N checks pass"; exit 1 when a check fails.
 set -u
 usage="usage: NativeRtCache.sh <native frog> <work folder>"
@@ -49,8 +54,8 @@ check() { # <label> <ok 0|1> <detail>
         echo "FAIL  $1: $(printf '%s' "$3" | tr '\n' ' ' | cut -c1-300)"
     fi
 }
-build() { # <runtime root> <exe>: the verbose output in $work/<exe>.log
-    (cd "$work" && "$frog" build --native --verbose --runtime "$1" -o "$work/$2" prog.flet) > "$work/$2.log" 2>&1
+build() { # <runtime root> <exe> [entry]: the verbose output in $work/<exe>.log
+    (cd "$work" && "$frog" build --native --verbose --runtime "$1" -o "$work/$2" "${3:-prog.flet}") > "$work/$2.log" 2>&1
 }
 marker() { nm "$work/$1" 2>/dev/null | grep -c froglet_stale_runtime_marker; true; }
 times() { stat -c '%Y.%y' "$cache"/froglet-rt-rel.o "$cache"/fletllvm-full-rt-rel.o 2>/dev/null | tr '\n' ' '; }
@@ -75,13 +80,30 @@ code=$?
 after=$(times)
 [ "$code" = 0 ] && [ -n "$before" ] && [ "$before" = "$after" ]
 check "a second build with nothing changed leaves the runtime objects as they were" $? "exit $code: before $before, after $after"
-grep -q 'reused 2 of 2 runtime objects' "$work/again.log"
-check "a second build with nothing changed says it reused 2 of 2 runtime objects" $? "$(grep -i 'reused' "$work/again.log")"
+grep -q '(reused)' "$work/again.log" && ! grep -q 'compiled in' "$work/again.log"
+check "a second build with nothing changed is answered by the build cache" $? "$(grep -i 'reused\|compiled in' "$work/again.log")"
+
+printf 'print("runtime cache ok, changed");\n' > "$work/prog2.flet"
+build "$root" changed prog2.flet
+code=$?
+[ "$code" = 0 ] && grep -q 'compiled in' "$work/changed.log" && ! grep -q '(reused)' "$work/changed.log" \
+    && [ "$("$work/changed" 2>&1)" = "runtime cache ok, changed" ]
+check "a changed program is compiled again and runs" $? "exit $code: $(grep -i 'reused\|compiled in' "$work/changed.log") / $("$work/changed" 2>&1)"
+[ "$code" = 0 ] && grep -q 'reused 2 of 2 runtime objects' "$work/changed.log" && [ "$(times)" = "$after" ]
+check "the changed program reuses 2 of 2 runtime objects, their times unchanged" $? "$(grep -i 'runtime objects' "$work/changed.log"); before $after, after $(times)"
 
 build "$work/header" header
 code=$?
 [ "$code" = 0 ] && grep -q 'reused 0 of 2 runtime objects' "$work/header.log" && [ "$(times)" != "$after" ]
 check "a comment changed in one header compiles both runtime objects again" $? "exit $code: $(grep -i 'reused' "$work/header.log")"
+
+before=$(times)
+sleep 1
+FROG_NO_CACHE=1 build "$work/header" nocache
+code=$?
+[ "$code" = 0 ] && grep -q 'compiled in' "$work/nocache.log" && ! grep -q '(reused)' "$work/nocache.log" \
+    && grep -q 'reused 0 of 2 runtime objects' "$work/nocache.log"
+check "FROG_NO_CACHE=1 compiles the program and both runtime objects again" $? "exit $code: $(grep -i 'reused\|compiled in' "$work/nocache.log")"
 
 echo "$passed of $total checks pass"
 [ "$passed" = "$total" ]
