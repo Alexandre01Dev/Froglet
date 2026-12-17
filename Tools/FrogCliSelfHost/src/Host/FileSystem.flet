@@ -1,4 +1,5 @@
 // Pure Froglet Path & FileSystem helpers for Tools/FrogCliSelfHost (zero extern "c").
+import Host.InputLog.{noteInput};
 include std.fs as fs;
 include std.env as env;
 include std.process as process;
@@ -9,17 +10,25 @@ export fun fileExists(path: String): Bool {
     if (path.length == 0) {
         return false;
     }
-    return fs.exists(path);
+    Bool found = fs.exists(path);
+    noteInput("exists", path, if (found) "1" else "0");
+    return found;
 }
 
 export fun isDirectory(path: String): Bool {
-    if (path.length == 0 || !fs.exists(path)) {
+    if (path.length == 0) {
+        return false;
+    }
+    if (!fs.exists(path)) {
+        noteInput("dir", path, "0");
         return false;
     }
     try {
         fs.list(path);
+        noteInput("dir", path, "1");
         return true;
     } catch (error: Error) {
+        noteInput("dir", path, "0");
         return false;
     }
 }

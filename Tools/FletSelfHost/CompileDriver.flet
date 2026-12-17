@@ -33,6 +33,21 @@ export class CompiledSource {
     }
 }
 
+/// How long each phase of the last compileSourceOnce took, one line each ("<phase>: <time>"), for `frog build
+/// --verbose`.
+List<String> phaseTimes = [];
+
+export fun lastPhaseTimes(): List<String> {
+    return phaseTimes;
+}
+
+var compileProgress = false;
+
+/// Whether the next compilations print their progress through the function bodies (BytecodeCompiler.reportProgress).
+export fun setCompileProgress(on: Bool): Void {
+    compileProgress = on;
+}
+
 /// The dump of what `source` compiles to (FletSelfHostModuleDump.Write on the C# side).
 export fun compileDump(source: SourceText, host: FletHost): String {
     CompiledSource compiled = compileSource(source, host);
@@ -54,6 +69,8 @@ export fun compileSource(source: SourceText, host: FletHost): CompiledSource {
 }
 
 fun compileSourceOnce(entrySource: SourceText, host: FletHost): CompiledSource {
+    phaseTimes = List<String>();
+    var phaseStart = now();
     // The syntax of the bundled packages (std.parallel's `pool`), lowered before the entry is parsed; the modules it
     // imports are lowered by the pipeline's parseAndLower (Extensions/FletBundledLowering.flet).
     DiagnosticBag bundledDiagnostics = DiagnosticBag();
@@ -90,13 +107,23 @@ fun compileSourceOnce(entrySource: SourceText, host: FletHost): CompiledSource {
         return CompiledSource(null, entryTree.diagnostics);
     }
 
+    phaseTimes.add("entry lowered and parsed: ${now() - phaseStart}");
+    phaseStart = now();
     SourceModuleGraphResult graph = SourceModuleGraphBuilder.build(entryTree, host, settings, pipeline, selection);
+    phaseTimes.add("modules read, lowered and parsed (the module graph): ${now() - phaseStart}");
+    phaseStart = now();
     if (!graph.isSuccess()) {
         return CompiledSource(null, pipeline.withAllows(graph.diagnostics));
     }
     BytecodeCompiler compiler = BytecodeCompiler(graph.graph as SourceModuleGraph, host, FletEdition.Gradual);
     compiler.selectedPlatform = selection.platform;
+    compiler.reportProgress = compileProgress;
     FletCompilationResult result = compiler.compile();
+    phaseTimes.add("checked and compiled to bytecode (one pass): ${now() - phaseStart}");
+    for (step in compiler.phaseTimes) {
+        phaseTimes.add("  " + step);
+    }
+    phaseStart = now();
     List<Diagnostic> diagnostics = result.diagnostics;
     if (host.cssProvider) {
         // A wrong name read through an included CSS file is said once, naming the file (Css/CssReferences.flet).
@@ -122,6 +149,7 @@ fun compileSourceOnce(entrySource: SourceText, host: FletHost): CompiledSource {
     if (screen.length > 0) {
         return CompiledSource(null, pipeline.withAllows(insertedInOrder(diagnostics, screen)));
     }
+    phaseTimes.add("checks of styles, pages and screens: ${now() - phaseStart}");
     return CompiledSource(result.module, pipeline.withAllows(diagnostics));
 }
 

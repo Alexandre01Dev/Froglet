@@ -2,6 +2,7 @@
 import Host.Files.{writeAllText, createFolder, environmentVariable};
 import Host.FileSystem.{fileExists, getDirectoryName, getFileName, combine, getFullPath, currentDirectory};
 import Llvm.Bytecode.Module.{Module, readModule};
+import Cli.BuildCache.{cachesDisabled};
 import Llvm.Ir.FullEmitter.{emitFullModule, emitFullModuleUnits};
 include std.cli as cli;
 include std.fs as fs;
@@ -245,10 +246,28 @@ export fun resolveToolchain(requestedCc: String?, requestedRuntime: String?): To
     tc.clang = cc as String;
     tc.vcvars = findVcVars();
 
-    String home = environmentVariable("USERPROFILE") ?? environmentVariable("HOME") ?? currentDirectory();
-    tc.cacheDir = combine(combine(combine(home, ".frog"), "cache"), "selfhost-rt");
+    tc.cacheDir = toolchainCacheDir();
     createFolder(tc.cacheDir);
     return tc;
+}
+
+/// The native build's caches: ~/.frog/cache/selfhost-rt (USERPROFILE, else HOME). The runtime objects, the LLVM units'
+/// objects (work_<name>) and the build cache (builds, Cli/BuildCache.flet) are all under it.
+export fun toolchainCacheDir(): String {
+    String home = environmentVariable("USERPROFILE") ?? environmentVariable("HOME") ?? currentDirectory();
+    return combine(combine(combine(home, ".frog"), "cache"), "selfhost-rt");
+}
+
+/// What a native build's result depends on besides the bytecode: the optimization, clang (its path and its version)
+/// and the text of every runtime source. Part of the build cache's key (Cli/BuildCache.flet).
+export fun nativeCacheKey(tc: ToolchainPaths, devMode: Bool): String {
+    String version = "";
+    try {
+        version = process.output(tc.clang, ["--version"]).trim();
+    } catch (e: Error) {
+        version = "";
+    }
+    return "dev ${devMode}\nclang ${tc.clang}\nclang version ${version}\nruntime\n${runtimeSources(tc) ?? ""}";
 }
 
 export fun runBuildBatch(tc: ToolchainPaths, commands: List<String>, workDir: String): Int {
@@ -415,7 +434,7 @@ export class IrObjectCache {
         String cmd = "\"${tc.clang}\" ${optFlag} -Wno-override-module -c \"${llPath}\" -o \"${objPath}\"";
         String stamp = objPath + ".key";
         String key = this.compiler + "\n" + cmd;
-        if (this.compiler != "" && fileExists(objPath) && fileExists(stamp) && fileExists(llPath)) {
+        if (this.compiler != "" && !cachesDisabled() && fileExists(objPath) && fileExists(stamp) && fileExists(llPath)) {
             try {
                 if (fs.readText(stamp) == key && fs.readText(llPath) == ir) {
                     this.reused += 1;
@@ -444,7 +463,7 @@ export class IrObjectCache {
     fun scheduleRuntime(objPath: String, cmd: String, sources: String?, cmds: List<String>): Bool {
         String stamp = objPath + ".key";
         String key = this.compiler + "\n" + cmd + "\n" + (sources ?? "");
-        if (this.compiler != "" && sources != null && fileExists(objPath) && fileExists(stamp)) {
+        if (this.compiler != "" && !cachesDisabled() && sources != null && fileExists(objPath) && fileExists(stamp)) {
             try {
                 if (fs.readText(stamp) == key) {
                     this.runtimeReused += 1;
@@ -467,7 +486,7 @@ export class IrObjectCache {
     }
 
     fun publish(): Void {
-        if (this.compiler != "") {
+        if (this.compiler != "" && !cachesDisabled()) {
             for (i in 0..this.stamps.length) {
                 if (!writeAllText(this.stamps[i], this.keys[i])) {
                     cli.eprint("warning: cannot cache LLVM unit ${this.stamps[i]}");

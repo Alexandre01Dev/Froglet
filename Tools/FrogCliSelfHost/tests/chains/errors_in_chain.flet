@@ -1,0 +1,4 @@
+// Several errors in one chain: each must be reported once, with its exact message.
+String s = "frog";
+String t = s.replace("f", 1).replace("o").replace("g", "G").nothere().replace("x", "y");
+print(t);
