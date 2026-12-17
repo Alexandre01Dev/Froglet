@@ -1,0 +1,4 @@
+worker 49
+channel 3
+map [1, 4, 9, 16]
+digits 4 6 4

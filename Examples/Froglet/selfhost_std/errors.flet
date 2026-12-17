@@ -1,0 +1,18 @@
+// An Error keeps its code and message through a throw, a catch and a failed Future.
+fun failing(): Future<Int> {
+    return Future.failed(Error("Boom", "through a future"))
+}
+
+fun main() {
+    try {
+        throw Error("Plain", "thrown")
+    } catch (e: Error) {
+        print(e.code, e.message)
+    }
+    try {
+        await failing()
+    } catch (e: Error) {
+        print(e.code, e.message)
+    }
+}
+main().detach()
