@@ -17,7 +17,7 @@ import Moss.MossModule.{mossLoadModule, mossIdentifier, MossModuleResult};
 import Moss.MossResolver.{MossResolvedSheet, MossResolvedStyle, MossResolvedVariant};
 import Moss.MossRegistry.{MossRegistry, MossProperty};
 import Moss.MossText.{suggestionDistance};
-import Diagnostics.Hints.{rewriteLine};
+import Diagnostics.Hints.{rewriteLine, Hint};
 
 /// One `include "file.moss" as alias;` of a source file, and what the .moss file gives.
 class MossInclude {
@@ -64,6 +64,16 @@ export fun withMossHints(diagnostics: List<Diagnostic>, read: fun(String): Sourc
         List<MossInclude> includes = includesByFile[file];
         if (includes.length == 0) {
             continue;
+        }
+        if (diagnostic.code == "FLET1202") {
+            Hint? option = optionArgumentHint(diagnostic, sources[file], includes);
+            if (option != null) {
+                Hint found = option as Hint;
+                diagnostic.help = found.help;
+                diagnostic.write = found.write;
+                diagnostic.writeIsCertain = found.certain;
+                continue;
+            }
         }
         String? hint = mossHint(diagnostic, sources[file], includes);
         if (hint != null) {
@@ -458,6 +468,89 @@ fun parameterHint(message: String, includes: List<MossInclude>): String? {
                 forms.add(typed[nearest]);
             }
             return "`${function}` takes " + quotedList(forms) + ".";
+        }
+    }
+    return null;
+}
+
+/// FLET1202 on a bare name given to a style's choice (`s.message(tone: ok)`): when the choice has that option, it is
+/// written with its enum, `MessageTone.ok`. Certain: the name is defined nowhere, and the argument's type is that enum.
+fun optionArgumentHint(diagnostic: Diagnostic, source: SourceText, includes: List<MossInclude>): Hint? {
+    String name = firstQuoted(diagnostic.message);
+    Int start = diagnostic.span.start;
+    if (name.length == 0 || memberAfter(source, diagnostic.span.end()).length > 0 || receiverBefore(source, start).length > 0) {
+        return null;
+    }
+    // `parameter:` before the name.
+    var at = start - 1;
+    while (at > 0 && (source.charAt(at) == 32 || source.charAt(at) == 9)) {
+        at -= 1;
+    }
+    if (at <= 0 || source.charAt(at) != 58) {
+        return null;
+    }
+    at -= 1;
+    while (at > 0 && (source.charAt(at) == 32 || source.charAt(at) == 9)) {
+        at -= 1;
+    }
+    Int parameterEnd = at + 1;
+    while (at >= 0 && isNameCode(source.charAt(at))) {
+        at -= 1;
+    }
+    String parameter = source.getText(TextSpan(at + 1, parameterEnd - at - 1));
+    // The unclosed `(` of the call, and `alias.style` before it.
+    var depth = 0;
+    while (at >= 0) {
+        Int c = source.charAt(at);
+        if (c == 41) {
+            depth += 1;
+        } else if (c == 40) {
+            if (depth == 0) {
+                break;
+            }
+            depth -= 1;
+        } else if (c == 10) {
+            return null;
+        }
+        at -= 1;
+    }
+    if (at <= 0 || parameter.length == 0) {
+        return null;
+    }
+    var calleeStart = at;
+    while (calleeStart > 0 && (isNameCode(source.charAt(calleeStart - 1)) || source.charAt(calleeStart - 1) == 46)) {
+        calleeStart -= 1;
+    }
+    String callee = source.getText(TextSpan(calleeStart, at - calleeStart));
+    Int dot = callee.indexOf(".");
+    if (dot <= 0) {
+        return null;
+    }
+    String alias = callee.substring(0, dot);
+    String styleName = callee.substring(dot + 1, callee.length - dot - 1);
+    for (entry in includes) {
+        MossResolvedSheet? sheet = entry.sheet;
+        if (entry.alias != alias || sheet == null) {
+            continue;
+        }
+        for (style in (sheet as MossResolvedSheet).styles) {
+            if (mossIdentifier(style.name, false) != styleName) {
+                continue;
+            }
+            for (variant in style.variants) {
+                if (!variant.isChoice || mossIdentifier(variant.name, false) != parameter) {
+                    continue;
+                }
+                String enumName = mossIdentifier(style.name, true) + mossIdentifier(variant.name, true);
+                for (option in variant.options) {
+                    if (mossIdentifier(option, false) == name) {
+                        Hint hint = Hint("`${callee}` takes `${parameter}: ${enumName}`: an option is written with its enum, `${enumName}.${name}`.",
+                            rewriteLine(source, start, diagnostic.span.end(), "${enumName}.${name}"));
+                        hint.certain = true;
+                        return hint;
+                    }
+                }
+            }
         }
     }
     return null;

@@ -5,6 +5,8 @@
 # fix says the file compiles, then runs the repaired file with the C# `frog run` and compares what it prints with
 # expected-output.txt: the repair is what the author meant. A folder holding fix-tocheck.txt instead is a guard: its repair must stay to check, so frog fix
 # applies nothing ("fixed" is not printed) and prints each line of fix-tocheck.txt (the file read as candidate.flet).
+# A screen (failing.fletx, read as candidate.fletx, with the folder's .moss files beside it) cannot be run by the C# frog:
+# its certain repair is proved by `frog fix` saying it compiles and by the repaired file being expected-fixed.fletx.
 #
 #   Tools/FletSelfHost/tests/hints_fix.sh [<work folder>] [--frog <C# frog>]
 #
@@ -44,13 +46,15 @@ names=()
 {
     echo 'import Cli.Commands.{runCli};'
     for d in "$here"/hints/*/; do
-        [ -f "$d/expected-output.txt" ] || [ -f "$d/fix-tocheck.txt" ] || continue
+        [ -f "$d/expected-output.txt" ] || [ -f "$d/expected-fixed.fletx" ] || [ -f "$d/fix-tocheck.txt" ] || continue
         name=$(basename "$d")
         names+=("$name")
         mkdir -p "$work/cases/$name"
-        cp "$d/failing.flet" "$work/cases/$name/candidate.flet"
+        ext=flet; [ -f "$d/failing.fletx" ] && ext=fletx
+        cp "$d/failing.$ext" "$work/cases/$name/candidate.$ext"
+        for m in "$d"/*.moss; do [ -f "$m" ] && cp "$m" "$work/cases/$name/"; done
         echo "print(\"=== $name\");"
-        echo "print(\"exit \${runCli([\"fix\", \"$work/cases/$name/candidate.flet\"])}\");"
+        echo "print(\"exit \${runCli([\"fix\", \"$work/cases/$name/candidate.$ext\"])}\");"
     done
     echo 'print("=== end");'
 } > "$src/hints_fix_boot.flet"
@@ -77,6 +81,16 @@ for name in "${names[@]}"; do
     if ! printf '%s\n' "$out" | grep -q "compiles after [0-9]* repair" || ! printf '%s\n' "$out" | grep -qx "exit 0"; then
         echo "FAIL $name: frog fix did not make it compile"; printf '%s\n' "$out" | head -8 | sed 's/^/     /'
         failed=$((failed + 1)); continue
+    fi
+    if [ -f "$here/hints/$name/expected-fixed.fletx" ]; then
+        if cmp -s "$here/hints/$name/expected-fixed.fletx" "$work/cases/$name/candidate.fletx"; then
+            echo "ok   $name"
+        else
+            echo "FAIL $name: the repaired screen is not expected-fixed.fletx"
+            diff "$here/hints/$name/expected-fixed.fletx" "$work/cases/$name/candidate.fletx" | head -6 | sed 's/^/     /'
+            failed=$((failed + 1))
+        fi
+        continue
     fi
     (cd "$work/cases/$name" && timeout 60 "$frog" run candidate.flet > run.txt 2>&1)
     if cmp -s "$here/hints/$name/expected-output.txt" "$work/cases/$name/run.txt"; then

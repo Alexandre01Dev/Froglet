@@ -34,6 +34,8 @@ export class Diagnostic {
     /// it is the line the author meant, and nothing else could be meant), false when it is to check. `frog fix`
     /// applies the certain ones only. Not part of the C# Diagnostic either.
     var writeIsCertain: Bool = false;
+    /// `write` replaces the diagnostic's line and the next one, joined into one line (Hints.returnThenMarkup).
+    var writeJoinsNext: Bool = false;
     /// FLET1202 on `name = value`: set by the bytecode compiler when it found the name nowhere (no local, parameter,
     /// field or top-level name) and no name in scope near it; the hint's `var` is then certain (Hints.checkHint).
     var nameIsNew: Bool = false;
