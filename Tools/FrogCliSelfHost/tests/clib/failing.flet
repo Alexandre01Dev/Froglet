@@ -1,0 +1,12 @@
+/// Top-level code that fails: the runtime is created holding the error and refuses every call.
+
+var ready = start();
+
+fun start(): Int {
+    throw Error("NOT_READY", "The library refuses to start.");
+}
+
+/// Never reached.
+export fun answer(): Int {
+    return 42;
+}

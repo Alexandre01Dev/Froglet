@@ -1,0 +1,20 @@
+/// A class with a member that cannot cross: left out with FLETC1518, listed in the header (c-abi.md, "What is left
+/// out").
+
+/// A counter.
+export class Tally {
+    var total: Int = 0;
+
+    init() {}
+
+    /// Adds one.
+    fun bump(): Int {
+        this.total += 1;
+        return this.total;
+    }
+
+    /// Takes a nullable: no C mapping, so left out.
+    fun maybe(x: Int?): Int {
+        return x ?? 0;
+    }
+}

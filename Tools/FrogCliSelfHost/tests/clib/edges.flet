@@ -1,0 +1,69 @@
+/// The error path of each kind of call, empty collections, an enum value outside its variants (c-abi.md, "Status and
+/// errors", "Handles", "Enums").
+
+/// A colour, as its variant's index.
+export enum Colour { Red, Green }
+
+/// A point by value.
+export record Spot { x: Int, y: Int }
+
+/// The name of a colour.
+export fun nameOf(colour: Colour): String {
+    return if (colour == Colour.Red) "red" else "green";
+}
+
+/// A text, or a failure when asked.
+export fun word(fail: Bool): String {
+    if (fail) { throw Error("NO_WORD", "no word"); }
+    return "word";
+}
+
+/// A spot, or a failure when asked.
+export fun spot(fail: Bool): Spot {
+    if (fail) { throw Error("NO_SPOT", "no spot"); }
+    return Spot(x: 1, y: 2);
+}
+
+/// A colour, or a failure when asked.
+export fun colour(fail: Bool): Colour {
+    if (fail) { throw Error("NO_COLOUR", "no colour"); }
+    return Colour.Green;
+}
+
+/// A list, or a failure when asked; empty otherwise.
+export fun nothing(fail: Bool): List<Int> {
+    if (fail) { throw Error("NO_LIST", "no list"); }
+    List<Int> none = [];
+    return none;
+}
+
+/// An empty map.
+export fun noCounts(): Map<String, Int> {
+    Map<String, Int> none = {};
+    return none;
+}
+
+/// The size of a list.
+export fun sizeOf(items: List<Int>): Int {
+    return items.length;
+}
+
+/// How often a word appears.
+export fun count(counts: Map<String, Int>, word: String): Int {
+    return counts.get(word) ?? 0;
+}
+
+/// A box whose constructor and method can fail.
+export class Box {
+    var value: Int;
+
+    init(value: Int) {
+        if (value < 0) { throw Error("NEGATIVE", "a box holds no negative value"); }
+        this.value = value;
+    }
+
+    /// The value divided by `by`: FLET2002 for 0.
+    fun share(by: Int): Int {
+        return this.value / by;
+    }
+}

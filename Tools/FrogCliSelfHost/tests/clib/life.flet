@@ -1,0 +1,18 @@
+/// A global the top-level code sets, and a function that changes it (c-abi.md, "The runtime").
+
+var calls = 10;
+
+/// One more call.
+export fun bump(): Int {
+    calls = calls + 1;
+    return calls;
+}
+
+/// A counter object.
+export class Counter {
+    var count: Int = 0;
+    fun add(): Int {
+        this.count = this.count + 1;
+        return this.count;
+    }
+}

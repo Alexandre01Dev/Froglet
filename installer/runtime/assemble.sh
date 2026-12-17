@@ -7,7 +7,7 @@
 # <destination> is the `runtime` folder beside the install's `bin` folder (~/.frog/runtime for ~/.frog/bin/frog): the
 # frog looks for it at <folder of frog>/../runtime when neither --runtime nor FROG_REPO_ROOT is given. It gets
 #   native/  froglet-rt.c and every .h of Froglet/Native
-#   llvm/    fletllvm-full-rt.c and every .h of Tools/FletLlvm/runtime
+#   llvm/    fletllvm-full-rt.c, fletllvm-lib.c (frog build --lib) and every .h of Tools/FletLlvm/runtime
 # (the files NativeToolchain.flet's runtimeSources keys the cached objects with). Files of an earlier layout in those
 # two folders are replaced; nothing else in <destination> is touched. Prints each file with its size.
 set -eu
@@ -22,7 +22,7 @@ done
 mkdir -p "$dst/native" "$dst/llvm"
 rm -f "$dst"/native/*.c "$dst"/native/*.h "$dst"/llvm/*.c "$dst"/llvm/*.h
 cp "$native/froglet-rt.c" "$native"/*.h "$dst/native/"
-cp "$llvm/fletllvm-full-rt.c" "$llvm"/*.h "$dst/llvm/"
+cp "$llvm/fletllvm-full-rt.c" "$llvm/fletllvm-lib.c" "$llvm"/*.h "$dst/llvm/"
 total=0
 for f in "$dst"/native/* "$dst"/llvm/*; do
     size=$(wc -c < "$f" | tr -d ' ')
