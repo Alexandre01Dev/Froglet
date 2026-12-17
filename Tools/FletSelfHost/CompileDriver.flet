@@ -11,7 +11,7 @@ import Syntax.SyntaxTree.{SyntaxTree};
 import Hosting.FletHost.{FletHost, NativeMemberDescriptor};
 import ProjectSystem.FletEdition.{FletEdition};
 import ProjectSystem.FletProjectSettings.{FletProjectSettings};
-import Compilation.SourceModuleGraph.{SourceModuleGraph, SourceModuleGraphBuilder, SourceModuleGraphResult, EmptyExtensionPipeline, DefaultPlatformSelection};
+import Compilation.SourceModuleGraph.{SourceModuleGraph, SourceModule, SourceModuleGraphBuilder, SourceModuleGraphResult, EmptyExtensionPipeline, DefaultPlatformSelection};
 import Compilation.FletSourceSynthesis.{FletSourceSynthesis};
 import Text.TextSpan.{TextSpan};
 import Hosting.FletHost.{FletBuildTarget};
@@ -100,6 +100,15 @@ fun compileSourceOnce(entrySource: SourceText, host: FletHost): CompiledSource {
     if (host.cssProvider) {
         // A wrong name read through an included CSS file is said once, naming the file (Css/CssReferences.flet).
         diagnostics = cssCheckReferences(graph.graph as SourceModuleGraph, diagnostics);
+    }
+    if (host.htmlProvider) {
+        // A class of an included page that its stylesheets miss by one letter (FLET1778, a warning).
+        for (included in (graph.graph as SourceModuleGraph).modules) {
+            SourceModule module = included;
+            for (warning in module.htmlWarnings) {
+                diagnostics.add(warning);
+            }
+        }
     }
     return CompiledSource(result.module, pipeline.withAllows(diagnostics));
 }

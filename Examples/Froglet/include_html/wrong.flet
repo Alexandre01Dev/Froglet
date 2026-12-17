@@ -1,0 +1,7 @@
+// A wrong id: `frog check wrong.flet` says the page has no element with the id 'mroe', nearest 'more'.
+include std.dom;
+include "counter.html" as page;
+
+page.mroe.onClick(fun(e: Event) {
+    page.line.setText("Clicked");
+});
