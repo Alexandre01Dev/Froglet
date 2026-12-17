@@ -1,0 +1,96 @@
+/// The command grader (Grading/CommandGrader.cs): a suite whose language Froglet does not run names a program that
+/// grades one candidate and answers with its exit code: 0 passed, 2 does not compile, 3 fails when run, 4 does not
+/// end, anything else a wrong result. Its output, trimmed and cut at 8 KiB, is the feedback; lines `code: X` are
+/// the codes. The program's code runs with the user's rights: no sandbox.
+include evals.text as text;
+include evals.suite as suites;
+include evals.jobs as jobs;
+include evals.grader as grading;
+include std.fs as fs;
+
+const feedbackLimit = 8192
+
+export class CommandGrader {
+    var suiteDirectory: String
+    var settings: suites.Settings
+
+    init(suiteDirectory: String, settings: suites.Settings) {
+        this.suiteDirectory = suiteDirectory
+        this.settings = settings
+    }
+
+    /// Writes the candidate and starts the grading program as job `id`; the first alternative of `a|b` found on
+    /// PATH runs.
+    fun start(root: String, id: String, task: suites.Task, candidate: String) {
+        var folder = jobs.folderOf(root, id)
+        var work = folder + "/work"
+        fs.createFolder(work)
+        var candidatePath = work + "/candidate" + this.settings.extension
+        fs.writeText(candidatePath, candidate)
+        List<String> alternatives = []
+        for (raw in text.split(this.settings.graderCommand[0], "|")) {
+            var trimmed = text.trimChars(raw, " \t\n\r")
+            if (trimmed != "") {
+                alternatives.add(this.fillIn(trimmed, candidatePath, task, work))
+            }
+        }
+        List<String> arguments = []
+        var index = 1
+        while (index < this.settings.graderCommand.length) {
+            arguments.add(this.fillIn(this.settings.graderCommand[index], candidatePath, task, work))
+            index = index + 1
+        }
+        var body = "program=''\nfor p in " + jobs.commandLine(alternatives) + "; do if command -v \"$p\" > /dev/null 2>&1; then program=\"$p\"; break; fi; done\n" +
+            "if [ -z \"$program\" ]; then : > " + jobs.quote(folder + "/nostart") + "; (exit 127); else\n" +
+            "timeout -k 5 " + str(this.settings.graderTimeoutSeconds) + " \"$program\" " + jobs.commandLine(arguments) + "\nfi"
+        jobs.start(root, id, work, body, "")
+    }
+
+    fun fillIn(template: String, candidatePath: String, task: suites.Task, work: String): String {
+        var filled = template.replace("{candidate}", candidatePath).replace("{task}", task.directory)
+        return filled.replace("{suite}", this.suiteDirectory).replace("{work}", work)
+    }
+
+    /// The grade the program's exit code and output say.
+    fun read(result: jobs.JobResult): grading.Grade {
+        List<String> none = []
+        if (result.code == 124 || result.code == 137) {
+            return grading.graded("budgetExceeded", none, "The check was stopped after " + str(this.settings.graderTimeoutSeconds) +
+                " s: the program does not end, or is far too slow.")
+        }
+        var printed = text.trimChars((result.out + result.err).replace("\r\n", "\n"), " \n\t\r")
+        if (result.code == 127 && printed == "") {
+            throw suites.failed("Suite '" + this.settings.name + "': the grader could not be started (" + this.settings.graderCommand[0] + ": not found).")
+        }
+        if (printed.length > feedbackLimit) {
+            printed = printed.substring(0, feedbackLimit) + "\n(cut)"
+        }
+        List<String> codes = []
+        for (line in text.split(printed, "\n")) {
+            if (!line.startsWith("code:")) {
+                continue
+            }
+            var rest = text.trimChars(line.substring(5), " \t\r")
+            if (rest != "" && !rest.contains(" ") && !rest.contains("\t") && !codes.contains(rest)) {
+                codes.add(rest)
+            }
+        }
+        if (result.code == 0) {
+            return grading.graded("passed", codes, "")
+        }
+        if (result.code == 2) {
+            return grading.graded("compileError", codes, feedback("The file does not compile.", printed))
+        }
+        if (result.code == 3) {
+            return grading.graded("runtimeError", codes, feedback("The file fails when it runs.", printed))
+        }
+        if (result.code == 4) {
+            return grading.graded("budgetExceeded", codes, feedback("The file does not end.", printed))
+        }
+        return grading.graded("wrongOutput", codes, feedback("The file does not give the expected result.", printed))
+    }
+}
+
+fun feedback(headline: String, printed: String): String {
+    return if (printed.length == 0) headline + "\n" else headline + "\n\n" + printed + "\n"
+}

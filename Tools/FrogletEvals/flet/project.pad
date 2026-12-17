@@ -1,0 +1,16 @@
+// project.pad — frog-evals written in Froglet: the harness that measures how well a model writes Froglet.
+project frogevals {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "frog-evals in Froglet: builds prompts, asks a model, grades with a frog given as a parameter, writes results"
+    license     = "MPL-2.0"
+
+    include std
+    startup { file = "src/main.flet" }
+
+    // It starts frog, the model's program and bash; it reads suites and writes runs anywhere the user names; it
+    // reads its own arguments and the status file the frog-evals wrapper names.
+    capability process "runs frog to grade, the model's program, and bash for jobs"
+    capability fs "/"
+    capability env FROGLET_PROGRAM_ARGS, "FROG_EVALS_*"
+}
