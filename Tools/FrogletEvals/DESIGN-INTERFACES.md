@@ -370,6 +370,29 @@ again. It adds three things:
   the block; and what happens where the host refuses the permission a MOSS block needs (the note makes MOSS a
   provided language, which a host can refuse: the same kind of failure as FLET1280). Cost: not estimated.
   Judged as U5.1, by six runs of its own.
+- **U5.4 An included CSS file and an included HTML file** (asked and decided by the author on 2026-12-17;
+  decision I-9): the include that reads `.json`, `.toml`, `.yaml` and `.moss` also reads `.css` and `.html`, in
+  the compiler written in Froglet only. Both files stay what a browser opens as they are; nothing is added to
+  their syntax.
+  - `include "app.css" as css;` gives one typed value per class: `class={css.card}`. A class met only beside
+    another one on the same element is a yes/no variant of it (`.badge.strong` gives
+    `css.badge(strong: true)`); an attribute selector on a `data-` attribute is a choice
+    (`.badge[data-tone="green"]` and `[data-tone="amber"]` give `css.badge(tone: BadgeTone.green)`). A name the
+    file does not have is refused at compile time, with the nearest names. The values of properties are not
+    checked (as in decision I-8). The file is served as written: no class is renamed, so that `class="card"` in
+    an included HTML file means the same class; a class that two included files define is reported.
+  - `include "counter.html" as page;` on a whole page gives one typed handle per `id`:
+    `page.more.onClick(…)`, `page.line.text = "…"`. An `id` the page does not have is refused at compile time.
+    `frog build --target web` writes the page with the program's script added: the page exists already, so
+    this does not wait for the page writer of `.fletx`.
+  - The same include on a fragment (one root element, no `<html>`) gives a component for a `.fletx` file: each
+    named `<slot>` and each `data-` attribute of the root is a parameter
+    (`<Badge label="Ready" tone="green" />`), and a parameter whose values an included CSS file lists is
+    checked against them. No hole, loop or condition in the HTML: that is what `.fletx` is for. It is checked
+    now, and drawn when the page writer of `.fletx` exists in Froglet.
+  - Not decided: which of this and MOSS a new project starts with. The screens trial (the same eight screens
+    written as `.fletx` with MOSS and as one HTML file) measures it first. The text for agents gives one rule
+    for choosing, so that two ways do not cost a model a choice.
 
 ## 7. Measures
 
@@ -416,6 +439,7 @@ screens run once show a large difference, not a small one.
 | I-6 | The probe U0, and Q7's 30 runs (24, then 6). The six runs of U5.1 and the six of U5.3 are asked for apart, when their turn comes | No baseline: the directions are argued, not measured |
 | I-7 | MOSS under I1: CSS's names, `:focus`, `direction`, the slash, a breakpoint's form; the short names refused; the existing files rewritten once | The traps stay |
 | I-8 | A change of typing inside a style: a CSS property the registry does not know is passed through and reported natively, instead of refused. The loss: its value is not checked. The gain: no ceiling, and about 140 of the 662 error lines. He said he does not refuse such a change when the loss is small and the gain large; this plan holds this to be one, and it stays his to confirm | Refused, as today |
+| I-9 | An include of a `.css` file and of an `.html` file (U5.4). Decided on 2026-12-17: a page driven by its `id`s and a component by `<slot>`, from the same include, built in the compiler written in Froglet. To say still: which of this and MOSS a new project starts with | Built; a new project starts with MOSS until the trial says otherwise |
 
 ## 10. Limits
 
@@ -473,6 +497,8 @@ screens run once show a large difference, not a small one.
 - **Fifth review**: fit for approval. Two leftovers closed: the heading of lane 0, and the runs that decision I-6
   does not cover.
 - **Version 4**: this one.
+- **The author**, the same day, after version 4: an include of a `.css` file and of an `.html` file, a page
+  driven by its `id`s and a component by `<slot>` (U5.4, decision I-9). Decided; being built.
 
 ## Appendix A. An example of each point
 
