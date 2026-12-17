@@ -14,7 +14,7 @@ import Cli.CliArgs.{CliArguments, parseCliArgs};
 import Cli.ProjectManifest.{ProjectManifest, ProjectDependency, findProjectRoot, loadProjectManifest, readLockfilePackages, writeLockfile};
 import Cli.Diagnostics.{printDiagnostics, explainDiagnostic, hintedDiagnostics, agentDiagnostics, printAgentReport};
 import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, buildNativeFromBytecode, isWindowsHost};
-import Cli.WebEmitter.{emitWebBuild};
+import Cli.WebEmitter.{emitWebBuild, findIncludedPage};
 import Cli.LibEmitter.{buildCLibrary};
 import Cli.AgentFiles.{agentsText, skillText, skillRelativePath, uiFletxText, uiMossText, writeIfAbsent, writeMcpEntry};
 import Cli.Mcp.{runMcpServer};
@@ -125,6 +125,8 @@ fun loadHost(args: CliArguments): FletHost {
     // This frog claims .moss files with MOSS ported to Froglet (Tools/FletSelfHost/Moss): `include "app.moss" as s;`
     // compiles, and a wrong style, property, value or variant is an error at its place.
     chosen.mossProvider = true;
+    // And .html files: `include "counter.html" as page;` gives the page's ids as typed handles (Tools/FletSelfHost/Html).
+    chosen.htmlProvider = true;
     // And .css files (Tools/FletSelfHost/Css): `include "app.css" as css;` gives one style per class of the file.
     chosen.cssProvider = true;
     return chosen;
@@ -256,12 +258,17 @@ fun cmdBuild(args: CliArguments): Int {
 
     if (wantWeb) {
         String outDir = getFullPath(args.getValue("output") ?? combine(defaultOutDir, "web"));
-        if (!emitWebBuild(bcBytes, baseName, outDir)) {
+        // A program that includes an HTML page is built into that page (Cli/WebEmitter.flet).
+        String? page = findIncludedPage(target.entryPath);
+        if (!emitWebBuild(bcBytes, baseName, outDir, page)) {
             cli.eprint("error: web build failed.");
             return 1;
         }
         if (!args.hasFlag("quiet")) {
             print("Built web bundle: ${combine(outDir, "${baseName}.mjs")}");
+            if (page != null) {
+                print("Built page: ${combine(outDir, getFileName(page as String))}");
+            }
         }
         return 0;
     }
@@ -321,6 +328,12 @@ fun cmdRun(args: CliArguments): Int {
     }
     FrontendResult res = compileEntry(target.entryPath, args);
     if (res.module == null || res.errorCount > 0) {
+        return 1;
+    }
+    String? page = findIncludedPage(target.entryPath);
+    if (page != null) {
+        // The handles of an included page find their elements in a browser's document: there is none here.
+        cli.eprint("error FLET1776: '${getFileName(target.entryPath)}' includes the page '${getFileName(page as String)}', whose elements exist in a browser only: build it with `frog build --target web ${getFileName(target.entryPath)} -o out` and open out/${getFileName(page as String)}.");
         return 1;
     }
     ToolchainPaths tc = resolveToolchain(args.getValue("cc"), args.getValue("runtime"));

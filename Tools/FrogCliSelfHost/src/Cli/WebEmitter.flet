@@ -1,8 +1,13 @@
 // Pure Froglet web target emitter (`frog build --target web`): generates a self-contained ES module (.mjs)
-// and optional index.html containing the compiled Froglet bytecode + compact JavaScript VM runtime.
-import Host.Files.{writeAllText, createFolder};
-import Host.FileSystem.{combine};
-import Llvm.Bytecode.Module.{Module, Function, Constant, ClassDef, ClassMethod, RecordDef, EnumDef, readModule};
+// containing the compiled Froglet bytecode + a compact JavaScript VM runtime (Cli/WebRuntime.flet), and a page:
+// the HTML page the program includes (`include "counter.html" as page;`), with the module's <script> added and its
+// local stylesheets copied beside it, or else a minimal index.html.
+import Host.Files.{writeAllText, createFolder, readAllText, readAllBytes, writeAllBytes, FileText};
+import Host.FileSystem.{combine, getDirectoryName, getFileName, getFullPath, fileExists, lastIndexOf};
+import Text.SourceText.{SourceText};
+import Html.HtmlParser.{HtmlDocument, HtmlNode, parseHtml};
+import Cli.WebRuntime.{webRuntimeLines};
+import Llvm.Bytecode.Module.{Module, Function, Constant, Capture, ClassDef, ClassField, ClassMethod, RecordDef, EnumDef, EnumVariantDef, readModule};
 
 fun jsEscape(text: String): String {
     var s = text.replace("\\", "\\\\");
@@ -10,180 +15,242 @@ fun jsEscape(text: String): String {
     s = s.replace("\r", "\\r");
     s = s.replace("\n", "\\n");
     s = s.replace("\t", "\\t");
+    s = s.replace("<", "\\u003c");
     return s;
+}
+
+fun constantJson(c: Constant): String {
+    if (c.kind == 0) { return "null"; }
+    if (c.kind == 1) { return "false"; }
+    if (c.kind == 2) { return "true"; }
+    if (c.kind == 3) { return "${c.intValue}"; }
+    if (c.kind == 4) { return "{\"f\":\"${jsEscape(c.text)}\"}"; }
+    if (c.kind == 5) { return "\"" + jsEscape(c.text) + "\""; }
+    return "null";
 }
 
 fun emitModuleJson(mod: Module): String {
     List<String> out = [];
     out.add("{");
 
-    // natives
     List<String> nats = [];
     for (n in mod.nativeNames) {
         nats.add("\"${jsEscape(n)}\"");
     }
-    out.add("  \"natives\": [${nats.join(", ")}],");
+    out.add("  \"natives\": [" + nats.join(", ") + "],");
 
-    // globals
     List<String> globs = [];
     for (g in mod.globalNames) {
         globs.add("\"${jsEscape(g)}\"");
     }
-    out.add("  \"globals\": [${globs.join(", ")}],");
+    out.add("  \"globals\": [" + globs.join(", ") + "],");
 
-    // constants
     List<String> consts = [];
     for (c in mod.constants) {
-        if (c.kind == 0) { consts.add("null"); }
-        else if (c.kind == 1) { consts.add("false"); }
-        else if (c.kind == 2) { consts.add("true"); }
-        else if (c.kind == 3) { consts.add("${c.intValue}"); }
-        else if (c.kind == 4) { consts.add("0"); }
-        else if (c.kind == 5) { consts.add("\"${jsEscape(c.text)}\""); }
-        else { consts.add("null"); }
+        consts.add(constantJson(c));
     }
-    out.add("  \"consts\": [${consts.join(", ")}],");
+    out.add("  \"consts\": [" + consts.join(", ") + "],");
 
-    // instructions: [op, op1, op2, ...]
+    // instructions: [op, operand, operand2, ...]
     List<String> ops = [];
     for (i in 0..mod.ops.length) {
         ops.add("${mod.ops[i]},${mod.operands[i]},${mod.operands2[i]}");
     }
-    out.add("  \"code\": [${ops.join(",")}],");
+    out.add("  \"code\": [" + ops.join(",") + "],");
 
-    // functions
+    // functions, with what a closure of each captures: [source, slot] (0 a local, 1 an upvalue, 2 a global)
     List<String> fns = [];
     for (f in mod.functions) {
-        fns.add("{\"name\":\"${jsEscape(f.name)}\",\"entry\":${f.entryPoint},\"params\":${f.parameters.length},\"locals\":${f.localCount}}");
+        List<String> captures = [];
+        for (capture in f.captures) {
+            captures.add("[${capture.source},${capture.index}]");
+        }
+        fns.add("{\"name\":\"${jsEscape(f.name)}\",\"entry\":${f.entryPoint},\"params\":${f.parameters.length},\"locals\":${f.localCount},\"cap\":[" + captures.join(",") + "]}");
     }
-    out.add("  \"funcs\": [${fns.join(", ")}],");
+    out.add("  \"funcs\": [" + fns.join(", ") + "],");
 
-    // classes
+    // classes: a field's starting value ("[]", "{}", "()" for a new list, map, set), the methods by name
     List<String> clss = [];
     for (cls in mod.classes) {
         List<String> ms = [];
         for (m in cls.methods) {
             ms.add("\"${jsEscape(m.name)}\":${m.functionId}");
         }
-        clss.add("{\"name\":\"${jsEscape(cls.name)}\",\"base\":${cls.baseClassId},\"fields\":${cls.fields.length},\"methods\":{${ms.join(",")}}}");
+        List<String> fields = [];
+        for (field in cls.fields) {
+            if (field.defaultKind == 0) {
+                fields.add(constantJson(field.defaultConstant));
+            } else if (field.defaultKind == 1) {
+                fields.add("\"[]\"");
+            } else if (field.defaultKind == 2) {
+                fields.add("\"{}\"");
+            } else if (field.defaultKind == 3) {
+                fields.add("\"()\"");
+            } else {
+                fields.add("null");
+            }
+        }
+        clss.add("{\"name\":\"${jsEscape(cls.name)}\",\"base\":${cls.baseClassId},\"fields\":[" + fields.join(",") + "],\"methods\":{" + ms.join(",") + "}}");
     }
-    out.add("  \"classes\": [${clss.join(", ")}]");
+    out.add("  \"classes\": [" + clss.join(", ") + "],");
+
+    // enums: each variant as [name, payload count]
+    List<String> enums = [];
+    for (en in mod.enums) {
+        List<String> variants = [];
+        for (variant in en.variants) {
+            variants.add("[\"" + jsEscape(variant.name) + "\"," + str(variant.payloadTypes.length) + "]");
+        }
+        enums.add("{\"name\":\"" + jsEscape(en.name) + "\",\"variants\":[" + variants.join(",") + "]}");
+    }
+    out.add("  \"enums\": [" + enums.join(", ") + "]");
     out.add("}");
     return out.join("\n");
 }
 
-export fun emitWebBuild(bytecodeBytes: List<UInt8>, name: String, outDir: String): Bool {
+/// Names a module cannot export under: JavaScript's reserved words.
+fun isJsReserved(name: String): Bool {
+    List<String> words = ["break", "case", "catch", "class", "const", "continue", "debugger", "default", "delete", "do",
+        "else", "enum", "export", "extends", "false", "finally", "for", "function", "if", "implements", "import", "in",
+        "instanceof", "interface", "let", "new", "null", "package", "private", "protected", "public", "return",
+        "static", "super", "switch", "this", "throw", "true", "try", "typeof", "var", "void", "while", "with", "yield",
+        "await", "arguments", "eval", "run"];
+    return words.contains(name);
+}
+
+/// The HTML page the entry file includes (`include "page.html" as page;`), if one of its includes is a document: its
+/// full path. Read from the entry's lines, as Diagnostics/MossHints.flet reads the .moss includes.
+export fun findIncludedPage(entryPath: String): String? {
+    FileText? read = readAllText(entryPath);
+    if (read == null) {
+        return null;
+    }
+    String? folder = getDirectoryName(getFullPath(entryPath));
+    for (line in splitLines((read as FileText).text)) {
+        String trimmed = line.trim();
+        if (!trimmed.startsWith("include \"")) {
+            continue;
+        }
+        String rest = trimmed.substring(9, trimmed.length - 9);
+        Int quote = rest.indexOf("\"");
+        if (quote <= 0) {
+            continue;
+        }
+        String path = rest.substring(0, quote);
+        String lower = path.toLower();
+        if (!lower.endsWith(".html") && !lower.endsWith(".htm")) {
+            continue;
+        }
+        String full = getFullPath(combine(folder ?? "", path));
+        FileText? html = readAllText(full);
+        if (html == null) {
+            continue;
+        }
+        HtmlDocument document = parseHtml(SourceText.fromCodes((html as FileText).text, (html as FileText).codes, full));
+        if (document.problems.length == 0 && document.isPage()) {
+            return full;
+        }
+    }
+    return null;
+}
+
+fun splitLines(text: String): List<String> {
+    List<String> out = [];
+    var start = 0;
+    for (i in 0..text.length) {
+        if (text.substring(i, 1) == "\n") {
+            out.add(text.substring(start, i - start));
+            start = i + 1;
+        }
+    }
+    out.add(text.substring(start, text.length - start));
+    return out;
+}
+
+/// A link to a stylesheet of the page's own folder: no scheme, no root, no way up.
+fun isLocalSheet(href: String): Bool {
+    return href.length > 0 && !href.contains(":") && !href.startsWith("/") && !href.contains("..") && !href.contains("?") && !href.contains("#");
+}
+
+/// Where `<script>` goes: before the last `</body>`, else at the end.
+fun withModuleScript(html: String, script: String): String {
+    Int at = lastIndexOf(html.toLower(), "</body");
+    if (at < 0) {
+        String ending = if (html.endsWith("\n")) "" else "\n";
+        return html + ending + script + "\n";
+    }
+    return html.substring(0, at) + script + "\n" + html.substring(at, html.length - at);
+}
+
+/// Writes the page: the source HTML with the module's script added, and the local stylesheets it links.
+fun emitPage(pagePath: String, moduleFile: String, outDir: String): Bool {
+    FileText? read = readAllText(pagePath);
+    if (read == null) {
+        return false;
+    }
+    FileText file = read as FileText;
+    String html = withModuleScript(file.text, "<script type=\"module\" src=\"./${moduleFile}\"></script>");
+    if (!writeAllText(combine(outDir, getFileName(pagePath)), html)) {
+        return false;
+    }
+    HtmlDocument document = parseHtml(SourceText.fromCodes(file.text, file.codes, pagePath));
+    String folder = getDirectoryName(pagePath) ?? "";
+    for (element in document.elements()) {
+        if (element.tag != "link") {
+            continue;
+        }
+        String rel = (element.attributeValue("rel") ?? "").toLower();
+        String href = element.attributeValue("href") ?? "";
+        if (!rel.contains("stylesheet") || !isLocalSheet(href)) {
+            continue;
+        }
+        String source = combine(folder, href);
+        List<UInt8>? bytes = readAllBytes(source);
+        if (bytes == null) {
+            // A stylesheet the page links but the folder does not hold: the page works without it, as a browser's.
+            continue;
+        }
+        String target = combine(outDir, href);
+        String? parent = getDirectoryName(target);
+        if (parent != null) {
+            createFolder(parent as String);
+        }
+        if (!writeAllBytes(target, bytes as List<UInt8>)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+export fun emitWebBuild(bytecodeBytes: List<UInt8>, name: String, outDir: String, pagePath: String? = null): Bool {
     createFolder(outDir);
     Module mod = readModule(bytecodeBytes);
     String modJson = emitModuleJson(mod);
 
     List<String> js = [];
     js.add("// Generated by frog (self-hosted pure Froglet CLI) --target web");
-    js.add("const MODULE = ${modJson};");
+    js.add("const MODULE = " + modJson + ";");
     js.add("");
-    js.add("function runRegion(start, end, args, localCount) {");
-    js.add("  const code = MODULE.code, consts = MODULE.consts, globals = MODULE._g;");
-    js.add("  const locals = new Array(Math.max(localCount, args.length)).fill(null);");
-    js.add("  for (let i = 0; i < args.length; i++) locals[i] = args[i];");
-    js.add("  const stack = [];");
-    js.add("  let ip = start;");
-    js.add("  while (ip < end) {");
-    js.add("    const op = code[ip * 3], a = code[ip * 3 + 1], b = code[ip * 3 + 2];");
-    js.add("    ip++;");
-    js.add("    switch (op) {");
-    js.add("      case 0: stack.push(consts[a]); break;");
-    js.add("      case 1: stack.push(globals[a]); break;");
-    js.add("      case 2: globals[a] = stack.pop(); break;");
-    js.add("      case 3: stack.push(locals[a]); break;");
-    js.add("      case 4: locals[a] = stack.pop(); break;");
-    js.add("      case 13: break;");
-    js.add("      case 15: break;");
-    js.add("      case 16: stack.push(stack[stack.length - 1]); break;");
-    js.add("      case 17: { const r = stack.pop(), l = stack.pop(); stack.push(l + r); break; }");
-    js.add("      case 18: { const r = stack.pop(), l = stack.pop(); stack.push(l - r); break; }");
-    js.add("      case 19: { const r = stack.pop(), l = stack.pop(); stack.push(l * r); break; }");
-    js.add("      case 20: { const r = stack.pop(), l = stack.pop(); stack.push(Math.trunc(l / r)); break; }");
-    js.add("      case 21: { const r = stack.pop(), l = stack.pop(); stack.push(l % r); break; }");
-    js.add("      case 22: stack.push(-stack.pop()); break;");
-    js.add("      case 23: stack.push(!stack.pop()); break;");
-    js.add("      case 24: { const r = stack.pop(), l = stack.pop(); stack.push(l === r); break; }");
-    js.add("      case 25: { const r = stack.pop(), l = stack.pop(); stack.push(l !== r); break; }");
-    js.add("      case 26: { const r = stack.pop(), l = stack.pop(); stack.push(l < r); break; }");
-    js.add("      case 27: { const r = stack.pop(), l = stack.pop(); stack.push(l <= r); break; }");
-    js.add("      case 28: { const r = stack.pop(), l = stack.pop(); stack.push(l > r); break; }");
-    js.add("      case 29: { const r = stack.pop(), l = stack.pop(); stack.push(l >= r); break; }");
-    js.add("      case 30: stack.push(Boolean(stack.pop())); break;");
-    js.add("      case 31: ip = a; break;");
-    js.add("      case 32: if (!stack.pop()) ip = a; break;");
-    js.add("      case 33: { const callArgs = stack.splice(stack.length - b, b); stack.push(callFunc(a, callArgs)); break; }");
-    js.add("      case 35: { const callArgs = stack.splice(stack.length - b, b); stack.push(callNative(MODULE.natives[a], callArgs)); break; }");
-    js.add("      case 41: stack.push(stack.splice(stack.length - a, a)); break;");
-    js.add("      case 43: { const idx = stack.pop(), c = stack.pop(); stack.push(c[idx]); break; }");
-    js.add("      case 44: { const v = stack.pop(), idx = stack.pop(), c = stack.pop(); c[idx] = v; stack.push(v); break; }");
-    js.add("      case 54: { const o = stack.pop(), p = consts[a]; stack.push(o[p]); break; }");
-    js.add("      case 55: { const mArgs = stack.splice(stack.length - b, b), o = stack.pop(), m = consts[a]; stack.push(callMember(o, m, mArgs)); break; }");
-    js.add("      case 56: return stack.pop();");
-    js.add("      case 57: stack.pop(); break;");
-    js.add("      case 58: return null;");
-    js.add("      default: throw new Error('Unsupported web opcode ' + op);");
-    js.add("    }");
-    js.add("  }");
-    js.add("  return null;");
-    js.add("}");
+    webRuntimeLines(js);
     js.add("");
-    js.add("function regionEnd(start) {");
-    js.add("  let end = MODULE.code.length / 3;");
-    js.add("  for (const f of MODULE.funcs) if (f.entry > start && f.entry < end) end = f.entry;");
-    js.add("  return end;");
-    js.add("}");
-    js.add("");
-    js.add("function callFunc(id, args) {");
-    js.add("  const f = MODULE.funcs[id];");
-    js.add("  return runRegion(f.entry, regionEnd(f.entry), args, f.locals);");
-    js.add("}");
-    js.add("");
-    js.add("function callNative(name, args) {");
-    js.add("  if (name === 'std.print') { console.log(...args.map(v => String(v))); return null; }");
-    js.add("  if (name === 'std.str' || name === 'std.String') return String(args[0]);");
-    js.add("  if (name === 'std.Int') return Math.trunc(Number(args[0]));");
-    js.add("  if (name === 'std.Float') return Number(args[0]);");
-    js.add("  if (name === 'std.len') return args[0].length;");
-    js.add("  return null;");
-    js.add("}");
-    js.add("");
-    js.add("function callMember(o, m, args) {");
-    js.add("  if (Array.isArray(o)) {");
-    js.add("    if (m === 'add' || m === 'push') { o.push(args[0]); return null; }");
-    js.add("    if (m === 'join') return o.join(args[0]);");
-    js.add("    if (m === 'contains') return o.includes(args[0]);");
-    js.add("  }");
-    js.add("  if (typeof o === 'string') {");
-    js.add("    if (m === 'trim') return o.trim();");
-    js.add("    if (m === 'toUpper') return o.toUpperCase();");
-    js.add("    if (m === 'toLower') return o.toLowerCase();");
-    js.add("    if (m === 'startsWith') return o.startsWith(args[0]);");
-    js.add("    if (m === 'endsWith') return o.endsWith(args[0]);");
-    js.add("    if (m === 'contains') return o.includes(args[0]);");
-    js.add("    if (m === 'replace') return o.replaceAll(args[0], args[1]);");
-    js.add("    if (m === 'substring') return args.length === 2 ? o.slice(args[0], args[0] + args[1]) : o.slice(args[0]);");
-    js.add("  }");
-    js.add("  return null;");
-    js.add("}");
-    js.add("");
-    js.add("MODULE._g = new Array(MODULE.globals.length).fill(null);");
-    js.add("export function run() { return runRegion(0, regionEnd(0), [], 0); }");
+    js.add("export function run() { return exec(0, [], 256, null); }");
+    List<String> exported = [];
     for (i in 0..mod.functions.length) {
         Function f = mod.functions[i];
-        if (!f.name.startsWith("$") && !f.name.contains(".")) {
-            js.add("export function ${f.name}(...args) { return callFunc(${i}, args); }");
+        if (!f.name.startsWith("$") && !f.name.contains(".") && !f.name.contains("<") && !isJsReserved(f.name) && !exported.contains(f.name)) {
+            exported.add(f.name);
+            js.add("export function ${f.name}(...args) { return call(${i}, args, null); }");
         }
     }
     js.add("run();");
 
-    String mjsPath = combine(outDir, "${name}.mjs");
-    if (!writeAllText(mjsPath, js.join("\n") + "\n")) {
+    String moduleFile = "${name}.mjs";
+    if (!writeAllText(combine(outDir, moduleFile), js.join("\n") + "\n")) {
         return false;
     }
-    String html = "<!doctype html>\n<html><head><meta charset=\"utf-8\"><title>${name}</title></head>\n<body><script type=\"module\" src=\"./${name}.mjs\"></script></body></html>\n";
+    if (pagePath != null) {
+        return emitPage(pagePath as String, moduleFile, outDir);
+    }
+    String html = "<!doctype html>\n<html><head><meta charset=\"utf-8\"><title>${name}</title></head>\n<body><script type=\"module\" src=\"./${moduleFile}\"></script></body></html>\n";
     return writeAllText(combine(outDir, "index.html"), html);
 }
