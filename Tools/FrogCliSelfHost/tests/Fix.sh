@@ -256,6 +256,35 @@ print(grade(75))
 print(area(3, 4))
 print(inside(5, 0, 10))
 X
+cat > "$f/foreignB10.flet" <<'X'
+class Stock {
+    var counts: Map<String, Int> = {}
+
+    fun add(name: String, n: Int) {
+        held = counts.get(name) ?? 0
+        counts.put(name, held + n)
+    }
+
+    fun total(): Int {
+        var sum = 0
+        for (k in this.counts) {
+            sum += this.counts[k]
+        }
+        return sum
+    }
+}
+
+fun lookup(m: Map<String, Int>, key: String): Int {
+    v = m.get(key) ?? -1
+    return v
+}
+
+var s = Stock()
+s.add("apple", 3)
+s.add("apple", 2)
+print(s.total())
+print(lookup({"a": 1}, "b"))
+X
 cat > "$f/project/project.pad" <<'X'
 project fixme {
     version = "0.1.0"
@@ -287,6 +316,7 @@ calls=(
     "foreign2|\"fix\", \"$f/foreign2.flet\""
     "foreign2b|\"fix\", \"$f/foreign2b.flet\""
     "foreign3|\"fix\", \"$f/foreign3.flet\""
+    "foreignB10|\"fix\", \"$f/foreignB10.flet\""
     "check-certain|\"check\", \"$f/certain.flet\""
 )
 boot=$src/fix_boot.flet
@@ -387,5 +417,10 @@ check 'foreign3: the repaired file prints what it means' test "$(cd "$f" && HOME
 B
 12
 true'
+check 'names 1: a field gets this and its Map put in one change' has foreignB10 '  + this.counts[name] = (held + n)'
+check 'names 1: a one-letter name is new when used again' has foreignB10 '  + var v = m.get(key) ?? -1'
+check 'names 1: compiles after its repairs' has foreignB10 'foreignB10.flet compiles after 5 repairs.'
+check 'foreignB10: the repaired file prints what it means' test "$(cd "$f" && HOME="$work/home" USERPROFILE="$work/home" timeout 120 "$csfrog" run foreignB10.flet 2>&1)" = '5
+-1'
 echo "$((total - failed)) of $total checks pass"
 [ "$failed" -eq 0 ]

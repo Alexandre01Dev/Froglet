@@ -736,6 +736,7 @@ fun firstAssignmentHint(diagnostic: Diagnostic, t: TokenView, k: Int, name: Stri
     var certain = true;
     var outside = false;
     var reads = false;
+    var usedAfter = false;
     for (other in all) {
         if (other == diagnostic || other.filePath != diagnostic.filePath || other.message != diagnostic.message ||
             (other.code != "FLET1202" && other.code != "FLET1215")) {
@@ -754,7 +755,14 @@ fun firstAssignmentHint(diagnostic: Diagnostic, t: TokenView, k: Int, name: Stri
         } else if (other.span.start >= blockEnd || other.span.start < blockStart) {
             certain = false;
             outside = true;
+        } else {
+            usedAfter = true;
         }
+    }
+    // A short name with other short names in scope (`v = m.get(k)`, near `m`) is new only if the function uses it
+    // again: assigned once and never read, it may be a slip for one of them.
+    if (diagnostic.nearNames.length > 0 && !usedAfter) {
+        certain = false;
     }
     if (reads) {
         help = "${help} The value reads '${name}' before it has one: declare it with a starting value on a line before.";

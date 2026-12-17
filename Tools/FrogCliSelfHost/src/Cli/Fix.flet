@@ -825,9 +825,24 @@ fun repairFile(fix: FileFix, host: FletHost, settings: FixSettings) {
                         break;
                     }
                 } else {
-                    r.reason = why as String;
-                    fix.undone.add(r);
-                    rejected["${r.before}\n${r.after}"] = true;
+                    LineRepair? chained = if (r.joinsNext) null else chainedRepair(fix, r, tried, oneChecked.left, currentText, currentLeft, settings, host);
+                    if (chained != null) {
+                        LineRepair second = chained as LineRepair;
+                        r.excused = second.excused;
+                        kept.add(r);
+                        kept.add(second);
+                        List<LineRepair> pair = [LineRepair(r.line, r.code, r.before, second.after, r.rule)];
+                        List<Int> pairLineOf = [];
+                        currentText = applyRepairs(currentText, pair, pairLineOf);
+                        Checked pairChecked = checkText(fix.path, currentText, host);
+                        currentLeft = pairChecked.left;
+                        checked = pairChecked;
+                        next = currentText;
+                    } else {
+                        r.reason = why as String;
+                        fix.undone.add(r);
+                        rejected["${r.before}\n${r.after}"] = true;
+                    }
                 }
             }
             if (kept.length == 0) {
@@ -916,6 +931,46 @@ fun repairFile(fix: FileFix, host: FletHost, settings: FixSettings) {
     if (tooMany(all)) {
         fix.refused = true;
     }
+}
+
+/// A repair the judge refused because the compiler, now able to see past its error, finds another one on the repaired
+/// line (`amounts.put(k, v)` in a method: once it is `this.amounts.put(k, v)`, Map has no `put`), followed by the
+/// repair the rules give for that error on the same line, the two judged as one change of the line. Returns the second
+/// repair (its `before` is the first one's `after`), or null when there is none or the pair is refused as well.
+fun chainedRepair(fix: FileFix, r: LineRepair, tried: String, triedLeft: List<Diagnostic>, currentText: String, currentLeft: List<Diagnostic>, settings: FixSettings, host: FletHost): LineRepair? {
+    String saved = fix.text;
+    fix.text = tried;
+    SourceText source = SourceText.from(tried, fix.path);
+    LineRepair? found = null;
+    for (d in triedLeft) {
+        if (d.position.line != r.line || phaseOf(d.code) != 2) {
+            continue;
+        }
+        found = plannedAt(d, fix, source, settings);
+        if (found != null) {
+            break;
+        }
+    }
+    fix.text = saved;
+    if (found == null) {
+        return null;
+    }
+    LineRepair second = found as LineRepair;
+    if (second.joinsNext || second.before == second.after || second.after == r.before) {
+        return null;
+    }
+    LineRepair pair = LineRepair(r.line, r.code, r.before, second.after, r.rule);
+    pair.message = r.message;
+    List<LineRepair> one = [pair];
+    List<Int> lineOf = [];
+    String text = applyRepairs(currentText, one, lineOf);
+    Checked checked = checkText(fix.path, text, host);
+    List<String> excuses = [];
+    if (judge(one, currentLeft, checked.left, lineOf, text, excuses) != null) {
+        return null;
+    }
+    second.excused = excuses;
+    return second;
 }
 
 /// Prints what was done to one file; writes it unless `dryRun`. Returns 0 when the file compiles at the end.

@@ -6401,7 +6401,15 @@ export class BytecodeCompiler {
             }
             List<String> near = nearestNames(name, assignable);
             last.nearNames = near;
-            last.nameIsNew = near.length == 0 && !names.contains(name);
+            // A name of one or two letters is near every other one of its length (`v` and `m`): a letter put for
+            // another there makes a new name, not a typo. An added or dropped letter (`i`, `ii`) still is one.
+            List<String> typos = [];
+            for (other in near) {
+                if (name.length >= 3 || other.length != name.length) {
+                    typos.add(other);
+                }
+            }
+            last.nameIsNew = typos.length == 0 && !names.contains(name);
         } catch (error) {
         }
     }
