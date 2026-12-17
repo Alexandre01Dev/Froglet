@@ -1,0 +1,10 @@
+include std.dom;
+
+export fun App(): Node {
+    state text: String = "";
+    state count = 0;
+    return <div>
+        <input onKeyDown={fun(e: Event) { if (e.key == "Enter") { count += 1; } text = ""; }}/>
+        <p>{count}</p>
+    </div>;
+}

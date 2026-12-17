@@ -1,0 +1,5 @@
+include std.dom;
+
+export fun Badge(label: String): Node {
+    return <span class="badge">{label}</span>;
+}

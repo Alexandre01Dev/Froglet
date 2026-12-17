@@ -1,0 +1,21 @@
+// The same screen, repaired: what `frog fix` writes for wrong.fletx.
+include std.dom;
+
+fun Title(text: String): Node {
+    return <h1>{text.toUpper()}</h1>;
+}
+
+fun Note(open: Bool): Node {
+    return <p class="note">{if (open) "Hide" else "Show"}</p>;
+}
+
+export fun App(): Node {
+    state open = false;
+    state names: List<String> = [];
+    return <div>
+        {Title("names")}
+        <button onClick={fun(e: Event) { open = !open; var next = names[:]; next.add("frog"); names = next; }}>Add</button>
+        {Note(open)}
+        <p>{names.length} names</p>
+    </div>;
+}

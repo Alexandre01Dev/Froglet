@@ -22,6 +22,7 @@ import Cli.Mcp.{runMcpServer};
 import Cli.Lookup.{LookupAnswer, lookupExample, lookupDoc, briefText, newFromTemplate};
 import Cli.Fix.{runFix, laterRounds, LaterRounds};
 import Diagnostics.Diagnostic.{Diagnostic};
+import Diagnostics.ScreenChecks.{screenRepeatsKept};
 include std.cli as cli;
 include std.process as process;
 
@@ -179,7 +180,17 @@ fun compileEntry(entryPath: String, args: CliArguments): FrontendResult {
         // errors they uncover (a parse error hides the checker's), each with its own hint. No file is changed.
         List<Diagnostic> shown = agentDiagnostics(compiled.diagnostics);
         LaterRounds later = laterRounds(entryPath, ft.text, shown, host);
-        errors = printAgentReport(shown, later.diagnostics, later.lines, showWarnings, format == "agent-line");
+        // The later rounds of a screen, one line per mistake too (Diagnostics/ScreenChecks.flet).
+        List<Bool> keep = screenRepeatsKept(later.diagnostics, later.diagnostics);
+        List<Diagnostic> laterShown = [];
+        List<String> laterLines = [];
+        for (i in 0..later.diagnostics.length) {
+            if (keep[i]) {
+                laterShown.add(later.diagnostics[i]);
+                laterLines.add(later.lines[i]);
+            }
+        }
+        errors = printAgentReport(shown, laterShown, laterLines, showWarnings, format == "agent-line");
     } else {
         errors = printDiagnostics(compiled.diagnostics, showWarnings, format);
     }
@@ -223,16 +234,29 @@ fun buildScreens(args: CliArguments, input: String): Int {
         if (listed != null) { entries = listed as List<String>; }
         entries.sort();
         for (entry in entries) {
-            if (entry.endsWith(".fletx")) { files.add(combine(input, entry)); }
+            // A form variant (Badge.mobile.fletx) is compiled with the file it replaces, not alone.
+            if (entry.endsWith(".fletx") && !entry.substring(0, entry.length - 6).contains(".")) { files.add(combine(input, entry)); }
         }
     }
     String outDir = getFullPath(args.getValue("output") ?? combine(folder, "build/web"));
     List<String> written = [];
+    // Every screen is compiled (and checked, Diagnostics/ScreenChecks.flet) before anything is written: one mistake
+    // anywhere leaves no page, not even a half result.
+    List<FrontendResult> results = [];
+    var failed = false;
     for (file in files) {
         FrontendResult res = compileEntry(file, args);
         if (res.module == null || res.errorCount > 0) {
-            return 1;
+            failed = true;
         }
+        results.add(res);
+    }
+    if (failed) {
+        return 1;
+    }
+    for (index in 0..files.length) {
+        String file = files[index];
+        FrontendResult res = results[index];
         String name = getFileNameWithoutExtension(file);
         BytecodeModule built = res.module as BytecodeModule;
         String? css = screenCss(built, getDirectoryName(file) ?? folder);

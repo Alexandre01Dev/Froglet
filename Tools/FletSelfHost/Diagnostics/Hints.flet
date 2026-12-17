@@ -36,6 +36,8 @@ export class Hint {
     /// value the rule invents (a fallback such as get(key, ""), a conversion that loses something). `frog fix` applies
     /// the certain repairs and prints the others.
     var certain: Bool = false;
+    /// The write replaces the diagnostic's line and the next one, joined (`return` alone on its line, then markup).
+    var joinsNext: Bool = false;
 
     init(help: String, write: String?) {
         this.help = help;
@@ -506,6 +508,7 @@ export fun withParseHints(diagnostics: List<Diagnostic>, read: fun(String): Sour
                         diagnostic.help = hint.help;
                         diagnostic.write = hint.write;
                         diagnostic.writeIsCertain = hint.certain;
+                        diagnostic.writeJoinsNext = hint.joinsNext;
                         recognised[file] = true;
                     }
                 }
@@ -548,6 +551,7 @@ export fun withHints(diagnostics: List<Diagnostic>, read: fun(String): SourceTex
             diagnostic.help = hint.help;
             diagnostic.write = hint.write;
             diagnostic.writeIsCertain = hint.certain;
+            diagnostic.writeJoinsNext = hint.joinsNext;
         }
     }
     // Follow-on errors of a recognised checker construct are not printed either (as for parse errors).
@@ -562,7 +566,7 @@ export fun withHints(diagnostics: List<Diagnostic>, read: fun(String): SourceTex
 
 fun isCheckHintCode(code: String): Bool {
     return code == "FLET1214" || code == "FLET1215" || code == "FLET1217" || code == "FLET1202" || code == "FLET1405" ||
-        code == "FLET1422";
+        code == "FLET1422" || code == "FLET1224" || code == "FLET1920";
 }
 
 /// The texts between single quotes in a message: "Unknown type 'let'." gives ["let"].
@@ -621,6 +625,15 @@ fun checkHint(diagnostic: Diagnostic, source: SourceText, all: List<Diagnostic>)
         return sure("A bare '[]' is a 'List<Any>' here; '${names[1]}' is a '${names[2]}': write the empty list of that type, ${names[2]}().",
             t.rewrite(t.pos(k), t.end(k + 1), "${names[2]}()"));
     }
+    if (diagnostic.code == "FLET1217" && message.endsWith("but this expression is 'Null'.") && t.kind(k) == SyntaxKind.ReturnKeyword) {
+        return returnThenMarkup(source, t.pos(k));
+    }
+    if (diagnostic.code == "FLET1224" && message.startsWith("Operator '+' requires two numbers or two Strings") && names.length == 3) {
+        return plusHint(t, k, names[1], names[2]);
+    }
+    if (diagnostic.code == "FLET1920" && message == "<select> has no attribute 'value'.") {
+        return Hint("A <select> has no value: the chosen <option> carries selected={...}, and onChange reads the choice, fun(e: Event) { plan = e.target.value; }.", null);
+    }
     if (diagnostic.code == "FLET1217" && message.contains("but this expression is 'List<Any>'") && names.length == 3 &&
         names[1].startsWith("List<") && t.kind(k) == SyntaxKind.OpenBracketToken && t.kind(k - 1) == SyntaxKind.ReturnKeyword) {
         Int close = t.closing(k);
@@ -631,6 +644,10 @@ fun checkHint(diagnostic: Diagnostic, source: SourceText, all: List<Diagnostic>)
                 t.rewrite(t.pos(k), t.end(close), "${t.span(k, close)} as ${names[1]}"));
         }
         return null;
+    }
+    if (diagnostic.code == "FLET1202" && message.startsWith("Undefined name") && t.word(k) == names[0] &&
+        t.kind(k + 1) == SyntaxKind.DotToken && source.filePath.toLower().endsWith(".fletx")) {
+        return styleAliasHint(source, names[0]);
     }
     if (diagnostic.code == "FLET1202" && message.startsWith("Undefined name") && t.word(k) == names[0] &&
         t.lineFirst(k) == k && t.kind(k + 1) == SyntaxKind.EqualsToken) {
@@ -822,6 +839,12 @@ export fun parseHint(diagnostic: Diagnostic, source: SourceText): Hint? {
     Int k = t.indexAt(diagnostic.span.start);
     // The error token may be a line break, which the view leaves out: k is then the next line's first token.
     Hint? hint = null;
+    if (diagnostic.code != "FLET1106") {
+        hint = ternary(t, k);
+        if (hint != null) {
+            return hint;
+        }
+    }
     if (diagnostic.code == "FLET1101") {
         hint = hint1101(t, k, diagnostic.message);
     } else if (diagnostic.code == "FLET1102") {
@@ -920,10 +943,25 @@ fun hint1101(t: TokenView, k: Int, message: String): Hint? {
         return Hint("A function returns one value; Froglet has no tuples: return a list (or a record) and declare that type.",
             t.rewrite(t.pos(first), t.end(last), "return [${t.span(first + 1, last)}]"));
     }
+    if (t.kind(k - 1) == SyntaxKind.CloseBraceToken && t.sameLine(k - 1, k) && startsStatement(t, k)) {
+        // `if (c) { a(); } b();` on one line: the '}' of a block ends no statement. A ';' after it does, as a line
+        // break would; nothing else changes.
+        return sure("A block's '}' does not end the statement: put the next statement on its own line, or write ';' after the '}'.",
+            t.rewrite(t.end(k - 1), t.end(k - 1), ";"));
+    }
     if (t.kind(k) == SyntaxKind.OpenBraceToken) {
         return trailingLambda(t, k);
     }
     return null;
+}
+
+/// True when token k can start a statement (and is not the `else`, `catch` or `finally` of the block before it).
+fun startsStatement(t: TokenView, k: Int): Bool {
+    SyntaxKind kind = t.kind(k);
+    return kind == SyntaxKind.IdentifierToken || kind == SyntaxKind.VarKeyword || kind == SyntaxKind.ConstKeyword ||
+        kind == SyntaxKind.IfKeyword || kind == SyntaxKind.ForKeyword || kind == SyntaxKind.WhileKeyword ||
+        kind == SyntaxKind.ReturnKeyword || kind == SyntaxKind.ThisKeyword || kind == SyntaxKind.ThrowKeyword ||
+        kind == SyntaxKind.BreakKeyword || kind == SyntaxKind.ContinueKeyword;
 }
 
 /// `record Name(a: A, b: B)` or `data class Name(val a: A, ...)` from token `from` (the keyword or modifier) with the
@@ -1004,6 +1042,14 @@ fun trailingLambda(t: TokenView, k: Int): Hint? {
 // ---- FLET1102: an operand was wanted ----
 
 fun hint1102(t: TokenView, k: Int, message: String, errorAt: Int): Hint? {
+    if (t.kind(k) == SyntaxKind.ForKeyword) {
+        // Read from the source: in a hole of markup, the lexer has already lowered the `if` around it.
+        Int lineStart = t.source.getLineStart(t.source.getPosition(t.pos(k)).line - 1);
+        String before = t.source.getText(TextSpan(lineStart, t.pos(k) - lineStart)).trim();
+        if (before.endsWith(")") && before.contains("{if (")) {
+            return Hint("An if in a hole shows one value and cannot hold a for: compute the list first, derived shown: List<String> = ..., then write one {for (it in shown) key(it) <li>{it}</li>}.", null);
+        }
+    }
     SyntaxKind kk = t.kind(k);
     // The error token may be a line break, absent from the view: then the tokens before it are those before k.
     Bool atLineBreak = t.pos(k) > errorAt;
@@ -1638,6 +1684,10 @@ export fun memberHint(source: SourceText, typeName: String, name: String, isCall
         if (line == call || line == call + ";") {
             return Hint(help, "${receiver} = ${asOperand(receiver)}[::-1]");
         }
+        if (lower == "reverse" && isStatementAt(source, receiverSpan.start, end)) {
+            // A statement inside a longer line (a listener in markup): the same rebinding, in place.
+            return Hint(help, rewriteLine(source, receiverSpan.start, end, "${receiver} = ${asOperand(receiver)}[::-1]"));
+        }
         return leveled(help, rewriteLine(source, receiverSpan.start, end, "${asOperand(receiver)}[::-1]"), lower == "reversed");
     }
     if (typeName == "List" && (lower == "sorted") && memberNamed(members, "sort") != null) {
@@ -2237,6 +2287,10 @@ export fun unknownTypeHint(source: SourceText, span: TextSpan, name: String, kno
     Int k = t.indexAt(span.start);
     if (t.word(k) != name) {
         return null;
+    }
+    if (isDomEventName(name) && knownTypes.contains("Event")) {
+        return sure("std.dom has one event type, 'Event': a listener takes fun(e: Event), and Event holds key, code, clientX, target and the other members of every event.",
+            t.rewrite(t.pos(k), t.end(k), "Event"));
     }
     String? form = foreignTypeName(name);
     String? collection = factoryCollection(name);
@@ -2967,4 +3021,259 @@ fun withoutFollowOns(diagnostics: List<Diagnostic>, read: fun(String): SourceTex
         }
     }
     return kept;
+}
+
+// ==== Screens and habits of other languages (round 5, HANDOVER-p3-screen-checks.md) ====
+
+/// True when the text from `start` to `end` stands as a statement on its line: after `{`, `;` or the line's start,
+/// and before `;`, `}` or the line's end.
+fun isStatementAt(source: SourceText, start: Int, end: Int): Bool {
+    var before = start - 1;
+    while (before >= 0 && (source.charAt(before) == 32 || source.charAt(before) == 9)) {
+        before -= 1;
+    }
+    Bool opens = before < 0 || source.charAt(before) == 123 || source.charAt(before) == 59 || source.charAt(before) == 10;
+    var after = end;
+    while (after < source.length() && (source.charAt(after) == 32 || source.charAt(after) == 9)) {
+        after += 1;
+    }
+    Bool closes = after >= source.length() || source.charAt(after) == 59 || source.charAt(after) == 125 ||
+        source.charAt(after) == 10 || source.charAt(after) == 13;
+    return opens && closes;
+}
+
+/// FLET1217 on a `return` alone on its line, the markup starting on the next line: a line break ends `return`, so the
+/// function returns nothing. The write joins the two lines (`joinsNext`), certain.
+fun returnThenMarkup(source: SourceText, at: Int): Hint? {
+    if (at + 6 > source.length() || source.getText(TextSpan(at, 6)) != "return") {
+        return null;
+    }
+    Int line = source.getPosition(at).line - 1;
+    Int lineEnd = source.getLineEnd(line);
+    if (source.getText(TextSpan(at + 6, lineEnd - at - 6)).trim().length > 0 || line + 1 >= source.lineCount()) {
+        return null;
+    }
+    Int nextStart = source.getLineStart(line + 1);
+    String next = source.getText(TextSpan(nextStart, source.getLineEnd(line + 1) - nextStart)).trim();
+    if (!next.startsWith("<")) {
+        return null;
+    }
+    Hint hint = sure("A line break after 'return' ends it, so the markup below is not returned: start the markup on the line of 'return'.",
+        "return " + next);
+    hint.joinsNext = true;
+    return hint;
+}
+
+/// The token kinds that end an operand of a `+` chain, at depth 0.
+fun endsOperand(kind: SyntaxKind): Bool {
+    return kind == SyntaxKind.PlusToken || kind == SyntaxKind.CloseParenthesisToken || kind == SyntaxKind.CloseBraceToken ||
+        kind == SyntaxKind.CloseBracketToken || kind == SyntaxKind.CommaToken || kind == SyntaxKind.SemicolonToken ||
+        kind == SyntaxKind.EndOfFileToken;
+}
+
+/// The token kinds an operand of a `+` chain may hold at depth 0: names, member reads, literals, calls and indexes.
+fun inOperand(kind: SyntaxKind): Bool {
+    return kind == SyntaxKind.IdentifierToken || kind == SyntaxKind.DotToken || kind == SyntaxKind.StringToken ||
+        kind == SyntaxKind.NumberToken || kind == SyntaxKind.ThisKeyword || kind == SyntaxKind.OpenParenthesisToken ||
+        kind == SyntaxKind.OpenBracketToken;
+}
+
+/// FLET1224 on `+`: a String joined with another value (JavaScript's "" + n), or two lists joined.
+fun plusHint(t: TokenView, k: Int, left: String, right: String): Hint? {
+    if (left.startsWith("List<") && right.startsWith("List<")) {
+        return listPlusHint(t, k);
+    }
+    if (left != "String" && right != "String") {
+        return null;
+    }
+    String help = "Froglet's '+' joins two Strings only: write the text as one string, with each value in \"$" + "{...}\".";
+    // The operands of the chain from token k: first and last token of each.
+    List<Int> firsts = [];
+    List<Int> lasts = [];
+    var at = k;
+    while (true) {
+        Int first = at;
+        var depth = 0;
+        var last = -1;
+        while (t.valid(at) && t.sameLine(at, k)) {
+            SyntaxKind kind = t.kind(at);
+            if (depth == 0 && endsOperand(kind)) {
+                break;
+            }
+            if (depth == 0 && !inOperand(kind)) {
+                return Hint(help, null);
+            }
+            if (kind == SyntaxKind.OpenParenthesisToken || kind == SyntaxKind.OpenBracketToken || kind == SyntaxKind.OpenBraceToken) {
+                depth += 1;
+            } else if (kind == SyntaxKind.CloseParenthesisToken || kind == SyntaxKind.CloseBracketToken || kind == SyntaxKind.CloseBraceToken) {
+                depth -= 1;
+            }
+            last = at;
+            at += 1;
+        }
+        if (last < first) {
+            return Hint(help, null);
+        }
+        firsts.add(first);
+        lasts.add(last);
+        if (t.kind(at) == SyntaxKind.PlusToken && t.sameLine(at, k)) {
+            at += 1;
+            continue;
+        }
+        break;
+    }
+    // From the first string literal on, every '+' joins text; before it, a '+' may add numbers.
+    var literal = -1;
+    for (i in 0..firsts.length) {
+        if (literal < 0 && firsts[i] == lasts[i] && t.kind(firsts[i]) == SyntaxKind.StringToken) {
+            literal = i;
+        }
+    }
+    if (literal < 0 || firsts.length < 2) {
+        return Hint(help, null);
+    }
+    var text = "";
+    for (i in 0..firsts.length) {
+        String operand = t.span(firsts[i], lasts[i]);
+        if (firsts[i] == lasts[i] && t.kind(firsts[i]) == SyntaxKind.StringToken) {
+            if (!operand.startsWith("\"") || !operand.endsWith("\"") || operand.length < 2) {
+                return Hint(help, null);
+            }
+            String inner = operand.substring(1, operand.length - 2);
+            if (inner.contains("$")) {
+                return Hint(help, null);
+            }
+            text = text + inner;
+        } else {
+            if (operand.contains("\"") || operand.contains("{") || operand.contains("}")) {
+                return Hint(help, null);
+            }
+            text = text + "$" + "{" + operand + "}";
+        }
+    }
+    String? write = t.rewrite(t.pos(firsts[0]), t.end(lasts[lasts.length - 1]), "\"" + text + "\"");
+    return leveled(help, write, literal <= 1);
+}
+
+/// FLET1224 on `list + list`. As a statement `target = xs + [a, b]`: a copy of xs, the items added, then assigned,
+/// certain (the same new list). Elsewhere: the form, to write by hand.
+fun listPlusHint(t: TokenView, k: Int): Hint? {
+    String help = "Froglet's '+' does not join lists: copy the list with xs[:], add each item with add(), then assign the copy.";
+    if (t.kind(k + 1) != SyntaxKind.PlusToken || t.kind(k + 2) != SyntaxKind.OpenBracketToken || t.word(k).length == 0) {
+        return Hint(help, null);
+    }
+    Int close = t.closing(k + 2);
+    if (close < 0 || t.kind(k - 1) != SyntaxKind.EqualsToken || t.word(k - 2).length == 0) {
+        return Hint(help, null);
+    }
+    Int target = k - 2;
+    SyntaxKind before = t.kind(target - 1);
+    Bool startsStatement = t.lineFirst(target) == target || before == SyntaxKind.OpenBraceToken || before == SyntaxKind.SemicolonToken;
+    SyntaxKind after = t.kind(close + 1);
+    Bool endsStatement = !t.sameLine(close + 1, close) || after == SyntaxKind.SemicolonToken || after == SyntaxKind.CloseBraceToken;
+    if (!startsStatement || !endsStatement || t.kind(k + 3) == SyntaxKind.CloseBracketToken) {
+        return Hint(help, null);
+    }
+    Int last = if (after == SyntaxKind.SemicolonToken && t.sameLine(close + 1, close)) close + 1 else close;
+    String copy = freshName(t.source.toString(), "next");
+    var built = "var ${copy} = ${t.word(k)}[:];";
+    for (item in t.splitTop(k + 3, close)) {
+        built = built + " ${copy}.add(${item});";
+    }
+    built = built + " ${t.word(target)} = ${copy};";
+    return sure(help, t.rewrite(t.pos(target), t.end(last), built));
+}
+
+/// JavaScript's and TypeScript's event types: std.dom has one, Event, with the members of all of them.
+fun isDomEventName(name: String): Bool {
+    return ["KeyboardEvent", "MouseEvent", "PointerEvent", "InputEvent", "FocusEvent", "WheelEvent", "SubmitEvent",
+        "ChangeEvent", "TouchEvent", "DragEvent", "ClipboardEvent", "UIEvent", "CustomEvent", "FormEvent",
+        "SyntheticEvent", "KeyEvent", "ClickEvent"].contains(name);
+}
+
+/// A parse error inside `cond ? a : b`, the conditional operator of C and JavaScript: Froglet's `if` is an
+/// expression, `if (cond) a else b`. Certain: the same value for every condition. The parts must stand on one line,
+/// with no other `?` in them.
+fun ternary(t: TokenView, k: Int): Hint? {
+    Int q = if (t.kind(k) == SyntaxKind.QuestionToken) k else if (t.kind(k - 1) == SyntaxKind.QuestionToken) k - 1 else -1;
+    // `?:` with nothing between is Kotlin's elvis operator, which has its own hint (Froglet's `??`).
+    if (q < 1 || !t.sameLine(q, q + 1) || t.kind(q + 1) == SyntaxKind.ColonToken) {
+        return null;
+    }
+    // The start of the condition: back from the '?' to an opening bracket, a comma, '=', 'return' or the line's start.
+    var depth = 0;
+    var start = q;
+    var at = q - 1;
+    while (at >= 0 && t.sameLine(at, q)) {
+        SyntaxKind kind = t.kind(at);
+        if (kind == SyntaxKind.CloseParenthesisToken || kind == SyntaxKind.CloseBracketToken) {
+            depth += 1;
+        } else if (kind == SyntaxKind.OpenParenthesisToken || kind == SyntaxKind.OpenBracketToken || kind == SyntaxKind.OpenBraceToken) {
+            if (depth == 0) {
+                break;
+            }
+            depth -= 1;
+        } else if (depth == 0 && (kind == SyntaxKind.CommaToken || kind == SyntaxKind.EqualsToken || kind == SyntaxKind.ReturnKeyword ||
+            kind == SyntaxKind.SemicolonToken || kind == SyntaxKind.ColonToken || kind == SyntaxKind.CloseBraceToken)) {
+            break;
+        }
+        start = at;
+        at -= 1;
+    }
+    if (start == q) {
+        return null;
+    }
+    // The ':' of the same depth, then the end of the else part.
+    Int colon = -1;
+    depth = 0;
+    at = q + 1;
+    var stop = -1;
+    while (t.valid(at) && t.sameLine(at, q)) {
+        SyntaxKind kind = t.kind(at);
+        if (kind == SyntaxKind.OpenParenthesisToken || kind == SyntaxKind.OpenBracketToken || kind == SyntaxKind.OpenBraceToken) {
+            depth += 1;
+        } else if (kind == SyntaxKind.CloseParenthesisToken || kind == SyntaxKind.CloseBracketToken || kind == SyntaxKind.CloseBraceToken) {
+            if (depth == 0) {
+                break;
+            }
+            depth -= 1;
+        } else if (depth == 0 && kind == SyntaxKind.QuestionToken) {
+            return null;
+        } else if (depth == 0 && colon < 0 && kind == SyntaxKind.ColonToken) {
+            colon = at;
+        } else if (depth == 0 && (kind == SyntaxKind.CommaToken || kind == SyntaxKind.SemicolonToken)) {
+            break;
+        }
+        stop = at;
+        at += 1;
+    }
+    String help = "Froglet has no '?:' operator: 'if' is an expression, if (condition) a else b.";
+    if (colon < 0 || colon == q + 1 || stop <= colon) {
+        return Hint(help, null);
+    }
+    String condition = t.between(t.pos(start), t.pos(q));
+    String yes = t.between(t.end(q), t.pos(colon));
+    String no = t.between(t.end(colon), t.end(stop));
+    if (condition.length == 0 || yes.length == 0 || no.length == 0) {
+        return Hint(help, null);
+    }
+    if (condition.startsWith("(") && t.kind(start) == SyntaxKind.OpenParenthesisToken && t.closing(start) == q - 1) {
+        condition = t.between(t.end(start), t.pos(q - 1));
+    }
+    return sure(help, t.rewrite(t.pos(start), t.end(stop), "if (${condition}) ${yes} else ${no}"));
+}
+
+/// FLET1202 on `s` in `s.card` in a screen, `s` defined nowhere: a style alias comes from an include of a .moss file.
+/// The C# web build prints FLET1922 (an attribute's type is not known) first, at every `s.`; the cause is the alias.
+/// To check: no write (the include is a line to add, or the alias to rename).
+fun styleAliasHint(source: SourceText, name: String): Hint? {
+    for (lineIndex in 0..source.lineCount()) {
+        Int lineStart = source.getLineStart(lineIndex);
+        String text = source.getText(TextSpan(lineStart, source.getLineEnd(lineIndex) - lineStart)).trim();
+        if (text.startsWith("include \"") && text.contains(".moss\"") && text.contains(" as ")) {
+            String alias = text.substring(text.indexOf(" as ") + 4).replace(";", "").trim();
+            return Hint("'${name}' is not a style alias: this file includes its styles as '${alias}' (${text}); write ${alias}.name, or include the file as ${name}.", null);
+        }
+    }
+    return Hint("'${name}' is not defined: styles come from a .moss file included with a name, include \"app.moss\" as ${name}; after include std.dom;.", null);
 }

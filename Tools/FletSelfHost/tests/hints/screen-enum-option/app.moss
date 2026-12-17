@@ -1,0 +1,12 @@
+tokens {
+    color.ok: #1f7a3a
+    color.bad: #a11
+}
+
+style message {
+    padding: 4px
+    variant tone: default plain | ok | error {
+        ok { color: color.ok }
+        error { color: color.bad }
+    }
+}

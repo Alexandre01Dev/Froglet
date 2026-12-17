@@ -14,6 +14,7 @@
 # today.txt, whether the first diagnostic carries a specific line, and how many diagnostics are printed now and today.
 # --format human prints the compiler's default format; agent (the default) prints `file:line:col CODE message`;
 # agent-line adds, under a diagnostic with no hint, `  line: <the source line>`.
+# A case folder may hold failing.fletx (a screen) instead of failing.flet: it is checked as candidate.fletx.
 # A case folder holding format.txt (one word) is checked in that format instead; its .moss files are copied beside
 # candidate.flet.
 # Any folder of <name>/failing.flet works: for one file, mkdir -p /tmp/one/x && cp file.flet /tmp/one/x/failing.flet,
@@ -76,15 +77,16 @@ names=()
     echo 'include std.cli as cli;'
     n=0
     for d in "$cases"/*/; do
-        [ -f "$d/failing.flet" ] || continue
+        ext=flet; [ -f "$d/failing.fletx" ] && ext=fletx
+        [ -f "$d/failing.$ext" ] || continue
         lc=$(basename "$d" | tr '[:upper:]' '[:lower:]')
         names+=("$(basename "$d")")
         mkdir -p "$work/cases/$lc"
-        cp "$d/failing.flet" "$work/cases/$lc/candidate.flet"
+        cp "$d/failing.$ext" "$work/cases/$lc/candidate.$ext"
         for m in "$d"/*.moss; do [ -f "$m" ] && cp "$m" "$work/cases/$lc/"; done
         n=$((n + 1))
         fmt=$format; [ -f "$d/format.txt" ] && fmt=$(tr -d '[:space:]' < "$d/format.txt")
-        echo "fun c$n() { cli.eprint(\"=== $lc\"); runCli([\"check\", \"--format\", \"$fmt\", \"$work/cases/$lc/candidate.flet\"]); }"
+        echo "fun c$n() { cli.eprint(\"=== $lc\"); runCli([\"check\", \"--format\", \"$fmt\", \"$work/cases/$lc/candidate.$ext\"]); }"
     done
     for i in $(seq 1 $n); do echo "c$i();"; done
     echo 'cli.eprint("=== end");'

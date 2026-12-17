@@ -1,0 +1,3 @@
+candidate.fletx:7:50 FLET1224 Operator '+' requires two numbers or two Strings, but found 'List<String>' and 'List<String>'. Froglet's '+' does not join lists: copy the list with xs[:], add each item with add(), then assign the copy.
+  write: <button onClick={fun(e: Event) { var next = items[:]; next.add(item); items = next; }}>Add</button>
+error: Compilation failed: 1 error(s)
