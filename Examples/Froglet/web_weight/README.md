@@ -52,6 +52,59 @@ Every build, cut or not, passes its browser check with the network blocked: coun
 clicks, filter `#matches` reads `2 matches` after typing `an`, include-html `#total` reads
 `2 x 2.5 = 5 (half: 2.5, pairs: 1)` after two clicks, shared-store `p` reads `Selected: `.
 
+After the MOSS theme fix (branch `feat/real-apps-web`) the four pages as built are byte for byte the same, except the
+first line of `froglet-vm.js`: its check of the whole runtime changed because the runtime gained the std.project
+natives. That moves brotli by a few bytes. Their `--keep-all` totals grow by 119 bytes raw, the same natives. None of
+the four pages' MOSS uses a theme, so their CSS did not grow.
+
+## A real application
+
+The project window (`Tools/ProjectWindow/src`, the page frog shows for `frog new --gui`) is the largest `.fletx`
+application of the repository. Both frogs refuse it as committed: std.dom's global `location` (2026-12-10) conflicts
+with its store's field `location` (FLET1308). `tests/WebApps.sh` builds a copy with the field renamed. Bytes raw /
+gzip -9 / brotli 11 of everything the page loads, with the native frog of `feat/real-apps-web`:
+
+| file | as built | `--keep-all` | C# frog |
+|---|---|---|---|
+| runtime (`froglet-vm.js` / `froglet-page.js`) | 28,695 / 9,991 / 8,933 | 49,193 / 15,917 / 14,106 | 879 / 534 / 441 |
+| `project.js` | 185,160 / 33,272 / 26,185 | 211,546 / 37,085 / 28,957 | 211,462 / 39,111 / 30,354 |
+| `project.css` | 46,029 / 5,400 / 4,740 | 46,029 / 5,400 / 4,740 | 25,859 / 5,749 / 4,912 |
+| `project.html` | 14,517 / 2,625 / 2,076 | same | 14,592 / 2,652 / 2,106 |
+| `project.webmanifest` | 197 / 151 / 109 | same | same |
+| total | 274,598 / 51,439 / 42,043 | 321,482 / 61,178 / 49,988 | 252,989 / 48,197 / 37,922 |
+
+The CSS is larger raw than the C#'s and smaller compressed. The C# writes one class per declaration (`.lf-<hash>`),
+shared by every style that uses it. This frog writes one class per style (`.moss-card`), which repeats declarations
+that compress well. Before the theme fix this frog's CSS was 19,646 raw: it had no dark theme. The three views
+compared below now match the C#'s in both schemes.
+
+Opened in headless Chromium with the network blocked, the C#'s build and this frog's show the same visible text. Each
+of the 59, 50 and 98 elements has the same computed display, color, background, padding, margin, font-size,
+font-weight, border, gap and radius, in light and in dark. The three places are the home view, Libraries with its
+detail pane, and the create form with "More options" open (the window has no dialog). With the CSS from before the fix,
+58 of 59 elements differ in dark.
+
+Bash, as run on the agents machine (Linux); `<frog>` is selfcompile.sh's `frog-next`, `<C# frog>` the C# frog built
+with MOSS:
+
+```bash
+cd <repository>
+bash Tools/FrogCliSelfHost/tests/WebApps.sh <frog> <C# frog> /tmp/wa          # makes /tmp/wa/copy/ProjectWindow
+(cd /tmp/wa/copy/ProjectWindow/src && <frog> build --target web . -o /tmp/pw)
+(cd /tmp/wa/copy/ProjectWindow/src && <frog> build --target web . -o /tmp/pw-all --keep-all)
+node Tools/FrogCliSelfHost/tests/page_size.mjs /tmp/pw /tmp/pw-all
+PAGE_SIZE_EXTRA="project-window|/tmp/wa/copy/ProjectWindow/src|project.html|click:nav>button:nth-of-type(2)|h1|Libraries" \
+    bash Tools/FrogCliSelfHost/tests/PageSize.sh <frog> /tmp/ww/size
+```
+
+PowerShell, not run (no Chromium or native frog on the Windows machine):
+
+```powershell
+Set-Location <copy>\ProjectWindow\src
+frog build --target web . -o $env:TEMP\pw
+frog build --target web . -o $env:TEMP\pw-all --keep-all
+```
+
 ## Several builds into one folder
 
 There is one `froglet-vm.js` per folder. Its first line says what it was cut for:
