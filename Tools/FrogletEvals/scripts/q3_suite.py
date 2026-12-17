@@ -1,6 +1,6 @@
 """Assembles and checks trial Q3 of DESIGN-AI-FIRST.md: today's compiler message against a proposed one.
 
-    q3_suite.py --out <new folder> [--cases <folder>]
+    q3_suite.py --out <new folder> [--cases <folder>] [--built <folder>]
     q3_suite.py --check --frog "<command>" [--cases <folder>]
 
 A case is a folder `trials/q3/cases/<code>-<nn>/` (see `trials/q3/README.md`): `statement.md`, `solution.flet`,
@@ -13,6 +13,10 @@ driver's marker when there is a driver).
 tasks, the `suite.json` of `suites/froglet-core` (renamed) and its `bare` condition. A task's prompt is the
 statement, the failing program, the compiler's message of that arm and one line asking for the corrected program;
 the two suites differ in that message only. `<out>` must not exist. Nothing is run and no model is called.
+
+`--built <folder>` adds a third suite, `<out>/built`: the same tasks with the message a compiler really printed,
+read from `<folder>/<task id>.txt` (one file per case, such as `trials/q3/built/flet1101-01.txt`, written by
+`Tools/FletSelfHost/tests/q3_messages.sh` of branch feat/p3-messages). Every case must have its file.
 
 `--check` runs the compiler named by `--frog` (for instance "dotnet .../frog.dll") on every case: the first
 diagnostic of `failing.flet` must be the case's code and `today.txt` must be byte for byte what the compiler prints
@@ -37,6 +41,7 @@ EVALS = os.path.dirname(SCRIPTS)
 CASES = os.path.join(EVALS, "trials", "q3", "cases")
 CORE = os.path.join(EVALS, "suites", "froglet-core")
 ARMS = (("today", "today.txt"), ("new", "new.txt"))
+BUILT_ARM = "built"  # the optional third arm: what the Froglet-written compiler prints (step P3.4)
 CASE_ID = re.compile(r"^(FLET\d{4})-(\d{2})$")
 FIRST_CODE = re.compile(r"^\s*(?:error|Error)\s+(FLET\d+)\b", re.MULTILINE)
 MARKER = "==== checks ===="  # the line the harness prints between the candidate and its driver (FrogletGrader)
@@ -112,25 +117,40 @@ def copy_settings(target, name):
     write_text(os.path.join(target, "conditions", "bare.json"), lf(read_text(os.path.join(CORE, "conditions", "bare.json"))))
 
 
-def write_suites(cases_folder, out):
-    """Writes <out>/today and <out>/new; returns the number of tasks in each."""
+def built_messages(built, cases):
+    """{case id: message} read from <built>/<task id>.txt; refuses a folder that lacks a case."""
+    if not os.path.isdir(built):
+        raise Refused(f"'{built}' is not a folder of built messages.")
+    messages = {}
+    for case_id, _, _ in cases:
+        path = os.path.join(built, task_id(case_id) + ".txt")
+        if not os.path.isfile(path):
+            raise Refused(f"'{built}' has no {task_id(case_id)}.txt: --built needs one message per case.")
+        messages[case_id] = read_text(path)
+    return messages
+
+
+def write_suites(cases_folder, out, built=None):
+    """Writes <out>/today and <out>/new, and <out>/built when given; returns the number of tasks in each."""
     if os.path.exists(out):
         raise Refused(f"'{out}' already exists: the suites are written to a new folder only.")
     cases = load_cases(cases_folder)
-    for arm, message_file in ARMS:
+    built_of = built_messages(built, cases) if built else None
+    arms = list(ARMS) + ([(BUILT_ARM, None)] if built else [])
+    for arm, message_file in arms:
         suite = os.path.join(out, arm)
         copy_settings(suite, f"froglet-q3-{arm}")
         for case_id, code, folder in cases:
             task = os.path.join(suite, "tasks", task_id(case_id))
+            message = built_of[case_id] if message_file is None else read_text(os.path.join(folder, message_file))
             prompt = prompt_of(read_text(os.path.join(folder, "statement.md")),
-                               read_text(os.path.join(folder, "failing.flet")),
-                               read_text(os.path.join(folder, message_file)))
+                               read_text(os.path.join(folder, "failing.flet")), message)
             write_text(os.path.join(task, "prompt.md"), prompt)
             write_text(os.path.join(task, "solution.flet"), lf(read_text(os.path.join(folder, "solution.flet"))))
             driver = os.path.join(folder, "driver.flet")
             if os.path.isfile(driver):
                 write_text(os.path.join(task, "driver.flet"), lf(read_text(driver)))
-    manifest = {"trial": "q3", "arms": [arm for arm, _ in ARMS],
+    manifest = {"trial": "q3", "arms": [arm for arm, _ in arms],
                 "tasks": [{"id": task_id(case_id), "case": case_id, "code": code} for case_id, code, _ in cases]}
     write_text(os.path.join(out, "q3.json"), json.dumps(manifest, indent=2) + "\n")
     return len(cases)
@@ -225,6 +245,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Assembles or checks the suites of trial Q3 (compiler messages).")
     parser.add_argument("--cases", default=CASES, help="folder of cases (default: trials/q3/cases)")
     parser.add_argument("--out", help="write <out>/today and <out>/new; <out> must not exist")
+    parser.add_argument("--built", help="with --out: a folder of <task id>.txt messages, written as <out>/built")
     parser.add_argument("--check", action="store_true", help="check every case with the compiler given by --frog")
     parser.add_argument("--frog", help="the command that runs frog, such as \"dotnet .../frog.dll\"")
     args = parser.parse_args(argv)
@@ -235,11 +256,12 @@ def main(argv=None):
             if not args.frog:
                 raise Refused("--check needs --frog \"<command>\".")
             return min(check_cases(args.cases, args.frog, sys.stdout), 255)
-        count = write_suites(args.cases, args.out)
+        count = write_suites(args.cases, args.out, args.built)
     except Refused as error:
         print(f"q3_suite: {error}", file=sys.stderr)
         return 2
-    print(f"wrote {os.path.join(args.out, 'today')} and {os.path.join(args.out, 'new')}: {count} tasks each, "
+    third = f", and {os.path.join(args.out, BUILT_ARM)}" if args.built else ""
+    print(f"wrote {os.path.join(args.out, 'today')} and {os.path.join(args.out, 'new')}{third}: {count} tasks each, "
           f"condition bare")
     return 0
 

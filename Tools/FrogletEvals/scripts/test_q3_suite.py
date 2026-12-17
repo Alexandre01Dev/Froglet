@@ -127,6 +127,31 @@ class WriteSuites(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.out, "new", "tasks", "flet1213-01", "driver.flet")))
         self.assertFalse(os.path.exists(os.path.join(task, "failing.flet")))
 
+    def test_built_arm(self):
+        built = os.path.join(self.root, "built")
+        write(built, {"flet1213-01.txt": "candidate.flet:1:7 FLET1213 String has no method 'toUpperCase'.\n"
+                                         "  write: print(\"ada\".toUpper())\n",
+                      "flet1101-01.txt": "candidate.flet:2:9 FLET1101 Froglet has no 'let mut'.\n"})
+        out = os.path.join(self.root, "out3")
+        self.assertEqual(quiet(q3_suite.main, ["--cases", self.cases, "--out", out, "--built", built]), 0)
+        self.assertEqual(json.loads(read(os.path.join(out, "q3.json")))["arms"], ["today", "new", "built"])
+        prompt = read(os.path.join(out, "built", "tasks", "flet1213-01", "prompt.md"))
+        self.assertIn("  write: print(\"ada\".toUpper())\n", prompt)
+        self.assertNotIn("Undefined native method", prompt)
+        self.assertEqual(files_of(os.path.join(out, "today")), files_of(os.path.join(self.out, "today")))
+        self.assertEqual(sorted(os.listdir(os.path.join(out, "built", "tasks"))), ["flet1101-01", "flet1213-01"])
+
+    def test_built_arm_needs_every_case(self):
+        built = os.path.join(self.root, "built")
+        write(built, {"flet1213-01.txt": "candidate.flet:1:7 FLET1213 x\n"})
+        out = os.path.join(self.root, "out3")
+        error = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(error):
+            status = q3_suite.main(["--cases", self.cases, "--out", out, "--built", built])
+        self.assertEqual(status, 2)
+        self.assertIn("flet1101-01.txt", error.getvalue())
+        self.assertFalse(os.path.exists(out))
+
     def test_existing_out_refused(self):
         before = files_of(self.out)
         error = io.StringIO()
