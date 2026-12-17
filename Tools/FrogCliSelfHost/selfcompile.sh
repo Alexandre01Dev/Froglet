@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Self-compiles the self-hosted frog (Tools/FrogCliSelfHost: FletSelfHost's compiler, CCMEL's bytecode writer,
+# FletLlvm's IR emitter and the CLI) with itself, and times it: `frog build --native --entry main` of the assembled
+# tree, which is what a user of the self-hosted frog runs to rebuild it.
+#
+#   Tools/FrogCliSelfHost/selfcompile.sh --bootstrap      # once: make $OUT/frog (C# frog on its VM, then itself)
+#   Tools/FrogCliSelfHost/selfcompile.sh                  # one self-compilation, LLVM objects reused when unchanged
+#   Tools/FrogCliSelfHost/selfcompile.sh --cold --runs 3  # three, each with an empty object cache
+#   Tools/FrogCliSelfHost/selfcompile.sh --fixed-point    # also: the new frog compiles the tree to the same bytecode
+#
+# OUT (default ~/build/frog-selfhost): src/ the assembled tree, home/ the object cache (USERPROFILE of the runs),
+# frog the compiler that runs, frog-next what it builds. FROG overrides the compiler. CSFROG (default `frog`) is the
+# C# frog --bootstrap uses. FROG_JOBS caps the parallel clang processes (default: one a processor).
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../.." && pwd)
+OUT=${OUT:-$HOME/build/frog-selfhost}
+cold=0; runs=1; bootstrap=0; fixed=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --cold) cold=1 ;;
+        --runs) runs=$2; shift ;;
+        --bootstrap) bootstrap=1 ;;
+        --fixed-point) fixed=1 ;;
+        *) echo "unknown option $1" >&2; exit 2 ;;
+    esac
+    shift
+done
+FROG=${FROG:-$OUT/frog}
+mkdir -p "$OUT/home"
+export USERPROFILE="$OUT/home" FROG_REPO_ROOT="$root"
+"$here/assemble.sh" "$OUT/src" > /dev/null
+ms() { echo $(( ($(date +%s%N) - $1) / 1000000 )); }
+
+if [ "$bootstrap" = 1 ]; then
+    # The C# virtual machine gives a program its arguments in FROGLET_PROGRAM_ARGS, not in std.cli's args, and grants
+    # the environment and files only when project.pad asks: a copy of the tree with an entry and a manifest for that.
+    rm -rf "$OUT/src0"
+    cp -R "$OUT/src" "$OUT/src0"
+    cp "$here/bootstrap/stage0.flet" "$OUT/src0/stage0.flet"
+    sed -i 's/^    capability process .*/&\n    capability env "CC","CCMEL_CWD","FROG_CWD","FROGLET_CC","FROG_REPO_ROOT","HOME","INCLUDE","PWD","USERPROFILE","WINDIR","FROGLET_PROGRAM_ARGS","FROG_STEP_JOBS"\n    capability fs "\/"/' "$OUT/src0/project.pad"
+    start=$(date +%s%N)
+    # The C# virtual machine stops a child process after 30 s: stage 1 compiles its LLVM units four at a time, each
+    # group its own process, instead of all of them and the link in one.
+    FROG_STEP_JOBS=4 "${CSFROG:-frog}" run --vm "$OUT/src0/stage0.flet" -- build --native --entry main -o "$OUT/frog-boot" "$OUT/src/main.flet"
+    echo "stage 1 (the C# VM runs the CLI): $(ms "$start") ms"
+    start=$(date +%s%N)
+    "$OUT/frog-boot" build --native --entry main -o "$OUT/frog" "$OUT/src/main.flet"
+    echo "stage 2 (stage 1 compiles the CLI): $(ms "$start") ms"
+    FROG="$OUT/frog"
+fi
+
+if [ ! -x "$FROG" ]; then
+    echo "no self-hosted frog at $FROG: run with --bootstrap first, or set FROG" >&2
+    exit 1
+fi
+
+for run in $(seq 1 "$runs"); do
+    [ "$cold" = 1 ] && rm -rf "$OUT/home/.frog/cache/selfhost-rt"
+    start=$(date +%s%N)
+    "$FROG" build --native --verbose --entry main -o "$OUT/frog-next" "$OUT/src/main.flet"
+    echo "self-compilation $run of $runs ($([ "$cold" = 1 ] && echo cold || echo warm)): $(ms "$start") ms"
+done
+
+if [ "$fixed" = 1 ]; then
+    # The bytecode is the compiler's output: the running frog and the frog it built must write the same bytes.
+    "$FROG" build --bytecode --entry main -o "$OUT/stage-a.fletbc" "$OUT/src/main.flet" > /dev/null
+    "$OUT/frog-next" build --bytecode --entry main -o "$OUT/stage-b.fletbc" "$OUT/src/main.flet" > /dev/null
+    if cmp -s "$OUT/stage-a.fletbc" "$OUT/stage-b.fletbc"; then
+        echo "fixed point: same bytecode ($(sha256sum < "$OUT/stage-a.fletbc" | cut -c1-16))"
+    else
+        echo "fixed point: the bytecode differs" >&2
+        exit 1
+    fi
+fi

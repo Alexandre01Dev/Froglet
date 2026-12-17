@@ -37,7 +37,9 @@ class StringPool {
     fun emitGlobals(out: List<String>) {
         for (i in 0..this.literals.length) {
             Int len = this.byteLengths[i] + 1;
-            out.add("@.str.${i} = private unnamed_addr constant [${len} x i8] c\"${this.literals[i]}\\00\"");
+            // Concatenated, not interpolated: the C# engine that runs stage 1 of the bootstrap cuts an interpolated
+            // String at 16,384 characters (FletValueDisplayContext), and an embedded package source is longer.
+            out.add("@.str.${i} = private unnamed_addr constant [${len} x i8] c\"" + this.literals[i] + "\\00\"");
         }
     }
 }
@@ -281,7 +283,7 @@ class FullWriter {
         var i = fromSlot;
         while (i < toSlotExclusive) {
             String p = this.slotPtr(i);
-            this.line("call void @fletllvm_val_release(ptr ${p})");
+            this.line("call void @fl_val_release(ptr ${p})");
             i += 1;
         }
     }
@@ -309,7 +311,7 @@ class FullWriter {
             Int catchType = tryTypes[h];
             String dst = this.fresh();
             this.line("${dst} = alloca %FrogletValue");
-            this.line("call void @fletllvm_val_init_null(ptr ${dst})");
+            this.line("call void @fl_val_init_null(ptr ${dst})");
             String matchedPtr = this.fresh();
             this.line("${matchedPtr} = alloca i8");
             this.line("call void @fletllvm_catch_status(ptr %mod, i32 ${catchType}, ptr %status, ptr ${dst}, ptr ${matchedPtr})");
@@ -323,7 +325,7 @@ class FullWriter {
             this.out.add("${hitLbl}:");
             this.releaseRange(catchDepth, curDepth);
             String catchSlot = this.slotPtr(catchDepth);
-            this.line("call void @fletllvm_val_move(ptr ${catchSlot}, ptr ${dst})");
+            this.line("call void @fl_val_move(ptr ${catchSlot}, ptr ${dst})");
             this.line("br label %L${catchIp}");
             if (h > 0) {
                 this.out.add("${missLbl}:");
@@ -358,16 +360,16 @@ class FullWriter {
             String ap = this.fresh();
             this.line("${ap} = getelementptr inbounds %FrogletValue, ptr %args, i32 ${p}");
             String lp = this.localPtr(p);
-            this.line("call void @fletllvm_val_assign(ptr ${lp}, ptr ${ap})");
+            this.line("call void @fl_val_assign(ptr ${lp}, ptr ${ap})");
         }
         // Box captured parameter locals into cells
         for (slot in capturedLocals) {
             if (slot < paramCount) {
                 String lp = this.localPtr(slot);
-                this.line("call void @fletllvm_val_move(ptr %tmp, ptr ${lp})");
+                this.line("call void @fl_val_move(ptr %tmp, ptr ${lp})");
                 this.line("call void @fletllvm_fresh_local_cell(ptr ${lp}, ptr %status)");
                 this.line("call void @fletllvm_store_cell(ptr ${lp}, ptr %tmp)");
-                this.line("call void @fletllvm_val_release(ptr %tmp)");
+                this.line("call void @fl_val_release(ptr %tmp)");
             } else if (slot < allocLocals) {
                 String lp = this.localPtr(slot);
                 this.line("call void @fletllvm_fresh_local_cell(ptr ${lp}, ptr %status)");
@@ -405,16 +407,16 @@ class FullWriter {
 
         // Epilogue: release all locals and stack slots, then return.
         this.out.add("epilogue:");
-        this.line("call void @fletllvm_val_release(ptr %tmp)");
-        this.line("call void @fletllvm_val_release(ptr %tmp2)");
-        this.line("call void @fletllvm_val_release(ptr %callret)");
+        this.line("call void @fl_val_release(ptr %tmp)");
+        this.line("call void @fl_val_release(ptr %tmp2)");
+        this.line("call void @fl_val_release(ptr %callret)");
         for (i in 0..allocLocals) {
             String lp = this.localPtr(i);
-            this.line("call void @fletllvm_val_release(ptr ${lp})");
+            this.line("call void @fl_val_release(ptr ${lp})");
         }
         for (s in 0..allocStack) {
             String sp = this.slotPtr(s);
-            this.line("call void @fletllvm_val_release(ptr ${sp})");
+            this.line("call void @fl_val_release(ptr ${sp})");
         }
         this.line("ret void");
         this.out.add("}");
@@ -438,14 +440,14 @@ class FullWriter {
             // StoreGlobal
             String src = this.slotPtr(depth - 1);
             this.line("call void @fletllvm_store_global(ptr %mod, i32 ${op1}, ptr ${src})");
-            this.line("call void @fletllvm_val_release(ptr ${src})");
+            this.line("call void @fl_val_release(ptr ${src})");
             return false;
         }
         if (op == 3) {
             // LoadLocal
             String lp = this.localPtr(op1);
             String dst = this.slotPtr(depth);
-            this.line("call void @fletllvm_load_cell(ptr ${lp}, ptr ${dst})");
+            this.line("call void @fl_load_cell(ptr ${lp}, ptr ${dst})");
             return false;
         }
         if (op == 4) {
@@ -453,7 +455,7 @@ class FullWriter {
             String lp = this.localPtr(op1);
             String src = this.slotPtr(depth - 1);
             this.line("call void @fletllvm_store_cell(ptr ${lp}, ptr ${src})");
-            this.line("call void @fletllvm_val_release(ptr ${src})");
+            this.line("call void @fl_val_release(ptr ${src})");
             return false;
         }
         if (op == 5) {
@@ -476,7 +478,7 @@ class FullWriter {
             String obj = this.slotPtr(depth - 1);
             this.line("call void @fletllvm_ref_field(ptr %mod, ptr ${obj}, i32 ${op1}, i32 ${op2}, ptr %tmp, ptr %status)");
             this.checkStatus(depth, tIps, tDepths, tTypes);
-            this.line("call void @fletllvm_val_move(ptr ${obj}, ptr %tmp)");
+            this.line("call void @fl_val_move(ptr ${obj}, ptr %tmp)");
             return false;
         }
         if (op == 8) {
@@ -484,7 +486,7 @@ class FullWriter {
             String obj = this.slotPtr(depth - 1);
             this.line("call void @fletllvm_ref_field(ptr %mod, ptr ${obj}, i32 ${op1}, i32 -1, ptr %tmp, ptr %status)");
             this.checkStatus(depth, tIps, tDepths, tTypes);
-            this.line("call void @fletllvm_val_move(ptr ${obj}, ptr %tmp)");
+            this.line("call void @fl_val_move(ptr ${obj}, ptr %tmp)");
             return false;
         }
         if (op == 9) {
@@ -493,8 +495,8 @@ class FullWriter {
             String idx = this.slotPtr(depth - 1);
             this.line("call void @fletllvm_ref_index(ptr ${cont}, ptr ${idx}, ptr %tmp, ptr %status)");
             this.checkStatus(depth, tIps, tDepths, tTypes);
-            this.line("call void @fletllvm_val_release(ptr ${idx})");
-            this.line("call void @fletllvm_val_move(ptr ${cont}, ptr %tmp)");
+            this.line("call void @fl_val_release(ptr ${idx})");
+            this.line("call void @fl_val_move(ptr ${cont}, ptr %tmp)");
             return false;
         }
         if (op == 10) {
@@ -502,7 +504,7 @@ class FullWriter {
             String r = this.slotPtr(depth - 1);
             this.line("call void @fletllvm_ref_load(ptr %mod, ptr ${r}, ptr %tmp, ptr %status)");
             this.checkStatus(depth, tIps, tDepths, tTypes);
-            this.line("call void @fletllvm_val_move(ptr ${r}, ptr %tmp)");
+            this.line("call void @fl_val_move(ptr ${r}, ptr %tmp)");
             return false;
         }
         if (op == 11 || op == 12) {
@@ -512,10 +514,10 @@ class FullWriter {
             this.line("call void @fletllvm_ref_store(ptr %mod, ptr ${r}, ptr ${v}, ptr %status)");
             this.checkStatus(depth, tIps, tDepths, tTypes);
             if (op == 11) {
-                this.line("call void @fletllvm_val_move(ptr ${r}, ptr ${v})");
+                this.line("call void @fl_val_move(ptr ${r}, ptr ${v})");
             } else {
-                this.line("call void @fletllvm_val_release(ptr ${v})");
-                this.line("call void @fletllvm_val_release(ptr ${r})");
+                this.line("call void @fl_val_release(ptr ${v})");
+                this.line("call void @fl_val_release(ptr ${r})");
             }
             return false;
         }
@@ -530,7 +532,7 @@ class FullWriter {
             // TypeIs
             String v = this.slotPtr(depth - 1);
             this.line("call void @fletllvm_type_is(ptr %mod, ptr ${v}, i32 ${op1}, ptr %tmp)");
-            this.line("call void @fletllvm_val_move(ptr ${v}, ptr %tmp)");
+            this.line("call void @fl_val_move(ptr ${v}, ptr %tmp)");
             return false;
         }
         if (op == 15) {
@@ -538,14 +540,14 @@ class FullWriter {
             String v = this.slotPtr(depth - 1);
             this.line("call void @fletllvm_val_copy(ptr %mod, ptr ${v}, ptr %tmp, ptr %status)");
             this.checkStatus(depth, tIps, tDepths, tTypes);
-            this.line("call void @fletllvm_val_move(ptr ${v}, ptr %tmp)");
+            this.line("call void @fl_val_move(ptr ${v}, ptr %tmp)");
             return false;
         }
         if (op == 16) {
             // Duplicate
             String src = this.slotPtr(depth - 1);
             String dst = this.slotPtr(depth);
-            this.line("call void @fletllvm_val_assign(ptr ${dst}, ptr ${src})");
+            this.line("call void @fl_val_assign(ptr ${dst}, ptr ${src})");
             return false;
         }
         if (op >= 17 && op <= 21) {
@@ -561,8 +563,8 @@ class FullWriter {
             String b = this.slotPtr(depth - 1);
             this.line("call void @${fn}(ptr ${a}, ptr ${b}, ptr %tmp, ptr %status)");
             this.checkStatus(depth, tIps, tDepths, tTypes);
-            this.line("call void @fletllvm_val_release(ptr ${b})");
-            this.line("call void @fletllvm_val_move(ptr ${a}, ptr %tmp)");
+            this.line("call void @fl_val_release(ptr ${b})");
+            this.line("call void @fl_val_move(ptr ${a}, ptr %tmp)");
             return false;
         }
         if (op == 22) {
@@ -570,14 +572,14 @@ class FullWriter {
             String a = this.slotPtr(depth - 1);
             this.line("call void @fletllvm_op_neg(ptr ${a}, ptr %tmp, ptr %status)");
             this.checkStatus(depth, tIps, tDepths, tTypes);
-            this.line("call void @fletllvm_val_move(ptr ${a}, ptr %tmp)");
+            this.line("call void @fl_val_move(ptr ${a}, ptr %tmp)");
             return false;
         }
         if (op == 23) {
             // Not
             String a = this.slotPtr(depth - 1);
             this.line("call void @fletllvm_op_not(ptr ${a}, ptr %tmp)");
-            this.line("call void @fletllvm_val_move(ptr ${a}, ptr %tmp)");
+            this.line("call void @fl_val_move(ptr ${a}, ptr %tmp)");
             return false;
         }
         if (op == 24 || op == 25) {
@@ -586,8 +588,8 @@ class FullWriter {
             String a = this.slotPtr(depth - 2);
             String b = this.slotPtr(depth - 1);
             this.line("call void @${fn}(ptr %mod, ptr ${a}, ptr ${b}, ptr %tmp)");
-            this.line("call void @fletllvm_val_release(ptr ${b})");
-            this.line("call void @fletllvm_val_move(ptr ${a}, ptr %tmp)");
+            this.line("call void @fl_val_release(ptr ${b})");
+            this.line("call void @fl_val_move(ptr ${a}, ptr %tmp)");
             return false;
         }
         if (op >= 26 && op <= 29) {
@@ -602,15 +604,15 @@ class FullWriter {
             String b = this.slotPtr(depth - 1);
             this.line("call void @${fn}(ptr ${a}, ptr ${b}, ptr %tmp, ptr %status)");
             this.checkStatus(depth, tIps, tDepths, tTypes);
-            this.line("call void @fletllvm_val_release(ptr ${b})");
-            this.line("call void @fletllvm_val_move(ptr ${a}, ptr %tmp)");
+            this.line("call void @fl_val_release(ptr ${b})");
+            this.line("call void @fl_val_move(ptr ${a}, ptr %tmp)");
             return false;
         }
         if (op == 30) {
             // ToBoolean
             String a = this.slotPtr(depth - 1);
             this.line("call void @fletllvm_op_to_bool(ptr ${a}, ptr %tmp)");
-            this.line("call void @fletllvm_val_move(ptr ${a}, ptr %tmp)");
+            this.line("call void @fl_val_move(ptr ${a}, ptr %tmp)");
             return false;
         }
         if (op == 31) {
@@ -623,7 +625,7 @@ class FullWriter {
             String condPtr = this.slotPtr(depth - 1);
             String truth = this.fresh();
             this.line("${truth} = call i1 @fletllvm_is_truthy(ptr ${condPtr})");
-            this.line("call void @fletllvm_val_release(ptr ${condPtr})");
+            this.line("call void @fl_val_release(ptr ${condPtr})");
             this.line("br i1 ${truth}, label %L${ip + 1}, label %L${op1}");
             return true;
         }
@@ -631,12 +633,12 @@ class FullWriter {
             // CallFlet(funcId, argc)
             Int base = depth - op2;
             String argPtr = this.slotPtr(base);
-            this.line("call void @fletllvm_val_init_null(ptr %callret)");
+            this.line("call void @fl_val_init_null(ptr %callret)");
             this.line("call void @flet_fn_${op1}(ptr %mod, ptr null, ptr ${argPtr}, i32 ${op2}, ptr %callret, ptr %status)");
             this.checkStatus(depth, tIps, tDepths, tTypes);
             this.releaseRange(base, depth);
             String dst = this.slotPtr(base);
-            this.line("call void @fletllvm_val_move(ptr ${dst}, ptr %callret)");
+            this.line("call void @fl_val_move(ptr ${dst}, ptr %callret)");
             return false;
         }
         if (op == 34) {
@@ -644,23 +646,23 @@ class FullWriter {
             Int base = depth - op2 - 1;
             String recv = this.slotPtr(base);
             String argPtr = this.slotPtr(base + 1);
-            this.line("call void @fletllvm_val_init_null(ptr %callret)");
+            this.line("call void @fl_val_init_null(ptr %callret)");
             this.line("call void @fletllvm_call_method(ptr %mod, ptr ${recv}, i32 ${op1}, ptr ${argPtr}, i32 ${op2}, ptr %callret, ptr %status)");
             this.checkStatus(depth, tIps, tDepths, tTypes);
             this.releaseRange(base, depth);
-            this.line("call void @fletllvm_val_move(ptr ${recv}, ptr %callret)");
+            this.line("call void @fl_val_move(ptr ${recv}, ptr %callret)");
             return false;
         }
         if (op == 35) {
             // CallNative(nativeIdx, argc)
             Int base = depth - op2;
             String argPtr = this.slotPtr(base);
-            this.line("call void @fletllvm_val_init_null(ptr %callret)");
+            this.line("call void @fl_val_init_null(ptr %callret)");
             this.line("call void @fletllvm_call_native(ptr %mod, i32 ${op1}, ptr ${argPtr}, i32 ${op2}, ptr %callret, ptr %status)");
             this.checkStatus(depth, tIps, tDepths, tTypes);
             this.releaseRange(base, depth);
             String dst = this.slotPtr(base);
-            this.line("call void @fletllvm_val_move(ptr ${dst}, ptr %callret)");
+            this.line("call void @fl_val_move(ptr ${dst}, ptr %callret)");
             return false;
         }
         if (op == 36) {
@@ -677,7 +679,7 @@ class FullWriter {
             this.line("call void @fletllvm_create_error(ptr ${argPtr}, i32 ${op1}, ptr %tmp, ptr %status)");
             this.checkStatus(depth, tIps, tDepths, tTypes);
             this.releaseRange(base, depth);
-            this.line("call void @fletllvm_val_move(ptr ${argPtr}, ptr %tmp)");
+            this.line("call void @fl_val_move(ptr ${argPtr}, ptr %tmp)");
             return false;
         }
         if (op == 38) {
@@ -685,7 +687,7 @@ class FullWriter {
             String obj = this.slotPtr(depth - 1);
             this.line("call void @fletllvm_get_field(ptr %mod, ptr ${obj}, i32 ${op1}, i32 ${op2}, ptr %tmp, ptr %status)");
             this.checkStatus(depth, tIps, tDepths, tTypes);
-            this.line("call void @fletllvm_val_move(ptr ${obj}, ptr %tmp)");
+            this.line("call void @fl_val_move(ptr ${obj}, ptr %tmp)");
             return false;
         }
         if (op == 39 || op == 40) {
@@ -695,7 +697,7 @@ class FullWriter {
             String initFlag = if (op == 40) "true" else "false";
             this.line("call void @fletllvm_set_field(ptr %mod, ptr ${obj}, i32 ${op1}, i32 ${op2}, ptr ${val}, i1 ${initFlag}, ptr %status)");
             this.checkStatus(depth, tIps, tDepths, tTypes);
-            this.line("call void @fletllvm_val_move(ptr ${obj}, ptr ${val})");
+            this.line("call void @fl_val_move(ptr ${obj}, ptr ${val})");
             return false;
         }
         if (op == 41) {
@@ -705,7 +707,7 @@ class FullWriter {
             this.line("call void @fletllvm_create_list(ptr ${items}, i32 ${op1}, ptr %tmp, ptr %status)");
             this.checkStatus(depth, tIps, tDepths, tTypes);
             this.releaseRange(base, depth);
-            this.line("call void @fletllvm_val_move(ptr ${items}, ptr %tmp)");
+            this.line("call void @fl_val_move(ptr ${items}, ptr %tmp)");
             return false;
         }
         if (op == 42) {
@@ -715,7 +717,7 @@ class FullWriter {
             this.line("call void @fletllvm_create_map(ptr ${pairs}, i32 ${op1}, ptr %tmp, ptr %status)");
             this.checkStatus(depth, tIps, tDepths, tTypes);
             this.releaseRange(base, depth);
-            this.line("call void @fletllvm_val_move(ptr ${pairs}, ptr %tmp)");
+            this.line("call void @fl_val_move(ptr ${pairs}, ptr %tmp)");
             return false;
         }
         if (op == 43) {
@@ -724,8 +726,8 @@ class FullWriter {
             String idx = this.slotPtr(depth - 1);
             this.line("call void @fletllvm_get_index(ptr ${cont}, ptr ${idx}, ptr %tmp, ptr %status)");
             this.checkStatus(depth, tIps, tDepths, tTypes);
-            this.line("call void @fletllvm_val_release(ptr ${idx})");
-            this.line("call void @fletllvm_val_move(ptr ${cont}, ptr %tmp)");
+            this.line("call void @fl_val_release(ptr ${idx})");
+            this.line("call void @fl_val_move(ptr ${cont}, ptr %tmp)");
             return false;
         }
         if (op == 44) {
@@ -735,8 +737,8 @@ class FullWriter {
             String val = this.slotPtr(depth - 1);
             this.line("call void @fletllvm_set_index(ptr ${cont}, ptr ${idx}, ptr ${val}, ptr %status)");
             this.checkStatus(depth, tIps, tDepths, tTypes);
-            this.line("call void @fletllvm_val_release(ptr ${idx})");
-            this.line("call void @fletllvm_val_move(ptr ${cont}, ptr ${val})");
+            this.line("call void @fl_val_release(ptr ${idx})");
+            this.line("call void @fl_val_move(ptr ${cont}, ptr ${val})");
             return false;
         }
         if (op == 45) {
@@ -748,7 +750,7 @@ class FullWriter {
             this.line("call void @fletllvm_slice_list(ptr ${cont}, ptr ${s}, ptr ${e}, ptr ${step}, ptr %tmp, ptr %status)");
             this.checkStatus(depth, tIps, tDepths, tTypes);
             this.releaseRange(depth - 3, depth);
-            this.line("call void @fletllvm_val_move(ptr ${cont}, ptr %tmp)");
+            this.line("call void @fl_val_move(ptr ${cont}, ptr %tmp)");
             return false;
         }
         if (op == 46) {
@@ -756,7 +758,7 @@ class FullWriter {
             String cont = this.slotPtr(depth - 1);
             this.line("call void @fletllvm_iter_version(ptr ${cont}, ptr %tmp, ptr %status)");
             this.checkStatus(depth, tIps, tDepths, tTypes);
-            this.line("call void @fletllvm_val_move(ptr ${cont}, ptr %tmp)");
+            this.line("call void @fl_val_move(ptr ${cont}, ptr %tmp)");
             return false;
         }
         if (op == 47) {
@@ -765,8 +767,8 @@ class FullWriter {
             String ver = this.slotPtr(depth - 1);
             this.line("call void @fletllvm_iter_count(ptr ${cont}, ptr ${ver}, ptr %tmp, ptr %status)");
             this.checkStatus(depth, tIps, tDepths, tTypes);
-            this.line("call void @fletllvm_val_release(ptr ${ver})");
-            this.line("call void @fletllvm_val_move(ptr ${cont}, ptr %tmp)");
+            this.line("call void @fl_val_release(ptr ${ver})");
+            this.line("call void @fl_val_move(ptr ${cont}, ptr %tmp)");
             return false;
         }
         if (op == 48 || op == 81) {
@@ -777,9 +779,9 @@ class FullWriter {
             String ver = this.slotPtr(depth - 1);
             this.line("call void @${fn}(ptr ${cont}, ptr ${idx}, ptr ${ver}, ptr %tmp, ptr %status)");
             this.checkStatus(depth, tIps, tDepths, tTypes);
-            this.line("call void @fletllvm_val_release(ptr ${ver})");
-            this.line("call void @fletllvm_val_release(ptr ${idx})");
-            this.line("call void @fletllvm_val_move(ptr ${cont}, ptr %tmp)");
+            this.line("call void @fl_val_release(ptr ${ver})");
+            this.line("call void @fl_val_release(ptr ${idx})");
+            this.line("call void @fl_val_move(ptr ${cont}, ptr %tmp)");
             return false;
         }
         if (op == 49) {
@@ -803,7 +805,7 @@ class FullWriter {
             if (op1 == 0) {
                 String v = this.slotPtr(depth - 1);
                 this.line("call void @fletllvm_throw(ptr ${v}, ptr %status)");
-                this.line("call void @fletllvm_val_release(ptr ${v})");
+                this.line("call void @fl_val_release(ptr ${v})");
             } else {
                 // A bare throw (and the end of a finally reached by an error) rethrows the error last caught.
                 this.line("call void @fletllvm_rethrow(ptr %status)");
@@ -817,7 +819,7 @@ class FullWriter {
             String recv = this.slotPtr(depth - 1);
             this.line("call void @fletllvm_get_native_prop(ptr %mod, ptr ${recv}, i32 ${op1}, ptr %tmp, ptr %status)");
             this.checkStatus(depth, tIps, tDepths, tTypes);
-            this.line("call void @fletllvm_val_move(ptr ${recv}, ptr %tmp)");
+            this.line("call void @fl_val_move(ptr ${recv}, ptr %tmp)");
             return false;
         }
         if (op == 55) {
@@ -825,24 +827,24 @@ class FullWriter {
             Int base = depth - op2 - 1;
             String recv = this.slotPtr(base);
             String argPtr = this.slotPtr(base + 1);
-            this.line("call void @fletllvm_val_init_null(ptr %callret)");
+            this.line("call void @fl_val_init_null(ptr %callret)");
             this.line("call void @fletllvm_call_native_method(ptr %mod, ptr ${recv}, i32 ${op1}, ptr ${argPtr}, i32 ${op2}, ptr %callret, ptr %status)");
             this.checkStatus(depth, tIps, tDepths, tTypes);
             this.releaseRange(base, depth);
-            this.line("call void @fletllvm_val_move(ptr ${recv}, ptr %callret)");
+            this.line("call void @fl_val_move(ptr ${recv}, ptr %callret)");
             return false;
         }
         if (op == 56) {
             // Return
             String val = this.slotPtr(depth - 1);
-            this.line("call void @fletllvm_val_move(ptr %ret, ptr ${val})");
+            this.line("call void @fl_val_move(ptr %ret, ptr ${val})");
             this.line("br label %epilogue");
             return true;
         }
         if (op == 57) {
             // Pop
             String v = this.slotPtr(depth - 1);
-            this.line("call void @fletllvm_val_release(ptr ${v})");
+            this.line("call void @fl_val_release(ptr ${v})");
             return false;
         }
         if (op == 58) {
@@ -856,8 +858,8 @@ class FullWriter {
             String c = this.slotPtr(depth - 1);
             this.line("call void @fletllvm_append_children(ptr ${p}, ptr ${c}, ptr %status)");
             this.checkStatus(depth, tIps, tDepths, tTypes);
-            this.line("call void @fletllvm_val_release(ptr ${c})");
-            this.line("call void @fletllvm_val_release(ptr ${p})");
+            this.line("call void @fl_val_release(ptr ${c})");
+            this.line("call void @fl_val_release(ptr ${p})");
             return false;
         }
         if (op == 60) {
@@ -893,7 +895,7 @@ class FullWriter {
             // StoreUpvalue
             String v = this.slotPtr(depth - 1);
             this.line("call void @fletllvm_store_upvalue(ptr %env, i32 ${op1}, ptr ${v})");
-            this.line("call void @fletllvm_val_release(ptr ${v})");
+            this.line("call void @fl_val_release(ptr ${v})");
             return false;
         }
         if (op == 63) {
@@ -908,11 +910,11 @@ class FullWriter {
             Int base = depth - op2 - 1;
             String callee = this.slotPtr(base);
             String argPtr = this.slotPtr(base + 1);
-            this.line("call void @fletllvm_val_init_null(ptr %callret)");
+            this.line("call void @fl_val_init_null(ptr %callret)");
             this.line("call void @fletllvm_call_value(ptr %mod, ptr ${callee}, ptr ${argPtr}, i32 ${op2}, ptr %callret, ptr %status)");
             this.checkStatus(depth, tIps, tDepths, tTypes);
             this.releaseRange(base, depth);
-            this.line("call void @fletllvm_val_move(ptr ${callee}, ptr %callret)");
+            this.line("call void @fl_val_move(ptr ${callee}, ptr %callret)");
             return false;
         }
         if (op == 65) {
@@ -936,14 +938,14 @@ class FullWriter {
             this.line("call void @fletllvm_make_enum(ptr %mod, i32 ${op1}, i32 ${op2}, ptr ${pPtr}, i32 ${pCount}, ptr %tmp, ptr %status)");
             this.checkStatus(depth, tIps, tDepths, tTypes);
             this.releaseRange(base, depth);
-            this.line("call void @fletllvm_val_move(ptr ${pPtr}, ptr %tmp)");
+            this.line("call void @fl_val_move(ptr ${pPtr}, ptr %tmp)");
             return false;
         }
         if (op == 68) {
             // IsEnumVariant(enumId, variantIdx)
             String v = this.slotPtr(depth - 1);
             this.line("call void @fletllvm_is_enum_variant(ptr ${v}, i32 ${op1}, i32 ${op2}, ptr %tmp)");
-            this.line("call void @fletllvm_val_move(ptr ${v}, ptr %tmp)");
+            this.line("call void @fl_val_move(ptr ${v}, ptr %tmp)");
             return false;
         }
         if (op == 69) {
@@ -951,7 +953,7 @@ class FullWriter {
             String v = this.slotPtr(depth - 1);
             this.line("call void @fletllvm_get_enum_payload(ptr ${v}, i32 ${op1}, ptr %tmp, ptr %status)");
             this.checkStatus(depth, tIps, tDepths, tTypes);
-            this.line("call void @fletllvm_val_move(ptr ${v}, ptr %tmp)");
+            this.line("call void @fl_val_move(ptr ${v}, ptr %tmp)");
             return false;
         }
         if (op == 70) {
@@ -961,7 +963,7 @@ class FullWriter {
             this.line("call void @fletllvm_make_record(ptr %mod, i32 ${op1}, ptr ${fPtr}, i32 ${op2}, ptr %tmp, ptr %status)");
             this.checkStatus(depth, tIps, tDepths, tTypes);
             this.releaseRange(base, depth);
-            this.line("call void @fletllvm_val_move(ptr ${fPtr}, ptr %tmp)");
+            this.line("call void @fl_val_move(ptr ${fPtr}, ptr %tmp)");
             return false;
         }
         if (op == 71) {
@@ -969,7 +971,7 @@ class FullWriter {
             String r = this.slotPtr(depth - 1);
             this.line("call void @fletllvm_copy_record(ptr %mod, ptr ${r}, ptr %tmp, ptr %status)");
             this.checkStatus(depth, tIps, tDepths, tTypes);
-            this.line("call void @fletllvm_val_move(ptr ${r}, ptr %tmp)");
+            this.line("call void @fl_val_move(ptr ${r}, ptr %tmp)");
             return false;
         }
         if (op == 72) {
@@ -977,7 +979,7 @@ class FullWriter {
             String r = this.slotPtr(depth - 1);
             this.line("call void @fletllvm_get_record_field(ptr %mod, ptr ${r}, i32 ${op1}, i32 ${op2}, ptr %tmp, ptr %status)");
             this.checkStatus(depth, tIps, tDepths, tTypes);
-            this.line("call void @fletllvm_val_move(ptr ${r}, ptr %tmp)");
+            this.line("call void @fl_val_move(ptr ${r}, ptr %tmp)");
             return false;
         }
         if (op == 73) {
@@ -986,8 +988,8 @@ class FullWriter {
             String v = this.slotPtr(depth - 1);
             this.line("call void @fletllvm_update_record_field(ptr %mod, ptr ${r}, i32 ${op1}, i32 ${op2}, ptr ${v}, ptr %tmp, ptr %status)");
             this.checkStatus(depth, tIps, tDepths, tTypes);
-            this.line("call void @fletllvm_val_release(ptr ${v})");
-            this.line("call void @fletllvm_val_move(ptr ${r}, ptr %tmp)");
+            this.line("call void @fl_val_release(ptr ${v})");
+            this.line("call void @fl_val_move(ptr ${r}, ptr %tmp)");
             return false;
         }
         if (op == 75) {
@@ -1002,7 +1004,7 @@ class FullWriter {
             }
             this.checkStatus(depth, tIps, tDepths, tTypes);
             this.releaseRange(base, depth);
-            this.line("call void @fletllvm_val_move(ptr ${dst}, ptr %tmp)");
+            this.line("call void @fl_val_move(ptr ${dst}, ptr %tmp)");
             return false;
         }
         if (op == 76) {
@@ -1018,8 +1020,8 @@ class FullWriter {
             String v = this.slotPtr(depth - 1);
             this.line("call void @fletllvm_future_complete(ptr ${f}, ptr ${v}, ptr %status)");
             this.checkStatus(depth, tIps, tDepths, tTypes);
-            this.line("call void @fletllvm_val_release(ptr ${v})");
-            this.line("call void @fletllvm_val_release(ptr ${f})");
+            this.line("call void @fl_val_release(ptr ${v})");
+            this.line("call void @fl_val_release(ptr ${f})");
             return false;
         }
         if (op == 78) {
@@ -1027,7 +1029,7 @@ class FullWriter {
             String v = this.slotPtr(depth - 1);
             this.line("call void @fletllvm_future_completed(ptr ${v}, i32 ${op1}, ptr %tmp, ptr %status)");
             this.checkStatus(depth, tIps, tDepths, tTypes);
-            this.line("call void @fletllvm_val_move(ptr ${v}, ptr %tmp)");
+            this.line("call void @fl_val_move(ptr ${v}, ptr %tmp)");
             return false;
         }
         if (op == 79) {
@@ -1036,8 +1038,8 @@ class FullWriter {
             String cb = this.slotPtr(depth - 1);
             this.line("call void @fletllvm_future_then(ptr %mod, ptr ${f}, ptr ${cb}, ptr %status)");
             this.checkStatus(depth, tIps, tDepths, tTypes);
-            this.line("call void @fletllvm_val_release(ptr ${cb})");
-            this.line("call void @fletllvm_val_release(ptr ${f})");
+            this.line("call void @fl_val_release(ptr ${cb})");
+            this.line("call void @fl_val_release(ptr ${f})");
             return false;
         }
         if (op == 80) {
@@ -1045,7 +1047,7 @@ class FullWriter {
             String v = this.slotPtr(depth - 1);
             this.line("call void @fletllvm_cast_type(ptr %mod, ptr ${v}, i32 ${op1}, ptr %tmp, ptr %status)");
             this.checkStatus(depth, tIps, tDepths, tTypes);
-            this.line("call void @fletllvm_val_move(ptr ${v}, ptr %tmp)");
+            this.line("call void @fl_val_move(ptr ${v}, ptr %tmp)");
             return false;
         }
         return false;
@@ -1117,6 +1119,68 @@ fun emitRuntimeDecls(out: List<String>) {
     out.add("declare void @fletllvm_fresh_local_cell(ptr, ptr)");
     out.add("declare void @fletllvm_fresh_global_cell(ptr, i32, ptr)");
     out.add("declare void @fletllvm_load_cell(ptr, ptr)");
+    // Inline fast paths of the five commonest value operations: a scalar (null, Bool, Int, Float: kinds 0 to 3) holds no
+    // count, so it is copied or cleared here and only a counted value calls the runtime. Internal to each unit.
+    out.add("define internal void @fl_val_release(ptr %s) alwaysinline {");
+    out.add("entry:");
+    out.add("  %kp = getelementptr inbounds %FrogletValue, ptr %s, i32 0, i32 1");
+    out.add("  %k = load i8, ptr %kp");
+    out.add("  %scalar = icmp ule i8 %k, 3");
+    out.add("  br i1 %scalar, label %fast, label %slow");
+    out.add("fast:");
+    out.add("  store %FrogletValue zeroinitializer, ptr %s");
+    out.add("  ret void");
+    out.add("slow:");
+    out.add("  call void @fletllvm_val_release(ptr %s)");
+    out.add("  ret void");
+    out.add("}");
+    out.add("");
+    out.add("define internal void @fl_val_init_null(ptr %s) alwaysinline {");
+    out.add("entry:");
+    out.add("  store %FrogletValue zeroinitializer, ptr %s");
+    out.add("  ret void");
+    out.add("}");
+    out.add("");
+    out.add("define internal void @fl_val_move(ptr %d, ptr %s) alwaysinline {");
+    out.add("entry:");
+    out.add("  %v = load %FrogletValue, ptr %s");
+    out.add("  store %FrogletValue zeroinitializer, ptr %s");
+    out.add("  call void @fl_val_release(ptr %d)");
+    out.add("  store %FrogletValue %v, ptr %d");
+    out.add("  ret void");
+    out.add("}");
+    out.add("");
+    out.add("define internal void @fl_val_assign(ptr %d, ptr %s) alwaysinline {");
+    out.add("entry:");
+    out.add("  %kp = getelementptr inbounds %FrogletValue, ptr %s, i32 0, i32 1");
+    out.add("  %k = load i8, ptr %kp");
+    out.add("  %scalar = icmp ule i8 %k, 3");
+    out.add("  br i1 %scalar, label %fast, label %slow");
+    out.add("fast:");
+    out.add("  %v = load %FrogletValue, ptr %s");
+    out.add("  call void @fl_val_release(ptr %d)");
+    out.add("  store %FrogletValue %v, ptr %d");
+    out.add("  ret void");
+    out.add("slow:");
+    out.add("  call void @fletllvm_val_assign(ptr %d, ptr %s)");
+    out.add("  ret void");
+    out.add("}");
+    out.add("");
+    out.add("define internal void @fl_load_cell(ptr %s, ptr %o) alwaysinline {");
+    out.add("entry:");
+    out.add("  %kp = getelementptr inbounds %FrogletValue, ptr %s, i32 0, i32 1");
+    out.add("  %k = load i8, ptr %kp");
+    out.add("  %scalar = icmp ule i8 %k, 3");
+    out.add("  br i1 %scalar, label %fast, label %slow");
+    out.add("fast:");
+    out.add("  %v = load %FrogletValue, ptr %s");
+    out.add("  call void @fl_val_release(ptr %o)");
+    out.add("  store %FrogletValue %v, ptr %o");
+    out.add("  ret void");
+    out.add("slow:");
+    out.add("  call void @fletllvm_load_cell(ptr %s, ptr %o)");
+    out.add("  ret void");
+    out.add("}");
     out.add("declare void @fletllvm_store_cell(ptr, ptr)");
     out.add("declare void @fletllvm_make_closure(ptr, i32, ptr, ptr, ptr, ptr, i32, ptr, ptr)");
     out.add("declare void @fletllvm_load_upvalue(ptr, i32, ptr)");
@@ -1290,7 +1354,7 @@ fun emitModuleInitAndEntry(module: Module, pool: StringPool, entryFuncName: Stri
     out.add("  %ret = alloca %FrogletValue");
     out.add("  call void @llvm.memset.p0.i64(ptr %ret, i8 0, i64 16, i1 false)");
     out.add("  call void @flet_top(ptr %mod, ptr null, ptr null, i32 0, ptr %ret, ptr %status)");
-    out.add("  call void @fletllvm_val_release(ptr %ret)");
+    out.add("  call void @fl_val_release(ptr %ret)");
     if (entryId >= 0) {
         out.add("  %c0 = load ptr, ptr %status");
         out.add("  %f0 = icmp ne ptr %c0, null");
@@ -1304,7 +1368,7 @@ fun emitModuleInitAndEntry(module: Module, pool: StringPool, entryFuncName: Stri
         out.add("  %bits = load i64, ptr %ret");
         out.add("  %code32 = trunc i64 %bits to i32");
         out.add("  %res = select i1 %isInt, i32 %code32, i32 0");
-        out.add("  call void @fletllvm_val_release(ptr %ret)");
+        out.add("  call void @fl_val_release(ptr %ret)");
         out.add("  ret i32 %res");
         out.add("done:");
     }

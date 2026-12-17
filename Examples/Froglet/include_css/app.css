@@ -1,0 +1,6 @@
+/* The style of the two screens beside it, as a browser reads it: nothing in it is Froglet. */
+.card { display: flex; flex-direction: column; gap: 8px; }
+.badge { padding: 2px 8px; border-radius: 8px; }
+.badge.strong { font-weight: 700; }
+.badge[data-tone="green"] { color: green; }
+.badge[data-tone="amber"] { color: orange; }

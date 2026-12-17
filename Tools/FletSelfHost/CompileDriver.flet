@@ -11,7 +11,7 @@ import Syntax.SyntaxTree.{SyntaxTree};
 import Hosting.FletHost.{FletHost, NativeMemberDescriptor};
 import ProjectSystem.FletEdition.{FletEdition};
 import ProjectSystem.FletProjectSettings.{FletProjectSettings};
-import Compilation.SourceModuleGraph.{SourceModule, SourceModuleGraph, SourceModuleGraphBuilder, SourceModuleGraphResult, EmptyExtensionPipeline, DefaultPlatformSelection};
+import Compilation.SourceModuleGraph.{SourceModuleGraph, SourceModule, SourceModuleGraphBuilder, SourceModuleGraphResult, EmptyExtensionPipeline, DefaultPlatformSelection};
 import Compilation.FletSourceSynthesis.{FletSourceSynthesis};
 import Text.TextSpan.{TextSpan};
 import Hosting.FletHost.{FletBuildTarget};
@@ -20,6 +20,7 @@ import Bytecode.BytecodeModule.{BytecodeModule};
 import Driver.{processList};
 import Syntax.CcmelLanguage.{enableCcmelExtensions, ccmelExtensions, takeNewHelperRequests, withCcmelHelpers};
 import Diagnostics.ScreenChecks.{screenDiagnostics};
+import Css.CssReferences.{cssCheckReferences};
 
 /// What compileSource gives: the module, or null when a diagnostic stopped the compilation, and the diagnostics.
 export class CompiledSource {
@@ -96,6 +97,20 @@ fun compileSourceOnce(entrySource: SourceText, host: FletHost): CompiledSource {
     BytecodeCompiler compiler = BytecodeCompiler(graph.graph as SourceModuleGraph, host, FletEdition.Gradual);
     compiler.selectedPlatform = selection.platform;
     FletCompilationResult result = compiler.compile();
+    List<Diagnostic> diagnostics = result.diagnostics;
+    if (host.cssProvider) {
+        // A wrong name read through an included CSS file is said once, naming the file (Css/CssReferences.flet).
+        diagnostics = cssCheckReferences(graph.graph as SourceModuleGraph, diagnostics);
+    }
+    if (host.htmlProvider) {
+        // A class of an included page that its stylesheets miss by one letter (FLET1778, a warning).
+        for (included in (graph.graph as SourceModuleGraph).modules) {
+            SourceModule module = included;
+            for (warning in module.htmlWarnings) {
+                diagnostics.add(warning);
+            }
+        }
+    }
     // A screen's mistakes the compiler lets through (Diagnostics/ScreenChecks.flet): errors, so nothing is built.
     List<Diagnostic> screen = [];
     for (module in (graph.graph as SourceModuleGraph).modules) {
@@ -105,9 +120,9 @@ fun compileSourceOnce(entrySource: SourceText, host: FletHost): CompiledSource {
         }
     }
     if (screen.length > 0) {
-        return CompiledSource(null, pipeline.withAllows(insertedInOrder(result.diagnostics, screen)));
+        return CompiledSource(null, pipeline.withAllows(insertedInOrder(diagnostics, screen)));
     }
-    return CompiledSource(result.module, pipeline.withAllows(result.diagnostics));
+    return CompiledSource(result.module, pipeline.withAllows(diagnostics));
 }
 
 /// `diagnostics` with each of `added` placed before the first diagnostic of its file that starts after it (after the
