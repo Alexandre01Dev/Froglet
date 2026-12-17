@@ -258,8 +258,36 @@ export fun toolchainCacheDir(): String {
     return combine(combine(combine(home, ".frog"), "cache"), "selfhost-rt");
 }
 
+/// FROG_RUNTIME_GC_THRESHOLD, internal to the toolchain: when it holds a positive number of candidates, the program's
+/// own froglet-rt object is compiled with that collector threshold (-DFROGLET_DEFAULT_GC_THRESHOLD, an object of its
+/// own name, froglet-rt-<rel|dev>-gc<n>.o) instead of the adaptive default. selfcompile.sh sets 4000000 for the frog:
+/// a compile keeps a large live heap and ends soon (15 to 25 % less time, about 230 MB more at its peak on the
+/// compiler's tree). FROGLET_GC_THRESHOLD at run time still wins. Null when unset, empty or not a positive number.
+export fun runtimeGcThreshold(): String? {
+    String? value = environmentVariable("FROG_RUNTIME_GC_THRESHOLD");
+    if (value == null) {
+        return null;
+    }
+    String text = (value as String).trim();
+    if (text.length == 0 || text.length > 15) {
+        return null;
+    }
+    var nonZero = false;
+    for (i in 0..text.length) {
+        String c = text.substring(i, 1);
+        if (!"0123456789".contains(c)) {
+            return null;
+        }
+        if (c != "0") {
+            nonZero = true;
+        }
+    }
+    return if (nonZero) text else null;
+}
+
 /// What a native build's result depends on besides the bytecode: the optimization, clang (its path and its version)
-/// and the text of every runtime source. Part of the build cache's key (Cli/BuildCache.flet).
+/// and the text of every runtime source, and FROG_RUNTIME_GC_THRESHOLD when it is set. Part of the build cache's key
+/// (Cli/BuildCache.flet).
 export fun nativeCacheKey(tc: ToolchainPaths, devMode: Bool): String {
     String version = "";
     try {
@@ -267,7 +295,9 @@ export fun nativeCacheKey(tc: ToolchainPaths, devMode: Bool): String {
     } catch (e: Error) {
         version = "";
     }
-    return "dev ${devMode}\nclang ${tc.clang}\nclang version ${version}\nruntime\n${runtimeSources(tc) ?? ""}";
+    String? gcThreshold = runtimeGcThreshold();
+    String gcLine = if (gcThreshold == null) "" else "runtime gc threshold ${gcThreshold}\n";
+    return "dev ${devMode}\nclang ${tc.clang}\nclang version ${version}\n${gcLine}runtime\n${runtimeSources(tc) ?? ""}";
 }
 
 export fun runBuildBatch(tc: ToolchainPaths, commands: List<String>, workDir: String): Int {
@@ -710,7 +740,9 @@ fun buildNativeIn(tc: ToolchainPaths, bytecodeBytes: List<UInt8>, outputExePath:
         cli.eprint("warning: cannot keep the bytecode in ${workDir}");
     }
     String optFlag = if (devMode) "-O1" else "-O2";
-    String rtObj = combine(tc.cacheDir, if (devMode) "froglet-rt-dev.o" else "froglet-rt-rel.o");
+    String? gcThreshold = runtimeGcThreshold();
+    String gcSuffix = if (gcThreshold == null) "" else "-gc${gcThreshold}";
+    String rtObj = combine(tc.cacheDir, (if (devMode) "froglet-rt-dev" else "froglet-rt-rel") + gcSuffix + ".o");
     String fullRtObj = combine(tc.cacheDir, if (devMode) "fletllvm-full-rt-dev.o" else "fletllvm-full-rt-rel.o");
     String rtC = combine(tc.nativeRtDir, "froglet-rt.c");
     String fullRtC = combine(tc.llvmRtDir, "fletllvm-full-rt.c");
@@ -721,7 +753,11 @@ fun buildNativeIn(tc: ToolchainPaths, bytecodeBytes: List<UInt8>, outputExePath:
     List<String> cmds = [];
     IrObjectCache cache = IrObjectCache(tc);
     String? rtSources = runtimeSources(tc);
-    if (!cache.scheduleRuntime(rtObj, "\"${tc.clang}\" -std=c11 ${optFlag} ${rtDefines} -I\"${tc.nativeRtDir}\" -c \"${rtC}\" -o \"${rtObj}\"", rtSources, cmds)) {
+    String gcDefine = if (gcThreshold == null) "" else " -DFROGLET_DEFAULT_GC_THRESHOLD=${gcThreshold}";
+    if (verbose && gcThreshold != null) {
+        print("  runtime collector threshold ${gcThreshold} (FROG_RUNTIME_GC_THRESHOLD): ${rtObj}");
+    }
+    if (!cache.scheduleRuntime(rtObj, "\"${tc.clang}\" -std=c11 ${optFlag} ${rtDefines}${gcDefine} -I\"${tc.nativeRtDir}\" -c \"${rtC}\" -o \"${rtObj}\"", rtSources, cmds)) {
         return false;
     }
     if (!cache.scheduleRuntime(fullRtObj, "\"${tc.clang}\" -std=c11 ${optFlag} ${rtDefines} -I\"${tc.nativeRtDir}\" -c \"${fullRtC}\" -o \"${fullRtObj}\"", rtSources, cmds)) {

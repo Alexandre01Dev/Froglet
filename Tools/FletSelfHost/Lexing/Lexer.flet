@@ -60,6 +60,9 @@ class UnitSuffix {
 
 export class Lexer {
     private var source: SourceText;
+    /// The source's code units, read directly by current() and peek() and by the loops over identifiers, spaces and
+    /// comments (a call to the source per unit was most of the lexer's time).
+    private var codes: List<Int> = [];
     private var limit: Int;
     private var interpolationDepth: Int = 0;
     private var position: Int;
@@ -98,6 +101,7 @@ export class Lexer {
         this.previousRaw = SyntaxKind.BadToken;
         this.diagnostics = DiagnosticBag();
         this.source = source;
+        this.codes = source.codeUnits();
         this.position = 0;
         this.limit = source.length();
         this.markup = source.filePath.toLower().endsWith(".fletx");
@@ -109,6 +113,7 @@ export class Lexer {
         this.previousRaw = SyntaxKind.BadToken;
         this.diagnostics = DiagnosticBag();
         this.source = source;
+        this.codes = source.codeUnits();
         if (start < 0 || limit < start || limit > source.length()) {
             throw Error("ArgumentOutOfRange", "Specified argument was out of the range of valid values. (Parameter 'start')");
         }
@@ -122,6 +127,7 @@ export class Lexer {
         this.previousRaw = SyntaxKind.BadToken;
         this.diagnostics = DiagnosticBag();
         this.source = source;
+        this.codes = source.codeUnits();
         if (start < 0 || limit < start || limit > source.length()) {
             throw Error("ArgumentOutOfRange", "Specified argument was out of the range of valid values. (Parameter 'start')");
         }
@@ -131,12 +137,13 @@ export class Lexer {
     }
 
     fun current(): Int {
-        return this.peek(0);
+        Int index = this.position;
+        return if (index >= this.limit) 0 else this.codes[index];
     }
 
     fun peek(offset: Int): Int {
         Int index = this.position + offset;
-        return if (index >= this.limit) 0 else this.source.charAt(index);
+        return if (index >= this.limit) 0 else this.codes[index];
     }
 
     fun lex(): SyntaxToken {
@@ -1084,9 +1091,21 @@ export class Lexer {
         }
 
         if (isLetter(this.current()) || this.current() == 95) {              // '_'
-            while (isLetterOrDigit(this.current()) || this.current() == 95) {
-                this.position += 1;
+            List<Int> codes = this.codes;
+            Int end = this.limit;
+            var at = this.position;
+            while (at < end) {
+                Int c = codes[at];
+                if (c < 128) {
+                    if (!((c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c == 95)) {
+                        break;
+                    }
+                } else if (!isLetterOrDigit(c)) {
+                    break;
+                }
+                at += 1;
             }
+            this.position = at;
 
             String text = this.source.getText(TextSpan.fromBounds(start, this.position));
             SyntaxKind kind = SyntaxFacts.getKeywordKind(text);
@@ -1602,16 +1621,29 @@ export class Lexer {
     }
 
     fun skipTrivia() {
+        List<Int> codes = this.codes;
+        Int end = this.limit;
         while (true) {
-            while (this.current() == 32 || this.current() == 9 || this.current() == 12) {   // ' ', '\t', '\f'
-                this.position += 1;
+            var at = this.position;
+            while (at < end) {
+                Int c = codes[at];
+                if (c != 32 && c != 9 && c != 12) {                                    // ' ', '\t', '\f'
+                    break;
+                }
+                at += 1;
             }
+            this.position = at;
 
             if (this.current() == 47 && this.peek(1) == 47) {                             // '/' '/'
-                this.position += 2;
-                while (this.current() != 0 && this.current() != 13 && this.current() != 10) {
-                    this.position += 1;
+                at = this.position + 2;
+                while (at < end) {
+                    Int d = codes[at];
+                    if (d == 0 || d == 13 || d == 10) {
+                        break;
+                    }
+                    at += 1;
                 }
+                this.position = at;
                 continue;
             }
 

@@ -141,7 +141,7 @@ else
     # runCli once a program, each in its own try so that a compiler stop ends one program, not the chunk.
     src="$work/hosted-src"
     "$here/../assemble.sh" "$src" > /dev/null
-    sed -i 's/^    capability process .*/&\n    capability env "CC","CCMEL_CWD","FROG_CWD","FROGLET_CC","FROG_REPO_ROOT","HOME","INCLUDE","PWD","USERPROFILE","WINDIR","FROG_STEP_JOBS"\n    capability fs "\/"/' "$src/project.pad"
+    sed -i 's/^    capability process .*/&\n    capability env "CC","CCMEL_CWD","FROG_CWD","FROGLET_CC","FROG_REPO_ROOT","HOME","INCLUDE","PWD","USERPROFILE","WINDIR","FROG_STEP_JOBS","FROG_RUNTIME_GC_THRESHOLD"\n    capability fs "\/"/' "$src/project.pad"
     entry="$src/parity_chunk.flet"
     {
         echo 'import Cli.Commands.{runCli};'

@@ -32,6 +32,10 @@ done
 FROG=${FROG:-$OUT/frog}
 mkdir -p "$OUT/home"
 export USERPROFILE="$OUT/home" FROG_REPO_ROOT="$root"
+# The frog is a compiler: a large live heap for a short run. Its own runtime object is built with a collector threshold
+# of 4 000 000 candidates instead of the adaptive default (NativeToolchain's runtimeGcThreshold, internal to the
+# toolchain): 15 to 25 % less time, about 230 MB more at its peak. FROGLET_GC_THRESHOLD at run time still wins.
+export FROG_RUNTIME_GC_THRESHOLD="${FROG_RUNTIME_GC_THRESHOLD:-4000000}"
 # The runtime objects cached in $OUT/home are built from Froglet/Native and Tools/FletLlvm/runtime. A frog from
 # before the keyed runtime cache (NativeToolchain's scheduleRuntime) links whatever object is there, so they are
 # dropped here whenever those sources changed since the last run: the first build after a runtime change is right

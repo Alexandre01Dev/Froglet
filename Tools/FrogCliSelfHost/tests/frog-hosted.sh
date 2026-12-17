@@ -34,7 +34,7 @@ if [ ! -f "$stamp" ] || [ -n "$newest" ]; then
     done
     cp -R "$root"/Tools/FrogCliSelfHost/src/* "$src.new/"
     rm -f "$src.new/Bench.flet"
-    sed -i 's/^    capability process .*/&\n    capability env CC, CCMEL_CWD, FROG_CWD, FROGLET_CC, FROG_REPO_ROOT, HOME, INCLUDE, PWD, USERPROFILE, WINDIR\n    capability fs "\/"/' "$src.new/project.pad"
+    sed -i 's/^    capability process .*/&\n    capability env CC, CCMEL_CWD, FROG_CWD, FROGLET_CC, FROG_REPO_ROOT, HOME, INCLUDE, PWD, USERPROFILE, WINDIR, FROG_RUNTIME_GC_THRESHOLD\n    capability fs "\/"/' "$src.new/project.pad"
     rm -rf "$src"
     mv "$src.new" "$src"
     touch "$stamp"
