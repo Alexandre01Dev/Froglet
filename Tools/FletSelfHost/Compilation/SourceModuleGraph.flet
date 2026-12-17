@@ -29,6 +29,7 @@ import Syntax.SyntaxNodes.{TypeParameterListSyntax};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Moss.MossModule.{mossLoadModule, MossModuleResult, MossModuleProblem};
+import Css.CssModule.{cssLoadModule, CssModuleResult, CssModuleInfo};
 import Moss.MossText.{sortOrdinal};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Syntax.SyntaxNodes.{NameExpressionSyntax};
@@ -99,6 +100,10 @@ export class SourceModule {
     /// StyleAliases: the aliases of the .moss files this module includes, whose functions read as calls (`s.card` is
     /// `s.card()`, BytecodeCompiler.isStyleRead).
     var styleAliases: Set<String>;
+    /// The CSS files this module includes, by alias (Css/CssModule.flet), and the aliases in include order: what
+    /// Css/CssReferences.flet checks the names read through them against.
+    var cssAliases: Map<String, CssModuleInfo> = {};
+    var cssAliasOrder: List<String> = [];
 
     init(syntaxTree: SyntaxTree, sourceIndex: Int, isEntry: Bool, package: FletInstalledPackage? = null) {
         this.syntaxTree = syntaxTree;
@@ -980,6 +985,12 @@ export class SourceModuleGraphBuilder {
     /// self-hosted compiler runs, Moss/MossModule.flet). A file that failed is in mossFailed.
     var mossSourceModules: Map<String, SourceModule> = {};
     var mossFailed: Set<String>;
+    /// The module a .css file generated (Css/CssModule.flet), by canonical path, and what it holds; a file that failed is
+    /// in cssFailed. cssClassFiles: each class of the CSS files loaded so far, with the file that names it first.
+    var cssSourceModules: Map<String, SourceModule> = {};
+    var cssInfos: Map<String, CssModuleInfo> = {};
+    var cssFailed: Set<String>;
+    var cssClassFiles: Map<String, String> = {};
     var validatedPackages: Set<String>;
     /// _generatedModules, by SourceModule.sourceIndex.
     var generatedModules: Set<Int>;
@@ -996,6 +1007,7 @@ export class SourceModuleGraphBuilder {
         this.diagnostics = DiagnosticBag();
         this.validatedPackages = Set<String>();
         this.mossFailed = Set<String>();
+        this.cssFailed = Set<String>();
         this.generatedModules = Set<Int>();
         String entryPath = entryTree.text.filePath;
         if (!SourceModuleGraphBuilder.isMemoryPath(entryPath)) {
@@ -1642,14 +1654,26 @@ export class SourceModuleGraphBuilder {
             return;
         }
 
-        if (this.host.mossProvider) {
+        if (this.host.mossProvider || this.host.cssProvider) {
             // The host claims .moss: Froglet.Moss's MossSourceModuleProvider, ported (Moss/MossModule.flet).
-            if (extension.toLower() == ".moss") {
+            if (this.host.mossProvider && extension.toLower() == ".moss") {
                 this.resolveMossInclude(module, includeValue, alias, relativePath, fullPath, importedNames);
                 return;
             }
+            // The host claims .css: a CSS file read as a browser reads it, one style per class (Css/CssModule.flet).
+            if (this.host.cssProvider && extension.toLower() == ".css") {
+                this.resolveCssInclude(module, includeValue, alias, relativePath, fullPath, importedNames);
+                return;
+            }
+            List<String> claimed = [];
+            if (this.host.cssProvider) {
+                claimed.add(".css");
+            }
+            if (this.host.mossProvider) {
+                claimed.add(".moss");
+            }
             String handledHere = if (extension.length == 0) relativePath else extension;
-            this.report("FLET1280", "No source module provider handles '${handledHere}' files (claimed extensions: .moss).", module, pathSpan);
+            this.report("FLET1280", "No source module provider handles '${handledHere}' files (claimed extensions: " + claimed.join(", ") + ").", module, pathSpan);
             return;
         }
         if (this.host.sourceModuleProviderCount == 0) {
@@ -1733,6 +1757,97 @@ export class SourceModuleGraphBuilder {
         this.modulesByPath[moduleKey] = sourceModule;
         this.visitModule(sourceModule, moduleKey);
         this.mossSourceModules[key] = sourceModule;
+    }
+
+    /// The .css arm, as resolveMossInclude: the alias, the file, its diagnostics on the CSS text, the generated module
+    /// compiled under "<app.css>", its exports under the alias and its enums under their own names, the alias a style
+    /// alias and a CSS alias (Css/CssReferences.flet).
+    fun resolveCssInclude(module: SourceModule, includeValue: IncludeDeclarationSyntax, alias: String?, relativePath: String, fullPath: String, importedNames: Set<String>) {
+        if (alias == null) {
+            this.report("FLET1281", "A constant module needs an alias: include \"${relativePath}\" as name.", module, includeValue.span());
+            return;
+        }
+        String key = SourceModuleGraphBuilder.canonicalKey(fullPath);
+        if (!this.cssSourceModules.containsKey(key) && !this.cssFailed.contains(key)) {
+            this.loadCssModule(fullPath, key, module, includeValue);
+        }
+        SourceModule? sourced = this.cssSourceModules.get(key);
+        if (sourced == null) {
+            return;
+        }
+        SourceModule target = sourced as SourceModule;
+        this.addSourceModuleExports(module, includeValue, alias, target, importedNames);
+        List<String> names = [];
+        for (name in target.exports) {
+            names.add(name);
+        }
+        sortOrdinal(names);
+        for (name in names) {
+            if (target.exports[name] is EnumDeclarationSyntax && !importedNames.contains(name)) {
+                this.addIncludedImport(module, includeValue.span(), null, name, target, name, null, null, importedNames);
+            }
+        }
+        module.styleAliases.add(alias as String);
+        if (!module.cssAliases.containsKey(alias as String)) {
+            module.cssAliasOrder.add(alias as String);
+        }
+        module.cssAliases[alias as String] = this.cssInfos[key];
+    }
+
+    fun loadCssModule(fullPath: String, key: String, includingModule: SourceModule, includeValue: IncludeDeclarationSyntax) {
+        FileText? read = readAllText(fullPath);
+        if (read == null) {
+            this.report("FLET1302", "Unable to read included file '${fullPath}'.", includingModule, includeValue.span());
+            this.cssFailed.add(key);
+            return;
+        }
+        FileText file = read as FileText;
+        SourceText source = SourceText.fromCodes(file.text, file.codes, fullPath);
+        CssModuleResult result = cssLoadModule(source);
+        for (problem in result.problems) {
+            Int start = clamp(problem.span.start, 0, source.length());
+            TextSpan span = TextSpan.fromBounds(start, clamp(problem.span.end(), start, source.length()));
+            this.diagnostics.report(problem.code, problem.message, source, span);
+        }
+        this.providerModules.add(FletProviderModuleInfo(includeValue.moduleQualifiedName(), fullPath, false, null));
+        String? generated = result.source;
+        if (generated == null || result.problems.length > 0) {
+            this.cssFailed.add(key);
+            return;
+        }
+        // A class two CSS files of the program define: a page serving both mixes their rules. Said once per class.
+        CssModuleInfo info = result.info;
+        for (i in 0..info.classes.length) {
+            String className = info.classes[i];
+            String? other = this.cssClassFiles.get(className);
+            if (other == null) {
+                this.cssClassFiles[className] = fullPath;
+                continue;
+            }
+            String first = getFileName(other as String);
+            String second = getFileName(fullPath);
+            if (first == second) {
+                first = other as String;
+                second = fullPath;
+            }
+            this.diagnostics.report("FLET1342", "The class '.${className}' is in both ${first} and ${second}, two CSS files this program includes: a page that serves both mixes their rules for it. Keep it in one file or rename one.", source, info.classSpans[i]);
+        }
+        String virtualPath = "<" + getFileName(fullPath) + ">";
+        String text = generated as String;
+        SyntaxTree tree = this.parseModuleTree(FileText(text, codeUnitsOf(text)), virtualPath);
+        if (tree.diagnostics.length > 0) {
+            this.diagnostics.addRange(tree.diagnostics);
+            this.cssFailed.add(key);
+            return;
+        }
+        SourceModule sourceModule = this.createModule(tree, false, null);
+        this.generatedModules.add(sourceModule.sourceIndex);
+        this.generatedModuleNames[sourceModule.sourceIndex] = includeValue.moduleQualifiedName();
+        String moduleKey = SourceModuleGraphBuilder.canonicalKey(virtualPath + "#" + key);
+        this.modulesByPath[moduleKey] = sourceModule;
+        this.visitModule(sourceModule, moduleKey);
+        this.cssSourceModules[key] = sourceModule;
+        this.cssInfos[key] = info;
     }
 
     /// LoadConstantModule's check of a provider's exports (ported; LoadConstantModule itself is not, FLETSH04).
