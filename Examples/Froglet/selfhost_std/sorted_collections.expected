@@ -1,0 +1,15 @@
+banana 9
+cherry 4
+kiwi 7
+banana kiwi 3
+4 true false
+-1
+SortedMap{banana: 9, cherry: 4, kiwi: 7}
+SortedSet{7, 19, 42, 100} 4 7 100
+true false
+42 100 -1
+id 7
+id 19
+id 100
+SortedMap{1066: early, 1999: late} 1999
+SortedSet{apple, pear} 2

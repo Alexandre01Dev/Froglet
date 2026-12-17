@@ -1,6 +1,7 @@
 // The compile stage of the entry point, apart from reading the environment, so that a host can call it directly (the
 // bytecode parity tests in Tests/Froglet.Tests/SelfHost compile `runCompileList(...)` and `hostSurfaceSummary(...)`
 // against this module). Not a port of a C# file.
+import Extensions.FletBundledLowering.{FletBundledLowering};
 import Host.Files.{writeAllText};
 import Text.SourceText.{SourceText};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
@@ -51,7 +52,13 @@ export fun compileSource(source: SourceText, host: FletHost): CompiledSource {
 }
 
 fun compileSourceOnce(entrySource: SourceText, host: FletHost): CompiledSource {
-    SourceText source = withCcmelHelpers(entrySource);
+    // The syntax of the bundled packages (std.parallel's `pool`), lowered before the entry is parsed; the modules it
+    // imports are lowered by the pipeline's parseAndLower (Extensions/FletBundledLowering.flet).
+    DiagnosticBag bundledDiagnostics = DiagnosticBag();
+    SourceText source = FletBundledLowering.lowerSource(withCcmelHelpers(entrySource), bundledDiagnostics);
+    if (bundledDiagnostics.count() > 0) {
+        return CompiledSource(null, bundledDiagnostics.toArray());
+    }
     SyntaxTree parsed = SyntaxTree.parse(source);
     FletProjectSettings settings = FletProjectSettings.withDefaultStandardLibrary(source);
     if (parsed.diagnostics.length > 0) {

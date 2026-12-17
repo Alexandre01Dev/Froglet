@@ -1,0 +1,32 @@
+// std.parallel's pool syntax, on in every project: pool for as an expression and as a statement, pool together
+// binding its results once the block ends.
+fun cube(n: Int): Int {
+    return n * n * n
+}
+
+fun cubes(values: List<Int>): List<Any> {
+    return await pool for (v in values) { cube(v) }
+}
+
+fun total(limit: Int): Int {
+    var seen = 0
+    pool for (i in 0..limit) {
+        print("index", i)
+    }
+    pool together {
+        var a = cube(2)
+        var b = cube(3)
+    }
+    return a + b
+}
+
+fun report(result: Any) {
+    if (result is Future) {
+        print("cubes", await result)
+    } else {
+        print("cubes", result)
+    }
+}
+
+print("total", total(1))
+report(cubes([1, 2, 3])).detach()

@@ -47,6 +47,7 @@ import Syntax.CcmelLanguage.{withCcmelHelpers};
 import Host.FileSystem.{fileExists, getFullPath, getDirectoryName, combine, combineAll, getExtension, getFileNameWithoutExtension, isPathRooted, endsWithIgnoreCase, lastIndexOf};
 import Host.Ordinal.{orderByOrdinal};
 import Host.Chars.{codeUnitsOf, isLetter, isLetterOrDigit};
+import Extensions.FletBundledLowering.{FletBundledLowering};
 
 export class SourceModuleGraph {
     /// The project settings this graph was resolved under, for project-level opt-ins.
@@ -209,9 +210,10 @@ export class EmptyExtensionPipeline {
         return null;
     }
 
-    /// With no installed feature manifest, only built-in annotations have an owner.
+    /// With no installed feature manifest, only built-in annotations have an owner; the syntax of the bundled packages
+    /// is lowered before parsing (Extensions/FletBundledLowering.flet).
     fun parseAndLower(source: SourceText, loweringDiagnostics: DiagnosticBag): SyntaxTree {
-        SyntaxTree tree = SyntaxTree.parse(source);
+        SyntaxTree tree = SyntaxTree.parse(FletBundledLowering.lowerSource(source, loweringDiagnostics));
         var lower = false;
         for (statement in tree.root.statements) {
             // This pipeline has no installed syntax owner. A plain import still resolves through the graph.
