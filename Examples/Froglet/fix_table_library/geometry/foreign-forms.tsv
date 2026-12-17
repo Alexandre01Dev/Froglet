@@ -1,0 +1,10 @@
+kind	on	foreign	from	froglet	same	level	today	note	probe	expect	agree-when	intent-when	category
+member	Vec2	v.magnitude()	unity,three.js	v.length()	always	certain							vectors
+member	Vec2	v.len()	libgdx	v.length()	always	certain							vectors
+member	Vec2	v.add(w)	three.js,libgdx	v.plus(w)	always	certain		Three.js and libgdx add in place and return the vector; Vec2.plus returns a new one, which a use of the result sees the same.					vectors
+member	Vec2	v.multiplyScalar(2.0)	three.js	v.scaled(2.0)	always	certain							vectors
+member	Vec2	v.scl(2.0)	libgdx	v.scaled(2.0)	always	certain							vectors
+member	Vec2	v.distanceTo(w)	three.js,godot	distance(v, w)	always	certain							points
+function		Vector2.Distance(v, w)	unity	distance(v, w)	always	certain							points
+member	Vec2	v.normalized	unity		differs	never		Vec2 has no unit vector: divide by length() where the length is not 0.					vectors
+member	List	xs.shuffle()	python	xs[::-1]	differs	never		A row aimed at another type than the library's: refused when the table is loaded.					vectors

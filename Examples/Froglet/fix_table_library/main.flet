@@ -1,0 +1,10 @@
+// Written with the habits of three vector libraries: frog fix repairs them with the table of geometry.
+import geometry.vec.{Vec2, distance};
+
+var a = Vec2(3.0, 4.0)
+var b = Vec2(1.0, 1.0)
+print(a.magnitude())
+print(a.add(b).toString())
+print(a.multiplyScalar(2.0).toString())
+print(a.distanceTo(b))
+print(Vector2.Distance(a, b))

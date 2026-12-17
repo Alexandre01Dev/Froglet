@@ -1,0 +1,10 @@
+kind	on	foreign	from	froglet	same	level	today	note	probe	expect	agree-when	intent-when	category
+member	HttpResponse	res.setHeader("X-Frog", "1")	node	res.header("X-Frog", "1")	always	certain							responses
+member	HttpResponse	res.set("X-Frog", "1")	express	res.header("X-Frog", "1")	always	certain							responses
+member	HttpResponse	res.send("hi")	express	res.text("hi")	mostly	to check		Express sends a String as text/html, text() as text/plain: html() is the same type when the String is markup.					responses
+member	HttpResponse	res.end("hi")	node	res.text("hi")	mostly	to check		Node's end() names no content type; text() sends text/plain.					responses
+member	HttpResponse	res.sendStatus(404)	express		differs	never		Froglet sets the status and the body apart: res.status(404).text("Not Found").					responses
+member	HttpRequest	req.get("Host")	express	req.header("Host")	always	certain							requests
+member	HttpRequest	req.getHeader("Host")	java	req.header("Host")	always	certain							requests
+member	HttpRequest	req.url	node,express	req.path	mostly	to check		url keeps the query string; path does not, and query holds it.					requests
+function		express()	express	HttpServer()	always	certain							servers

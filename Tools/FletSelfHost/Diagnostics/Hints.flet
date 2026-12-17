@@ -845,6 +845,12 @@ export fun parseHint(diagnostic: Diagnostic, source: SourceText): Hint? {
             return hint;
         }
     }
+    if (diagnostic.code == "FLET1101" || diagnostic.code == "FLET1102") {
+        hint = arrowReturnHint(t, k);
+        if (hint != null) {
+            return hint;
+        }
+    }
     if (diagnostic.code == "FLET1101") {
         hint = hint1101(t, k, diagnostic.message);
     } else if (diagnostic.code == "FLET1102") {
@@ -855,6 +861,17 @@ export fun parseHint(diagnostic: Diagnostic, source: SourceText): Hint? {
         hint = hint1103(t, k, diagnostic.message);
     }
     return hint;
+}
+
+/// `fun add(a: Int) -> Int {` (Rust, Swift, Python's annotations): the return type follows a colon. The parser
+/// reports FLET1101 or FLET1102 at the arrow.
+fun arrowReturnHint(t: TokenView, k: Int): Hint? {
+    Int arrow = if (t.text(k) == "->") k else (if (t.text(k + 1) == "->") k + 1 else -1);
+    if (arrow > 0 && t.kind(arrow - 1) == SyntaxKind.CloseParenthesisToken && t.sameLine(arrow, k) &&
+        t.kind(t.lineFirst(arrow)) == SyntaxKind.FunKeyword && t.kind(t.lineLast(arrow)) == SyntaxKind.OpenBraceToken) {
+        return sure("Froglet writes a function's return type after a colon, not '->': fun name(a: Int): Int { ... }.", t.rewrite(t.end(arrow - 1), t.end(arrow), ":"));
+    }
+    return null;
 }
 
 // ---- FLET1101: a statement ended, and another token follows on its line ----
@@ -1137,8 +1154,67 @@ fun hint1102(t: TokenView, k: Int, message: String, errorAt: Int): Hint? {
     return null;
 }
 
+/// The collection type ("List", "Set", "Map", "String") every declaration of `name` in the file shows (`xs: List<Int>`,
+/// `List<Int> xs`, `var xs = [`, `var st = Set<Int>()`, `var m = {`, `var s = "`); "" when there is none, when they
+/// disagree, or when `name` is not a plain name.
+fun declaredCollection(t: TokenView, name: String): String {
+    if (!isSimpleOperand(name) || name.contains(".") || name.contains("(")) {
+        return "";
+    }
+    List<String> kinds = ["List", "Set", "Map", "String"];
+    var found = "";
+    for (i in 0..t.items.length) {
+        if (t.kind(i) != SyntaxKind.IdentifierToken || t.text(i) != name || t.kind(i - 1) == SyntaxKind.DotToken) {
+            continue;
+        }
+        var type = "";
+        if (t.kind(i + 1) == SyntaxKind.ColonToken && kinds.contains(t.text(i + 2))) {
+            type = t.text(i + 2);
+        } else if (t.kind(i + 1) == SyntaxKind.EqualsToken && (t.kind(i - 1) == SyntaxKind.VarKeyword || t.kind(i - 1) == SyntaxKind.ConstKeyword)) {
+            if (t.kind(i + 2) == SyntaxKind.OpenBracketToken) {
+                type = "List";
+            } else if (t.kind(i + 2) == SyntaxKind.OpenBraceToken) {
+                type = "Map";
+            } else if (t.kind(i + 2) == SyntaxKind.StringToken) {
+                type = "String";
+            } else if (kinds.contains(t.text(i + 2))) {
+                type = t.text(i + 2);
+            }
+        } else {
+            var back = i - 1;
+            if (t.kind(back) == SyntaxKind.GreaterToken) {
+                // `List<Int> xs`, `Map<String, List<Int>> m`: back to the type's name.
+                var depth = 0;
+                while (back >= 0 && t.sameLine(back, i)) {
+                    if (t.kind(back) == SyntaxKind.GreaterToken) {
+                        depth += 1;
+                    } else if (t.kind(back) == SyntaxKind.LessToken) {
+                        depth -= 1;
+                        if (depth == 0) {
+                            break;
+                        }
+                    }
+                    back -= 1;
+                }
+                back -= 1;
+            }
+            if (back >= 0 && back < i && t.sameLine(back, i) && kinds.contains(t.text(back)) && t.kind(back - 1) != SyntaxKind.DotToken) {
+                type = t.text(back);
+            }
+        }
+        if (type.length == 0) {
+            continue;
+        }
+        if (found.length > 0 && found != type) {
+            return "";
+        }
+        found = type;
+    }
+    return found;
+}
+
 /// `[a, ...xs, b]` as the line `NAME = [a]; for (x in xs) { NAME.add(x) }; NAME.add(b)`; null unless the line is a
-/// declaration or an assignment of that list alone.
+/// declaration or an assignment of that list alone, and the first spread's type is shown (declaredCollection).
 fun spreadWrite(t: TokenView, k: Int): String? {
     Int open = k;
     while (open >= 0 && t.sameLine(open, k) && t.kind(open) != SyntaxKind.OpenBracketToken) {
@@ -1163,7 +1239,16 @@ fun spreadWrite(t: TokenView, k: Int): String? {
         if (!started) {
             started = true;
             if (spread) {
-                steps.add("${head} ${asOperand(item)}[:]");
+                // `xs[:]` copies a List; on a Set it compiles and fails when it runs (FLET2503). The copy is written
+                // only for a name the file declares as a List, `toList()` for one it declares as a Set.
+                String shown = declaredCollection(t, item);
+                if (shown == "List") {
+                    steps.add("${head} ${item}[:]");
+                } else if (shown == "Set") {
+                    steps.add("${head} ${item}.toList()");
+                } else {
+                    return null;
+                }
             } else {
                 steps.add("${head} [${item}]");
             }

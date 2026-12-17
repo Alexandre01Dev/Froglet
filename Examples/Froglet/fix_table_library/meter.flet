@@ -1,0 +1,11 @@
+// The same spelling on a type that is not the library's: frog fix leaves it to the compiler's message.
+class Meter {
+    var value: Float;
+
+    init(value: Float) {
+        this.value = value;
+    }
+}
+
+var m = Meter(2.0)
+print(m.magnitude())

@@ -5522,6 +5522,7 @@ export class BytecodeCompiler {
                     "Class '${classBuilder.name}' has no field '${memberAccess.nameToken.text}'" +
                     this.narrowingNote(memberAccess.receiver) + ".",
                     memberAccess.nameToken.span());
+                this.noteReceiver("FLET1403", memberAccess, classBuilder.name, false);
                 this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), memberAccess.span());
                 return;
             }
@@ -5733,6 +5734,7 @@ export class BytecodeCompiler {
         List<MethodBuilder> methods = BytecodeCompiler.findMethods(classBuilder.methods, memberAccess.nameToken.text);
         if (methods.length == 0) {
             this.report("FLET1403", "Class '${classBuilder.name}' has no method '${memberAccess.nameToken.text}'" + this.narrowingNote(memberAccess.receiver) + ".", memberAccess.nameToken.span());
+            this.noteReceiver("FLET1403", memberAccess, classBuilder.name, true);
             this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), call.span());
             return;
         }
@@ -5883,6 +5885,7 @@ export class BytecodeCompiler {
         if (!anyFits) {
             String expected = BytecodeCompiler.formatExpectedArguments(candidates);
             this.report("FLET1205", "Method '${memberName}' expects ${expected} argument(s), but received ${argumentCount}.", call.span());
+            this.noteReceiver("FLET1205", memberAccess, this.inferExpressionType(memberAccess.receiver), true);
         }
 
         // A typed list's add takes what its element type takes, optional elements included: the native's 'value: Any'
@@ -6284,11 +6287,13 @@ export class BytecodeCompiler {
         Bool memberExists = this.getMemberCandidates(memberName, kind).length > 0;
         if (receiverType != FletTypeFacts.any && memberExists) {
             this.report("FLET1218", "Type '${receiverType}' has no ${displayKind} '${memberName}'" + this.narrowingNote(memberAccess.receiver) + ".", memberAccess.nameToken.span());
+            this.noteReceiver("FLET1218", memberAccess, receiverType, kind == NativeMemberKind.Method);
             this.tryHintMissingMember("FLET1218", memberName, kind, memberAccess, receiverType);
             return;
         }
 
         this.report("FLET1213", "Undefined native ${displayKind} '${memberName}'.", memberAccess.nameToken.span());
+        this.noteReceiver("FLET1213", memberAccess, receiverType, kind == NativeMemberKind.Method);
         this.tryHintMissingMember("FLET1213", memberName, kind, memberAccess, receiverType);
     }
 
@@ -6480,6 +6485,27 @@ export class BytecodeCompiler {
             this.hintArgument(parameterName, parameterType, argumentType, argument);
         } catch (error) {
         }
+    }
+
+    /// After a FLET1213, FLET1218 or FLET1205 on a member: the receiver's runtime type and where the receiver and the
+    /// member's name are, on the diagnostic just reported (Diagnostic.receiverType), for the tables of foreign forms that
+    /// `frog fix` applies by type (Diagnostics/FixTable.flet). Nothing is printed from them.
+    fun noteReceiver(code: String, memberAccess: MemberAccessExpressionSyntax, receiverType: String, isCall: Bool) {
+        if (this.diagnostics.items.length == 0 || receiverType == FletTypeFacts.any) {
+            return;
+        }
+        Diagnostic last = this.diagnostics.items[this.diagnostics.items.length - 1];
+        if (last.code != code) {
+            return;
+        }
+        TextSpan receiver = this.mapGlueSpan(memberAccess.receiver.span());
+        TextSpan name = this.mapGlueSpan(memberAccess.nameToken.span());
+        last.receiverType = FletTypeFacts.getRuntimeTypeName(FletTypeFacts.getNonNullableTypeName(receiverType));
+        last.receiverStart = receiver.start;
+        last.receiverEnd = receiver.end();
+        last.memberStart = name.start;
+        last.memberEnd = name.end();
+        last.memberIsCall = isCall;
     }
 
     /// Step P3.4: after a FLET1213 or FLET1218, the receiver type's nearest real members, and Froglet's form for a member
