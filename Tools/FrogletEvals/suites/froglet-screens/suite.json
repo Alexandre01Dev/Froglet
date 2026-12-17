@@ -1,0 +1,12 @@
+{
+  "name": "froglet-screens",
+  "language": "Froglet",
+  "fences": ["fletx", "froglet", "flet", "jsx", "tsx"],
+  "extension": ".fletx",
+  "grader": "command",
+  "graderCommand": ["python3|py", "{suite}/../../scripts/screen_grade.py", "{candidate}", "{task}"],
+  "graderTimeoutSeconds": 60,
+  "system": "You write Froglet screens. Froglet is a statically checked scripting language; a .fletx file is Froglet whose expressions may be markup, styled with typed MOSS styles from a .moss file. Write the complete app.fletx that the task asks for.",
+  "replyFormat": "Reply with the complete app.fletx in one ```fletx code block and nothing else.",
+  "retryFormat": "Fix the file. Reply with the complete corrected app.fletx in one ```fletx code block and nothing else."
+}

@@ -1,0 +1,35 @@
+// The look of the like button. Each style is a typed value in app.fletx.
+tokens {
+    ink: #1b2130
+    accent: #d6336c
+    panel: #ffffff
+}
+
+style card {
+    display: flex
+    direction: column
+    gap: 8px
+    padding: 12px
+    radius: 8px
+    background: panel
+    color: ink
+}
+
+style likeButton {
+    padding: 6px 12px
+    radius: 6px
+    color: ink
+    variant liked {
+        color: accent
+        font-weight: 700
+    }
+}
+
+style count {
+    font-size: 18px
+}
+
+style link {
+    padding: 2px 6px
+    color: #52525b
+}

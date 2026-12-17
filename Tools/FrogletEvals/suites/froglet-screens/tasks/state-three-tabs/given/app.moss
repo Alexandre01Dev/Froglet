@@ -1,0 +1,34 @@
+// The look of the tabs. Each style is a typed value in app.fletx.
+tokens {
+    ink: #1b2130
+    muted: #6b6b75
+    accent: #3d63dd
+}
+
+style tabs {
+    display: flex
+    direction: column
+    gap: 8px
+    padding: 16px
+    color: ink
+}
+
+style bar {
+    display: flex
+    direction: row
+    gap: 4px
+}
+
+style tab {
+    padding: 6px 12px
+    color: muted
+    font-weight: 400
+    variant active {
+        color: accent
+        font-weight: 700
+    }
+}
+
+style panel {
+    padding: 12px
+}

@@ -1,0 +1,12 @@
+include std.dom;
+include "app.moss" as s;
+
+const fruits: List<String> = ["Apple", "Banana", "Cherry", "Grape", "Mango"];
+
+export fun App(): Node {
+    state query: String = "";
+    return <div class={s.page}>
+        <input id="search" class={s.search} placeholder="Search" onInput={fun(e: Event) { query = e.target.value; }}/>
+        <ul id="fruits" class={s.list}>{for (f in fruits) key(f) <li class={s.fruit(hidden: !f.toLower().contains(query.toLower()))}>{f}</li>}</ul>
+    </div>;
+}

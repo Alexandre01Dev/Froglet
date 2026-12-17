@@ -1,0 +1,31 @@
+/* The look of the stepper: the plain CSS twin of froglet-screens' app.moss for this screen. */
+:root {
+    --ink: #1b2130;
+    --accent: #3d63dd;
+}
+
+.row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+    padding: 12px;
+    color: var(--ink);
+}
+
+.step {
+    width: 32px;
+    height: 32px;
+    border-radius: 16px;
+    background: var(--accent);
+    color: #ffffff;
+}
+
+.step.off {
+    opacity: 0.4;
+}
+
+.value {
+    font-size: 20px;
+    font-weight: 600;
+}

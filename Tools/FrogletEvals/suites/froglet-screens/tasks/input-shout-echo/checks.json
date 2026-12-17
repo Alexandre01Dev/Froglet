@@ -1,0 +1,14 @@
+[
+  {"exists": "input#text"},
+  {"text": "#shout", "equals": ""},
+  {"text": "#length", "equals": "0 characters"},
+  {"input": "#text", "text": "Froglet rocks"},
+  {"text": "#shout", "equals": "FROGLET ROCKS"},
+  {"text": "#length", "equals": "13 characters"},
+  {"input": "#text", "text": "hi"},
+  {"text": "#shout", "equals": "HI"},
+  {"text": "#length", "equals": "2 characters"},
+  {"input": "#text", "text": ""},
+  {"text": "#shout", "equals": ""},
+  {"text": "#length", "equals": "0 characters"}
+]

@@ -1,0 +1,18 @@
+[
+  {"text": "#tab-1", "equals": "Overview"},
+  {"text": "#tab-2", "equals": "Specs"},
+  {"text": "#tab-3", "equals": "Reviews"},
+  {"text": "#panel", "equals": "A small green frog."},
+  {"style": "#tab-1", "property": "font-weight", "equals": "700"},
+  {"style": "#tab-2", "property": "font-weight", "equals": "400"},
+  {"click": "#tab-3"},
+  {"text": "#panel", "equals": "Five stars."},
+  {"style": "#tab-3", "property": "font-weight", "equals": "700"},
+  {"style": "#tab-1", "property": "font-weight", "equals": "400"},
+  {"click": "#tab-2"},
+  {"text": "#panel", "equals": "Weight: 20 g."},
+  {"style": "#tab-2", "property": "font-weight", "equals": "700"},
+  {"style": "#tab-3", "property": "font-weight", "equals": "400"},
+  {"click": "#tab-1"},
+  {"text": "#panel", "equals": "A small green frog."}
+]

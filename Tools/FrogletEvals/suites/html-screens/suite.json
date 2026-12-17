@@ -1,0 +1,12 @@
+{
+  "name": "html-screens",
+  "language": "HTML",
+  "fences": ["html"],
+  "extension": ".html",
+  "grader": "command",
+  "graderCommand": ["python3|py", "{suite}/../../scripts/screen_grade.py", "--build", "none", "{candidate}", "{task}"],
+  "graderTimeoutSeconds": 60,
+  "system": "You write web pages in plain HTML, CSS and JavaScript, with no library and no build step. Write the complete app.html that the task asks for, with its script inline.",
+  "replyFormat": "Reply with the complete app.html in one ```html code block and nothing else.",
+  "retryFormat": "Fix the file. Reply with the complete corrected app.html in one ```html code block and nothing else."
+}

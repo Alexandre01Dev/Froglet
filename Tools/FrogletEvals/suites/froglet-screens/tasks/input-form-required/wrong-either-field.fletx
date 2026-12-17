@@ -1,0 +1,14 @@
+include std.dom;
+include "app.moss" as s;
+
+export fun App(): Node {
+    state name: String = "";
+    state email: String = "";
+    derived complete = name.trim() != "" || email.trim() != "";
+    return <div class={s.form}>
+        <input id="name" class={s.field} placeholder="Name" onInput={fun(e: Event) { name = e.target.value; }}/>
+        <input id="email" class={s.field} placeholder="Email" onInput={fun(e: Event) { email = e.target.value; }}/>
+        {if (complete) <p id="ready" class={s.message(tone: MessageTone.ok)}>Ready to send.</p>
+         else <p id="error" class={s.message(tone: MessageTone.error)}>Fill in both fields.</p>}
+    </div>;
+}

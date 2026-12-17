@@ -1,0 +1,35 @@
+/* The look of the contact form: the plain CSS twin of froglet-screens' app.moss for this screen. */
+:root {
+    --ink: #1b2130;
+    --danger: #b91c1c;
+    --good: #15803d;
+    --line: #d4d4d8;
+}
+
+.form {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 16px;
+    color: var(--ink);
+}
+
+.field {
+    padding: 6px 8px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+}
+
+.message {
+    font-size: 14px;
+}
+
+/* The tone is error (the default, also when data-tone is left out) or ok. */
+.message:not([data-tone]),
+.message[data-tone="error"] {
+    color: var(--danger);
+}
+
+.message[data-tone="ok"] {
+    color: var(--good);
+}

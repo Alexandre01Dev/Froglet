@@ -1,0 +1,28 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Contact</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="form">
+    <input id="name" class="field" placeholder="Name">
+    <input id="email" class="field" placeholder="Email">
+    <p id="error" class="message" data-tone="error">Fill in both fields.</p>
+</div>
+<script>
+const name = document.getElementById("name");
+const email = document.getElementById("email");
+function show() {
+    const complete = name.value.trim() !== "" && email.value.trim() !== "";
+    const line = document.querySelector(".message");
+    line.id = complete ? "ready" : "error";
+    line.dataset.tone = complete ? "ok" : "error";
+    line.textContent = complete ? "Ready to send." : "Fill in both fields.";
+}
+name.addEventListener("input", show);
+email.addEventListener("input", show);
+</script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+include std.dom;
+include "app.moss" as s;
+
+export fun App(): Node {
+    state current = 1;
+    derived body = if (current == 1) "A small green frog." else if (current == 2) "Weight: 20 g." else "Five stars.";
+    return <div class={s.tabs}>
+        <div class={s.bar}>
+            <button id="tab-1" class={s.tab(active: current == 1)} onClick={fun(e: Event) { current = 1; }}>Overview</button>
+            <button id="tab-2" class={s.tab(active: current == 2)} onClick={fun(e: Event) { current = 2; }}>Specs</button>
+            <button id="tab-3" class={s.tab(active: current == 3)} onClick={fun(e: Event) { current = 3; }}>Reviews</button>
+        </div>
+        <div id="panel" class={s.panel}>{body}</div>
+    </div>;
+}

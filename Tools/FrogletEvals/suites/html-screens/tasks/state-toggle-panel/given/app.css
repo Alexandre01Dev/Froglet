@@ -1,0 +1,27 @@
+/* The look of the details panel: the plain CSS twin of froglet-screens' app.moss for this screen. */
+:root {
+    --ink: #1b2130;
+    --accent: #3d63dd;
+    --line: #e4e4e7;
+}
+
+.box {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 16px;
+    color: var(--ink);
+}
+
+.toggle {
+    padding: 6px 12px;
+    border-radius: 6px;
+    background: var(--accent);
+    color: #ffffff;
+}
+
+.panel {
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+}
