@@ -1,0 +1,10 @@
+// A small program to give an agent: `frog ai skills` writes, beside AGENTS.md, the skill with one sheet per structure
+// (sheets/classes.md, sheets/errors.md...). An agent asked to add a class here opens sheets/classes.md, not the rest.
+record Item { name: String, price: Int }
+
+fun total(items: List<Item>): Int {
+    return items.fold(0, (sum, item) -> sum + item.price)
+}
+
+var cart = [Item(name: "pond map", price: 12), Item(name: "lily pad", price: 3)]
+print("total", total(cart))
