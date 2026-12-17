@@ -362,10 +362,14 @@ again. It adds three things:
 - **U5.3 A component in one file** (asked by the author; decision I-4): the `style name = moss { … }` block of
   `Docs/design/modular-froglet.md`, allowed in a `.fletx` file, so that a component's markup, state and styles
   are one file, read and written in one go. An included `.moss` file stays for what is shared: tokens,
-  breakpoints, page rules, the kit. It comes with the multi-language mode of the compiler written in Froglet,
-  not with a change to the C#. Open: how a style with variants declared in the file is called (appendix A
-  writes `button(quiet: …)`); how a block sees the tokens of an included file; what an editor shows inside the
-  block. Cost: not estimated, it rides on the rewrite of MOSS. Judged as U5.1, by six runs of its own.
+  breakpoints, page rules, the kit. It needs two things that do not exist: the compiler written in Froglet as
+  the one in use (checkpoint 2 of the general plan), and the embedded blocks of the language workbench, which
+  the design note lists as step 5 of its build order, not built. So it comes after both, and not with the
+  rewrite of MOSS; no C# is changed. Open: how a style with variants declared in the file is called (appendix
+  A writes `button(quiet: …)`); how a block sees the tokens of an included file; what an editor shows inside
+  the block; and what happens where the host refuses the permission a MOSS block needs (the note makes MOSS a
+  provided language, which a host can refuse: the same kind of failure as FLET1280). Cost: not estimated.
+  Judged as U5.1, by six runs of its own.
 
 ## 7. Measures
 
@@ -380,16 +384,18 @@ again. It adds three things:
 
 ## 8. Order and stops
 
-1. U0: what the native host does with a plain sheet and with MOSS.
+1. U0, when he says yes (decision I-6): what the native host does with a plain sheet and with MOSS. Lane 1 does
+   not wait for it.
 2. U1.2: an agent has MOSS and sees its screen, states, forms and themes included.
 3. U1.1: the text, with the traps as they are.
 4. U1.4: the baseline, the changes, the demand list.
 5. U2.3 and the MOSS part of U2.4 and U2.5, handed to the rewrite of MOSS; U2.2.
 6. Q7 again on the rewritten MOSS (6 runs), with styles in an included file and no default scale, so that only
    the rewrite differs from the baseline; then U1.3, U2.1, U3.1 and lane 4 by the demand list.
-7. U5.3 and U5.1, one at a time, each judged by its six runs against step 6's.
+7. U5.1, judged by its six runs against step 6's.
 8. After checkpoint 2 of the general plan: the `.fletx` part of U2.4 and U2.5, U2.6, and plain sheets layered
    by the build. By demand: U3.2. Parked until Q7: U3.3 and U5.2.
+9. After checkpoint 2, and once the language workbench has embedded blocks: U5.3, judged by its six runs.
 
 Stops. If the MOSS arm's defects are mostly of the shell, or if on the rewritten MOSS it is clearly below the
 plain CSS arm on the first version and no better on the changes, approach D goes back to the author with the
@@ -405,7 +411,7 @@ screens run once show a large difference, not a small one.
 | I-1 | The direction: D (MOSS around, CSS inside), A, B or C | Lane 1 goes on, since every direction needs it; U0 when I-6 is yes; U2.3 waits |
 | I-2 | Where the changes to MOSS land. Said on 2026-12-17: LilyFrame's interface core is Rust, and MOSS is being rewritten as a Froglet syntax. To say still: whether this plan's requirements go into that rewrite now | U2.3 waits; the text for agents lists the traps as they are |
 | I-3 | The native aim: every screen of the application corpus | Lane 4 keeps its present order |
-| I-4 | A component in one file (U5.3): the `style name = moss { … }` block of `Docs/design/modular-froglet.md` (described there for a `.flet` file, not built yet), allowed in a `.fletx` file. He asked for it on 2026-12-17; the form of the block stays his to confirm | An included file only |
+| I-4 | A component in one file (U5.3): the `style name = moss { … }` block of `Docs/design/modular-froglet.md` (described there for a `.flet` file, not built yet), allowed in a `.fletx` file. He asked for it on 2026-12-17; it comes after checkpoint 2 and the workbench's embedded blocks; the form of the block stays his to confirm | An included file only |
 | I-5 | A default scale of tokens, a kit of components, and their visual language | No scale, no kit |
 | I-6 | The probe U0, and Q7's 30 runs (24, then 6) | No baseline: the directions are argued, not measured |
 | I-7 | MOSS under I1: CSS's names, `:focus`, `direction`, the slash, a breakpoint's form; the short names refused; the existing files rewritten once | The traps stay |
@@ -461,6 +467,9 @@ screens run once show a large difference, not a small one.
   is accepted; `grid-template-columns` is a rename; the gain of decision I-8 is about 140 lines, not 160. All
   kept.
 - **The author**, the same day: components, styles and all in one file (U5.3, decision I-4).
+- **Fourth review**: the component in one file was scheduled before what it needs (the compiler written in
+  Froglet and the workbench's embedded blocks); it is now the last step, with a fourth open point, the
+  permission a host can refuse. Kept.
 - **Version 4**: this one.
 
 ## Appendix A. An example of each point
@@ -614,7 +623,7 @@ include "styles/app.moss" as s;   // today, with a frog built without LilyFrame:
 @layer lf-page { .item { background: white; } }
 ```
 
-**A12. A component in one file** (U5.3; asked, not built). The block is the design note's sketch.
+**A12. A component in one file** (U5.3; asked, not built; after checkpoint 2 and the workbench's embedded blocks). The block is the design note's sketch.
 
 ```froglet
 // Counter.fletx: the style, the state and the markup of one component.
