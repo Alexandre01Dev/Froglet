@@ -285,6 +285,51 @@ s.add("apple", 2)
 print(s.total())
 print(lookup({"a": 1}, "b"))
 X
+# A chained repair has one link: a field reached with this. whose line then shows two foreign members is left.
+cat > "$f/chain2.flet" <<'X'
+class Stock {
+    var counts: Map<String, Int> = {}
+
+    fun add(name: String) {
+        counts.put(name, counts.size)
+    }
+}
+var s = Stock()
+s.add("a")
+print(s.counts.length)
+X
+# The pair of a chained repair stops when either category is skipped; the report names both rules.
+cat > "$f/chainskip.flet" <<'X'
+class Stock {
+    var counts: Map<String, Int> = {}
+
+    fun add(name: String, n: Int) {
+        held = counts.get(name) ?? 0
+        counts.put(name, held + n)
+    }
+
+    fun total(): Int {
+        var sum = 0
+        for (k in this.counts) {
+            sum += this.counts[k]
+        }
+        return sum
+    }
+}
+
+fun lookup(m: Map<String, Int>, key: String): Int {
+    v = m.get(key) ?? -1
+    return v
+}
+
+var s = Stock()
+s.add("apple", 3)
+s.add("apple", 2)
+print(s.total())
+print(lookup({"a": 1}, "b"))
+X
+cp "$f/chainskip.flet" "$f/chainrep.flet"
+cp "$f/chain2.flet" "$f/chain2.orig"
 cat > "$f/project/project.pad" <<'X'
 project fixme {
     version = "0.1.0"
@@ -317,6 +362,9 @@ calls=(
     "foreign2b|\"fix\", \"$f/foreign2b.flet\""
     "foreign3|\"fix\", \"$f/foreign3.flet\""
     "foreignB10|\"fix\", \"$f/foreignB10.flet\""
+    "chain2|\"fix\", \"$f/chain2.flet\""
+    "chainskip|\"fix\", \"--dry-run\", \"--skip\", \"maps\", \"$f/chainskip.flet\""
+    "chainrep|\"fix\", \"--dry-run\", \"--report\", \"$f/chain.json\", \"$f/chainrep.flet\""
     "check-certain|\"check\", \"$f/certain.flet\""
 )
 boot=$src/fix_boot.flet
@@ -422,5 +470,12 @@ check 'names 1: a one-letter name is new when used again' has foreignB10 '  + va
 check 'names 1: compiles after its repairs' has foreignB10 'foreignB10.flet compiles after 5 repairs.'
 check 'foreignB10: the repaired file prints what it means' test "$(cd "$f" && HOME="$work/home" USERPROFILE="$work/home" timeout 120 "$csfrog" run foreignB10.flet 2>&1)" = '5
 -1'
+check "chain: two links needed, the field repair is undone and says why" has chain2 "undone $f/chain2.flet:5 FLET1202 names hint.FLET1202.is-a-field-of-a-method: it adds FLET1213 at line 5"
+check "chain: that file is left as it was" cmp "$f/chain2.flet" "$f/chain2.orig"
+check "chain: --skip maps stops the pair (the field repair is undone)" has chainskip "undone $f/chainskip.flet:6 FLET1202"
+check "chain: --skip maps writes no map rule" lacks chainskip "map.put()"
+check "chain: the dry run shows the second link with its rule" has chainrep "FLET1213 maps map.put()"
+check "chain: the report names the first link" grep -qF "hint.FLET1202.is-a-field-of-a-method" "$f/chain.json"
+check "chain: the report names the second link" grep -qF "map.put()" "$f/chain.json"
 echo "$((total - failed)) of $total checks pass"
 [ "$failed" -eq 0 ]

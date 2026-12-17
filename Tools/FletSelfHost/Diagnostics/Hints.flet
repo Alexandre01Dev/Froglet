@@ -634,6 +634,15 @@ fun checkHint(diagnostic: Diagnostic, source: SourceText, all: List<Diagnostic>)
     if (diagnostic.code == "FLET1920" && message == "<select> has no attribute 'value'.") {
         return Hint("A <select> has no value: the chosen <option> carries selected={...}, and onChange reads the choice, fun(e: Event) { plan = e.target.value; }.", null);
     }
+    // `return []` (or `return {}`) where the signature says the List or Map type: the empty value of that type.
+    if (diagnostic.code == "FLET1217" && names.length == 3 && t.kind(k - 1) == SyntaxKind.ReturnKeyword &&
+        ((names[1].startsWith("List<") && message.contains("but this expression is 'List<Any>'") && t.kind(k) == SyntaxKind.OpenBracketToken &&
+            t.kind(k + 1) == SyntaxKind.CloseBracketToken) ||
+        (names[1].startsWith("Map<") && message.contains("but this expression is 'Map<Any, Any>'") && t.kind(k) == SyntaxKind.OpenBraceToken &&
+            t.kind(k + 1) == SyntaxKind.CloseBraceToken))) {
+        return sure("An empty literal is typed '${names[2]}' here; the function returns '${names[1]}': write the empty value of that type, ${names[1]}().",
+            t.rewrite(t.pos(k), t.end(k + 1), "${names[1]}()"));
+    }
     if (diagnostic.code == "FLET1217" && message.contains("but this expression is 'List<Any>'") && names.length == 3 &&
         names[1].startsWith("List<") && t.kind(k) == SyntaxKind.OpenBracketToken && t.kind(k - 1) == SyntaxKind.ReturnKeyword) {
         Int close = t.closing(k);
