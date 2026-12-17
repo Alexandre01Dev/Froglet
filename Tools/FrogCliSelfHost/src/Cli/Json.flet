@@ -1,0 +1,250 @@
+// A small JSON reader and writer for `frog mcp` (one JSON-RPC message per line). Written here because the native
+// runtimes of this frog do not bind std.json.
+import Host.Chars.{stringFromUtf8};
+
+/// kind: 0 null, 1 bool, 2 number, 3 string, 4 array, 5 object. `text` holds a string's value, a number's text or
+/// "true"/"false"; an object keeps its keys in `keys` and its values, in the same order, in `items`.
+export class JsonValue {
+    var kind: Int = 0;
+    var text: String = "";
+    var items: List<JsonValue> = [];
+    var keys: List<String> = [];
+
+    fun get(key: String): JsonValue? {
+        var i = 0;
+        while (i < this.keys.length) {
+            if (this.keys[i] == key) {
+                return this.items[i];
+            }
+            i += 1;
+        }
+        return null;
+    }
+
+    /// The value written back as JSON (numbers keep their text).
+    fun encode(): String {
+        if (this.kind == 1 || this.kind == 2) {
+            return this.text;
+        }
+        if (this.kind == 3) {
+            return jsonQuote(this.text);
+        }
+        if (this.kind == 4 || this.kind == 5) {
+            List<String> parts = [];
+            var i = 0;
+            while (i < this.items.length) {
+                String item = this.items[i].encode();
+                parts.add(if (this.kind == 5) "${jsonQuote(this.keys[i])}:${item}" else item);
+                i += 1;
+            }
+            return if (this.kind == 5) "{${parts.join(",")}}" else "[${parts.join(",")}]";
+        }
+        return "null";
+    }
+}
+
+/// A JSON string literal for `text`.
+export fun jsonQuote(text: String): String {
+    var s = text.replace("\\", "\\\\");
+    s = s.replace("\"", "\\\"");
+    s = s.replace("\n", "\\n");
+    s = s.replace("\r", "\\r");
+    s = s.replace("\t", "\\t");
+    return "\"${s}\"";
+}
+
+fun hexDigit(c: String): Int {
+    return "0123456789abcdef".indexOf(c.toLower());
+}
+
+fun pushByte(bytes: List<UInt8>, value: UInt8) {
+    bytes.add(value);
+}
+
+/// The UTF-8 text of one code point (Froglet has no bitwise operator: divisions and remainders by powers of two).
+fun utf8Of(code: Int): String {
+    List<UInt8> bytes = [];
+    if (code < 128) {
+        pushByte(bytes, code);
+    } else if (code < 2048) {
+        pushByte(bytes, 192 + code / 64);
+        pushByte(bytes, 128 + code % 64);
+    } else if (code < 65536) {
+        pushByte(bytes, 224 + code / 4096);
+        pushByte(bytes, 128 + (code / 64) % 64);
+        pushByte(bytes, 128 + code % 64);
+    } else {
+        pushByte(bytes, 240 + code / 262144);
+        pushByte(bytes, 128 + (code / 4096) % 64);
+        pushByte(bytes, 128 + (code / 64) % 64);
+        pushByte(bytes, 128 + code % 64);
+    }
+    return stringFromUtf8(bytes, 0, bytes.length);
+}
+
+class JsonReader {
+    var text: String;
+    var pos: Int = 0;
+    var failed: Bool = false;
+
+    init(text: String) {
+        this.text = text;
+    }
+
+    fun peek(): String {
+        if (this.pos >= this.text.length) {
+            return "";
+        }
+        return this.text.substring(this.pos, 1);
+    }
+
+    fun skipSpace() {
+        while (this.pos < this.text.length) {
+            String c = this.text.substring(this.pos, 1);
+            if (c == " " || c == "\t" || c == "\n" || c == "\r") {
+                this.pos += 1;
+            } else {
+                return;
+            }
+        }
+    }
+
+    fun hex4(): Int {
+        if (this.pos + 4 > this.text.length) {
+            this.failed = true;
+            return 0;
+        }
+        var value = 0;
+        for (k in 0..4) {
+            Int d = hexDigit(this.text.substring(this.pos + k, 1));
+            if (d < 0) {
+                this.failed = true;
+                return 0;
+            }
+            value = value * 16 + d;
+        }
+        this.pos += 4;
+        return value;
+    }
+
+    /// At the opening quote: the string's value.
+    fun stringBody(): String {
+        this.pos += 1;
+        List<String> parts = [];
+        var start = this.pos;
+        while (this.pos < this.text.length) {
+            String c = this.text.substring(this.pos, 1);
+            if (c == "\"") {
+                parts.add(this.text.substring(start, this.pos - start));
+                this.pos += 1;
+                return parts.join("");
+            }
+            if (c == "\\") {
+                parts.add(this.text.substring(start, this.pos - start));
+                this.pos += 1;
+                String e = this.peek();
+                this.pos += 1;
+                if (e == "n") { parts.add("\n"); }
+                else if (e == "t") { parts.add("\t"); }
+                else if (e == "r") { parts.add("\r"); }
+                else if (e == "b" || e == "f") { parts.add(" "); }
+                else if (e == "u") {
+                    var code = this.hex4();
+                    if (code >= 55296 && code < 56320 && this.text.substring(this.pos).startsWith("\\u")) {
+                        this.pos += 2;
+                        Int low = this.hex4();
+                        code = 65536 + (code - 55296) * 1024 + (low - 56320);
+                    }
+                    parts.add(utf8Of(code));
+                }
+                else { parts.add(e); }
+                start = this.pos;
+                continue;
+            }
+            this.pos += 1;
+        }
+        this.failed = true;
+        return parts.join("");
+    }
+
+    fun value(): JsonValue {
+        this.skipSpace();
+        String c = this.peek();
+        JsonValue v = JsonValue();
+        if (c == "{" || c == "[") {
+            v.kind = if (c == "{") 5 else 4;
+            String close = if (c == "{") "}" else "]";
+            this.pos += 1;
+            this.skipSpace();
+            if (this.peek() == close) {
+                this.pos += 1;
+                return v;
+            }
+            while (!this.failed) {
+                this.skipSpace();
+                if (v.kind == 5) {
+                    if (this.peek() != "\"") {
+                        this.failed = true;
+                        return v;
+                    }
+                    v.keys.add(this.stringBody());
+                    this.skipSpace();
+                    if (this.peek() != ":") {
+                        this.failed = true;
+                        return v;
+                    }
+                    this.pos += 1;
+                }
+                v.items.add(this.value());
+                this.skipSpace();
+                String sep = this.peek();
+                this.pos += 1;
+                if (sep == close) {
+                    return v;
+                }
+                if (sep != ",") {
+                    this.failed = true;
+                }
+            }
+            return v;
+        }
+        if (c == "\"") {
+            v.kind = 3;
+            v.text = this.stringBody();
+            return v;
+        }
+        String rest = this.text.substring(this.pos);
+        if (rest.startsWith("true") || rest.startsWith("false")) {
+            v.kind = 1;
+            v.text = if (rest.startsWith("true")) "true" else "false";
+            this.pos += v.text.length;
+            return v;
+        }
+        if (rest.startsWith("null")) {
+            this.pos += 4;
+            return v;
+        }
+        Int begin = this.pos;
+        while (this.pos < this.text.length && "-+0123456789.eE".contains(this.text.substring(this.pos, 1))) {
+            this.pos += 1;
+        }
+        if (this.pos == begin) {
+            this.failed = true;
+            return v;
+        }
+        v.kind = 2;
+        v.text = this.text.substring(begin, this.pos - begin);
+        return v;
+    }
+}
+
+/// The JSON value of `text`, or null when it is not one.
+export fun parseJson(text: String): JsonValue? {
+    JsonReader reader = JsonReader(text);
+    JsonValue v = reader.value();
+    reader.skipSpace();
+    if (reader.failed || reader.pos != text.length) {
+        return null;
+    }
+    return v;
+}

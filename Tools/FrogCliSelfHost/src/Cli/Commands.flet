@@ -16,6 +16,9 @@ import Cli.Diagnostics.{printDiagnostics, explainDiagnostic};
 import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, buildNativeFromBytecode, isWindowsHost};
 import Cli.WebEmitter.{emitWebBuild};
 import Cli.LibEmitter.{buildCLibrary};
+import Cli.AgentFiles.{agentsText, skillText, skillRelativePath, uiFletxText, uiMossText, writeIfAbsent, writeMcpEntry, mossMissingNote};
+import Cli.Mcp.{runMcpServer};
+import Diagnostics.Diagnostic.{Diagnostic};
 include std.cli as cli;
 include std.process as process;
 
@@ -37,8 +40,10 @@ fun printHelp() {
     print("  build --lib [file]           Build a C ABI library (.h, .dll/.so, .lib/.a)");
     print("  run [file] [-- args...]      Compile and run natively (--native / --llvm)");
     print("  test [path] [--filter name]  Discover and run Froglet tests");
-    print("  new <name>                   Create a new Froglet project folder");
+    print("  new <name> [--ui]            Create a project folder (--ui: ui/app.fletx and ui/app.moss)");
     print("  init                         Initialize a Froglet project in the current folder");
+    print("  ai skills [folder]           Write the agent skill, AGENTS.md and .mcp.json of a project");
+    print("  mcp                          Serve the Froglet MCP tools over stdio (frog_check, frog_explain)");
     print("  lower [file]                 Emit compiled module / bytecode disassembly dump");
     print("  explain <code>               Explain a diagnostic code (e.g. FLET1101)");
     print("  diagnose | doctor            Check native toolchain (clang, MSVC/vcvars, runtime)");
@@ -126,6 +131,33 @@ class FrontendResult {
     }
 }
 
+/// FLET1280 on a `.moss` include: this frog has no MOSS provider.
+fun namesMissingMoss(diagnostics: List<Diagnostic>): Bool {
+    for (d in diagnostics) {
+        if (d.code == "FLET1280" && d.message.contains(".moss")) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// A folder of screens: no project.pad, at least one .fletx file.
+fun isScreenFolder(dir: String): Bool {
+    if (!isDirectory(dir) || fileExists(combine(dir, "project.pad"))) {
+        return false;
+    }
+    List<String>? entries = listDir(dir);
+    if (entries == null) {
+        return false;
+    }
+    for (entry in entries) {
+        if (entry.endsWith(".fletx")) {
+            return true;
+        }
+    }
+    return false;
+}
+
 fun compileEntry(entryPath: String, args: CliArguments): FrontendResult {
     FletHost host = loadHost(args);
     FileText? ft = readAllText(entryPath);
@@ -142,6 +174,9 @@ fun compileEntry(entryPath: String, args: CliArguments): FrontendResult {
     }
     if (errors > 0) {
         cli.eprint("error: Compilation failed: ${errors} error(s)");
+    }
+    if (namesMissingMoss(compiled.diagnostics)) {
+        cli.eprint(mossMissingNote());
     }
     return FrontendResult(compiled.module, host, errors);
 }
@@ -164,13 +199,19 @@ fun cmdCheck(args: CliArguments): Int {
 }
 
 fun cmdBuild(args: CliArguments): Int {
+    String? targetOpt = args.getValue("target");
+    Bool wantWeb = targetOpt != null && targetOpt == "web";
+    String? screen = args.firstPositional();
+    if (wantWeb && screen != null && (screen.endsWith(".fletx") || isScreenFolder(getFullPath(screen)))) {
+        // The web emitter of this frog writes a module and no page or CSS: refuse rather than drop the style.
+        cli.eprint("error: this frog, written in Froglet, cannot build a screen (.fletx and its .moss style) into a page yet: it has no MOSS compiler nor page writer; the released frog builds the screen's folder with `frog build --target web <folder> -o out`.");
+        return 1;
+    }
     ResolvedTarget target = resolveEntryTarget(args);
     if (target.error != null) {
         cli.eprint("error: ${target.error}");
         return 1;
     }
-    String? targetOpt = args.getValue("target");
-    Bool wantWeb = targetOpt != null && targetOpt == "web";
     Bool wantBytecode = args.hasFlag("bytecode");
     Bool wantLib = args.hasFlag("lib");
     Bool wantNative = args.hasFlag("native") || args.hasFlag("ccmel") || args.hasFlag("llvm") || (!wantWeb && !wantBytecode && !wantLib);
@@ -215,6 +256,9 @@ fun cmdBuild(args: CliArguments): Int {
     ToolchainPaths tc = resolveToolchain(args.getValue("cc"), args.getValue("runtime"));
     if (tc.error != null) {
         cli.eprint("error: ${tc.error}");
+        if (!wantLib && !args.hasFlag("native") && !args.hasFlag("llvm") && !args.hasFlag("ccmel")) {
+            cli.eprint("hint: a bare `frog build` makes a native program of ${getFileName(target.entryPath)}; with no C runtime here, type `frog build --bytecode` or `frog build --target web`.");
+        }
         return 1;
     }
 
@@ -384,8 +428,44 @@ fun cmdNewOrInit(args: CliArguments, isNew: Bool): Int {
     if (!fileExists(combine(dir, "main.flet"))) {
         writeAllText(combine(dir, "main.flet"), mainSrc);
     }
+    List<String> written = [writeIfAbsent(dir, "AGENTS.md", agentsText(name)), writeMcpEntry(dir)];
+    if (args.hasFlag("ui")) {
+        written.add(writeIfAbsent(dir, "ui/app.fletx", uiFletxText(name)));
+        written.add(writeIfAbsent(dir, "ui/app.moss", uiMossText()));
+    }
     print("Created Froglet project '${name}' in ${dir}");
+    for (line in written) {
+        print("  ${line}");
+    }
+    print("Next: frog run, frog check, frog test, frog build. An agent reads AGENTS.md; `frog ai skills` adds its skill.");
     return 0;
+}
+
+/// `frog ai skills [folder]`: the skill, AGENTS.md and .mcp.json of the project the folder (default: here) is in.
+fun cmdAi(args: CliArguments): Int {
+    String? sub = args.firstPositional();
+    if (sub == null || sub != "skills") {
+        cli.eprint("usage: frog ai skills [folder]   (writes ${skillRelativePath()}, AGENTS.md and .mcp.json)");
+        return 2;
+    }
+    String start = if (args.positionals.length > 1) getFullPath(args.positionals[1]) else currentDirectory();
+    String dir = findProjectRoot(start) ?? start;
+    ProjectManifest? proj = loadProjectManifest(dir);
+    String name = if (proj != null && proj.name.length > 0) proj.name else getFileName(dir);
+    List<String> lines = [
+        writeIfAbsent(dir, skillRelativePath(), skillText(name)),
+        writeIfAbsent(dir, "AGENTS.md", agentsText(name)),
+        writeMcpEntry(dir)
+    ];
+    var failed = false;
+    print("Agent files of '${name}' in ${dir}:");
+    for (line in lines) {
+        print("  ${line}");
+        if (line.startsWith("error:")) {
+            failed = true;
+        }
+    }
+    return if (failed) 1 else 0;
 }
 
 fun cmdLower(args: CliArguments): Int {
@@ -423,6 +503,7 @@ fun cmdExplain(args: CliArguments): Int {
 
 fun cmdDiagnose(args: CliArguments): Int {
     print(cliVersion());
+    print("  moss:      missing: this frog has no MOSS compiler, so .moss styles and screens do not build (the released frog has it)");
     ToolchainPaths tc = resolveToolchain(args.getValue("cc"), args.getValue("runtime"));
     if (tc.error != null) {
         cli.eprint("  toolchain: ERROR (${tc.error})");
@@ -531,6 +612,8 @@ export fun runCli(rawArgs: List<String>): Int {
     if (args.command == "test") { return cmdTest(args); }
     if (args.command == "new") { return cmdNewOrInit(args, true); }
     if (args.command == "init") { return cmdNewOrInit(args, false); }
+    if (args.command == "ai") { return cmdAi(args); }
+    if (args.command == "mcp") { return runMcpServer(currentDirectory()); }
     if (args.command == "lower") { return cmdLower(args); }
     if (args.command == "explain") { return cmdExplain(args); }
     if (args.command == "diagnose" || args.command == "doctor") { return cmdDiagnose(args); }

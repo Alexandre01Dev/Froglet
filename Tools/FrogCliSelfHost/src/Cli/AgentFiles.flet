@@ -1,0 +1,200 @@
+// What `frog new`, `frog init` and `frog ai skills` write for an AI agent (AGENTS.md, the skill, .mcp.json), the
+// screen template of `frog new --ui`, and the one line said where this frog has no MOSS compiler.
+// The texts point at `~/.frog/ai`, the folder the installer lays out (installer/ai/README.md).
+import Host.Files.{readAllText, writeAllText, createFolder, FileText};
+import Host.FileSystem.{fileExists, combine, getDirectoryName};
+
+/// The relative path of the skill `frog ai skills` writes.
+export fun skillRelativePath(): String {
+    return ".agents/skills/froglet/SKILL.md";
+}
+
+/// Said once, in one line, wherever a `.moss` style or a screen meets this frog.
+export fun mossMissingNote(): String {
+    return "note: this frog is the one written in Froglet and has no MOSS compiler yet: a .moss style (and a .fletx screen that includes one) neither checks nor builds here; the released frog builds a screen folder with `frog build --target web ui -o out`.";
+}
+
+/// The `.mcp.json` entry that registers `frog mcp` under the name the audit and `frog ai skills` use.
+export fun mcpJsonText(): String {
+    List<String> lines = [
+        "{",
+        "  \"mcpServers\": {",
+        "    \"froglet\": { \"type\": \"stdio\", \"command\": \"frog\", \"args\": [\"mcp\"] }",
+        "  }",
+        "}",
+        ""
+    ];
+    return lines.join("\n");
+}
+
+/// AGENTS.md: read by the agent at every session, so it stays short and only points at the text on disk.
+export fun agentsText(name: String): String {
+    List<String> lines = [
+        "# ${name}",
+        "",
+        "This project is written in Froglet: `.flet` code, `.fletx` screens (markup), `.moss` styles (typed MOSS, not CSS).",
+        "Froglet is not Kotlin, Java, Haxe nor TypeScript: write only the forms its text shows.",
+        "",
+        "Before writing code, read `~/.frog/ai/README.md` (Windows: `%USERPROFILE%\\.frog\\ai\\README.md`), then follow",
+        "`~/.frog/ai/text/froglet-rules.md`. The same folder holds, with no network:",
+        "",
+        "- `~/.frog/ai/text/froglet-examples.md`: verified programs. Copy their forms.",
+        "- `~/.frog/ai/text/interfaces.md`: screens (`.fletx`) and their styles (`.moss`).",
+        "- `~/.frog/ai/starters/README.md`: small runnable projects by area. Copy one; do not start from an empty file.",
+        "- `~/.frog/ai/examples/site/`: one screen and its style, built into a web page.",
+        "",
+        "## Froglet lookup",
+        "",
+        "- Before you write a Froglet name you are not sure of, look it up in `~/.frog/ai/pack/` when it exists. Read one entry, not the whole pack.",
+        "- A diagnostic code: `grep -n -A 40 \"^## FLET1217$\" ~/.frog/ai/pack/by-code.md`, or `frog explain FLET1217`.",
+        "- A need, or a word from another language: `grep -n -i -A 8 \"^## split\" ~/.frog/ai/pack/by-keyword.md`.",
+        "- A type's members: `~/.frog/ai/pack/types/<Type>.md`. A standard package: `~/.frog/ai/pack/packages/<package>.md`.",
+        "- What the pack does not cover: `~/.frog/ai/pack/NOT-GENERATED.md`.",
+        "",
+        "## Commands",
+        "",
+        "- `frog check` after every edit (a `.flet` or `.fletx` file, or the project); `frog explain <code>` for an error code.",
+        "- `frog run`, `frog test` (`*_test.flet`), `frog build` (the project's entry from `project.pad`).",
+        "- The MCP server: `frog mcp`, registered in `.mcp.json` as `{ \"type\": \"stdio\", \"command\": \"frog\", \"args\": [\"mcp\"] }`.",
+        "  Its tools: `frog_check` (diagnostics of a `.flet`/`.fletx` file or a folder), `frog_explain` (a code's explanation).",
+        "- `frog ai skills` writes the skill `.agents/skills/froglet/SKILL.md`.",
+        ""
+    ];
+    return lines.join("\n");
+}
+
+/// The skill of `frog ai skills`: what to read, the file kinds, the commands and tools of this frog.
+export fun skillText(name: String): String {
+    List<String> lines = [
+        "---",
+        "name: froglet",
+        "description: How to write, check and build Froglet in ${name}: .flet code, .fletx screens and their .moss (MOSS) styles, where the language's text and examples are on disk (~/.frog/ai), and the frog commands and MCP tools. Use it whenever you read, write or fix .flet, .fletx or .moss files or project.pad.",
+        "---",
+        "",
+        "# Froglet",
+        "",
+        "Froglet is a statically checked language. A project is the folder holding `project.pad`; its entry is `main.flet`",
+        "unless `project.pad` says otherwise. File kinds:",
+        "",
+        "- `.flet`: code.",
+        "- `.fletx`: a screen, Froglet with markup (`<div class={s.card}>...</div>`); it includes its style with",
+        "  `include \"app.moss\" as s;` and reads each style as a value (`s.card`, `s.item(selected: true)`).",
+        "- `.moss`: typed MOSS styles (`tokens { ... }`, `style card { ... }`, `variant ...`). Never replace them with CSS.",
+        "",
+        "## The text and examples, on disk",
+        "",
+        "Read in this order, from `~/.frog/ai` (Windows: `%USERPROFILE%\\.frog\\ai`), which the installer wrote:",
+        "",
+        "1. `~/.frog/ai/README.md`: what is there and the traps of this frog.",
+        "2. `~/.frog/ai/text/froglet-rules.md`: the rules. Write only the forms it lists.",
+        "3. `~/.frog/ai/text/froglet-examples.md`: verified programs. Copy their forms.",
+        "4. `~/.frog/ai/text/interfaces.md`: screens (`.fletx`) and their MOSS styles (`.moss`).",
+        "5. `~/.frog/ai/starters/README.md`: small runnable projects by area.",
+        "6. `~/.frog/ai/examples/site/`: one screen and its style built into a page.",
+        "7. `~/.frog/ai/pack/`, when present: the lookup pack; grep one entry (`by-code.md`, `by-keyword.md`, `types/`, `packages/`).",
+        "",
+        "## Commands",
+        "",
+        "- `frog check [file|folder]`: diagnostics with a stable code; run it after every edit. `frog explain <code>`.",
+        "- `frog run`, `frog test`, `frog build` (the project's entry), `frog build --target web`.",
+        "- `frog new <name> [--ui]`: a project; `--ui` adds `ui/app.fletx` and its style `ui/app.moss`.",
+        "",
+        "## MCP",
+        "",
+        "`.mcp.json` registers `frog mcp` as `{ \"type\": \"stdio\", \"command\": \"frog\", \"args\": [\"mcp\"] }`. Tools:",
+        "`frog_check` (a `.flet` or `.fletx` file, or a folder) and `frog_explain` (a diagnostic code).",
+        "",
+        "## This frog",
+        "",
+        "`frog version` says which frog runs. The frog written in Froglet (`-selfhost`) has no MOSS compiler yet: a `.fletx`",
+        "that includes a `.moss` reports FLET1280 there. Say so; do not drop the styles.",
+        ""
+    ];
+    return lines.join("\n");
+}
+
+/// `frog new --ui`: the screen and its style, as the released frog writes them.
+export fun uiFletxText(name: String): String {
+    List<String> lines = [
+        "// The interface of '${name}': components in Froglet with markup, no HTML or CSS file.",
+        "// In a browser: frog build --target web ui -o out.",
+        "include std.dom;",
+        "include \"app.moss\" as s;",
+        "",
+        "export fun App(): Node {",
+        "    state clicks = 0;",
+        "    return <main class={s.page}>",
+        "        <h1 class={s.title}>${name}</h1>",
+        "        <button class={s.button(primary: true)} onClick={fun(e: Event) { clicks += 1; }}>Hop</button>",
+        "        <p>The frog hopped {clicks} times.</p>",
+        "    </main>;",
+        "}",
+        ""
+    ];
+    return lines.join("\n");
+}
+
+export fun uiMossText(): String {
+    List<String> lines = [
+        "// The look of the interface, in typed MOSS: app.fletx reads each style as a value (s.page, s.button(...)).",
+        "tokens {",
+        "    color.text: #1b2130",
+        "    color.accent: #2f9e44",
+        "    color.panel: #f6fbf4",
+        "}",
+        "",
+        "style page {",
+        "    display: flex",
+        "    direction: column",
+        "    gap: 12px",
+        "    padding: 24px",
+        "    background: color.panel",
+        "    color: color.text",
+        "}",
+        "",
+        "style title {",
+        "    font-size: 22px",
+        "    font-weight: 600",
+        "}",
+        "",
+        "style button {",
+        "    padding: 6px 14px",
+        "    radius: 6px",
+        "    variant primary {",
+        "        background: color.accent",
+        "        color: #ffffff",
+        "    }",
+        "}",
+        ""
+    ];
+    return lines.join("\n");
+}
+
+/// Writes `text` at `dir/relative` unless a file is already there. Returns a line saying what happened.
+export fun writeIfAbsent(dir: String, relative: String, text: String): String {
+    String path = combine(dir, relative);
+    if (fileExists(path)) {
+        return "kept ${relative} (already there)";
+    }
+    String? parent = getDirectoryName(path);
+    if (parent != null) {
+        createFolder(parent);
+    }
+    if (!writeAllText(path, text)) {
+        return "error: could not write ${path}";
+    }
+    return "wrote ${relative}";
+}
+
+/// `.mcp.json`: written when absent; an existing one without a `froglet` server is kept and the entry to add is said.
+export fun writeMcpEntry(dir: String): String {
+    String path = combine(dir, ".mcp.json");
+    FileText? existing = readAllText(path);
+    if (existing == null) {
+        return writeIfAbsent(dir, ".mcp.json", mcpJsonText());
+    }
+    if (existing.text.contains("\"froglet\"")) {
+        return "kept .mcp.json (it registers froglet)";
+    }
+    return "kept .mcp.json: add under \"mcpServers\": \"froglet\": { \"type\": \"stdio\", \"command\": \"frog\", \"args\": [\"mcp\"] }";
+}
