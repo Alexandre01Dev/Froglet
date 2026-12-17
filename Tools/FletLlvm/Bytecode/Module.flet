@@ -385,7 +385,11 @@ fun readSources(module: Module, source: ByteSource) {
 fun readConstant(module: Module, source: ByteSource): Constant {
     Int tag = source.readByte();
     if (tag == 3) {
-        return Constant(3, source.readLong(), "");
+        // Stored into the field rather than passed to init: when the C# IL tier hosts this code with every function
+        // compiled uniform, it passes an Int argument through a Float, which overflows within 512 of Int's maximum.
+        Constant integer = Constant(3, 0, "");
+        integer.intValue = source.readLong();
+        return integer;
     }
     if (tag == 4) {
         return Constant(4, 0, source.readDoubleHex());

@@ -459,7 +459,11 @@ export class FletTypeFacts {
         FletNumericType? targetNumericType = FletTypeFacts.tryGetNumericType(targetTypeName);
         if (targetNumericType != null) {
             if (value.kind == FletValueKind.Integer) {
-                return targetNumericType.containsInteger(value.integerValue);
+                // containsInteger, written out: the C# IL tier that hosts this compiler passes an Int argument of some
+                // calls through a Float, which overflows (FLET2003) within 512 of Int's maximum.
+                Int integer = value.integerValue;
+                return !targetNumericType.isInteger || (targetNumericType.hasIntegerBounds &&
+                    integer >= targetNumericType.minimumInteger && integer <= targetNumericType.maximumInteger);
             }
             if (value.kind == FletValueKind.Float) {
                 return targetNumericType.containsFloat(value.floatValue);

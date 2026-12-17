@@ -1,0 +1,19 @@
+// Int literals near Int's limits, typed and untyped: the compiler written in Froglet keeps every digit of them
+// through checking, the bytecode file and the native backend.
+Int top = 9223372036854775807;
+print(top);
+print(9223372036854775807);
+print(9007199254740993);
+Int odd = 9007199254740993;
+print(odd);
+print(odd + 2);
+print(top - 1);
+print(-9223372036854775807 - 1);
+fun half(x: Int): Int {
+    return x / 2;
+}
+print(half(top));
+Float f = 9223372036854775807;
+print(f);
+List<Int> xs = [9223372036854775807, 1234567890123456789];
+print(xs);

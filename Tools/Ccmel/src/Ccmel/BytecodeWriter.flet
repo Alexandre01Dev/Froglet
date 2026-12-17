@@ -303,7 +303,29 @@ export class BytecodeWriter {
             "Bool" => { sink.byte(if (value.boolValue) 2 else 1); }
             "Integer" => {
                 sink.byte(3);
-                sink.int(value.integerValue);
+                // ByteSink.int, written out: when the C# IL tier hosts this code with every function compiled uniform
+                // (FROGLET_IL_TRACE says so), it passes the Int argument of a method call through a Float, which
+                // rounds it above 2^53 and overflows (FLET2003) within 512 of Int's maximum.
+                Int integer = value.integerValue;
+                var m = integer;
+                var b = 0;
+                if (integer < 0) {
+                    m = 0 - (integer + 1);
+                    b = 1;
+                }
+                Int low = 2 * (m % 64) + b;
+                var rest = m / 64;
+                if (rest == 0) {
+                    sink.byte(low);
+                } else {
+                    sink.byte(low + 128);
+                    // ByteSink.uint, written out too: rest can exceed 2^53, which a Float does not hold exactly.
+                    while (rest >= 128) {
+                        sink.byte(rest % 128 + 128);
+                        rest = rest / 128;
+                    }
+                    sink.byte(rest);
+                }
             }
             "Float" => {
                 sink.byte(4);
