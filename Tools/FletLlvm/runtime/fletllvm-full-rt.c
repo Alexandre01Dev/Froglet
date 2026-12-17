@@ -664,13 +664,19 @@ void fletllvm_op_ge(const FrogletValue *a, const FrogletValue *b, FrogletValue *
 
 /* ── Type checks, casts, errors, throw/catch ─────────────────────────────────────────────────────────────── */
 
+/* The program's Result variants, once bound to the C runtime's futures: a Result the runtime builds (a timer that
+   fires, a settled future) carries its variant in its definition, not in the auxiliary byte. */
+static const FrogletRecordDef *fletllvm_result_defs = NULL;
+static int32_t fletllvm_result_def_count = 0;
+
 static bool fletllvm_matches_type_name(FletLlvmModule *mod, const FrogletValue *val, const char *type_name) {
     if (type_name == NULL || type_name[0] == '\0')
         return true;
     size_t len = strlen(type_name);
     bool nullable = len > 0 && type_name[len - 1] == '?';
     if (val->kind == FROGLET_NULL)
-        return nullable || strcmp(type_name, "Null") == 0 || strcmp(type_name, "Any") == 0 || strcmp(type_name, "Any?") == 0;
+        return nullable || strcmp(type_name, "Null") == 0 || strcmp(type_name, "Void") == 0 ||
+            strcmp(type_name, "Any") == 0 || strcmp(type_name, "Any?") == 0;
     char bare_buf[256];
     size_t bare_len = nullable ? len - 1 : len;
     if (bare_len >= sizeof(bare_buf))
@@ -681,6 +687,11 @@ static bool fletllvm_matches_type_name(FletLlvmModule *mod, const FrogletValue *
 
     if (strcmp(bare, "Any") == 0)
         return true;
+    if (strncmp(bare, "Result", 6) == 0 && (bare[6] == '\0' || bare[6] == '<') && val->kind == FROGLET_ENUM &&
+        fletllvm_result_defs != NULL) {
+        const FrogletRecordDef *definition = froglet_as_record(*val)->header.definition;
+        return definition >= fletllvm_result_defs && definition < fletllvm_result_defs + fletllvm_result_def_count;
+    }
     if (strcmp(bare, "Null") == 0)
         return val->kind == FROGLET_NULL;
     if (strcmp(bare, "Bool") == 0)
@@ -1256,9 +1267,55 @@ void fletllvm_make_enum(FletLlvmModule *mod, int32_t enum_id, int32_t variant_id
     froglet_move(out, v);
 }
 
+static const FrogletFieldCheck fletllvm_result_payload_check[1] = { { FROGLET_CHECK_ANY, 0, true, NULL } };
+
+static bool fletllvm_name_is(const char *name, const char *bare) {
+    if (name == NULL)
+        return false;
+    size_t length = strlen(name), bare_length = strlen(bare);
+    if (length < bare_length || strcmp(name + length - bare_length, bare) != 0)
+        return false;
+    char before = length == bare_length ? '.' : name[length - bare_length - 1];
+    return before == '.' || before == '\x1E';
+}
+
+/* Hands the program's Result enum to the C runtime, as the C backend does with froglet_futures_bind, so that
+   sleep, Future.from and await complete futures with the Result the compiled code matches on. */
+static void fletllvm_bind_results(FletLlvmModule *mod) {
+    for (int32_t i = 0; i < mod->enum_count; i++) {
+        FletLlvmEnumDesc *e = &mod->enums[i];
+        if (!fletllvm_name_is(e->name, "Result") || e->variant_defs == NULL)
+            continue;
+        int32_t ok = -1, err = -1;
+        for (int32_t v = 0; v < e->variant_count; v++) {
+            if (e->variant_defs[v].name != NULL && strcmp(e->variant_defs[v].name, "Ok") == 0) ok = v;
+            if (e->variant_defs[v].name != NULL && strcmp(e->variant_defs[v].name, "Err") == 0) err = v;
+        }
+        if (ok < 0 || err < 0)
+            continue;
+        for (int32_t v = 0; v < e->variant_count; v++) {
+            if (v != ok && v != err)
+                continue;
+            if (e->variant_defs[v].field_count == 0)
+                e->variant_defs[v].field_count = 1;
+            if (e->variant_defs[v].field_checks == NULL)
+                e->variant_defs[v].field_checks = fletllvm_result_payload_check;
+        }
+        froglet_futures_bind(e->variant_defs, ok, err);
+        fletllvm_result_defs = e->variant_defs;
+        fletllvm_result_def_count = e->variant_count;
+        return;
+    }
+}
+
 void fletllvm_is_enum_variant(const FrogletValue *val, int32_t enum_id, int32_t variant_idx, FrogletValue *out) {
     (void)enum_id;
     bool ok = val->kind == FROGLET_ENUM && (int32_t)val->auxiliary == variant_idx;
+    if (!ok && val->kind == FROGLET_ENUM && fletllvm_result_defs != NULL) {
+        const FrogletRecordDef *definition = froglet_as_record(*val)->header.definition;
+        if (definition >= fletllvm_result_defs && definition < fletllvm_result_defs + fletllvm_result_def_count)
+            ok = (int32_t)(definition - fletllvm_result_defs) == variant_idx;
+    }
     froglet_move(out, froglet_from_bool(ok));
 }
 
@@ -1374,7 +1431,11 @@ void fletllvm_create_map(const FrogletValue *pairs, int32_t pair_count, FrogletV
 }
 
 void fletllvm_create_collection(int32_t kind_tag, FrogletValue *out, FrogletStatus *status) {
-    (void)kind_tag;
+    /* The tag is the value kind's number (BytecodeCompiler.valueKindNumber): 18 is a Deque, std.sync's queues. */
+    if (kind_tag == 18) {
+        froglet_move(out, froglet_deque_new(&fletllvm_any_list_def, status));
+        return;
+    }
     /* Set uses FrogletMap with FROGLET_SET kind; other collections fall back cleanly to Set/List/Map cells. */
     FrogletValue v = froglet_map_new(&fletllvm_any_set_def, status);
     if (!froglet_failed(status))
@@ -1764,6 +1825,11 @@ void fletllvm_call_native(FletLlvmModule *mod, int32_t native_idx,
         froglet_move(out, v);
         return;
     }
+    if (strcmp(name, "std.sleep") == 0 && argc == 1) {
+        double seconds = args[0].kind == FROGLET_INTEGER ? (double)froglet_as_i64(args[0]) : froglet_as_f64(args[0]);
+        froglet_move(out, froglet_std_sleep(seconds, status));
+        return;
+    }
     if (strcmp(name, "std.now") == 0) {
         froglet_move(out, froglet_from_f64(froglet_clock_now()));
         return;
@@ -1793,6 +1859,74 @@ void fletllvm_call_native(FletLlvmModule *mod, int32_t native_idx,
         FrogletValue s = froglet_text_from_utf8(buf, (size_t)l->count, status);
         free(buf);
         froglet_move(out, s);
+        return;
+    }
+    /* std.math's host module (the provider's `include nativemath as host`): C's math.h, as the C backend maps it. */
+    if (strncmp(name, "nativemath.", 11) == 0) {
+        const char *m = name + 11;
+        double x = argc >= 1 ? (args[0].kind == FROGLET_INTEGER ? (double)froglet_as_i64(args[0]) : froglet_as_f64(args[0])) : 0.0;
+        double y = argc >= 2 ? (args[1].kind == FROGLET_INTEGER ? (double)froglet_as_i64(args[1]) : froglet_as_f64(args[1])) : 0.0;
+        if (strcmp(m, "sqrt") == 0) { froglet_move(out, froglet_from_f64(sqrt(x))); return; }
+        if (strcmp(m, "sin") == 0) { froglet_move(out, froglet_from_f64(sin(x))); return; }
+        if (strcmp(m, "cos") == 0) { froglet_move(out, froglet_from_f64(cos(x))); return; }
+        if (strcmp(m, "tan") == 0) { froglet_move(out, froglet_from_f64(tan(x))); return; }
+        if (strcmp(m, "atan2") == 0) { froglet_move(out, froglet_from_f64(atan2(x, y))); return; }
+        if (strcmp(m, "exp") == 0) { froglet_move(out, froglet_from_f64(exp(x))); return; }
+        if (strcmp(m, "log") == 0) { froglet_move(out, froglet_from_f64(log(x))); return; }
+        if (strcmp(m, "log10") == 0) { froglet_move(out, froglet_from_f64(log10(x))); return; }
+        if (strcmp(m, "pow") == 0) { froglet_move(out, froglet_from_f64(pow(x, y))); return; }
+        if (strcmp(m, "hypot") == 0) { froglet_move(out, froglet_from_f64(hypot(x, y))); return; }
+        if (strcmp(m, "abs") == 0) { froglet_move(out, froglet_from_f64(fabs(x))); return; }
+        if (strcmp(m, "floor") == 0) { froglet_move(out, froglet_from_f64(floor(x))); return; }
+        if (strcmp(m, "ceil") == 0) { froglet_move(out, froglet_from_f64(ceil(x))); return; }
+        if (strcmp(m, "round") == 0) { froglet_move(out, froglet_from_f64(round(x))); return; }
+        if (strcmp(m, "isNaN") == 0) { froglet_move(out, froglet_from_bool(isnan(x))); return; }
+        if (strcmp(m, "isFinite") == 0) { froglet_move(out, froglet_from_bool(isfinite(x))); return; }
+    }
+    /* std.memory's host module: the runtime's world and collector (froglet-rt-mem.h). */
+    if (strcmp(name, "nativememory.collect") == 0) { froglet_move(out, froglet_from_i64(froglet_memory_collect())); return; }
+    if (strcmp(name, "nativememory.collectFor") == 0 && argc == 1) {
+        froglet_move(out, froglet_from_i64(froglet_memory_collect_for(froglet_as_i64(args[0]))));
+        return;
+    }
+    if (strcmp(name, "nativememory.bytes") == 0) { froglet_move(out, froglet_from_i64(froglet_memory_bytes())); return; }
+    if (strcmp(name, "nativememory.underPressure") == 0) {
+        froglet_move(out, froglet_from_bool(froglet_memory_under_pressure()));
+        return;
+    }
+    /* std.platform's host module, standalone: the build's system, on a desktop (no page root to ask). */
+    if (strcmp(name, "nativeplatform.name") == 0) {
+#if defined(__ANDROID__)
+        froglet_move(out, froglet_text_from_cstr("android", status));
+#elif defined(_WIN32)
+        froglet_move(out, froglet_text_from_cstr("windows", status));
+#elif defined(__APPLE__)
+        froglet_move(out, froglet_text_from_cstr("macos", status));
+#elif defined(__linux__)
+        froglet_move(out, froglet_text_from_cstr("linux", status));
+#else
+        froglet_move(out, froglet_text_from_cstr("unknown", status));
+#endif
+        return;
+    }
+    if (strcmp(name, "nativeplatform.form") == 0) { froglet_move(out, froglet_text_from_cstr("desktop", status)); return; }
+    /* std.system, std.project and std.unbound ask an attached page host (operations 190-192); a standalone program
+       has none, so they are unavailable and every question fails as the C backend's does without a host. */
+    if (strcmp(name, "nativesystem.available") == 0 || strcmp(name, "nativeproject.available") == 0 ||
+        strcmp(name, "nativeunbound.available") == 0) {
+        froglet_move(out, froglet_from_bool(false));
+        return;
+    }
+    if (strcmp(name, "nativesystem.ask") == 0) {
+        froglet_fail(status, "FLET3006", "std.system: this library is attached to no page host.");
+        return;
+    }
+    if (strcmp(name, "nativeproject.ask") == 0) {
+        froglet_fail(status, "FLET3006", "std.project: this library is attached to no page host.");
+        return;
+    }
+    if (strcmp(name, "nativeunbound.ask") == 0) {
+        froglet_fail(status, "FLET3006", "std.unbound: this library is attached to no page host.");
         return;
     }
     /* std.math.* */
@@ -1924,6 +2058,11 @@ void fletllvm_get_native_prop(FletLlvmModule *mod, const FrogletValue *receiver,
     char *prop = fletllvm_const_cstr(mod, name_const_idx);
     if (prop == NULL) {
         froglet_fail(status, "FLET2005", "Invalid property name.");
+        return;
+    }
+    if (receiver->kind == FROGLET_DEQUE) {
+        froglet_move(out, froglet_dynamic_property(*receiver, prop, "The Deque has no property of that name.", status));
+        free(prop);
         return;
     }
     if (strcmp(prop, "length") == 0) {
@@ -2360,6 +2499,29 @@ void fletllvm_call_native_method(FletLlvmModule *mod, const FrogletValue *receiv
         free(m);
         return;
     }
+    /* Deque methods: the C runtime's, as a gradual collection reaches them (pushBack, pushFront, popFront, popBack,
+       clear). */
+    if (receiver->kind == FROGLET_DEQUE) {
+        froglet_move(out, froglet_dynamic_method(*receiver, m, args, argc, "The Deque has no method of that name.", status));
+        free(m);
+        return;
+    }
+    /* Future methods, as the virtual machine has them: then, detach, and cancel (only a sleep timer cancels). */
+    if (froglet_is_future(*receiver)) {
+        if (strcmp(m, "detach") == 0 && argc == 0) {
+            froglet_move(out, froglet_null());
+        } else if (strcmp(m, "cancel") == 0 && argc == 0) {
+            froglet_move(out, froglet_from_bool(froglet_future_cancel(*receiver, status)));
+        } else if (strcmp(m, "then") == 0 && argc == 1) {
+            froglet_future_then(*receiver, args[0], status);
+            froglet_move(out, froglet_null());
+        } else {
+            fprintf(stderr, "[fletllvm] unsupported Future method: %s (argc=%d)\n", m, argc);
+            froglet_fail(status, "FLET3001", "Unsupported Future method.");
+        }
+        free(m);
+        return;
+    }
     /* Numeric toFixed */
     if ((receiver->kind == FROGLET_INTEGER || receiver->kind == FROGLET_FLOAT) && strcmp(m, "toFixed") == 0 && argc == 1) {
         froglet_move(out, froglet_text_to_fixed_value(*receiver, froglet_as_i64(args[0]), status));
@@ -2400,9 +2562,13 @@ int main(int argc, char **argv) {
     FletLlvmModule mod;
     FrogletStatus status = FROGLET_OK;
     fletllvm_init_module(&mod, &status);
+    fletllvm_bind_results(&mod);
     int exit_code = 0;
     if (status.code == NULL)
         exit_code = (int)fletllvm_program_main(&mod, &status);
+    /* As the virtual machine's drain: run what the timers and completed futures still hold. */
+    if (status.code == NULL)
+        froglet_futures_settle(&status);
     if (status.code != NULL) {
         fflush(stdout);
         fprintf(stderr, "%s: %s\n", status.code, status.message != NULL ? status.message : "");
