@@ -67,7 +67,8 @@ fun printHelp() {
     print("  --entry <fn>                 Entry function name (default: top-level; main for CLI)");
     print("  --dev | --release            Optimization level (-O1 dev, -O2 release)");
     print("  --cc <path>                  Path to clang compiler");
-    print("  --runtime <repo-root>        Path to Froglet native runtime root");
+    print("  --runtime <folder>           Froglet runtime: an install's runtime folder or a checkout (default: FROG_REPO_ROOT,");
+    print("                               then <folder of frog>/../runtime, then a checkout above frog or the current folder)");
     print("  --chunks <n>                 Functions per LLVM IR unit (default: 128)");
     print("  --warnings                   Display warnings in addition to errors");
     print("  -v, --version | -h, --help   Version / help");
@@ -644,7 +645,8 @@ fun cmdDiagnose(args: CliArguments): Int {
     print("  moss:      checks: .moss styles and the screens that include them check here; building a screen into a page does not (no page writer; the released frog does it)");
     ToolchainPaths tc = resolveToolchain(args.getValue("cc"), args.getValue("runtime"));
     if (tc.error != null) {
-        cli.eprint("  toolchain: ERROR (${tc.error})");
+        String why = tc.error ?? "";
+        cli.eprint("  toolchain: ERROR\n    " + why.replace("\n", "\n    "));
         return 1;
     }
     print("  clang:     ${tc.clang}");
