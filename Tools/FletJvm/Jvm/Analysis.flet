@@ -764,6 +764,14 @@ fun nativeResult(name: String, arguments: List<Int>): Int {
         }
         return if (name == "std.print") 4 else 5;
     }
+    // print(): an empty line.
+    if (arguments.length == 0 && name == "std.print") {
+        return 4;
+    }
+    // max and min of two Ints: Math.max and Math.min of longs.
+    if (arguments.length == 2 && (name == "std.max" || name == "std.min") && arguments[0] == 2 && arguments[1] == 2) {
+        return 2;
+    }
     // print(a, b, ...): each argument's text, one space between them, as the virtual machine writes them. A null
     // argument takes no slot on the JVM stack, so it is refused here rather than counted.
     if (arguments.length > 1 && name == "std.print") {
