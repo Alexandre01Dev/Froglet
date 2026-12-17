@@ -19,6 +19,7 @@ import Cli.LibEmitter.{buildCLibrary};
 import Cli.AgentFiles.{agentsText, skillText, skillRelativePath, uiFletxText, uiMossText, writeIfAbsent, writeMcpEntry, mossMissingNote};
 import Cli.Mcp.{runMcpServer};
 import Cli.Lookup.{LookupAnswer, lookupExample, lookupDoc, briefText, newFromTemplate};
+import Cli.Fix.{runFix};
 import Diagnostics.Diagnostic.{Diagnostic};
 include std.cli as cli;
 include std.process as process;
@@ -34,6 +35,7 @@ fun printHelp() {
     print("");
     print("Commands:");
     print("  check [file]                 Typecheck and verify a file or project");
+    print("  fix <file|folder> [--dry-run] Apply the certain repairs to a file the compiler refuses, print the rest");
     print("  build --native [file]        Compile to a standalone native executable (LLVM + clang)");
     print("  build --llvm [file]          Compile to a standalone native executable via FletLlvm");
     print("  build --bytecode [file]      Compile to a .fletbc bytecode file");
@@ -631,6 +633,7 @@ export fun runCli(rawArgs: List<String>): Int {
         return 0;
     }
     if (args.command == "check") { return cmdCheck(args); }
+    if (args.command == "fix") { return runFix(args, loadHost(args)); }
     if (args.command == "build") { return cmdBuild(args); }
     if (args.command == "run") { return cmdRun(args); }
     if (args.command == "test") { return cmdTest(args); }

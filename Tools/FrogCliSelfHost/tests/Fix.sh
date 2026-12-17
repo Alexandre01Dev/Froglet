@@ -1,0 +1,209 @@
+#!/usr/bin/env bash
+# Checks `frog fix` (Tools/FrogCliSelfHost/src/Cli/Fix.flet, step P3.6) of the frog written in Froglet: a file that
+# compiles stays byte for byte, a certain repair is applied, a repair to check is printed and not applied, a file that
+# needs too many repairs is refused and left as it was, --dry-run writes nothing, and a project folder. The CLI runs
+# hosted on the C# frog's IL tier, as in FirstUse.sh: the script assembles the CLI's sources into the work folder and
+# calls Cli.Commands.runCli from one program.
+#
+#   Tools/FrogCliSelfHost/tests/Fix.sh <C# frog> <work folder>
+#
+# <C# frog>: Tools/FrogCli/bin/Debug/net10.0/frog (dotnet build Tools/FrogCli -c Debug). <work folder>: a new or empty
+# folder; it keeps the assembled sources, the files and run.log. Takes two to four minutes. Exit 0 when every check
+# passes.
+set -u
+csfrog=$(cd "$(dirname "${1:?usage: Fix.sh <C# frog> <work folder>}")" && pwd)/$(basename "$1")
+work=${2:?usage: Fix.sh <C# frog> <work folder>}
+root=$(cd "$(dirname "$0")/../../.." && pwd)
+mkdir -p "$work"
+work=$(cd "$work" && pwd)
+if [ -n "$(ls -A "$work" 2>/dev/null)" ]; then
+    echo "Fix.sh: $work is not empty" >&2
+    exit 2
+fi
+
+# ── the CLI's sources, assembled as Tools/FrogCliSelfHost/assemble.ps1 does ──
+src=$work/src
+mkdir -p "$src/Ccmel" "$src/Llvm/Bytecode" "$src/Llvm/Ir"
+for d in "$root"/Tools/FletSelfHost/*/; do
+    case $(basename "$d") in build|bin|obj|tests) ;; *) cp -R "$d" "$src/" ;; esac
+done
+cp "$root"/Tools/FletSelfHost/CompileDriver.flet "$root"/Tools/FletSelfHost/Driver.flet "$src/"
+cp "$root"/Tools/Ccmel/src/Ccmel/ByteSink.flet "$root"/Tools/Ccmel/src/Ccmel/BytecodeWriter.flet "$src/Ccmel/"
+cp "$root"/Tools/Ccmel/src/Host/Numbers.flet "$src/Host/"
+for f in Bytecode/ByteSource.flet Bytecode/Module.flet Bytecode/OpCode.flet Ir/FullEmitter.flet; do
+    sed -e 's/import Bytecode\./import Llvm.Bytecode./g' -e 's/import Ir\./import Llvm.Ir./g' \
+        "$root/Tools/FletLlvm/$f" > "$src/Llvm/$f"
+done
+cp -R "$root"/Tools/FrogCliSelfHost/src/* "$src/"
+rm -f "$src/Bench.flet"
+sed -i 's/^    capability process .*/&\n    capability env CC, CCMEL_CWD, FROG_CWD, FROGLET_CC, FROG_REPO_ROOT, HOME, INCLUDE, PWD, USERPROFILE, WINDIR\n    capability fs "\/"/' "$src/project.pad"
+
+# ── the files ──
+f=$work/files
+mkdir -p "$f/project/lib"
+cat > "$f/compiles.flet" <<'X'
+// Already Froglet.
+var total = 0
+for (n in [1, 2, 3]) {
+    total += n
+}
+print(total)
+X
+cat > "$f/certain.flet" <<'X'
+var cart = ["pen", "ink"]
+print("${cart.size} items")
+X
+printf 'var cart = ["pen", "ink"]\nprint("${cart.length} items")\n' > "$f/certain.expected"
+cat > "$f/tocheck.flet" <<'X'
+fun banner(name: String): String {
+    return "== " + name + " =="
+}
+Map<String, String> capitals = {"fr": "Paris"}
+print(banner(capitals.get("fr")))
+X
+cat > "$f/toomany.flet" <<'X'
+var xs = [1, 2, 3]
+print(xs.size)
+print(xs.size + 1)
+print(xs.size + 2)
+print(xs.size + 3)
+print(xs.size + 4)
+print(xs.size + 5)
+X
+cp "$f/certain.flet" "$f/dry.flet"
+# The rules ported from the harness's repair box: five certain repairs (the most a file may need), over three rounds.
+cat > "$f/ported.flet" <<'X'
+enum class Color { Red, Green }
+enum Shape { Circle(radius: Float), Square(side: Float) }
+fun positive(x: Int): Boolean { return x > 0 }
+let start = 2
+List<Int> xs = [1]
+xs = []
+xs.add(start)
+print(positive(start))
+print(xs.length)
+X
+cat > "$f/ported.expected" <<'X'
+enum Color { Red, Green }
+enum Shape { Circle(Float), Square(Float) }
+fun positive(x: Int): Bool { return x > 0 }
+var start = 2
+List<Int> xs = [1]
+xs = List<Int>()
+xs.add(start)
+print(positive(start))
+print(xs.length)
+X
+# And the two ported rules that are to check.
+cat > "$f/ported-check.flet" <<'X'
+fun pair(): List<Int> {
+    var a = 1
+    var b = 2
+    return [a, b]
+}
+print(pair())
+fun count() {
+    total = 0
+    total = total + 1
+    print(total)
+}
+count()
+X
+cat > "$f/project/project.pad" <<'X'
+project fixme {
+    version = "0.1.0"
+    froglet = "0.1"
+}
+X
+cp "$f/compiles.flet" "$f/project/main.flet"
+# Two repairs in one file, over two rounds (a parse error first, then a checker error), with Windows line ends.
+printf 'let mut count = 0\r\nvar word = "frog"\r\ncount = word.length()\r\nprint(count)\r\n' > "$f/project/lib/count.flet"
+printf 'var count = 0\r\nvar word = "frog"\r\ncount = word.length\r\nprint(count)\r\n' > "$f/project/lib/count.expected"
+for x in compiles tocheck toomany dry ported-check; do cp "$f/$x.flet" "$f/$x.orig"; done
+cp "$f/project/main.flet" "$f/project/main.orig"
+
+# ── one program: each call prints "=== <name>", then the CLI's output, then "exit <code>" ──
+calls=(
+    "help|\"help\""
+    "compiles|\"fix\", \"$f/compiles.flet\""
+    "certain|\"fix\", \"$f/certain.flet\""
+    "tocheck|\"fix\", \"$f/tocheck.flet\""
+    "toomany|\"fix\", \"$f/toomany.flet\""
+    "dry|\"fix\", \"--dry-run\", \"$f/dry.flet\""
+    "ported|\"fix\", \"$f/ported.flet\""
+    "ported-check|\"fix\", \"$f/ported-check.flet\""
+    "project|\"fix\", \"$f/project\""
+    "project-again|\"fix\", \"$f/project\""
+    "check-certain|\"check\", \"$f/certain.flet\""
+)
+boot=$src/fix_boot.flet
+{
+    echo 'import Cli.Commands.{runCli};'
+    for c in "${calls[@]}"; do
+        echo "print(\"=== ${c%%|*}\");"
+        echo "print(\"exit \${runCli([${c#*|}])}\");"
+    done
+} > "$boot"
+(cd "$src" && USERPROFILE="$work/home" HOME="$work/home" timeout 660 "$csfrog" run --il fix_boot.flet > "$work/run.log" 2>&1)
+echo "hosted run exited $? (log: $work/run.log)"
+
+section() {
+    awk -v s="=== $1" '$0 == s {f = 1; next} /^=== / {f = 0} f' "$work/run.log" |
+        awk '/^warning FLET[0-9]+: /{skip=1; next} skip && (/^ *-->/ || /^ *[0-9]* *\|/ || /^$/){next} {skip=0; print}'
+}
+total=0
+failed=0
+check() { # <name> <condition as a command…>
+    local name=$1; shift
+    total=$((total + 1))
+    if "$@" >/dev/null 2>&1; then echo "ok   $name"; else echo "FAIL $name"; failed=$((failed + 1)); fi
+}
+has() { section "$1" | grep -qF -- "$2"; }
+lacks() { ! section "$1" | grep -qF -- "$2"; }
+exits() { section "$1" | grep -qx "exit $2"; }
+lines() { test "$(section "$1" | grep -vc '^exit ')" -eq "$2"; }
+
+check "help: frog help lists fix" has help "fix <file|folder> [--dry-run]"
+check "compiles: one line saying there is nothing to fix" lines compiles 1
+check "compiles: that line" has compiles "nothing to fix: $f/compiles.flet compiles."
+check "compiles: exit 0" exits compiles 0
+check "compiles: the file is byte for byte the same" cmp "$f/compiles.flet" "$f/compiles.orig"
+check "certain: prints the change with its line" has certain "fixed $f/certain.flet:2 FLET1213"
+check "certain: the old line" has certain '  - print("${cart.size} items")'
+check "certain: the new line" has certain '  + print("${cart.length} items")'
+check "certain: says it compiles" has certain "compiles after 1 repair."
+check "certain: exit 0" exits certain 0
+check "certain: the file is rewritten" cmp "$f/certain.flet" "$f/certain.expected"
+check "check after fix: the file is canonical Froglet" exits check-certain 0
+check "to check: printed as not applied" has tocheck "to check $f/tocheck.flet:5 FLET1216, not applied:"
+check "to check: with the line it would write" has tocheck '  + print(banner(capitals.get("fr", "")))'
+check "to check: what still fails, in the agent format" has tocheck "$f/tocheck.flet:5:14 FLET1216 Argument for parameter 'name'"
+check "to check: no write line repeated under it" lacks tocheck "  write: "
+check "to check: exit 1" exits tocheck 1
+check "to check: the file is untouched" cmp "$f/tocheck.flet" "$f/tocheck.orig"
+check "too many: refused in one line" lines toomany 1
+check "too many: as not being Froglet" has toomany "refused: $f/toomany.flet needs more than 5 repairs, so it is not Froglet yet"
+check "too many: exit 1" exits toomany 1
+check "too many: the file is untouched" cmp "$f/toomany.flet" "$f/toomany.orig"
+check "dry run: prints the change" has dry "  + print(\"\${cart.length} items\")"
+check "dry run: says nothing is written" has dry "(dry run: nothing written)"
+check "dry run: exit 0" exits dry 0
+check "dry run: the file is untouched" cmp "$f/dry.flet" "$f/dry.orig"
+check "ported: enum class" has ported "  + enum Color { Red, Green }"
+check "ported: enum payload labels" has ported "  + enum Shape { Circle(Float), Square(Float) }"
+check "ported: Boolean, let and a typed empty list" has ported "  + xs = List<Int>()"
+check "ported: five repairs, and it compiles" has ported "compiles after 5 repairs."
+check "ported: the file is rewritten" cmp "$f/ported.flet" "$f/ported.expected"
+check "ported, to check: the cast of a list literal" has ported-check "  + return [a, b] as List<Int>"
+check "ported, to check: var at the first assignment" has ported-check "  + var total = 0"
+check "ported, to check: exit 1" exits ported-check 1
+check "ported, to check: the file is untouched" cmp "$f/ported-check.flet" "$f/ported-check.orig"
+check "project: the refused file's two repairs, over two rounds" has project "fixed lib/count.flet:1 FLET1101"
+check "project: the second one" has project "fixed lib/count.flet:3 FLET1213"
+check "project: the file that compiles is not named" lacks project "main.flet"
+check "project: exit 0" exits project 0
+check "project: the file is rewritten, its line ends kept" cmp "$f/project/lib/count.flet" "$f/project/lib/count.expected"
+check "project: the file that compiles is byte for byte the same" cmp "$f/project/main.flet" "$f/project/main.orig"
+check "project: once fixed, nothing to fix" has project-again "nothing to fix: the 2 .flet files of $f/project compile."
+echo "$((total - failed)) of $total checks pass"
+[ "$failed" -eq 0 ]

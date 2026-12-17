@@ -1,0 +1,329 @@
+// `frog fix`: step P3.6 of Tools/FrogletEvals/DESIGN-AI-FIRST.md (branch feat/evals), rule R2. `frog check`, `run`,
+// `build` and `test` accept canonical Froglet only; repairing is this explicit command. It acts only on a file the
+// compiler refuses, never on one that compiles. It applies the repairs whose level is certain (the `write` line of a
+// diagnostic's hint, Tools/FletSelfHost/Diagnostics/Hints.flet), compiles again, and goes on until no certain repair is
+// left; it prints each change, the repairs to check (not applied), and what still fails. A file that needs more than a
+// few repairs is refused as not being Froglet, and left as it was. `--dry-run` prints the same and writes nothing.
+import Host.Files.{readAllText, writeAllText, listDir, FileText};
+import Host.FileSystem.{fileExists, isDirectory, getFullPath, combine};
+import Text.SourceText.{SourceText};
+import Text.TextPosition.{TextPosition};
+import Text.TextSpan.{TextSpan};
+import Hosting.FletHost.{FletHost};
+import CompileDriver.{compileSource, CompiledSource};
+import Diagnostics.Diagnostic.{Diagnostic};
+import Diagnostics.Hints.{withHints, spellTokenKinds};
+import Cli.CliArgs.{CliArguments};
+
+/// The most repairs a file may need, applied and to check together: beyond, it is not Froglet written with a slip but
+/// another language, and is refused. Trial Q3 (50 programs, each with one habit of another language) needs at most
+/// two; HANDOVER-p3-fix.md gives the measure.
+fun maxRepairs(): Int {
+    return 5;
+}
+
+/// One line changed (or to check): where, the diagnostic's code, the line before and after (trimmed).
+class LineRepair {
+    var line: Int;
+    var code: String;
+    var before: String;
+    var after: String;
+
+    init(line: Int, code: String, before: String, after: String) {
+        this.line = line;
+        this.code = code;
+        this.before = before;
+        this.after = after;
+    }
+}
+
+/// What `frog fix` did to one file.
+class FileFix {
+    var path: String;
+    var shown: String;
+    var original: String = "";
+    var text: String = "";
+    var applied: List<LineRepair> = [];
+    var toCheck: List<LineRepair> = [];
+    /// The diagnostics of the last compilation, for this file, with their hints.
+    var left: List<Diagnostic> = [];
+    var compiledAtFirst: Bool = false;
+    var compiles: Bool = false;
+    var refused: Bool = false;
+    var unreadable: Bool = false;
+
+    init(path: String, shown: String) {
+        this.path = path;
+        this.shown = shown;
+    }
+}
+
+/// The file's lines, each with its end ("\n", "\r\n" or "" for the last), so a rewrite keeps the line ends.
+class Lines {
+    var contents: List<String> = [];
+    var ends: List<String> = [];
+
+    init(text: String) {
+        var start = 0;
+        var i = 0;
+        while (i < text.length) {
+            if (text.substring(i, 1) == "\n") {
+                var content = text.substring(start, i - start);
+                var lineEnd = "\n";
+                if (content.endsWith("\r")) {
+                    content = content.substring(0, content.length - 1);
+                    lineEnd = "\r\n";
+                }
+                this.contents.add(content);
+                this.ends.add(lineEnd);
+                start = i + 1;
+            }
+            i += 1;
+        }
+        if (start < text.length) {
+            this.contents.add(text.substring(start));
+            this.ends.add("");
+        }
+    }
+
+    fun join(): String {
+        List<String> parts = [];
+        for (i in 0..this.contents.length) {
+            parts.add(this.contents[i] + this.ends[i]);
+        }
+        return parts.join("");
+    }
+}
+
+/// The leading spaces and tabs of a line.
+fun indentOf(line: String): String {
+    var i = 0;
+    while (i < line.length && (line.substring(i, 1) == " " || line.substring(i, 1) == "\t")) {
+        i += 1;
+    }
+    return line.substring(0, i);
+}
+
+fun isError(d: Diagnostic): Bool {
+    return str(d.severity).endsWith("Error");
+}
+
+/// Compiles `text` as the file at `path`; true when it compiles. `fix.left` gets the file's errors, with their hints.
+fun compileText(fix: FileFix, text: String, host: FletHost): Bool {
+    SourceText source = SourceText.from(text, fix.path);
+    CompiledSource compiled = compileSource(source, host);
+    List<Diagnostic> hinted = withHints(compiled.diagnostics, fun(p: String): SourceText? {
+        if (p == fix.path) {
+            return source;
+        }
+        FileText? other = readAllText(p);
+        if (other == null) {
+            return null;
+        }
+        return SourceText.fromCodes(other.text, other.codes, p);
+    });
+    List<Diagnostic> left = [];
+    var errors = 0;
+    for (d in hinted) {
+        if (!isError(d)) {
+            continue;
+        }
+        errors += 1;
+        if (d.filePath == fix.path) {
+            left.add(d);
+        }
+    }
+    fix.left = left;
+    return compiled.module != null && errors == 0;
+}
+
+/// Runs the repairs on one file, in memory: nothing is written here.
+fun repairFile(fix: FileFix, host: FletHost) {
+    FileText? read = readAllText(fix.path);
+    if (read == null) {
+        fix.unreadable = true;
+        return;
+    }
+    fix.original = read.text;
+    fix.text = read.text;
+    if (compileText(fix, fix.text, host)) {
+        fix.compiledAtFirst = true;
+        fix.compiles = true;
+        return;
+    }
+    Map<String, Bool> seen = {};
+    seen[fix.text] = true;
+    // Each round applies at least one repair, and more than maxRepairs() refuses the file: the loop is bounded.
+    while (true) {
+        Lines lines = Lines(fix.text);
+        Map<Int, Bool> touched = {};
+        List<LineRepair> round = [];
+        for (d in fix.left) {
+            String? write = d.write;
+            Int line = d.position.line;
+            if (write == null || !d.writeIsCertain || line < 1 || line > lines.contents.length || touched.containsKey(line)) {
+                continue;
+            }
+            String before = lines.contents[line - 1];
+            if (before.trim() == write) {
+                continue;
+            }
+            touched[line] = true;
+            round.add(LineRepair(line, d.code, before.trim(), write));
+            lines.contents[line - 1] = indentOf(before) + write;
+        }
+        if (round.length == 0) {
+            break;
+        }
+        if (fix.applied.length + round.length > maxRepairs()) {
+            fix.refused = true;
+            return;
+        }
+        String next = lines.join();
+        if (seen.containsKey(next)) {
+            break;
+        }
+        seen[next] = true;
+        for (r in round) {
+            fix.applied.add(r);
+        }
+        fix.text = next;
+        if (compileText(fix, fix.text, host)) {
+            fix.compiles = true;
+            return;
+        }
+    }
+    Lines lines = Lines(fix.text);
+    for (d in fix.left) {
+        String? write = d.write;
+        Int line = d.position.line;
+        if (write != null && !d.writeIsCertain && line >= 1 && line <= lines.contents.length) {
+            fix.toCheck.add(LineRepair(line, d.code, lines.contents[line - 1].trim(), write));
+        }
+    }
+    if (fix.applied.length + fix.toCheck.length > maxRepairs()) {
+        fix.refused = true;
+    }
+}
+
+/// Prints what was done to one file; writes it unless `dryRun`. Returns 0 when the file compiles at the end.
+fun reportFile(fix: FileFix, dryRun: Bool, quietWhenClean: Bool): Int {
+    if (fix.unreadable) {
+        print("error: cannot read '${fix.shown}'.");
+        return 1;
+    }
+    if (fix.compiledAtFirst) {
+        if (!quietWhenClean) {
+            print("nothing to fix: ${fix.shown} compiles.");
+        }
+        return 0;
+    }
+    if (fix.refused) {
+        print("refused: ${fix.shown} needs more than ${maxRepairs()} repairs, so it is not Froglet yet; rewrite it in Froglet (`frog brief` gives the rules). The file is untouched.");
+        return 1;
+    }
+    for (r in fix.applied) {
+        print("fixed ${fix.shown}:${r.line} ${r.code}");
+        print("  - ${r.before}");
+        print("  + ${r.after}");
+    }
+    Map<Int, Bool> listed = {};
+    for (r in fix.toCheck) {
+        listed[r.line] = true;
+        print("to check ${fix.shown}:${r.line} ${r.code}, not applied:");
+        print("  - ${r.before}");
+        print("  + ${r.after}");
+    }
+    for (d in fix.left) {
+        String message = spellTokenKinds(d.message);
+        String? help = d.help;
+        String text = if (help != null) "${message} ${help}" else message;
+        print("${fix.shown}:${d.position.line}:${d.position.column} ${d.code} ${text}");
+        String? write = d.write;
+        if (write != null && !listed.containsKey(d.position.line)) {
+            print("  write: ${write}");
+        }
+    }
+    String written = "";
+    if (fix.applied.length > 0) {
+        if (dryRun) {
+            written = " (dry run: nothing written)";
+        } else if (!writeAllText(fix.path, fix.text)) {
+            print("error: cannot write '${fix.shown}'.");
+            return 1;
+        }
+    }
+    String count = if (fix.applied.length == 1) "1 repair" else "${fix.applied.length} repairs";
+    if (fix.compiles) {
+        print("${fix.shown} compiles after ${count}${written}.");
+        return 0;
+    }
+    String errors = if (fix.left.length == 1) "1 error" else "${fix.left.length} errors";
+    print("${fix.shown} still fails after ${count}${written}: ${errors} left.");
+    return 1;
+}
+
+/// The .flet files under `dir`, sorted, skipping hidden folders and build outputs.
+fun collectFletFiles(dir: String, out: List<String>) {
+    List<String>? entries = listDir(dir);
+    if (entries == null) {
+        return;
+    }
+    List<String> names = entries[:];
+    names.sort();
+    for (entry in names) {
+        if (entry.startsWith(".") || entry == "build" || entry == "bin" || entry == "obj" || entry == "node_modules") {
+            continue;
+        }
+        String full = combine(dir, entry);
+        if (isDirectory(full)) {
+            collectFletFiles(full, out);
+        } else if (entry.endsWith(".flet")) {
+            out.add(full);
+        }
+    }
+}
+
+/// `frog fix <file.flet | folder> [--dry-run]`.
+export fun runFix(args: CliArguments, host: FletHost): Int {
+    String? given = args.firstPositional();
+    if (given == null) {
+        print("usage: frog fix <file.flet | project folder> [--dry-run]");
+        return 2;
+    }
+    Bool dryRun = args.hasFlag("dry-run");
+    String full = getFullPath(given);
+    if (isDirectory(full)) {
+        List<String> files = [];
+        collectFletFiles(full, files);
+        var failing = 0;
+        var clean = 0;
+        for (file in files) {
+            var shown = if (file.startsWith(full)) file.substring(full.length) else file;
+            while (shown.startsWith("/") || shown.startsWith("\\")) {
+                shown = shown.substring(1);
+            }
+            FileFix fix = FileFix(file, shown);
+            repairFile(fix, host);
+            if (fix.compiledAtFirst) {
+                clean += 1;
+                continue;
+            }
+            if (reportFile(fix, dryRun, true) != 0) {
+                failing += 1;
+            }
+        }
+        if (clean == files.length) {
+            print("nothing to fix: the ${files.length} .flet files of ${given} compile.");
+            return 0;
+        }
+        return if (failing == 0) 0 else 1;
+    }
+    if (!fileExists(full)) {
+        print("error: file not found: '${given}'.");
+        return 1;
+    }
+    FileFix fix = FileFix(full, given);
+    repairFile(fix, host);
+    return reportFile(fix, dryRun, false);
+}

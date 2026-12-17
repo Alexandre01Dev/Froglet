@@ -6261,6 +6261,7 @@ export class BytecodeCompiler {
         }
         last.help = hint.help;
         last.write = hint.write;
+        last.writeIsCertain = hint.certain;
     }
 
     static fun formatExpectedArguments(candidates: List<NativeMemberDescriptor>): String {

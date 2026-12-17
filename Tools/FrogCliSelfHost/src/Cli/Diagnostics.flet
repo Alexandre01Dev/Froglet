@@ -4,7 +4,7 @@ import Text.TextPosition.{TextPosition};
 import Text.TextSpan.{TextSpan};
 import Host.Files.{readAllText, FileText};
 import Text.SourceText.{SourceText};
-import Diagnostics.Hints.{withParseHints, spellTokenKinds};
+import Diagnostics.Hints.{withHints, spellTokenKinds};
 include std.cli as cli;
 
 fun splitSourceLines(text: String): List<String> {
@@ -49,7 +49,7 @@ fun readSource(path: String): SourceText? {
 /// A hint (Diagnostics/Hints.flet) adds a sentence after the message; after a parse error recognised as a foreign
 /// construct, the file's later parse errors, which follow from it, are not printed. Returns the errors printed.
 export fun printDiagnostics(diagnostics: List<Diagnostic>, showWarnings: Bool, format: String = "human"): Int {
-    List<Diagnostic> shown = withParseHints(diagnostics, fun(path: String): SourceText? => readSource(path));
+    List<Diagnostic> shown = withHints(diagnostics, fun(path: String): SourceText? => readSource(path));
     if (format == "agent") {
         return printAgentDiagnostics(shown, showWarnings);
     }

@@ -30,6 +30,10 @@ export class Diagnostic {
     /// The line as Froglet wants it, when a hint knows it (Diagnostics/Hints.flet); `frog check` prints it after the
     /// message. Not part of the C# Diagnostic: the parity dumps do not show it.
     var write: String? = null;
+    /// The level of `write`, set by the hint's rule: true when it is certain (for every program that reaches the rule,
+    /// it is the line the author meant, and nothing else could be meant), false when it is to check. `frog fix`
+    /// applies the certain ones only. Not part of the C# Diagnostic either.
+    var writeIsCertain: Bool = false;
     var notes: List<String> = [];
     var fixes: List<FletDiagnosticFix> = [];
     /// The platforms whose program the diagnostic holds on, when it holds on some of the targeted platforms only.

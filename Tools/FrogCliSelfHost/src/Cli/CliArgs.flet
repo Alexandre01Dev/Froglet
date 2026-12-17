@@ -40,7 +40,8 @@ fun isKnownFlag(name: String): Bool {
            name == "static" || name == "shared" || name == "dev" || name == "release" ||
            name == "plain" || name == "no-color" || name == "verbose" || name == "quiet" ||
            name == "dump" || name == "ast" || name == "ir" || name == "warnings" ||
-           name == "all" || name == "json" || name == "keep-ir" || name == "ui" || name == "lines";
+           name == "all" || name == "json" || name == "keep-ir" || name == "ui" || name == "lines" ||
+           name == "dry-run";
 }
 
 export fun parseCliArgs(raw: List<String>): CliArguments {
