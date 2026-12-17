@@ -34,6 +34,10 @@ export class LibExport {
     var memberSymbol: String? = null;
     var description: String? = null;
     var signature: String? = null;
+    /// A top-level export: the glue function, declared in the entry module, that calls it. The wrapper calls the glue,
+    /// whose name is the library's own, because an imported module may declare a function of the same name: the
+    /// bytecode names a function by its name only. Null when no glue could be written (see addCall).
+    var calls: String? = null;
 
     init(name: String, documentation: String?, line: Int) {
         this.name = name;
@@ -221,6 +225,9 @@ class ExportsReader {
                     entry.isExtern = function.isExtern();
                     entry.symbol = symbol.symbol;
                     entry.symbolLine = symbol.line;
+                    if (!entry.isGeneric && !entry.isAsync && !entry.isExtern) {
+                        entry.calls = this.addCall(function);
+                    }
                     this.result.functions.add(entry);
                     symbolUsed = true;
                 }
@@ -431,6 +438,33 @@ class ExportsReader {
             this.addMember("${owner}_set_${fieldName}", "the setter of the field '${shown}'", "${isStatic}${shown}: ${fieldType}, written", null, line, null, 0,
                 "(${params}) {\n    ${holder}.${fieldName} = value;\n}");
         }
+    }
+
+    /// The glue of a top-level export: `fun __flet_c_N(<its parameters>): <its type> { return <name>(<arguments>); }`,
+    /// compiled in the entry module, where the name resolves to the module's own function as any call there does.
+    /// Null, and the export is then looked up by its name, when the glue could not call it with the same parameters:
+    /// a parameter without a type or a `ref` one (both refused anyway), or one named like the function.
+    fun addCall(function: FunctionDeclarationSyntax): String? {
+        String target = function.identifier.text;
+        for (p in function.parameters) {
+            if (p.isReference() || p.identifier.text == target) { return null; }
+            var typed = false;
+            if (p.type is TypeReferenceSyntax declared) { typed = declared.name().length > 0; }
+            if (!typed) { return null; }
+        }
+        var returns = "";
+        if (function.returnType is TypeReferenceSyntax returnType) {
+            String returned = returnType.name();
+            if (returned != "Void") {
+                returns = ": ${returned}";
+            }
+        }
+        String call = "${target}(${arguments(function.parameters)})";
+        String body = if (returns.length == 0) "    ${call};" else "    return ${call};";
+        String name = "${gluePrefix()}${this.glueCount}";
+        this.glueCount += 1;
+        this.glue.add("fun ${name}(${parameters(function.parameters)})${returns} {\n${body}\n}\n\n");
+        return name;
     }
 
     fun addMember(memberSymbol: String, description: String, signature: String, documentation: String?, line: Int, symbol: String?, symbolLine: Int, declaration: String) {

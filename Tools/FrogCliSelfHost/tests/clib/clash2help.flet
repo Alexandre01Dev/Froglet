@@ -1,0 +1,10 @@
+/// A module the clash2 library imports. Its own `score` comes after the function the library imports.
+
+/// The helper's score of x.
+export fun bonus2(x: Int): Int {
+    return score(x);
+}
+
+fun score(x: Int): Int {
+    return x + 500;
+}

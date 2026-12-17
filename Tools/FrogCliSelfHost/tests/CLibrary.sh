@@ -137,6 +137,8 @@ promise() {
     local name=$1 lib=$2 source=$3
     shift 3
     cp "$here/clib/$lib.flet" "$work/$lib.flet"
+    # A module the library imports sits beside it: <library>help.flet.
+    [ -f "$here/clib/${lib}help.flet" ] && cp "$here/clib/${lib}help.flet" "$work/"
     local which ok=1 why=""
     for which in ref new; do
         if ! build "$which" "$work/$lib.flet" "$work/$which/$lib"; then
@@ -184,6 +186,10 @@ promise "the error path of each kind of call clears its result; empty collection
     "constructor: status 2, code 'NEGATIVE', message 'a box holds no negative value', result cleared: yes" \
     "method: status 2, code 'FLET2002'" "its size: status 0, 0" "a count in it: status 0, 0" \
     "Green's name: status 0, 'green'" "a colour outside the enum: status 3, code 'FLETC1517'"
+promise "an export named like a function of an imported module (declared before it) calls the library's own" clash clash.c \
+    "score(21): status 0, 42" "viaHelper(21): status 0, 1021"
+promise "the same declared after a class method of that name, the imported one declared last: each call its own" clash2 clash2.c \
+    "score(5): status 0, 15" "total(5): status 0, 505" "Card_score: status 0, 7"
 promise "the memory functions: create_with, stats, collect, trim, on_pressure" mem mem.c \
     "create_with NULL: status 0" "fill: status 0, 1000" "stats: status 0, size kept: yes, allocations counted: yes" \
     "stats of a NULL runtime: status 3"
@@ -203,6 +209,14 @@ refusal() {
 }
 refusal "an export taking a nullable is refused with FLETC1515, in the reference's words" refused FLETC1515
 refusal "a wrong @symbol is refused with FLETC1516, in the reference's words" badsymbol FLETC1516
+
+# When no glue can call an export (a parameter named like it) and an imported module declares a function of its name,
+# the bytecode cannot tell the two apart: the build is refused, naming the export, rather than one of them picked.
+cp "$here/clib/clash3.flet" "$here/clib/clashhelp.flet" "$work/"
+build new "$work/clash3.flet" "$work/new/clash3" --static
+check "an export the bytecode cannot tell from an imported function of its name is refused, not guessed" \
+    "$(grep -q "FLETC1516.*'score'.*cannot tell which one it exports" "$work/new/clash3.log" && [ ! -e "$work/new/clash3/libclash3.a" ] && echo 1)" \
+    "$work/new/clash3.log"
 
 # A class member that cannot cross is left out with FLETC1518 and listed in the header; the rest is built.
 cp "$here/clib/leftout.flet" "$work/leftout.flet"

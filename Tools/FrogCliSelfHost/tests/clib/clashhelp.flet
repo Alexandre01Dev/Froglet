@@ -1,0 +1,9 @@
+/// A module the clash library imports. It declares its own `score`, before the function the library imports.
+fun score(x: Int): Int {
+    return x + 1000;
+}
+
+/// The helper's score of x.
+export fun bonus(x: Int): Int {
+    return score(x);
+}

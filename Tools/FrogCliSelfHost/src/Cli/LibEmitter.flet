@@ -404,6 +404,14 @@ class LibWriter {
         return "The exported function '${functionName}' (line ${entry.line})";
     }
 
+    fun countFunctions(name: String): Int {
+        var count = 0;
+        for (function in this.mod.functions) {
+            if (function.name == name) { count += 1; }
+        }
+        return count;
+    }
+
     fun findFunction(name: String): Int {
         for (index in 0..this.mod.functions.length) {
             if (this.mod.functions[index].name == name) {
@@ -598,13 +606,13 @@ class LibWriter {
             for (p in function.parameters) {
                 shown.add("${p.name}: ${p.typeName ?? "?"}");
             }
-            signature = "fun ${sourceName(function.name)}(${shown.join(", ")})";
+            signature = "fun ${sourceName(entry.name)}(${shown.join(", ")})";
             String? declared = function.returnTypeName;
             if (declared != null && declared != "Void") {
                 signature = signature + ": ${declared}";
             }
         }
-        String where = this.whereOf(entry, function.name);
+        String where = this.whereOf(entry, entry.name);
         var mapped = true;
         // The wrapper's own names, which a parameter must not shadow.
         List<String> taken = ["runtime", "result", "state", "outcome", "status"];
@@ -664,7 +672,7 @@ class LibWriter {
             return null;
         }
         String? chosen = entry.symbol;
-        var symbol = "${this.name}_${cIdentifier(entry.memberSymbol ?? readableIdentifier(function.name))}";
+        var symbol = "${this.name}_${cIdentifier(entry.memberSymbol ?? readableIdentifier(entry.name))}";
         if (chosen != null) {
             String given = chosen;
             if (!isValidSymbol(given)) {
@@ -750,9 +758,19 @@ class LibWriter {
                 this.refuse("${where} is async: its result is a Future, which no C caller can await. Export a function that does the work synchronously.");
                 continue;
             }
-            Int id = this.findFunction(entry.name);
+            // The function the wrapper calls: the export's glue, declared in the entry module (LibExports.addCall), or
+            // the export itself. The bytecode names a function by its name only, so a name that two functions carry
+            // (an imported module's own `score` beside the library's) is refused rather than one of them picked.
+            String called = entry.calls ?? entry.name;
+            Int id = this.findFunction(called);
             if (id < 0) {
                 this.refuse("${where} was not found in the compiled module.");
+                continue;
+            }
+            Int named = this.countFunctions(called);
+            if (named > 1) {
+                String others = if (named > 2) "${named - 1} other functions" else "another function";
+                this.diagnostics.add(LibProblem("FLETC1516", "${where} has the name of ${others} of the compiled program (a module it imports declares '${called}' too), and the library cannot tell which one it exports: rename one of them."));
                 continue;
             }
             exported.add(entry);
