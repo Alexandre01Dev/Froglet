@@ -1229,9 +1229,17 @@ fun wordOperators(t: TokenView, k: Int): Hint? {
     var changed = false;
     var negated = false;
     var compared = false;
+    // Whether each operand of `and`/`or` is a Bool by its form: a comparison, a `not`, true or false.
+    var operandIsBool = false;
+    var allBool = true;
     while (at <= last) {
         out = out + t.source.getText(TextSpan(gap, t.pos(at) - gap));
         SyntaxKind kind = t.kind(at);
+        if (kind == SyntaxKind.EqualsEqualsToken || kind == SyntaxKind.BangEqualsToken || kind == SyntaxKind.LessToken ||
+            kind == SyntaxKind.GreaterToken || kind == SyntaxKind.LessOrEqualsToken || kind == SyntaxKind.GreaterOrEqualsToken ||
+            kind == SyntaxKind.TrueKeyword || kind == SyntaxKind.FalseKeyword) {
+            operandIsBool = true;
+        }
         if (negated && (kind == SyntaxKind.EqualsEqualsToken || kind == SyntaxKind.BangEqualsToken || kind == SyntaxKind.LessToken ||
             kind == SyntaxKind.GreaterToken || kind == SyntaxKind.LessOrEqualsToken || kind == SyntaxKind.GreaterOrEqualsToken)) {
             compared = true;
@@ -1241,6 +1249,10 @@ fun wordOperators(t: TokenView, k: Int): Hint? {
         Bool operandNext = next == SyntaxKind.IdentifierToken || next == SyntaxKind.OpenParenthesisToken || next == SyntaxKind.NumberToken ||
             next == SyntaxKind.TrueKeyword || next == SyntaxKind.FalseKeyword || next == SyntaxKind.ThisKeyword || next == SyntaxKind.StringToken;
         if ((text == "and" || text == "or") && at > first && closesOperand(t.kind(at - 1)) && operandNext) {
+            if (!operandIsBool) {
+                allBool = false;
+            }
+            operandIsBool = false;
             out = out + (if (text == "and") "&&" else "||");
             changed = true;
             gap = t.end(at);
@@ -1251,6 +1263,7 @@ fun wordOperators(t: TokenView, k: Int): Hint? {
             out = out + "!";
             changed = true;
             negated = true;
+            operandIsBool = true;
             gap = t.pos(at + 1);
         } else if (text == "not") {
             return null;
@@ -1264,8 +1277,13 @@ fun wordOperators(t: TokenView, k: Int): Hint? {
         return null;
     }
     // `not a == b` is `!(a == b)` in Python and `(!a) == b` as written here: a comparison after a `not`, to check.
+    // Outside the condition of an `if` or a `while`, Python's `x or y` gives x or y, not a Bool (`name or "none"`), and
+    // Froglet's `||` takes any value: to check there, unless every operand is a Bool by its form (`x >= a and x <= b`).
+    String head = t.text(first);
+    Bool condition = t.kind(first) == SyntaxKind.IfKeyword || t.kind(first) == SyntaxKind.WhileKeyword || head == "elif" ||
+        (t.kind(first) == SyntaxKind.CloseBraceToken && t.kind(first + 1) == SyntaxKind.ElseKeyword && t.kind(first + 2) == SyntaxKind.IfKeyword);
     return leveled("Froglet joins conditions with '&&' and '||' and negates with '!', not 'and', 'or', 'not'.",
-        t.rewrite(t.pos(first), t.end(last), out), !compared);
+        t.rewrite(t.pos(first), t.end(last), out), !compared && (condition || (allBool && operandIsBool)));
 }
 
 /// Whether a token of this kind can end an operand (a name, a literal, a call's or an index's closing bracket).
