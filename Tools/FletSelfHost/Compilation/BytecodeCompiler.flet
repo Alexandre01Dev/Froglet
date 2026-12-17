@@ -754,6 +754,12 @@ export class BytecodeCompiler {
     }
 
     fun report(code: String, message: String, span: TextSpan) {
+        // An error that follows from one the module graph reported (an id the page does not have): kept quiet.
+        for (quiet in this.currentModule.source.quietSpans) {
+            if (span.start >= quiet.start && span.start <= quiet.end()) {
+                return;
+            }
+        }
         this.diagnostics.report(code, message, this.currentModule.source.syntaxTree.text, this.mapGlueSpan(span));
     }
 
@@ -4925,7 +4931,8 @@ export class BytecodeCompiler {
             return false;
         }
         if (memberAccess.receiver is NameExpressionSyntax receiver) {
-            if (!this.currentModule.source.styleAliases.contains(receiver.identifierToken.text)) {
+            String receiverName = receiver.identifierToken.text;
+            if (!this.currentModule.source.styleAliases.contains(receiverName) && !this.currentModule.source.pageAliases.contains(receiverName)) {
                 return false;
             }
             for (parameter in function.parameters) {

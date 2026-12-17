@@ -252,6 +252,9 @@ export class FletHost {
     /// Whether this host claims .moss files with MOSS, ported to Froglet (Moss/MossModule.flet). Not part of the C#
     /// host surface: only the self-hosted `frog` sets it, for the hosts it builds itself.
     var mossProvider: Bool = false;
+    /// Whether this host claims .html and .htm files (Html/HtmlModule.flet): a page's ids, a fragment's component.
+    /// Set only by the self-hosted `frog`, as mossProvider.
+    var htmlProvider: Bool = false;
     var generatedModuleProviderCount: Int = 0;
     /// The module names of GeneratedModuleProviders, when the surface lists them (generatedModule lines): an import
     /// of another name is a file, as in C#. A missing generatedSource still needs the provider (FLETSH04).
