@@ -1,0 +1,9 @@
+include std.dom;
+
+export fun App(): Node {
+    state count = 0;
+    <div class="counter">
+        <button onClick={fun(e: Event) { count += 1; }}>One more</button>
+    </div>;
+    return <p>{count}</p>;
+}

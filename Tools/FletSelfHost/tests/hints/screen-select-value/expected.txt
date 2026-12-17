@@ -1,0 +1,2 @@
+candidate.fletx:6:17 FLET1920 <select> has no attribute 'value'. A <select> has no value: the chosen <option> carries selected={...}, and onChange reads the choice, fun(e: Event) { plan = e.target.value; }.
+error: Compilation failed: 1 error(s)

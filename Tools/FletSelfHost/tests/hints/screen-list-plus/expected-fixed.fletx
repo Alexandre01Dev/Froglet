@@ -1,0 +1,10 @@
+include std.dom;
+
+export fun App(): Node {
+    state items: List<String> = [];
+    state item = "x";
+    return <div>
+        <button onClick={fun(e: Event) { var next = items[:]; next.add(item); items = next; }}>Add</button>
+        <p>{items.length} items</p>
+    </div>;
+}

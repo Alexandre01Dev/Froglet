@@ -21,6 +21,7 @@ import Cli.Mcp.{runMcpServer};
 import Cli.Lookup.{LookupAnswer, lookupExample, lookupDoc, briefText, newFromTemplate};
 import Cli.Fix.{runFix, laterRounds, LaterRounds};
 import Diagnostics.Diagnostic.{Diagnostic};
+import Diagnostics.ScreenChecks.{screenRepeatsKept};
 include std.cli as cli;
 include std.process as process;
 
@@ -174,7 +175,17 @@ fun compileEntry(entryPath: String, args: CliArguments): FrontendResult {
         // errors they uncover (a parse error hides the checker's), each with its own hint. No file is changed.
         List<Diagnostic> shown = agentDiagnostics(compiled.diagnostics);
         LaterRounds later = laterRounds(entryPath, ft.text, shown, host);
-        errors = printAgentReport(shown, later.diagnostics, later.lines, showWarnings, format == "agent-line");
+        // The later rounds of a screen, one line per mistake too (Diagnostics/ScreenChecks.flet).
+        List<Bool> keep = screenRepeatsKept(later.diagnostics, later.diagnostics);
+        List<Diagnostic> laterShown = [];
+        List<String> laterLines = [];
+        for (i in 0..later.diagnostics.length) {
+            if (keep[i]) {
+                laterShown.add(later.diagnostics[i]);
+                laterLines.add(later.lines[i]);
+            }
+        }
+        errors = printAgentReport(shown, laterShown, laterLines, showWarnings, format == "agent-line");
     } else {
         errors = printDiagnostics(compiled.diagnostics, showWarnings, format);
     }
@@ -209,6 +220,34 @@ fun cmdBuild(args: CliArguments): Int {
     Bool wantWeb = targetOpt != null && targetOpt == "web";
     String? screen = args.firstPositional();
     if (wantWeb && screen != null && (screen.endsWith(".fletx") || isScreenFolder(getFullPath(screen)))) {
+        // The screen is checked first, so its mistakes (Diagnostics/ScreenChecks.flet among them) stop the build.
+        String full = getFullPath(screen);
+        List<String> screens = [];
+        if (isDirectory(full)) {
+            List<String>? entries = listDir(full);
+            if (entries != null) {
+                List<String> names = entries[:];
+                names.sort();
+                for (entry in names) {
+                    // A form variant (Badge.mobile.fletx) is compiled with the file it replaces, not alone.
+                    if (entry.endsWith(".fletx") && !entry.substring(0, entry.length - 6).contains(".")) {
+                        screens.add(combine(full, entry));
+                    }
+                }
+            }
+        } else {
+            screens.add(full);
+        }
+        var failed = false;
+        for (one in screens) {
+            FrontendResult checked = compileEntry(one, args);
+            if (checked.module == null || checked.errorCount > 0) {
+                failed = true;
+            }
+        }
+        if (failed) {
+            return 1;
+        }
         // The web emitter of this frog writes a module and no page or CSS: refuse rather than drop the style.
         cli.eprint("error: this frog, written in Froglet, checks a screen and its .moss style (frog check) but cannot build them into a page yet: it has no page writer; the released frog builds the screen's folder with `frog build --target web <folder> -o out`.");
         return 1;

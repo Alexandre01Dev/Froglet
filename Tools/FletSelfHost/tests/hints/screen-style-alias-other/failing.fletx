@@ -1,0 +1,6 @@
+include std.dom;
+include "app.moss" as style;
+
+export fun App(): Node {
+    return <div class={s.message}><p class={s.message}>x</p></div>;
+}

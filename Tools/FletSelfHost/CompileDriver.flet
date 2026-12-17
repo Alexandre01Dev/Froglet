@@ -11,7 +11,7 @@ import Syntax.SyntaxTree.{SyntaxTree};
 import Hosting.FletHost.{FletHost, NativeMemberDescriptor};
 import ProjectSystem.FletEdition.{FletEdition};
 import ProjectSystem.FletProjectSettings.{FletProjectSettings};
-import Compilation.SourceModuleGraph.{SourceModuleGraph, SourceModuleGraphBuilder, SourceModuleGraphResult, EmptyExtensionPipeline, DefaultPlatformSelection};
+import Compilation.SourceModuleGraph.{SourceModule, SourceModuleGraph, SourceModuleGraphBuilder, SourceModuleGraphResult, EmptyExtensionPipeline, DefaultPlatformSelection};
 import Compilation.FletSourceSynthesis.{FletSourceSynthesis};
 import Text.TextSpan.{TextSpan};
 import Hosting.FletHost.{FletBuildTarget};
@@ -19,6 +19,7 @@ import Compilation.BytecodeCompiler.{BytecodeCompiler, FletCompilationResult};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Driver.{processList};
 import Syntax.CcmelLanguage.{enableCcmelExtensions, ccmelExtensions, takeNewHelperRequests, withCcmelHelpers};
+import Diagnostics.ScreenChecks.{screenDiagnostics};
 
 /// What compileSource gives: the module, or null when a diagnostic stopped the compilation, and the diagnostics.
 export class CompiledSource {
@@ -95,7 +96,53 @@ fun compileSourceOnce(entrySource: SourceText, host: FletHost): CompiledSource {
     BytecodeCompiler compiler = BytecodeCompiler(graph.graph as SourceModuleGraph, host, FletEdition.Gradual);
     compiler.selectedPlatform = selection.platform;
     FletCompilationResult result = compiler.compile();
+    // A screen's mistakes the compiler lets through (Diagnostics/ScreenChecks.flet): errors, so nothing is built.
+    List<Diagnostic> screen = [];
+    for (module in (graph.graph as SourceModuleGraph).modules) {
+        SourceModule one = module;
+        for (d in screenDiagnostics(one.syntaxTree)) {
+            screen.add(d);
+        }
+    }
+    if (screen.length > 0) {
+        return CompiledSource(null, pipeline.withAllows(insertedInOrder(result.diagnostics, screen)));
+    }
     return CompiledSource(result.module, pipeline.withAllows(result.diagnostics));
+}
+
+/// `diagnostics` with each of `added` placed before the first diagnostic of its file that starts after it (after the
+/// file's last one when none does, at the end for a file with none).
+fun insertedInOrder(diagnostics: List<Diagnostic>, added: List<Diagnostic>): List<Diagnostic> {
+    var all = diagnostics[:];
+    for (d in added) {
+        var at = -1;
+        var afterFile = -1;
+        for (i in 0..all.length) {
+            Diagnostic other = all[i];
+            if (other.filePath != d.filePath) {
+                continue;
+            }
+            afterFile = i + 1;
+            if (at < 0 && other.span.start > d.span.start) {
+                at = i;
+            }
+        }
+        if (at < 0) {
+            at = if (afterFile >= 0) afterFile else all.length;
+        }
+        List<Diagnostic> next = [];
+        for (i in 0..all.length) {
+            if (i == at) {
+                next.add(d);
+            }
+            next.add(all[i]);
+        }
+        if (at >= all.length) {
+            next.add(d);
+        }
+        all = next;
+    }
+    return all;
 }
 
 /// The compile stage over a list file (Driver.processList), against the host whose native surface

@@ -17,7 +17,7 @@ import Diagnostics.MossHints.{withMossHints};
 import Cli.CliArgs.{CliArguments};
 
 /// The most kinds of repair a file may need, applied and to check together: beyond, it is not Froglet written with a
-/// few habits of another language but that language, and is refused. A kind is a rule (ruleKey): the same habit
+/// few habits of another language but that language, and is refused (a screen's slips, isScreenSlip, not counted). A kind is a rule (ruleKey): the same habit
 /// repeated (eight first assignments without `var`) counts once. Trial Q3 (50 programs, each with one habit of another
 /// language) needs at most two; HANDOVER-p3-fix.md and HANDOVER-p3-messages-3.md give the measures.
 fun maxRepairs(): Int {
@@ -59,9 +59,18 @@ fun tooMany(repairs: List<LineRepair>): Bool {
     }
     Map<String, Bool> kinds = {};
     for (r in repairs) {
-        kinds[r.rule] = true;
+        if (!isScreenSlip(r)) {
+            kinds[r.rule] = true;
+        }
     }
     return kinds.length > maxRepairs();
+}
+
+/// The three slips of a screen's shape (Diagnostics/ScreenChecks.flet, Hints.returnThenMarkup): an App not exported,
+/// markup not returned, `return` alone above its markup. They are no habit of another language, so they are not
+/// counted among the kinds that refuse a file (they count in the total).
+fun isScreenSlip(r: LineRepair): Bool {
+    return r.code == "FLET1936" || r.code == "FLET1937" || (r.code == "FLET1217" && r.after.startsWith("return <"));
 }
 
 /// One line changed (or to check): where, the diagnostic's code, the line before and after (trimmed).
@@ -210,6 +219,9 @@ fun repairFile(fix: FileFix, host: FletHost) {
             if (write == null || !d.writeIsCertain || line < 1 || line > lines.contents.length || touched.containsKey(line)) {
                 continue;
             }
+            if (d.writeJoinsNext && (line >= lines.contents.length || touched.containsKey(line + 1))) {
+                continue;
+            }
             String before = lines.contents[line - 1];
             if (before.trim() == write) {
                 continue;
@@ -217,6 +229,12 @@ fun repairFile(fix: FileFix, host: FletHost) {
             touched[line] = true;
             round.add(LineRepair(line, d.code, before.trim(), write, ruleKey(d.code, d.help)));
             lines.contents[line - 1] = indentOf(before) + write;
+            if (d.writeJoinsNext) {
+                // The next line is part of the write: the two lines become one.
+                touched[line + 1] = true;
+                lines.contents[line] = "";
+                lines.ends[line - 1] = "";
+            }
         }
         if (round.length == 0) {
             break;
@@ -357,6 +375,9 @@ export fun laterRounds(path: String, original: String, first: List<Diagnostic>, 
             if (write == null || !d.writeIsCertain || line < 1 || line > lines.contents.length || touched.containsKey(line)) {
                 continue;
             }
+            if (d.writeJoinsNext && (line >= lines.contents.length || touched.containsKey(line + 1))) {
+                continue;
+            }
             String before = lines.contents[line - 1];
             if (before.trim() == write) {
                 continue;
@@ -364,6 +385,11 @@ export fun laterRounds(path: String, original: String, first: List<Diagnostic>, 
             touched[line] = true;
             round.add(LineRepair(line, d.code, before.trim(), write, ruleKey(d.code, d.help)));
             lines.contents[line - 1] = indentOf(before) + write;
+            if (d.writeJoinsNext) {
+                // The next line is part of the write; it is left empty here, so the line numbers stay the file's.
+                touched[line + 1] = true;
+                lines.contents[line] = "";
+            }
         }
         if (round.length == 0) {
             break;
@@ -402,7 +428,7 @@ export fun laterRounds(path: String, original: String, first: List<Diagnostic>, 
     return out;
 }
 
-/// The .flet files under `dir`, sorted, skipping hidden folders and build outputs.
+/// The .flet and .fletx files under `dir`, sorted, skipping hidden folders and build outputs.
 fun collectFletFiles(dir: String, out: List<String>) {
     List<String>? entries = listDir(dir);
     if (entries == null) {
@@ -417,7 +443,7 @@ fun collectFletFiles(dir: String, out: List<String>) {
         String full = combine(dir, entry);
         if (isDirectory(full)) {
             collectFletFiles(full, out);
-        } else if (entry.endsWith(".flet")) {
+        } else if (entry.endsWith(".flet") || entry.endsWith(".fletx")) {
             out.add(full);
         }
     }

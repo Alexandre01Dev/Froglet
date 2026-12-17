@@ -1,0 +1,2 @@
+candidate.fletx:4:24 FLET1202 Undefined name 's'. 's' is not defined: styles come from a .moss file included with a name, include "app.moss" as s; after include std.dom;.
+error: Compilation failed: 1 error(s)
