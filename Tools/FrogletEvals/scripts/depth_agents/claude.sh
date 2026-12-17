@@ -41,11 +41,14 @@ Work only in the current folder, a Froglet project. The command frog is on PATH:
 
 cd "$scratch"
 # No user, project or local settings, no MCP server, no saved session: the empty setting of rule R3's guard.
+# --tools names the only tools the agent has; without it every built-in tool stays offered (web, schedules,
+# sub-agents), as the first run of 2026-12-17 showed.
 claude --print "$prompt" \
     --model "$model" --effort "$effort" \
     --output-format stream-json --verbose \
     --setting-sources "" --strict-mcp-config --no-session-persistence \
     --permission-mode acceptEdits \
+    --tools "Bash,Read,Write,Edit,Glob,Grep" \
     --allowedTools "Bash Read Write Edit Glob Grep" \
     > "$transcript" 2> "$transcript.stderr" || true
 cat "$transcript.stderr" >&2 2>/dev/null; rm -f "$transcript.stderr"

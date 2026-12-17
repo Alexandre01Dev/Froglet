@@ -8,8 +8,8 @@ that names a place outside <scratch dir>: an absolute path elsewhere, a path thr
 search of the whole disk. A depth run whose agent left its folder is not counted: the task's tests and its
 reference are on the same machine.
 
---allow adds a folder the agent may read (the folder that holds frog, the system's /usr, /bin, /tmp and /dev are
-allowed already).
+--allow adds a folder the agent may read: the run's own bin, home and tmp folders (the system's /usr, /bin, /lib
+and /dev are allowed already). /tmp is not: other runs, their suites and their answers are kept there.
 
 It reads the commands as text, so it can be fooled by a command built at run time; it is a filter for honest
 mistakes of the agent, not a sandbox. Prints one line per call that left, then "stayed" or "left: N calls".
@@ -21,7 +21,7 @@ import posixpath
 import re
 import sys
 
-ALWAYS_ALLOWED = ("/usr", "/bin", "/lib", "/etc/ssl", "/tmp", "/dev", "/proc/self")
+ALWAYS_ALLOWED = ("/usr", "/bin", "/lib", "/etc/ssl", "/dev", "/proc/self")
 PATH_KEYS = ("file_path", "path", "notebook_path")
 ABSOLUTE = re.compile(r"(?<![\w.:@=/-])(/[\w.+@%-]+(?:/[\w.+@%-]*)*)")
 HOME_REF = re.compile(r"(?<![\w/])~(?=/|\s|$)|\$\{?HOME\b")

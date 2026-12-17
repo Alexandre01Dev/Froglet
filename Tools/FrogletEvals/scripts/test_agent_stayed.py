@@ -74,6 +74,10 @@ class AgentStayed(unittest.TestCase):
             ("Bash", {"command": "frog test tests/..."}),
         ]), [])
 
+    def test_the_temporary_folder_of_the_machine_is_outside(self):
+        left = self.left([("Bash", {"command": "cat /tmp/other-run/tasks/a/solution.flet"})])
+        self.assertEqual(len(left), 1)
+
     def test_allow_adds_a_folder(self):
         calls = [("Bash", {"command": "/opt/frog/bin/frog check"})]
         self.assertEqual(len(self.left(calls)), 1)
