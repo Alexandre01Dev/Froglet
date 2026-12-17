@@ -118,6 +118,12 @@ static const FrogletListDef fletllvm_any_list_def = {
     "List<Any>", FROGLET_INTEGER /* unused when holds_references */, sizeof(FrogletValue), NULL, true, true
 };
 
+/* A PriorityQueue of any items: each entry its priority and sequence, then the item. */
+static const FrogletQueueDef fletllvm_any_queue_def = {
+    "PriorityQueue<Any>", &fletllvm_any_list_def, (uint16_t)(sizeof(FrogletQueueHead) + sizeof(FrogletValue)),
+    (uint16_t)sizeof(FrogletQueueHead)
+};
+
 static const FrogletListDef fletllvm_u8_list_def = {
     "List<UInt8>", FROGLET_SLOT_UINT8, sizeof(uint8_t), NULL, false, false
 };
@@ -699,6 +705,18 @@ static bool fletllvm_matches_type_name(FletLlvmModule *mod, const FrogletValue *
         return true;
     size_t len = strlen(type_name);
     bool nullable = len > 0 && type_name[len - 1] == '?';
+    /* Optional<T> is a T or null, as the compiler reads hasValue and value off the value itself. */
+    if (strncmp(type_name, "Optional<", 9) == 0 && len > 10 && type_name[len - 1] == '>') {
+        if (val->kind == FROGLET_NULL)
+            return true;
+        char inner[256];
+        size_t inner_len = len - 10;
+        if (inner_len >= sizeof inner)
+            return true;
+        memcpy(inner, type_name + 9, inner_len);
+        inner[inner_len] = '\0';
+        return fletllvm_matches_type_name(mod, val, inner);
+    }
     if (val->kind == FROGLET_NULL)
         return nullable || strcmp(type_name, "Null") == 0 || strcmp(type_name, "Void") == 0 ||
             strcmp(type_name, "Any") == 0 || strcmp(type_name, "Any?") == 0;
@@ -1610,6 +1628,10 @@ void fletllvm_create_collection(int32_t kind_tag, FrogletValue *out, FrogletStat
         froglet_move(out, froglet_deque_new(&fletllvm_any_list_def, status));
         return;
     }
+    if (kind_tag == 19) {
+        froglet_move(out, froglet_queue_new(&fletllvm_any_queue_def, status));
+        return;
+    }
     /* 20 is a PersistentList: std.parallel keeps its pool's inboxes in one. */
     if (kind_tag == 20) {
         froglet_move(out, froglet_vector_new(&fletllvm_any_list_def, status));
@@ -2350,6 +2372,17 @@ void fletllvm_get_native_prop(FletLlvmModule *mod, const FrogletValue *receiver,
         }
     }
 #endif
+    if (receiver->kind == FROGLET_PRIORITY_QUEUE) {
+        int64_t count = froglet_as_queue(*receiver)->count;
+        if (strcmp(prop, "length") == 0 || strcmp(prop, "count") == 0)
+            froglet_move(out, froglet_from_i64(count));
+        else if (strcmp(prop, "isEmpty") == 0)
+            froglet_move(out, froglet_from_bool(count == 0));
+        else
+            froglet_fail(status, "FLET2005", "The PriorityQueue has no property of that name.");
+        free(prop);
+        return;
+    }
     if (receiver->kind == FROGLET_PERSISTENT_LIST) {
         int64_t count = froglet_as_vector(*receiver)->count;
         if (strcmp(prop, "length") == 0 || strcmp(prop, "count") == 0)
@@ -2806,6 +2839,42 @@ void fletllvm_call_native_method(FletLlvmModule *mod, const FrogletValue *receiv
         } else {
             fprintf(stderr, "[fletllvm] unsupported Set method: %s (argc=%d)\n", m, argc);
             froglet_fail(status, "FLET3001", "Unsupported Set method.");
+        }
+        free(m);
+        return;
+    }
+    /* PriorityQueue methods: push(item, priority), pop() and peek() of the lowest priority, earliest first. */
+    if (receiver->kind == FROGLET_PRIORITY_QUEUE) {
+        FrogletPriorityQueue *queue = froglet_as_queue(*receiver);
+        const FrogletQueueDef *definition = queue->definition;
+        if (argc == 2 && strcmp(m, "push") == 0 && (args[1].kind == FROGLET_INTEGER || args[1].kind == FROGLET_FLOAT)) {
+            double priority = args[1].kind == FROGLET_INTEGER ? (double)froglet_as_i64(args[1]) : froglet_as_f64(args[1]);
+            if (froglet_queue_priority_ok(priority, status)) {
+                char entry[sizeof(FrogletQueueHead) + sizeof(FrogletValue)];
+                FrogletQueueHead head = { priority, 0 };
+                FrogletValue item = froglet_retain(args[0]);
+                memcpy(entry, &head, sizeof head);
+                memcpy(entry + definition->item_offset, &item, sizeof item);
+                if (!froglet_queue_push(queue, definition, entry, status))
+                    froglet_release(&item);
+            }
+            froglet_move(out, froglet_null());
+        } else if (argc == 0 && (strcmp(m, "pop") == 0 || strcmp(m, "peek") == 0)) {
+            if (queue->count == 0) {
+                froglet_fail(status, "FLET2507", "The PriorityQueue is empty.");
+            } else {
+                FrogletValue item;
+                memcpy(&item, froglet_queue_root_item(queue, definition), sizeof item);
+                froglet_assign(out, item);
+                if (m[1] == 'o')
+                    froglet_queue_drop_root(queue, definition);
+            }
+        } else if (argc == 0 && strcmp(m, "clear") == 0) {
+            froglet_queue_clear(queue, definition);
+            froglet_move(out, froglet_null());
+        } else {
+            fprintf(stderr, "[fletllvm] unsupported PriorityQueue method: %s (argc=%d)\n", m, argc);
+            froglet_fail(status, "FLET3001", "Unsupported PriorityQueue method.");
         }
         free(m);
         return;
