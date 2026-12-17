@@ -807,7 +807,8 @@ static bool fletllvm_matches_type_name(FletLlvmModule *mod, const FrogletValue *
         return val->kind == FROGLET_FUNCTION;
     if (strcmp(bare, "Function") == 0 && val->kind == FROGLET_FUNCTION)
         return true;
-    if (strncmp(bare, "Future", 6) == 0)
+    /* Future and Future<T>, not every class whose name starts with Future (FutureCompletionStatementSyntax). */
+    if (strcmp(bare, "Future") == 0 || strncmp(bare, "Future<", 7) == 0)
         return val->kind == FROGLET_OBJECT;
     /* Strip Froglet's internal runtime qualification prefix (\x1F...\x1E<DisplayName>) on BOTH sides. */
     const char *sep = strrchr(bare, '\x1E');
