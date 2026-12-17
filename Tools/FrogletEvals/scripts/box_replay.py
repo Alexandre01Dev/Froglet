@@ -2,6 +2,7 @@
 
     python3 -I box_replay.py --corpus ~/evals-out/box-corpus --frog-root <tree> --out <folder>
                              [--stage fix|grade|all] [--batch 40] [--max-seconds 540] [--only id,id]
+    python3 -I box_replay.py --corpus ~/evals-out/box-corpus --native-frog <frog executable> --out <folder> [...]
 
 For every file of `<corpus>/index.tsv`, with the Froglet-written `frog` of <tree> (Tools/FletSelfHost,
 Tools/FrogCliSelfHost and what they import, exported from the tree's HEAD commit, hosted on the tree's built C#
@@ -10,6 +11,11 @@ Tools/FrogCliSelfHost and what they import, exported from the tree's HEAD commit
 1. the diagnostics before: `frog check <file> --format agent-line`;
 2. `frog fix <file>` (it applies the repairs marked certain, and only those);
 3. the diagnostics after: `frog check <file> --format agent-line` on the fixed file.
+
+With --native-frog, the three steps run with that executable instead (a native build of the Froglet-written `frog`):
+one process per step, from the file's own folder, HOME and USERPROFILE on a throw-away folder under --work, at most
+--step-seconds each (a step past it is recorded as `exit timeout`). --frog-root is then not needed: the grade stage
+does not use it. The outputs are the same files and columns as the hosted path's.
 
 Then the grade of the fixed file by its task's grader, never by running it here:
 
@@ -203,6 +209,45 @@ def run_batch(rows, corpus, suites, out, src, frog, home, limit):
     return done, seconds
 
 
+# ---------------------------------------------------------------- the native frog
+
+NATIVE_STEPS = (("before", ["check", None, "--format", "agent-line"]), ("fix", ["fix", None]),
+                ("after", ["check", None, "--format", "agent-line"]))
+
+
+def run_native(row, corpus, suites, out, frog, work, step_seconds):
+    """Before, fix, after for one file with a native frog, one process per step. Returns the steps that timed out."""
+    i = row["id"]
+    case = os.path.join(out, "files", i)
+    if os.path.isdir(case):
+        shutil.rmtree(case)
+    path = prepare_case(row, corpus, suites, case)
+    name = os.path.basename(path)
+    home = os.path.join(work, "home", i)
+    os.makedirs(home, exist_ok=True)
+    env = dict(os.environ, HOME=home, USERPROFILE=home)
+    prefixes = sorted({case + "/", os.path.realpath(case) + "/"}, key=len, reverse=True)
+    texts, late = {}, []
+    for part, args in NATIVE_STEPS:
+        argv = [frog] + [name if x is None else x for x in args]
+        try:
+            p = subprocess.run(argv, cwd=case, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                               text=True, errors="replace", timeout=step_seconds)
+            text, code = p.stdout, (str(p.returncode) if p.returncode >= 0 else "crash")
+        except subprocess.TimeoutExpired as e:
+            text = e.stdout.decode("utf-8", "replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
+            code = "timeout"
+            late.append(part)
+        for pre in prefixes:
+            text = text.replace(pre, "")
+        texts[part] = text.rstrip("\n") + ("\n" if text.strip() else "") + f"exit {code}\n"
+    for part, _ in NATIVE_STEPS:
+        with open(os.path.join(case, part + ".txt"), "w", encoding="utf-8") as f:
+            f.write(texts[part])
+    shutil.rmtree(home, ignore_errors=True)
+    return late
+
+
 # ---------------------------------------------------------------- reading the outputs
 
 def diag_codes(text):
@@ -343,7 +388,11 @@ def main(argv=None):
     here = os.path.dirname(os.path.abspath(__file__))
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("--corpus", required=True)
-    p.add_argument("--frog-root", required=True, help="tree holding the Froglet-written frog and a built C# frog")
+    p.add_argument("--frog-root", help="tree holding the Froglet-written frog and a built C# frog (the hosted path)")
+    p.add_argument("--native-frog", help="a native frog executable: run it directly, one process per step")
+    p.add_argument("--step-seconds", type=int, default=60, help="time limit of one step of the native frog")
+    p.add_argument("--commit", default="", help="commit recorded in commit.txt with --native-frog "
+                   "(default: the hex after `frog-` in its file name, else the file name)")
     p.add_argument("--out", required=True)
     p.add_argument("--work", default="/tmp/boxc/replay", help="where the CLI's sources are assembled (RAM)")
     p.add_argument("--frog", help="C# frog that hosts it (default: <frog-root>/Tools/FrogCli/bin/Debug/net10.0/frog)")
@@ -358,10 +407,13 @@ def main(argv=None):
     p.add_argument("--parallel", type=int, default=4)
     p.add_argument("--only", default="")
     a = p.parse_args(argv)
+    native = os.path.abspath(os.path.expanduser(a.native_frog)) if a.native_frog else None
+    if not native and not a.frog_root and a.stage != "grade":
+        p.error("--frog-root is required without --native-frog")
     t_start = time.time()
     corpus = os.path.abspath(os.path.expanduser(a.corpus))
     out = os.path.abspath(os.path.expanduser(a.out))
-    root = os.path.abspath(os.path.expanduser(a.frog_root))
+    root = os.path.abspath(os.path.expanduser(a.frog_root)) if a.frog_root else ""
     frog = a.frog or os.path.join(root, "Tools", "FrogCli", "bin", "Debug", "net10.0", "frog")
     for d in ("files", "logs"):
         os.makedirs(os.path.join(out, d), exist_ok=True)
@@ -373,7 +425,33 @@ def main(argv=None):
         if os.path.isfile(os.path.join(corpus, "suites.tsv")) else {}
     left = lambda: a.max_seconds - (time.time() - t_start)
 
-    if a.stage in ("fix", "all"):
+    if a.stage in ("fix", "all") and native:
+        work = os.path.abspath(os.path.expanduser(a.work))
+        os.makedirs(work, exist_ok=True)
+        m = re.search(r"frog-([0-9a-f]{7,40})$", os.path.basename(native))
+        commit = a.commit or (m.group(1) if m else os.path.basename(native))
+        with open(os.path.join(out, "commit.txt"), "w") as f:
+            f.write(commit + "\n")
+        pending = [r for r in rows if not os.path.isfile(os.path.join(out, "files", r["id"], "after.txt"))]
+        log(f"fix: {len(pending)} files left, native frog {native}, commit {commit[:8]}")
+        done = 0
+        with open(os.path.join(out, "logs", "timeouts.tsv"), "a", encoding="utf-8") as late_log:
+            for r in pending:
+                if left() < a.step_seconds * 3 + 5:
+                    break
+                late = run_native(r, corpus, suites, out, native, work, a.step_seconds)
+                if late:
+                    late_log.write(f"{r['id']}\t{','.join(late)}\n")
+                    late_log.flush()
+                    log(f"fix: {r['id']} timed out at {','.join(late)}")
+                done += 1
+                if done % 50 == 0 or done == len(pending):
+                    log(f"fix: {done} of {len(pending)} in {time.time() - t_start:.0f} s")
+        if done < len(pending):
+            log(f"fix: {len(pending) - done} files left for the next call")
+            return 3
+
+    if a.stage in ("fix", "all") and not native:
         work = os.path.abspath(os.path.expanduser(a.work))
         os.makedirs(work, exist_ok=True)
         src, commit = assemble(root, work)

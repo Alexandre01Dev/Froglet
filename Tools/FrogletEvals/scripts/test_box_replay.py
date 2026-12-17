@@ -7,7 +7,8 @@ boot file box_replay.py writes and answers `check` and `fix` the way the Froglet
 holding `fn ` fails with FLET1101 and `frog fix` rewrites it to `fun `; a file holding `wrongName` fails with
 FLET1202 and has no repair; a file holding `toCheck` has a repair to check; `CRASH` stops the hosted process). The
 grader stand-in fails a file that still holds `fn `, `wrongName` or `toCheck` at compile time, and a file holding
-`wrongResult` with a wrong output. The real commands are run by hand, see HANDOVER-box-corpus.md.
+`wrongResult` with a wrong output. The native frog stand-in (--native-frog) answers the same, one process per step.
+The real commands are run by hand, see HANDOVER-box-corpus.md.
 """
 
 import contextlib
@@ -96,6 +97,27 @@ for m in re.finditer(r'print\("(=== box [^"]*)"\);|runCli\(\["(check|fix)", "([^
             sys.exit(134)
         code = check(path) if m.group(2) == "check" else fix(path)
         print(f"exit {code}", flush=True)
+'''
+
+# The native frog: one process per step, called with the file's bare name from the file's own folder, HOME and
+# USERPROFILE on a throw-away folder; it prints absolute paths. `HANG` makes `fix` run until it is stopped.
+FAKE_NATIVE_FROG = r'''#!/usr/bin/env python3
+import os, sys
+args = sys.argv[1:]
+assert args[2:] in ([], ["--format", "agent-line"]) and args[0] in ("check", "fix"), args
+assert "/" not in args[1] and os.path.isfile(args[1]), args
+home = os.environ["HOME"]
+assert home == os.environ["USERPROFILE"] and os.path.isdir(home), home
+assert os.path.basename(home) == os.path.basename(os.getcwd()), (home, os.getcwd())
+''' + FAKE_FROG[FAKE_FROG.index("def check"):FAKE_FROG.index("for m in re.finditer")] + r'''
+path = os.path.abspath(args[1])
+text = open(path, encoding="utf-8").read()
+if "CRASH" in text:
+    sys.exit(134)
+if "HANG" in text and args[0] == "fix":
+    while True:
+        pass
+sys.exit(check(path) if args[0] == "check" else fix(path))
 '''
 
 FAKE_EVALS = r'''import json, os, sys
@@ -240,6 +262,85 @@ class ReplayTest(unittest.TestCase):
         self.assertIn("to check 1", text)
         # No line of the test half: a4's file is never quoted.
         self.assertNotIn("wrongResult", text)
+
+
+class NativeReplayTest(unittest.TestCase):
+    """The same corpus through --native-frog: same files and columns, no --frog-root, a step that runs too long."""
+    setUp = ReplayTest.setUp
+    tearDown = ReplayTest.tearDown
+    rows = ReplayTest.rows
+
+    def native(self, *extra):
+        frog = os.path.join(self.tmp.name, "bin", "frog-0123abc")
+        write(frog, FAKE_NATIVE_FROG, stat.S_IRWXU)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = box_replay.main(["--corpus", self.corpus, "--native-frog", frog, "--out", self.out,
+                                    "--work", self.work, "--evals", f"{sys.executable} -I {self.evals}",
+                                    "--screen-grader", self.screen, *extra])
+        return code, buf.getvalue()
+
+    def test_native_replay_and_restart(self):
+        with open(os.path.join(self.corpus, "index.tsv"), "a", encoding="utf-8") as f:
+            f.write("a8\tfroglet-core\tbasics-gcd\tm\tc\tpassed\t-\t.flet\ttrain\tfroglet-core\t1\t1\n")
+        write(os.path.join(self.corpus, "files", "a8.flet"), solution("basics-gcd") + "\n// HANG\n")
+        code, printed = self.native("--step-seconds", "1")
+        self.assertEqual(code, 0, printed)
+        self.assertIn("replay complete", printed)
+        self.assertIn("fix: 8 of 8", printed)
+        self.assertIn("fix: a8 timed out at fix", printed)
+        r = self.rows()
+        self.assertEqual(len(r), 8)
+        self.assertEqual((r["a1"]["fix_result"], r["a1"]["applied_codes"], r["a1"]["changed"], r["a1"]["after_clean"],
+                          r["a1"]["grade_after"], r["a1"]["grade_before"], r["a1"]["before_codes"]),
+                         ("compiles", "FLET1101", "yes", "yes", "passed", "compileError", "FLET1101"))
+        self.assertEqual((r["a2"]["fix_result"], r["a2"]["changed"], r["a2"]["after_codes"], r["a2"]["grade_after"]),
+                         ("still-fails", "no", "FLET1202", "compileError"))
+        self.assertEqual((r["a3"]["fix_result"], r["a3"]["changed"], r["a3"]["grade_after"]),
+                         ("compiles-already", "no", "passed"))
+        self.assertEqual((r["a4"]["grade_after"], r["a4"]["after_clean"]), ("wrongOutput", "yes"))
+        self.assertEqual((r["a5"]["tocheck"], r["a5"]["tocheck_codes"], r["a5"]["changed"]), ("1", "FLET1216", "no"))
+        self.assertEqual((r["a6"]["fix_result"], r["a6"]["after_clean"]), ("other", "no"))
+        self.assertEqual((r["a7"]["fix_result"], r["a7"]["grade_after"]), ("compiles", "passed"))
+        self.assertEqual((r["a8"]["fix_result"], r["a8"]["changed"], r["a8"]["after_clean"], r["a8"]["grade_after"]),
+                         ("other", "no", "yes", "passed"))
+        f = lambda i, n: open(os.path.join(self.out, "files", i, n), encoding="utf-8").read()
+        self.assertTrue(f("a1", "fix.txt").startswith("fixed candidate.flet:"))
+        self.assertTrue(f("a1", "fix.txt").endswith("compiles after 1 repair.\nexit 0\n"))
+        self.assertTrue(f("a1", "before.txt").startswith("candidate.flet:"))
+        self.assertNotIn(self.out, f("a1", "before.txt") + f("a1", "fix.txt"))
+        self.assertEqual(f("a1", "after.txt"), "OK candidate.flet (1 functions, 9 instructions)\nexit 0\n")
+        self.assertEqual(f("a6", "fix.txt"), "exit 134\n")
+        self.assertEqual(f("a8", "fix.txt"), "exit timeout\n")
+        self.assertEqual(f("a7", "app.moss"), "style\n")
+        self.assertEqual(open(os.path.join(self.out, "commit.txt")).read(), "0123abc\n")
+        self.assertEqual(open(os.path.join(self.out, "logs", "timeouts.tsv")).read(), "a8\tfix\n")
+        self.assertEqual(os.listdir(os.path.join(self.work, "home")), [])
+        # Restartable: a second call does nothing again.
+        code, printed = self.native()
+        self.assertIn("fix: 0 files left", printed)
+        self.assertIn("grade: 0 files to grade", printed)
+        self.assertIn("replay complete", printed)
+
+    def test_native_stages_and_report(self):
+        code, printed = self.native("--stage", "fix")
+        self.assertEqual(code, 0, printed)
+        self.assertNotIn("grade:", printed)
+        code, printed = self.native("--stage", "grade")
+        self.assertEqual(code, 0, printed)
+        self.assertIn("replay.tsv: 7 of 7 files", printed)
+        md = os.path.join(self.tmp.name, "board.md")
+        with contextlib.redirect_stdout(io.StringIO()):
+            box_report.main(["--corpus", self.corpus, "--replay", self.out, "--out", md])
+        with open(md, encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("at `0123abc`", text)
+        self.assertIn("| train | `.flet` | 3 | 1 | 1 | 1 | 0 | 0 | 0 |", text)
+        self.assertIn("| test | `.flet` | 1 | 1 | 0 | 1 | 0 | 0 | 1 |", text)
+
+    def test_one_frog_is_required_for_the_fix(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            box_replay.main(["--corpus", self.corpus, "--out", self.out, "--work", self.work])
 
 
 class ShapeTest(unittest.TestCase):
