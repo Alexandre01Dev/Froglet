@@ -7,7 +7,7 @@ import Hosting.FletHost.{FletHost};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.FletFunction.{FletFunction};
 import Dump.ModuleDump.{writeModuleDump};
-import CompileDriver.{compileSource, CompiledSource, lastPhaseTimes};
+import CompileDriver.{compileSource, CompiledSource, lastPhaseTimes, setCompileProgress};
 import Ccmel.BytecodeWriter.{writeBytecode};
 import Cli.DefaultHostSurface.{defaultHostSurfaceText};
 import Cli.CliArgs.{CliArguments, parseCliArgs};
@@ -334,6 +334,7 @@ fun cmdBuild(args: CliArguments): Int {
         }
         return 0;
     }
+    setCompileProgress(args.hasFlag("verbose"));
     FrontendResult res = compileEntry(target.entryPath, args);
     endBuildObservation();
     if (res.module == null || res.errorCount > 0) {

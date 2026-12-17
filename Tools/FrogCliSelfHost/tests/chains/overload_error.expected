@@ -1,0 +1,8 @@
+error FLET1441: No overload of 'Box.with' accepts (Bool). The overloads are: Box.with(n: Int) (line 5); Box.with(s: String) (line 6).
+  --> overload_error.flet:9:7
+error FLET1213: Undefined native method 'with'.
+  --> overload_error.flet:9:35
+error FLET1213: Undefined native method 'show'.
+  --> overload_error.flet:9:43
+error: Compilation failed: 3 error(s)
+build failed

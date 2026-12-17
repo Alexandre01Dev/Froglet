@@ -1,0 +1,4 @@
+// A lambda in a chain whose body does not type-check.
+List<String> words = ["frog", "toad"];
+String joined = words.map(fun(w) => w * 2).map(fun(w) => w.replace("o", "0")).join("-").replace("-", "+").toLower();
+print(joined);

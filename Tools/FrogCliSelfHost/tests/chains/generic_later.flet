@@ -1,0 +1,8 @@
+// A generic call whose type argument is fixed by a later argument, inside a chain.
+fun pick<T>(first: T?, second: T): T {
+    return first ?? second;
+}
+String a = pick(null, "fallback").replace("f", "F").replace("a", "A").replace("l", "L").replace("b", "B").toUpper();
+print(a);
+Int n = pick(null, 41) + 1;
+print(n);

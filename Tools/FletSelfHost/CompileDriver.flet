@@ -41,6 +41,13 @@ export fun lastPhaseTimes(): List<String> {
     return phaseTimes;
 }
 
+var compileProgress = false;
+
+/// Whether the next compilations print their progress through the function bodies (BytecodeCompiler.reportProgress).
+export fun setCompileProgress(on: Bool): Void {
+    compileProgress = on;
+}
+
 /// The dump of what `source` compiles to (FletSelfHostModuleDump.Write on the C# side).
 export fun compileDump(source: SourceText, host: FletHost): String {
     CompiledSource compiled = compileSource(source, host);
@@ -110,8 +117,12 @@ fun compileSourceOnce(entrySource: SourceText, host: FletHost): CompiledSource {
     }
     BytecodeCompiler compiler = BytecodeCompiler(graph.graph as SourceModuleGraph, host, FletEdition.Gradual);
     compiler.selectedPlatform = selection.platform;
+    compiler.reportProgress = compileProgress;
     FletCompilationResult result = compiler.compile();
     phaseTimes.add("checked and compiled to bytecode (one pass): ${now() - phaseStart}");
+    for (step in compiler.phaseTimes) {
+        phaseTimes.add("  " + step);
+    }
     phaseStart = now();
     List<Diagnostic> diagnostics = result.diagnostics;
     if (host.cssProvider) {
