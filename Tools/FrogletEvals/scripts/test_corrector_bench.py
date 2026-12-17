@@ -181,6 +181,16 @@ class Pieces(unittest.TestCase):
         self.assertEqual([r["froglet"] for r in got], ["s.toUpper()"])
         self.assertEqual(cb.match_rows(rows, [{"line": 1, "code": "FLET1101", "msg": "x"}], lines), [])
 
+    def test_row_key_and_accepted_rows(self):
+        self.assertEqual(cb.row_key("s.toUpperCase()"), "toUpperCase")
+        self.assertEqual(cb.row_key("len(s)"), "len")
+        self.assertEqual(cb.row_key("var e = new Map()"), "Map")
+        self.assertEqual(cb.row_key("var zs = [0] * 3"), "")
+        rows = [{"kind": "member", "on": "String", "foreign": "s.length", "froglet": "s.length",
+                 "today": "accepted", "tokens": ["length"], "weights": {"length": 1.0}}]
+        diags = [{"line": 1, "code": "FLET1101", "msg": "Expected ';'."}]
+        self.assertEqual(cb.match_rows(rows, diags, ["var n = s.length x"]), [])
+
     def test_extract_and_splice(self):
         meant, code = cb.extract("Meant: adds them.\n```flet\nfun a() {}\n```\nmore")
         self.assertEqual((meant, code), ("adds them.", "fun a() {}"))
@@ -217,7 +227,7 @@ class EndToEnd(unittest.TestCase):
             self.assertIn("a1 train: clean after 1 round(s)", text)
             self.assertIn("a2 train: fails", text)
             self.assertNotIn("b1", text)  # a test file's id is not printed
-            rundir = os.path.join(out, "fake-intent-auto")
+            rundir = os.path.join(out, "fake-intent-auto-v3")
             r1 = json.load(open(os.path.join(rundir, "files", "a1", "result.json")))
             self.assertTrue(r1["clean"])
             self.assertEqual(r1["meant"], ["it shouts the name."])
@@ -241,8 +251,8 @@ class EndToEnd(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertIn("3 graded, 2 pass", text)
             code, text = run(["--stage", "report"] + common)
-            self.assertIn("| fake-intent-auto | test | 1 | 1 | 1 | 0 |", text)
-            self.assertIn("| fake-intent-auto | train | 3 | 2 | 1 | 1 |", text)
+            self.assertIn("| fake-intent-auto-v3 | test | 1 | 1 | 1 | 0 |", text)
+            self.assertIn("| fake-intent-auto-v3 | train | 3 | 2 | 1 | 1 |", text)
             self.assertIn("FLET1101 1", text)
             code, text = run(["--stage", "show", "--only", "b1,a1"] + common)
             self.assertIn("b1: refused", text)

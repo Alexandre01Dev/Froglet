@@ -32,6 +32,7 @@ after --max-seconds and exits 3 when work is left. Standard library only.
 
 import argparse
 import collections
+import fcntl
 import json
 import math
 import os
@@ -58,19 +59,74 @@ PLACEHOLDERS = {"s", "t", "xs", "ys", "ws", "m", "st", "n", "x", "c", "k", "o", 
                 "key", "value", "fn", "it", "acc"}
 SYMBOLS = ("?.", "??", "?:", "!!", "::", "=>", "->", "...", "..", "**", "//", "++", "--", "?", "!")
 TYPES = ("String", "List", "Map", "Set", "Int", "Float", "Optional", "Event")
+KEYWORDS = {"for", "if", "while", "var", "val", "let", "new", "fun", "fn", "def", "return", "match", "in", "print"}
 
-SYSTEM = """You repair Froglet code. Froglet is a statically checked scripting language; its compiler rejected the code below.
-Froglet in short:
-- functions: fun name(a: Int, b: String): Int { ... }   (no fn, def, func; the return type follows ':', never '->')
-- variables: var total = 0   or   var name: String = ""   or   List<Int> xs = []   (no let, val, const, mut)
-- if (cond) { ... } else if (cond) { ... } else { ... }; while (cond) { ... }; the condition is always in brackets
-- for (x in xs) { ... }; for (i in 0..n) { ... } counts 0 to n-1
-- a lambda: (x: Int) -> x * 2; a condition as a value: if (c) a else b  (no c ? a : b)
-- text: "${name} has ${xs.length}"; str(n) turns a value into text
-- lists: xs.add(v), xs.length, xs[i], xs.map(...), xs.filter(...); maps: m[k] = v, m.get(k, fallback), m.length
-- classes: class Name : Interface { var field: Int = 0  init(a: Int) { this.field = a }  fun get(): Int { return this.field } }
-- semicolons are optional; Bool, Int, Float, String; T? is a nullable type and null its empty value
-Keep the writer's names, logic and behaviour; change only what the compiler's messages require."""
+SYSTEM = """You repair Froglet code. Froglet is a statically checked scripting language. Another AI wrote the code with the
+habits of other languages and Froglet's compiler rejected it. Rewrite each line a message points at into Froglet:
+returning a line unchanged is always wrong. Keep the writer's names, logic and behaviour.
+Other languages write (left), Froglet writes (right):
+  fn f(a: i32) -> i32 {            fun f(a: Int): Int {
+  def f(a): / func f(a int) int {  fun f(a: Int): Int {
+  let x = 0 / let mut x / val x    var x = 0
+  if x > 0 {                       if (x > 0) {
+  while i < n {                    while (i < n) {
+  for x in xs {                    for (x in xs) {
+  for (int i = 0; i < n; i++) {    for (i in 0..n) {
+  c ? a : b                        if (c) a else b
+  x => x * 2 / |x| x * 2           (x: Int) -> x * 2
+  string, int, bool, boolean       String, Int, Bool
+  xs.push(v) / xs.append(v)        xs.add(v)
+  m.put(k, v) / m.insert(k, v)     m[k] = v
+  m.getOrDefault(k, d)             m.get(k, d)
+  "n = " + n  (n an Int)           "n = ${n}"
+  class A implements I {           class A : I {
+  constructor(a) / __init__(self)  init(a: Int)
+  self.x / a bare field name       this.x
+Semicolons are optional. T? is a nullable type, null its empty value. str(v) turns a value into text."""
+
+
+# A made-up one-shot example (written for this trial, not taken from any answer), with the messages the
+# Froglet-written frog gives on it. Prompt v3 sends it as a first exchange before the real file.
+SHOT_IN = """fn total(xs: Vec<i32>, label: &str) -> String {
+    let mut sum = 0;
+    for x in xs {
+        if x > 0 {
+            sum += x;
+        }
+    }
+    return label.to_string() + ": " + sum;
+}
+"""
+SHOT_DIAGS = """shot.flet:1:31 FLET1001 Unexpected character '&'.
+shot.flet:1:4 FLET1101 Expected ';' or a line break between statements.
+shot.flet:1:37 FLET1102 Expected an expression, found '->'.
+shot.flet:2:9 FLET1101 Expected ';' or a line break between statements.
+shot.flet:3:9 FLET1103 Expected '(', found a name.
+shot.flet:3:17 FLET1103 Expected ')', found '{'.
+shot.flet:4:12 FLET1103 Expected '(', found a name.
+shot.flet:4:18 FLET1103 Expected ')', found '{'.
+"""
+SHOT_OUT = """```flet
+fun total(xs: List<Int>, label: String): String {
+    var sum = 0
+    for (x in xs) {
+        if (x > 0) {
+            sum += x
+        }
+    }
+    return "${label}: ${sum}"
+}
+```"""
+PROMPTS = ("v2", "v3")
+
+
+def system_for(version):
+    """The messages that come before the file's prompt: the system text, and for v3 the made-up exchange."""
+    if version == "v2":
+        return SYSTEM
+    shot = build_prompt("diag", None, SHOT_IN, parse_diags(SHOT_DIAGS), [])
+    return [{"role": "system", "content": SYSTEM}, {"role": "user", "content": shot},
+            {"role": "assistant", "content": SHOT_OUT}]
 
 
 def log(msg):
@@ -166,32 +222,50 @@ def receiver_type(msg):
     return m.group(1) if m and m.group(1) in TYPES else ""
 
 
+def row_key(foreign):
+    """The name a row is about: the first member after a '.' (`s.toUpperCase()` -> toUpperCase), else the first
+    called name (`len(s)` -> len), else the first word that is not a placeholder."""
+    for m in re.finditer(r"\.([A-Za-z_][A-Za-z_0-9]*)|\b([A-Za-z_][A-Za-z_0-9]*)\s*\(", foreign):
+        key = m.group(1) or m.group(2)
+        if key not in KEYWORDS:
+            return key
+    return ""
+
+
 def match_rows(table, diags, lines, limit=4):
-    """The rows of the table that match the diagnostics: a row needs one of its foreign words (not a placeholder)
-    in the failing line or among the names the message quotes; the receiver's type, when the message gives it,
-    must be the row's `on`; the score adds the rarity of the matched words, 1 when `on` is the message's type and
-    0.5 when the row's `today` code is the diagnostic's code. Returns at most `limit` rows, best first."""
+    """The rows of the table that match the diagnostics. A row is a candidate for a diagnostic when its key (the
+    member or function it is about, row_key) is used in the failing line as `.key` or `key(`, or is a name the
+    message quotes; a row the compiler accepts today (`today` = accepted) cannot be the cause of an error and is
+    left out (the quoted names are those after "method", "property", "function" or "name"); when the message names the receiver's type, it must be the row's `on`. Score: 3 when the message
+    quotes the key, 1 when `on` is the message's type, 0.5 when the row's `today` code is the diagnostic's code,
+    plus the rarity of the row's other words found in the line. At most `limit` rows, best first."""
     best = {}
     for d in diags:
         src = lines[d["line"] - 1] if 0 < d["line"] <= len(lines) else ""
-        quoted = set(re.findall(r"'([A-Za-z_][A-Za-z_0-9<>, ]*)'", d["msg"]))
-        toks = code_tokens(src) | {q.split("<")[0] for q in quoted}
+        quoted = set(re.findall(r"(?:method|property|function|name) '([A-Za-z_][A-Za-z_0-9]*)'", d["msg"]))
+        toks = code_tokens(src)
         recv = receiver_type(d["msg"])
         for i, r in enumerate(table):
-            hit = [t for t in r["tokens"] if t in toks]
-            if not hit:
+            key = r.get("key")
+            if key is None:
+                key = r["key"] = row_key(r["foreign"])
+            if not key or (r.get("today") or "").startswith("accepted"):
+                continue
+            used = re.search(r"\." + re.escape(key) + r"\b", src) or re.search(r"\b" + re.escape(key) + r"\s*\(", src)
+            if not used and key not in quoted:
                 continue
             if recv and r.get("on") and r["on"] != recv:
                 continue
-            score = sum(r["weights"][t] for t in hit)
+            score = 3.0 if key in quoted else 1.0
             if recv and r.get("on") == recv:
                 score += 1
             if (r.get("today") or "").split(" ")[0] == d["code"]:
                 score += 0.5
+            score += sum(r["weights"][t] for t in r["tokens"] if t != key and t in toks) * 0.2
             if score > best.get(i, (0,))[0]:
                 best[i] = (score, i)
     ranked = sorted(best.values(), key=lambda x: (-x[0], x[1]))
-    return [table[i] for _, i in ranked[:limit] if _ >= 1.0]
+    return [table[i] for _, i in ranked[:limit]]
 
 
 def show_row(r):
@@ -370,7 +444,8 @@ class Server:
         raise RuntimeError("server not ready")
 
     def ask(self, system, user, max_tokens):
-        body = json.dumps({"messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+        lead = system if isinstance(system, list) else [{"role": "system", "content": system}]
+        body = json.dumps({"messages": lead + [{"role": "user", "content": user}],
                            "temperature": 0, "max_tokens": max_tokens, "cache_prompt": False}).encode()
         req = urllib.request.Request(f"http://127.0.0.1:{self.port}/v1/chat/completions", body,
                                      {"Content-Type": "application/json"})
@@ -408,7 +483,7 @@ def write(path, text):
         f.write(text)
 
 
-def correct_file(row, case, ask, frog, table, arm, mode, rounds):
+def correct_file(row, case, ask, frog, table, arm, mode, rounds, prompt_version="v3"):
     """The rounds of one file. `ask(system, user, max_tokens)` -> (reply, secs, tokens in, tokens out)."""
     os.makedirs(case, exist_ok=True)
     text = slurp(row["input"])
@@ -426,8 +501,10 @@ def correct_file(row, case, ask, frog, table, arm, mode, rounds):
         rows = match_rows(table, state["diags"], lines) if arm in ("diag+table", "intent") else []
         region = choose_region(mode, lines, state["diags"])
         prompt = build_prompt(arm, region, text, state["diags"], rows)
-        write(os.path.join(case, f"r{n}.prompt.txt"), SYSTEM + "\n\n" + prompt)
-        reply, secs, tin, tout = ask(SYSTEM, prompt, max_tokens_for(text, region))
+        lead = system_for(prompt_version)
+        shown = lead if isinstance(lead, str) else "\n\n".join(m["content"] for m in lead)
+        write(os.path.join(case, f"r{n}.prompt.txt"), shown + "\n\n" + prompt)
+        reply, secs, tin, tout = ask(lead, prompt, max_tokens_for(text, region))
         write(os.path.join(case, f"r{n}.reply.txt"), reply)
         meant, code = extract(reply)
         rec = {"round": n, "secs": round(secs, 3), "tin": tin, "tout": tout, "region": list(region or []),
@@ -468,8 +545,8 @@ def correct_file(row, case, ask, frog, table, arm, mode, rounds):
 
 # ---------------------------------------------------------------- stages
 
-def run_name(model, arm, mode):
-    return f"{model}-{arm.replace('+', '-')}-{mode}"
+def run_name(model, arm, mode, prompt="v3"):
+    return f"{model}-{arm.replace('+', '-')}-{mode}-{prompt}"
 
 
 def load_results(rundir):
@@ -491,11 +568,20 @@ def load_grades(rundir):
 
 def stage_correct(a, rows, rundir, left, make_server=None):
     pending = [r for r in rows if not os.path.isfile(os.path.join(rundir, "files", r["id"], "result.json"))]
-    log(f"correct: {len(pending)} files left of {len(rows)} ({run_name(a.model, a.arm, a.mode)})")
+    log(f"correct: {len(pending)} files left of {len(rows)} ({run_name(a.model, a.arm, a.mode, a.prompt)})")
     if not pending:
         return 0
     table = load_table(a.table) if a.arm != "diag" else []
     model = os.path.expanduser(MODELS.get(a.model, a.model))
+    if make_server is None:
+        # One server at a time on the machine: a second bench waits for nothing, it stops.
+        lock = open(a.lock, "w")
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            log(f"correct: another bench holds {a.lock} (one server at a time); try again later")
+            return 4
+        a._lock = lock
     life = int(max(60, left())) + 120
     make = make_server or (lambda: Server(os.path.expanduser(a.server), model, a.threads, a.ctx, life,
                                           os.path.join(rundir, "server.log")))
@@ -508,7 +594,7 @@ def stage_correct(a, rows, rundir, left, make_server=None):
             if left() < 45:
                 break
             res = correct_file(r, os.path.join(rundir, "files", r["id"]), srv.ask, a.frog, table, a.arm,
-                               a.mode, a.rounds)
+                               a.mode, a.rounds, a.prompt)
             done += 1
             if r["half"] != "test":
                 log(f"  {r['id']} {r['half']}: {'clean' if res['clean'] else 'fails'} after "
@@ -652,12 +738,14 @@ def main(argv=None, make_server=None, grade_flet=None):
     p.add_argument("--server", default="~/models/bin/llama-server")
     p.add_argument("--model", default="1.5b")
     p.add_argument("--arm", choices=ARMS, default="diag")
-    p.add_argument("--mode", choices=MODES, default="auto")
+    p.add_argument("--mode", choices=MODES, default="file")
+    p.add_argument("--prompt", choices=PROMPTS, default="v3")
+    p.add_argument("--lock", default="/tmp/corrector-bench.lock", help="held while a server runs")
     p.add_argument("--half", default="train", help="train, test or both")
     p.add_argument("--kinds", default=".flet")
     p.add_argument("--rounds", type=int, default=3)
     p.add_argument("--threads", type=int, default=6)
-    p.add_argument("--ctx", type=int, default=8192)
+    p.add_argument("--ctx", type=int, default=4096)
     p.add_argument("--limit", type=int, default=0, help="only the first N files of the population")
     p.add_argument("--only", default="")
     p.add_argument("--max-seconds", type=int, default=540)
@@ -678,7 +766,7 @@ def main(argv=None, make_server=None, grade_flet=None):
     if a.arm != "diag" and a.stage == "correct" and not a.table:
         p.error("--table is needed for the arms that show rows of the table")
     os.makedirs(a.out, exist_ok=True)
-    rundir = os.path.join(a.out, run_name(a.model, a.arm, a.mode))
+    rundir = os.path.join(a.out, run_name(a.model, a.arm, a.mode, a.prompt))
     if a.stage == "population":
         return stage_population(a)
     if a.stage == "report":
