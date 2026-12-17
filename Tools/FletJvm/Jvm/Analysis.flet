@@ -764,6 +764,16 @@ fun nativeResult(name: String, arguments: List<Int>): Int {
         }
         return if (name == "std.print") 4 else 5;
     }
+    // print(a, b, ...): each argument's text, one space between them, as the virtual machine writes them. A null
+    // argument takes no slot on the JVM stack, so it is refused here rather than counted.
+    if (arguments.length > 1 && name == "std.print") {
+        for (a in arguments) {
+            if (a == 0 || !isValueType(a) || a == 6 || isObject(a)) {
+                return 9;
+            }
+        }
+        return 4;
+    }
     Int host = jvmHostResult(name, arguments);
     if (host != 0) {
         return host;

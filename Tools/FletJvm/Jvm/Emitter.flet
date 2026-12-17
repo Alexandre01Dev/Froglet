@@ -1454,6 +1454,28 @@ fun emitNative(w: Writer, ip: Int, name: String, argumentCount: Int) {
         emitJvmHost(w, host);
         return;
     }
+    if (name == "std.print" && argumentCount > 1) {
+        // Each argument's text set aside in a scratch local, top first, then joined bottom first with spaces.
+        Code c = w.code;
+        for (depth in 0..argumentCount) {
+            w.toText(w.typeAt(ip, depth));
+            w.store(5, w.scratch + depth);
+        }
+        if (w.scratch + argumentCount > c.maxLocals) {
+            c.maxLocals = w.scratch + argumentCount;
+        }
+        var depth = argumentCount - 1;
+        w.load(5, w.scratch + depth);
+        while (depth > 0) {
+            depth -= 1;
+            ldcString(c, w.pool, " ");
+            invokeVirtual(c, w.pool, "java/lang/String", "concat", "(Ljava/lang/String;)Ljava/lang/String;");
+            w.load(5, w.scratch + depth);
+            invokeVirtual(c, w.pool, "java/lang/String", "concat", "(Ljava/lang/String;)Ljava/lang/String;");
+        }
+        w.helper("$print", "(Ljava/lang/String;)V");
+        return;
+    }
     if (name == "std.print" || name == "std.str") {
         w.toText(w.typeAt(ip, 0));
         if (name == "std.print") {

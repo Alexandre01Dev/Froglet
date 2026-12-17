@@ -63,6 +63,8 @@ The Froglet operand stack maps onto the JVM's; `null` (what `print` and a Void c
 - `print` of a scalar or String: UTF-8 bytes and the system line separator in one write, what the virtual machine
   writes (`\r\n` on Windows). Float text is .NET's "G" (Froglet/Runtime/FletFloatText.cs): the shortest digits that
   read back, plain from 1E-04 to below 1E+17, else `1.2345E-05`; built from `Double.toString` and `BigDecimal`.
+  `print(a, b, ...)` of such values (lists and records too) joins their texts with one space; a null argument is
+  refused.
 - `Float(x)` and std.math (`sqrt`, `sin`, …, `round` half away from zero, `isNaN`, `isFinite`).
 - Lists of Int, Float, Bool or String (`Jvm/Lists.flet`): literals, empty lists typed by their declaration, `add`,
   `xs[i]` and `xs[i] = v` (a negative index counts from the end; FLET2501 outside), `length`, `for (x in xs)` with the
