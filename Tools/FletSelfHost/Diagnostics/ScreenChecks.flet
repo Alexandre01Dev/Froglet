@@ -22,6 +22,7 @@ import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import Diagnostics.Hints.{rewriteLine};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Syntax.SyntaxNodes.{SyntaxNode, StatementSyntax, BlockStatementSyntax, ExpressionStatementSyntax, ReturnStatementSyntax, FunctionDeclarationSyntax, AnonymousFunctionExpressionSyntax, ExportDeclarationSyntax, TypeReferenceSyntax, CompilationUnitSyntax, ExpressionSyntax};
+import Syntax.SyntaxNodes.{CallExpressionSyntax, MemberAccessExpressionSyntax, NameExpressionSyntax};
 
 /// True for a screen's path.
 export fun isScreenPath(path: String): Bool {
@@ -99,12 +100,34 @@ fun appNotExported(tree: SyntaxTree, source: SourceText, length: Int): Diagnosti
         TextSpan(at, 3), appNotExportedHelp(), write, true);
 }
 
-/// True when `statement` is an expression statement whose expression is markup: its first character is `<`.
+/// True when `statement` is an expression statement whose expression is markup: its first character is `<`. A long
+/// form (more than 32 operations, Lexing/Lexer.flet) is built one operation per statement inside the function the
+/// lexer writes for it (`__ui.fx_build(fun(...) { const h = __ui.fx_open(...); __ui.fx_attr(h, ...); ... })`), each
+/// statement glued at the form's `<` too: those are the markup's own steps, not markup thrown away.
 fun isMarkupStatement(statement: StatementSyntax, source: SourceText, length: Int): Bool {
     if (statement is ExpressionStatementSyntax es) {
         ExpressionSyntax expression = es.expression;
         Int start = expression.span().start;
-        return start >= 0 && start < length && source.charAt(start) == 60; // '<'
+        if (!(start >= 0 && start < length && source.charAt(start) == 60)) { // '<'
+            return false;
+        }
+        return !isLongFormStep(expression);
+    }
+    return false;
+}
+
+/// True for a step of a long form: a call of `__ui.<operation>` other than the two that make a whole form.
+fun isLongFormStep(expression: ExpressionSyntax): Bool {
+    if (expression is CallExpressionSyntax call) {
+        ExpressionSyntax target = call.target;
+        if (target is MemberAccessExpressionSyntax member) {
+            ExpressionSyntax receiver = member.receiver;
+            if (receiver is NameExpressionSyntax name) {
+                SyntaxToken identifier = name.identifierToken;
+                SyntaxToken operation = member.nameToken;
+                return identifier.text == "__ui" && operation.text != "fx_root" && operation.text != "fx_build";
+            }
+        }
     }
     return false;
 }
