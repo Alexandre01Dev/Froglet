@@ -98,6 +98,20 @@ struct FletLlvmModule {
 /* Thread-local active module pointer so froglet-rt callbacks (e.g. closure invoke) can reach FletLlvmModule. */
 static FROGLET_RT_TLS FletLlvmModule *fletllvm_active_mod = NULL;
 
+/* A map or set key: an instance of a class with hashCode or equals is hashed and compared through them, as the
+   virtual machine does; every other key as before. */
+static int64_t fletllvm_map_find(const FrogletMap *map, const FrogletMapDef *definition, FrogletValue key, FrogletStatus *status) {
+    if (key.kind == FROGLET_OBJECT && (froglet_as_object(key)->klass->hash_code != NULL || froglet_as_object(key)->klass->equals != NULL))
+        return froglet_map_find_any_hooked(map, definition, key, status);
+    return froglet_map_find_any(map, definition, key);
+}
+
+static int64_t fletllvm_map_store(FrogletMap *map, const FrogletMapDef *definition, FrogletValue key, FrogletStatus *status) {
+    if (key.kind == FROGLET_OBJECT && (froglet_as_object(key)->klass->hash_code != NULL || froglet_as_object(key)->klass->equals != NULL))
+        return froglet_map_store_slot_any_hooked(map, definition, key, status);
+    return froglet_map_store_slot_any(map, definition, key, status);
+}
+
 /* ── Universal dynamic collection definitions ────────────────────────────────────────────────────────────── */
 
 static const FrogletListDef fletllvm_any_list_def = {
@@ -1579,7 +1593,7 @@ void fletllvm_create_map(const FrogletValue *pairs, int32_t pair_count, FrogletV
     for (int32_t i = 0; i < pair_count; i++) {
         FrogletValue key = pairs[i * 2];
         FrogletValue val = pairs[i * 2 + 1];
-        int64_t slot = froglet_map_store_slot_any(map, &fletllvm_any_map_def, key, status);
+        int64_t slot = fletllvm_map_store(map, &fletllvm_any_map_def, key, status);
         if (froglet_failed(status)) {
             froglet_release(&v);
             return;
@@ -1658,7 +1672,7 @@ void fletllvm_get_index(const FrogletValue *container, const FrogletValue *index
     }
     if (container->kind == FROGLET_MAP) {
         FrogletMap *map = froglet_as_map(*container);
-        int64_t slot = froglet_map_find_any(map, &fletllvm_any_map_def, *index);
+        int64_t slot = fletllvm_map_find(map, &fletllvm_any_map_def, *index, status);
         if (slot < 0) {
             froglet_fail(status, "FLET2504", "Key not found in Map.");
             return;
@@ -1707,7 +1721,7 @@ void fletllvm_set_index(const FrogletValue *container, const FrogletValue *index
     }
     if (container->kind == FROGLET_MAP) {
         FrogletMap *map = froglet_as_map(*container);
-        int64_t slot = froglet_map_store_slot_any(map, &fletllvm_any_map_def, *index, status);
+        int64_t slot = fletllvm_map_store(map, &fletllvm_any_map_def, *index, status);
         if (froglet_failed(status))
             return;
         FletLlvmMapEntry *e = (FletLlvmMapEntry *)(void *)froglet_map_entry_of(map, &fletllvm_any_map_def, slot);
@@ -2723,9 +2737,9 @@ void fletllvm_call_native_method(FletLlvmModule *mod, const FrogletValue *receiv
     if (receiver->kind == FROGLET_MAP) {
         FrogletMap *map = froglet_as_map(*receiver);
         if ((strcmp(m, "containsKey") == 0 || strcmp(m, "has") == 0) && argc == 1) {
-            froglet_move(out, froglet_from_bool(froglet_map_find_any(map, &fletllvm_any_map_def, args[0]) >= 0));
+            froglet_move(out, froglet_from_bool(fletllvm_map_find(map, &fletllvm_any_map_def, args[0], status) >= 0));
         } else if (strcmp(m, "get") == 0 && (argc == 1 || argc == 2)) {
-            int64_t slot = froglet_map_find_any(map, &fletllvm_any_map_def, args[0]);
+            int64_t slot = fletllvm_map_find(map, &fletllvm_any_map_def, args[0], status);
             if (slot >= 0) {
                 FletLlvmMapEntry *e = (FletLlvmMapEntry *)(void *)froglet_map_entry_of(map, &fletllvm_any_map_def, slot);
                 froglet_assign(out, e->value);
@@ -2738,7 +2752,7 @@ void fletllvm_call_native_method(FletLlvmModule *mod, const FrogletValue *receiv
             fletllvm_set_index(receiver, &args[0], &args[1], status);
             froglet_move(out, froglet_null());
         } else if (strcmp(m, "remove") == 0 && argc == 1) {
-            int64_t slot = froglet_map_find_any(map, &fletllvm_any_map_def, args[0]);
+            int64_t slot = fletllvm_map_find(map, &fletllvm_any_map_def, args[0], status);
             froglet_move(out, froglet_from_bool(slot >= 0 && froglet_map_remove(map, slot)));
         } else if (strcmp(m, "clear") == 0 && argc == 0) {
             froglet_map_clear(map);
@@ -2779,12 +2793,12 @@ void fletllvm_call_native_method(FletLlvmModule *mod, const FrogletValue *receiv
         FrogletMap *set = froglet_as_map(*receiver);
         if (strcmp(m, "add") == 0 && argc == 1) {
             int64_t before = set->count;
-            froglet_map_store_slot_any(set, &fletllvm_any_set_def, args[0], status);
+            fletllvm_map_store(set, &fletllvm_any_set_def, args[0], status);
             froglet_move(out, froglet_from_bool(set->count > before));
         } else if (strcmp(m, "contains") == 0 && argc == 1) {
-            froglet_move(out, froglet_from_bool(froglet_map_find_any(set, &fletllvm_any_set_def, args[0]) >= 0));
+            froglet_move(out, froglet_from_bool(fletllvm_map_find(set, &fletllvm_any_set_def, args[0], status) >= 0));
         } else if (strcmp(m, "remove") == 0 && argc == 1) {
-            int64_t slot = froglet_map_find_any(set, &fletllvm_any_set_def, args[0]);
+            int64_t slot = fletllvm_map_find(set, &fletllvm_any_set_def, args[0], status);
             froglet_move(out, froglet_from_bool(slot >= 0 && froglet_map_remove(set, slot)));
         } else if (strcmp(m, "clear") == 0 && argc == 0) {
             froglet_map_clear(set);
