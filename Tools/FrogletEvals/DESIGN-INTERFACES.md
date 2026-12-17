@@ -271,7 +271,7 @@ Approach D then goes back to the author with the figures.
 
 Each step names its repository. The changes to MOSS are requirements for its rewrite in Froglet.
 
-**Lane 0: one probe before anything else.**
+**Lane 0: one probe, as soon as he says yes; lane 1 does not wait for it.**
 
 - **U0** (with the author's yes; half a session). One small `.fletx` application styled twice, once with a plain
   `.css` file and once with typed MOSS, built for the native host and captured in FrogLight on the author's PC (FrogLight needs a screen and a graphics
@@ -413,7 +413,7 @@ screens run once show a large difference, not a small one.
 | I-3 | The native aim: every screen of the application corpus | Lane 4 keeps its present order |
 | I-4 | A component in one file (U5.3): the `style name = moss { … }` block of `Docs/design/modular-froglet.md` (described there for a `.flet` file, not built yet), allowed in a `.fletx` file. He asked for it on 2026-12-17; it comes after checkpoint 2 and the workbench's embedded blocks; the form of the block stays his to confirm | An included file only |
 | I-5 | A default scale of tokens, a kit of components, and their visual language | No scale, no kit |
-| I-6 | The probe U0, and Q7's 30 runs (24, then 6) | No baseline: the directions are argued, not measured |
+| I-6 | The probe U0, and Q7's 30 runs (24, then 6). The six runs of U5.1 and the six of U5.3 are asked for apart, when their turn comes | No baseline: the directions are argued, not measured |
 | I-7 | MOSS under I1: CSS's names, `:focus`, `direction`, the slash, a breakpoint's form; the short names refused; the existing files rewritten once | The traps stay |
 | I-8 | A change of typing inside a style: a CSS property the registry does not know is passed through and reported natively, instead of refused. The loss: its value is not checked. The gain: no ceiling, and about 140 of the 662 error lines. He said he does not refuse such a change when the loss is small and the gain large; this plan holds this to be one, and it stays his to confirm | Refused, as today |
 
@@ -470,6 +470,8 @@ screens run once show a large difference, not a small one.
 - **Fourth review**: the component in one file was scheduled before what it needs (the compiler written in
   Froglet and the workbench's embedded blocks); it is now the last step, with a fourth open point, the
   permission a host can refuse. Kept.
+- **Fifth review**: fit for approval. Two leftovers closed: the heading of lane 0, and the runs that decision I-6
+  does not cover.
 - **Version 4**: this one.
 
 ## Appendix A. An example of each point
