@@ -132,3 +132,118 @@ export fun emitWebBuild(mod: BytecodeModule, host: FletHost, name: String, outDi
     String html = "<!doctype html>\n<html><head><meta charset=\"utf-8\"><title>${name}</title></head>\n<body><script type=\"module\" src=\"./${moduleFile}\"></script></body></html>\n";
     return if (writeAllText(combine(outDir, "index.html"), html)) null else "cannot write index.html";
 }
+
+/// One `<script type="application/froglet" src="logic.fletx"></script>` of a site's page (as the C# frog's site build
+/// reads it, Froglet.Js/Web/FletWebSite.cs): where the tag starts and ends in the page, and its src.
+export class FrogletScript {
+    var start: Int;
+    var end: Int;
+    var src: String;
+
+    init(start: Int, end: Int, src: String) {
+        this.start = start;
+        this.end = end;
+        this.src = src;
+    }
+}
+
+/// The value of the attribute `name` in the attributes of a tag (`type="x" src='y' defer`), or null.
+fun attributeOf(attributes: String, name: String): String? {
+    var i = 0;
+    Int n = attributes.length;
+    while (i < n) {
+        while (i < n && " \t\r\n/".contains(attributes.substring(i, 1))) { i += 1; }
+        var start = i;
+        while (i < n && !" \t\r\n=/>".contains(attributes.substring(i, 1))) { i += 1; }
+        String key = attributes.substring(start, i - start).toLower();
+        while (i < n && " \t\r\n".contains(attributes.substring(i, 1))) { i += 1; }
+        String? value = null;
+        if (i < n && attributes.substring(i, 1) == "=") {
+            i += 1;
+            while (i < n && " \t\r\n".contains(attributes.substring(i, 1))) { i += 1; }
+            if (i < n && (attributes.substring(i, 1) == "\"" || attributes.substring(i, 1) == "'")) {
+                String quote = attributes.substring(i, 1);
+                Int close = attributes.substring(i + 1).indexOf(quote);
+                Int length = if (close < 0) n - i - 1 else close;
+                value = attributes.substring(i + 1, length);
+                i = i + 2 + length;
+            } else {
+                var from = i;
+                while (i < n && !" \t\r\n>".contains(attributes.substring(i, 1))) { i += 1; }
+                value = attributes.substring(from, i - from);
+            }
+        }
+        if (key == name) {
+            return value ?? "";
+        }
+        if (key == "" && i < n) { i += 1; }
+    }
+    return null;
+}
+
+/// The page's Froglet scripts: each empty `<script>` element whose type is application/froglet, in order (a script
+/// with no src is one too: the caller says what is wrong with it).
+export fun frogletScripts(html: String): List<FrogletScript> {
+    String lower = html.toLower();
+    List<FrogletScript> found = [];
+    var from = 0;
+    while (true) {
+        Int rel = lower.substring(from).indexOf("<script");
+        if (rel < 0) { break; }
+        Int at = from + rel;
+        Int openEnd = lower.substring(at).indexOf(">");
+        if (openEnd < 0) { break; }
+        String attributes = html.substring(at + 7, openEnd - 7);
+        Int closeRel = lower.substring(at + openEnd + 1).indexOf("</script");
+        if (closeRel < 0) { break; }
+        Int closeAt = at + openEnd + 1 + closeRel;
+        Int closeEnd = lower.substring(closeAt).indexOf(">");
+        if (closeEnd < 0) { break; }
+        Int end = closeAt + closeEnd + 1;
+        from = end;
+        String? type = attributeOf(attributes, "type");
+        if (type == null || (type as String).trim().toLower() != "application/froglet") { continue; }
+        if (html.substring(at + openEnd + 1, closeAt - at - openEnd - 1).trim() != "") { continue; }
+        found.add(FrogletScript(at, end, attributeOf(attributes, "src") ?? ""));
+    }
+    return found;
+}
+
+/// The page of a site as built: each Froglet script replaced by the module that runs its logic (modules[i] for
+/// scripts[i], a path from the page), the templates of every logic written once before the first one, in place of a
+/// template block a native build left in the page.
+export fun sitePageHtml(html: String, scripts: List<FrogletScript>, modules: List<String>, templates: Map<String, String>): String {
+    var text = html;
+    // A native build writes the templates into the page between these marks; this build writes its own.
+    Int blockStart = text.indexOf("<!--fletx-templates-->");
+    Int blockEndRel = if (blockStart < 0) -1 else text.substring(blockStart).indexOf("<!--/fletx-templates-->");
+    var shift = 0;
+    if (blockStart >= 0 && blockEndRel >= 0) {
+        Int blockEnd = blockStart + blockEndRel + 23;
+        if (blockEnd < text.length && text.substring(blockEnd, 1) == "\n") { blockEnd += 1; }
+        text = text.substring(0, blockStart) + text.substring(blockEnd);
+        shift = blockEnd - blockStart;
+    }
+    List<String> ids = [];
+    for (id in templates) { ids.add(id); }
+    ids.sort();
+    List<String> block = [];
+    if (ids.length > 0) {
+        block.add("<!--fletx-templates-->");
+        for (id in ids) { block.add("<template id=\"" + id + "\">" + templates[id] + "</template>"); }
+        block.add("<!--/fletx-templates-->");
+    }
+    List<String> out = [];
+    var at = 0;
+    for (i in 0..scripts.length) {
+        FrogletScript script = scripts[i];
+        Int start = if (blockStart >= 0 && script.start > blockStart) script.start - shift else script.start;
+        Int end = if (blockStart >= 0 && script.end > blockStart) script.end - shift else script.end;
+        out.add(text.substring(at, start - at));
+        if (i == 0 && block.length > 0) { out.add(block.join("\n") + "\n"); }
+        out.add("<script type=\"module\" src=\"" + modules[i] + "\"></script>");
+        at = end;
+    }
+    out.add(text.substring(at));
+    return out.join("");
+}

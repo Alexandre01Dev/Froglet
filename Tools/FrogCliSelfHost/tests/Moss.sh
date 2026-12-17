@@ -7,7 +7,8 @@
 # - screens: a correct one (exit 0), an unknown style name, an unknown property, a wrong value, a wrong variant, a
 #   wrong option, a missing .moss file: the same diagnostics and exit code;
 # - apart, the hint lines of the Froglet frog (`= help:`), which the C# frog does not print: the nearest accepted forms;
-# - a .fletx screen checks (exit 0), and `--format agent` says a style mistake in one line.
+# - a .fletx screen checks (exit 0), and `--format agent` says a style mistake in one line;
+# - a page with a theme (`tokens @dark`, `@dark { }` blocks) builds, with the C#'s rules under the theme in its CSS.
 #
 #   Tools/FrogCliSelfHost/tests/Moss.sh <C# frog with MOSS> <work folder>
 #
@@ -202,6 +203,55 @@ printf 'style card {\n    font-weight: heavy\n    padding: 4 apples\n}\n' > "$ca
 mkdir -p "$cases/screen-fletx"
 cp "$root"/Examples/Froglet/fletx/styles/app.fletx "$root"/Examples/Froglet/fletx/styles/app.moss "$cases/screen-fletx/"
 
+# A theme in a page's CSS: a style and a page rule read tokens that `tokens @dark` restates, and theme blocks are
+# written on `html` and in a style. Both frogs build the page; under the theme they write the same rules, class names
+# aside (the C# one class per declaration, the Froglet frog one per style).
+theme=$work/themecss
+mkdir -p "$theme"
+cat > "$theme/app.moss" <<'MOSS'
+tokens {
+    ink: #111111
+    paper: #ffffff
+    line: #cccccc
+}
+
+tokens @dark {
+    ink: #eeeeee
+    paper: #000000
+}
+
+page {
+    html {
+        color-scheme: light
+        @dark { color-scheme: dark }
+    }
+    body {
+        background: paper
+        color: ink
+        user-select: none
+    }
+}
+
+style card {
+    app-region: drag
+    padding: 4px
+    color: ink
+    border: 1px solid line
+    :hover { background: paper }
+}
+
+style note {
+    color: ink
+    @dark { color: #ff0000 }
+}
+MOSS
+printf '%s\n' 'include std.dom;' 'include "app.moss" as s;' '' 'export fun start() {' '    document.body.append(App());' '}' '' \
+    'export fun App(): Node {' '    return <div class={s.card}><p class={s.note}>Themed</p></div>;' '}' > "$theme/app.fletx"
+printf '%s\n' '<!DOCTYPE html>' '<html lang="en">' '<head>' '<meta charset="utf-8">' '<title>Themes</title>' \
+    '<link rel="stylesheet" href="app.css">' '</head>' '<body>' '<script type="application/froglet" src="app.fletx"></script>' \
+    '</body>' '</html>' > "$theme/app.html"
+(cd "$theme" && timeout 300 "$csfrog" build --target web . -o "$work/themecss-cs" > "$work/themecss-cs.log" 2>&1)
+
 # ── the C# frog, four cases at a time: its output in cs.log, its exit code in cs.exit ──
 printf '%s\n' "${names[@]}" | xargs -P 4 -I{} sh -c 'cd "$1/{}" && timeout 300 "$2" check main.flet > cs.log 2>&1; echo $? > cs.exit' _ "$cases" "$csfrog"
 
@@ -214,6 +264,7 @@ boot=$src/moss_boot.flet
     done
     echo "print(\"=== screen-fletx\"); print(\"exit \${runCli([\"check\", \"$cases/screen-fletx/app.fletx\"])}\");"
     echo "print(\"=== agent-style-name\"); print(\"exit \${runCli([\"check\", \"--format\", \"agent\", \"$cases/screen-style-name/main.flet\"])}\");"
+    echo "print(\"=== themecss\"); print(\"exit \${runCli([\"build\", \"--target\", \"web\", \"$theme\", \"-o\", \"$work/themecss-fl\"])}\");"
 } > "$boot"
 (cd "$src" && FROG_CWD="$work" timeout 660 "$csfrog" run --il moss_boot.flet > "$work/run.log" 2>&1)
 echo "hosted run exited $? (log: $work/run.log)"
@@ -266,5 +317,22 @@ check "screen-fletx: a .fletx screen with its style checks" has screen-fletx "ex
 check "agent format: the style mistake in one line, with its hint" has agent-style-name 'main.flet:4:19 FLET1213 Undefined native property '"'"'crad'"'"'. app.moss has no style `crad`; the nearest: `s.card`'
 check "agent format: the one name at edit distance 1 as a write line (to check)" has agent-style-name '  write: print(className(s.card));'
 check "agent format: no FLET1202 on the alias, which exists" lacks agent-style-name "FLET1202 Undefined name 's'"
+# Each declaration under a theme, one per line: the media query if any, the selector with its classes as .X, the
+# declaration.
+themed_rules() { # <css file>
+    tr '}' '\n' < "$1" | sed -E 's/^@layer [^{]*\{//; s/^@media ([^{]*)\{/\1 /; s/\.(lf|moss)-[A-Za-z0-9_-]+/.X/g' | grep 'data-theme' |
+        awk -F'{' '{n = split($2, d, ";"); for (i = 1; i <= n; i++) if (d[i] != "") print $1 " {" d[i] "}"}' | sort -u
+}
+same_themed() {
+    themed_rules "$work/themecss-cs/app.css" > "$work/themecss-cs.txt"
+    themed_rules "$work/themecss-fl/app.css" > "$work/themecss-fl.txt"
+    [ -s "$work/themecss-cs.txt" ] && cmp -s "$work/themecss-cs.txt" "$work/themecss-fl.txt" ||
+        { diff "$work/themecss-cs.txt" "$work/themecss-fl.txt" | head -5 >&2; return 1; }
+}
+check "themecss: the page builds" has themecss "exit 0"
+check "themecss: the same rules under the theme as the C# frog, class names aside" same_themed
+check "themecss: a theme block on html is on the root itself" grep -qF 'html:where(:root)[data-theme=dark]{color-scheme:dark;}' "$work/themecss-fl/app.css"
+check "themecss: user-select and app-region with their -webkit- twins, as the C# writes them" sh -c "grep -qF -- '-webkit-user-select:none;user-select:none;' '$work/themecss-fl/app.css' && grep -qF -- '-webkit-app-region:drag;app-region:drag;' '$work/themecss-fl/app.css'"
+check "themecss: a theme block the style writes wins over its themed token" sh -c "grep -c 'color:#ff0000' '$work/themecss-fl/app.css' | grep -qx 2"
 echo "$((total - failed)) of $total checks pass"
 [ "$failed" -eq 0 ]

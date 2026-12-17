@@ -1,0 +1,10 @@
+// A component of the site: no App, built with the logic that imports it.
+include std.dom;
+
+export fun Counter(label: String): Node {
+    state count = 0;
+    return <p>
+        <button id="add" onClick={fun(e: Event) { count += 1; }}>Add</button>
+        <span id="clicks">{label}: {count}</span>
+    </p>;
+}

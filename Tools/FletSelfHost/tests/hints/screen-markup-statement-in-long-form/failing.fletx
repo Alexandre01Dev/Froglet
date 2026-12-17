@@ -1,0 +1,43 @@
+include std.dom;
+
+// Markup thrown away in a handler of a form of more than 32 operations is still FLET1937.
+export fun App(): Node {
+    state count = 0;
+    return <div>
+        <button onClick={fun(e: Event) { <b>Lost</b>; count += 1; }}>One more</button>
+        <p>{count}</p>
+        <p>{count}</p>
+        <p>{count}</p>
+        <p>{count}</p>
+        <p>{count}</p>
+        <p>{count}</p>
+        <p>{count}</p>
+        <p>{count}</p>
+        <p>{count}</p>
+        <p>{count}</p>
+        <p>{count}</p>
+        <p>{count}</p>
+        <p>{count}</p>
+        <p>{count}</p>
+        <p>{count}</p>
+        <p>{count}</p>
+        <p>{count}</p>
+        <p>{count}</p>
+        <p>{count}</p>
+        <p>{count}</p>
+        <p>{count}</p>
+        <p>{count}</p>
+        <p>{count}</p>
+        <p>{count}</p>
+        <p>{count}</p>
+        <p>{count}</p>
+        <p>{count}</p>
+        <p>{count}</p>
+        <p>{count}</p>
+        <p>{count}</p>
+        <p>{count}</p>
+        <p>{count}</p>
+        <p>{count}</p>
+        <p>{count}</p>
+    </div>;
+}

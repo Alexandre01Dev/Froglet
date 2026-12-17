@@ -1,0 +1,5 @@
+candidate.fletx:6:5 FLET1937 This markup is built and not returned: its value is thrown away. Markup is a value: return it, keep it in a variable, or put it inside other markup.
+  write: return <div class="lost">Lost</div>;
+candidate.fletx:8:9 FLET1937 This markup is built and not returned: its value is thrown away. Markup is a value: return it, keep it in a variable, or put it inside other markup.
+  write: return <p>Also lost</p>;
+error: Compilation failed: 2 error(s)

@@ -1,0 +1,44 @@
+include std.dom;
+
+// A long form (more than 32 operations) is built one operation per statement, each glued at its "<": not FLET1937.
+fun label(): String { return "x"; }
+
+export fun App(): Node {
+    const initial = label();
+    return <div>
+        <p>{initial}</p>
+        <p>{initial}</p>
+        <p>{initial}</p>
+        <p>{initial}</p>
+        <p>{initial}</p>
+        <p>{initial}</p>
+        <p>{initial}</p>
+        <p>{initial}</p>
+        <p>{initial}</p>
+        <p>{initial}</p>
+        <p>{initial}</p>
+        <p>{initial}</p>
+        <p>{initial}</p>
+        <p>{initial}</p>
+        <p>{initial}</p>
+        <p>{initial}</p>
+        <p>{initial}</p>
+        <p>{initial}</p>
+        <p>{initial}</p>
+        <p>{initial}</p>
+        <p>{initial}</p>
+        <p>{initial}</p>
+        <p>{initial}</p>
+        <p>{initial}</p>
+        <p>{initial}</p>
+        <p>{initial}</p>
+        <p>{initial}</p>
+        <p>{initial}</p>
+        <p>{initial}</p>
+        <p>{initial}</p>
+        <p>{initial}</p>
+        <p>{initial}</p>
+        <p>{initial}</p>
+        <p>{initial}</p>
+    </div>;
+}

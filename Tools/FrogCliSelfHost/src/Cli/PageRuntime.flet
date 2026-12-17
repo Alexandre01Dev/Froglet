@@ -326,6 +326,7 @@ fun pageRuntimePart2(out: List<String>) {
     out.add("[D+\"\$Location.pathname\"]:l=>l.pathname,[D+\"\$Location.search\"]:l=>l.search,[D+\"\$Location.hash\"]:l=>l.hash,");
     out.add("[D+\"\$Location.hash=\"]:(l,v)=>(l.hash=v),[D+\"\$Location.href\"]:l=>l.href,");
     out.add("[D+\"\$Console.log\"]:(c,v)=>\$fl.log(v),[D+\"\$Console.error\"]:(c,v)=>\$fl.error(v),");
+    out.add("\"nativeproject.available\":()=>false,\"nativeproject.ask\":()=>\$E(\"FLET3006\",\"std.project: a web page cannot run frog.\"),");
     out.add("\"std.print\":\$P,\"std.str\":\$S,\"std.String\":\$S,\"std.len\":\$L,\"std.typeOf\":\$tn,");
     out.add("\"std.Int\":v=>\$I(v)?v:\$fI(v),\"std.Float\":v=>new \$F(\$fF(v)),");
     out.add("\"std.min\":(a,b)=>b===undefined?a.reduce((x,y)=>\$mn(x,y)):\$mn(a,b),\"std.max\":(a,b)=>b===undefined?a.reduce((x,y)=>\$mx(x,y)):\$mx(a,b),");
@@ -365,9 +366,9 @@ fun pageRuntimePart2(out: List<String>) {
     out.add("case\"get\":return a.length>1?\$mg(o,a[0],a[1]):\$mg(o,a[0]);case\"set\":return \$ms(o,a[0],a[1]);case\"remove\":return \$mr(o,a[0]);");
     out.add("case\"clear\":return \$mk(o);case\"keys\":return[...o.keys()];case\"values\":return[...o.values()]}");
     out.add("else if(o instanceof \$F||\$I(o))switch(n){");
-    out.add("case\"toFixed\":return \$tf(\$fn(o),a[0]);case\"abs\":return o instanceof \$F?new \$F(Math.abs(o.f)):o<0?\$n(o):o;");
 }
 fun pageRuntimePart3(out: List<String>) {
+    out.add("case\"toFixed\":return \$tf(\$fn(o),a[0]);case\"abs\":return o instanceof \$F?new \$F(Math.abs(o.f)):o<0?\$n(o):o;");
     out.add("case\"toString\":return \$S(o);case\"isNaN\":return o instanceof \$F&&Number.isNaN(o.f)}");
     out.add("else if(o instanceof \$R){const i=o.d.f.indexOf(n);if(i>=0&&prop)return o.v[i]}");
     out.add("else if(o instanceof \$O){const i=o.c.fn.indexOf(n);if(i>=0&&prop)return o.f[i];const m=o.c.m[n];if(m!==undefined)return m(o,...a)}");
@@ -487,6 +488,8 @@ fun pageRuntimePart3(out: List<String>) {
     out.add("const fail=x=>{console.error(\"froglet: \"+\$msg(\$te(x)));throw x};");
     out.add("try{frame({e:M.top,l:M.topLocals,p:0,cap:[],caps:[],fp:[],rf:0,cell:new Uint8Array(Math.max(M.topLocals,1))},[],[])}catch(x){fail(x)}");
     out.add("try{if(M.start>=0)exec(M.start,[],[]);else if(M.app>=0)\$fl.append(document.body,exec(M.app,[],[]))}catch(x){fail(x)}");
+}
+fun pageRuntimePart4(out: List<String>) {
     out.add("return{call:(name,...a)=>{const i=FN.findIndex(f=>f.n==name);return i<0?undefined:exec(i,a,[])}}}");
 }
 
@@ -497,5 +500,6 @@ export fun pageRuntimeScript(): String {
     pageRuntimePart1(out);
     pageRuntimePart2(out);
     pageRuntimePart3(out);
+    pageRuntimePart4(out);
     return out.join("\n") + "\n";
 }

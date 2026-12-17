@@ -4,7 +4,8 @@
 // ancestor terms and page rules, each declaration checked against the property registry and its grammar. It reports
 // the LF11xx diagnostics with the C# messages, in the C# order, and keeps what a module needs of the result: each
 // style's variants, options and combinations, and each token's CSS text. Not kept, because only the CSS emitter
-// reads them: the markers and selectors of ancestor terms, and the declarations restated under a theme. The
+// reads them: the markers and selectors of ancestor terms. A declaration that reads a themed token is restated
+// under the theme (MossBlockRecord.themed), as the C# does, for the CSS. The
 // declarations of each block are kept (MossBlockRecord.properties and values) for the page writer's CSS
 // (Moss/MossCss.flet).
 import Text.TextSpan.{TextSpan};
@@ -112,6 +113,9 @@ export class MossBlockRecord {
     var count: Int = 0;
     var properties: List<MossProperty> = [];
     var values: List<MossValue> = [];
+    /// For each declaration, whether the resolver restated it under a theme (a value that reads a themed token)
+    /// rather than the author writing it in a theme block (ResolvedDeclaration.Themed).
+    var themed: List<Bool> = [];
     var firstOrder: Int = 0;
     var firstSpan: TextSpan;
 
@@ -119,6 +123,16 @@ export class MossBlockRecord {
         this.condition = condition;
         this.firstSpan = span;
     }
+}
+
+/// Where a block sets a property (its Froglet name), or -1.
+fun propertyIndex(record: MossBlockRecord, name: String): Int {
+    for (i in 0..record.properties.length) {
+        if (record.properties[i].name == name) {
+            return i;
+        }
+    }
+    return -1;
 }
 
 // ---------------------------------------------------------------- resolved parts
@@ -836,17 +850,63 @@ class MossResolver {
                 got.firstSpan = declaration.span;
             }
             got.count += 1;
-            got.properties.add(property);
-            got.values.add(value);
+            // A theme block the author writes has the last word over what a themed token restated there.
+            Int restated = propertyIndex(got, property.name);
+            if (restated >= 0 && got.themed[restated]) {
+                got.values[restated] = value;
+                got.themed[restated] = false;
+            } else {
+                got.properties.add(property);
+                got.values.add(value);
+                got.themed.add(false);
+            }
             if (own == null) {
-                this.addThemed(declaration, property, value, condition);
+                this.addThemed(declaration, property, value, condition, blocks);
+            }
+        }
+        if (own == null && condition.platform == null && condition.breakpoint == null) {
+            this.keepPartsUnderThemes(condition, blocks);
+        }
+    }
+
+    /// MossResolver.KeepPartsUnderThemes: a whole restated under a theme (`border: 1px solid line`, `line` themed)
+    /// would reset there the parts written beside it; they are restated under the theme with it.
+    fun keepPartsUnderThemes(condition: MossCondition, blocks: Map<String, MossBlockRecord>) {
+        MossBlockRecord? plain = blocks.get(condition.key());
+        if (plain == null) {
+            return;
+        }
+        MossBlockRecord parts = plain as MossBlockRecord;
+        for (theme in this.themes) {
+            MossCondition under = condition.copy();
+            under.platform = theme;
+            MossBlockRecord? found = blocks.get(under.key());
+            if (found == null) {
+                continue;
+            }
+            MossBlockRecord themed = found as MossBlockRecord;
+            Int wholes = themed.properties.length;
+            for (w in 0..wholes) {
+                if (!themed.themed[w]) {
+                    continue;
+                }
+                String whole = themed.properties[w].name;
+                for (p in 0..parts.properties.length) {
+                    MossProperty part = parts.properties[p];
+                    if (part.refines.contains(whole) && propertyIndex(themed, part.name) < 0) {
+                        themed.properties.add(part);
+                        themed.values.add(parts.values[p]);
+                        themed.themed.add(true);
+                    }
+                }
             }
         }
     }
 
-    /// MossResolver.AddThemed, as far as it reports: a declaration whose value reads a themed token, inside a
-    /// breakpoint or a platform block, and what the theme's own values get wrong.
-    fun addThemed(declaration: DeclarationNode, property: MossProperty, value: MossValue, condition: MossCondition) {
+    /// MossResolver.AddThemed: a declaration whose value reads a themed token says a value for each theme; where the
+    /// theme's value differs, the declaration is restated under the theme (`@dark`), as if written in a theme block.
+    /// Inside a breakpoint or a platform block that is an error.
+    fun addThemed(declaration: DeclarationNode, property: MossProperty, value: MossValue, condition: MossCondition, blocks: Map<String, MossBlockRecord>) {
         ValueListNode? valueNode = declaration.value;
         if (valueNode == null) {
             return;
@@ -871,6 +931,26 @@ class MossResolver {
             if (condition.platform != null || condition.breakpoint != null) {
                 this.diagnostics.report("LF1142", declaration.span, "`${property.mossName}` reads a token that `@${theme}` restates, inside ${condition.text()}",
                     "a themed token is followed in a style, a state, a variant or a `when`; inside a breakpoint " + "or a platform block, write the `@${theme}` value in a theme block of its own");
+                continue;
+            }
+            MossCondition under = condition.copy();
+            under.platform = theme;
+            String key = under.key();
+            MossBlockRecord? found = blocks.get(key);
+            if (found == null) {
+                MossBlockRecord made = MossBlockRecord(under, declaration.span);
+                made.firstOrder = property.order;
+                blocks[key] = made;
+                found = made;
+            }
+            MossBlockRecord record = found as MossBlockRecord;
+            Int previous = propertyIndex(record, property.name);
+            if (previous < 0) {
+                record.properties.add(property);
+                record.values.add(themed as MossValue);
+                record.themed.add(true);
+            } else if (record.themed[previous]) {
+                record.values[previous] = themed as MossValue;
             }
         }
     }

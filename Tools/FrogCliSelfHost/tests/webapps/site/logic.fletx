@@ -1,0 +1,7 @@
+// The logic index.html names: no App, a start that puts the counter in the page.
+include std.dom;
+import counter.{Counter};
+
+export fun start() {
+    document.body.append(Counter(label: "Clicks"));
+}
