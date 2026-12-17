@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # run, the Froglet harness against the C# one: the reference model on froglet-core (every condition), then six fake
-# profiles on a 20-task slice under bare and bare-check (up to 3 rounds). For each run: results.jsonl equal without
+# profiles on a 20-task slice under bare and bare-check (up to 3 rounds; nocompile and wrong under
+# bare-check-explain too, whose feedback holds frog_explain's explanations). For each run: results.jsonl equal without
 # elapsedMs (sorted), summary.json and summary.md equal, the attempts/ tree equal file for file.
 # Last line: "<runs equal> of <runs>".
 source "$(dirname "$0")/common.sh"
@@ -39,6 +40,7 @@ for mode in reference nocompile wrong nocode fail timeout; do
         fake_profile "$profile" "fake-$mode" "$mode" "$CORE"
     fi
     conditions=bare,bare-check
+    [ "$mode" = nocompile ] || [ "$mode" = wrong ] && conditions=bare,bare-check,bare-check-explain
     [ "$mode" = timeout ] && conditions=bare
     echo "fake-$mode, 20 tasks, $conditions"
     flet_evals run --model "$profile" --suite "$CORE" --tasks "$SLICE" --conditions "$conditions" --frog "$FROG" --parallel "$PARALLEL" \

@@ -297,6 +297,10 @@ export class Grader {
     var expected: Map<String, List<String>> = {}
     var explanationsLoaded: Bool = false
     var explanations: Map<String, Explanation> = {}
+    var catalogue: Map<String, Explanation> = {}
+    var asked: Map<String, Bool> = {}
+    /// 1: `<frog> mcp` answers; -1: it does not (explain --json then); 0: not tried yet.
+    var mcp: Int = 0
     var skillLoaded: Bool = false
     var skill: String? = null
 
@@ -318,13 +322,36 @@ export class Grader {
         return this.skill
     }
 
+    /// A code's explanation, as the C# grader's (the MCP server's catalogue): asked of `<frog> mcp`
+    /// (frog_explain), once per code. When that frog has no MCP server, from `<frog> explain --json` instead.
     fun explanation(code: String): Explanation? {
-        if (!this.explanationsLoaded) {
-            this.explanationsLoaded = true
-            loadExplanations(this.frog, this.explanations)
-        }
         if (this.explanations.containsKey(code)) {
             return this.explanations[code]
+        }
+        if (this.asked.containsKey(code)) {
+            return null
+        }
+        this.asked[code] = true
+        if (this.mcp >= 0) {
+            McpAnswer answer = askMcp(this.frog, this.root, code)
+            if (answer.answered) {
+                this.mcp = 1
+                Explanation? found = answer.explanation
+                if (found != null) {
+                    this.explanations[code] = found
+                }
+                return found
+            }
+            if (this.mcp == 0) {
+                this.mcp = -1
+            }
+        }
+        if (!this.explanationsLoaded) {
+            this.explanationsLoaded = true
+            loadExplanations(this.frog, this.catalogue)
+        }
+        if (this.catalogue.containsKey(code)) {
+            return this.catalogue[code]
         }
         return null
     }
@@ -545,6 +572,55 @@ fun textOrNull(node: Json, name: String): String? {
         return null
     }
     return value.text
+}
+
+export record McpAnswer {
+    answered: Bool,
+    explanation: Explanation?
+}
+
+/// Asks `<frog> mcp` for frog_explain of one code, over JSON-RPC on its standard input (30 s at most).
+fun askMcp(frog: String, root: String, code: String): McpAnswer {
+    var requests = root + "/mcp-" + code + ".jsonl"
+    fs.writeText(requests,
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2024-11-05\"," +
+        "\"capabilities\":{},\"clientInfo\":{\"name\":\"frog-evals\",\"version\":\"1\"}}}\n" +
+        "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n" +
+        "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"frog_explain\"," +
+        "\"arguments\":{\"code\":" + text.jsonString(code) + "}}}\n")
+    var script = "coproc M { exec " + frog + " mcp 2> /dev/null; }\n" +
+        "cat " + jobs.quote(requests) + " >&\"\${M[1]}\"\n" +
+        "while IFS= read -r -t 30 line <&\"\${M[0]}\"; do\n" +
+        "    case \"\$line\" in *'\"id\":3,'*) printf '%s\\n' \"\$line\"; break ;; esac\n" +
+        "done\n" +
+        "kill \"\$M_PID\" 2> /dev/null; true"
+    var none: Explanation? = null
+    var raw = ""
+    try {
+        raw = jobs.shell(script)
+    } catch (error: Error) {
+        return McpAnswer(answered: false, explanation: none)
+    }
+    Json? parsed = json.tryParse(raw.trim())
+    if (parsed == null) {
+        return McpAnswer(answered: false, explanation: none)
+    }
+    Json? result = parsed.get("result")
+    if (result == null) {
+        return McpAnswer(answered: false, explanation: none)
+    }
+    Json? content = result.get("structuredContent")
+    if (content == null || content.isNull) {
+        return McpAnswer(answered: true, explanation: none)
+    }
+    String? known = textOrNull(content, "known")
+    String? cause = textOrNull(content, "cause")
+    if (known != "true" || cause == null) {
+        return McpAnswer(answered: true, explanation: none)
+    }
+    return McpAnswer(answered: true, explanation: Explanation(code: textOrNull(content, "code") ?? code, cause: cause,
+        help: textOrNull(content, "help") ?? "", failing: textOrNull(content, "failingExample"),
+        fixed: textOrNull(content, "fixedExample")))
 }
 
 /// Every explanation `<frog> explain --json` knows.

@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # verify, the Froglet harness against the C# one, on froglet-core and froglet-usage (SUITES_TO_VERIFY to choose).
 # A task's verdict is the list of problem lines that name it (none: it verifies); a suite's final line is compared
-# as well. Last line: "<same verdicts and final lines> of <tasks + suites>".
+# as well. VERIFY_OPTIONS adds options to the Froglet harness (e.g. "--grade-timeout 900").
+# Last line: "<same verdicts and final lines> of <tasks + suites>".
 source "$(dirname "$0")/common.sh"
 same=0
 total=0
 for suite in ${SUITES_TO_VERIFY:-froglet-core froglet-usage}; do
-    flet_evals verify --suite "$SUITES/$suite" --frog "$FROG" > "$TEST_WORK/verify-$suite.flet.txt" 2>&1
+    flet_evals verify --suite "$SUITES/$suite" --frog "$FROG" ${VERIFY_OPTIONS:-} > "$TEST_WORK/verify-$suite.flet.txt" 2>&1
     csharp_evals verify --suite "$SUITES/$suite" > "$TEST_WORK/verify-$suite.cs.txt" 2>&1
     for task in $(ls "$SUITES/$suite/tasks"); do
         total=$((total + 1))
@@ -28,7 +29,7 @@ for suite in ${SUITES_TO_VERIFY:-froglet-core froglet-usage}; do
     else
         echo "  $suite: final lines differ: '$(tail -n 1 "$TEST_WORK/verify-$suite.flet.txt")' / '$(tail -n 1 "$TEST_WORK/verify-$suite.cs.txt")'"
     fi
-    echo "$suite: $(tail -n 1 "$TEST_WORK/verify-$suite.flet.txt")"
+    echo "  $(tail -n 1 "$TEST_WORK/verify-$suite.flet.txt")"
 done
 echo "work: $TEST_WORK"
 echo "$same of $total"
