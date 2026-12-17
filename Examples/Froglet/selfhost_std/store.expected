@@ -1,0 +1,2 @@
+[lives: Int = 3, name: String = ana]
+refuse reset

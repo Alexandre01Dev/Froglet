@@ -1,0 +1,9 @@
+// std.store served from Froglet: a plain Froglet source, no host functions.
+include std.store as store
+
+List<String> lines = []
+for (field in store.fieldsOf(["lives", "Int", 3, "name", "String", "ana"])) {
+    lines.add("${field.name}: ${field.type} = ${field.value}")
+}
+print(lines)
+print(store.OnRemoved.refuse, store.OnRetyped.reset)

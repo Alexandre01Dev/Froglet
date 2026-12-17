@@ -1,0 +1,6 @@
+// std.platform and std.memory served from Froglet: their sources over the nativeplatform and nativememory hosts.
+include std.platform as platform
+include std.memory as memory
+
+print(platform.target(), platform.isNative(), platform.form(), platform.isDesktop())
+print(memory.collect() >= 0, memory.bytes() >= 0, memory.underPressure())

@@ -1,0 +1,29 @@
+// std.sync served from Froglet: a Channel and a Semaphore between async functions on one thread.
+import std.sync.{ Channel, Semaphore, Permit }
+
+fun produce(channel: Channel) {
+    for (i in 1..4) {
+        await channel.send(i)
+    }
+    channel.close()
+}
+
+fun consume(channel: Channel): Int {
+    var total = 0
+    for await (item in channel) {
+        total = total + (item as Int)
+    }
+    return total
+}
+
+fun main() {
+    var channel = Channel(1)
+    produce(channel).detach()
+    print("sum", await consume(channel))
+    var gate = Semaphore(2)
+    using Permit permit = await gate.acquire() {
+        print("permits while held", gate.permits())
+    }
+    print("permits after", gate.permits())
+}
+main().detach()
