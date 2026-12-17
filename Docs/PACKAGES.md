@@ -1771,9 +1771,44 @@ three differences:
   project's lock, so its skills are never listed nor exported, in any project.
 
 Exported, a tool's skills go to their own files, `frogpkg-tool-<owner>-<name>` (for instance
-`.agents/skills/frogpkg-tool-acme-pond/SKILL.md`), under the same guard. frog never registers anything else for a
-tool: no MCP server is added to `.mcp.json` or to an agent's settings. A tool that serves MCP says so in its README,
-and you add it yourself, for instance with Claude Code:
+`.agents/skills/frogpkg-tool-acme-pond/SKILL.md`), under the same guard. `frog ai skills` of the frog written in
+Froglet exports them too, by the same rules (only the bytes `frog.lock` accepted, checked by their SHA-256; the same
+paths, guard and `.frog/ai-export.json`, so either frog takes over the other's export).
+
+### MCP servers of a project's tools
+
+A tool that serves MCP declares it in a file `ai-mcp.json` at the root of its package (not in `ai-skills/`, which
+holds skills only):
+
+```json
+{
+  "server": "pond",
+  "command": "pond",
+  "args": ["mcp"],
+  "use": [
+    "`pond impact <symbol>` before changing a declaration",
+    "`pond find \"<words>\"` before writing a new function"
+  ]
+}
+```
+
+* `server` — the name in `.mcp.json`: lowercase letters, digits and `-`, up to 32, not `froglet`.
+* `command` — one of the package's `commands { }`; `args` — at most 8 plain words, no `--allow-…` option. The entry
+  frog writes always runs the tool through `frog x`, at the version `frog.lock` pins and under its sandbox and
+  consent: `"pond": { "type": "stdio", "command": "frog", "args": ["x", "pond", "mcp"] }`.
+* `use` — at most two lines for `AGENTS.md`, saying when to call it: plain ASCII, up to 160 characters, starting with
+  the command in one code span; no link, no other markup.
+
+`frog ai skills` (the frog written in Froglet) reads it for each tool `frog.lock` pins and that is installed as the
+lock says, and then writes the entry into `.mcp.json` and the `use` lines into `AGENTS.md`, between the markers
+`<!-- frog ai skills: project tools … -->` and `<!-- frog ai skills: end of project tools -->`. For a native tool
+(`ffi`) it does so only when your consent is already recorded in `~/.frog/tools/native-consent.json`; it never
+records one. Without it, it prints the command that asks (`frog x pond`, on a terminal) and writes neither, so an
+agent started with no terminal finds no entry for the tool rather than a server that fails. `.mcp.json` is
+rewritten only while it is frog's own (absent, or exactly what frog writes for the servers it holds); a file you
+edited is kept and the entries to add are printed. The file is part of the package's signed archive and its
+integrity in `frog.lock`; the frozen C# frog ignores it. Without `frog ai skills` you can still add a server by hand,
+for instance with Claude Code:
 
 ```bash
 claude mcp add --scope project pond -- frog x pond mcp
