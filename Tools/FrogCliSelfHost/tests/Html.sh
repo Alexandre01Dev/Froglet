@@ -168,6 +168,13 @@ export fun Badge(label: String = "Badge", tone: String = "plain"): Node {
     return <span class="badge" data-tone={tone}>{label}</span>;
 }
 F
+# A screen whose state is a list of records: the record's type name holds U+001F in the module's constants.
+printf 'include std.dom;\n\nrecord Row { id: String }\n\nexport fun App(): Node {\n    state rows: List<Row> = [Row(id: "a"), Row(id: "b")];\n    return <ul class="rows">{for (r in rows) key(r.id) <li>{r.id}</li>}</ul>;\n}\n' > "$c/rec.fletx"
+# Folders that already hold a froglet-vm.js the build cannot read a usage line from: one with no such line, one whose
+# line was written for another runtime. Both must get the whole runtime.
+mkdir -p "$work/web-foreign" "$work/web-other"
+printf '// a runtime written by something else\n' > "$work/web-foreign/froglet-vm.js"
+printf '/*fvm 1-2 n=std.str m=add o=0*/\n// a runtime of another frog\n' > "$work/web-other/froglet-vm.js"
 cat > "$c/screen-fletx.fletx" <<'F'
 include std.dom;
 import Badge.{Badge};
@@ -272,6 +279,12 @@ boot=$src/html_boot.flet
     step build-screen "\"build\", \"--target\", \"web\", \"$c/screen.fletx\", \"-o\", \"$work/web-screen\""
     step build-screen-keep "\"build\", \"--target\", \"web\", \"$c/screen.fletx\", \"-o\", \"$work/web-screen-keep\", \"--keep-all\""
     step build-keep "\"build\", \"--target\", \"web\", \"$c/main.flet\", \"-o\", \"$work/web-keep\", \"--keep-all\""
+    step build-rec "\"build\", \"--target\", \"web\", \"$c/rec.fletx\", \"-o\", \"$work/web-rec\""
+    step build-rec-keep "\"build\", \"--target\", \"web\", \"$c/rec.fletx\", \"-o\", \"$work/web-rec-keep\", \"--keep-all\""
+    step build-shared-a "\"build\", \"--target\", \"web\", \"$c/main.flet\", \"-o\", \"$work/web-shared\""
+    step build-shared-b "\"build\", \"--target\", \"web\", \"$c/screen.fletx\", \"-o\", \"$work/web-shared\""
+    step build-foreign "\"build\", \"--target\", \"web\", \"$c/screen.fletx\", \"-o\", \"$work/web-foreign\""
+    step build-other "\"build\", \"--target\", \"web\", \"$c/screen.fletx\", \"-o\", \"$work/web-other\""
     step build-mix "\"build\", \"--target\", \"web\", \"$c/mix/mix.flet\", \"-o\", \"$work/web-mix\""
     step run "\"run\", \"$c/main.flet\""
     step styled "\"check\", \"--warnings\", \"$c/styled/styled.flet\""
@@ -379,6 +392,19 @@ for w in web:main web-screen:screen; do
     check "cut, ${w%%:*}: froglet-vm.js is smaller than the whole runtime" sh -c "[ \$(wc -c < '$work/${w%%:*}/froglet-vm.js') -lt \$(wc -c < '$work/web-keep/froglet-vm.js') ]"
     check "cut, ${w%%:*}: ${w#*:}.js is smaller than with --keep-all" sh -c "[ \$(wc -c < '$work/${w%%:*}/${w#*:}.js') -lt \$(wc -c < '$work/${w%%:*}-keep/${w#*:}.js') ]"
 done
+# The module is JSON as well as JavaScript: a record's type name holds U+001F, written \u001f (PageWriter jsonText).
+for w in web-rec web-rec-keep; do
+    check "json, $w: the build exits 0" exits "build-${w#web-}" 0
+    check "json, $w: the record's type name is written as an escape, no raw control character" sh -c "grep -qF '\\u001f' '$work/$w/rec.js' && ! tr -d '\\n' < '$work/$w/rec.js' | LC_ALL=C grep -q '[[:cntrl:]]'"
+    check "json, $w: the module given to run() parses as JSON" python3 -c "import json,sys; t=open(sys.argv[1],encoding='utf-8').read(); json.loads(t[t.index('= run(')+6:t.rindex(');')])" "$work/$w/rec.js"
+done
+# One folder, two builds: the runtime the second writes holds what both pages use (the first's usage line is read).
+check "shared folder: the first build exits 0" exits build-shared-a 0
+check "shared folder: the second build exits 0" exits build-shared-b 0
+check "shared folder: the runtime keeps the program's natives (the screen calls no addEventListener)" sh -c "head -1 '$work/web-shared/froglet-vm.js' | grep -q 'addEventListener' && ! head -1 '$work/web-screen/froglet-vm.js' | grep -q 'addEventListener'"
+check "shared folder: the runtime is still smaller than the whole one" sh -c "[ \$(wc -c < '$work/web-shared/froglet-vm.js') -lt \$(wc -c < '$work/web-keep/froglet-vm.js') ]"
+check "a folder whose froglet-vm.js has no usage line gets the whole runtime" cmp -s "$work/web-foreign/froglet-vm.js" "$work/web-keep/froglet-vm.js"
+check "a folder whose froglet-vm.js was cut for another runtime gets the whole runtime" cmp -s "$work/web-other/froglet-vm.js" "$work/web-keep/froglet-vm.js"
 check "one runtime: no .mjs module any more" sh -c "! ls '$work/web' | grep -q '\\.mjs\$'"
 check "one runtime: no source imports Cli.WebRuntime" sh -c "! grep -rq 'import Cli.WebRuntime' '$src'"
 check "one runtime: Cli/PageRuntime.flet is what web/generate.sh writes" bash "$root/Tools/FrogCliSelfHost/web/generate.sh" --check
@@ -437,6 +463,9 @@ if [ -z "$browser" ] || ! command -v python3 >/dev/null 2>&1 || [ ! -f "$work/we
     skip "browser, --keep-all: the counter clicked twice"
     skip "browser, screen (cut runtime): the badge reads Ready"
     skip "browser, screen: no exception"
+    skip "browser, shared folder: the program's page (built first) clicked twice"
+    skip "browser, shared folder: the screen's page (built second) reads Ready"
+    skip "browser, records: the list shows its two rows"
     skip "browser: addStyle sets the class and the data- attribute of a CSS style value"
     skip "browser, styled: no exception"
     skip "browser, Int and Float: the page shows what the C# frog prints"
@@ -583,6 +612,15 @@ PYTHON
     echo "browser, screen: $(head -1 "$work/browser-screen.log")"
     check "browser, screen (cut runtime): the badge reads Ready" grep -qx "text: Ready" "$work/browser-screen.log"
     check "browser, screen: no exception" sh -c "! grep -q '^exception:' '$work/browser-screen.log'"
+    LD_LIBRARY_PATH="${libs}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" timeout 120 python3 "$work/click.py" "$browser" \
+        "$work/web-shared" counter.html more 2 line > "$work/browser-shared-a.log" 2>&1
+    check "browser, shared folder: the program's page (built first) clicked twice" sh -c "grep -qx 'text: Clicked 2 times' '$work/browser-shared-a.log' && ! grep -q '^exception:' '$work/browser-shared-a.log'"
+    LD_LIBRARY_PATH="${libs}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" timeout 120 python3 "$work/click.py" "$browser" \
+        "$work/web-shared" screen.html none 0 .badge > "$work/browser-shared-b.log" 2>&1
+    check "browser, shared folder: the screen's page (built second) reads Ready" sh -c "grep -qx 'text: Ready' '$work/browser-shared-b.log' && ! grep -q '^exception:' '$work/browser-shared-b.log'"
+    LD_LIBRARY_PATH="${libs}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" timeout 120 python3 "$work/click.py" "$browser" \
+        "$work/web-rec" rec.html none 0 .rows > "$work/browser-rec.log" 2>&1
+    check "browser, records: the list shows its two rows" sh -c "grep -qx 'text: ab' '$work/browser-rec.log' && ! grep -q '^exception:' '$work/browser-rec.log'"
     LD_LIBRARY_PATH="${libs}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" timeout 120 python3 "$work/click.py" "$browser" \
         "$work/web-styled" styled.html go 1 line > "$work/browser-styled.log" 2>&1
     echo "browser, styled: $(head -1 "$work/browser-styled.log")"

@@ -8,6 +8,7 @@
 // cut to what the build's modules use (Cli/PageShake.flet; --keep-all writes all of it).
 import Host.Files.{writeAllText, createFolder, readAllText, FileText};
 import Host.FileSystem.{combine};
+import Host.Chars.{utf8Bytes, stringFromUtf8};
 import Moss.MossText.{MossDiagnosticBag};
 import Moss.MossParser.{mossParse};
 import Moss.MossResolver.{mossResolve};
@@ -34,14 +35,36 @@ fun lastName(text: String): String {
     return rest;
 }
 
-/// A JSON string literal.
+/// A JSON string literal: `\` and `"` escaped, and every other character below U+0020 (a record's type name holds
+/// U+001F) written \u00XX, so that a module is JSON as well as JavaScript.
 export fun jsonText(text: String): String {
     var s = text.replace("\\", "\\\\");
     s = s.replace("\"", "\\\"");
     s = s.replace("\n", "\\n");
     s = s.replace("\r", "\\r");
     s = s.replace("\t", "\\t");
-    return "\"" + s + "\"";
+    return "\"" + escapeControls(s) + "\"";
+}
+
+/// `text` with each character below U+0020 written \u00XX (they are single bytes in UTF-8).
+fun escapeControls(text: String): String {
+    List<UInt8> bytes = utf8Bytes(text);
+    var found = false;
+    for (b in bytes) {
+        if (b < 32) { found = true; }
+    }
+    if (!found) { return text; }
+    String hex = "0123456789abcdef";
+    List<UInt8> out = [];
+    for (b in bytes) {
+        if (b < 32) {
+            Int v = Int(b);
+            for (u in utf8Bytes("\\u00" + hex.substring(v / 16, 1) + hex.substring(v % 16, 1))) { out.add(u); }
+        } else {
+            out.add(b);
+        }
+    }
+    return stringFromUtf8(out, 0, out.length);
 }
 
 fun jsonList(items: List<String>): String {
