@@ -1,0 +1,3 @@
+candidate.flet:2:9 FLET1102 Expected an expression, found '='. Froglet has no '!==': '!=' compares values (two Strings by their text).
+  write: if (a != "y") {
+error: Compilation failed: 1 error(s)

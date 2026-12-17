@@ -18,6 +18,7 @@ import Compilation.Semantics.TypeAnalysisFacts.{TypeAnalysisFacts};
 import Compilation.SourceModuleGraph.{ConstantModuleBinding, ResolvedModuleImport, SourceModuleGraph, SourceModule};
 import Diagnostics.Diagnostic.{Diagnostic, FletDiagnosticEdit, FletDiagnosticFix, FletDiagnosticSeverity};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Diagnostics.Hints.{Hint, ArgumentFacts, memberHint, argumentHint};
 import Host.Chars.{codeUnitsOf, isLetterOrDigit, isLetter};
 import Host.IntroSort.{introSort, introSortInts};
 import Host.Ordinal.{compareOrdinal, orderByOrdinal};
@@ -6158,10 +6159,108 @@ export class BytecodeCompiler {
         Bool memberExists = this.getMemberCandidates(memberName, kind).length > 0;
         if (receiverType != FletTypeFacts.any && memberExists) {
             this.report("FLET1218", "Type '${receiverType}' has no ${displayKind} '${memberName}'" + this.narrowingNote(memberAccess.receiver) + ".", memberAccess.nameToken.span());
+            this.tryHintMissingMember("FLET1218", memberName, kind, memberAccess, receiverType);
             return;
         }
 
         this.report("FLET1213", "Undefined native ${displayKind} '${memberName}'.", memberAccess.nameToken.span());
+        this.tryHintMissingMember("FLET1213", memberName, kind, memberAccess, receiverType);
+    }
+
+    /// A hint is never worth a failed compilation: one that throws is dropped.
+    fun tryHintMissingMember(code: String, memberName: String, kind: NativeMemberKind, memberAccess: MemberAccessExpressionSyntax, receiverType: String) {
+        try {
+            this.hintMissingMember(code, memberName, kind, memberAccess, receiverType);
+        } catch (error) {
+        }
+    }
+
+    fun tryHintArgument(parameterName: String, parameterType: String, argumentType: String, argument: ExpressionSyntax) {
+        try {
+            this.hintArgument(parameterName, parameterType, argumentType, argument);
+        } catch (error) {
+        }
+    }
+
+    /// Step P3.4: after a FLET1213 or FLET1218, the receiver type's nearest real members, and Froglet's form for a member
+    /// of another language (Diagnostics/Hints.flet). The message stays the C# compiler's; the hint goes to help/write.
+    fun hintMissingMember(code: String, memberName: String, kind: NativeMemberKind, memberAccess: MemberAccessExpressionSyntax, receiverType: String) {
+        if (receiverType == FletTypeFacts.any) {
+            return;
+        }
+        String runtimeType = FletTypeFacts.getRuntimeTypeName(receiverType);
+        List<NativeMemberDescriptor> members = [];
+        Map<String, Bool> names = {};
+        for (key in this.host.membersByType) {
+            NativeMemberDescriptor member = this.host.membersByType[key];
+            if (key.startsWith(runtimeType + "\n") && !names.containsKey(member.name)) {
+                names[member.name] = true;
+                members.add(member);
+            }
+        }
+        SourceText text = this.currentModule.source.syntaxTree.text;
+        Hint? hint = memberHint(text, runtimeType, memberName, kind == NativeMemberKind.Method, memberAccess.receiver.span(), memberAccess.nameToken.span(), members);
+        this.attachHint(code, memberAccess.nameToken.span(), hint);
+    }
+
+    /// Step P3.4: after a FLET1216, what was given, what is needed, and the conversion or constructor between them.
+    fun hintArgument(parameterName: String, parameterType: String, argumentType: String, argument: ExpressionSyntax) {
+        SourceText text = this.currentModule.source.syntaxTree.text;
+        ArgumentFacts facts = ArgumentFacts();
+        if (argument is CallExpressionSyntax call) {
+            if (call.target is MemberAccessExpressionSyntax access) {
+                String receiverType = FletTypeFacts.getNonNullableTypeName(this.inferExpressionType(access.receiver));
+                if (access.nameToken.text == "get" && call.arguments.length == 1 && FletTypeFacts.isMapType(receiverType)) {
+                    facts.mapGet = true;
+                }
+            }
+        }
+        if (argument is LiteralExpressionSyntax literal) {
+            String literalText = literal.literalToken.text;
+            if (literal.literalToken.kind == SyntaxKind.StringToken && literalText.length >= 2 && literalText.startsWith("\"") && literalText.endsWith("\"")) {
+                facts.stringLiteral = literalText.substring(1, literalText.length - 2);
+            }
+        }
+        EnumBuilder? enumBuilder = this.tryResolveEnum(parameterType);
+        if (enumBuilder != null) {
+            for (variant in enumBuilder.variants) {
+                facts.enumCases.add(variant.name);
+            }
+        }
+        if (argument is MapExpressionSyntax map) {
+            RecordBuilder? record = this.tryResolveRecord(parameterType);
+            if (record != null) {
+                facts.argumentIsMapLiteral = true;
+                for (field in record.fields) {
+                    facts.recordFields.add("${field.name}: ${field.typeName}");
+                }
+                for (entry in map.entries) {
+                    var key = text.getText(entry.key.span()).trim();
+                    if (key.length >= 2 && key.startsWith("\"") && key.endsWith("\"")) {
+                        key = key.substring(1, key.length - 2);
+                    }
+                    facts.mapEntries.add("${key}: ${text.getText(entry.value.span()).trim()}");
+                }
+            }
+        }
+        Hint? hint = argumentHint(text, argument.span(), parameterName, parameterType, argumentType, facts);
+        this.attachHint("FLET1216", argument.span(), hint);
+    }
+
+    /// Puts a hint on the diagnostic just reported, when it is the one the hint is for.
+    fun attachHint(code: String, span: TextSpan, hint: Hint?) {
+        if (hint == null) {
+            return;
+        }
+        if (this.diagnostics.items.length == 0) {
+            return;
+        }
+        Diagnostic last = this.diagnostics.items[this.diagnostics.items.length - 1];
+        if (last.code != code || last.span.start != this.mapGlueSpan(span).start || last.help != null) {
+            return;
+        }
+        last.help = hint.help;
+        last.write = hint.write;
     }
 
     static fun formatExpectedArguments(candidates: List<NativeMemberDescriptor>): String {
@@ -6438,6 +6537,9 @@ export class BytecodeCompiler {
             }
 
             this.report(if (parameter.isReference()) "FLET1230" else "FLET1216", if (parameter.isReference()) "Ref parameter '${parameter.identifier.text}' expects exactly '${declaredParameterType}', " + "but received '${argumentType}'." else "Argument for parameter '${parameter.identifier.text}' expects '${declaredParameterType}', " + "but received '${argumentType}'.", argument.span());
+            if (!parameter.isReference()) {
+                this.tryHintArgument(parameter.identifier.text, declaredParameterType, argumentType, argument);
+            }
         }
     }
 
@@ -6665,6 +6767,9 @@ export class BytecodeCompiler {
             }
 
             this.report(if (parameter.isReference) "FLET1230" else "FLET1216", if (parameter.isReference) "Ref parameter '${parameter.name}' expects exactly '${parameter.typeName}', " + "but received '${argumentType}'." else "Argument for native parameter '${parameter.name}' expects '${parameter.typeName}', " + "but received '${argumentType}'.", argument.span());
+            if (!parameter.isReference) {
+                this.tryHintArgument(parameter.name, parameter.typeName, argumentType, argument);
+            }
         }
     }
 
@@ -6707,6 +6812,9 @@ export class BytecodeCompiler {
             }
 
             this.report(if (parameter.isReference) "FLET1230" else "FLET1216", if (parameter.isReference) "Ref member parameter '${parameter.name}' expects exactly '${parameter.typeName}', " + "but received '${argumentType}'." else "Argument for member parameter '${parameter.name}' expects '${parameter.typeName}', " + "but received '${argumentType}'.", argument.span());
+            if (!parameter.isReference) {
+                this.tryHintArgument(parameter.name, parameter.typeName, argumentType, argument);
+            }
         }
     }
 
@@ -17963,6 +18071,7 @@ export class BytecodeCompiler {
             String argumentType = this.inferExpressionType(call.arguments[index]);
             if (!this.isTypeAssignableTo(argumentType, parameterType)) {
                 this.report("FLET1216", "Argument for native parameter '${parameter.name}' expects '${parameterType}', " + "but received '${argumentType}'.", call.arguments[index].span());
+                this.tryHintArgument(parameter.name, parameterType, argumentType, call.arguments[index]);
             }
             index += 1;
         }

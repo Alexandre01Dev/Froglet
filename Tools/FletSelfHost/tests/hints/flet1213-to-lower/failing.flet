@@ -1,0 +1,2 @@
+var s = "ABC"
+print(s.toLowerCase())

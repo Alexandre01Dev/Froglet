@@ -1,0 +1,3 @@
+candidate.flet:4:13 FLET1216 Argument for parameter 'text' expects 'String', but received 'Bool'. true is a 'Bool'; 'text' needs a 'String': convert with str(...).
+  write: print(label(str(true)))
+error: Compilation failed: 1 error(s)

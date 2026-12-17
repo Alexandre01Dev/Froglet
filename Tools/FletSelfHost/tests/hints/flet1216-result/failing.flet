@@ -1,0 +1,7 @@
+fun parse(s: String): Result<Int, String> {
+    return Ok(1)
+}
+fun twice(n: Int): Int {
+    return n * 2
+}
+print(twice(parse("1")))

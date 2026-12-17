@@ -1,0 +1,10 @@
+async fun load(): Int {
+    return 3
+}
+fun consume(n: Int): Int {
+    return n
+}
+fun main() {
+    print(consume(load()))
+}
+main().detach()

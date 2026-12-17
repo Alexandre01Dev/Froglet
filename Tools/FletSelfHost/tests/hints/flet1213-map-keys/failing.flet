@@ -1,0 +1,4 @@
+Map<String, Int> m = {a: 1}
+for (k in m.keys()) {
+    print(k)
+}
