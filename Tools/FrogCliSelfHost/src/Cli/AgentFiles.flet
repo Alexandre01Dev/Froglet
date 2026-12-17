@@ -5,6 +5,7 @@
 // The texts point at `~/.frog/ai`, the folder the installer lays out (installer/ai/README.md).
 import Host.Files.{readAllText, writeAllText, createFolder, environmentVariable, FileText};
 import Host.FileSystem.{fileExists, combine, getDirectoryName, getFullPath, separator};
+import Cli.SkillSheets.{GeneratedFile, SheetSet, loadSheetSources, buildSheets, writeGeneratedFolder};
 include std.cli as cli;
 
 /// The relative path of the skill `frog ai skills` writes (agents that read `.agents/skills`).
@@ -42,10 +43,48 @@ export fun writeClaudeEntry(dir: String): String {
     return "kept CLAUDE.md: add the line @AGENTS.md to it, so that Claude Code reads AGENTS.md";
 }
 
-/// The skill, at both places a project holds it (`.agents/skills` and `.claude/skills`): the same text.
-export fun writeProjectSkills(dir: String): List<String> {
-    String text = skillText();
-    return [writeIfAbsent(dir, skillRelativePath(), text), writeIfAbsent(dir, claudeSkillRelativePath(), text)];
+/// The skill's files: SKILL.md with the index of its sheets, and the sheets the AI folder `ai` gives; no sheet and
+/// no index when the folder is missing.
+fun skillFiles(ai: String): List<GeneratedFile> {
+    SheetSet set = SheetSet();
+    var sources = loadSheetSources(ai);
+    if (sources != null) {
+        set = buildSheets(sources);
+    }
+    List<GeneratedFile> files = [GeneratedFile("SKILL.md", skillTextWith(set.index))];
+    for (f in set.files) {
+        files.add(f);
+    }
+    return files;
+}
+
+/// The one line said when the AI folder is missing: what is not written and how to get it.
+fun missingAiNote(ai: String): String? {
+    if (loadSheetSources(ai) != null) {
+        return null;
+    }
+    return "note: no AI folder at ${ai}: the skill is written without its sheets; run the Froglet installer again (it writes that folder), or set FROG_AI_HOME to an AI folder, then frog ai skills again";
+}
+
+fun skillFolderOf(relativeSkill: String): String {
+    return getDirectoryName(relativeSkill) ?? relativeSkill;
+}
+
+/// The skill and its sheets, at both places a project holds them (`.agents/skills` and `.claude/skills`): the same
+/// text. `ai` is the AI folder the sheets come from.
+export fun writeProjectSkills(dir: String, ai: String): List<String> {
+    List<GeneratedFile> files = skillFiles(ai);
+    List<String> lines = [];
+    for (relative in [skillFolderOf(skillRelativePath()), skillFolderOf(claudeSkillRelativePath())]) {
+        for (line in writeGeneratedFolder(combine(dir, relative), relative, files)) {
+            lines.add(line);
+        }
+    }
+    String? note = missingAiNote(ai);
+    if (note != null) {
+        lines.add(note as String);
+    }
+    return lines;
 }
 
 fun envValue(name: String): String? {
@@ -70,21 +109,26 @@ export fun userHome(): String? {
 
 /// `frog ai skills --user`: the skill in `~/.claude/skills/froglet/SKILL.md`, read by Claude Code in every folder,
 /// one with no project too. Written only when asked; the lines say the full path and how to remove it.
-export fun writeUserSkill(): List<String> {
+export fun writeUserSkill(ai: String): List<String> {
     String? found = userHome();
     if (found == null) {
         return ["error: neither HOME nor USERPROFILE is set: no folder to write the skill in"];
     }
     String home = found as String;
-    String line = writeIfAbsent(home, claudeSkillRelativePath(), skillText());
-    String path = getFullPath(combine(home, claudeSkillRelativePath()));
-    String folder = getDirectoryName(path) ?? path;
-    if (line.startsWith("error:")) {
-        return [line];
+    String folder = getFullPath(combine(home, skillFolderOf(claudeSkillRelativePath())));
+    List<String> lines = writeGeneratedFolder(folder, folder, skillFiles(ai));
+    for (line in lines) {
+        if (line.startsWith("error:")) {
+            return lines;
+        }
     }
     String how = if (separator() == "\\") "Remove-Item -Recurse \"${folder}\"" else "rm -r '${folder}'";
-    String said = if (line.startsWith("kept")) "kept ${path} (already there)" else "wrote ${path}";
-    return [said, "Claude Code reads it in every folder, one with no project.pad too. To remove it: ${how}"];
+    lines.add("Claude Code reads it in every folder, one with no project.pad too. To remove it: ${how}");
+    String? note = missingAiNote(ai);
+    if (note != null) {
+        lines.add(note as String);
+    }
+    return lines;
 }
 
 var compileFailedAt: String? = null;
@@ -181,7 +225,8 @@ export fun agentsText(name: String): String {
         "- The MCP server: `frog mcp`, registered in `.mcp.json` as `{ \"type\": \"stdio\", \"command\": \"frog\", \"args\": [\"mcp\"] }`.",
         "  Its tools: `frog_check` (diagnostics of a `.flet`/`.fletx` file or a folder), `frog_explain` (a code's explanation),",
         "  `frog_example` and `frog_doc` (the answers of `frog example` and `frog doc`).",
-        "- `frog ai skills` writes the skill `.agents/skills/froglet/SKILL.md` and `.claude/skills/froglet/SKILL.md`.",
+        "- `frog ai skills` writes the skill `.agents/skills/froglet/SKILL.md` and `.claude/skills/froglet/SKILL.md`, with one",
+        "  sheet per structure in `sheets/` (open only the one you need), and the skills and MCP servers of the project's tools.",
         "- `CLAUDE.md` holds `@AGENTS.md`: Claude Code reads this file through it.",
         ""
     ];
@@ -192,6 +237,22 @@ export fun agentsText(name: String): String {
 /// what to do with no project yet, what to read, the file kinds, the commands and tools of this frog. Its description
 /// is one plain YAML scalar: no ": " and no " #" in it.
 export fun skillText(): String {
+    return skillTextWith([]);
+}
+
+/// The skill with the index of its sheets (`index`: one line per sheet; none when the AI folder is missing).
+export fun skillTextWith(index: List<String>): String {
+    List<String> sheets = [];
+    if (index.length > 0) {
+        sheets.add("## Sheets: one per structure, open only the one you need");
+        sheets.add("");
+        sheets.add("Each holds the rules, two or three checked examples and the mistakes agents make there:");
+        sheets.add("");
+        for (line in index) {
+            sheets.add(line);
+        }
+        sheets.add("");
+    }
     List<String> lines = [
         "---",
         "name: froglet",
@@ -240,7 +301,8 @@ export fun skillText(): String {
         "- `frog new <name> [--ui]`: a project; `--ui` adds `ui/app.fletx` and its style `ui/app.moss`.",
         "- `frog new <name> --template <starter>`: a copy of a starter (`frog new --template` lists them).",
         "- `frog example <word>`, `frog doc <Type|package|Type.member>`, `frog brief`: one short answer from `~/.frog/ai`.",
-        "- `frog ai skills`: this skill in a project; `frog ai skills --user`: in `~/.claude/skills`, for every folder.",
+        "- `frog ai skills`: this skill and its sheets in a project, with the skills and MCP servers of the project's tools;",
+        "  `frog ai skills --user`: in `~/.claude/skills`, for every folder.",
         "",
         "## MCP",
         "",
@@ -254,6 +316,17 @@ export fun skillText(): String {
         "`.fletx` screens that include it, but does not build a screen into a page yet. Say so; do not drop the styles.",
         ""
     ];
+    if (sheets.length > 0) {
+        Int at = lines.indexOf("## No project yet");
+        List<String> out = lines[:at];
+        for (line in sheets) {
+            out.add(line);
+        }
+        for (line in lines[at:]) {
+            out.add(line);
+        }
+        return out.join("\n");
+    }
     return lines.join("\n");
 }
 
