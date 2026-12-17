@@ -1,0 +1,7 @@
+// A wrong parameter: `frog check screen_wrong.fletx` says the component has no parameter 'labl', nearest 'label'.
+include std.dom;
+include "badge.html" as Badge;
+
+export fun App(): Node {
+    return <div><Badge labl="Ready" tone="green" /></div>;
+}

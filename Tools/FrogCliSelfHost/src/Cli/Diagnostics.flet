@@ -214,11 +214,41 @@ export fun explainDiagnostic(code: String): String? {
     if (c == "FLET6001" || c == "FLET6002") {
         return "${c}: Invalid or incompatible .fletbc bytecode file.\nRebuild the module with the current version of frog.";
     }
+    String? html = explainHtmlInclude(c);
+    if (html != null) {
+        return html;
+    }
     if (c.startsWith("FLETC15")) {
         return "${c}: Native C backend limitation.\nThe native backend could not lower this construct; use --llvm or --vm, or simplify the construct.";
     }
     if (c == "FLETLLVM1001") {
         return "FLETLLVM1001: FletLlvm scalar fast-path refusal.\nThe function uses non-scalar features; FletLlvm automatically uses full-language IR in auto/full mode.";
+    }
+    return null;
+}
+
+/// The codes of `include "page.html" as page;` (Tools/FletSelfHost/Html).
+fun explainHtmlInclude(c: String): String? {
+    if (c == "FLET1770") {
+        return "FLET1770: An included HTML file cannot be read.\nA tag, a quoted attribute value or a comment is never closed, or an element whose end tag matters (a <div>, a <span>) is closed by another element's end tag or not at all. The diagnostic is at its place in the HTML file. Example: <div id=\"a\"><span>1</div> -> write <div id=\"a\"><span>1</span></div>.";
+    }
+    if (c == "FLET1771") {
+        return "FLET1771: The included page has no element with this id.\n`include \"counter.html\" as page;` gives one member per id of the page: page.more is the element with id=\"more\" (an id such as main-title is the member mainTitle). Check the id in the HTML file; the message lists the nearest ids. Example: page.mroe.onClick(...) -> page.more.onClick(...).";
+    }
+    if (c == "FLET1772") {
+        return "FLET1772: Two names of an included HTML file collide, or one cannot be a Froglet name.\nIn a page: the same id twice, two ids giving the same member (main-title and mainTitle), an id that is a keyword (class) or the name of a handle type. In a fragment: two parameters of the same name, a second unnamed <slot>. The message gives both places in the HTML file: rename one.";
+    }
+    if (c == "FLET1773") {
+        return "FLET1773: The component an HTML fragment gives has no such parameter.\n`include \"badge.html\" as Badge;` makes <Badge .../> a component: each named <slot> of the file and each data- attribute of its root element is a String parameter (data-tone is tone), an unnamed <slot> takes the children. Example: <Badge labl=\"Ready\"/> -> <Badge label=\"Ready\"/>.";
+    }
+    if (c == "FLET1774") {
+        return "FLET1774: An included HTML file is neither a page nor a fragment a component can return.\nA page has a doctype, an <html> or a <body>; a fragment has one root element and no text beside it, and holds nothing a .fletx file refuses (<script>, <style>, <iframe>, <template>...). Give the fragment one root element, or make the file a page.";
+    }
+    if (c == "FLET1775") {
+        return "FLET1775: A page handle's value is read and written with methods.\nFroglet has no property getters or setters: page.line.text is page.line.text(), page.line.text = \"Hi\" is page.line.setText(\"Hi\"). The same holds for hidden, disabled, value, checked, src, alt and href. `frog fix` rewrites the line.";
+    }
+    if (c == "FLET1776") {
+        return "FLET1776: A program that includes an HTML page runs in a browser.\nIts handles find their elements in the page's document, which `frog run` does not have. Build it with `frog build --target web main.flet -o out` and open the page written in out/ (served over http, as a module script requires).";
     }
     return null;
 }

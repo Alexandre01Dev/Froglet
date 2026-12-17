@@ -99,6 +99,26 @@ export fun htmlHandleTypeNames(): List<String> {
     return ["HtmlElement", "HtmlButton", "HtmlInput", "HtmlForm", "HtmlImage", "HtmlLink"];
 }
 
+/// The values a handle reads with `name()` and writes with `setName(value)`.
+export fun htmlHandleProperties(handle: String): List<String> {
+    List<String> names = ["text", "hidden"];
+    if (handle == "HtmlButton" || handle == "HtmlInput") {
+        names.add("disabled");
+    }
+    if (handle == "HtmlInput") {
+        names.add("value");
+        names.add("checked");
+    }
+    if (handle == "HtmlImage") {
+        names.add("src");
+        names.add("alt");
+    }
+    if (handle == "HtmlLink") {
+        names.add("href");
+    }
+    return names;
+}
+
 export fun htmlHandleFor(tag: String): String {
     if (tag == "button") {
         return "HtmlButton";
@@ -315,7 +335,7 @@ fun generateFragment(source: SourceText, document: HtmlDocument, result: HtmlMod
         parameters.add("${p.name}: String = ${mossQuote(p.defaultValue)}");
     }
     if (result.takesChildren) {
-        parameters.add("children: List<Node> = []");
+        parameters.add("children: List<Node>? = null");
     }
     List<String> lines = [];
     lines.add("// The fragment " + source.filePath + ", read by `include`: a component.");
@@ -324,6 +344,13 @@ fun generateFragment(source: SourceText, document: HtmlDocument, result: HtmlMod
     lines.add("export fun ${result.componentName}(${parameters.join(", ")}): Node {");
     lines.add("    return " + markup(root, true, result) + ";");
     lines.add("}");
+    if (result.takesChildren) {
+        lines.add("");
+        lines.add("fun noChildren(): List<Node> {");
+        lines.add("    List<Node> none = [];");
+        lines.add("    return none;");
+        lines.add("}");
+    }
     result.source = lines.join("\n") + "\n";
 }
 
@@ -355,7 +382,7 @@ fun markup(node: HtmlNode, isRoot: Bool, result: HtmlModuleResult): String {
     if (node.tag == "slot") {
         String? slotName = node.attributeValue("name");
         if (slotName == null || (slotName as String).length == 0) {
-            return "{children}";
+            return "{children ?? noChildren()}";
         }
         return "{" + mossIdentifier(slotName as String, false) + "}";
     }

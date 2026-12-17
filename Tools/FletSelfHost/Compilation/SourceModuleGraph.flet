@@ -29,9 +29,9 @@ import Syntax.SyntaxNodes.{TypeParameterListSyntax};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Moss.MossModule.{mossLoadModule, MossModuleResult, MossModuleProblem};
-import Html.HtmlModule.{htmlLoadModule, HtmlModuleResult, HtmlPageMember, htmlEditDistance, htmlNearest};
+import Html.HtmlModule.{htmlLoadModule, HtmlModuleResult, HtmlPageMember, htmlEditDistance, htmlNearest, htmlHandleProperties};
 import Html.HtmlParser.{HtmlDocument, HtmlNode, HtmlProblem};
-import Syntax.SyntaxNodes.{MemberAccessExpressionSyntax, CallExpressionSyntax, NamedArgumentSyntax};
+import Syntax.SyntaxNodes.{MemberAccessExpressionSyntax, CallExpressionSyntax, NamedArgumentSyntax, MemberAssignmentExpressionSyntax};
 import Moss.MossText.{sortOrdinal};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Syntax.SyntaxNodes.{NameExpressionSyntax};
@@ -1744,6 +1744,7 @@ export class SourceModuleGraphBuilder {
             this.addSourceModuleExports(module, includeValue, name, target, importedNames);
             module.pageAliases.add(name);
             this.quietAliasUses(module, name, info, fullPath);
+            this.checkPropertyForms(module, name, info);
             return;
         }
         // A fragment: the alias is the component itself, as `import Badge.{Badge}` makes it.
@@ -1849,6 +1850,79 @@ export class SourceModuleGraphBuilder {
                 }
             }
         }
+    }
+
+    /// A handle's value written as a property (`page.line.text = "…"`, FLET1775): Froglet has no setters, a handle has
+    /// `setText(…)`; read as one (`page.line.text`): a handle has `text()`. The line with the call is certain.
+    fun checkPropertyForms(module: SourceModule, alias: String, info: HtmlModuleResult) {
+        SourceText text = module.syntaxTree.text;
+        Set<String> handled = Set<String>();
+        for (node in module.syntaxTree.root.descendantsAndSelf()) {
+            if (node is CallExpressionSyntax call) {
+                handled.add(SourceModuleGraphBuilder.spanKey(call.target.span()));
+                continue;
+            }
+            if (node is MemberAssignmentExpressionSyntax assignment) {
+                String? property = SourceModuleGraphBuilder.handleProperty(assignment.target, alias, info);
+                if (property == null) {
+                    continue;
+                }
+                String name = property as String;
+                handled.add(SourceModuleGraphBuilder.spanKey(assignment.target.span()));
+                String setter = "set" + name.substring(0, 1).toUpper() + name.substring(1, name.length - 1);
+                String receiverText = text.getText(assignment.target.receiver.span());
+                TextSpan whole = assignment.span();
+                module.quietSpans.add(TextSpan.fromBounds(whole.start, SourceModuleGraphBuilder.lineEndAt(text, whole.start)));
+                this.report("FLET1775", "A handle's '${name}' is written with ${setter}(…): Froglet has no property setters.", module, assignment.target.nameToken.span());
+                if (assignment.operatorToken.text == "=") {
+                    Diagnostic last = this.diagnostics.items[this.diagnostics.items.length - 1];
+                    String value = text.getText(assignment.expression.span());
+                    last.write = rewriteLine(text, whole.start, whole.end(), "${receiverText}.${setter}(${value})");
+                    last.writeIsCertain = last.write != null;
+                }
+                continue;
+            }
+            if (node is MemberAccessExpressionSyntax access) {
+                if (handled.contains(SourceModuleGraphBuilder.spanKey(access.span()))) {
+                    continue;
+                }
+                String? property = SourceModuleGraphBuilder.handleProperty(access, alias, info);
+                if (property == null) {
+                    continue;
+                }
+                String name = property as String;
+                TextSpan whole = access.span();
+                module.quietSpans.add(TextSpan.fromBounds(whole.start, SourceModuleGraphBuilder.lineEndAt(text, whole.start)));
+                this.report("FLET1775", "A handle's '${name}' is read with ${name}(): Froglet has no property getters.", module, access.nameToken.span());
+                Diagnostic last = this.diagnostics.items[this.diagnostics.items.length - 1];
+                last.write = rewriteLine(text, whole.start, whole.end(), text.getText(whole) + "()");
+                last.writeIsCertain = last.write != null;
+            }
+        }
+    }
+
+    static fun spanKey(span: TextSpan): String {
+        return "${span.start}:${span.length}";
+    }
+
+    /// `alias.id.name` where `id` is a member of the page and `name` a value its handle reads with `name()`.
+    static fun handleProperty(access: MemberAccessExpressionSyntax, alias: String, info: HtmlModuleResult): String? {
+        if (access.receiver is MemberAccessExpressionSyntax inner) {
+            if (inner.receiver is NameExpressionSyntax receiver) {
+                if (receiver.identifierToken.text != alias) {
+                    return null;
+                }
+                HtmlPageMember? member = info.member(inner.nameToken.text);
+                if (member == null) {
+                    return null;
+                }
+                String name = access.nameToken.text;
+                if (htmlHandleProperties((member as HtmlPageMember).handle).contains(name)) {
+                    return name;
+                }
+            }
+        }
+        return null;
     }
 
     /// Each call of a fragment's component (`<Badge label="Ready"/>` is `Badge(label: "Ready")`): a named argument the
