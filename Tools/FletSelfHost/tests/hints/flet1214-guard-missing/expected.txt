@@ -1,0 +1,2 @@
+candidate.flet:1:14 FLET1214 Unknown type 'Widget'.
+error: Compilation failed: 1 error(s)

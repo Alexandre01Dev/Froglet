@@ -1,0 +1,2 @@
+import std.collections.{HashMap};
+print(1)

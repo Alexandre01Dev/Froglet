@@ -1,0 +1,7 @@
+class Counter {
+    var n: Int = 2
+    fun get(): Int {
+        return self.n
+    }
+}
+print(Counter().get())

@@ -9,7 +9,8 @@
 #
 # Writes in --out one <case>.txt per case (the case's name in lower case, as q3_suite.py names its tasks): what the
 # compiler prints for failing.flet copied to candidate.flet, the location reading candidate.flet:<line>:<column> as in
-# today.txt. Then summary.tsv (one row per case) and summary.txt (per code): the first code and message against
+# today.txt; another path in the case folder (FLET1302 names the module file it looked for) is printed relative to it.
+# Then summary.tsv (one row per case) and summary.txt (per code): the first code and message against
 # today.txt, whether the first diagnostic carries a specific line, and how many diagnostics are printed now and today.
 # --format human prints the compiler's default format; agent (the default) prints `file:line:col CODE message`.
 # Any folder of <name>/failing.flet works: for one file, mkdir -p /tmp/one/x && cp file.flet /tmp/one/x/failing.flet,
@@ -91,7 +92,7 @@ grep -q '^=== end$' "$work/run.log" || { echo "the hosted compiler did not finis
 for name in "${names[@]}"; do
     lc=$(echo "$name" | tr '[:upper:]' '[:lower:]')
     awk -v m="=== $lc" '$0 == m { f = 1; next } /^=== / { f = 0 } f' "$work/run.log" |
-        sed "s#$work/cases/$lc/candidate.flet#candidate.flet#g" > "$out/$lc.txt"
+        sed -e "s#$work/cases/$lc/candidate.flet#candidate.flet#g" -e "s#$work/cases/$lc/##g" > "$out/$lc.txt"
 done
 
 if [ $check -eq 1 ]; then

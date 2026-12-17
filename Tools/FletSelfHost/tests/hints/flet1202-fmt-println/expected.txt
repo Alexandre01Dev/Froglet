@@ -1,0 +1,3 @@
+candidate.flet:1:1 FLET1202 Undefined name 'fmt'. Froglet prints a line with print(...).
+  write: print("go")
+error: Compilation failed: 1 error(s)

@@ -1,0 +1,2 @@
+candidate.flet:3:18 FLET1405 Class field defaults must be literals or empty collection expressions. Declare 'var origin: Point' and set 'this.origin = Point()' in init.
+error: Compilation failed: 1 error(s)

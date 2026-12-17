@@ -1,0 +1,4 @@
+fun greet(name: string): string {
+    return "hi " + name
+}
+print(greet("frog"))

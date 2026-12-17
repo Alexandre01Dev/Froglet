@@ -1,0 +1,10 @@
+// A screen whose styles all exist: `frog check good.fletx` prints OK.
+include std.dom;
+include "app.moss" as s;
+
+export fun App(): Node {
+    return <div class={s.card}>
+        <span class={s.badge}>Plain</span>
+        <span class={s.badge(strong: true, tone: BadgeTone.green)}>Ready</span>
+    </div>;
+}

@@ -1,0 +1,2 @@
+candidate.flet:2:17 FLET1405 Class field defaults must be literals or empty collection expressions. Give the field its type, 'var words: Set<T>': a typed collection field starts empty by itself.
+error: Compilation failed: 1 error(s)

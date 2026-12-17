@@ -16,7 +16,7 @@ import Cli.Diagnostics.{printDiagnostics, explainDiagnostic};
 import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, buildNativeFromBytecode, isWindowsHost};
 import Cli.WebEmitter.{emitWebBuild};
 import Cli.LibEmitter.{buildCLibrary};
-import Cli.AgentFiles.{agentsText, skillText, skillRelativePath, uiFletxText, uiMossText, writeIfAbsent, writeMcpEntry, mossMissingNote};
+import Cli.AgentFiles.{agentsText, skillText, skillRelativePath, uiFletxText, uiMossText, writeIfAbsent, writeMcpEntry};
 import Cli.Mcp.{runMcpServer};
 import Cli.Lookup.{LookupAnswer, lookupExample, lookupDoc, briefText, newFromTemplate};
 import Cli.Fix.{runFix};
@@ -117,13 +117,15 @@ fun resolveEntryTarget(args: CliArguments): ResolvedTarget {
 
 fun loadHost(args: CliArguments): FletHost {
     String? surfacePath = args.getValue("surface");
+    FletHost? host = null;
     if (surfacePath != null && fileExists(surfacePath)) {
-        FletHost? loaded = FletHost.load(surfacePath);
-        if (loaded != null) {
-            return loaded;
-        }
+        host = FletHost.load(surfacePath);
     }
-    return FletHost.parse(defaultHostSurfaceText());
+    FletHost chosen = host ?? FletHost.parse(defaultHostSurfaceText());
+    // This frog claims .moss files with MOSS ported to Froglet (Tools/FletSelfHost/Moss): `include "app.moss" as s;`
+    // compiles, and a wrong style, property, value or variant is an error at its place.
+    chosen.mossProvider = true;
+    return chosen;
 }
 
 class FrontendResult {
@@ -136,16 +138,6 @@ class FrontendResult {
         this.host = host;
         this.errorCount = errorCount;
     }
-}
-
-/// FLET1280 on a `.moss` include: this frog has no MOSS provider.
-fun namesMissingMoss(diagnostics: List<Diagnostic>): Bool {
-    for (d in diagnostics) {
-        if (d.code == "FLET1280" && d.message.contains(".moss")) {
-            return true;
-        }
-    }
-    return false;
 }
 
 /// A folder of screens: no project.pad, at least one .fletx file.
@@ -182,9 +174,6 @@ fun compileEntry(entryPath: String, args: CliArguments): FrontendResult {
     if (errors > 0) {
         cli.eprint("error: Compilation failed: ${errors} error(s)");
     }
-    if (namesMissingMoss(compiled.diagnostics)) {
-        cli.eprint(mossMissingNote());
-    }
     return FrontendResult(compiled.module, host, errors);
 }
 
@@ -211,7 +200,7 @@ fun cmdBuild(args: CliArguments): Int {
     String? screen = args.firstPositional();
     if (wantWeb && screen != null && (screen.endsWith(".fletx") || isScreenFolder(getFullPath(screen)))) {
         // The web emitter of this frog writes a module and no page or CSS: refuse rather than drop the style.
-        cli.eprint("error: this frog, written in Froglet, cannot build a screen (.fletx and its .moss style) into a page yet: it has no MOSS compiler nor page writer; the released frog builds the screen's folder with `frog build --target web <folder> -o out`.");
+        cli.eprint("error: this frog, written in Froglet, checks a screen and its .moss style (frog check) but cannot build them into a page yet: it has no page writer; the released frog builds the screen's folder with `frog build --target web <folder> -o out`.");
         return 1;
     }
     ResolvedTarget target = resolveEntryTarget(args);
@@ -534,7 +523,7 @@ fun cmdExplain(args: CliArguments): Int {
 
 fun cmdDiagnose(args: CliArguments): Int {
     print(cliVersion());
-    print("  moss:      missing: this frog has no MOSS compiler, so .moss styles and screens do not build (the released frog has it)");
+    print("  moss:      checks: .moss styles and the screens that include them check here; building a screen into a page does not (no page writer; the released frog does it)");
     ToolchainPaths tc = resolveToolchain(args.getValue("cc"), args.getValue("runtime"));
     if (tc.error != null) {
         cli.eprint("  toolchain: ERROR (${tc.error})");
