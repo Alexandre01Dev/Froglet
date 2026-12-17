@@ -573,7 +573,35 @@ export class FletTypeFacts {
     }
 
     /// The type arguments of `genericTypeName<...>` when there are `expectedCount` of them, else null.
+    // tryGetGenericArguments' answers by "count\ngeneric\ntype": the arguments, or an empty list for null (an answer is
+    // never empty). Each caller gets its own copy.
+    static var genericArgumentsCache: Map<String, List<String>> = {};
+
     static fun tryGetGenericArguments(typeName: String, genericTypeName: String, expectedCount: Int): List<String>? {
+        String key = "${expectedCount}\n${genericTypeName}\n${typeName}";
+        List<String>? cached = FletTypeFacts.genericArgumentsCache.get(key);
+        if (cached != null) {
+            if (cached.length == 0) {
+                return null;
+            }
+            List<String> copy = [];
+            for (argument in cached) {
+                copy.add(argument);
+            }
+            return copy;
+        }
+        List<String>? parsed = FletTypeFacts.parseGenericArguments(typeName, genericTypeName, expectedCount);
+        List<String> kept = [];
+        if (parsed != null) {
+            for (argument in parsed) {
+                kept.add(argument);
+            }
+        }
+        FletTypeFacts.genericArgumentsCache[key] = kept;
+        return parsed;
+    }
+
+    static fun parseGenericArguments(typeName: String, genericTypeName: String, expectedCount: Int): List<String>? {
         String nonNullableTypeName = typeName;
         if (typeName.endsWith("?")) {
             nonNullableTypeName = typeName.substring(0, typeName.length - 1);
