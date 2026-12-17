@@ -15,7 +15,7 @@ import Host.Files.{readAllText, FileText};
 import Host.FileSystem.{getDirectoryName, combine, getFullPath, getFileName, endsWithIgnoreCase};
 import Moss.MossModule.{mossLoadModule, mossIdentifier, MossModuleResult};
 import Moss.MossResolver.{MossResolvedSheet, MossResolvedStyle, MossResolvedVariant};
-import Moss.MossRegistry.{MossRegistry};
+import Moss.MossRegistry.{MossRegistry, MossProperty};
 import Moss.MossText.{suggestionDistance};
 
 /// One `include "file.moss" as alias;` of a source file, and what the .moss file gives.
@@ -195,7 +195,12 @@ fun propertyHint(message: String): String? {
     if (close < 0) {
         return null;
     }
-    List<String> names = nearestForms(rest.substring(0, close), MossRegistry.get().allNames());
+    // The names as MOSS writes them (kebab case), each property once.
+    List<String> mossNames = [];
+    for (property in MossRegistry.get().all) {
+        mossNames.add(property.mossName);
+    }
+    List<String> names = nearestForms(rest.substring(0, close), mossNames);
     return "the nearest properties: " + quotedList(names) + ".";
 }
 
