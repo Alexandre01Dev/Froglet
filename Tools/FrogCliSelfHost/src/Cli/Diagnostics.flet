@@ -6,6 +6,7 @@ import Host.Files.{readAllText, FileText};
 import Text.SourceText.{SourceText};
 import Diagnostics.Hints.{withHints, spellTokenKinds};
 import Diagnostics.MossHints.{withMossHints, oneLinePerMossMistake};
+import Diagnostics.ScreenChecks.{withoutScreenRepeats};
 include std.cli as cli;
 
 fun splitSourceLines(text: String): List<String> {
@@ -115,7 +116,7 @@ export fun hintedDiagnostics(diagnostics: List<Diagnostic>): List<Diagnostic> {
 
 /// The diagnostics as the agent formats print them: hinted, and one line per MOSS mistake (oneLinePerMossMistake).
 export fun agentDiagnostics(diagnostics: List<Diagnostic>): List<Diagnostic> {
-    return oneLinePerMossMistake(hintedDiagnostics(diagnostics), diagnostics, fun(path: String): SourceText? => readSource(path));
+    return withoutScreenRepeats(oneLinePerMossMistake(hintedDiagnostics(diagnostics), diagnostics, fun(path: String): SourceText? => readSource(path)), diagnostics);
 }
 
 /// A source line as `--format agent-line` prints it: trimmed, 120 characters at most.
@@ -194,6 +195,12 @@ export fun explainDiagnostic(code: String): String? {
     }
     if (c == "FLET1213" || c == "FLET1218") {
         return "${c}: Undefined member (property or method) on this type.\nCheck the receiver's static type and available methods in Docs/froglet.";
+    }
+    if (c == "FLET1936") {
+        return "FLET1936: A screen's App is not exported.\nA screen (a .fletx file) is built into a page from its exported App: `fun App(): Node` without `export` compiles, and the build writes no page. Write `export fun App(): Node {`. A file with no App (components that other screens include) is not concerned. `frog fix` adds the `export`.";
+    }
+    if (c == "FLET1937") {
+        return "FLET1937: Markup built and not returned.\nMarkup is a value, like a call: written as a statement, it is built and thrown away, and a component whose last statement it is returns nothing (the page then fails with FLET2006 when it opens). Put `return` before the `<`: `return <div>...</div>;`. `frog fix` does it when the markup is the last statement of a function returning Node with no `return`; elsewhere it shows the line to check. `return` alone on its line, the markup below it, is FLET1217: start the markup on the line of `return`.";
     }
     if (c == "FLET1215") {
         return "FLET1215: Type mismatch in assignment or return.\nEnsure the assigned value matches the declared type or use an explicit conversion / cast.";

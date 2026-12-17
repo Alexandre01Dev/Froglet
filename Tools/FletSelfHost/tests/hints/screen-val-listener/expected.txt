@@ -1,0 +1,3 @@
+candidate.fletx:7:17 FLET1101 Expected ';' or a line break between statements. Froglet declares a variable with 'var', not 'val'.
+  write: var t: String = text.trim();
+error: Compilation failed: 1 error(s)

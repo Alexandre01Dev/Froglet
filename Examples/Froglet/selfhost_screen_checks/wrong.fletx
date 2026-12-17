@@ -1,0 +1,23 @@
+// A screen with the three mistakes that build with no message (App not exported, markup not returned, `return` alone
+// on its line) and three habits of other languages (toUpperCase, the ?: operator, a list joined with +).
+include std.dom;
+
+fun Title(text: String): Node {
+    <h1>{text.toUpperCase()}</h1>;
+}
+
+fun Note(open: Bool): Node {
+    return
+    <p class="note">{open ? "Hide" : "Show"}</p>;
+}
+
+fun App(): Node {
+    state open = false;
+    state names: List<String> = [];
+    return <div>
+        {Title("names")}
+        <button onClick={fun(e: Event) { open = !open; names = names + ["frog"]; }}>Add</button>
+        {Note(open)}
+        <p>{names.length} names</p>
+    </div>;
+}

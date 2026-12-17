@@ -1,0 +1,11 @@
+include std.dom;
+
+export fun App(): Node {
+    state text = " hi ";
+    return <div>
+        <button onClick={fun(e: Event) {
+            var t: String = text.trim();
+            text = t;
+        }}>Trim</button>
+    </div>;
+}

@@ -1,0 +1,9 @@
+include std.dom;
+
+export fun App(): Node {
+    state last = "";
+    return <div>
+        <input onKeyDown={fun(e: KeyboardEvent) { last = e.key; }}/>
+        <p>{last}</p>
+    </div>;
+}
