@@ -1,0 +1,7 @@
+project fix_table_demo {
+    version = "0.1.0"
+    froglet = "0.1"
+    dependencies {
+        geometry { path = "geometry" }
+    }
+}

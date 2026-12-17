@@ -1,0 +1,1483 @@
+// The tables of foreign forms as repair rules for `frog fix` (Tools/FrogCliSelfHost/src/Cli/Fix.flet): the core table
+// (Diagnostics/data/foreign-forms.tsv, embedded by Diagnostics/data/generate.sh in Diagnostics/ForeignFormsData.flet)
+// and the table a library carries beside its manifest. A table is data: each row gives a foreign form and the Froglet
+// form with the same placeholder names, and this module derives from the two the rule that rewrites one into the other
+// at an error of the compiler. Diagnostics/data/README.md, "Rules", says how.
+//
+// - Member rows (`xs.push(4)` on List): matched at an error on a member that the receiver's checked type does not have
+//   (FLET1213, FLET1218) or does not take with that many arguments (FLET1205), by the receiver's type as the compiler
+//   inferred it (Diagnostic.receiverType) and the member's name: `.push` on a class of the user's is never rewritten.
+// - Qualified calls (`Math.floor(x)`, `console.log(s)`) and bare calls (`sum(xs)`): matched where an error's span
+//   starts the same names followed by a call.
+// - The other rows: the tokens that differ between the two forms (an LCS of their tokens), each run of foreign tokens
+//   holding a name or a symbol of several characters and no name of the program: `elif` -> `else if`, `===` -> `==`,
+//   `className` -> `class`. Matched on the line of an error, at the occurrence the error points at.
+//
+// Rows that share how they are matched form one rule. Its forms all agree: one write. They differ (`let` is `var` in
+// one row and `const` in another): every form is a candidate, which frog fix tries against the checker and proposes,
+// never applies. A row's level gives the write's: `certain`, `to check` (certain only where an agree-when shape this
+// module recognises holds), `never` (an explanation, no write).
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+import Text.TextPosition.{TextPosition};
+import Diagnostics.Diagnostic.{Diagnostic};
+import Diagnostics.ForeignFormsData.{coreFormsLines, bundledFormsLines};
+
+// ==== Rows ====
+
+/// One row of a table, its cells unescaped (`\n`, `\t`, `\\`).
+export class FormRow {
+    var kind: String = "";
+    var onType: String = "";
+    var foreign: String = "";
+    var langs: String = "";
+    var froglet: String = "";
+    var same: String = "";
+    var level: String = "";
+    var today: String = "";
+    var note: String = "";
+    var probe: String = "";
+    var expect: String = "";
+    var agreeWhen: String = "";
+    var intentWhen: String = "";
+    /// A library table's own sub-category (its optional `category` column); empty otherwise.
+    var subCategory: String = "";
+    /// The row's line in its file (the header is line 1).
+    var line: Int = 0;
+}
+
+/// Splits `text` at each `separator` (one character).
+export fun splitOn(text: String, separator: String): List<String> {
+    List<String> out = [];
+    var start = 0;
+    var i = 0;
+    while (i < text.length) {
+        if (text.substring(i, 1) == separator) {
+            out.add(text.substring(start, i - start));
+            start = i + 1;
+        }
+        i += 1;
+    }
+    out.add(text.substring(start));
+    return out;
+}
+
+/// A cell as the table writes it: `\n` a line break, `\t` a tab, `\\` a backslash.
+fun unescapeCell(cell: String): String {
+    if (!cell.contains("\\")) {
+        return cell;
+    }
+    var out = "";
+    var i = 0;
+    while (i < cell.length) {
+        String c = cell.substring(i, 1);
+        if (c == "\\" && i + 1 < cell.length) {
+            String next = cell.substring(i + 1, 1);
+            if (next == "n") {
+                out = out + "\n";
+                i += 2;
+                continue;
+            }
+            if (next == "t") {
+                out = out + "\t";
+                i += 2;
+                continue;
+            }
+            if (next == "\\") {
+                out = out + "\\";
+                i += 2;
+                continue;
+            }
+        }
+        out = out + c;
+        i += 1;
+    }
+    return out;
+}
+
+/// The rows of a table given as its lines, the first one its header (the columns by name, in any order; `kind`, `on`,
+/// `foreign`, `froglet` and `level` are needed). Lines that are empty or start with `#` are skipped. `problems` gets
+/// one sentence per line that cannot be read.
+export fun parseFormRows(lines: List<String>, problems: List<String>): List<FormRow> {
+    List<FormRow> rows = [];
+    if (lines.length == 0) {
+        problems.add("the table is empty.");
+        return rows;
+    }
+    List<String> header = splitOn(stripCr(lines[0]), "\t");
+    Map<String, Int> at = {};
+    for (i in 0..header.length) {
+        at[header[i].trim()] = i;
+    }
+    for (needed in ["kind", "on", "foreign", "froglet", "level"]) {
+        if (!at.containsKey(needed)) {
+            problems.add("the header has no '${needed}' column.");
+            return rows;
+        }
+    }
+    for (n in 1..lines.length) {
+        String line = stripCr(lines[n]);
+        if (line.trim().length == 0 || line.startsWith("#")) {
+            continue;
+        }
+        List<String> cells = splitOn(line, "\t");
+        FormRow row = FormRow();
+        row.line = n + 1;
+        row.kind = cellOf(cells, at, "kind");
+        row.onType = cellOf(cells, at, "on");
+        row.foreign = cellOf(cells, at, "foreign");
+        row.langs = cellOf(cells, at, "from");
+        row.froglet = cellOf(cells, at, "froglet");
+        row.same = cellOf(cells, at, "same");
+        row.level = cellOf(cells, at, "level");
+        row.today = cellOf(cells, at, "today");
+        row.note = cellOf(cells, at, "note");
+        row.probe = cellOf(cells, at, "probe");
+        row.expect = cellOf(cells, at, "expect");
+        row.agreeWhen = cellOf(cells, at, "agree-when");
+        row.intentWhen = cellOf(cells, at, "intent-when");
+        row.subCategory = cellOf(cells, at, "category");
+        if (row.foreign.length == 0 || (row.level != "certain" && row.level != "to check" && row.level != "never")) {
+            problems.add("line ${row.line}: a row needs a foreign form and a level (certain, to check or never).");
+            continue;
+        }
+        rows.add(row);
+    }
+    return rows;
+}
+
+fun stripCr(line: String): String {
+    return if (line.endsWith("\r")) line.substring(0, line.length - 1) else line;
+}
+
+fun cellOf(cells: List<String>, at: Map<String, Int>, name: String): String {
+    if (!at.containsKey(name)) {
+        return "";
+    }
+    Int i = at[name];
+    return if (i < cells.length) unescapeCell(cells[i].trim()) else "";
+}
+
+// ==== Tokens ====
+
+/// One token of a form or of a source line: 0 spaces, 1 a name, 2 a number, 3 a string, 4 a symbol.
+export class Tok {
+    var text: String;
+    var kind: Int;
+    /// Its offset in the text it was read from.
+    var start: Int;
+
+    init(text: String, kind: Int, start: Int) {
+        this.text = text;
+        this.kind = kind;
+        this.start = start;
+    }
+
+    fun end(): Int {
+        return this.start + this.text.length;
+    }
+}
+
+fun multiSymbols(): List<String> {
+    return ["===", "!==", "...", "..<", "..=", "=>", "->", "==", "!=", "<=", ">=", "&&", "||", "??", "?.", "?:", "::", ":=", "..", "++", "--", "+=", "-=", "*=", "/=", "**", "!!"];
+}
+
+fun isSpaceChar(c: String): Bool {
+    return c == " " || c == "\t" || c == "\n" || c == "\r";
+}
+
+fun isDigitChar(c: String): Bool {
+    return c.length == 1 && "0123456789".contains(c);
+}
+
+fun isLetterChar(c: String): Bool {
+    return c.length == 1 && (c.toLower() != c.toUpper() || c == "_");
+}
+
+fun isWordChar(c: String): Bool {
+    return isLetterChar(c) || isDigitChar(c);
+}
+
+/// The tokens of `text`, spaces included, so that joining their texts gives `text` back.
+export fun tokenize(text: String): List<Tok> {
+    List<Tok> out = [];
+    List<String> multi = multiSymbols();
+    var i = 0;
+    while (i < text.length) {
+        String c = text.substring(i, 1);
+        Int start = i;
+        if (isSpaceChar(c)) {
+            while (i < text.length && isSpaceChar(text.substring(i, 1))) {
+                i += 1;
+            }
+            out.add(Tok(text.substring(start, i - start), 0, start));
+            continue;
+        }
+        if (isLetterChar(c)) {
+            while (i < text.length && isWordChar(text.substring(i, 1))) {
+                i += 1;
+            }
+            out.add(Tok(text.substring(start, i - start), 1, start));
+            continue;
+        }
+        if (isDigitChar(c)) {
+            while (i < text.length) {
+                String d = text.substring(i, 1);
+                if (isWordChar(d)) {
+                    i += 1;
+                } else if (d == "." && i + 1 < text.length && isDigitChar(text.substring(i + 1, 1))) {
+                    i += 1;
+                } else {
+                    break;
+                }
+            }
+            out.add(Tok(text.substring(start, i - start), 2, start));
+            continue;
+        }
+        if (c == "\"" || c == "'" || c == "`") {
+            i += 1;
+            while (i < text.length && text.substring(i, 1) != c) {
+                if (text.substring(i, 1) == "\\") {
+                    i += 1;
+                }
+                i += 1;
+            }
+            i = if (i < text.length) i + 1 else text.length;
+            out.add(Tok(text.substring(start, i - start), 3, start));
+            continue;
+        }
+        var symbol = c;
+        for (s in multi) {
+            if (i + s.length <= text.length && text.substring(i, s.length) == s) {
+                symbol = s;
+                break;
+            }
+        }
+        out.add(Tok(symbol, 4, start));
+        i += symbol.length;
+    }
+    return out;
+}
+
+/// The tokens that are not spaces.
+export fun solid(tokens: List<Tok>): List<Tok> {
+    List<Tok> out = [];
+    for (t in tokens) {
+        if (t.kind != 0) {
+            out.add(t);
+        }
+    }
+    return out;
+}
+
+/// Two token texts that mean the same in a form: `=>` and `->` (a lambda's arrow, which Froglet accepts both ways).
+fun sameToken(a: String, b: String): Bool {
+    return a == b || ((a == "=>" || a == "->") && (b == "=>" || b == "->"));
+}
+
+/// Where the parenthesis, bracket or brace opened at `open` (an index in `tokens`) closes; -1 when it does not.
+fun closingAt(tokens: List<Tok>, open: Int): Int {
+    var depth = 0;
+    for (i in open..tokens.length) {
+        String t = tokens[i].text;
+        if (t == "(" || t == "[" || t == "{") {
+            depth += 1;
+        } else if (t == ")" || t == "]" || t == "}") {
+            depth -= 1;
+            if (depth == 0) {
+                return i;
+            }
+        }
+    }
+    return -1;
+}
+
+/// The arguments between `open` and `close` (indexes of solid tokens), cut at the commas of depth 0: each its first
+/// and last token index; an empty list for `()`.
+fun argumentRanges(tokens: List<Tok>, open: Int, close: Int): List<List<Int>> {
+    List<List<Int>> out = [];
+    if (close == open + 1) {
+        return out;
+    }
+    var depth = 0;
+    var first = open + 1;
+    for (i in (open + 1)..close) {
+        String t = tokens[i].text;
+        if (t == "(" || t == "[" || t == "{") {
+            depth += 1;
+        } else if (t == ")" || t == "]" || t == "}") {
+            depth -= 1;
+        } else if (t == "," && depth == 0) {
+            List<Int> one = [first, i - 1];
+            out.add(one);
+            first = i + 1;
+        }
+    }
+    List<Int> lastOne = [first, close - 1];
+    out.add(lastOne);
+    return out;
+}
+
+fun isKeyword(word: String): Bool {
+    return ["if", "else", "for", "in", "var", "const", "fun", "return", "true", "false", "null", "is", "as", "step", "match", "while", "break", "continue", "this", "throw", "try", "catch", "new", "and", "or", "not"].contains(word);
+}
+
+/// The names the probes of the core table use for their values (Diagnostics/data/README.md, "Placeholders").
+fun probeNames(): List<String> {
+    return ["s", "t", "xs", "ys", "ws", "m", "st", "n", "x", "c", "k", "o", "p"];
+}
+
+// ==== Rules ====
+
+/// One way to rewrite what a rule matches: the Froglet form as pieces of text and slots (-1 the piece itself, 0 the
+/// receiver, i the i-th argument), from one row.
+export class FormTemplate {
+    var row: FormRow;
+    var pieces: List<String> = [];
+    var slots: List<Int> = [];
+    /// Token rules: the Froglet tokens' text that replaces the foreign tokens.
+    var replacement: String = "";
+    /// False when the row gives no Froglet form this module can write (an explanation only).
+    var writable: Bool = false;
+    /// The form is a statement (`for`, `var`, an assignment): it replaces a whole statement only.
+    var statement: Bool = false;
+    /// The form is an operator expression: parenthesised unless it fills an argument or a statement.
+    var operator: Bool = false;
+    /// The names the form binds or reads of its own (`v` in `v -> v * 2`): renamed when an argument uses them.
+    var binders: List<String> = [];
+
+    init(row: FormRow) {
+        this.row = row;
+    }
+}
+
+/// A rule: the rows that are matched the same way, its name, category and table.
+export class FormRule {
+    /// "core", or the library's name.
+    var table: String = "core";
+    var name: String = "";
+    var category: String = "";
+    /// 1 member, 2 qualified call, 3 bare call, 4 tokens.
+    var shape: Int = 0;
+    var key: String = "";
+    var onType: String = "";
+    var memberName: String = "";
+    var isCall: Bool = false;
+    var argCount: Int = 0;
+    /// Qualified and bare calls: the names before `(` (`Math`, `.`, `floor`). Tokens: the foreign tokens.
+    var head: List<String> = [];
+    var forms: List<FormTemplate> = [];
+}
+
+/// A table loaded as rules, with what was refused in it.
+export class FormTable {
+    var name: String = "core";
+    /// Where it comes from: "core", "bundled", or the library's folder.
+    var origin: String = "core";
+    var library: Bool = false;
+    /// A library's types and names (modules, exported functions): its rows may only reach these.
+    var ownTypes: List<String> = [];
+    var ownNames: List<String> = [];
+    /// The module names a file includes or imports to use the library (its name, its aliases).
+    var modules: List<String> = [];
+    var rows: List<FormRow> = [];
+    var rules: List<FormRule> = [];
+    var byKey: Map<String, FormRule> = {};
+    /// One sentence per row refused or unreadable.
+    var refused: List<String> = [];
+}
+
+/// The category of a core row: by its kind and the type it is used on.
+export fun categoryOf(kind: String, on: String): String {
+    if (kind.startsWith("moss")) {
+        return "moss";
+    }
+    if (kind.startsWith("markup") || on == "Event") {
+        return "markup";
+    }
+    if (kind == "type") {
+        return "types";
+    }
+    if (on == "String") {
+        return "strings";
+    }
+    if (on == "List") {
+        return "lists";
+    }
+    if (on == "Map") {
+        return "maps";
+    }
+    if (on == "Set") {
+        return "sets";
+    }
+    if (on == "Int" || on == "Float") {
+        return "numbers";
+    }
+    if (on == "Optional") {
+        return "optionals";
+    }
+    return "syntax";
+}
+
+/// The categories of the core table, in the order `frog fix --list` prints them, with the hand-written rules'
+/// `names` (an undefined name or function).
+export fun coreCategories(): List<String> {
+    return ["strings", "lists", "maps", "sets", "numbers", "optionals", "syntax", "types", "names", "markup", "moss"];
+}
+
+/// The core table and the tables of the bundled libraries, as rules.
+export fun coreTable(): FormTable {
+    FormTable table = FormTable();
+    List<String> problems = [];
+    table.rows = parseFormRows(coreFormsLines(), problems);
+    for (p in problems) {
+        table.refused.add(p);
+    }
+    buildRules(table);
+    return table;
+}
+
+/// The bundled libraries' tables (Bundled/<package>/foreign-forms.tsv), each with its rows; their names and types are
+/// filled by the caller where it knows them, and the rules built then (finishLibraryTable).
+export fun bundledTables(): List<FormTable> {
+    List<FormTable> out = [];
+    Map<String, List<String>> byName = {};
+    List<String> order = [];
+    for (line in bundledFormsLines()) {
+        Int tab = line.indexOf("\t");
+        if (tab <= 0) {
+            continue;
+        }
+        String name = line.substring(0, tab);
+        if (!byName.containsKey(name)) {
+            List<String> fresh = [];
+            byName[name] = fresh;
+            order.add(name);
+        }
+        byName[name].add(line.substring(tab + 1));
+    }
+    for (name in order) {
+        FormTable table = FormTable();
+        table.name = name;
+        table.origin = "bundled";
+        table.library = true;
+        // The lines generate.sh wrote before the rows: what the package declares.
+        List<String> rowLines = [];
+        for (line in byName[name]) {
+            List<String> cells = splitOn(line, "\t");
+            if (cells.length == 2 && cells[0] == "#types") {
+                table.ownTypes = words(cells[1]);
+            } else if (cells.length == 2 && cells[0] == "#names") {
+                table.ownNames = words(cells[1]);
+            } else if (cells.length == 2 && cells[0] == "#modules") {
+                table.modules = words(cells[1]);
+                for (m in table.modules) {
+                    List<String> parts = splitOn(m, ".");
+                    String last = parts[parts.length - 1];
+                    if (!table.ownNames.contains(last)) {
+                        table.ownNames.add(last);
+                    }
+                }
+            } else {
+                rowLines.add(line);
+            }
+        }
+        for (t in table.ownTypes) {
+            if (!table.ownNames.contains(t)) {
+                table.ownNames.add(t);
+            }
+        }
+        List<String> problems = [];
+        table.rows = parseFormRows(rowLines, problems);
+        for (p in problems) {
+            table.refused.add(p);
+        }
+        out.add(table);
+    }
+    return out;
+}
+
+/// The words of a cell, split at spaces.
+fun words(text: String): List<String> {
+    List<String> out = [];
+    for (w in splitOn(text, " ")) {
+        if (w.trim().length > 0 && !out.contains(w.trim())) {
+            out.add(w.trim());
+        }
+    }
+    return out;
+}
+
+/// A library's table read from its file's text.
+export fun libraryTable(name: String, origin: String, text: String): FormTable {
+    FormTable table = FormTable();
+    table.name = name;
+    table.origin = origin;
+    table.library = true;
+    table.modules.add(name);
+    List<String> problems = [];
+    table.rows = parseFormRows(splitOn(text, "\n"), problems);
+    for (p in problems) {
+        table.refused.add(p);
+    }
+    return table;
+}
+
+/// Builds a library table's rules once its types and names are known: a row that reaches neither is refused.
+export fun finishLibraryTable(table: FormTable) {
+    buildRules(table);
+}
+
+/// Derives the rules of `table` from its rows.
+export fun buildRules(table: FormTable) {
+    for (row in table.rows) {
+        if (row.foreign.contains("\n") || row.froglet.contains("\n")) {
+            // A form over several lines (a Python block): frog fix rewrites one line at a time.
+            if (table.library) {
+                table.refused.add("line ${row.line}: a form over several lines is not a repair rule.");
+            }
+            continue;
+        }
+        if (table.library && row.kind != "member" && row.kind != "function") {
+            table.refused.add("line ${row.line}: a library's row repairs a member or a function of the library, not a '${row.kind}'.");
+            continue;
+        }
+        List<Tok> foreign = solid(tokenize(row.foreign));
+        if (foreign.length > 0 && foreign[foreign.length - 1].text == ";") {
+            foreign.removeAt(foreign.length - 1);
+        }
+        if (foreign.length == 0) {
+            continue;
+        }
+        List<Tok> froglet = tokenize(row.froglet);
+        if (addMemberRule(table, row, foreign, froglet)) {
+            continue;
+        }
+        if (addCallRule(table, row, foreign, froglet)) {
+            continue;
+        }
+        if (table.library) {
+            table.refused.add("line ${row.line}: '${row.foreign}' is neither a member of a type of the library nor a call; a library's row cannot rewrite it.");
+            continue;
+        }
+        addTokenRules(table, row, foreign, froglet);
+    }
+    // Names: each rule's own, numbered when two rules of a category would share one.
+    Map<String, Int> used = {};
+    for (rule in table.rules) {
+        String full = "${rule.category}/${rule.name}";
+        if (used.containsKey(full)) {
+            used[full] = used[full] + 1;
+            rule.name = "${rule.name}#${used[full]}";
+        } else {
+            used[full] = 1;
+        }
+    }
+}
+
+fun categoryFor(table: FormTable, row: FormRow): String {
+    if (table.library) {
+        return if (row.subCategory.length > 0) "${table.name}.${row.subCategory}" else table.name;
+    }
+    return categoryOf(row.kind, row.onType);
+}
+
+/// Adds `template` to the rule of `key`, made when it does not exist yet.
+fun addToRule(table: FormTable, key: String, template: FormTemplate, make: fun(): FormRule) {
+    if (table.byKey.containsKey(key)) {
+        table.byKey[key].forms.add(template);
+        return;
+    }
+    FormRule rule = make();
+    rule.key = key;
+    rule.table = table.name;
+    rule.forms.add(template);
+    table.byKey[key] = rule;
+    table.rules.add(rule);
+}
+
+/// `R.name` or `R.name(args)` used on the row's type, R its receiver: a literal, or a name the Froglet form keeps.
+fun addMemberRule(table: FormTable, row: FormRow, foreign: List<Tok>, froglet: List<Tok>): Bool {
+    if (row.onType.length == 0 || foreign.length < 3 || foreign[1].text != "." || foreign[2].kind != 1) {
+        return false;
+    }
+    Tok receiver = foreign[0];
+    if (receiver.kind == 1) {
+        Bool kept = false;
+        for (t in froglet) {
+            if (t.text == receiver.text) {
+                kept = true;
+            }
+        }
+        if (!kept && !(row.froglet.length == 0 && receiver.text.substring(0, 1).toLower() == receiver.text.substring(0, 1))) {
+            return false;
+        }
+    } else if (receiver.kind != 3 && receiver.kind != 2) {
+        return false;
+    }
+    Bool isCall = foreign.length > 3;
+    List<List<Int>> args = [];
+    if (isCall) {
+        if (foreign[3].text != "(" || closingAt(foreign, 3) != foreign.length - 1) {
+            return false;
+        }
+        args = argumentRanges(foreign, 3, foreign.length - 1);
+    }
+    if (table.library && !table.ownTypes.contains(row.onType)) {
+        table.refused.add("line ${row.line}: '${row.onType}' is not a type of library ${table.name}; its row may not rewrite '${row.foreign}'.");
+        return true;
+    }
+    String memberName = foreign[2].text;
+    FormTemplate template = FormTemplate(row);
+    List<List<Tok>> argTokens = [];
+    for (range in args) {
+        argTokens.add(foreign[range[0]:(range[1] + 1)]);
+    }
+    fillTemplate(template, froglet, argTokens, receiver.text, table.library);
+    String key = "M|${row.onType}|${memberName}|${isCall}|${args.length}";
+    String category = categoryFor(table, row);
+    Int argCount = args.length;
+    addToRule(table, key, template, fun(): FormRule {
+        FormRule rule = FormRule();
+        rule.shape = 1;
+        rule.onType = row.onType;
+        rule.memberName = memberName;
+        rule.isCall = isCall;
+        rule.argCount = argCount;
+        rule.category = category;
+        rule.name = "${row.onType.toLower()}.${memberName}" + (if (isCall) "()" else "");
+        return rule;
+    });
+    return true;
+}
+
+/// `Q.f(args)` (a qualified call) or `f(args)` (a bare one).
+fun addCallRule(table: FormTable, row: FormRow, foreign: List<Tok>, froglet: List<Tok>): Bool {
+    var open = -1;
+    for (i in 0..foreign.length) {
+        if (foreign[i].text == "(") {
+            open = i;
+            break;
+        }
+        Bool nameHere = i % 2 == 0 && foreign[i].kind == 1;
+        Bool dotHere = i % 2 == 1 && foreign[i].text == ".";
+        if (!nameHere && !dotHere) {
+            return false;
+        }
+    }
+    if (open < 1 || open % 2 == 0 || closingAt(foreign, open) != foreign.length - 1) {
+        return false;
+    }
+    List<String> head = [];
+    for (i in 0..open) {
+        head.add(foreign[i].text);
+    }
+    if (probeNames().contains(head[0]) && !table.library) {
+        return false;
+    }
+    List<List<Int>> args = argumentRanges(foreign, open, foreign.length - 1);
+    List<List<Tok>> argTokens = [];
+    for (range in args) {
+        argTokens.add(foreign[range[0]:(range[1] + 1)]);
+    }
+    FormTemplate template = FormTemplate(row);
+    fillTemplate(template, froglet, argTokens, "", table.library);
+    if (table.library && template.writable && !usesOwnName(table, template)) {
+        table.refused.add("line ${row.line}: the Froglet form of '${row.foreign}' uses nothing of library ${table.name}; its row may not rewrite it.");
+        return true;
+    }
+    Bool qualified = open > 1;
+    String headText = head.join("");
+    String key = "C|${headText}|${args.length}";
+    String category = categoryFor(table, row);
+    Int argCount = args.length;
+    addToRule(table, key, template, fun(): FormRule {
+        FormRule rule = FormRule();
+        rule.shape = if (qualified) 2 else 3;
+        rule.head = head;
+        rule.argCount = argCount;
+        rule.category = category;
+        rule.name = "${headText}()";
+        return rule;
+    });
+    return true;
+}
+
+fun usesOwnName(table: FormTable, template: FormTemplate): Bool {
+    for (piece in template.pieces) {
+        for (t in tokenize(piece)) {
+            if (t.kind == 1 && table.ownNames.contains(t.text)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+/// The template of a member or call row: the Froglet form's tokens, each argument's tokens (and the receiver's) made
+/// a slot wherever they occur. Not writable when an argument does not occur, or a probe's name is left in it.
+fun fillTemplate(template: FormTemplate, froglet: List<Tok>, args: List<List<Tok>>, receiver: String, library: Bool) {
+    if (template.row.froglet.length == 0 || template.row.level == "never") {
+        return;
+    }
+    List<Int> slotOf = [];
+    List<Int> groupEnd = [];
+    for (t in froglet) {
+        slotOf.add(-1);
+        groupEnd.add(-1);
+    }
+    // The solid tokens' indexes in `froglet`.
+    List<Int> solidAt = [];
+    for (i in 0..froglet.length) {
+        if (froglet[i].kind != 0) {
+            solidAt.add(i);
+        }
+    }
+    // Longest arguments first, so that `a + b` is not taken for its `a`.
+    List<Int> order = [];
+    for (i in 0..args.length) {
+        order.add(i);
+    }
+    order.sort(fun(a: Int, b: Int): Int { return args[b].length - args[a].length; });
+    for (a in order) {
+        List<Tok> arg = args[a];
+        var found = false;
+        var j = 0;
+        while (j + arg.length <= solidAt.length) {
+            var same = true;
+            for (q in 0..arg.length) {
+                Int at = solidAt[j + q];
+                if (slotOf[at] != -1 || !sameToken(froglet[at].text, arg[q].text)) {
+                    same = false;
+                    break;
+                }
+            }
+            if (same) {
+                Int first = solidAt[j];
+                Int last = solidAt[j + arg.length - 1];
+                for (q in first..(last + 1)) {
+                    slotOf[q] = a + 1;
+                }
+                groupEnd[first] = last;
+                found = true;
+                j += arg.length;
+            } else {
+                j += 1;
+            }
+        }
+        if (!found) {
+            return;
+        }
+    }
+    if (receiver.length > 0) {
+        for (i in 0..froglet.length) {
+            if (slotOf[i] == -1 && froglet[i].text == receiver) {
+                slotOf[i] = 0;
+                groupEnd[i] = i;
+            }
+        }
+    }
+    var text = "";
+    var i = 0;
+    while (i < froglet.length) {
+        if (slotOf[i] == -1) {
+            text = text + froglet[i].text;
+            i += 1;
+            continue;
+        }
+        template.pieces.add(text);
+        template.slots.add(-1);
+        text = "";
+        template.pieces.add("");
+        template.slots.add(slotOf[i]);
+        i = groupEnd[i] + 1;
+    }
+    template.pieces.add(text);
+    template.slots.add(-1);
+    // A probe's name left in the form would read a value the program does not have.
+    List<Tok> left = [];
+    for (k in 0..froglet.length) {
+        if (slotOf[k] == -1) {
+            left.add(froglet[k]);
+        }
+    }
+    List<Tok> leftSolid = solid(left);
+    for (k in 0..leftSolid.length) {
+        Tok t = leftSolid[k];
+        if (t.kind != 1 || isKeyword(t.text)) {
+            continue;
+        }
+        String previous = if (k > 0) leftSolid[k - 1].text else "";
+        String next = if (k + 1 < leftSolid.length) leftSolid[k + 1].text else "";
+        if (previous == "." || next == "(" || next == "." || t.text.substring(0, 1).toUpper() == t.text.substring(0, 1)) {
+            continue;
+        }
+        if (!library && probeNames().contains(t.text)) {
+            template.pieces = List<String>();
+            template.slots = List<Int>();
+            return;
+        }
+        if (!template.binders.contains(t.text)) {
+            template.binders.add(t.text);
+        }
+    }
+    List<Tok> all = solid(froglet);
+    String firstWord = if (all.length > 0) all[0].text else "";
+    template.statement = ["for", "if", "while", "var", "const", "return"].contains(firstWord) || hasTopLevel(froglet, [";", "="]);
+    template.operator = !template.statement && (firstWord == "!" || firstWord == "-" || hasTopLevel(froglet, ["==", "!=", "<", ">", "<=", ">=", "+", "-", "*", "/", "%", "&&", "||", "??", "if", "else"]));
+    template.writable = true;
+}
+
+/// Whether one of `texts` is a token of `tokens` outside every bracket.
+fun hasTopLevel(tokens: List<Tok>, texts: List<String>): Bool {
+    var depth = 0;
+    for (t in tokens) {
+        if (t.text == "(" || t.text == "[" || t.text == "{") {
+            depth += 1;
+        } else if (t.text == ")" || t.text == "]" || t.text == "}") {
+            depth -= 1;
+        } else if (depth == 0 && t.kind != 0 && texts.contains(t.text)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// The runs of tokens that differ between the two forms (a longest common subsequence of their texts), each a rule of
+/// its own when it is safe to rewrite alone: it holds a name, or is one symbol of several characters, and no literal
+/// and no name of the program (one the other form has too). All of a row's runs, or none.
+fun addTokenRules(table: FormTable, row: FormRow, foreign: List<Tok>, frogletAll: List<Tok>) {
+    if (row.froglet.length == 0 || row.level == "never") {
+        return;
+    }
+    List<Tok> froglet = solid(frogletAll);
+    if (froglet.length > 0 && froglet[froglet.length - 1].text == ";") {
+        froglet.removeAt(froglet.length - 1);
+    }
+    Int n = foreign.length;
+    Int m = froglet.length;
+    if (n * m > 4000) {
+        return;
+    }
+    // lcs[i][j]: the longest common subsequence of foreign[i:] and froglet[j:].
+    List<List<Int>> lcs = [];
+    for (i in 0..(n + 1)) {
+        List<Int> line = [];
+        for (j in 0..(m + 1)) {
+            line.add(0);
+        }
+        lcs.add(line);
+    }
+    var i = n - 1;
+    while (i >= 0) {
+        var j = m - 1;
+        while (j >= 0) {
+            if (foreign[i].text == froglet[j].text) {
+                lcs[i][j] = lcs[i + 1][j + 1] + 1;
+            } else {
+                lcs[i][j] = if (lcs[i + 1][j] >= lcs[i][j + 1]) lcs[i + 1][j] else lcs[i][j + 1];
+            }
+            j -= 1;
+        }
+        i -= 1;
+    }
+    Map<String, Bool> foreignNames = {};
+    Map<String, Bool> frogletNames = {};
+    for (t in foreign) {
+        if (t.kind == 1) {
+            foreignNames[t.text] = true;
+        }
+    }
+    for (t in froglet) {
+        if (t.kind == 1) {
+            frogletNames[t.text] = true;
+        }
+    }
+    List<List<Int>> runs = [];
+    var a = 0;
+    var b = 0;
+    var runA = -1;
+    var runB = -1;
+    while (a < n || b < m) {
+        if (a < n && b < m && foreign[a].text == froglet[b].text) {
+            if (runA >= 0) {
+                List<Int> run = [runA, a, runB, b];
+                runs.add(run);
+                runA = -1;
+            }
+            a += 1;
+            b += 1;
+            continue;
+        }
+        if (runA < 0) {
+            runA = a;
+            runB = b;
+        }
+        if (b >= m || (a < n && lcs[a + 1][b] >= lcs[a][b + 1])) {
+            a += 1;
+        } else {
+            b += 1;
+        }
+    }
+    if (runA >= 0) {
+        List<Int> run = [runA, n, runB, m];
+        runs.add(run);
+    }
+    if (runs.length == 0) {
+        return;
+    }
+    List<List<Tok>> heads = [];
+    List<String> replacements = [];
+    for (run in runs) {
+        List<Tok> fromToks = foreign[run[0]:run[1]];
+        List<Tok> toToks = froglet[run[2]:run[3]];
+        if (fromToks.length == 0) {
+            return;
+        }
+        var hasName = false;
+        for (t in fromToks) {
+            if (t.kind == 2 || t.kind == 3 || (t.kind == 1 && frogletNames.containsKey(t.text))) {
+                return;
+            }
+            if (t.kind == 1) {
+                hasName = true;
+            }
+        }
+        for (t in toToks) {
+            if (t.kind == 1 && foreignNames.containsKey(t.text) && !isKeyword(t.text)) {
+                return;
+            }
+        }
+        if (!hasName && !(fromToks.length == 1 && fromToks[0].text.length > 1)) {
+            return;
+        }
+        heads.add(fromToks);
+        // The Froglet tokens as written in the row (their spacing kept).
+        replacements.add(if (toToks.length == 0) "" else row.froglet.substring(toToks[0].start, toToks[toToks.length - 1].end() - toToks[0].start));
+    }
+    for (k in 0..heads.length) {
+        List<String> head = [];
+        for (t in heads[k]) {
+            head.add(t.text);
+        }
+        FormTemplate template = FormTemplate(row);
+        template.replacement = replacements[k];
+        template.writable = true;
+        String key = "T|" + head.join(" ");
+        String category = categoryFor(table, row);
+        addToRule(table, key, template, fun(): FormRule {
+            FormRule rule = FormRule();
+            rule.shape = 4;
+            rule.head = head;
+            rule.category = category;
+            rule.name = head.join("");
+            return rule;
+        });
+    }
+}
+
+// ==== Matching ====
+
+/// What a rule writes at one error: the line rewritten (trimmed, as a diagnostic's `write`), from which form.
+export class TableRepair {
+    var rule: FormRule;
+    var form: FormTemplate;
+    var write: String;
+    var certain: Bool = false;
+
+    init(rule: FormRule, form: FormTemplate, write: String) {
+        this.rule = rule;
+        this.form = form;
+        this.write = write;
+    }
+}
+
+/// What the tables give at one error.
+export class TableMatch {
+    var rule: FormRule? = null;
+    /// One write per form that could be written; one alone and certain is applied, several are candidates.
+    var repairs: List<TableRepair> = [];
+    /// A row with no Froglet form the rule can write (level never, or none): its note, for the reader.
+    var explanation: String? = null;
+}
+
+/// The line of `source` holding `position`: its start and end offsets.
+fun lineBounds(source: SourceText, position: Int): List<Int> {
+    Int line = source.getPosition(position).line - 1;
+    return [source.getLineStart(line), source.getLineEnd(line)];
+}
+
+/// The text of `source` between two offsets.
+fun textBetween(source: SourceText, start: Int, end: Int): String {
+    return source.getText(TextSpan(start, end - start));
+}
+
+/// A value as it may stand in a slot: parenthesised when it is not one token or a chain of names and calls, and the
+/// slot sits beside an operator.
+fun fitted(value: String, before: String, after: String): String {
+    String v = value.trim();
+    List<Tok> tokens = solid(tokenize(v));
+    if (tokens.length <= 1) {
+        return v;
+    }
+    var simple = true;
+    var depth = 0;
+    for (t in tokens) {
+        if (t.text == "(" || t.text == "[" || t.text == "{") {
+            depth += 1;
+        } else if (t.text == ")" || t.text == "]" || t.text == "}") {
+            depth -= 1;
+        } else if (depth == 0 && !(t.kind == 1 || t.kind == 2 || t.kind == 3 || t.text == "." || t.text == "?.")) {
+            simple = false;
+        }
+    }
+    if (simple) {
+        return v;
+    }
+    String b = before.trim();
+    String a = after.trim();
+    Bool openSide = b.length == 0 || b.endsWith("(") || b.endsWith(",") || b.endsWith("[") || b.endsWith(":");
+    Bool closeSide = a.length == 0 || a.startsWith(")") || a.startsWith(",") || a.startsWith("]") || a.startsWith(":");
+    if (openSide && closeSide) {
+        return v;
+    }
+    return "(${v})";
+}
+
+/// A name not used in `text`, for a form's own name that a value of the program already uses.
+fun freshFor(text: String, preferred: String): String {
+    for (candidate in [preferred + "1", "item", "value", "element", preferred + "2"]) {
+        if (!hasWordIn(text, candidate)) {
+            return candidate;
+        }
+    }
+    return preferred + "9";
+}
+
+export fun hasWordIn(text: String, word: String): Bool {
+    for (t in tokenize(text)) {
+        if (t.kind == 1 && t.text == word) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// The form written with the receiver and arguments of the program.
+fun writeForm(form: FormTemplate, receiver: String, args: List<String>, line: String): String {
+    // A name of the form that a value uses is renamed in the form.
+    Map<String, String> renamed = {};
+    for (binder in form.binders) {
+        var clash = hasWordIn(receiver, binder);
+        for (a in args) {
+            if (hasWordIn(a, binder)) {
+                clash = true;
+            }
+        }
+        if (clash) {
+            renamed[binder] = freshFor(line, binder);
+        }
+    }
+    var out = "";
+    for (i in 0..form.pieces.length) {
+        Int slot = form.slots[i];
+        if (slot == -1) {
+            out = out + renameWords(form.pieces[i], renamed);
+            continue;
+        }
+        String before = if (i > 0) form.pieces[i - 1] else "";
+        String after = if (i + 1 < form.pieces.length) form.pieces[i + 1] else "";
+        String value = if (slot == 0) receiver else args[slot - 1];
+        out = out + fitted(value, before, after);
+    }
+    return out;
+}
+
+fun renameWords(text: String, renamed: Map<String, String>): String {
+    if (renamed.length == 0) {
+        return text;
+    }
+    var out = "";
+    for (t in tokenize(text)) {
+        out = out + (if (t.kind == 1 && renamed.containsKey(t.text)) renamed[t.text] else t.text);
+    }
+    return out;
+}
+
+/// The argument texts of the call whose `(` is at `open` in `line` (an offset); null when it does not close there.
+/// `close` gets the offset past its `)`.
+fun callArgs(line: String, open: Int, close: List<Int>): List<String>? {
+    List<Tok> tokens = tokenize(line.substring(open));
+    List<Tok> s = solid(tokens);
+    if (s.length == 0 || s[0].text != "(") {
+        return null;
+    }
+    Int last = closingAt(s, 0);
+    if (last < 0) {
+        return null;
+    }
+    close.add(open + s[last].end());
+    List<String> out = [];
+    for (range in argumentRanges(s, 0, last)) {
+        if (range[1] < range[0]) {
+            out.add("");
+            continue;
+        }
+        out.add(line.substring(open + s[range[0]].start, s[range[1]].end() - s[range[0]].start));
+    }
+    return out;
+}
+
+/// Whether the agree-when shape of a `to check` row holds for this receiver and these arguments; only the shapes
+/// this module recognises (Diagnostics/data/README.md, "Rules") can hold.
+fun agreeHolds(row: FormRow, receiver: String, args: List<String>): Bool {
+    if (row.agreeWhen.length == 0) {
+        return false;
+    }
+    for (shape in splitShapes(row.agreeWhen)) {
+        String s = shape.toLower();
+        if (s.contains("ascii string literal receiver") || s.contains("a receiver with ascii spaces only")) {
+            if (isAsciiLiteral(receiver)) {
+                return true;
+            }
+        } else if (s.contains("ascii string literal argument")) {
+            var all = args.length > 0;
+            for (a in args) {
+                if (!isAsciiLiteral(a)) {
+                    all = false;
+                }
+            }
+            if (all) {
+                return true;
+            }
+        } else if (s.contains("the first argument is the literal 0") || s.contains("the first bound is the literal 0")) {
+            if (args.length > 0 && args[0].trim() == "0") {
+                return true;
+            }
+        } else if (s.contains("literal 0 or more") || s.contains("a literal start") || s.contains("a literal argument that is not negative") || s.contains("a literal index of 0 or more")) {
+            if (args.length > 0 && isNaturalLiteral(args[0])) {
+                return true;
+            }
+        } else if (s.contains("a comparator is given")) {
+            if (args.length > 0) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+/// The shapes of an agree-when cell, each before its ` :: `.
+fun splitShapes(cell: String): List<String> {
+    List<String> out = [];
+    var rest = cell;
+    while (rest.length > 0) {
+        Int bar = rest.indexOf(" || ");
+        String one = if (bar >= 0) rest.substring(0, bar) else rest;
+        Int colons = one.indexOf(" :: ");
+        out.add(if (colons >= 0) one.substring(0, colons) else one);
+        rest = if (bar >= 0) rest.substring(bar + 4) else "";
+    }
+    return out;
+}
+
+fun isAsciiLiteral(text: String): Bool {
+    String t = text.trim();
+    if (t.length < 2 || !t.startsWith("\"") || !t.endsWith("\"") || t.contains("\\") || t.contains("\${")) {
+        return false;
+    }
+    String ascii = " !#%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[]^_`abcdefghijklmnopqrstuvwxyz{|}~";
+    for (i in 1..(t.length - 1)) {
+        if (!ascii.contains(t.substring(i, 1))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+fun isNaturalLiteral(text: String): Bool {
+    String t = text.trim();
+    if (t.length == 0) {
+        return false;
+    }
+    for (i in 0..t.length) {
+        if (!isDigitChar(t.substring(i, 1))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// Whether the expression from `start` to `end` of `line` is the whole statement of the line.
+fun wholeStatement(line: String, start: Int, end: Int): Bool {
+    String before = line.substring(0, start).trim();
+    String after = line.substring(end).trim();
+    return before.length == 0 && (after.length == 0 || after == ";");
+}
+
+/// Whether the expression from `start` to `end` of `line` fills an argument, a right-hand side or a statement: a
+/// form with an operator needs no parentheses there.
+fun standsAlone(line: String, start: Int, end: Int): Bool {
+    String before = line.substring(0, start).trim();
+    String after = line.substring(end).trim();
+    Bool left = before.length == 0 || before.endsWith("(") || before.endsWith(",") || before.endsWith("{") || before.endsWith("return") ||
+        (before.endsWith("=") && !before.endsWith("==") && !before.endsWith("!=") && !before.endsWith("<=") && !before.endsWith(">="));
+    Bool right = after.length == 0 || after.startsWith(")") || after.startsWith(",") || after.startsWith(";") || after.startsWith("}");
+    return left && right;
+}
+
+/// The line rewritten: the text from `start` to `end` (offsets in the line) replaced by the form; null when the form
+/// is a statement and the text is not the whole statement.
+fun rewritten(form: FormTemplate, line: String, start: Int, end: Int, written: String): String? {
+    if (form.statement) {
+        if (!wholeStatement(line, start, end)) {
+            return null;
+        }
+        return written.trim();
+    }
+    String text = if (form.operator && !standsAlone(line, start, end)) "(${written})" else written;
+    return (line.substring(0, start) + text + line.substring(end)).trim();
+}
+
+/// The level of one form's write here: certain rows, and `to check` rows whose agree-when shape holds.
+fun formIsCertain(form: FormTemplate, receiver: String, args: List<String>): Bool {
+    if (form.row.level == "certain") {
+        return true;
+    }
+    return form.row.level == "to check" && agreeHolds(form.row, receiver, args);
+}
+
+/// The repairs the rules of `tables` give at the error `d` of `source` (whose path is `path`), in the enabled
+/// categories (`enabled`): one table after another, the first table with a matching rule wins.
+export fun matchTables(d: Diagnostic, source: SourceText, tables: List<FormTable>, enabled: fun(String): Bool, usesLibrary: fun(FormTable): Bool): TableMatch {
+    TableMatch result = TableMatch();
+    for (table in tables) {
+        if (table.library && !usesLibrary(table)) {
+            continue;
+        }
+        TableMatch one = matchTable(d, source, table, enabled);
+        if (one.rule != null) {
+            return one;
+        }
+    }
+    return result;
+}
+
+fun matchTable(d: Diagnostic, source: SourceText, table: FormTable, enabled: fun(String): Bool): TableMatch {
+    TableMatch result = TableMatch();
+    Int start = d.span.start;
+    if (start < 0 || start > source.length()) {
+        return result;
+    }
+    List<Int> bounds = lineBounds(source, start);
+    Int lineStart = bounds[0];
+    String line = textBetween(source, lineStart, bounds[1]);
+    // Members: by the receiver's checked type.
+    String? receiverType = d.receiverType;
+    if (receiverType != null && d.memberStart >= lineStart && d.memberEnd <= bounds[1] && d.receiverStart >= lineStart) {
+        String memberName = textBetween(source, d.memberStart, d.memberEnd);
+        Int nameEnd = d.memberEnd - lineStart;
+        List<String> args = List<String>();
+        var stop = nameEnd;
+        if (d.memberIsCall) {
+            var open = nameEnd;
+            while (open < line.length && line.substring(open, 1) == " ") {
+                open += 1;
+            }
+            List<Int> close = [];
+            List<String>? got = if (open < line.length) callArgs(line, open, close) else null;
+            if (got == null) {
+                return result;
+            }
+            args = got as List<String>;
+            stop = close[0];
+        }
+        if (args.length == 1 && args[0].trim().length == 0) {
+            args = List<String>();
+        }
+        String key = "M|${receiverType}|${memberName}|${d.memberIsCall}|${args.length}";
+        if (table.byKey.containsKey(key)) {
+            FormRule rule = table.byKey[key];
+            if (table.library && declaresType(textBetween(source, 0, source.length()), rule.onType)) {
+                return result;
+            }
+            Int fromAt = d.receiverStart - lineStart;
+            String receiverText = textBetween(source, d.receiverStart, d.receiverEnd).trim();
+            // `o?.name`: the member of an optional receiver is another error.
+            if (textBetween(source, d.receiverEnd, d.memberStart).contains("?")) {
+                return result;
+            }
+            fillMatch(result, rule, line, fromAt, stop, receiverText, args, enabled);
+            return result;
+        }
+    }
+    // Calls: the names at the error's start, then `(`.
+    Int at = start - lineStart;
+    if (at >= 0 && at < line.length) {
+        List<Tok> rest = solid(tokenize(line.substring(at)));
+        for (rule in table.rules) {
+            if ((rule.shape != 2 && rule.shape != 3) || rest.length <= rule.head.length) {
+                continue;
+            }
+            var same = true;
+            for (q in 0..rule.head.length) {
+                if (rest[q].text != rule.head[q]) {
+                    same = false;
+                    break;
+                }
+            }
+            if (!same || rest[rule.head.length].text != "(") {
+                continue;
+            }
+            if (at > 0 && line.substring(0, at).trim().endsWith(".")) {
+                continue;
+            }
+            Int open = at + rest[rule.head.length].start;
+            List<Int> close = [];
+            List<String>? got = callArgs(line, open, close);
+            if (got == null) {
+                continue;
+            }
+            List<String> args = got as List<String>;
+            if (args.length == 1 && args[0].trim().length == 0) {
+                args = List<String>();
+            }
+            if (args.length != rule.argCount) {
+                continue;
+            }
+            fillMatch(result, rule, line, at, close[0], "", args, enabled);
+            return result;
+        }
+    }
+    // Tokens: on the error's line, the occurrence the error points at.
+    List<Tok> tokens = solid(tokenize(line));
+    Int column = start - lineStart;
+    Int spanEnd = column + (if (d.span.length > 0) d.span.length else 1);
+    Bool parse = isParseCode(d.code);
+    var bestRule: FormRule? = null;
+    var bestFirst = -1;
+    var bestLast = -1;
+    var bestDistance = 1000000;
+    for (rule in table.rules) {
+        if (rule.shape != 4 || rule.head.length > tokens.length) {
+            continue;
+        }
+        var i = 0;
+        while (i + rule.head.length <= tokens.length) {
+            var same = true;
+            for (q in 0..rule.head.length) {
+                if (tokens[i + q].text != rule.head[q]) {
+                    same = false;
+                    break;
+                }
+            }
+            if (same && i > 0 && (tokens[i - 1].text == "." || tokens[i - 1].text == "?.")) {
+                same = false;
+            }
+            if (same) {
+                Int first = tokens[i].start;
+                Int last = tokens[i + rule.head.length - 1].end();
+                Bool overlaps = first < spanEnd && last >= column;
+                Int distance = if (overlaps) 0 else (if (first >= spanEnd) first - spanEnd else column - last);
+                if ((overlaps || parse) && distance < bestDistance) {
+                    bestDistance = distance;
+                    bestRule = rule;
+                    bestFirst = first;
+                    bestLast = last;
+                }
+            }
+            i += 1;
+        }
+    }
+    if (bestRule != null) {
+        FormRule rule = bestRule as FormRule;
+        result.rule = rule;
+        if (!enabled(rule.category)) {
+            return result;
+        }
+        Map<String, Bool> seen = {};
+        for (form in rule.forms) {
+            String replacement = form.replacement;
+            var after = line.substring(bestLast);
+            if (replacement.length == 0 && after.startsWith(" ")) {
+                after = after.substring(1);
+            }
+            String write = (line.substring(0, bestFirst) + replacement + after).trim();
+            if (seen.containsKey(write)) {
+                lowerToCheck(result, write, form);
+                continue;
+            }
+            seen[write] = true;
+            TableRepair repair = TableRepair(rule, form, write);
+            repair.certain = form.row.level == "certain";
+            result.repairs.add(repair);
+        }
+        settle(result);
+    }
+    return result;
+}
+
+/// Two forms that write the same line are one; the line is certain only when both are.
+fun lowerToCheck(result: TableMatch, write: String, form: FormTemplate) {
+    for (r in result.repairs) {
+        if (r.write == write && form.row.level != "certain") {
+            r.certain = false;
+        }
+    }
+}
+
+/// Several different writes are candidates: none is certain.
+fun settle(result: TableMatch) {
+    if (result.repairs.length > 1) {
+        for (r in result.repairs) {
+            r.certain = false;
+        }
+    }
+}
+
+fun fillMatch(result: TableMatch, rule: FormRule, line: String, fromAt: Int, endAt: Int, receiver: String, args: List<String>, enabled: fun(String): Bool) {
+    result.rule = rule;
+    if (!enabled(rule.category)) {
+        return;
+    }
+    Map<String, Bool> seen = {};
+    for (form in rule.forms) {
+        if (!form.writable) {
+            if (result.explanation == null) {
+                String note = if (form.row.note.length > 0) " ${form.row.note}" else "";
+                String froglet = if (form.row.froglet.length > 0) " Froglet's nearest form: ${form.row.froglet}." else " Froglet has no form for it.";
+                result.explanation = "'${form.row.foreign}' (${form.row.langs})${froglet}${note}";
+            }
+            continue;
+        }
+        String written = writeForm(form, receiver, args, line);
+        String? write = rewritten(form, line, fromAt, endAt, written);
+        if (write == null) {
+            continue;
+        }
+        String text = write as String;
+        if (seen.containsKey(text)) {
+            lowerToCheck(result, text, form);
+            continue;
+        }
+        seen[text] = true;
+        TableRepair repair = TableRepair(rule, form, text);
+        repair.certain = formIsCertain(form, receiver, args);
+        result.repairs.add(repair);
+    }
+    settle(result);
+}
+
+/// Whether `text` declares a type named `name` itself (a class of the user's that shadows a library's).
+fun declaresType(text: String, name: String): Bool {
+    for (word in ["class", "record", "struct", "enum", "interface"]) {
+        if (text.contains("${word} ${name} ") || text.contains("${word} ${name}{") || text.contains("${word} ${name}(") || text.contains("${word} ${name}<")) {
+            return true;
+        }
+    }
+    return false;
+}
+
+export fun isParseCode(code: String): Bool {
+    return code.startsWith("FLET10") || code.startsWith("FLET11");
+}
