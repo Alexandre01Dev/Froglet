@@ -1,0 +1,3 @@
+project ai_skills_example {
+    include std
+}

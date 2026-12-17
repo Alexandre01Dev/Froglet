@@ -161,12 +161,18 @@ Every answer starts with the same four fields, then the command's own:
 
 **The skill.** The package ships `ai-skills/pond.md` (see [AI skills](PACKAGES.md)). It tells agents to run
 `pond impact` before changing a declaration, `pond find` before writing a new function, and `pond file` and
-`pond check` after adding a module, with plain `pond` and `frog x pond` as the fallback. `frog ai` lists, enables
-and exports the skills of the project's dependencies; a tool declared in `tools { }` is not covered yet (it will
-be, accepted by the hash pinned in `frog.lock`). A tool installed only for your account (`frog tool install`)
-never gives skills to a project, since there is no lock to pin them in.
+`pond check` after adding a module, with plain `pond` and `frog x pond` as the fallback. A tool declared in
+`tools { }` gives its skills as a dependency does: `frog ai enable tool:frogengine.pond/pond` accepts the skill,
+`frog.lock` pins its hash, and `frog ai skills` (or `frog ai export`) writes it for the agents
+([Skills of a project's tools](PACKAGES.md#skills-of-a-projects-tools)). A tool installed only for your account
+(`frog tool install`) never gives skills to a project, since there is no lock to pin them in.
 
-**MCP.** `pond mcp` serves, over stdio, the tools `pond_map`, `pond_show`, `pond_uses`, `pond_calls`,
+**MCP.** The package declares its server in `ai-mcp.json` ([MCP servers of a project's tools](PACKAGES.md#mcp-servers-of-a-projects-tools)),
+so in a project that declares pond, `frog ai skills` adds `"pond": { "type": "stdio", "command": "frog", "args":
+["x", "pond", "mcp"] }` to `.mcp.json` and two lines to `AGENTS.md`: `pond impact <symbol>` before changing a
+declaration, `pond find "<words>"` before writing a new function. pond runs native code, so it does that only once
+you accepted it (above); until then it prints the command that asks, and writes neither. `pond mcp` serves, over
+stdio, the tools `pond_map`, `pond_show`, `pond_uses`, `pond_calls`,
 `pond_impact`, `pond_file`, `pond_ffi`, `pond_find`, `pond_search`, `pond_check` and `pond_stats`, all read-only,
 answering with the JSON above. With Claude Code, in the project:
 

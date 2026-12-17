@@ -244,7 +244,7 @@ check "ai skills --user: writes ~/.claude/skills/froglet/SKILL.md under the thro
 check "ai skills --user: the same skill as the project's" cmp "$skill" "$uskill"
 check "ai skills --user: says the full path it wrote" has ai-skills-user "wrote $uskill"
 check "ai skills --user: says how to remove it" has ai-skills-user "To remove it: rm -r '$work/home2/.claude/skills/froglet'"
-check "ai skills --user: nothing else written in the home folder" test "$(find "$work/home2" -type f -newer "$work/before-noproject" | wc -l)" -eq 1
+check "ai skills --user: nothing else written in the home folder than the skill and its .frog-generated record" test "$(find "$work/home2" -type f -newer "$work/before-noproject" | wc -l)" -eq 2
 check "ai skills --user: nothing written in the folder it ran from" test -z "$(ls -A "$p/empty")"
 check "ai skills --user: the real ~/.claude/skills/froglet does not exist" test ! -e "$real_home/.claude/skills/froglet"
 echo "$((total - failed)) of $total checks pass"
