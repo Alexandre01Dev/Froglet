@@ -207,7 +207,7 @@ class ReplayTest(unittest.TestCase):
         self.replay()
         md = os.path.join(self.tmp.name, "board.md")
         with contextlib.redirect_stdout(io.StringIO()):
-            box_report.main(["--corpus", self.corpus, "--replay", self.out, "--out", md])
+            box_report.main(["--corpus", self.corpus, "--replay", self.out, "--out", md, "--show-lines"])
         with open(md, encoding="utf-8") as f:
             text = f.read()
         self.assertIn("at `01234567`", text)

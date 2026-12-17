@@ -104,6 +104,8 @@ def main(argv=None):
     p.add_argument("--pairs")
     p.add_argument("--commit", default="")
     p.add_argument("--top", type=int, default=40)
+    p.add_argument("--show-lines", action="store_true",
+                   help="quote lines of train answers as examples (the default quotes none: shapes only)")
     a = p.parse_args(argv)
     corpus = os.path.abspath(os.path.expanduser(a.corpus))
     replay = os.path.abspath(os.path.expanduser(a.replay))
@@ -160,7 +162,7 @@ def main(argv=None):
         md.append("None: `frog fix` changed no passed answer, and every passed answer still passes.")
     for r, why in dangerous:
         line = ""
-        if r["half"] == "train" and r["changed"] == "yes":
+        if a.show_lines and r["half"] == "train" and r["changed"] == "yes":
             d = one_line_diff(read(files(r, "original" + r["kind"])), read(files(r, fixed_name(r))))
             if d:
                 line = f" `{d[0]}` became `{d[1]}`"
@@ -181,7 +183,7 @@ def main(argv=None):
                     "the answer was wrong before the repair")
         else:
             note = f"compiled only after the repair ({r['applied_codes']})"
-            if r["half"] == "train":
+            if a.show_lines and r["half"] == "train":
                 d = one_line_diff(read(files(r, "original" + r["kind"])), read(files(r, fixed_name(r))))
                 if d:
                     note += f"; the one changed line: `{d[0]}` became `{d[1]}`"
@@ -247,7 +249,7 @@ def main(argv=None):
         s["kind"][r["kind"]] += 1
         if r["half"] == "train":
             if not s["example"]:
-                s["example"] = example
+                s["example"] = example if a.show_lines else "-"
             if r["fix_result"] == "refused":
                 s["write"]["refused"] += 1
             else:
@@ -305,8 +307,10 @@ def main(argv=None):
             r = rs[0]
             d = one_line_diff(read(os.path.join(a.pairs, r["id"], "broken" + r["kind"])),
                               read(os.path.join(a.pairs, r["id"], "fixed" + r["kind"])))
-            if d:
+            if a.show_lines and d:
                 md.append(f"- {len(rs)} × ({r['code']}): `{d[0]}` became `{d[1]}`")
+            else:
+                md.append(f"- {len(rs)} × ({r['code']}): `{sb}` became `{sa}` (shapes)")
         md.append("")
     with open(a.out, "w", encoding="utf-8") as f:
         f.write("\n".join(md).rstrip("\n") + "\n")
