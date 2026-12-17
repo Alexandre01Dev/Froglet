@@ -242,8 +242,11 @@ export class EmptyExtensionPipeline {
 
     /// With no installed feature manifest, only built-in annotations have an owner; the syntax of the bundled packages
     /// is lowered before parsing (Extensions/FletBundledLowering.flet).
-    fun parseAndLower(source: SourceText, loweringDiagnostics: DiagnosticBag): SyntaxTree {
-        SyntaxTree tree = SyntaxTree.parse(FletBundledLowering.lowerSource(source, loweringDiagnostics));
+    /// `parsed`: a tree already parsed from `source` (the platform selection's, SourceModuleGraphBuilder.parseModuleTree),
+    /// used instead of parsing it again when nothing lowers the text.
+    fun parseAndLower(source: SourceText, loweringDiagnostics: DiagnosticBag, parsed: SyntaxTree? = null): SyntaxTree {
+        SourceText lowered = FletBundledLowering.lowerSource(source, loweringDiagnostics);
+        SyntaxTree tree = if (parsed != null && sameText(parsed.text, lowered)) parsed else SyntaxTree.parse(lowered);
         var lower = false;
         for (statement in tree.root.statements) {
             // This pipeline has no installed syntax owner. A plain import still resolves through the graph.
@@ -3126,18 +3129,30 @@ export class SourceModuleGraphBuilder {
         // The program of the platform being checked (FROGLET_SPEC.md §15.4.3): the same text, its other platforms'
         // declarations and arms blanked out, its lines the file's.
         SourceText text = SourceText.fromCodes(source.text, source.codes, modulePath);
+        // The tree the platform selection parsed (it parses a file that may hold a selection: most of a compiler's
+        // files name a platform or a target somewhere). When the selection keeps the text as it was, the same text is
+        // not parsed a second time below: that tree is the one a second parse would give.
+        List<SyntaxTree> selectionTrees = [];
         DefaultPlatformSelection? platforms = this.platforms;
         if (platforms != null) {
-            text = platforms.select(text, fun(unselected: SourceText): SyntaxTree => this.parseForPlatforms(unselected));
+            text = platforms.select(text, fun(unselected: SourceText): SyntaxTree {
+                SyntaxTree selectionTree = this.parseForPlatforms(unselected);
+                selectionTrees.add(selectionTree);
+                return selectionTree;
+            });
         }
         // CCMEL's helpers this module asked for (Syntax/CcmelLanguage.flet).
         text = withCcmelHelpers(text);
+        SyntaxTree? reusable = null;
+        if (selectionTrees.length == 1 && sameText(selectionTrees[0].text, text)) {
+            reusable = selectionTrees[0];
+        }
         SyntaxTree? parsed = null;
         EmptyExtensionPipeline? extensions = this.extensions;
         if (extensions == null) {
-            parsed = SyntaxTree.parse(text);
+            parsed = reusable ?? SyntaxTree.parse(text);
         } else {
-            parsed = extensions.parseAndLower(text, this.diagnostics);
+            parsed = extensions.parseAndLower(text, this.diagnostics, reusable);
         }
         SyntaxTree tree = parsed as SyntaxTree;
         String? glue = FletSourceSynthesis.generate(tree, this.host.buildTarget);
@@ -3494,4 +3509,9 @@ class ForbiddenReach {
         this.capabilities = Set<String>();
         this.modules = Set<String>();
     }
+}
+
+/// Whether two source texts are the same file's same characters: a tree parsed from one is the tree of the other.
+fun sameText(a: SourceText, b: SourceText): Bool {
+    return a.filePath == b.filePath && a.length() == b.length() && a.toString() == b.toString();
 }
