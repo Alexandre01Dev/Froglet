@@ -30,6 +30,17 @@ done
 FROG=${FROG:-$OUT/frog}
 mkdir -p "$OUT/home"
 export USERPROFILE="$OUT/home" FROG_REPO_ROOT="$root"
+# The runtime objects cached in $OUT/home are built from Froglet/Native and Tools/FletLlvm/runtime. A frog from
+# before the keyed runtime cache (NativeToolchain's scheduleRuntime) links whatever object is there, so they are
+# dropped here whenever those sources changed since the last run: the first build after a runtime change is right
+# even with such a frog.
+rtcache="$OUT/home/.frog/cache/selfhost-rt"
+rtsum=$(cat "$root"/Froglet/Native/*.[ch] "$root"/Tools/FletLlvm/runtime/*.[ch] | sha256sum | cut -c1-64)
+if [ "$(cat "$rtcache/sources.sha256" 2>/dev/null)" != "$rtsum" ]; then
+    rm -f "$rtcache"/froglet-rt-*.o "$rtcache"/froglet-rt-*.o.key "$rtcache"/fletllvm-full-rt-*.o "$rtcache"/fletllvm-full-rt-*.o.key
+    mkdir -p "$rtcache"
+    echo "$rtsum" > "$rtcache/sources.sha256"
+fi
 "$here/assemble.sh" "$OUT/src" > /dev/null
 ms() { echo $(( ($(date +%s%N) - $1) / 1000000 )); }
 

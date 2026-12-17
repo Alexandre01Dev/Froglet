@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# The native toolchain's cache of runtime objects (~/.frog/cache/selfhost-rt): an object built from other runtime
+# sources is never linked, and an unchanged runtime is not compiled again.
+#
+#   bash Tools/FrogCliSelfHost/tests/NativeRtCache.sh <native frog> <work folder>
+#
+# <work folder> is made if missing; it holds the object cache (USERPROFILE of the builds), a copy of the runtime
+# folders whose froglet-rt.c has one more function (froglet_stale_runtime_marker), another copy with one header
+# changed by a comment, and the programs built. The repository's runtime is the one beside this script.
+# 1. A build from the marked copy fills the cache: its program has the marker (the copy is really used).
+# 2. A build from the repository's runtime, with that cache: its program has no marker and runs.
+# 3. A second build with nothing changed compiles no runtime object: same modification times, "reused 2 of 2".
+# 4. A build from the copy whose only change is a comment in a header compiles both runtime objects again.
+# Last line: "N of N checks pass"; exit 1 when a check fails.
+set -u
+usage="usage: NativeRtCache.sh <native frog> <work folder>"
+frog=${1:?$usage}
+work=${2:?$usage}
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../../.." && pwd)
+mkdir -p "$work"
+work=$(cd "$work" && pwd)
+frog=$(cd "$(dirname "$frog")" && pwd)/$(basename "$frog")
+export USERPROFILE="$work/home"
+unset FROG_REPO_ROOT FROG_CWD CCMEL_CWD
+cache="$work/home/.frog/cache/selfhost-rt"
+rm -f "$cache"/*.o "$cache"/*.key
+mkdir -p "$work/home"
+
+copy_runtime() { # <folder>: the two runtime folders of the repository
+    mkdir -p "$1/Froglet/Native" "$1/Tools/FletLlvm/runtime"
+    cp "$root"/Froglet/Native/*.[ch] "$1/Froglet/Native/"
+    cp "$root"/Tools/FletLlvm/runtime/*.[ch] "$1/Tools/FletLlvm/runtime/"
+}
+copy_runtime "$work/marked"
+printf '\nFROGLET_RT_API int froglet_stale_runtime_marker(void) { return 7; }\n' >> "$work/marked/Froglet/Native/froglet-rt.c"
+copy_runtime "$work/header"
+printf '\n/* a comment that changes nothing but the text */\n' >> "$work/header/Froglet/Native/froglet-rt-text.h"
+printf 'print("runtime cache ok");\n' > "$work/prog.flet"
+
+total=0
+passed=0
+check() { # <label> <ok 0|1> <detail>
+    total=$((total + 1))
+    if [ "$2" = 0 ]; then
+        passed=$((passed + 1))
+        echo "PASS  $1"
+    else
+        echo "FAIL  $1: $(printf '%s' "$3" | tr '\n' ' ' | cut -c1-300)"
+    fi
+}
+build() { # <runtime root> <exe>: the verbose output in $work/<exe>.log
+    (cd "$work" && "$frog" build --native --verbose --runtime "$1" -o "$work/$2" prog.flet) > "$work/$2.log" 2>&1
+}
+marker() { nm "$work/$1" 2>/dev/null | grep -c froglet_stale_runtime_marker; true; }
+times() { stat -c '%Y.%y' "$cache"/froglet-rt-rel.o "$cache"/fletllvm-full-rt-rel.o 2>/dev/null | tr '\n' ' '; }
+
+build "$work/marked" stale
+code=$?
+[ "$code" = 0 ] && [ "$(marker stale)" != 0 ]
+check "a build from the marked runtime copy has the marker" $? "exit $code: $(tail -3 "$work/stale.log")"
+
+build "$root" current
+code=$?
+[ "$code" = 0 ] && [ "$(marker current)" = 0 ]
+check "with that cache, a build from the repository's runtime does not link the marked objects" $? "exit $code, marker symbols: $(marker current): $(tail -3 "$work/current.log")"
+out=$("$work/current" 2>&1)
+[ "$out" = "runtime cache ok" ]
+check "the program built from the repository's runtime runs" $? "$out"
+
+before=$(times)
+sleep 1
+build "$root" again
+code=$?
+after=$(times)
+[ "$code" = 0 ] && [ -n "$before" ] && [ "$before" = "$after" ]
+check "a second build with nothing changed leaves the runtime objects as they were" $? "exit $code: before $before, after $after"
+grep -q 'reused 2 of 2 runtime objects' "$work/again.log"
+check "a second build with nothing changed says it reused 2 of 2 runtime objects" $? "$(grep -i 'reused' "$work/again.log")"
+
+build "$work/header" header
+code=$?
+[ "$code" = 0 ] && grep -q 'reused 0 of 2 runtime objects' "$work/header.log" && [ "$(times)" != "$after" ]
+check "a comment changed in one header compiles both runtime objects again" $? "exit $code: $(grep -i 'reused' "$work/header.log")"
+
+echo "$passed of $total checks pass"
+[ "$passed" = "$total" ]
