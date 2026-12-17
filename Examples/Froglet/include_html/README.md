@@ -58,8 +58,8 @@ $ frog check --format agent wrong.flet
 error: Compilation failed: 1 error(s)
 exit 1
 $ frog build --target web main.flet -o out
-Built web bundle: /tmp/ih/ex/out/main.mjs
-Built page: /tmp/ih/ex/out/counter.html
+Built web bundle: /tmp/web1/ih/ex/out/main.js (runtime: froglet-vm.js)
+Built page: /tmp/web1/ih/ex/out/counter.html
 exit 0
 $ frog run main.flet
 error FLET1776: 'main.flet' includes the page 'counter.html', whose elements exist in a browser only: build it with `frog build --target web main.flet -o out` and open out/counter.html.
@@ -77,8 +77,9 @@ error FLET1773: The component 'Badge' ('badge.html') has no parameter 'labl' (it
 error: Compilation failed: 1 error(s)
 exit 1
 $ frog build --target web screen.fletx -o out-screen
-error: this frog, written in Froglet, checks a screen and its .moss style (frog check) but cannot build them into a page yet: it has no page writer; the released frog builds the screen's folder with `frog build --target web <folder> -o out`.
-exit 1
+Built the screens for the web: /tmp/web1/ih/ex/out-screen
+  screen.html, screen.js, froglet-vm.js, and screen.css when it includes a .moss file
+exit 0
 $ frog explain FLET1771
 FLET1771: The included page has no element with this id.
 `include "counter.html" as page;` gives one member per id of the page: page.more is the element with id="more" (an id such as main-title is the member mainTitle). Check the id in the HTML file; the message lists the nearest ids. Example: page.mroe.onClick(...) -> page.more.onClick(...).
@@ -86,8 +87,13 @@ exit 0
 ```
 
 `out/` then holds `counter.html` (the source page, one line added before `</body>`:
-`<script type="module" src="./main.mjs"></script>`), `counter.css` (copied) and `main.mjs` (31,643 bytes: the
-bytecode and the JavaScript VM). A module script needs the page served over http, not opened as a file.
+`<script type="module" src="./main.js"></script>`), `counter.css` (copied), `main.js` (the bytecode, as a module)
+and `froglet-vm.js` (the runtime, the same file a screen's page loads). A module script needs the page served over
+http, not opened as a file.
+
+The two `frog build --target web` outputs above were run again on 2026-12-17 after the change of
+HANDOVER-web-runtime-one.md (one web runtime), with the native frog of that tree, in /tmp/web1/ih/ex: before it, the
+program's page was `main.mjs` with its own runtime (Cli/WebRuntime.flet), and the screen's build was refused.
 
 The browser run: headless Chromium from the Playwright cache, driven over its DevTools pipe by the `click.py` that
 Html.sh writes into its work folder. It serves `out/`, opens `counter.html`, clicks `#more` twice with the mouse and

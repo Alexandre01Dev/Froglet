@@ -1,0 +1,12 @@
+// A screen (.fletx): the same cart as state; its page loads the same froglet-vm.js as the page of main.flet.
+include std.dom;
+
+export fun App(): Node {
+    state count: Int = 0;
+    derived total = Float(count) * 2.5;
+    derived half = total / 2.0;
+    return <div>
+        <button id="add" onClick={fun(e: Event) { count += 1; }}>Add one</button>
+        <p id="total">{count} x 2.5 = {total} (half: {half})</p>
+    </div>;
+}

@@ -333,14 +333,16 @@ fun cmdBuild(args: CliArguments): Int {
 
     if (wantWeb) {
         String outDir = getFullPath(args.getValue("output") ?? combine(defaultOutDir, "web"));
-        // A program that includes an HTML page is built into that page (Cli/WebEmitter.flet).
+        // A program that includes an HTML page is built into that page (Cli/WebEmitter.flet); its module runs on
+        // froglet-vm.js, the runtime of a screen's page too.
         String? page = findIncludedPage(target.entryPath);
-        if (!emitWebBuild(bcBytes, baseName, outDir, page)) {
-            cli.eprint("error: web build failed.");
+        String? webFailure = emitWebBuild(mod, res.host, baseName, outDir, page);
+        if (webFailure != null) {
+            cli.eprint("error: web build failed: ${webFailure as String}.");
             return 1;
         }
         if (!args.hasFlag("quiet")) {
-            print("Built web bundle: ${combine(outDir, "${baseName}.mjs")}");
+            print("Built web bundle: ${combine(outDir, "${baseName}.js")} (runtime: froglet-vm.js)");
             if (page != null) {
                 print("Built page: ${combine(outDir, getFileName(page as String))}");
             }

@@ -1,122 +1,14 @@
-// Pure Froglet web target emitter (`frog build --target web`): generates a self-contained ES module (.mjs)
-// containing the compiled Froglet bytecode + a compact JavaScript VM runtime (Cli/WebRuntime.flet), and a page:
-// the HTML page the program includes (`include "counter.html" as page;`), with the module's <script> added and its
-// local stylesheets copied beside it, or else a minimal index.html.
+// The web target of a program (`frog build --target web main.flet`): the page the program includes
+// (`include "counter.html" as page;`), with the module's <script> added and its local stylesheets copied beside it, or
+// else a minimal index.html; the module (<name>.js) and the runtime (froglet-vm.js) are written by
+// Cli/PageWriter.flet's writePageModule, as for a screen: one module format and one runtime for both kinds of page.
 import Host.Files.{writeAllText, createFolder, readAllText, readAllBytes, writeAllBytes, FileText};
 import Host.FileSystem.{combine, getDirectoryName, getFileName, getFullPath, fileExists, lastIndexOf};
 import Text.SourceText.{SourceText};
 import Html.HtmlParser.{HtmlDocument, HtmlNode, parseHtml};
-import Cli.WebRuntime.{webRuntimeLines};
-import Llvm.Bytecode.Module.{Module, Function, Constant, Capture, ClassDef, ClassField, ClassMethod, RecordDef, EnumDef, EnumVariantDef, readModule};
-
-fun jsEscape(text: String): String {
-    var s = text.replace("\\", "\\\\");
-    s = s.replace("\"", "\\\"");
-    s = s.replace("\r", "\\r");
-    s = s.replace("\n", "\\n");
-    s = s.replace("\t", "\\t");
-    s = s.replace("<", "\\u003c");
-    return s;
-}
-
-fun constantJson(c: Constant): String {
-    if (c.kind == 0) { return "null"; }
-    if (c.kind == 1) { return "false"; }
-    if (c.kind == 2) { return "true"; }
-    if (c.kind == 3) { return "${c.intValue}"; }
-    if (c.kind == 4) { return "{\"f\":\"${jsEscape(c.text)}\"}"; }
-    if (c.kind == 5) { return "\"" + jsEscape(c.text) + "\""; }
-    return "null";
-}
-
-fun emitModuleJson(mod: Module): String {
-    List<String> out = [];
-    out.add("{");
-
-    List<String> nats = [];
-    for (n in mod.nativeNames) {
-        nats.add("\"${jsEscape(n)}\"");
-    }
-    out.add("  \"natives\": [" + nats.join(", ") + "],");
-
-    List<String> globs = [];
-    for (g in mod.globalNames) {
-        globs.add("\"${jsEscape(g)}\"");
-    }
-    out.add("  \"globals\": [" + globs.join(", ") + "],");
-
-    List<String> consts = [];
-    for (c in mod.constants) {
-        consts.add(constantJson(c));
-    }
-    out.add("  \"consts\": [" + consts.join(", ") + "],");
-
-    // instructions: [op, operand, operand2, ...]
-    List<String> ops = [];
-    for (i in 0..mod.ops.length) {
-        ops.add("${mod.ops[i]},${mod.operands[i]},${mod.operands2[i]}");
-    }
-    out.add("  \"code\": [" + ops.join(",") + "],");
-
-    // functions, with what a closure of each captures: [source, slot] (0 a local, 1 an upvalue, 2 a global)
-    List<String> fns = [];
-    for (f in mod.functions) {
-        List<String> captures = [];
-        for (capture in f.captures) {
-            captures.add("[${capture.source},${capture.index}]");
-        }
-        fns.add("{\"name\":\"${jsEscape(f.name)}\",\"entry\":${f.entryPoint},\"params\":${f.parameters.length},\"locals\":${f.localCount},\"cap\":[" + captures.join(",") + "]}");
-    }
-    out.add("  \"funcs\": [" + fns.join(", ") + "],");
-
-    // classes: a field's starting value ("[]", "{}", "()" for a new list, map, set), the methods by name
-    List<String> clss = [];
-    for (cls in mod.classes) {
-        List<String> ms = [];
-        for (m in cls.methods) {
-            ms.add("\"${jsEscape(m.name)}\":${m.functionId}");
-        }
-        List<String> fields = [];
-        for (field in cls.fields) {
-            if (field.defaultKind == 0) {
-                fields.add(constantJson(field.defaultConstant));
-            } else if (field.defaultKind == 1) {
-                fields.add("\"[]\"");
-            } else if (field.defaultKind == 2) {
-                fields.add("\"{}\"");
-            } else if (field.defaultKind == 3) {
-                fields.add("\"()\"");
-            } else {
-                fields.add("null");
-            }
-        }
-        clss.add("{\"name\":\"${jsEscape(cls.name)}\",\"base\":${cls.baseClassId},\"fields\":[" + fields.join(",") + "],\"methods\":{" + ms.join(",") + "}}");
-    }
-    out.add("  \"classes\": [" + clss.join(", ") + "],");
-
-    // enums: each variant as [name, payload count]
-    List<String> enums = [];
-    for (en in mod.enums) {
-        List<String> variants = [];
-        for (variant in en.variants) {
-            variants.add("[\"" + jsEscape(variant.name) + "\"," + str(variant.payloadTypes.length) + "]");
-        }
-        enums.add("{\"name\":\"" + jsEscape(en.name) + "\",\"variants\":[" + variants.join(",") + "]}");
-    }
-    out.add("  \"enums\": [" + enums.join(", ") + "]");
-    out.add("}");
-    return out.join("\n");
-}
-
-/// Names a module cannot export under: JavaScript's reserved words.
-fun isJsReserved(name: String): Bool {
-    List<String> words = ["break", "case", "catch", "class", "const", "continue", "debugger", "default", "delete", "do",
-        "else", "enum", "export", "extends", "false", "finally", "for", "function", "if", "implements", "import", "in",
-        "instanceof", "interface", "let", "new", "null", "package", "private", "protected", "public", "return",
-        "static", "super", "switch", "this", "throw", "true", "try", "typeof", "var", "void", "while", "with", "yield",
-        "await", "arguments", "eval", "run"];
-    return words.contains(name);
-}
+import Hosting.FletHost.{FletHost};
+import Bytecode.BytecodeModule.{BytecodeModule};
+import Cli.PageWriter.{writePageModule};
 
 /// The HTML page the entry file includes (`include "page.html" as page;`), if one of its includes is a document: its
 /// full path. Read from the entry's lines, as Diagnostics/MossHints.flet reads the .moss includes.
@@ -222,35 +114,18 @@ fun emitPage(pagePath: String, moduleFile: String, outDir: String): Bool {
     return true;
 }
 
-export fun emitWebBuild(bytecodeBytes: List<UInt8>, name: String, outDir: String, pagePath: String? = null): Bool {
+/// Writes the program's page (or index.html), <name>.js and froglet-vm.js into outDir. Answers null, or what went
+/// wrong.
+export fun emitWebBuild(mod: BytecodeModule, host: FletHost, name: String, outDir: String, pagePath: String? = null): String? {
     createFolder(outDir);
-    Module mod = readModule(bytecodeBytes);
-    String modJson = emitModuleJson(mod);
-
-    List<String> js = [];
-    js.add("// Generated by frog (self-hosted pure Froglet CLI) --target web");
-    js.add("const MODULE = " + modJson + ";");
-    js.add("");
-    webRuntimeLines(js);
-    js.add("");
-    js.add("export function run() { return exec(0, [], 256, null); }");
-    List<String> exported = [];
-    for (i in 0..mod.functions.length) {
-        Function f = mod.functions[i];
-        if (!f.name.startsWith("$") && !f.name.contains(".") && !f.name.contains("<") && !isJsReserved(f.name) && !exported.contains(f.name)) {
-            exported.add(f.name);
-            js.add("export function ${f.name}(...args) { return call(${i}, args, null); }");
-        }
+    String? failure = writePageModule(mod, host, name, outDir, false);
+    if (failure != null) {
+        return failure;
     }
-    js.add("run();");
-
-    String moduleFile = "${name}.mjs";
-    if (!writeAllText(combine(outDir, moduleFile), js.join("\n") + "\n")) {
-        return false;
-    }
+    String moduleFile = "${name}.js";
     if (pagePath != null) {
-        return emitPage(pagePath as String, moduleFile, outDir);
+        return if (emitPage(pagePath as String, moduleFile, outDir)) null else "cannot write the page ${getFileName(pagePath as String)}";
     }
     String html = "<!doctype html>\n<html><head><meta charset=\"utf-8\"><title>${name}</title></head>\n<body><script type=\"module\" src=\"./${moduleFile}\"></script></body></html>\n";
-    return writeAllText(combine(outDir, "index.html"), html);
+    return if (writeAllText(combine(outDir, "index.html"), html)) null else "cannot write index.html";
 }
