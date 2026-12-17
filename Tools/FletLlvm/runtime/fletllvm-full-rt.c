@@ -2716,7 +2716,6 @@ void fletllvm_get_native_prop(FletLlvmModule *mod, const FrogletValue *receiver,
         FrogletValue member;
         if (froglet_workers_dynamic_member(*receiver, prop, false, NULL, 0, &member, status)) {
             froglet_move(out, member);
-            free(prop);
             return;
         }
     }
@@ -2724,7 +2723,6 @@ void fletllvm_get_native_prop(FletLlvmModule *mod, const FrogletValue *receiver,
     if (fletllvm_is_sorted(receiver)) {
         if (!fletllvm_sorted_property(receiver, prop, out, status))
             froglet_fail(status, "FLET2005", "The sorted collection has no property of that name.");
-        free(prop);
         return;
     }
     if (receiver->kind == FROGLET_PRIORITY_QUEUE) {
@@ -2735,7 +2733,6 @@ void fletllvm_get_native_prop(FletLlvmModule *mod, const FrogletValue *receiver,
             froglet_move(out, froglet_from_bool(count == 0));
         else
             froglet_fail(status, "FLET2005", "The PriorityQueue has no property of that name.");
-        free(prop);
         return;
     }
     if (receiver->kind == FROGLET_PERSISTENT_LIST) {
@@ -2746,12 +2743,10 @@ void fletllvm_get_native_prop(FletLlvmModule *mod, const FrogletValue *receiver,
             froglet_move(out, froglet_from_bool(count == 0));
         else
             froglet_fail(status, "FLET2005", "The PersistentList has no property of that name.");
-        free(prop);
         return;
     }
     if (receiver->kind == FROGLET_DEQUE) {
         froglet_move(out, froglet_dynamic_property(*receiver, prop, "The Deque has no property of that name.", status));
-        free(prop);
         return;
     }
     if (strcmp(prop, "length") == 0) {
@@ -2832,7 +2827,6 @@ void fletllvm_call_native_method(FletLlvmModule *mod, const FrogletValue *receiv
         FrogletValue member;
         if (froglet_workers_dynamic_member(*receiver, m, true, args, argc, &member, status)) {
             froglet_move(out, member);
-            free(m);
             return;
         }
     }
@@ -2842,7 +2836,6 @@ void fletllvm_call_native_method(FletLlvmModule *mod, const FrogletValue *receiv
             fprintf(stderr, "[fletllvm] unsupported sorted collection method: %s (argc=%d)\n", m, argc);
             froglet_fail(status, "FLET3001", "Unsupported SortedSet or SortedMap method.");
         }
-        free(m);
         return;
     }
     /* String methods */
@@ -3227,7 +3220,6 @@ void fletllvm_call_native_method(FletLlvmModule *mod, const FrogletValue *receiv
             fprintf(stderr, "[fletllvm] unsupported PriorityQueue method: %s (argc=%d)\n", m, argc);
             froglet_fail(status, "FLET3001", "Unsupported PriorityQueue method.");
         }
-        free(m);
         return;
     }
     /* PersistentList methods: each gives a new list and leaves the receiver as it was. */
@@ -3253,14 +3245,12 @@ void fletllvm_call_native_method(FletLlvmModule *mod, const FrogletValue *receiv
             fprintf(stderr, "[fletllvm] unsupported PersistentList method: %s (argc=%d)\n", m, argc);
             froglet_fail(status, "FLET3001", "Unsupported PersistentList method.");
         }
-        free(m);
         return;
     }
     /* Deque methods: the C runtime's, as a gradual collection reaches them (pushBack, pushFront, popFront, popBack,
        clear). */
     if (receiver->kind == FROGLET_DEQUE) {
         froglet_move(out, froglet_dynamic_method(*receiver, m, args, argc, "The Deque has no method of that name.", status));
-        free(m);
         return;
     }
     /* Future methods, as the virtual machine has them: then, detach, and cancel (only a sleep timer cancels). */
@@ -3276,7 +3266,6 @@ void fletllvm_call_native_method(FletLlvmModule *mod, const FrogletValue *receiv
             fprintf(stderr, "[fletllvm] unsupported Future method: %s (argc=%d)\n", m, argc);
             froglet_fail(status, "FLET3001", "Unsupported Future method.");
         }
-        free(m);
         return;
     }
     /* Numeric toFixed */
