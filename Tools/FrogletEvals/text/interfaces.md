@@ -4,7 +4,8 @@ A `.fletx` file is Froglet in which an expression may be markup. Styles are type
 Each rule below is what the tools do today.
 
 ## Where things go
-- `.fletx` starts with `include std.dom;`; an application exports `fun App(): Node` and `frog build` writes its page: no HTML file. <!-- doc: Docs/froglet/fletx.md#An application without a page -->
+- `.fletx` starts with `include std.dom;`; the screen is `export fun App(): Node { ... }` and `frog build` writes its page: no HTML file. <!-- doc: Docs/froglet/fletx.md#An application without a page -->
+- Silent: `fun App` without the word `export` builds with no error and no page. <!-- doc: Tools/FrogletEvals/reports/screens-first-trial.md#writes no page and -->
 - Styles live in a `.moss` file beside it: `include "app.moss" as s;`, then `class={s.card}`. <!-- doc: Examples/Froglet/fletx/styles/app.fletx#include "app.moss" as s; -->
 - No `<style>`, `<script>`, `<link>` element (FLET1912) and no CSS text in `style=`. <!-- doc: Docs/froglet/fletx.md#FLET1912 -->
 - One source of styles per element: one `s.name(...)` style, never also a rule of a plain `.css` file. <!-- doc: Tools/FrogletEvals/DESIGN-INTERFACES.md#wins over every variant and state -->
@@ -25,6 +26,9 @@ Each rule below is what the tools do today.
 
 ## State
 - `state count = 0;` declares state; assigning it (`count += 1;`) rewrites only what reads it. There is no setter. <!-- doc: Docs/froglet/fletx.md#State: `state`, `derived`, `effect`, `store` -->
+- A `state` or `derived` that holds text or a list states its type: `state text: String = "";`, `derived shown: List<String> = ...`; without it a member such as `text.trim()` is refused (FLETJS007). <!-- doc: Tools/FrogletEvals/reports/screens-first-trial.md#is refused by the web build -->
+- Text members: `toUpper()`, `toLower()`, `trim()`, `contains(...)`, `length`. <!-- doc: Tools/FrogletEvals/reports/screens-first-trial.md#where Froglet has `toUpper` and -->
+- Data for a list: `record Item { id: Int, text: String }`, made with `Item(id: 1, text: "a")`. A list state changes by building a new list (`var next: List<Item> = [];`, `next.add(it);`) and assigning it (`items = next;`); `items + [x]` does not exist (FLET1224). <!-- doc: Tools/FrogletEvals/reports/screens-first-trial.md#a list state changed by building a new list and assigning it -->
 - Silent: a component's body runs once. A value computed from a state is `derived double = count * 2;`; a plain `var` never updates. <!-- doc: Docs/froglet/fletx.md#A component runs with no observer -->
 - `effect { ... }` runs again when a state it read changes. <!-- doc: Docs/froglet/fletx.md#runs now, and again after a state it read changed -->
 - Shared state: `store { rows: List<Row> = [] }` at the top of `board.fletx`; others write `include board as board;`, `board.rows()`, `board.setRows(v)`. <!-- doc: Examples/Froglet/fletx/shared-store/board.fletx#store { -->
@@ -34,6 +38,7 @@ Each rule below is what the tools do today.
 - The event is the name after `on`, lower-cased: `onPointerMove`, `onKeyDown`. <!-- doc: Docs/froglet/fletx.md#the name after `on`, in lower case -->
 - Silent: `onDoubleClick` waits for `doubleclick`, which never comes: write `onDblClick`. <!-- doc: Tools/FrogletEvals/DESIGN-INTERFACES.md#`onDoubleClick` -->
 - Trap: `onChange` fires when the field is left; `onInput` fires at each key. <!-- doc: Tools/FrogletEvals/DESIGN-INTERFACES.md#`onChange` on a text field -->
+- A text field's value at each key: `onInput={fun(e: Event) { text = e.target.value; }}`. <!-- doc: Tools/FrogletEvals/reports/screens-first-trial.md#a text field read at each key with -->
 - Silent: `style={...}` takes a `Map<String, String>` whose names nobody checks; a wrong name draws nothing. Use a MOSS style. <!-- doc: Docs/froglet/fletx.md#property names are not checked -->
 
 ## A style, as a recipe
