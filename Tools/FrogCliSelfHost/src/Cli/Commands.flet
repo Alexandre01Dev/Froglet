@@ -224,12 +224,17 @@ fun cmdBuild(args: CliArguments): Int {
     Bool wantLib = args.hasFlag("lib");
     Bool wantNative = args.hasFlag("native") || args.hasFlag("ccmel") || args.hasFlag("llvm") || (!wantWeb && !wantBytecode && !wantLib);
 
+    var started = now();
     FrontendResult res = compileEntry(target.entryPath, args);
     if (res.module == null || res.errorCount > 0) {
         return 1;
     }
     BytecodeModule mod = res.module as BytecodeModule;
+    var compiled = now();
     List<UInt8> bcBytes = writeBytecode(mod, res.host);
+    if (args.hasFlag("verbose")) {
+        print("  compiled in ${compiled - started}, bytecode written in ${now() - compiled}");
+    }
     ProjectManifest? proj = target.project;
     String baseName = if (proj != null && proj.name.length > 0) proj.name else getFileNameWithoutExtension(target.entryPath);
     String defaultOutDir = combine(getDirectoryName(target.entryPath) ?? currentDirectory(), "build");

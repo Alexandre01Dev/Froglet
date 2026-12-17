@@ -1,0 +1,22 @@
+// The entry selfcompile.sh --bootstrap gives the C# frog: its virtual machine hands a program its arguments in
+// FROGLET_PROGRAM_ARGS (separated by U+001F), not in std.cli's args.
+import Cli.Commands.{runCli};
+import Host.Chars.{utf8Bytes, stringFromUtf8};
+include std.env as env;
+String raw = env.get("FROGLET_PROGRAM_ARGS") ?? "";
+List<UInt8> bytes = utf8Bytes(raw);
+List<String> words = [];
+var start = 0;
+for (i in 0..bytes.length) {
+    if (bytes[i] == 31) {
+        words.add(stringFromUtf8(bytes, start, i));
+        start = i + 1;
+    }
+}
+if (bytes.length > 0) {
+    words.add(stringFromUtf8(bytes, start, bytes.length));
+}
+Int code = runCli(words);
+if (code != 0) {
+    throw Error("FROG", "frog exited with ${code}");
+}
