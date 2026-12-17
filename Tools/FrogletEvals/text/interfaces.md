@@ -4,7 +4,8 @@ A `.fletx` file is Froglet in which an expression may be markup. Styles are type
 Each rule below is what the tools do today.
 
 ## Where things go
-- `.fletx` starts with `include std.dom;`; the screen is `export fun App(): Node { ... }` and `frog build` writes its page: no HTML file. <!-- doc: Docs/froglet/fletx.md#An application without a page -->
+- `.fletx` starts with `include std.dom;`; the screen is `export fun App(): Node { state n = 0; return <div>...</div>; }` and `frog build` writes its page: no HTML file. <!-- doc: Docs/froglet/fletx.md#An application without a page -->
+- Silent: markup needs `return` before it, on the same line (`return <div ...>`); without it the build passes and the page throws when it opens (FLET2006). <!-- doc: Tools/FrogletEvals/reports/screens-first-trial.md#with no `return` before its markup builds -->
 - Silent: `fun App` without the word `export` builds with no error and no page. <!-- doc: Tools/FrogletEvals/reports/screens-first-trial.md#writes no page and -->
 - Styles live in a `.moss` file beside it: `include "app.moss" as s;`, then `class={s.card}`. <!-- doc: Examples/Froglet/fletx/styles/app.fletx#include "app.moss" as s; -->
 - No `<style>`, `<script>`, `<link>` element (FLET1912) and no CSS text in `style=`. <!-- doc: Docs/froglet/fletx.md#FLET1912 -->
