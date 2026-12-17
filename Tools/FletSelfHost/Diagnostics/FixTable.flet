@@ -1446,6 +1446,10 @@ fun matchTable(d: Diagnostic, source: SourceText, table: FormTable, enabled: fun
     var bestLast = -1;
     var bestDistance = 1000000;
     Map<String, String> bestBound = {};
+    // Rules of other rows that match the very same tokens (`[...xs]` of List and `[...st]` of Set): their forms are
+    // candidates too, so none of them is applied on its own.
+    List<FormRule> tiedRules = [];
+    List<Map<String, String>> tiedBounds = [];
     for (rule in table.rules) {
         if ((rule.shape != 4 && rule.shape != 5) || rule.head.length > tokens.length) {
             continue;
@@ -1500,6 +1504,12 @@ fun matchTable(d: Diagnostic, source: SourceText, table: FormTable, enabled: fun
                     bestFirst = first;
                     bestLast = last;
                     bestBound = bound;
+                    tiedRules = List<FormRule>();
+                    tiedBounds = List<Map<String, String>>();
+                } else if ((overlaps || parse) && distance == bestDistance && first == bestFirst && last == bestLast &&
+                    rule.shape == 5 && rule.name != (bestRule as FormRule).name) {
+                    tiedRules.add(rule);
+                    tiedBounds.add(bound);
                 }
             }
             i += 1;
@@ -1513,7 +1523,20 @@ fun matchTable(d: Diagnostic, source: SourceText, table: FormTable, enabled: fun
             return result;
         }
         Map<String, Bool> seen = {};
+        List<FormTemplate> forms = [];
+        List<Map<String, String>> binds = [];
         for (form in rule.forms) {
+            forms.add(form);
+            binds.add(bestBound);
+        }
+        for (t in 0..tiedRules.length) {
+            for (form in tiedRules[t].forms) {
+                forms.add(form);
+                binds.add(tiedBounds[t]);
+            }
+        }
+        for (f in 0..forms.length) {
+            FormTemplate form = forms[f];
             if (!form.writable) {
                 if (result.explanation == null) {
                     String note = if (form.row.note.length > 0) " ${form.row.note}" else "";
@@ -1522,7 +1545,7 @@ fun matchTable(d: Diagnostic, source: SourceText, table: FormTable, enabled: fun
                 }
                 continue;
             }
-            String replacement = if (rule.shape == 5) substituteSlots(form.replacement, bestBound) else form.replacement;
+            String replacement = if (rule.shape == 5) substituteSlots(form.replacement, binds[f]) else form.replacement;
             var after = line.substring(bestLast);
             if (replacement.length == 0 && after.startsWith(" ")) {
                 after = after.substring(1);
