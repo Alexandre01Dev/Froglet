@@ -974,9 +974,15 @@ export class BytecodeCompiler {
         for (function in this.eventBuilders) {
             eventHandlers.add(function.toEventHandler());
         }
-        BytecodeModule module = BytecodeModule(this.sourceGraph.sources[:], this.constants[:], this.instructions[:], this.globalNames[:], this.buildExportedGlobals(), functions, classes, enums, records, eventHandlers, this.externs[:], this.buildDebugInfo(functions));
+        Duration typesSeconds = now() - stepStart;
+        var partStart = now();
+        FletDebugInfo debugInfo = this.buildDebugInfo(functions);
+        Duration debugSeconds = now() - partStart;
+        partStart = now();
+        BytecodeModule module = BytecodeModule(this.sourceGraph.sources[:], this.constants[:], this.instructions[:], this.globalNames[:], this.buildExportedGlobals(), functions, classes, enums, records, eventHandlers, this.externs[:], debugInfo);
         this.analyzeWorkerStatics(module);
         this.phaseTimes.add("module assembled (functions, classes, debug information): ${now() - stepStart}");
+        this.phaseTimes.add("  functions and types ${typesSeconds}, debug information ${debugSeconds}, module and worker statics ${now() - partStart}");
         // The ten files whose bodies took longest.
         List<String> files = [];
         for (file in fileSeconds) {
@@ -12265,14 +12271,39 @@ export class BytecodeCompiler {
                 }
             }
         }
+        // For each slot's candidate list, the greatest end of a matching local from that candidate on: the scan
+        // stops as soon as no later candidate can hold the instruction (a store into a temporary the debug locals do
+        // not name used to walk every function after its own).
+        Map<String, List<Int>> slotSuffixEnds = {};
+        for (key in slotPositions) {
+            List<Int> positions = slotPositions[key];
+            List<Int> ends = [];
+            for (unused in positions) {
+                ends.add(0);
+            }
+            var greatest = 0;
+            var at = positions.length - 1;
+            while (at >= 0) {
+                Int function = order[positions[at]];
+                List<FletLocalVariableInfo> locals = if (function < 0) moduleLocals else functionLocals[function];
+                for (local in locals) {
+                    if ("${local.slot} ${local.isGlobalSlot}" == key && local.endInstruction > greatest) {
+                        greatest = local.endInstruction;
+                    }
+                }
+                ends[at] = greatest;
+                at -= 1;
+            }
+            slotSuffixEnds[key] = ends;
+        }
         List<FletValuePoint> points = [];
         for (index in 0..this.instructions.length) {
             Instruction instruction = this.instructions[index];
             String? name = null;
             if (instruction.opCode == OpCode.StoreLocal) {
-                name = BytecodeCompiler.indexedValuePointsLocalName(index, instruction.operand, false, moduleLocals, functionLocals, order, orderEntries, slotPositions);
+                name = BytecodeCompiler.indexedValuePointsLocalName(index, instruction.operand, false, moduleLocals, functionLocals, order, orderEntries, slotPositions, slotSuffixEnds);
             } else if (instruction.opCode == OpCode.StoreGlobal) {
-                name = BytecodeCompiler.indexedValuePointsLocalName(index, instruction.operand, true, moduleLocals, functionLocals, order, orderEntries, slotPositions);
+                name = BytecodeCompiler.indexedValuePointsLocalName(index, instruction.operand, true, moduleLocals, functionLocals, order, orderEntries, slotPositions, slotSuffixEnds);
                 if (name == null) {
                     if (instruction.operand >= 0 && instruction.operand < this.globalNames.length) {
                         name = this.globalNames[instruction.operand];
@@ -12340,11 +12371,13 @@ export class BytecodeCompiler {
     }
 
     /// buildValuePointsLocalName's answer, read from buildValuePoints' candidate order and slot lists.
-    static fun indexedValuePointsLocalName(instruction: Int, slot: Int, isGlobalSlot: Bool, moduleLocals: List<FletLocalVariableInfo>, functionLocals: List<List<FletLocalVariableInfo>>, order: List<Int>, orderEntries: List<Int>, slotPositions: Map<String, List<Int>>): String? {
-        List<Int>? positions = slotPositions.get("${slot} ${isGlobalSlot}");
+    static fun indexedValuePointsLocalName(instruction: Int, slot: Int, isGlobalSlot: Bool, moduleLocals: List<FletLocalVariableInfo>, functionLocals: List<List<FletLocalVariableInfo>>, order: List<Int>, orderEntries: List<Int>, slotPositions: Map<String, List<Int>>, slotSuffixEnds: Map<String, List<Int>>): String? {
+        String slotKey = "${slot} ${isGlobalSlot}";
+        List<Int>? positions = slotPositions.get(slotKey);
         if (positions == null) {
             return null;
         }
+        List<Int> suffixEnds = slotSuffixEnds[slotKey];
         // The first candidate whose entry is at most the instruction (orderEntries is decreasing).
         var low = 0;
         var high = orderEntries.length;
@@ -12368,6 +12401,9 @@ export class BytecodeCompiler {
             }
         }
         for (at in from..positions.length) {
+            if (suffixEnds[at] <= instruction) {
+                return null;
+            }
             Int function = order[positions[at]];
             List<FletLocalVariableInfo> locals = if (function < 0) moduleLocals else functionLocals[function];
             for (local in locals) {
