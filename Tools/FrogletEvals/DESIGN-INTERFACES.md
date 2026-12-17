@@ -1,6 +1,6 @@
 # Interfaces an AI writes well: a plan for `.fletx`, MOSS and LilyFrame
 
-Version 3, 2026-12-17 (section 12 gives the history). Status: draft for the author's approval; nothing of it is
+Version 4, 2026-12-17 (section 12 gives the history). Status: draft for the author's approval; nothing of it is
 built. It is the interface part of `DESIGN-AI-FIRST.md` (its step P1.9, its trial Q7, its measure D7) and follows
 its rules R1 to R8.
 
@@ -127,15 +127,15 @@ named value with typed variants; there is no cascade between styles.
 | What a model writes by habit | What typed MOSS does | Kind | In the logs | The fix |
 |---|---|---|---|---|
 | `border-radius`, `flex-direction`, `justify-content`, `align-items`, `box-shadow` | Refused as unknown (LF1101): MOSS has its own short names, `radius`, `direction`, `wrap`, `justify`, `align`, `shrink`, `shadow`. The repository's files use only those (`radius` 99 times, `border-radius` never) | Refused | 248 lines: `flex-direction` 78, `align-items` 47, `border-radius` 40, `box-shadow` 33, `flex-wrap` 31, `justify-content` 11, `flex-shrink` 8 | The CSS name is the name; the short one is refused with a fix that rewrites it (one spelling, I6: today a camelCase form is accepted too) |
-| `direction: rtl` | `direction` is `flex-direction` | Trap | Leaves no error | The CSS word keeps its CSS meaning (I1). Old files fail loudly: the values do not overlap |
+| `direction: rtl` | `direction` is `flex-direction`, of which `rtl` is not a value | Refused, with a message about another property (read, not run) | Not counted | The CSS word keeps its CSS meaning (I1). Old files fail loudly: the values do not overlap |
 | `:focus`, `:focus-visible` | `:focus` is CSS's `:focus-visible`, which is itself refused (LF1014); CSS's `:focus` is written `:focused` | Trap, and refused | 12 lines for `:focus-visible` | The same. Old files must be rewritten in one go: otherwise they gain a focus ring on a click, silently |
 | `font: 600 13px/1.4 Inter`, `grid-column: 1 / -1`, `border-radius: 8px / 4px` | `/` is a division | Trap, or refused | Not counted | The slash means what CSS means wherever CSS has one |
 | `@media (min-width: 768px)`: "from this width up" | A named breakpoint is a range: `@medium` applies from 768 px up to the next breakpoint and stops there | Silent | Leaves no error | Say it in the form: a range and a floor are written differently; `@media (…)` keeps its CSS meaning |
 | "A hovered item reacts, selected or not" | A variant wins over the base's `:hover` whatever the condition: a selected item stops reacting unless the variant says its own `:hover` again | Silent | Leaves no error | A check: a variant that sets a property the base sets under a state, without that state |
 | A plain `.css` file beside a `.moss` file, for the same elements | The plain sheet is outside MOSS's layers and wins over every variant and state, whatever the selector | Silent | Leaves no error | Today, by hand: the text tells agents to write a plain sheet inside `@layer lf-page { … }`. The build does it once `frog` is written in Froglet (the page writer is frozen C#) |
 | `.card .title { }`, `a > b`, `a, b { }` | A style is not a selector. Page rules, `when in` an ancestor and conditions exist; scoping by a selector, `>` and lists do not | Another way of thinking | Not counted | The text presents a style as a recipe (a base, variants, combinations), a shape models know from component libraries |
-| `var(--space-md)`, `color-mix()`, a gradient | A token by its name, `space.md`; `var(x)` is a value set at run time; few functions | Refused | 20 lines of an unknown function, 14 of them `color-mix()` | CSS's functions are accepted as CSS's |
-| `grid-template-columns`, `grid-column`, `object-fit`, `background-size`, `font-feature-settings` | Not in the registry | Gap | About 140 lines over some 25 names: grid 27, `object-fit` 15, `font-feature-settings` 15, `stroke-dashoffset` 12, `background-size` 10 | A CSS property is accepted even when the registry does not know it (decision I-8) |
+| `var(--space-md)`, `color-mix()`, `radial-gradient()` | A token by its name, `space.md`; `var(x)` is a value set at run time; few functions | Refused | 20 lines of an unknown function, 14 of them `color-mix()` | CSS's functions are accepted as CSS's |
+| `grid-column`, `object-fit`, `background-size`, `font-feature-settings` | Not in the registry | Gap | About 140 lines over some 25 names: grid 27 (13 of them `grid-template-columns`, which the registry has under the name `grid`: a rename), `object-fit` 15, `font-feature-settings` 15, `stroke-dashoffset` 12, `background-size` 10 | A CSS property is accepted even when the registry does not know it (decision I-8) |
 | `:hover { :last-child { } }` | A fixed order of nesting | Refused | 3 lines | The message gives the order |
 
 **Where the errors are.** Of the 662 lines, 569 (86 %) are about what is written inside a block: a property
@@ -174,16 +174,18 @@ change is what a model meets **inside** a style: CSS, with CSS's names, values a
 
 MOSS has blocks for the system (`@windows`, `@macos`, `@linux`, `@android`, `@ios`), the form of the device
 (`@mobile`, `@tablet`, `@desktop`), the target (`@web`, `@native`) and the theme (`@dark`, `@light`). `.fletx`
-has files that replace a component by form or by target (`Item.mobile.fletx`, `name.native.fletx`), with the
-same contract or it does not compile (FLET1935). CSS has nothing like it: one more reason to keep MOSS.
+has files that replace a component by form (`Item.mobile.fletx`, with the same contract or it does not compile,
+FLET1935) or by target (`name.native.fletx`). CSS has nothing like it: one more reason to keep MOSS.
 
 For a model it is a feature it does not know (kind E of the general plan). It writes one desktop screen with
 `@media` by width; the screen is not adapted to a phone, and no error says so. The repository gives almost
 nothing to imitate: one `@mobile`, one `@android`, one `@macos` and one `@native` in its 17 `.moss` files, and
 one `.mobile.fletx` example.
 
-Two traps. `@windows` selects FrogLight on Windows, not a browser on Windows: a browser is `@web`. `@mobile` is
-the form of the device as the host names it, not a narrow width, which is a breakpoint.
+Three traps. `@windows` selects FrogLight on Windows, not a browser on Windows: a browser is `@web`. `@mobile` is
+the form of the device as the host names it, not a narrow width, which is a breakpoint. And when two blocks
+apply and set the same property, a fixed order decides, not the order written as in CSS: on an Android phone
+`@mobile` wins over `@android`.
 
 No conflict with approach D: these names do not exist on the web and stay MOSS's. The remedy is not in the
 language: examples that carry a phone and a desktop form (U1.3), captures per form and per theme (U1.2), and
@@ -214,14 +216,14 @@ Read against MOSS and `.fletx`:
 |---|---|---|
 | No cascade: a style acts where it is used | Yes | Kept |
 | Components with named variants | Yes: `variant` and `when` are what those kits call variants and combinations, and here a wrong name does not compile | Kept; a kit is lane 5 |
-| The style in the same place as the markup | No: a separate `.moss` file; a `style` element is refused | Decision I-4 |
+| The style in the same place as the markup | No: a separate `.moss` file; a `style` element is refused | U5.3 (decision I-4) |
 | A small default scale of sizes and colours | No: each project writes its own tokens, and a screen written from nothing has none | U5.1 |
 | A kit whose source is in the project | No | U5.2 |
-| CSS's own words for a property | No | U2.3 |
+| CSS's own words for a property | Partly: the most used properties have short names of MOSS's own (`radius`, `direction`, `align`); the others keep CSS's | U2.3 |
 
 So models are not good at CSS as such: they are good at styles that are local, that sit beside the markup, that
 draw from a small scale, and that come with components to compose. MOSS already has the first and the
-components' shape; this plan adds the rest.
+components' shape; this plan adds the rest, lane 5.
 
 ## 4. Rules, beside R1 to R8
 
@@ -351,11 +353,19 @@ again. It adds three things:
 
 - **U5.1 A default scale of tokens**, shipped with the language: spacing, sizes of text, radii, shadows, a
   neutral palette and one accent, in light and dark. A screen written from nothing then draws from a scale
-  instead of inventing each value. Cost: 2 sessions. Judged by Q7's last arm.
+  instead of inventing each value. Cost: 2 sessions. Judged by six runs of its own: Q7's MOSS arm with the scale,
+  against the same arm without it (step 6 of section 8); asked for separately.
 - **U5.2 A kit of components**, parked until Q7: a small kit in `.fletx` and MOSS (button, field, select,
   dialog, tabs, table, list, menu, toast, card), its source in the project where a model reads it, each with
   its picture in the pack. A model then composes a rich screen instead of styling one from nothing. Cost:
   about 10 sessions.
+- **U5.3 A component in one file** (asked by the author; decision I-4): the `style name = moss { … }` block of
+  `Docs/design/modular-froglet.md`, allowed in a `.fletx` file, so that a component's markup, state and styles
+  are one file, read and written in one go. An included `.moss` file stays for what is shared: tokens,
+  breakpoints, page rules, the kit. It comes with the multi-language mode of the compiler written in Froglet,
+  not with a change to the C#. Open: how a style with variants declared in the file is called (appendix A
+  writes `button(quiet: …)`); how a block sees the tokens of an included file; what an editor shows inside the
+  block. Cost: not estimated, it rides on the rewrite of MOSS. Judged as U5.1, by six runs of its own.
 
 ## 7. Measures
 
@@ -374,9 +384,11 @@ again. It adds three things:
 2. U1.2: an agent has MOSS and sees its screen, states, forms and themes included.
 3. U1.1: the text, with the traps as they are.
 4. U1.4: the baseline, the changes, the demand list.
-5. U2.3 and the MOSS part of U2.4 and U2.5, handed to the rewrite of MOSS; U2.2; U5.1.
-6. Q7 again on the rewritten MOSS (6 runs), then U1.3, U2.1, U3.1 and lane 4 by the demand list.
-7. After checkpoint 2 of the general plan: the `.fletx` part of U2.4 and U2.5, U2.6, and plain sheets layered
+5. U2.3 and the MOSS part of U2.4 and U2.5, handed to the rewrite of MOSS; U2.2.
+6. Q7 again on the rewritten MOSS (6 runs), with styles in an included file and no default scale, so that only
+   the rewrite differs from the baseline; then U1.3, U2.1, U3.1 and lane 4 by the demand list.
+7. U5.3 and U5.1, one at a time, each judged by its six runs against step 6's.
+8. After checkpoint 2 of the general plan: the `.fletx` part of U2.4 and U2.5, U2.6, and plain sheets layered
    by the build. By demand: U3.2. Parked until Q7: U3.3 and U5.2.
 
 Stops. If the MOSS arm's defects are mostly of the shell, or if on the rewritten MOSS it is clearly below the
@@ -393,11 +405,11 @@ screens run once show a large difference, not a small one.
 | I-1 | The direction: D (MOSS around, CSS inside), A, B or C | Lane 1 goes on, since every direction needs it; U0 when I-6 is yes; U2.3 waits |
 | I-2 | Where the changes to MOSS land. Said on 2026-12-17: LilyFrame's interface core is Rust, and MOSS is being rewritten as a Froglet syntax. To say still: whether this plan's requirements go into that rewrite now | U2.3 waits; the text for agents lists the traps as they are |
 | I-3 | The native aim: every screen of the application corpus | Lane 4 keeps its present order |
-| I-4 | Styles beside the markup: the `moss { … }` block of `Docs/design/modular-froglet.md` (described there for a `.flet` file, not built yet), allowed in a `.fletx` file | An included file only |
+| I-4 | A component in one file (U5.3): the `style name = moss { … }` block of `Docs/design/modular-froglet.md` (described there for a `.flet` file, not built yet), allowed in a `.fletx` file. He asked for it on 2026-12-17; the form of the block stays his to confirm | An included file only |
 | I-5 | A default scale of tokens, a kit of components, and their visual language | No scale, no kit |
 | I-6 | The probe U0, and Q7's 30 runs (24, then 6) | No baseline: the directions are argued, not measured |
 | I-7 | MOSS under I1: CSS's names, `:focus`, `direction`, the slash, a breakpoint's form; the short names refused; the existing files rewritten once | The traps stay |
-| I-8 | A change of typing inside a style: a CSS property the registry does not know is passed through and reported natively, instead of refused. The loss: its value is not checked. The gain: no ceiling, and about 160 of the 662 error lines. He said he does not refuse such a change when the loss is small and the gain large; this plan holds this to be one, and it stays his to confirm | Refused, as today |
+| I-8 | A change of typing inside a style: a CSS property the registry does not know is passed through and reported natively, instead of refused. The loss: its value is not checked. The gain: no ceiling, and about 140 of the 662 error lines. He said he does not refuse such a change when the loss is small and the gain large; this plan holds this to be one, and it stays his to confirm | Refused, as today |
 
 ## 10. Limits
 
@@ -414,6 +426,7 @@ screens run once show a large difference, not a small one.
 - That a `.css` file beside a `.fletx` page reaches the native host, and how much of it is drawn (U0).
 - The examples of appendix A: written from the documents, none was built or run.
 - Section 3.5: read in the summaries a search gave of its sources, not in the sources themselves.
+- That `direction: rtl` is refused today: read in the registry, not run.
 - What `onDoubleClick` does, and whether a `state` list changed in place is drawn again: both read, not run.
 - That the `frog` of the agents machine can be built with LilyFrame's MOSS compiler.
 - What typed MOSS answers today to each name the logs show refused (`text-decoration` and `list-style` were
@@ -441,7 +454,14 @@ screens run once show a large difference, not a small one.
 - **The author**, the same day: the multi-platform mode (section 3.4); what models are good at for styles
   (section 3.5, U5.1); an example of each point (appendix A); a change of typing is acceptable when the loss is
   small and the gain large (decision I-8).
-- **Version 3**: this one.
+- **Version 3** (af1a909a).
+- **Third review**: a default scale of tokens given to the MOSS arm alone would have made Q7's second run
+  unable to judge approach D (it now has runs of its own, after); an example showed as silent a case that is
+  refused (an untyped `var` in a hole, FLET1922); `direction: rtl` is refused, not silent; `linear-gradient`
+  is accepted; `grid-template-columns` is a rename; the gain of decision I-8 is about 140 lines, not 160. All
+  kept.
+- **The author**, the same day: components, styles and all in one file (U5.3, decision I-4).
+- **Version 4**: this one.
 
 ## Appendix A. An example of each point
 
@@ -475,7 +495,7 @@ style field {
     :focus-visible { outline: 2px solid #3d63dd }   // today: LF1014, unknown state. Asked: accepted
     :focus { border-color: #3d63dd }                // today: means :focus-visible. Asked: CSS's :focus
     font: 600 13px/1.4 Inter                        // today: the slash divides. Asked: CSS's font
-    direction: rtl                                  // today: read as flex-direction. Asked: CSS's direction
+    direction: rtl                                  // today: refused as a value of flex-direction. Asked: CSS's
     @md { padding: 24px }                           // today, with md: 761px and lg: 901px: from 761 to 900 px
 }                                                   // only, not above. Asked: a form that says range or floor
 ```
@@ -485,7 +505,7 @@ style field {
 ```moss
 style hero {
     object-fit: cover                                    // today: LF1101. Asked: passed through, reported natively
-    grid-template-columns: repeat(3, 1fr)                // the same
+    font-feature-settings: "tnum"                        // the same
     background: color-mix(in srgb, #1d6b43 20%, white)   // today: LF1111. Asked: CSS's function
     colour: red                                          // stays refused: not a CSS property; "did you mean color?"
 }
@@ -525,7 +545,8 @@ style item {
 ```froglet
 export fun Counter(): Node {
     state count = 0;
-    var double = count * 2;        // today: computed once, never again, no message
+    var double: Int = count * 2;   // today: computed once, never again, no message
+                                   // (without `: Int` the hole below is refused, FLET1922)
     derived double2 = count * 2;   // the form that follows `count`
     return <button onClick={fun(e: Event) { count += 1; }}>{count} / {double} / {double2}</button>;
 }
@@ -545,8 +566,9 @@ style toolbar { height: 40px; @media (max-width: 600px) { height: 48px } }
 // What MOSS has, and a model does not know: the device's form, the system, the target.
 style toolbar {
     height: 40px
-    @mobile { height: 48px }
     @android { height: 56px }
+    @mobile { height: 48px }      // on an Android phone both apply: a fixed order decides, not the order
+                                  // written, and the form wins over the system: 48px
     @native { border-bottom: 0 }
 }
 ```
@@ -590,4 +612,24 @@ include "styles/app.moss" as s;   // today, with a frog built without LilyFrame:
 
 /* By hand, until the build does it: in MOSS's lowest layer, where it wins over nothing. */
 @layer lf-page { .item { background: white; } }
+```
+
+**A12. A component in one file** (U5.3; asked, not built). The block is the design note's sketch.
+
+```froglet
+// Counter.fletx: the style, the state and the markup of one component.
+include "styles/tokens.moss" as t;   // what is shared stays in a file: tokens, breakpoints, page rules, the kit
+
+style button = moss {
+    padding: 8px 16px;
+    border-radius: 8px;
+    background: accent;
+    &:hover { background: accentStrong; }
+    variant quiet { background: transparent; }
+};
+
+export fun Counter(): Node {
+    state count = 0;
+    return <button class={button(quiet: count == 0)} onClick={fun(e: Event) { count += 1; }}>Clicks: {count}</button>;
+}
 ```

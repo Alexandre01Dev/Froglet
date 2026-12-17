@@ -317,9 +317,10 @@ little:
 - a script that builds a screen for the web and captures it with the headless browser already on the agents
   machine, so that an agent sees what it made. First check that the `frog` of that machine was built with
   MOSS: `LILYFRAME_ROOT` is not set there today, and an include of a `.moss` file then fails (FLET1280).
-- Before them, that plan's probe U0, with his yes: what the native host draws of a plain sheet and of MOSS.
-- Judged by Q7. Stop: if Q7 shows no large gap with HTML and CSS, the rest of that plan is judged on its own
-  merits. Cost: 3 sessions; the rest of that plan has its own costs.
+- Beside them, when he says yes, that plan's probe U0 on his PC (half a session, counted apart): what the native
+  host draws of a plain sheet and of MOSS. P1.9 does not wait for it.
+- Judged by Q7, which comes at checkpoint 1b and decides what of that plan follows. Stop: R3's rule on cost.
+  Cost: 3 sessions (U1.1 one, counted here and not in P1.3; U1.2 two); the rest of that plan has its own costs.
 
 **Checkpoint 1b.** The author holds: the map of his agents' real work and a first queue; the judges; the deep
 examples; and, if he allowed the trials, the baselines.
@@ -413,7 +414,7 @@ The experiments that use his machine and not his subscription run beside all thi
 |---|---|---|
 | Phase 0 | Decision 0 | The right to start |
 | Checkpoint 1a, about 13 sessions | P1.1 to P1.4, P1.9 | The table of failures and the split of the cost; the size of the library work; a Froglet-first text and a lookup pack his agents can use |
-| Checkpoint 1b, about 35 more (31 for P1.5 to P1.8, 4 to write what Q6 and Q7 need) | P1.5 to P1.8; Q1, Q2, Q4, Q6, Q7, J1 if he says yes | The map of real work and a first queue; the judges; deep examples to copy; what makes interfaces basic; baselines |
+| Checkpoint 1b, about 35 more (31 for P1.5 to P1.8, 4 to write what Q6 and Q7 need) | P1.5 to P1.8; Q1, Q2, Q4, Q5, Q6, Q7, J1 if he says yes | The map of real work and a first queue; the judges; deep examples to copy; what makes interfaces basic; baselines |
 | Checkpoint 2 | P2.1; P2.2 as soon as decision 2 allows | Every program compiles without C#; baselines on the reference compiler; a public corpus |
 | Checkpoint 3 | Phase 3 | The language changes and `frog` for agents, judged on the final judges |
 
@@ -488,7 +489,7 @@ companion document.
 | Only Claude is measured; each generation brings other habits | An open model at home; the judges run again on each new model by one script; a translator for a public benchmark, so that anyone runs any model | Q5, C1, P1.7, C7 | Models nobody can run or pay for |
 | Judges leak and are few | Families with parameters, drawn fresh at each run | P1.7 | A family can be learned too: a fifth is still replaced each year |
 | The language changes, and what models learned goes stale | Editions and a certain migration; a pack generated from the language, and a text whose every line is tied to a verified example | P3.8, P1.3, P1.4 | A change of meaning without a change of text: R1 forbids it |
-| One person decides | Three classes of change; a default for every decision | Decision 9, section 8 | His yes on meaning, names and features |
+| One person decides | Three classes of change; a default for every decision | Decision 9 | His yes on meaning, names and features |
 | Only his agents feed it; adoption is not measured | Once public, counts that need nobody's leave: downloads, public projects. A report from users' machines is parked (C6) | P2.2 | Until C6 exists, only his own agents feed the queue |
 | The measures are those of a frozen harness | Scripts beside it, then the harness written again in Froglet | P3.11 | – |
 
@@ -584,12 +585,15 @@ and C8, and the final depth tasks of P1.7.
   known arm is now a port of a known library); the experiments were judged on the blind suite against R4; a late
   failure may be refused only when the refusal is right for every program; the counts of sessions left out what
   the trials need written. All kept.
+- **Review 8**: fit for approval. Four leftovers corrected: a sentence of appendix A that still said "changes no
+  meaning"; P1.9's stop rule, which could not fire; whether P1.9 waits for the probe U0 (it does not); what
+  "the one before it" means in appendix C.
 - **Version 6**: this one.
 
 ## Appendix A. Traps and late failures
 
-"Lines" are error lines in the logs (section 2.2). For the late failures (kind F) the first option changes no
-meaning and is P3.1's; for the others the author rules "keep" or "will change" (decision 5).
+"Lines" are error lines in the logs (section 2.2). For the late failures (kind F) the first option is P3.1's when
+the refusal is right for every program that reaches it, and otherwise waits for his yes (decision 9); for the others the author rules "keep" or "will change" (decision 5).
 
 | # | Kind | Today | Seen | Options |
 |---|---|---|---|---|
@@ -616,7 +620,8 @@ varargs, default methods in interfaces.
 ## Appendix C. Experiments on the author's machine
 
 They use his machine, not his subscription (decision 7), and may start as soon as the blind suite exists. Each of
-C1 to C5 continues only if it beats the one before it on the development judges, by the task-by-task rule of
+C1 to C5 continues only if it beats the best state reached before it (for C1, the state without it) on the
+development judges, by the task-by-task rule of
 section 7, and that is confirmed on the blind suite at the next checkpoint (R4). C6 to C8 have their own rules.
 
 Within reach of one person with one graphics card: C1, C4, C5, C7. In between: C2. Parked, because they are
