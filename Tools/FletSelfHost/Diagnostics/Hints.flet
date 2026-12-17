@@ -858,31 +858,55 @@ export fun parseHint(diagnostic: Diagnostic, source: SourceText): Hint? {
     }
     Int k = t.indexAt(diagnostic.span.start);
     // The error token may be a line break, which the view leaves out: k is then the next line's first token.
-    Hint? hint = null;
+    Hint? mine = null;
     if (t.valid(k) && t.pos(t.lineFirst(k)) <= diagnostic.span.start) {
-        hint = foreignHeader(t, k);
+        mine = foreignFormHint(t, k, diagnostic.code);
+    }
+    Hint? older = olderParseHint(diagnostic, t, k);
+    if (mine == null) {
+        return older;
+    }
+    // A rule for another language's form gives way to the older hint of the same error when both write the same line
+    // at the same level: the older help was written for that form alone (`fn twice(...)`, `1..=n`, `func` in a class).
+    if (older != null && (older as Hint).write != null && (older as Hint).write == (mine as Hint).write &&
+        (older as Hint).certain == (mine as Hint).certain) {
+        return older;
+    }
+    return mine;
+}
+
+/// The rules for forms of other languages on the error's line (a whole foreign header, `and`/`or`, a braced if
+/// expression, an expression body, `..=`, a closure, `fn(A) -> R`), or null.
+fun foreignFormHint(t: TokenView, k: Int, code: String): Hint? {
+    Hint? hint = null;
+    hint = foreignHeader(t, k);
+    if (hint != null) {
+        return hint;
+    }
+    hint = wordOperators(t, k);
+    if (hint != null) {
+        return hint;
+    }
+    hint = bracedIfExpression(t, k);
+    if (hint != null) {
+        return hint;
+    }
+    hint = expressionBody(t, k);
+    if (hint != null) {
+        return hint;
+    }
+    if (code != "FLET1106") {
+        hint = foreignOnLine(t, k);
         if (hint != null) {
             return hint;
-        }
-        hint = wordOperators(t, k);
-        if (hint != null) {
-            return hint;
-        }
-        hint = bracedIfExpression(t, k);
-        if (hint != null) {
-            return hint;
-        }
-        hint = expressionBody(t, k);
-        if (hint != null) {
-            return hint;
-        }
-        if (diagnostic.code != "FLET1106") {
-            hint = foreignOnLine(t, k);
-            if (hint != null) {
-                return hint;
-            }
         }
     }
+    return null;
+}
+
+/// The hints written for one error at a time (before the rules for other languages' forms), or null.
+fun olderParseHint(diagnostic: Diagnostic, t: TokenView, k: Int): Hint? {
+    Hint? hint = null;
     if (diagnostic.code != "FLET1106") {
         hint = ternary(t, k);
         if (hint != null) {

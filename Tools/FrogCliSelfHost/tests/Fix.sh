@@ -331,17 +331,15 @@ X
 cp "$f/chainskip.flet" "$f/chainrep.flet"
 cp "$f/chain2.flet" "$f/chain2.orig"
 cat > "$f/keysfor.flet" <<'X'
-fun main() {
-    var stock = {"pens": 3, "cups": 5};
-    for (item in stock.keys()) {
-        print(item);
-    }
-    var names = "";
-    for (item in stock.keys()) {
-        names = names + item + ";";
-    }
-    print(names);
+var stock = {"pens": 3, "cups": 5};
+for (item in stock.keys()) {
+    print(item);
 }
+var names = "";
+for (item in stock.keys()) {
+    names = names + item + ";";
+}
+print(names);
 X
 cat > "$f/project/project.pad" <<'X'
 project fixme {
