@@ -1086,6 +1086,7 @@ export class BytecodeCompiler {
                 }
 
                 module.classes[importValue.localName] = importedClass;
+                this.visibleClassNames.clear();
                 importedClass.importedTypeNames.add(importValue.localName);
             }
         }
@@ -1736,6 +1737,7 @@ export class BytecodeCompiler {
 
         ClassBuilder builder = ClassBuilder(this.classBuilders.length, name, declaration.identifier.span(), this.currentModule, isExported, false, declaration.isStruct(), declaration.isAbstract(), declaration.baseType, declaration.interfaceTypes);
         this.currentModule.classes[name] = builder;
+        this.visibleClassNames.clear();
         this.currentModule.localClasses[name] = builder;
         this.classBuilders.add(builder);
     }
@@ -1753,6 +1755,7 @@ export class BytecodeCompiler {
 
         ClassBuilder builder = ClassBuilder(this.classBuilders.length, name, declaration.identifier.span(), this.currentModule, isExported, true, false, true, null, declaration.baseInterfaces);
         this.currentModule.classes[name] = builder;
+        this.visibleClassNames.clear();
         this.currentModule.localClasses[name] = builder;
         this.classBuilders.add(builder);
     }
@@ -8402,6 +8405,16 @@ export class BytecodeCompiler {
 
         // _currentModule.Classes.Where(value is declaredClass).Select(key).OrderBy(contains '.' ? 1 : 0)
         // .ThenBy(ordinal).FirstOrDefault(): the keys are distinct, so the first in that order is the least.
+        // The answer is kept per module and class ("" for none) until a module's classes change.
+        String memoKey = "${this.currentModule.source.sourceIndex}\n${(declaredClass as ClassBuilder).id}";
+        String? known = this.visibleClassNames.get(memoKey);
+        if (known != null) {
+            String knownName = known;
+            if (knownName.length == 0) {
+                return typeName;
+            }
+            return if (isNullable) knownName + "?" else knownName;
+        }
         String? visibleName = null;
         for (key in this.currentModule.classes) {
             if (this.currentModule.classes[key] != declaredClass) {
@@ -8419,11 +8432,16 @@ export class BytecodeCompiler {
             }
         }
         if (visibleName == null) {
+            this.visibleClassNames[memoKey] = "";
             return typeName;
         }
         String visible = visibleName;
+        this.visibleClassNames[memoKey] = visible;
         return if (isNullable) visible + "?" else visible;
     }
+
+    /// resolveVisibleTypeName's scan of the current module's classes, by "<module index>\n<class id>".
+    var visibleClassNames: Map<String, String> = {};
 
     fun tryResolveReceiverClass(receiver: ExpressionSyntax): ClassBuilder? {
         if (receiver is NameExpressionSyntax thisReceiver) {
