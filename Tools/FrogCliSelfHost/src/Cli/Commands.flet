@@ -18,6 +18,7 @@ import Cli.WebEmitter.{emitWebBuild};
 import Cli.LibEmitter.{buildCLibrary};
 import Cli.AgentFiles.{agentsText, skillText, skillRelativePath, uiFletxText, uiMossText, writeIfAbsent, writeMcpEntry, mossMissingNote};
 import Cli.Mcp.{runMcpServer};
+import Cli.Lookup.{LookupAnswer, lookupExample, lookupDoc, briefText, newFromTemplate};
 import Diagnostics.Diagnostic.{Diagnostic};
 include std.cli as cli;
 include std.process as process;
@@ -41,9 +42,13 @@ fun printHelp() {
     print("  run [file] [-- args...]      Compile and run natively (--native / --llvm)");
     print("  test [path] [--filter name]  Discover and run Froglet tests");
     print("  new <name> [--ui]            Create a project folder (--ui: ui/app.fletx and ui/app.moss)");
+    print("  new <name> --template <s>    Create a project as a copy of a starter (--template alone lists them)");
+    print("  example <word|id>            Examples for a word, or one example: its code and output");
+    print("  doc <Type|package|T.member>  A type or package: its members (--all: the whole page); FLETnnnn too");
+    print("  brief [--lines]              The rules to read before writing Froglet (--lines: lines for AGENTS.md)");
     print("  init                         Initialize a Froglet project in the current folder");
     print("  ai skills [folder]           Write the agent skill, AGENTS.md and .mcp.json of a project");
-    print("  mcp                          Serve the Froglet MCP tools over stdio (frog_check, frog_explain)");
+    print("  mcp                          Serve the MCP tools over stdio (frog_check, frog_explain, frog_example, frog_doc)");
     print("  lower [file]                 Emit compiled module / bytecode disassembly dump");
     print("  explain <code>               Explain a diagnostic code (e.g. FLET1101)");
     print("  diagnose | doctor            Check native toolchain (clang, MSVC/vcvars, runtime)");
@@ -412,6 +417,15 @@ fun cmdTest(args: CliArguments): Int {
 
 fun cmdNewOrInit(args: CliArguments, isNew: Bool): Int {
     String? given = args.firstPositional();
+    if (isNew && (args.hasFlag("template") || args.getValue("template") != null)) {
+        String? starter = args.getValue("template");
+        if (given == null && starter != null) {
+            cli.eprint("usage: frog new <project-name> --template ${starter}   (frog new --template lists the starters)");
+            return 2;
+        }
+        String target = getFullPath(given ?? ".");
+        return printAnswer(newFromTemplate(target, getFileName(target), if (given == null) null else starter));
+    }
     if (isNew && given == null) {
         cli.eprint("usage: frog new <project-name>");
         return 2;
@@ -439,6 +453,16 @@ fun cmdNewOrInit(args: CliArguments, isNew: Bool): Int {
     }
     print("Next: frog run, frog check, frog test, frog build. An agent reads AGENTS.md; `frog ai skills` adds its skill.");
     return 0;
+}
+
+/// Prints a lookup's text (on standard error when it says the AI folder is missing) and gives its exit code.
+fun printAnswer(answer: LookupAnswer): Int {
+    if (answer.toError) {
+        cli.eprint(answer.text);
+    } else {
+        print(answer.text);
+    }
+    return answer.code;
 }
 
 /// `frog ai skills [folder]`: the skill, AGENTS.md and .mcp.json of the project the folder (default: here) is in.
@@ -614,6 +638,9 @@ export fun runCli(rawArgs: List<String>): Int {
     if (args.command == "init") { return cmdNewOrInit(args, false); }
     if (args.command == "ai") { return cmdAi(args); }
     if (args.command == "mcp") { return runMcpServer(currentDirectory()); }
+    if (args.command == "example") { return printAnswer(lookupExample(args.positionals.join(" "))); }
+    if (args.command == "doc") { return printAnswer(lookupDoc(args.positionals.join(" "), args.hasFlag("all"))); }
+    if (args.command == "brief") { return printAnswer(briefText(args.hasFlag("lines"))); }
     if (args.command == "lower") { return cmdLower(args); }
     if (args.command == "explain") { return cmdExplain(args); }
     if (args.command == "diagnose" || args.command == "doctor") { return cmdDiagnose(args); }

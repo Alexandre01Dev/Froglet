@@ -1,5 +1,6 @@
 // `frog mcp`: the Froglet MCP server of the frog written in Froglet, over stdio (one JSON-RPC message per line).
-// Tools: frog_check (the diagnostics of a .flet or .fletx file, or of a folder) and frog_explain (a code).
+// Tools: frog_check (the diagnostics of a .flet or .fletx file, or of a folder), frog_explain (a code), and frog_example
+// and frog_doc (the text `frog example` and `frog doc` print, from ~/.frog/ai).
 import Host.Files.{readAllText, listDir, FileText};
 import Host.FileSystem.{fileExists, isDirectory, getFullPath, combine, isPathRooted, endsWithIgnoreCase};
 import Text.SourceText.{SourceText};
@@ -12,6 +13,7 @@ import Cli.ProjectManifest.{ProjectManifest, loadProjectManifest};
 import Cli.Diagnostics.{explainDiagnostic};
 import Cli.Json.{JsonValue, parseJson, jsonQuote};
 import Cli.AgentFiles.{mossMissingNote};
+import Cli.Lookup.{LookupAnswer, lookupExample, lookupDoc};
 include std.cli as cli;
 
 fun isSourceFile(path: String): Bool {
@@ -141,7 +143,9 @@ fun checkForMcp(path: String, cwd: String): CheckOutcome {
 fun toolsListJson(): String {
     String check = "{\"name\":\"frog_check\",\"title\":\"Check Froglet code\",\"description\":\"Compiles Froglet code and returns every diagnostic (code, severity, message, file, line, column). Give a .flet or .fletx file, or a folder (a project's entry when it holds project.pad, else every .flet and .fletx under it). Nothing is run. ok=true means no error.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\",\"description\":\"A .flet or .fletx file or a folder, absolute or relative to the server's folder. Default: the server's folder.\"}}},\"annotations\":{\"readOnlyHint\":true}}";
     String explain = "{\"name\":\"frog_explain\",\"title\":\"Explain a diagnostic code\",\"description\":\"The explanation of a Froglet diagnostic code such as FLET1101.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"code\":{\"type\":\"string\",\"description\":\"The code, such as FLET1101.\"}},\"required\":[\"code\"]},\"annotations\":{\"readOnlyHint\":true}}";
-    return "{\"tools\":[${check},${explain}]}";
+    String example = "{\"name\":\"frog_example\",\"title\":\"Froglet examples for a word\",\"description\":\"The verified examples for a word or a need (split, json, sort, a word from another language): one example prints its code and exact output, several print one line each. An example id prints that example. Same text as frog example.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\",\"description\":\"A word, or an example id such as text-split.\"}},\"required\":[\"query\"]},\"annotations\":{\"readOnlyHint\":true}}";
+    String doc = "{\"name\":\"frog_doc\",\"title\":\"Froglet type or package\",\"description\":\"The members of a type (List), a package (std.math or math) or one member (List.sort), or a diagnostic code's entry (FLET1217). A long page gives signatures only; all=true gives the page. Same text as frog doc.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"description\":\"List, std.math, math, List.sort or FLET1217.\"},\"all\":{\"type\":\"boolean\",\"description\":\"The whole page. Default false.\"}},\"required\":[\"name\"]},\"annotations\":{\"readOnlyHint\":true}}";
+    return "{\"tools\":[${check},${explain},${example},${doc}]}";
 }
 
 fun textResult(text: String, isError: Bool): String {
@@ -186,7 +190,22 @@ fun callTool(params: JsonValue?, cwd: String): String {
         }
         return textResult(text as String, false);
     }
-    return textResult("Unknown tool '${name}'. Tools: frog_check, frog_explain.", true);
+    if (name == "frog_example" || name == "frog_doc") {
+        String key = if (name == "frog_example") "query" else "name";
+        var given = "";
+        var all = false;
+        if (args != null) {
+            JsonValue? value = (args as JsonValue).get(key);
+            if (value != null) {
+                given = (value as JsonValue).text;
+            }
+            JsonValue? allValue = (args as JsonValue).get("all");
+            all = allValue != null && (allValue as JsonValue).text == "true";
+        }
+        LookupAnswer answer = if (name == "frog_example") lookupExample(given) else lookupDoc(given, all);
+        return textResult(answer.text, answer.code != 0);
+    }
+    return textResult("Unknown tool '${name}'. Tools: frog_check, frog_explain, frog_example, frog_doc.", true);
 }
 
 fun reply(id: String, result: String) {
@@ -224,7 +243,7 @@ export fun handleMcpLine(line: String, cwd: String) {
                 version = (asked as JsonValue).text;
             }
         }
-        reply(id, "{\"protocolVersion\":${jsonQuote(version)},\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"frog\",\"version\":\"0.1.0-selfhost\"},\"instructions\":\"Froglet tools of the frog written in Froglet: frog_check after every edit of a .flet or .fletx file; frog_explain for a code.\"}");
+        reply(id, "{\"protocolVersion\":${jsonQuote(version)},\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"frog\",\"version\":\"0.1.0-selfhost\"},\"instructions\":\"Froglet tools of the frog written in Froglet: frog_check after every edit of a .flet or .fletx file; frog_explain for a code; frog_example and frog_doc to look a name up.\"}");
         return;
     }
     if (method == "ping") {

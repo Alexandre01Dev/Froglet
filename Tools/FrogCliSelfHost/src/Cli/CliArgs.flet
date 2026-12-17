@@ -31,7 +31,7 @@ fun isValueOption(name: String): Bool {
     return name == "output" || name == "target" || name == "entry" || name == "cc" ||
            name == "name" || name == "filter" || name == "format" || name == "malloc" ||
            name == "port" || name == "max-instructions" || name == "surface" ||
-           name == "runtime" || name == "chunks";
+           name == "runtime" || name == "chunks" || name == "template";
 }
 
 fun isKnownFlag(name: String): Bool {
@@ -40,7 +40,7 @@ fun isKnownFlag(name: String): Bool {
            name == "static" || name == "shared" || name == "dev" || name == "release" ||
            name == "plain" || name == "no-color" || name == "verbose" || name == "quiet" ||
            name == "dump" || name == "ast" || name == "ir" || name == "warnings" ||
-           name == "all" || name == "json" || name == "keep-ir" || name == "ui";
+           name == "all" || name == "json" || name == "keep-ir" || name == "ui" || name == "lines";
 }
 
 export fun parseCliArgs(raw: List<String>): CliArguments {
@@ -99,6 +99,12 @@ export fun parseCliArgs(raw: List<String>): CliArguments {
             }
             if (isValueOption(rest)) {
                 if (i + 1 >= raw.length) {
+                    if (rest == "template") {
+                        // `frog new --template` with no starter lists the starters.
+                        parsed.flags["template"] = true;
+                        i += 1;
+                        continue;
+                    }
                     parsed.error = "option '--${rest}' requires a value.";
                     return parsed;
                 }
