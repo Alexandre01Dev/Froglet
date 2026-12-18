@@ -1,0 +1,4 @@
+fun rest(word: String): String {
+    return word.substring(1, word.length)
+}
+print(rest("frog"))

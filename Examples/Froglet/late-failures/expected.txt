@@ -1,0 +1,4 @@
+ro
+rog
+count: 6
+true

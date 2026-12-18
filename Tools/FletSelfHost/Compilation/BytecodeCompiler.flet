@@ -18,7 +18,7 @@ import Compilation.Semantics.TypeAnalysisFacts.{TypeAnalysisFacts};
 import Compilation.SourceModuleGraph.{ConstantModuleBinding, ResolvedModuleImport, SourceModuleGraph, SourceModule};
 import Diagnostics.Diagnostic.{Diagnostic, FletDiagnosticEdit, FletDiagnosticFix, FletDiagnosticSeverity};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
-import Diagnostics.Hints.{Hint, ArgumentFacts, memberHint, argumentHint, unknownTypeHint, undefinedNameHint, stdModulesOf, fieldNameHint, nearestNames, deniedShortcutHint};
+import Diagnostics.Hints.{Hint, ArgumentFacts, memberHint, argumentHint, unknownTypeHint, undefinedNameHint, stdModulesOf, fieldNameHint, nearestNames, deniedShortcutHint, lateFailureHint};
 import Host.Chars.{codeUnitsOf, isLetterOrDigit, isLetter};
 import Host.IntroSort.{introSort, introSortInts};
 import Host.Ordinal.{compareOrdinal, orderByOrdinal};
@@ -4299,6 +4299,7 @@ export class BytecodeCompiler {
             this.compileSafeIndexExpression(index);
             return;
         }
+        this.refuseSetPosition(index.receiver, index.span(), "indexing", "index");
         this.validateIndexType(index.receiver, index.index);
         this.compileExpression(index.receiver);
         this.compileExpression(index.index);
@@ -4306,11 +4307,15 @@ export class BytecodeCompiler {
     }
 
     fun compileSliceExpression(slice: SliceExpressionSyntax) {
-        // Only `xs[:]` on a List is its method exactly (`clone()`); `take` and `skip` are lazy stages, and a String's
-        // slice fails when run: their rewrites are to check (HANDOVER-shortcuts.md §1).
+        // A String's or a Set's slice fails whenever it runs: refused (late failures, P3.1), and then not also denied.
+        Bool refused = this.refuseStringSlice(slice) || this.refuseSetPosition(slice.receiver, slice.span(), "slicing", "slice");
+        // Only `xs[:]` on a List is its method exactly (`clone()`); `take` and `skip` are lazy stages: their rewrites
+        // are to check (HANDOVER-shortcuts.md §1).
         Bool clone = this.syntaxPolicy != null && slice.start == null && slice.end == null && slice.step == null &&
             BytecodeCompiler.isPlainListType(this.inferExpressionType(slice.receiver));
-        this.deniedShortcut("shortcuts.slice", slice.span(), this.sliceMethod(slice), clone);
+        if (!refused) {
+            this.deniedShortcut("shortcuts.slice", slice.span(), this.sliceMethod(slice), clone);
+        }
         this.validateSlicePart(slice.start);
         this.validateSlicePart(slice.end);
         this.validateSlicePart(slice.step);
@@ -4712,6 +4717,388 @@ export class BytecodeCompiler {
         return if (text) "${receiver}.substring(${from}, ${count})" else "${receiver}.skip(${from}).take(${count})";
     }
 
+    // ==== Late failures refused when compiling (step P3.1, HANDOVER-late-failures.md) ====
+    // Each rule below refuses a construct that compiles and then fails whenever it runs, on the C# VM, FletVm, the
+    // LLVM backend and the web, whatever the values: the code is the one the run would end with.
+
+    /// A String's slice (`s[1:3]`, `s[:]`): FLET2503 on every backend. The hint writes `substring`; certain for `s[:]`
+    /// alone (the String itself: Strings are immutable), to check elsewhere (a slice's bounds may be negative or past
+    /// the end, where substring fails).
+    fun refuseStringSlice(slice: SliceExpressionSyntax): Bool {
+        if (FletTypeFacts.getNonNullableTypeName(this.inferExpressionType(slice.receiver)) != FletTypeFacts.string) {
+            return false;
+        }
+        Bool whole = slice.start == null && slice.end == null && slice.step == null;
+        String? method = this.sliceMethod(slice);
+        if (whole) {
+            method = this.textOf(slice.receiver.span());
+        }
+        this.report("FLET2503", "Type 'String' does not support slicing: a slice takes a List, and this one fails whenever the program runs.", slice.span());
+        var help = "A String's characters are taken with substring(start, length); no method steps through or reverses a String.";
+        if (whole) {
+            help = "A String cannot change: the String itself is its copy.";
+        } else if (method != null) {
+            help = "A String's characters are taken with substring(start, length): ${method}.";
+        }
+        if (method != null && (method as String).length == 0) {
+            method = null;
+        }
+        this.attachHint("FLET2503", slice.span(), lateFailureHint(this.currentModule.source.syntaxTree.text,
+            slice.span().start, slice.span().end(), help, method, whole));
+        return true;
+    }
+
+    /// An index or a slice of a Set (`seen[0]`, `seen[1:]`): FLET2503 on the VMs, FLET2005 natively; the web has no Set.
+    fun refuseSetPosition(receiver: ExpressionSyntax, span: TextSpan, doing: String, what: String): Bool {
+        List<String>? element = FletTypeFacts.tryGetElementCollectionType(
+            FletTypeFacts.getNonNullableTypeName(this.inferExpressionType(receiver)));
+        if (element == null || (element as List<String>)[0] != FletTypeFacts.set) {
+            return false;
+        }
+        this.report("FLET2503", "Type 'Set' does not support ${doing}: a Set has no positions, and this ${what} fails whenever the program runs.", span);
+        this.attachHint("FLET2503", span, lateFailureHint(this.currentModule.source.syntaxTree.text, span.start, span.end(),
+            "Ask a Set with contains(x), go through it with for (x in s), or keep the values in a List to read them by position.", null, false));
+        return true;
+    }
+
+    /// `w.substring(1, w.length)`: substring takes a start and a length, so a length of the whole String from any start
+    /// but 0 reaches past its end, FLET3002 on every backend. Only an Int literal start of 1 or more and the same name
+    /// (or `this.name`) before both dots, so that the two reads give the same String. The hint writes `w.substring(1)`,
+    /// certain: from the start to the end is the only thing the line can mean.
+    fun refuseSubstringPastEnd(call: CallExpressionSyntax, memberAccess: MemberAccessExpressionSyntax) {
+        if (memberAccess.nameToken.text != "substring" || call.arguments.length != 2) {
+            return;
+        }
+        Int? literal = BytecodeCompiler.integerLiteral(call.arguments[0]);
+        if (literal == null) {
+            return;
+        }
+        Int start = literal as Int;
+        if (start < 1) {
+            return;
+        }
+        if (!(call.arguments[1] is MemberAccessExpressionSyntax)) {
+            return;
+        }
+        MemberAccessExpressionSyntax length = call.arguments[1] as MemberAccessExpressionSyntax;
+        String receiver = this.textOf(memberAccess.receiver.span());
+        if (length.nameToken.text != "length" || receiver.length == 0 || this.textOf(length.receiver.span()) != receiver ||
+            !BytecodeCompiler.isStableReceiver(memberAccess.receiver)) {
+            return;
+        }
+        if (FletTypeFacts.getNonNullableTypeName(this.inferExpressionType(memberAccess.receiver)) != FletTypeFacts.string) {
+            return;
+        }
+        String shown = this.textOf(call.span());
+        this.report("FLET3002", "substring takes a start and a length, not an end: '${shown}' reaches past the end of ${receiver} and fails whenever the program runs.", call.span());
+        String write = "${receiver}.substring(${start})";
+        this.attachHint("FLET3002", call.span(), lateFailureHint(this.currentModule.source.syntaxTree.text, call.span().start,
+            call.span().end(), "From ${start} to the end is ${write}.", write, true));
+    }
+
+    /// A name, or `this.name`: read twice in one expression, it gives the same value both times.
+    static fun isStableReceiver(receiver: ExpressionSyntax): Bool {
+        if (receiver is NameExpressionSyntax) {
+            return true;
+        }
+        if (receiver is MemberAccessExpressionSyntax access) {
+            if (access.receiver is NameExpressionSyntax owner) {
+                return owner.identifierToken.kind == SyntaxKind.ThisKeyword || owner.identifierToken.text == "this";
+            }
+        }
+        return false;
+    }
+
+    /// `"n=" + n` where `n` is a local `var` of the function that never holds a String: FLET2001 on every backend
+    /// whenever it runs, which the typed form (`Int n`) is already refused for, FLET1224, with the same message's
+    /// beginning, so that Hints.flet's plusHint writes the text with "${n}".
+    fun refuseJoinWithNeverString(binary: BinaryExpressionSyntax, leftType: String, rightType: String): Bool {
+        if (binary.operatorToken.kind != SyntaxKind.PlusToken) {
+            return false;
+        }
+        Bool onRight = leftType == FletTypeFacts.string && rightType == FletTypeFacts.any;
+        Bool onLeft = rightType == FletTypeFacts.string && leftType == FletTypeFacts.any;
+        if (!onRight && !onLeft) {
+            return false;
+        }
+        ExpressionSyntax operand = if (onRight) binary.right else binary.left;
+        if (!(operand is NameExpressionSyntax)) {
+            return false;
+        }
+        String name = (operand as NameExpressionSyntax).identifierToken.text;
+        String? label = this.neverStringLocalLabel(name);
+        if (label == null) {
+            return false;
+        }
+        String shown = label as String;
+        String pair = if (onRight) "'String' and '${shown}'" else "'${shown}' and 'String'";
+        this.report("FLET1224", "Operator '+' requires two numbers or two Strings, but found ${pair}: the var ${name} never holds a String, so this fails whenever the program runs.", binary.span());
+        return true;
+    }
+
+    /// The type shown for `name` when it is a local `var` of the function being compiled that never holds a String
+    /// (findNeverStringLocals), else null.
+    fun neverStringLocalLabel(name: String): String? {
+        FunctionBuilder? current = this.currentFunction;
+        if (current == null) {
+            return null;
+        }
+        VariableSymbol? symbol = this.tryLookupVariable(name);
+        if (symbol == null) {
+            return null;
+        }
+        VariableSymbol found = symbol as VariableSymbol;
+        if (found.storage != VariableStorage.Local || found.typeName != null || found.inferredTypeName != null || found.isReference) {
+            return null;
+        }
+        FunctionBuilder function = current as FunctionBuilder;
+        for (parameter in function.parameters) {
+            if (parameter.identifier.text == name) {
+                return null;
+            }
+        }
+        if (function.neverStringLocals == null) {
+            function.neverStringLocals = BytecodeCompiler.findNeverStringLocals(function.body, function.parameters);
+        }
+        Map<String, String> locals = function.neverStringLocals as Map<String, String>;
+        if (!locals.containsKey(name)) {
+            return null;
+        }
+        return locals[name];
+    }
+
+    /// The local `var`s (or `const`s) of a function body that never hold a String, each with the type shown for it (Int,
+    /// Float, Number or Bool). One is kept when it is declared once, without a type, and its name is written nowhere
+    /// else than where it is read or assigned: no second declaration, parameter, loop variable, pattern, field, label
+    /// or `ref` of that name in the body, lambdas and nested functions included. Then its first value and every value
+    /// assigned to it are never a String: a number, true or false, arithmetic or a comparison over those, the variable
+    /// itself (`n = n + 1`) and the function's parameters typed as numbers or Bool. `x + y` with one number is a sum or
+    /// a failure, never a String; `x * y` needs two. Another local's name is not followed: the read could be outside
+    /// its scope, of another variable. Empty for a body the async lowering rewrote.
+    static fun findNeverStringLocals(body: BlockStatementSyntax, parameters: List<ParameterSyntax>): Map<String, String> {
+        Map<String, String> kept = {};
+        Map<String, Int> declarations = {};
+        Map<String, Bool> elsewhere = {};
+        List<String> names = [];
+        List<ExpressionSyntax> firstValues = [];
+        List<AssignmentExpressionSyntax> assignments = [];
+        for (node in body.descendantsAndSelf()) {
+            if (node.kind() == SyntaxKind.LoweredAsyncNode) {
+                return kept;
+            }
+            if (node is VariableDeclarationSyntax declaration) {
+                String declared = declaration.identifier.text;
+                Int before = if (declarations.containsKey(declared)) declarations[declared] else 0;
+                declarations[declared] = before + 1;
+                SyntaxToken? keyword = declaration.keyword;
+                ExpressionSyntax? initializer = declaration.initializer;
+                Bool plain = keyword != null && ((keyword as SyntaxToken).kind == SyntaxKind.VarKeyword || (keyword as SyntaxToken).kind == SyntaxKind.ConstKeyword) &&
+                    declaration.type == null && declaration.refKeyword == null && initializer != null;
+                if (plain) {
+                    names.add(declared);
+                    firstValues.add(initializer as ExpressionSyntax);
+                } else {
+                    elsewhere[declared] = true;
+                }
+                if (declaration.refKeyword != null && initializer != null) {
+                    if (initializer is NameExpressionSyntax aliased) {
+                        elsewhere[aliased.identifierToken.text] = true;
+                    }
+                }
+            } else if (node is AssignmentExpressionSyntax assignment) {
+                assignments.add(assignment);
+            } else if (node is ReferenceExpressionSyntax reference) {
+                if (reference.target is NameExpressionSyntax referenced) {
+                    elsewhere[referenced.identifierToken.text] = true;
+                }
+            }
+            for (entry in node.properties()) {
+                Any? value = entry.value;
+                if (value is SyntaxToken token) {
+                    BytecodeCompiler.noteNameElsewhere(node, token, elsewhere);
+                } else if (value is List items) {
+                    for (item in items) {
+                        if (item is SyntaxToken listed) {
+                            BytecodeCompiler.noteNameElsewhere(node, listed, elsewhere);
+                        }
+                    }
+                }
+            }
+        }
+        Map<String, String> typedParameters = {};
+        for (parameter in parameters) {
+            String parameterName = parameter.identifier.text;
+            TypeReferenceSyntax? parameterType = parameter.type;
+            if (parameter.refKeyword == null && parameterType != null && !declarations.containsKey(parameterName) && !elsewhere.containsKey(parameterName)) {
+                String typeName = (parameterType as TypeReferenceSyntax).name();
+                if (typeName == "Int" || typeName == "Float" || typeName == "Bool") {
+                    typedParameters[parameterName] = typeName;
+                } else if (FletTypeFacts.isNumericType(typeName) && !FletTypeFacts.isNullableType(typeName)) {
+                    typedParameters[parameterName] = FletTypeFacts.number;
+                }
+            }
+        }
+        for (i in 0..names.length) {
+            String name = names[i];
+            if (declarations[name] != 1 || elsewhere.containsKey(name) || typedParameters.containsKey(name)) {
+                continue;
+            }
+            String? label = BytecodeCompiler.neverStringKind(firstValues[i], "", null, typedParameters);
+            var rounds = 0;
+            var settled = false;
+            while (label != null && !settled && rounds < 4) {
+                rounds += 1;
+                String? next = label;
+                for (assignment in assignments) {
+                    if (assignment.identifierToken.text == name) {
+                        next = BytecodeCompiler.joinKinds(next, BytecodeCompiler.assignedKind(assignment, name, label as String, typedParameters));
+                    }
+                }
+                settled = next == label;
+                label = next;
+            }
+            if (label != null && settled) {
+                kept[name] = label as String;
+            }
+        }
+        return kept;
+    }
+
+    /// An identifier token of `node` that is not a read, an assignment's target or a declaration's name: its name is
+    /// written elsewhere (a parameter, a loop variable, a pattern, a member, a label...).
+    static fun noteNameElsewhere(node: SyntaxNode, token: SyntaxToken, elsewhere: Map<String, Bool>) {
+        if (token.kind != SyntaxKind.IdentifierToken) {
+            return;
+        }
+        Int at = token.span().start;
+        if (node is NameExpressionSyntax read) {
+            if (read.identifierToken.span().start == at) {
+                return;
+            }
+        } else if (node is AssignmentExpressionSyntax written) {
+            if (written.identifierToken.span().start == at) {
+                return;
+            }
+        } else if (node is VariableDeclarationSyntax declared) {
+            if (declared.identifier.span().start == at) {
+                return;
+            }
+        }
+        elsewhere[token.text] = true;
+    }
+
+    /// The type shown for the value an assignment gives `name` (whose type so far is `label`), or null when it may be a
+    /// String. `n += x`, `-=`, `/=`, `%=` on a number give a number or fail; `*=` needs a number.
+    static fun assignedKind(assignment: AssignmentExpressionSyntax, name: String, label: String, typedParameters: Map<String, String>): String? {
+        SyntaxKind operatorKind = assignment.operatorToken.kind;
+        String? value = BytecodeCompiler.neverStringKind(assignment.expression, name, label, typedParameters);
+        if (operatorKind == SyntaxKind.EqualsToken) {
+            return value;
+        }
+        if (!BytecodeCompiler.isNumberKind(label)) {
+            return null;
+        }
+        if (operatorKind == SyntaxKind.StarEqualsToken) {
+            return if (BytecodeCompiler.isNumberKind(value)) BytecodeCompiler.joinKinds(label, value) else null;
+        }
+        if (operatorKind == SyntaxKind.PlusEqualsToken || operatorKind == SyntaxKind.MinusEqualsToken ||
+            operatorKind == SyntaxKind.SlashEqualsToken || operatorKind == SyntaxKind.PercentEqualsToken) {
+            return if (BytecodeCompiler.isNumberKind(value)) BytecodeCompiler.joinKinds(label, value) else FletTypeFacts.number;
+        }
+        return null;
+    }
+
+    /// The type shown for an expression whose value is never a String (Int, Float, Number or Bool), or null. `self` is
+    /// the variable being assigned, read as `selfLabel`; another variable's name gives null.
+    static fun neverStringKind(expression: ExpressionSyntax, self: String, selfLabel: String?, typedParameters: Map<String, String>): String? {
+        if (expression is ParenthesizedExpressionSyntax parenthesized) {
+            return BytecodeCompiler.neverStringKind(parenthesized.expression, self, selfLabel, typedParameters);
+        }
+        if (expression is LiteralExpressionSyntax literal) {
+            SyntaxKind literalKind = literal.literalToken.kind;
+            if (literalKind == SyntaxKind.TrueKeyword || literalKind == SyntaxKind.FalseKeyword) {
+                return "Bool";
+            }
+            if (literalKind == SyntaxKind.NumberToken) {
+                Any? number = literal.literalToken.value;
+                if (number is Int) {
+                    return "Int";
+                }
+                if (number is Float) {
+                    return "Float";
+                }
+            }
+            return null;
+        }
+        if (expression is NameExpressionSyntax read) {
+            String text = read.identifierToken.text;
+            if (text == self && self.length > 0) {
+                return selfLabel;
+            }
+            if (typedParameters.containsKey(text)) {
+                return typedParameters[text];
+            }
+            return null;
+        }
+        if (expression is UnaryExpressionSyntax unary) {
+            SyntaxKind unaryKind = unary.operatorToken.kind;
+            if (unaryKind == SyntaxKind.BangToken) {
+                return "Bool";
+            }
+            if (unaryKind == SyntaxKind.MinusToken || unaryKind == SyntaxKind.PlusToken) {
+                String? operandKind = BytecodeCompiler.neverStringKind(unary.operand, self, selfLabel, typedParameters);
+                return if (BytecodeCompiler.isNumberKind(operandKind)) operandKind else FletTypeFacts.number;
+            }
+            return null;
+        }
+        if (expression is BinaryExpressionSyntax binary) {
+            SyntaxKind kind = binary.operatorToken.kind;
+            if (kind == SyntaxKind.LessToken || kind == SyntaxKind.LessOrEqualsToken || kind == SyntaxKind.GreaterToken ||
+                kind == SyntaxKind.GreaterOrEqualsToken || kind == SyntaxKind.EqualsEqualsToken || kind == SyntaxKind.BangEqualsToken) {
+                return "Bool";
+            }
+            String? left = BytecodeCompiler.neverStringKind(binary.left, self, selfLabel, typedParameters);
+            String? right = BytecodeCompiler.neverStringKind(binary.right, self, selfLabel, typedParameters);
+            if (kind == SyntaxKind.AmpersandAmpersandToken || kind == SyntaxKind.PipePipeToken) {
+                return if (left == "Bool" && right == "Bool") "Bool" else null;
+            }
+            Bool leftNumber = BytecodeCompiler.isNumberKind(left);
+            Bool rightNumber = BytecodeCompiler.isNumberKind(right);
+            if (kind == SyntaxKind.StarToken) {
+                return if (leftNumber && rightNumber) BytecodeCompiler.joinKinds(left, right) else null;
+            }
+            if (kind == SyntaxKind.PlusToken || kind == SyntaxKind.MinusToken || kind == SyntaxKind.PercentToken) {
+                if (leftNumber && rightNumber) {
+                    return BytecodeCompiler.joinKinds(left, right);
+                }
+                return if (leftNumber || rightNumber) FletTypeFacts.number else null;
+            }
+            if (kind == SyntaxKind.SlashToken) {
+                return if (leftNumber || rightNumber) FletTypeFacts.number else null;
+            }
+            return null;
+        }
+        return null;
+    }
+
+    static fun isNumberKind(kind: String?): Bool {
+        return kind == "Int" || kind == "Float" || kind == FletTypeFacts.number;
+    }
+
+    /// Two shown types joined: the same type, Number for two different numbers, null otherwise.
+    static fun joinKinds(a: String?, b: String?): String? {
+        if (a == null || b == null) {
+            return null;
+        }
+        if (a == b) {
+            return a;
+        }
+        if (BytecodeCompiler.isNumberKind(a) && BytecodeCompiler.isNumberKind(b)) {
+            return FletTypeFacts.number;
+        }
+        return null;
+    }
+
     /// `end - start` as text: the number when both are integer literals, else the two texts.
     fun differenceText(end: ExpressionSyntax, start: ExpressionSyntax): String {
         Int? last = BytecodeCompiler.integerLiteral(end);
@@ -5020,6 +5407,9 @@ export class BytecodeCompiler {
 
         if (operatorKind == SyntaxKind.QuestionQuestionToken) {
             this.validateCoalescingOperands(binary, this.inferCoalescingLeftType(binary.left), rightType);
+            return;
+        }
+        if (this.refuseJoinWithNeverString(binary, leftType, rightType)) {
             return;
         }
         if (leftType == FletTypeFacts.any || rightType == FletTypeFacts.any) {
@@ -5927,6 +6317,7 @@ export class BytecodeCompiler {
             return;
         }
         this.validateNonNullableReceiver(memberAccess);
+        this.refuseSubstringPastEnd(call, memberAccess);
 
         ClassBuilder? resolvedStaticType = this.tryResolveTypeReceiver(memberAccess.receiver);
         if (resolvedStaticType != null) {
@@ -23257,6 +23648,8 @@ class FunctionBuilder {
     var declarationSpan: TextSpan;
     var parameterTypeNames: List<String?> = [];
     var body: BlockStatementSyntax;
+    /// The body's local vars that never hold a String (BytecodeCompiler.findNeverStringLocals), read once when needed.
+    var neverStringLocals: Map<String, String>? = null;
     var mayCreateClosures: Bool = false;
     var module: ModuleState;
     var returnType: TypeReferenceSyntax? = null;

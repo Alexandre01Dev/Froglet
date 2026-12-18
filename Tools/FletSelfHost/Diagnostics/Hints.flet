@@ -82,6 +82,20 @@ export fun deniedShortcutHint(source: SourceText, start: Int, end: Int, feature:
     return leveled(help, rewriteLine(source, start, end, write as String), certain);
 }
 
+// ==== Late failures refused when compiling (step P3.1) ====
+
+/// The hint of a construct that compiles and then fails whenever it runs, which the bytecode compiler refuses (a String's
+/// slice, a Set's index or slice, substring past the end; HANDOVER-late-failures.md): `help` names the form that works;
+/// `replacement`, when the rule has one, is written over the text from `start` to `end` of its line, certain only
+/// where the rule says it is what the line meant.
+export fun lateFailureHint(source: SourceText, start: Int, end: Int, help: String, replacement: String?, certain: Bool): Hint {
+    String? write = null;
+    if (replacement != null) {
+        write = rewriteLine(source, start, end, replacement as String);
+    }
+    return leveled(help, write, certain);
+}
+
 // ==== Source text ====
 
 /// The line holding `start`, with the text from `start` to `end` (on that line) replaced, trimmed; null when the range

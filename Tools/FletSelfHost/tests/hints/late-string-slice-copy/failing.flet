@@ -1,0 +1,3 @@
+var name = "frog"
+var copy = name[:]
+print(copy)

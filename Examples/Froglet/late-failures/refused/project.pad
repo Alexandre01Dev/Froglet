@@ -1,0 +1,3 @@
+project late_failures_refused {
+    include std
+}

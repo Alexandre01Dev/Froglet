@@ -1,0 +1,4 @@
+project late_failures {
+    include std
+    startup = "main.flet"
+}

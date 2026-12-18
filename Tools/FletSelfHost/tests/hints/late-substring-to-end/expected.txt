@@ -1,0 +1,3 @@
+candidate.flet:2:12 FLET3002 substring takes a start and a length, not an end: 'word.substring(1, word.length)' reaches past the end of word and fails whenever the program runs. From 1 to the end is word.substring(1).
+  write: return word.substring(1)
+error: Compilation failed: 1 error(s)
