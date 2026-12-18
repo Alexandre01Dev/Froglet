@@ -7,7 +7,9 @@
 //
 // `sheetTable()` is the one place that says which sheet takes what, including the syntax kinds of the compiler each
 // sheet covers: tests/Skills.sh fails when a kind of Syntax/SyntaxKind.flet (or a MOSS node) has no sheet, or a sheet
-// has no kind.
+// has no kind. Every rule line of text/froglet-rules.md is in at least one sheet, word for word: a sheet takes every
+// line its sections and example prefixes select, with no cap, and tests/Skills.sh fails, naming the line, when a rule
+// line is in no sheet.
 import Host.Files.{readAllBytes, readAllText, writeAllText, createFolder, listDir, FileText};
 import Host.FileSystem.{fileExists, isDirectory, combine, getDirectoryName};
 import Host.Chars.{stringFromUtf8};
@@ -23,6 +25,7 @@ export class SheetSpec {
     var kinds: List<String> = [];
     var sections: List<String> = [];
     var prefixes: List<String> = [];
+    var also: List<String> = [];
     var forms: List<String> = [];
     var starters: List<String> = [];
     var screens: List<String> = [];
@@ -56,6 +59,14 @@ fun sheet(name: String, title: String, when: String, kinds: String, sections: St
     s.forms = words(forms, "|");
     s.starters = words(starters, " ");
     s.screens = words(screens, "|");
+    return s;
+}
+
+/// `also`: example ids, space-separated, whose rule lines the sheet shows too (as rules, or as mistakes for a line of
+/// "What does not exist"), without taking their examples: a line another structure owns but a model writing this one
+/// needs.
+fun withAlso(s: SheetSpec, also: String): SheetSpec {
+    s.also = words(also, " ");
     return s;
 }
 
@@ -104,8 +115,8 @@ export fun sheetTable(): List<SheetSpec> {
             "Modules and projects", "module- std-platform", "", "several-files/modules:lobby/api.flet", ""),
         sheet("tests", "Tests", "writing a test for frog test", "CallExpression", "", "", "function::assert",
             "several-files/tests:counter.flet,counter_test.flet", ""),
-        sheet("io", "Printing, files and JSON", "printing, reading a file or JSON", "CallExpression", "", "print-",
-            "function::rintln|function::WriteLine|function::console.log", "files-json-network/read-write-file:main.flet", ""),
+        withAlso(sheet("io", "Printing, files and JSON", "printing, reading a file or JSON", "CallExpression", "", "print-",
+            "function::rintln|function::WriteLine|function::console.log", "files-json-network/read-write-file:main.flet", ""), "text-concatenate null-print text-repeat text-parse-int"),
         sheet("screens", "Screens: .fletx markup", "writing a .fletx screen", "ChildBlock", "", "", "markup-form::|markup-attribute::|markup-event::",
             "interface/counter:app.fletx,app.moss", "Markup|State|Events|Where things go"),
         sheet("styles", "Styles: typed MOSS", "writing a .moss style",
@@ -444,14 +455,14 @@ export fun sheetText(spec: SheetSpec, src: SheetSources): String? {
     List<String> mistakes = [];
     for (r in src.rules) {
         Bool bySection = contains(spec.sections, r.section);
-        Bool byRef = startsWithAny(r.cite, spec.prefixes);
+        Bool byRef = startsWithAny(r.cite, spec.prefixes) || startsWithAny(r.cite, spec.also);
         if (r.section.startsWith("What does not exist")) {
-            if (byRef && mistakes.length < 2) {
+            if (byRef && !contains(mistakes, r.text)) {
                 mistakes.add(r.text);
             }
             continue;
         }
-        if ((bySection || byRef) && !contains(rules, r.text) && rules.length < 12) {
+        if ((bySection || byRef) && !contains(rules, r.text)) {
             rules.add(r.text);
             if (r.cite.length > 0 && !contains(cited, r.cite)) {
                 cited.add(r.cite);
@@ -516,7 +527,9 @@ export fun sheetText(spec: SheetSpec, src: SheetSources): String? {
         }
     }
 
-    for (line in formMistakes(spec, src.forms, 4 - mistakes.length)) {
+    // Two rows of frog fix's table at least, after the rules' own lines, up to four mistakes in all.
+    Int formRoom = if (mistakes.length > 2) 2 else 4 - mistakes.length;
+    for (line in formMistakes(spec, src.forms, formRoom)) {
         mistakes.add(line);
     }
     for (e in examples) {

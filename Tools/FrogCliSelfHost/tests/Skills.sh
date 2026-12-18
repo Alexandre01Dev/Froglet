@@ -3,7 +3,9 @@
 # structure of the language (Cli/SkillSheets.flet), each sheet generated from the AI folder and frog fix's tables; that
 # every code block of every sheet passes `frog check`; that every syntax kind of the compiler has a sheet and every
 # sheet a kind (the completeness check: it fails when a kind is added to Syntax/SyntaxKind.flet, or a MOSS node to
-# Moss/MossSyntax.flet, until a sheet covers it); the same bytes on a second run; a sheet the user edited is kept;
+# Moss/MossSyntax.flet, until a sheet covers it); that every rule line of the AI folder's text/froglet-rules.md is in a
+# sheet word for word (the rule-line check: it fails, naming the line, when a line is in no sheet); the same bytes on
+# a second run; a sheet the user edited is kept;
 # the --user form; a missing AI folder; the accepted skills of a project's tool and of a dependency, exported as the C#
 # frog's `frog ai export` exports them (Cli/ToolSkills.flet); and the MCP entry of a native tool, written only once
 # its consent is recorded. Prints the sizes of SKILL.md and of every sheet.
@@ -253,6 +255,34 @@ syntax_kinds "$work/SyntaxKind-plus.flet" "$root/Tools/FletSelfHost/Moss/MossSyn
 incomplete_detected() { ! complete "$work/kinds-plus.txt"; }
 sheet_files_match_table() { diff <(ls "$sheets" | sed 's/\.md$//' | sort) <(section_of "$work/first.log" kinds | awk '$1 == "sheet" {print $2}' | sort); }
 
+# ── the rule-line check: every rule line of the AI folder's text is in at least one sheet, word for word ──
+rule_lines() { # <froglet-rules.md>: each line starting with "- " under a "## " heading, without its <!-- ex: --> comment
+    awk '/^## /{f = 1; next} f && /^- /' "$1" | sed 's/ <!--.*$//'
+}
+rules_placed() { # <froglet-rules.md> <report file>: fails when a rule line is in no sheet; the report names each one
+    local line n=0 missing=0
+    : > "$2"
+    while IFS= read -r line; do
+        n=$((n + 1))
+        if ! cat "$sheets"/*.md | grep -qxF -- "$line"; then
+            echo "rule line in no sheet: $line" >> "$2"
+            missing=$((missing + 1))
+        fi
+    done < <(rule_lines "$1")
+    echo "$((n - missing)) of $n rule lines are in a sheet" >> "$2"
+    [ "$n" -gt 0 ] && [ "$missing" -eq 0 ]
+}
+# The same check on a copy of the rules text with one more rule line, as tomorrow's text would have: it must fail and
+# name that line.
+extra_rule='- `Frobnicate.all(xs)` runs every frob at once.'
+awk -v extra="$extra_rule <!-- ex: async-frobnicate -->" '{print} /^## Async, pools and actors$/{print extra}' \
+    "$ai/text/froglet-rules.md" > "$work/froglet-rules-plus.md"
+missing_rule_detected() {
+    ! rules_placed "$work/froglet-rules-plus.md" "$work/rules-plus.txt" &&
+        grep -qxF -- "rule line in no sheet: $extra_rule" "$work/rules-plus.txt" &&
+        test "$(grep -c '^rule line in no sheet: ' "$work/rules-plus.txt")" -eq 1
+}
+
 tool_skill=$p/tooled/.agents/skills/frogpkg-tool-fixture-lint/SKILL.md
 nonceless() { sed -E 's/THIRD-PARTY SKILL [0-9a-f]{12}/THIRD-PARTY SKILL <nonce>/' "$1"; }
 same_as_csharp() { # <ours> <C#'s>: the same bytes but the random nonce
@@ -277,6 +307,10 @@ check "blocks: the style block is checked through the screen that includes it" m
 check "complete: every syntax kind has a sheet, every sheet a kind" complete "$work/kinds.txt"
 check "complete: a kind added to SyntaxKind makes the check fail" incomplete_detected
 check "complete: every sheet of the table is written" sheet_files_match_table
+check "rule lines: every rule line of froglet-rules.md is in a sheet, word for word" rules_placed "$ai/text/froglet-rules.md" "$work/rules.txt"
+sed 's/^/  /' "$work/rules.txt"
+check "rule lines: a rule line added to a copy of the text makes the check fail, naming it" missing_rule_detected
+sed 's/^/  /' "$work/rules-plus.txt"
 check "again: a second run writes the same bytes" cmp "$work/plain-1.sha" "$work/plain-2.sha"
 check "again: and says the skill and the sheets are up to date" has second plain "kept .agents/skills/froglet/sheets/ (19 sheets, up to date)"
 check "edited: a sheet edited by hand is kept" cmp "$work/classes-edited.md" "$p/edited/.agents/skills/froglet/sheets/classes.md"
