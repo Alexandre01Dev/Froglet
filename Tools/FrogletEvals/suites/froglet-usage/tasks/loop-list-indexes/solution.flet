@@ -1,0 +1,4 @@
+var names = ["Ada", "Kat", "Mo"]
+for (i in 0..names.length) {
+    print(i, names[i])
+}

@@ -1,0 +1,12 @@
+// Two tags, a small one and a normal one, that a button turns active together. The look comes from app.moss.
+include std.dom;
+include "app.moss" as s;
+
+export fun App(): Node {
+    state lit = false;
+    return <div class={s.box}>
+        <span id="small" class={s.tag(active: lit, size: TagSize.small)}>new</span>
+        <span id="normal" class={s.tag(active: lit)}>featured</span>
+        <button id="switch" onClick={fun(e: Event) { lit = !lit; }}>Switch</button>
+    </div>;
+}

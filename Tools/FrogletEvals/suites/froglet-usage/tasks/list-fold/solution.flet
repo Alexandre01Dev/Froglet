@@ -1,0 +1,3 @@
+var xs = [2, 3]
+print(xs.fold(0, (acc, x) -> acc + x * x))
+print(xs.fold("", (acc, x) -> acc + str(x)))

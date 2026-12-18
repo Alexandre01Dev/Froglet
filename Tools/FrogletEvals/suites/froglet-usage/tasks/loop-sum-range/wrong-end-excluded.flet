@@ -1,0 +1,3 @@
+var n = 100
+print(range(1, n).sum())
+print(range(1, n).filter(i -> i % 2 == 0).sum())

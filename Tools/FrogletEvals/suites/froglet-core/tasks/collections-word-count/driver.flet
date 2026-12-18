@@ -1,0 +1,5 @@
+var counts = wordCounts(["a", "b", "a", "c", "a", "b"])
+print(counts["a"], counts["b"], counts["c"], counts.length)
+print(wordCounts([]).length)
+print(wordCounts(["x"])["x"])
+print(wordCounts(["A", "a", "A"]).length, wordCounts(["A", "a", "A"])["A"])

@@ -1,0 +1,8 @@
+List<List<Int>> grid = [[1, 2, 3], [4, 5, 6]]
+var total = 0
+for (row in grid) {
+    for (cell in row) {
+        total += cell
+    }
+    print(total)
+}

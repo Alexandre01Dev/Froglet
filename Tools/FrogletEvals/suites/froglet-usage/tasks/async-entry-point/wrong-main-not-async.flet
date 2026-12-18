@@ -1,0 +1,10 @@
+fun fetchScore(): Int {
+    return 42
+}
+
+fun main() {
+    var score = fetchScore()
+    print("score", score)
+}
+
+main().detach()

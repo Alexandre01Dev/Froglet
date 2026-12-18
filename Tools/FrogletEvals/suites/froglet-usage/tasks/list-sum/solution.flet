@@ -1,0 +1,4 @@
+var prices = [4, 10, 6]
+print(prices.sum())
+List<Int> none = []
+print(none.sum())

@@ -1,0 +1,7 @@
+include std.streams as checks
+fun check() {
+    var started = now()
+    print(await checks.collect(prices(checks.streamOf(["tea", "coffee", "milk", "juice"]))))
+    print("all four at once:", now() - started < 100ms)
+}
+check().detach()

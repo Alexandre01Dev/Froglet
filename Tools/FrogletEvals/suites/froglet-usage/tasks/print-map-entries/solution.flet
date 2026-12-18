@@ -1,0 +1,5 @@
+Map<String, Int> ages = {ada: 36, bob: 41}
+print(ages)
+for (name, age in ages) {
+    print("${name}: ${age}")
+}

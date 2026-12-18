@@ -1,0 +1,2 @@
+var rook = Piece(name: "rook", at: Square(file: 1, rank: 1))
+print(stepUp(rook), rook)

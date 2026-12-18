@@ -1,0 +1,7 @@
+fun padLeft(text: String, width: Int, fill: String): String {
+    List<String> pad = []
+    pad.resize(max(0, width - text.length), fill)
+    return pad.join() + text
+}
+print("[" + padLeft("42", 5, " ") + "]")
+print(padLeft("7", 3, "0"), padLeft("12345", 3, "0"))

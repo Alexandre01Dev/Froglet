@@ -1,0 +1,4 @@
+var basket = Basket()
+print(basket.summary())
+basket.items.add("pear")
+print(basket.summary())

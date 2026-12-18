@@ -1,0 +1,6 @@
+List<String> undo = ["type", "paste"]
+undo.add("delete")
+print(undo.last)
+while (undo.length > 0) {
+    print(undo.pop())
+}

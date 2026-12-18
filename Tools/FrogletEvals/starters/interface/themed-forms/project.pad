@@ -1,0 +1,4 @@
+project mail {
+    targets web
+    include std
+}

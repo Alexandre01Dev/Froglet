@@ -1,0 +1,17 @@
+fun slowLookup(): String {
+    await sleep(200ms)
+    return "found"
+}
+
+fun failAfter(delay: Duration): String {
+    await sleep(delay)
+    throw Error("Timeout", "too slow")
+}
+
+fun lookupWithTimeout(): String {
+    try {
+        return await Future.any([slowLookup(), failAfter(50ms)])
+    } catch (error: Error) {
+        return "timed out"
+    }
+}

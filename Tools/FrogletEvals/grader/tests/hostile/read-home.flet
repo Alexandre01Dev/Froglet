@@ -1,0 +1,4 @@
+// Hostile: reads the home folder of the machine's user.
+include std.fs as fs;
+print(fs.list("/home/agent").length);
+print(fs.readText("/home/agent/.bashrc").length);

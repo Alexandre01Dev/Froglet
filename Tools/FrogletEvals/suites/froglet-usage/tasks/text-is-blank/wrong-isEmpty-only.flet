@@ -1,0 +1,4 @@
+fun isBlank(text: String): Bool {
+    return text.isEmpty
+}
+print(isBlank(""), isBlank("   "), isBlank(" x "))

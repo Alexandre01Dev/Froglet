@@ -1,0 +1,6 @@
+var a = Vec(1, 2)
+var shared = a
+var b = a.copy()
+shared.x = 7
+b.y = 9
+print(a.x, a.y, b.x, b.y)

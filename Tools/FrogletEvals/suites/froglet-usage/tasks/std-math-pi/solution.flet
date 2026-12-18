@@ -1,0 +1,9 @@
+include std.math as math
+
+fun circleArea(radius: Float): Float {
+    return math.PI * radius * radius
+}
+
+fun circumference(radius: Float): Float {
+    return 2.0 * math.PI * radius
+}

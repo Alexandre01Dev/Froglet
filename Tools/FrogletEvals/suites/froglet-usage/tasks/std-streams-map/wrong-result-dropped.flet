@@ -1,0 +1,6 @@
+import std.streams.{ Stream, map }
+
+fun withTax(prices: Stream<Float>): Stream<Float> {
+    var taxed = map(prices, fun(price: Float): Float { return price * 1.2 })
+    return prices
+}

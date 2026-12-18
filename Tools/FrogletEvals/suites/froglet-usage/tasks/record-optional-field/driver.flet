@@ -1,0 +1,1 @@
+print(contact(User(name: "Kat", email: null)), contact(User(name: "Mo", email: "mo@example.com")))

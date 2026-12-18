@@ -1,0 +1,6 @@
+print(load("good"))
+try {
+    print(load("broken"))
+} catch (e: Error) {
+    print("caught", e.code)
+}

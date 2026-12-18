@@ -1,0 +1,4 @@
+fun countOf(text: String, part: String): Int {
+    return text.length - text.replace(part, "").length
+}
+print(countOf("banana", "an"), countOf("aaaa", "aa"), countOf("frog", "x"))

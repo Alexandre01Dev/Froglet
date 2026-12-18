@@ -1,0 +1,4 @@
+Float whole = 3.0
+Float half = 2.50
+print(whole.toFixed(1), half.toFixed(2))
+print(whole, half, 0.1 + 0.2)

@@ -1,0 +1,11 @@
+include std.platform as platform
+
+fun columns(): Int {
+    if (platform.isMobile()) {
+        return 1
+    }
+    if (platform.isTablet()) {
+        return 2
+    }
+    return 3
+}

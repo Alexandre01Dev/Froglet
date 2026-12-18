@@ -1,0 +1,412 @@
+/// Models (Models/*.cs): the reference answers, scripted answers from a folder, a program started per request
+/// (kind "command"), and an OpenAI-compatible endpoint reached with curl (kind "openai"). A program or curl runs as
+/// a job, so a call may take longer than std.process's 30 seconds; the profile's timeoutSeconds bounds it.
+include evals.text as text;
+include evals.paths as paths;
+include evals.suite as suites;
+include evals.jobs as jobs;
+include std.fs as fs;
+include std.json as json;
+
+export const referenceName = "reference"
+
+export record Message {
+    role: String,
+    text: String
+}
+
+export record Profile {
+    name: String,
+    kind: String,
+    baseUrl: String?,
+    model: String?,
+    apiKeyEnv: String?,
+    temperature: String?,
+    maxOutputTokens: Int,
+    timeoutSeconds: Int,
+    command: List<String>,
+    stdin: String?,
+    reply: String?,
+    inputTokens: String?,
+    outputTokens: String?,
+    answers: String?,
+    leadingAtEscape: String?,
+    errorFlag: String?,
+    directory: String
+}
+
+/// What a call gave: the reply, or the error that is recorded instead (ModelException).
+export record Reply {
+    text: String,
+    inputTokens: Int?,
+    outputTokens: Int?,
+    error: String?,
+    micros: Int
+}
+
+export fun answered(value: String, inputTokens: Int?, outputTokens: Int?, micros: Int): Reply {
+    return Reply(text: value, inputTokens: inputTokens, outputTokens: outputTokens, error: null, micros: micros)
+}
+
+export fun refused(message: String, micros: Int): Reply {
+    return Reply(text: "", inputTokens: null, outputTokens: null, error: message, micros: micros)
+}
+
+export fun excerpt(value: String): String {
+    return if (value.length <= 300) value else value.substring(0, 300) + "…"
+}
+
+export fun load(path: String, cwd: String): Profile {
+    var full = paths.full(path, cwd)
+    var raw = fs.readText(full)
+    Json? parsed = json.tryParse(text.jsonLenient(raw))
+    if (parsed == null || !parsed.isObject) {
+        throw suites.failed(full + " is not a valid model profile: it is not a JSON object.")
+    }
+    String? name = suites.stringMember(parsed, "name")
+    String? kind = suites.stringMember(parsed, "kind")
+    if (text.isBlank(name) || text.isBlank(kind) || name == null || kind == null) {
+        throw suites.failed(full + ": 'name' and 'kind' are required.")
+    }
+    List<String> none = []
+    Json? temperature = suites.member(parsed, "temperature")
+    return Profile(
+        name: name,
+        kind: kind,
+        baseUrl: suites.stringMember(parsed, "baseUrl"),
+        model: suites.stringMember(parsed, "model"),
+        apiKeyEnv: suites.stringMember(parsed, "apiKeyEnv"),
+        temperature: if (temperature == null) null else temperature.text,
+        maxOutputTokens: suites.intMember(parsed, "maxOutputTokens") ?? 8000,
+        timeoutSeconds: suites.intMember(parsed, "timeoutSeconds") ?? 600,
+        command: suites.stringsMember(parsed, "command") ?? none,
+        stdin: suites.stringMember(parsed, "stdin"),
+        reply: suites.stringMember(parsed, "reply"),
+        inputTokens: suites.stringMember(parsed, "inputTokens"),
+        outputTokens: suites.stringMember(parsed, "outputTokens"),
+        answers: suites.stringMember(parsed, "answers"),
+        leadingAtEscape: suites.stringMember(parsed, "leadingAtEscape"),
+        errorFlag: suites.stringMember(parsed, "errorFlag"),
+        directory: paths.directory(full))
+}
+
+/// ModelProfile.Find: a file, else <folder>/<name>.json in each folder.
+export fun find(nameOrPath: String, folders: List<String>, cwd: String): Profile {
+    if (paths.isFile(paths.full(nameOrPath, cwd))) {
+        return load(nameOrPath, cwd)
+    }
+    List<String> looked = []
+    for (folder in folders) {
+        var candidate = paths.combine(folder, nameOrPath + ".json")
+        if (paths.isFile(candidate)) {
+            return load(candidate, cwd)
+        }
+        looked.add(folder)
+    }
+    throw suites.failed("No model profile '" + nameOrPath + "': not a file, and no " + nameOrPath + ".json in " + looked.join(" or ") + ".")
+}
+
+/// ModelClients.Create's checks, made before anything runs.
+export fun check(profile: Profile) {
+    if (profile.kind == "openai") {
+        String? url = profile.baseUrl
+        if (url == null || text.isBlank(url) || !(url.startsWith("http://") || url.startsWith("https://"))) {
+            throw suites.failed("Model '" + profile.name + "': 'baseUrl' is missing or not a URL.")
+        }
+        if (text.isBlank(profile.model)) {
+            throw suites.failed("Model '" + profile.name + "': 'model' is missing.")
+        }
+        return
+    }
+    if (profile.kind == "command") {
+        if (profile.command.length == 0) {
+            throw suites.failed("Model '" + profile.name + "': 'command' is missing.")
+        }
+        return
+    }
+    if (profile.kind == "scripted") {
+        String? answers = profile.answers
+        if (answers == null) {
+            throw suites.failed("Model '" + profile.name + "': a scripted model needs 'answers'.")
+        }
+        var folder = paths.combine(profile.directory, answers)
+        if (!paths.isFolder(folder)) {
+            throw suites.failed("Model '" + profile.name + "': the answers folder '" + folder + "' does not exist.")
+        }
+        return
+    }
+    throw suites.failed("Model '" + profile.name + "': unknown kind '" + profile.kind + "' (openai, command or scripted).")
+}
+
+/// ScriptedClient.Reference: the task's solution in a fence.
+export fun referenceReply(suite: suites.Suite, taskId: String): Reply {
+    var fence = if (suite.settings.fences.length > 0) suite.settings.fences[0] else ""
+    for (task in suite.tasks) {
+        if (task.id == taskId) {
+            return answered("```" + fence + "\n" + text.trimEnd(task.solution) + "\n```", null, null, 0)
+        }
+    }
+    return refused("No reference answer for '" + taskId + "'.", 0)
+}
+
+/// ScriptedClient.FromFolder: <task>/<round>.md (the round asked, else the nearest before), else <task>.md.
+export fun scriptedReply(profile: Profile, taskId: String, round: Int): Reply {
+    var folder = paths.combine(profile.directory, profile.answers ?? "")
+    var r = round
+    while (r >= 1) {
+        var numbered = paths.combine(paths.combine(folder, taskId), str(r) + ".md")
+        if (paths.isFile(numbered)) {
+            return answered(fs.readText(numbered), null, null, 0)
+        }
+        r = r - 1
+    }
+    var single = paths.combine(folder, taskId + ".md")
+    if (paths.isFile(single)) {
+        return answered(fs.readText(single), null, null, 0)
+    }
+    return refused("No scripted answer for '" + taskId + "' in " + folder + ".", 0)
+}
+
+fun guard(profile: Profile, value: String): String {
+    String? escape = profile.leadingAtEscape
+    if (escape != null && value.startsWith("@")) {
+        return escape + value.substring(1)
+    }
+    return value
+}
+
+/// The conversation as plain text ({prompt}).
+fun promptText(messages: List<Message>): String {
+    if (messages.length == 1) {
+        return text.trimEnd(messages[0].text)
+    }
+    List<String> parts = []
+    for (message in messages) {
+        parts.add(if (message.role == "assistant") "Assistant:\n" else "User:\n")
+        parts.add(message.text)
+        parts.add("\n\n")
+    }
+    return text.trimEnd(parts.join(""))
+}
+
+fun messagesJson(profile: Profile, messages: List<Message>): String {
+    List<String> items = []
+    for (message in messages) {
+        items.add("{\"role\":" + text.jsonString(message.role) + ",\"content\":" + text.jsonString(guard(profile, message.text)) + "}")
+    }
+    return "[" + items.join(",") + "]"
+}
+
+const placeholders = ["system_json", "messages_json", "model", "max_tokens", "system", "prompt"]
+
+/// CommandClient.Fill: one pass over the template; a filled value is not filled in turn.
+export fun fill(profile: Profile, template: String, system: String, messages: List<Message>): String {
+    if (!template.contains("{")) {
+        return template
+    }
+    List<String> out = []
+    var rest = template
+    var at = rest.indexOf("{")
+    while (at >= 0) {
+        out.add(rest.substring(0, at))
+        rest = rest.substring(at)
+        var matched = ""
+        for (name in placeholders) {
+            if (matched == "" && rest.startsWith("{" + name + "}")) {
+                matched = name
+            }
+        }
+        if (matched == "") {
+            out.add("{")
+            rest = rest.substring(1)
+        } else {
+            if (matched == "system_json") {
+                out.add(text.jsonString(guard(profile, system)))
+            } else if (matched == "messages_json") {
+                out.add(messagesJson(profile, messages))
+            } else if (matched == "model") {
+                out.add(profile.model ?? "")
+            } else if (matched == "max_tokens") {
+                out.add(str(profile.maxOutputTokens))
+            } else if (matched == "system") {
+                out.add(system)
+            } else {
+                out.add(promptText(messages))
+            }
+            rest = rest.substring(matched.length + 2)
+        }
+        at = rest.indexOf("{")
+    }
+    out.add(rest)
+    return out.join("")
+}
+
+/// Starts the call as job `id`: the program with its arguments filled, without a shell between, its standard input
+/// filled from the profile's stdin, in the profile's folder, stopped after timeoutSeconds.
+export fun startCommand(root: String, id: String, profile: Profile, system: String, messages: List<Message>) {
+    var program = fill(profile, profile.command[0], system, messages)
+    List<String> words = [program]
+    var index = 1
+    while (index < profile.command.length) {
+        words.add(fill(profile, profile.command[index], system, messages))
+        index = index + 1
+    }
+    String? stdinTemplate = profile.stdin
+    var input = if (stdinTemplate == null) "" else fill(profile, stdinTemplate, system, messages)
+    var body = "if ! command -v " + jobs.quote(program) + " > /dev/null 2>&1; then echo nostart > " +
+        jobs.quote(jobs.folderOf(root, id) + "/nostart") + "; (exit 127); else\ntimeout -k 5 " + str(profile.timeoutSeconds) +
+        " " + jobs.commandLine(words) + "\nfi"
+    jobs.start(root, id, profile.directory, body, input)
+}
+
+/// What the program's job left, read as CommandClient does.
+export fun readCommand(root: String, id: String, profile: Profile, result: jobs.JobResult): Reply {
+    var program = profile.command[0]
+    if (fs.exists(jobs.folderOf(root, id) + "/nostart")) {
+        return refused("'" + program + "' could not be started: An error occurred trying to start process '" + program +
+            "' with working directory '" + profile.directory + "'. No such file or directory", result.micros)
+    }
+    if (result.code == 124 || result.code == 137) {
+        return refused("'" + program + "' did not answer in " + str(profile.timeoutSeconds) + " s.", result.micros)
+    }
+    if (result.code != 0) {
+        return refused("'" + program + "' exited with code " + str(result.code) + ": " + excerpt(text.trimChars(result.err, " \n\t\r")), result.micros)
+    }
+    return readReply(result.out, profile, result.micros)
+}
+
+/// The node at a dotted path: object members, and array indexes as numbers.
+fun at(node: Json?, path: String): Json? {
+    Json? current = node
+    for (part in text.split(path, ".")) {
+        if (part == "") {
+            continue
+        }
+        if (current == null) {
+            return null
+        }
+        Json here = current
+        if (here.isObject) {
+            current = here.get(part)
+        } else if (here.isArray) {
+            var index = -1
+            Json? number = json.tryParse(part)
+            if (number != null && number.isNumber && !part.contains(".") && !part.contains("e") && !part.contains("-")) {
+                index = number.int
+            }
+            current = if (index >= 0 && index < here.length) here.at(index) else null
+        } else {
+            current = null
+        }
+        if (current != null && current.isNull) {
+            // JsonNode reads a JSON null as a missing node.
+            current = null
+        }
+    }
+    return current
+}
+
+fun sum(root: Json, paths: String?): Int? {
+    if (paths == null) {
+        return null
+    }
+    Int? total = null
+    for (raw in text.split(paths, "+")) {
+        var path = text.trimChars(raw, " \t\n\r")
+        if (path == "") {
+            continue
+        }
+        Json? counter = at(root, path)
+        if (counter != null) {
+            total = (total ?? 0) + counter.int
+        }
+    }
+    return total
+}
+
+/// CommandClient.Read: the text, or the member of the printed JSON the profile names.
+export fun readReply(printed: String, profile: Profile, micros: Int): Reply {
+    String? replyPath = profile.reply
+    if (replyPath == null) {
+        return answered(printed, null, null, micros)
+    }
+    Json? root = json.tryParse(printed)
+    if (root == null) {
+        return refused("The program did not print the expected JSON (it is not JSON): " + excerpt(printed), micros)
+    }
+    String? flag = profile.errorFlag
+    if (flag != null) {
+        Json? failed = at(root, flag)
+        if (failed != null && failed.bool) {
+            Json? message = at(root, replyPath)
+            return refused("The program reported an error: " + excerpt(if (message == null) printed else message.text), micros)
+        }
+    }
+    Json? value = at(root, replyPath)
+    if (value == null) {
+        return refused("Nothing at '" + replyPath + "' in what the program printed: " + excerpt(printed), micros)
+    }
+    if (!value.isString) {
+        return refused("The program did not print the expected JSON (the value at '" + replyPath + "' is not a string): " + excerpt(printed), micros)
+    }
+    return answered(value.text, sum(root, profile.inputTokens), sum(root, profile.outputTokens), micros)
+}
+
+/// Starts an OpenAI-compatible request as job `id`: curl posts the body, and tries again after 2 s and 8 s when the
+/// server answers 429 or 5xx or cannot be reached (OpenAiCompatibleClient).
+export fun startOpenAi(root: String, id: String, profile: Profile, system: String, messages: List<Message>) {
+    List<String> items = ["{\"role\":\"system\",\"content\":" + text.jsonString(system) + "}"]
+    for (message in messages) {
+        items.add("{\"role\":" + text.jsonString(message.role) + ",\"content\":" + text.jsonString(message.text) + "}")
+    }
+    var body = "{\"model\":" + text.jsonString(profile.model ?? "") + ",\"messages\":[" + items.join(",") + "],\"max_tokens\":" +
+        str(profile.maxOutputTokens) + (if (profile.temperature == null) "" else ",\"temperature\":" + (profile.temperature ?? "")) + "}"
+    var folder = jobs.quote(jobs.folderOf(root, id))
+    var endpoint = endpointOf(profile)
+    List<String> header = []
+    String? keyName = profile.apiKeyEnv
+    var auth = ""
+    if (keyName != null) {
+        auth = "if [ -n \"\${" + keyName + ":-}\" ]; then set -- -H \"Authorization: Bearer \${" + keyName + "}\"; else set --; fi\n"
+    } else {
+        auth = "set --\n"
+    }
+    var script = "cp " + folder + "/in " + folder + "/body.json\n" + auth +
+        "for d in 0 2 8; do\n  sleep $d\n  status=$(curl -sS -o " + folder + "/response --max-time " + str(profile.timeoutSeconds) +
+        " -w '%{http_code}' -X POST -H 'Content-Type: application/json' \"$@\" --data-binary @" + folder + "/body.json " + jobs.quote(endpoint) +
+        " 2> " + folder + "/curl-err)\n  rc=$?\n  echo \"$rc\" > " + folder + "/curl-code\n  echo \"$status\" > " + folder + "/status\n" +
+        "  if [ $rc -eq 0 ] && [ \"$status\" != 429 ] && [ \"$status\" -lt 500 ]; then break; fi\ndone\ntrue"
+    jobs.start(root, id, profile.directory, script, body)
+}
+
+fun endpointOf(profile: Profile): String {
+    return text.trimEndChars(profile.baseUrl ?? "", "/") + "/chat/completions"
+}
+
+export fun readOpenAi(root: String, id: String, profile: Profile, result: jobs.JobResult): Reply {
+    var folder = jobs.folderOf(root, id)
+    var endpoint = endpointOf(profile)
+    var curlCode = text.trimChars(if (fs.exists(folder + "/curl-code")) fs.readText(folder + "/curl-code") else "1", " \n\t\r")
+    if (curlCode != "0") {
+        var why = if (fs.exists(folder + "/curl-err")) text.trimChars(fs.readText(folder + "/curl-err"), " \n\t\r") else ""
+        return refused(endpoint + " did not answer: " + why, result.micros)
+    }
+    var status = text.trimChars(fs.readText(folder + "/status"), " \n\t\r")
+    var response = if (fs.exists(folder + "/response")) fs.readText(folder + "/response") else ""
+    if (!status.startsWith("2")) {
+        return refused(endpoint + " answered " + status + ": " + excerpt(response), result.micros)
+    }
+    Json? root = json.tryParse(response)
+    if (root == null) {
+        return refused("The reply is not the expected JSON (it is not JSON): " + excerpt(response), result.micros)
+    }
+    Json? content = at(root, "choices.0.message.content")
+    if (content == null || !content.isString) {
+        return refused("The reply has no choices[0].message.content: " + excerpt(response), result.micros)
+    }
+    Json? prompt = at(root, "usage.prompt_tokens")
+    Json? completion = at(root, "usage.completion_tokens")
+    Int? input = if (prompt == null) null else prompt.int
+    Int? output = if (completion == null) null else completion.int
+    return answered(content.text, input, output, result.micros)
+}

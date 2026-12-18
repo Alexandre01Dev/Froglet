@@ -1,0 +1,11 @@
+enum Maybe<T> {
+    Some(T),
+    Nothing
+}
+
+fun orElse<T>(m: Maybe<T>, fallback: T): T {
+    return match (m) {
+        Maybe.Some(value) => fallback,
+        Maybe.Nothing => fallback
+    }
+}

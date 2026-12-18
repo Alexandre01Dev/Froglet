@@ -1,0 +1,23 @@
+include std.process as process;
+include std.json as json;
+
+// std has no HTTP client: this program starts curl, and decodes the answer.
+// --retry-connrefused: wait for server.flet, started at the same time, to listen.
+record Tally { name: String, votes: Int }
+
+fun call(method: String, path: String): String {
+    return process.output("curl", ["-s", "-f", "--retry", "20", "--retry-connrefused", "--retry-delay", "1",
+        "-X", method, "http://127.0.0.1:18085" + path])
+}
+
+call("POST", "/votes/lily")
+var tally = json.decode<Tally>(call("POST", "/votes/lily"))
+print(tally.name, "has", tally.votes, "votes")
+var all = json.decode<Map<String, Int>>(call("GET", "/votes"))
+print(all)
+try {
+    call("GET", "/nowhere")
+} catch (e: Error) {
+    print(e.code, e.message)
+}
+print(call("DELETE", "/votes"))

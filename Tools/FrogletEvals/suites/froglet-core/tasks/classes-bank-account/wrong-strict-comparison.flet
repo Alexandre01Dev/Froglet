@@ -1,0 +1,28 @@
+class Account {
+    var holder: String = ""
+    var funds: Int = 0
+
+    init(owner: String) {
+        this.holder = owner
+    }
+
+    fun deposit(amount: Int) {
+        this.funds = this.funds + amount
+    }
+
+    fun withdraw(amount: Int): Bool {
+        if (amount >= this.funds) {
+            return false
+        }
+        this.funds = this.funds - amount
+        return true
+    }
+
+    fun balance(): Int {
+        return this.funds
+    }
+
+    fun statement(): String {
+        return "${this.holder}: ${this.funds}"
+    }
+}

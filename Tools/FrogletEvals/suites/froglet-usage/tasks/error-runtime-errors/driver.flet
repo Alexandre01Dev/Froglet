@@ -1,0 +1,2 @@
+print(safeRatio(7, 2), safeRatio(1, 0))
+print(safeItem(["a", "b"], 1), safeItem(["a", "b"], 2))

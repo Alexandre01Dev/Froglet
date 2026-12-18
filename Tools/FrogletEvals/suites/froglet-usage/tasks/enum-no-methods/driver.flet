@@ -1,0 +1,1 @@
+print(opposite(Dir.North), opposite(Dir.East), opposite(Dir.West))

@@ -1,0 +1,10 @@
+import std.workers.{ Affinity }
+
+fun render(frames: Int): Int {
+    return frames * 16
+}
+
+fun renderOnFastCore(frames: Int): Int {
+    var worker = Worker.spawn(render, frames, affinity: Affinity.Core(64))
+    return await worker.join()
+}

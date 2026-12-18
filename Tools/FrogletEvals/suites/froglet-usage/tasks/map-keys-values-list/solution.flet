@@ -1,0 +1,4 @@
+Map<String, Int> votes = {pear: 3, apple: 5}
+List<String> fruits = votes.map((fruit, count) -> fruit)
+List<Int> counts = votes.map((fruit, count) -> count)
+print(fruits, counts, counts.sum())

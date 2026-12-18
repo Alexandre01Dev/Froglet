@@ -1,0 +1,4 @@
+var word = "café"
+var face = "😀"
+print(word.length, len(word), word.utf8Length)
+print(face.length, face.utf8Length)

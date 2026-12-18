@@ -1,0 +1,14 @@
+// A counter: one component, one state, a derived value, an event and a conditional hole, styled with MOSS.
+// `frog build --target web . -o out` writes the page (out/app.html), its style sheet and its JavaScript.
+include std.dom;
+include "app.moss" as s;
+
+export fun App(): Node {
+    state count = 0;                  // 0, then 1 after a click, 2 after two
+    derived double = count * 2;       // computed again only when count changed
+    return <div class={s.card}>
+        <button id="more" class={s.button} onClick={fun(e: Event) { count += 1; }}>One more</button>
+        <p class={s.line}>Clicked {count} times (double: {double})</p>
+        {if (count >= 2) <p class={s.line(note: true)}>Two or more</p>}
+    </div>;
+}

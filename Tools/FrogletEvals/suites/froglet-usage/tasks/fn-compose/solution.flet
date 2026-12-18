@@ -1,0 +1,3 @@
+fun compose(first: fun(Int): Int, then: fun(Int): Int): fun(Int): Int {
+    return fun(x: Int): Int => then(first(x))
+}

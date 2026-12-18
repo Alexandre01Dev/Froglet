@@ -1,0 +1,3 @@
+List<List<Int>> nested = [[1, 2], [3], [4, 5]]
+var flat = nested.map(row -> row)
+print(flat)

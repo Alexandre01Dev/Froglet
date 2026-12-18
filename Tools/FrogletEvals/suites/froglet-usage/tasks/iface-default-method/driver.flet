@@ -1,0 +1,4 @@
+List<Greeter> all = [Frog(), Toad()]
+for (g in all) {
+    print(g.greet())
+}

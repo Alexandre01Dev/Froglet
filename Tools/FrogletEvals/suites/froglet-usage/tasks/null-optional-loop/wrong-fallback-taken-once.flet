@@ -1,0 +1,11 @@
+List<Int>? scores = null
+List<Int> empty = []
+var safe = scores ?? empty
+for (s in safe) {
+    print(s)
+}
+print("none yet")
+scores = [3, 4]
+for (s in safe) {
+    print(s)
+}

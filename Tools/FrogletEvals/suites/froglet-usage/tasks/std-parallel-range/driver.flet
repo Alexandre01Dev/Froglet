@@ -1,0 +1,5 @@
+fun check() {
+    print(await rowsBetween(5, 8))
+    print(await rowsBetween(0, 2))
+}
+check().detach()

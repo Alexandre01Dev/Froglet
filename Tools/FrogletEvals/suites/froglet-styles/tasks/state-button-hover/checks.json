@@ -1,0 +1,18 @@
+[
+  {"style": "#save", "property": "padding-top", "equals": "6px"},
+  {"style": "#save", "property": "padding-left", "equals": "12px"},
+  {"style": "#save", "property": "border-top-left-radius", "equals": "6px"},
+  {"style": "#save", "property": "background-color", "equals": "rgb(61, 99, 221)"},
+  {"style": "#save", "property": "color", "equals": "rgb(255, 255, 255)"},
+  {"style": "#delete", "property": "background-color", "equals": "rgb(185, 28, 28)"},
+  {"style": "#delete", "property": "padding-left", "equals": "12px"},
+  {"style": "#delete", "property": "color", "equals": "rgb(255, 255, 255)"},
+  {"hover": "#save"},
+  {"style": "#save", "property": "background-color", "equals": "rgb(47, 79, 184)"},
+  {"style": "#delete", "property": "background-color", "equals": "rgb(185, 28, 28)"},
+  {"hover": "#delete"},
+  {"style": "#delete", "property": "background-color", "equals": "rgb(153, 27, 27)"},
+  {"style": "#save", "property": "background-color", "equals": "rgb(61, 99, 221)"},
+  {"style": "#row", "property": "column-gap", "equals": "8px"},
+  {"style": "#row", "property": "align-items", "equals": "center"}
+]

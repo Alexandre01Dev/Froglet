@@ -1,0 +1,4 @@
+fun check() {
+    print(await lifecycle())
+}
+check().detach()

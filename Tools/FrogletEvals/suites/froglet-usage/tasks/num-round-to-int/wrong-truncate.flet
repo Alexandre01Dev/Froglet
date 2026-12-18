@@ -1,0 +1,5 @@
+include std.math as math
+
+Float x = 2.7
+Int rounded = Int(x)
+print(rounded, Int(-2.7))

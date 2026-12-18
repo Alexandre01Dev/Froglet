@@ -1,0 +1,7 @@
+fun repeat(text: String, times: Int): String {
+    List<String> parts = []
+    parts.resize(times, text)
+    return parts.join()
+}
+print(repeat("ab", 3))
+print("[" + repeat("-", 0) + "]")

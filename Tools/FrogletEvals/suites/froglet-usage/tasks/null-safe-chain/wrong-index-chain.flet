@@ -1,0 +1,3 @@
+Map<String, Map<String, String>> users = {kat: {city: "Lyon"}}
+print(users["kat"]["city"])
+print(users["mo"]["city"])

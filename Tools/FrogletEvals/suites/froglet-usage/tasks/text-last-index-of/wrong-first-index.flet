@@ -1,0 +1,4 @@
+fun lastIndexOf(text: String, part: String): Int {
+    return text.indexOf(part)
+}
+print(lastIndexOf("a/b/c.txt", "/"), lastIndexOf("abc", "/"))

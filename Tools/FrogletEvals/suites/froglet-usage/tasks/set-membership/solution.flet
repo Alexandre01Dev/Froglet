@@ -1,0 +1,4 @@
+var banned = ["spam", "scam"].toSet()
+for (word in ["hello", "scam"]) {
+    print(word, banned.contains(word))
+}

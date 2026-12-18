@@ -1,0 +1,19 @@
+style row {
+    display: flex
+    direction: row
+    align: center
+    gap: 8px
+    padding: 16px
+}
+
+style button {
+    padding: 6px 12px
+    radius: 6px
+    background: #3d63dd
+    color: #ffffff
+    :hover { background: #2f4fb8 }
+    variant danger {
+        background: #b91c1c
+        :hover { background: #991b1b }
+    }
+}

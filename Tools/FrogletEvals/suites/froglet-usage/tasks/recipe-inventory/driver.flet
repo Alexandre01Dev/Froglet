@@ -1,0 +1,6 @@
+var shop = Inventory()
+shop.add("apple", 5)
+shop.add("pear", 2)
+shop.add("apple", 3)
+print(describe(shop.remove("apple", 6)), describe(shop.remove("pear", 3)), describe(shop.remove("plum", 1)))
+print(shop.stock)

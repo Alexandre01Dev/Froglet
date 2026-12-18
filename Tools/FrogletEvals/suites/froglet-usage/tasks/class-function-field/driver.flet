@@ -1,0 +1,4 @@
+var ok = Button("OK")
+print(ok.click())
+ok.onClick = fun(text: String): String => "sent ${text}"
+print(ok.click())

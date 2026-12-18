@@ -1,0 +1,35 @@
+/* The look of the tabs: the plain CSS twin of froglet-screens' app.moss for this screen. */
+:root {
+    --ink: #1b2130;
+    --muted: #6b6b75;
+    --accent: #3d63dd;
+}
+
+.tabs {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 16px;
+    color: var(--ink);
+}
+
+.bar {
+    display: flex;
+    flex-direction: row;
+    gap: 4px;
+}
+
+.tab {
+    padding: 6px 12px;
+    color: var(--muted);
+    font-weight: 400;
+}
+
+.tab.active {
+    color: var(--accent);
+    font-weight: 700;
+}
+
+.panel {
+    padding: 12px;
+}

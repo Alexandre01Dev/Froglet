@@ -1,0 +1,3 @@
+var ace = Card(suit: "hearts", rank: 1)
+print(ace == Card(suit: "hearts", rank: 1), ace == Card(suit: "spades", rank: 1))
+print([ace].contains(Card(suit: "hearts", rank: 1)))

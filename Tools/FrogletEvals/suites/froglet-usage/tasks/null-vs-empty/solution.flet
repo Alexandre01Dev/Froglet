@@ -1,0 +1,12 @@
+fun describe(note: String?): String {
+    if (note == null) {
+        return "no note"
+    }
+    if (note.length == 0) {
+        return "empty note"
+    }
+    return note
+}
+print(describe(null))
+print(describe(""))
+print(describe("hi"))

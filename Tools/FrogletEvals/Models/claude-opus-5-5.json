@@ -1,0 +1,24 @@
+// Claude through Anthropic's `ant` command line (`ant messages create`), which must be installed and signed in
+// (`ant auth login`, or ANTHROPIC_API_KEY in the environment). The conversation is piped as a JSON body
+// (system and messages) merged with the flags; `--transform` keeps the text block of the reply (a thinking block
+// comes first on current models) and the token counts.
+// `ant` reads a piped string that starts with `@` as a file to inline: `leadingAtEscape` writes such a text `\@…`,
+// so a model's reply that starts with `@path` is sent back as text and never uploads that file.
+// No temperature: current Claude models refuse one. NEVER RUN: `ant` was not installed where this was written.
+// A run costs money: it is the owner's decision.
+{
+  "name": "claude-opus-5-5",
+  "kind": "command",
+  "model": "claude-opus-5-5",
+  "maxOutputTokens": 8000,
+  "timeoutSeconds": 600,
+  "command": [
+    "ant", "messages", "create", "--model", "{model}", "--max-tokens", "{max_tokens}", "--format", "json",
+    "--transform", "{text:content.#(type==\"text\").text,input_tokens:usage.input_tokens,output_tokens:usage.output_tokens}"
+  ],
+  "stdin": "{\"system\": {system_json}, \"messages\": {messages_json}}",
+  "leadingAtEscape": "\\@",
+  "reply": "text",
+  "inputTokens": "input_tokens",
+  "outputTokens": "output_tokens"
+}

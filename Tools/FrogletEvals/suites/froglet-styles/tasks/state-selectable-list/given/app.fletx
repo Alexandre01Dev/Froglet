@@ -1,0 +1,16 @@
+// Three items of three sizes; a click selects an item (and a second click unselects it).
+// The look comes from app.moss.
+include std.dom;
+include "app.moss" as s;
+
+export fun App(): Node {
+    state selected = "";
+    return <ul id="list" class={s.list}>
+        <li id="small" class={s.item(size: ItemSize.small, selected: selected == "small")}
+            onClick={fun(e: Event) { selected = if (selected == "small") "" else "small"; }}>Small</li>
+        <li id="medium" class={s.item(selected: selected == "medium")}
+            onClick={fun(e: Event) { selected = if (selected == "medium") "" else "medium"; }}>Medium</li>
+        <li id="large" class={s.item(size: ItemSize.large, selected: selected == "large")}
+            onClick={fun(e: Event) { selected = if (selected == "large") "" else "large"; }}>Large</li>
+    </ul>;
+}

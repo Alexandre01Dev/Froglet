@@ -1,0 +1,7 @@
+var todo = [1]
+for (n in todo) {
+    if (n < 8) {
+        todo.add(n * 2)
+    }
+}
+print(todo)

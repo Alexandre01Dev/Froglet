@@ -1,0 +1,5 @@
+var prices = [4, 10, 6]
+for (p in prices) {
+    p = p * 2
+}
+print(prices)

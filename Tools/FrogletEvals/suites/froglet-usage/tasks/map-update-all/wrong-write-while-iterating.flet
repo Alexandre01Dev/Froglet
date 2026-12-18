@@ -1,0 +1,5 @@
+Map<String, Int> prices = {tea: 3, cake: 5}
+for (item, price in prices) {
+    prices[item] = price * 2
+}
+print(prices)

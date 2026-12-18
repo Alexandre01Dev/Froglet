@@ -1,0 +1,6 @@
+include std.math as math
+
+fun continuousGrowth(amount: Float, rate: Float, years: Float): Float {
+    var grown = amount * math.pow(2.718, rate * years)
+    return math.round(grown * 100.0) / 100.0
+}

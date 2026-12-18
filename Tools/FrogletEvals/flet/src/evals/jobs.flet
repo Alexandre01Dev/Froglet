@@ -1,0 +1,121 @@
+/// Jobs: shell commands started detached, each in a folder of its own, that the harness waits for by the marker
+/// file each leaves when it ends. std.process stops a child after 30 seconds and waits for each one it starts; a
+/// job is started by a `sh` that returns at once, so a job may take as long as its own time limit says, and
+/// several run at the same time.
+///
+/// A job folder holds `job.sh`, `in` (its standard input), and once it ends `out`, `err`, `code` (the exit code)
+/// and `us` (how long it took, in microseconds). `<root>/ended/<id>` appears last.
+include std.process as process;
+include std.fs as fs;
+include evals.text as text;
+
+/// A text as one bash word: single quotes, a quote inside written '\''.
+export fun quote(value: String): String {
+    return "'" + value.replace("'", "'\\''") + "'"
+}
+
+/// A command line: each word quoted.
+export fun commandLine(words: List<String>): String {
+    List<String> quoted = []
+    for (word in words) {
+        quoted.add(quote(word))
+    }
+    return quoted.join(" ")
+}
+
+/// Runs a short bash script and returns what it printed; fails when it exits with a code other than 0.
+export fun shell(script: String): String {
+    return process.output("bash", ["-c", script])
+}
+
+/// A new empty folder for the harness's own work, under the system's temporary folder.
+export fun workFolder(): String {
+    var folder = shell("mktemp -d \"\${TMPDIR:-/tmp}/frog-evals.XXXXXXXX\"").trim()
+    fs.createFolder(folder + "/ended")
+    return folder
+}
+
+/// Removes the work folder (only one that workFolder made).
+export fun removeWorkFolder(folder: String) {
+    if (folder.contains("/frog-evals.")) {
+        process.run("rm", ["-rf", folder])
+    }
+}
+
+export fun folderOf(root: String, id: String): String {
+    return root + "/j" + id
+}
+
+/// Starts a job: `body` is bash, run in `cwd`, whose last command's exit code is the job's; its standard input,
+/// output and error are the job folder's `in`, `out` and `err` unless the body redirects them itself.
+export fun start(root: String, id: String, cwd: String, body: String, input: String) {
+    var folder = folderOf(root, id)
+    fs.createFolder(folder)
+    fs.writeText(folder + "/in", input)
+    var dir = quote(folder)
+    List<String> script = [
+        "#!/bin/bash",
+        "cd " + quote(cwd) + " 2> " + dir + "/err || { echo 126 > " + dir + "/code; : > " + dir + "/out; echo 0 > " + dir + "/us; : > " + quote(root + "/ended/" + id) + "; exit 0; }",
+        "s=$(date +%s%N)",
+        "{",
+        body,
+        "} < " + dir + "/in > " + dir + "/out 2>> " + dir + "/err",
+        "c=$?",
+        "e=$(date +%s%N)",
+        "echo $(( (e - s) / 1000 )) > " + dir + "/us",
+        "echo $c > " + dir + "/code",
+        ": > " + quote(root + "/ended/" + id),
+        ""
+    ]
+    fs.writeText(folder + "/job.sh", script.join("\n"))
+    process.run("sh", ["-c", "setsid bash " + quote(folder + "/job.sh") + " < /dev/null > /dev/null 2>&1 &"])
+}
+
+/// Waits until more than `seen` jobs have ended, or about 20 seconds have passed (std.process's bound is 30).
+export fun waitMore(root: String, seen: Int) {
+    var ended = quote(root + "/ended")
+    process.run("bash", ["-c",
+        "n=0; while [ $n -lt 400 ]; do [ $(ls " + ended + " | wc -l) -gt " + str(seen) + " ] && exit 0; sleep 0.05; n=$((n+1)); done; exit 1"])
+}
+
+/// The ids of the jobs that have ended.
+export fun ended(root: String): List<String> {
+    return fs.list(root + "/ended")
+}
+
+/// What a job left: its exit code, output, error output and duration.
+export record JobResult {
+    code: Int,
+    out: String,
+    err: String,
+    micros: Int
+}
+
+fun readNumber(path: String): Int {
+    var raw = text.trimChars(fs.readText(path), " \n\t\r")
+    if (raw == "") {
+        return 0
+    }
+    var value = 0
+    var negative = raw.startsWith("-")
+    var digits = if (negative) raw.substring(1) else raw
+    for (b in toUtf8(digits)) {
+        Int d = b
+        if (d < 48 || d > 57) {
+            return 0
+        }
+        value = value * 10 + (d - 48)
+    }
+    return if (negative) -value else value
+}
+
+export fun result(root: String, id: String): JobResult {
+    var folder = folderOf(root, id)
+    return JobResult(code: readNumber(folder + "/code"), out: fs.readText(folder + "/out"),
+        err: fs.readText(folder + "/err"), micros: readNumber(folder + "/us"))
+}
+
+/// Removes a job's folder once it has been read, so a long run does not fill the temporary folder.
+export fun forget(root: String, id: String) {
+    process.run("rm", ["-rf", folderOf(root, id)])
+}

@@ -1,17 +1,63 @@
 # Installing frog
 
+Today the release is on the forge, which answers only requests from its local network that carry a Forgejo token
+(see "The forge asks for a token" below). Anyone else cannot download it yet.
+
 | Where | How | What it installs |
 |---|---|---|
-| Windows | `frog-setup-<version>-win-x64.exe` | frog, and the parts ticked: language server, VS Code extension, FrogLight, registry |
-| Windows | `irm <release>/install.ps1 \| iex` | frog, the registry; then offers `frog setup` |
-| macOS, Linux | `curl -fsSL <release>/install.sh \| sh` | frog, the registry; then offers `frog setup` |
+| Windows | `frog-setup-<version>-win-x64.exe` | frog, `~\.frog\ai`, and the parts ticked: language server, VS Code extension, FrogLight, registry |
+| Windows | `irm <release>/install.ps1 \| iex` | frog, `~\.frog\ai`, the registry; then offers `frog setup` |
+| macOS, Linux | `curl -fsSL <release>/install.sh \| sh` | frog, `~/.frog/ai`, the registry; then offers `frog setup` |
 | macOS, Linux | `brew install alexandre/frog/frog` ([homebrew/](homebrew/README.md)) | frog and the language server |
 
 `<release>` is `https://forge.home.taillet.net/alexandre/froglet/releases/download/frog-v<version>`. The scripts
-find the newest `frog-v*` release themselves.
+find the newest `frog-v*` release themselves. Unattended (an agent, a script): `sh -s -- --yes` after the pipe, or
+`$env:FROG_YES = '1'` before `irm`. Without a terminal to ask, both scripts put frog on PATH anyway
+(`--no-modify-path`, `-NoModifyPath` or `FROG_NO_MODIFY_PATH=1` prevent it). They never run `frog setup` unasked:
+it downloads, and asks before each part.
 
-Everything goes to `~/.frog` (`%USERPROFILE%\.frog`, or `FROG_HOME`): programs in `bin/`, the registry in `config`.
-Then:
+Everything goes to `~/.frog` (`%USERPROFILE%\.frog`, or `FROG_HOME`): programs in `bin/`, the registry in `config`,
+the PATH line in `env` (macOS and Linux), and what an AI agent reads in `ai/`.
+
+## PATH
+
+- **macOS, Linux.** `install.sh` writes `~/.frog/env`, which puts `~/.frog/bin` on PATH once, and sources it from
+  `~/.profile` (login shells and the desktop session), `~/.bash_profile` or `~/.bash_login` when one exists, the top
+  of `~/.bashrc` (before its "not interactive" return, so `ssh host frog` finds frog), `~/.zshenv` (every zsh, when
+  zsh is there) and fish's `conf.d/frog.fish`. A second install adds nothing. For the terminal that ran the
+  installer: `. "$HOME/.frog/env"`.
+- **Windows.** The user's `Path` in the registry: every program started after the install sees it.
+- Either way, an editor or an agent that was already running must be restarted to see frog. `.mcp.json` starts
+  `frog` by name, so the program that runs the agent needs it on PATH.
+
+## First steps
+
+These work in a new project, with no network:
+
+```sh
+frog new hello              # frog new hello --ui: with a screen, ui/app.fletx and its style ui/app.moss
+cd hello
+frog run                    # frog test runs its tests, frog check checks without running
+frog run --native           # compile it with a C compiler (cc, gcc, clang; MSVC on Windows), then run it
+frog build --target web     # build it for a browser, into ../hello-web
+```
+
+- A bare `frog build` answers "Invalid command" in a new project: give a target as above, or `--lib` in a library.
+- A screen is built as a folder: `frog build --target web ui -o out` writes `out/app.html`, `app.css` and `app.js`.
+  Built as one file (`frog build --target web ui/app.fletx`), it writes `app.js` alone and the style is lost.
+- `~/.frog/ai/examples/site` holds such a screen, to copy.
+
+## For an AI agent
+
+`~/.frog/ai` (`%USERPROFILE%\.frog\ai`) holds what an agent needs offline: `README.md` (what is there and the
+order to read it in), `text/` (the rules, the examples, the interfaces), `starters/` (small runnable projects by
+area), `examples/site/` (a screen and its style) and `pack/` (the lookup pack, when the release has it). Each
+install replaces it whole. It comes from `installer/ai/assemble.sh`, which `build-release.sh` runs.
+
+Point the agent at it from the project's `AGENTS.md` or `CLAUDE.md`; the line to paste is in
+`~/.frog/ai/README.md`. In each project, `frog ai skills` writes the project's skill and `.mcp.json`.
+
+## After the install
 
 - `frog doctor` lists each part — frog on the PATH, the registry, the language server, the VS Code extension,
   FrogLight, a C compiler for `--native` — and the command that fixes what is missing.
@@ -47,6 +93,10 @@ Then:
    ```sh
    bash installer/release/build-release.sh --froglight win-x64=<path>/froglight.exe
    ```
+
+   It refuses to ship a frog without MOSS: `LILYFRAME_ROOT` must name a LilyFrame checkout, each built frog must
+   carry `Froglet.Moss.dll`, and the frog of the machine's own platform must build `installer/ai/examples/site` into
+   a page with its CSS. Each frog archive also carries `ai/` (`installer/ai/assemble.sh`).
 
 3. Publish it as the Forgejo release `frog-v<version>`, on the PC that holds the token:
 

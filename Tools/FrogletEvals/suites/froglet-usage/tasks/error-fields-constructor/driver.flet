@@ -1,0 +1,5 @@
+try {
+    throw QuotaError("kat", "free")
+} catch (e: QuotaError) {
+    print(e.user, e.plan, e.code)
+}

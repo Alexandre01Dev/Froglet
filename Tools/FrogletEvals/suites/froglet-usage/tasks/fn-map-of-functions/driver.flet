@@ -1,0 +1,1 @@
+print(calculate("add", 2, 3), calculate("mul", 4, 5), calculate("pow", 2, 8))

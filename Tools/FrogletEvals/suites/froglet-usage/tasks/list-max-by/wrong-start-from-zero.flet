@@ -1,0 +1,11 @@
+record Player { name: String, score: Int }
+List<Player> players = [Player(name: "Kat", score: -2), Player(name: "Mo", score: -1)]
+var bestName = "nobody"
+var bestScore = 0
+for (p in players) {
+    if (p.score > bestScore) {
+        bestScore = p.score
+        bestName = p.name
+    }
+}
+print(bestName)

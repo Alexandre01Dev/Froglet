@@ -1,0 +1,9 @@
+class Money {
+    readonly cents: Int
+    readonly currency: String
+
+    init(cents: Int, currency: String) {
+        this.cents = cents
+        this.currency = currency
+    }
+}

@@ -1,0 +1,20 @@
+{
+  "name": "rust-core",
+  "language": "Rust",
+  "fences": [
+    "rust",
+    "rs"
+  ],
+  "extension": ".rs",
+  "grader": "command",
+  "graderCommand": [
+    "py|python3",
+    "{suite}/grade.py",
+    "{candidate}",
+    "{task}"
+  ],
+  "graderTimeoutSeconds": 120,
+  "system": "You write Rust, standard library only. Write a complete .rs file that does what the task asks.",
+  "replyFormat": "Reply with the complete .rs file in one ```rust code block and nothing else. Do not add example calls or prints unless the task asks for them.",
+  "retryFormat": "Fix the file. Reply with the complete corrected .rs file in one ```rust code block and nothing else."
+}

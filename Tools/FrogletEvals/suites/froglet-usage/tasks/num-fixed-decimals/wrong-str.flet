@@ -1,0 +1,4 @@
+Float price = 3.1
+String shown = str(price)
+print(shown, shown.length)
+print((2.0 / 3.0).toFixed(3), (5).toFixed(1), (2.675).toFixed(2))

@@ -1,0 +1,3 @@
+for (line in report(["Lily pads", "Flies", "Moss"], [12, 3400, 7])) {
+    print("[${line}]")
+}

@@ -1,0 +1,220 @@
+// frog-evals' grader written in Froglet: grades the answers of a stored run again, with the Froglet-written frog
+// and FletVm, and writes a results.jsonl in the C# harness's format (Core/EvalRunner.cs). How to build and run it:
+// Tools/FrogletEvals/README.md, section "The grader written in Froglet".
+//
+//   grader --suite <suite> --run <run folder> --out <folder> --frog <frog> --vm <gradervm> --sandbox <sandbox.sh>
+//          [--repo-root <checkout>] [--work <folder>] [--keep] [--verbose]
+//
+// Every path is absolute. The run folder is one `frog-evals run` wrote: results.jsonl, and the answers under
+// attempts/<condition>/<task>/t<trial>-r<round>.flet. Each round of each attempt is graded again; an attempt's
+// solvedAtRound is the first round that passes now, and the rounds after it are left out, as a run would have
+// stopped there. Everything else of a line (model, tokens, times) is written as it was read.
+include std.cli as cli;
+include std.fs as fs;
+include std.env as env;
+include std.process as process;
+import Json.{JsonValue, parseJson, writeJson, jsonString, jsonNumber, jsonArray};
+import Suite.{EvalSuite, EvalTask, loadSuite, normalize};
+import Grade.{Grader, Grade, splitLines};
+
+/// `--name value` pairs and the switches --keep and --verbose.
+class Options {
+    var values: Map<String, String> = {};
+    var problem: String = "";
+
+    fun value(name: String): String {
+        return this.values.get(name, "");
+    }
+
+    fun has(name: String): Bool {
+        return this.values.containsKey(name);
+    }
+}
+
+fun parseOptions(arguments: List<String>): Options {
+    Options options = Options();
+    var i = 0;
+    while (i < arguments.length) {
+        String argument = arguments[i];
+        if (argument == "--keep" || argument == "--verbose") {
+            options.values[argument.substring(2)] = "true";
+            i = i + 1;
+        } else if (argument.startsWith("--") && i + 1 < arguments.length) {
+            options.values[argument.substring(2)] = arguments[i + 1];
+            i = i + 2;
+        } else {
+            options.problem = "unexpected '${argument}': options are written --name value";
+            return options;
+        }
+    }
+    return options;
+}
+
+/// The folder name of a condition under attempts/ (EvalRunner.FileName).
+fun fileName(name: String): String {
+    List<String> parts = [];
+    for (i in 0..name.length) {
+        String c = name.substring(i, 1);
+        if ("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.+".contains(c)) {
+            parts.add(c);
+        } else {
+            parts.add("_");
+        }
+    }
+    return parts.join("");
+}
+
+/// The attempts of a results.jsonl, as EvalRunner.ReadResults reads them: an unreadable line is skipped, and an
+/// attempt there twice keeps its later line, at the place of the first.
+fun readAttempts(path: String): List<JsonValue> {
+    List<JsonValue> attempts = [];
+    Map<String, Int> places = {};
+    for (line in splitLines(normalize(fs.readText(path)))) {
+        if (line.trim().length == 0) {
+            continue;
+        }
+        var attempt = JsonValue();
+        try {
+            attempt = parseJson(line);
+        } catch (error: Error) {
+            continue;
+        }
+        if (attempt.kind != "object") {
+            continue;
+        }
+        String key = "${attempt.textOf("model", "")}\n${attempt.textOf("condition", "")}\n${attempt.textOf("task", "")}\n${attempt.intOf("trial", 1)}";
+        if (places.containsKey(key)) {
+            attempts[places[key]] = attempt;
+        } else {
+            places[key] = attempts.length;
+            attempts.add(attempt);
+        }
+    }
+    return attempts;
+}
+
+fun usage(message: String): Int {
+    cli.eprint("grader: ${message}");
+    cli.eprint("usage: grader --suite <suite> --run <run folder> --out <folder> --frog <frog> --vm <gradervm> --sandbox <sandbox.sh> [--repo-root <checkout>] [--work <folder>] [--keep] [--verbose]");
+    return 64;
+}
+
+fun main(): Int {
+    Options options = parseOptions(cli.args());
+    if (options.problem.length > 0) {
+        return usage(options.problem);
+    }
+    String repoRoot = if (options.has("repo-root")) options.value("repo-root") else (env.get("FROG_REPO_ROOT") ?? "");
+    for (name in ["suite", "run", "out", "frog", "vm", "sandbox"]) {
+        if (!options.has(name)) {
+            return usage("--${name} is required");
+        }
+        if (!options.value(name).startsWith("/")) {
+            return usage("--${name} must be an absolute path");
+        }
+    }
+    if (!repoRoot.startsWith("/")) {
+        return usage("--repo-root (or FROG_REPO_ROOT) must name the checkout whose runtime the frog uses");
+    }
+    String out = options.value("out");
+    String work = if (options.has("work")) options.value("work") else "${out}/work";
+    // The run of an answer hides /home and /root: the machine and the job folders must not be there.
+    for (path in [work, options.value("vm")]) {
+        if (!path.startsWith("/") || path.startsWith("/home/") || path.startsWith("/root/")) {
+            return usage("'${path}' must be an absolute path outside /home and /root, which a run cannot see");
+        }
+    }
+    String run = options.value("run");
+    if (!fs.exists("${run}/results.jsonl")) {
+        return usage("no results.jsonl in '${run}'");
+    }
+    var suite = EvalSuite("", "");
+    try {
+        suite = loadSuite(options.value("suite"));
+    } catch (error: Error) {
+        return usage(error.message);
+    }
+    if (process.run("mkdir", ["-p", out, work]) != 0) {
+        return usage("cannot create '${out}' and '${work}'");
+    }
+    Bool verbose = options.has("verbose");
+    Grader grader = Grader(options.value("frog"), options.value("vm"), options.value("sandbox"), repoRoot, work);
+    grader.keep = options.has("keep");
+
+    List<JsonValue> attempts = readAttempts("${run}/results.jsonl");
+    List<String> lines = [];
+    Map<String, Int> counts = {};
+    var graded = 0;
+    var skipped = 0;
+    var unknown = 0;
+    for (attempt in attempts) {
+        String taskId = attempt.textOf("task", "");
+        EvalTask? task = suite.find(taskId);
+        if (task == null) {
+            unknown = unknown + 1;
+            continue;
+        }
+        if (grader.expectedLines(task) == null) {
+            skipped = skipped + 1;
+            continue;
+        }
+        String folder = "${run}/attempts/${fileName(attempt.textOf("condition", ""))}/${taskId}";
+        Int trial = attempt.intOf("trial", 1);
+        JsonValue? rounds = attempt.get("rounds");
+        var solved = 0;
+        var last = "";
+        if (rounds != null) {
+            List<JsonValue> kept = [];
+            for (round in rounds.items) {
+                Int number = round.intOf("round", 1);
+                String path = "${folder}/t${trial}-r${number}.flet";
+                String candidate = if (fs.exists(path)) fs.readText(path) else "";
+                Grade grade = grader.grade(task, candidate);
+                List<JsonValue> codes = [];
+                for (code in grade.codes) {
+                    codes.add(jsonString(code));
+                }
+                round.put("outcome", jsonString(grade.outcome), "round");
+                round.put("codes", jsonArray(codes), "outcome");
+                kept.add(round);
+                last = grade.outcome;
+                if (grade.outcome == "passed") {
+                    solved = number;
+                    break;
+                }
+            }
+            rounds.items = kept;
+        }
+        if (solved > 0) {
+            attempt.put("solvedAtRound", jsonNumber(solved), "trial");
+        } else {
+            attempt.remove("solvedAtRound");
+        }
+        lines.add(writeJson(attempt));
+        graded = graded + 1;
+        counts[last] = counts.get(last, 0) + 1;
+        if (verbose) {
+            print("  ${attempt.textOf("condition", "")} / ${taskId} #${trial}: ${last}");
+        }
+    }
+    fs.writeText("${out}/results.jsonl", if (lines.length == 0) "" else lines.join("\n") + "\n");
+
+    List<String> problems = [];
+    for (id, why in grader.problems) {
+        problems.add("${id}\t${why}");
+    }
+    fs.writeText("${out}/problems.tsv", if (problems.length == 0) "" else problems.join("\n") + "\n");
+
+    List<String> parts = [];
+    for (outcome in ["passed", "noCode", "compileError", "runtimeError", "budgetExceeded", "wrongOutput"]) {
+        if (counts.get(outcome, 0) > 0) {
+            parts.add("${outcome} ${counts.get(outcome, 0)}");
+        }
+    }
+    print("${suite.name}: ${graded} attempts graded (${parts.join(", ")}); ${skipped} left out (reference does not run, ${problems.length} tasks), ${unknown} not in the suite; ${grader.jobs} sandboxed jobs");
+    print("written: ${out}/results.jsonl");
+    if (skipped > 0 || unknown > 0) {
+        return 1;
+    }
+    return 0;
+}

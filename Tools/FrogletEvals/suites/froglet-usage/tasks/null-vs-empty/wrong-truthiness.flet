@@ -1,0 +1,9 @@
+fun describe(note: String?): String {
+    if (!note) {
+        return "no note"
+    }
+    return note ?? ""
+}
+print(describe(null))
+print(describe(""))
+print(describe("hi"))

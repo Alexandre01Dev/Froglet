@@ -1,0 +1,7 @@
+List<Int> xs = [10, 20, 30, 40]
+List<Int> out = xs[:2]
+out.add(25)
+for (x in xs[2:]) {
+    out.add(x)
+}
+print(out)

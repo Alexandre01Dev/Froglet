@@ -1,0 +1,7 @@
+var first = "Ada"
+var last = "Lovelace"
+print(first + " " + last)
+fun total(count) {
+    return "Total: " + count
+}
+print(total(3))

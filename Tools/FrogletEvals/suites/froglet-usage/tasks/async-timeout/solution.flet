@@ -1,0 +1,13 @@
+fun slowLookup(): String {
+    await sleep(200ms)
+    return "found"
+}
+
+fun fallbackAfter(delay: Duration, fallback: String): String {
+    await sleep(delay)
+    return fallback
+}
+
+fun lookupWithTimeout(): String {
+    return await Future.any([slowLookup(), fallbackAfter(50ms, "timed out")])
+}

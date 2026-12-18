@@ -1,0 +1,7 @@
+include std.math as math
+
+fun pointOnCircle(radius: Float, degrees: Float): String {
+    var x = math.round(radius * math.cos(degrees) * 1000.0) / 1000.0
+    var y = math.round(radius * math.sin(degrees) * 1000.0) / 1000.0
+    return "(${x}, ${y})"
+}

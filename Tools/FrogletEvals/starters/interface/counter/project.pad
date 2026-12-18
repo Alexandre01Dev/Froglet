@@ -1,0 +1,4 @@
+project counter {
+    targets web
+    include std
+}

@@ -1,0 +1,13 @@
+fun wordCount(text: String): Int {
+    var count = 0
+    var inWord = false
+    for (i in 0..text.length) {
+        var space = text.substring(i, 1) == " "
+        if (!space && !inWord) {
+            count += 1
+        }
+        inWord = !space
+    }
+    return count
+}
+print(wordCount("  the quick  brown fox "), wordCount(""))

@@ -1,0 +1,3 @@
+Byte level = 255
+level = level + 1
+print(level)

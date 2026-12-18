@@ -1,0 +1,10 @@
+enum Level { Low, Mid, High }
+
+fun parseLevel(text: String): Level? {
+    return match (text) {
+        "Low" => Level.Low,
+        "Mid" => Level.Mid,
+        "High" => Level.High,
+        _ => null
+    }
+}

@@ -1,0 +1,4 @@
+fun check() {
+    print(await addAll([5, 10, 20]), await addAll([]))
+}
+check().detach()

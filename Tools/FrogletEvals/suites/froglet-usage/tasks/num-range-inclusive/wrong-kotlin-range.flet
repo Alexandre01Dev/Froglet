@@ -1,0 +1,6 @@
+var n = 5
+var total = 0
+for (i in 1..n) {
+    total += i
+}
+print(total)

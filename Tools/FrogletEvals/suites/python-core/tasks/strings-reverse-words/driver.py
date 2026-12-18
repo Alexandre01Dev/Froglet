@@ -1,0 +1,5 @@
+print(reverseWords("the quick fox"))
+print("[" + reverseWords("") + "]")
+print(reverseWords("one"))
+print(reverseWords("a b"))
+print(reverseWords("hello world again and again"))

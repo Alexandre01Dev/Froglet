@@ -1,0 +1,9 @@
+import std.workers.{ Band, bands }
+
+fun rowsPerWorker(height: Int, workers: Int): List<String> {
+    List<String> parts = []
+    for (band in bands(height, workers)) {
+        parts.add("${band.start}..${band.end}")
+    }
+    return parts
+}

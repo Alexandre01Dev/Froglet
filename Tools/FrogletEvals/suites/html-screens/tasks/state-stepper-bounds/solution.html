@@ -1,0 +1,27 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Stepper</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="row">
+    <button id="minus" class="step off">-</button>
+    <span id="value" class="value">0</span>
+    <button id="plus" class="step">+</button>
+</div>
+<script>
+let value = 0;
+const minus = document.getElementById("minus");
+const plus = document.getElementById("plus");
+function show() {
+    document.getElementById("value").textContent = String(value);
+    minus.classList.toggle("off", value <= 0);
+    plus.classList.toggle("off", value >= 5);
+}
+minus.addEventListener("click", () => { if (value > 0) { value -= 1; } show(); });
+plus.addEventListener("click", () => { if (value < 5) { value += 1; } show(); });
+</script>
+</body>
+</html>

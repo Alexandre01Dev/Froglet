@@ -1,0 +1,8 @@
+Ada has 15 coins
+Ada has 30 coins
+reload 2:
+  converted coins (Int -> Float)
+  kept name
+  added level
+  dropped bonus (Int)
+Ada has 45 coins at level 1

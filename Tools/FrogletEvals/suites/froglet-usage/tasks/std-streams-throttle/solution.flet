@@ -1,0 +1,5 @@
+import std.streams.{ Stream, throttle, collect }
+
+fun acceptedClicks(clicks: Stream<Int>): List<Int> {
+    return await collect(throttle(clicks, 100ms))
+}

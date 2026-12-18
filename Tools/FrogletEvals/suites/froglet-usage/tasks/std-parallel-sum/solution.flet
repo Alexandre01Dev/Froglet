@@ -1,0 +1,5 @@
+include std.parallel as parallel
+
+fun sumOfSquares(last: Int): Int {
+    return await parallel.sum(last + 1, fun(i: Int): Int { return i * i }, from: 1)
+}

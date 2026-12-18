@@ -1,0 +1,13 @@
+fun remindLater(log: List<String>): Future<Void> {
+    var timer = sleep(100ms)
+    timer.then(fun(result) { log.add("reminder") })
+    return timer
+}
+
+fun cancelReminder(log: List<String>): String {
+    var timer = remindLater(log)
+    var first = false
+    var second = false
+    await sleep(150ms)
+    return "cancelled ${first}, again ${second}, log ${log}"
+}

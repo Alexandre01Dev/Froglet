@@ -1,0 +1,4 @@
+Map<Cell, String> board = {}
+mark(board, 0, 1, "X")
+mark(board, 0, 1, "O")
+print(board.length, board[Cell(row: 0, col: 1)])

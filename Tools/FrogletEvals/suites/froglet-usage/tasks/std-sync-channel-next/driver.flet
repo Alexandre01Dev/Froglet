@@ -1,0 +1,9 @@
+include std.sync as checks
+fun check() {
+    var channel = checks.Channel()
+    await channel.send(1)
+    await channel.send(2)
+    channel.close()
+    print(await readAll(channel))
+}
+check().detach()

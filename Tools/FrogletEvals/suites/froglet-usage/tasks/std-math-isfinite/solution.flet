@@ -1,0 +1,8 @@
+include std.math as math
+
+fun checked(x: Float): String {
+    if (!math.isFinite(x)) {
+        return "out of range"
+    }
+    return str(x)
+}

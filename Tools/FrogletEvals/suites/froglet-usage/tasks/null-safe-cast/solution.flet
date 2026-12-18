@@ -1,0 +1,5 @@
+List<Any> values = ["frog", 3, "toad"]
+for (v in values) {
+    String? text = v as? String
+    print(text?.toUpper() ?? "(not text)")
+}

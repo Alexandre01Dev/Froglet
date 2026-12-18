@@ -1,0 +1,1 @@
+Declare an enum `Light` with the cases `Red`, `Yellow` and `Green`, written `Light.Red` and so on. Write `next`, which takes a light and returns the light that follows it (Red, then Green, then Yellow, then Red again), and `waitSeconds`, which takes a light and returns how long it lasts, as an integer: 30 for Red, 5 for Yellow and 25 for Green.

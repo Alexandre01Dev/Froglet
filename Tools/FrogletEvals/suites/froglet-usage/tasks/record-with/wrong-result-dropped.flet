@@ -1,0 +1,9 @@
+record Hero {
+    name: String,
+    level: Int
+}
+
+fun levelUp(hero: Hero): Hero {
+    hero with { level: hero.level + 1 }
+    return hero
+}

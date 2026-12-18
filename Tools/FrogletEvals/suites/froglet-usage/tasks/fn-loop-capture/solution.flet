@@ -1,0 +1,10 @@
+fun makeGetters(): List<fun(): Int> {
+    List<fun(): Int> getters = []
+    var i = 0
+    while (i < 3) {
+        var current = i
+        getters.add(fun(): Int => current * 10)
+        i += 1
+    }
+    return getters
+}

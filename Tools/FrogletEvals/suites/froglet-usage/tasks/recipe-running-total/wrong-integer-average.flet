@@ -1,0 +1,24 @@
+fun runningTotals(values: List<Int>): List<Int> {
+    List<Int> totals = []
+    var sum = 0
+    for (v in values) {
+        sum = sum + v
+        totals.add(sum)
+    }
+    return totals
+}
+
+fun movingAverage(values: List<Int>, window: Int): List<Float> {
+    List<Float> averages = []
+    var sum = 0
+    for (i in 0..values.length) {
+        sum = sum + values[i]
+        if (i >= window) {
+            sum = sum - values[i - window]
+        }
+        if (i >= window - 1) {
+            averages.add(Float(sum / window))
+        }
+    }
+    return averages
+}

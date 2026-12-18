@@ -1,0 +1,7 @@
+include std.sync as checks
+fun check() {
+    var gate = checks.Semaphore(2)
+    await Future.all([download(gate, "a"), download(gate, "b"), download(gate, "c"), download(gate, "d")])
+    print("at most", peak, "at once; free again:", gate.permits())
+}
+check().detach()

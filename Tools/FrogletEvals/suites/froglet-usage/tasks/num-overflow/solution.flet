@@ -1,0 +1,6 @@
+Int big = 9223372036854775807
+try {
+    print(big + 1)
+} catch (error) {
+    print(error.code, error.message)
+}

@@ -1,0 +1,11 @@
+fun size(text: String): Int {
+    return text.length
+}
+
+fun size(items: List<Int>): Int {
+    return items.length
+}
+
+fun size(flag: Bool): Int {
+    return if (flag) 1 else 0
+}

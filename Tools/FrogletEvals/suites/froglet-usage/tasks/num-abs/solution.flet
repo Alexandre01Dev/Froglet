@@ -1,0 +1,4 @@
+fun absInt(n: Int): Int {
+    return if (n < 0) -n else n
+}
+print(absInt(-7) / 2, absInt(7) / 2)

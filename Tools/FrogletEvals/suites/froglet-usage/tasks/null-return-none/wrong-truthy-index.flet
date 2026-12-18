@@ -1,0 +1,15 @@
+fun firstNegative(xs: List<Int>): Int? {
+    for (i in 0..xs.length) {
+        if (xs[i] < 0) {
+            return i
+        }
+    }
+    return null
+}
+var at = firstNegative([-5, 2])
+if (at) {
+    print("negative at ${at}")
+} else {
+    print("none")
+}
+print(firstNegative([3, 4]) == null)

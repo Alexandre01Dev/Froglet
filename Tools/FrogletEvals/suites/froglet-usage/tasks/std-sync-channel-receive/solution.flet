@@ -1,0 +1,7 @@
+import std.sync.{ Channel }
+
+fun firstTwo(channel: Channel): String {
+    var first = await channel.receive()
+    var second = await channel.receive()
+    return "${first} then ${second}"
+}

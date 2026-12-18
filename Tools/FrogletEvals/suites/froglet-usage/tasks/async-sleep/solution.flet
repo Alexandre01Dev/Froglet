@@ -1,0 +1,5 @@
+fun pause(): Duration {
+    var started = now()
+    await sleep(60ms)
+    return now() - started
+}

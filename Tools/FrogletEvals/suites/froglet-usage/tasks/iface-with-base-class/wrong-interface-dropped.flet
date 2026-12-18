@@ -1,0 +1,13 @@
+interface Named {
+    fun name(): String
+}
+
+class Animal {
+    var legs: Int = 4
+}
+
+class Toad extends Animal {
+    fun name(): String {
+        return "toad"
+    }
+}

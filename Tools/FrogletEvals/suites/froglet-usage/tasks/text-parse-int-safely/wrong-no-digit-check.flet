@@ -1,0 +1,12 @@
+fun toIntOrNull(text: String): Int? {
+    if (text.isEmpty) {
+        return null
+    }
+    var value = 0
+    for (i in 0..text.length) {
+        var digit = "0123456789".indexOf(text.substring(i, 1))
+        value = value * 10 + digit
+    }
+    return value
+}
+print(toIntOrNull("12") ?? -1, toIntOrNull("12a") ?? -1, toIntOrNull("") ?? -1)

@@ -1,0 +1,6 @@
+fun withdraw(balance: Int, amount: Int): Int {
+    if (amount > balance) {
+        throw Error("FUNDS", "cannot take ${amount} from ${balance}")
+    }
+    return balance - amount
+}

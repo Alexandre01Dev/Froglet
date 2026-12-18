@@ -1,0 +1,6 @@
+{
+  "description": "No context, one answer: the baseline of a language the model already knows.",
+  "context": [],
+  "maxRounds": 1,
+  "feedback": "none"
+}

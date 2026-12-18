@@ -1,0 +1,4 @@
+var grid = [[1, 2], [3, 4]]
+var copy = grid.deepClone()
+copy[0][0] = 99
+print(grid, copy)

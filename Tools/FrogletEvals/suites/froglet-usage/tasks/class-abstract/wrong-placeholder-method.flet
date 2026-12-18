@@ -1,0 +1,17 @@
+class Account {
+    var balance: Int = 0
+
+    fun fee(): Int {
+        return 0
+    }
+
+    fun monthEnd() {
+        this.balance -= this.fee()
+    }
+}
+
+class Basic extends Account {
+    fun fees(): Int {
+        return 3
+    }
+}

@@ -1,0 +1,11 @@
+// `internal` exports a declaration to the modules of its own package, here the project: main.flet imports what
+// lobby/core.flet marks internal as it would an export. A package that depends on this one could not (FLET1311).
+import lobby.api.{Greeter, VERSION};
+import lobby.core.{makeGreeter, shout, PREFIX};
+include lobby.core as core;
+
+Greeter greeter = makeGreeter();
+print(greeter.greet("frog"));
+print(greeter.greet("toad"));
+print(shout(PREFIX + "pond") + " v" + str(VERSION));
+print(core.calm("ribbit"));

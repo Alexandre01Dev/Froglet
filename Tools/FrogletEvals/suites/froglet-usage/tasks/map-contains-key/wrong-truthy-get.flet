@@ -1,0 +1,8 @@
+Map<String, Int> stock = {pears: 0, apples: 3}
+for (fruit in ["pears", "kiwis"]) {
+    if (stock.get(fruit)) {
+        print(fruit, true)
+    } else {
+        print(fruit, false)
+    }
+}

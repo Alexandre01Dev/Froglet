@@ -1,0 +1,9 @@
+fun show(result: Any) {
+    if (result is Future) {
+        print(await result)
+    } else {
+        print(result)
+    }
+}
+
+show(squares([1, 2, 3, 4, 12])).detach()

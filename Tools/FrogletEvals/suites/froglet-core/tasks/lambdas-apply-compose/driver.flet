@@ -1,0 +1,4 @@
+print(applyTwice((x: Int) -> x + 3, 1), applyTwice((x: Int) -> x * x, 3))
+var doubleAfterIncrement = compose((x: Int) -> x * 2, (x: Int) -> x + 1)
+print(doubleAfterIncrement(5), doubleAfterIncrement(-1))
+print(compose((x: Int) -> x - 1, (x: Int) -> x * 10)(2))

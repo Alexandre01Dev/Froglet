@@ -1,0 +1,4 @@
+var s = Settings()
+s.tags.add("new")
+print(s.volume, s.muted, s.title, s.tags, s.limits)
+print(Settings().tags)

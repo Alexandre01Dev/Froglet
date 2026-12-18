@@ -1,0 +1,4 @@
+Int a = 10
+Int b = 20
+Int cents = a + b
+print(cents == 30, (Float(cents) / 100).toFixed(2))

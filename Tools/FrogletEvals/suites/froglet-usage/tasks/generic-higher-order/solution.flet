@@ -1,0 +1,9 @@
+fun keep<T>(items: List<T>, test: fun(T): Bool): List<T> {
+    List<T> kept = []
+    for (item in items) {
+        if (test(item)) {
+            kept.add(item)
+        }
+    }
+    return kept
+}

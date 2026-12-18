@@ -1,0 +1,3 @@
+fun shout(text: String): String {
+    return text.toUpper() + "!"
+}

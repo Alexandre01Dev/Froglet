@@ -1,0 +1,295 @@
+// Grades one candidate as the C# grader does (Grading/FrogletGrader.cs), with the Froglet-written compiler and the
+// Froglet-written virtual machine: the candidate, then the marker line and the task's driver, compiled as one loose
+// file by `frog build --bytecode`, then run by gradervm (FletVm with the standard module alone, under the task's
+// instruction budget). It passes when the lines printed after the marker are those printed after the reference
+// solution. Both steps run through sandbox.sh, in a job folder of their own.
+include std.fs as fs;
+include std.process as process;
+import Suite.{EvalTask, normalize};
+
+/// The line between the candidate's output and the checks' output (FrogletGrader.Marker).
+export const MARKER: String = "==== checks ====";
+
+/// As the C# grader keeps a run's output: 64 KiB of characters, the rest dropped.
+const OUTPUT_LIMIT: Int = 65536;
+
+/// An outcome named as the C# harness names it in results.jsonl, with the codes behind it.
+export class Grade {
+    var outcome: String;
+    var codes: List<String>;
+
+    init(outcome: String, codes: List<String>) {
+        this.outcome = outcome;
+        this.codes = codes;
+    }
+}
+
+/// What a run printed, or why it did not run to its end.
+class RunResult {
+    var compiled: Bool = false;
+    var grade: Grade? = null;
+    var output: String = "";
+}
+
+export class Grader {
+    var frog: String;
+    var vm: String;
+    var sandbox: String;
+    var repoRoot: String;
+    var work: String;
+    var keep: Bool = false;
+    var jobs: Int = 0;
+    var expected: Map<String, List<String>> = {};
+    var problems: Map<String, String> = {};
+
+    init(frog: String, vm: String, sandbox: String, repoRoot: String, work: String) {
+        this.frog = frog;
+        this.vm = vm;
+        this.sandbox = sandbox;
+        this.repoRoot = repoRoot;
+        this.work = work;
+    }
+
+    /// The grade of `candidate` (the file the model wrote, as stored), against `task`.
+    fun grade(task: EvalTask, candidate: String): Grade {
+        if (candidate.trim().length == 0) {
+            return Grade("noCode", []);
+        }
+        List<String>? wanted = this.expectedLines(task);
+        if (wanted == null) {
+            return Grade("notGraded", ["REFERENCE"]);
+        }
+        RunResult run = this.compileAndRun(compose(task, candidate), task.maxInstructions);
+        Grade? stopped = run.grade;
+        if (stopped != null) {
+            return stopped;
+        }
+        List<String> actual = checks(run.output, task.driver != null);
+        if (sameLines(wanted, actual)) {
+            return Grade("passed", []);
+        }
+        return Grade("wrongOutput", []);
+    }
+
+    /// What the driver prints after the reference solution, once per task; null when the reference does not run
+    /// (the reason is kept in `problems`).
+    fun expectedLines(task: EvalTask): List<String>? {
+        if (this.expected.containsKey(task.id)) {
+            return this.expected[task.id];
+        }
+        if (this.problems.containsKey(task.id)) {
+            return null;
+        }
+        RunResult run = this.compileAndRun(compose(task, task.solution), task.maxInstructions);
+        Grade? stopped = run.grade;
+        if (stopped != null) {
+            this.problems[task.id] = "the reference solution gives ${stopped.outcome} ${stopped.codes.join(",")}";
+            return null;
+        }
+        List<String> lines = checks(run.output, task.driver != null);
+        if (lines.length == 0) {
+            this.problems[task.id] = "the reference solution prints nothing to compare";
+            return null;
+        }
+        this.expected[task.id] = lines;
+        return lines;
+    }
+
+    /// Compiles and runs one program in a fresh job folder; `grade` is set when it did not run to its end.
+    fun compileAndRun(program: String, budget: Int): RunResult {
+        this.jobs = this.jobs + 1;
+        String job = "${this.work}/job-${this.jobs}";
+        process.run("rm", ["-rf", job]);
+        if (process.run("mkdir", ["-p", job]) != 0) {
+            throw Error("GRADER", "cannot create the job folder ${job}");
+        }
+        fs.writeText("${job}/candidate.flet", program);
+        RunResult result = RunResult();
+        // The compiler: 25 s, 4 GiB; it reads the runtime under FROG_REPO_ROOT, so /home stays visible (read-only).
+        this.sandboxed(job, ["25", "4096", "show-home", "FROG_REPO_ROOT=${this.repoRoot}", "FROG_JOBS=1", "--",
+            this.frog, "build", "--bytecode", "candidate.flet", "-o", "candidate.fletbc"]);
+        Int compileStatus = statusOf(job);
+        if (compileStatus != 0 || !fs.exists("${job}/candidate.fletbc")) {
+            List<String> codes = codesIn(readOr("${job}/stdout") + "\n" + readOr("${job}/stderr"));
+            if (codes.length == 0) {
+                codes.add(if (compileStatus == 137) "GRADERTIME" else "GRADERCOMPILE");
+            }
+            result.grade = Grade("compileError", codes);
+            this.done(job);
+            return result;
+        }
+        result.compiled = true;
+        // The run: 20 s of wall and CPU time, 1 GiB, /home and /root hidden.
+        this.sandboxed(job, ["20", "1024", "hide-home", "--", this.vm, "candidate.fletbc", str(budget), str(OUTPUT_LIMIT)]);
+        Int runStatus = statusOf(job);
+        result.output = readOr("${job}/stdout");
+        if (runStatus != 0) {
+            List<String> codes = codesIn(readOr("${job}/stderr"));
+            if (runStatus == 137 || runStatus == 152) {
+                result.grade = Grade("budgetExceeded", ["GRADERTIME"]);
+            } else if (codes.length > 0 && codes[codes.length - 1] == "FLET5001") {
+                result.grade = Grade("budgetExceeded", ["FLET5001"]);
+            } else if (codes.length > 0) {
+                result.grade = Grade("runtimeError", [codes[codes.length - 1]]);
+            } else if (runStatus == 153) {
+                result.grade = Grade("runtimeError", ["GRADEROUTPUT"]);
+            } else {
+                result.grade = Grade("runtimeError", ["GRADERSTATUS${runStatus}"]);
+            }
+        }
+        this.done(job);
+        return result;
+    }
+
+    fun sandboxed(job: String, arguments: List<String>) {
+        List<String> all = [this.sandbox, job];
+        for (argument in arguments) {
+            all.add(argument);
+        }
+        Int status = process.run("sh", all);
+        if (status != 0) {
+            throw Error("SANDBOX", "sandbox.sh stopped with status ${status} in ${job}: nothing was run.");
+        }
+    }
+
+    fun done(job: String) {
+        if (!this.keep) {
+            process.run("rm", ["-rf", job]);
+        }
+    }
+}
+
+/// The candidate, then the marker and the driver: the candidate comes first, so a diagnostic's line is its own.
+export fun compose(task: EvalTask, candidate: String): String {
+    String body = trimRight(normalize(candidate)) + "\n";
+    String? driver = task.driver;
+    if (driver == null) {
+        return body;
+    }
+    return "${body}\nprint(\"${MARKER}\")\n${driver}";
+}
+
+/// The lines to compare: each without its trailing spaces, after the last marker when a driver printed them, the
+/// trailing empty lines left out.
+export fun checks(output: String, afterMarker: Bool): List<String> {
+    List<String> lines = [];
+    for (line in splitLines(normalize(output))) {
+        lines.add(trimRight(line));
+    }
+    if (afterMarker) {
+        var at = -1;
+        for (i in 0..lines.length) {
+            if (lines[i] == MARKER) {
+                at = i;
+            }
+        }
+        List<String> after = [];
+        if (at < 0) {
+            return after;
+        }
+        after = lines[at + 1:];
+        lines = after;
+    }
+    while (lines.length > 0 && lines[lines.length - 1].length == 0) {
+        lines.pop();
+    }
+    return lines;
+}
+
+export fun splitLines(text: String): List<String> {
+    List<String> lines = [];
+    var rest = text;
+    var at = rest.indexOf("\n");
+    while (at >= 0) {
+        lines.add(rest.substring(0, at));
+        rest = rest.substring(at + 1);
+        at = rest.indexOf("\n");
+    }
+    lines.add(rest);
+    return lines;
+}
+
+fun sameLines(expected: List<String>, actual: List<String>): Bool {
+    if (expected.length != actual.length) {
+        return false;
+    }
+    for (i in 0..expected.length) {
+        if (expected[i] != actual[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// The codes of the error lines of a compiler's or a machine's output, in order, each once: `error CODE: message`
+/// or `CODE: message`, where CODE is capital letters then digits (FLET1202, CCMEL04, FLETVM02).
+export fun codesIn(text: String): List<String> {
+    List<String> codes = [];
+    for (raw in splitLines(text)) {
+        var line = raw.trim();
+        if (line.startsWith("error ")) {
+            line = line.substring(6);
+        }
+        Int colon = line.indexOf(":");
+        if (colon < 2) {
+            continue;
+        }
+        String code = line.substring(0, colon);
+        if (isCode(code) && !codes.contains(code)) {
+            codes.add(code);
+        }
+    }
+    return codes;
+}
+
+fun isCode(text: String): Bool {
+    var letters = 0;
+    var digits = 0;
+    for (i in 0..text.length) {
+        String c = text.substring(i, 1);
+        if ("ABCDEFGHIJKLMNOPQRSTUVWXYZ".contains(c) && digits == 0) {
+            letters = letters + 1;
+        } else if ("0123456789".contains(c) && letters > 0) {
+            digits = digits + 1;
+        } else {
+            return false;
+        }
+    }
+    return letters >= 2 && digits >= 1;
+}
+
+fun statusOf(job: String): Int {
+    String text = readOr("${job}/status").trim();
+    Int value = 0;
+    if (text.length == 0) {
+        return -1;
+    }
+    for (i in 0..text.length) {
+        Int digit = "0123456789".indexOf(text.substring(i, 1));
+        if (digit < 0) {
+            return -1;
+        }
+        value = value * 10 + digit;
+    }
+    return value;
+}
+
+fun readOr(path: String): String {
+    if (!fs.exists(path)) {
+        return "";
+    }
+    try {
+        return fs.readText(path);
+    } catch (error: Error) {
+        return "";
+    }
+}
+
+/// The text without the white space at its end (spaces, tabs, line breaks), as C#'s TrimEnd() leaves it.
+export fun trimRight(text: String): String {
+    var end = text.length;
+    while (end > 0 && " \t\n\r".contains(text.substring(end - 1, 1))) {
+        end = end - 1;
+    }
+    return text.substring(0, end);
+}

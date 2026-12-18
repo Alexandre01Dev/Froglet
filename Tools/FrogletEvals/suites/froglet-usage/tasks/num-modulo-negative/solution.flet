@@ -1,0 +1,4 @@
+fun wrap(i: Int, n: Int): Int {
+    return ((i % n) + n) % n
+}
+print(-7 % 3, wrap(-7, 3), wrap(7, 3), wrap(-1, 5))

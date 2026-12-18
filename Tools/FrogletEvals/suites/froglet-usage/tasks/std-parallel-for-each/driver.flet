@@ -1,0 +1,12 @@
+fun show(result: Any) {
+    if (result is Future) {
+        print(await result)
+    } else {
+        print(result)
+    }
+}
+fun check() {
+    await show(checkAges([30, 41, 7]))
+    await show(checkAges([30, -2, 200]))
+}
+check().detach()

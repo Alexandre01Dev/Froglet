@@ -1,0 +1,7 @@
+fun twice(f: fun(Int): Int, x: Int): Int {
+    return f(f(x))
+}
+
+fun plusTen(x: Int): Int {
+    return twice(fun(n: Int): Int => n + 5, x)
+}

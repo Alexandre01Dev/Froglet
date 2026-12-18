@@ -1,0 +1,4 @@
+Map<String, Int> votes = {pear: 3, apple: 5}
+var fruits = votes.map((count, fruit) -> fruit)
+var counts = votes.map((count, fruit) -> count)
+print(fruits, counts)

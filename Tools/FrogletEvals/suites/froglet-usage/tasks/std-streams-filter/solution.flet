@@ -1,0 +1,5 @@
+import std.streams.{ Stream, filter }
+
+fun errorsOnly(lines: Stream<String>): Stream<String> {
+    return filter(lines, fun(line: String): Bool { return line.startsWith("ERROR") })
+}

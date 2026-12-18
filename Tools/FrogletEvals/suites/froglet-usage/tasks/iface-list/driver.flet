@@ -1,0 +1,2 @@
+List<Priced> cart = [Book(), Lamp(), Book()]
+print(total(cart))

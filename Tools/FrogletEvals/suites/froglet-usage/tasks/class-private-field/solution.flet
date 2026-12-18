@@ -1,0 +1,13 @@
+class Wallet {
+    private var coins: Int = 0
+
+    fun deposit(amount: Int) {
+        if (amount > 0) {
+            this.coins += amount
+        }
+    }
+
+    fun coinCount(): Int {
+        return this.coins
+    }
+}

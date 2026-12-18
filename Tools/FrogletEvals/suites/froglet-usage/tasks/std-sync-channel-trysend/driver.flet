@@ -1,0 +1,4 @@
+include std.sync as checks
+var channel = checks.Channel(capacity: 3)
+print(offerAll(channel, [1, 2, 3, 4, 5]), channel.size())
+print(offerAll(checks.Channel(), [1, 2, 3, 4, 5]))

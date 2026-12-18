@@ -1,0 +1,18 @@
+import std.actors.{ Supervisor, Strategy, spawn, send }
+
+async fun fragile(state: Int, message: Int): Int {
+    throw Error("Boom", "asked to fail")
+}
+
+fun crashTwice(): String {
+    var supervisor = Supervisor("strict", Strategy.OneForOne, maxRestarts: 1, period: 5s)
+    var actor = spawn(name: "fragile", initial: 0, handle: fragile, supervisor: supervisor)
+    await send(actor, 1)
+    await send(actor, 1)
+    try {
+        await supervisor.exited()
+        return "stopped normally"
+    } catch (error: Error) {
+        return "${error.code}, running: ${supervisor.isRunning()}"
+    }
+}

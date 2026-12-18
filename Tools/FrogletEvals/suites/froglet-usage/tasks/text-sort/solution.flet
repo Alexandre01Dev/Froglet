@@ -1,0 +1,5 @@
+List<String> names = ["pear", "Banana", "apple", "Cherry"]
+var sorted = names[:]
+sorted.sort()
+print(sorted)
+print(names)

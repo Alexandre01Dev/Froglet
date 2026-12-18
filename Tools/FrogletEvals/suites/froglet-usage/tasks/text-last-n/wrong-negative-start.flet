@@ -1,0 +1,5 @@
+fun lastN(text: String, n: Int): String {
+    return text.substring(-n)
+}
+print(lastN("report.pdf", 3))
+print(lastN("ok", 3))

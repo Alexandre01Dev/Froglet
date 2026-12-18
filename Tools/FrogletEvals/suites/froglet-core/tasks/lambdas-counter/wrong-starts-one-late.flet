@@ -1,0 +1,7 @@
+fun makeCounter(start: Int): fun(): Int {
+    var next = start
+    return fun(): Int {
+        next = next + 1
+        return next
+    }
+}

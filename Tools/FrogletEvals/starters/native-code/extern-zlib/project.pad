@@ -1,0 +1,5 @@
+// The zlib facade binds the system zlib: `native z` lists the library its externs may load.
+project {
+    include std
+    native z
+}

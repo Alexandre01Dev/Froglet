@@ -1,0 +1,348 @@
+/// frog-evals in Froglet: how well does a model write Froglet (or another language a grader checks)?
+/// The port of Tools/FrogletEvals (C#), with the compiler that grades as a parameter (--frog).
+include std.fs as fs;
+include std.env as env;
+include std.cli as cli;
+include evals.text as text;
+include evals.paths as paths;
+include evals.suite as suites;
+include evals.jobs as jobs;
+include evals.grader as grading;
+include evals.commandgrader as commands;
+include evals.models as models;
+include evals.report as report;
+include evals.runner as runner;
+
+const usage = [
+    "frog-evals: how well does a model write Froglet (or another language a grader checks)?",
+    "",
+    "  frog-evals list    [--suite <folder>]",
+    "  frog-evals verify  [--suite <folder>] [--frog <command>] [--grade-parallel N]",
+    "  frog-evals prompt  --task <id> --condition <name> [--suite <folder>] [--frog <command>]",
+    "  frog-evals run     --model <name|profile.json> [--suite <folder>] [--conditions a,b] [--tasks x,y]",
+    "                     [--trials N] [--parallel N] [--out <folder>] [--allow-unsandboxed] [--frog <command>]",
+    "  frog-evals report  --out <folder>",
+    "  frog-evals compare --a <run folder> --b <run folder>",
+    "",
+    "list     the tasks and the conditions of a suite",
+    "verify   checks the suite with no model: every reference solution passes, and none passes another task",
+    "prompt   prints exactly what a model reads for one task under one condition",
+    "run      asks the model, grades its answers, writes results.jsonl, summary.md and summary.json",
+    "report   writes the summary again from a results.jsonl",
+    "compare  puts two runs side by side (say Froglet and Python), on the task ids both hold",
+    "",
+    "--suite      default: the froglet-core suite that ships with the tool",
+    "--model      'reference' answers with the reference solutions (a dry run); otherwise a profile: a .json",
+    "             path, or a name looked up in ./models and then among the tool's own (Models/)",
+    "--out        default: a new folder under .frog-evals/ in the current folder",
+    "--trials     attempts per task and condition (default 1); more trials narrow the range a pass rate stands for",
+    "--parallel   attempts in flight at once (default 1): N model calls run at the same time",
+    "--allow-unsandboxed",
+    "             run a real model on a suite graded by a command (such as python-core): its code then runs with",
+    "             your rights, outside any sandbox; use a VM or a container",
+    "--frog       the command that checks and runs candidates and references, such as \"frog\" (the default, from",
+    "             PATH), \"dotnet path/to/frog.dll\" or a wrapper script; the shell reads it as written",
+    "--grade-parallel",
+    "             gradings at once when a whole suite is checked (verify, and the check run makes first);",
+    "             default: the number of cores, at most 8",
+    "--grade-timeout",
+    "             seconds one frog run of a candidate may take (default 120); past it the run counts as not ending",
+    ""
+]
+
+/// --name value pairs (Program.cs Options).
+class Options {
+    var values: Map<String, String> = {}
+
+    fun value(name: String): String? {
+        if (this.values.containsKey(name)) {
+            return this.values[name]
+        }
+        return null
+    }
+
+    fun has(name: String): Bool {
+        return this.values.containsKey(name)
+    }
+
+    fun required(name: String): String {
+        String? found = this.value(name)
+        if (found == null) {
+            throw suites.failed("--" + name + " is required.")
+        }
+        return found
+    }
+
+    fun integer(name: String, fallback: Int): Int {
+        String? raw = this.value(name)
+        if (raw == null) {
+            return fallback
+        }
+        var value = 0
+        var ok = raw.length > 0 && raw.length <= 9
+        for (b in toUtf8(raw)) {
+            Int d = b
+            if (d < 48 || d > 57) {
+                ok = false
+            } else {
+                value = value * 10 + (d - 48)
+            }
+        }
+        if (!ok || value < 1) {
+            throw suites.failed("--" + name + " must be a whole number of at least 1.")
+        }
+        return value
+    }
+}
+
+fun parseOptions(arguments: List<String>): Options {
+    var options = Options()
+    String? name = null
+    var index = 1
+    while (index < arguments.length) {
+        var argument = arguments[index]
+        index = index + 1
+        String? pending = name
+        if (pending != null) {
+            options.values[pending] = argument
+            name = null
+        } else if (argument == "--allow-unsandboxed") {
+            options.values["allow-unsandboxed"] = "true"
+        } else if (argument.startsWith("--")) {
+            name = argument.substring(2)
+        } else {
+            throw suites.failed("Unexpected '" + argument + "': options are written --name value.")
+        }
+    }
+    String? last = name
+    if (last != null) {
+        throw suites.failed("--" + last + " needs a value.")
+    }
+    return options
+}
+
+/// The words after `frog run … --`.
+fun programArguments(): List<String> {
+    var raw = env.get("FROGLET_PROGRAM_ARGS") ?? ""
+    List<String> words = []
+    if (raw == "") {
+        return words
+    }
+    List<UInt8> separator = toUtf8("A")
+    separator[0] = toUtf8("\t")[0] + 22
+    return text.split(raw, fromUtf8(separator))
+}
+
+/// The folder of this project (the parent of src/), from the path of this file.
+fun home(): String {
+    try {
+        throw Error("HOME", "where is this file")
+    } catch (error: Error) {
+        return paths.directory(paths.directory(error.filePath))
+    }
+    return "."
+}
+
+class Tool {
+    var cwd: String
+    var home: String
+    var root: String = ""
+    var status: Int = 0
+
+    init(cwd: String, home: String) {
+        this.cwd = cwd
+        this.home = home
+    }
+
+    fun work(): String {
+        if (this.root == "") {
+            this.root = jobs.workFolder()
+        }
+        return this.root
+    }
+
+    fun suite(options: Options): suites.Suite {
+        return suites.load(options.value("suite") ?? paths.combine(paths.directory(this.home), "suites/froglet-core"), this.cwd)
+    }
+
+    fun frog(options: Options): String {
+        return options.value("frog") ?? "frog"
+    }
+
+    fun context(options: Options, suite: suites.Suite): runner.Context {
+        commands.CommandGrader? command = null
+        if (suite.settings.grader == "command") {
+            command = commands.CommandGrader(suite.directory, suite.settings)
+        } else if (suite.settings.grader != "froglet") {
+            throw suites.failed("Suite '" + suite.settings.name + "': unknown grader '" + suite.settings.grader + "' (this build has: froglet, command).")
+        }
+        var cores = cpuCount()
+        var gradeParallel = options.integer("grade-parallel", if (cores > 8) 8 else cores)
+        var grader = grading.Grader(this.frog(options), this.work(), options.integer("grade-timeout", 120))
+        return runner.Context(suite, grader, command, this.work(), this.cwd, gradeParallel)
+    }
+
+    fun list(options: Options) {
+        var suite = this.suite(options)
+        print("Suite " + suite.settings.name + " (" + suite.settings.language + "), " + suite.directory)
+        print("\n" + str(suite.tasks.length) + " tasks:")
+        for (task in suite.tasks) {
+            print("  " + text.padRight(task.id, 34) + " " + firstLine(task.prompt))
+        }
+        print("\n" + str(suite.conditions.length) + " conditions:")
+        for (condition in suite.conditions) {
+            print("  " + text.padRight(condition.name, 22) + " rounds " + str(condition.maxRounds) + "  " + condition.description)
+        }
+    }
+
+    fun verify(options: Options) {
+        var suite = this.suite(options)
+        var context = this.context(options, suite)
+        var problems = runner.verify(context)
+        for (problem in problems) {
+            print("  " + problem)
+        }
+        if (problems.length == 0) {
+            print(suite.settings.name + ": " + str(suite.tasks.length) + " tasks verified, " + str(suite.conditions.length) + " conditions.")
+        } else {
+            print(suite.settings.name + ": " + str(problems.length) + " problem(s).")
+            this.status = 1
+        }
+    }
+
+    fun prompt(options: Options) {
+        var suite = this.suite(options)
+        var task = suites.selectTasks(suite, options.required("task"))[0]
+        var condition = suites.selectConditions(suite, options.required("condition"))[0]
+        var context = this.context(options, suite)
+        var system = runner.systemPrompt(context, condition)
+        print("---- system ----")
+        print(system)
+        print("\n---- user ----")
+        print(runner.firstMessage(context, task))
+    }
+
+    fun run(options: Options) {
+        var suite = this.suite(options)
+        var context = this.context(options, suite)
+        var modelName = options.required("model")
+        models.Profile? profile = null
+        if (modelName != models.referenceName) {
+            profile = models.find(modelName, [paths.combine(this.cwd, "models"), paths.combine(paths.directory(this.home), "Models")], this.cwd)
+        }
+        if (profile != null && suite.settings.grader != "froglet" && profile.kind != "scripted" && !options.has("allow-unsandboxed")) {
+            throw suites.failed("Suite '" + suite.settings.name + "' is graded by a command (" + suite.settings.grader + "): the code model '" +
+                profile.name + "' writes would run with your rights, with no sandbox (the froglet grader runs code under frog with " +
+                "no file, network, process or native access). Run it in a VM or a container, then pass --allow-unsandboxed.")
+        }
+        if (profile != null) {
+            models.check(profile)
+        }
+        var model = runner.Model(if (profile == null) models.referenceName else profile.name, profile)
+        var tasks = suites.selectTasks(suite, options.value("tasks"))
+        var conditions = suites.selectConditions(suite, options.value("conditions"))
+        var trials = options.integer("trials", 1)
+        String? out = options.value("out")
+        var output = ""
+        if (out != null) {
+            output = paths.full(out, this.cwd)
+        } else {
+            var stamp = text.trimChars(jobs.shell("date +%Y%m%d-%H%M%S"), " \n\t\r")
+            output = paths.full(paths.combine(".frog-evals", suite.settings.name + "-" + model.name + "-" + stamp), this.cwd)
+        }
+        var problems = runner.verify(context)
+        if (problems.length > 0) {
+            throw suites.failed("The suite does not verify (" + problems[0] + "); run frog-evals verify.")
+        }
+        var total = tasks.length * conditions.length * trials
+        print(model.name + ": " + str(tasks.length) + " tasks × " + str(conditions.length) + " conditions × " + str(trials) +
+            " trial(s) = " + str(total) + " attempts → " + output)
+        var parallel = options.integer("parallel", 1)
+        var run = runner.Run(context, model, trials, parallel, output)
+        var attempts = run.runAll(tasks, conditions)
+        writeSummary(output, attempts)
+    }
+
+    fun reportCommand(options: Options) {
+        var output = paths.full(options.required("out"), this.cwd)
+        var results = paths.combine(output, report.resultsFileName)
+        if (!paths.isFile(results)) {
+            throw suites.failed("No " + report.resultsFileName + " in '" + output + "'.")
+        }
+        writeSummary(output, report.readResults(results))
+    }
+
+    fun results(options: Options, name: String): List<report.Attempt> {
+        var folder = paths.full(options.required(name), this.cwd)
+        var results = paths.combine(folder, report.resultsFileName)
+        if (!paths.isFile(results)) {
+            throw suites.failed("No " + report.resultsFileName + " in '" + folder + "'.")
+        }
+        return report.readResults(results)
+    }
+
+    fun compare(options: Options) {
+        var first = this.results(options, "a")
+        var second = this.results(options, "b")
+        var markdown = report.compareMarkdown(first, second)
+        // Console.Write: no line end of its own.
+        print(text.trimEndChars(markdown, "\n"))
+    }
+}
+
+fun writeSummary(output: String, attempts: List<report.Attempt>) {
+    var summary = report.summarize(attempts)
+    var markdown = report.markdown(summary)
+    fs.writeText(paths.combine(output, "summary.md"), markdown)
+    fs.writeText(paths.combine(output, "summary.json"), report.summaryJson(summary))
+    print("")
+    print(markdown)
+    print("Written: " + paths.combine(output, "summary.md"))
+}
+
+fun firstLine(value: String): String {
+    var line = text.trimChars(text.split(value, "\n")[0], " \t\r\n")
+    return if (line.length <= 80) line else line.substring(0, 79) + "…"
+}
+
+fun main() {
+    var arguments = programArguments()
+    var tool = Tool(text.trimChars(jobs.shell("pwd -P"), " \n\t\r"), home())
+    try {
+        if (arguments.length == 0 || arguments[0] == "help" || arguments[0] == "--help" || arguments[0] == "-h") {
+            print(usage.join("\n"))
+        } else {
+            var options = parseOptions(arguments)
+            var command = arguments[0]
+            if (command == "list") {
+                tool.list(options)
+            } else if (command == "verify") {
+                tool.verify(options)
+            } else if (command == "prompt") {
+                tool.prompt(options)
+            } else if (command == "run") {
+                tool.run(options)
+            } else if (command == "report") {
+                tool.reportCommand(options)
+            } else if (command == "compare") {
+                tool.compare(options)
+            } else if (command == "repair") {
+                throw suites.failed("'repair' is not in the Froglet harness: frog fix replaces it.")
+            } else {
+                throw suites.failed("Unknown command '" + command + "'. Run frog-evals help.")
+            }
+        }
+    } catch (error: Error) {
+        cli.eprint("frog-evals: " + error.message)
+        tool.status = 2
+    }
+    if (tool.root != "") {
+        jobs.removeWorkFolder(tool.root)
+    }
+    String? statusFile = env.get("FROG_EVALS_STATUS")
+    if (statusFile != null && statusFile != "") {
+        fs.writeText(statusFile, str(tool.status) + "\n")
+    }
+}
+
+main()

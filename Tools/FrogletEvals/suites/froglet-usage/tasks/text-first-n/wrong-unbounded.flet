@@ -1,0 +1,5 @@
+fun firstN(text: String, n: Int): String {
+    return text.substring(0, n)
+}
+print(firstN("Froglet", 4))
+print(firstN("Fr", 4))

@@ -1,0 +1,33 @@
+// A game that loads a plugin at run time, typed by the interface both share (game/api.flet).
+// Build the plugin, then run the game:
+//   frog build --bytecode greeter.flet -o build/greeter.fletbc
+//   frog run host.flet
+include std.plugins as plugins;
+import game.api.{HostApi, Mod};
+
+class Console : HostApi {
+    fun log(text: String) {
+        print("[plugin] " + text);
+    }
+
+    fun playerName(): String {
+        return "Ada";
+    }
+}
+
+Mod mod = plugins.load<Mod>("build/greeter.fletbc");
+mod.onEnable(Console());
+print("score:", mod.score(21));
+print("score:", mod.score(21));
+
+plugins.Plugin greeter = plugins.of(mod);
+print("version: ${greeter.call("version")}");
+
+greeter.onUnload(fun() { print("greeter unloaded"); });
+greeter.unload();
+try {
+    mod.score(1);
+}
+catch (error: Error) {
+    print("after unload:", error.code);
+}

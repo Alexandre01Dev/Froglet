@@ -1,0 +1,11 @@
+include std.store as store
+
+fun reloadAllowed(removed: store.OnRemoved, retyped: store.OnRetyped, removedFields: Int, retypedFields: Int): Bool {
+    if (removedFields > 0 && "${removed}" == "Refuse") {
+        return false
+    }
+    if (retypedFields > 0 && "${retyped}" == "Refuse") {
+        return false
+    }
+    return true
+}

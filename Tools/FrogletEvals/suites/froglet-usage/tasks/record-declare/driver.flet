@@ -1,0 +1,2 @@
+var dune = Book(title: "Dune", pages: 412)
+print(dune, dune.title, isLong(dune))

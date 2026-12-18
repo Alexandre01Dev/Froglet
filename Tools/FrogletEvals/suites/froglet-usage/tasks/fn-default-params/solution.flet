@@ -1,0 +1,6 @@
+fun label(name: String, title: String? = null): String {
+    if (title == null) {
+        return name
+    }
+    return "${title} ${name}"
+}

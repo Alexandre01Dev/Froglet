@@ -1,0 +1,35 @@
+// A list with a form: typing a text and pressing Add appends a row; a checkbox marks it done.
+include std.dom;
+include "app.moss" as s;
+import todos.{Todo, add, toggle, remaining};
+
+fun Item(todo: Todo, onToggle: fun(Int): Void): Node {
+    return <li class={s.item(done: todo.done)}>
+        <label>
+            <input type="checkbox" checked={todo.done} onChange={fun(e: Event) { onToggle(todo.id); }}/>
+            {todo.text}
+        </label>
+    </li>;
+}
+
+export fun App(): Node {
+    state items: List<Todo> = [];
+    derived left = remaining(items);
+    return <main class={s.page}>
+        <h1>Todo</h1>
+        <form onSubmit={fun(e: Event) {
+            e.preventDefault();
+            const input = e.target.querySelector("input");
+            const text: String = input.value;
+            if (text.trim() != "") {
+                items = add(items, text);
+                input.value = "";
+            }
+        }}>
+            <input id="text" placeholder="What needs doing?"/>
+            <button id="add" type="submit">Add</button>
+        </form>
+        <ul class={s.list}>{for (t in items) key(t.id) <Item todo={t} onToggle={fun(id: Int): Void { items = toggle(items, id); }}/>}</ul>
+        <p>{left} left</p>
+    </main>;
+}

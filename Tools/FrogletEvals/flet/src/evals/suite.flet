@@ -1,0 +1,323 @@
+/// A suite: suite.json, tasks/<id>/ and conditions/*.json (Core/EvalSuite.cs).
+include evals.text as text;
+include evals.paths as paths;
+include std.fs as fs;
+include std.json as json;
+
+export record Task {
+    id: String,
+    category: String,
+    prompt: String,
+    solution: String,
+    driver: String?,
+    maxInstructions: Int,
+    directory: String
+}
+
+/// `feedback` is "none", "diagnostics" or "diagnosticsAndExplanations".
+export record Condition {
+    name: String,
+    description: String,
+    context: List<String>,
+    maxRounds: Int,
+    feedback: String
+}
+
+export record Settings {
+    name: String,
+    language: String,
+    fences: List<String>,
+    extension: String,
+    grader: String,
+    system: String,
+    replyFormat: String,
+    retryFormat: String,
+    maxInstructions: Int,
+    graderCommand: List<String>,
+    graderTimeoutSeconds: Int
+}
+
+export record Suite {
+    directory: String,
+    settings: Settings,
+    tasks: List<Task>,
+    conditions: List<Condition>
+}
+
+/// A problem to show the person running the tool (EvalException).
+export fun failed(message: String): Error {
+    return Error("EVAL", message)
+}
+
+/// A member of a JSON object, its name compared without case (PropertyNameCaseInsensitive).
+export fun member(node: Json, name: String): Json? {
+    if (!node.isObject) {
+        return null
+    }
+    Json? found = null
+    var lower = name.toLower()
+    for (key in node.keys()) {
+        if (key.toLower() == lower) {
+            found = node.get(key)
+        }
+    }
+    if (found == null || found.isNull) {
+        return null
+    }
+    return found
+}
+
+export fun stringMember(node: Json, name: String): String? {
+    Json? value = member(node, name)
+    if (value == null) {
+        return null
+    }
+    return value.text
+}
+
+export fun intMember(node: Json, name: String): Int? {
+    Json? value = member(node, name)
+    if (value == null) {
+        return null
+    }
+    return value.int
+}
+
+export fun stringsMember(node: Json, name: String): List<String>? {
+    Json? value = member(node, name)
+    if (value == null) {
+        return null
+    }
+    List<String> values = []
+    for (item in value.items()) {
+        values.add(item.text)
+    }
+    return values
+}
+
+/// Reads a JSON file as System.Text.Json does with comments skipped and trailing commas allowed.
+export fun readJson(path: String): Json {
+    var raw = fs.readText(path)
+    Json? parsed = json.tryParse(text.jsonLenient(raw))
+    if (parsed == null) {
+        throw failed(path + " is not valid JSON.")
+    }
+    if (parsed.isNull) {
+        throw failed(path + " is empty.")
+    }
+    return parsed
+}
+
+fun readNormalized(path: String): String {
+    return text.normalize(fs.readText(path))
+}
+
+export fun load(folder: String, cwd: String): Suite {
+    var directory = paths.trimSeparator(paths.full(folder, cwd))
+    var settingsPath = paths.combine(directory, "suite.json")
+    if (!paths.isFile(settingsPath)) {
+        throw failed("'" + directory + "' is not a suite: it has no suite.json.")
+    }
+    Json file = readJson(settingsPath)
+    String? language = stringMember(file, "language")
+    if (language == null) {
+        throw failed(settingsPath + ": 'language' is missing.")
+    }
+    String? grader = stringMember(file, "grader")
+    List<String> none = []
+    List<String> fences = stringsMember(file, "fences") ?? none
+    String extension = stringMember(file, "extension") ?? ".txt"
+    if (grader == null) {
+        throw failed(settingsPath + ": 'grader' is missing.")
+    }
+    Settings settings = Settings(
+        name: stringMember(file, "name") ?? paths.fileName(directory),
+        language: language,
+        fences: fences,
+        extension: extension,
+        grader: grader,
+        system: stringMember(file, "system") ?? "You write " + language + " code.",
+        replyFormat: stringMember(file, "replyFormat") ?? "Reply with the complete file in one fenced code block and nothing else.",
+        retryFormat: stringMember(file, "retryFormat") ?? "Fix it and reply with the complete corrected file in one fenced code block and nothing else.",
+        maxInstructions: intMember(file, "maxInstructions") ?? 10000000,
+        graderCommand: stringsMember(file, "graderCommand") ?? none,
+        graderTimeoutSeconds: intMember(file, "graderTimeoutSeconds") ?? 60)
+    if (!settings.extension.startsWith(".")) {
+        throw failed(settingsPath + ": 'extension' must start with a dot, such as \".flet\".")
+    }
+    if (settings.grader == "command" && settings.graderCommand.length == 0) {
+        throw failed(settingsPath + ": the command grader needs 'graderCommand', the program and its arguments.")
+    }
+    return Suite(directory: directory, settings: settings, tasks: loadTasks(directory, settings),
+        conditions: loadConditions(directory))
+}
+
+fun loadTasks(directory: String, settings: Settings): List<Task> {
+    var tasksDirectory = paths.combine(directory, "tasks")
+    if (!paths.isFolder(tasksDirectory)) {
+        throw failed("'" + directory + "' has no tasks folder.")
+    }
+    List<Task> tasks = []
+    for (id in paths.names(tasksDirectory)) {
+        var taskDirectory = paths.combine(tasksDirectory, id)
+        if (!paths.isFolder(taskDirectory)) {
+            continue
+        }
+        var promptPath = paths.combine(taskDirectory, "prompt.md")
+        var solutionPath = paths.combine(taskDirectory, "solution" + settings.extension)
+        if (!paths.isFile(promptPath)) {
+            throw failed("Task '" + id + "' has no prompt.md.")
+        }
+        if (!paths.isFile(solutionPath)) {
+            throw failed("Task '" + id + "' has no solution" + settings.extension + ": a task without a reference answer cannot be checked.")
+        }
+        var driverPath = paths.combine(taskDirectory, "driver" + settings.extension)
+        var optionsPath = paths.combine(taskDirectory, "task.json")
+        var maxInstructions = settings.maxInstructions
+        if (paths.isFile(optionsPath)) {
+            maxInstructions = intMember(readJson(optionsPath), "maxInstructions") ?? settings.maxInstructions
+        }
+        var dash = id.indexOf("-")
+        String? driver = if (paths.isFile(driverPath)) readNormalized(driverPath) else null
+        tasks.add(Task(
+            id: id,
+            category: if (dash > 0) id.substring(0, dash) else id,
+            prompt: text.trimChars(readNormalized(promptPath), " \n\t\r"),
+            solution: readNormalized(solutionPath),
+            driver: driver,
+            maxInstructions: maxInstructions,
+            directory: taskDirectory))
+    }
+    if (tasks.length == 0) {
+        throw failed("'" + tasksDirectory + "' holds no task.")
+    }
+    return tasks
+}
+
+fun feedbackName(value: String?, path: String): String {
+    if (value == null) {
+        return "none"
+    }
+    var lower = value.toLower()
+    if (lower == "none") {
+        return "none"
+    }
+    if (lower == "diagnostics") {
+        return "diagnostics"
+    }
+    if (lower == "diagnosticsandexplanations") {
+        return "diagnosticsAndExplanations"
+    }
+    throw failed(path + " is not valid JSON: the feedback '" + value + "' is not none, diagnostics or diagnosticsAndExplanations.")
+}
+
+fun loadConditions(directory: String): List<Condition> {
+    var conditionsDirectory = paths.combine(directory, "conditions")
+    if (!paths.isFolder(conditionsDirectory)) {
+        throw failed("'" + directory + "' has no conditions folder.")
+    }
+    List<Condition> conditions = []
+    for (fileName in paths.names(conditionsDirectory)) {
+        var path = paths.combine(conditionsDirectory, fileName)
+        if (!fileName.endsWith(".json") || !paths.isFile(path)) {
+            continue
+        }
+        Json file = readJson(path)
+        List<String> none = []
+        var rounds = intMember(file, "maxRounds") ?? 1
+        var feedback = feedbackName(stringMember(file, "feedback"), path)
+        if (rounds < 1) {
+            throw failed(path + ": 'maxRounds' must be at least 1.")
+        }
+        if (rounds > 1 && feedback == "none") {
+            throw failed(path + ": " + str(rounds) + " rounds need a 'feedback' other than none, or every round would repeat the first.")
+        }
+        conditions.add(Condition(
+            name: stringMember(file, "name") ?? paths.stem(path),
+            description: stringMember(file, "description") ?? "",
+            context: stringsMember(file, "context") ?? none,
+            maxRounds: rounds,
+            feedback: feedback))
+    }
+    if (conditions.length == 0) {
+        throw failed("'" + conditionsDirectory + "' holds no condition.")
+    }
+    // Sorted by name, ordinal (stable).
+    List<String> names = []
+    for (condition in conditions) {
+        names.add(condition.name)
+    }
+    List<Condition> ordered = []
+    var seen: Set<String> = Set()
+    for (name in text.sorted(names)) {
+        if (!seen.add(name)) {
+            continue
+        }
+        for (condition in conditions) {
+            if (condition.name == name) {
+                ordered.add(condition)
+            }
+        }
+    }
+    return ordered
+}
+
+/// The conditions named (comma-separated), or all of them.
+export fun selectConditions(suite: Suite, names: String?): List<Condition> {
+    if (text.isBlank(names)) {
+        return suite.conditions
+    }
+    List<Condition> selected = []
+    for (raw in text.split(names ?? "", ",")) {
+        var name = text.trimChars(raw, " \t\n\r")
+        if (name == "") {
+            continue
+        }
+        Condition? found = null
+        for (condition in suite.conditions) {
+            if (found == null && condition.name == name) {
+                found = condition
+            }
+        }
+        if (found == null) {
+            List<String> all = []
+            for (condition in suite.conditions) {
+                all.add(condition.name)
+            }
+            throw failed("No condition named '" + name + "'. This suite has: " + all.join(", ") + ".")
+        }
+        selected.add(found)
+    }
+    return selected
+}
+
+/// The tasks whose id contains one of the filters (comma-separated, any case), or all of them.
+export fun selectTasks(suite: Suite, filters: String?): List<Task> {
+    if (text.isBlank(filters)) {
+        return suite.tasks
+    }
+    List<String> parts = []
+    for (raw in text.split(filters ?? "", ",")) {
+        var part = text.trimChars(raw, " \t\n\r")
+        if (part != "") {
+            parts.add(part.toLower())
+        }
+    }
+    List<Task> selected = []
+    for (task in suite.tasks) {
+        var id = task.id.toLower()
+        var hit = false
+        for (part in parts) {
+            if (id.contains(part)) {
+                hit = true
+            }
+        }
+        if (hit) {
+            selected.add(task)
+        }
+    }
+    if (selected.length == 0) {
+        throw failed("No task matches '" + (filters ?? "") + "'.")
+    }
+    return selected
+}

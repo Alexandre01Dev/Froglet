@@ -1,0 +1,14 @@
+fun double(n: Int): Int {
+    await sleep(5ms)
+    return n * 2
+}
+
+fun report(n: Int) {
+    double(n).then(fun(result) {
+        match (result) {
+            Ok(value) => { print("got", value) }
+            Err(error) => { print("failed", error.code) }
+        }
+    })
+    print("asked for", n)
+}

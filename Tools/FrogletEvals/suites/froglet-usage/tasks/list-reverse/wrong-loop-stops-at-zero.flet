@@ -1,0 +1,6 @@
+var xs = [1, 2, 3]
+List<Int> reversed = []
+for (i in xs.length - 1..0 step -1) {
+    reversed.add(xs[i])
+}
+print(reversed, xs)

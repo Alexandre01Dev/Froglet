@@ -1,0 +1,11 @@
+fun describeAll(values: List<Int>): String {
+    fun describe(n: Int): String {
+        return if (n % 2 == 0) "even" else "odd"
+    }
+
+    List<String> parts = []
+    for (v in values) {
+        parts.add("${v} ${describe(v)}")
+    }
+    return parts.join(", ")
+}

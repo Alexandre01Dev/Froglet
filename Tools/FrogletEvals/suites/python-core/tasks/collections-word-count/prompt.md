@@ -1,0 +1,1 @@
+Write a function `wordCounts` that takes a list of strings and returns a map from each distinct string to the number of times it appears in the list (an integer). Strings that differ only in case are different strings.

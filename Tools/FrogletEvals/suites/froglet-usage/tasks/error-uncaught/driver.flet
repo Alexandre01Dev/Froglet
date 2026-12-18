@@ -1,0 +1,3 @@
+var left = safePay(10, 3)
+left = safePay(left, 30)
+print("left:", left)

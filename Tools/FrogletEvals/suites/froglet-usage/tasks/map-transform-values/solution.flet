@@ -1,0 +1,6 @@
+Map<String, Int> prices = {tea: 3, cake: 5}
+Map<String, String> labels = {}
+for (item, price in prices) {
+    labels[item] = "${price} EUR"
+}
+print(labels)

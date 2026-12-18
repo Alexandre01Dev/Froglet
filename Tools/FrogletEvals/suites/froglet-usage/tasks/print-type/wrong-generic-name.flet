@@ -1,0 +1,4 @@
+List<Int> xs = [1, 2]
+Byte small = 7
+print(typeOf(42), typeOf(2.5), typeOf("x"), typeOf(xs), typeOf(small))
+print(typeOf(xs) == "List<Int>")

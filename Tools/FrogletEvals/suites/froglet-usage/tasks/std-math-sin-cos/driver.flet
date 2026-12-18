@@ -1,0 +1,1 @@
+print(pointOnCircle(2.0, 0.0), pointOnCircle(2.0, 30.0), pointOnCircle(2.0, 90.0), pointOnCircle(2.0, 180.0))

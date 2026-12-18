@@ -1,0 +1,17 @@
+record Customer { name: String, arrives: Int, needs: Int }
+
+fun simulate(customers: List<Customer>): List<String> {
+    Deque<Customer> line = Deque()
+    for (c in customers) {
+        line.pushBack(c)
+    }
+    List<String> log = []
+    var clock = 0
+    while (line.length > 0) {
+        var c = line.popFront()
+        var start = max(clock, c.arrives)
+        clock = start + c.needs
+        log.add("${c.name} waits ${start - c.arrives}, leaves at ${clock}")
+    }
+    return log
+}

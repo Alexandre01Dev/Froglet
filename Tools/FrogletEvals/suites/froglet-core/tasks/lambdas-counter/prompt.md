@@ -1,0 +1,1 @@
+Write `makeCounter`, which takes a starting integer and returns a function that takes no arguments and returns an integer: the starting value on its first call, then one more on each later call. Two counters made by two calls are independent.

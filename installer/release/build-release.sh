@@ -9,7 +9,8 @@
 #       --froglight-lib win-x64=C:/.../Engine.dll --froglight-lib win-x64=C:/.../libwinpthread-1.dll --vsix path/to.vsix
 #
 # The folder then holds, for each runtime identifier (win-x64 linux-x64 linux-arm64 osx-arm64 osx-x64 by default):
-#   frog-<rid>.zip|.tar.gz          the standalone frog (it embeds the .NET runtime)
+#   frog-<rid>.zip|.tar.gz          the standalone frog (it embeds the .NET runtime), and ai/: what an AI agent
+#                                   reads offline (installer/ai/assemble.sh), which the installers put in ~/.frog/ai
 #   froglet-lsp-<rid>.zip|.tar.gz   the standalone language server (no .NET needed either)
 #   froglight-<rid>.zip|.tar.gz     FrogLight, for the platforms given with --froglight (built from lilyframe), and
 #                                   the libraries it loads beside it (--froglight-lib: FrogEngine's Engine.dll…)
@@ -148,6 +149,36 @@ fi
 export LILYFRAME_ROOT
 echo "frog $VERSION ($TAG) → $OUT"
 
+host_rid() {
+    local os arch
+    case "$(uname -s)" in Darwin) os=osx ;; Linux) os=linux ;; MINGW*|MSYS*|CYGWIN*) os=win ;; *) os=unknown ;; esac
+    case "$(uname -m)" in arm64|aarch64) arch=arm64 ;; x86_64|amd64) arch=x64 ;; *) arch=unknown ;; esac
+    echo "$os-$arch"
+}
+HOST_RID="$(host_rid)"
+
+# The checked frog of each platform must carry MOSS, whatever LILYFRAME_ROOT held: the guard above checks the input,
+# this one the output. A single-file frog lists the assemblies it embeds by name, and Froglet.Moss.dll is there only
+# when Tools/FrogCli/FrogCli.csproj found LilyFrame (FROGLET_MOSS). On this machine's platform the frog also builds
+# installer/ai/examples/site, the screen the release ships, and must write its CSS.
+check_moss() { # <rid> <frog>
+    local rid="$1" frog="$2" check="$STAGE/moss-check"
+    if ! grep -a -q 'Froglet.Moss.dll' "$frog"; then
+        echo "error: the frog built for $rid has no MOSS provider (no Froglet.Moss.dll inside): it would answer FLET1280" >&2
+        echo "       to every .moss include. Check LILYFRAME_ROOT ($LILYFRAME_ROOT) and Tools/FrogCli/FrogCli.csproj." >&2
+        exit 1
+    fi
+    [[ "$rid" == "$HOST_RID" ]] || return 0
+    rm -rf "$check"; mkdir -p "$check"
+    cp -R "$REPO/installer/ai/examples/site/ui" "$check/ui"
+    if ! (cd "$check" && "$frog" build --target web ui -o out > "$check/build.log" 2>&1) || [[ ! -s "$check/out/app.css" ]]; then
+        echo "error: the frog built for $rid does not turn installer/ai/examples/site into a page with its CSS:" >&2
+        sed 's/^/       /' "$check/build.log" >&2
+        exit 1
+    fi
+    rm -rf "$check"
+}
+
 for rid in $RIDS; do
     exe=""; [[ "$rid" == win-* ]] && exe=".exe"
 
@@ -155,9 +186,11 @@ for rid in $RIDS; do
     rm -rf "$STAGE"
     dotnet publish "$REPO/Tools/FrogCli/FrogCli.csproj" -c Release -r "$rid" -p:SkipNativeEngineBuild=true \
         -o "$STAGE/publish" -nologo -v q >/dev/null
+    check_moss "$rid" "$STAGE/publish/frog$exe"
     mkdir -p "$STAGE/frog"
     cp "$STAGE/publish/frog$exe" "$STAGE/frog/frog$exe"
-    package frog "$rid" "$STAGE/frog" "frog$exe" >/dev/null
+    sh "$REPO/installer/ai/assemble.sh" "$REPO" "$STAGE/frog/ai"
+    package frog "$rid" "$STAGE/frog" "frog$exe" ai >/dev/null
 
     # One file that embeds the runtime and, extracted on first start, its languages/ and interfaces/ folders.
     echo "  froglet-lsp → $rid"

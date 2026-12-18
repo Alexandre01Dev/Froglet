@@ -1,0 +1,8 @@
+var tags = ["red", "green", "blue"]
+for (tag in ["green", "pink"]) {
+    var at = tags.indexOf(tag)
+    if (at >= 0) {
+        tags.removeAt(at)
+    }
+}
+print(tags)

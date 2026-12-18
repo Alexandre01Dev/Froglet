@@ -1,0 +1,3 @@
+Maybe<Int> some = Maybe.Some(4)
+Maybe<Int> none = Maybe.Nothing
+print(orElse(some, 0), orElse(none, 0), some)

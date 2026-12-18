@@ -1,0 +1,14 @@
+include std.streams as checks
+fun check() {
+    checks.Stream<String> typing = checks.generate(fun(sink: checks.Sink<String>) {
+        await checks.push(sink, "f")
+        await checks.push(sink, "fr")
+        await checks.push(sink, "fro")
+        await sleep(150ms)
+        await checks.push(sink, "frog")
+        await sleep(150ms)
+        await checks.push(sink, "frogs")
+    })
+    print(await settledSearches(typing))
+}
+check().detach()

@@ -1,0 +1,3 @@
+List<String> lines = ["Dear Ada,", "", "See you soon."]
+print("Dear Ada,", "", "See you soon.")
+print(lines.join("\n").length)

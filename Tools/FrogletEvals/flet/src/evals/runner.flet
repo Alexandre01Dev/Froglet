@@ -1,0 +1,565 @@
+/// Running a suite (Core/EvalRunner.cs, Grading/SuiteVerification.cs): ask, grade, and, when the condition allows
+/// more rounds, tell the model what the grader found and ask again. Up to `parallel` attempts are in flight at once;
+/// each model call and each grading is a job (evals.jobs), and this loop starts them and reads what they leave.
+include evals.text as text;
+include evals.paths as paths;
+include evals.suite as suites;
+include evals.jobs as jobs;
+include evals.grader as grading;
+include evals.models as models;
+include evals.extract as extraction;
+include evals.report as report;
+include evals.commandgrader as commands;
+include std.fs as fs;
+include std.process as process;
+
+/// Everything a command needs: the suite, its grader, the work folder and the folder the harness was started in.
+export class Context {
+    var suite: suites.Suite
+    var grader: grading.Grader
+    var command: commands.CommandGrader?
+    var root: String
+    var cwd: String
+    var gradeParallel: Int
+    var counter: Int = 0
+    var handled: Set<String>
+
+    init(suite: suites.Suite, grader: grading.Grader, command: commands.CommandGrader?, root: String, cwd: String, gradeParallel: Int) {
+        this.suite = suite
+        this.grader = grader
+        this.command = command
+        this.root = root
+        this.cwd = cwd
+        this.gradeParallel = gradeParallel
+        this.handled = Set()
+    }
+
+    fun nextId(prefix: String): String {
+        this.counter = this.counter + 1
+        return prefix + str(this.counter)
+    }
+
+    /// The grader's context text (@key), or null.
+    fun context(key: String): String? {
+        if (this.suite.settings.grader == "froglet") {
+            return this.grader.context(key)
+        }
+        return null
+    }
+
+    /// Waits for jobs and returns the ids of those that ended since the last call.
+    fun waitEnded(): List<String> {
+        List<String> fresh = []
+        while (fresh.length == 0) {
+            jobs.waitMore(this.root, this.handled.length)
+            for (id in jobs.ended(this.root)) {
+                if (this.handled.add(id)) {
+                    fresh.add(id)
+                }
+            }
+        }
+        fresh.sort()
+        return fresh
+    }
+
+    /// Starts the grading of `candidate` for `task` as job `id` (the candidate is not blank).
+    fun startGrade(id: String, task: suites.Task, candidate: String) {
+        commands.CommandGrader? command = this.command
+        if (command != null) {
+            command.start(this.root, id, task, candidate)
+            return
+        }
+        this.grader.startRun(id, grading.compose(task, candidate).program, task.maxInstructions)
+    }
+
+    fun readGrade(id: String, task: suites.Task, candidate: String, explain: Bool): grading.Grade {
+        var result = jobs.result(this.root, id)
+        commands.CommandGrader? command = this.command
+        if (command != null) {
+            return command.read(result)
+        }
+        return grading.readGrade(this.grader, task, candidate, result, explain)
+    }
+}
+
+/// The system prompt of a condition: the suite's own line, then each context text.
+export fun systemPrompt(context: Context, condition: suites.Condition): String {
+    List<String> parts = [text.trimChars(context.suite.settings.system, " \n\t\r")]
+    for (source in condition.context) {
+        var body = ""
+        if (source.startsWith("@")) {
+            String? found = context.context(source.substring(1))
+            if (found == null) {
+                throw suites.failed("Condition '" + condition.name + "': the grader has no context named '" + source + "'.")
+            }
+            body = found
+        } else {
+            var path = paths.combine(context.suite.directory, source)
+            if (!paths.isFile(path)) {
+                throw suites.failed("Condition '" + condition.name + "': the context file '" + source + "' does not exist.")
+            }
+            body = fs.readText(path)
+        }
+        parts.add("\n\n")
+        parts.add(text.trimChars(body.replace("\r\n", "\n"), " \n\t\r"))
+    }
+    return parts.join("")
+}
+
+export fun firstMessage(context: Context, task: suites.Task): String {
+    return task.prompt + "\n\n" + context.suite.settings.replyFormat
+}
+
+/// One grading of a batch: a candidate for a task, started as job `id`.
+record Check {
+    id: String,
+    task: suites.Task,
+    candidate: String
+}
+
+/// Runs a batch of programs, `gradeParallel` at a time, and returns the job ids in the order they were given.
+fun runBatch(context: Context, programs: List<Check>, asReference: Bool) {
+    var next = 0
+    var running = 0
+    while (next < programs.length || running > 0) {
+        while (running < context.gradeParallel && next < programs.length) {
+            var check = programs[next]
+            next = next + 1
+            if (asReference) {
+                commands.CommandGrader? command = context.command
+                if (command != null) {
+                    command.start(context.root, check.id, check.task, check.candidate)
+                } else {
+                    context.grader.startRun(check.id, grading.compose(check.task, check.candidate).program, check.task.maxInstructions)
+                }
+            } else {
+                context.startGrade(check.id, check.task, check.candidate)
+            }
+            running = running + 1
+        }
+        if (running == 0) {
+            break
+        }
+        running = running - context.waitEnded().length
+    }
+}
+
+/// The problems of a suite, empty when it is sound (SuiteVerification.Problems).
+export fun verify(context: Context): List<String> {
+    var suite = context.suite
+    List<String> problems = []
+    for (condition in suite.conditions) {
+        for (source in condition.context) {
+            if (source.startsWith("@") && context.context(source.substring(1)) == null) {
+                problems.add("Condition '" + condition.name + "': the grader has no context named '" + source + "'.")
+            }
+        }
+        for (source in condition.context) {
+            if (!source.startsWith("@") && !paths.isFile(paths.combine(suite.directory, source))) {
+                problems.add("Condition '" + condition.name + "': the context file '" + source + "' does not exist.")
+            }
+        }
+    }
+
+    // First the reference of every task: what its checks print, or why the task cannot be used.
+    List<Check> references = []
+    for (task in suite.tasks) {
+        if (!text.isBlank(task.solution)) {
+            references.add(Check(id: context.nextId("ref"), task: task, candidate: task.solution))
+        }
+    }
+    runBatch(context, references, true)
+    Map<String, String> referenceProblem = {}
+    Map<String, Bool> referenceDone = {}
+    for (check in references) {
+        var result = jobs.result(context.root, check.id)
+        commands.CommandGrader? command = context.command
+        if (command != null) {
+            var grade = command.read(result)
+            referenceDone[check.task.id] = true
+            if (grade.outcome != "passed") {
+                referenceProblem[check.task.id] = "Task '" + check.task.id + "': its reference solution does not pass (" +
+                    pascal(grade.outcome) + "). " + text.trimChars(grade.feedback, " \n\t\r")
+            }
+        } else {
+            var reference = grading.readReference(context.grader, check.task, result)
+            referenceDone[check.task.id] = true
+            String? problem = reference.problem
+            if (problem != null) {
+                referenceProblem[check.task.id] = problem
+            }
+        }
+        jobs.forget(context.root, check.id)
+    }
+
+    // Then the known-wrong answers of each usable task, and the next task's solution.
+    List<Check> others = []
+    Map<String, List<String>> wrongIds = {}
+    Map<String, List<String>> wrongNames = {}
+    Map<String, String> otherIds = {}
+    var index = 0
+    for (task in suite.tasks) {
+        var position = index
+        index = index + 1
+        if (referenceProblem.containsKey(task.id) || !referenceDone.containsKey(task.id)) {
+            continue
+        }
+        List<String> ids = []
+        List<String> names = []
+        for (wrong in wrongAnswers(task, suite.settings.extension)) {
+            var candidate = fs.readText(wrong).replace("\r\n", "\n")
+            var id = context.nextId("wrong")
+            ids.add(id)
+            names.add(paths.fileName(wrong))
+            if (!text.isBlank(candidate)) {
+                others.add(Check(id: id, task: task, candidate: candidate))
+            }
+        }
+        wrongIds[task.id] = ids
+        wrongNames[task.id] = names
+        if (suite.tasks.length >= 2) {
+            var other = suite.tasks[(position + 1) % suite.tasks.length]
+            var id = context.nextId("other")
+            otherIds[task.id] = id
+            if (!text.isBlank(other.solution)) {
+                others.add(Check(id: id, task: task, candidate: other.solution))
+            }
+        }
+    }
+    runBatch(context, others, false)
+    Map<String, String> candidates = {}
+    for (check in others) {
+        candidates[check.id] = check.candidate
+    }
+
+    index = 0
+    for (task in suite.tasks) {
+        var position = index
+        index = index + 1
+        if (referenceProblem.containsKey(task.id)) {
+            problems.add(referenceProblem.get(task.id, ""))
+            continue
+        }
+        if (!referenceDone.containsKey(task.id)) {
+            // A blank reference: graded as no code, so it does not pass.
+            problems.add("Task '" + task.id + "': its reference solution does not pass (NoCode). Your reply held no code.")
+            continue
+        }
+        List<String> none = []
+        var ids = wrongIds.get(task.id, none)
+        var names = wrongNames.get(task.id, none)
+        var w = 0
+        while (w < ids.length) {
+            var grade = gradeOf(context, ids[w], task, candidates)
+            if (grade.outcome == "passed") {
+                problems.add("Task '" + task.id + "': " + names[w] + " passes, so the checks miss the mistake it holds.")
+            } else if (grade.outcome == "compileError" || grade.outcome == "noCode") {
+                problems.add("Task '" + task.id + "': " + names[w] + " does not even compile, so it proves nothing about the checks (" +
+                    text.trimChars(grade.feedback, " \n\t\r") + ").")
+            }
+            w = w + 1
+        }
+        if (otherIds.containsKey(task.id)) {
+            var other = suite.tasks[(position + 1) % suite.tasks.length]
+            var grade = gradeOf(context, otherIds.get(task.id, ""), task, candidates)
+            if (grade.outcome == "passed") {
+                problems.add("Task '" + task.id + "': the solution of '" + other.id + "' passes it, so its checks check nothing.")
+            }
+        }
+    }
+    for (check in others) {
+        jobs.forget(context.root, check.id)
+    }
+    return problems
+}
+
+fun gradeOf(context: Context, id: String, task: suites.Task, candidates: Map<String, String>): grading.Grade {
+    if (!candidates.containsKey(id)) {
+        List<String> none = []
+        return grading.graded("noCode", none, "Your reply held no code.")
+    }
+    return context.readGrade(id, task, candidates.get(id, ""), false)
+}
+
+/// The known-wrong answers of a task (wrong*<extension>), ordinal order.
+export fun wrongAnswers(task: suites.Task, extension: String): List<String> {
+    List<String> found = []
+    if (!paths.isFolder(task.directory)) {
+        return found
+    }
+    for (name in paths.names(task.directory)) {
+        if (name.startsWith("wrong") && name.endsWith(extension) && name.length >= 5 + extension.length) {
+            var path = paths.combine(task.directory, name)
+            if (paths.isFile(path)) {
+                found.add(path)
+            }
+        }
+    }
+    return found
+}
+
+/// GradeOutcome's name as C# prints it (PascalCase).
+export fun pascal(outcome: String): String {
+    if (outcome == "") {
+        return outcome
+    }
+    return outcome.substring(0, 1).toUpper() + outcome.substring(1)
+}
+
+/// The folder name of a condition under attempts/.
+export fun folderName(name: String): String {
+    List<String> out = []
+    for (index in 0..name.length) {
+        var c = name.substring(index, 1)
+        List<UInt8> bytes = toUtf8(c)
+        Int b = bytes[0]
+        var keep = (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b >= 128 ||
+            c == "-" || c == "_" || c == "." || c == "+"
+        out.add(if (keep) c else "_")
+    }
+    return out.join("")
+}
+
+/// The model of a run: the reference answers (profile null) or a profile.
+export class Model {
+    var name: String
+    var profile: models.Profile?
+
+    init(name: String, profile: models.Profile?) {
+        this.name = name
+        this.profile = profile
+    }
+}
+
+record Work {
+    task: suites.Task,
+    condition: suites.Condition,
+    trial: Int
+}
+
+/// An attempt in flight.
+class Attempt {
+    var work: Work
+    var system: String
+    var messages: List<models.Message> = []
+    var rounds: List<report.Round> = []
+    var round: Int = 1
+    var solvedAt: Int? = null
+    var error: String? = null
+    var reply: models.Reply? = null
+    var code: String = ""
+    var folder: String? = null
+
+    init(work: Work, system: String) {
+        this.work = work
+        this.system = system
+    }
+}
+
+/// What run prints and keeps as attempts end.
+export class Run {
+    var context: Context
+    var model: Model
+    var trials: Int
+    var parallel: Int
+    var output: String
+    var done: List<report.Attempt> = []
+    var finished: Int = 0
+    var active: Map<String, Attempt> = {}
+    var systems: Map<String, String> = {}
+
+    init(context: Context, model: Model, trials: Int, parallel: Int, output: String) {
+        this.context = context
+        this.model = model
+        this.trials = trials
+        this.parallel = parallel
+        this.output = output
+    }
+
+    fun resultsPath(): String {
+        return paths.combine(this.output, report.resultsFileName)
+    }
+
+    /// Runs every task under every condition, `trials` times; an attempt the model answered in results.jsonl is not
+    /// run again, one it did not answer is.
+    fun runAll(tasks: List<suites.Task>, conditions: List<suites.Condition>): List<report.Attempt> {
+        for (condition in conditions) {
+            this.systems[condition.name] = systemPrompt(this.context, condition)
+        }
+        fs.createFolder(this.output)
+        Set<String> known = Set()
+        for (attempt in report.readResults(this.resultsPath())) {
+            if (attempt.error == null) {
+                this.done.add(attempt)
+                known.add(report.key(attempt))
+            }
+        }
+        List<Work> work = []
+        for (condition in conditions) {
+            for (task in tasks) {
+                var trial = 1
+                var last = if (this.trials < 1) 1 else this.trials
+                while (trial <= last) {
+                    if (!known.contains(this.model.name + "\n" + condition.name + "\n" + task.id + "\n" + str(trial))) {
+                        work.add(Work(task: task, condition: condition, trial: trial))
+                    }
+                    trial = trial + 1
+                }
+            }
+        }
+        var next = 0
+        var inFlight = 0
+        while (next < work.length || inFlight > 0) {
+            while (inFlight < this.parallel && next < work.length) {
+                var item = work[next]
+                next = next + 1
+                inFlight = inFlight + 1
+                var attempt = Attempt(item, this.systems.get(item.condition.name, ""))
+                attempt.messages.add(models.Message(role: "user", text: firstMessage(this.context, item.task)))
+                var folder = paths.combine(paths.combine(paths.combine(this.output, "attempts"), folderName(item.condition.name)), item.task.id)
+                fs.createFolder(folder)
+                attempt.folder = folder
+                if (this.ask(attempt)) {
+                    inFlight = inFlight - 1
+                }
+            }
+            if (inFlight == 0) {
+                break
+            }
+            for (id in this.context.waitEnded()) {
+                if (!this.active.containsKey(id)) {
+                    continue
+                }
+                Attempt attempt = this.active[id]
+                this.active.remove(id)
+                if (this.advance(attempt, id)) {
+                    inFlight = inFlight - 1
+                }
+            }
+        }
+        return this.done
+    }
+
+    /// Asks the model for the current round. True when the attempt ended without a job to wait for.
+    fun ask(attempt: Attempt): Bool {
+        models.Profile? profile = this.model.profile
+        if (profile == null) {
+            return this.answered(attempt, models.referenceReply(this.context.suite, attempt.work.task.id))
+        }
+        if (profile.kind == "scripted") {
+            return this.answered(attempt, models.scriptedReply(profile, attempt.work.task.id, attempt.round))
+        }
+        var id = this.context.nextId("model")
+        this.active[id] = attempt
+        if (profile.kind == "openai") {
+            models.startOpenAi(this.context.root, id, profile, attempt.system, attempt.messages)
+        } else {
+            models.startCommand(this.context.root, id, profile, attempt.system, attempt.messages)
+        }
+        return false
+    }
+
+    /// A job of the attempt ended. True when the attempt is over.
+    fun advance(attempt: Attempt, id: String): Bool {
+        if (id.startsWith("model")) {
+            models.Profile? profile = this.model.profile
+            var result = jobs.result(this.context.root, id)
+            if (profile == null) {
+                throw suites.failed("A model job ended for the reference model.")
+            }
+            models.Reply reply = if (profile.kind == "openai") models.readOpenAi(this.context.root, id, profile, result)
+                else models.readCommand(this.context.root, id, profile, result)
+            jobs.forget(this.context.root, id)
+            return this.answered(attempt, reply)
+        }
+        var grade = this.context.readGrade(id, attempt.work.task, attempt.code, attempt.work.condition.feedback == "diagnosticsAndExplanations")
+        jobs.forget(this.context.root, id)
+        return this.graded(attempt, grade)
+    }
+
+    /// The model answered (or could not): grade the answer. True when the attempt ended without a job to wait for.
+    fun answered(attempt: Attempt, reply: models.Reply): Bool {
+        String? error = reply.error
+        if (error != null) {
+            attempt.error = error
+            this.finish(attempt)
+            return true
+        }
+        attempt.reply = reply
+        String? code = extraction.extract(reply.text, this.context.suite.settings.fences)
+        attempt.code = code ?? ""
+        if (text.isBlank(attempt.code)) {
+            List<String> none = []
+            return this.graded(attempt, grading.graded("noCode", none, "Your reply held no code."))
+        }
+        var id = this.context.nextId("grade")
+        this.active[id] = attempt
+        this.context.startGrade(id, attempt.work.task, attempt.code)
+        return false
+    }
+
+    /// The answer of the round is graded. True when the attempt is over.
+    fun graded(attempt: Attempt, grade: grading.Grade): Bool {
+        models.Reply reply = attempt.reply ?? models.answered("", null, null, 0)
+        var promptChars = attempt.system.length
+        for (message in attempt.messages) {
+            promptChars = promptChars + message.text.length
+        }
+        attempt.rounds.add(report.Round(round: attempt.round, outcome: grade.outcome, codes: grade.codes,
+            inputTokens: reply.inputTokens, outputTokens: reply.outputTokens, promptChars: promptChars,
+            replyChars: reply.text.length, elapsedMs: text.tenthsOfMs(reply.micros)))
+        String? folder = attempt.folder
+        if (folder != null) {
+            var stem = paths.combine(folder, "t" + str(attempt.work.trial) + "-r" + str(attempt.round))
+            fs.writeText(stem + ".reply.md", reply.text)
+            String? code = extraction.extract(reply.text, this.context.suite.settings.fences)
+            if (code != null) {
+                fs.writeText(stem + this.context.suite.settings.extension, code)
+            }
+            if (grade.outcome != "passed") {
+                fs.writeText(stem + ".feedback.txt", grade.feedback)
+            }
+        }
+        if (grade.outcome == "passed") {
+            attempt.solvedAt = attempt.round
+            this.finish(attempt)
+            return true
+        }
+        if (attempt.work.condition.feedback == "none" || attempt.round >= attempt.work.condition.maxRounds) {
+            this.finish(attempt)
+            return true
+        }
+        attempt.messages.add(models.Message(role: "assistant", text: reply.text))
+        attempt.messages.add(models.Message(role: "user", text: text.trimEnd(grade.feedback) + "\n\n" + this.context.suite.settings.retryFormat))
+        attempt.round = attempt.round + 1
+        attempt.reply = null
+        return this.ask(attempt)
+    }
+
+    fun finish(attempt: Attempt) {
+        var record = report.Attempt(suite: this.context.suite.settings.name, model: this.model.name,
+            condition: attempt.work.condition.name, task: attempt.work.task.id, category: attempt.work.task.category,
+            trial: attempt.work.trial, solvedAtRound: attempt.solvedAt, rounds: attempt.rounds, error: attempt.error)
+        this.done.add(record)
+        appendLine(this.resultsPath(), report.toJson(record))
+        this.finished = this.finished + 1
+        var result = ""
+        String? error = attempt.error
+        Int? solvedAt = attempt.solvedAt
+        if (error != null) {
+            result = "no answer: " + error
+        } else if (solvedAt != null) {
+            result = "solved at round " + str(solvedAt)
+        } else {
+            result = "not solved (" + pascal(attempt.rounds[attempt.rounds.length - 1].outcome) + ")"
+        }
+        print("  [" + str(this.finished) + "] " + attempt.work.condition.name + " / " + attempt.work.task.id + " #" + str(attempt.work.trial) + ": " + result)
+    }
+}
+
+/// Appends a line to a file (File.AppendAllText), without reading the file back.
+fun appendLine(path: String, line: String) {
+    var piece = path + ".line"
+    fs.writeText(piece, line + "\n")
+    process.run("bash", ["-c", "cat \"$1\" >> \"$2\" && rm -f \"$1\"", "append", piece, path])
+}

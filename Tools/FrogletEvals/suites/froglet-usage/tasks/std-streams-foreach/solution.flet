@@ -1,0 +1,6 @@
+import std.streams.{ Stream, forEach }
+
+fun greetAll(names: Stream<String>) {
+    await forEach(names, fun(name: String) { print("hello ${name}") })
+    print("done")
+}

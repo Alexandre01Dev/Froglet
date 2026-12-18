@@ -1,0 +1,4 @@
+hi bob in lobby-1!
+hi amy in lobby-1!
+Info(lobby-1, 2)
+protocol 3

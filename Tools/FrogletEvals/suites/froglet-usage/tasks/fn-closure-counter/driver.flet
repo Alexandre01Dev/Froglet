@@ -1,0 +1,5 @@
+var a = makeCounter()
+var b = makeCounter()
+a()
+a()
+print(a(), b())

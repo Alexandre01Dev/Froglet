@@ -1,0 +1,13 @@
+record Spot {
+    x: Int,
+    y: Int
+}
+
+fun where(p: Spot): String {
+    return match (p) {
+        Spot { x: 0, y: 0 } => "origin",
+        Spot { x: 0, y } => "on the y axis at ${y}",
+        Spot { x, y: 0 } => "on the x axis at ${x}",
+        _ => "elsewhere"
+    }
+}

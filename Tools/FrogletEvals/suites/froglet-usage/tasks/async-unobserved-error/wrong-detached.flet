@@ -1,0 +1,8 @@
+fun sendAnalytics(action: String) {
+    await sleep(5ms)
+    throw Error("Offline", "no network for ${action}")
+}
+
+fun track(action: String) {
+    sendAnalytics(action).detach()
+}

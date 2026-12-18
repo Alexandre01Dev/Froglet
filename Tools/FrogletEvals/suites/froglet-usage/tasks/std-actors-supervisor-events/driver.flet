@@ -1,0 +1,6 @@
+fun check() {
+    for (line in await events()) {
+        print(line)
+    }
+}
+check().detach()

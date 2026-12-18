@@ -1,0 +1,6 @@
+{
+  "description": "No context, one answer: what the model already knows of HTML, CSS and JavaScript (the baseline the Froglet screens are compared with).",
+  "context": [],
+  "maxRounds": 1,
+  "feedback": "none"
+}

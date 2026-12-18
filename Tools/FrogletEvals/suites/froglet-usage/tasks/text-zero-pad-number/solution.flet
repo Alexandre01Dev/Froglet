@@ -1,0 +1,8 @@
+fun zeroPad(n: Int, width: Int): String {
+    var digits = str(n)
+    while (digits.length < width) {
+        digits = "0" + digits
+    }
+    return digits
+}
+print(zeroPad(7, 3), zeroPad(42, 3), zeroPad(1234, 3))

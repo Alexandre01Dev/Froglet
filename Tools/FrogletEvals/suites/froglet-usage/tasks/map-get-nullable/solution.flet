@@ -1,0 +1,9 @@
+Map<String, Int> stock = {pears: 0}
+for (fruit in ["pears", "kiwis"]) {
+    Int? count = stock.get(fruit)
+    if (count == null) {
+        print("${fruit}: unknown")
+    } else {
+        print("${fruit}: ${count}")
+    }
+}

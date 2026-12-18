@@ -1,0 +1,3 @@
+Map<String, Int> stock = {apples: 12}
+print(stock["kiwis"])
+print(stock["apples"])

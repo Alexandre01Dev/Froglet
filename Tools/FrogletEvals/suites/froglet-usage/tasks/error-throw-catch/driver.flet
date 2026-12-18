@@ -1,0 +1,8 @@
+try {
+    print(withdraw(10, 3))
+    print(withdraw(10, 30))
+    print("not reached")
+} catch (e: Error) {
+    print("refused:", e.code, "-", e.message)
+}
+print("the program goes on")

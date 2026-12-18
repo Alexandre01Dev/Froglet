@@ -1,0 +1,9 @@
+Map<String, fun(Int, Int): Int> operations = {
+    "add": fun(a: Int, b: Int): Int => a + b,
+    "mul": fun(a: Int, b: Int): Int => a * b
+}
+
+fun calculate(op: String, a: Int, b: Int): String {
+    var f = operations[op]
+    return "${f(a, b)}"
+}

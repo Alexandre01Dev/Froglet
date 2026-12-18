@@ -1,0 +1,2 @@
+print(run(Job.Print("  hello ")))
+print(run(Job.Sum([1, 2, 3])))

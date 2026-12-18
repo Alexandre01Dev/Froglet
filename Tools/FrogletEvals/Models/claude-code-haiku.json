@@ -1,0 +1,17 @@
+// The latest Claude Haiku through Claude Code's non-interactive mode (`claude -p`): the same call as
+// claude-code-sonnet.json, with the model alias changed. See that file for what each flag is for.
+{
+  "name": "claude-code-haiku",
+  "kind": "command",
+  "model": "haiku",
+  "timeoutSeconds": 600,
+  "command": [
+    "claude", "-p", "--model", "{model}", "--safe-mode", "--tools", "", "--strict-mcp-config",
+    "--disable-slash-commands", "--no-session-persistence", "--output-format", "json", "--system-prompt", "{system}"
+  ],
+  "stdin": "{prompt}",
+  "reply": "result",
+  "inputTokens": "usage.input_tokens+usage.cache_creation_input_tokens+usage.cache_read_input_tokens",
+  "outputTokens": "usage.output_tokens",
+  "errorFlag": "is_error"
+}

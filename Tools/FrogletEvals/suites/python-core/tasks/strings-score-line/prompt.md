@@ -1,0 +1,1 @@
+Write a function `scoreLine` that takes a player's name (a string) and a score (an integer) and returns the text `<name> scored <score> points`, with `point` instead of `points` when the score is exactly 1 or -1. For example, `scoreLine("Ada", 3)` returns `Ada scored 3 points`.

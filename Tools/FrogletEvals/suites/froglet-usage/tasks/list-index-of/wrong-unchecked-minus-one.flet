@@ -1,0 +1,5 @@
+var colors = ["red", "green", "blue"]
+for (wanted in ["green", "pink"]) {
+    var at = colors.indexOf(wanted)
+    print(wanted, "is", colors[at])
+}

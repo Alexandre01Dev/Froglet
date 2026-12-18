@@ -1,0 +1,9 @@
+Map<String, Int> stock = {pears: 0}
+for (fruit in ["pears", "kiwis"]) {
+    var count = stock.get(fruit, 0)
+    if (count == 0) {
+        print("${fruit}: unknown")
+    } else {
+        print("${fruit}: ${count}")
+    }
+}

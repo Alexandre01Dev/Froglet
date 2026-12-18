@@ -1,0 +1,14 @@
+record Span {
+    low: Int,
+    high: Int
+}
+
+fun spanOf(values: List<Int>): Span {
+    var low = 0
+    var high = values[0]
+    for (v in values) {
+        low = min(low, v)
+        high = max(high, v)
+    }
+    return Span(low: low, high: high)
+}

@@ -1,0 +1,4 @@
+Map<String, Int> stock = {pears: 0, apples: 3}
+for (fruit in ["pears", "kiwis"]) {
+    print(fruit, stock.containsKey(fruit))
+}

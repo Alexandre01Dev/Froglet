@@ -1,0 +1,4 @@
+var temps = [12, -3, 25]
+print(min(temps), max(temps))
+List<Int> none = []
+print(min(none), max(none))

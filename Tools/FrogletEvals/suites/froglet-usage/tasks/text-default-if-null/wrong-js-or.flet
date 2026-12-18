@@ -1,0 +1,3 @@
+String? nickname = null
+var shown = nickname || "anonymous"
+print("Hello, ${shown}")

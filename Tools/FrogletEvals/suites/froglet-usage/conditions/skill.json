@@ -1,0 +1,6 @@
+{
+  "description": "The language skill of frog ai skills in the system prompt, one answer.",
+  "context": ["@froglet-language"],
+  "maxRounds": 1,
+  "feedback": "none"
+}

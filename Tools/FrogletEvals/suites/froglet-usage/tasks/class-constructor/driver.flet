@@ -1,0 +1,2 @@
+var ada = Player("Ada", 3)
+print(ada.name, ada.score)

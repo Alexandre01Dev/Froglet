@@ -1,0 +1,8 @@
+class Tally {
+    var count: Int = 0
+
+    fun adder(step: Int): fun(): Void {
+        var count = this.count
+        return fun() { count += step }
+    }
+}

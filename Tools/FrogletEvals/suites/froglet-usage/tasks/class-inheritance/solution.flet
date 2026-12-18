@@ -1,0 +1,16 @@
+class Animal {
+    readonly name: String
+
+    init(name: String) {
+        this.name = name
+    }
+}
+
+class Dog extends Animal {
+    readonly breed: String
+
+    init(name: String, breed: String) {
+        super(name)
+        this.breed = breed
+    }
+}

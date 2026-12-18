@@ -1,0 +1,4 @@
+var name = "Ada"
+var age = 36
+print(name, age, true)
+print(name + ":", age)

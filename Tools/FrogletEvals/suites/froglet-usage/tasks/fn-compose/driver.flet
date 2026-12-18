@@ -1,0 +1,2 @@
+var addThenDouble = compose(fun(x: Int): Int => x + 1, fun(x: Int): Int => x * 2)
+print(addThenDouble(5))

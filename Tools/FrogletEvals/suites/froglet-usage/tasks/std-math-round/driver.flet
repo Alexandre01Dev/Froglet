@@ -1,0 +1,1 @@
+print(nearest(2.5), nearest(-2.5), nearest(2.4), nearest(-0.6), nearest(7.0))

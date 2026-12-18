@@ -1,0 +1,7 @@
+var fromFive = makeCounter(5)
+var fromZero = makeCounter(0)
+print(fromFive(), fromFive(), fromZero(), fromFive(), fromZero())
+var negative = makeCounter(-2)
+negative()
+negative()
+print(negative())

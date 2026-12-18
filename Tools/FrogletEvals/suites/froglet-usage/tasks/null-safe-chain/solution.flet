@@ -1,0 +1,3 @@
+Map<String, Map<String, String>> users = {kat: {city: "Lyon"}}
+print(users.get("kat")?.get("city") ?? "unknown")
+print(users.get("mo")?.get("city") ?? "unknown")

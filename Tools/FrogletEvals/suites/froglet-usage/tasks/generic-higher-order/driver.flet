@@ -1,0 +1,2 @@
+print(keep([1, 2, 3, 4], fun(n: Int): Bool { return n % 2 == 0 }))
+print(keep(["frog", "axolotl"], fun(s: String): Bool { return s.length <= 4 }))

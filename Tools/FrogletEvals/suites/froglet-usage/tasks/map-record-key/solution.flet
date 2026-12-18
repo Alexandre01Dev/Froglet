@@ -1,0 +1,5 @@
+record Cell { row: Int, col: Int }
+Map<Cell, String> board = {}
+board[Cell(row: 0, col: 1)] = "X"
+print(board.get(Cell(row: 0, col: 1)) ?? "empty")
+print(board.get(Cell(row: 1, col: 1)) ?? "empty")

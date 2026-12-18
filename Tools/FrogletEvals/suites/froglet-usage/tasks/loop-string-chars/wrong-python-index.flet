@@ -1,0 +1,4 @@
+var word = "frog"
+for (i in 0..word.length) {
+    print(word[i])
+}

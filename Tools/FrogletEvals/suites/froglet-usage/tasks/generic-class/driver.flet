@@ -1,0 +1,4 @@
+Box<String> words = Box(items: [])
+put(words, "frog")
+put(words, "toad")
+print(count(words), words)

@@ -1,0 +1,7 @@
+fun scoreLine(name: String, score: Int): String {
+    var unit = "points"
+    if (score == 1 || score == -1) {
+        unit = "point"
+    }
+    return "${name} scored ${score} ${unit}"
+}

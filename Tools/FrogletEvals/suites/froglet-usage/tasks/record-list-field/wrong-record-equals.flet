@@ -1,0 +1,8 @@
+record Hand {
+    owner: String,
+    cards: List<Int>
+}
+
+fun sameHand(a: Hand, b: Hand): Bool {
+    return a == b
+}

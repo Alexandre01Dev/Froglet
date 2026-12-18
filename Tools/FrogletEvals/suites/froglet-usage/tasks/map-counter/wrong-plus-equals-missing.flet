@@ -1,0 +1,6 @@
+var words = ["a", "b", "a", "c", "a"]
+Map<String, Int> counts = {}
+for (w in words) {
+    counts[w] += 1
+}
+print(counts)

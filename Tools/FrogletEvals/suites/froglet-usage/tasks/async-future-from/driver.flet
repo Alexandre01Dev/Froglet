@@ -1,0 +1,4 @@
+fun check() {
+    print(await tenfold(4), await tenfold(-1))
+}
+check().detach()

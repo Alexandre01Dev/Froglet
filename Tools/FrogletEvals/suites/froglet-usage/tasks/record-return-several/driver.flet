@@ -1,0 +1,2 @@
+var s = spanOf([4, 9, 2, 7])
+print(s.low, s.high, s)

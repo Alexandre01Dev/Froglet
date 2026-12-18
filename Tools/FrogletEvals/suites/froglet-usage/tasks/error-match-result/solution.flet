@@ -1,0 +1,13 @@
+fun parseAge(n: Int): Result<Int, String> {
+    if (n < 0) {
+        return Err("negative age")
+    }
+    return Ok(n)
+}
+
+fun ageOrZero(n: Int): Int {
+    return match (parseAge(n)) {
+        Ok(age) => age,
+        Err(_) => 0
+    }
+}

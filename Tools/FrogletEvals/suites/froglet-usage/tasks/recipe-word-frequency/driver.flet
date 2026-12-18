@@ -1,0 +1,2 @@
+print(wordFrequency("the frog and THE toad  and the pond"))
+print(wordFrequency(""), wordFrequency("one"))

@@ -1,0 +1,39 @@
+class Shape {
+    var name: String = "shape"
+
+    fun area(): Int {
+        return 0
+    }
+
+    fun describe(): String {
+        return "${this.name} of area ${this.area()}"
+    }
+}
+
+class Rectangle extends Shape {
+    var width: Int = 0
+    var height: Int = 0
+
+    init(width: Int, height: Int) {
+        this.name = "rectangle"
+        this.width = width
+        this.height = height
+    }
+
+    fun area(): Int {
+        return this.width * this.height
+    }
+}
+
+class Square extends Shape {
+    var side: Int = 0
+
+    init(side: Int) {
+        this.name = "square"
+        this.side = side
+    }
+
+    fun area(): Int {
+        return this.side * this.side
+    }
+}

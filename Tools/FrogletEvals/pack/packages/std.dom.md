@@ -1,0 +1,174 @@
+# std.dom
+
+Source: Bundled/std.dom/project.pad. A page's elements, text, classes, attributes, templates and events, under the web's names. Modules: `std.dom`. Tiers: vm, il, c, web.
+
+## API
+
+Examples next to a name are usage examples that include this package and write that name (a text match).
+
+From Tools/Ccmel/host-surface.txt (function lines of std.dom):
+
+- `fun document(): Document`
+- `fun window(): Window`
+- `fun console(): Console`
+- `fun history(): History`
+- `fun location(): Location`
+- `fun setTimeout(callback: Any, ms: Int): Int`
+- `fun setInterval(callback: Any, ms: Int): Int`
+- `fun clearTimeout(id: Int): Void`
+- `fun clearInterval(id: Int): Void`
+- `fun send(channel: String, payload: String): Void`
+- `fun onMessage(listener: Any): Void`
+- `fun bind(element: Element, value: Any): Void`
+- `fun list(parent: Element, items: Any, key: Any, render: Any): Void`
+- `fun $Document.getElementById(receiver: Document, id: String): Element?`
+- `fun $Document.querySelector(receiver: Document, selectors: String): Element?`
+- `fun $Document.querySelectorAll(receiver: Document, selectors: String): List<Element>`
+- `fun $Document.createElement(receiver: Document, tagName: String): Element`
+- `fun $Document.createTextNode(receiver: Document, data: String): Text`
+- `fun $Document.createDocumentFragment(receiver: Document): DocumentFragment`
+- `fun $Document.body(receiver: Document): Element`
+- `fun $Document.documentElement(receiver: Document): Element`
+- `fun $Document.title(receiver: Document): String`
+- `fun $Document.title=(receiver: Document, value: String): String`
+- `fun $Document.activeElement(receiver: Document): Element?`
+- `fun $Document.addEventListener(receiver: Document, type: String, listener: Any): Void`
+- `fun $Document.removeEventListener(receiver: Document, type: String, listener: Any): Void`
+- `fun $Element.textContent(receiver: Element): String`
+- `fun $Element.textContent=(receiver: Element, value: String): String`
+- `fun $Element.id(receiver: Element): String`
+- `fun $Element.id=(receiver: Element, value: String): String`
+- `fun $Element.className(receiver: Element): String`
+- `fun $Element.className=(receiver: Element, value: String): String`
+- `fun $Element.tagName(receiver: Element): String`
+- `fun $Element.getAttribute(receiver: Element, name: String): String?`
+- `fun $Element.setAttribute(receiver: Element, name: String, value: String): Void`
+- `fun $Element.removeAttribute(receiver: Element, name: String): Void`
+- `fun $Element.hasAttribute(receiver: Element, name: String): Bool`
+- `fun $Element.toggleAttribute(receiver: Element, name: String, force?: Bool): Bool`
+- `fun $Element.classList(receiver: Element): DOMTokenList`
+- `fun $Element.style(receiver: Element): CSSStyleDeclaration`
+- `fun $Element.append(receiver: Element, node: Any): Void`
+- `fun $Element.appendChild(receiver: Element, node: Node): Node`
+- `fun $Element.prepend(receiver: Element, node: Any): Void`
+- `fun $Element.remove(receiver: Element): Void`
+- `fun $Element.replaceChildren(receiver: Element): Void`
+- `fun $Element.insertBefore(receiver: Element, node: Node, child: Node?): Node`
+- `fun $Element.replaceWith(receiver: Element, node: Node): Void`
+- `fun $Element.before(receiver: Element, node: Node): Void`
+- `fun $Element.after(receiver: Element, node: Node): Void`
+- `fun $Element.querySelector(receiver: Element, selectors: String): Element?`
+- `fun $Element.querySelectorAll(receiver: Element, selectors: String): List<Element>`
+- `fun $Element.closest(receiver: Element, selectors: String): Element?`
+- `fun $Element.matches(receiver: Element, selectors: String): Bool`
+- `fun $Element.parentElement(receiver: Element): Element?`
+- `fun $Element.children(receiver: Element): List<Element>`
+- `fun $Element.firstElementChild(receiver: Element): Element?`
+- `fun $Element.lastElementChild(receiver: Element): Element?`
+- `fun $Element.nextElementSibling(receiver: Element): Element?`
+- `fun $Element.previousElementSibling(receiver: Element): Element?`
+- `fun $Element.childElementCount(receiver: Element): Int`
+- `fun $Element.cloneNode(receiver: Element, deep: Bool): Element`
+- `fun $Element.content(receiver: Element): DocumentFragment`
+- `fun $Element.dataset(receiver: Element): DOMStringMap`
+- `fun $Element.value(receiver: Element): String`
+- `fun $Element.value=(receiver: Element, value: String): String`
+- `fun $Element.checked(receiver: Element): Bool`
+- `fun $Element.checked=(receiver: Element, value: Bool): Bool`
+- `fun $Element.disabled(receiver: Element): Bool`
+- `fun $Element.disabled=(receiver: Element, value: Bool): Bool`
+- `fun $Element.hidden(receiver: Element): Bool`
+- `fun $Element.hidden=(receiver: Element, value: Bool): Bool`
+- `fun $Element.focus(receiver: Element): Void`
+- `fun $Element.blur(receiver: Element): Void`
+- `fun $Element.scrollIntoView(receiver: Element): Void`
+- `fun $Element.scrollTop(receiver: Element): Int`
+- `fun $Element.scrollTop=(receiver: Element, value: Int): Int`
+- `fun $Element.scrollLeft(receiver: Element): Int`
+- `fun $Element.scrollLeft=(receiver: Element, value: Int): Int`
+- `fun $Element.clientWidth(receiver: Element): Int`
+- `fun $Element.clientHeight(receiver: Element): Int`
+- `fun $Element.offsetLeft(receiver: Element): Int`
+- `fun $Element.offsetTop(receiver: Element): Int`
+- `fun $Element.offsetWidth(receiver: Element): Int`
+- `fun $Element.offsetHeight(receiver: Element): Int`
+- `fun $Element.getBoundingClientRect(receiver: Element): DOMRect`
+- `fun $DOMRect.left(receiver: DOMRect): Int`
+- `fun $DOMRect.x(receiver: DOMRect): Int`
+- `fun $DOMRect.top(receiver: DOMRect): Int`
+- `fun $DOMRect.y(receiver: DOMRect): Int`
+- `fun $DOMRect.width(receiver: DOMRect): Int`
+- `fun $DOMRect.height(receiver: DOMRect): Int`
+- `fun $DOMRect.right(receiver: DOMRect): Int`
+- `fun $DOMRect.bottom(receiver: DOMRect): Int`
+- `fun $Element.addEventListener(receiver: Element, type: String, listener: Any): Void`
+- `fun $Element.removeEventListener(receiver: Element, type: String, listener: Any): Void`
+- `fun $DOMTokenList.add(receiver: DOMTokenList, token: String): Void`
+- `fun $DOMTokenList.remove(receiver: DOMTokenList, token: String): Void`
+- `fun $DOMTokenList.toggle(receiver: DOMTokenList, token: String, force?: Bool): Bool`
+- `fun $DOMTokenList.contains(receiver: DOMTokenList, token: String): Bool`
+- `fun $DOMTokenList.replace(receiver: DOMTokenList, token: String, newToken: String): Bool`
+- `fun $DOMStringMap.get(receiver: DOMStringMap, name: String): String?`
+- `fun $DOMStringMap.set(receiver: DOMStringMap, name: String, value: String): Void`
+- `fun $DOMStringMap.delete(receiver: DOMStringMap, name: String): Void`
+- `fun $DOMStringMap.has(receiver: DOMStringMap, name: String): Bool`
+- `fun $Text.data(receiver: Text): String`
+- `fun $Text.data=(receiver: Text, value: String): String`
+- `fun $Text.textContent(receiver: Text): String`
+- `fun $Text.textContent=(receiver: Text, value: String): String`
+- `fun $Text.remove(receiver: Text): Void`
+- `fun $Text.parentElement(receiver: Text): Element?`
+- `fun $Node.remove(receiver: Node): Void`
+- `fun $DocumentFragment.textContent(receiver: DocumentFragment): String`
+- `fun $DocumentFragment.append(receiver: DocumentFragment, node: Any): Void`
+- `fun $DocumentFragment.prepend(receiver: DocumentFragment, node: Any): Void`
+- `fun $DocumentFragment.replaceChildren(receiver: DocumentFragment): Void`
+- `fun $DocumentFragment.querySelector(receiver: DocumentFragment, selectors: String): Element?`
+- `fun $DocumentFragment.querySelectorAll(receiver: DocumentFragment, selectors: String): List<Element>`
+- `fun $DocumentFragment.children(receiver: DocumentFragment): List<Element>`
+- `fun $DocumentFragment.firstElementChild(receiver: DocumentFragment): Element?`
+- `fun $DocumentFragment.lastElementChild(receiver: DocumentFragment): Element?`
+- `fun $DocumentFragment.childElementCount(receiver: DocumentFragment): Int`
+- `fun $DocumentFragment.cloneNode(receiver: DocumentFragment, deep: Bool): DocumentFragment`
+- `fun $CSSStyleDeclaration.setProperty(receiver: CSSStyleDeclaration, property: String, value: String): Void`
+- `fun $CSSStyleDeclaration.removeProperty(receiver: CSSStyleDeclaration, property: String): String`
+- `fun $CSSStyleDeclaration.getPropertyValue(receiver: CSSStyleDeclaration, property: String): String`
+- `fun $Event.type(receiver: Event): String`
+- `fun $Event.target(receiver: Event): Element?`
+- `fun $Event.currentTarget(receiver: Event): Element?`
+- `fun $Event.key(receiver: Event): String`
+- `fun $Event.code(receiver: Event): String`
+- `fun $Event.shiftKey(receiver: Event): Bool`
+- `fun $Event.ctrlKey(receiver: Event): Bool`
+- `fun $Event.altKey(receiver: Event): Bool`
+- `fun $Event.metaKey(receiver: Event): Bool`
+- `fun $Event.clientX(receiver: Event): Int`
+- `fun $Event.clientY(receiver: Event): Int`
+- `fun $Event.button(receiver: Event): Int`
+- `fun $Event.deltaY(receiver: Event): Int`
+- `fun $Event.preventDefault(receiver: Event): Void`
+- `fun $Event.stopPropagation(receiver: Event): Void`
+- `fun $Event.data(receiver: Event): String?`
+- `fun $Event.detail(receiver: Event): Int`
+- `fun $Event.repeat(receiver: Event): Bool`
+- `fun $Event.deltaX(receiver: Event): Int`
+- `fun $Window.innerWidth(receiver: Window): Int`
+- `fun $Window.innerHeight(receiver: Window): Int`
+- `fun $Window.addEventListener(receiver: Window, type: String, listener: Any): Void`
+- `fun $Window.removeEventListener(receiver: Window, type: String, listener: Any): Void`
+- `fun $History.pushState(receiver: History, state: String, url: String): Void`
+- `fun $History.replaceState(receiver: History, state: String, url: String): Void`
+- `fun $History.back(receiver: History): Void`
+- `fun $History.length(receiver: History): Int`
+- `fun $History.state(receiver: History): String?`
+- `fun $Location.pathname(receiver: Location): String`
+- `fun $Location.search(receiver: Location): String`
+- `fun $Location.hash(receiver: Location): String`
+- `fun $Location.href(receiver: Location): String`
+- `fun $Event.state(receiver: Event): String?`
+- `fun $Console.log(receiver: Console, value: Any): Void`
+- `fun $Console.error(receiver: Console, value: Any): Void`
+
+Types: `CSSStyleDeclaration` (types/CSSStyleDeclaration.md), `Console` (types/Console.md), `DOMRect` (types/DOMRect.md), `DOMStringMap` (types/DOMStringMap.md), `DOMTokenList` (types/DOMTokenList.md), `Document` (types/Document.md), `DocumentFragment` (types/DocumentFragment.md), `Element` (types/Element.md), `Event` (types/Event.md), `History` (types/History.md), `Location` (types/Location.md), `Node` (types/Node.md), `Text` (types/Text.md), `Window` (types/Window.md).
+
+No verified example includes this package.

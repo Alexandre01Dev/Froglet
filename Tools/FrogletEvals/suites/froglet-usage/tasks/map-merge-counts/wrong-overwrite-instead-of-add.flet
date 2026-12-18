@@ -1,0 +1,7 @@
+Map<String, Int> monday = {tea: 2, cake: 1}
+Map<String, Int> tuesday = {tea: 3, pie: 4}
+var total = monday.clone()
+for (item, n in tuesday) {
+    total[item] = n
+}
+print(total)

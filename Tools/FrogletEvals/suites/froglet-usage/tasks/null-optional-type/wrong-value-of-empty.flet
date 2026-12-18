@@ -1,0 +1,4 @@
+Optional<Int> some = Optional<Int>(42)
+Optional<Int> none = Optional<Int>()
+print(some.hasValue, some.value, none.hasValue)
+print(none.value)

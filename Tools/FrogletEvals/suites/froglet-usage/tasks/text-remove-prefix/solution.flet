@@ -1,0 +1,4 @@
+fun removePrefix(text: String, prefix: String): String {
+    return if (text.startsWith(prefix)) text.substring(prefix.length) else text
+}
+print(removePrefix("re-re-run", "re-"), removePrefix("run", "re-"))

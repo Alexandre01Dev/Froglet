@@ -1,0 +1,20 @@
+fun isPalindrome(text: String): Bool {
+    String lower = text.toLower()
+    var letters = ""
+    for (i in 0..lower.length) {
+        String character = lower.substring(i, 1)
+        if (character != " ") {
+            letters = letters + character
+        }
+    }
+    var left = 0
+    var right = letters.length - 1
+    while (left < right) {
+        if (letters.substring(left, 1) != letters.substring(right, 1)) {
+            return false
+        }
+        left = left + 1
+        right = right - 1
+    }
+    return true
+}

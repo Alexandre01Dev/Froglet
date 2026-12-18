@@ -1,0 +1,3 @@
+var price = Money(500, "EUR")
+print(price == Money(500, "EUR"), price == Money(500, "USD"))
+print([Money(1, "EUR")].contains(Money(1, "EUR")))

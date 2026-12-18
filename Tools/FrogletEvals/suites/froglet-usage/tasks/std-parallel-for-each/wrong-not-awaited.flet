@@ -1,0 +1,17 @@
+include std.parallel as parallel
+
+fun validate(age: Int): Bool {
+    if (age < 0 || age > 150) {
+        throw Error("BadAge", "age ${age} is out of range")
+    }
+    return true
+}
+
+fun checkAges(ages: List<Int>): String {
+    try {
+        parallel.forEach(ages, validate).detach()
+        return "all valid"
+    } catch (error: Error) {
+        return error.message
+    }
+}

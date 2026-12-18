@@ -1,0 +1,4 @@
+import counter.{next};
+
+// In one run, the counter goes on counting.
+print(next(), next(), next())

@@ -1,0 +1,3 @@
+for (line in gradeBook({"Ada": [95, 88, 92], "Alan": [72, 65, 80], "Grace": [89, 90]})) {
+    print(line)
+}

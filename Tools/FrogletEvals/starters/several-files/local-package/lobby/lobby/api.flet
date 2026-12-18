@@ -1,0 +1,11 @@
+/// Hears about the players who join.
+export interface Listener { fun onJoin(player: String): String; }
+
+/// What a network says about itself.
+export record Info { name: String, size: Int }
+
+/// A network players join.
+export interface Network {
+    fun join(listener: Listener, player: String): String;
+    fun info(): Info;
+}

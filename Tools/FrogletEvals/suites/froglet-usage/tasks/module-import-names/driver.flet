@@ -1,0 +1,1 @@
+print(bucket(25.0), bucket(-25.0), bucketTop(25.0))

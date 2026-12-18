@@ -1,0 +1,8 @@
+fun find(id: Int): String? {
+    if (id == 1) {
+        return "Ada"
+    }
+    return null
+}
+var found = find(2)
+print(found.length)

@@ -1,0 +1,5 @@
+include std.math as math
+
+Float x = 2.346
+Float rounded = Int(x * 100) / 100
+print(rounded)

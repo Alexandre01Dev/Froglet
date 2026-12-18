@@ -1,0 +1,9 @@
+fun chunk(values: List<Int>, size: Int): List<List<Int>> {
+    List<List<Int>> groups = []
+    for (start in 0..values.length step size) {
+        if (start + size <= values.length) {
+            groups.add(values[start:start + size])
+        }
+    }
+    return groups
+}

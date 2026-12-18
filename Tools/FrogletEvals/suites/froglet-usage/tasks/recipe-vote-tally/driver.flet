@@ -1,0 +1,2 @@
+print(tally(["kiwi", "fig", "kiwi", "lime", "fig"]))
+print(winners(["kiwi", "fig", "kiwi", "lime", "fig"]), winners(["lime", "kiwi", "lime"]), winners([]))

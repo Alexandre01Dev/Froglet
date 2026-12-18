@@ -1,0 +1,5 @@
+List<String> seen = []
+seen.add("home")
+seen.add("park")
+seen.add("home")
+print(seen, seen.length)

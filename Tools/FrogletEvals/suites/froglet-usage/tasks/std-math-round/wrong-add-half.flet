@@ -1,0 +1,3 @@
+fun nearest(x: Float): Int {
+    return Int(x + 0.5)
+}

@@ -1,0 +1,10 @@
+include std.dom;
+include "app.moss" as s;
+
+export fun App(): Node {
+    state open = false;
+    return <div class={s.box}>
+        <button id="toggle" class={s.toggle} onClick={fun(e: Event) { open = !open; }}>{if (open) "Hide details" else "Show details"}</button>
+        {if (open) <div id="details" class={s.details}>Shipping takes 3 days.</div>}
+    </div>;
+}

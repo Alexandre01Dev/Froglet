@@ -1,0 +1,16 @@
+fun integerRoot(n: Int): Int {
+    if (n < 0) {
+        throw Error("Negative", "no root of ${n}")
+    }
+    var r = 0
+    while ((r + 1) * (r + 1) <= n) {
+        r = r + 1
+    }
+    return r
+}
+
+fun rootsOnWorkers(a: Int, b: Int): String {
+    var first = Worker.spawn(integerRoot, a)
+    var second = Worker.spawn(integerRoot, b)
+    return "${await first.join()} and ${await second.join()}"
+}

@@ -1,0 +1,7 @@
+var scores = [3, 8, 1, 9]
+for (s in scores) {
+    if (s > 5) {
+        print("first big:", s)
+        continue
+    }
+}

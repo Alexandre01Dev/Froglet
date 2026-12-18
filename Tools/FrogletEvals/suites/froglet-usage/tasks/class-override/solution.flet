@@ -1,0 +1,13 @@
+class Shape {
+    fun describe(): String {
+        return "a shape"
+    }
+}
+
+class Circle extends Shape {
+    var radius: Float = 1.5
+
+    override fun describe(): String {
+        return "a circle of radius ${this.radius}"
+    }
+}

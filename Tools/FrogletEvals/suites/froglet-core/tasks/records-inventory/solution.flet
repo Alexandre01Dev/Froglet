@@ -1,0 +1,13 @@
+record Item { name: String, price: Int, quantity: Int }
+
+fun restocked(item: Item, amount: Int): Item {
+    return item with { quantity: item.quantity + amount }
+}
+
+fun stockValue(items: List<Item>): Int {
+    var total = 0
+    for (item in items) {
+        total = total + item.price * item.quantity
+    }
+    return total
+}

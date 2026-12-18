@@ -1,0 +1,6 @@
+{
+  "description": "No context, up to 3 answers; the feedback adds frog explain's cause, fix and examples for each code.",
+  "context": [],
+  "maxRounds": 3,
+  "feedback": "diagnosticsAndExplanations"
+}

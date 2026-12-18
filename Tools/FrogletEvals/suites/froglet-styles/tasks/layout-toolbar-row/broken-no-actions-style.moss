@@ -1,0 +1,35 @@
+tokens {
+    line: #e4e4e7
+    ink: #18181b
+}
+
+style shell {
+    padding: 24px
+}
+
+style bar {
+    display: flex
+    direction: row
+    justify: space-between
+    align: center
+    height: 48px
+    padding: 0 16px
+    border: 1px solid line
+    radius: 8px
+    color: ink
+}
+
+style title {
+    font-size: 18px
+    font-weight: 600
+}
+
+style buttons {
+    display: flex
+    direction: row
+    gap: 8px
+}
+
+style action {
+    padding: 4px 10px
+}

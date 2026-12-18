@@ -1,0 +1,27 @@
+fun multiply(a: List<List<Int>>, b: List<List<Int>>): List<List<Int>> {
+    List<List<Int>> result = []
+    for (i in 0..a.length) {
+        List<Int> row = []
+        for (j in 0..b[0].length) {
+            var sum = 0
+            for (k in 0..b.length) {
+                sum = sum + a[i][k] * b[k][j]
+            }
+            row.add(sum)
+        }
+        result.add(row)
+    }
+    return result
+}
+
+fun transpose(m: List<List<Int>>): List<List<Int>> {
+    List<List<Int>> result = []
+    for (j in 0..m[0].length) {
+        List<Int> column = []
+        for (row in m) {
+            column.add(row[j])
+        }
+        result.add(column)
+    }
+    return result
+}

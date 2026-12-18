@@ -1,0 +1,14 @@
+[
+  {"text": "#toggle", "equals": "Show details"},
+  {"visible": "#details", "equals": false},
+  {"click": "#toggle"},
+  {"visible": "#details", "equals": true},
+  {"text": "#details", "equals": "Shipping takes 3 days."},
+  {"text": "#toggle", "equals": "Hide details"},
+  {"style": "#details", "property": "border-top-width", "equals": "1px"},
+  {"click": "#toggle"},
+  {"visible": "#details", "equals": false},
+  {"text": "#toggle", "equals": "Show details"},
+  {"click": "#toggle"},
+  {"visible": "#details", "equals": true}
+]

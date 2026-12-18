@@ -1,0 +1,59 @@
+// A facade over the system's zlib. compress2 and uncompress take the output buffer and a pointer to its length
+// separately — `(Bytef *dest, uLongf *destLen, ...)` — so the output is a `ref List<UInt8>` (its elements alone) and
+// the length a `ref CULong`, C's unsigned long, that the library writes back. A List<UInt8> passed by value is its
+// bytes and their count, the `(const Bytef *source, uLong sourceLen)` both functions take.
+
+extern "z" {
+    const Z_OK: Int32 = 0
+    const Z_BUF_ERROR: Int32 = -5
+
+    fun zlibVersion(): String
+    fun compressBound(sourceLength: CULong): CULong
+    fun compress2(ref dest: List<UInt8>, ref destLength: CULong, source: List<UInt8>, level: Int32): Int32
+    fun uncompress(ref dest: List<UInt8>, ref destLength: CULong, source: List<UInt8>): Int32
+    fun crc32_z(crc: CULong, bytes: List<UInt8>): CULong
+}
+
+export fun version(): String {
+    return zlibVersion();
+}
+
+/// The UTF-8 bytes of a String, compressed in the zlib format at `level` (0 to 9).
+export fun compress(text: String, level: Int32 = 6): List<UInt8> {
+    List<UInt8> source = toUtf8(text);
+    CULong written = compressBound(source.length);
+    List<UInt8> output = [];
+    output.resize(written, 0);
+    Int32 code = compress2(ref output, ref written, source, level);
+    if (code != Z_OK) {
+        throw Error("ZLIB", "compress2 failed with ${code}");
+    }
+    output.truncate(written);
+    return output;
+}
+
+/// The text `compress` gave these bytes for. zlib does not record the original length, so the buffer starts at
+/// `capacity` bytes and doubles until the text fits.
+export fun decompress(bytes: List<UInt8>, capacity: Int = 64): Result<String, String> {
+    Int size = capacity;
+    while (true) {
+        List<UInt8> output = [];
+        output.resize(size, 0);
+        CULong written = size;
+        Int32 code = uncompress(ref output, ref written, bytes);
+        if (code == Z_OK) {
+            output.truncate(written);
+            return Ok(fromUtf8(output));
+        }
+        if (code != Z_BUF_ERROR) {
+            return Err("zlib error ${code}");
+        }
+        size = size * 2;
+    }
+    return Err("unreachable");
+}
+
+/// The CRC-32 of a String's UTF-8 bytes, as zlib, gzip and PNG compute it.
+export fun crc32Of(text: String): Int {
+    return crc32_z(0, toUtf8(text));
+}

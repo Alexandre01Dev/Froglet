@@ -1,0 +1,14 @@
+import std.streams.{ Stream, Sink, generate, push, merge, collect }
+
+fun ticker(label: String, count: Int, gap: Duration): Stream<String> {
+    return generate(fun(sink: Sink<String>) {
+        for (i in 0..count) {
+            await sleep(gap)
+            await push(sink, "${label}${i}")
+        }
+    })
+}
+
+fun interleaved(): List<String> {
+    return await collect(merge([ticker("a", 3, 40ms), ticker("b", 2, 70ms)]))
+}

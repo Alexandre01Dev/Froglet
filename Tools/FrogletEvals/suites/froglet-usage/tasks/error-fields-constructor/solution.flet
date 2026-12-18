@@ -1,0 +1,4 @@
+class QuotaError extends Error {
+    String user;
+    String plan;
+}

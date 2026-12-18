@@ -1,0 +1,7 @@
+Any thing = Frog()
+if (thing is Named n) {
+    print(n.name())
+}
+if (thing is Swimmer s) {
+    print(s.swim())
+}

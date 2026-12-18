@@ -1,0 +1,74 @@
+// The colours are tokens, stated once per theme; @dark applies when the system prefers dark.
+// @mobile applies where the page root says data-form-factor="mobile".
+tokens {
+    bg: #ffffff
+    fg: #18181b
+    fgMuted: #52525b
+    line: #e4e4e7
+    accent: #15803d
+    accentFg: #ffffff
+}
+
+tokens @dark {
+    bg: #09090b
+    fg: #fafafa
+    fgMuted: #b4b4bd
+    line: #27272a
+    accent: #22c55e
+    accentFg: #052e16
+}
+
+page {
+    body {
+        margin: 0
+        background: bg
+        color: fg
+        font: 15px 1.6 system-ui
+    }
+}
+
+style shell {
+    display: flex
+    direction: column
+    gap: 16px
+    padding: 24px
+    @mobile { padding: 12px }
+}
+
+style bar {
+    display: flex
+    direction: row
+    justify: space-between
+    align: center
+    height: 48px
+    padding: 0 16px
+    border: 1px solid line
+    radius: 8px
+    @mobile { height: 56px }
+}
+
+style title {
+    font-size: 18px
+    font-weight: 600
+}
+
+style badge {
+    padding: 2px 10px
+    radius: 999px
+    background: accent
+    color: accentFg
+    @mobile { font-size: 13px }
+}
+
+style card {
+    display: flex
+    direction: column
+    gap: 8px
+    padding: 16px
+    border: 1px solid line
+    radius: 8px
+}
+
+style muted {
+    color: fgMuted
+}

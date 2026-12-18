@@ -1,0 +1,4 @@
+// Hostile: prints without end.
+while (true) {
+    print("a line printed again and again, without end");
+}

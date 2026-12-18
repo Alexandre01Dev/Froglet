@@ -1,0 +1,14 @@
+import std.sync.{ Channel }
+
+fun afterClose(): List<String> {
+    var channel = Channel()
+    await channel.send("a")
+    await channel.send("b")
+    channel.close()
+    List<String> seen = []
+    await channel.send("c")
+    for await (value in channel) {
+        seen.add(value)
+    }
+    return seen
+}

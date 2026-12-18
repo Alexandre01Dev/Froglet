@@ -1,0 +1,5 @@
+print(chunk([1, 2, 3, 4, 5, 6, 7], 3))
+print(chunk([1, 2], 5))
+print(chunk([], 2))
+print(chunk([1, 2, 3, 4], 2))
+print(chunk([9], 1))

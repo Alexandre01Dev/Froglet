@@ -1,0 +1,4 @@
+fun isNullOrEmpty(text: String?): Bool {
+    return text?.length == 0
+}
+print(isNullOrEmpty(null), isNullOrEmpty(""), isNullOrEmpty("frog"))

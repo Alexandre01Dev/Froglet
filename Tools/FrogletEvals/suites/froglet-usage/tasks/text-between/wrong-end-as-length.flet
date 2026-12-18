@@ -1,0 +1,4 @@
+var line = "level [boss] ready"
+var open = line.indexOf("[")
+var close = line.indexOf("]")
+print(line.substring(open + 1, close))

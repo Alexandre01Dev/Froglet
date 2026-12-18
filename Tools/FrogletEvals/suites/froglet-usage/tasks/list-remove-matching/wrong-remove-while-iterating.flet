@@ -1,0 +1,7 @@
+var scores = [3, 8, 1, 9, 4]
+for (s in scores) {
+    if (s < 4) {
+        scores.removeAt(scores.indexOf(s))
+    }
+}
+print(scores)

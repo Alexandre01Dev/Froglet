@@ -1,0 +1,5 @@
+fun containsIgnoreCase(text: String, part: String): Bool {
+    return text.contains(part)
+}
+print(containsIgnoreCase("The Quick Fox", "quick"))
+print(containsIgnoreCase("The Quick Fox", "QUICK FOX"))

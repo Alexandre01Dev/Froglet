@@ -1,0 +1,6 @@
+Map<String, Int> votes = {pear: 3, apple: 5, fig: 1}
+var fruits = votes.map((fruit, count) -> fruit)
+fruits.sort()
+for (fruit in fruits) {
+    print(fruit, votes[fruit])
+}

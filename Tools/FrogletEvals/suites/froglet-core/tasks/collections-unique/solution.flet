@@ -1,0 +1,10 @@
+fun unique(values: List<Int>): List<Int> {
+    List<Int> result = []
+    Set<Int> seen = Set()
+    for (value in values) {
+        if (seen.add(value)) {
+            result.add(value)
+        }
+    }
+    return result
+}

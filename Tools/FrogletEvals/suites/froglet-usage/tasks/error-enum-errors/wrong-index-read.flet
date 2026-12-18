@@ -1,0 +1,16 @@
+enum ConfigError { Missing(String), OutOfRange(String, Int) }
+
+fun setting(values: Map<String, Int>, name: String, high: Int): Result<Int, ConfigError> {
+    Int value = values[name]
+    if (value > high) {
+        return Err(ConfigError.OutOfRange(name, value))
+    }
+    return Ok(value)
+}
+
+fun explain(e: ConfigError): String {
+    return match (e) {
+        .Missing(name) => "missing ${name}",
+        .OutOfRange(name, value) => "${name} ${value} too big"
+    }
+}

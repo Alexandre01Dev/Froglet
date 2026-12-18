@@ -1,0 +1,5 @@
+var setting = "volume=80=max"
+var at = setting.indexOf("=")
+var key = setting.substring(0, at)
+var value = setting.substring(at + 1)
+print(key, value)

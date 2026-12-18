@@ -1,0 +1,5 @@
+import std.streams.{ Stream, throttle, collect }
+
+fun settledSearches(keys: Stream<String>): List<String> {
+    return await collect(throttle(keys, 50ms))
+}

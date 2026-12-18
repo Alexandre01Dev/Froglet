@@ -1,0 +1,7 @@
+// A scripted model with the habits of other languages: each answer under answers/ makes one of the mistakes the
+// repair box knows (String index, Boolean, toLowerCase, (Int) -> Int, map[k]). See README.md.
+{
+  "name": "habits",
+  "kind": "scripted",
+  "answers": "answers"
+}

@@ -1,0 +1,4 @@
+var distance = 7
+print(distance / 2)
+Int steps = 7
+print(Float(steps) / 2)

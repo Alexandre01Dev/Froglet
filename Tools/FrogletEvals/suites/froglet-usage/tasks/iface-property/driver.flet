@@ -1,0 +1,4 @@
+Tag tag = Tag("urgent")
+Labeled shown = tag
+tag.text = "done"
+print(shown.label())

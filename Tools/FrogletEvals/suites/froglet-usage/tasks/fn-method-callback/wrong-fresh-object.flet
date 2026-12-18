@@ -1,0 +1,11 @@
+class Clicker {
+    var clicks: Int = 0
+
+    fun click() {
+        this.clicks += 1
+    }
+}
+
+fun bind(target: Clicker): fun(): Void {
+    return fun() { Clicker().click() }
+}

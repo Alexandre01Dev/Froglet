@@ -1,0 +1,7 @@
+class WordCounter {
+    var counts: Map<String, Int> = {}
+
+    fun add(word: String) {
+        this.counts[word] += 1
+    }
+}

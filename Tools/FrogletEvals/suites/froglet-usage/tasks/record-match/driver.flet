@@ -1,0 +1,4 @@
+print(where(Spot(x: 0, y: 0)))
+print(where(Spot(x: 0, y: 5)))
+print(where(Spot(x: 7, y: 0)))
+print(where(Spot(x: 2, y: 3)))

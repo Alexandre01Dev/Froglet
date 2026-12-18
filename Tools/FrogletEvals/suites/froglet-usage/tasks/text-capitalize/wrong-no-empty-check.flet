@@ -1,0 +1,4 @@
+fun capitalize(word: String): String {
+    return word.substring(0, 1).toUpper() + word.substring(1)
+}
+print(capitalize("frog"), "[" + capitalize("") + "]")

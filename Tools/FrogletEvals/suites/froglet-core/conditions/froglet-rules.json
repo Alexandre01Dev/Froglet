@@ -1,0 +1,6 @@
+{
+  "description": "Froglet's own rules, one line each, tied to verified examples (context/froglet-rules.md, written by scripts/check_text.py --write-contexts) in the system prompt, one answer.",
+  "context": ["context/froglet-rules.md"],
+  "maxRounds": 1,
+  "feedback": "none"
+}

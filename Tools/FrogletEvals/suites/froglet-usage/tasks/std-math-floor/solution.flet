@@ -1,0 +1,5 @@
+include std.math as math
+
+fun cellOf(position: Float, cellSize: Float): Int {
+    return Int(math.floor(position / cellSize))
+}

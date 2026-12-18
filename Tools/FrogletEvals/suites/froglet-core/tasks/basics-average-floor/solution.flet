@@ -1,0 +1,14 @@
+fun averageFloor(values: List<Int>): Int {
+    if (values.length == 0) {
+        return 0
+    }
+    var total = 0
+    for (value in values) {
+        total = total + value
+    }
+    var quotient = total / values.length
+    if (total % values.length != 0 && total < 0) {
+        quotient = quotient - 1
+    }
+    return quotient
+}

@@ -1,0 +1,2 @@
+print(rowsPerWorker(10, 3))
+print(rowsPerWorker(4, 8), rowsPerWorker(0, 2))

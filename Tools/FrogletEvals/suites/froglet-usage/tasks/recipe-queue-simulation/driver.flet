@@ -1,0 +1,3 @@
+for (line in simulate([Customer(name: "Ann", arrives: 0, needs: 5), Customer(name: "Bob", arrives: 1, needs: 3), Customer(name: "Cy", arrives: 12, needs: 2)])) {
+    print(line)
+}

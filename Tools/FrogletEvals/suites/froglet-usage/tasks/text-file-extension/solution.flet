@@ -1,0 +1,9 @@
+fun extension(name: String): String {
+    for (i in name.length - 1..-1 step -1) {
+        if (name.substring(i, 1) == ".") {
+            return name.substring(i + 1)
+        }
+    }
+    return ""
+}
+print(extension("archive.tar.gz"), "[${extension("README")}]")

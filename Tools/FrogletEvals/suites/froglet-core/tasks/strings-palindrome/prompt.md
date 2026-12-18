@@ -1,0 +1,1 @@
+Write a function `isPalindrome` that takes a string and returns a boolean: true when the string reads the same backwards and forwards once its spaces are removed and its upper case letters are treated as lower case. The empty string is a palindrome.

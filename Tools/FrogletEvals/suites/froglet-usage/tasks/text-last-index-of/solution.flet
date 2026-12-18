@@ -1,0 +1,11 @@
+fun lastIndexOf(text: String, part: String): Int {
+    var found = -1
+    var at = text.indexOf(part)
+    while (at >= 0) {
+        found = at
+        var next = text.substring(at + 1).indexOf(part)
+        at = if (next < 0) -1 else at + 1 + next
+    }
+    return found
+}
+print(lastIndexOf("a/b/c.txt", "/"), lastIndexOf("abc", "/"))

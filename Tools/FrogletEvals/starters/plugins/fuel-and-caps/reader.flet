@@ -1,0 +1,17 @@
+// A plugin that reads files: std.fs stands for the fs capability, so the host must give it in `caps`.
+//   frog build --bytecode reader.flet -o build/reader.fletbc
+include std.fs as fs;
+import game.api.{HostApi, Mod};
+
+export class Reader : Mod {
+    fun onEnable(api: HostApi) {
+        api.log("reading");
+    }
+
+    fun score(points: Int): Int {
+        if (fs.exists("build/reader.fletbc")) {
+            return points;
+        }
+        return 0;
+    }
+}

@@ -1,0 +1,4 @@
+fun check() {
+    print(await groupAfterCrash())
+}
+check().detach()

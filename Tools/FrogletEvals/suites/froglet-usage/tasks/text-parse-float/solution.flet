@@ -1,0 +1,15 @@
+fun parseDecimal(text: String): Float {
+    var value = 0.0
+    var scale = 0.0
+    for (i in 0..text.length) {
+        var c = text.substring(i, 1)
+        if (c == ".") {
+            scale = 1.0
+        } else {
+            value = value * 10 + "0123456789".indexOf(c)
+            scale *= 10
+        }
+    }
+    return if (scale == 0.0) value else value / scale
+}
+print(parseDecimal("19.99") * 2, parseDecimal("3") / 2)

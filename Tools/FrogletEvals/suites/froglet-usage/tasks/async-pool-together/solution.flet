@@ -1,0 +1,17 @@
+fun countMultiples(by: Int, limit: Int): Int {
+    var count = 0
+    for (i in 0..limit) {
+        if (i % by == 0) {
+            count = count + 1
+        }
+    }
+    return count
+}
+
+fun bothCounts(): String {
+    pool together {
+        var threes = countMultiples(3, 3000)
+        var fives = countMultiples(5, 3000)
+    }
+    return "${threes} multiples of 3, ${fives} multiples of 5"
+}

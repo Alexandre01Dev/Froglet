@@ -1,0 +1,13 @@
+class Book {
+    var title: String
+    var pages: Int
+
+    init(title: String, pages: Int) {
+        this.title = title
+        this.pages = pages
+    }
+}
+
+fun isLong(book: Book): Bool {
+    return book.pages > 300
+}

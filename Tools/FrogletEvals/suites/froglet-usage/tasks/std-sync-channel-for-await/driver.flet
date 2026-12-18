@@ -1,0 +1,8 @@
+include std.sync as checks
+fun check() {
+    var channel = checks.Channel(capacity: 2)
+    produce(channel, 4).detach()
+    print(await consume(channel))
+    print(channel.isClosed())
+}
+check().detach()

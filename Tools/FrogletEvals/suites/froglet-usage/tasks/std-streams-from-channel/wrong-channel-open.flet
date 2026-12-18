@@ -1,0 +1,11 @@
+import std.sync.{ Channel }
+import std.streams.{ Stream, fromChannel, map, collect }
+
+fun shout(words: List<String>): List<String> {
+    var channel = Channel()
+    for (word in words) {
+        await channel.send(word)
+    }
+    Stream<String> stream = fromChannel(channel)
+    return await collect(map(stream, fun(word: String): String { return word.toUpper() }))
+}

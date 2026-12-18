@@ -1,0 +1,10 @@
+List<Shape> shapes = [Shape(), Rectangle(2, 3), Square(4)]
+for (shape in shapes) {
+    print(shape.describe())
+}
+print(Rectangle(0, 5).area(), Square(1).describe())
+var total = 0
+for (shape in shapes) {
+    total = total + shape.area()
+}
+print(total)

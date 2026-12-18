@@ -1,0 +1,5 @@
+var line = ""
+for (i in 1..6) {
+    line += " #${i}"
+}
+print(line)

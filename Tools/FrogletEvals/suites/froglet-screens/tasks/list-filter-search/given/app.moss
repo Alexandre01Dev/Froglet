@@ -1,0 +1,37 @@
+// The look of the fruit search. Each style is a typed value in app.fletx.
+tokens {
+    ink: #1b2130
+    muted: #6b6b75
+    line: #d4d4d8
+}
+
+style page {
+    display: flex
+    direction: column
+    gap: 8px
+    padding: 16px
+    color: ink
+}
+
+style search {
+    padding: 6px 8px
+    border: 1px solid line
+    radius: 6px
+}
+
+style list {
+    display: flex
+    direction: column
+    gap: 2px
+    padding: 0
+    margin: 0
+}
+
+style fruit {
+    padding: 4px 8px
+}
+
+style note {
+    color: muted
+    font-size: 13px
+}

@@ -1,0 +1,8 @@
+List<List<Int>> grid = []
+for (r in 0..2) {
+    List<Int> row = []
+    row.resize(3, 0)
+    grid.add(row)
+}
+grid[0][1] = 5
+print(grid)

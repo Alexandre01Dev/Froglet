@@ -1,0 +1,29 @@
+fun parseNumber(text: String): Result<Int, String> {
+    if (text.length == 0) {
+        return Err("empty")
+    }
+    var start = 0
+    var sign = 1
+    if (text.substring(0, 1) == "-") {
+        start = 1
+        sign = -1
+    }
+    var value = 0
+    for (i in start..text.length) {
+        var digit = "0123456789".indexOf(text.substring(i, 1))
+        if (digit < 0) {
+            return Err("not a number")
+        }
+        value = value * 10 + digit
+    }
+    return Ok(sign * value)
+}
+
+fun sumAll(texts: List<String>): Result<Int, String> {
+    var total = 0
+    for (text in texts) {
+        Int value = parseNumber(text)?
+        total = total + value
+    }
+    return Ok(total)
+}

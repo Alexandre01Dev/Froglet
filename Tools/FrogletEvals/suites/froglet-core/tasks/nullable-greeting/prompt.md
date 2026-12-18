@@ -1,0 +1,1 @@
+Write a function `greet` that takes a name that may be null (a nullable string) and returns `Hello, <name>!`, or `Hello, stranger!` when the name is null or empty. Then write `phoneOf`, which takes a map from names to phone numbers (strings to strings) and a name, and returns that name's number, or null when the map has none.

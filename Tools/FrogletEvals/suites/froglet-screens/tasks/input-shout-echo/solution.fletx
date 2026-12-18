@@ -1,0 +1,13 @@
+include std.dom;
+include "app.moss" as s;
+
+export fun App(): Node {
+    state text: String = "";
+    derived shout = text.toUpper();
+    derived size = text.length;
+    return <div class={s.card}>
+        <input id="text" class={s.field} placeholder="Say something" onInput={fun(e: Event) { text = e.target.value; }}/>
+        <p id="shout" class={s.shout}>{shout}</p>
+        <p id="length" class={s.hint}>{size} characters</p>
+    </div>;
+}

@@ -1,0 +1,12 @@
+include std.memory as memory
+
+fun trimCache(cache: Map<String, String>): Int {
+    if (memory.underPressure()) {
+        cache.clear()
+    }
+    return cache.length
+}
+
+fun measured(): Bool {
+    return memory.bytes() != -1
+}

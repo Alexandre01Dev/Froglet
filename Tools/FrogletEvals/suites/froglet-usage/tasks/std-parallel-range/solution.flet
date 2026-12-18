@@ -1,0 +1,9 @@
+include std.parallel as parallel
+
+fun row(y: Int): String {
+    return "row ${y}: ${y * 10}"
+}
+
+fun rowsBetween(first: Int, end: Int): List<String> {
+    return await parallel.range(end, row, from: first)
+}

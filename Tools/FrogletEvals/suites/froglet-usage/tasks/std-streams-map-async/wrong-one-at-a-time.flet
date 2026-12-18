@@ -1,0 +1,10 @@
+import std.streams.{ Stream, mapAsync }
+
+fun lookupPrice(item: String): Int {
+    await sleep(30ms)
+    return item.length * 10
+}
+
+fun prices(items: Stream<String>): Stream<Int> {
+    return mapAsync(items, lookupPrice, 1)
+}

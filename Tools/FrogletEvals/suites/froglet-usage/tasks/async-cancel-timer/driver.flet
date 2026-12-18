@@ -1,0 +1,5 @@
+fun check() {
+    List<String> log = []
+    print(await cancelReminder(log))
+}
+check().detach()

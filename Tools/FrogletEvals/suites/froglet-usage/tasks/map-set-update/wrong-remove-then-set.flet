@@ -1,0 +1,5 @@
+Map<String, Int> scores = {kat: 3, mo: 5}
+scores.remove("kat")
+scores["kat"] = 10
+scores["ada"] = 1
+print(scores)

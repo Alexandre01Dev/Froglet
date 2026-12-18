@@ -1,0 +1,11 @@
+import std.streams.{ Stream, Sink, generate, push }
+
+fun countdown(start: Int): Stream<Int> {
+    return generate(fun(sink: Sink<Int>) {
+        var n = start
+        while (n > 0) {
+            await push(sink, n)
+            n = n - 1
+        }
+    }, capacity: 2)
+}

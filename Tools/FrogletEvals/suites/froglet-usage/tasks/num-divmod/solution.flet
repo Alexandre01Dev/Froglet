@@ -1,0 +1,4 @@
+Int totalSeconds = 125
+Int minutes = totalSeconds / 60
+Int seconds = totalSeconds % 60
+print("${minutes} min ${seconds} s")

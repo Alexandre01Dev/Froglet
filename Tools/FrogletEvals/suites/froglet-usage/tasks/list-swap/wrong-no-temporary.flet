@@ -1,0 +1,4 @@
+var xs = ["a", "b", "c"]
+xs[0] = xs[2]
+xs[2] = xs[0]
+print(xs)

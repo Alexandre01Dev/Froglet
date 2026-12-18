@@ -1,0 +1,3 @@
+print(reloadAllowed(store.OnRemoved.drop, store.OnRetyped.reset, 2, 1))
+print(reloadAllowed(store.OnRemoved.refuse, store.OnRetyped.reset, 1, 0), reloadAllowed(store.OnRemoved.refuse, store.OnRetyped.refuse, 0, 0))
+print(store.OnRemoved.drop, store.OnRetyped.refuse)

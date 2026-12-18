@@ -1,0 +1,8 @@
+List<String?> raw = ["a", null, "", "b"]
+List<String> clean = []
+for (s in raw) {
+    if (s != null) {
+        clean.add(s)
+    }
+}
+print(clean, clean.length)

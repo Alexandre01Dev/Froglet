@@ -1,0 +1,5 @@
+Map<String, Int> stock = {apples: 12, pears: 4}
+var pears = stock.get("pears", 0)
+stock.remove("pears")
+print(pears, stock)
+print(stock.remove("kiwis"))

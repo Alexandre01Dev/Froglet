@@ -1,0 +1,26 @@
+include std.math as math
+
+fun mean(values: List<Float>): Float {
+    var sum = 0.0
+    for (v in values) {
+        sum = sum + v
+    }
+    return sum / Float(values.length)
+}
+
+fun median(values: List<Float>): Float {
+    var middle = values.length / 2
+    if (values.length % 2 == 0) {
+        return (values[middle - 1] + values[middle]) / 2.0
+    }
+    return values[middle]
+}
+
+fun stdDev(values: List<Float>): Float {
+    var m = mean(values)
+    var squares = 0.0
+    for (v in values) {
+        squares = squares + (v - m) * (v - m)
+    }
+    return math.sqrt(squares / Float(values.length))
+}

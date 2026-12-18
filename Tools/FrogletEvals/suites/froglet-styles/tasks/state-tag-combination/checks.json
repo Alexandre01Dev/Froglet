@@ -1,0 +1,21 @@
+[
+  {"style": "#small", "property": "font-size", "equals": "11px"},
+  {"style": "#normal", "property": "font-size", "equals": "14px"},
+  {"style": "#small", "property": "padding-left", "equals": "8px"},
+  {"style": "#small", "property": "padding-top", "equals": "2px"},
+  {"style": "#small", "property": "border-top-width", "equals": "1px"},
+  {"style": "#small", "property": "border-top-color", "equals": "rgb(212, 212, 216)"},
+  {"style": "#small", "property": "color", "equals": "rgb(82, 82, 91)"},
+  {"style": "#small", "property": "font-weight", "equals": "400"},
+  {"style": "#normal", "property": "font-weight", "equals": "400"},
+  {"click": "#switch"},
+  {"style": "#small", "property": "color", "equals": "rgb(61, 99, 221)"},
+  {"style": "#small", "property": "border-top-color", "equals": "rgb(61, 99, 221)"},
+  {"style": "#small", "property": "font-weight", "equals": "700"},
+  {"style": "#normal", "property": "color", "equals": "rgb(61, 99, 221)"},
+  {"style": "#normal", "property": "font-weight", "equals": "400"},
+  {"style": "#small", "property": "font-size", "equals": "11px"},
+  {"click": "#switch"},
+  {"style": "#small", "property": "font-weight", "equals": "400"},
+  {"style": "#small", "property": "color", "equals": "rgb(82, 82, 91)"}
+]

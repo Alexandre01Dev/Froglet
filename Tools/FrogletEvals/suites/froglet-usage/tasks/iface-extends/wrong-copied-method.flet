@@ -1,0 +1,18 @@
+interface Named {
+    fun name(): String
+}
+
+interface Pet {
+    fun name(): String
+    fun owner(): String
+}
+
+class Cat : Pet {
+    fun name(): String {
+        return "Mo"
+    }
+
+    fun owner(): String {
+        return "Kat"
+    }
+}

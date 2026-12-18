@@ -1,0 +1,8 @@
+var words = ["pear", "Fig", "apple"]
+Map<String, String> byLower = {}
+for (w in words) {
+    byLower[w.toLower()] = w
+}
+var keys = byLower.map((lower, original) -> lower)
+keys.sort()
+print(keys.map(k -> byLower[k]))

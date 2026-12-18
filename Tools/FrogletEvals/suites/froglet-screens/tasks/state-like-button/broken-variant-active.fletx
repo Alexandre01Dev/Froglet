@@ -1,0 +1,11 @@
+include std.dom;
+include "app.moss" as s;
+
+export fun App(): Node {
+    state likes = 0;
+    return <div class={s.card}>
+        <button id="like" class={s.likeButton(active: likes > 0)} onClick={fun(e: Event) { likes += 1; }}>Like</button>
+        <p id="likes" class={s.count}>Likes: {likes}</p>
+        <button id="reset" class={s.link} onClick={fun(e: Event) { likes = 0; }}>Reset</button>
+    </div>;
+}

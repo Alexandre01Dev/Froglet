@@ -1,0 +1,5 @@
+List<String> parts = []
+for (i in 1..6) {
+    parts.add("#${i}")
+}
+print(parts.join(" "))

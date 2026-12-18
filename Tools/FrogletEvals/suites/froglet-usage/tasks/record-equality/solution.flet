@@ -1,0 +1,4 @@
+record Card {
+    suit: String,
+    rank: Int
+}

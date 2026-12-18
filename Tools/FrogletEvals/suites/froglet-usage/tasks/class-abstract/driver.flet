@@ -1,0 +1,4 @@
+var account = Basic()
+account.balance = 10
+account.monthEnd()
+print(account.balance)

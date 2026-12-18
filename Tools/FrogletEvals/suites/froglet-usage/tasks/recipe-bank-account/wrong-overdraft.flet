@@ -1,0 +1,21 @@
+class Account {
+    var cents: Int = 0
+
+    fun deposit(amount: Int): Result<Int, String> {
+        if (amount <= 0) {
+            return Err("deposit must be positive")
+        }
+        this.cents = this.cents + amount
+        return Ok(this.cents)
+    }
+
+    fun withdraw(amount: Int): Result<Int, String> {
+        this.cents = this.cents - amount
+        return Ok(this.cents)
+    }
+}
+
+fun payRent(account: Account, salary: Int, rent: Int): Result<Int, String> {
+    account.deposit(salary)?
+    return Ok(account.withdraw(rent)?)
+}

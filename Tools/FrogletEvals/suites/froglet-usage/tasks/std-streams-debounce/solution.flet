@@ -1,0 +1,5 @@
+import std.streams.{ Stream, debounce, collect }
+
+fun settledSearches(keys: Stream<String>): List<String> {
+    return await collect(debounce(keys, 50ms))
+}

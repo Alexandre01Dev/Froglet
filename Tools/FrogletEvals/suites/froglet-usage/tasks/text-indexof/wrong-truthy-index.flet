@@ -1,0 +1,5 @@
+var text = "Hello, World"
+print(text.indexOf("World"), text.indexOf("H"), text.indexOf("planet"))
+if (text.indexOf("H")) {
+    print("found H")
+}

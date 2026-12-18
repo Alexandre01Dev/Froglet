@@ -1,0 +1,3 @@
+List<Int> zeros = []
+zeros.resize(5, 0)
+print(zeros)

@@ -1,0 +1,50 @@
+/* The look of the shopping list: the plain CSS twin of froglet-screens' app.moss for this screen. */
+:root {
+    --ink: #1b2130;
+    --accent: #15803d;
+    --line: #e4e4e7;
+}
+
+.page {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px;
+    color: var(--ink);
+}
+
+.form {
+    display: flex;
+    flex-direction: row;
+    gap: 8px;
+}
+
+.list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 0;
+    margin: 0;
+}
+
+.row {
+    display: flex;
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    padding: 4px 8px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+}
+
+.add {
+    padding: 4px 12px;
+    background: var(--accent);
+    color: #ffffff;
+    border-radius: 6px;
+}
+
+.remove {
+    padding: 2px 8px;
+    color: #b91c1c;
+}

@@ -1,0 +1,19 @@
+include std.parallel as parallel
+
+fun collatzSteps(n: Int): Int {
+    var steps = 0
+    var x = n
+    while (x != 1) {
+        if (x % 2 == 0) {
+            x = x / 2
+        } else {
+            x = 3 * x + 1
+        }
+        steps = steps + 1
+    }
+    return steps
+}
+
+fun allSteps(numbers: List<Int>): List<Int> {
+    return await parallel.map(numbers, collatzSteps)
+}

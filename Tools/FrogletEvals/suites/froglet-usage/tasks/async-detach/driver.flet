@@ -1,0 +1,8 @@
+fun check() {
+    List<String> log = []
+    clickSave(log)
+    print(log)
+    await sleep(30ms)
+    print(log)
+}
+check().detach()

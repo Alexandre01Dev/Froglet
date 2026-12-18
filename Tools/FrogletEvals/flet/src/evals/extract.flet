@@ -1,0 +1,71 @@
+/// The file a model wrote inside its reply (Core/CodeExtraction.cs).
+include evals.text as text;
+
+fun ticksOf(line: String): Int {
+    var count = 0
+    while (count < line.length && line.substring(count, 1) == "`") {
+        count = count + 1
+    }
+    return count
+}
+
+fun isClosing(line: String, ticks: Int): Bool {
+    var trimmed = text.trimChars(line, " \t\n\r")
+    if (trimmed.length < ticks) {
+        return false
+    }
+    return ticksOf(trimmed) == trimmed.length
+}
+
+/// The last fenced block whose language is one of `fences` (any case), else the last fenced block, else — when
+/// the reply has no fence at all — the reply itself; null when nothing is left.
+export fun extract(reply: String, fences: List<String>): String? {
+    var all = text.normalize(reply)
+    String? preferred = null
+    String? any = null
+    var sawFence = false
+    var lines = text.split(all, "\n")
+    var index = 0
+    while (index < lines.length) {
+        var line = text.trimStart(lines[index])
+        if (!line.startsWith("```")) {
+            index = index + 1
+            continue
+        }
+        sawFence = true
+        var ticks = ticksOf(line)
+        var language = text.trimChars(line.substring(ticks), " \t\n\r")
+        var end = index + 1
+        while (end < lines.length && !isClosing(lines[end], ticks)) {
+            end = end + 1
+        }
+        List<String> bodyLines = []
+        var i = index + 1
+        while (i < end && i < lines.length) {
+            bodyLines.add(lines[i])
+            i = i + 1
+        }
+        var body = bodyLines.join("\n")
+        if (!text.isBlank(body)) {
+            body = text.trimEndChars(body, "\n") + "\n"
+            any = body
+            var lower = language.toLower()
+            for (fence in fences) {
+                if (fence.toLower() == lower) {
+                    preferred = body
+                }
+            }
+        }
+        index = end + 1
+    }
+    if (preferred != null) {
+        return preferred
+    }
+    if (any != null) {
+        return any
+    }
+    if (sawFence || text.isBlank(all)) {
+        return null
+    }
+    return text.trimChars(all, "\n") + "\n"
+}

@@ -1,0 +1,1 @@
+print(circleArea(1.0), circleArea(5.0), circumference(0.5), circumference(10.0))

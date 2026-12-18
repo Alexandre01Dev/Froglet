@@ -1,0 +1,1 @@
+print(plusTen(1), twice(fun(n: Int): Int { return n * 3 }, 2))

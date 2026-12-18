@@ -1,0 +1,1 @@
+print(feel(Reading.Temp(35)), feel(Reading.Temp(20)), feel(Reading.Temp(5)), feel(Reading.Offline))

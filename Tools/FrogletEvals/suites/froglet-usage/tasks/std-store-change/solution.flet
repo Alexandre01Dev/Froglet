@@ -1,0 +1,9 @@
+include std.store as store
+
+fun migrateLives(change: store.Change) {
+    if (change.typeOf("lives") == "Int") {
+        Int lives = change.value("lives") as Int
+        change.set("hearts", lives * 2)
+        change.accept("lives")
+    }
+}

@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- frog-evals: measures how well a language model writes Froglet (or anything a grader can check), under
+       several conditions of context and feedback. The harness is generic (Core/, Models/); only
+       Grading/FrogletGrader.cs knows Froglet, and it grades with the MCP server's own engine, so a model under
+       evaluation gets the diagnostics an agent gets from frog_check and frog_verify_snippet. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>Froglet.Evals</AssemblyName>
+    <RootNamespace>Froglet.Evals</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../FrogletMcp/FrogletMcp.csproj" />
+    <ProjectReference Include="../../Froglet/Froglet.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Froglet.Evals.Tests" />
+  </ItemGroup>
+
+  <!-- The suites and the model profiles travel with the tool, so `frog-evals run` works from any folder. -->
+  <ItemGroup>
+    <None Include="suites/**" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Models/**/*.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The repair box's rules, beside the code that reads them (Repair/RepairRules.cs), same letter case. -->
+    <None Include="Repair/**/*.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

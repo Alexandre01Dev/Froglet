@@ -1,0 +1,402 @@
+// The JSON the grader reads and writes: suite.json, task.json and the lines of results.jsonl. The native backend has
+// no std.json.parse yet (FletLlvm stops with FLET3001), so this is a small reader and writer of its own. A number is
+// kept as the text it was written with, so a line read and written again keeps its figures byte for byte.
+
+/// One JSON value. `kind` is object, array, string, number, true, false or null; `text` is a string's text or a
+/// number's literal; an object keeps its members in the order of the text.
+export class JsonValue {
+    var kind: String = "null";
+    var text: String = "";
+    var items: List<JsonValue> = [];
+    var names: List<String> = [];
+    var members: List<JsonValue> = [];
+
+    /// The member called `name`, or null when there is none or this is not an object.
+    fun get(name: String): JsonValue? {
+        for (i in 0..this.names.length) {
+            if (this.names[i] == name) {
+                return this.members[i];
+            }
+        }
+        return null;
+    }
+
+    /// Replaces the member called `name`, or adds it after the member `after` (at the end when `after` is absent).
+    fun put(name: String, value: JsonValue, after: String) {
+        for (i in 0..this.names.length) {
+            if (this.names[i] == name) {
+                this.members[i] = value;
+                return;
+            }
+        }
+        List<String> names = [];
+        List<JsonValue> members = [];
+        var placed = false;
+        for (i in 0..this.names.length) {
+            names.add(this.names[i]);
+            members.add(this.members[i]);
+            if (this.names[i] == after) {
+                names.add(name);
+                members.add(value);
+                placed = true;
+            }
+        }
+        if (!placed) {
+            names.add(name);
+            members.add(value);
+        }
+        this.names = names;
+        this.members = members;
+    }
+
+    fun remove(name: String) {
+        List<String> names = [];
+        List<JsonValue> members = [];
+        for (i in 0..this.names.length) {
+            if (this.names[i] != name) {
+                names.add(this.names[i]);
+                members.add(this.members[i]);
+            }
+        }
+        this.names = names;
+        this.members = members;
+    }
+
+    /// A string member's text, or `fallback` when the member is absent or not a string.
+    fun textOf(name: String, fallback: String): String {
+        JsonValue? member = this.get(name);
+        if (member == null || member.kind != "string") {
+            return fallback;
+        }
+        return member.text;
+    }
+
+    /// A whole-number member, or `fallback`.
+    fun intOf(name: String, fallback: Int): Int {
+        JsonValue? member = this.get(name);
+        if (member == null || member.kind != "number") {
+            return fallback;
+        }
+        Int? value = wholeNumber(member.text);
+        return value ?? fallback;
+    }
+}
+
+export fun jsonString(text: String): JsonValue {
+    JsonValue value = JsonValue();
+    value.kind = "string";
+    value.text = text;
+    return value;
+}
+
+export fun jsonNumber(number: Int): JsonValue {
+    JsonValue value = JsonValue();
+    value.kind = "number";
+    value.text = str(number);
+    return value;
+}
+
+export fun jsonArray(items: List<JsonValue>): JsonValue {
+    JsonValue value = JsonValue();
+    value.kind = "array";
+    value.items = items;
+    return value;
+}
+
+/// The value of a text of decimal digits, with an optional leading minus; null for anything else.
+export fun wholeNumber(text: String): Int? {
+    var start = 0;
+    var sign = 1;
+    if (text.startsWith("-")) {
+        start = 1;
+        sign = -1;
+    }
+    if (text.length <= start || text.length - start > 18) {
+        return null;
+    }
+    Int value = 0;
+    for (i in start..text.length) {
+        Int digit = "0123456789".indexOf(text.substring(i, 1));
+        if (digit < 0) {
+            return null;
+        }
+        value = value * 10 + digit;
+    }
+    return sign * value;
+}
+
+/// Reads a whole JSON text; fails with Error code JSON on anything else.
+export fun parseJson(text: String): JsonValue {
+    JsonReader reader = JsonReader(text);
+    JsonValue value = reader.value();
+    reader.skipSpace();
+    if (reader.at != reader.bytes.length) {
+        throw reader.failure("text after the value");
+    }
+    return value;
+}
+
+class JsonReader {
+    var bytes: List<UInt8>;
+    var at: Int = 0;
+
+    init(text: String) {
+        this.bytes = toUtf8(text);
+    }
+
+    fun failure(what: String): Error {
+        return Error("JSON", "${what} at byte ${this.at}");
+    }
+
+    fun peek(): Int {
+        if (this.at >= this.bytes.length) {
+            return -1;
+        }
+        return Int(this.bytes[this.at]);
+    }
+
+    fun skipSpace() {
+        Int c = this.peek();
+        while (c == 32 || c == 9 || c == 10 || c == 13) {
+            this.at = this.at + 1;
+            c = this.peek();
+        }
+    }
+
+    fun expect(c: Int) {
+        if (this.peek() != c) {
+            throw this.failure("expected the character of code ${c}");
+        }
+        this.at = this.at + 1;
+    }
+
+    fun value(): JsonValue {
+        this.skipSpace();
+        Int c = this.peek();
+        JsonValue value = JsonValue();
+        if (c == 123) {
+            this.at = this.at + 1;
+            value.kind = "object";
+            this.skipSpace();
+            if (this.peek() == 125) {
+                this.at = this.at + 1;
+                return value;
+            }
+            var more = true;
+            while (more) {
+                this.skipSpace();
+                String name = this.string();
+                this.skipSpace();
+                this.expect(58);
+                value.names.add(name);
+                value.members.add(this.value());
+                this.skipSpace();
+                more = this.peek() == 44;
+                if (more) {
+                    this.at = this.at + 1;
+                }
+            }
+            this.expect(125);
+            return value;
+        }
+        if (c == 91) {
+            this.at = this.at + 1;
+            value.kind = "array";
+            this.skipSpace();
+            if (this.peek() == 93) {
+                this.at = this.at + 1;
+                return value;
+            }
+            var more = true;
+            while (more) {
+                value.items.add(this.value());
+                this.skipSpace();
+                more = this.peek() == 44;
+                if (more) {
+                    this.at = this.at + 1;
+                }
+            }
+            this.expect(93);
+            return value;
+        }
+        if (c == 34) {
+            value.kind = "string";
+            value.text = this.string();
+            return value;
+        }
+        if (c == 45 || (c >= 48 && c <= 57)) {
+            Int start = this.at;
+            Int d = this.peek();
+            while (d == 45 || d == 43 || d == 46 || d == 69 || d == 101 || (d >= 48 && d <= 57)) {
+                this.at = this.at + 1;
+                d = this.peek();
+            }
+            value.kind = "number";
+            value.text = fromUtf8(this.bytes[start:this.at]);
+            return value;
+        }
+        for (word in ["true", "false", "null"]) {
+            List<UInt8> spelled = toUtf8(word);
+            if (this.at + spelled.length <= this.bytes.length && this.bytes[this.at:this.at + spelled.length] == spelled) {
+                this.at = this.at + spelled.length;
+                value.kind = word;
+                return value;
+            }
+        }
+        throw this.failure("unexpected character");
+    }
+
+    fun string(): String {
+        this.expect(34);
+        List<UInt8> out = [];
+        while (true) {
+            Int c = this.peek();
+            if (c < 0) {
+                throw this.failure("unterminated string");
+            }
+            this.at = this.at + 1;
+            if (c == 34) {
+                return fromUtf8(out);
+            }
+            if (c != 92) {
+                out.add(byteOf(c));
+                continue;
+            }
+            Int e = this.peek();
+            this.at = this.at + 1;
+            if (e == 110) {
+                out.add(10);
+            } else if (e == 116) {
+                out.add(9);
+            } else if (e == 114) {
+                out.add(13);
+            } else if (e == 98) {
+                out.add(8);
+            } else if (e == 102) {
+                out.add(12);
+            } else if (e == 117) {
+                Int point = this.hex4();
+                if (point >= 55296 && point <= 56319 && this.peek() == 92) {
+                    this.at = this.at + 1;
+                    this.expect(117);
+                    Int low = this.hex4();
+                    point = 65536 + (point - 55296) * 1024 + (low - 56320);
+                }
+                appendUtf8(out, point);
+            } else if (e == 34 || e == 92 || e == 47) {
+                out.add(byteOf(e));
+            } else {
+                throw this.failure("unknown escape");
+            }
+        }
+        return "";
+    }
+
+    fun hex4(): Int {
+        Int value = 0;
+        for (i in 0..4) {
+            Int c = this.peek();
+            this.at = this.at + 1;
+            Int digit = -1;
+            if (c >= 48 && c <= 57) {
+                digit = c - 48;
+            } else if (c >= 97 && c <= 102) {
+                digit = c - 87;
+            } else if (c >= 65 && c <= 70) {
+                digit = c - 55;
+            }
+            if (digit < 0) {
+                throw this.failure("bad \\u escape");
+            }
+            value = value * 16 + digit;
+        }
+        return value;
+    }
+}
+
+fun appendUtf8(out: List<UInt8>, point: Int) {
+    if (point < 128) {
+        out.add(byteOf(point));
+    } else if (point < 2048) {
+        out.add(byteOf(192 + point / 64));
+        out.add(byteOf(128 + point % 64));
+    } else if (point < 65536) {
+        out.add(byteOf(224 + point / 4096));
+        out.add(byteOf(128 + (point / 64) % 64));
+        out.add(byteOf(128 + point % 64));
+    } else {
+        out.add(byteOf(240 + point / 262144));
+        out.add(byteOf(128 + (point / 4096) % 64));
+        out.add(byteOf(128 + (point / 64) % 64));
+        out.add(byteOf(128 + point % 64));
+    }
+}
+
+/// The text of a value on one line, without spaces, as the C# harness writes a line of results.jsonl.
+export fun writeJson(value: JsonValue): String {
+    if (value.kind == "object") {
+        List<String> parts = [];
+        for (i in 0..value.names.length) {
+            parts.add(quoteJson(value.names[i]) + ":" + writeJson(value.members[i]));
+        }
+        return "{" + parts.join(",") + "}";
+    }
+    if (value.kind == "array") {
+        List<String> parts = [];
+        for (item in value.items) {
+            parts.add(writeJson(item));
+        }
+        return "[" + parts.join(",") + "]";
+    }
+    if (value.kind == "string") {
+        return quoteJson(value.text);
+    }
+    if (value.kind == "number") {
+        return value.text;
+    }
+    return value.kind;
+}
+
+/// A text as a JSON string, quotes included: `"` and `\` escaped, control characters as escapes.
+export fun quoteJson(text: String): String {
+    List<UInt8> out = [34];
+    for (byte in toUtf8(text)) {
+        Int c = Int(byte);
+        if (c == 34 || c == 92) {
+            out.add(92);
+            out.add(byteOf(c));
+        } else if (c == 10) {
+            out.add(92);
+            out.add(110);
+        } else if (c == 13) {
+            out.add(92);
+            out.add(114);
+        } else if (c == 9) {
+            out.add(92);
+            out.add(116);
+        } else if (c < 32) {
+            for (b in toUtf8("\\u00")) {
+                out.add(b);
+            }
+            out.add(byteOf(hexDigit(c / 16)));
+            out.add(byteOf(hexDigit(c % 16)));
+        } else {
+            out.add(byte);
+        }
+    }
+    out.add(34);
+    return fromUtf8(out);
+}
+
+fun hexDigit(n: Int): Int {
+    if (n < 10) {
+        return 48 + n;
+    }
+    return 87 + n;
+}
+
+/// A byte from an Int of 0 to 255.
+fun byteOf(value: Int): UInt8 {
+    UInt8 byte = value;
+    return byte;
+}

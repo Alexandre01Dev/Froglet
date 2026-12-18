@@ -1,0 +1,7 @@
+print(sound(Dog()), sound(Pet()))
+Pet pet = Dog()
+if (pet is Dog d) {
+    print(d.bark())
+}
+Dog? maybe = Pet() as? Dog
+print(maybe == null)

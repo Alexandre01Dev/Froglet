@@ -1,0 +1,4 @@
+Byte level = 255
+Int next = level + 1
+Byte wrapped = next % 256
+print(next, wrapped)

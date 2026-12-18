@@ -1,0 +1,3 @@
+List<String?> raw = ["a", null, "", "b"]
+var clean = raw.filter(s -> s)
+print(clean, clean.length)

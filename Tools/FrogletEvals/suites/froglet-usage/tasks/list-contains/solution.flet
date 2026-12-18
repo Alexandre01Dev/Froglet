@@ -1,0 +1,3 @@
+var fruits = ["apple", "pear"]
+print(fruits.contains("apple"), fruits.contains("fig"))
+print(fruits.indexOf("apple") >= 0, fruits.indexOf("fig") >= 0)

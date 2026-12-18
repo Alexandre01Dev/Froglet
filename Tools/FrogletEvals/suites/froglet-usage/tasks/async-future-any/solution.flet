@@ -1,0 +1,8 @@
+fun mirror(name: String, delay: Duration): String {
+    await sleep(delay)
+    return name
+}
+
+fun fastestMirror(): String {
+    return await Future.any([mirror("europe", 80ms), mirror("asia", 20ms), mirror("america", 50ms)])
+}

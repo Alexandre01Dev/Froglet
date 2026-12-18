@@ -1,0 +1,24 @@
+fun tally(votes: List<String>): Map<String, Int> {
+    Map<String, Int> counts = {}
+    for (vote in votes) {
+        counts[vote] = counts.get(vote, 0) + 1
+    }
+    return counts
+}
+
+fun winners(votes: List<String>): List<String> {
+    var counts = tally(votes)
+    var best = 0
+    String winner = ""
+    for (name, count in counts) {
+        if (count > best) {
+            best = count
+            winner = name
+        }
+    }
+    List<String> top = []
+    if (winner != "") {
+        top.add(winner)
+    }
+    return top
+}

@@ -1,0 +1,4 @@
+var c = Contact("Kat")
+print(c.label())
+c.phone = "555-0101"
+print(c.label(), "${c.phone?.length}")

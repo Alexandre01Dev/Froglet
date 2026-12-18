@@ -1,0 +1,8 @@
+enum Reading { Temp(Int), Offline }
+
+fun feel(r: Reading): String {
+    return match (r) {
+        .Temp(t) => if (t > 15) "mild" else if (t > 30) "hot" else "cold",
+        .Offline => "unknown"
+    }
+}

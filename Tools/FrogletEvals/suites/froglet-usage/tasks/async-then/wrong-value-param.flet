@@ -1,0 +1,9 @@
+fun double(n: Int): Int {
+    await sleep(5ms)
+    return n * 2
+}
+
+fun report(n: Int) {
+    double(n).then(fun(value) { print("got", value) })
+    print("asked for", n)
+}

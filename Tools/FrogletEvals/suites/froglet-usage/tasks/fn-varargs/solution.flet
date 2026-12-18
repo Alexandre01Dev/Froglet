@@ -1,0 +1,7 @@
+fun sumAll(values: List<Int>): Int {
+    var total = 0
+    for (v in values) {
+        total += v
+    }
+    return total
+}

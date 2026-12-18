@@ -1,0 +1,5 @@
+print(tally([Fruit.Apple, Fruit.Plum, Fruit.Apple]))
+var seen = Set<Fruit>()
+seen.add(Fruit.Pear)
+seen.add(Fruit.Pear)
+print(seen.length, [Fruit.Plum].contains(Fruit.Plum))

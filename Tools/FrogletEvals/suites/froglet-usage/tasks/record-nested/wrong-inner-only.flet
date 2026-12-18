@@ -1,0 +1,14 @@
+record Square {
+    file: Int,
+    rank: Int
+}
+
+record Piece {
+    name: String,
+    at: Square
+}
+
+fun stepUp(p: Piece): Piece {
+    var moved = p.at with { rank: p.at.rank + 1 }
+    return p
+}

@@ -1,0 +1,7 @@
+fun runSteps(start: Int, steps: List<fun(Int): Int>): Int {
+    var value = start
+    for (step in steps) {
+        value = step(value)
+    }
+    return value
+}

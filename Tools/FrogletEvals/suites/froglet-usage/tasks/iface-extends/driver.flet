@@ -1,0 +1,4 @@
+Pet p = Cat()
+print(p.name(), p.owner())
+Any thing = p
+print(thing is Named)

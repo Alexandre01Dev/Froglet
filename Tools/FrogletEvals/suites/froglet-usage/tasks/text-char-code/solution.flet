@@ -1,0 +1,6 @@
+fun shift(letter: String, by: Int): String {
+    Int code = toUtf8(letter)[0]
+    List<UInt8> shifted = [(code - 65 + by) % 26 + 65]
+    return fromUtf8(shifted)
+}
+print(toUtf8("A")[0], shift("A", 1), shift("Z", 1))

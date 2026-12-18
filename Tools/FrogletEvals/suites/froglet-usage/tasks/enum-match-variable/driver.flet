@@ -1,0 +1,1 @@
+print(result(Shot.At(5), 5), result(Shot.At(4), 5), result(Shot.Miss, 5))

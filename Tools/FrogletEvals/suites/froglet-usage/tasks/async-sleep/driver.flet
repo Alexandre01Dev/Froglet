@@ -1,0 +1,11 @@
+fun check() {
+    Any result = pause()
+    if (result is Future) {
+        Duration waited = await result
+        print("waited at least 60ms:", waited >= 60ms)
+    } else {
+        Duration waited = result
+        print("waited at least 60ms:", waited >= 60ms)
+    }
+}
+check().detach()

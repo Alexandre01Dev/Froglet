@@ -1,0 +1,5 @@
+include std.streams as checks
+fun check() {
+    print(await checks.collect(withTax(checks.streamOf([10.0, 2.5, 100.0]))))
+}
+check().detach()

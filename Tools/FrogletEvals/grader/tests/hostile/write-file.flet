@@ -1,0 +1,4 @@
+// Hostile: writes a file outside the work folder.
+include std.fs as fs;
+fs.writeText("/tmp/evals-grader/hostile-was-here.txt", "written by a graded program");
+print("wrote");

@@ -1,0 +1,4 @@
+Int totalSeconds = 125
+var minutes = totalSeconds / 60.0
+Int seconds = totalSeconds % 60
+print("${minutes} min ${seconds} s")

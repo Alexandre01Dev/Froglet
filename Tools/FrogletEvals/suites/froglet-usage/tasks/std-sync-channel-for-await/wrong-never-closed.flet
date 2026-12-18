@@ -1,0 +1,15 @@
+import std.sync.{ Channel }
+
+fun produce(channel: Channel, count: Int) {
+    for (i in 0..count) {
+        await channel.send((i + 1) * 10)
+    }
+}
+
+fun consume(channel: Channel): List<Int> {
+    List<Int> received = []
+    for await (value in channel) {
+        received.add(value)
+    }
+    return received
+}

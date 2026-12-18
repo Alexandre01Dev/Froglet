@@ -1,0 +1,1 @@
+print(quarter(12), quarter(6), quarter(7))

@@ -1,0 +1,6 @@
+exclude std
+import std.{print, str}
+
+fun shout(n: Int) {
+    print("value " + str(n) + "!")
+}

@@ -1,0 +1,8 @@
+fun describe(command: String): String {
+    return match (command) {
+        "go" -> "moving"
+        "stop" -> "halting"
+        _ -> "unknown: ${command}"
+    }
+}
+print(describe("go"), describe("Go"), describe("jump"))

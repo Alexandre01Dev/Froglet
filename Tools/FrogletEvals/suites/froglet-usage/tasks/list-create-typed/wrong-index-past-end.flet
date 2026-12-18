@@ -1,0 +1,3 @@
+List<String> names = ["Ada", "Kat"]
+names[2] = "Mo"
+print(names, names.length)

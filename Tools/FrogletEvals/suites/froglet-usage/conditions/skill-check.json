@@ -1,0 +1,6 @@
+{
+  "description": "The language skill, up to 3 answers with the compiler's diagnostics as feedback.",
+  "context": ["@froglet-language"],
+  "maxRounds": 3,
+  "feedback": "diagnostics"
+}

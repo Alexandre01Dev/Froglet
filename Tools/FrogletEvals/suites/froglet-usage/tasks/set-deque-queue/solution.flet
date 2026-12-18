@@ -1,0 +1,7 @@
+var queue = Deque<String>()
+queue.pushBack("Kat")
+queue.pushBack("Mo")
+queue.pushBack("Ada")
+while (queue.length > 0) {
+    print(queue.popFront())
+}

@@ -1,0 +1,4 @@
+var names = ["Ada", "Kat", "Ada"]
+for (name in names) {
+    print(names.indexOf(name), name)
+}

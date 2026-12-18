@@ -1,0 +1,7 @@
+var a = [1, 2]
+var b = [3, 4]
+var both = a
+for (x in b) {
+    both.add(x)
+}
+print(both, a)

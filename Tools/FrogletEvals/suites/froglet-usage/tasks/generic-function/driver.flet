@@ -1,0 +1,2 @@
+List<String> none = []
+print(firstOr([3, 4], 0), firstOr(["kat", "mo"], "?"), firstOr(none, "nobody"))

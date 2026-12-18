@@ -1,0 +1,6 @@
+include std.math as math
+
+fun floorDiv(a: Int, b: Int): Int {
+    return Int(math.floor(a / b))
+}
+print(-7 / 2, floorDiv(-7, 2), floorDiv(7, 2))

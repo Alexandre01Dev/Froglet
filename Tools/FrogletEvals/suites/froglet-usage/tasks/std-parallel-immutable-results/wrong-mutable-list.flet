@@ -1,0 +1,15 @@
+include std.parallel as parallel
+
+fun digitsOf(n: Int): List<Int> {
+    List<Int> digits = []
+    var x = n
+    while (x > 0) {
+        digits.add(x % 10)
+        x = x / 10
+    }
+    return digits
+}
+
+fun allDigits(numbers: List<Int>): List<List<Int>> {
+    return await parallel.map(numbers, digitsOf, sequential: false)
+}

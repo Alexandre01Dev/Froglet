@@ -1,0 +1,13 @@
+fun sendAnalytics(action: String) {
+    await sleep(5ms)
+    throw Error("Offline", "no network for ${action}")
+}
+
+fun track(action: String) {
+    sendAnalytics(action).then(fun(result) {
+        match (result) {
+            Ok(value) => { print("sent") }
+            Err(error) => { print("dropped:", error.message) }
+        }
+    })
+}

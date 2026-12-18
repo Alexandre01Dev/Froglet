@@ -1,0 +1,1 @@
+print(digitCount(7), digitCount(1000), digitCount(999), digitCount(123456), digitCount(0))

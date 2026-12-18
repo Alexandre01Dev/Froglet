@@ -22,6 +22,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Froglet.Mcp.Tests" />
+    <InternalsVisibleTo Include="Froglet.Evals" />
   </ItemGroup>
 
   <PropertyGroup>

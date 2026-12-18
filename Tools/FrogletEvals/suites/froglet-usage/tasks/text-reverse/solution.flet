@@ -1,0 +1,8 @@
+fun reverse(text: String): String {
+    List<String> chars = []
+    for (i in text.length - 1..-1 step -1) {
+        chars.add(text.substring(i, 1))
+    }
+    return chars.join()
+}
+print(reverse("stressed"), "[" + reverse("") + "]")

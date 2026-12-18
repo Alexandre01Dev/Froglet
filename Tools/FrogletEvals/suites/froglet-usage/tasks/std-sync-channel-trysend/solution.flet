@@ -1,0 +1,11 @@
+import std.sync.{ Channel }
+
+fun offerAll(channel: Channel, values: List<Int>): Int {
+    var dropped = 0
+    for (value in values) {
+        if (!channel.trySend(value)) {
+            dropped = dropped + 1
+        }
+    }
+    return dropped
+}

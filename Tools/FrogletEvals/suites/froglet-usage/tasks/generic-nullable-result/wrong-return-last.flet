@@ -1,0 +1,9 @@
+fun findFirst<T>(items: List<T>, test: fun(T): Bool): T? {
+    T? found = null
+    for (item in items) {
+        if (test(item)) {
+            found = item
+        }
+    }
+    return found
+}

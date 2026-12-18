@@ -1,0 +1,7 @@
+Map<String, Map<String, Int>> scores = {kat: {math: 7}}
+if (!scores.containsKey("mo")) {
+    Map<String, Int> fresh = {}
+    scores["mo"] = fresh
+}
+scores["mo"]["math"] = 4
+print(scores)

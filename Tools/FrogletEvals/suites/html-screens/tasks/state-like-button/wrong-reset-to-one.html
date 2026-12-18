@@ -1,0 +1,25 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Like</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="card">
+    <button id="like" class="likeButton">Like</button>
+    <p id="likes" class="count">Likes: 0</p>
+    <button id="reset" class="link">Reset</button>
+</div>
+<script>
+let likes = 0;
+const like = document.getElementById("like");
+function show() {
+    document.getElementById("likes").textContent = "Likes: " + likes;
+    like.classList.toggle("liked", likes > 0);
+}
+like.addEventListener("click", () => { likes += 1; show(); });
+document.getElementById("reset").addEventListener("click", () => { likes = 1; show(); });
+</script>
+</body>
+</html>

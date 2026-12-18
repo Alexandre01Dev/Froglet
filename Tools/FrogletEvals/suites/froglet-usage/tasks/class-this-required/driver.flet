@@ -1,0 +1,5 @@
+var lamp = Lamp()
+lamp.toggle()
+lamp.toggle()
+lamp.toggle()
+print(lamp.lit, lamp.switches)

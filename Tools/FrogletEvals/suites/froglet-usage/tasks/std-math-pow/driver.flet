@@ -1,0 +1,2 @@
+print(compound(1000.0, 5, 10), compound(250.0, 3, 1), compound(80.0, 10, 0))
+print(math.pow(2.0, 10.0), math.pow(9.0, 0.5), math.pow(2.0, -1.0))

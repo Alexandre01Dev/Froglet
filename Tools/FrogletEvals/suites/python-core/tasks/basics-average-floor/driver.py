@@ -1,0 +1,8 @@
+print(averageFloor([]))
+print(averageFloor([1, 2, 3, 4]))
+print(averageFloor([1, 2]))
+print(averageFloor([-1, -2]))
+print(averageFloor([5]))
+print(averageFloor([-3, -3]))
+print(averageFloor([7, -8]))
+print(averageFloor([0, 0, 1]))

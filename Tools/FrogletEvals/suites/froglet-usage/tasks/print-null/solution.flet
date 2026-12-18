@@ -1,0 +1,3 @@
+String? nickname = null
+print("${nickname}")
+print(nickname ?? "(none)")

@@ -1,0 +1,8 @@
+var stock = SortedMap<String, Int>()
+stock["pear"] = 3
+stock["apple"] = 5
+stock["fig"] = 1
+for (fruit, count in stock) {
+    print(fruit, count)
+}
+print(stock.first, stock.last)

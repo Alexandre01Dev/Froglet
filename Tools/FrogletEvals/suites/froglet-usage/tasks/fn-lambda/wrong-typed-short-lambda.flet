@@ -1,0 +1,9 @@
+var square = fun(x: Int): Int {
+    return x * x
+}
+fun(Int): Int cube = x -> x * x * x
+var half = (x: Int) => x / 2
+
+fun bigSquares(values: List<Int>): List<Int> {
+    return values.map(v -> v * v).filter(v -> v > 10)
+}

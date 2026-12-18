@@ -1,0 +1,4 @@
+List<Shape> shapes = [Shape(), Circle()]
+for (s in shapes) {
+    print(s.describe())
+}

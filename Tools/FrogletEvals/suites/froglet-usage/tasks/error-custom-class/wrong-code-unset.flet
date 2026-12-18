@@ -1,0 +1,12 @@
+class SaveError extends Error {
+    var path: String = ""
+
+    init(path: String, reason: String) {
+        this.message = "cannot save ${path}: ${reason}"
+        this.path = path
+    }
+}
+
+fun save(path: String) {
+    throw SaveError(path, "disk full")
+}

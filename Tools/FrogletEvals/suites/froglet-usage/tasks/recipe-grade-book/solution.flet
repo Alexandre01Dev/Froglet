@@ -1,0 +1,21 @@
+include std.math as math
+
+fun letter(average: Float): String {
+    if (average >= 90.0) { return "A" }
+    if (average >= 80.0) { return "B" }
+    if (average >= 70.0) { return "C" }
+    return "F"
+}
+
+fun gradeBook(scores: Map<String, List<Int>>): List<String> {
+    List<String> lines = []
+    for (student, marks in scores) {
+        var sum = 0
+        for (m in marks) {
+            sum = sum + m
+        }
+        var average = Float(sum) / Float(marks.length)
+        lines.add("${student}: ${math.round(average * 10.0) / 10.0} ${letter(average)}")
+    }
+    return lines
+}

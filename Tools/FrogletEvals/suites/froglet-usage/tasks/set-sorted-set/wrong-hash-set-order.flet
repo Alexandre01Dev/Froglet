@@ -1,0 +1,5 @@
+Set<Int> marks = Set()
+for (x in [50, 10, 90, 30]) {
+    marks.add(x)
+}
+print(marks, min(marks), max(marks))
