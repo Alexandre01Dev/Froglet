@@ -13,3 +13,11 @@ functionName	std.cli.readAll	@3
 functionName	std.cli.isTerminal	@4
 functionName	std.cli.frogPath	@5
 module	std.cli	std.cli	\N	windows, macos, linux	463
+# String methods the core shortcuts lower to (FROGLET_SPEC.md §15.1): `s * n` is `s.repeat(n)`. A field %n becomes the
+# member index n places after the last member of host-surface.txt; a memberName row of a name it has adds to it.
+member	%0	String	repeat	std	String	repeat	Method	1	1	0	1	0	1	String	0	1	count	Int	0	0
+member	%1	String	padStart	std	String	padStart	Method	1	2	0	1	0	1	String	0	2	width	Int	0	0	fill	String	1	0
+member	%2	String	padEnd	std	String	padEnd	Method	1	2	0	1	0	1	String	0	2	width	Int	0	0	fill	String	1	0
+memberName	repeat	1	%0
+memberName	padStart	1	%1
+memberName	padEnd	1	%2

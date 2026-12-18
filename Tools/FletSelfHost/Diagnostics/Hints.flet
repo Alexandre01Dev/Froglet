@@ -2465,6 +2465,12 @@ fun renamedMember(typeName: String, lower: String): String? {
         if (lower == "find") {
             return "indexOf";
         }
+        if (lower == "rjust" || lower == "padleft") {
+            return "padStart";
+        }
+        if (lower == "ljust" || lower == "padright") {
+            return "padEnd";
+        }
     }
     if (typeName == "List") {
         if (lower == "push" || lower == "append") {

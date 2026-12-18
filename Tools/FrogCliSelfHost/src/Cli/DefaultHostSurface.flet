@@ -1173,6 +1173,12 @@ fun surfaceChunk14(out: List<String>) {
     out.add("functionName\tstd.cli.isTerminal\t256");
     out.add("functionName\tstd.cli.frogPath\t257");
     out.add("module\tstd.cli\tstd.cli\t\\N\twindows, macos, linux\t463");
+    out.add("member\t284\tString\trepeat\tstd\tString\trepeat\tMethod\t1\t1\t0\t1\t0\t1\tString\t0\t1\tcount\tInt\t0\t0");
+    out.add("member\t285\tString\tpadStart\tstd\tString\tpadStart\tMethod\t1\t2\t0\t1\t0\t1\tString\t0\t2\twidth\tInt\t0\t0\tfill\tString\t1\t0");
+    out.add("member\t286\tString\tpadEnd\tstd\tString\tpadEnd\tMethod\t1\t2\t0\t1\t0\t1\tString\t0\t2\twidth\tInt\t0\t0\tfill\tString\t1\t0");
+    out.add("memberName\trepeat\t2\t249\t284");
+    out.add("memberName\tpadStart\t1\t285");
+    out.add("memberName\tpadEnd\t1\t286");
 }
 export fun defaultHostSurfaceText(): String {
     List<String> lines = [];

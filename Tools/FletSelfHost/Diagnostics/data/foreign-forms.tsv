@@ -75,10 +75,10 @@ member	String	strings.ToLower(s)	go	s.toLower()	always	certain	FLET1202 write-to
 member	String	s.split(", ")	js,java,python,kotlin		differs	never	FLET1213 help-only	Froglet's String has no split; Java's split takes a regular expression.	print			
 member	String	s.Split(',')	csharp		differs	never	FLET1001 nothing-useful	Froglet's String has no split.	print			
 member	String	strings.Split(s, ", ")	go		differs	never	FLET1202 write-to-check	Froglet's String has no split.	print			
-member	String	s.repeat(2)	js,java,rust		differs	never	FLET1213 help-only	Froglet's String has no repeat.	print			
-member	String	"ab" * 2	python,ruby		differs	never	FLET1224 nothing-useful	Froglet does not repeat a String with *.	print			
-member	String	s.padStart(15)	js		differs	never	FLET1213 help-only	Froglet's String has no padding member.	print			
-member	String	s.rjust(15)	python		differs	never	FLET1213 help-only	Froglet's String has no padding member.	print			
+member	String	s.repeat(2)	js,java,rust,kotlin	s.repeat(2)	always	certain	accepted		print	Hello, WorldHello, World		
+member	String	"ab" * 2	python,ruby	"ab" * 2	mostly	to check	accepted	The shortcut of "ab".repeat(2) (syntax.deny = [shortcuts.repeat] turns it off). A negative count gives "" in Python and Ruby and fails with FLET3002 in Froglet; Python also takes 2 * "ab", which Froglet refuses.	print	abab		
+member	String	s.padStart(15)	js,kotlin	s.padStart(15)	always	certain	accepted		print	   Hello, World		
+member	String	s.rjust(15)	python	s.padStart(15)	always	certain	FLET1213 write-certain		print	   Hello, World		
 member	String	s.equals(t)	java,kotlin	s == t	always	certain	FLET1213 help-only		print	false		
 member	String	s.Equals(t)	csharp	s == t	always	certain	FLET1213 help-only		print	false		
 member	String	s.equalsIgnoreCase("hello, world")	java	s.toLower() == "hello, world".toLower()	mostly	to check	FLET1213 help-only	Java folds case letter by letter; lowering both sides differs on a few letters (ß, final sigma).	print	true		

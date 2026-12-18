@@ -1,2 +1,2 @@
-candidate.flet:2:17 FLET1213 Undefined native method 'split'. String has no method 'split': walk the text with substring(i, 1) and cut at the separator. Nearest String members: trim(): String, length: Int, isEmpty: Bool, replace(search: String, replacement: String): String, endsWith(suffix: String): Bool.
+candidate.flet:2:17 FLET1213 Undefined native method 'split'. String has no method 'split': walk the text with substring(i, 1) and cut at the separator. Nearest String members: trim(): String, repeat(count: Int): String, length: Int, isEmpty: Bool, replace(search: String, replacement: String): String.
 error: Compilation failed: 1 error(s)

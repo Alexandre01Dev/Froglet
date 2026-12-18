@@ -1844,6 +1844,64 @@ static bool fletllvm_is_sorted(const FrogletValue *value) {
     return value->kind == FROGLET_SORTED_SET || value->kind == FROGLET_SORTED_MAP;
 }
 
+/* `s.repeat(count)` (and `s * count`, lowered to it by the compiler): `count` copies of `s` end to end. FLET3002 for
+   a negative count or a result past the longest string, as the virtual machine's StandardFletModule.repeatString. */
+static FrogletValue fletllvm_text_repeat(FrogletValue receiver, int64_t count, FrogletStatus *status) {
+    const FrogletString *s = froglet_as_text(receiver);
+    if (count < 0) {
+        froglet_fail(status, FROGLET_NATIVE_ARGUMENT, "repeat expects a count of zero or more.");
+        return froglet_null();
+    }
+    if (count == 0 || s->length == 0)
+        return froglet_text_empty();
+    if (count == 1)
+        return froglet_text_share(receiver, NULL, status);
+    if (count > FROGLET_TEXT_MAX_LENGTH / s->length) {
+        froglet_fail(status, FROGLET_NATIVE_ARGUMENT, "repeat would make a String longer than the longest String.");
+        return froglet_null();
+    }
+    FrogletString *text = froglet_text_allocate(s->length * count, s->wide, status);
+    if (text == NULL)
+        return froglet_null();
+    for (int64_t index = 0; index < count; index++)
+        froglet_text_copy(text, index * s->length, s, 0, s->length);
+    text->length = s->length * count;
+    return froglet_from_text(text);
+}
+
+/* `s.padStart(width, fill)` and `s.padEnd(width, fill)`, as JavaScript's: `fill` (a space when NULL) repeated and cut
+   so the result is `width` code units long; `s` itself when it is that long already or `fill` is empty. */
+static FrogletValue fletllvm_text_pad(FrogletValue receiver, int64_t width, const FrogletString *fill, bool at_start,
+        FrogletStatus *status) {
+    const FrogletString *s = froglet_as_text(receiver);
+    int64_t fill_length = fill == NULL ? 1 : fill->length;
+    if (width <= s->length || fill_length == 0)
+        return froglet_text_share(receiver, NULL, status);
+    if (width > FROGLET_TEXT_MAX_LENGTH) {
+        froglet_fail(status, FROGLET_NATIVE_ARGUMENT, at_start ? "padStart would make a String longer than the longest String."
+            : "padEnd would make a String longer than the longest String.");
+        return froglet_null();
+    }
+    int64_t need = width - s->length;
+    FrogletString *text = froglet_text_allocate(width, s->wide | (fill != NULL && fill->wide), status);
+    if (text == NULL)
+        return froglet_null();
+    int64_t pad_at = at_start ? 0 : s->length;
+    for (int64_t done = 0; done < need; done += fill_length) {
+        int64_t piece = need - done < fill_length ? need - done : fill_length;
+        if (fill != NULL) {
+            froglet_text_copy(text, pad_at + done, fill, 0, piece);
+        } else if (text->wide) {
+            ((uint16_t *)text->units)[pad_at + done] = ' ';
+        } else {
+            ((uint8_t *)text->units)[pad_at + done] = ' ';
+        }
+    }
+    froglet_text_copy(text, at_start ? need : 0, s, 0, s->length);
+    text->length = width;
+    return froglet_from_text(text);
+}
+
 /* Writes `key` as the tree's layout holds keys into `buffer` (a FrogletValue's room). `storing`: the key is about
    to be stored, so an empty tree with no node takes the layout of the key's kind. False, with nothing reported,
    when a probe cannot be in the tree; false with a failure for a key no sorted collection holds. */
@@ -2945,6 +3003,16 @@ void fletllvm_call_native_method(FletLlvmModule *mod, const FrogletValue *receiv
             int64_t n = s->length;
             while (n > 0 && froglet_text_unit(s, n - 1) < 128 && isspace((int)(froglet_text_unit(s, n - 1) & 0xFF))) n--;
             froglet_move(out, froglet_text_range(s, 0, n, NULL, status));
+        } else if (strcmp(m, "repeat") == 0 && argc == 1) {
+            /* `s.repeat(count)`, and `s * count` that the compiler lowers to it: `count` copies end to end. */
+            froglet_move(out, fletllvm_text_repeat(*receiver, froglet_as_i64(args[0]), status));
+        } else if ((strcmp(m, "padStart") == 0 || strcmp(m, "padEnd") == 0) && (argc == 1 || argc == 2)) {
+            if (argc == 2 && args[1].kind != FROGLET_STRING) {
+                froglet_fail(status, FROGLET_NATIVE_ARGUMENT, m[3] == 'S' ? "padStart expects a String fill." : "padEnd expects a String fill.");
+            } else {
+                froglet_move(out, fletllvm_text_pad(*receiver, froglet_as_i64(args[0]), argc == 2 ? froglet_as_text(args[1]) : NULL,
+                    m[3] == 'S', status));
+            }
         } else if ((strcmp(m, "charCodeAt") == 0 || strcmp(m, "codeUnitAt") == 0) && argc == 1) {
             const FrogletString *s = froglet_as_text(*receiver);
             int64_t idx = froglet_as_i64(args[0]);

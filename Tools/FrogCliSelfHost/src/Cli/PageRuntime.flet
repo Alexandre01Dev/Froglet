@@ -343,8 +343,10 @@ fun pageRuntimePart2(out: List<String>) {
     out.add("case\"substring\":return \$ss(o,a[0],a[1]);case\"replace\":return \$sr(o,a[0],a[1]);case\"trim\":return \$st(o);");
     out.add("case\"trimStart\":return o.replace(/^\\s+/,\"\");case\"trimEnd\":return o.replace(/\\s+\$/,\"\");");
     out.add("case\"toUpper\":return \$su(o);case\"toLower\":return \$sl(o);case\"split\":return o.split(a[0]);");
-    out.add("case\"repeat\":return o.repeat(a[0]);case\"padStart\":return o.padStart(a[0],a[1]===undefined?\" \":a[1]);");
-    out.add("case\"padEnd\":return o.padEnd(a[0],a[1]===undefined?\" \":a[1]);case\"charAt\":return o.charAt(a[0]);");
+    // `s * n` reaches here as `s.repeat(n)`, lowered by the compiler; a negative count is FLET3002 on every backend.
+    out.add("case\"repeat\":return a[0]<0?\$E(\"FLET3002\",\"repeat expects a count of zero or more.\"):o.repeat(Number(a[0]));");
+    out.add("case\"padStart\":return o.padStart(Number(a[0]),a[1]===undefined?\" \":a[1]);");
+    out.add("case\"padEnd\":return o.padEnd(Number(a[0]),a[1]===undefined?\" \":a[1]);case\"charAt\":return o.charAt(a[0]);");
     out.add("case\"chars\":return Array.from(o);case\"toString\":return o}");
     out.add("else if(Array.isArray(o))switch(n){");
     out.add("case\"length\":return o.length;case\"isEmpty\":return o.length===0;case\"last\":return \$ll(o);");

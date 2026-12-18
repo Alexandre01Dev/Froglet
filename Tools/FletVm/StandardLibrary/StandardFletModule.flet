@@ -69,6 +69,9 @@ fun memberId(typeName: String, name: String, isProperty: Bool): Int {
             "toUpper" => { id = 109; }
             "toLower" => { id = 110; }
             "utf8Length" => { id = 111; property = true; }
+            "repeat" => { id = 112; }
+            "padStart" => { id = 113; }
+            "padEnd" => { id = 114; }
             _ => { return -1; }
         }
     } else if (typeName == "List") {
@@ -330,6 +333,9 @@ export class StandardFletModule : IFletHostModule {
             105 => { return 1; }
             106 => { return 1; }
             107 => { return 2; }
+            112 => { return 1; }
+            113 => { return 1; }
+            114 => { return 1; }
             201 => { return 1; }
             202 => { return 1; }
             203 => { return 1; }
@@ -381,6 +387,8 @@ export class StandardFletModule : IFletHostModule {
     fun memberMaximumArguments(id: Int): Int {
         match (id) {
             106 => { return 2; }
+            113 => { return 2; }
+            114 => { return 2; }
             208 => { return 1; }
             211 => { return 1; }
             302 => { return 2; }
@@ -404,6 +412,9 @@ export class StandardFletModule : IFletHostModule {
             109 => { return "String.toUpper"; }
             110 => { return "String.toLower"; }
             111 => { return "String.utf8Length"; }
+            112 => { return "String.repeat"; }
+            113 => { return "String.padStart"; }
+            114 => { return "String.padEnd"; }
             200 => { return "List.length"; }
             201 => { return "List.add"; }
             202 => { return "List.removeAt"; }
@@ -1002,7 +1013,74 @@ export class StandardFletModule : IFletHostModule {
         if (id == 110) {
             return value.toLower();
         }
+        if (id == 112) {
+            return this.repeatString(vm, value, arguments[1]);
+        }
+        if (id == 113 || id == 114) {
+            return this.padString(vm, value, arguments, id == 113);
+        }
         return value.utf8Length;
+    }
+
+    /// `s.repeat(count)`, and `s * count` that the compiler lowers to it: `count` copies end to end. FLET3002 for a
+    /// negative count or a result past the longest String (1073741791 code units, as .NET's and the C runtime's).
+    fun repeatString(vm: FletVirtualMachine, value: String, countValue: Any?): Any? {
+        if (countValue is Int count) {
+            if (count < 0) {
+                return vm.fail("FLET3002", "repeat expects a count of zero or more.");
+            }
+            if (count == 0 || value.length == 0) {
+                return "";
+            }
+            if (count > 1073741791 / value.length) {
+                return vm.fail("FLET3002", "repeat would make a String longer than the longest String.");
+            }
+            List<String> copies = [];
+            for (i in 0..count) {
+                copies.add(value);
+            }
+            return copies.join("");
+        }
+        return vm.fail("FLET3002", "repeat expects an Int count.");
+    }
+
+    /// `s.padStart(width, fill)` and `s.padEnd(width, fill)`, as JavaScript's: `fill` (a space when left out) repeated
+    /// and cut so the result is `width` code units long; `s` itself when it is that long already or `fill` is empty.
+    fun padString(vm: FletVirtualMachine, value: String, arguments: List<Any?>, atStart: Bool): Any? {
+        String name = if (atStart) "padStart" else "padEnd";
+        Any? widthValue = arguments[1];
+        if (widthValue is Int width) {
+            var fill = " ";
+            if (arguments.length > 2) {
+                String? given = this.stringArgument(arguments, 2);
+                if (given == null) {
+                    return vm.fail("FLET3002", "${name} expects a String fill.");
+                }
+                fill = given as String;
+            }
+            if (width <= value.length || fill.length == 0) {
+                return value;
+            }
+            if (width > 1073741791) {
+                return vm.fail("FLET3002", "${name} would make a String longer than the longest String.");
+            }
+            Int need = width - value.length;
+            List<String> pieces = [];
+            var have = 0;
+            while (have + fill.length <= need) {
+                pieces.add(fill);
+                have += fill.length;
+            }
+            if (have < need) {
+                pieces.add(fill.substring(0, need - have));
+            }
+            String pad = pieces.join("");
+            if (atStart) {
+                return pad + value;
+            }
+            return value + pad;
+        }
+        return vm.fail("FLET3002", "${name} expects an Int width.");
     }
 
     fun listMember(vm: FletVirtualMachine, id: Int, list: FletList, arguments: List<Any?>): Any? {

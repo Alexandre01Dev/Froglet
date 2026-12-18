@@ -80,10 +80,10 @@ fun coreFormsPart0(out: List<String>) {
     out.add("member\tString\ts.split(\", \")\tjs,java,python,kotlin\t\tdiffers\tnever\tFLET1213 help-only\tFroglet's String has no split; Java's split takes a regular expression.\tprint\t\t\t");
     out.add("member\tString\ts.Split(',')\tcsharp\t\tdiffers\tnever\tFLET1001 nothing-useful\tFroglet's String has no split.\tprint\t\t\t");
     out.add("member\tString\tstrings.Split(s, \", \")\tgo\t\tdiffers\tnever\tFLET1202 write-to-check\tFroglet's String has no split.\tprint\t\t\t");
-    out.add("member\tString\ts.repeat(2)\tjs,java,rust\t\tdiffers\tnever\tFLET1213 help-only\tFroglet's String has no repeat.\tprint\t\t\t");
-    out.add("member\tString\t\"ab\" * 2\tpython,ruby\t\tdiffers\tnever\tFLET1224 nothing-useful\tFroglet does not repeat a String with *.\tprint\t\t\t");
-    out.add("member\tString\ts.padStart(15)\tjs\t\tdiffers\tnever\tFLET1213 help-only\tFroglet's String has no padding member.\tprint\t\t\t");
-    out.add("member\tString\ts.rjust(15)\tpython\t\tdiffers\tnever\tFLET1213 help-only\tFroglet's String has no padding member.\tprint\t\t\t");
+    out.add("member\tString\ts.repeat(2)\tjs,java,rust,kotlin\ts.repeat(2)\talways\tcertain\taccepted\t\tprint\tHello, WorldHello, World\t\t");
+    out.add("member\tString\t\"ab\" * 2\tpython,ruby\t\"ab\" * 2\tmostly\tto check\taccepted\tThe shortcut of \"ab\".repeat(2) (syntax.deny = [shortcuts.repeat] turns it off). A negative count gives \"\" in Python and Ruby and fails with FLET3002 in Froglet; Python also takes 2 * \"ab\", which Froglet refuses.\tprint\tabab\t\t");
+    out.add("member\tString\ts.padStart(15)\tjs,kotlin\ts.padStart(15)\talways\tcertain\taccepted\t\tprint\t   Hello, World\t\t");
+    out.add("member\tString\ts.rjust(15)\tpython\ts.padStart(15)\talways\tcertain\tFLET1213 write-certain\t\tprint\t   Hello, World\t\t");
     out.add("member\tString\ts.equals(t)\tjava,kotlin\ts == t\talways\tcertain\tFLET1213 help-only\t\tprint\tfalse\t\t");
     out.add("member\tString\ts.Equals(t)\tcsharp\ts == t\talways\tcertain\tFLET1213 help-only\t\tprint\tfalse\t\t");
     out.add("member\tString\ts.equalsIgnoreCase(\"hello, world\")\tjava\ts.toLower() == \"hello, world\".toLower()\tmostly\tto check\tFLET1213 help-only\tJava folds case letter by letter; lowering both sides differs on a few letters (ß, final sigma).\tprint\ttrue\t\t");

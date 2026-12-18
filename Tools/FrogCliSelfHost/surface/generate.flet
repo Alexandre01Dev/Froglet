@@ -1,7 +1,8 @@
 // Rebuilds Tools/FrogCliSelfHost/src/Cli/DefaultHostSurface.flet, the host surface the self-hosted `frog` embeds,
 // from Tools/Ccmel/host-surface.txt (written from the C# providers) and the CLI's own modules in
 // Tools/FrogCliSelfHost/surface/cli-host-surface.txt, whose `@n` fields become function ids after the last one of
-// host-surface.txt.
+// host-surface.txt and whose `%n` fields member indexes after its last member. An overlay `memberName` row of a name
+// host-surface.txt already has adds its members to that row.
 //
 // From the repository root:
 //   frog run Tools/FrogCliSelfHost/surface/generate.flet                           # rewrite the file
@@ -64,14 +65,14 @@ fun digitsValue(text: String): Int? {
     return value;
 }
 
-fun renumbered(line: String, firstId: Int): String {
+fun renumbered(line: String, firstId: Int, firstMember: Int): String {
     List<String> fields = splitTabs(line);
     for (i in 0..fields.length) {
         String field = fields[i];
-        if (field.startsWith("@")) {
+        if (field.startsWith("@") || field.startsWith("%")) {
             Int? offset = digitsValue(field.substring(1));
             if (offset != null) {
-                fields[i] = str(firstId + offset);
+                fields[i] = str((if (field.startsWith("@")) firstId else firstMember) + offset);
             }
         }
     }
@@ -86,6 +87,8 @@ fun escaped(text: String): String {
 fun surfaceLines(root: String): List<String> {
     List<String> lines = [];
     var functions = 0;
+    var members = 0;
+    Map<String, Int> memberNames = {};
     for (line in readLines("${root}/${surfacePath}")) {
         if (line.length == 0) {
             continue;
@@ -93,13 +96,32 @@ fun surfaceLines(root: String): List<String> {
         if (line.startsWith("function\t")) {
             functions = functions + 1;
         }
+        if (line.startsWith("member\t")) {
+            members = members + 1;
+        }
+        if (line.startsWith("memberName\t")) {
+            memberNames[splitTabs(line)[1]] = lines.length;
+        }
         lines.add(line);
     }
     for (line in readLines("${root}/${overlayPath}")) {
         if (line.length == 0 || line.startsWith("#")) {
             continue;
         }
-        lines.add(renumbered(line, functions));
+        String row = renumbered(line, functions, members);
+        List<String> fields = splitTabs(row);
+        if (fields[0] == "memberName" && memberNames.containsKey(fields[1])) {
+            // memberName <name> <count> <index>...: a row with the surface's members of that name and the overlay's,
+            // read after both (a later row of a name replaces the earlier one).
+            List<String> merged = splitTabs(lines[memberNames[fields[1]]]);
+            merged[2] = str((digitsValue(merged[2]) ?? 0) + (digitsValue(fields[2]) ?? 0));
+            for (i in 3..fields.length) {
+                merged.add(fields[i]);
+            }
+            lines.add(merged.join("\t"));
+            continue;
+        }
+        lines.add(row);
     }
     return lines;
 }

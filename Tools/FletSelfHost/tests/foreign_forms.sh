@@ -90,9 +90,14 @@ for b in "$work"/batch.*; do
     rm -f "$b"
 done
 
-# The C# VM runs the Froglet probes that are compared, three at a time (30 s each at most).
+# The C# VM runs the Froglet probes that are compared, three at a time (30 s each at most). FF_RUNNER=<native frog>
+# runs them with the Froglet-written frog instead (FROG_REPO_ROOT set to this checkout): the String methods only it
+# has (repeat, padStart, padEnd; the C# compiler is frozen) are proved that way. Each run gets FF_TIMEOUT seconds
+# (30 by default; a native frog compiles with clang, give it 120 on a loaded machine).
+runner=${FF_RUNNER:-$csfrog}
+limit=${FF_TIMEOUT:-30}
 awk -F '\t' '$5 == 1 { print $2 "\t" $3 }' "$work/manifest.tsv" |
-    xargs -P 3 -L 1 sh -c 'cd "$0" && timeout 30 "'"$csfrog"'" run "$1" > run.txt 2>&1; true'
+    FROG_REPO_ROOT="$root" HOME="$work/home" xargs -P 3 -L 1 sh -c 'cd "$0" && timeout '"$limit"' "'"$runner"'" run "$1" > run.txt 2>&1; true'
 
 # The verdict, row by row.
 awk -F '\t' -v discover=$discover -v table="$work/table.tsv" -v manifest="$work/manifest.tsv" '
