@@ -1,0 +1,103 @@
+// A suite as the C# harness reads it (Core/EvalSuite.cs): suite.json, then tasks/<id>/ with solution.flet, an
+// optional driver.flet and an optional task.json. Only what grading needs is read: no prompt, no condition.
+include std.fs as fs;
+import Json.{JsonValue, parseJson};
+
+/// One task: the reference answer, the hidden checks appended after a candidate (null for a whole program) and the
+/// run's instruction budget.
+export class EvalTask {
+    var id: String;
+    var solution: String;
+    var driver: String?;
+    var maxInstructions: Int;
+
+    init(id: String, solution: String, driver: String?, maxInstructions: Int) {
+        this.id = id;
+        this.solution = solution;
+        this.driver = driver;
+        this.maxInstructions = maxInstructions;
+    }
+}
+
+export class EvalSuite {
+    var name: String;
+    var directory: String;
+    var tasks: List<EvalTask> = [];
+
+    init(name: String, directory: String) {
+        this.name = name;
+        this.directory = directory;
+    }
+
+    fun find(id: String): EvalTask? {
+        for (task in this.tasks) {
+            if (task.id == id) {
+                return task;
+            }
+        }
+        return null;
+    }
+}
+
+/// `\r\n` and `\r` as `\n`, as the C# harness reads every file.
+export fun normalize(text: String): String {
+    return text.replace("\r\n", "\n").replace("\r", "\n");
+}
+
+/// The last part of a path.
+export fun baseName(path: String): String {
+    var rest = path;
+    while (rest.endsWith("/") && rest.length > 1) {
+        rest = rest.substring(0, rest.length - 1);
+    }
+    var at = rest.indexOf("/");
+    while (at >= 0) {
+        rest = rest.substring(at + 1);
+        at = rest.indexOf("/");
+    }
+    return rest;
+}
+
+/// Loads a suite graded by "froglet"; fails with Error code SUITE when it is not one.
+export fun loadSuite(directory: String): EvalSuite {
+    String settingsPath = "${directory}/suite.json";
+    if (!fs.exists(settingsPath)) {
+        throw Error("SUITE", "'${directory}' is not a suite: it has no suite.json.");
+    }
+    JsonValue settings = parseJson(fs.readText(settingsPath));
+    if (settings.textOf("grader", "") != "froglet") {
+        throw Error("SUITE", "${settingsPath}: this grader grades suites whose grader is \"froglet\".");
+    }
+    if (settings.textOf("extension", ".flet") != ".flet") {
+        throw Error("SUITE", "${settingsPath}: the extension of a Froglet suite is \".flet\".");
+    }
+    Int budget = settings.intOf("maxInstructions", 10000000);
+    EvalSuite suite = EvalSuite(settings.textOf("name", baseName(directory)), directory);
+    String tasksDirectory = "${directory}/tasks";
+    if (!fs.exists(tasksDirectory)) {
+        throw Error("SUITE", "'${directory}' has no tasks folder.");
+    }
+    for (id in fs.list(tasksDirectory)) {
+        String folder = "${tasksDirectory}/${id}";
+        String solutionPath = "${folder}/solution.flet";
+        if (!fs.exists(solutionPath)) {
+            if (fs.exists("${folder}/prompt.md")) {
+                throw Error("SUITE", "Task '${id}' has no solution.flet: a task without a reference answer cannot be checked.");
+            }
+            continue;
+        }
+        String? driver = null;
+        if (fs.exists("${folder}/driver.flet")) {
+            driver = normalize(fs.readText("${folder}/driver.flet"));
+        }
+        Int taskBudget = budget;
+        if (fs.exists("${folder}/task.json")) {
+            taskBudget = parseJson(fs.readText("${folder}/task.json")).intOf("maxInstructions", budget);
+        }
+        suite.tasks.add(EvalTask(id, normalize(fs.readText(solutionPath)), driver, taskBudget));
+    }
+    if (suite.tasks.length == 0) {
+        throw Error("SUITE", "'${tasksDirectory}' holds no task.");
+    }
+    return suite;
+}

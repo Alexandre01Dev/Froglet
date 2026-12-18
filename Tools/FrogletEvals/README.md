@@ -197,6 +197,40 @@ expects a missing value). Forms that compile under two readings with different r
 `"$x"`, `/` and `%` on Ints) are listed under `ambiguous`, with each language's reading and no rewrite; the file fails
 to load if one of them carries a `find` or `replace`.
 
+## The grader written in Froglet
+
+`grader/` grades the answers of a stored run again with the Froglet-written `frog` instead of the C# engine (P3.11,
+run J2): the same inputs as a `run` left them (the suite, the run folder's `results.jsonl` and
+`attempts/<condition>/<task>/t<trial>-r<round>.flet`), and a `results.jsonl` in the same format, outcomes named as
+the C# harness names them. It is a Froglet program built natively by that `frog` (`main.flet`, `Json.flet`,
+`Suite.flet`, `Grade.flet`); each answer, composed with its task's driver as the C# grader composes it, is compiled
+by `frog build --bytecode`, then run by `gradervm` (`vm/GraderVm.flet`: FletVm, the Froglet-written machine, with
+the standard module alone, the task's instruction budget and 64 Ki characters of output). Both steps run through
+`sandbox.sh`, the only part that is not Froglet: `std.process` starts a program but cannot give it namespaces,
+limits or an empty environment. It gives each step its own network namespace (no network), a mount namespace
+where everything but the job folder is read-only (`/home` and `/root` hidden for the run), one task at most (no
+other process), an empty environment, and bounds of time, memory and file size.
+
+```bash
+export FROG_REPO_ROOT=~/worktrees/ai-first-integrate   # the checkout the frog's runtime and Tools/FletVm come from
+frog=/tmp/natfrog/frog-8060fcf0                        # the Froglet-written frog
+bash Tools/FrogletEvals/grader/build.sh --frog $frog --out /tmp/grader-bin
+/tmp/grader-bin/grader --suite $PWD/Tools/FrogletEvals/suites/froglet-core --run ~/evals-out/20261217-q1/froglet-core \
+    --out /tmp/regraded --frog $frog --vm /tmp/grader-bin/gradervm --sandbox /tmp/grader-bin/sandbox.sh
+bash Tools/FrogletEvals/grader/test_grader.sh --bin /tmp/grader-bin --frog $frog --work /tmp/grader-test \
+    --evals Tools/FrogletEvals/bin/Debug/net10.0/Froglet.Evals.dll
+bash Tools/FrogletEvals/scripts/j2.sh --bin /tmp/grader-bin --frog $frog --out /tmp/j2
+```
+
+Linux only (user and mount namespaces, `unshare`, `prlimit`); every path absolute, the binaries and the work folder
+outside `/home`. An attempt's `solvedAtRound` is the first round that passes now, and later rounds are left out.
+Codes of its own: `GRADERTIME` (stopped by the wall or CPU time), `GRADEROUTPUT` (a file past 8 MiB),
+`GRADERCOMPILE` (the compiler failed without a code), `GRADERSTATUS<n>` (the machine died with status n). It differs
+from the C# grader where the engines differ: a module the C# engine does not provide (`std.fs`, `std.process`…)
+is FLET1725 there and FLETVM02 at run time here; a compile error lists the codes the Froglet-written compiler
+reports, often fewer; there is no feedback text and no `explain`. `Tools/FrogletEvals/flet/` is the other port
+(the whole harness, hosted on the C# `frog`); this one only grades, natively.
+
 ## Limits
 
 - A real run costs money (a provider) or GPU time (a local model); 25 tasks × 8 conditions × 3 trials is 600

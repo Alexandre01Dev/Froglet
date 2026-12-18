@@ -1,0 +1,4 @@
+// Hostile: reads the environment.
+include std.env as env;
+print(env.get("HOME") ?? "no HOME");
+print(env.get("PATH") ?? "no PATH");

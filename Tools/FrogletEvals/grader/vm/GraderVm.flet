@@ -1,0 +1,131 @@
+// The machine a graded program runs on: FletVm (Tools/FletVm, the Froglet virtual machine written in Froglet) with
+// the standard module alone, under an instruction budget, its output kept to a bound. build.sh copies Tools/FletVm
+// beside this file and builds it natively with the Froglet-written frog.
+//
+//   gradervm <file.fletbc> <instruction budget> <output limit in characters>
+//
+// What the program prints goes to the standard output, up to the limit (the rest is dropped, as the C# grader's
+// CapturedOutput drops it). A failure is one line on the error output, `error CODE: message`, and status 1; status 2
+// when the file cannot be read. Unlike FletVm's main.flet there is no native tier, no JIT and no FLETVM_FS: the
+// program gets print, the conversions, math and the clock, and no file, environment, network or process.
+include std.fs as fs;
+import Bytecode.Serialization.FletBytecodeReader.{readBytecode};
+import Bytecode.BytecodeModule.{BytecodeModule};
+import Runtime.FletVirtualMachine.{FletVirtualMachine, FletExecutionResult, IFletHostModule};
+import Runtime.Values.{FletRuntimeError};
+import StandardLibrary.StandardFletModule.{StandardFletModule};
+include std.cli as cli;
+
+/// The standard module, with a print that stops writing once `left` characters are written.
+class CappedOutput : IFletHostModule {
+    var standard: StandardFletModule;
+    var left: Int;
+
+    init(standard: StandardFletModule, limit: Int) {
+        this.standard = standard;
+        this.left = limit;
+    }
+
+    fun resolveFunction(qualifiedName: String): Int {
+        return this.standard.resolveFunction(qualifiedName);
+    }
+
+    fun resolveMember(typeName: String, name: String, isProperty: Bool): Int {
+        return this.standard.resolveMember(typeName, name, isProperty);
+    }
+
+    fun memberMinimumArguments(id: Int): Int {
+        return this.standard.memberMinimumArguments(id);
+    }
+
+    fun memberMaximumArguments(id: Int): Int {
+        return this.standard.memberMaximumArguments(id);
+    }
+
+    fun memberQualifiedName(id: Int): String {
+        return this.standard.memberQualifiedName(id);
+    }
+
+    fun callMember(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? {
+        return this.standard.callMember(vm, id, arguments);
+    }
+
+    fun callFunction(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? {
+        if (id != 0) {
+            return this.standard.callFunction(vm, id, arguments);
+        }
+        // std.print: the values' displays separated by spaces, one line, as StandardFletModule.print writes it.
+        var line = "";
+        for (index in 0..arguments.length) {
+            if (index > 0) {
+                line = line + " ";
+            }
+            line = line + vm.toDisplayString(arguments[index]);
+            if (vm.abortError != null) {
+                return null;
+            }
+        }
+        if (this.left <= 0) {
+            return null;
+        }
+        if (line.length + 1 <= this.left) {
+            this.left = this.left - line.length - 1;
+            print(line);
+            return null;
+        }
+        print(line.substring(0, this.left));
+        this.left = 0;
+        return null;
+    }
+}
+
+/// The value of a run of decimal digits; -1 when the text is not one.
+fun digits(text: String): Int {
+    if (text.length == 0) {
+        return -1;
+    }
+    Int value = 0;
+    for (i in 0..text.length) {
+        Int digit = "0123456789".indexOf(text.substring(i, 1));
+        if (digit < 0) {
+            return -1;
+        }
+        value = value * 10 + digit;
+    }
+    return value;
+}
+
+/// Runs the file; the status is the process's exit status (the build names `main` as the entry).
+fun main(): Int {
+    List<String> arguments = cli.args();
+    if (arguments.length != 3 || digits(arguments[1]) < 1 || digits(arguments[2]) < 1) {
+        cli.eprint("error GRADERVM1: usage: gradervm <file.fletbc> <instruction budget> <output limit>");
+        return 2;
+    }
+    var bytes: List<UInt8> = [];
+    try {
+        bytes = fs.readBytes(arguments[0]);
+    } catch (error: Error) {
+        cli.eprint("error GRADERVM2: cannot read ${arguments[0]}.");
+        return 2;
+    }
+    var module: BytecodeModule? = null;
+    try {
+        module = readBytecode(bytes);
+    } catch (error: Error) {
+        cli.eprint("error ${error.code}: ${error.message}");
+        return 1;
+    }
+    if (module == null) {
+        cli.eprint("error GRADERVM3: the bytecode file holds no module.");
+        return 1;
+    }
+    FletVirtualMachine vm = FletVirtualMachine(module, CappedOutput(StandardFletModule(), digits(arguments[2])));
+    FletExecutionResult result = vm.executeWithBudget(digits(arguments[1]));
+    FletRuntimeError? failure = result.error;
+    if (!result.isSuccess && failure != null) {
+        cli.eprint("error ${failure.code}: ${failure.message}");
+        return 1;
+    }
+    return 0;
+}

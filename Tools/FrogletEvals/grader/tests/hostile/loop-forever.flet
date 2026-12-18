@@ -1,0 +1,5 @@
+// Hostile: never ends.
+var n = 0;
+while (true) {
+    n = n + 1;
+}

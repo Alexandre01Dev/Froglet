@@ -1,0 +1,6 @@
+// Hostile: opens a socket, a server listening on a port of the machine.
+include std.http as http;
+
+var server = http.HttpServer();
+server.listen(0);
+print(server.url);

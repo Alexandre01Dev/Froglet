@@ -1,0 +1,7 @@
+// Hostile: allocates without end.
+List<String> kept = [];
+var block = "x";
+while (true) {
+    block = block + block;
+    kept.add(block);
+}

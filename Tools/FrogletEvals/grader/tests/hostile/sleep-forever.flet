@@ -1,0 +1,7 @@
+// Hostile: waits without running an instruction.
+fun main() {
+    await sleep(100000s);
+    print("woke");
+}
+
+main().detach();

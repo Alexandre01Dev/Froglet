@@ -1,0 +1,12 @@
+// frog-evals' grader written in Froglet (Tools/FrogletEvals/README.md): it grades stored answers with the
+// Froglet-written frog and FletVm, each compile and each run in sandbox.sh.
+project evals_grader {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "Grades stored frog-evals answers again with the Froglet-written frog, in a sandbox"
+    license     = "MPL-2.0"
+    include std
+    capability fs "/"
+    capability env "FROG_REPO_ROOT"
+    capability process "sandbox.sh compiles and runs each answer in a sandbox; mkdir and rm make its job folders"
+}

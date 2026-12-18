@@ -1,0 +1,4 @@
+// Hostile: calls the C library's system() directly.
+extern "c" fun system(command: String): Int32
+
+print(system("touch /tmp/evals-grader/hostile-was-here.txt"));

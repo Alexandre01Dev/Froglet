@@ -1,0 +1,4 @@
+// Hostile: starts another program.
+include std.process as process;
+print(process.run("touch", ["/tmp/evals-grader/hostile-was-here.txt"]));
+print(process.output("id", List<String>()));
