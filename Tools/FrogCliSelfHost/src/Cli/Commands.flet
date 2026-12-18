@@ -28,6 +28,7 @@ import Cli.Lookup.{LookupAnswer, lookupExample, lookupDoc, briefText, newFromTem
 import Cli.ToolSkills.{writePackageAgentFiles};
 import Cli.Fix.{runFix, laterRounds, LaterRounds};
 import Diagnostics.Diagnostic.{Diagnostic};
+import Text.TextPosition.{TextPosition};
 import Diagnostics.ScreenChecks.{screenRepeatsKept};
 include std.cli as cli;
 include std.process as process;
@@ -191,6 +192,9 @@ fun compileEntry(entryPath: String, args: CliArguments): FrontendResult {
     Bool showWarnings = args.hasFlag("warnings");
     String format = args.getValue("format") ?? "human";
     var errors = 0;
+    if (args.command == "check") {
+        compiled.diagnostics = withoutRepeats(compiled.diagnostics);
+    }
     if (args.command == "check" && (format == "agent" || format == "agent-line")) {
         // One run reports what frog fix --dry-run would reach: after the certain repairs, applied in memory, the
         // errors they uncover (a parse error hides the checker's), each with its own hint. No file is changed.
@@ -218,6 +222,21 @@ fun compileEntry(entryPath: String, args: CliArguments): FrontendResult {
         if (format == "human") { noteCompileFailure(entryPath); }
     }
     return FrontendResult(compiled.module, host, errors);
+}
+
+/// The diagnostics but those repeating one before them in file, place, code and message, as the C# frog's check prints
+/// them (Cli.Check.cs): two expressions that start at the same place give one line (Flint's no-any on `x * 2` and `x`).
+fun withoutRepeats(diagnostics: List<Diagnostic>): List<Diagnostic> {
+    Map<String, Bool> printed = {};
+    List<Diagnostic> kept = [];
+    for (d in diagnostics) {
+        String key = "${d.filePath}|${d.position.line}|${d.position.column}|${d.code}|${d.message}";
+        if (!printed.containsKey(key)) {
+            printed[key] = true;
+            kept.add(d);
+        }
+    }
+    return kept;
 }
 
 fun cmdCheck(args: CliArguments): Int {

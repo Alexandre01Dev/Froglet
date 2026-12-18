@@ -122,6 +122,10 @@ export class SourceModule {
     /// Css/CssReferences.flet checks the names read through them against.
     var cssAliases: Map<String, CssModuleInfo> = {};
     var cssAliasOrder: List<String> = [];
+    /// ValidationSyntaxTree: the module as its file reads, before any synthesized glue, which the project's validation
+    /// profiles check (Extensions/FletValidationPolicy.flet). Null for a module no profile applies to (a library
+    /// package's, a generated one, a style or page file's) and when the project enables none.
+    var validationTree: SyntaxTree? = null;
 
     init(syntaxTree: SyntaxTree, sourceIndex: Int, isEntry: Bool, package: FletInstalledPackage? = null) {
         this.syntaxTree = syntaxTree;
@@ -1016,6 +1020,10 @@ export class SourceModuleGraphBuilder {
     var generatedModuleNames: Map<Int, String> = {};
     var extensions: EmptyExtensionPipeline? = null;
     var platforms: DefaultPlatformSelection? = null;
+    /// The entry's validation tree; when set, the project's own modules keep theirs (SourceModule.validationTree).
+    var validationEntryTree: SyntaxTree? = null;
+    /// The tree the last parseModuleTree parsed, before its glue was appended.
+    var lastValidationTree: SyntaxTree? = null;
 
     init(entryTree: SyntaxTree, host: FletHost, projectSettings: FletProjectSettings, extensions: EmptyExtensionPipeline?, platforms: DefaultPlatformSelection?) {
         this.host = host;
@@ -1039,8 +1047,9 @@ export class SourceModuleGraphBuilder {
         this.sources.add(entryTree.text);
     }
 
-    static fun build(entryTree: SyntaxTree, host: FletHost, projectSettings: FletProjectSettings, extensions: EmptyExtensionPipeline? = null, platforms: DefaultPlatformSelection? = null): SourceModuleGraphResult {
+    static fun build(entryTree: SyntaxTree, host: FletHost, projectSettings: FletProjectSettings, extensions: EmptyExtensionPipeline? = null, platforms: DefaultPlatformSelection? = null, validationEntryTree: SyntaxTree? = null): SourceModuleGraphResult {
         SourceModuleGraphBuilder builder = SourceModuleGraphBuilder(entryTree, host, projectSettings, extensions, platforms);
+        builder.validationEntryTree = validationEntryTree;
         builder.validateAutoIncludes();
         builder.validateFeatureAuthorizations();
         if (builder.diagnostics.count() > 0) {
@@ -1070,6 +1079,7 @@ export class SourceModuleGraphBuilder {
     fun loadEntry(entryTree: SyntaxTree): SourceModule {
         String key = SourceModuleGraphBuilder.canonicalKey(entryTree.text.filePath);
         SourceModule entry = this.createModule(entryTree, true);
+        entry.validationTree = this.validationEntryTree;
         this.modulesByPath[key] = entry;
         this.visitModule(entry, key);
         return entry;
@@ -3020,9 +3030,19 @@ export class SourceModuleGraphBuilder {
         }
 
         SourceModule module = this.createModule(tree, false, package);
+        module.validationTree = this.ownValidationTree(package);
         this.modulesByPath[key] = module;
         this.visitModule(module, key);
         return module;
+    }
+
+    /// The validation tree of the module parseModuleTree just parsed, when the project's profiles check it: one of the
+    /// project's own modules (no package), in a compilation that keeps validation trees.
+    fun ownValidationTree(package: FletInstalledPackage?): SyntaxTree? {
+        if (this.validationEntryTree == null || package != null) {
+            return null;
+        }
+        return this.lastValidationTree;
     }
 
     /// ParseModuleTree(string source, string modulePath): `source` is the file as Host/Files.flet read it.
@@ -3151,6 +3171,7 @@ export class SourceModuleGraphBuilder {
             parsed = extensions.parseAndLower(text, this.diagnostics, reusable);
         }
         SyntaxTree tree = parsed as SyntaxTree;
+        this.lastValidationTree = tree;
         String? glue = FletSourceSynthesis.generate(tree, this.host.buildTarget);
         if (tree.diagnostics.length == 0 && endsWithIgnoreCase(modulePath, ".fletx")) {
             String? forms = this.formVariants(tree);
@@ -3197,6 +3218,7 @@ export class SourceModuleGraphBuilder {
         }
 
         SourceModule module = this.createModule(tree, false, package);
+        module.validationTree = this.ownValidationTree(package);
         this.modulesByPath[key] = module;
         this.visitModule(module, key);
         return module;

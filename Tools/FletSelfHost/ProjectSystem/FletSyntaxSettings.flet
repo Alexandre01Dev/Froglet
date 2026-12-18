@@ -6,8 +6,13 @@
 // line format, a line (`syntax.deny a b`).
 //
 // - The C# record FletSyntaxSetting becomes a class; Origin is a method.
-// - `declaresExtensions`: whether the manifest installs extension packages (an `extensions` key), which this compiler
-//   cannot read; Extensions/FletSyntaxPolicy.flet then reports no name as unknown.
+// - `declaresExtensions`: whether the manifest installs extension packages (an `extensions` key), whose syntax this
+//   compiler cannot read; Extensions/FletSyntaxPolicy.flet then reports no name as unknown.
+// - For Flint's validation profiles (Extensions/FletValidationPolicy.flet), two more keys: the paths of `extensions`
+//   (`package <path>` in the line format) and the features `features { flint.strict = [declarative] }` authorizes
+//   (`feature <name> <permissions>` in the line format). A malformed entry of either is skipped, not reported (C#'s
+//   FLET1507 and the manifest lowering's errors are not ported).
+import ProjectSystem.FletProjectManifest.{FletProjectFeatureAuthorization};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Text.TextPosition.{TextPosition};
@@ -82,6 +87,10 @@ export class FletSyntaxSettings {
     var projectDirectory: String? = null;
     /// Whether the manifest installs extension packages (`extensions = [...]`), whose syntax this compiler cannot read.
     var declaresExtensions: Bool = false;
+    /// The project-relative paths of `extensions = ["flint/froglet-package.json"]`, as written.
+    var packagePaths: List<String> = [];
+    /// The features `features { flint.strict = [declarative] }` authorizes, each with the span of its name.
+    var authorizedFeatures: List<FletProjectFeatureAuthorization> = [];
 
     init(entries: List<FletSyntaxSetting>, source: SourceText?) {
         this.entries = entries;
@@ -259,6 +268,18 @@ export class FletSyntaxSettings {
             String key = FletSyntaxSettings.joined(tokens, index, keyEnd);
             if (key == "extensions") {
                 settings.declaresExtensions = true;
+                List<ManifestWord> paths = [];
+                index = FletSyntaxSettings.readWords(tokens, keyEnd, paths);
+                for (path in paths) {
+                    if (path.quoted) {
+                        settings.packagePaths.add(path.text);
+                    }
+                }
+                continue;
+            }
+            if (key == "features" && blockFormat) {
+                index = FletSyntaxSettings.readFeatures(tokens, keyEnd, source, settings.authorizedFeatures);
+                continue;
             }
             if (key != FletSyntaxSettings.enableKey && key != FletSyntaxSettings.denyKey) {
                 index = keyEnd;
@@ -270,6 +291,60 @@ export class FletSyntaxSettings {
             FletSyntaxSettings.read(key, words, line, source, fileName, entries, diagnostics);
         }
         return settings;
+    }
+
+    /// `features { flint.strict = [declarative], acme.twice = [] }`: each property of the block whose value is a list,
+    /// its permissions read as FletProjectManifestLoader.ParseFeature reads them (declarative always; an unknown word,
+    /// C#'s FLET1507, grants nothing). Returns the index of the first token after the block.
+    static fun readFeatures(tokens: List<SyntaxToken>, start: Int, source: SourceText, features: List<FletProjectFeatureAuthorization>): Int {
+        var index = start;
+        if (index >= tokens.length || tokens[index].kind != SyntaxKind.OpenBraceToken) {
+            return index;
+        }
+        index += 1;
+        while (index < tokens.length && tokens[index].kind != SyntaxKind.CloseBraceToken) {
+            SyntaxKind kind = tokens[index].kind;
+            if (kind == SyntaxKind.NewLineToken || kind == SyntaxKind.CommaToken || kind == SyntaxKind.SemicolonToken) {
+                index += 1;
+                continue;
+            }
+            Int nameEnd = FletSyntaxSettings.nameEnd(tokens, index);
+            if (nameEnd == index) {
+                index += 1;
+                continue;
+            }
+            String name = FletSyntaxSettings.joined(tokens, index, nameEnd);
+            TextSpan span = TextSpan.fromBounds(tokens[index].position, tokens[nameEnd - 1].position + tokens[nameEnd - 1].text.length);
+            Bool isList = nameEnd + 1 < tokens.length && tokens[nameEnd].kind == SyntaxKind.EqualsToken &&
+                tokens[nameEnd + 1].kind == SyntaxKind.OpenBracketToken;
+            List<ManifestWord> words = [];
+            index = FletSyntaxSettings.readWords(tokens, nameEnd, words);
+            if (!isList) {
+                continue;
+            }
+            var permissions = 1;
+            for (word in words) {
+                Int flag = FletSyntaxSettings.permissionFlag(word.text);
+                if (flag > 0 && (permissions / flag) % 2 == 0) {
+                    permissions += flag;
+                }
+            }
+            features.add(FletProjectFeatureAuthorization(name, permissions, source, span));
+        }
+        if (index < tokens.length) {
+            index += 1;
+        }
+        return index;
+    }
+
+    /// FletFeaturePermissionFacts.TryParse: the flag of a permission word, 0 for an unknown one.
+    static fun permissionFlag(word: String): Int {
+        if (word == "declarative") { return 1; }
+        if (word == "runtime") { return 2; }
+        if (word == "compiler") { return 4; }
+        if (word == "native") { return 8; }
+        if (word == "lowering-code") { return 16; }
+        return 0;
     }
 
     /// Reads the words after a key: `= [a, b]` (the list may span lines), `= a`, or arguments to the end of the line.

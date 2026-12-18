@@ -33,6 +33,7 @@ import ProjectSystem.FletProjectManifest.{FletProjectManifest};
 import ProjectSystem.FletProjectSettings.{FletProjectSettings};
 import ProjectSystem.FletSyntaxSettings.{FletSyntaxSetting};
 import Extensions.FletSyntaxPolicy.{FletSyntaxPolicy};
+import Extensions.FletValidationPolicy.{FletValidationPolicy};
 import Runtime.FletListForms.{FletListForms};
 import Runtime.FletNumericType.{FletNumericType};
 import Runtime.FletTypeFacts.{FletTypeFacts};
@@ -803,10 +804,62 @@ export class BytecodeCompiler {
     var syntaxPolicy: FletSyntaxPolicy? = null;
     /// The denied shortcuts already reported, by module and position, so that a node compiled twice is said once.
     var deniedShortcutsReported: Map<String, Bool> = {};
+    /// The project's validation profiles (Extensions/FletValidationPolicy.flet): null when it enables none.
+    var validationPolicy: FletValidationPolicy? = null;
+    /// _validationFindings: the FLINT1002 already reported, by file and span.
+    var validationFindings: Map<String, Bool> = {};
+
+    /// ActiveValidationPolicy: the project's profiles in one of its own modules (SourceModule.validationTree), outside
+    /// a function its synthesized glue declares; null elsewhere.
+    fun activeValidationPolicy(): FletValidationPolicy? {
+        FletValidationPolicy? policy = this.validationPolicy;
+        if (policy == null) {
+            return null;
+        }
+        SyntaxTree? tree = this.currentModule.source.validationTree;
+        if (tree == null) {
+            return null;
+        }
+        FunctionBuilder? function = this.currentFunction;
+        if (function != null && (function as FunctionBuilder).body.span().start >= (tree as SyntaxTree).text.length()) {
+            return null;
+        }
+        return policy;
+    }
+
+    /// CheckValidationType: under `no-any`, FLINT1002 for an expression of the module as written whose inferred type
+    /// contains Any, once per place.
+    fun checkValidationType(expression: ExpressionSyntax) {
+        FletValidationPolicy? policy = this.activeValidationPolicy();
+        if (policy == null || !(policy as FletValidationPolicy).has("no-any")) {
+            return;
+        }
+        String type = this.inferExpressionType(expression);
+        SyntaxTree tree = this.currentModule.source.validationTree as SyntaxTree;
+        TextSpan span = expression.span();
+        if (span.end() > tree.text.length() || !FletValidationPolicy.containsAny(type)) {
+            return;
+        }
+        String key = "${this.currentModule.source.syntaxTree.text.filePath}|${span.start}|${span.length}";
+        if (this.validationFindings.containsKey(key)) {
+            return;
+        }
+        this.validationFindings[key] = true;
+        this.report("FLINT1002", "Expression type '${type}' contains Any; this profile requires a statically known type.", span);
+    }
 
     fun compile(): FletCompilationResult {
         this.phaseTimes = List<String>();
         var stepStart = now();
+        FletValidationPolicy? validation = this.validationPolicy;
+        if (validation != null) {
+            for (sourceModule in this.sourceGraph.modules) {
+                SyntaxTree? validationTree = sourceModule.validationTree;
+                if (validationTree != null) {
+                    this.diagnostics.addRange((validation as FletValidationPolicy).checkSyntax(validationTree as SyntaxTree));
+                }
+            }
+        }
         this.checkDeniedRanges();
         for (sourceModule in this.sourceGraph.modules) {
             this.setCurrentModule(this.moduleStateOf(sourceModule));
@@ -1267,6 +1320,11 @@ export class BytecodeCompiler {
     }
 
     fun compileExpressionStatement(statement: ExpressionStatementSyntax) {
+        FletValidationPolicy? validation = this.activeValidationPolicy();
+        if (validation != null && (validation as FletValidationPolicy).has("must-use-result") &&
+            FletTypeFacts.tryGetResultTypes(this.inferExpressionType(statement.expression)) != null) {
+            this.report("FLINT1006", "A Result must be handled or propagated, not discarded.", statement.expression.span());
+        }
         if (this.childAccumulator != null) {
             this.compileChildExpression(statement);
             return;
@@ -3430,6 +3488,12 @@ export class BytecodeCompiler {
         } else if (!neverIterated) {
             collectionType = this.inferExpressionType(source);
         }
+        if (optionalType != null) {
+            FletValidationPolicy? validation = this.activeValidationPolicy();
+            if (validation != null && (validation as FletValidationPolicy).forbids("nullable-loop")) {
+                this.report("FLINT1005", "Syntax 'nullable-loop' is forbidden by this profile.", forStatement.collection.span());
+            }
+        }
         // The collection's name, refined to its non-null type inside the loop: `for (x in xs ?? throw ...)`.
         ExpressionSyntax refinementExpression = source;
         while (refinementExpression is ParenthesizedExpressionSyntax parenthesizedSource) {
@@ -3718,6 +3782,9 @@ export class BytecodeCompiler {
             this.probeType(expression);
         }
         this.noteExpectedType(expression, expectedType);
+        if (this.validationPolicy != null) {
+            this.checkValidationType(expression);
+        }
         if (expression is LiteralExpressionSyntax literal) {
             this.emitOp(OpCode.LoadConstant, this.addConstant(BytecodeCompiler.toFletValue(literal.value())), literal.span());
         } else if (expression is InterpolatedStringExpressionSyntax interpolatedString) {
@@ -6853,6 +6920,19 @@ export class BytecodeCompiler {
         }
     }
 
+    /// Under `no-implicit-numeric-conversions`: a numeric value given where another numeric type is wanted (Number
+    /// still takes any), which then needs a conversion such as `Float(value)`.
+    fun isImplicitNumericConversion(sourceTypeName: String, targetTypeName: String): Bool {
+        FletValidationPolicy? validation = this.activeValidationPolicy();
+        if (validation == null || !(validation as FletValidationPolicy).has("no-implicit-numeric-conversions")) {
+            return false;
+        }
+        String source = FletTypeFacts.getNonNullableTypeName(sourceTypeName);
+        String target = FletTypeFacts.getNonNullableTypeName(targetTypeName);
+        return target != FletTypeFacts.number && FletTypeFacts.isNumericType(source) && FletTypeFacts.isNumericType(target) &&
+            source != target;
+    }
+
     fun isTypeAssignableTo(sourceTypeName: String, targetTypeName: String): Bool {
         if (this.usesReadViews && (sourceTypeName.contains("Read<") || targetTypeName.contains("Read<"))) {
             sourceTypeName = this.normalizeRead(sourceTypeName);
@@ -6866,6 +6946,9 @@ export class BytecodeCompiler {
                 if (!BytecodeCompiler.readType(target)) { return target == "Any" && this.readMayBecomeAny; }
                 return this.isTypeAssignableTo(BytecodeCompiler.copyBare(FletTypeFacts.getNonNullableTypeName(sourceTypeName)), BytecodeCompiler.copyBare(target));
             }
+        }
+        if (this.validationPolicy != null && this.isImplicitNumericConversion(sourceTypeName, targetTypeName)) {
+            return false;
         }
         if (FletTypeFacts.isTypeAssignableTo(sourceTypeName, targetTypeName)) {
             return true;

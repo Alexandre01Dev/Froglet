@@ -3,6 +3,7 @@
 // against this module). Not a port of a C# file.
 import Extensions.FletBundledLowering.{FletBundledLowering};
 import Extensions.FletSyntaxPolicy.{FletSyntaxPolicy};
+import Extensions.FletValidationPolicy.{FletValidationPolicy};
 import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings};
 import Host.Files.{writeAllText};
 import Text.SourceText.{SourceText};
@@ -76,13 +77,23 @@ fun compileSourceOnce(entrySource: SourceText, host: FletHost): CompiledSource {
     // above the entry, checked (FLET1756 to FLET1758, FLET1762), then held by the lowering, the pipeline and the
     // bytecode compiler (Extensions/FletSyntaxPolicy.flet). Its warnings are given with the compilation's diagnostics.
     DiagnosticBag manifestDiagnostics = DiagnosticBag();
-    FletSyntaxPolicy policy = FletSyntaxPolicy(FletSyntaxSettings.discover(entrySource.filePath, manifestDiagnostics));
+    FletSyntaxSettings settings = FletSyntaxSettings.discover(entrySource.filePath, manifestDiagnostics);
+    FletSyntaxPolicy policy = FletSyntaxPolicy(settings);
+    // Flint's validation profiles (Packages/flint): the descriptors `extensions` names, read before anything else
+    // looks at them, and the features `features` enables (Extensions/FletValidationPolicy.flet).
+    FletValidationPolicy validation = FletValidationPolicy.empty();
+    if (manifestDiagnostics.count() == 0) {
+        validation = FletValidationPolicy.load(settings, host, entrySource, manifestDiagnostics);
+        if (manifestDiagnostics.count() > 0) {
+            return CompiledSource(null, manifestDiagnostics.toArray());
+        }
+    }
     List<Diagnostic> manifestWarnings = [];
     policy.checkProjectSettings(manifestDiagnostics, manifestWarnings);
     if (manifestDiagnostics.count() > 0) {
         return CompiledSource(null, withWarnings(manifestDiagnostics.toArray(), manifestWarnings));
     }
-    CompiledSource compiled = compileUnderPolicy(entrySource, host, policy);
+    CompiledSource compiled = compileUnderPolicy(entrySource, host, policy, validation);
     compiled.diagnostics = withWarnings(compiled.diagnostics, manifestWarnings);
     return compiled;
 }
@@ -99,7 +110,7 @@ fun withWarnings(diagnostics: List<Diagnostic>, warnings: List<Diagnostic>): Lis
     return all;
 }
 
-fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSyntaxPolicy): CompiledSource {
+fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSyntaxPolicy, validation: FletValidationPolicy): CompiledSource {
     var phaseStart = now();
     // The syntax of the bundled packages (std.parallel's `pool`), lowered before the entry is parsed; the modules it
     // imports are lowered by the pipeline's parseAndLower (Extensions/FletBundledLowering.flet).
@@ -127,6 +138,8 @@ fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSynt
     if (loweringDiagnostics.count() > 0) {
         return CompiledSource(null, loweringDiagnostics.toArray());
     }
+    // The entry as written, before its glue: what the validation profiles check.
+    SyntaxTree validationTree = entryTree;
     String? glue = FletSourceSynthesis.generate(entryTree, host.buildTarget);
     if (glue != null) {
         entryTree = pipeline.parseAndLower(entryTree.text.append("\n" + (glue as String)), loweringDiagnostics);
@@ -140,16 +153,28 @@ fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSynt
 
     phaseTimes.add("entry lowered and parsed: ${now() - phaseStart}");
     phaseStart = now();
-    SourceModuleGraphResult graph = SourceModuleGraphBuilder.build(entryTree, host, settings, pipeline, selection);
+    if (validation.missingFeatures.length > 0) {
+        // An enabled feature no descriptor declares (FLET1601) stops the module graph, as in C#.
+        return CompiledSource(null, withWarnings(pipeline.withAllows(validation.missingFeatures), validation.checkSyntax(validationTree)));
+    }
+    SyntaxTree? validationEntry = null;
+    if (!validation.isEmpty()) {
+        validationEntry = validationTree;
+    }
+    SourceModuleGraphResult graph = SourceModuleGraphBuilder.build(entryTree, host, settings, pipeline, selection, validationEntry);
     phaseTimes.add("modules read, lowered and parsed (the module graph): ${now() - phaseStart}");
     phaseStart = now();
     if (!graph.isSuccess()) {
-        return CompiledSource(null, pipeline.withAllows(graph.diagnostics));
+        // A failed graph still says what the profiles find in the entry (FletCompilation.CompilePlatform).
+        return CompiledSource(null, withWarnings(pipeline.withAllows(graph.diagnostics), validation.checkSyntax(validationTree)));
     }
     BytecodeCompiler compiler = BytecodeCompiler(graph.graph as SourceModuleGraph, host, FletEdition.Gradual);
     compiler.selectedPlatform = selection.platform;
     compiler.reportProgress = compileProgress;
     compiler.syntaxPolicy = policy;
+    if (!validation.isEmpty()) {
+        compiler.validationPolicy = validation;
+    }
     FletCompilationResult result = compiler.compile();
     phaseTimes.add("checked and compiled to bytecode (one pass): ${now() - phaseStart}");
     for (step in compiler.phaseTimes) {

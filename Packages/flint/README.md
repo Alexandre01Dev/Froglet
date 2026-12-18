@@ -77,6 +77,28 @@ Supported syntax restrictions are `class`, `inheritance`, `async`, `throw`, `try
 `safe-access`, `cast` and `fat-arrow-lambda`. Unknown rule names, unknown syntax names and malformed lists
 are configuration errors. Validation features cannot also declare lowering syntax or annotations.
 
+## With the native frog
+
+The native `frog` (the compiler written in Froglet, `Tools/FletSelfHost/Extensions/FletValidationPolicy.flet`)
+applies the same profiles as the C# compiler, in `frog check`, `run`, `build` and `test`, with the same codes,
+places and messages: `Tools/FletSelfHost/tests/flint.sh` compares the two frogs on every rule and every syntax
+restriction, broken and kept. What it does differently:
+
+- It reads `extensions` and `features` in the block format of `project.pad` only, not the line format's `package`
+  and `feature` lines; a malformed `features` entry or an unknown permission word is skipped, not FLET1507.
+- From a descriptor it reads the id, the version, `froglet`, and each feature's name, permissions,
+  `validationRules` and `forbiddenSyntax`, with C#'s messages (FLET1701, FLET1743, FLET1705, FLET1706). It does not
+  check dependencies (FLET1703), the minimum Froglet version (FLET1702), `syntaxLevel`, `requiredModules`,
+  `incompatibleFeatures`, the size and nesting limits (FLET1740 to FLET1742), nor syntaxes and annotations beyond
+  whether a feature declares any.
+- A descriptor that is not JSON is FLET1701 in both, but the words after `invalid JSON:` are its own, and so is the
+  .NET-style reason of a FLET1706 for a file it cannot read.
+- An enabled `std.*` or `froglet.*` feature that no descriptor declares is not FLET1601: the bundled packages are
+  not read as descriptors.
+- A file that writes std.parallel's `pool` is checked after `pool` is lowered.
+- `no-any` does not report the few expressions the C# compiler makes itself: C# reports a `Map<String, Any>`
+  parameter passed whole to `print` a second time, at the parameter.
+
 ## Limits
 
 This is a strict validation profile on Froglet's existing type system, not Rust semantics.
