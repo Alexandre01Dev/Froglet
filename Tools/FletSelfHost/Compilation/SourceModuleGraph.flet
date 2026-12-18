@@ -57,6 +57,7 @@ import Host.FileSystem.{fileExists, getFullPath, getDirectoryName, combine, comb
 import Host.Ordinal.{orderByOrdinal};
 import Host.Chars.{codeUnitsOf, isLetter, isLetterOrDigit};
 import Extensions.FletBundledLowering.{FletBundledLowering};
+import Extensions.FletSyntaxPolicy.{FletSyntaxPolicy};
 
 export class SourceModuleGraph {
     /// The project settings this graph was resolved under, for project-level opt-ins.
@@ -225,9 +226,12 @@ export class SourceModuleGraphResult {
 /// when the project installs no language-extension package.
 export class EmptyExtensionPipeline {
     private var invalid: DiagnosticBag;
+    /// The project's `syntax` and `syntax.deny` (Extensions/FletSyntaxPolicy.flet); nothing denied by default.
+    var syntaxPolicy: FletSyntaxPolicy;
 
     init() {
         this.invalid = DiagnosticBag();
+        this.syntaxPolicy = FletSyntaxPolicy.none();
     }
 
     /// HasInstalledExtensions: Packages.Features.Count > 0, never here.
@@ -245,26 +249,15 @@ export class EmptyExtensionPipeline {
     /// `parsed`: a tree already parsed from `source` (the platform selection's, SourceModuleGraphBuilder.parseModuleTree),
     /// used instead of parsing it again when nothing lowers the text.
     fun parseAndLower(source: SourceText, loweringDiagnostics: DiagnosticBag, parsed: SyntaxTree? = null): SyntaxTree {
-        SourceText lowered = FletBundledLowering.lowerSource(source, loweringDiagnostics);
+        // A core keyword the project denies is FLET1759 in its own files, before anything is lowered.
+        this.syntaxPolicy.checkKeywords(source, loweringDiagnostics);
+        SourceText lowered = FletBundledLowering.lowerSource(source, loweringDiagnostics, this.syntaxPolicy.deniedPool());
         SyntaxTree tree = if (parsed != null && sameText(parsed.text, lowered)) parsed else SyntaxTree.parse(lowered);
+        // `with syntax` and `use` asking for a syntax: the only one this pipeline has is std.parallel's (FLET1760 when
+        // denied); on any other module FLET1761. A plain import still resolves through the graph.
+        this.syntaxPolicy.checkDirectives(tree, source, loweringDiagnostics);
         var lower = false;
         for (statement in tree.root.statements) {
-            // This pipeline has no installed syntax owner. A plain import still resolves through the graph.
-            String? requested = null;
-            if (statement is ImportDeclarationSyntax imported) {
-                if (imported.syntaxKeyword != null) {
-                    requested = imported.qualifiedName();
-                }
-            }
-            if (statement is IncludeDeclarationSyntax included) {
-                if (included.syntaxKeyword != null) {
-                    requested = included.moduleQualifiedName();
-                }
-            }
-            if (requested != null) {
-                loweringDiagnostics.report("FLET1761", "'${requested}' belongs to no installed library that brings syntax, so " +
-                    "'with syntax' has nothing to turn on. Remove it, or install the library whose syntax you want.", source, statement.span());
-            }
             if (EmptyExtensionPipeline.containsExtensionNodes(statement)) { lower = true; }
         }
         if (lower) {

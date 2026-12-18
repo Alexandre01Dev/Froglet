@@ -1,0 +1,234 @@
+// Port of Froglet/Extensions/FletSyntaxPolicy.cs (FROGLET_SPEC.md §15.1, "Library syntax") for the syntaxes this
+// compiler has. It installs no package (Compilation/SourceModuleGraph.flet's header), so a project's `syntax` and
+// `syntax.deny` lists (ProjectSystem/FletSyntaxSettings.flet) can name:
+// - the bundled std.parallel's `pool` (package `std.parallel`, feature `std.parallel.pool`, library `std.parallel`,
+//   keyword `pool`), a `recommended` syntax, so on unless denied (Extensions/FletBundledLowering.flet). As in C#, its
+//   denial holds in every module of the compilation;
+// - the core shortcuts, the family `shortcuts`: `shortcuts.repeat` (`"ab" * 3`), `shortcuts.slice` (`xs[a:b:c]`) and
+//   `shortcuts.range` (`for (i in a..b)`), on unless denied, refused where the bytecode compiler compiles them
+//   (BytecodeCompiler.deniedShortcut), in the project's own files only;
+// - a core keyword (`for`, `while`): the project-wide part of FletModulePolicy.cs (not its `disable` headers, blocks,
+//   renames or providers), FLET1759 on the keyword, in the project's own files only.
+import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings, FletSyntaxSetting};
+import Extensions.FletPackageLimits.{FletCoreKeywords};
+import Diagnostics.Diagnostic.{Diagnostic, FletDiagnosticSeverity};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Syntax.SyntaxKind.{SyntaxKind};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Syntax.SyntaxNodes.{CompilationUnitSyntax, StatementSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax, UseDeclarationSyntax};
+import Text.TextPosition.{TextPosition};
+import Lexing.Lexer.{Lexer};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+
+export class FletSyntaxPolicy {
+    static var deniedKeywordCode: String = "FLET1759";
+    static var deniedDirectiveCode: String = "FLET1760";
+    static var noSyntaxLibraryCode: String = "FLET1761";
+    static var unknownEnableCode: String = "FLET1757";
+    static var unknownDenyCode: String = "FLET1758";
+    static var enabledAndDeniedCode: String = "FLET1762";
+
+    /// The family of the core shortcuts: `syntax.deny = [shortcuts]` denies every one of them.
+    static var shortcutsFamily: String = "shortcuts";
+    static var poolPackage: String = "std.parallel";
+    static var poolFeature: String = "std.parallel.pool";
+
+    var settings: FletSyntaxSettings;
+
+    init(settings: FletSyntaxSettings) {
+        this.settings = settings;
+    }
+
+    /// The policy of a file that belongs to no project: nothing denied.
+    static fun none(): FletSyntaxPolicy {
+        return FletSyntaxPolicy(FletSyntaxSettings.none());
+    }
+
+    /// The deny names of the core shortcuts, each a member of the family `shortcuts`.
+    static fun shortcutNames(): List<String> {
+        return ["shortcuts.repeat", "shortcuts.slice", "shortcuts.range"];
+    }
+
+    /// Matches for std.parallel's syntax: its package id, its feature, its library, its keyword.
+    static fun matchesPool(name: String): Bool {
+        return name == FletSyntaxPolicy.poolPackage || name == FletSyntaxPolicy.poolFeature || name == "pool";
+    }
+
+    static fun matchesShortcuts(name: String): Bool {
+        return name == FletSyntaxPolicy.shortcutsFamily || FletSyntaxPolicy.shortcutNames().contains(name);
+    }
+
+    /// Whether a name of the lists means a syntax this compiler has.
+    static fun isKnown(name: String): Bool {
+        return FletSyntaxPolicy.matchesPool(name) || FletSyntaxPolicy.matchesShortcuts(name);
+    }
+
+    /// The `syntax.deny` entry that turns std.parallel's `pool` off, or null.
+    fun deniedPool(): FletSyntaxSetting? {
+        for (entry in this.settings.entries) {
+            if (entry.deny && FletSyntaxPolicy.matchesPool(entry.name)) {
+                return entry;
+            }
+        }
+        return null;
+    }
+
+    /// The `syntax.deny` entry that turns the shortcut `feature` (`shortcuts.repeat`) off in the file `filePath`, or
+    /// null: `shortcuts` or the shortcut's own name, in one of the project's files.
+    fun deniedShortcut(feature: String, filePath: String): FletSyntaxSetting? {
+        if (this.settings.isEmpty() || !this.settings.ownsFile(filePath)) {
+            return null;
+        }
+        for (entry in this.settings.entries) {
+            if (entry.deny && (entry.name == FletSyntaxPolicy.shortcutsFamily || entry.name == feature)) {
+                return entry;
+            }
+        }
+        return null;
+    }
+
+    /// The `syntax.deny` entry that turns the core keyword `word` off (`async` turns `await` off too), or null.
+    fun deniedKeyword(word: String): FletSyntaxSetting? {
+        for (entry in this.settings.entries) {
+            if (entry.deny && (entry.name == word || (word == "await" && entry.name == "async"))) {
+                return entry;
+            }
+        }
+        return null;
+    }
+
+    /// FLET1759 on `pool` when std.parallel's syntax is denied.
+    static fun deniedPoolMessage(deny: FletSyntaxSetting): String {
+        return "Syntax 'pool' of '${FletSyntaxPolicy.poolPackage}' is denied by ${deny.origin()}. " +
+            "Write it in plain Froglet or change the restriction.";
+    }
+
+    /// FLET1759 on a denied core shortcut: `form` as written, `instead` the method to write (null when no method does
+    /// the same yet).
+    static fun deniedShortcutMessage(form: String, feature: String, deny: FletSyntaxSetting, instead: String?): String {
+        String head = "Shortcut '${form}' (${feature}) is denied by ${deny.origin()}.";
+        if (instead == null) {
+            return head + " No method does the same yet: write it out with a loop, or change the restriction.";
+        }
+        return head + " Write '${instead as String}' or change the restriction.";
+    }
+
+    /// CheckProjectSettings: a `syntax` name matching nothing is FLET1757 (an error); a `syntax.deny` name matching
+    /// nothing FLET1758 (a warning: a project may refuse a syntax before any library brings it); a name in both
+    /// lists FLET1762 (a warning: the deny wins). A manifest that installs extension packages may name their syntax,
+    /// which this compiler cannot read: its names are not called unknown.
+    fun checkProjectSettings(errors: DiagnosticBag, warnings: List<Diagnostic>) {
+        SourceText? source = this.settings.source;
+        if (this.settings.isEmpty() || source == null) {
+            return;
+        }
+        SourceText manifest = source as SourceText;
+        for (entry in this.settings.entries) {
+            Bool known = FletSyntaxPolicy.isKnown(entry.name) || this.settings.declaresExtensions;
+            if (!entry.deny && !known) {
+                errors.report(FletSyntaxPolicy.unknownEnableCode,
+                    "'${entry.name}' in ${FletSyntaxSettings.enableKey} names no installed syntax: write a library, package, " +
+                    "feature or keyword name (installed: ${FletSyntaxPolicy.poolPackage}, ${FletSyntaxPolicy.shortcutsFamily}).",
+                    manifest, entry.span);
+            } else if (entry.deny && !known && !FletCoreKeywords.isKeyword(entry.name) &&
+                entry.name != "allocation" && entry.name != "recursion") {
+                warnings.add(FletSyntaxPolicy.warning(FletSyntaxPolicy.unknownDenyCode,
+                    "'${entry.name}' in ${FletSyntaxSettings.denyKey} names no installed syntax yet; it will refuse one " +
+                    "that a library brings under this name.", manifest, entry.span));
+            } else if (!entry.deny) {
+                for (deny in this.settings.entries) {
+                    if (deny.deny && deny.name == entry.name) {
+                        warnings.add(FletSyntaxPolicy.warning(FletSyntaxPolicy.enabledAndDeniedCode,
+                            "'${entry.name}' is both enabled and denied; ${FletSyntaxSettings.denyKey} wins, so it stays off.",
+                            manifest, entry.span));
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    /// The directives of one module (FletSyntaxPolicy.Decide's reports): a `use` of std.parallel's feature, or a `with
+    /// syntax` on std.parallel, under a denial is FLET1760; a `with syntax` on a module no library brings syntax for
+    /// is FLET1761.
+    fun checkDirectives(tree: SyntaxTree, source: SourceText, diagnostics: DiagnosticBag) {
+        FletSyntaxSetting? deny = this.deniedPool();
+        for (statement in tree.root.statements) {
+            String? requested = null;
+            if (statement is ImportDeclarationSyntax imported) {
+                if (imported.syntaxKeyword != null) {
+                    requested = imported.qualifiedName();
+                }
+            }
+            if (statement is IncludeDeclarationSyntax included) {
+                if (included.syntaxKeyword != null) {
+                    requested = included.moduleQualifiedName();
+                }
+            }
+            if (statement is UseDeclarationSyntax used) {
+                if (deny != null && used.featureQualifiedName() == FletSyntaxPolicy.poolFeature) {
+                    diagnostics.report(FletSyntaxPolicy.deniedDirectiveCode,
+                        "The syntax of '${FletSyntaxPolicy.poolPackage}' is denied by ${(deny as FletSyntaxSetting).origin()}. " +
+                        "Remove this use or change the restriction.", source, statement.span());
+                }
+                continue;
+            }
+            if (requested == null) {
+                continue;
+            }
+            String name = requested as String;
+            Bool touchesPool = name == FletSyntaxPolicy.poolPackage || name.startsWith(FletSyntaxPolicy.poolPackage + ".");
+            if (touchesPool && deny != null) {
+                diagnostics.report(FletSyntaxPolicy.deniedDirectiveCode,
+                    "The syntax of '${FletSyntaxPolicy.poolPackage}' is denied by ${(deny as FletSyntaxSetting).origin()}. " +
+                    "Drop 'with syntax' or change the restriction.", source, statement.span());
+            } else if (!touchesPool) {
+                diagnostics.report(FletSyntaxPolicy.noSyntaxLibraryCode,
+                    "'${name}' belongs to no installed library that brings syntax, so 'with syntax' has nothing to turn " +
+                    "on. Remove it, or install the library whose syntax you want.", source, statement.span());
+            }
+        }
+    }
+
+    /// FLET1759 on each core keyword of `source` that the project denies, when `source` is one of the project's files
+    /// (FletModulePolicy.Prepare's project-wide check).
+    fun checkKeywords(source: SourceText, diagnostics: DiagnosticBag) {
+        if (this.settings.isEmpty() || !this.settings.ownsFile(source.filePath)) {
+            return;
+        }
+        var anyKeyword = false;
+        for (entry in this.settings.entries) {
+            if (entry.deny && FletCoreKeywords.isKeyword(entry.name)) {
+                anyKeyword = true;
+                break;
+            }
+        }
+        if (!anyKeyword) {
+            return;
+        }
+        List<SyntaxToken> tokens = Lexer(source).lexAll();
+        for (i in 0..tokens.length) {
+            SyntaxToken token = tokens[i];
+            if (token.kind == SyntaxKind.NewLineToken || token.kind == SyntaxKind.StringToken || token.text.length == 0 ||
+                !FletCoreKeywords.isKeyword(token.text)) {
+                continue;
+            }
+            if (i > 0 && tokens[i - 1].kind == SyntaxKind.DotToken) {
+                continue;
+            }
+            FletSyntaxSetting? deny = this.deniedKeyword(token.text);
+            if (deny != null) {
+                diagnostics.report(FletSyntaxPolicy.deniedKeywordCode,
+                    "'${token.text}' is disabled by ${(deny as FletSyntaxSetting).origin()}.", source, token.span());
+            }
+        }
+    }
+
+    static fun warning(code: String, message: String, source: SourceText, span: TextSpan): Diagnostic {
+        Diagnostic diagnostic = Diagnostic(code, message, source.filePath, span, source.getPosition(span.start));
+        diagnostic.severity = FletDiagnosticSeverity.Warning;
+        return diagnostic;
+    }
+}

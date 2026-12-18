@@ -31,6 +31,8 @@ import ProjectSystem.FletEdition.{FletEdition};
 import ProjectSystem.FletInstalledPackages.{FletInstalledPackage};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest};
 import ProjectSystem.FletProjectSettings.{FletProjectSettings};
+import ProjectSystem.FletSyntaxSettings.{FletSyntaxSetting};
+import Extensions.FletSyntaxPolicy.{FletSyntaxPolicy};
 import Runtime.FletListForms.{FletListForms};
 import Runtime.FletNumericType.{FletNumericType};
 import Runtime.FletTypeFacts.{FletTypeFacts};
@@ -796,10 +798,16 @@ export class BytecodeCompiler {
     /// Whether compile() prints a progress line about once a second while it checks the function bodies (`frog build
     /// --verbose`, CompileDriver.setCompileProgress): "bodies N of M, <file>, <seconds> s".
     var reportProgress: Bool = false;
+    /// The project's `syntax` and `syntax.deny` (Extensions/FletSyntaxPolicy.flet): which core shortcuts its own files
+    /// may not write. Null (nothing denied) unless the driver sets it.
+    var syntaxPolicy: FletSyntaxPolicy? = null;
+    /// The denied shortcuts already reported, by module and position, so that a node compiled twice is said once.
+    var deniedShortcutsReported: Map<String, Bool> = {};
 
     fun compile(): FletCompilationResult {
         this.phaseTimes = List<String>();
         var stepStart = now();
+        this.checkDeniedRanges();
         for (sourceModule in this.sourceGraph.modules) {
             this.setCurrentModule(this.moduleStateOf(sourceModule));
             for (statement in sourceModule.syntaxTree.root.statements) {
@@ -4230,6 +4238,7 @@ export class BytecodeCompiler {
     }
 
     fun compileSliceExpression(slice: SliceExpressionSyntax) {
+        this.deniedShortcut("shortcuts.slice", slice.span(), this.sliceMethod(slice));
         this.validateSlicePart(slice.start);
         this.validateSlicePart(slice.end);
         this.validateSlicePart(slice.step);
@@ -4431,11 +4440,171 @@ export class BytecodeCompiler {
             this.compileBitOperation(binary);
             return;
         }
+        if (this.isRepeatShortcut(binary)) {
+            this.compileRepeatShortcut(binary);
+            return;
+        }
         this.validateBinaryOperator(binary);
         this.compileExpression(binary.left);
         this.compileExpression(binary.right);
 
         this.emitBinaryOperator(binary);
+    }
+
+    // ==== The core shortcuts (FROGLET_SPEC.md §15.1, "Library syntax"; Extensions/FletSyntaxPolicy.flet) ====
+
+    /// `s * n`, a String times an integer: the shortcut of `s.repeat(n)`. Only the String on the left: the receiver is
+    /// evaluated first, as the method's is.
+    fun isRepeatShortcut(binary: BinaryExpressionSyntax): Bool {
+        if (binary.operatorToken.kind != SyntaxKind.StarToken) {
+            return false;
+        }
+        return this.inferExpressionType(binary.left) == FletTypeFacts.string &&
+            BytecodeCompiler.isIntegerTypeName(this.inferExpressionType(binary.right));
+    }
+
+    /// The count of `s * n`: an Int, as `repeat`'s parameter.
+    static fun isIntegerTypeName(typeName: String): Bool {
+        return typeName == FletTypeFacts.int;
+    }
+
+    /// `s * n` is compiled as the call `s.repeat(n)` it lowers to, so no backend sees the shortcut; FLET1759 first
+    /// when the project denies `shortcuts.repeat`.
+    fun compileRepeatShortcut(binary: BinaryExpressionSyntax) {
+        CallExpressionSyntax call = BytecodeCompiler.repeatCall(binary);
+        String left = this.textOf(binary.left.span());
+        var method = "${left}.repeat(${this.textOf(binary.right.span())})";
+        if (this.textOf(TextSpan(binary.operatorToken.position, 2)) == "*=") {
+            // `s *= n`, compiled as `s = s * n`.
+            method = "${left} = ${method}";
+        }
+        this.deniedShortcut("shortcuts.repeat", binary.span(), method);
+        this.compileExpression(call);
+    }
+
+    /// The call `left.repeat(right)` that `left * right` stands for; its synthesized tokens sit on the operator.
+    static fun repeatCall(binary: BinaryExpressionSyntax): CallExpressionSyntax {
+        Int at = binary.operatorToken.span().start;
+        MemberAccessExpressionSyntax member = MemberAccessExpressionSyntax(binary.left,
+            SyntaxToken(SyntaxKind.DotToken, at, ""), SyntaxToken(SyntaxKind.IdentifierToken, at, "repeat"));
+        return CallExpressionSyntax(member, SyntaxToken(SyntaxKind.OpenParenthesisToken, at, ""), [binary.right],
+            SyntaxToken(SyntaxKind.CloseParenthesisToken, binary.span().end(), ""));
+    }
+
+    /// FLET1759 when the project denies the core shortcut `feature` in the current module's file: `span` is the
+    /// shortcut as written, `instead` the method to write (null when no method does the same). Said once per place.
+    fun deniedShortcut(feature: String, span: TextSpan, instead: String?): Bool {
+        FletSyntaxPolicy? policy = this.syntaxPolicy;
+        if (policy == null) {
+            return false;
+        }
+        FletSyntaxSetting? deny = (policy as FletSyntaxPolicy).deniedShortcut(feature, this.currentModule.source.syntaxTree.text.filePath);
+        if (deny == null) {
+            return false;
+        }
+        String key = "${this.currentModule.source.sourceIndex}:${span.start}:${feature}";
+        if (!this.deniedShortcutsReported.containsKey(key)) {
+            this.deniedShortcutsReported[key] = true;
+            this.report("FLET1759", FletSyntaxPolicy.deniedShortcutMessage(this.textOf(span), feature,
+                deny as FletSyntaxSetting, instead), span);
+        }
+        return true;
+    }
+
+    /// The current module's text at `span`, or "" when the span is not in it (a synthesized node).
+    fun textOf(span: TextSpan): String {
+        SourceText text = this.currentModule.source.syntaxTree.text;
+        if (span.start < 0 || span.end() > text.length() || span.length <= 0) {
+            return "";
+        }
+        return text.getText(span);
+    }
+
+    /// The method a slice stands for: `xs[:]` is `xs.clone()`, `xs[:n]` `xs.take(n)`, `xs[n:]` `xs.skip(n)`, `xs[a:b]`
+    /// `xs.skip(a).take(b - a)`, and on a String `substring`; null for a step or a negative literal bound, which no
+    /// method does yet.
+    fun sliceMethod(slice: SliceExpressionSyntax): String? {
+        ExpressionSyntax? start = slice.start;
+        ExpressionSyntax? end = slice.end;
+        if (slice.step != null || BytecodeCompiler.isNegativeLiteral(start) || BytecodeCompiler.isNegativeLiteral(end)) {
+            return null;
+        }
+        String receiver = this.textOf(slice.receiver.span());
+        Bool text = this.inferExpressionType(slice.receiver) == FletTypeFacts.string;
+        if (start != null && end != null && BytecodeCompiler.integerLiteral(start as ExpressionSyntax) == 0) {
+            start = null;
+        }
+        if (start == null && end == null) {
+            return "${receiver}.clone()";
+        }
+        if (start == null) {
+            String count = this.textOf((end as ExpressionSyntax).span());
+            return if (text) "${receiver}.substring(0, ${count})" else "${receiver}.take(${count})";
+        }
+        String from = this.textOf((start as ExpressionSyntax).span());
+        if (end == null) {
+            return if (text) "${receiver}.substring(${from})" else "${receiver}.skip(${from})";
+        }
+        String count = this.differenceText(end as ExpressionSyntax, start as ExpressionSyntax);
+        return if (text) "${receiver}.substring(${from}, ${count})" else "${receiver}.skip(${from}).take(${count})";
+    }
+
+    /// `end - start` as text: the number when both are integer literals, else the two texts.
+    fun differenceText(end: ExpressionSyntax, start: ExpressionSyntax): String {
+        Int? last = BytecodeCompiler.integerLiteral(end);
+        Int? first = BytecodeCompiler.integerLiteral(start);
+        if (last != null && first != null) {
+            return str((last as Int) - (first as Int));
+        }
+        String from = this.textOf(start.span());
+        if (from.contains(" ")) {
+            from = "(${from})";
+        }
+        return "${this.textOf(end.span())} - ${from}";
+    }
+
+    static fun integerLiteral(expression: ExpressionSyntax): Int? {
+        if (expression is LiteralExpressionSyntax literal) {
+            if (literal.literalToken.kind == SyntaxKind.NumberToken && literal.literalToken.value is Int) {
+                return literal.literalToken.value as Int;
+            }
+        }
+        return null;
+    }
+
+    static fun isNegativeLiteral(expression: ExpressionSyntax?): Bool {
+        if (expression == null) {
+            return false;
+        }
+        if (expression is UnaryExpressionSyntax unary) {
+            return unary.operatorToken.kind == SyntaxKind.MinusToken && unary.operand is LiteralExpressionSyntax;
+        }
+        return false;
+    }
+
+    /// The project's denial of `shortcuts.range`: each `a..b` of a `for` head in its own files is FLET1759, naming
+    /// `range(a, b)`. Read on the parsed trees, before an async function's loops are lowered.
+    fun checkDeniedRanges() {
+        FletSyntaxPolicy? policy = this.syntaxPolicy;
+        if (policy == null) {
+            return;
+        }
+        for (sourceModule in this.sourceGraph.modules) {
+            if ((policy as FletSyntaxPolicy).deniedShortcut("shortcuts.range", sourceModule.syntaxTree.text.filePath) == null) {
+                continue;
+            }
+            this.setCurrentModule(this.moduleStateOf(sourceModule));
+            for (node in sourceModule.syntaxTree.root.descendantsAndSelf()) {
+                if (node is RangeExpressionSyntax range) {
+                    ExpressionSyntax? step = range.step;
+                    String arguments = "${this.textOf(range.start.span())}, ${this.textOf(range.end.span())}";
+                    if (step != null) {
+                        arguments = arguments + ", ${this.textOf((step as ExpressionSyntax).span())}";
+                    }
+                    this.deniedShortcut("shortcuts.range", range.span(), "range(${arguments})");
+                }
+            }
+        }
     }
 
     fun compileNullCoalescingExpression(binary: BinaryExpressionSyntax) {
@@ -6073,6 +6242,10 @@ export class BytecodeCompiler {
         } else if (expression is BinaryExpressionSyntax binary) {
             this.validateRealTimeExpression(binary.left, visitedFunctions);
             this.validateRealTimeExpression(binary.right, visitedFunctions);
+            if (this.isRepeatShortcut(binary)) {
+                // As the call `s.repeat(n)` it is compiled to.
+                this.validateRealTimeMember("repeat", NativeMemberKind.Method, 1, binary.left, binary.span());
+            }
             if (binary.operatorToken.kind == SyntaxKind.EqualsEqualsToken || binary.operatorToken.kind == SyntaxKind.BangEqualsToken) {
                 ClassBuilder? equalityClass = this.tryResolveReceiverClass(binary.left);
                 if (equalityClass != null) {
@@ -7863,6 +8036,10 @@ export class BytecodeCompiler {
         String left = this.inferExpressionType(binary.left);
         String right = this.inferExpressionType(binary.right);
         if (binary.operatorToken.kind == SyntaxKind.PlusToken && left == FletTypeFacts.string && right == FletTypeFacts.string) {
+            return FletTypeFacts.string;
+        }
+        if (operatorKind == SyntaxKind.StarToken && left == FletTypeFacts.string && BytecodeCompiler.isIntegerTypeName(right)) {
+            // `s * n` is `s.repeat(n)` (compileRepeatShortcut).
             return FletTypeFacts.string;
         }
         String? dimensionalType = this.tryInferDimensionalBinaryType(binary, left, right);

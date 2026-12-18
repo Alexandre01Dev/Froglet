@@ -14,7 +14,9 @@
 // awaits, "sync" elsewhere); anywhere else, as an expression ("expression"). Its text is replaced by the Froglet the
 // lowering answers, padded with line breaks so that the lines after it keep their numbers; the includes the answer
 // starts with are written once, at the head of the first line. A construct the lowering copies into its answer (one
-// nested in a body) is lowered on the next pass. A project's `syntax.deny` is not read.
+// nested in a body) is lowered on the next pass. Under a project's `syntax.deny` naming std.parallel
+// (Extensions/FletSyntaxPolicy.flet), each construct is FLET1759 at its keyword instead, and its text is blanked (a
+// statement) or replaced by `null` (an expression), its line breaks kept, so that nothing else is reported about it.
 import Lexing.Lexer.{Lexer};
 import Syntax.SyntaxKind.{SyntaxKind};
 import Syntax.SyntaxToken.{SyntaxToken};
@@ -23,6 +25,8 @@ import Text.TextSpan.{TextSpan};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import Host.FileSystem.{getFileName};
 import Extensions.ParallelLowering.{lower};
+import Extensions.FletSyntaxPolicy.{FletSyntaxPolicy};
+import ProjectSystem.FletSyntaxSettings.{FletSyntaxSetting};
 
 /// One `pool` construct: its text's bounds and where it stands.
 class PoolConstruct {
@@ -54,7 +58,12 @@ export class FletBundledLowering {
     /// The source with every `pool` construct lowered, or the source itself when it has none.
     ///
     ///     SyntaxTree tree = SyntaxTree.parse(FletBundledLowering.lowerSource(source, diagnostics));
-    static fun lowerSource(source: SourceText, diagnostics: DiagnosticBag): SourceText {
+    ///
+    /// `deny`: the project's `syntax.deny` entry that turns std.parallel's syntax off, or null.
+    static fun lowerSource(source: SourceText, diagnostics: DiagnosticBag, deny: FletSyntaxSetting? = null): SourceText {
+        if (deny != null) {
+            return FletBundledLowering.refuse(source, diagnostics, deny as FletSyntaxSetting) ?? source;
+        }
         var current = source;
         // A construct nested in a body is copied into the answer, then lowered on the next pass.
         for (pass in 0..8) {
@@ -67,7 +76,36 @@ export class FletBundledLowering {
         return current;
     }
 
-    static fun lowerOnce(source: SourceText, diagnostics: DiagnosticBag): SourceText? {
+    /// Under a denial: FLET1759 at each construct's keyword, its text blanked (a statement) or `null` (an
+    /// expression), its line breaks kept; null when the source has none.
+    static fun refuse(source: SourceText, diagnostics: DiagnosticBag, deny: FletSyntaxSetting): SourceText? {
+        List<PoolConstruct>? found = FletBundledLowering.constructsOf(source);
+        if (found == null) {
+            return null;
+        }
+        List<PoolConstruct> constructs = found as List<PoolConstruct>;
+        String message = FletSyntaxPolicy.deniedPoolMessage(deny);
+        var kept = "";
+        var last = 0;
+        for (construct in constructs) {
+            diagnostics.report("FLET1759", message, source, TextSpan(construct.start, 4));
+            kept = kept + source.getText(TextSpan.fromBounds(last, construct.start));
+            String original = source.getText(TextSpan.fromBounds(construct.start, construct.end));
+            var blank = if (construct.where == "expression") "null" else "";
+            var breaks = FletBundledLowering.lineBreaks(original);
+            while (breaks > 0) {
+                blank = blank + "\n";
+                breaks -= 1;
+            }
+            kept = kept + blank;
+            last = construct.end;
+        }
+        kept = kept + source.getText(TextSpan.fromBounds(last, source.length()));
+        return SourceText.from(kept, source.filePath);
+    }
+
+    /// The `pool` constructs of the source, outermost first, or null when it has none.
+    static fun constructsOf(source: SourceText): List<PoolConstruct>? {
         if (!source.toString().contains("pool")) {
             return null;
         }
@@ -98,6 +136,15 @@ export class FletBundledLowering {
         if (constructs.length == 0) {
             return null;
         }
+        return constructs;
+    }
+
+    static fun lowerOnce(source: SourceText, diagnostics: DiagnosticBag): SourceText? {
+        List<PoolConstruct>? found = FletBundledLowering.constructsOf(source);
+        if (found == null) {
+            return null;
+        }
+        List<PoolConstruct> constructs = found as List<PoolConstruct>;
 
         String fileName = getFileName(source.filePath);
         List<String> includes = [];

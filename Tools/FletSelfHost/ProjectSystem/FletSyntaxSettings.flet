@@ -1,0 +1,403 @@
+// Port of Froglet/ProjectSystem/FletSyntaxSettings.cs (FROGLET_SPEC.md §15.1, "Library syntax"), with the part of
+// the C# manifest reader (FletProjectManifestLoader.Discover, FletManifestLowering) that finds a project's `syntax`
+// and `syntax.deny` entries. This compiler reads no other key of a manifest (ProjectSystem/FletProjectManifest.flet's
+// header), so the two keys are read from the manifest's tokens: in the block format, a property whose list may span
+// lines (`syntax.deny = [a, b]`) or a statement (`syntax.deny a, b`), at the top level of the `project` block; in the
+// line format, a line (`syntax.deny a b`).
+//
+// - The C# record FletSyntaxSetting becomes a class; Origin is a method.
+// - `declaresExtensions`: whether the manifest installs extension packages (an `extensions` key), which this compiler
+//   cannot read; Extensions/FletSyntaxPolicy.flet then reports no name as unknown.
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+import Text.TextPosition.{TextPosition};
+import Lexing.Lexer.{Lexer};
+import Syntax.SyntaxKind.{SyntaxKind};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Host.Files.{readAllText, FileText};
+import Host.FileSystem.{fileExists, getFullPath, getDirectoryName, combine, getFileName};
+
+/// One name of a project's `syntax` or `syntax.deny` list, with the manifest line that wrote it.
+export class FletSyntaxSetting {
+    /// The name as written: `acme.units`, `pool`, `shortcuts.repeat`.
+    var name: String;
+    /// Whether it comes from `syntax.deny`.
+    var deny: Bool;
+    /// The 1-based line of the manifest.
+    var line: Int;
+    /// The line as written, comment removed (`syntax.deny = [acme.units]`).
+    var text: String;
+    /// The name's span in the manifest.
+    var span: TextSpan;
+    /// The manifest's file name, for messages.
+    var fileName: String;
+
+    init(name: String, deny: Bool, line: Int, text: String, span: TextSpan, fileName: String) {
+        this.name = name;
+        this.deny = deny;
+        this.line = line;
+        this.text = text;
+        this.span = span;
+        this.fileName = fileName;
+    }
+
+    /// Where it comes from, for messages: `line 4 of project.pad ('syntax.deny = [acme.units]')`.
+    fun origin(): String {
+        return "line ${this.line} of ${this.fileName} ('${this.text}')";
+    }
+}
+
+/// One word of an entry: its text (a string's value when quoted), its span, whether it was quoted.
+class ManifestWord {
+    var text: String;
+    var span: TextSpan;
+    var quoted: Bool;
+
+    init(text: String, span: TextSpan, quoted: Bool) {
+        this.text = text;
+        this.span = span;
+        this.quoted = quoted;
+    }
+}
+
+/// The project's say on syntax: `syntax = [pool, acme.units]` turns syntaxes on in every file of the project,
+/// `syntax.deny = [acme.units]` refuses them everywhere and always wins.
+///
+///     project game {
+///         syntax      = [pool, acme.units]
+///         syntax.deny = [shortcuts.repeat]
+///     }
+export class FletSyntaxSettings {
+    static var enableKey: String = "syntax";
+    static var denyKey: String = "syntax.deny";
+    /// The code of a malformed `syntax` or `syntax.deny` entry.
+    static var malformedCode: String = "FLET1756";
+
+    /// Every name, enabled and denied, in manifest order.
+    var entries: List<FletSyntaxSetting>;
+    /// The manifest's text, to anchor a diagnostic at a name; null without a manifest.
+    var source: SourceText?;
+    /// The manifest's folder, a full path: the project's own files are the ones under it.
+    var projectDirectory: String? = null;
+    /// Whether the manifest installs extension packages (`extensions = [...]`), whose syntax this compiler cannot read.
+    var declaresExtensions: Bool = false;
+
+    init(entries: List<FletSyntaxSetting>, source: SourceText?) {
+        this.entries = entries;
+        this.source = source;
+    }
+
+    /// The settings of a project that says nothing about syntax.
+    static fun none(): FletSyntaxSettings {
+        List<FletSyntaxSetting> noEntries = [];
+        return FletSyntaxSettings(noEntries, null);
+    }
+
+    fun isEmpty(): Bool {
+        return this.entries.length == 0;
+    }
+
+    /// The names of `syntax`.
+    fun enabled(): List<FletSyntaxSetting> {
+        List<FletSyntaxSetting> found = [];
+        for (entry in this.entries) {
+            if (!entry.deny) { found.add(entry); }
+        }
+        return found;
+    }
+
+    /// The names of `syntax.deny`.
+    fun denied(): List<FletSyntaxSetting> {
+        List<FletSyntaxSetting> found = [];
+        for (entry in this.entries) {
+            if (entry.deny) { found.add(entry); }
+        }
+        return found;
+    }
+
+    /// Whether `path` is one of the project's own files (under the manifest's folder), not a generated module or one
+    /// that ships with Froglet.
+    fun ownsFile(path: String): Bool {
+        String? directory = this.projectDirectory;
+        if (directory == null || path.length == 0 || path.startsWith("<")) {
+            return false;
+        }
+        String folder = (directory as String).replace("\\", "/");
+        String file = getFullPath(path).replace("\\", "/");
+        String prefix = if (folder.endsWith("/")) folder else folder + "/";
+        return file.startsWith(prefix);
+    }
+
+    /// A name of the lists: dot-separated words of ASCII letters, digits, `_` and `-`, each starting with a letter or
+    /// `_` (`pool`, `acme.units`, `left-pad`).
+    static fun isValidName(name: String): Bool {
+        if (name.length == 0 || name.length > 128) {
+            return false;
+        }
+        var segmentStart = true;
+        for (i in 0..name.length) {
+            String c = name.substring(i, 1);
+            if (c == ".") {
+                if (segmentStart) { return false; }
+                segmentStart = true;
+                continue;
+            }
+            Bool letter = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_".contains(c);
+            if (segmentStart && !letter) {
+                return false;
+            }
+            if (!letter && !"0123456789-".contains(c)) {
+                return false;
+            }
+            segmentStart = false;
+        }
+        return !segmentStart;
+    }
+
+    /// The settings of the project `sourcePath` belongs to: the first `project.pad` (or `froglet.fletproj`) found in
+    /// its folder or a folder above, as FletProjectManifestLoader.Discover finds it; none for a file of no project.
+    static fun discover(sourcePath: String, diagnostics: DiagnosticBag): FletSyntaxSettings {
+        if (sourcePath.length == 0 || sourcePath.startsWith("<")) {
+            return FletSyntaxSettings.none();
+        }
+        String? directory = getDirectoryName(getFullPath(sourcePath));
+        var guard = 0;
+        while (directory != null && guard < 256) {
+            String current = directory as String;
+            for (name in ["project.pad", "froglet.fletproj"]) {
+                String candidate = combine(current, name);
+                if (fileExists(candidate)) {
+                    FileText? file = readAllText(candidate);
+                    if (file == null) {
+                        return FletSyntaxSettings.none();
+                    }
+                    FletSyntaxSettings settings = FletSyntaxSettings.parse(SourceText.fromCodes((file as FileText).text, (file as FileText).codes, candidate), diagnostics);
+                    settings.projectDirectory = getFullPath(current);
+                    return settings;
+                }
+            }
+            String? parent = getDirectoryName(current);
+            if (parent == null || parent == current) {
+                break;
+            }
+            directory = parent;
+            guard += 1;
+        }
+        return FletSyntaxSettings.none();
+    }
+
+    /// Reads the `syntax` and `syntax.deny` entries of a manifest's text; a malformed name is FLET1756.
+    static fun parse(source: SourceText, diagnostics: DiagnosticBag): FletSyntaxSettings {
+        List<SyntaxToken> tokens = [];
+        for (token in Lexer(source).lexAll()) {
+            if (token.kind != SyntaxKind.BadToken && token.kind != SyntaxKind.EndOfFileToken) {
+                tokens.add(token);
+            }
+        }
+        List<FletSyntaxSetting> entries = [];
+        FletSyntaxSettings settings = FletSyntaxSettings(entries, source);
+        String fileName = getFileName(source.filePath);
+        // A block manifest holds its entries at depth 1 (inside `project … { }`); a line manifest at depth 0.
+        var blockFormat = false;
+        for (token in tokens) {
+            if (token.kind == SyntaxKind.OpenBraceToken) {
+                blockFormat = true;
+                break;
+            }
+        }
+        Int entryDepth = if (blockFormat) 1 else 0;
+        var depth = 0;
+        var brackets = 0;
+        var atEntry = true;
+        var index = 0;
+        while (index < tokens.length) {
+            SyntaxToken token = tokens[index];
+            SyntaxKind kind = token.kind;
+            // The values of another key's list are not entries, even on lines of their own.
+            if (kind == SyntaxKind.OpenBracketToken) {
+                brackets += 1;
+                index += 1;
+                continue;
+            }
+            if (kind == SyntaxKind.CloseBracketToken) {
+                brackets = if (brackets > 0) brackets - 1 else 0;
+                index += 1;
+                continue;
+            }
+            if (brackets > 0) {
+                index += 1;
+                continue;
+            }
+            if (kind == SyntaxKind.OpenBraceToken) {
+                depth += 1;
+                atEntry = true;
+                index += 1;
+                continue;
+            }
+            if (kind == SyntaxKind.CloseBraceToken) {
+                depth -= 1;
+                atEntry = true;
+                index += 1;
+                continue;
+            }
+            if (kind == SyntaxKind.NewLineToken || kind == SyntaxKind.SemicolonToken || (kind == SyntaxKind.CommaToken && depth == entryDepth)) {
+                atEntry = true;
+                index += 1;
+                continue;
+            }
+            if (!atEntry || depth != entryDepth) {
+                index += 1;
+                continue;
+            }
+            atEntry = false;
+            Int keyEnd = FletSyntaxSettings.nameEnd(tokens, index);
+            if (keyEnd == index) {
+                index += 1;
+                continue;
+            }
+            String key = FletSyntaxSettings.joined(tokens, index, keyEnd);
+            if (key == "extensions") {
+                settings.declaresExtensions = true;
+            }
+            if (key != FletSyntaxSettings.enableKey && key != FletSyntaxSettings.denyKey) {
+                index = keyEnd;
+                continue;
+            }
+            Int line = source.getPosition(token.position).line;
+            List<ManifestWord> words = [];
+            index = FletSyntaxSettings.readWords(tokens, keyEnd, words);
+            FletSyntaxSettings.read(key, words, line, source, fileName, entries, diagnostics);
+        }
+        return settings;
+    }
+
+    /// Reads the words after a key: `= [a, b]` (the list may span lines), `= a`, or arguments to the end of the line.
+    /// Returns the index of the first token after them.
+    static fun readWords(tokens: List<SyntaxToken>, start: Int, words: List<ManifestWord>): Int {
+        var index = start;
+        if (index < tokens.length && tokens[index].kind == SyntaxKind.EqualsToken) {
+            index += 1;
+            if (index < tokens.length && tokens[index].kind == SyntaxKind.OpenBracketToken) {
+                index += 1;
+                while (index < tokens.length && tokens[index].kind != SyntaxKind.CloseBracketToken &&
+                    tokens[index].kind != SyntaxKind.CloseBraceToken) {
+                    SyntaxKind kind = tokens[index].kind;
+                    if (kind == SyntaxKind.CommaToken || kind == SyntaxKind.NewLineToken) {
+                        index += 1;
+                        continue;
+                    }
+                    index = FletSyntaxSettings.readWord(tokens, index, words);
+                }
+                if (index < tokens.length && tokens[index].kind == SyntaxKind.CloseBracketToken) {
+                    index += 1;
+                }
+                return index;
+            }
+        }
+        while (index < tokens.length) {
+            SyntaxKind kind = tokens[index].kind;
+            if (kind == SyntaxKind.NewLineToken || kind == SyntaxKind.SemicolonToken || kind == SyntaxKind.CloseBraceToken ||
+                kind == SyntaxKind.OpenBraceToken) {
+                break;
+            }
+            if (kind == SyntaxKind.CommaToken) {
+                index += 1;
+                continue;
+            }
+            index = FletSyntaxSettings.readWord(tokens, index, words);
+        }
+        return index;
+    }
+
+    /// One word at `index`: a string (quoted) or a name joined from adjacent tokens; returns the index after it.
+    static fun readWord(tokens: List<SyntaxToken>, index: Int, words: List<ManifestWord>): Int {
+        SyntaxToken token = tokens[index];
+        if (token.kind == SyntaxKind.StringToken) {
+            String value = if (token.value is String) token.value as String else token.text;
+            words.add(ManifestWord(value, token.span(), true));
+            return index + 1;
+        }
+        Int end = FletSyntaxSettings.nameEnd(tokens, index);
+        if (end == index) {
+            end = index + 1;
+        }
+        String text = FletSyntaxSettings.joined(tokens, index, end);
+        TextSpan span = TextSpan.fromBounds(token.position, tokens[end - 1].position + tokens[end - 1].text.length);
+        words.add(ManifestWord(text, span, false));
+        return end;
+    }
+
+    /// The index after the name starting at `start`: words and `.` or `-` written without a space between them.
+    static fun nameEnd(tokens: List<SyntaxToken>, start: Int): Int {
+        if (!FletSyntaxSettings.isWordToken(tokens[start])) {
+            return start;
+        }
+        var end = start + 1;
+        while (end + 1 < tokens.length) {
+            SyntaxToken joiner = tokens[end];
+            SyntaxToken next = tokens[end + 1];
+            Bool touching = tokens[end - 1].position + tokens[end - 1].text.length == joiner.position &&
+                joiner.position + joiner.text.length == next.position;
+            if (!touching || (joiner.kind != SyntaxKind.DotToken && joiner.kind != SyntaxKind.MinusToken) ||
+                !FletSyntaxSettings.isWordToken(next)) {
+                break;
+            }
+            end += 2;
+        }
+        return end;
+    }
+
+    static fun isWordToken(token: SyntaxToken): Bool {
+        if (token.text.length == 0 || token.kind == SyntaxKind.StringToken) {
+            return false;
+        }
+        String first = token.text.substring(0, 1);
+        return "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789".contains(first);
+    }
+
+    static fun joined(tokens: List<SyntaxToken>, start: Int, end: Int): String {
+        var text = "";
+        for (i in start..end) {
+            text = text + tokens[i].text;
+        }
+        return text;
+    }
+
+    /// FletSyntaxSettings.Read: the names of one entry into `entries`, a malformed one being FLET1756.
+    static fun read(key: String, words: List<ManifestWord>, line: Int, source: SourceText, fileName: String, entries: List<FletSyntaxSetting>, diagnostics: DiagnosticBag) {
+        Bool deny = key == FletSyntaxSettings.denyKey;
+        String text = FletSyntaxSettings.lineText(source, line);
+        for (word in words) {
+            if (word.quoted || !FletSyntaxSettings.isValidName(word.text)) {
+                diagnostics.report(FletSyntaxSettings.malformedCode,
+                    "'${word.text}' is not a syntax name: write a package, feature, library or keyword name, bare " +
+                    "(${key} = [acme.units]).", source, word.span);
+                continue;
+            }
+            FletSyntaxSetting? earlier = null;
+            for (entry in entries) {
+                if (entry.deny == deny && entry.name == word.text) {
+                    earlier = entry;
+                    break;
+                }
+            }
+            if (earlier != null) {
+                diagnostics.report(FletSyntaxSettings.malformedCode,
+                    "'${word.text}' is already in ${key}, at line ${(earlier as FletSyntaxSetting).line}.", source, word.span);
+                continue;
+            }
+            entries.add(FletSyntaxSetting(word.text, deny, line, text, word.span, if (fileName.length > 0) fileName else "project.pad"));
+        }
+    }
+
+    static fun lineText(source: SourceText, line: Int): String {
+        if (line < 1 || line > source.lineCount()) {
+            return "";
+        }
+        String text = source.getText(TextSpan.fromBounds(source.getLineStart(line - 1), source.getLineEnd(line - 1)));
+        Int comment = text.indexOf("//");
+        String kept = if (comment >= 0) text.substring(0, comment) else text;
+        return kept.trim();
+    }
+}

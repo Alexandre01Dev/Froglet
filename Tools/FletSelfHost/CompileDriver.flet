@@ -2,6 +2,8 @@
 // bytecode parity tests in Tests/Froglet.Tests/SelfHost compile `runCompileList(...)` and `hostSurfaceSummary(...)`
 // against this module). Not a port of a C# file.
 import Extensions.FletBundledLowering.{FletBundledLowering};
+import Extensions.FletSyntaxPolicy.{FletSyntaxPolicy};
+import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings};
 import Host.Files.{writeAllText};
 import Text.SourceText.{SourceText};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
@@ -70,11 +72,39 @@ export fun compileSource(source: SourceText, host: FletHost): CompiledSource {
 
 fun compileSourceOnce(entrySource: SourceText, host: FletHost): CompiledSource {
     phaseTimes = List<String>();
+    // The project's `syntax` and `syntax.deny` (FROGLET_SPEC.md §15.1, "Library syntax"): read from the project.pad
+    // above the entry, checked (FLET1756 to FLET1758, FLET1762), then held by the lowering, the pipeline and the
+    // bytecode compiler (Extensions/FletSyntaxPolicy.flet). Its warnings are given with the compilation's diagnostics.
+    DiagnosticBag manifestDiagnostics = DiagnosticBag();
+    FletSyntaxPolicy policy = FletSyntaxPolicy(FletSyntaxSettings.discover(entrySource.filePath, manifestDiagnostics));
+    List<Diagnostic> manifestWarnings = [];
+    policy.checkProjectSettings(manifestDiagnostics, manifestWarnings);
+    if (manifestDiagnostics.count() > 0) {
+        return CompiledSource(null, withWarnings(manifestDiagnostics.toArray(), manifestWarnings));
+    }
+    CompiledSource compiled = compileUnderPolicy(entrySource, host, policy);
+    compiled.diagnostics = withWarnings(compiled.diagnostics, manifestWarnings);
+    return compiled;
+}
+
+/// `diagnostics`, then the manifest's warnings.
+fun withWarnings(diagnostics: List<Diagnostic>, warnings: List<Diagnostic>): List<Diagnostic> {
+    if (warnings.length == 0) {
+        return diagnostics;
+    }
+    List<Diagnostic> all = diagnostics[:];
+    for (warning in warnings) {
+        all.add(warning);
+    }
+    return all;
+}
+
+fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSyntaxPolicy): CompiledSource {
     var phaseStart = now();
     // The syntax of the bundled packages (std.parallel's `pool`), lowered before the entry is parsed; the modules it
     // imports are lowered by the pipeline's parseAndLower (Extensions/FletBundledLowering.flet).
     DiagnosticBag bundledDiagnostics = DiagnosticBag();
-    SourceText source = FletBundledLowering.lowerSource(withCcmelHelpers(entrySource), bundledDiagnostics);
+    SourceText source = FletBundledLowering.lowerSource(withCcmelHelpers(entrySource), bundledDiagnostics, policy.deniedPool());
     if (bundledDiagnostics.count() > 0) {
         return CompiledSource(null, bundledDiagnostics.toArray());
     }
@@ -86,6 +116,7 @@ fun compileSourceOnce(entrySource: SourceText, host: FletHost): CompiledSource {
 
     DefaultPlatformSelection selection = DefaultPlatformSelection.forPlatform(host.platform);
     EmptyExtensionPipeline pipeline = EmptyExtensionPipeline();
+    pipeline.syntaxPolicy = policy;
     DiagnosticBag loweringDiagnostics = DiagnosticBag();
     source = selection.select(source, fun(text: SourceText): SyntaxTree => parsed);
     // ReparseAndLowerEntry: with no installed extension, the parsed tree unless it holds extension nodes.
@@ -118,6 +149,7 @@ fun compileSourceOnce(entrySource: SourceText, host: FletHost): CompiledSource {
     BytecodeCompiler compiler = BytecodeCompiler(graph.graph as SourceModuleGraph, host, FletEdition.Gradual);
     compiler.selectedPlatform = selection.platform;
     compiler.reportProgress = compileProgress;
+    compiler.syntaxPolicy = policy;
     FletCompilationResult result = compiler.compile();
     phaseTimes.add("checked and compiled to bytecode (one pass): ${now() - phaseStart}");
     for (step in compiler.phaseTimes) {

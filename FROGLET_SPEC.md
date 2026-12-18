@@ -912,6 +912,14 @@ String are not real-time safe. String indexing remains planned work. `utf8Length
 takes in UTF-8, a lone surrogate counting as U+FFFD (three bytes): the length a C function receiving the String
 measures (§14.6.2). `toUtf8` and `fromUtf8` (§13.7) convert to and from the bytes.
 
+The compiler written in Froglet (`Tools/FletSelfHost`) adds three members, on its FletVm, LLVM and web backends (the
+C# compiler, frozen, does not have them): `s.repeat(count)` is `count` copies of `s` end to end (`FLET3002` for a
+negative count); `s.padStart(width, fill)` and `s.padEnd(width, fill)` are JavaScript's: `fill`, a space when left
+out, is repeated and cut so that the result is `width` UTF-16 code units long, `fill` of any length; `s` comes back
+unchanged when it is that long already or `fill` is empty. `s * n`, a String times an Int, is the shortcut of
+`s.repeat(n)`: the compiler lowers it to the call, and a project may turn it off (§15.1, "Library syntax"). Only the
+String on the left: `n * s` stays `FLET1224`, so the receiver is still evaluated first, as the method's.
+
 Lists are mutable and ordered. The implemented members are `length`, `add`, `removeAt`, `contains`, `indexOf`,
 `clear`, `pop`, `last`, `sort`, `resize`, and `truncate`. `resize(length, fill)` makes the List `length` values long,
 removing the values past it or appending `fill` until it is; `truncate(length)` removes the values from position
@@ -3497,6 +3505,25 @@ a `syntax` name matching no installed syntax (an error, listing what is installe
 matching none (a warning: a project may refuse a syntax before any library brings it); `FLET1759` a denied keyword
 written; `FLET1760` a denied syntax asked for; `FLET1761` `with syntax` on a module no installed library brings
 syntax for; `FLET1762` a name in both lists (a warning: the deny wins).
+
+**Core shortcuts.** Every shortcut of the core language has a method that gives the same result, and a project may
+turn the shortcut off; where it is not denied, both forms compile (ruling of 2026-12-18). The shortcuts that can be
+denied are named under one family, `shortcuts`: `syntax.deny = [shortcuts]` refuses them all, a member one of them.
+
+| Name | Shortcut | Write instead |
+|---|---|---|
+| `shortcuts.repeat` | `s * n` (String times Int) | `s.repeat(n)` |
+| `shortcuts.slice` | `xs[:]`, `xs[:n]`, `xs[n:]`, `xs[a:b]`, a step | `xs.clone()`, `xs.take(n)`, `xs.skip(n)`, `xs.skip(a).take(b - a)`; on a String `substring` |
+| `shortcuts.range` | `a..b` and `a..b step s` of a `for` | `range(a, b)`, `range(a, b, s)` |
+
+A denied shortcut written in one of the project's own files is `FLET1759`, naming the `project.pad` line that denies
+it and the method to write instead (`Shortcut '"-" * 20' (shortcuts.repeat) is denied by line 3 of project.pad
+('syntax.deny = [shortcuts.repeat]'). Write '"-".repeat(20)' or change the restriction.`); a slice with a step or a
+negative literal bound, which no method does yet, says so. A shortcut stays a shortcut of its method: the compiler
+lowers `s * n` to `s.repeat(n)` before any backend sees it. The names are known to the compiler, so `syntax.deny`
+naming one is not `FLET1758`; `syntax = [shortcuts...]` asks for nothing (they are on unless denied). `s *= n` is
+`s = s * n`, so `shortcuts.repeat` covers it. Interpolation, indexing, the other compound assignments and the other
+forms of the inventory in `HANDOVER-shortcuts.md` have no deny name yet.
 
 **Project grammars and providers.** A `languages { monc = "minic.fgram" }` entry maps the extension
 `.monc` to a module grammar relative to the project. A package lowering of kind `grammar` uses that same
