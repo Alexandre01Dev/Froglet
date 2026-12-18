@@ -1,0 +1,15 @@
+--------------------
+--------------------
+ababab
+ababab
+|
+007
+   right|
+left....|
+1231231abc
+long enough
+name     legs
+=============
+frog.....   4
+tadpole..   0
+newt.....   4

@@ -1,0 +1,4 @@
+// This project denies the shortcut `s * n` (project.pad: syntax.deny = [shortcuts.repeat]): the first line is
+// FLET1759, which names the method to write; the method itself stays allowed.
+print("-" * 20);
+print("-".repeat(20));

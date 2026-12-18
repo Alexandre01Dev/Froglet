@@ -1,0 +1,4 @@
+project shortcuts_denied {
+    include std
+    syntax.deny = [shortcuts.repeat]
+}

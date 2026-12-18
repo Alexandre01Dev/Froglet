@@ -1,0 +1,26 @@
+// A shortcut and the method it stands for print the same thing (FROGLET_SPEC.md §15.1, "Core shortcuts").
+// `s * n` is the shortcut of `s.repeat(n)`; padStart and padEnd have no shortcut.
+
+String rule = "-" * 20;
+print(rule);
+print("-".repeat(20));
+print("ab" * 3);
+print("ab".repeat(3));
+print("ab" * 0 + "|");
+
+// padStart and padEnd: a space when no fill is given, a longer fill repeated and cut, nothing added when the String
+// is long enough already.
+print("7".padStart(3, "0"));
+print("right".padStart(8) + "|");
+print("left".padEnd(8, ".") + "|");
+print("abc".padStart(10, "123"));
+print("long enough".padStart(4, "*"));
+
+// A small table, each column padded to its width.
+List<String> names = ["frog", "tadpole", "newt"];
+List<Int> legs = [4, 0, 4];
+print("name".padEnd(9) + "legs".padStart(4));
+print("=" * 13);
+for (i in 0..names.length) {
+    print(names[i].padEnd(9, ".") + str(legs[i]).padStart(4));
+}

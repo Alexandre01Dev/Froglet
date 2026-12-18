@@ -1,0 +1,4 @@
+project shortcuts {
+    include std
+    startup = "main.flet"
+}
