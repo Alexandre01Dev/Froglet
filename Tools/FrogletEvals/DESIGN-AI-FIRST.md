@@ -487,6 +487,13 @@ Health, at every checkpoint.
 | 8 | When the Froglet-written `frog` replaces the C# one for users | Phase 3 reaching users | At checkpoint 2 |
 | 9 | Three classes of change, so that he is not the bottleneck. By itself: a verified example, a page of the pack, a generated task. Told afterwards: a message of the compiler; a repair rule that passes H1; a late failure refused when compiling, when the refusal is right for every program that reaches it and all the Froglet of the repository and of the public corpus still compiles. His yes: whatever changes what a text means, adds a name, adds a feature, or stops code that compiled and ran | The pace of phase 3; the queue of P1.5 | No: the second and third classes wait for his yes, as decision 6 says; the first goes on, as P1.5 says |
 
+Ruling of 2026-12-18, the author: **every shortcut has a method, and every shortcut can be turned off with
+`syntax.deny`.** A shortcut is a short form that does what a named method does (`xs[:2]` and `xs.take(2)`, `xs[:]`
+and `xs.clone()`); where it is not denied, both forms compile. First case: `"ab" * 3` with `"ab".repeat(3)`, and
+`padStart` / `padEnd`. This is R1's yes for a missing method of an existing shortcut, and for a shortcut paired with
+an existing method; anything else still needs his yes. Known on that day: `syntax.deny` is enforced by the frozen C#
+compiler only, and no shortcut of the core language has a name to deny.
+
 ## 9. Limits, and what breaks each
 
 Every cell of the third column is a step, a trial, a measure, a decision or an appendix item of this plan, or its
