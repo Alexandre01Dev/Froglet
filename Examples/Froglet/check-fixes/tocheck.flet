@@ -1,0 +1,7 @@
+// A repair frog fix is not certain of (the fallback value is a guess): `frog check` leaves the line as it is and
+// prints the repair as a hint (`write:`).
+fun banner(name: String): String {
+    return "== " + name + " =="
+}
+Map<String, String> capitals = {"fr": "Paris"}
+print(banner(capitals.get("fr")))

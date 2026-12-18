@@ -46,10 +46,11 @@ $FROG build --target web main.flet -o /tmp/shortcuts-web && node ../../../Tools/
 ## A project that turns the shortcut off
 
 `denied/project.pad` says `syntax.deny = [shortcuts.repeat]`. The method stays allowed; the shortcut is refused, and the
-message names the method to write:
+message names the method to write (`--no-fix`: `frog check` would otherwise write the repair into the example,
+Examples/Froglet/check-fixes):
 
 ```bash
-cd denied && $FROG check main.flet
+cd denied && $FROG check --no-fix main.flet
 ```
 ```
 error FLET1759: Shortcut '"-" * 20' (shortcuts.repeat) is denied by line 3 of project.pad ('syntax.deny = [shortcuts.repeat]'). Write '"-".repeat(20)' or change the restriction.

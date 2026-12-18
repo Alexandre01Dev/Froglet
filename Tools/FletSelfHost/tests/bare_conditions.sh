@@ -49,9 +49,9 @@ timeout 30 node "$here/shortcuts_web.mjs" "$work/web/bare_conditions.js" > "$wor
 check web "$work/web.out" "$example/expected.txt"
 
 # The denied project, copied so that the fix below does not touch the example: one FLET1759 per bare header, naming
-# the form in parentheses; nothing built.
+# the form in parentheses; nothing built. `--no-fix`: this is about the diagnostic (frog check would apply the repairs).
 rm -rf "$work/denied"; cp -R "$example/denied" "$work/denied"
-(cd "$work/denied" && timeout 300 "$frog" check main.flet > "$work/denied.out" 2>&1)
+(cd "$work/denied" && timeout 300 "$frog" check --no-fix main.flet > "$work/denied.out" 2>&1)
 status=$?
 {
     grep '^error FLET' "$work/denied.out" | sed 's/ is denied by .*Write / -> /'

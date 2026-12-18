@@ -12,13 +12,15 @@ page which cannot work, and three habits of other languages:
 - `text.toUpperCase()` (FLET1213), `open ? "Hide" : "Show"` (FLET1103), `names = names + ["frog"]` (FLET1224).
 
 `fixed.fletx` is what `frog fix` writes for it (the file comment aside). Every repair above is certain, so `frog fix`
-applies them all. The rules and their levels are in `HANDOVER-p3-screen-checks.md` at the repository root.
+applies them all. The rules and their levels are in `HANDOVER-p3-screen-checks.md` at the repository root. Since
+2026-12-18 `frog check` applies them itself (Examples/Froglet/check-fixes): the first two checks below use `--no-fix`
+to show the mistakes and leave the file as it is.
 
 ## Commands (Linux)
 
 ```
-frog check Examples/Froglet/selfhost_screen_checks/wrong.fletx
-frog check --format agent Examples/Froglet/selfhost_screen_checks/wrong.fletx
+frog check --no-fix Examples/Froglet/selfhost_screen_checks/wrong.fletx
+frog check --no-fix --format agent Examples/Froglet/selfhost_screen_checks/wrong.fletx
 frog build --target web Examples/Froglet/selfhost_screen_checks/wrong.fletx -o /tmp/screen-out
 frog fix --dry-run Examples/Froglet/selfhost_screen_checks/wrong.fletx
 frog fix Examples/Froglet/selfhost_screen_checks/wrong.fletx
@@ -38,8 +40,8 @@ they are shortened to the repository path here. No native build of the self-host
 The same commands from PowerShell, with a native build of the self-hosted frog on the path; they were not run:
 
 ```powershell
-frog check Examples\Froglet\selfhost_screen_checks\wrong.fletx
-frog check --format agent Examples\Froglet\selfhost_screen_checks\wrong.fletx
+frog check --no-fix Examples\Froglet\selfhost_screen_checks\wrong.fletx
+frog check --no-fix --format agent Examples\Froglet\selfhost_screen_checks\wrong.fletx
 frog build --target web Examples\Froglet\selfhost_screen_checks\wrong.fletx -o $env:TEMP\screen-out
 frog fix --dry-run Examples\Froglet\selfhost_screen_checks\wrong.fletx
 frog fix Examples\Froglet\selfhost_screen_checks\wrong.fletx

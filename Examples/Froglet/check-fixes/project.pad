@@ -1,0 +1,4 @@
+project check_fixes {
+    include std
+    syntax.deny = [shortcuts.bare-condition]
+}

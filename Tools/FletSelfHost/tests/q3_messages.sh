@@ -70,7 +70,8 @@ project frog_selfhost {
 }
 PAD
 
-# One call of `check` per case, each announced on stderr, where the diagnostics are printed too.
+# One call of `check` per case, each announced on stderr, where the diagnostics are printed too. `--no-fix`: these are
+# the messages themselves; frog check would otherwise apply the certain repairs first and check what they leave.
 names=()
 {
     echo 'import Cli.Commands.{runCli};'
@@ -86,7 +87,7 @@ names=()
         for m in "$d"/*.moss; do [ -f "$m" ] && cp "$m" "$work/cases/$lc/"; done
         n=$((n + 1))
         fmt=$format; [ -f "$d/format.txt" ] && fmt=$(tr -d '[:space:]' < "$d/format.txt")
-        echo "fun c$n() { cli.eprint(\"=== $lc\"); runCli([\"check\", \"--format\", \"$fmt\", \"$work/cases/$lc/candidate.$ext\"]); }"
+        echo "fun c$n() { cli.eprint(\"=== $lc\"); runCli([\"check\", \"--no-fix\", \"--format\", \"$fmt\", \"$work/cases/$lc/candidate.$ext\"]); }"
     done
     for i in $(seq 1 $n); do echo "c$i();"; done
     echo 'cli.eprint("=== end");'

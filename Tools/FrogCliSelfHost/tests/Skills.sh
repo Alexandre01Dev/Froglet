@@ -157,7 +157,8 @@ cp "$p/edited/.agents/skills/froglet/sheets/classes.md" "$work/classes-edited.md
 mkdir -p "$home/.frog/tools"
 printf '{\n  "formatVersion": 1,\n  "tools": {\n    "fixture.lint": [\n      "sha256:3333333333333333333333333333333333333333333333333333333333333333"\n    ]\n  }\n}\n' > "$home/.frog/tools/native-consent.json"
 
-# Each block of each sheet becomes a file: a block under "### <file> (starter...)" keeps its file name, in one folder
+# Each block of each sheet becomes a file, checked with `--no-fix` (a block must compile as written, not once frog
+# check has repaired it): a block under "### <file> (starter...)" keeps its file name, in one folder
 # shared by the starters' files (app.fletx includes app.moss, counter_test.flet imports counter); the others are
 # ex<n>.flet in a folder per sheet.
 blocks=$work/blocks
@@ -180,7 +181,7 @@ calls=("plain|\"ai\", \"skills\", \"$p/plain\"" "edited|\"ai\", \"skills\", \"$p
 i=0
 while IFS= read -r f; do
     i=$((i + 1))
-    calls+=("block-$i|\"check\", \"$f\"")
+    calls+=("block-$i|\"check\", \"--no-fix\", \"$f\"")
 done < "$work/blocks.txt"
 write_boot "$src/second_boot.flet" "${calls[@]}"
 run_boot second_boot.flet "$work/second.log" "$ai"

@@ -26,7 +26,7 @@ import Cli.AgentFiles.{agentsText, skillRelativePath, claudeSkillRelativePath, u
 import Cli.Mcp.{runMcpServer};
 import Cli.Lookup.{LookupAnswer, lookupExample, lookupDoc, briefText, newFromTemplate, aiHome};
 import Cli.ToolSkills.{writePackageAgentFiles};
-import Cli.Fix.{runFix, laterRounds, LaterRounds};
+import Cli.Fix.{runFix, laterRounds, LaterRounds, repairBeforeCheck, CheckRepairs};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Text.TextPosition.{TextPosition};
 import Diagnostics.ScreenChecks.{screenRepeatsKept};
@@ -44,7 +44,8 @@ fun printHelp() {
     print("Usage: frog <command> [options] [file.flet] [-- program-args...]");
     print("");
     print("Commands:");
-    print("  check [file]                 Typecheck and verify a file or project");
+    print("  check [file] [--no-fix]      Apply frog fix's certain repairs, print each, then typecheck a file or project");
+    print("  check --dry-run [file]       Print the repairs check would apply, write nothing, check the files as they are");
     print("  fix <file|folder> [--dry-run] Apply the certain repairs to a file the compiler refuses, print the rest");
     print("  fix --skip|--only <category>  Turn categories of repairs off (repeatable); --list [--rules] prints them; --report <file>");
     print("  build --native [file]        Compile to a standalone native executable (LLVM + clang)");
@@ -189,17 +190,30 @@ fun compileEntry(entryPath: String, args: CliArguments): FrontendResult {
     }
     SourceText source = SourceText.fromCodes(ft.text, ft.codes, entryPath);
     CompiledSource compiled = compileSource(source, host);
+    var entryText = ft.text;
     Bool showWarnings = args.hasFlag("warnings");
     String format = args.getValue("format") ?? "human";
     var errors = 0;
     if (args.command == "check") {
         compiled.diagnostics = withoutRepeats(compiled.diagnostics);
+        // frog check applies frog fix's certain repairs to the project's files first, printing each change, then
+        // reports what is left (Cli.Fix.repairBeforeCheck; --no-fix and project.pad's `fix { auto = off }` turn it off).
+        CheckRepairs repairs = repairBeforeCheck(entryPath, compiled.diagnostics, args, host);
+        CompiledSource? again = repairs.compiled;
+        if (again != null) {
+            compiled = again as CompiledSource;
+            compiled.diagnostics = withoutRepeats(compiled.diagnostics);
+            FileText? repaired = readAllText(entryPath);
+            if (repaired != null) {
+                entryText = (repaired as FileText).text;
+            }
+        }
     }
     if (args.command == "check" && (format == "agent" || format == "agent-line")) {
         // One run reports what frog fix --dry-run would reach: after the certain repairs, applied in memory, the
         // errors they uncover (a parse error hides the checker's), each with its own hint. No file is changed.
         List<Diagnostic> shown = agentDiagnostics(compiled.diagnostics);
-        LaterRounds later = laterRounds(entryPath, ft.text, shown, host);
+        LaterRounds later = laterRounds(entryPath, entryText, shown, host);
         // The later rounds of a screen, one line per mistake too (Diagnostics/ScreenChecks.flet).
         List<Bool> keep = screenRepeatsKept(later.diagnostics, later.diagnostics);
         List<Diagnostic> laterShown = [];

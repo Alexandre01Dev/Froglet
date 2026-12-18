@@ -44,10 +44,11 @@ $FROG build --target web main.flet -o /tmp/bare-web && node ../../../Tools/FletS
 ## A project that turns the form off
 
 `denied/project.pad` says `syntax.deny = [shortcuts.bare-condition]` (`syntax.deny = [shortcuts]` turns it off too,
-with the other core shortcuts). Each bare header is FLET1759, naming the form to write:
+with the other core shortcuts). Each bare header is FLET1759, naming the form to write (`--no-fix`: `frog check` would
+otherwise write the repairs into the example, Examples/Froglet/check-fixes):
 
 ```bash
-cd denied && $FROG check main.flet
+cd denied && $FROG check --no-fix main.flet
 ```
 ```
 error FLET1759: Shortcut 'if n > 0 {' (shortcuts.bare-condition) is denied by line 3 of project.pad ('syntax.deny = [shortcuts.bare-condition]'). Write 'if (n > 0) {' or change the restriction.

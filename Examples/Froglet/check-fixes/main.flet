@@ -1,0 +1,14 @@
+// Written with habits of other languages, as an agent might write it. `frog check` applies the repairs `frog fix` is
+// certain of, prints each change, then checks what is left: this file then compiles. Run it on a copy (README.md).
+let mut count = 0
+var names = ["frog", "newt", "toad", "eft"]
+for (name in names) {
+    if name.length > 3 {
+        count += 1
+    }
+}
+Boolean many = count > 1
+print("${names.size} names")
+if (many) {
+    print("${count} long names")
+}

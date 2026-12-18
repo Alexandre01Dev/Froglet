@@ -2411,6 +2411,19 @@ codes are:
 `FLET27xx` is reserved for the analyzer and suppression infrastructure; these are Froglet diagnostic codes (not the
 `LF` ranges used by LilyFrame).
 
+**Repairs at `frog check`.** In the frog written in Froglet, `frog check` first applies the repairs `frog fix` is certain
+of (a diagnostic's `write:` line marked certain, or a table's single certain form) to the project's own `.flet` and
+`.fletx` files it reports an error in, with `frog fix`'s rules, categories (`fix { skip = [...] }`, `--skip`, `--only`),
+limits and undoing of a repair that adds an error. It prints each change (`fixed <file>:<line> <code> <category>
+<rule>`, then `- old` and `+ new`) and one count line (`fixed N in M files`) before the diagnostics, in every output
+format, then checks the repaired files: the diagnostics and the exit code are those of what is left. A repair to check
+is not applied and stays a `write:` hint. Never written: a file of a library or package with its own `project.pad`, a
+hidden folder (`.frog/packages`), a build output, a file outside the project, a file that says it is generated; a
+read-only file gets its repairs printed as `not applied`. Line ends and a missing final newline are kept.
+`frog check --no-fix`, and `fix { auto = off }` (line form `fix auto off`) in `project.pad`, check only;
+`frog check --dry-run` prints the repairs and writes nothing. `frog run`, `build` and `test` write no file (author's
+ruling of 2026-12-18; example `Examples/Froglet/check-fixes/`).
+
 ## 13. Minimal Standard Library
 
 Global functions (module `std`; a host that adds the standard module with `exposeGlobally` makes them callable
@@ -3530,7 +3543,8 @@ it and the method to write instead (`Shortcut '"-" * 20' (shortcuts.repeat) is d
 `Shortcut 'if n > 2 {' (shortcuts.bare-condition) is denied by ... Write 'if (n > 2) {' or change the restriction.`);
 a slice with a step or a negative literal bound, which no method does yet, says so. `frog fix` writes the form the
 project allows where it is the same program: a bare condition in parentheses, `repeat`, `clone()` on a List, `range`
-(category `shortcuts`, each repair under its deny name); it prints the other slices' methods to check. A bare
+(category `shortcuts`, each repair under its deny name); it prints the other slices' methods to check;
+`frog check` applies the same repairs before it checks (§12). A bare
 condition has no method: its long form is the parenthesized one. A shortcut stays a shortcut of its method: the compiler
 lowers `s * n` to `s.repeat(n)` before any backend sees it. The names are known to the compiler, so `syntax.deny`
 naming one is not `FLET1758`; `syntax = [shortcuts...]` asks for nothing (they are on unless denied). `s *= n` is

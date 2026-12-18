@@ -45,8 +45,9 @@ rm -rf "$work/web"
 timeout 30 node "$here/shortcuts_web.mjs" "$work/web/shortcuts.js" > "$work/web.out" 2>&1
 check web "$work/web.out" "$example/expected.txt"
 
-# The denied project: FLET1759 on line 3, naming the method; nothing built.
-(cd "$example/denied" && timeout 300 "$frog" check main.flet > "$work/denied.out" 2>&1)
+# The denied project: FLET1759 on line 3, naming the method; nothing built. `--no-fix`: this is about the diagnostic,
+# and frog check would otherwise write the repair into the example (it applies frog fix's certain repairs).
+(cd "$example/denied" && timeout 300 "$frog" check --no-fix main.flet > "$work/denied.out" 2>&1)
 status=$?
 {
     grep -m1 '^error' "$work/denied.out"
@@ -60,7 +61,7 @@ exit 1
 WANT
 check denied "$work/denied.got" "$work/denied.want"
 
-# The whole family denied: each shortcut is FLET1759 naming its method; the methods compile.
+# The whole family denied: each shortcut is FLET1759 naming its method; the methods compile (`--no-fix`: the diagnostics).
 mkdir -p "$work/family"
 printf 'project {\n    include std\n    syntax.deny = [shortcuts]\n}\n' > "$work/family/project.pad"
 cat > "$work/family/main.flet" <<'FLET'
@@ -74,7 +75,7 @@ line *= 3;
 print(xs.skip(1).take(2), xs.clone(), "=".repeat(3));
 for (i in range(0, 3, 2)) { print(i); }
 FLET
-(cd "$work/family" && timeout 300 "$frog" check main.flet > "$work/family.out" 2>&1)
+(cd "$work/family" && timeout 300 "$frog" check --no-fix main.flet > "$work/family.out" 2>&1)
 grep '^error FLET1759' "$work/family.out" | sed 's/ is denied by .*Write / -> /; s/ is denied by .*No method/ -> no method/' | sort > "$work/family.got"
 sort > "$work/family.want" <<'WANT'
 error FLET1759: Shortcut 'xs[1:3]' (shortcuts.slice) -> 'xs.skip(1).take(2)' or change the restriction.

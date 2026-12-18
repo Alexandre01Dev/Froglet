@@ -19,10 +19,11 @@ lines are given for Windows and were not run.
 
 ## What `frog check` says (the messages an AI reads)
 
-Each hint carries a `write:` line; the certain ones are what `frog fix` applies.
+Each hint carries a `write:` line; the certain ones are what `frog fix` applies. Since 2026-12-18 `frog check` applies
+them itself and prints each change (Examples/Froglet/check-fixes); `--no-fix` here shows the messages only.
 
 ```
-$ frog check --format agent rust_dialect.flet
+$ frog check --no-fix --format agent rust_dialect.flet
 rust_dialect.flet:1:4 FLET1101 Expected ';' or a line break between statements. Froglet declares a function as 'fun name(a: Type): Type { ... }': 'fun', the types after the names, the return type after ':'.
   write: fun sum_to(n: Int): Int {
 rust_dialect.flet:2:9 FLET1101 Expected ';' or a line break between statements. Froglet has no 'let mut': a variable is declared with 'var'.
@@ -39,7 +40,7 @@ error: Compilation failed: 5 error(s)
 
 
 ```
-$ frog check --format agent kotlin_dialect.flet
+$ frog check --no-fix --format agent kotlin_dialect.flet
 kotlin_dialect.flet:2:5 FLET1106 A class body can contain only fields, a constructor, and methods. A field is declared with 'var', not 'val': var step: Type.
   write: var step: Int
 kotlin_dialect.flet:8:5 FLET1106 A class body can contain only fields, a constructor, and methods. Froglet has no 'open': every method can be overridden, with 'override'.
@@ -56,7 +57,7 @@ error: Compilation failed: 5 error(s)
 
 
 ```
-$ frog check --format agent python_dialect.flet
+$ frog check --no-fix --format agent python_dialect.flet
 python_dialect.flet:1:5 FLET1101 Expected ';' or a line break between statements. Froglet declares a function as 'fun name(a: Type): Type { ... }': 'fun', the types after the names, the return type after ':'.
   write: fun count_vowels(text: String): Int {
 python_dialect.flet:2:10 FLET1101 Expected ';' or a line break between statements. A local variable is declared with 'var': var total: Type = value.
@@ -338,7 +339,7 @@ true
 ```powershell
 Copy-Item Examples\Froglet\fix_foreign_syntax\*.flet $env:TEMP\fixdemo\
 Set-Location $env:TEMP\fixdemo
-frog check --format agent rust_dialect.flet
+frog check --no-fix --format agent rust_dialect.flet
 frog fix --list .
 frog fix --dry-run --skip types python_dialect.flet
 frog fix --dry-run --only types python_dialect.flet
