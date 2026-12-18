@@ -34,6 +34,7 @@ frog fix categories for /tmp/fixt/ex3:
   syntax: 60 rules, and hints, core table, on
   types: 24 rules, and hints, core table, on
   names: 0 rules, and hints, core table, on
+  shortcuts: 0 rules, and hints, core table, on
   markup: 27 rules, and hints, core table, on
   moss: 17 rules, and hints, core table, on
   std.http.responses: 5 rules, bundled library std.http, on

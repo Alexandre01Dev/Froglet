@@ -1,3 +1,1 @@
-candidate.flet:2:4 FLET1103 Expected '(', found a name. An 'if' condition is written in parentheses in Froglet: 'if (condition) { ... }'.
-  write: if (n > 2) {
-error: Compilation failed: 1 error(s)
+OK candidate.flet (0 functions, 11 instructions)

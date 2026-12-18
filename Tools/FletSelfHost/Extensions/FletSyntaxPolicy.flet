@@ -4,9 +4,9 @@
 // - the bundled std.parallel's `pool` (package `std.parallel`, feature `std.parallel.pool`, library `std.parallel`,
 //   keyword `pool`), a `recommended` syntax, so on unless denied (Extensions/FletBundledLowering.flet). As in C#, its
 //   denial holds in every module of the compilation;
-// - the core shortcuts, the family `shortcuts`: `shortcuts.repeat` (`"ab" * 3`), `shortcuts.slice` (`xs[a:b:c]`) and
-//   `shortcuts.range` (`for (i in a..b)`), on unless denied, refused where the bytecode compiler compiles them
-//   (BytecodeCompiler.deniedShortcut), in the project's own files only;
+// - the core shortcuts, the family `shortcuts`: `shortcuts.repeat` (`"ab" * 3`), `shortcuts.slice` (`xs[a:b:c]`),
+//   `shortcuts.range` (`for (i in a..b)`) and `shortcuts.bare-condition` (`if ready {`), on unless denied, refused
+//   where the bytecode compiler compiles them (BytecodeCompiler.deniedShortcut), in the project's own files only;
 // - a core keyword (`for`, `while`): the project-wide part of FletModulePolicy.cs (not its `disable` headers, blocks,
 //   renames or providers), FLET1759 on the keyword, in the project's own files only.
 import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings, FletSyntaxSetting};
@@ -48,7 +48,7 @@ export class FletSyntaxPolicy {
 
     /// The deny names of the core shortcuts, each a member of the family `shortcuts`.
     static fun shortcutNames(): List<String> {
-        return ["shortcuts.repeat", "shortcuts.slice", "shortcuts.range"];
+        return ["shortcuts.repeat", "shortcuts.slice", "shortcuts.range", "shortcuts.bare-condition"];
     }
 
     /// Matches for std.parallel's syntax: its package id, its feature, its library, its keyword.

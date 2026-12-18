@@ -428,9 +428,10 @@ export fun categoryOf(kind: String, on: String): String {
 }
 
 /// The categories of the core table, in the order `frog fix --list` prints them, with the hand-written rules'
-/// `names` (an undefined name or function).
+/// `names` (an undefined name or function) and `shortcuts` (a core shortcut the project denies, FLET1759, written as
+/// the form it allows; each repair's category is the deny name, shortcuts.bare-condition, shortcuts.repeat...).
 export fun coreCategories(): List<String> {
-    return ["strings", "lists", "maps", "sets", "numbers", "optionals", "syntax", "types", "names", "markup", "moss"];
+    return ["strings", "lists", "maps", "sets", "numbers", "optionals", "syntax", "types", "names", "shortcuts", "markup", "moss"];
 }
 
 /// The core table and the tables of the bundled libraries, as rules.

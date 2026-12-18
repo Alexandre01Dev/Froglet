@@ -1,0 +1,22 @@
+// This project denies the shortcut shortcuts.bare-condition (project.pad): each header below without parentheses is
+// FLET1759, which names the form in parentheses, and `frog fix` writes that form.
+fun sign(n: Int): String {
+    if n > 0 {
+        return "positive";
+    } else if n < 0 {
+        return "negative";
+    }
+    return "zero";
+}
+
+var countdown = 2;
+while countdown > 0 {
+    countdown -= 1;
+}
+
+for i in 0..3 {
+    print(sign(i - 1));
+}
+if (countdown == 0) {
+    print("done");
+}

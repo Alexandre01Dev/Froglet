@@ -1,0 +1,4 @@
+project bare_conditions {
+    include std
+    startup = "main.flet"
+}

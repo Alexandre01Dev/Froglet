@@ -731,6 +731,8 @@ export class IfStatementSyntax extends StatementSyntax {
     var thenStatement: BlockStatementSyntax;
     var elseKeyword: SyntaxToken?;
     var elseStatement: StatementSyntax?;
+    /// The condition is written without parentheses (`if ready {`), the shortcut shortcuts.bare-condition.
+    var bareCondition: Bool = false;
 
     init(ifKeyword: SyntaxToken, condition: ExpressionSyntax, thenStatement: BlockStatementSyntax, elseKeyword: SyntaxToken?, elseStatement: StatementSyntax?) {
         this.ifKeyword = ifKeyword;
@@ -774,6 +776,8 @@ export class WhileStatementSyntax extends StatementSyntax {
     var whileKeyword: SyntaxToken;
     var condition: ExpressionSyntax;
     var body: BlockStatementSyntax;
+    /// The condition is written without parentheses (`while n > 0 {`), the shortcut shortcuts.bare-condition.
+    var bareCondition: Bool = false;
 
     init(whileKeyword: SyntaxToken, condition: ExpressionSyntax, body: BlockStatementSyntax) {
         this.whileKeyword = whileKeyword;
@@ -823,6 +827,9 @@ export class ForStatementSyntax extends StatementSyntax {
     var collection: ExpressionSyntax;
     var closeParenthesisToken: SyntaxToken;
     var body: BlockStatementSyntax;
+    /// The header is written without parentheses (`for x in xs {`), the shortcut shortcuts.bare-condition; both
+    /// parenthesis tokens are then empty, where they would stand.
+    var bareCondition: Bool = false;
 
     init(forKeyword: SyntaxToken, openParenthesisToken: SyntaxToken, identifier: SyntaxToken, inKeyword: SyntaxToken, collection: ExpressionSyntax, closeParenthesisToken: SyntaxToken, body: BlockStatementSyntax, awaitKeyword: SyntaxToken? = null, commaTokens: List<SyntaxToken>? = null, additionalIdentifiers: List<SyntaxToken>? = null) {
         this.forKeyword = forKeyword;

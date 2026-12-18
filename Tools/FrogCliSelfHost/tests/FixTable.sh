@@ -430,8 +430,8 @@ check "in a row: three function types on one line, one fixed line" test "$(fixes
 check "in a row: the function types compile" has ftype "$f/ftype.flet compiles after 1 repair."
 check "in a row: a class whose members need public dropped, then fun, then fun" test "$(fixes klass)" = 3
 check "in a row: the class compiles" has klass "$f/klass.flet compiles after 3 repairs."
-check "in a row: a header in parentheses, then size twice" test "$(fixes header)" = 3
-check "in a row: the header compiles" has header "$f/header.flet compiles after 3 repairs."
+check "in a row: size twice (the bare header compiles since 2026-12-18)" test "$(fixes header)" = 2
+check "in a row: the header compiles" has header "$f/header.flet compiles after 2 repairs."
 check "in a row: a type that once known reveals a member error" test "$(fixes known)" = 2
 check "in a row: it compiles" has known "$f/known.flet compiles after 2 repairs."
 check "in a row: no repair of these was undone" bash -c "! grep -q '^undone $f/\(arrow\|defarrow\|ftype\|klass\|header\|known\)' '$log'"

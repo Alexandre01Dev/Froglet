@@ -1,0 +1,54 @@
+// `if`, `else if`, `while` and `for` with their condition written without parentheses: the shortcut
+// shortcuts.bare-condition (FROGLET_SPEC.md §15.1, "Core shortcuts"). Each reads as the form in parentheses, which
+// stays; the `{` that opens the block ends the condition.
+
+fun sign(n: Int): String {
+    if n > 0 {
+        return "positive";
+    } else if n < 0 {
+        return "negative";
+    }
+    return "zero";
+}
+
+print(sign(5));
+print(sign(-2));
+print(sign(0));
+
+var countdown = 3;
+var spoken = "";
+while countdown > 0 {
+    spoken = spoken + str(countdown) + " ";
+    countdown -= 1;
+}
+print(spoken + "go");
+
+List<String> pond = ["frog", "newt", "toad"];
+for animal in pond {
+    print(animal);
+}
+
+var steps = "";
+for i in 0..10 step 4 {
+    steps = steps + str(i) + " ";
+}
+print(steps.trim());
+
+Map<String, Int> legs = {"frog": 4, "snake": 0};
+for name, count in legs {
+    print(name + " " + str(count));
+}
+
+// A bare condition may start with a parenthesis, and hold a lambda inside a call's parentheses.
+var wet = true;
+if (wet) && pond.length > 2 {
+    print("a wet pond");
+}
+if pond.any(x -> x.startsWith("t")) {
+    print("a toad");
+}
+
+// The form in parentheses gives the same program.
+if (sign(-2) == "negative") {
+    print("same");
+}

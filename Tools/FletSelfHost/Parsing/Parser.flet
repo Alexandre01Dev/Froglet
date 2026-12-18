@@ -71,6 +71,25 @@ class WhenPlatformParts {
     }
 }
 
+/// Where a bare header's reading started (Parser.mark), to put the parser back when the tokens are not one.
+class ParserMark {
+    var position: Int;
+    var diagnostics: Int;
+    var stateAssignments: Int;
+    var stateScopes: Int;
+    var extensionNesting: Int;
+    var extensionNestingReported: Bool;
+
+    init(position: Int, diagnostics: Int, stateAssignments: Int, stateScopes: Int, extensionNesting: Int, extensionNestingReported: Bool) {
+        this.position = position;
+        this.diagnostics = diagnostics;
+        this.stateAssignments = stateAssignments;
+        this.stateScopes = stateScopes;
+        this.extensionNesting = extensionNesting;
+        this.extensionNestingReported = extensionNestingReported;
+    }
+}
+
 
 // ==== Froglet/Parsing/Parser.cs ====
 
@@ -94,10 +113,14 @@ export class Parser {
     private var pendingComputeAnnotation: AnnotationStatementSyntax? = null;
     /// The marker of the `store var` just read, which the module's statement loop adds after it.
     private var pendingStoreMarker: VariableDeclarationSyntax? = null;
+    /// While a bare condition is read (`if ready {`), the index in `tokens` of the `{` that ends it and opens the block;
+    /// -1 otherwise. No map literal, record `with { }` or lambda block starts there (section "Bare conditions").
+    private var bareBlockBrace: Int = 0;
 
     init(source: SourceText, extensions: FletActiveSyntaxSet? = null) {
         this.diagnostics = DiagnosticBag();
         this.computeModifierAt = -1;
+        this.bareBlockBrace = -1;
         this.source = source;
         if (source.filePath.toLower().endsWith(".fletx")) { this.stateScopes.add(Map<String, String>()); }
         this.extensions = extensions ?? FletActiveSyntaxSet.empty();
@@ -116,6 +139,7 @@ export class Parser {
     init withTokens(source: SourceText, tokens: List<SyntaxToken>, extensions: FletActiveSyntaxSet) {
         this.diagnostics = DiagnosticBag();
         this.computeModifierAt = -1;
+        this.bareBlockBrace = -1;
         this.source = source;
         this.extensions = extensions;
         List<SyntaxToken> filtered = [];
@@ -953,9 +977,16 @@ export class Parser {
 
     fun parseIfStatement(): IfStatementSyntax {
         SyntaxToken keyword = this.matchToken(SyntaxKind.IfKeyword);
-        this.matchToken(SyntaxKind.OpenParenthesisToken);
-        ExpressionSyntax condition = this.parseHeaderExpression();
-        this.matchToken(SyntaxKind.CloseParenthesisToken);
+        ExpressionSyntax? bare = null;
+        if (!this.isParenthesizedHeader()) {
+            bare = this.tryParseBareCondition();
+        }
+        ExpressionSyntax? condition = bare;
+        if (bare == null) {
+            this.matchToken(SyntaxKind.OpenParenthesisToken);
+            condition = this.parseHeaderExpression();
+            this.matchToken(SyntaxKind.CloseParenthesisToken);
+        }
         this.skipSeparators();
         BlockStatementSyntax thenStatement = this.parseRequiredBlock("if");
 
@@ -972,21 +1003,36 @@ export class Parser {
             }
         }
 
-        return IfStatementSyntax(keyword, condition, thenStatement, elseKeyword, elseStatement);
+        IfStatementSyntax statement = IfStatementSyntax(keyword, condition as ExpressionSyntax, thenStatement, elseKeyword, elseStatement);
+        statement.bareCondition = bare != null;
+        return statement;
     }
 
     fun parseWhileStatement(): WhileStatementSyntax {
         SyntaxToken keyword = this.matchToken(SyntaxKind.WhileKeyword);
-        this.matchToken(SyntaxKind.OpenParenthesisToken);
-        ExpressionSyntax condition = this.parseHeaderExpression();
-        this.matchToken(SyntaxKind.CloseParenthesisToken);
+        ExpressionSyntax? bare = null;
+        if (!this.isParenthesizedHeader()) {
+            bare = this.tryParseBareCondition();
+        }
+        ExpressionSyntax? condition = bare;
+        if (bare == null) {
+            this.matchToken(SyntaxKind.OpenParenthesisToken);
+            condition = this.parseHeaderExpression();
+            this.matchToken(SyntaxKind.CloseParenthesisToken);
+        }
         this.skipSeparators();
         BlockStatementSyntax body = this.parseRequiredBlock("while");
-        return WhileStatementSyntax(keyword, condition, body);
+        WhileStatementSyntax statement = WhileStatementSyntax(keyword, condition as ExpressionSyntax, body);
+        statement.bareCondition = bare != null;
+        return statement;
     }
 
     fun parseForStatement(): ForStatementSyntax {
         SyntaxToken keyword = this.matchToken(SyntaxKind.ForKeyword);
+        ForStatementSyntax? bare = this.tryParseBareForStatement(keyword);
+        if (bare != null) {
+            return bare as ForStatementSyntax;
+        }
         SyntaxToken? awaitKeyword = if (this.isForAwaitStart()) this.nextToken() else null;
         SyntaxToken openParenthesis = this.matchToken(SyntaxKind.OpenParenthesisToken);
         SyntaxToken identifier = this.matchToken(SyntaxKind.IdentifierToken);
@@ -999,18 +1045,7 @@ export class Parser {
             additionalIdentifiers.add(this.matchToken(SyntaxKind.IdentifierToken));
         }
         SyntaxToken inKeyword = this.matchToken(SyntaxKind.InKeyword);
-        ExpressionSyntax collection = this.parseHeaderExpression();
-        if (this.current().kind == SyntaxKind.DotDotToken) {
-            SyntaxToken dotDotToken = this.nextToken();
-            ExpressionSyntax end = this.parseHeaderExpression();
-            SyntaxToken? stepToken = null;
-            ExpressionSyntax? step = null;
-            if (this.current().kind == SyntaxKind.IdentifierToken && this.current().text == "step") {
-                stepToken = this.nextToken();
-                step = this.parseHeaderExpression();
-            }
-            collection = RangeExpressionSyntax(collection, dotDotToken, end, stepToken, step);
-        }
+        ExpressionSyntax collection = this.parseForCollection();
         if (additionalIdentifiers.length > 0) {
             this.validateSeveralNames(awaitKeyword, identifier, additionalIdentifiers, collection);
         }
@@ -1028,6 +1063,208 @@ export class Parser {
             awaitKeyword,
             commaTokens,
             additionalIdentifiers);
+    }
+
+    /// What a `for` walks, after its `in`: an expression, or a range `a..b` with an optional `step s`.
+    fun parseForCollection(): ExpressionSyntax {
+        ExpressionSyntax collection = this.parseHeaderExpression();
+        if (this.current().kind == SyntaxKind.DotDotToken) {
+            SyntaxToken dotDotToken = this.nextToken();
+            ExpressionSyntax end = this.parseHeaderExpression();
+            SyntaxToken? stepToken = null;
+            ExpressionSyntax? step = null;
+            if (this.current().kind == SyntaxKind.IdentifierToken && this.current().text == "step") {
+                stepToken = this.nextToken();
+                step = this.parseHeaderExpression();
+            }
+            collection = RangeExpressionSyntax(collection, dotDotToken, end, stepToken, step);
+        }
+        return collection;
+    }
+
+// ==== Bare conditions (FROGLET_SPEC.md §15.1, "Core shortcuts": shortcuts.bare-condition) ====
+// `if ready {`, `while n > 0 {`, `for x in xs {`: a header without its parentheses, read to the same node as the
+// parenthesized one, flagged bareCondition (a project may deny the form: BytecodeCompiler.checkDeniedBareConditions).
+// The first `{` outside parentheses and brackets ends the header and opens the block, as in Rust: no map literal,
+// record `with { }`, lambda block or match starts there. A header that does not read that way, up to that `{` and with
+// no error, is read again as the parenthesized form, so its errors and their hints stay what they were.
+
+    /// `for x in xs {`, `for key, value in m {`, `for await item in source {`: the loop of a bare header, or null with
+    /// nothing consumed and nothing reported.
+    fun tryParseBareForStatement(keyword: SyntaxToken): ForStatementSyntax? {
+        if (this.current().kind != SyntaxKind.IdentifierToken) {
+            return null;
+        }
+        Int brace = this.bareConditionBrace();
+        if (brace < 0) {
+            return null;
+        }
+        ParserMark mark = this.mark();
+        // Plain statements, not an if expression or `??` among arguments: the C# IL tier that hosts this compiler in
+        // the tests refuses those here (FLETIL1305, incompatible IL stacks).
+        SyntaxToken? awaitKeyword = null;
+        if (this.current().text == "await" && this.peek(1).kind == SyntaxKind.IdentifierToken) {
+            awaitKeyword = this.nextToken();
+        }
+        SyntaxToken identifier = this.matchToken(SyntaxKind.IdentifierToken);
+        List<SyntaxToken> commaTokens = [];
+        List<SyntaxToken> additionalIdentifiers = [];
+        while (this.current().kind == SyntaxKind.CommaToken) {
+            commaTokens.add(this.nextToken());
+            additionalIdentifiers.add(this.matchToken(SyntaxKind.IdentifierToken));
+        }
+        SyntaxToken inKeyword = this.matchToken(SyntaxKind.InKeyword);
+        Int previous = this.bareBlockBrace;
+        this.bareBlockBrace = brace;
+        ExpressionSyntax? read = null;
+        try {
+            read = this.parseForCollection();
+        } finally {
+            this.bareBlockBrace = previous;
+        }
+        if (!this.endsBareCondition(brace, mark)) {
+            this.backtrack(mark);
+            return null;
+        }
+        ExpressionSyntax collection = read as ExpressionSyntax;
+        if (additionalIdentifiers.length > 0) {
+            this.validateSeveralNames(awaitKeyword, identifier, additionalIdentifiers, collection);
+        }
+        // The parentheses the header leaves out, empty where they would stand.
+        Int openAt = identifier.position;
+        if (awaitKeyword != null) {
+            openAt = (awaitKeyword as SyntaxToken).position;
+        }
+        Int closeAt = collection.span().end();
+        SyntaxToken openParenthesis = SyntaxToken(SyntaxKind.OpenParenthesisToken, openAt, "");
+        SyntaxToken closeParenthesis = SyntaxToken(SyntaxKind.CloseParenthesisToken, closeAt, "");
+        BlockStatementSyntax body = this.parseRequiredBlock("for");
+        ForStatementSyntax statement = ForStatementSyntax(keyword, openParenthesis, identifier, inKeyword, collection,
+            closeParenthesis, body, awaitKeyword, commaTokens, additionalIdentifiers);
+        statement.bareCondition = true;
+        return statement;
+    }
+
+    /// The condition of a bare `if` or `while` header, or null with nothing consumed and nothing reported.
+    fun tryParseBareCondition(): ExpressionSyntax? {
+        if (this.current().kind == SyntaxKind.NewLineToken) {
+            return null;
+        }
+        Int brace = this.bareConditionBrace();
+        if (brace <= this.position) {
+            return null;
+        }
+        ParserMark mark = this.mark();
+        Int previous = this.bareBlockBrace;
+        this.bareBlockBrace = brace;
+        ExpressionSyntax? condition = null;
+        try {
+            condition = this.parseHeaderExpression();
+        } finally {
+            this.bareBlockBrace = previous;
+        }
+        if (!this.endsBareCondition(brace, mark)) {
+            this.backtrack(mark);
+            return null;
+        }
+        return condition;
+    }
+
+    /// Whether the header at the current token is in parentheses, as it was always written: `(`, its `)`, then (past
+    /// line breaks) the block's `{` or a `;`. A `(` not closed before a `;` or the end counts too, so that a broken
+    /// header keeps its errors. `if (a) || b {` is a bare condition that starts with a parenthesis.
+    fun isParenthesizedHeader(): Bool {
+        if (this.current().kind != SyntaxKind.OpenParenthesisToken) {
+            return false;
+        }
+        var depth = 1;
+        var offset = 0;
+        while (depth > 0) {
+            offset += 1;
+            SyntaxKind kind = this.peek(offset).kind;
+            if (kind == SyntaxKind.OpenParenthesisToken) {
+                depth += 1;
+            } else if (kind == SyntaxKind.CloseParenthesisToken) {
+                depth -= 1;
+            } else if (kind == SyntaxKind.EndOfFileToken || kind == SyntaxKind.SemicolonToken) {
+                return true;
+            }
+        }
+        offset += 1;
+        while (this.peek(offset).kind == SyntaxKind.NewLineToken) {
+            offset += 1;
+        }
+        SyntaxKind next = this.peek(offset).kind;
+        return next == SyntaxKind.OpenBraceToken || next == SyntaxKind.SemicolonToken;
+    }
+
+    /// Whether the `if` at the current token starts a bare condition: read, then put back.
+    fun isBareConditionAhead(): Bool {
+        ParserMark mark = this.mark();
+        this.nextToken();
+        ExpressionSyntax? condition = this.tryParseBareCondition();
+        this.backtrack(mark);
+        return condition != null;
+    }
+
+    /// The index in `tokens` of the first `{` from the current token on outside parentheses and brackets: the block of
+    /// a bare header. -1 when a `;` outside them, a closing token with nothing open, or the end comes first.
+    fun bareConditionBrace(): Int {
+        var depth = 0;
+        var at = this.position;
+        while (at < this.tokens.length) {
+            SyntaxKind kind = this.tokens[at].kind;
+            if (kind == SyntaxKind.OpenBraceToken && depth == 0) {
+                return at;
+            }
+            if (kind == SyntaxKind.OpenParenthesisToken || kind == SyntaxKind.OpenBracketToken ||
+                kind == SyntaxKind.QuestionOpenBracketToken || kind == SyntaxKind.OpenBraceToken) {
+                depth += 1;
+            } else if (kind == SyntaxKind.CloseParenthesisToken || kind == SyntaxKind.CloseBracketToken ||
+                kind == SyntaxKind.CloseBraceToken) {
+                if (depth == 0) {
+                    return -1;
+                }
+                depth -= 1;
+            } else if (kind == SyntaxKind.EndOfFileToken || (kind == SyntaxKind.SemicolonToken && depth == 0)) {
+                return -1;
+            }
+            at += 1;
+        }
+        return -1;
+    }
+
+    /// Whether the bare header just read ends at its block: nothing reported since `mark`, and only line breaks between
+    /// it and the `{` at `brace`, which becomes the current token.
+    fun endsBareCondition(brace: Int, mark: ParserMark): Bool {
+        if (this.diagnostics.count() != mark.diagnostics) {
+            return false;
+        }
+        while (this.position < brace && this.current().kind == SyntaxKind.NewLineToken) {
+            this.nextToken();
+        }
+        return this.position == brace;
+    }
+
+    fun mark(): ParserMark {
+        return ParserMark(this.position, this.diagnostics.count(), this.stateAssignments.length, this.stateScopes.length,
+            this.extensionNesting, this.extensionNestingReported);
+    }
+
+    /// Puts the parser back where `mark` was taken: the tokens, the diagnostics, the state glue.
+    fun backtrack(mark: ParserMark) {
+        this.position = mark.position;
+        while (this.diagnostics.items.length > mark.diagnostics) {
+            this.diagnostics.items.removeAt(this.diagnostics.items.length - 1);
+        }
+        while (this.stateAssignments.length > mark.stateAssignments) {
+            this.stateAssignments.removeAt(this.stateAssignments.length - 1);
+        }
+        while (this.stateScopes.length > mark.stateScopes) {
+            this.stateScopes.removeAt(this.stateScopes.length - 1);
+        }
+        this.extensionNesting = mark.extensionNesting;
+        this.extensionNestingReported = mark.extensionNestingReported;
     }
 
     /// FLET1473, where the tree alone shows it: several names over a range or a `for await` source, which yield one
@@ -2072,7 +2309,7 @@ export class Parser {
 
     fun isRecordWithStart(): Bool {
         return this.current().kind == SyntaxKind.IdentifierToken && this.current().text == "with" &&
-            this.peek(1).kind == SyntaxKind.OpenBraceToken;
+            this.peek(1).kind == SyntaxKind.OpenBraceToken && this.position + 1 != this.bareBlockBrace;
     }
 
     fun parsePostfixExpression(stopBeforePropagation: Bool = false): ExpressionSyntax {
@@ -2222,6 +2459,12 @@ export class Parser {
         }
 
         if (this.current().kind == SyntaxKind.OpenBraceToken) {
+            if (this.position == this.bareBlockBrace) {
+                // Never printed: the bare header is read again in parentheses (tryParseBareCondition).
+                this.diagnostics.report("FLET1102", "Expected an expression before the block of a bare condition.",
+                    this.source, this.current().span());
+                return this.missingIfExpressionValue();
+            }
             return this.parseMapExpression();
         }
 
@@ -2700,10 +2943,15 @@ export class Parser {
         }
 
         offset += 1;
+        Bool sameLine = this.peek(offset).kind != SyntaxKind.NewLineToken;
         while (this.peek(offset).kind == SyntaxKind.NewLineToken) {
             offset += 1;
         }
-        return this.peek(offset).kind == SyntaxKind.OpenBraceToken || this.peek(offset).kind == SyntaxKind.SemicolonToken;
+        if (this.peek(offset).kind == SyntaxKind.OpenBraceToken || this.peek(offset).kind == SyntaxKind.SemicolonToken) {
+            return true;
+        }
+        // `if (a) || b {`: a bare condition that starts with a parenthesis, when it reads as one up to its block.
+        return sameLine && this.isBareConditionAhead();
     }
 
     fun parseIfExpression(): IfExpressionSyntax {
@@ -2902,7 +3150,7 @@ export class Parser {
 
     // `-> {` opens a block, as a statement's `{` does; the `=>` alias keeps its old reading, an expression.
     fun isThinArrowBlock(arrow: SyntaxToken): Bool {
-        return arrow.text == "->" && this.current().kind == SyntaxKind.OpenBraceToken;
+        return arrow.text == "->" && this.current().kind == SyntaxKind.OpenBraceToken && this.position != this.bareBlockBrace;
     }
 
     // `-> { ... }`: a last expression statement is the lambda's value, read as `return` of it.

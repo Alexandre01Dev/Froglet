@@ -76,7 +76,8 @@ var o: String? = nil
 var st = Set<Int>()
 print(st.size(), xs.size, n, o)
 X
-# Another language's syntax on every line, more than five rules and more than twenty repairs: one kind, repaired.
+# Another language's syntax on every line, more than five rules and twenty repairs: one kind, repaired. Its two bare
+# `for` loops compile since 2026-12-18 (shortcuts.bare-condition); `s` and `t` keep the count at twenty.
 cat > "$f/syntaxmany.flet" <<'X'
 fn sum_to(n: int) -> int {
     let mut total = 0
@@ -105,7 +106,9 @@ let l = 6
 let p = 7
 let q = 8
 let r = 9
-print(d, e + g + h + j + k + l + p + q + r)
+let s = 10
+let t = 11
+print(d, e + g + h + j + k + l + p + q + r + s + t)
 X
 cat > "$f/repeated.flet" <<'X'
 var xs = [1, 2, 3]
@@ -193,7 +196,16 @@ print(label(Square(3), ["sq"]) ?? "none")
 print(half(9))
 print(apply(fun(v: Int): Int { return v + 1 }, 4))
 X
-cat > "$f/foreign2.flet" <<'X'
+# A bare `if c {` compiles since 2026-12-18 (shortcuts.bare-condition); in a project that denies it, `frog fix` writes
+# the parentheses. foreign2 and foreign2b live in such a project.
+mkdir -p "$f/bare"
+cat > "$f/bare/project.pad" <<'X'
+project bare {
+    include std
+    syntax.deny = [shortcuts.bare-condition]
+}
+X
+cat > "$f/bare/foreign2.flet" <<'X'
 enum Light {
     Red,
     Green
@@ -219,7 +231,7 @@ fun longest(words: List<String>): Int {
 print(wait(Light.Red))
 print(longest(["ab", "frog"]))
 X
-cat > "$f/foreign2b.flet" <<'X'
+cat > "$f/bare/foreign2b.flet" <<'X'
 fun f(words: List<String>): Int {
     var n = 0
     for (w in words) {
@@ -369,8 +381,8 @@ calls=(
     "project|\"fix\", \"$f/project\""
     "project-again|\"fix\", \"$f/project\""
     "foreign1|\"fix\", \"$f/foreign1.flet\""
-    "foreign2|\"fix\", \"$f/foreign2.flet\""
-    "foreign2b|\"fix\", \"$f/foreign2b.flet\""
+    "foreign2|\"fix\", \"$f/bare/foreign2.flet\""
+    "foreign2b|\"fix\", \"$f/bare/foreign2b.flet\""
     "foreign3|\"fix\", \"$f/foreign3.flet\""
     "foreignB10|\"fix\", \"$f/foreignB10.flet\""
     "chain2|\"fix\", \"$f/chain2.flet\""
@@ -464,12 +476,12 @@ sq: 9
 5'
 check 'foreign syntax 2: compiles after its 2 repairs' has foreign2 'foreign2.flet compiles after 2 repairs.'
 check 'foreign syntax 2: a Rust match gets its brackets' has foreign2 '  + return match (light) {'
-check 'foreign syntax 2: an if without brackets' has foreign2 '  + if (w.length > best) {'
-check 'foreign2: the repaired file prints what it means' test "$(cd "$f" && HOME="$work/home" USERPROFILE="$work/home" timeout 120 "$csfrog" run foreign2.flet 2>&1)" = '30
+check 'foreign syntax 2: a bare if, denied by the project, gets its brackets' has foreign2 '  + if (w.length > best) {'
+check 'foreign2: the repaired file prints what it means' test "$(cp "$f/bare/foreign2.flet" "$f/foreign2.flet" && cd "$f" && HOME="$work/home" USERPROFILE="$work/home" timeout 120 "$csfrog" run foreign2.flet 2>&1)" = '30
 4'
-check 'foreign syntax 2b: the brackets go on around an accepted len()' has foreign2b '  + if (len(w) >= 2) {'
+check 'foreign syntax 2b: the brackets go on around an accepted len(), the bare if denied' has foreign2b '  + if (len(w) >= 2) {'
 check 'foreign syntax 2b: compiles after its repair' has foreign2b 'foreign2b.flet compiles after 1 repair.'
-check 'foreign2b: the repaired file prints what it means' test "$(cd "$f" && HOME="$work/home" USERPROFILE="$work/home" timeout 120 "$csfrog" run foreign2b.flet 2>&1)" = '1'
+check 'foreign2b: the repaired file prints what it means' test "$(cp "$f/bare/foreign2b.flet" "$f/foreign2b.flet" && cd "$f" && HOME="$work/home" USERPROFILE="$work/home" timeout 120 "$csfrog" run foreign2b.flet 2>&1)" = '1'
 check 'foreign syntax 3: an if expression without braces' has foreign3 '  + var a = if (x < 0) -x else x'
 check 'foreign syntax 3: an expression body as a block' has foreign3 '  + fun area(w: Int, h: Int): Int { return w * h }'
 check 'foreign syntax 3: an else-if chain without braces' has foreign3 '  + return if (score >= 90) "A" else if (score >= 70) "B" else "C"'

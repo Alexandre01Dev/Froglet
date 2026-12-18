@@ -59,6 +59,29 @@ fun leveled(help: String, write: String?, certain: Bool): Hint {
     return hint;
 }
 
+// ==== FLET1759: a core shortcut the project denies ====
+
+/// The hint of FLET1759 on a core shortcut the project's `syntax.deny` turns off (BytecodeCompiler.deniedShortcut):
+/// the line with the text from `start` to `end` written as `write`, the form the project allows. Certain when the
+/// compiler says the two forms give the same result for every program (`certain`: a bare condition in parentheses,
+/// `repeat`, `clone()` on a List, `range`) and the text is on one line; to check otherwise; none without a form to write.
+export fun deniedShortcutHint(source: SourceText, start: Int, end: Int, feature: String, write: String?, certain: Bool): Hint? {
+    if (write == null) {
+        return null;
+    }
+    var help = "Slices are denied here: take and skip are lazy stages where a slice copies at once, and a String's slice fails when run; check the result.";
+    if (feature == "shortcuts.bare-condition") {
+        help = "Bare conditions are denied here: the header goes in parentheses.";
+    } else if (feature == "shortcuts.repeat") {
+        help = "String repetition is denied here: call repeat(n).";
+    } else if (feature == "shortcuts.range") {
+        help = "Ranges are denied here: call range(a, b) or range(a, b, step).";
+    } else if (certain) {
+        help = "Slices are denied here: clone() copies a List.";
+    }
+    return leveled(help, rewriteLine(source, start, end, write as String), certain);
+}
+
 // ==== Source text ====
 
 /// The line holding `start`, with the text from `start` to `end` (on that line) replaced, trimmed; null when the range

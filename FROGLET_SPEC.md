@@ -1181,7 +1181,14 @@ right. Each binding is in scope for the following declarations and the block. Th
 including on `return`, propagation with `?`, or a throw during a later acquisition.
 A declaration without an initializer produces `FLET1107`.
 
-Froglet supports `if`/`else`, `while`, and `for`/`in`. Parentheses around conditions are required in 0.1. The current
+Froglet supports `if`/`else`, `while`, and `for`/`in`. The condition of an `if`, `else if` or `while` statement and
+the header of a `for` are written in parentheses; when a block follows, the parentheses may be left out (`if ready {`,
+`while n > 0 {`, `for x in xs {`, `for key, value in map {`, `for await item in source {`), the shortcut
+`shortcuts.bare-condition` (§15.1, "Core shortcuts"), which reads as the parenthesized form. Without parentheses the
+first `{` outside parentheses and brackets ends the condition and opens the block, as in Rust: a map literal, a record
+`with { }`, a lambda's block or a `match` there needs the parenthesized form (`if (m == {}) {`). A condition may start
+with a parenthesis (`if (a) || b {`); a header that does not read that way is read as the parenthesized form, with its
+errors. An `if` expression keeps its parentheses. The frog written in C# requires the parentheses. The current
 reference implementation supports `for` over Lists, Maps, and integer ranges.
 
 ```haxe
@@ -3515,11 +3522,16 @@ denied are named under one family, `shortcuts`: `syntax.deny = [shortcuts]` refu
 | `shortcuts.repeat` | `s * n` (String times Int) | `s.repeat(n)` |
 | `shortcuts.slice` | `xs[:]`, `xs[:n]`, `xs[n:]`, `xs[a:b]`, a step | `xs.clone()`, `xs.take(n)`, `xs.skip(n)`, `xs.skip(a).take(b - a)`; on a String `substring` |
 | `shortcuts.range` | `a..b` and `a..b step s` of a `for` | `range(a, b)`, `range(a, b, s)` |
+| `shortcuts.bare-condition` | `if c {`, `else if c {`, `while c {`, `for x in xs {` (§9) | `if (c) {`, `while (c) {`, `for (x in xs) {` |
 
 A denied shortcut written in one of the project's own files is `FLET1759`, naming the `project.pad` line that denies
 it and the method to write instead (`Shortcut '"-" * 20' (shortcuts.repeat) is denied by line 3 of project.pad
-('syntax.deny = [shortcuts.repeat]'). Write '"-".repeat(20)' or change the restriction.`); a slice with a step or a
-negative literal bound, which no method does yet, says so. A shortcut stays a shortcut of its method: the compiler
+('syntax.deny = [shortcuts.repeat]'). Write '"-".repeat(20)' or change the restriction.`; for a bare condition,
+`Shortcut 'if n > 2 {' (shortcuts.bare-condition) is denied by ... Write 'if (n > 2) {' or change the restriction.`);
+a slice with a step or a negative literal bound, which no method does yet, says so. `frog fix` writes the form the
+project allows where it is the same program: a bare condition in parentheses, `repeat`, `clone()` on a List, `range`
+(category `shortcuts`, each repair under its deny name); it prints the other slices' methods to check. A bare
+condition has no method: its long form is the parenthesized one. A shortcut stays a shortcut of its method: the compiler
 lowers `s * n` to `s.repeat(n)` before any backend sees it. The names are known to the compiler, so `syntax.deny`
 naming one is not `FLET1758`; `syntax = [shortcuts...]` asks for nothing (they are on unless denied). `s *= n` is
 `s = s * n`, so `shortcuts.repeat` covers it. Interpolation, indexing, the other compound assignments and the other

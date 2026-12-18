@@ -1,0 +1,4 @@
+project bare_conditions_denied {
+    include std
+    syntax.deny = [shortcuts.bare-condition]
+}

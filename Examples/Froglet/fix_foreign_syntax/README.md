@@ -4,9 +4,9 @@ Three small programs, each written the way a model trained on another language t
 
 | File | Dialect | Foreign forms in it |
 |---|---|---|
-| `rust_dialect.flet` | Rust | `fn`, `-> T`, `i64`, `Vec<T>`, `Option<T>`, `let mut`, `if` without brackets, `match x {` |
+| `rust_dialect.flet` | Rust | `fn`, `-> T`, `i64`, `Vec<T>`, `Option<T>`, `let mut`, `match x {` (its `if` without brackets compiles since 2026-12-18: shortcuts.bare-condition) |
 | `kotlin_dialect.flet` | Kotlin | a `val` field, `open fun`, an expression body `fun f(): Int = ...`, `val` local, `if (c) { a } else { b }` as an expression |
-| `python_dialect.flet` | Python | `def`, `-> int`, `str`, `int`, `bool`, a local `name: int = 0`, `for i in ...` and `if` without brackets, `and`, `or`, `not` |
+| `python_dialect.flet` | Python | `def`, `-> int`, `str`, `int`, `bool`, a local `name: int = 0`, `if` without brackets around an `or` (a bare `for i in ...` compiles since 2026-12-18), `and`, `or`, `not` |
 
 None of them compiles as written. `frog fix` (the frog written in Froglet, Tools/FrogCliSelfHost) applies the repairs
 that are certain, compiles again after each round, keeps a repair only when the judge accepts it, and prints what it
@@ -29,13 +29,11 @@ rust_dialect.flet:2:9 FLET1101 Expected ';' or a line break between statements. 
   write: var total = 0
 rust_dialect.flet:9:4 FLET1101 Expected ';' or a line break between statements. Froglet declares a function as 'fun name(a: Type): Type { ... }': 'fun', the types after the names, the return type after ':'.
   write: fun first_long(words: List<String>, min: Int): String? {
-rust_dialect.flet:11:12 FLET1103 Expected '(', found a name. An 'if' condition is written in parentheses in Froglet: 'if (condition) { ... }'.
-  write: if (w.length >= min) {
 rust_dialect.flet:18:4 FLET1101 Expected ';' or a line break between statements. Froglet declares a function as 'fun name(a: Type): Type { ... }': 'fun', the types after the names, the return type after ':'.
   write: fun sign(x: Int): String {
 rust_dialect.flet:19:18 FLET1101 Expected ';' or a line break between statements. Froglet's match takes its value in brackets: match (value) { pattern => result, _ => other }.
   write: return match (x > 0) {
-error: Compilation failed: 6 error(s)
+error: Compilation failed: 5 error(s)
 ```
 (exit 1)
 
@@ -63,8 +61,6 @@ python_dialect.flet:1:5 FLET1101 Expected ';' or a line break between statements
   write: fun count_vowels(text: String): Int {
 python_dialect.flet:2:10 FLET1101 Expected ';' or a line break between statements. A local variable is declared with 'var': var total: Type = value.
   write: var total: int = 0
-python_dialect.flet:3:9 FLET1103 Expected '(', found a name. A 'for' header is written in parentheses in Froglet: 'for (x in xs) { ... }'.
-  write: for (i in 0..text.length) {
 python_dialect.flet:4:10 FLET1101 Expected ';' or a line break between statements. A local variable is declared with 'var': var c: Type = value.
   write: var c: str = text.substring(i, 1)
 python_dialect.flet:5:12 FLET1103 Expected '(', found a name. An 'if' condition is written in parentheses in Froglet: 'if (condition) { ... }'.
@@ -72,7 +68,7 @@ python_dialect.flet:5:12 FLET1103 Expected '(', found a name. An 'if' condition 
 python_dialect.flet:12:5 FLET1101 Expected ';' or a line break between statements. Froglet declares a function as 'fun name(a: Type): Type { ... }': 'fun', the types after the names, the return type after ':'.
   write: fun both(a: Bool, b: Bool): Bool {
 python_dialect.flet:13:14 FLET1101 Expected ';' or a line break between statements.
-error: Compilation failed: 7 error(s)
+error: Compilation failed: 6 error(s)
 ```
 (exit 1)
 
@@ -93,16 +89,13 @@ fixed rust_dialect.flet:2 FLET1101 syntax hint.FLET1101.froglet-has-no-a-variabl
 fixed rust_dialect.flet:9 FLET1101 syntax hint.FLET1101.froglet-declares-a-function-as-the
   - fn first_long(words: Vec<String>, min: i64) -> Option<String> {
   + fun first_long(words: List<String>, min: Int): String? {
-fixed rust_dialect.flet:11 FLET1103 syntax hint.FLET1103.an-condition-is-written-in-parentheses
-  - if w.length >= min {
-  + if (w.length >= min) {
 fixed rust_dialect.flet:18 FLET1101 syntax hint.FLET1101.froglet-declares-a-function-as-the
   - fn sign(x: i64) -> String {
   + fun sign(x: Int): String {
 fixed rust_dialect.flet:19 FLET1101 syntax hint.FLET1101.froglets-takes-its-value-in-brackets
   - return match x > 0 {
   + return match (x > 0) {
-rust_dialect.flet compiles after 6 repairs.
+rust_dialect.flet compiles after 5 repairs.
 ```
 (exit 0)
 
@@ -137,9 +130,6 @@ fixed python_dialect.flet:1 FLET1101 syntax hint.FLET1101.froglet-declares-a-fun
 fixed python_dialect.flet:2 FLET1101 syntax hint.FLET1101.a-local-variable-is-declared-with
   - total: int = 0
   + var total: int = 0
-fixed python_dialect.flet:3 FLET1103 syntax hint.FLET1103.a-header-is-written-in-parentheses
-  - for i in 0..text.length {
-  + for (i in 0..text.length) {
 fixed python_dialect.flet:4 FLET1101 syntax hint.FLET1101.a-local-variable-is-declared-with
   - c: str = text.substring(i, 1)
   + var c: str = text.substring(i, 1)
@@ -161,7 +151,7 @@ fixed python_dialect.flet:2 FLET1214 types hint.FLET1214.froglet-writes-for
 fixed python_dialect.flet:4 FLET1214 types hint.FLET1214.froglet-writes-for
   - var c: str = text.substring(i, 1)
   + var c: String = text.substring(i, 1)
-python_dialect.flet compiles after 10 repairs.
+python_dialect.flet compiles after 9 repairs.
 ```
 (exit 0)
 
@@ -180,6 +170,7 @@ frog fix categories for .:
   syntax: 60 rules, and hints, core table, on
   types: 24 rules, and hints, core table, on
   names: 0 rules, and hints, core table, on
+  shortcuts: 0 rules, and hints, core table, on
   markup: 27 rules, and hints, core table, on
   moss: 17 rules, and hints, core table, on
   std.http.responses: 5 rules, bundled library std.http, on
@@ -270,9 +261,6 @@ fixed python_dialect.flet:1 FLET1101 syntax hint.FLET1101.froglet-declares-a-fun
 fixed python_dialect.flet:2 FLET1101 syntax hint.FLET1101.a-local-variable-is-declared-with
   - total: int = 0
   + var total: int = 0
-fixed python_dialect.flet:3 FLET1103 syntax hint.FLET1103.a-header-is-written-in-parentheses
-  - for i in 0..text.length {
-  + for (i in 0..text.length) {
 fixed python_dialect.flet:4 FLET1101 syntax hint.FLET1101.a-local-variable-is-declared-with
   - c: str = text.substring(i, 1)
   + var c: str = text.substring(i, 1)
@@ -292,7 +280,7 @@ python_dialect.flet:2:16 FLET1214 Unknown type 'int'. Froglet writes 'Int' for '
   write: var total: Int = 0
 python_dialect.flet:4:16 FLET1214 Unknown type 'str'. Froglet writes 'String' for 'str'.
   write: var c: String = text.substring(i, 1)
-python_dialect.flet still fails after 8 repairs (dry run: nothing written): 2 errors left.
+python_dialect.flet still fails after 7 repairs (dry run: nothing written): 2 errors left.
 ```
 (exit 1)
 

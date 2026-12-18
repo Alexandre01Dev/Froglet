@@ -1,0 +1,13 @@
+positive
+negative
+zero
+3 2 1 go
+frog
+newt
+toad
+0 4 8
+frog 4
+snake 0
+a wet pond
+a toad
+same

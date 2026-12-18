@@ -18,7 +18,7 @@ import Compilation.Semantics.TypeAnalysisFacts.{TypeAnalysisFacts};
 import Compilation.SourceModuleGraph.{ConstantModuleBinding, ResolvedModuleImport, SourceModuleGraph, SourceModule};
 import Diagnostics.Diagnostic.{Diagnostic, FletDiagnosticEdit, FletDiagnosticFix, FletDiagnosticSeverity};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
-import Diagnostics.Hints.{Hint, ArgumentFacts, memberHint, argumentHint, unknownTypeHint, undefinedNameHint, stdModulesOf, fieldNameHint, nearestNames};
+import Diagnostics.Hints.{Hint, ArgumentFacts, memberHint, argumentHint, unknownTypeHint, undefinedNameHint, stdModulesOf, fieldNameHint, nearestNames, deniedShortcutHint};
 import Host.Chars.{codeUnitsOf, isLetterOrDigit, isLetter};
 import Host.IntroSort.{introSort, introSortInts};
 import Host.Ordinal.{compareOrdinal, orderByOrdinal};
@@ -860,6 +860,7 @@ export class BytecodeCompiler {
                 }
             }
         }
+        this.checkDeniedBareConditions();
         this.checkDeniedRanges();
         for (sourceModule in this.sourceGraph.modules) {
             this.setCurrentModule(this.moduleStateOf(sourceModule));
@@ -4305,7 +4306,11 @@ export class BytecodeCompiler {
     }
 
     fun compileSliceExpression(slice: SliceExpressionSyntax) {
-        this.deniedShortcut("shortcuts.slice", slice.span(), this.sliceMethod(slice));
+        // Only `xs[:]` on a List is its method exactly (`clone()`); `take` and `skip` are lazy stages, and a String's
+        // slice fails when run: their rewrites are to check (HANDOVER-shortcuts.md §1).
+        Bool clone = this.syntaxPolicy != null && slice.start == null && slice.end == null && slice.step == null &&
+            BytecodeCompiler.isPlainListType(this.inferExpressionType(slice.receiver));
+        this.deniedShortcut("shortcuts.slice", slice.span(), this.sliceMethod(slice), clone);
         this.validateSlicePart(slice.start);
         this.validateSlicePart(slice.end);
         this.validateSlicePart(slice.step);
@@ -4540,13 +4545,31 @@ export class BytecodeCompiler {
     fun compileRepeatShortcut(binary: BinaryExpressionSyntax) {
         CallExpressionSyntax call = BytecodeCompiler.repeatCall(binary);
         String left = this.textOf(binary.left.span());
-        var method = "${left}.repeat(${this.textOf(binary.right.span())})";
+        ExpressionSyntax count = binary.right;
+        if (count is ParenthesizedExpressionSyntax parenthesized) {
+            count = parenthesized.expression;
+        }
+        var method = "${this.receiverText(binary.left)}.repeat(${this.textOf(count.span())})";
         if (this.textOf(TextSpan(binary.operatorToken.position, 2)) == "*=") {
             // `s *= n`, compiled as `s = s * n`.
-            method = "${left} = ${method}";
+            method = "${left} = ${left}.repeat(${this.textOf(count.span())})";
         }
-        this.deniedShortcut("shortcuts.repeat", binary.span(), method);
+        this.deniedShortcut("shortcuts.repeat", binary.span(), method, true);
         this.compileExpression(call);
+    }
+
+    /// `expression` as the receiver of a method call written in its place: as written when a `.name(...)` after it
+    /// applies to all of it (a name, a member, a call, an index, a literal, parentheses), else in parentheses
+    /// (`(x as String).repeat(3)`, not `x as String.repeat(3)`).
+    fun receiverText(expression: ExpressionSyntax): String {
+        String text = this.textOf(expression.span());
+        if (expression is NameExpressionSyntax || expression is MemberAccessExpressionSyntax ||
+            expression is CallExpressionSyntax || expression is IndexExpressionSyntax || expression is SliceExpressionSyntax ||
+            expression is LiteralExpressionSyntax || expression is ParenthesizedExpressionSyntax ||
+            expression is InterpolatedStringExpressionSyntax || expression is GenericConstructionExpressionSyntax) {
+            return text;
+        }
+        return "(${text})";
     }
 
     /// The call `left.repeat(right)` that `left * right` stands for; its synthesized tokens sit on the operator.
@@ -4560,7 +4583,10 @@ export class BytecodeCompiler {
 
     /// FLET1759 when the project denies the core shortcut `feature` in the current module's file: `span` is the
     /// shortcut as written, `instead` the method to write (null when no method does the same). Said once per place.
-    fun deniedShortcut(feature: String, span: TextSpan, instead: String?): Bool {
+    /// Its hint (Hints.deniedShortcutHint) writes the line with `span` as `instead`, or `rewritten` as `replacement`
+    /// when they are given; certain when `certain` (the method gives the same result for every program that reaches
+    /// it), else to check. `form` is the shortcut as the message names it, when not the text of `span`.
+    fun deniedShortcut(feature: String, span: TextSpan, instead: String?, certain: Bool = false, form: String? = null, rewritten: TextSpan? = null, replacement: String? = null): Bool {
         FletSyntaxPolicy? policy = this.syntaxPolicy;
         if (policy == null) {
             return false;
@@ -4572,10 +4598,80 @@ export class BytecodeCompiler {
         String key = "${this.currentModule.source.sourceIndex}:${span.start}:${feature}";
         if (!this.deniedShortcutsReported.containsKey(key)) {
             this.deniedShortcutsReported[key] = true;
-            this.report("FLET1759", FletSyntaxPolicy.deniedShortcutMessage(this.textOf(span), feature,
-                deny as FletSyntaxSetting, instead), span);
+            // Each `??` in its own statement, not among arguments: the C# IL tier that hosts this compiler in the
+            // tests refuses that (FLETIL1305, incompatible IL stacks).
+            String shown = form ?? this.textOf(span);
+            TextSpan target = rewritten ?? span;
+            String? write = replacement ?? instead;
+            this.report("FLET1759", FletSyntaxPolicy.deniedShortcutMessage(shown, feature, deny as FletSyntaxSetting,
+                instead), span);
+            this.attachHint("FLET1759", span, deniedShortcutHint(this.currentModule.source.syntaxTree.text, target.start,
+                target.end(), feature, write, certain));
         }
         return true;
+    }
+
+    /// The project's denial of `shortcuts.bare-condition`: each `if`, `while` and `for` of its own files whose header
+    /// is written without parentheses is FLET1759, naming the header in parentheses. Read on the parsed trees, as
+    /// checkDeniedRanges.
+    fun checkDeniedBareConditions() {
+        FletSyntaxPolicy? policy = this.syntaxPolicy;
+        if (policy == null) {
+            return;
+        }
+        for (sourceModule in this.sourceGraph.modules) {
+            if ((policy as FletSyntaxPolicy).deniedShortcut("shortcuts.bare-condition", sourceModule.syntaxTree.text.filePath) == null) {
+                continue;
+            }
+            this.setCurrentModule(this.moduleStateOf(sourceModule));
+            for (node in sourceModule.syntaxTree.root.descendantsAndSelf()) {
+                if (node is IfStatementSyntax conditional) {
+                    if (conditional.bareCondition) {
+                        this.deniedBareCondition(conditional.ifKeyword, conditional.condition.span());
+                    }
+                } else if (node is WhileStatementSyntax loop) {
+                    if (loop.bareCondition) {
+                        this.deniedBareCondition(loop.whileKeyword, loop.condition.span());
+                    }
+                } else if (node is ForStatementSyntax forLoop) {
+                    if (forLoop.bareCondition) {
+                        this.deniedBareCondition(forLoop.forKeyword,
+                            TextSpan.fromBounds(forLoop.identifier.position, forLoop.collection.span().end()),
+                            if (forLoop.awaitKeyword != null) "await " else "");
+                    }
+                }
+            }
+        }
+    }
+
+    /// FLET1759 on one bare header: `keyword` (`if`, `while`, `for`), `header` what the parentheses enclose (after a
+    /// `for await`'s `await`, which `lead` holds).
+    fun deniedBareCondition(keyword: SyntaxToken, header: TextSpan, lead: String = "") {
+        String inside = BytecodeCompiler.oneLine(this.textOf(header));
+        String written = "${keyword.text} ${lead}${inside}";
+        this.deniedShortcut("shortcuts.bare-condition", TextSpan.fromBounds(keyword.position, header.end()),
+            "${keyword.text} ${lead}(${inside}) {", true, form: "${written} {", rewritten: header,
+            replacement: "(${this.textOf(header)})");
+    }
+
+    /// `text` on one line: each line break and the indentation after it as one space.
+    static fun oneLine(text: String): String {
+        if (!text.contains("\n")) {
+            return text;
+        }
+        var out = "";
+        var afterBreak = false;
+        for (i in 0..text.length) {
+            String c = text.substring(i, 1);
+            if (c == "\n" || c == "\r") {
+                out = out.trim() + " ";
+                afterBreak = true;
+            } else if (!(afterBreak && (c == " " || c == "\t"))) {
+                afterBreak = false;
+                out = out + c;
+            }
+        }
+        return out.trim();
     }
 
     /// The current module's text at `span`, or "" when the span is not in it (a synthesized node).
@@ -4630,6 +4726,11 @@ export class BytecodeCompiler {
         return "${this.textOf(end.span())} - ${from}";
     }
 
+    /// A List or a ReadList that cannot be null: the receivers whose `[:]` is `clone()` exactly.
+    static fun isPlainListType(typeName: String): Bool {
+        return !FletTypeFacts.isNullableType(typeName) && FletTypeFacts.isListType(typeName);
+    }
+
     static fun integerLiteral(expression: ExpressionSyntax): Int? {
         if (expression is LiteralExpressionSyntax literal) {
             if (literal.literalToken.kind == SyntaxKind.NumberToken && literal.literalToken.value is Int) {
@@ -4668,7 +4769,7 @@ export class BytecodeCompiler {
                     if (step != null) {
                         arguments = arguments + ", ${this.textOf((step as ExpressionSyntax).span())}";
                     }
-                    this.deniedShortcut("shortcuts.range", range.span(), "range(${arguments})");
+                    this.deniedShortcut("shortcuts.range", range.span(), "range(${arguments})", true);
                 }
             }
         }

@@ -542,7 +542,7 @@ operator		p?.toUpperCase() ?? "none"	js,ts,kotlin	p?.toUpper() ?? "none"	always	
 statement		for (let i = 0; i < 3; i++) { print(i); }	js,ts	for (i in 0..3) { print(i); }	always	certain	FLET1103 write-certain		stmt	0\n1\n2		
 statement		for (int i = 0; i < 3; i++) { print(i); }	java,c,csharp	for (i in 0..3) { print(i); }	always	certain	FLET1103 write-certain		stmt	0\n1\n2		
 statement		for i in range(3):\n    print(i)	python	for (i in 0..3) {\n    print(i);\n}	always	certain	FLET1103 write-to-check		stmt	0\n1\n2		
-statement		for i in 0..3 { print(i) }	rust	for (i in 0..3) { print(i); }	always	certain	FLET1103 help-only		stmt	0\n1\n2		
+statement		for i in 0..3 { print(i) }	rust	for (i in 0..3) { print(i); }	always	certain	accepted	Froglet accepts it since 2026-12-18 (the shortcut shortcuts.bare-condition); a project that denies it gets FLET1759, and frog fix writes the parentheses.	stmt	0\n1\n2		
 statement		for (i in 0..3) { print(i) }	kotlin,rust	for (i in 0..4) { print(i); }	differs	never	accepted	Accepted with another meaning for Kotlin: its 0..3 includes 3 (0 1 2 3), Rust's and Froglet's exclude it (0 1 2).	stmt	0\n1\n2\n3	the end is the length minus one, Kotlin's idiom for the last index :: for (i in 0..xs.length - 1) { print(i); } => 0\n1	the end is a length, which only an exclusive range reads to its last index :: for (i in 0..xs.length) { print(i); } => for (i in 0..xs.length) { print(i); } => 0\n1\n2
 statement		for (i in 0 until 3) { print(i) }	kotlin	for (i in 0..3) { print(i); }	always	certain	FLET1103 write-certain	Existing write: `for (i in 0..3) { print(i) }`.	stmt	0\n1\n2		
 statement		for (i in 0..<3) { print(i) }	kotlin,swift	for (i in 0..3) { print(i); }	always	certain	FLET1102 write-certain	Existing write: `for (i in 0..3) { print(i) }`.	stmt	0\n1\n2		
@@ -557,17 +557,17 @@ statement		for v in xs:\n    print(v)	python	for (v in xs) {\n    print(v);\n}	a
 statement		for (int v : xs) { print(v); }	java,cpp	for (v in xs) { print(v); }	always	certain	FLET1103 nothing-useful		stmt	3\n1\n2		
 statement		foreach (var v in xs) { print(v); }	csharp	for (v in xs) { print(v); }	always	certain	FLET1102 write-certain		stmt	3\n1\n2		
 statement		for _, v := range xs { print(v) }	go	for (v in xs) { print(v); }	always	certain	FLET1103 help-only		stmt	3\n1\n2		
-statement		for v in xs { print(v) }	rust,swift	for (v in xs) { print(v); }	always	certain	FLET1103 help-only		stmt	3\n1\n2		
+statement		for v in xs { print(v) }	rust,swift	for (v in xs) { print(v); }	always	certain	accepted	Froglet accepts it since 2026-12-18 (the shortcut shortcuts.bare-condition); a project that denies it gets FLET1759, and frog fix writes the parentheses.	stmt	3\n1\n2		
 statement		for i, v in enumerate(xs):\n    print(i, v)	python	for (i, v in xs.enumerate()) {\n    print(i, v);\n}	always	certain	FLET1103 write-to-check	Existing write: `for (i, v in enumerate(xs)) {`.	stmt	0 3\n1 1\n2 2		
 statement		for ((i, v) in xs.withIndex()) { print(i, v) }	kotlin	for (i, v in xs.enumerate()) { print(i, v); }	always	certain	FLET1103 nothing-useful		stmt	0 3\n1 1\n2 2		
 statement		xs.forEach((v, i) => print(i, v))	js	for (i, v in xs.enumerate()) { print(i, v); }	always	certain	FLET1350 nothing-useful		stmt	0 3\n1 1\n2 2		
 statement		for i, v := range xs { print(i, v) }	go	for (i, v in xs.enumerate()) { print(i, v); }	always	certain	FLET1103 nothing-useful		stmt	0 3\n1 1\n2 2		
 statement		while n > 5:\n    n -= 1	python	while (n > 5) {\n    n -= 1;\n}	always	certain	FLET1103 write-to-check		stmt:n	5		
-statement		while n > 5 { n -= 1 }	go,rust,swift	while (n > 5) { n -= 1; }	always	certain	FLET1103 help-only		stmt:n	5		
+statement		while n > 5 { n -= 1 }	go,rust,swift	while (n > 5) { n -= 1; }	always	certain	accepted	Froglet accepts it since 2026-12-18 (the shortcut shortcuts.bare-condition); a project that denies it gets FLET1759, and frog fix writes the parentheses.	stmt:n	5		
 statement		do { n -= 1; } while (n > 5);	c,java,js,kotlin	while (true) { n -= 1; if (!(n > 5)) { break; } }	always	certain	FLET1101 nothing-useful		stmt:n	5		
 statement		loop { n -= 1; if n == 5 { break; } }	rust	while (true) { n -= 1; if (n == 5) { break; } }	always	certain	FLET1101 nothing-useful		stmt:n	5		
 statement		if c:\n    print("yes")	python	if (c) {\n    print("yes");\n}	always	certain	FLET1103 write-to-check		stmt	yes		
-statement		if c { print("yes") }	go,rust,swift	if (c) { print("yes"); }	always	certain	FLET1103 help-only		stmt	yes		
+statement		if c { print("yes") }	go,rust,swift	if (c) { print("yes"); }	always	certain	accepted	Froglet accepts it since 2026-12-18 (the shortcut shortcuts.bare-condition); a project that denies it gets FLET1759, and frog fix writes the parentheses.	stmt	yes		
 statement		if (n > 9) { print("a"); } elif (n > 5) { print("b"); }	python	if (n > 9) { print("a"); } else if (n > 5) { print("b"); }	always	certain	FLET1101 write-certain		stmt	b		
 statement		if (n > 9) { print("a"); } elsif (n > 5) { print("b"); }	ruby,perl	if (n > 9) { print("a"); } else if (n > 5) { print("b"); }	always	certain	FLET1101 write-certain		stmt	b		
 statement		unless c { print("no") }	ruby	if (!c) { print("no"); }	always	certain	FLET1101 nothing-useful		stmt:n	7		

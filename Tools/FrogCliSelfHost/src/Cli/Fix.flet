@@ -51,9 +51,10 @@ fun maxRounds(): Int {
     return maxTotalRepairs() + maxSyntaxRepairs() + 1;
 }
 
-/// A repair of the syntax or of a type name of another language (categories syntax and types).
+/// A repair of the syntax or of a type name of another language (categories syntax and types), or of a core shortcut
+/// the project denies (category shortcuts: `if ready {` written `if (ready) {` on every line is one habit too).
 fun isSyntaxRepair(r: LineRepair): Bool {
-    return r.category == "syntax" || r.category == "types";
+    return r.category == "syntax" || r.category == "types" || namesCategory(["shortcuts"], r.category);
 }
 
 /// The most candidate forms tried against the checker in one file (each costs one compilation).
@@ -317,6 +318,18 @@ fun hintCategory(d: Diagnostic): String {
     String code = d.code;
     if (isParseCode(code)) {
         return "syntax";
+    }
+    if (code == "FLET1759") {
+        // A core shortcut the project denies: its deny name, which the message gives in parentheses, is the category
+        // (shortcuts.bare-condition, shortcuts.repeat...), so that `--skip shortcuts` turns them all off.
+        Int at = d.message.indexOf("' (shortcuts.");
+        if (at >= 0) {
+            String rest = d.message.substring(at + 3);
+            Int end = rest.indexOf(")");
+            if (end > 0) {
+                return rest.substring(0, end);
+            }
+        }
     }
     if (code == "FLET1213" || code == "FLET1218") {
         String? receiverType = d.receiverType;
