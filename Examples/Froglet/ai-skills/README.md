@@ -2,7 +2,12 @@
 
 `frog ai skills` writes what an AI agent needs to write Froglet in this project:
 
-- `.agents/skills/froglet/SKILL.md` and `.claude/skills/froglet/SKILL.md`: the skill, with an index of its sheets;
+- `.agents/skills/froglet/SKILL.md` and `.claude/skills/froglet/SKILL.md`: the skill. After its front matter and a
+  two-line opening it carries Froglet's whole rules text (the AI folder's `text/froglet-rules.md`, its
+  `<!-- ex: ... -->` tags removed), then the index of its sheets, then how to start a project and the commands: an
+  agent that loads the skill reads the rules at once and opens a sheet only for depth (measured on 2026-12-18, 120
+  blind tasks, Haiku 5.5 low: the rules text alone passed 105 at about 5,900 input tokens an answer, every sheet
+  pasted 100 to 103 at about 19,000);
 - `sheets/<structure>.md` beside each: one short sheet per structure of the language (values, functions,
   control-flow, classes, records, interfaces, enums, generics, nullables, errors, async, actors, lists, maps,
   strings, modules, tests, io, screens, styles). Each holds the rules for that structure, two or three examples the
@@ -13,7 +18,8 @@
   server of a tool whose package declares one (`ai-mcp.json`), once its native code is accepted.
 
 The sheets are generated from the AI folder the installer writes (`~/.frog/ai`, or `$FROG_AI_HOME`) and from the
-tables of `frog fix`. Without that folder the skill is written alone and one line says how to get the folder.
+tables of `frog fix`. Without that folder the skill is written alone, with neither the rules nor the index, and one
+line says how to get the folder.
 
 ## Run it (bash, as run on the agents machine)
 

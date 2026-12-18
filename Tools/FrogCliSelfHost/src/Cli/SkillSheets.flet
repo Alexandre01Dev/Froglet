@@ -9,7 +9,8 @@
 // sheet covers: tests/Skills.sh fails when a kind of Syntax/SyntaxKind.flet (or a MOSS node) has no sheet, or a sheet
 // has no kind. Every rule line of text/froglet-rules.md is in at least one sheet, word for word: a sheet takes every
 // line its sections and example prefixes select, with no cap, and tests/Skills.sh fails, naming the line, when a rule
-// line is in no sheet.
+// line is in no sheet. SKILL.md itself carries the whole rules text, its tags removed (`untaggedLines`), before the
+// index of the sheets: an agent loading the skill reads the rules at once and opens a sheet only for depth.
 import Host.Files.{readAllBytes, readAllText, writeAllText, createFolder, listDir, FileText};
 import Host.FileSystem.{fileExists, isDirectory, combine, getDirectoryName};
 import Host.Chars.{stringFromUtf8};
@@ -231,10 +232,53 @@ fun contains(items: List<String>, item: String): Bool {
     return false;
 }
 
-/// The material every sheet reads, loaded once.
+/// The text with every HTML comment removed (the rules' `<!-- ex: ... -->` and `<!-- doc: ... -->` tags, which cost an
+/// agent tokens and show nothing), with the spaces before it; a line that held only a comment is dropped, and so are
+/// the blank lines at both ends.
+export fun untaggedLines(lines: List<String>): List<String> {
+    List<String> out = [];
+    var inComment = false;
+    for (line in lines) {
+        Bool tagged = inComment || line.contains("<!--");
+        var rest = line;
+        var kept = "";
+        while (rest.length > 0) {
+            if (inComment) {
+                Int close = rest.indexOf("-->");
+                if (close < 0) {
+                    rest = "";
+                } else {
+                    rest = rest.substring(close + 3);
+                    inComment = false;
+                }
+                continue;
+            }
+            Int open = rest.indexOf("<!--");
+            if (open < 0) {
+                kept = kept + rest;
+                rest = "";
+            } else {
+                var before = rest.substring(0, open);
+                while (before.endsWith(" ") || before.endsWith("\t")) {
+                    before = before.substring(0, before.length - 1);
+                }
+                kept = kept + before;
+                rest = rest.substring(open + 4);
+                inComment = true;
+            }
+        }
+        if (!tagged || kept.trim().length > 0) {
+            out.add(kept);
+        }
+    }
+    return trimLines(out);
+}
+
+/// The material every sheet reads, loaded once, and the rules text SKILL.md carries.
 export class SheetSources {
     var ai: String = "";
     var rules: List<RuleLine> = [];
+    var rulesText: List<String> = [];
     var screens: List<RuleLine> = [];
     var exampleIds: List<String> = [];
     var forms: List<FormRow> = [];
@@ -249,6 +293,7 @@ export fun loadSheetSources(ai: String): SheetSources? {
     SheetSources s = SheetSources();
     s.ai = ai;
     s.rules = readRules(rulesPath);
+    s.rulesText = untaggedLines(fileLines(rulesPath));
     s.screens = readRules(combine(combine(ai, "text"), "interfaces.md"));
     List<String>? ids = listDir(combine(combine(ai, "pack"), "examples"));
     if (ids != null) {
@@ -604,14 +649,21 @@ export class GeneratedFile {
     }
 }
 
-/// The sheets the AI folder gives, with SKILL.md's index lines ("- writing a class: sheets/classes.md").
+/// The sheets the AI folder gives, with SKILL.md's index lines ("- writing a class: sheets/classes.md") and the
+/// rules text SKILL.md carries before them (text/froglet-rules.md without its tags).
 export class SheetSet {
     var files: List<GeneratedFile> = [];
     var index: List<String> = [];
+    var rules: List<String> = [];
 }
 
 export fun buildSheets(src: SheetSources): SheetSet {
     SheetSet set = SheetSet();
+    // A rules text with no rule line (a fixture, a broken install) is not worth an agent's tokens: SKILL.md stays as
+    // without the AI folder.
+    if (src.rules.length > 0) {
+        set.rules = src.rulesText;
+    }
     for (spec in sheetTable()) {
         String? text = sheetText(spec, src);
         if (text != null) {

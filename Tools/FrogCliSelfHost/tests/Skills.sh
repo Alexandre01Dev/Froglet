@@ -5,8 +5,9 @@
 # sheet a kind (the completeness check: it fails when a kind is added to Syntax/SyntaxKind.flet, or a MOSS node to
 # Moss/MossSyntax.flet, until a sheet covers it); that every rule line of the AI folder's text/froglet-rules.md is in a
 # sheet word for word (the rule-line check: it fails, naming the line, when a line is in no sheet); that the async
-# section's lines on workers, actors, channels and streams are in the actors sheet, not the async one; the same bytes
-# on a second run; a sheet the user edited is kept;
+# section's lines on workers, actors, channels and streams are in the actors sheet, not the async one; that SKILL.md
+# carries the rules text itself, tags removed, before the index of the sheets (the rules-in-skill check: it fails,
+# naming a line, when a rule line is not in SKILL.md); the same bytes on a second run; a sheet the user edited is kept;
 # the --user form; a missing AI folder; the accepted skills of a project's tool and of a dependency, exported as the C#
 # frog's `frog ai export` exports them (Cli/ToolSkills.flet); and the MCP entry of a native tool, written only once
 # its consent is recorded. Prints the sizes of SKILL.md and of every sheet.
@@ -301,6 +302,28 @@ actor_lines_split() { # <report file>
     [ "$n" -gt 0 ] && [ "$wrong" -eq 0 ]
 }
 
+# ── the rules-in-skill check: SKILL.md carries every rule line of the rules text, without its tags, before the index ──
+rules_in_skill() { # <froglet-rules.md> <SKILL.md> <report file>: fails when a rule line is not a line of SKILL.md (the
+    # report names each one), when SKILL.md holds an HTML comment, or when a rule line comes after the index
+    local line at n=0 missing=0 last=0 index
+    : > "$3"
+    while IFS= read -r line; do
+        n=$((n + 1))
+        at=$(grep -nxF -- "$line" "$2" | head -n 1 | cut -d: -f1)
+        if [ -z "$at" ]; then
+            echo "rule line not in SKILL.md: $line" >> "$3"
+            missing=$((missing + 1))
+        elif [ "$at" -gt "$last" ]; then
+            last=$at
+        fi
+    done < <(rule_lines "$1")
+    echo "$((n - missing)) of $n rule lines are in SKILL.md" >> "$3"
+    index=$(grep -n '^## Sheets' "$2" | head -n 1 | cut -d: -f1)
+    if [ -n "$index" ] && [ "$last" -gt "$index" ]; then echo "a rule line comes after the index of the sheets" >> "$3"; return 1; fi
+    if grep -qF -- '<!--' "$2"; then echo "SKILL.md holds an HTML comment" >> "$3"; return 1; fi
+    [ "$n" -gt 0 ] && [ "$missing" -eq 0 ]
+}
+
 tool_skill=$p/tooled/.agents/skills/frogpkg-tool-fixture-lint/SKILL.md
 nonceless() { sed -E 's/THIRD-PARTY SKILL [0-9a-f]{12}/THIRD-PARTY SKILL <nonce>/' "$1"; }
 same_as_csharp() { # <ours> <C#'s>: the same bytes but the random nonce
@@ -320,6 +343,9 @@ check "SKILL.md: an index line for every sheet, and every line names a sheet" in
 check "SKILL.md: still says frog check, frog fix, frog example" grep -q 'frog fix' "$skill"
 check "SKILL.md: and frog example" grep -q 'frog example <word>' "$skill"
 check "SKILL.md: the same in .claude/skills" cmp "$skill" "$p/plain/.claude/skills/froglet/SKILL.md"
+check "SKILL.md: every rule line of froglet-rules.md, tags removed, before the index" rules_in_skill "$ai/text/froglet-rules.md" "$skill" "$work/rules-in-skill.txt"
+grep -m 3 -v '^[0-9]* of [0-9]* rule lines' "$work/rules-in-skill.txt" | sed 's/^/  /'
+grep '^[0-9]* of [0-9]* rule lines' "$work/rules-in-skill.txt" | sed 's/^/  /'
 check "blocks: every code block of every sheet passes frog check" blocks_pass
 check "blocks: the style block is checked through the screen that includes it" moss_checked
 check "complete: every syntax kind has a sheet, every sheet a kind" complete "$work/kinds.txt"

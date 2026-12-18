@@ -43,15 +43,15 @@ export fun writeClaudeEntry(dir: String): String {
     return "kept CLAUDE.md: add the line @AGENTS.md to it, so that Claude Code reads AGENTS.md";
 }
 
-/// The skill's files: SKILL.md with the index of its sheets, and the sheets the AI folder `ai` gives; no sheet and
-/// no index when the folder is missing.
+/// The skill's files: SKILL.md with the rules text and the index of its sheets, and the sheets the AI folder `ai`
+/// gives; no rules, no sheet and no index when the folder is missing.
 fun skillFiles(ai: String): List<GeneratedFile> {
     SheetSet set = SheetSet();
     var sources = loadSheetSources(ai);
     if (sources != null) {
         set = buildSheets(sources);
     }
-    List<GeneratedFile> files = [GeneratedFile("SKILL.md", skillTextWith(set.index))];
+    List<GeneratedFile> files = [GeneratedFile("SKILL.md", skillTextWith(set.index, set.rules))];
     for (f in set.files) {
         files.add(f);
     }
@@ -237,12 +237,24 @@ export fun agentsText(name: String): String {
 /// what to do with no project yet, what to read, the file kinds, the commands and tools of this frog. Its description
 /// is one plain YAML scalar: no ": " and no " #" in it.
 export fun skillText(): String {
-    return skillTextWith([]);
+    return skillTextWith([], []);
 }
 
-/// The skill with the index of its sheets (`index`: one line per sheet; none when the AI folder is missing).
-export fun skillTextWith(index: List<String>): String {
+/// The skill with Froglet's rules text and the index of its sheets (`rules`: text/froglet-rules.md without its tags;
+/// `index`: one line per sheet; both empty when the AI folder is missing). The rules come first, after a two-line
+/// opening, then the index: an agent that loads the skill reads the rules at once and opens a sheet only for depth.
+export fun skillTextWith(index: List<String>, rules: List<String>): String {
+    Bool withRules = rules.length > 0;
     List<String> sheets = [];
+    if (withRules) {
+        sheets.add("These are Froglet's rules: read them before writing any Froglet (it is not Kotlin, Java, Haxe nor TypeScript).");
+        sheets.add("For checked examples of one structure, open its sheet in the index after the rules.");
+        sheets.add("");
+        for (line in rules) {
+            sheets.add(line);
+        }
+        sheets.add("");
+    }
     if (index.length > 0) {
         sheets.add("## Sheets: one per structure, open only the one you need");
         sheets.add("");
@@ -253,6 +265,9 @@ export fun skillTextWith(index: List<String>): String {
         }
         sheets.add("");
     }
+    // With the rules above them, the steps and the list of what to read do not send an agent to read them again.
+    String readFirst = if (withRules) "2. Read the new project's `AGENTS.md` before writing any code; the rules are above." else "2. Read the new project's `AGENTS.md`, then `frog brief`, before writing any code.";
+    String rulesOnDisk = if (withRules) "2. `~/.frog/ai/text/froglet-rules.md`: the rules, already above." else "2. `~/.frog/ai/text/froglet-rules.md`: the rules. Write only the forms it lists.";
     List<String> lines = [
         "---",
         "name: froglet",
@@ -270,7 +285,7 @@ export fun skillTextWith(index: List<String>): String {
         "",
         "1. Run `frog new <name>`, or `frog new <name> --template <starter>` to copy a small runnable project",
         "   (`frog new --template` lists the starters). `frog new <name> --ui` adds a screen and its style.",
-        "2. Read the new project's `AGENTS.md`, then `frog brief`, before writing any code.",
+        readFirst,
         "3. After every edit, `frog check`; then `frog run` or `frog build`.",
         "",
         "Froglet is a statically checked language. A project is the folder holding `project.pad`; its entry is `main.flet`",
@@ -286,7 +301,7 @@ export fun skillTextWith(index: List<String>): String {
         "Read in this order, from `~/.frog/ai` (Windows: `%USERPROFILE%\\.frog\\ai`), which the installer wrote:",
         "",
         "1. `~/.frog/ai/README.md`: what is there and the traps of this frog.",
-        "2. `~/.frog/ai/text/froglet-rules.md`: the rules. Write only the forms it lists.",
+        rulesOnDisk,
         "3. `~/.frog/ai/text/froglet-examples.md`: verified programs. Copy their forms.",
         "4. `~/.frog/ai/text/interfaces.md`: screens (`.fletx`) and their MOSS styles (`.moss`).",
         "5. `~/.frog/ai/starters/README.md`: small runnable projects by area.",
@@ -317,8 +332,10 @@ export fun skillTextWith(index: List<String>): String {
         ""
     ];
     if (sheets.length > 0) {
+        // The opening and the rules replace the two lines that follow the title; the index goes before "No project yet".
         Int at = lines.indexOf("## No project yet");
-        List<String> out = lines[:at];
+        Int cut = if (withRules) lines.indexOf("# Froglet") + 2 else at;
+        List<String> out = lines[:cut];
         for (line in sheets) {
             out.add(line);
         }
