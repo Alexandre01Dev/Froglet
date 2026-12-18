@@ -4,8 +4,9 @@
 # every code block of every sheet passes `frog check`; that every syntax kind of the compiler has a sheet and every
 # sheet a kind (the completeness check: it fails when a kind is added to Syntax/SyntaxKind.flet, or a MOSS node to
 # Moss/MossSyntax.flet, until a sheet covers it); that every rule line of the AI folder's text/froglet-rules.md is in a
-# sheet word for word (the rule-line check: it fails, naming the line, when a line is in no sheet); the same bytes on
-# a second run; a sheet the user edited is kept;
+# sheet word for word (the rule-line check: it fails, naming the line, when a line is in no sheet); that the async
+# section's lines on workers, actors, channels and streams are in the actors sheet, not the async one; the same bytes
+# on a second run; a sheet the user edited is kept;
 # the --user form; a missing AI folder; the accepted skills of a project's tool and of a dependency, exported as the C#
 # frog's `frog ai export` exports them (Cli/ToolSkills.flet); and the MCP entry of a native tool, written only once
 # its consent is recorded. Prints the sizes of SKILL.md and of every sheet.
@@ -282,6 +283,23 @@ missing_rule_detected() {
         grep -qxF -- "rule line in no sheet: $extra_rule" "$work/rules-plus.txt" &&
         test "$(grep -c '^rule line in no sheet: ' "$work/rules-plus.txt")" -eq 1
 }
+# The async section's lines citing a worker, actor, sync or stream example: in actors.md, never in async.md (the async
+# sheet carrying them did worse on async tasks).
+actor_lines() {
+    awk '/^## /{f = ($0 == "## Async, pools and actors"); next} f && /^- / && /<!-- ex: std-(workers|actors|sync|streams)-/' \
+        "$ai/text/froglet-rules.md" | sed 's/ <!--.*$//'
+}
+actor_lines_split() { # <report file>
+    local line n=0 wrong=0
+    : > "$1"
+    while IFS= read -r line; do
+        n=$((n + 1))
+        grep -qxF -- "$line" "$sheets/actors.md" || { echo "not in actors.md: $line" >> "$1"; wrong=$((wrong + 1)); }
+        if grep -qxF -- "$line" "$sheets/async.md"; then echo "in async.md: $line" >> "$1"; wrong=$((wrong + 1)); fi
+    done < <(actor_lines)
+    echo "$n lines of the async section cite a worker, actor, sync or stream example" >> "$1"
+    [ "$n" -gt 0 ] && [ "$wrong" -eq 0 ]
+}
 
 tool_skill=$p/tooled/.agents/skills/frogpkg-tool-fixture-lint/SKILL.md
 nonceless() { sed -E 's/THIRD-PARTY SKILL [0-9a-f]{12}/THIRD-PARTY SKILL <nonce>/' "$1"; }
@@ -311,8 +329,10 @@ check "rule lines: every rule line of froglet-rules.md is in a sheet, word for w
 sed 's/^/  /' "$work/rules.txt"
 check "rule lines: a rule line added to a copy of the text makes the check fail, naming it" missing_rule_detected
 sed 's/^/  /' "$work/rules-plus.txt"
+check "rule lines: the async section's worker, actor, channel and stream lines are in actors, not in async" actor_lines_split "$work/actor-lines.txt"
+sed 's/^/  /' "$work/actor-lines.txt"
 check "again: a second run writes the same bytes" cmp "$work/plain-1.sha" "$work/plain-2.sha"
-check "again: and says the skill and the sheets are up to date" has second plain "kept .agents/skills/froglet/sheets/ (19 sheets, up to date)"
+check "again: and says the skill and the sheets are up to date" has second plain "kept .agents/skills/froglet/sheets/ (20 sheets, up to date)"
 check "edited: a sheet edited by hand is kept" cmp "$work/classes-edited.md" "$p/edited/.agents/skills/froglet/sheets/classes.md"
 check "edited: and said, with what to do" has second edited "kept .agents/skills/froglet/sheets/classes.md: changed since frog wrote it"
 check "edited: the other copy, not edited, is up to date" cmp "$work/classes-generated.md" "$p/edited/.claude/skills/froglet/sheets/classes.md"

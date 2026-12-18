@@ -4,10 +4,10 @@
 
 - `.agents/skills/froglet/SKILL.md` and `.claude/skills/froglet/SKILL.md`: the skill, with an index of its sheets;
 - `sheets/<structure>.md` beside each: one short sheet per structure of the language (values, functions,
-  control-flow, classes, records, interfaces, enums, generics, nullables, errors, async, lists, maps, strings,
-  modules, tests, io, screens, styles). Each holds the rules for that structure, two or three examples the compiler
-  checked, and the mistakes agents coming from Kotlin, TypeScript, Python, Rust or C# make there. An agent opens only
-  the sheet it needs;
+  control-flow, classes, records, interfaces, enums, generics, nullables, errors, async, actors, lists, maps,
+  strings, modules, tests, io, screens, styles). Each holds the rules for that structure, two or three examples the
+  compiler checked, and the mistakes agents coming from Kotlin, TypeScript, Python, Rust or C# make there. An agent
+  opens only the sheet it needs;
 - `AGENTS.md`, `CLAUDE.md`, `.mcp.json`;
 - for a project with a `frog.lock`: the skills it accepted for its dependencies and its `tools { }`, and the MCP
   server of a tool whose package declares one (`ai-mcp.json`), once its native code is accepted.
@@ -33,9 +33,9 @@ With an installed frog of this branch: `frog ai skills`, twice. The first run pr
 
     Agent files of 'ai_skills_example' in /tmp/ai-skills-demo:
       wrote .agents/skills/froglet/SKILL.md
-      wrote .agents/skills/froglet/sheets/ (19 of 19 sheets)
+      wrote .agents/skills/froglet/sheets/ (20 of 20 sheets)
       wrote .claude/skills/froglet/SKILL.md
-      wrote .claude/skills/froglet/sheets/ (19 of 19 sheets)
+      wrote .claude/skills/froglet/sheets/ (20 of 20 sheets)
       wrote AGENTS.md
       wrote CLAUDE.md
       wrote .mcp.json (froglet)

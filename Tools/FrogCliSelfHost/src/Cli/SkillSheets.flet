@@ -63,7 +63,8 @@ fun sheet(name: String, title: String, when: String, kinds: String, sections: St
 }
 
 /// `also`: example ids, space-separated, whose rule lines the sheet shows too (as rules, or as mistakes for a line of
-/// "What does not exist"), without taking their examples: a line another structure owns but a model writing this one
+/// "What does not exist"), without taking their examples: a line another structure owns, or a line of a library whose
+/// examples the sheet does not show (std.parallel on async, std.streams on actors), that a model writing this one
 /// needs.
 fun withAlso(s: SheetSpec, also: String): SheetSpec {
     s.also = words(also, " ");
@@ -101,8 +102,15 @@ export fun sheetTable(): List<SheetSpec> {
         sheet("errors", "Errors: Result, exceptions, defer", "returning or handling an error",
             "TryStatement CatchClause FinallyClause ThrowStatement ThrowExpression DeferStatement UsingStatement ResultPropagationExpression",
             "", "error-", "statement::try {|statement::Error(|statement::panic", "", ""),
-        sheet("async", "Async, pools, workers and actors", "writing async code, a pool, a worker or an actor",
-            "AwaitExpression LoweredAsyncNode", "Async, pools and actors", "async-", "", "", ""),
+        // The rules text's "Async, pools and actors" is split by the example each line cites: async keeps the lines
+        // on async functions, pools and std.parallel; actors takes Worker.spawn onward. An async sheet carrying all
+        // twenty lines did worse on async tasks (Haiku 5.5, 2026-12-18: 12 of 30 against 21 with the first twelve).
+        withAlso(sheet("async", "Async and pools", "writing async code or a pool",
+            "AwaitExpression LoweredAsyncNode", "", "async-", "", "", ""), "std-parallel-"),
+        // No syntax kind of its own: its lines are calls to std.workers, std.actors, std.sync and std.streams (`for
+        // await` is a ForStatement, `using` a UsingStatement), so it covers CallExpression, as tests and io do.
+        withAlso(sheet("actors", "Workers, actors and channels", "writing a worker, an actor, a channel, a semaphore or a stream",
+            "CallExpression", "", "std-workers- std-actors- std-sync-", "", "", ""), "std-streams-"),
         sheet("lists", "Lists and sets", "using a List, a Set or a queue",
             "ListExpression IndexExpression IndexAssignmentExpression SliceExpression", "", "list- set-",
             "member:List:|type::List|member:Set:", "", ""),
