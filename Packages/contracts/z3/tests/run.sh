@@ -7,7 +7,8 @@
 #   Packages/contracts/z3/tests/run.sh <native frog> <work folder> [<FletVm binary>]
 #
 # The solver is tests/fake-z3.sh, which answers what each obligation's `; fake:` line asks. When a real z3 is on PATH
-# (REAL_Z3=1 to require it), section 6 also asks it the example obligations. With a FletVm binary, section 7 says
+# (REAL_Z3=1 to require it), section 6 also asks it the example obligations; section 6b always hands the package
+# answers recorded from the real Z3 (tests/real-z3/), byte for byte. With a FletVm binary, section 7 says
 # whether the package runs there. One `ok` or `FAIL` line per check, then `N of M checks passed`; exit 0 when all do.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
@@ -268,6 +269,28 @@ elif [ "${REAL_Z3:-0}" = 1 ]; then
 else
     echo "skip real-z3: no z3 on this machine (none is installed by the tests)"
 fi
+
+# 6b. Answers recorded from the real Z3 5.5.0 (tests/real-z3/README.md), handed back byte for byte, CRLF included:
+#     the package must read real output, not only the fake solver's.
+echo "== 6b recorded real z3"
+rz=$here/real-z3
+cp "$rz/replay-z3.sh" "$work/replay-z3"; chmod 755 "$work/replay-z3"
+replay() { # replay <answer file> <obligation> [options]: the package's check, with the recorded answer as the solver's
+    answer=$1; shift
+    (cd "$proj" && PATH=$basepath REPLAY_Z3_ANSWER=$answer timeout 60 "$cli" check "$@" --solver "$work/replay-z3")
+}
+exo=$root/Examples/Froglet/contracts-z3/obligations
+replay "$rz/square.out" "$exo/square.ensures.1.obligation" > "$work/rec-square.out" 2>&1
+expect recorded-square-proved "$work/rec-square.out" "solver-result id=square.ensures.1 verdict=proved solver=z3"
+replay "$rz/pagesFor.out" "$exo/pagesFor.ensures.1.obligation" > "$work/rec-pages.out" 2>&1
+expect recorded-pagesFor-counterexample "$work/rec-pages.out" "solver-result id=pagesFor.ensures.1 verdict=counterexample solver=z3"
+expect recorded-pagesFor-count "$work/rec-pages.out" "value count = 1"
+expect recorded-pagesFor-perPage "$work/rec-pages.out" "value perPage = 2"
+expect recorded-pagesFor-result "$work/rec-pages.out" "value result = 0"
+refute recorded-pagesFor-no-div0 "$work/rec-pages.out" "div0"
+refute recorded-pagesFor-no-cr "$work/rec-pages.out" "$(printf '\r')"
+replay "$rz/cube.out" "$rz/cube.smt2" --timeout 1 > "$work/rec-cube.out" 2>&1
+expect recorded-timeout "$work/rec-cube.out" "solver-result id=cube.ensures.1 verdict=unknown reason=timeout solver=z3"
 
 # 7. FletVm: whether the package's commands run on the bytecode virtual machine.
 echo "== 7 FletVm"

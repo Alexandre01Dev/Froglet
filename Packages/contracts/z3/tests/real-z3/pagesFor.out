@@ -1,0 +1,11 @@
+sat
+(
+  (define-fun count () Int
+    1)
+  (define-fun perPage () Int
+    2)
+  (define-fun result () Int
+    0)
+  (define-fun div0 ((x!0 Int) (x!1 Int)) Int
+    0)
+)
