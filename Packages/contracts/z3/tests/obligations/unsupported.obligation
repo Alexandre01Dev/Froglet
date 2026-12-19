@@ -1,0 +1,3 @@
+; id: sorted.ensures.1
+var xs: List<Int>
+goal isSorted(xs)

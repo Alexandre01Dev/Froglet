@@ -1,0 +1,142 @@
+// S-expressions, the shape of everything Z3 prints: `sat`, `(error "...")`, a model `((define-fun x () Int 5))`.
+// Read leniently enough for what Z3 writes, strictly enough that garbage is told apart: an unbalanced parenthesis or a
+// string that never ends is an Error "unreadable".
+
+/// An atom (`sat`, `5`, `x`; a `|quoted symbol|` without its bars; a `"string"` without its quotes, `quoted` set) or a
+/// list of S-expressions.
+export class SExpr {
+    var atom: String = "";
+    var isList: Bool = false;
+    var quoted: Bool = false;
+    var items: List<SExpr> = [];
+
+    init() {
+    }
+
+    /// The atom text of the first item of a list, or "" (the head of `(define-fun ...)` is "define-fun").
+    fun head(): String {
+        if (!this.isList || this.items.length == 0 || this.items[0].isList) {
+            return "";
+        }
+        return this.items[0].atom;
+    }
+
+    /// The expression written back, on one line.
+    fun text(): String {
+        if (!this.isList) {
+            if (this.quoted) {
+                return "\"" + this.atom + "\"";
+            }
+            return this.atom;
+        }
+        List<String> parts = [];
+        for (item in this.items) {
+            parts.add(item.text());
+        }
+        return "(" + parts.join(" ") + ")";
+    }
+}
+
+fun atomOf(text: String, quoted: Bool): SExpr {
+    var e = SExpr();
+    e.atom = text;
+    e.quoted = quoted;
+    return e;
+}
+
+fun isSpace(c: String): Bool {
+    return c == " " || c == "\t" || c == "\r" || c == "\n";
+}
+
+/// Every top-level S-expression of `text`, in order. `;` starts a comment to the end of the line.
+///
+/// ```froglet
+/// var forms = readAll("unsat\n(error \"line 9: model is not available\")");
+/// print(forms.length, forms[0].atom, forms[1].head());   // 2 unsat error
+/// ```
+export fun readAll(text: String): List<SExpr> {
+    List<SExpr> top = [];
+    List<SExpr> stack = [];
+    var i = 0;
+    while (i < text.length) {
+        String c = text.substring(i, 1);
+        if (isSpace(c)) {
+            i += 1;
+        } else if (c == ";") {
+            while (i < text.length && text.substring(i, 1) != "\n") {
+                i += 1;
+            }
+        } else if (c == "(") {
+            var list = SExpr();
+            list.isList = true;
+            stack.add(list);
+            i += 1;
+        } else if (c == ")") {
+            if (stack.length == 0) {
+                throw Error("unreadable", "a ')' closes nothing at offset ${i}");
+            }
+            SExpr done = stack.pop();
+            if (stack.length == 0) {
+                top.add(done);
+            } else {
+                stack[stack.length - 1].items.add(done);
+            }
+            i += 1;
+        } else {
+            var item = SExpr();
+            if (c == "\"") {
+                // A string: "" inside it is one quote.
+                List<String> parts = [];
+                var j = i + 1;
+                var closed = false;
+                while (j < text.length && !closed) {
+                    String d = text.substring(j, 1);
+                    if (d == "\"") {
+                        if (j + 1 < text.length && text.substring(j + 1, 1) == "\"") {
+                            parts.add("\"");
+                            j += 2;
+                        } else {
+                            closed = true;
+                            j += 1;
+                        }
+                    } else {
+                        parts.add(d);
+                        j += 1;
+                    }
+                }
+                if (!closed) {
+                    throw Error("unreadable", "a string that never ends at offset ${i}");
+                }
+                item = atomOf(parts.join(""), true);
+                i = j;
+            } else if (c == "|") {
+                Int end = text.substring(i + 1).indexOf("|");
+                if (end < 0) {
+                    throw Error("unreadable", "a |symbol| that never ends at offset ${i}");
+                }
+                item = atomOf(text.substring(i + 1, end), false);
+                i = i + end + 2;
+            } else {
+                var j = i;
+                while (j < text.length) {
+                    String d = text.substring(j, 1);
+                    if (isSpace(d) || d == "(" || d == ")" || d == "\"" || d == ";") {
+                        break;
+                    }
+                    j += 1;
+                }
+                item = atomOf(text.substring(i, j - i), false);
+                i = j;
+            }
+            if (stack.length == 0) {
+                top.add(item);
+            } else {
+                stack[stack.length - 1].items.add(item);
+            }
+        }
+    }
+    if (stack.length > 0) {
+        throw Error("unreadable", "${stack.length} '(' never closed");
+    }
+    return top;
+}

@@ -1,0 +1,330 @@
+// What the solver answered, read from what Z3 printed, and written as the lines of the hand-off format
+// (Docs/froglet/contracts-z3.md, "The hand-off"):
+//
+//     solver-result id=clampPercent.ensures.1 verdict=counterexample solver=z3 ms=21
+//     value p = -3
+//     note: ...
+//
+// Three verdicts. `proved`: Z3 found the negated goal unsatisfiable, so the goal holds whenever the facts do.
+// `counterexample`: Z3 found values for which the facts hold and the goal does not; they are given as Froglet literals.
+// `unknown`: anything else, with a reason a program can test (`timeout`, `solver-not-found`, `solver-crashed`,
+// `unreadable-output`, `solver-unknown`, `unsupported`, `bad-obligation`, `float-as-real`). An unknown is never a
+// failure: the contracts library keeps the clause tested and checked at run time.
+import z3.sexpr.{SExpr, readAll};
+
+/// A name the answer reports, with its Froglet type: "Int", "Bool" or "Float".
+export class Shown {
+    var name: String = "";
+    var type: String = "";
+
+    init(name: String, type: String) {
+        this.name = name;
+        this.type = type;
+    }
+}
+
+/// The answer to one obligation.
+///
+/// ```froglet
+/// var a = Answer("square.ensures.1");
+/// a.verdict = "proved";
+/// a.ms = 12;
+/// print(a.lines()[0]);   // solver-result id=square.ensures.1 verdict=proved solver=z3 ms=12
+/// ```
+export class Answer {
+    var id: String = "";
+    /// "proved", "counterexample" or "unknown".
+    var verdict: String = "unknown";
+    /// For "unknown": why, as one word of the list above.
+    var reason: String = "";
+    /// For "counterexample": `name = literal`, in the order the obligation declared the names.
+    var values: List<String> = [];
+    /// One-line remarks: the solver's own words, what was left out.
+    var notes: List<String> = [];
+    var ms: Int = 0;
+    var solver: String = "z3";
+
+    init(id: String) {
+        this.id = id;
+    }
+
+    /// The lines of the result file: the `solver-result` line, then `value` and `note` lines.
+    fun lines(): List<String> {
+        var head = "solver-result id=${this.id} verdict=${this.verdict}";
+        if (this.verdict == "unknown") {
+            head = head + " reason=${if (this.reason == "") "solver-unknown" else this.reason}";
+        }
+        head = head + " solver=${this.solver} ms=${this.ms}";
+        List<String> out = [head];
+        for (v in this.values) {
+            out.add("value ${v}");
+        }
+        for (n in this.notes) {
+            out.add("note: ${oneLine(n)}");
+        }
+        return out;
+    }
+}
+
+/// `text` on one line, at most 300 characters: a note never breaks the format.
+export fun oneLine(text: String): String {
+    var s = text.replace("\r", " ").replace("\n", " ").replace("\t", " ").trim();
+    if (s.length > 300) {
+        s = s.substring(0, 297) + "...";
+    }
+    return s;
+}
+
+/// An unknown answer with its reason and one note.
+///
+/// ```froglet
+/// var a = unknownAnswer("f.ensures.1", "timeout", "no answer within 5 s");
+/// print(a.lines().join(" | "));   // solver-result id=f.ensures.1 verdict=unknown reason=timeout solver=z3 ms=0 | note: no answer within 5 s
+/// ```
+export fun unknownAnswer(id: String, reason: String, note: String): Answer {
+    var a = Answer(id);
+    a.verdict = "unknown";
+    a.reason = reason;
+    if (note != "") {
+        a.notes.add(note);
+    }
+    return a;
+}
+
+fun digitsValue(text: String): Float {
+    var value = 0.0;
+    for (i in 0..text.length) {
+        Int d = "0123456789".indexOf(text.substring(i, 1));
+        if (d < 0) {
+            throw Error("unreadable", "'${text}' is not a number");
+        }
+        value = value * 10.0 + Float(d);
+    }
+    return value;
+}
+
+/// A decimal or a numeral of SMT-LIB (`12`, `0.25`) as a Float.
+fun decimalValue(text: String): Float {
+    Int dot = text.indexOf(".");
+    if (dot < 0) {
+        return digitsValue(text);
+    }
+    String whole = text.substring(0, dot);
+    String fraction = text.substring(dot + 1);
+    var value = if (whole.length == 0) 0.0 else digitsValue(whole);
+    var scale = 1.0;
+    for (i in 0..fraction.length) {
+        scale = scale * 10.0;
+    }
+    if (fraction.length > 0) {
+        value = value + digitsValue(fraction) / scale;
+    }
+    return value;
+}
+
+/// A Real value of a model (`0.5`, `(- 0.5)`, `(/ 1.0 3.0)`, `(/ (- 1) 3)`) as a Float.
+fun realValue(e: SExpr): Float {
+    if (!e.isList) {
+        return decimalValue(e.atom);
+    }
+    if (e.head() == "-" && e.items.length == 2) {
+        return -realValue(e.items[1]);
+    }
+    if (e.head() == "/" && e.items.length == 3) {
+        Float d = realValue(e.items[2]);
+        if (d == 0.0) {
+            throw Error("unreadable", "a value divides by zero: ${e.text()}");
+        }
+        return realValue(e.items[1]) / d;
+    }
+    if (e.head() == "to_real" && e.items.length == 2) {
+        return realValue(e.items[1]);
+    }
+    throw Error("unreadable", "'${e.text()}' is not a value this package reads");
+}
+
+/// A Float as a Froglet Float literal: `0.5`, `2.0` (never `2`, which would be an Int).
+export fun floatLiteral(f: Float): String {
+    String s = str(f);
+    if (s.indexOf(".") < 0 && s.indexOf("E") < 0 && s.indexOf("e") < 0 && s.indexOf("N") < 0 && s.indexOf("I") < 0) {
+        return s + ".0";
+    }
+    return s;
+}
+
+/// An Int value of a model (`5`, `(- 5)`) as a Froglet literal.
+fun intLiteral(e: SExpr): String {
+    if (!e.isList) {
+        if (e.atom.length == 0 || "0123456789".indexOf(e.atom.substring(0, 1)) < 0) {
+            throw Error("unreadable", "'${e.atom}' is not an Int");
+        }
+        return e.atom;
+    }
+    if (e.head() == "-" && e.items.length == 2 && !e.items[1].isList) {
+        return "-" + intLiteral(e.items[1]);
+    }
+    throw Error("unreadable", "'${e.text()}' is not an Int");
+}
+
+/// A value of a model as a Froglet literal of `type` ("Int", "Bool", "Float"), or of the model's own sort when the
+/// obligation did not say ("Int", "Bool", "Real").
+export fun literalOf(e: SExpr, type: String): String {
+    if (type == "Bool") {
+        if (!e.isList && (e.atom == "true" || e.atom == "false")) {
+            return e.atom;
+        }
+        throw Error("unreadable", "'${e.text()}' is not a Bool");
+    }
+    if (type == "Float" || type == "Real") {
+        return floatLiteral(realValue(e));
+    }
+    return intLiteral(e);
+}
+
+/// The definitions of a model's constants, by name: each `(define-fun name () Sort value)` of the forms Z3 printed,
+/// whether wrapped in `(model ...)` or not. Functions with parameters (the helpers) are left out.
+fun modelOf(forms: List<SExpr>): Map<String, SExpr> {
+    Map<String, SExpr> found = {};
+    for (form in forms) {
+        if (form.isList) {
+            for (item in form.items) {
+                if (item.head() == "define-fun" && item.items.length == 5 && item.items[2].isList && item.items[2].items.length == 0) {
+                    found[item.items[1].atom] = item;
+                }
+            }
+        }
+    }
+    return found;
+}
+
+/// The zero of a Froglet type, as a literal: what a name left free by the solver is shown as.
+fun zeroOf(type: String): String {
+    if (type == "Bool") {
+        return "false";
+    }
+    if (type == "Float") {
+        return "0.0";
+    }
+    return "0";
+}
+
+/// What the solver said, read from its whole output, its exit code and whether it was stopped for running past its
+/// time. `shown` lists the names to report in a counterexample (empty: every constant of the model); `floats` is
+/// whether the obligation read a Float as a Real, in which case an unsat is not a proof (rounding is not modelled).
+///
+/// ```froglet
+/// var a = readAnswer("x.goal", "sat\n(\n  (define-fun x () Int\n    (- 3))\n)\n", 0, false, [Shown("x", "Int")], false, 5);
+/// print(a.lines().join(" | "));   // solver-result id=x.goal verdict=counterexample solver=z3 ms=0 | value x = -3
+/// ```
+export fun readAnswer(id: String, output: String, exitCode: Int, killed: Bool, shown: List<Shown>, floats: Bool, timeoutSeconds: Int): Answer {
+    if (killed) {
+        return unknownAnswer(id, "timeout", "no answer within ${timeoutSeconds} s: the solver was stopped");
+    }
+    List<SExpr> forms = [];
+    try {
+        forms = readAll(output);
+    } catch (e: Error) {
+        String first = firstLine(output);
+        if (exitCode != 0) {
+            return unknownAnswer(id, "solver-crashed", "the solver exited with ${exitCode}: ${first}");
+        }
+        return unknownAnswer(id, "unreadable-output", "${e.message}; it printed: ${first}");
+    }
+    var verdict = "";
+    List<String> errors = [];
+    for (form in forms) {
+        if (!form.isList && verdict == "") {
+            if (form.atom == "sat" || form.atom == "unsat" || form.atom == "unknown" || form.atom == "timeout") {
+                verdict = form.atom;
+            }
+        }
+        if (form.head() == "error" && form.items.length >= 2) {
+            errors.add(form.items[1].atom);
+        }
+    }
+    if (verdict == "timeout") {
+        return unknownAnswer(id, "timeout", "no answer within ${timeoutSeconds} s: the solver gave up");
+    }
+    if (verdict == "") {
+        if (errors.length > 0) {
+            return unknownAnswer(id, "bad-obligation", "the solver refused the obligation: ${errors[0]}");
+        }
+        if (exitCode != 0) {
+            return unknownAnswer(id, "solver-crashed", "the solver exited with ${exitCode}: ${firstLine(output)}");
+        }
+        return unknownAnswer(id, "unreadable-output", "no sat, unsat or unknown in what it printed: ${firstLine(output)}");
+    }
+    if (verdict == "unsat") {
+        if (floats) {
+            return unknownAnswer(id, "float-as-real", "holds over the real numbers; Float rounding is not modelled, so this is not a proof");
+        }
+        var a = Answer(id);
+        a.verdict = "proved";
+        return a;
+    }
+    if (verdict == "unknown") {
+        var a = unknownAnswer(id, "solver-unknown", "the solver could not decide");
+        for (form in forms) {
+            if (form.isList && form.items.length == 2 && form.items[0].atom == ":reason-unknown") {
+                a.notes = ["the solver could not decide: ${form.items[1].atom}"];
+            }
+        }
+        return a;
+    }
+    // sat: the facts hold and the goal does not, for the model's values.
+    var a = Answer(id);
+    a.verdict = "counterexample";
+    Map<String, SExpr> model = modelOf(forms);
+    if (model.length == 0) {
+        a.notes.add("the solver gave no values");
+        return a;
+    }
+    List<Shown> names = shown;
+    if (names.length == 0) {
+        names = List<Shown>();
+        for (name, definition in model) {
+            String sort = if (definition.items[3].isList) "" else definition.items[3].atom;
+            names.add(Shown(name, if (sort == "Real") "Float" else sort));
+        }
+    }
+    List<String> free = [];
+    for (s in names) {
+        SExpr? definition = model.get(s.name);
+        if (definition == null) {
+            a.values.add("${s.name} = ${zeroOf(s.type)}");
+            free.add(s.name);
+        } else {
+            SExpr d = definition as SExpr;
+            try {
+                a.values.add("${s.name} = ${literalOf(d.items[4], s.type)}");
+            } catch (e: Error) {
+                a.values.add("${s.name} = ?");
+                a.notes.add("${s.name}: ${e.message}");
+            }
+        }
+    }
+    if (free.length > 0) {
+        a.notes.add("${free.join(", ")}: left free by the solver; any value gives the counterexample");
+    }
+    if (floats) {
+        a.notes.add("found over the real numbers: run it to see whether Float rounding agrees");
+    }
+    return a;
+}
+
+/// The first line of `text` that is not empty, on one line.
+export fun firstLine(text: String): String {
+    var rest = text;
+    while (rest.length > 0) {
+        Int end = rest.indexOf("\n");
+        String line = if (end < 0) rest else rest.substring(0, end);
+        if (line.trim().length > 0) {
+            return oneLine(line);
+        }
+        if (end < 0) {
+            return "";
+        }
+        rest = rest.substring(end + 1);
+    }
+    return "(nothing)";
+}

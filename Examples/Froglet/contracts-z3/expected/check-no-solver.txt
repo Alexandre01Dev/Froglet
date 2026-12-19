@@ -1,0 +1,2 @@
+solver-result id=square.ensures.1 verdict=unknown reason=solver-not-found solver=z3 ms=N
+note: no z3: solverPath is not set, this package installed none (its command: install), none is on PATH

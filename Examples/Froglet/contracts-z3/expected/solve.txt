@@ -1,0 +1,5 @@
+solver-result id=pagesFor.ensures.1 verdict=counterexample solver=z3 ms=N
+value count = 1
+value perPage = 2
+value result = 0
+solver-result id=square.ensures.1 verdict=proved solver=z3 ms=N
