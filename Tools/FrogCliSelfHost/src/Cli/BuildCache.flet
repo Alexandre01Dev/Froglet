@@ -3,7 +3,8 @@
 //
 // A slot per entry file and mode, under <cache>/builds (<cache> is ~/.frog/cache/selfhost-rt: emptying that folder
 // empties every cache). A slot holds four files:
-//   key       the compiler's identity (the SHA-256 of the running frog), the mode, the entry, the arguments that can
+//   key       the compiler's identity (compilerIdentity: the stamp of its sources for --dev and on Windows, else the
+//             SHA-256 of the running frog), the mode, the entry, the arguments that can
 //             change the result, the current folder and, for a native build, clang's path and version and the text of
 //             every runtime source (NativeToolchain.runtimeSources); written last, so an interrupted store leaves none
 //   index     the paths the last build observed (Host/InputLog.flet): files read, paths probed, folders listed,
@@ -17,6 +18,7 @@ import Host.InputLog.{startInputLog, stopInputLog, inputLogUnsafe, inputLogRecor
 import Host.Files.{writeAllText, createFolder, environmentVariable};
 import Host.FileSystem.{combine, getFileNameWithoutExtension, currentDirectory, separator};
 import Cli.CliArgs.{CliArguments};
+import Cli.BuildStamp.{frogSourceStamp, emitterSourceStamp};
 include std.fs as fs;
 include std.cli as cli;
 include std.process as process;
@@ -35,15 +37,14 @@ export fun cachesDisabled(): Bool {
 var identityKnown = false;
 var identity: String? = null;
 
-/// The SHA-256 of the running frog's executable, in hexadecimal; null when it cannot be known. A frog hosted by the C#
-/// frog (std.cli.frogPath is the host's) has no identity of its own here: the sources it runs are not in the host's
-/// program, so it never uses the cache. A native frog finds its executable through /proc (Linux); elsewhere, none.
-export fun compilerIdentity(): String? {
+/// The SHA-256 of the running frog's executable, in hexadecimal; null when it cannot be known. A native frog finds its
+/// executable through /proc (Linux); on Windows, none (no shell is started for it).
+fun executableDigest(): String? {
     if (identityKnown) {
         return identity;
     }
     identityKnown = true;
-    if (cli.frogPath() != null) {
+    if (separator() == "\\") {
         return null;
     }
     try {
@@ -54,6 +55,42 @@ export fun compilerIdentity(): String? {
         identity = null;
     }
     return identity;
+}
+
+/// A stamp of Cli/BuildStamp.flet when assembly wrote one (64 hexadecimal digits), else null.
+fun stampOf(text: String): String? {
+    return if (text.length == 64 && firstDigest(text + " ") != null) text else null;
+}
+
+/// The running frog's identity for the build cache: what it was built from. A frog hosted by the C# frog
+/// (std.cli.frogPath is the host's) has none here: the sources it runs are not in the host's program, so it never uses
+/// the cache. Else, for a --dev build and on Windows, the SHA-256 of the sources it was assembled from
+/// (Cli/BuildStamp.flet: no 44 MB read, and a program on Windows cannot name its own executable); for a release build
+/// elsewhere, the SHA-256 of its executable (a frog that differs by one byte is another compiler). Null when neither is
+/// known: no cache.
+export fun compilerIdentity(dev: Bool): String? {
+    if (cli.frogPath() != null) {
+        return null;
+    }
+    String? stamp = stampOf(frogSourceStamp());
+    if (stamp != null && (dev || separator() == "\\")) {
+        return "sources " + (stamp as String);
+    }
+    return executableDigest();
+}
+
+/// The identity of what writes an LLVM unit's IR from its key, for the cache of LLVM objects: the SHA-256 of the
+/// tree's Llvm/ sources (Cli/BuildStamp.flet), so that a frog whose front end changed still reuses the object of every
+/// unit whose bytecode did not change; else compilerIdentity.
+export fun emitterIdentity(dev: Bool): String? {
+    if (cli.frogPath() != null) {
+        return null;
+    }
+    String? stamp = stampOf(emitterSourceStamp());
+    if (stamp != null) {
+        return stamp;
+    }
+    return compilerIdentity(dev);
 }
 
 /// The digest sha256sum prints first: 64 hexadecimal digits before a space; null when `text` does not start so.
@@ -151,7 +188,7 @@ export fun openBuildCache(cacheDir: String, args: CliArguments, mode: String, en
     if (cachesDisabled() || args.hasFlag("warnings")) {
         return cache;
     }
-    String? id = compilerIdentity();
+    String? id = compilerIdentity(args.hasFlag("dev"));
     if (id == null) {
         return cache;
     }

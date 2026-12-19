@@ -40,4 +40,26 @@ done
 cp -R "$here/src/." "$out/"
 rm -f "$out/Bench.flet"
 
+# 5. What the frog is built from, in Cli/BuildStamp.flet: the SHA-256 of every assembled file but that one and of the
+#    runtime sources, and that of Llvm/ alone (the IR writer). The frog's identity for its build cache and its LLVM
+#    object cache (Cli/BuildCache.flet), known without reading its own executable. Left empty if a digest fails.
+if command -v sha256sum > /dev/null 2>&1; then sum256="sha256sum"; else sum256="shasum -a 256"; fi
+sum256() { $sum256 "$@"; }
+tree_sums() { # <folder>...: "<digest>  <path>" of each file of those folders of the tree, sorted by path
+    (cd "$out" && find "$@" -type f ! -path './Cli/BuildStamp.flet' -print0 | LC_ALL=C sort -z | xargs -0 $sum256)
+}
+frog_stamp=$({ tree_sums . && (cd "$root" && sum256 Froglet/Native/*.[ch] Tools/FletLlvm/runtime/*.[ch]); } | sum256 | cut -c1-64) || frog_stamp=""
+emitter_stamp=$(tree_sums ./Llvm | sum256 | cut -c1-64) || emitter_stamp=""
+cat > "$out/Cli/BuildStamp.flet" <<EOF
+// Written by Tools/FrogCliSelfHost/assemble.sh: what this frog is built from (see src/Cli/BuildStamp.flet).
+
+export fun frogSourceStamp(): String {
+    return "$frog_stamp";
+}
+
+export fun emitterSourceStamp(): String {
+    return "$emitter_stamp";
+}
+EOF
+
 echo "Assembled FrogCliSelfHost into $out ($(find "$out" -name '*.flet' | wc -l) .flet files)"
