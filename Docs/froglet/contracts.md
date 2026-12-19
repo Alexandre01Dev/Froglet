@@ -1,0 +1,126 @@
+# Contracts: `requires` and `ensures`
+
+A contract says what a function needs from its caller (`requires`) and what it promises in return (`ensures`). Each
+clause is a Bool expression, checked when the program runs. The design, with the reasons for each choice, is
+`DESIGN-CONTRACTS.md` at the repository root; a runnable example is `Examples/Froglet/contracts/`.
+
+Contracts are known to the compiler written in Froglet (`Tools/FletSelfHost`, the native `frog`). The frozen C# frog
+does not know them.
+
+## Writing them
+
+The clauses stand between the function's header and its body, in any number and order, on the header's line or on
+their own lines:
+
+```flet
+fun clamp(x: Int, low: Int, high: Int): Int
+    requires low <= high
+    ensures result >= low && result <= high
+{
+    if (x < low) {
+        return low;
+    }
+    if (x > high) {
+        return high;
+    }
+    return x;
+}
+
+fun absolute(x: Int): Int ensures result >= 0 {
+    return if (x < 0) -x else x;
+}
+```
+
+- A `requires` sees the parameters (and `this` in a method).
+- An `ensures` also sees `result`, the value being returned, and `before(e)`, the value of `e` when the function was
+  entered (evaluated once, after the `requires`):
+
+```flet
+fun push(xs: List<Int>, x: Int): Void
+    ensures xs.length == before(xs.length) + 1
+{
+    xs.add(x);
+}
+```
+
+`before` keeps the value, not a copy: write `before(xs.length)`, not `before(xs).length`. `requires`, `ensures`,
+`result` and `before` are contextual words: a variable may still be called `result` outside a contract.
+
+## Where they may stand
+
+| Declaration | Contracts |
+|---|---|
+| a module function, a local function, a method | yes |
+| an override | `ensures` yes; a `requires` is refused (FLET1372); the base method's contracts are not inherited |
+| an interface method, an abstract or extern function | refused (FLET1371): no body to check |
+| a lambda, a constructor, an async function | refused in this version (FLET1371) |
+
+## When they fail
+
+A broken `requires` throws FLET2016, a broken `ensures` FLET2017. The message names the function, its arguments, the
+clause as written and, for an `ensures`, the value returned; Strings are shown in quotes:
+
+```
+FLET2016: divide(a = 7, b = 0) breaks its requires: b != 0
+FLET2017: absolute(x = -3) breaks its ensures: result >= 0 (result = -3)
+```
+
+It is an ordinary error: `catch (e: Error)` sees `e.code == "FLET2017"`; uncaught, it ends the program with exit status
+2, with the same text on the native backend, on FletVm and on the web. The `ensures` are checked at each `return`, at
+the end of a function that returns nothing, and when `?` returns an `Err`, after the value is computed and before
+`defer` and `finally` run.
+
+## Diagnostics
+
+| Code | When |
+|---|---|
+| FLET1370 | a clause is not a Bool |
+| FLET1371 | contracts where they cannot be checked (see the table above) |
+| FLET1372 | an override adds a `requires` |
+| FLET1373 | `result` in a function that returns nothing, or a parameter named `result` |
+| FLET1374 | `old(e)` (Froglet writes `before(e)`), or `before` without exactly one expression |
+| FLET1375 | a `return` inside a `try` with a `catch`, in a function with `ensures` (the catch would hide the failure) |
+
+`frog explain FLET1370` (and the others) says more.
+
+## Turning them off
+
+`frog run --no-contracts`, `frog build --no-contracts` and `frog test --no-contracts` leave the checks out of what
+runs. The clauses are still compiled and checked, so a program has the same diagnostics either way.
+
+## Tests drawn from the contracts
+
+```bash
+frog test --contracts main.flet [--runs 100] [--seed 1] [--filter name]
+```
+
+Each function of the file with contracts and parameters of type `Int`, `Float`, `Bool`, `String` or a `List` of them
+is called on `--runs` inputs that its `requires` accepts. The inputs are drawn by a fixed generator (the same seed gives
+the same inputs), small and edge values first. Any error is a failure; a failing input is shrunk (an Int toward 0, a
+String or List shorter, its elements smaller) to the smallest that still fails:
+
+```
+FAIL largest(xs = [-1]): FLET2017: largest(xs = [-1]) breaks its ensures: xs.contains(result) (result = 0)
+     shrunk from largest(xs = [-12, -480]) in 5 steps
+ok   middle: 100 inputs
+Contracts: 1 passed, 1 failed, 0 skipped
+```
+
+A function whose parameters frog cannot draw is listed as `skip` with the reason. The exit status is 1 when one fails.
+frog writes the driver program and its build in its cache, never beside the file.
+
+## Two engines compared
+
+```bash
+frog run --compare main.flet [--fletvm <path>]
+```
+
+compiles the program once, runs its native build and its bytecode on FletVm, and compares the lines printed, the error
+that ended each run and the exit status. It prints one line per engine, then `same on native and fletvm` (exit 0) or the
+first difference (exit 1). FletVm is found with `--fletvm`, else `FROG_FLETVM`, else `fletvm` on the PATH; with none,
+the exit status is 2.
+
+## Not yet
+
+Class invariants, contracts inherited by overrides, and function levels such as `never_panics` or `total` are
+described in `DESIGN-CONTRACTS.md` §9 and wait for the author's decision.
