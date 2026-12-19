@@ -722,6 +722,8 @@ export class BytecodeCompiler {
     var currentFunction: FunctionBuilder? = null;
     var currentValidationFunction: FunctionBuilder? = null;
     var catchDepth: Int = 0;
+    /// How many `try` bodies of the function being compiled enclose the code being compiled (refuseDivisionByLiteralZero).
+    var tryBodyDepth: Int = 0;
     var temporaryCounter: Int = 0;
     // The chains compiled so far, for the real-time check (C#'s _compiledChains, searched with `==`, GAPS.md §48).
     var compiledChains: List<ChainPlan> = [];
@@ -3192,6 +3194,13 @@ export class BytecodeCompiler {
     }
 
     fun compileTryBody(tryStatement: TryStatementSyntax): List<ExpressionSyntax> {
+        this.tryBodyDepth += 1;
+        List<ExpressionSyntax> deferred = this.compileTryBodyInside(tryStatement);
+        this.tryBodyDepth -= 1;
+        return deferred;
+    }
+
+    fun compileTryBodyInside(tryStatement: TryStatementSyntax): List<ExpressionSyntax> {
         var allTerminate = true;
         for (catchClause in tryStatement.catchClauses) {
             if (!ControlFlowAnalyzer.definitelyTerminates(catchClause.body)) {
@@ -4245,6 +4254,7 @@ export class BytecodeCompiler {
             }
             return;
         }
+        this.refuseStringIndexAssignment(assignment);
         this.validatePersistentIndexAssignment(assignment);
         this.validateReadOnlyIndexWrite(assignment.target.receiver, assignment.target.span());
         if (assignment.operatorToken.kind == SyntaxKind.EqualsToken) {
@@ -4794,6 +4804,74 @@ export class BytecodeCompiler {
         String write = "${receiver}.substring(${start})";
         this.attachHint("FLET3002", call.span(), lateFailureHint(this.currentModule.source.syntaxTree.text, call.span().start,
             call.span().end(), "From ${start} to the end is ${write}.", write, true));
+    }
+
+    /// `x / 0`, `x % 0`, `x /= 0`, `x %= 0`, the divisor the literal 0 or 0.0: FLET2002 on every backend whenever it
+    /// runs, for an Int, a Float and a value of unknown type alike (anything else than a number fails too). Not inside
+    /// a `try` body of the same function, where the failure may be the point: a page that shows a caught run-time error
+    /// divides by 0 (Site/examples/reference/statements/try/runtime-errors). No rewrite: what the divisor should be is
+    /// not in the line.
+    fun refuseDivisionByLiteralZero(binary: BinaryExpressionSyntax, leftType: String): Bool {
+        SyntaxKind kind = binary.operatorToken.kind;
+        if (kind != SyntaxKind.SlashToken && kind != SyntaxKind.PercentToken) {
+            return false;
+        }
+        if (this.tryBodyDepth > 0 || !BytecodeCompiler.isZeroLiteral(binary.right)) {
+            return false;
+        }
+        if (leftType != FletTypeFacts.any && !FletTypeFacts.isNumericType(leftType)) {
+            return false;
+        }
+        String zero = this.textOf(binary.right.span());
+        String what = if (kind == SyntaxKind.SlashToken) "Division" else "Remainder";
+        this.report("FLET2002", "Division by zero: ${what} by the literal ${zero} fails whenever the program runs, for an Int and a Float alike.", binary.right.span());
+        this.attachHint("FLET2002", binary.right.span(), lateFailureHint(this.currentModule.source.syntaxTree.text,
+            binary.right.span().start, binary.right.span().end(),
+            "Divide by a value that is not 0; when the divisor comes from data, test it first: if (d != 0) { ... }.", null, false));
+        return true;
+    }
+
+    /// The literal 0 or 0.0.
+    static fun isZeroLiteral(expression: ExpressionSyntax): Bool {
+        if (expression is LiteralExpressionSyntax literal) {
+            if (literal.literalToken.kind != SyntaxKind.NumberToken) {
+                return false;
+            }
+            Any? value = literal.literalToken.value;
+            if (value is Int) {
+                return (value as Int) == 0;
+            }
+            if (value is Float) {
+                return (value as Float) == 0.0;
+            }
+        }
+        return false;
+    }
+
+    /// `s[i] = c` on a String: FLET2005 natively, FLET2503 on FletVm and the web, whenever it runs (a String cannot
+    /// change). The hint builds a new String, to check: the receiver may be a parameter or a constant, which cannot be
+    /// assigned, and `c` may be longer than one letter.
+    fun refuseStringIndexAssignment(assignment: IndexAssignmentExpressionSyntax) {
+        String receiverType = FletTypeFacts.getNonNullableTypeName(this.inferExpressionType(assignment.target.receiver));
+        if (receiverType != FletTypeFacts.string) {
+            return;
+        }
+        this.report("FLET2503", "Type 'String' does not support indexed assignment: a String cannot change, and this assignment fails whenever the program runs.", assignment.span());
+        String? write = null;
+        if (assignment.operatorToken.kind == SyntaxKind.EqualsToken && assignment.target.receiver is NameExpressionSyntax) {
+            String s = this.textOf(assignment.target.receiver.span());
+            String i = this.textOf(assignment.target.index.span());
+            String c = this.textOf(assignment.expression.span());
+            Int? literal = BytecodeCompiler.integerLiteral(assignment.target.index);
+            String next = if (literal != null) "${(literal as Int) + 1}" else "${i} + 1";
+            if (s.length > 0 && i.length > 0 && c.length > 0) {
+                String head = if (literal != null && (literal as Int) == 0) "" else "${s}.substring(0, ${i}) + ";
+                write = "${s} = ${head}${c} + ${s}.substring(${next})";
+            }
+        }
+        String help = "A String cannot change: build a new one from its parts, s = s.substring(0, i) + c + s.substring(i + 1).";
+        this.attachHint("FLET2503", assignment.span(), lateFailureHint(this.currentModule.source.syntaxTree.text,
+            assignment.span().start, assignment.span().end(), help, write, false));
     }
 
     /// A name, or `this.name`: read twice in one expression, it gives the same value both times.
@@ -5410,6 +5488,9 @@ export class BytecodeCompiler {
             return;
         }
         if (this.refuseJoinWithNeverString(binary, leftType, rightType)) {
+            return;
+        }
+        if (this.refuseDivisionByLiteralZero(binary, leftType)) {
             return;
         }
         if (leftType == FletTypeFacts.any || rightType == FletTypeFacts.any) {

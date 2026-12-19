@@ -20,6 +20,16 @@ fun first(seen: Set<String>): String {
     return seen[0];
 }
 
+fun share(total: Int): Int {
+    return total / 0;
+}
+
+fun shout(word: String): String {
+    var loud = word;
+    loud[0] = "F";
+    return loud;
+}
+
 print(middle("frog"));
 print(rest("frog"));
 print(label([1, 2, 3]));

@@ -209,13 +209,16 @@ export fun explainDiagnostic(code: String): String? {
         return "FLET1471: Redundant cast.\nThe expression already has the target static type; remove the redundant 'as T'.";
     }
     if (c == "FLET2002") {
-        return "FLET2002: Division by zero.\nInteger division or remainder by 0 fails at runtime; guard the divisor before dividing.";
+        return "FLET2002: Division by zero.\nDivision or remainder by 0 fails when running, for an Int and a Float alike; guard the divisor before dividing. When compiling, `x / 0` and `x % 0` (and `/=`, `%=`) with the literal 0 or 0.0 as the divisor are refused, since they fail whenever they run; inside a `try` body they are left alone, where the failure may be the point.";
     }
     if (c == "FLET2003") {
         return "FLET2003: Integer arithmetic overflow.\nFroglet checks 64-bit signed integer arithmetic for overflow.";
     }
     if (c == "FLET2005" || c == "FLET2012") {
         return "${c}: Runtime type contract or checked cast failure.\nA dynamic value did not satisfy the expected runtime type.";
+    }
+    if (c == "FLET2503") {
+        return "FLET2503: The type does not support this index, slice or assignment.\nA String has no slice (`s[a:b]`) and cannot change (`s[i] = c`): take its characters with substring(start, length) and build a new String, `s = s.substring(0, i) + c + s.substring(i + 1)`. A Set has no positions: ask it with contains(x) or go through it with for. The compiler refuses each of these when compiling, since they fail whenever they run.";
     }
     if (c == "FLET3002") {
         return "FLET3002: Invalid argument passed to a standard library function.\nCheck path validity (non-empty, no NUL), bounds, and expected argument types.";
