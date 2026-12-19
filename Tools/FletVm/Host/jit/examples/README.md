@@ -13,11 +13,17 @@ the agents VM gives the real numbers (`~/fvx/jitcmp.sh`).
 | `objects.flet` | objects that never leave the function: constructor and methods inlined, fields in registers | ~720 ms | ~1.3 ms (8 ms with `FLETVM_JIT_SCALARS=off`) |
 | `structs.flet` | structs copied on assignment and by-value calls, mutating methods: copies register to register | ~840 ms | ~1.5 ms (18 ms with `FLETVM_JIT_SCALARS=off`) |
 | `dispatch.flet` | `List<Shape>` of three classes, methods called through the interface | ~500 ms | ~2.6 ms |
-| `objectlists.flet` | Indexed writes, forward and reverse slices, shared objects after clear (43000) | — | — |
-| `interfaceargs.flet` | Interface and concrete arguments, nested calls and shared mutation (42064) | — | — |
+| `objectlists.flet` | Indexed writes, forward and reverse slices, shared objects after clear (43000) | 4.3 ms* | 0.11 ms* |
+| `interfaceargs.flet` | Interface and concrete arguments, nested calls and shared mutation (42064) | 1.9 ms* | 0.031 ms* |
 | `exceptions.flet` | `throw Error(code, message)`, `try`/`catch`, `error.code`, a try in the function that throws | ~480 ms | ~7 ms |
-| `propagate.flet` | An Error crosses a Float, Bool and Void caller before a catch (111000) | — | — |
+| `propagate.flet` | An Error crosses a Float, Bool and Void caller before a catch (111000) | 3.9 ms* | 0.085 ms* |
 | `slices.flet` | slices read at indices (negative too) and measured, not copied | ~635 ms | ~27 ms (43 ms with `FLETVM_JIT_VIEWS=off`) |
+
+\* Measured on the agents VM (main fcc831e6, 2026-12-19), median of runs 3 to 11 of `FLETVM_TIER=off FLETVM_REPEAT=11`,
+with the JIT off and on; each compiles with 0 refused functions and `FLETVM_JIT_LEAKS=1` reports nothing. These three
+examples run few passes, so their times are small. On the same VM and build, `dispatch.flet` gives 166 / 1.1 ms and
+`exceptions.flet` 222 / 3.2 ms. Before these changes, a function holding one of the cases they cover stayed on the
+interpreter.
 
 ## Run one
 
