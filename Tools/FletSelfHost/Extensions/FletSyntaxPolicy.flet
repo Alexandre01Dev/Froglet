@@ -15,6 +15,7 @@
 //   renames or providers), FLET1759 on the keyword, in the project's own files only.
 import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings, FletSyntaxSetting};
 import Extensions.FletPackageLimits.{FletCoreKeywords};
+import Extensions.FletPackageModel.{FletSlotFeature};
 import Diagnostics.Diagnostic.{Diagnostic, FletDiagnosticSeverity};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import Syntax.SyntaxTree.{SyntaxTree};
@@ -47,6 +48,13 @@ export class FletSyntaxPolicy {
     /// Whether the `ensures` checks run (CompileDriver: off under `--no-contracts` or `contracts { checks = requires }`
     /// or `off`): the constructor checks of a class invariant are written only then (Extensions/ContractsSyntax.flet).
     var contractEnsuresChecks: Bool = true;
+    /// `all`, `requires` or `off`: the project's `contracts { checks = ... }`, `off` under `--no-contracts`; handed to
+    /// the slot lowerings as the option `contracts.checks` (Extensions/LibrarySlots.flet's SlotOptions).
+    var contractChecks: String = "all";
+    /// The library-syntax slot features the project's descriptors install (`extensions = [...]`, read by
+    /// Extensions/FletValidationPolicy.flet); the bundled ones (std.contracts) are the pass's own
+    /// (Extensions/LibrarySlotsRegistry.flet).
+    var slotFeatures: List<FletSlotFeature> = [];
 
     init(settings: FletSyntaxSettings) {
         this.settings = settings;
@@ -98,6 +106,26 @@ export class FletSyntaxPolicy {
     fun enabledContracts(): FletSyntaxSetting? {
         for (entry in this.settings.entries) {
             if (!entry.deny && FletSyntaxPolicy.matchesContracts(entry.name)) {
+                return entry;
+            }
+        }
+        return null;
+    }
+
+    /// The `syntax.deny` entry that turns the slot feature `feature` off, or null.
+    fun deniedSlot(feature: FletSlotFeature): FletSyntaxSetting? {
+        for (entry in this.settings.entries) {
+            if (entry.deny && feature.matches(entry.name)) {
+                return entry;
+            }
+        }
+        return null;
+    }
+
+    /// The `syntax` entry that turns the slot feature `feature` on in every file, or null.
+    fun enabledSlot(feature: FletSlotFeature): FletSyntaxSetting? {
+        for (entry in this.settings.entries) {
+            if (!entry.deny && feature.matches(entry.name)) {
                 return entry;
             }
         }
@@ -228,6 +256,23 @@ export class FletSyntaxPolicy {
                     diagnostics.report(FletSyntaxPolicy.deniedDirectiveCode,
                         "The syntax of '${FletSyntaxPolicy.contractsPackage}' is denied by ${(contractsDeny as FletSyntaxSetting).origin()}. " +
                         "Drop 'with syntax' (its contracts stay callable) or change the restriction.", source, statement.span());
+                }
+                continue;
+            }
+            // A package of the project's descriptors that brings library-syntax slots (Extensions/LibrarySlotsPass.flet).
+            FletSlotFeature? slot = null;
+            for (feature in this.slotFeatures) {
+                if (name == feature.packageId || name.startsWith(feature.packageId + ".")) {
+                    slot = feature;
+                    break;
+                }
+            }
+            if (slot != null) {
+                FletSyntaxSetting? slotDeny = this.deniedSlot(slot as FletSlotFeature);
+                if (slotDeny != null) {
+                    diagnostics.report(FletSyntaxPolicy.deniedDirectiveCode,
+                        "The syntax of '${(slot as FletSlotFeature).packageId}' is denied by ${(slotDeny as FletSyntaxSetting).origin()}. " +
+                        "Drop 'with syntax' or change the restriction.", source, statement.span());
                 }
                 continue;
             }

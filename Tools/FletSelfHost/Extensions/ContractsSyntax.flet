@@ -26,6 +26,8 @@ import Text.TextPosition.{TextPosition};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import Extensions.FletSyntaxPolicy.{FletSyntaxPolicy};
 import ProjectSystem.FletSyntaxSettings.{FletSyntaxSetting};
+import Extensions.LibrarySlots.{SlotLowering};
+import Diagnostics.Diagnostic.{Diagnostic};
 
 const INVARIANT_MARK = "/*class invariant*/";
 
@@ -1030,5 +1032,52 @@ export class ContractsSyntax {
             at = edit.at + edit.length;
         }
         return text + source.getText(TextSpan.fromBounds(at, source.length()));
+    }
+
+    // ───────────────────────────── for the slots pass's adapter ─────────────────────────────
+
+    /// One `[export] contract Name(params) { ... }` declaration, alone in `text`, lowered to its predicate as `apply`
+    /// lowers it, with the problems found (`line:column: CODE message`, counted in `text`). Called by
+    /// Extensions/ContractsSlotAdapter.flet until std.contracts' own lowering replaces it.
+    static fun lowerContractText(text: String, file: String): SlotLowering {
+        SourceText source = SourceText.from(text, if (file.length > 0) file else "<contract>");
+        List<SyntaxToken> tokens = ContractsSyntax.tokensOf(source);
+        var k = 0;
+        while (k < tokens.length && !(tokens[k].kind == SyntaxKind.IdentifierToken && tokens[k].text == "contract")) {
+            k += 1;
+        }
+        DiagnosticBag bag = DiagnosticBag();
+        List<TextEdit> edits = [];
+        Int end = if (k < tokens.length) ContractsSyntax.contractEnd(tokens, k) else -1;
+        if (end < 0) {
+            Int at = if (k < tokens.length) k else 0;
+            bag.report("FLET1371", "A contract is written 'contract Name(params) { conditions }', one condition a line.",
+                source, if (tokens.length > 0) tokens[at].span() else TextSpan(0, 0));
+            edits.add(ContractsSyntax.blank(source, 0, source.length()));
+        } else {
+            ContractForm form = ContractForm("contract", k, tokens[k].position, tokens[end].position + 1);
+            ContractsSyntax.lowerContract(source, tokens, form, bag, edits);
+        }
+        SlotLowering lowering = SlotLowering(if (edits.length == 0) text else ContractsSyntax.applied(source, edits));
+        for (diagnostic in bag.items) {
+            lowering.problems.add("${diagnostic.position.line}:${diagnostic.position.column}: ${diagnostic.code} ${diagnostic.message}");
+        }
+        return lowering;
+    }
+
+    /// Each `a implies b` of `source` outside `inside` (the spans of the library-syntax forms): FLET1371 naming the form
+    /// to write, and the text with each such `implies` made `||`; null when there is none.
+    static fun strayImplies(source: SourceText, inside: List<TextSpan>, diagnostics: DiagnosticBag): String? {
+        List<SyntaxToken> tokens = ContractsSyntax.tokensOf(source);
+        List<ContractForm> forms = [];
+        for (span in inside) {
+            forms.add(ContractForm("slot", 0, span.start, span.end()));
+        }
+        List<TextEdit> edits = [];
+        ContractsSyntax.refuseStrayImplies(source, tokens, forms, diagnostics, edits);
+        if (edits.length == 0) {
+            return null;
+        }
+        return ContractsSyntax.applied(source, edits);
     }
 }

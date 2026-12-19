@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "id": "std.contracts",
+  "version": "1.0.0",
+  "syntaxLevel": "optional",
+  "features": [
+    {
+      "name": "std.contracts.clauses",
+      "syntaxName": "contracts",
+      "permissions": [
+        "declarative",
+        "lowering-code"
+      ],
+      "syntaxes": [
+        {
+          "id": "requires",
+          "category": "function-clause",
+          "keyword": "requires"
+        },
+        {
+          "id": "ensures",
+          "category": "function-clause",
+          "keyword": "ensures"
+        },
+        {
+          "id": "uses",
+          "category": "function-clause",
+          "keyword": "uses"
+        },
+        {
+          "id": "contract",
+          "category": "module-declaration",
+          "keyword": "contract"
+        },
+        {
+          "id": "invariant",
+          "category": "class-member",
+          "keyword": "invariant"
+        }
+      ]
+    }
+  ]
+}

@@ -373,3 +373,71 @@ export class FletPackage {
         this.semanticVersion = version.toString();
     }
 }
+
+/// The categories of the library-syntax slots (FROGLET_SPEC.md §15.1, "Library syntax slots"), as a manifest writes
+/// them in a feature's `syntaxes`: `{ "id": "requires", "category": "function-clause", "keyword": "requires" }`. Only
+/// the Froglet-written compiler reads them (Extensions/LibrarySlotsPass.flet); the C# compiler is frozen and does not.
+export class FletSlotCategory {
+    static var functionClause: String = "function-clause";
+    static var moduleDeclaration: String = "module-declaration";
+    static var classMember: String = "class-member";
+
+    static fun isSlot(category: String): Bool {
+        return category == FletSlotCategory.functionClause || category == FletSlotCategory.moduleDeclaration ||
+            category == FletSlotCategory.classMember;
+    }
+}
+
+/// One slot syntax of a feature: its category (FletSlotCategory) and the keyword that leads it.
+export class FletSlotSyntax {
+    var category: String;
+    var keyword: String;
+
+    init(category: String, keyword: String) {
+        this.category = category;
+        this.keyword = keyword;
+    }
+}
+
+/// A feature that brings slot syntaxes, as the slots pass gates and lowers them: its package (`std.contracts`), its
+/// name (`std.contracts.clauses`), the name a project writes in `syntax = [...]` (the manifest's `syntaxName`, else the
+/// package id), its level (`optional`, off unless turned on, or `recommended`, on unless denied) and its keywords.
+export class FletSlotFeature {
+    var packageId: String;
+    var featureName: String;
+    var syntaxName: String;
+    var level: String;
+    var syntaxes: List<FletSlotSyntax> = [];
+
+    init(packageId: String, featureName: String, syntaxName: String, level: String) {
+        this.packageId = packageId;
+        this.featureName = featureName;
+        this.syntaxName = syntaxName;
+        this.level = level;
+    }
+
+    /// The keywords of one category.
+    fun keywords(category: String): List<String> {
+        List<String> found = [];
+        for (syntax in this.syntaxes) {
+            if (syntax.category == category) {
+                found.add(syntax.keyword);
+            }
+        }
+        return found;
+    }
+
+    /// Whether a name of a project's `syntax` or `syntax.deny` list means this feature: its syntax name, its package,
+    /// its feature name or one of its keywords.
+    fun matches(name: String): Bool {
+        if (name == this.syntaxName || name == this.packageId || name == this.featureName) {
+            return true;
+        }
+        for (syntax in this.syntaxes) {
+            if (syntax.keyword == name) {
+                return true;
+            }
+        }
+        return false;
+    }
+}

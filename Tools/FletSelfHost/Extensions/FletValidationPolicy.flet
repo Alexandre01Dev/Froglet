@@ -31,6 +31,7 @@ import Text.TextSpan.{TextSpan};
 import Host.Files.{readAllText, FileText};
 import Host.FileSystem.{fileExists, getFullPath, combine, isPathRooted, getDirectoryName};
 import Host.Chars.{stringFromUtf8};
+import Extensions.FletPackageModel.{FletSlotCategory, FletSlotSyntax, FletSlotFeature};
 
 /// Declarative, project-wide checks: packages select rules but never supply executable validators.
 ///
@@ -46,6 +47,9 @@ export class FletValidationPolicy {
     /// FLET1601 for each enabled feature that no descriptor declares and the host does not know: reported where the
     /// module graph is built, as C#'s SourceModuleGraphBuilder.ValidateFeatureAuthorizations reports it.
     var missingFeatures: List<Diagnostic> = [];
+    /// The features of the project's descriptors that bring library-syntax slots (`function-clause`,
+    /// `module-declaration`, `class-member`), gated and lowered by Extensions/LibrarySlotsPass.flet.
+    var slotFeatures: List<FletSlotFeature> = [];
 
     init(rules: List<String>, syntax: List<String>) {
         this.rules = rules;
@@ -152,6 +156,7 @@ export class FletValidationPolicy {
         }
         FletValidationPolicy policy = FletValidationPolicy(rules, syntax);
         policy.missingFeatures = missing;
+        policy.slotFeatures = FletValidationPackages.slotFeaturesOf(features);
         return policy;
     }
 
@@ -396,6 +401,11 @@ export class FletValidationFeature {
     /// Whether the feature also declares syntaxes or annotations, which a validation feature may not.
     var bringsSyntax: Bool = false;
     var packageId: String = "";
+    /// The library-syntax slots of its `syntaxes` (FletSlotCategory), the name a project writes to turn them on (its
+    /// `syntaxName`, "" for the package id) and its package's `syntaxLevel` ("optional" unless written).
+    var slotSyntaxes: List<FletSlotSyntax> = [];
+    var syntaxName: String = "";
+    var syntaxLevel: String = "optional";
 
     init(name: String) {
         this.name = name;
@@ -877,10 +887,41 @@ export class FletValidationPackages {
         if (issues.length > 0 || id == null || version == null) {
             return null;
         }
+        PackageJsonValue? level = root.get("syntaxLevel");
         for (feature in features) {
             feature.packageId = id as String;
+            if (level != null && (level as PackageJsonValue).kind == 3) {
+                feature.syntaxLevel = (level as PackageJsonValue).text;
+            }
         }
         return FletValidationPackage(id as String, sourcePath, features);
+    }
+
+    /// The features of a descriptor's text that bring library-syntax slots, or none when it does not read (a bundled
+    /// manifest compiled into this compiler, Extensions/LibrarySlotsRegistry.flet).
+    static fun readSlotFeatures(json: String, sourcePath: String): List<FletSlotFeature> {
+        List<PackageIssue> issues = [];
+        FletValidationPackage? package = FletValidationPackages.read(json, sourcePath, issues);
+        if (package == null) {
+            List<FletSlotFeature> none = [];
+            return none;
+        }
+        return FletValidationPackages.slotFeaturesOf((package as FletValidationPackage).features);
+    }
+
+    /// The features among `features` that declare slots, as the slots pass reads them.
+    static fun slotFeaturesOf(features: List<FletValidationFeature>): List<FletSlotFeature> {
+        List<FletSlotFeature> found = [];
+        for (feature in features) {
+            if (feature.slotSyntaxes.length == 0) {
+                continue;
+            }
+            String name = if (feature.syntaxName.length > 0) feature.syntaxName else feature.packageId;
+            FletSlotFeature slot = FletSlotFeature(feature.packageId, feature.name, name, feature.syntaxLevel);
+            slot.syntaxes = feature.slotSyntaxes;
+            found.add(slot);
+        }
+        return found;
     }
 
     static fun readFeature(element: PackageJsonValue, issues: List<PackageIssue>): FletValidationFeature? {
@@ -920,6 +961,28 @@ export class FletValidationPackages {
             if (declared != null && (declared as PackageJsonValue).kind == 4 && (declared as PackageJsonValue).items.length > 0) {
                 feature.bringsSyntax = true;
             }
+        }
+        // The library-syntax slots (FROGLET_SPEC.md §15.1): `{ "category": "function-clause", "keyword": "requires" }`.
+        PackageJsonValue? syntaxes = element.get("syntaxes");
+        if (syntaxes != null && (syntaxes as PackageJsonValue).kind == 4) {
+            for (entry in (syntaxes as PackageJsonValue).items) {
+                PackageJsonValue? category = entry.get("category");
+                PackageJsonValue? keyword = entry.get("keyword");
+                if (entry.kind != 5 || category == null || (category as PackageJsonValue).kind != 3 ||
+                    !FletSlotCategory.isSlot((category as PackageJsonValue).text)) {
+                    continue;
+                }
+                if (keyword == null || (keyword as PackageJsonValue).kind != 3 ||
+                    !FletValidationPackages.isStrictName((keyword as PackageJsonValue).text)) {
+                    issues.add(PackageIssue("FLET1701", "${path}: a '${(category as PackageJsonValue).text}' syntax needs a 'keyword', a lower-case word"));
+                    continue;
+                }
+                feature.slotSyntaxes.add(FletSlotSyntax((category as PackageJsonValue).text, (keyword as PackageJsonValue).text));
+            }
+        }
+        PackageJsonValue? syntaxName = element.get("syntaxName");
+        if (syntaxName != null && (syntaxName as PackageJsonValue).kind == 3) {
+            feature.syntaxName = (syntaxName as PackageJsonValue).text;
         }
         feature.validationRules = FletValidationPackages.readNames(element, "validationRules", path, true, issues);
         feature.forbiddenSyntax = FletValidationPackages.readNames(element, "forbiddenSyntax", path, false, issues);

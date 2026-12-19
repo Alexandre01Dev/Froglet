@@ -15,7 +15,7 @@ import Text.SourceText.{SourceText};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings};
 import Extensions.FletSyntaxPolicy.{FletSyntaxPolicy};
-import Extensions.ContractsSyntax.{ContractsSyntax};
+import Extensions.LibrarySlotsPass.{LibrarySlotsPass};
 import Text.TextSpan.{TextSpan};
 import Hosting.FletHost.{FletHost};
 import Bytecode.BytecodeModule.{BytecodeModule};
@@ -532,7 +532,7 @@ export fun runContractTests(args: CliArguments, host: FletHost): Int {
     // The library's forms lowered first (a `contract` becomes the function it is), line numbers kept.
     DiagnosticBag gateDiagnostics = DiagnosticBag();
     SourceText original = SourceText.fromCodes((read as FileText).text, (read as FileText).codes, entryPath);
-    SourceText lowered = ContractsSyntax.apply(original, FletSyntaxPolicy(settings), gateDiagnostics);
+    SourceText lowered = LibrarySlotsPass.apply(original, FletSyntaxPolicy(settings), gateDiagnostics);
     if (gateDiagnostics.count() > 0) {
         printDiagnostics(gateDiagnostics.toArray(), false, "human");
         return 1;
