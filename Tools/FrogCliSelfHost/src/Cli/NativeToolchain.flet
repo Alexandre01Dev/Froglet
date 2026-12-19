@@ -1,8 +1,9 @@
 // Native LLVM + Clang toolchain driver in pure Froglet (zero .NET dependency).
 import Host.Files.{writeAllText, writeAllBytes, createFolder, environmentVariable};
 import Host.FileSystem.{fileExists, getDirectoryName, getFileName, combine, getFullPath, currentDirectory};
+import Host.Chars.{codeUnitsOf};
 import Llvm.Bytecode.Module.{Module, readModule};
-import Cli.BuildCache.{cachesDisabled, compilerIdentity};
+import Cli.BuildCache.{cachesDisabled, emitterIdentity};
 import Llvm.Ir.FullEmitter.{emitFullModule, FullUnits};
 include std.cli as cli;
 include std.fs as fs;
@@ -285,19 +286,37 @@ export fun runtimeGcThreshold(): String? {
     return if (nonZero) text else null;
 }
 
+var clangVersionOf: Map<String, String> = {};
+
+/// `clang --version` of `clang`, asked once per process (a build asks it for its cache key and for its objects'
+/// stamps); throws as process.output does when it cannot be asked.
+export fun clangVersion(clang: String): String {
+    String? known = clangVersionOf.get(clang);
+    if (known != null) {
+        return known as String;
+    }
+    String version = process.output(clang, ["--version"]).trim();
+    clangVersionOf[clang] = version;
+    return version;
+}
+
 /// What a native build's result depends on besides the bytecode: the optimization, clang (its path and its version)
 /// and the text of every runtime source, and FROG_RUNTIME_GC_THRESHOLD when it is set. Part of the build cache's key
 /// (Cli/BuildCache.flet).
 export fun nativeCacheKey(tc: ToolchainPaths, devMode: Bool): String {
     String version = "";
     try {
-        version = process.output(tc.clang, ["--version"]).trim();
+        version = clangVersion(tc.clang);
     } catch (e: Error) {
         version = "";
     }
     String? gcThreshold = runtimeGcThreshold();
     String gcLine = if (gcThreshold == null) "" else "runtime gc threshold ${gcThreshold}\n";
-    return "dev ${devMode}\nclang ${tc.clang}\nclang version ${version}\n${gcLine}runtime\n${runtimeSources(tc) ?? ""}";
+    var devLine = "dev false";
+    if (devMode) {
+        devLine = "dev " + devOptLevel() + (if (lldBesideClang(tc)) " lld" else "");
+    }
+    return "${devLine}\nclang ${tc.clang}\nclang version ${version}\n${gcLine}runtime\n${runtimeSources(tc) ?? ""}";
 }
 
 export fun runBuildBatch(tc: ToolchainPaths, commands: List<String>, workDir: String): Int {
@@ -305,8 +324,20 @@ export fun runBuildBatch(tc: ToolchainPaths, commands: List<String>, workDir: St
         List<String> bat = [];
         bat.add("@echo off");
         if (tc.vcvars != null) {
-            bat.add("call \"${tc.vcvars}\" >nul 2>&1");
-            bat.add("if errorlevel 1 exit /b 1");
+            // The environment vcvars64.bat makes, set from its saved copy (2.5 s less a build), else vcvars64.bat.
+            List<String>? saved = windowsToolEnvironment(tc);
+            if (saved != null) {
+                for (entry in saved as List<String>) {
+                    if (entry.startsWith("PATH+=")) {
+                        bat.add("set \"PATH=${entry.substring(6)};%PATH%\"");
+                    } else {
+                        bat.add("set \"${entry}\"");
+                    }
+                }
+            } else {
+                bat.add("call \"${tc.vcvars}\" >nul 2>&1");
+                bat.add("if errorlevel 1 exit /b 1");
+            }
         }
         for (cmd in commands) {
             bat.add(cmd);
@@ -331,20 +362,9 @@ export fun runBuildBatch(tc: ToolchainPaths, commands: List<String>, workDir: St
     return process.run("sh", [shPath]);
 }
 
-/// Runs `compiles`, which do not depend on one another, then `finals` in order. Outside Windows the compiles run at
-/// once, as many as the machine has processors (FROG_JOBS overrides), the largest first; on Windows, in order.
-export fun runParallelBuild(tc: ToolchainPaths, compiles: List<String>, sizes: List<Int>, finals: List<String>, workDir: String): Int {
-    if (isWindowsHost()) {
-        List<String> all = [];
-        for (cmd in compiles) {
-            all.add(cmd);
-        }
-        for (cmd in finals) {
-            all.add(cmd);
-        }
-        return runBuildBatch(tc, all, workDir);
-    }
-    // Longest processing time first: the largest unit starts first, so it is not the last one left.
+/// The compiles in the order they start: longest processing time first, so that the largest unit is not the last one
+/// left (`sizes`: the length of each one's IR, 0 for a runtime object).
+fun longestFirst(compiles: List<String>, sizes: List<Int>): List<String> {
     List<Int> order = [];
     for (i in 0..compiles.length) {
         var at = order.length;
@@ -363,15 +383,79 @@ export fun runParallelBuild(tc: ToolchainPaths, compiles: List<String>, sizes: L
     for (i in order) {
         lines.add(compiles[i]);
     }
+    return lines;
+}
+
+/// The value of a variable of decimal digits; 0 when unset, not a number, or not granted by the host (the hosted test
+/// scripts' manifests grant a fixed list: read as unset).
+fun digitsVariable(name: String): Int {
+    var text = "";
+    try {
+        text = environmentVariable(name) ?? "";
+    } catch (error: Error) {
+        text = "";
+    }
+    return digitsValue(text.trim());
+}
+
+/// How many compiles run at once: FROG_JOBS, else the processors the machine has, else 4.
+fun parallelJobs(): Int {
+    Int given = digitsVariable("FROG_JOBS");
+    if (given > 0) {
+        return given;
+    }
+    Int processors = digitsVariable("NUMBER_OF_PROCESSORS");
+    return if (processors > 0) processors else 4;
+}
+
+/// Runs `compiles`, which do not depend on one another, then `finals` in order. The compiles run at once, as many as
+/// the machine has processors (FROG_JOBS overrides), the largest first: through xargs outside Windows, through a
+/// PowerShell script on Windows (runWindowsCompiles).
+export fun runParallelBuild(tc: ToolchainPaths, compiles: List<String>, sizes: List<Int>, finals: List<String>, workDir: String): Int {
+    List<String> lines = longestFirst(compiles, sizes);
     // A host that stops a child process after a time limit (the C# virtual machine stops one after 30 s) gets the
     // compiles in groups of FROG_STEP_JOBS, each group its own process, then the link in another.
-    // A host whose manifest does not grant the variable (the hosted test scripts) refuses to read it: read as unset.
-    var stepText = "";
-    try {
-        stepText = environmentVariable("FROG_STEP_JOBS") ?? "";
-    } catch (error: Error) {
+    Int stepJobs = digitsVariable("FROG_STEP_JOBS");
+    if (isWindowsHost()) {
+        Int jobs = if (stepJobs > 0) stepJobs else parallelJobs();
+        // vcvars64.bat's environment, for the runtime objects' headers; none needed when INCLUDE is already set.
+        List<String>? environment = windowsToolEnvironment(tc);
+        if (lines.length > 1 && jobs > 1 && environment != null) {
+            String envPath = combine(workDir, "build_env.txt");
+            String scriptPath = combine(workDir, "build_compiles.ps1");
+            if (!writeAllText(envPath, (environment as List<String>).join("\n") + "\n") || !writeAllText(scriptPath, compileRunnerScript())) {
+                return 1;
+            }
+            var first = 0;
+            var group = 0;
+            while (first < lines.length) {
+                Int count = if (stepJobs > 0) stepJobs else lines.length;
+                List<String> part = [];
+                var k = first;
+                while (k < lines.length && k < first + count) {
+                    part.add(lines[k]);
+                    k += 1;
+                }
+                String listPath = combine(workDir, if (stepJobs > 0) "compiles_${group}.txt" else "compiles.txt");
+                Int rc = runWindowsCompiles(part, jobs, listPath, scriptPath, envPath);
+                if (rc != 0) {
+                    return rc;
+                }
+                first = k;
+                group += 1;
+            }
+            return runBuildBatch(tc, finals, workDir);
+        }
+        // One compile, one job at a time, or vcvars64.bat's environment not captured: one batch, in order.
+        List<String> all = [];
+        for (cmd in lines) {
+            all.add(cmd);
+        }
+        for (cmd in finals) {
+            all.add(cmd);
+        }
+        return runBuildBatch(tc, all, workDir);
     }
-    Int stepJobs = digitsValue(stepText);
     if (stepJobs > 0) {
         var first = 0;
         var group = 0;
@@ -442,6 +526,209 @@ fun runCompileGroup(lines: List<String>, jobs: Int, listPath: String, shPath: St
     return process.run("sh", [shPath]);
 }
 
+/// Windows PowerShell, which every Windows has: in System32 under WINDIR, else the one on PATH.
+fun powershellPath(): String {
+    String? windir = environmentVariable("WINDIR");
+    if (windir != null) {
+        String inWindows = combine(combine(combine(combine(windir as String, "System32"), "WindowsPowerShell"), "v1.0"), "powershell.exe");
+        if (fileExists(inWindows)) {
+            return inWindows;
+        }
+    }
+    return "powershell";
+}
+
+/// Runs independent compiles on Windows, `jobs` at a time, through the script of compileRunnerScript: one command a
+/// line of `listPath`, the environment of `envPath` set first. Its exit code: 0 when every compile succeeded.
+fun runWindowsCompiles(lines: List<String>, jobs: Int, listPath: String, scriptPath: String, envPath: String): Int {
+    if (!writeAllText(listPath, lines.join("\n") + "\n")) {
+        return 1;
+    }
+    return process.run(powershellPath(), ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", scriptPath, "-List", listPath, "-Jobs", "${jobs}", "-EnvFile", envPath]);
+}
+
+/// The PowerShell script that runs the compiles of a list file, `-Jobs` at a time, each started directly (a line
+/// `"<program>" <arguments>`, else through cmd), and stops starting new ones after the first failure. `-EnvFile` holds
+/// `NAME=VALUE` lines set before (`PATH+=<folders>` puts folders before PATH).
+fun compileRunnerScript(): String {
+    List<String> s = [];
+    s.add("param([string]\$List, [int]\$Jobs, [string]\$EnvFile)");
+    s.add("\$ErrorActionPreference = 'Stop'");
+    s.add("if (\$EnvFile -ne '' -and (Test-Path -LiteralPath \$EnvFile)) {");
+    s.add("    foreach (\$line in [System.IO.File]::ReadAllLines(\$EnvFile)) {");
+    s.add("        \$at = \$line.IndexOf('=')");
+    s.add("        if (\$at -lt 1) { continue }");
+    s.add("        \$name = \$line.Substring(0, \$at)");
+    s.add("        \$value = \$line.Substring(\$at + 1)");
+    s.add("        if (\$name -eq 'PATH+') { \$env:PATH = \$value + ';' + \$env:PATH }");
+    s.add("        else { [System.Environment]::SetEnvironmentVariable(\$name, \$value, 'Process') }");
+    s.add("    }");
+    s.add("}");
+    s.add("\$commands = @([System.IO.File]::ReadAllLines(\$List) | Where-Object { \$_.Length -gt 0 })");
+    s.add("\$running = New-Object System.Collections.Generic.List[System.Diagnostics.Process]");
+    s.add("\$next = 0");
+    s.add("\$failed = 0");
+    s.add("while ((\$next -lt \$commands.Count -and \$failed -eq 0) -or \$running.Count -gt 0) {");
+    s.add("    while (\$next -lt \$commands.Count -and \$failed -eq 0 -and \$running.Count -lt \$Jobs) {");
+    s.add("        \$command = \$commands[\$next]");
+    s.add("        \$next += 1");
+    s.add("        \$info = New-Object System.Diagnostics.ProcessStartInfo");
+    s.add("        if (\$command -match '^\"([^\"]+)\"\\s*(.*)\$') {");
+    s.add("            \$info.FileName = \$Matches[1]");
+    s.add("            \$info.Arguments = \$Matches[2]");
+    s.add("        } else {");
+    s.add("            \$info.FileName = 'cmd.exe'");
+    s.add("            \$info.Arguments = '/d /s /c \"' + \$command + '\"'");
+    s.add("        }");
+    s.add("        \$info.UseShellExecute = \$false");
+    s.add("        \$running.Add([System.Diagnostics.Process]::Start(\$info))");
+    s.add("    }");
+    s.add("    \$done = \$null");
+    s.add("    foreach (\$p in \$running) { if (\$p.HasExited) { \$done = \$p; break } }");
+    s.add("    if (\$null -eq \$done) { Start-Sleep -Milliseconds 10; continue }");
+    s.add("    \$done.WaitForExit()");
+    s.add("    if (\$done.ExitCode -ne 0) { \$failed = \$done.ExitCode }");
+    s.add("    [void]\$running.Remove(\$done)");
+    s.add("    \$done.Dispose()");
+    s.add("}");
+    s.add("if (\$failed -ne 0) { exit 1 }");
+    s.add("exit 0");
+    return s.join("\r\n") + "\r\n";
+}
+
+/// `text` cut at each `separator` (one character).
+fun splitOn(text: String, separator: String): List<String> {
+    List<String> parts = [];
+    var start = 0;
+    for (index in 0..text.length) {
+        if (text.substring(index, 1) == separator) {
+            parts.add(text.substring(start, index - start));
+            start = index + 1;
+        }
+    }
+    parts.add(text.substring(start, text.length - start));
+    return parts;
+}
+
+/// The environment vcvars64.bat makes, as `NAME=VALUE` lines (`PATH+=<folders>`: the folders it puts before PATH):
+/// what it changes, captured once (one `cmd` that prints `set` before and after it) and kept in
+/// <cache>/vcvars64.env, used again while it names the same vcvars64.bat and every folder of its INCLUDE and LIB
+/// exists. Empty when no vcvars64.bat is used (INCLUDE already set); null when it cannot be captured or kept as plain
+/// text (then vcvars64.bat runs, as before).
+fun windowsToolEnvironment(tc: ToolchainPaths): List<String>? {
+    if (tc.vcvars == null) {
+        List<String> none = [];
+        return none;
+    }
+    String vcvars = tc.vcvars as String;
+    String keptPath = combine(tc.cacheDir, "vcvars64.env");
+    String header = "vcvars ${vcvars}";
+    try {
+        if (fileExists(keptPath)) {
+            List<String> kept = splitOn(fs.readText(keptPath), "\n");
+            if (kept.length > 1 && kept[0] == header) {
+                List<String> entries = [];
+                var usable = true;
+                for (i in 1..kept.length) {
+                    String entry = kept[i];
+                    if (entry.length == 0) {
+                        continue;
+                    }
+                    entries.add(entry);
+                    if (entry.startsWith("INCLUDE=") || entry.startsWith("LIB=")) {
+                        for (folder in splitOn(entry.substring(entry.indexOf("=") + 1, entry.length - entry.indexOf("=") - 1), ";")) {
+                            if (folder.length > 0 && !fileExists(folder)) {
+                                usable = false;
+                            }
+                        }
+                    }
+                }
+                if (usable && entries.length > 0) {
+                    return entries;
+                }
+            }
+        }
+    } catch (e: Error) {
+        // Unreadable: captured again below.
+    }
+    String capturePath = combine(tc.cacheDir, "vcvars64-capture.cmd");
+    String marker = "==== vcvars64.bat ====";
+    List<String> bat = ["@echo off", "set", "echo ${marker}", "call \"${vcvars}\" >nul 2>&1", "if errorlevel 1 exit /b 1", "set"];
+    if (!writeAllText(capturePath, bat.join("\r\n") + "\r\n")) {
+        return null;
+    }
+    var out = "";
+    try {
+        out = process.output("cmd", ["/d", "/c", capturePath]);
+    } catch (e: Error) {
+        return null;
+    }
+    Map<String, String> before = {};
+    Map<String, String> after = {};
+    Map<String, String> names = {};
+    var seenMarker = false;
+    for (raw in splitOn(out, "\n")) {
+        String line = if (raw.endsWith("\r")) raw.substring(0, raw.length - 1) else raw;
+        if (line == marker) {
+            seenMarker = true;
+            continue;
+        }
+        Int at = line.indexOf("=");
+        if (at < 1) {
+            continue;
+        }
+        String upper = line.substring(0, at).toUpper();
+        if (seenMarker) {
+            after[upper] = line.substring(at + 1);
+            names[upper] = line.substring(0, at);
+        } else {
+            before[upper] = line.substring(at + 1);
+        }
+    }
+    if (!seenMarker || !after.containsKey("INCLUDE")) {
+        return null;
+    }
+    List<String> keys = [];
+    for (key in after) {
+        keys.add(key);
+    }
+    keys.sort();
+    List<String> entries = [];
+    for (key in keys) {
+        String value = after[key];
+        if (before.get(key) == value) {
+            continue;
+        }
+        if (key == "PATH") {
+            Map<String, Bool> old = {};
+            for (folder in splitOn(before.get("PATH") ?? "", ";")) {
+                old[folder.toUpper()] = true;
+            }
+            List<String> added = [];
+            for (folder in splitOn(value, ";")) {
+                if (folder.length > 0 && !old.containsKey(folder.toUpper())) {
+                    added.add(folder);
+                }
+            }
+            if (added.length > 0) {
+                entries.add("PATH+=" + added.join(";"));
+            }
+            continue;
+        }
+        entries.add(names[key] + "=" + value);
+    }
+    // Kept only as plain text a batch file can set as it is: no %, no quote, nothing outside printable ASCII.
+    for (entry in entries) {
+        for (code in toUtf8(entry)) {
+            if (code < 32 || code > 126 || code == 34 || code == 37) {
+                return null;
+            }
+        }
+    }
+    writeAllText(keptPath, header + "\n" + entries.join("\n") + "\n");
+    return entries;
+}
+
 /// One batch of LLVM units. The generated .ll file is the exact input snapshot.
 export class IrObjectCache {
     var compiler: String = "";
@@ -452,13 +739,15 @@ export class IrObjectCache {
     var runtimeReused: Int = 0;
     // Units reused on their key alone, their IR not written (scheduleUnit).
     var unwritten: Int = 0;
+    // A --dev build: its identity is cheaper to know (Cli/BuildCache.flet, emitterIdentity).
+    var dev: Bool = false;
     // What each unit compiled in this build was written from (`<object>.from`), written with its stamp by publish.
     var sourcePaths: List<String> = [];
     var sourceKeys: List<String> = [];
 
     init(tc: ToolchainPaths) {
         try {
-            this.compiler = process.output(tc.clang, ["--version"]).trim();
+            this.compiler = clangVersion(tc.clang);
         } catch (e: Error) {
             // A wrapper may support compilation but not version queries.
             this.compiler = "";
@@ -523,7 +812,7 @@ export class IrObjectCache {
     /// The key of function unit `i` (FullUnits.key) with the frog's identity, or null when the unit has none or the
     /// frog's identity is unknown: such a unit's IR is always written and compared with the last one (schedule).
     fun unitKey(units: FullUnits, i: Int): String? {
-        String? identity = compilerIdentity();
+        String? identity = emitterIdentity(this.dev);
         if (identity == null || !units.holdsFunctions(i) || this.compiler == "" || cachesDisabled()) {
             return null;
         }
@@ -599,6 +888,56 @@ export class IrObjectCache {
     }
 }
 
+/// The optimization of a --dev build's own units: -O1, or FROG_DEV_OPT (0, 1 or 2) when it is set. Its runtime
+/// objects are the release ones (-O2), compiled once.
+fun devOptLevel(): String {
+    var asked = "";
+    try {
+        asked = environmentVariable("FROG_DEV_OPT") ?? "";
+    } catch (e: Error) {
+        asked = "";
+    }
+    if (asked == "0" || asked == "1" || asked == "2") {
+        return "-O${asked}";
+    }
+    return "-O1";
+}
+
+/// Sixteen hexadecimal digits naming a runtime object: two hashes of clang's path, the compile flags and the text of
+/// every runtime source. "unknown" when the sources cannot be read (that object is then never reused).
+fun runtimeTag(tc: ToolchainPaths, sources: String?, flags: String): String {
+    if (sources == null) {
+        return "unknown";
+    }
+    var a = 7;
+    var b = 11;
+    for (code in codeUnitsOf(tc.clang + "\n" + flags + "\n" + (sources as String))) {
+        a = (a * 31 + code) % 2147483647;
+        b = (b * 131 + code) % 2147483629;
+    }
+    return hexOf(a, 8) + hexOf(b, 8);
+}
+
+/// `value` in `digits` lowercase hexadecimal digits.
+fun hexOf(value: Int, digits: Int): String {
+    var text = "";
+    var rest = value;
+    for (i in 0..digits) {
+        text = "0123456789abcdef".substring(rest % 16, 1) + text;
+        rest = rest / 16;
+    }
+    return text;
+}
+
+/// Whether lld is installed beside clang (lld-link.exe on Windows, ld.lld elsewhere): `-fuse-ld=lld` then finds it.
+fun lldBesideClang(tc: ToolchainPaths): Bool {
+    String? folder = getDirectoryName(tc.clang);
+    if (folder == null || folder == "") {
+        return false;
+    }
+    return fileExists(combine(folder as String, if (isWindowsHost()) "lld-link.exe" else "ld.lld"));
+}
+
 /// What the runtime objects are built from: the two runtime .c files and every header of the two runtime folders,
 /// each as its name and its text, sorted by name. Null when a folder or a file cannot be read.
 fun runtimeSources(tc: ToolchainPaths): String? {
@@ -630,8 +969,11 @@ fun objectDigests(paths: List<String>): List<String?> {
     for (path in paths) {
         digests.add(null);
     }
-    if (paths.length == 0 || isWindowsHost()) {
+    if (paths.length == 0) {
         return digests;
+    }
+    if (isWindowsHost()) {
+        return windowsDigests(paths);
     }
     try {
         // One line a file, in the order given: "<64 hex digits>  <path>"; a file it cannot read gives no line.
@@ -659,8 +1001,76 @@ fun objectDigests(paths: List<String>): List<String?> {
     return digests;
 }
 
+/// objectDigests on Windows: sha256sum when one is on PATH (Git's), given the paths with '/' so that it prints them as
+/// they are, 100 a call (a command line stays under 32,767 characters); else PowerShell's Get-FileHash, one call.
+/// A file that cannot be read keeps null (with sha256sum: every file of its call).
+fun windowsDigests(paths: List<String>): List<String?> {
+    List<String?> digests = [];
+    Map<String, Int> indexOf = {};
+    for (i in 0..paths.length) {
+        digests.add(null);
+        indexOf[paths[i].replace("\\", "/")] = i;
+    }
+    String? sha = findOnPath("sha256sum.exe");
+    List<String> outputs = [];
+    if (sha != null) {
+        var first = 0;
+        while (first < paths.length) {
+            List<String> arguments = ["--"];
+            var k = first;
+            while (k < paths.length && k < first + 100) {
+                arguments.add(paths[k].replace("\\", "/"));
+                k += 1;
+            }
+            try {
+                outputs.add(process.output(sha as String, arguments));
+            } catch (e: Error) {
+                // A file it cannot read fails the call: those digests stay null.
+            }
+            first = k;
+        }
+    } else {
+        String? folder = getDirectoryName(paths[0]);
+        if (folder == null) {
+            return digests;
+        }
+        String listPath = combine(folder as String, "digests.txt");
+        if (!writeAllText(listPath, paths.join("\n") + "\n")) {
+            return digests;
+        }
+        try {
+            String script = "Get-Content -LiteralPath '${listPath}' | Where-Object { \$_.Length -gt 0 } | ForEach-Object { \$h = Get-FileHash -Algorithm SHA256 -LiteralPath \$_ -ErrorAction SilentlyContinue; if (\$h) { \$h.Hash.ToLower() + ' ' + \$_ } }";
+            outputs.add(process.output(powershellPath(), ["-NoProfile", "-NonInteractive", "-Command", script]));
+        } catch (e: Error) {
+            return digests;
+        }
+    }
+    // "<64 hexadecimal digits> <path>", or sha256sum's "<digits> *<path>" (binary mode).
+    for (out in outputs) {
+        for (raw in splitOn(out, "\n")) {
+            String line = if (raw.endsWith("\r")) raw.substring(0, raw.length - 1) else raw;
+            if (line.length < 66 || line.substring(64, 1) != " ") {
+                continue;
+            }
+            var path = line.substring(65);
+            if (path.startsWith("*") || path.startsWith(" ")) {
+                path = path.substring(1);
+            }
+            Int? at = indexOf.get(path.replace("\\", "/"));
+            if (at != null) {
+                digests[at as Int] = line.substring(0, 64).toLower();
+            }
+        }
+    }
+    return digests;
+}
+
 /// The process id of this frog (the shell's parent: process.output starts the program directly).
 fun ownProcessId(): String {
+    if (isWindowsHost()) {
+        // No lock is taken on Windows (lockWorkDir), and no shell is started for an id nothing uses.
+        return "0";
+    }
     try {
         return process.output("sh", ["-c", "echo \$PPID"]).trim();
     } catch (e: Error) {
@@ -701,15 +1111,21 @@ fun unlockWorkDir(workDir: String): Void {
     }
 }
 
-/// Builds a standalone native executable from bytecode bytes via FletLlvm + clang + froglet-rt. The LLVM units are
-/// kept in `workDir` for the next build; two builds of the same program at once do not share it: the second one
-/// works in a folder of its own, removed after, and reuses nothing.
+/// Builds a standalone native executable from bytecode bytes via FletLlvm + clang + froglet-rt (buildNativeFromModule).
 export fun buildNativeFromBytecode(tc: ToolchainPaths, bytecodeBytes: List<UInt8>, outputExePath: String, entryFuncName: String?, devMode: Bool, chunksPerUnit: Int, workDir: String, verbose: Bool): Bool {
+    return buildNativeFromModule(tc, readModule(bytecodeBytes), bytecodeBytes, outputExePath, entryFuncName, devMode, chunksPerUnit, workDir, verbose);
+}
+
+/// Builds a standalone native executable from the module FletLlvm's emitter reads (made in memory by
+/// Cli/NativeModule.flet, or read from a bytecode file). `bytecode`, when given, is kept beside the units as
+/// module.fletbc. The LLVM units are kept in `workDir` for the next build; two builds of the same program at once do
+/// not share it: the second one works in a folder of its own, removed after, and reuses nothing.
+export fun buildNativeFromModule(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outputExePath: String, entryFuncName: String?, devMode: Bool, chunksPerUnit: Int, workDir: String, verbose: Bool): Bool {
     String pid = ownProcessId();
     if (lockWorkDir(workDir, pid)) {
         Bool built = false;
         try {
-            built = buildNativeIn(tc, bytecodeBytes, outputExePath, entryFuncName, devMode, chunksPerUnit, workDir, verbose);
+            built = buildNativeIn(tc, mod, bytecode, outputExePath, entryFuncName, devMode, chunksPerUnit, workDir, verbose);
         } finally {
             unlockWorkDir(workDir);
         }
@@ -721,29 +1137,31 @@ export fun buildNativeFromBytecode(tc: ToolchainPaths, bytecodeBytes: List<UInt8
     }
     Bool built = false;
     try {
-        built = buildNativeIn(tc, bytecodeBytes, outputExePath, entryFuncName, devMode, chunksPerUnit, own, verbose);
+        built = buildNativeIn(tc, mod, bytecode, outputExePath, entryFuncName, devMode, chunksPerUnit, own, verbose);
     } finally {
         process.run("rm", ["-rf", own]);
     }
     return built;
 }
 
-fun buildNativeIn(tc: ToolchainPaths, bytecodeBytes: List<UInt8>, outputExePath: String, entryFuncName: String?, devMode: Bool, chunksPerUnit: Int, workDir: String, verbose: Bool): Bool {
+fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outputExePath: String, entryFuncName: String?, devMode: Bool, chunksPerUnit: Int, workDir: String, verbose: Bool): Bool {
     if (chunksPerUnit < 1) {
         cli.eprint("error: --chunks must be positive");
         return false;
     }
     createFolder(workDir);
-    // The bytecode the LLVM units were written from, kept beside them: what tests/RebuildTime.sh compares with a build
-    // from scratch.
-    if (!writeAllBytes(combine(workDir, "module.fletbc"), bytecodeBytes)) {
+    // The bytecode the LLVM units were written from, when the caller has it, kept beside them: what tests/RebuildTime.sh
+    // compares with a build from scratch (FROG_KEEP_BYTECODE=1 makes `frog build` write it).
+    if (bytecode != null && !writeAllBytes(combine(workDir, "module.fletbc"), bytecode as List<UInt8>)) {
         cli.eprint("warning: cannot keep the bytecode in ${workDir}");
     }
-    String optFlag = if (devMode) "-O1" else "-O2";
+    // The program's own units: -O2, or the dev level (devOptLevel) with --dev. The runtime is compiled -O2 for both:
+    // once per machine and per runtime source, its objects named after a hash of their sources and flags, so that a
+    // frog of another version with the same runtime, a --dev build and a release build all link the same objects, and
+    // a changed runtime is compiled again by itself (scheduleRuntime checks the whole key, not the hash).
+    String optFlag = if (devMode) devOptLevel() else "-O2";
+    String rtOpt = "-O2";
     String? gcThreshold = runtimeGcThreshold();
-    String gcSuffix = if (gcThreshold == null) "" else "-gc${gcThreshold}";
-    String rtObj = combine(tc.cacheDir, (if (devMode) "froglet-rt-dev" else "froglet-rt-rel") + gcSuffix + ".o");
-    String fullRtObj = combine(tc.cacheDir, if (devMode) "fletllvm-full-rt-dev.o" else "fletllvm-full-rt-rel.o");
     String rtC = combine(tc.nativeRtDir, "froglet-rt.c");
     String fullRtC = combine(tc.llvmRtDir, "fletllvm-full-rt.c");
 
@@ -752,22 +1170,23 @@ fun buildNativeIn(tc: ToolchainPaths, bytecodeBytes: List<UInt8>, outputExePath:
     String rtDefines = if (isWindowsHost()) "-DFROGLET_STANDALONE=1 -DFROGLET_RT_WORKERS=1" else "-DFROGLET_STANDALONE=1 -DFROGLET_RT_WORKERS=1 -D_GNU_SOURCE";
     List<String> cmds = [];
     IrObjectCache cache = IrObjectCache(tc);
+    cache.dev = devMode;
     String? rtSources = runtimeSources(tc);
     String gcDefine = if (gcThreshold == null) "" else " -DFROGLET_DEFAULT_GC_THRESHOLD=${gcThreshold}";
+    String rtFlags = "-std=c11 ${rtOpt} ${rtDefines}${gcDefine}";
+    String fullRtFlags = "-std=c11 ${rtOpt} ${rtDefines}";
+    String rtObj = combine(tc.cacheDir, "froglet-rt-${runtimeTag(tc, rtSources, rtFlags)}.o");
+    String fullRtObj = combine(tc.cacheDir, "fletllvm-full-rt-${runtimeTag(tc, rtSources, fullRtFlags)}.o");
     if (verbose && gcThreshold != null) {
         print("  runtime collector threshold ${gcThreshold} (FROG_RUNTIME_GC_THRESHOLD): ${rtObj}");
     }
-    if (!cache.scheduleRuntime(rtObj, "\"${tc.clang}\" -std=c11 ${optFlag} ${rtDefines}${gcDefine} -I\"${tc.nativeRtDir}\" -c \"${rtC}\" -o \"${rtObj}\"", rtSources, cmds)) {
+    if (!cache.scheduleRuntime(rtObj, "\"${tc.clang}\" ${rtFlags} -I\"${tc.nativeRtDir}\" -c \"${rtC}\" -o \"${rtObj}\"", rtSources, cmds)) {
         return false;
     }
-    if (!cache.scheduleRuntime(fullRtObj, "\"${tc.clang}\" -std=c11 ${optFlag} ${rtDefines} -I\"${tc.nativeRtDir}\" -c \"${fullRtC}\" -o \"${fullRtObj}\"", rtSources, cmds)) {
+    if (!cache.scheduleRuntime(fullRtObj, "\"${tc.clang}\" ${fullRtFlags} -I\"${tc.nativeRtDir}\" -c \"${fullRtC}\" -o \"${fullRtObj}\"", rtSources, cmds)) {
         return false;
     }
     var emitStarted = now();
-    Module mod = readModule(bytecodeBytes);
-    if (verbose) {
-        print("  bytecode read in ${now() - emitStarted}");
-    }
     List<String> objFiles = [];
     if (mod.functions.length <= chunksPerUnit) {
         String llPath = combine(workDir, "module.ll");
@@ -788,8 +1207,8 @@ fun buildNativeIn(tc: ToolchainPaths, bytecodeBytes: List<UInt8>, outputExePath:
         List<String> candidateKeys = [];
         List<Int> candidateUnits = [];
         for (i in 0..units.count()) {
-            String llPath = combine(workDir, "unit_${i}.ll");
-            String objPath = combine(workDir, "unit_${i}.o");
+            String llPath = combine(workDir, "${units.unitName(i)}.ll");
+            String objPath = combine(workDir, "${units.unitName(i)}.o");
             objFiles.add(objPath);
             keys.add(cache.unitKey(units, i));
             List<String>? record = cache.recorded(tc, optFlag, llPath, objPath);
@@ -826,7 +1245,7 @@ fun buildNativeIn(tc: ToolchainPaths, bytecodeBytes: List<UInt8>, outputExePath:
                 cache.unwritten += 1;
                 continue;
             }
-            if (!cache.scheduleUnit(tc, optFlag, combine(workDir, "unit_${i}.ll"), objFiles[i], units, i, keys[i], trusted[i], cmds)) {
+            if (!cache.scheduleUnit(tc, optFlag, combine(workDir, "${units.unitName(i)}.ll"), objFiles[i], units, i, keys[i], trusted[i], cmds)) {
                 return false;
             }
         }
@@ -856,7 +1275,12 @@ fun buildNativeIn(tc: ToolchainPaths, bytecodeBytes: List<UInt8>, outputExePath:
         createFolder(outParent);
     }
     String linkExtra = if (isWindowsHost()) "" else "-lm -lpthread";
-    List<String> finals = ["\"${tc.clang}\" ${optFlag} @\"${rspPath}\" ${linkExtra} -o \"${outputExePath}\""];
+    // --dev links with lld when it is installed beside clang (faster on a large program), else with clang's default.
+    String linker = if (devMode && lldBesideClang(tc)) "-fuse-ld=lld " else "";
+    if (verbose && linker != "") {
+        print("  linking with lld");
+    }
+    List<String> finals = ["\"${tc.clang}\" ${optFlag} ${linker}@\"${rspPath}\" ${linkExtra} -o \"${outputExePath}\""];
 
     var clangStarted = now();
     Int rc = runParallelBuild(tc, cmds, cache.sizes, finals, workDir);
