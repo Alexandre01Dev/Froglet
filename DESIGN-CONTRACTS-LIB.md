@@ -467,6 +467,17 @@ mechanism any package can use, and moves every contract-specific piece into `std
 - `pool` could later become a `statement` form of the same mechanism. It stays as it is until every pool test passes
   on the new route.
 
+*As built (2026-12-19).* The mechanism is a text pass, not syntax nodes: `Extensions/LibrarySlotsPass.flet` finds the
+forms on the token stream before parsing, as std.parallel's lowering does, so no SyntaxKind, no sheet and no parser
+change were needed. It has a third category, `class-member` (`invariant`), whose lowering may give clauses that the
+pass adds to every method and `init` of the class. The shared types are `Extensions/LibrarySlots.flet`; the
+lowerings are registered by feature name in `Extensions/LibrarySlotsRegistry.flet`; std.contracts' keywords come from
+`Tools/FletSelfHost/Bundled/std.contracts/froglet-package.json` (`requires`, `ensures`, `uses`, `contract`,
+`invariant`). Until `ContractsLowering.lowerFunction`/`lowerForm` replace it, the temporary
+`Extensions/ContractsSlotAdapter.flet` leaves `requires`/`ensures` to P3.9's parser and lowers `contract` and
+`invariant` as `ContractsSyntax.flet` did. A test package, `demo.trace` (`tests/library_slots.sh`), proves the pass
+general. FROGLET_SPEC.md §15.1, "Library syntax slots", states the lowering contract.
+
 **2. std.contracts on the mechanism.** For `fun f(a: Int): T requires R ensures E { body }`, the lowering writes:
 
     fun f(a: Int): T {
