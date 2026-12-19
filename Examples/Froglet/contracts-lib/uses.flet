@@ -1,0 +1,23 @@
+// uses Name(args): the named contract's requires lines are checked at the entry, its ensures lines at each return.
+// Run it with `frog run uses.flet`; the README shows what it prints.
+contract Within(n: Int, low: Int, high: Int) {
+    requires low <= high
+    ensures low <= n && n <= high
+}
+
+fun clamp(x: Int, low: Int, high: Int): Int
+    uses Within(result, low, high)
+{
+    if (x < low) {
+        return low;
+    }
+    return if (x > high) high else x;
+}
+
+print(clamp(12, 0, 10));
+print(clamp(-4, 0, 10));
+try {
+    print(clamp(5, 10, 0));
+} catch (e: Error) {
+    print("${e.code}: ${e.message}");
+}
