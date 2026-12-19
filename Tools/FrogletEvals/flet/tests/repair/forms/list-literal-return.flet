@@ -1,0 +1,6 @@
+fun divide(a: Int, b: Int): List<Int> {
+    var q = a / b
+    var r = a % b
+    return [q, r]
+}
+print(divide(7, 2)[0])

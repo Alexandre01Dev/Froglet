@@ -1,0 +1,5 @@
+enum Expr {
+    Num(value: Int),
+    Add(left: Int, right: Int)
+}
+print(Expr.Num(3))

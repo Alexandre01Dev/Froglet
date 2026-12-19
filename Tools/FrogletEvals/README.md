@@ -197,6 +197,11 @@ expects a missing value). Forms that compile under two readings with different r
 `"$x"`, `/` and `%` on Ints) are listed under `ambiguous`, with each language's reading and no rewrite; the file fails
 to load if one of them carries a `find` or `replace`.
 
+**In the harness written in Froglet** (`flet/`), `repair` writes the same files with the same columns, but its box is
+`frog fix` of the Froglet-written frog, run on a copy of each answer inside `grader/sandbox.sh` (Linux): the C# rules
+above are not used there. `flet/README.md`, section `repair`, gives the commands, their output, and which of these
+rules `frog fix` holds (eight applied, one proposed, three it has no counterpart for).
+
 ## The grader written in Froglet
 
 `grader/` grades the answers of a stored run again with the Froglet-written `frog` instead of the C# engine (P3.11,

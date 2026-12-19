@@ -1,0 +1,690 @@
+/// The repair box on a stored run (Repair/RepairReplay.cs), with `frog fix` of the Froglet-written frog as the box.
+/// Each answered attempt's first answer, as the run stored it (attempts/<condition>/<task>/t<trial>-r1<extension>), is
+/// graded again. When the grader reports an error at a line of the answer (it does not compile, or it fails when it
+/// runs), a copy of the answer goes through `<box frog> fix` inside the grader's sandbox (grader/sandbox.sh: no
+/// network, nothing writable but the job folder, an empty environment, bounds of time and memory), and what frog fix
+/// wrote is graded again as `run` grades, by the harness's grader. An answer that passes, or prints a wrong result,
+/// is left as it came: the box never reads the expected output. The run is read, never written.
+include evals.text as text;
+include evals.paths as paths;
+include evals.suite as suites;
+include evals.jobs as jobs;
+include evals.grader as grading;
+include evals.report as report;
+include evals.runner as runner;
+include std.fs as fs;
+include std.json as json;
+
+export const attemptsFileName = "repair.jsonl"
+export const summaryFileName = "repair.md"
+
+/// How long frog fix may take on one answer, in seconds of wall and CPU time, and how much memory, in MiB.
+const fixSeconds = 60
+const fixMemory = 4096
+
+/// A repair frog fix kept (RepairApplication): its rule, the code it answered, the line, and that line before and
+/// after, as frog fix's report gives them (trimmed).
+export record Application {
+    rule: String,
+    code: String,
+    line: Int,
+    before: String,
+    after: String,
+    linesChanged: Int
+}
+
+/// The box: `<frog> fix` run in `sandbox` with FROG_REPO_ROOT set to `repoRoot`.
+export class Box {
+    var frog: String
+    var sandbox: String
+    var repoRoot: String
+
+    init(frog: String, sandbox: String, repoRoot: String) {
+        this.frog = frog
+        this.sandbox = sandbox
+        this.repoRoot = repoRoot
+    }
+}
+
+/// What the box made of one stored attempt's first answer (RepairedAttempt).
+export class Repaired {
+    var model: String
+    var condition: String
+    var task: String
+    var trial: Int
+    var maxRounds: Int
+    /// The outcome results.jsonl records for round 1.
+    var storedFirst: String
+    /// The round the model itself solved it at, or null.
+    var solvedByModel: Int?
+    var candidate: String
+    /// The first answer graded again now (it should agree with storedFirst).
+    var before: String = "noCode"
+    var beforeErrors: List<grading.GradeDiagnostic> = []
+    /// The grade after the box.
+    var after: String = "noCode"
+    var afterErrors: List<grading.GradeDiagnostic> = []
+    var applications: List<Application> = []
+    /// The repairs frog fix tried: those it kept and those it undid.
+    var tries: Int = 0
+    /// The answer as frog fix left it, when it changed it.
+    var repaired: String? = null
+    /// Why frog fix did not finish on this answer ("" when it did, or was not run).
+    var stopped: String = ""
+
+    init(model: String, condition: String, task: String, trial: Int, maxRounds: Int, storedFirst: String, solvedByModel: Int?, candidate: String) {
+        this.model = model
+        this.condition = condition
+        this.task = task
+        this.trial = trial
+        this.maxRounds = maxRounds
+        this.storedFirst = storedFirst
+        this.solvedByModel = solvedByModel
+        this.candidate = candidate
+    }
+
+    fun rescued(): Bool {
+        return this.before != "passed" && this.after == "passed"
+    }
+
+    /// The first error left after the box, when the answer does not pass.
+    fun remaining(): grading.GradeDiagnostic? {
+        if (this.after == "passed" || this.afterErrors.length == 0) {
+            return null
+        }
+        return this.afterErrors[0]
+    }
+
+    /// The answer the box returns: the repaired one, or the stored one as it came.
+    fun answer(): String {
+        String? changed = this.repaired
+        return if (changed == null) this.candidate else changed
+    }
+}
+
+/// The folder the replay of a run writes to: beside the run, named after it.
+export fun defaultOutput(run: String): String {
+    return paths.trimSeparator(run) + "-repair"
+}
+
+/// Further from running is lower; passing and printing a wrong result are one rank (RepairBox.Rank).
+fun rank(outcome: String): Int {
+    if (outcome == "noCode") {
+        return 0
+    }
+    if (outcome == "compileError") {
+        return 1
+    }
+    if (outcome == "runtimeError" || outcome == "budgetExceeded") {
+        return 2
+    }
+    return 3
+}
+
+/// Whether the grader placed an error in the answer itself: what the box may act on (RepairBox.Located).
+fun located(outcome: String, errors: List<grading.GradeDiagnostic>): Bool {
+    if (outcome != "compileError" && outcome != "runtimeError") {
+        return false
+    }
+    for (error in errors) {
+        if (error.line >= 1) {
+            return true
+        }
+    }
+    return false
+}
+
+fun digits(raw: String): Int {
+    var value = 0
+    var trimmed = text.trimChars(raw, " \n\t\r")
+    if (trimmed == "") {
+        return -1
+    }
+    for (b in toUtf8(trimmed)) {
+        Int d = b
+        if (d < 48 || d > 57) {
+            return -1
+        }
+        value = value * 10 + (d - 48)
+    }
+    return value
+}
+
+fun member(node: Json, name: String): String {
+    Json? value = node.get(name)
+    if (value == null || value.isNull) {
+        return ""
+    }
+    return value.text
+}
+
+fun memberInt(node: Json, name: String): Int {
+    Json? value = node.get(name)
+    if (value == null || value.isNull) {
+        return 0
+    }
+    return value.int
+}
+
+/// The spaces and tabs a line starts with.
+fun indentOf(line: String): String {
+    var end = 0
+    while (end < line.length && (line.substring(end, 1) == " " || line.substring(end, 1) == "\t")) {
+        end = end + 1
+    }
+    return line.substring(0, end)
+}
+
+/// A number written with nine digits, so that ordinal order is numeric order.
+fun padded(value: Int): String {
+    var shown = str(value)
+    while (shown.length < 9) {
+        shown = "0" + shown
+    }
+    return shown
+}
+
+/// Replays a stored run through the box (RepairReplay.Replay): jobs `parallel` at a time, in four steps: the
+/// references of the tasks the run holds, the first answers graded again, frog fix on those the grader places an
+/// error in, and the answers frog fix changed graded again.
+export class Replay {
+    var context: runner.Context
+    var box: Box
+    var parallel: Int
+    var run: String
+    var extension: String
+    var attempts: List<Repaired> = []
+    var tasks: Map<String, suites.Task> = {}
+    var used: List<suites.Task> = []
+    var problems: List<String> = []
+
+    init(context: runner.Context, box: Box, parallel: Int, run: String) {
+        this.context = context
+        this.box = box
+        this.parallel = parallel
+        this.run = run
+        this.extension = context.suite.settings.extension
+    }
+
+    fun replay(): List<Repaired> {
+        this.load()
+        if (this.attempts.length == 0) {
+            return this.attempts
+        }
+        List<Int> references = []
+        for (index in 0..this.used.length) {
+            references.add(index)
+        }
+        this.step("ref", references)
+        this.stopOnProblems()
+
+        List<Int> graded = []
+        for (index in 0..this.attempts.length) {
+            if (!text.isBlank(this.attempts[index].candidate)) {
+                graded.add(index)
+            }
+        }
+        this.step("before", graded)
+
+        List<Int> fixed = []
+        for (index in graded) {
+            var attempt = this.attempts[index]
+            attempt.after = attempt.before
+            attempt.afterErrors = attempt.beforeErrors
+            if (located(attempt.before, attempt.beforeErrors)) {
+                fixed.add(index)
+            }
+        }
+        this.step("fix", fixed)
+        this.stopOnProblems()
+
+        List<Int> again = []
+        for (index in fixed) {
+            if (this.attempts[index].repaired != null) {
+                again.add(index)
+            }
+        }
+        this.step("after", again)
+        return this.attempts
+    }
+
+    fun stopOnProblems() {
+        if (this.problems.length > 0) {
+            throw suites.failed(this.problems[0])
+        }
+    }
+
+    /// The answered attempts of results.jsonl, their first answers read, in the order of model, condition, task and
+    /// trial; and the tasks they need.
+    fun load() {
+        var suite = this.context.suite
+        var results = paths.combine(this.run, report.resultsFileName)
+        if (!paths.isFile(results)) {
+            throw suites.failed("No " + report.resultsFileName + " in '" + this.run + "'.")
+        }
+        for (task in suite.tasks) {
+            this.tasks[task.id] = task
+        }
+        Map<String, Int> rounds = {}
+        for (condition in suite.conditions) {
+            rounds[condition.name] = condition.maxRounds
+        }
+        List<report.Attempt> stored = []
+        for (attempt in report.readResults(results)) {
+            if (attempt.error == null && attempt.rounds.length > 0) {
+                stored.add(attempt)
+            }
+        }
+        for (attempt in stored) {
+            if (!this.tasks.containsKey(attempt.task)) {
+                throw suites.failed("The run holds task '" + attempt.task + "', which suite '" + suite.settings.name + "' (" +
+                    suite.directory + ") does not have: pass the run's suite with --suite.")
+            }
+        }
+        List<String> keys = []
+        Map<String, Int> places = {}
+        var index = 0
+        for (attempt in stored) {
+            var key = attempt.model + "\n" + attempt.condition + "\n" + attempt.task + "\n" + padded(attempt.trial)
+            keys.add(key)
+            places[key] = index
+            index = index + 1
+        }
+        keys.sort()
+        Set<String> seen = Set()
+        for (key in keys) {
+            var attempt = stored[places.get(key, 0)]
+            var path = paths.combine(paths.combine(paths.combine(paths.combine(this.run, "attempts"), runner.folderName(attempt.condition)),
+                attempt.task), "t" + str(attempt.trial) + "-r1" + this.extension)
+            var candidate = if (fs.exists(path)) fs.readText(path) else ""
+            this.attempts.add(Repaired(attempt.model, attempt.condition, attempt.task, attempt.trial,
+                rounds.get(attempt.condition, attempt.rounds.length), attempt.rounds[0].outcome, attempt.solvedAtRound, candidate))
+            if (seen.add(attempt.task)) {
+                this.used.add(this.tasks.get(attempt.task, suite.tasks[0]))
+            }
+        }
+    }
+
+    fun taskOf(attempt: Repaired): suites.Task {
+        return this.tasks.get(attempt.task, this.context.suite.tasks[0])
+    }
+
+    /// Starts one job of a step for the item at `index`, as job `id`.
+    fun start(kind: String, index: Int, id: String) {
+        if (kind == "ref") {
+            var task = this.used[index]
+            this.context.grader.startRun(id, grading.compose(task, task.solution).program, task.maxInstructions)
+            return
+        }
+        var attempt = this.attempts[index]
+        if (kind == "before") {
+            this.context.startGrade(id, this.taskOf(attempt), attempt.candidate)
+        } else if (kind == "fix") {
+            this.startFix(id, attempt.candidate)
+        } else {
+            this.context.startGrade(id, this.taskOf(attempt), attempt.answer())
+        }
+    }
+
+    /// Reads what the job of a step left.
+    fun finish(kind: String, index: Int, id: String) {
+        var result = jobs.result(this.context.root, id)
+        if (kind == "ref") {
+            var reference = grading.readReference(this.context.grader, this.used[index], result)
+            String? problem = reference.problem
+            if (problem != null) {
+                this.problems.add(problem)
+            }
+            return
+        }
+        var attempt = this.attempts[index]
+        var task = this.taskOf(attempt)
+        if (kind == "before") {
+            attempt.before = grading.readGrade(this.context.grader, task, attempt.candidate, result, false).outcome
+            attempt.beforeErrors = grading.diagnostics(task, attempt.candidate, result)
+        } else if (kind == "fix") {
+            this.readFix(attempt, id, result)
+        } else {
+            attempt.after = grading.readGrade(this.context.grader, task, attempt.answer(), result, false).outcome
+            attempt.afterErrors = grading.diagnostics(task, attempt.answer(), result)
+        }
+    }
+
+    /// Runs the jobs of one step, `parallel` at a time, and reads each as it ends.
+    fun step(kind: String, indices: List<Int>) {
+        Map<String, Int> running = {}
+        var inFlight = 0
+        var next = 0
+        while (next < indices.length || inFlight > 0) {
+            while (inFlight < this.parallel && next < indices.length) {
+                var id = this.context.nextId(kind)
+                running[id] = indices[next]
+                next = next + 1
+                inFlight = inFlight + 1
+                this.start(kind, running.get(id, 0), id)
+            }
+            if (inFlight == 0) {
+                break
+            }
+            for (id in this.context.waitEnded()) {
+                if (!running.containsKey(id)) {
+                    continue
+                }
+                var index = running.get(id, 0)
+                running.remove(id)
+                inFlight = inFlight - 1
+                this.finish(kind, index, id)
+                jobs.forget(this.context.root, id)
+            }
+        }
+    }
+
+    /// Writes a copy of the answer into the job's folder and starts `<frog> fix` on it inside the sandbox, the job
+    /// folder its only writable place and its HOME, FROG_REPO_ROOT the only variable it is given.
+    fun startFix(id: String, candidate: String) {
+        var folder = jobs.folderOf(this.context.root, id)
+        fs.createFolder(folder)
+        var name = "candidate" + this.extension
+        fs.writeText(folder + "/" + name, candidate)
+        var body = "sh " + jobs.quote(this.box.sandbox) + " " + jobs.quote(folder) + " " + str(fixSeconds) + " " + str(fixMemory) +
+            " show-home " + jobs.quote("FROG_REPO_ROOT=" + this.box.repoRoot) + " FROG_JOBS=1 -- " + jobs.quote(this.box.frog) + " fix " + name +
+            " --report report.json"
+        jobs.start(this.context.root, id, folder, body, "")
+    }
+
+    /// What frog fix did: the repairs of its report (`--report`) and the file it wrote.
+    fun readFix(attempt: Repaired, id: String, result: jobs.JobResult) {
+        var folder = jobs.folderOf(this.context.root, id)
+        if (result.code != 0) {
+            // sandbox.sh ran nothing: 70 when it could not set the sandbox up, 64 when it was called wrong.
+            var said = if (fs.exists(folder + "/stderr")) fs.readText(folder + "/stderr") else ""
+            this.problems.add("sandbox.sh could not run frog fix (status " + str(result.code) + "): " +
+                text.trimChars(said + " " + result.err, " \n\t\r"))
+            return
+        }
+        var status = if (fs.exists(folder + "/status")) digits(fs.readText(folder + "/status")) else -1
+        var reportPath = folder + "/report.json"
+        if (status == 137) {
+            attempt.stopped = "stopped after " + str(fixSeconds) + " s"
+            return
+        }
+        if ((status != 0 && status != 1) || !fs.exists(reportPath)) {
+            var said = if (fs.exists(folder + "/stderr")) fs.readText(folder + "/stderr") else ""
+            var line = text.trimChars(text.split(text.trimChars(said, " \n\t\r"), "\n")[0], " \n\t\r")
+            attempt.stopped = "frog fix ended with status " + str(status) + (if (line == "") "" else ": " + line)
+            return
+        }
+        Json? parsed = json.tryParse(fs.readText(reportPath))
+        if (parsed == null) {
+            attempt.stopped = "frog fix wrote a report that does not read"
+            return
+        }
+        List<Application> kept = []
+        var tries = 0
+        var lines = text.split(attempt.candidate.replace("\r\n", "\n"), "\n")
+        for (entry in parsed.items()) {
+            var kind = member(entry, "status")
+            if (kind == "applied") {
+                tries = tries + 1
+                // frog fix reports the line trimmed; the indentation is that of the line in the answer.
+                var at = memberInt(entry, "line")
+                var indent = if (at >= 1 && at <= lines.length) indentOf(lines[at - 1]) else ""
+                // A hint's rule is named hint.<code>.<words>; a table's by its form, so its category goes before it.
+                var rule = member(entry, "rule")
+                if (member(entry, "source") != "hint") {
+                    rule = member(entry, "category") + "/" + rule
+                }
+                kept.add(Application(rule: rule, code: member(entry, "code"), line: at,
+                    before: indent + member(entry, "before"), after: indent + member(entry, "after"), linesChanged: 1))
+            } else if (kind == "undone") {
+                tries = tries + 1
+            }
+        }
+        attempt.tries = tries
+        var written = folder + "/candidate" + this.extension
+        var after = if (fs.exists(written)) fs.readText(written) else attempt.candidate
+        if (after != attempt.candidate && kept.length > 0) {
+            attempt.applications = kept
+            attempt.repaired = after
+        }
+    }
+}
+
+/// RepairReplay.Name: the outcome in words.
+fun outcomeWords(outcome: String): String {
+    if (outcome == "noCode") {
+        return "no code"
+    }
+    if (outcome == "compileError") {
+        return "does not compile"
+    }
+    if (outcome == "runtimeError") {
+        return "fails when run"
+    }
+    if (outcome == "budgetExceeded") {
+        return "does not end"
+    }
+    if (outcome == "wrongOutput") {
+        return "wrong result"
+    }
+    return "passed"
+}
+
+/// "part/total (p %)".
+fun share(part: Int, total: Int): String {
+    var value = if (total == 0) 0.0 else 100.0 * Float(part) / Float(total)
+    return str(part) + "/" + str(total) + " (" + report.formatFixed(value, 0) + " %)"
+}
+
+/// A table cell: trimmed, | escaped, ` made '.
+fun cell(value: String): String {
+    return text.trimChars(value, " \n\t\r").replace("|", "\\|").replace("`", "'")
+}
+
+/// Line `line` (from 1) of a text, trimmed; "" past its end.
+fun lineOf(value: String, line: Int): String {
+    var lines = text.split(value.replace("\r\n", "\n"), "\n")
+    return if (line >= 1 && line <= lines.length) text.trimChars(lines[line - 1], " \n\t\r") else ""
+}
+
+/// The summary (RepairReplay.Markdown), with a line naming the box.
+export fun markdown(run: String, box: Box, attempts: List<Repaired>): String {
+    List<String> out = ["# frog-evals: the repair box on a stored run\n\n"]
+    out.add("Run: `" + run + "`. Each attempt's first answer, as stored, through the box, graded again; no model was called.\n\n")
+    out.add("The box: `frog fix` of `" + box.frog + "` (FROG_REPO_ROOT `" + box.repoRoot + "`), on a copy of each answer the grader " +
+        "places an error in, in a sandbox.\n\n")
+    if (attempts.length == 0) {
+        out.add("No answered attempt in the run.\n")
+        return out.join("")
+    }
+
+    out.add("| Model | Condition | Attempts | Passed at round 1 (stored) | Passed after the box | Rescued by the box | Solved by the model within its rounds |\n")
+    out.add("|---|---|---:|---:|---:|---:|---:|\n")
+    var start = 0
+    while (start < attempts.length) {
+        var end = start
+        while (end < attempts.length && attempts[end].model == attempts[start].model && attempts[end].condition == attempts[start].condition) {
+            end = end + 1
+        }
+        var count = end - start
+        var storedFirst = 0
+        var after = 0
+        var rescued = 0
+        var maxRounds = 0
+        var byModel = 0
+        var i = start
+        while (i < end) {
+            var attempt = attempts[i]
+            if (attempt.storedFirst == "passed") {
+                storedFirst = storedFirst + 1
+            }
+            if (attempt.after == "passed") {
+                after = after + 1
+            }
+            if (attempt.rescued()) {
+                rescued = rescued + 1
+            }
+            if (attempt.maxRounds > maxRounds) {
+                maxRounds = attempt.maxRounds
+            }
+            if (attempt.solvedByModel != null) {
+                byModel = byModel + 1
+            }
+            i = i + 1
+        }
+        var solved = if (maxRounds > 1) share(byModel, count) + " (" + str(maxRounds) + " rounds)" else "–"
+        out.add("| " + attempts[start].model + " | " + attempts[start].condition + " | " + str(count) + " | " + share(storedFirst, count) +
+            " | " + share(after, count) + " | " + str(rescued) + " | " + solved + " |\n")
+        start = end
+    }
+
+    var disagree = 0
+    var lower = 0
+    var stopped = 0
+    var firstStop = ""
+    for (attempt in attempts) {
+        if (attempt.before != attempt.storedFirst) {
+            disagree = disagree + 1
+        }
+        if (rank(attempt.after) < rank(attempt.before)) {
+            lower = lower + 1
+        }
+        if (attempt.stopped != "") {
+            if (stopped == 0) {
+                firstStop = attempt.task + " #" + str(attempt.trial) + ": " + attempt.stopped
+            }
+            stopped = stopped + 1
+        }
+    }
+    if (disagree > 0) {
+        out.add("\n" + str(disagree) + " first answer(s) graded differently now than when the run was stored; the figures above use the stored outcome for round 1 and today's grade after the box.\n")
+    }
+    if (lower > 0) {
+        out.add("\n" + str(lower) + " answer(s) graded further from running after the box than before: frog fix judges a repair with its own compiler, not with the grader.\n")
+    }
+    if (stopped > 0) {
+        out.add("\nfrog fix did not finish on " + str(stopped) + " answer(s), left as they came (first: " + firstStop + ").\n")
+    }
+
+    out.add("\n## Rules\n\n")
+    List<String> order = []
+    Map<String, Int> counts = {}
+    Map<String, Application> firsts = {}
+    Map<String, Int> rescuedBy = {}
+    for (attempt in attempts) {
+        Set<String> named = Set()
+        for (application in attempt.applications) {
+            if (!counts.containsKey(application.rule)) {
+                order.add(application.rule)
+                counts[application.rule] = 0
+                rescuedBy[application.rule] = 0
+                firsts[application.rule] = application
+            }
+            counts[application.rule] = counts.get(application.rule, 0) + 1
+            if (named.add(application.rule) && attempt.rescued()) {
+                rescuedBy[application.rule] = rescuedBy.get(application.rule, 0) + 1
+            }
+        }
+    }
+    if (order.length == 0) {
+        out.add("No rule was applied.\n")
+    } else {
+        out.add("| Rule | Applications | Attempts rescued | Example: before | after |\n|---|---:|---:|---|---|\n")
+        List<String> keys = []
+        for (rule in order) {
+            keys.add(padded(999999999 - counts.get(rule, 0)) + "\n" + rule)
+        }
+        keys.sort()
+        for (key in keys) {
+            var rule = key.substring(10)
+            var first = firsts[rule]
+            out.add("| " + rule + " | " + str(counts.get(rule, 0)) + " | " + str(rescuedBy.get(rule, 0)) + " | `" + cell(first.before) +
+                "` | `" + cell(first.after) + "` |\n")
+        }
+        out.add("\nAn attempt rescued with several rules counts for each of them.\n")
+    }
+
+    out.add("\n## Still failing after the box\n\n")
+    var failing = 0
+    for (attempt in attempts) {
+        if (attempt.after == "passed") {
+            continue
+        }
+        failing = failing + 1
+        var line = "- " + attempt.model + " / " + attempt.condition + " / " + attempt.task + " #" + str(attempt.trial) + ": " + outcomeWords(attempt.after)
+        grading.GradeDiagnostic? remaining = attempt.remaining()
+        if (remaining != null) {
+            line = line + ", " + remaining.code
+            line = line + (if (remaining.line >= 1) " at line " + str(remaining.line) else " in the checks")
+            line = line + ": " + cell(remaining.message)
+            if (remaining.line >= 1) {
+                var shown = lineOf(attempt.answer(), remaining.line)
+                if (shown != "") {
+                    line = line + " — `" + cell(shown) + "`"
+                }
+            }
+        }
+        if (attempt.applications.length > 0) {
+            List<String> rules = []
+            for (application in attempt.applications) {
+                rules.add(application.rule)
+            }
+            line = line + " (after " + rules.join(", ") + ")"
+        }
+        out.add(line + "\n")
+    }
+    if (failing == 0) {
+        out.add("None.\n")
+    }
+    return out.join("")
+}
+
+/// One line of repair.jsonl, as System.Text.Json writes RepairedAttempt (camelCase, nulls left out).
+export fun toJson(attempt: Repaired): String {
+    List<String> fields = ["\"model\":" + text.jsonString(attempt.model), "\"condition\":" + text.jsonString(attempt.condition),
+        "\"task\":" + text.jsonString(attempt.task), "\"trial\":" + str(attempt.trial), "\"maxRounds\":" + str(attempt.maxRounds),
+        "\"storedFirst\":" + text.jsonString(attempt.storedFirst), "\"before\":" + text.jsonString(attempt.before),
+        "\"after\":" + text.jsonString(attempt.after)]
+    Int? solved = attempt.solvedByModel
+    if (solved != null) {
+        fields.add("\"solvedByModel\":" + str(solved))
+    }
+    List<String> applications = []
+    for (application in attempt.applications) {
+        applications.add("{\"rule\":" + text.jsonString(application.rule) + ",\"code\":" + text.jsonString(application.code) +
+            ",\"line\":" + str(application.line) + ",\"before\":" + text.jsonString(application.before) + ",\"after\":" +
+            text.jsonString(application.after) + ",\"linesChanged\":" + str(application.linesChanged) + "}")
+    }
+    fields.add("\"applications\":[" + applications.join(",") + "]")
+    fields.add("\"tries\":" + str(attempt.tries))
+    grading.GradeDiagnostic? remaining = attempt.remaining()
+    if (remaining != null) {
+        fields.add("\"remaining\":{\"code\":" + text.jsonString(remaining.code) + ",\"line\":" + str(remaining.line) + ",\"message\":" +
+            text.jsonString(remaining.message) + "}")
+        if (remaining.line >= 1) {
+            fields.add("\"remainingLine\":" + text.jsonString(lineOf(attempt.answer(), remaining.line)))
+        }
+    }
+    fields.add("\"rescued\":" + (if (attempt.rescued()) "true" else "false"))
+    return "{" + fields.join(",") + "}"
+}
+
+/// Writes repair.md, repair.jsonl and every changed answer under candidates/ (RepairReplay.Write).
+export fun write(output: String, markdown: String, attempts: List<Repaired>, extension: String) {
+    fs.createFolder(output)
+    fs.writeText(paths.combine(output, summaryFileName), markdown)
+    List<String> lines = []
+    for (attempt in attempts) {
+        lines.add(toJson(attempt) + "\n")
+    }
+    fs.writeText(paths.combine(output, attemptsFileName), lines.join(""))
+    for (attempt in attempts) {
+        String? changed = attempt.repaired
+        if (changed == null) {
+            continue
+        }
+        var folder = paths.combine(paths.combine(paths.combine(output, "candidates"), runner.folderName(attempt.condition)), attempt.task)
+        fs.createFolder(folder)
+        fs.writeText(paths.combine(folder, "t" + str(attempt.trial) + "-r1" + extension), changed)
+    }
+}

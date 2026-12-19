@@ -1,0 +1,4 @@
+fun low(s: String): String {
+    return s.toLowerCase()
+}
+print(low("AB"))

@@ -1,0 +1,4 @@
+fun positive(n: Int): Boolean {
+    return n > 0
+}
+print(positive(3))

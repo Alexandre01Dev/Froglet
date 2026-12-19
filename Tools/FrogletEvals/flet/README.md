@@ -8,8 +8,8 @@ It runs on `frog run` and grades with an external `frog` (`--frog`): the candida
 under a manifest that forbids every capability, with a time limit and an output limit. It never links the C#
 compiler.
 
-Ported: `list`, `verify`, `prompt`, `run`, `report`, `compare`, with the C# names, options and defaults. Not ported:
-`repair` (and the repair box it drives).
+Ported: `list`, `verify`, `prompt`, `run`, `report`, `compare`, with the C# names, options and defaults, and `repair`,
+whose box is `frog fix` of the Froglet-written frog instead of the C# rules (section [repair](#repair)).
 
 ## Running it
 
@@ -40,7 +40,7 @@ $env:FROG_EVALS_HOST = "C:\path\to\frog.exe"; bash ./frog-evals verify --frog "C
 Every option is `--name value`; the only switch is `--allow-unsandboxed`. The suite defaults to
 `../suites/froglet-core`; relative paths are read from the folder the command runs in.
 
-New options, on every command that grades (`verify`, `run`):
+New options, on every command that grades (`verify`, `run`, `repair`):
 
 | option | default | what |
 | --- | --- | --- |
@@ -173,6 +173,89 @@ $ ./frog-evals compare --a runs/reference --b runs/nocompile
 ...
 ```
 
+### repair
+
+Replays a stored run through the repair box, with no model, as the C# `repair` does (`../README.md`, "The repair
+box"), but the box is `frog fix` of the Froglet-written frog (`--fix-frog`), not the rules of
+`../Repair/froglet-rules.json`. For each answered attempt it takes the first answer as stored
+(`attempts/<condition>/<task>/t<trial>-r1.flet`) and grades it again. When the grader places an error in the answer
+(it does not compile, or fails when run, at a line of the answer), a copy of it goes through
+`<fix-frog> fix candidate.flet --report report.json` inside `../grader/sandbox.sh`: no network, nothing writable but
+the job folder (also its HOME), no variable but `FROG_REPO_ROOT` and `FROG_JOBS=1`, 60 s and 4 GiB at most. What frog
+fix wrote is graded again as `run` grades: by `--frog`, under the harness's manifest. An answer that passes or prints
+a wrong result is not touched. It writes `repair.md`, `repair.jsonl` and the changed answers (`candidates/`) to
+`<run>-repair` (or `--out`), refuses an `--out` inside the run, and prints `repair.md`.
+
+Options: `--run` (required), `--suite` (the run's suite; default froglet-core), `--out`, `--parallel N` (jobs at once,
+default 4; `--grade-parallel` is not read), `--frog` and `--grade-timeout` (as for `run`), `--fix-frog` (a name is
+looked up on PATH and made absolute: the sandbox's PATH is `/usr/bin:/bin`), `--fix-root` (the frog's
+`FROG_REPO_ROOT`; default: the repository this harness is in). `--rules` is refused: the rules are frog fix's own
+(`frog fix --list --rules`). Linux only: the sandbox needs user, mount and network namespaces (`unshare`, `prlimit`).
+
+The files keep the C# names and columns. What differs: a rule is named as frog fix's report names it (a hint's
+`hint.<code>.<words>`, a table's `<category>/<form>`); `before` and `after` are the lines frog fix reports, with the
+indentation of that line in the answer; `tries` counts the repairs frog fix kept or undid (the C# box counts the
+rewrites it graded); `repair.md` has a line naming the box, and says so when an answer is graded further from running
+after the box than before, or when frog fix did not finish on an answer.
+
+Run on the agents machine, 2026-12-19, with the C# frog running the harness and grading (the verdicts of the C#
+grader, `parity_run.sh`):
+
+```
+$ cd Tools/FrogletEvals/flet
+$ export FROG_EVALS_HOST=~/worktrees/froglet-evals/Tools/FrogCli/bin/Debug/net10.0/frog; frog=$FROG_EVALS_HOST
+$ ./frog-evals run --model ../../../Examples/evals/repair/habits.json --conditions skill \
+    --tasks strings-palindrome,collections-primes,lambdas-apply-compose,nullable-greeting --frog "$frog" --out /tmp/erp/readme/habits
+$ ./frog-evals repair --run /tmp/erp/readme/habits --frog "$frog" --fix-frog /tmp/natfrog/frog-74359c53
+# frog-evals: the repair box on a stored run
+
+Run: `/tmp/erp/readme/habits`. Each attempt's first answer, as stored, through the box, graded again; no model was called.
+
+The box: `frog fix` of `/tmp/natfrog/frog-74359c53` (FROG_REPO_ROOT `/home/agent/worktrees/evals-repair`), on a copy of each answer the grader places an error in, in a sandbox.
+
+| Model | Condition | Attempts | Passed at round 1 (stored) | Passed after the box | Rescued by the box | Solved by the model within its rounds |
+|---|---|---:|---:|---:|---:|---:|
+| habits | skill | 4 | 0/4 (0 %) | 2/4 (50 %) | 2 | – |
+
+## Rules
+
+| Rule | Applications | Attempts rescued | Example: before | after |
+|---|---:|---:|---|---|
+| hint.FLET1103.a-function-type-is-written-in | 2 | 1 | `fun applyTwice(f: (Int) -> Int, x: Int): Int {` | `fun applyTwice(f: fun(Int): Int, x: Int): Int {` |
+| hint.FLET1214.froglets-type-of-true-and-false | 2 | 1 | `fun isPrime(n: Int): Boolean {` | `fun isPrime(n: Int): Bool {` |
+| hint.FLET1213.string-has-no-method-froglets-is | 1 | 0 | `String lower = text.toLowerCase()` | `String lower = text.toLower()` |
+
+An attempt rescued with several rules counts for each of them.
+
+## Still failing after the box
+
+- habits / skill / nullable-greeting #1: fails when run, FLET2502 at line 9: Map does not contain key 'bob'. — `return book[name]`
+- habits / skill / strings-palindrome #1: fails when run, FLET2503 at line 5: Type 'String' does not support indexing. — `String character = lower[i]` (after hint.FLET1214.froglets-type-of-true-and-false, hint.FLET1213.string-has-no-method-froglets-is)
+
+Written: /tmp/erp/readme/habits-repair/repair.md
+```
+
+The C# box rescues all four. The two left need rules frog fix does not hold: `s[i]` on a String and `map[k]` on a
+missing key compile in the Froglet-written compiler, so frog fix, which acts only on what the compiler refuses, has
+nothing to repair. Each rule of the C# box and its counterpart in frog fix, as `tests/repair/counterparts.tsv` gives
+them and `repair_counterparts.sh` checks them:
+
+| C# rule | frog fix | why |
+| --- | --- | --- |
+| `boolean-type`, `let-or-val`, `arrow-function-type`, `empty-list-assignment`, `lower-case-method`, `enum-class`, `enum-payload-labels`, `assignment-declares` | applied (certain), under `hint.FLET1214.froglets-type-of-true-and-false`, `hint.FLET1214.froglet-declares-a-variable-with-not`, `hint.FLET1103.a-function-type-is-written-in`, `hint.FLET1215.a-bare-is-a-here-is`, `hint.FLET1213.string-has-no-method-froglets-is`, `hint.FLET1103.froglet-has-no-an-enumeration-is`, `hint.FLET1103.an-cases-payloads-are-positional-in`, `hint.FLET1202.is-assigned-here-before-it-is` | the same rewrite |
+| `list-literal-return` | proposed, not applied (`hint.FLET1217.this-list-literal-is-typed-and`, to check) | `as List<T>` is right only when every element has that type |
+| `string-index` | none | `s[i]` compiles in the Froglet-written compiler (LLVM and the web give the character, the VMs stop): the author's call (HANDOVER-late-failures.md §3) |
+| `map-missing-key` | none | fails only when the key is missing, when the program runs |
+| `untyped-block-lambda` | none | compiles, and runs natively and on the web; the VMs check the signature when run (HANDOVER-late-failures.md §3) |
+
+frog fix holds many rules the C# box lacks (another language's syntax: `fn`, `->`, `let mut`, `self`, `int`…): on a
+stored froglet-core run of Haiku (`~/evals-out/20261216-haiku/froglet`, 100 attempts, `repair_core.sh`), after the
+box C# / Froglet: bare 0 / 2, kotlin-diff 23 / 22, skill 23 / 21, skill-check 23 / 20, of 25 each. The C# box's six
+extra rescues are `string-index` (4), `map-missing-key` (1) and `untyped-block-lambda` (1); frog fix's two are Rust
+answers under `bare` (`fn … -> T` rewritten). 69 attempts get the same rules (counterparts, as many) and the same
+outcome from both boxes; the other 31 differ only where a rule one box lacks acted (all 25 `bare` answers, which
+frog fix rewrites and the C# box does not, and the six above).
+
 ## Fake profiles
 
 The tests never call a model. `tests/fake/fake.sh` is a fake model for a `command` profile:
@@ -204,6 +287,21 @@ Each prints a last line `N of M`. They compare with the C# harness (`CSHARP_EVAL
 | `parallel.sh` | 12 tasks, a fake model of 3 s: `--parallel 1` and `--parallel 6`, calls in flight, time, same files | 4 of 4 (45.5 s at 1, 8.3 s at 6, 6 calls at once) |
 | `parity_python.sh` | python-core (the command grader): verify, reference and four fake profiles | 6 of 6 |
 | `report_compare.sh` | `report` and `compare` on three run folders, every pair | 9 of 9 |
+| `repair_counterparts.sh` | each row of `tests/repair/counterparts.tsv`: the C# rule's form (`tests/repair/forms/`) through frog fix: applied under the rule named, proposed only, or nothing to fix | 12 of 12 |
+| `repair_example.sh` | `repair` on Examples/evals/repair (habits.json, run by this harness): the run and both repairs exit 0, the C# box rescues the 4, the run is unchanged, an `--out` inside it and a `--fix-frog` naming no file are refused; then `tests/repair/compare.sh`: the same attempts, per condition the same inputs, each attempt the same in both boxes or explained by a rule one box lacks | 13 of 13 |
+| `repair_core.sh <run>` | the same comparison on a stored run of froglet-core, counts only (`~/evals-out/20261216-haiku/froglet`, 100 attempts: 69 the same, 31 explained, 0 unexplained) | 107 of 107 |
+
+The `repair_*` tests need `jq`, and `FIX_FROG`, the Froglet-written frog whose `frog fix` is the box (`FIX_ROOT`, its
+`FROG_REPO_ROOT`, defaults to this repository):
+
+```bash
+export FROG=~/worktrees/froglet-evals/Tools/FrogCli/bin/Debug/net10.0/frog
+export CSHARP_EVALS=~/worktrees/froglet-evals/Tools/FrogletEvals/bin/Debug/net10.0/Froglet.Evals.dll
+export FIX_FROG=/tmp/natfrog/frog-74359c53
+bash tests/repair_counterparts.sh                                    # 2 s
+bash tests/repair_example.sh                                         # 12 s
+bash tests/repair_core.sh ~/evals-out/20261216-haiku/froglet         # 22 s
+```
 
 ## How it works
 
@@ -244,5 +342,8 @@ Measured with the tests above; everything not listed gave the same bytes.
   frog that has no MCP server, from `frog explain --json`, whose texts differ.
 - **The refusal of a command-graded suite without `--allow-unsandboxed`** says "the froglet grader runs code under
   frog with no file, network, process or native access" where C# says "on Froglet's VM".
-- **Not ported:** `repair`. The `openai` profile kind is ported but untested (the tests never call a model).
+- **`repair`'s box is `frog fix`** of the Froglet-written frog, not the C# rules: other rule names, more rules (other
+  languages' syntax), three C# rules it has no counterpart for and one it only proposes (section
+  [repair](#repair)). It runs in `../grader/sandbox.sh`, so `repair` is Linux only.
+- The `openai` profile kind is ported but untested (the tests never call a model).
 - Runs at `--parallel N` finish in another order, so `results.jsonl` lines are in another order (as in C#).

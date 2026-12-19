@@ -1,0 +1,5 @@
+fun twice(n: Int): Int {
+    val doubled = n * 2
+    return doubled
+}
+print(twice(3))

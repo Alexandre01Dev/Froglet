@@ -1,0 +1,13 @@
+fun chunks(values: List<Int>): List<List<Int>> {
+    List<List<Int>> out = []
+    List<Int> current = []
+    for (v in values) {
+        current.add(v)
+        if (current.length == 2) {
+            out.add(current)
+            current = []
+        }
+    }
+    return out
+}
+print(chunks([1, 2, 3, 4]).length)

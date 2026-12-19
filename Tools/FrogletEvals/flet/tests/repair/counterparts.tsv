@@ -1,0 +1,17 @@
+# The rules of the C# repair box (Tools/FrogletEvals/Repair/froglet-rules.json) beside frog fix of the Froglet-written
+# frog, the box of `frog-evals repair` in Froglet. Columns, separated by tabs: the C# rule; the rule frog fix's report
+# names for the same mistake ("-" when it has none); how frog fix holds it (certain: applied; to-check: proposed,
+# never applied; none: frog fix has nothing to repair there); why. tests/repair_counterparts.sh checks each row on the
+# form of tests/repair/forms/<C# rule>.flet; tests/repair/explain.jq reads the certain rows as pairs.
+string-index	-	none	s[i] on a String compiles in the Froglet-written compiler (its LLVM backend and the web give the character; FletVm and the C# VM stop with FLET2503), so frog fix has no error to repair; refusing it is the author's call (HANDOVER-late-failures.md, section 3)
+map-missing-key	-	none	map[k] fails only when the key is missing, when the program runs (FLET2502); frog fix acts on what the compiler refuses
+boolean-type	hint.FLET1214.froglets-type-of-true-and-false	certain	the same rewrite: Boolean to Bool
+let-or-val	hint.FLET1214.froglet-declares-a-variable-with-not	certain	the same rewrite: val and let to var
+arrow-function-type	hint.FLET1103.a-function-type-is-written-in	certain	the same rewrite: (A) -> B to fun(A): B where a type goes
+empty-list-assignment	hint.FLET1215.a-bare-is-a-here-is	certain	the same rewrite: x = [] to x = List<T>()
+list-literal-return	hint.FLET1217.this-list-literal-is-typed-and	to-check	frog fix proposes return [..] as List<T> and does not apply it: the cast is right only when every element has that type
+lower-case-method	hint.FLET1213.string-has-no-method-froglets-is	certain	the same rewrite: toLowerCase() and lowercase() to toLower()
+enum-class	hint.FLET1103.froglet-has-no-an-enumeration-is	certain	the same rewrite: enum class to enum
+enum-payload-labels	hint.FLET1103.an-cases-payloads-are-positional-in	certain	the same rewrite: the labels of an enum case's payload removed
+untyped-block-lambda	-	none	() -> { ... } where a typed function is expected compiles in the Froglet-written compiler and runs natively and on the web; FletVm and the C# VM check the signature when it runs (FLET2006; HANDOVER-late-failures.md, section 3)
+assignment-declares	hint.FLET1202.is-assigned-here-before-it-is	certain	the same rewrite: a first assignment gets var

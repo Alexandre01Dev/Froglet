@@ -1,0 +1,4 @@
+fun phoneOf(book: Map<String, String>, name: String): String? {
+    return book[name]
+}
+print(phoneOf({"a": "1"}, "b") ?? "none")

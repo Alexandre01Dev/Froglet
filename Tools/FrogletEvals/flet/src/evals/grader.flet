@@ -533,6 +533,47 @@ export fun readGrade(grader: Grader, task: suites.Task, candidate: String, resul
         "The file compiles and runs, but " + where + ".\n  expected: " + wanted + "\n  got:      " + got + "\n")
 }
 
+/// One error a grade places (GradeDiagnostic): `line` is the line of the candidate from 1, or 0 when the error is in
+/// the code that checks it or has no line.
+export record GradeDiagnostic {
+    code: String,
+    line: Int,
+    message: String
+}
+
+/// The errors of a grade read from what its run left, as FrogletGrader.cs lists them (GradeResult.Diagnostics): every
+/// compile error, or the failure of the run; none for a candidate that ran to its end (passed or not), ran out of its
+/// budget or time, or failed without a code. The repair box reads them.
+export fun diagnostics(task: suites.Task, candidate: String, result: jobs.JobResult): List<GradeDiagnostic> {
+    List<GradeDiagnostic> placed = []
+    if (timedOut(result) || result.code == 0) {
+        return placed
+    }
+    var composed = compose(task, candidate)
+    var lineCount = text.split(composed.program, "\n").length
+    var found = problems(result.err)
+    if (result.code == 1) {
+        for (problem in found) {
+            var line = if (inCandidate(problem)) problem.line else 1
+            if (line < 1) {
+                line = 1
+            }
+            if (line > lineCount) {
+                line = lineCount
+            }
+            placed.add(GradeDiagnostic(code: problem.code, line: if (line > composed.candidateLines) 0 else line, message: problem.message))
+        }
+        return placed
+    }
+    if (found.length == 0 || found[0].code == "FLET5001") {
+        return placed
+    }
+    var failure = found[0]
+    var line = if (inCandidate(failure)) failure.line else 0
+    placed.add(GradeDiagnostic(code: failure.code, line: if (line >= 1 && line <= composed.candidateLines) line else 0, message: failure.message))
+    return placed
+}
+
 /// The language section of the skill `<frog> ai skills` writes, as `frog ai skills` holds AgentSkills.Language.
 fun languageSkill(frog: String, root: String): String? {
     var folder = root + "/skill"

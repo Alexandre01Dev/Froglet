@@ -12,6 +12,7 @@ include evals.commandgrader as commands;
 include evals.models as models;
 include evals.report as report;
 include evals.runner as runner;
+include evals.repair as repairs;
 
 const usage = [
     "frog-evals: how well does a model write Froglet (or another language a grader checks)?",
@@ -23,6 +24,8 @@ const usage = [
     "                     [--trials N] [--parallel N] [--out <folder>] [--allow-unsandboxed] [--frog <command>]",
     "  frog-evals report  --out <folder>",
     "  frog-evals compare --a <run folder> --b <run folder>",
+    "  frog-evals repair  --run <run folder> [--suite <folder>] [--out <folder>] [--parallel N] [--frog <command>]",
+    "                     [--fix-frog <path>] [--fix-root <checkout>]",
     "",
     "list     the tasks and the conditions of a suite",
     "verify   checks the suite with no model: every reference solution passes, and none passes another task",
@@ -30,6 +33,9 @@ const usage = [
     "run      asks the model, grades its answers, writes results.jsonl, summary.md and summary.json",
     "report   writes the summary again from a results.jsonl",
     "compare  puts two runs side by side (say Froglet and Python), on the task ids both hold",
+    "repair   replays a stored run through the repair box, with no model: each first answer the grader places an",
+    "         error in goes through frog fix of the Froglet-written frog, in a sandbox, and is graded again; writes",
+    "         repair.md, repair.jsonl and the changed answers to <run folder>-repair (or --out), never into the run",
     "",
     "--suite      default: the froglet-core suite that ships with the tool",
     "--model      'reference' answers with the reference solutions (a dry run); otherwise a profile: a .json",
@@ -47,6 +53,10 @@ const usage = [
     "             default: the number of cores, at most 8",
     "--grade-timeout",
     "             seconds one frog run of a candidate may take (default 120); past it the run counts as not ending",
+    "--fix-frog   repair: the Froglet-written frog whose frog fix is the box (default: frog from PATH); it runs in",
+    "             Tools/FrogletEvals/grader/sandbox.sh, 60 s and 4 GiB at most per answer",
+    "--fix-root   repair: the checkout that frog reads its runtime from, given to it as FROG_REPO_ROOT (default: the",
+    "             repository this harness is in)",
     ""
 ]
 
@@ -288,6 +298,57 @@ class Tool {
         // Console.Write: no line end of its own.
         print(text.trimEndChars(markdown, "\n"))
     }
+
+    /// The box's frog as an absolute path: the sandbox gives it PATH=/usr/bin:/bin only.
+    fun fixFrog(options: Options): String {
+        var given = options.value("fix-frog") ?? "frog"
+        if (given.contains("/")) {
+            var path = paths.full(given, this.cwd)
+            if (!paths.isFile(path)) {
+                throw suites.failed("--fix-frog: no file '" + path + "'; give the path of the Froglet-written frog.")
+            }
+            return path
+        }
+        var found = ""
+        try {
+            found = text.trimChars(jobs.shell("command -v " + jobs.quote(given)), " \n\t\r")
+        } catch (error: Error) {
+            found = ""
+        }
+        if (!found.startsWith("/")) {
+            throw suites.failed("--fix-frog: no '" + given + "' on PATH; give the path of the Froglet-written frog.")
+        }
+        return found
+    }
+
+    /// RepairReplay through frog fix (Program.cs RepairCommand).
+    fun repair(options: Options) {
+        var run = paths.full(options.required("run"), this.cwd)
+        var suite = this.suite(options)
+        if (suite.settings.grader != "froglet") {
+            throw suites.failed("Suite '" + suite.settings.name + "' is graded by '" + suite.settings.grader +
+                "'; the repair box needs the froglet grader, which says where each error is.")
+        }
+        if (options.has("rules")) {
+            throw suites.failed("--rules: the box is frog fix, whose rules are the frog's own (frog fix --list --rules); there is no rules file to give.")
+        }
+        String? out = options.value("out")
+        var target = if (out == null) repairs.defaultOutput(run) else paths.full(out, this.cwd)
+        var resolvedRun = paths.trimSeparator(run)
+        if (paths.trimSeparator(target) == resolvedRun || target.startsWith(resolvedRun + "/")) {
+            throw suites.failed("--out '" + target + "' is inside the run: the replay never writes into the run it reads.")
+        }
+        var evals = paths.directory(this.home)
+        var root = paths.full(options.value("fix-root") ?? paths.directory(paths.directory(evals)), this.cwd)
+        var box = repairs.Box(this.fixFrog(options), paths.combine(evals, "grader/sandbox.sh"), root)
+        var context = this.context(options, suite)
+        var replay = repairs.Replay(context, box, options.integer("parallel", 4), run)
+        var attempts = replay.replay()
+        var markdown = repairs.markdown(run, box, attempts)
+        repairs.write(target, markdown, attempts, suite.settings.extension)
+        print(markdown)
+        print("Written: " + paths.combine(target, repairs.summaryFileName))
+    }
 }
 
 fun writeSummary(output: String, attempts: List<report.Attempt>) {
@@ -327,7 +388,7 @@ fun main() {
             } else if (command == "compare") {
                 tool.compare(options)
             } else if (command == "repair") {
-                throw suites.failed("'repair' is not in the Froglet harness: frog fix replaces it.")
+                tool.repair(options)
             } else {
                 throw suites.failed("Unknown command '" + command + "'. Run frog-evals help.")
             }

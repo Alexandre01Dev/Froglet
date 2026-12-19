@@ -31,3 +31,8 @@ Get-Content "$run-repair\candidates\skill\strings-palindrome\t1-r1.flet"
 ```
 
 `repair` writes `repair.md`, `repair.jsonl` and the changed answers to `$run-repair`, never into `$run`.
+
+The harness written in Froglet replays the same run with `frog fix` of the Froglet-written frog as the box (bash, on
+Linux: `Tools/FrogletEvals/flet/README.md`, section `repair`, has the commands and their output). It rescues two of
+the four: `s[i]` on a String and `map[k]` on a missing key compile in the Froglet-written compiler, so `frog fix` has
+nothing to repair there. `Tools/FrogletEvals/flet/tests/repair_example.sh` runs both repairs and compares them.

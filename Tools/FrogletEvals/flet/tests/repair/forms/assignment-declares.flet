@@ -1,0 +1,5 @@
+fun greet(name: String?): String {
+    n = name ?? ""
+    return "Hello, " + n
+}
+print(greet("x"))
