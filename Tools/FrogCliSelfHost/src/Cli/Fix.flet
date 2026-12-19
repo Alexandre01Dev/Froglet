@@ -21,6 +21,8 @@ import CompileDriver.{compileSource, CompiledSource, setBytecodeBackend};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Diagnostics.Hints.{withHints, spellTokenKinds};
 import Diagnostics.MossHints.{withMossHints};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Moss.MossModule.{mossLoadModule, MossModuleResult, MossModuleProblem};
 import Diagnostics.FixTable.{FormTable, FormRule, TableMatch, TableRepair, coreTable, bundledTables, libraryTable, finishLibraryTable, matchTables, isParseCode, coreCategories, tokenize, solid, Tok, splitOn};
 import Cli.CliArgs.{CliArguments, parseCliArgs};
 import Cli.ProjectManifest.{findProjectRoot};
@@ -239,6 +241,9 @@ class Checked {
 }
 
 fun checkText(path: String, text: String, host: FletHost): Checked {
+    if (isStyleFile(path)) {
+        return checkStyle(path, text);
+    }
     SourceText source = SourceText.from(text, path);
     CompiledSource compiled = compileSource(source, host);
     var read = fun(p: String): SourceText? {
@@ -267,6 +272,38 @@ fun checkText(path: String, text: String, host: FletHost): Checked {
         }
     }
     out.compiles = compiled.module != null && errors == 0;
+    return out;
+}
+
+/// Whether `path` is a MOSS style (.moss), which frog fix compiles as a style, not as Froglet.
+fun isStyleFile(path: String): Bool {
+    return path.toLower().endsWith(".moss");
+}
+
+/// Compiles `text` as the style at `path`, as `include "app.moss" as s;` compiles it (MOSS ported to Froglet,
+/// Tools/FletSelfHost/Moss): its errors, with the repairs of the moss table (Diagnostics/MossHints.flet).
+fun checkStyle(path: String, text: String): Checked {
+    SourceText source = SourceText.from(text, path);
+    MossModuleResult result = mossLoadModule(source);
+    DiagnosticBag bag = DiagnosticBag();
+    for (problem in result.problems) {
+        Int start = if (problem.span.start < 0) 0 else if (problem.span.start > source.length()) source.length() else problem.span.start;
+        Int end = if (problem.span.end() < start) start else if (problem.span.end() > source.length()) source.length() else problem.span.end();
+        bag.report(problem.code, problem.message, source, TextSpan.fromBounds(start, end));
+    }
+    var read = fun(p: String): SourceText? {
+        if (p == path) {
+            return source;
+        }
+        return null;
+    };
+    Checked out = Checked();
+    for (d in withMossHints(bag.toArray(), read)) {
+        if (isError(d) && d.filePath == path) {
+            out.left.add(d);
+        }
+    }
+    out.compiles = result.problems.length == 0;
     return out;
 }
 
@@ -1899,7 +1936,7 @@ export fun fixForMcp(target: String, dryRun: Bool, bytecode: Bool, host: FletHos
 export fun runFix(args: CliArguments, host: FletHost): Int {
     String? given = args.firstPositional();
     if (given == null && !args.hasFlag("list")) {
-        print("usage: frog fix <file.flet | project folder> [--dry-run] [--bytecode] [--skip <category>] [--only <category>] [--report <file>] | frog fix --list [folder]");
+        print("usage: frog fix <file.flet | file.moss | project folder> [--dry-run] [--bytecode] [--skip <category>] [--only <category>] [--report <file>] | frog fix --list [folder]");
         return 2;
     }
     // `--bytecode`: repaired for FletVm, which refuses what it cannot run (a String's index, an untyped lambda).
@@ -1947,6 +1984,11 @@ export fun runFix(args: CliArguments, host: FletHost): Int {
     }
     if (!fileExists(full)) {
         print("error: file not found: '${shownGiven}'.");
+        return 1;
+    }
+    String lowerFull = full.toLower();
+    if (!lowerFull.endsWith(".flet") && !lowerFull.endsWith(".fletx") && !isStyleFile(full)) {
+        print("error: '${shownGiven}' is not Froglet code (.flet, .fletx) nor a MOSS style (.moss): frog fix repairs those.");
         return 1;
     }
     FileFix fix = FileFix(full, shownGiven);
