@@ -33,7 +33,8 @@ written, a function declared at module scope, or a lambda written in the call th
 immutable values (FLET1981, FLET1982). The statics it reaches must be consts too (FLET1983). The elements and the
 results cross between workers by copy, so they are immutable values: numbers, strings, records, enums,
 `PersistentList`, `PersistentMap`. A mutable `List` as a result fails the call with FLET2040. The function is
-synchronous: it cannot `await`.
+synchronous: it cannot `await`. Each chunk carries its own elements, so a worker receives only the elements it
+works on and the input of `map` or `forEach` is copied once in all, not once per worker.
 
 | Function | Gives |
 |---|---|

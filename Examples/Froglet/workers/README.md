@@ -295,6 +295,53 @@ per chunk:
 | 8 | 266 | 6.08 |
 | 16 | 225 | 7.19 |
 
+### `parallel.map` over a large list: each worker gets only its chunks
+
+`map_strings.flet` weighs 500,000 strings with `parallel.mapBlocking` into a `List<Int>`. Each chunk a worker is
+handed carries its own elements, so the input crosses to the workers once in all. Before, every worker received the
+whole list, and the copies cost more than the work: the call got slower with every thread added. The check that the
+input can cross no longer copies it when every element is a number, a Bool or a String; other elements are still
+copied once to be checked, before any worker starts.
+
+```bash
+Tools/FrogCli/bin/Debug/net10.0/frog.exe run --native Examples/Froglet/workers/map_strings.flet
+Tools/FrogCli/bin/Debug/net10.0/frog.exe run Examples/Froglet/workers/map_strings.flet
+```
+```
+weighed 500000 words, total 290686871
+first 968 last 562
+```
+
+The VM prints the same, in 113 s with `FROGLET_THREADS=1` and 24 s with 16. Native, same machine and cap as above,
+best of 3, the same two lines on every run, timing the binary `frog run --native` caches:
+
+| FROGLET_THREADS | before: whole list to every worker, ms | speedup | after: chunks carry their elements, ms | speedup |
+|---:|---:|---:|---:|---:|
+| 1 | 537 | 1.00 | 547 | 1.00 |
+| 2 | 435 | 1.23 | 351 | 1.56 |
+| 4 | 380 | 1.41 | 218 | 2.51 |
+| 8 | 484 | 1.11 | 153 | 3.58 |
+| 16 | 747 | 0.72 | 133 | 4.11 |
+
+About 90 ms of the run is serial whatever the thread count (building the 500,000 strings, the list the call reads
+them from, adding up the weights), which is what the speedup tends to under the 50% cap.
+
+The same in PowerShell, from the repository root. The first line compiles the program into a cache of its own
+(`FROG_HOME`), so that the second finds its binary; the loop times it with 1 to 16 threads:
+
+```powershell
+$env:FROG_HOME = "$env:TEMP\frog-map-strings"; .\Tools\FrogCli\bin\Debug\net10.0\frog.exe run --native Examples/Froglet/workers/map_strings.flet; Remove-Item Env:FROG_HOME
+$exe = (Get-ChildItem "$env:TEMP\frog-map-strings\cache\native\*\program.exe").FullName
+foreach ($t in 1, 2, 4, 8, 16) { $env:FROGLET_THREADS = "$t"; $ms = (Measure-Command { & $exe | Out-Null }).TotalMilliseconds; "{0,2} threads: {1:F0} ms" -f $t, $ms }; Remove-Item Env:FROGLET_THREADS
+```
+```
+ 1 threads: 592 ms
+ 2 threads: 359 ms
+ 4 threads: 222 ms
+ 8 threads: 154 ms
+16 threads: 136 ms
+```
+
 Known native limits:
 
 - Direct `std.parallel` calls compiled from source can snapshot lists of Int, Float and Bool. A typed assignment

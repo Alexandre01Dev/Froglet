@@ -2,10 +2,10 @@
 //
 // Written in Froglet over Worker and WorkerChannel, so that every backend that runs workers runs it. A call hands the
 // function it was given — a `worker fun`, checked where the call is written — to the pool's workers once, then hands
-// them chunks of indices one at a time, so that a worker that finishes early takes the next chunk; the results come
-// back on one channel and are put in order. A pool is leased by one call at a time: a call that finds its pool busy,
-// which is what a call made from inside a pool worker finds, runs in sequence where it is, so that nothing runs more
-// threads than the pool has.
+// them chunks of indices, each with its elements, one at a time, so that a worker that finishes early takes the next
+// chunk; the results come back on one channel and are put in order. A pool is leased by one call at a time: a call
+// that finds its pool busy, which is what a call made from inside a pool worker finds, runs in sequence where it is,
+// so that nothing runs more threads than the pool has.
 
 /// The order of a call's results: the order of its input (the default), or the order its chunks completed in.
 ///
@@ -44,8 +44,10 @@ record Task {
     cancel: WorkerChannel<Any>?
 }
 
-// Indices start to end, excluded; a negative start closes the unit of work a worker was given.
-record Chunk { start: Int, end: Int }
+// Indices start to end, excluded; a negative start closes the unit of work a worker was given. A chunk of `map` or
+// `forEach` carries its own elements, items[0] being element `start`: a worker is handed only the elements it works
+// on, so that the input crosses once in all rather than once per worker.
+record Chunk { start: Int, end: Int, items: PersistentList<Any> }
 
 // What a worker did with one chunk: its values, their sum, the first element that failed (-1: none), why it stopped
 // early ("": it did not).
@@ -81,7 +83,9 @@ const SEQUENTIAL_BELOW = 256;
 // Chunks per worker when the call does not name a size: enough for a fast worker to take more than a slow one.
 const CHUNKS_PER_WORKER = 4;
 
-const DONE = Chunk(start: -1, end: -1);
+const NO_ITEMS = PersistentList<Any>();
+
+const DONE = Chunk(start: -1, end: -1, items: NO_ITEMS);
 
 const sharedPool = Pool(lease: newLease(0));
 
@@ -269,7 +273,7 @@ async fun poolWorker(id: Int, inbox: WorkerChannel<Any>, outbox: WorkerChannel<A
             if (chunk.start < 0) {
                 working = false;
             } else {
-                Reply reply = runChunk(f, task, id, chunk.start, chunk.end);
+                Reply reply = runChunk(f, task, chunk.items, chunk.start, id, chunk.start, chunk.end);
                 try {
                     await outbox.send(reply);
                 } catch (refused) {
@@ -282,7 +286,8 @@ async fun poolWorker(id: Int, inbox: WorkerChannel<Any>, outbox: WorkerChannel<A
     return id;
 }
 
-fun runChunk(f: Any, task: Task, worker: Int, start: Int, end: Int): Reply {
+// Element i of an Each task is items[i - offset].
+fun runChunk(f: Any, task: Task, items: PersistentList<Any>, offset: Int, worker: Int, start: Int, end: Int): Reply {
     List<Any?> values = [];
     var total = 0;
     for (i in start..end) {
@@ -292,7 +297,7 @@ fun runChunk(f: Any, task: Task, worker: Int, start: Int, end: Int): Reply {
                 failedAt: -1, error: null, stop: stop);
         }
         try {
-            Any? value = apply(f, task, i);
+            Any? value = apply(f, task, items, offset, i);
             if (task.adds && value != null) {
                 Int term = value;
                 total = total + term;
@@ -314,9 +319,9 @@ fun runChunk(f: Any, task: Task, worker: Int, start: Int, end: Int): Reply {
         error: null, stop: "");
 }
 
-fun apply(f: Any, task: Task, i: Int): Any? {
+fun apply(f: Any, task: Task, items: PersistentList<Any>, offset: Int, i: Int): Any? {
     if (task.kind == EACH) {
-        return f(task.items[i]);
+        return f(items[i - offset]);
     }
     if (task.kind == INDEX) {
         return f(task.from + i);
@@ -408,6 +413,40 @@ fun workerCount(count: Int, size: Int, chunk: Int, options: Options): Int {
     return if (chunks < workers) chunks else workers;
 }
 
+// A chunk of indices with no elements: what `range`, `sum` and `all` hand out.
+fun span(start: Int, end: Int): Chunk {
+    return Chunk(start: start, end: end, items: NO_ITEMS);
+}
+
+// Indices start to end with, for an Each task, the elements they read.
+fun chunkOf(task: Task, start: Int, end: Int): Chunk {
+    if (task.kind != EACH) {
+        return span(start, end);
+    }
+    List<Any> part = [];
+    for (i in start..end) {
+        part.add(task.items[i]);
+    }
+    return Chunk(start: start, end: end, items: PersistentList<Any>(part));
+}
+
+// The task as a worker receives it: its elements come with each chunk instead.
+fun withoutItems(task: Task): Task {
+    return Task(kind: task.kind, keep: task.keep, collect: task.collect, adds: task.adds, items: NO_ITEMS,
+        from: task.from, timed: task.timed, deadline: task.deadline, cancel: task.cancel);
+}
+
+// What the probe copies: the task without its elements when every element is a number, a Bool or a String, which
+// always cross, so that a large input of those is not copied once more just to be checked.
+fun probed(task: Task): Task {
+    for (item in task.items) {
+        if (!(item is String || item is Int || item is Float || item is Bool)) {
+            return task;
+        }
+    }
+    return withoutItems(task);
+}
+
 // Fails before anything is sent when the task cannot cross, so that no worker is left half-way through a unit.
 fun checkCrossing(task: Task) {
     WorkerChannel<Any> probe = WorkerChannel<Any>();
@@ -416,26 +455,27 @@ fun checkCrossing(task: Task) {
 
 async fun runAsync<T, R>(f: worker fun(T): R, task: Task, count: Int, options: Options, what: String): List<Reply> {
     if (runsInSequence(count, options, SEQUENTIAL_BELOW)) {
-        return [runChunk(f, task, 0, 0, count)];
+        return [runChunk(f, task, task.items, 0, 0, 0, count)];
     }
-    checkCrossing(task);
+    checkCrossing(probed(task));
     PoolState? taken = await acquire(options.pool);
     if (taken == null) {
-        return [runChunk(f, task, 0, 0, count)];
+        return [runChunk(f, task, task.items, 0, 0, 0, count)];
     }
     PoolState state = taken;
     List<Reply> replies = [];
     try {
         var chunk = chunkSize(count, state.size, options);
         var workers = workerCount(count, state.size, chunk, options);
+        Task handed = withoutItems(task);
         for (id in 0..workers) {
             await state.inboxes[id].send(f);
-            await state.inboxes[id].send(task);
+            await state.inboxes[id].send(handed);
         }
         var next = 0;
         var inFlight = 0;
         for (id in 0..workers) {
-            await state.inboxes[id].send(Chunk(start: next, end: upTo(next + chunk, count)));
+            await state.inboxes[id].send(chunkOf(task, next, upTo(next + chunk, count)));
             next = next + chunk;
             inFlight = inFlight + 1;
         }
@@ -447,7 +487,7 @@ async fun runAsync<T, R>(f: worker fun(T): R, task: Task, count: Int, options: O
             halted = halted || reply.stop != "" || reply.failedAt >= 0 && !task.collect ||
                 stopReason(task.timed, task.deadline, task.cancel) != "";
             if (!halted && next < count) {
-                await state.inboxes[reply.worker].send(Chunk(start: next, end: upTo(next + chunk, count)));
+                await state.inboxes[reply.worker].send(chunkOf(task, next, upTo(next + chunk, count)));
                 next = next + chunk;
                 inFlight = inFlight + 1;
             } else {
@@ -465,26 +505,27 @@ async fun runAsync<T, R>(f: worker fun(T): R, task: Task, count: Int, options: O
 
 fun runBlocking<T, R>(f: worker fun(T): R, task: Task, count: Int, options: Options, what: String): List<Reply> {
     if (runsInSequence(count, options, SEQUENTIAL_BELOW)) {
-        return [runChunk(f, task, 0, 0, count)];
+        return [runChunk(f, task, task.items, 0, 0, 0, count)];
     }
-    checkCrossing(task);
+    checkCrossing(probed(task));
     PoolState? taken = acquireBlocking(options.pool);
     if (taken == null) {
-        return [runChunk(f, task, 0, 0, count)];
+        return [runChunk(f, task, task.items, 0, 0, 0, count)];
     }
     PoolState state = taken;
     List<Reply> replies = [];
     try {
         var chunk = chunkSize(count, state.size, options);
         var workers = workerCount(count, state.size, chunk, options);
+        Task handed = withoutItems(task);
         for (id in 0..workers) {
             state.inboxes[id].sendBlocking(f);
-            state.inboxes[id].sendBlocking(task);
+            state.inboxes[id].sendBlocking(handed);
         }
         var next = 0;
         var inFlight = 0;
         for (id in 0..workers) {
-            state.inboxes[id].sendBlocking(Chunk(start: next, end: upTo(next + chunk, count)));
+            state.inboxes[id].sendBlocking(chunkOf(task, next, upTo(next + chunk, count)));
             next = next + chunk;
             inFlight = inFlight + 1;
         }
@@ -496,7 +537,7 @@ fun runBlocking<T, R>(f: worker fun(T): R, task: Task, count: Int, options: Opti
             halted = halted || reply.stop != "" || reply.failedAt >= 0 && !task.collect ||
                 stopReason(task.timed, task.deadline, task.cancel) != "";
             if (!halted && next < count) {
-                state.inboxes[reply.worker].sendBlocking(Chunk(start: next, end: upTo(next + chunk, count)));
+                state.inboxes[reply.worker].sendBlocking(chunkOf(task, next, upTo(next + chunk, count)));
                 next = next + chunk;
                 inFlight = inFlight + 1;
             } else {
@@ -553,7 +594,7 @@ async fun allAsync<R>(tasks: List<worker fun(): R>, task: Task, options: Options
             WorkerChannel<Any> inbox = state.inboxes[id];
             await inbox.send(tasks[next]);
             await inbox.send(task);
-            await inbox.send(Chunk(start: next, end: next + 1));
+            await inbox.send(span(next, next + 1));
             await inbox.send(DONE);
             next = next + 1;
             inFlight = inFlight + 1;
@@ -569,7 +610,7 @@ async fun allAsync<R>(tasks: List<worker fun(): R>, task: Task, options: Options
                 WorkerChannel<Any> inbox = state.inboxes[reply.worker];
                 await inbox.send(tasks[next]);
                 await inbox.send(task);
-                await inbox.send(Chunk(start: next, end: next + 1));
+                await inbox.send(span(next, next + 1));
                 await inbox.send(DONE);
                 next = next + 1;
                 inFlight = inFlight + 1;
@@ -603,7 +644,7 @@ fun allBlockingRun<R>(tasks: List<worker fun(): R>, task: Task, options: Options
             WorkerChannel<Any> inbox = state.inboxes[id];
             inbox.sendBlocking(tasks[next]);
             inbox.sendBlocking(task);
-            inbox.sendBlocking(Chunk(start: next, end: next + 1));
+            inbox.sendBlocking(span(next, next + 1));
             inbox.sendBlocking(DONE);
             next = next + 1;
             inFlight = inFlight + 1;
@@ -619,7 +660,7 @@ fun allBlockingRun<R>(tasks: List<worker fun(): R>, task: Task, options: Options
                 WorkerChannel<Any> inbox = state.inboxes[reply.worker];
                 inbox.sendBlocking(tasks[next]);
                 inbox.sendBlocking(task);
-                inbox.sendBlocking(Chunk(start: next, end: next + 1));
+                inbox.sendBlocking(span(next, next + 1));
                 inbox.sendBlocking(DONE);
                 next = next + 1;
                 inFlight = inFlight + 1;
@@ -637,7 +678,7 @@ fun allBlockingRun<R>(tasks: List<worker fun(): R>, task: Task, options: Options
 fun sequentialTasks<R>(tasks: List<worker fun(): R>, task: Task): List<Reply> {
     List<Reply> replies = [];
     for (index in 0..tasks.length) {
-        Reply reply = runChunk(tasks[index], task, 0, index, index + 1);
+        Reply reply = runChunk(tasks[index], task, NO_ITEMS, 0, 0, index, index + 1);
         replies.add(reply);
         if (reply.stop != "" || reply.failedAt >= 0 && !task.collect) {
             if (index + 1 < tasks.length) {

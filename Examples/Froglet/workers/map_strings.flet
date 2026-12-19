@@ -1,0 +1,34 @@
+// parallel.map over 500,000 strings: how it scales when the input is large and each element is cheap.
+//
+// Each worker receives only the elements of the chunks it runs, not the whole list, so the cost of handing the input
+// over is paid once in total instead of once per worker. The checksum is the same on every backend and with any
+// number of threads, which FROGLET_THREADS sets:
+//
+//     frog run --native Examples/Froglet/workers/map_strings.flet
+
+include std.parallel as parallel;
+
+// A few facts about the string, mixed a few hundred times: pure, the same on every backend.
+fun weigh(word: String): Int {
+    var h = word.length * 7919 + word.indexOf("9") * 104729 + word.indexOf("3") + 200000;
+    for (round in 0..400) {
+        h = (h * 1103515245 + 12345) % 2147483648;
+    }
+    return h % 1000;
+}
+
+fun main() {
+    List<String> words = [];
+    for (i in 0..500000) {
+        words.add("word-${i}");
+    }
+    List<Int> weights = parallel.mapBlocking(words, weigh);
+    var total = 0;
+    for (w in weights) {
+        total = total + w;
+    }
+    print("weighed", weights.length, "words, total", total);
+    print("first", weights[0], "last", weights[weights.length - 1]);
+}
+
+main();
