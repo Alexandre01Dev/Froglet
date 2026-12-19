@@ -16,7 +16,7 @@ import Cli.CliArgs.{CliArguments, parseCliArgs};
 import Cli.ProjectManifest.{ProjectManifest, ProjectDependency, findProjectRoot, loadProjectManifest, readLockfilePackages, writeLockfile};
 import Cli.Diagnostics.{printDiagnostics, explainDiagnostic, hintedDiagnostics, agentDiagnostics, printAgentReport};
 import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, buildNativeFromBytecode, isWindowsHost, toolchainCacheDir, nativeCacheKey};
-import Cli.BuildCache.{BuildCache, openBuildCache, beginBuildObservation, endBuildObservation};
+import Cli.BuildCache.{BuildCache, openBuildCache, beginBuildObservation, endBuildObservation, cachesDisabled};
 import Cli.WebEmitter.{emitWebBuild, findIncludedPage, FrogletScript, frogletScripts, sitePageHtml};
 import Cli.PageWriter.{writeScreenPage, writePageModule, writePageRuntime, screenCss, mossSheetsOf, templatesOfModule};
 import Syntax.SyntaxTree.{SyntaxTree};
@@ -199,9 +199,10 @@ fun compileEntry(entryPath: String, args: CliArguments): FrontendResult {
         return FrontendResult(null, host, if (report.contains("DIFFERENT")) 1 else 0);
     }
     // The function bodies of the modules that did not change since the last check or build are replayed, not
-    // compiled again (Compilation/BodyRecords.flet); --no-cache, or a host surface of its own, compiles them all.
+    // compiled again (Compilation/BodyRecords.flet); --no-cache, FROG_NO_CACHE or a host surface of its own compiles
+    // them all.
     BodyCache? bodies = null;
-    if ((args.command == "check" || args.command == "build") && !args.hasFlag("no-cache") && args.getValue("surface") == null) {
+    if ((args.command == "check" || args.command == "build") && !args.hasFlag("no-cache") && !cachesDisabled() && args.getValue("surface") == null) {
         bodies = bodyCacheFor(entryPath);
     }
     setBodyCache(bodies);
@@ -279,7 +280,16 @@ fun cmdCheck(args: CliArguments): Int {
         cli.eprint("error: ${target.error}");
         return 1;
     }
+    var started = now();
     FrontendResult res = compileEntry(target.entryPath, args);
+    if (args.hasFlag("verbose")) {
+        // Where the time went, as `frog build --verbose` says it: the phases, and how many modules had their
+        // function bodies replayed from the cache (Compilation/BodyRecords.flet).
+        print("  checked in ${now() - started}");
+        for (phase in lastPhaseTimes()) {
+            print("    ${phase}");
+        }
+    }
     if (res.module == null || res.errorCount > 0) {
         return 1;
     }

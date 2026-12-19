@@ -208,7 +208,13 @@ export class FunctionBodyRecord {
     var loopCells: List<Int> = [];
     /// Per global slot a closure of this body captured first: module, ordinal.
     var capturedGlobals: List<Int> = [];
+    /// The redundant-cast warnings the body asked to say, in order: "+" and the key when it was the first to, "-" and
+    /// the key when one was said already (BytecodeCompiler.reportRedundantCast).
     var castWarningKeys: List<String> = [];
+    /// Per function whose inferred return type the body read (BytecodeCompiler.readInferredReturnType): module,
+    /// ordinal; and in inferredValues, what it read.
+    var inferredReads: List<Int> = [];
+    var inferredValues: List<String> = [];
     /// The module's name counters once the body is compiled (ModuleState.temporaryCounter and the others).
     var counters: List<Int> = [];
     var state: RecordedFunctionState? = null;
@@ -227,19 +233,23 @@ export class ModuleBodyRecord {
     /// Whether a body asked which functions read UI state (BytecodeCompiler.uiReaders), a whole-program answer.
     var readsUiReaders: Bool = false;
 
+    /// The index of each of `modules`, by path.
+    var moduleRefs: Map<String, Int> = {};
+
     init(path: String, key: String) {
         this.path = path;
         this.key = key;
         this.modules.add(path);
+        this.moduleRefs[path] = 0;
     }
 
     fun moduleRef(path: String): Int {
-        for (index in 0..this.modules.length) {
-            if (this.modules[index] == path) {
-                return index;
-            }
+        Int? known = this.moduleRefs.get(path);
+        if (known != null) {
+            return known as Int;
         }
         this.modules.add(path);
+        this.moduleRefs[path] = this.modules.length - 1;
         return this.modules.length - 1;
     }
 }
@@ -258,6 +268,9 @@ export class BodyCache {
     var touched: List<String> = [];
     /// The modules the last compile recorded, by path: the records a writer saves.
     var recorded: List<String> = [];
+    /// Set by a compile in which a record stopped fitting after part of its module was replayed: that compile's
+    /// result is wrong and the record is gone; the driver compiles again (CompileDriver.compileSource).
+    var restart: Bool = false;
 
     init(stamp: String = "") {
         this.stamp = stamp;
@@ -357,7 +370,7 @@ export class TextHash {
 
 /// The format's version: a record of another version is ignored.
 export fun bodyRecordFormat(): String {
-    return "frog-bodies 1";
+    return "frog-bodies 2";
 }
 
 export fun allOpCodes(): List<OpCode> {
@@ -404,7 +417,7 @@ fun severityNumber(severity: FletDiagnosticSeverity): Int {
 
 fun severityOf(number: Int): FletDiagnosticSeverity {
     List<FletDiagnosticSeverity> all = [FletDiagnosticSeverity.Error, FletDiagnosticSeverity.Warning, FletDiagnosticSeverity.Information, FletDiagnosticSeverity.Hint];
-    return all[number];
+    return all[if (number >= 0 && number < all.length) number else 0];
 }
 
 fun originNumber(origin: FletDiagnosticOrigin): Int {
@@ -421,7 +434,7 @@ fun valuePointKindNumber(kind: FletValuePointKind): Int {
 
 fun valuePointKindOf(number: Int): FletValuePointKind {
     List<FletValuePointKind> all = [FletValuePointKind.Assignment, FletValuePointKind.Argument, FletValuePointKind.Result];
-    return all[number];
+    return all[if (number >= 0 && number < all.length) number else 0];
 }
 
 fun captureSourceNumber(source: FletCaptureSource): Int {
@@ -434,7 +447,7 @@ fun captureSourceNumber(source: FletCaptureSource): Int {
 
 fun captureSourceOf(number: Int): FletCaptureSource {
     List<FletCaptureSource> all = [FletCaptureSource.Local, FletCaptureSource.Upvalue, FletCaptureSource.Global];
-    return all[number];
+    return all[if (number >= 0 && number < all.length) number else 0];
 }
 
 fun lengthUnitNumber(unit: FletLengthUnit): Int {
@@ -451,7 +464,7 @@ fun lengthUnitNumber(unit: FletLengthUnit): Int {
 
 fun lengthUnitOf(number: Int): FletLengthUnit {
     List<FletLengthUnit> all = [FletLengthUnit.Px, FletLengthUnit.Em, FletLengthUnit.Rem, FletLengthUnit.Vw, FletLengthUnit.Vh, FletLengthUnit.Percent, FletLengthUnit.Fr];
-    return all[number];
+    return all[if (number >= 0 && number < all.length) number else 0];
 }
 
 /// Writes the fields of a record (see above).
@@ -691,7 +704,18 @@ export fun writeModuleBodyRecord(record: ModuleBodyRecord): String? {
     }
     out.text("end");
     out.breakLine();
-    return out.toString();
+    // The hash of all that comes before, on a line of its own: a file changed since (cut short, edited, or text
+    // that did not survive UTF-8, such as a lone surrogate in a String constant) does not read back.
+    String written = out.toString();
+    List<Int> codes = codeUnitsOf(written);
+    TextHash check = TextHash();
+    check.addCodes(codes, 0, codes.length);
+    return written + check.hex() + "\n";
+}
+
+/// The length of the hash line writeModuleBodyRecord ends a record with (24 digits and a line break).
+fun recordCheckLength(): Int {
+    return 25;
 }
 
 fun writeFunctionBodyRecord(out: RecordWriter, body: FunctionBodyRecord): Bool {
@@ -773,6 +797,8 @@ fun writeFunctionBodyRecord(out: RecordWriter, body: FunctionBodyRecord): Bool {
     out.ints(body.loopCells);
     out.ints(body.capturedGlobals);
     out.texts(body.castWarningKeys);
+    out.ints(body.inferredReads);
+    out.texts(body.inferredValues);
     out.ints(body.counters);
     RecordedFunctionState? kept = body.state;
     out.flag(kept != null);
@@ -947,6 +973,15 @@ fun readDiagnostic(input: RecordReader): Diagnostic {
 /// The record a text written by writeModuleBodyRecord holds, or null when the text is not one of this format's.
 export fun readModuleBodyRecord(text: String): ModuleBodyRecord? {
     RecordReader input = RecordReader(text);
+    Int checked = input.codes.length - recordCheckLength();
+    if (checked <= 0 || input.codes[input.codes.length - 1] != 10) {
+        return null;
+    }
+    TextHash check = TextHash();
+    check.addCodes(input.codes, 0, checked);
+    if (text.substring(checked, recordCheckLength() - 1) != check.hex()) {
+        return null;
+    }
     if (input.text() != bodyRecordFormat()) {
         return null;
     }
@@ -954,6 +989,14 @@ export fun readModuleBodyRecord(text: String): ModuleBodyRecord? {
     ModuleBodyRecord record = ModuleBodyRecord(path, input.text());
     record.readsUiReaders = input.flag();
     record.modules = input.texts();
+    Map<String, Int> refs = {};
+    for (index in 0..record.modules.length) {
+        refs[record.modules[index]] = index;
+    }
+    record.moduleRefs = refs;
+    if (record.modules.length == 0 || record.modules[0] != path) {
+        return null;
+    }
     Int functionCount = input.int();
     List<OpCode> opCodes = allOpCodes();
     for (f in 0..functionCount) {
@@ -1037,6 +1080,8 @@ export fun readModuleBodyRecord(text: String): ModuleBodyRecord? {
         body.loopCells = input.ints();
         body.capturedGlobals = input.ints();
         body.castWarningKeys = input.texts();
+        body.inferredReads = input.ints();
+        body.inferredValues = input.texts();
         body.counters = input.ints();
         if (input.flag()) {
             RecordedFunctionState state = RecordedFunctionState();

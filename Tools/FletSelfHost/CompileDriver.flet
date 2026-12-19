@@ -20,7 +20,7 @@ import Compilation.FletSourceSynthesis.{FletSourceSynthesis};
 import Text.TextSpan.{TextSpan};
 import Hosting.FletHost.{FletBuildTarget};
 import Compilation.BytecodeCompiler.{BytecodeCompiler, FletCompilationResult};
-import Compilation.BodyRecords.{BodyCache};
+import Compilation.BodyRecords.{BodyCache, ModuleBodyRecord};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Driver.{processList};
 import Syntax.CcmelLanguage.{enableCcmelExtensions, ccmelExtensions, takeNewHelperRequests, withCcmelHelpers};
@@ -84,6 +84,21 @@ export fun compileDump(source: SourceText, host: FletHost): String {
 /// the gradual edition. What the port leaves out is a FLETSH diagnostic (SourceModuleGraph.flet's header).
 export fun compileSource(source: SourceText, host: FletHost): CompiledSource {
     CompiledSource compiled = compileSourceOnce(source, host);
+    // A record of function bodies that stopped fitting after part of its module was replayed (BodyCache.restart):
+    // that compile is thrown away and the program compiled again, the record gone; a third time without any.
+    BodyCache? bodies = frontendBodyCache;
+    if (bodies != null && (bodies as BodyCache).restart) {
+        (bodies as BodyCache).restart = false;
+        compiled = compileSourceOnce(source, host);
+        if ((bodies as BodyCache).restart) {
+            (bodies as BodyCache).restart = false;
+            Map<String, ModuleBodyRecord> none = {};
+            (bodies as BodyCache).modules = none;
+            frontendBodyCache = null;
+            compiled = compileSourceOnce(source, host);
+            frontendBodyCache = bodies;
+        }
+    }
     // A module asked for a helper of CCMEL's language (Syntax/CcmelLanguage.flet): compile again with it appended.
     if (ccmelExtensions() && takeNewHelperRequests() > 0) {
         compiled = compileSourceOnce(source, host);
