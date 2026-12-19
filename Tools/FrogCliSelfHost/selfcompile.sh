@@ -56,7 +56,7 @@ if [ "$bootstrap" = 1 ]; then
     rm -rf "$OUT/src0"
     cp -R "$OUT/src" "$OUT/src0"
     cp "$here/bootstrap/stage0.flet" "$OUT/src0/stage0.flet"
-    sed -i 's/^    capability process .*/&\n    capability env "CC","CCMEL_CWD","FROG_CWD","FROGLET_CC","FROG_REPO_ROOT","HOME","INCLUDE","PWD","USERPROFILE","WINDIR","FROGLET_PROGRAM_ARGS","FROG_STEP_JOBS"\n    capability fs "\/"/' "$OUT/src0/project.pad"
+    sed -i 's/^    capability process .*/&\n    capability env "CC","CCMEL_CWD","FROG_CWD","FROGLET_CC","FROG_REPO_ROOT","HOME","INCLUDE","PWD","USERPROFILE","WINDIR","FROGLET_PROGRAM_ARGS","FROG_STEP_JOBS","FROG_RUNTIME_GC_THRESHOLD"\n    capability fs "\/"/' "$OUT/src0/project.pad"
     start=$(date +%s%N)
     # The C# virtual machine stops a child process after 30 s: stage 1 compiles its LLVM units four at a time, each
     # group its own process, instead of all of them and the link in one.
