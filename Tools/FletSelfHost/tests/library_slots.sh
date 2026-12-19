@@ -7,8 +7,8 @@
 # by `syntax.deny` (FLET1759, and FLET1760 on `with syntax`); declined in one file by `without syntax`. It also checks
 # the line numbers after a lowered form, a lowering's problem at its place, two features in one file (with
 # std.contracts), that each form is lowered once (the pass is idempotent), misplaced forms (FLET1710), a feature with no
-# lowering compiled in
-# (FLET1601), and that the copy of std.contracts' manifest in Extensions/LibrarySlotsRegistry.flet is the file's.
+# lowering compiled in (FLET1601), and that the copy of std.contracts' manifest in Extensions/LibrarySlotsRegistry.flet
+# is the file's.
 #
 #   Tools/FletSelfHost/tests/library_slots.sh <native frog> <work folder> [<FletVm binary>]
 #
