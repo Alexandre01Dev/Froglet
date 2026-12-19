@@ -4911,8 +4911,18 @@ export class BytecodeCompiler {
             if (target == null) {
                 continue;
             }
-            List<String>? parts = FletTypeFacts.tryGetFunctionType(target as String);
-            if (parts == null || BytecodeCompiler.closureMatchesOnFletVm(lambda, parts as List<String>)) {
+            List<String>? found = FletTypeFacts.tryGetFunctionType(target as String);
+            if (found == null) {
+                continue;
+            }
+            // tryGetFunctionType gives the return type first; FletVm's functionTypeParts, the parameters first.
+            List<String> returnFirst = found as List<String>;
+            List<String> parts = [];
+            for (i in 1..returnFirst.length) {
+                parts.add(returnFirst[i]);
+            }
+            parts.add(returnFirst[0]);
+            if (BytecodeCompiler.closureMatchesOnFletVm(lambda, parts)) {
                 continue;
             }
             this.currentModule = pending.module;
@@ -4928,7 +4938,8 @@ export class BytecodeCompiler {
         this.currentModule = saved;
     }
 
-    /// FletVm's isFunctionValueAssignableTo for a closure of `function` and the parts of a function type.
+    /// FletVm's isFunctionValueAssignableTo for a closure of `function` and the parts of a function type, as FletVm's
+    /// functionTypeParts gives them: the parameters, then the return type.
     static fun closureMatchesOnFletVm(function: FletFunction, parts: List<String>): Bool {
         Int count = parts.length - 1;
         if (function.parameters.length != count) {

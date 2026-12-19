@@ -105,7 +105,8 @@ cp "$work/tocheck/main.flet" "$work/tocheck/before.flet"
 printf 'unchanged\n1\n' > "$work/tocheck.want"
 check tocheck "$work/tocheck.got" "$work/tocheck.want"
 
-# Programs near each rule that FletVm runs: each still compiles with --bytecode.
+# Programs near each rule that FletVm runs: each still compiles with --bytecode (typed lambdas whose return type is
+# not their parameter's included: FletVm reads a function type's parameters first, then its return type).
 mkdir -p "$work/near"
 cat > "$work/near/main.flet" <<'FLET'
 fun twice(f: fun(Int): Int, x: Int): Int {
@@ -126,9 +127,23 @@ fun first(xs: List<String>): String {
 fun lookup(m: Map<String, Int>): Int {
     return m["a"];
 }
+fun test(f: fun(Int): Bool): Bool {
+    return f(3);
+}
+fun name(f: fun(Int): String): String {
+    return f(3);
+}
+fun each(f: fun(Int): Void) {
+    f(3);
+}
+fun within(limit: Int): Bool {
+    return test(fun(v: Int): Bool { return v <= limit; });
+}
 print(twice(fun(x: Int): Int { return x * 2; }, 3), twice((x: Int) => x + 1, 3));
 print([1, 2, 3].map(x -> x * 2), keep(x -> x));
 print(makeAdder(1)(2), makeTyped()(4), first(["frog"]), lookup({"a": 1}));
+print(test(fun(v: Int): Bool => v > 1), test((v: Int) => v > 1), name(fun(v: Int): String { return str(v); }), within(5));
+each(fun(v: Int): Void { print(v); });
 FLET
 (cd "$work/near" && timeout 300 "$frog" check --no-fix --bytecode main.flet > "$work/near.out" 2>&1)
 echo "exit $?" > "$work/near.got"
