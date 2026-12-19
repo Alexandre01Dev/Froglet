@@ -3917,7 +3917,13 @@ is complete at compile time: an `include`, an `import`, a manifest `include` lin
 reaches a capability, or an `extern` beyond the package's capabilities is `FLET1736`; a capability the package
 declares but the lock does not grant is `FLET1737`; a path include leaving the package folder is `FLET1738`. A
 project's own code is unrestricted unless its manifest has a `capabilities` line; `FletCompilation.CompileAsPackage`
-holds a library to its declaration as its users will. Granting, the new-version cooldown and the registry's
+holds a library to its declaration as its users will. The compiler written in Froglet also holds the project's own
+files (those under the manifest's folder) to its `capability` lines (§15.4.8): an include or import of `std.fs`,
+`std.env` or `std.process` without the line that grants it is `FLET4202` at the include, naming the line to add,
+since without it every function of the module fails when it runs (`FLET3006`) or the request is missing; `fs-read`
+counts for `std.fs`. `std.http` needs `net` only to listen: a call to `listen` without `capability net` is `FLET4202`
+at the call. With a `capabilities` line, the project is held to that line instead (`FLET1736`). A file of no project
+and the manifest's own `include` lines are not checked. Granting, the new-version cooldown and the registry's
 rules belong to `frog` (`Docs/PACKAGES.md`, "Supply-chain defences").
 
 ### 15.1.3 Project Folders and the Site

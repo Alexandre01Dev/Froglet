@@ -5,6 +5,7 @@ import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletAutoInclude, FletProjectFeatureAuthorization};
 import ProjectSystem.FletInstalledPackages.{FletInstalledPackageSet};
+import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings};
 import Host.FileSystem.{getFullPath, getDirectoryName};
 
 export class FletProjectSettings {
@@ -15,6 +16,9 @@ export class FletProjectSettings {
     var installedPackages: FletInstalledPackageSet;
     /// The manifest these settings come from, when one was found.
     var manifest: FletProjectManifest? = null;
+    /// The project.pad the entry belongs to, as the compiler written in Froglet reads it (its folder and its
+    /// capability lines): the project's own code is held to those lines (SourceModuleGraph.checkOwnCapabilities).
+    var ownManifest: FletSyntaxSettings? = null;
     var enforceAutoIncludes: Bool = false;
     var autoIncludes: List<FletAutoInclude> = [];
     var authorizedFeatures: List<FletProjectFeatureAuthorization> = [];

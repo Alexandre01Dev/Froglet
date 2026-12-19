@@ -2,3 +2,6 @@ ro
 rog
 count: 6
 true
+3 0
+Frog
+visits: 1 calls: 2

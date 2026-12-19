@@ -38,6 +38,9 @@ export class Box {
     var frog: String
     var sandbox: String
     var repoRoot: String
+    /// The backend frog fix repairs for: "bytecode" (`frog fix --bytecode`, the default: both graders run a virtual
+    /// machine, which refuses a String's index and an untyped lambda that LLVM runs) or "native".
+    var target: String = "bytecode"
 
     init(frog: String, sandbox: String, repoRoot: String) {
         this.frog = frog
@@ -388,6 +391,7 @@ export class Replay {
         fs.writeText(folder + "/" + name, candidate)
         var body = "sh " + jobs.quote(this.box.sandbox) + " " + jobs.quote(folder) + " " + str(fixSeconds) + " " + str(fixMemory) +
             " show-home " + jobs.quote("FROG_REPO_ROOT=" + this.box.repoRoot) + " FROG_JOBS=1 -- " + jobs.quote(this.box.frog) + " fix " + name +
+            (if (this.box.target == "bytecode") " --bytecode" else "") +
             " --report report.json"
         jobs.start(this.context.root, id, folder, body, "")
     }
@@ -491,7 +495,7 @@ fun lineOf(value: String, line: Int): String {
 export fun markdown(run: String, box: Box, attempts: List<Repaired>): String {
     List<String> out = ["# frog-evals: the repair box on a stored run\n\n"]
     out.add("Run: `" + run + "`. Each attempt's first answer, as stored, through the box, graded again; no model was called.\n\n")
-    out.add("The box: `frog fix` of `" + box.frog + "` (FROG_REPO_ROOT `" + box.repoRoot + "`), on a copy of each answer the grader " +
+    out.add("The box: `frog fix" + (if (box.target == "bytecode") " --bytecode" else "") + "` of `" + box.frog + "` (FROG_REPO_ROOT `" + box.repoRoot + "`), on a copy of each answer the grader " +
         "places an error in, in a sandbox.\n\n")
     if (attempts.length == 0) {
         out.add("No answered attempt in the run.\n")

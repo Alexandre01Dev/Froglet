@@ -219,6 +219,9 @@ export fun explainDiagnostic(code: String): String? {
     if (c == "FLET1001" || c == "FLET1002") {
         return "${c}: Lexical error — unexpected character or unterminated literal.\nCheck string quotes, escape sequences, and numeric literal syntax.";
     }
+    if (c == "FLET1003") {
+        return "FLET1003: An escape sequence of a string literal, or a dollar that is not an interpolation.\nAs an error: an unknown or unterminated escape (`\\q`), or a `\\u{...}` that names no Unicode scalar value. As a warning: `\"Hello \$name\"` where `name` is a variable in scope prints `\$name` as it is, since Froglet interpolates with braces only; write `\"\${name}\"` for the value (`frog fix` shows it as a repair to check), or `\\\$name` when the dollar sign is meant, which silences the warning.";
+    }
     if (c == "FLET1101") {
         return "FLET1101: Expected ';' or a line break between statements.\nSeparate statements on the same line with ';' or put each statement on its own line.";
     }
@@ -244,16 +247,22 @@ export fun explainDiagnostic(code: String): String? {
         return "FLET1471: Redundant cast.\nThe expression already has the target static type; remove the redundant 'as T'.";
     }
     if (c == "FLET2002") {
-        return "FLET2002: Division by zero.\nInteger division or remainder by 0 fails at runtime; guard the divisor before dividing.";
+        return "FLET2002: Division by zero.\nDivision or remainder by 0 fails when running, for an Int and a Float alike; guard the divisor before dividing. When compiling, `x / 0` and `x % 0` (and `/=`, `%=`) with the literal 0 or 0.0 as the divisor are refused, since they fail whenever they run; inside a `try` body they are left alone, where the failure may be the point.";
     }
     if (c == "FLET2003") {
         return "FLET2003: Integer arithmetic overflow.\nFroglet checks 64-bit signed integer arithmetic for overflow.";
     }
     if (c == "FLET2005" || c == "FLET2012") {
-        return "${c}: Runtime type contract or checked cast failure.\nA dynamic value did not satisfy the expected runtime type.";
+        return "${c}: Runtime type contract or checked cast failure.\nA dynamic value did not satisfy the expected runtime type. For the bytecode backend (`frog build --bytecode`), a lambda passed to a parameter typed as a function is refused with FLET2005 when compiling if its own signature is not that type (`x -> x * 2` for `fun(Int): Int`): FletVm checks it whenever the call runs. Write the type on the lambda, `fun(x: Int): Int => x * 2`; `frog fix --bytecode` writes it.";
+    }
+    if (c == "FLET2006") {
+        return "FLET2006: A function returned a value of another type than it declares.\nWhen running: the value returned is not the declared return type. For the bytecode backend (`frog build --bytecode`), a lambda returned from a function whose return type is a function type is refused when compiling if its own signature is not that type (`return () -> { ... }` for `fun(): Int`): FletVm checks it whenever the return runs. Write the type on the lambda, `return fun(): Int { ... }`; `frog fix --bytecode` writes it.";
+    }
+    if (c == "FLET2503") {
+        return "FLET2503: The type does not support this index, slice or assignment.\nA String has no slice (`s[a:b]`) and cannot change (`s[i] = c`): take its characters with substring(start, length) and build a new String, `s = s.substring(0, i) + c + s.substring(i + 1)`. A Set has no positions: ask it with contains(x) or go through it with for. The compiler refuses each of these when compiling, since they fail whenever they run. For the bytecode backend (`frog build --bytecode`, `frog check --bytecode`), `s[i]` on a String is refused too: FletVm cannot index a String, where LLVM and the web give the one-letter String; write `s.substring(i, 1)`, which `frog fix --bytecode` writes.";
     }
     if (c == "FLET3002") {
-        return "FLET3002: Invalid argument passed to a standard library function.\nCheck path validity (non-empty, no NUL), bounds, and expected argument types.";
+        return "FLET3002: Invalid argument passed to a standard library function.\nWhen running: a library function refused an argument, a path (empty, or with NUL), a bound (substring past the end of its String, removeAt outside the List) or a type; check the value before the call. When compiling: `w.substring(k, w.length)` with k an Int literal of 1 or more is refused, because substring takes a start and a length, not an end, so it reaches past the end of w whatever w is and fails whenever it runs; from k to the end is `w.substring(k)`, which `frog fix` and `frog check` write.";
     }
     if (c == "FLET4202") {
         return "FLET4202: Missing capability in project.pad.\nAdd e.g. `capability process \"<reason>\"` or `capability fs \"<reason>\"` to project.pad.";

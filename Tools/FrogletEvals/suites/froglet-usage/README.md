@@ -34,7 +34,12 @@ instead of misleading a reader. Last result, on Linux: `froglet-usage: 402 tasks
 - **The outputs are proven; the messages are not.** `verify` compares outputs. The codes and messages in the `Not:`
   lines were measured with `frog run --vm` when the example was written, and nothing checks them again.
 - **The engine is the C# one**, in the grader's sandbox. The compiler written in Froglet accepts some forms this one
-  refuses (`Tools/Ccmel/DECISIONS.md`, D12): a `Not:` line may not hold there.
+  refuses (`Tools/Ccmel/DECISIONS.md`, D12): a `Not:` line may not hold there. Two examples, added on 2026-12-19,
+  show such forms, which the reference grader (the one written in Froglet, R8) accepts: `text-repeat-method`
+  (`"ab" * 3`, `repeat`, `padStart`, `padEnd`) and `loop-bare-condition` (a condition without parentheses). The C#
+  `verify` fails them; the harness written in Froglet verifies them with a native frog:
+  `Tools/FrogletEvals/flet/frog-evals verify --suite Tools/FrogletEvals/suites/froglet-usage --tasks
+  text-repeat-method,loop-bare-condition --frog <native frog>`.
 - **Eight examples depend on real time**, with margins of two to four times: `async-future-all`, `async-timeout`,
   `async-sleep`, `std-streams-map-async`, `std-streams-debounce`, `std-streams-throttle`, `std-streams-merge`,
   `std-actors-status`. They passed five runs in a row on a loaded machine.

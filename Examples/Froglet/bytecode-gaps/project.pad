@@ -1,0 +1,4 @@
+project bytecode_gaps {
+    include std
+    startup = "main.flet"
+}

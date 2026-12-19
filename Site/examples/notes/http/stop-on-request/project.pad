@@ -1,0 +1,4 @@
+project stop_on_request {
+    include std
+    capability net "127.0.0.1:8087"
+}

@@ -21,7 +21,38 @@ fun knows(names: List<String>, name: String): Bool {
     return names.contains(name);            // refused: a Set read by position, seen[0]
 }
 
+fun share(total: Int, parts: Int): Int {
+    if (parts == 0) {                       // refused: total / 0
+        return 0;
+    }
+    return total / parts;
+}
+
+fun shout(word: String): String {
+    return "F" + word.substring(1);         // refused: loud[0] = "F", on a String that cannot change
+}
+
+var visits = 0;
+
+fun visit(): String {
+    visits += 1;
+    return "visits: ${visits}";             // refused: "visits: " + visits, a global var
+}
+
+fun counter(): fun(): String {
+    var calls = 0;
+    return fun(): String {
+        calls += 1;
+        return "calls: ${calls}";           // refused: "calls: " + calls, a var captured by the lambda
+    };
+}
+
 print(middle("frog"));
 print(rest("frog"));
 print(label([1, 2, 3]));
 print(knows(["frog", "newt"], "newt"));
+print(share(6, 2), share(6, 0));
+print(shout("frog"));
+var next = counter();
+next();
+print(visit(), next());
