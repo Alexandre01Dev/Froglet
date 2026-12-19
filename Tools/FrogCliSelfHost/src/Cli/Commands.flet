@@ -1,6 +1,6 @@
 // Pure Froglet `frog` CLI command implementations.
 import Host.Files.{readAllText, readAllBytes, writeAllText, writeAllBytes, createFolder, listDir, environmentVariable, FileText};
-import Host.FileSystem.{fileExists, isDirectory, getFullPath, getDirectoryName, getFileName, getFileNameWithoutExtension, combine, currentDirectory};
+import Host.FileSystem.{fileExists, isDirectory, getFullPath, getDirectoryName, getFileName, getFileNameWithoutExtension, getExtension, combine, currentDirectory};
 import Host.Numbers.{tryParseInt};
 import Text.SourceText.{SourceText};
 import Hosting.FletHost.{FletHost};
@@ -628,6 +628,8 @@ fun cmdBuild(args: CliArguments): Int {
     // A build whose inputs are all unchanged gives what the last one wrote, compiling nothing (Cli/BuildCache.flet).
     BuildCache cache = BuildCache();
     String cachedOut = "";
+    // Windows starts a program only by a name with an extension: -o <path> without one writes <path>.exe.
+    var exeAdded = "";
     if (wantBytecode) {
         cachedOut = getFullPath(args.getValue("output") ?? combine(defaultOutDir, "${baseName}.fletbc"));
         cache = openBuildCache(toolchainCacheDir(), args, "bytecode", getFullPath(target.entryPath), "");
@@ -636,6 +638,10 @@ fun cmdBuild(args: CliArguments): Int {
         cachedOut = getFullPath(args.getValue("output") ?? combine(defaultOutDir, "${baseName}${ext}"));
         if (isDirectory(cachedOut)) {
             cachedOut = combine(cachedOut, "${baseName}${ext}");
+        }
+        if (isWindowsHost() && getExtension(cachedOut) == "") {
+            cachedOut = cachedOut + ".exe";
+            exeAdded = " (.exe added: Windows starts a program by its extension)";
         }
         ToolchainPaths early = resolveToolchain(args.getValue("cc"), args.getValue("runtime"));
         if (early.error == null) {
@@ -648,7 +654,7 @@ fun cmdBuild(args: CliArguments): Int {
             print("  nothing the last build read has changed: its result reused in ${now() - started}");
         }
         if (!args.hasFlag("quiet")) {
-            print(if (wantBytecode) "Built bytecode: ${cachedOut} (reused)" else "Built native executable: ${cachedOut} (reused)");
+            print(if (wantBytecode) "Built bytecode: ${cachedOut} (reused)" else "Built native executable: ${cachedOut} (reused)${exeAdded}");
         }
         return 0;
     }
@@ -756,7 +762,7 @@ fun cmdBuild(args: CliArguments): Int {
         }
         cache.store(outPath);
         if (!args.hasFlag("quiet")) {
-            print("Built native executable: ${outPath}");
+            print("Built native executable: ${outPath}${exeAdded}");
         }
         return 0;
     }
