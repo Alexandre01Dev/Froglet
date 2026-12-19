@@ -28,6 +28,7 @@ import Cli.Lookup.{LookupAnswer, lookupExample, lookupDoc, briefText, newFromTem
 import Cli.ToolSkills.{writePackageAgentFiles};
 import Cli.Fix.{runFix, laterRounds, LaterRounds, repairBeforeCheck, CheckRepairs};
 import Cli.Audit.{runAudit};
+import Cli.Watch.{runCheckWatch};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Text.TextPosition.{TextPosition};
 import Diagnostics.ScreenChecks.{screenRepeatsKept};
@@ -47,6 +48,7 @@ fun printHelp() {
     print("Commands:");
     print("  check [file] [--no-fix]      Apply frog fix's certain repairs, print each, then typecheck a file or project");
     print("  check --dry-run [file]       Print the repairs check would apply, write nothing, check the files as they are");
+    print("  check --watch [file]         Check again on each save, only the changed files and those importing them; print what changed");
     print("  fix <file|folder> [--dry-run] Apply the certain repairs to a file the compiler refuses, print the rest");
     print("  fix --skip|--only <category>  Turn categories of repairs off (repeatable); --list [--rules] prints them; --report <file>");
     print("  audit [folder] [--strict]    What the project trusts without checking (extern, capabilities, @allow, dependencies);");
@@ -262,6 +264,7 @@ fun cmdCheck(args: CliArguments): Int {
         cli.eprint("error: ${target.error}");
         return 1;
     }
+    if (args.hasFlag("watch")) { return runCheckWatch(args, target.entryPath, loadHost(args)); }
     FrontendResult res = compileEntry(target.entryPath, args);
     if (res.module == null || res.errorCount > 0) {
         return 1;

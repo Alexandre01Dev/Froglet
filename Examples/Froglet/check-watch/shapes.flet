@@ -1,0 +1,14 @@
+// Areas of a few shapes; main.flet imports this module.
+export record Rect { width: Float, height: Float }
+
+export fun area(r: Rect): Float {
+    return r.width * r.height;
+}
+
+export fun total(rects: List<Rect>): Float {
+    var sum = 0.0;
+    for (r in rects) {
+        sum = sum + area(r);
+    }
+    return sum;
+}

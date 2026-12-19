@@ -32,6 +32,7 @@ To point an agent here, put this line in the project's `AGENTS.md` or `CLAUDE.md
 | build a screen into a page | `frog build --target web ui -o out` (writes `out/app.html`, `app.css`, `app.js`) |
 | read about an error code | `frog explain <code>` |
 | list what the project trusts without checking | `frog audit` (`--format agent`; `--strict` fails on an item `audit.lock` does not list) |
+| check again on each save, printing only what changed | `frog check --watch --format agent` |
 | give the project a skill and an MCP entry | `frog ai skills` (writes `.agents/skills/froglet/SKILL.md` and `.mcp.json`) |
 
 ## Traps of this frog
