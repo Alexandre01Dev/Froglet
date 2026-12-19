@@ -4,8 +4,10 @@ A contract says what a function needs from its caller (`requires`) and what it p
 clause is a Bool expression, checked when the program runs. The design, with the reasons for each choice, is
 `DESIGN-CONTRACTS.md` at the repository root; a runnable example is `Examples/Froglet/contracts/`.
 
-Contracts are known to the compiler written in Froglet (`Tools/FletSelfHost`, the native `frog`). The frozen C# frog
-does not know them.
+Contracts are a library, not part of the core language: `std.contracts` rewrites each form into plain Froglet before
+the file is parsed (`Tools/FletSelfHost/Extensions/ContractsLowering.flet`), keeping every line where it was, and the
+core parser and compiler know nothing of them. The native `frog` (the compiler written in Froglet) runs that rewrite;
+the frozen C# frog does not.
 
 ## Turning them on
 
@@ -57,6 +59,23 @@ A condition used by many clauses is written once:
 
 Each line of the body is a condition; the contract holds when they all do. It is a function returning Bool, callable
 anywhere. Inside it, `result` and `before(...)` mean nothing (FLET1373, FLET1374): pass them as arguments.
+
+A line may start with `requires` or `ensures`; a line without a label is a `requires`. `uses Name(args)` on a function
+applies both halves: the `requires` lines are checked at the entry, the `ensures` lines at each return. The arguments
+may read `result` (in an `ensures` line only) and `before(...)`:
+
+    contract Within(n: Int, low: Int, high: Int) {
+        requires low <= high
+        ensures low <= n && n <= high
+    }
+
+    fun clamp(x: Int, low: Int, high: Int): Int
+        uses Within(result, low, high)
+    { ... }
+
+A broken half names the use as written: `clamp(x = 1, low = 4, high = 2) breaks its requires: Within(result, low,
+high)`. `requires Name(args)` and `ensures Name(args)` still call the contract as one Bool function, every line
+included. A used contract is one of the same file.
 
 ## Class invariants
 
@@ -135,9 +154,25 @@ FLET2017: absolute(x = -3) breaks its ensures: result >= 0 (result = -3)
 ```
 
 It is an ordinary error: `catch (e: Error)` sees `e.code == "FLET2017"`; uncaught, it ends the program with exit status
-2, with the same text on the native backend, on FletVm and on the web. The `ensures` are checked at each `return`, at
-the end of a function that returns nothing, and when `?` returns an `Err`, after the value is computed and before
-`defer` and `finally` run.
+2, with the same text on the native backend, on FletVm and on the web. The `ensures` are checked at each `return` of
+the function itself (not those of a local function or lambda inside it), after the value is computed and before
+`defer` and `finally` run; at each `return;` and at the end of a function that returns nothing; and when `?` returns
+an `Err` (the body then runs as a local function, so its `defer` runs before the check).
+
+## How they run
+
+Each form becomes plain Froglet on the lines where it was written, so every later diagnostic keeps its line:
+
+- the function's `{` moves to the end of its header; each `requires` becomes `if (!(cond)) { throw Error("FLET2016",
+  ...); }` on its own line;
+- each `ensures` becomes a local function, defined on its own line, that checks the value and gives it back; every own
+  `return e` becomes `return check(e, parameters)`; a `before(e)` is a local variable read at the entry;
+- `a implies b` becomes `!(a) || (b)`; `contract Name(...)` a function returning Bool; `invariant` a check after each
+  method and at the end of each constructor;
+- `checks = requires` or `off`, and `--no-contracts`, keep the checks in the text under `if (false)`, so the
+  diagnostics stay the same.
+
+The names the rewrite adds start with `_contracts` (more underscores when the file already uses that name).
 
 ## Diagnostics
 
@@ -146,7 +181,7 @@ the end of a function that returns nothing, and when `?` returns an `Err`, after
 | FLET1370 | a clause is not a Bool |
 | FLET1371 | contracts where they cannot be checked (see the table above) |
 | FLET1372 | an override adds a `requires` |
-| FLET1373 | `result` in a function that returns nothing, or a parameter named `result` |
+| FLET1373 | `result` in a function that returns nothing, a parameter named `result`, or `result` read by a used contract's `requires` line |
 | FLET1374 | `old(e)` (Froglet writes `before(e)`), or `before` without exactly one expression |
 | FLET1375 | a `return` inside a `try` with a `catch`, in a function with `ensures` (the catch would hide the failure) |
 
