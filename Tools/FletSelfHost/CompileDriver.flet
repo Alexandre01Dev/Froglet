@@ -20,6 +20,7 @@ import Compilation.FletSourceSynthesis.{FletSourceSynthesis};
 import Text.TextSpan.{TextSpan};
 import Hosting.FletHost.{FletBuildTarget};
 import Compilation.BytecodeCompiler.{BytecodeCompiler, FletCompilationResult};
+import Compilation.BodyRecords.{BodyCache};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Driver.{processList};
 import Syntax.CcmelLanguage.{enableCcmelExtensions, ccmelExtensions, takeNewHelperRequests, withCcmelHelpers};
@@ -53,6 +54,15 @@ export fun setCompileProgress(on: Bool): Void {
 }
 
 var contractChecks = true;
+
+/// The function bodies kept from the last compiles (Compilation/BodyRecords.flet): a module whose text and whose view
+/// of the others did not change has its bodies replayed instead of compiled. Null (the default) keeps none.
+BodyCache? frontendBodyCache = null;
+
+/// Sets the cache of function bodies the next compilations replay from and record into; null keeps none.
+export fun setBodyCache(cache: BodyCache?): Void {
+    frontendBodyCache = cache;
+}
 
 /// Whether the next compilations run the checks of `requires` and `ensures` (DESIGN-CONTRACTS.md §4): false under
 /// `--no-contracts`, which still compiles the clauses and gives their diagnostics. An option of std.contracts' lowering
@@ -125,6 +135,15 @@ fun withWarnings(diagnostics: List<Diagnostic>, warnings: List<Diagnostic>): Lis
     return all;
 }
 
+/// What a function body's compile reads of the project's settings: the manifest's text and where it is, the checks
+/// of contracts, the validation rules and syntax (BodyRecords.flet: part of every module's key).
+fun bodySettingsOf(policy: FletSyntaxPolicy, validation: FletValidationPolicy): String {
+    SourceText? manifest = policy.settings.source;
+    String manifestText = if (manifest != null) (manifest as SourceText).toString() else "";
+    return "${manifestText}\n${policy.settings.projectDirectory ?? ""}\n${policy.contractRequiresChecks} ${policy.contractEnsuresChecks}\n" +
+        "${validation.rules.join(",")}\n${validation.syntax.join(",")}\n${validation.slotFeatures.length}\n${contractChecks}";
+}
+
 fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSyntaxPolicy, validation: FletValidationPolicy): CompiledSource {
     var phaseStart = now();
     // The syntax of the bundled packages (std.parallel's `pool`), lowered before the entry is parsed; the modules it
@@ -193,6 +212,11 @@ fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSynt
     compiler.syntaxPolicy = policy;
     if (!validation.isEmpty()) {
         compiler.validationPolicy = validation;
+    }
+    BodyCache? bodies = frontendBodyCache;
+    if (bodies != null) {
+        compiler.bodyCache = bodies;
+        compiler.bodySettings = bodySettingsOf(policy, validation);
     }
     FletCompilationResult result = compiler.compile();
     phaseTimes.add("checked and compiled to bytecode (one pass): ${now() - phaseStart}");

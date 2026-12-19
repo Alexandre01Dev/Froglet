@@ -54,7 +54,8 @@ fun isKnownFlag(name: String): Bool {
            name == "dump" || name == "ast" || name == "ir" || name == "warnings" ||
            name == "all" || name == "json" || name == "keep-ir" || name == "ui" || name == "lines" ||
            name == "dry-run" || name == "list" || name == "user" || name == "rules" || name == "keep-all" ||
-           name == "no-fix" || name == "contracts" || name == "no-contracts" || name == "compare";
+           name == "no-fix" || name == "contracts" || name == "no-contracts" || name == "compare" ||
+           name == "replay-check" || name == "no-cache";
 }
 
 fun remember(parsed: CliArguments, name: String, value: String) {

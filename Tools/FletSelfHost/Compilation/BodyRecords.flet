@@ -1,0 +1,1070 @@
+// What the compiler keeps of the function bodies of a module to reuse them in a later compile of the same program:
+// BytecodeCompiler records a module's bodies while it compiles them, and replays the record in place of compiling
+// them again when the module and what it sees of the others have not changed (HANDOVER-frontend-incremental.md).
+//
+// A record holds no number that is given for the whole program (a function, class, enum, record or extern id, a
+// global slot, a constant index, an instruction index): each is written as a symbol that names the same thing in any
+// compile of the program (a module and the ordinal of the thing among those of that module, a position in the
+// function's own constants, an offset from the function's first instruction), and resolved again on replay.
+
+import Bytecode.OpCode.{OpCode};
+import Bytecode.FletDebugInfo.{FletValuePointKind};
+import Bytecode.FletFunction.{FletCaptureSource};
+import Runtime.FletValue.{FletValue, FletValueKind, FletLength, FletLengthUnit};
+import Diagnostics.Diagnostic.{Diagnostic, FletDiagnosticFix, FletDiagnosticEdit, FletDiagnosticSeverity, FletDiagnosticOrigin};
+import Host.StringBuilder.{StringBuilder};
+import Host.Chars.{codeUnitsOf};
+import Host.Numbers.{tryParseFloat};
+import Text.TextSpan.{TextSpan};
+import Text.TextPosition.{TextPosition};
+
+/// The kinds of thing an instruction operand names (BodyRecords.operandKinds).
+export fun operandLiteral(): Int { return 0; }
+export fun operandConstant(): Int { return 1; }
+export fun operandFunction(): Int { return 2; }
+export fun operandClass(): Int { return 3; }
+export fun operandEnum(): Int { return 4; }
+export fun operandRecord(): Int { return 5; }
+export fun operandExtern(): Int { return 6; }
+export fun operandGlobal(): Int { return 7; }
+export fun operandJump(): Int { return 8; }
+
+/// What the first and the second operand of an instruction name: two operand kinds.
+export fun operandKinds(opCode: OpCode): List<Int> {
+    return match (opCode) {
+        OpCode.LoadConstant => [1, 0],
+        OpCode.LoadGlobal => [7, 0],
+        OpCode.StoreGlobal => [7, 0],
+        OpCode.CreateGlobalReference => [7, 0],
+        OpCode.FreshGlobalCell => [7, 0],
+        OpCode.CreateObjectFieldReference => [0, 3],
+        OpCode.CreateNativePropertyReference => [1, 0],
+        OpCode.CheckType => [1, 0],
+        OpCode.TypeIs => [1, 0],
+        OpCode.CastType => [1, 0],
+        OpCode.Jump => [8, 0],
+        OpCode.JumpIfFalse => [8, 0],
+        OpCode.EnterTry => [8, 1],
+        OpCode.CallFlet => [2, 0],
+        OpCode.MakeClosure => [2, 0],
+        OpCode.CallObjectMethod => [1, 0],
+        OpCode.GetNativeProperty => [1, 0],
+        OpCode.CallNativeMethod => [1, 0],
+        OpCode.CreateObject => [3, 0],
+        OpCode.GetObjectField => [0, 3],
+        OpCode.SetObjectField => [0, 3],
+        OpCode.InitializeObjectField => [0, 3],
+        OpCode.MakeEnum => [4, 0],
+        OpCode.IsEnumVariant => [4, 0],
+        OpCode.MakeRecord => [5, 0],
+        OpCode.CopyRecord => [5, 0],
+        OpCode.GetRecordField => [0, 5],
+        OpCode.UpdateRecordField => [0, 5],
+        OpCode.CallExtern => [6, 0],
+        _ => [0, 0]
+    };
+}
+
+/// An operand's module reference when it is not a (module, ordinal) pair.
+export fun operandIsValue(): Int { return -1; }
+/// The operand is the id of the function the record's event at this index created or found (a copy helper, a
+/// constructor thunk, a closure).
+export fun operandIsEvent(): Int { return -2; }
+
+/// One instruction of a recorded function, its operands as symbols: for an operand naming a thing of a module,
+/// `module` is the index of that module in ModuleBodyRecord.modules and the value the thing's ordinal among those of
+/// its module; for a constant, the value is a position in FunctionBodyRecord.constants; for a jump, an offset from
+/// the function's first instruction.
+export class RecordedInstruction {
+    var opCode: OpCode;
+    var operand: Int = 0;
+    var operandModule: Int = 0;
+    var operand2: Int = 0;
+    var operand2Module: Int = 0;
+    var spanStart: Int = 0;
+    var spanLength: Int = 0;
+    var sourceModule: Int = 0;
+
+    init(opCode: OpCode, operand: Int, operandModule: Int, operand2: Int, operand2Module: Int, spanStart: Int, spanLength: Int, sourceModule: Int) {
+        this.opCode = opCode;
+        this.operand = operand;
+        this.operandModule = operandModule;
+        this.operand2 = operand2;
+        this.operand2Module = operand2Module;
+        this.spanStart = spanStart;
+        this.spanLength = spanLength;
+        this.sourceModule = sourceModule;
+    }
+}
+
+/// A function a recorded body created or asked for, in the order it did: a closure (kind 0), a copy helper (kind 1)
+/// or a constructor thunk (kind 2). Replaying the events in order gives every function the id a compile gives it.
+export class RecordedEvent {
+    var kind: Int = 0;
+    // A closure: its ordinal among its module's functions, its name (with "#" for its own id when the name holds
+    // it), and what assembly reads of it (BytecodeCompiler.toFunction).
+    var ordinal: Int = 0;
+    var name: String = "";
+    var parameterNames: List<String> = [];
+    var parameterIsReference: List<Bool> = [];
+    var parameterTypeNames: List<String?> = [];
+    var returnTypeName: String? = null;
+    // A copy helper: the module, type, depth, span and exact class it was asked for with.
+    var module: Int = 0;
+    var typeName: String = "";
+    var deep: Bool = false;
+    var spanStart: Int = 0;
+    var spanLength: Int = 0;
+    var classModule: Int = 0;
+    var classOrdinal: Int = 0;
+    // A constructor thunk: the constructor, as (functionModule, functionOrdinal).
+    var functionModule: Int = 0;
+    var functionOrdinal: Int = 0;
+
+    init(kind: Int) {
+        this.kind = kind;
+        this.module = -1;
+        this.classModule = -1;
+        this.classOrdinal = -1;
+        this.functionModule = -1;
+        this.functionOrdinal = -1;
+    }
+}
+
+/// A variable a recorded body declared, for the debugger (BytecodeCompiler.PendingDebugLocal).
+export class RecordedLocal {
+    var name: String = "";
+    var slot: Int = 0;
+    var slotModule: Int = 0;
+    var isGlobalSlot: Bool = false;
+    var typeName: String? = null;
+    var isParameter: Bool = false;
+    var end: Int = 0;
+
+    init(name: String, slot: Int, slotModule: Int, isGlobalSlot: Bool, typeName: String?, isParameter: Bool, end: Int) {
+        this.name = name;
+        this.slot = slot;
+        this.slotModule = slotModule;
+        this.isGlobalSlot = isGlobalSlot;
+        this.typeName = typeName;
+        this.isParameter = isParameter;
+        this.end = end;
+    }
+}
+
+/// An expression value a recorded body marked for the debugger (FletValuePoint), its instructions as offsets.
+export class RecordedValuePoint {
+    var instruction: Int = 0;
+    var sourceModule: Int = 0;
+    var line: Int = 0;
+    var name: String? = null;
+    var kind: FletValuePointKind;
+    var resultInstruction: Int = 0;
+
+    init(instruction: Int, sourceModule: Int, line: Int, name: String?, kind: FletValuePointKind, resultInstruction: Int) {
+        this.instruction = instruction;
+        this.sourceModule = sourceModule;
+        this.line = line;
+        this.name = name;
+        this.kind = kind;
+        this.resultInstruction = resultInstruction;
+    }
+}
+
+/// What a function's builder holds once every body of the program is compiled, which assembly and the debugger
+/// read (captures, cells, local types) and the inference of later calls (the inferred return type).
+export class RecordedFunctionState {
+    var inferredReturnTypeName: String = "Void";
+    var parameterTypeNames: List<String?> = [];
+    var localCount: Int = 0;
+    var nextLocalSlot: Int = 0;
+    var capturedLocals: List<Int> = [];
+    /// Per capture: its source, slot, and the slot's module for a global.
+    var captureSources: List<FletCaptureSource> = [];
+    var captureSlots: List<Int> = [];
+    var captureSlotModules: List<Int> = [];
+    var captureNames: Map<Int, String> = {};
+    var cellTypeNames: Map<Int, String> = {};
+    var captureTypeNames: Map<Int, String> = {};
+    var declaredLocalTypes: Map<Int, String> = {};
+
+    init() {
+    }
+}
+
+/// One compiled function body: its instructions, the constants it added in order, the functions it created, what
+/// it reported, its debug points, and what it left for the whole-program passes (loop cells, captured globals).
+export class FunctionBodyRecord {
+    var constants: List<FletValue> = [];
+    var instructions: List<RecordedInstruction> = [];
+    var events: List<RecordedEvent> = [];
+    var diagnostics: List<Diagnostic> = [];
+    var warnings: List<Diagnostic> = [];
+    /// Per sequence point: offset, source module, line, column.
+    var sequencePoints: List<Int> = [];
+    var locals: List<RecordedLocal> = [];
+    var valuePoints: List<RecordedValuePoint> = [];
+    /// Per loop cell to patch: offset, local slot.
+    var loopCells: List<Int> = [];
+    /// Per global slot a closure of this body captured first: module, ordinal.
+    var capturedGlobals: List<Int> = [];
+    var castWarningKeys: List<String> = [];
+    /// The module's name counters once the body is compiled (ModuleState.temporaryCounter and the others).
+    var counters: List<Int> = [];
+    var state: RecordedFunctionState? = null;
+
+    init() {
+    }
+}
+
+/// The bodies of one module, keyed by everything their compile read (BytecodeCompiler.moduleBodyKey).
+export class ModuleBodyRecord {
+    var path: String = "";
+    var key: String = "";
+    /// The modules the symbols name, by path; the record's own module first.
+    var modules: List<String> = [];
+    var functions: List<FunctionBodyRecord> = [];
+    /// Whether a body asked which functions read UI state (BytecodeCompiler.uiReaders), a whole-program answer.
+    var readsUiReaders: Bool = false;
+
+    init(path: String, key: String) {
+        this.path = path;
+        this.key = key;
+        this.modules.add(path);
+    }
+
+    fun moduleRef(path: String): Int {
+        for (index in 0..this.modules.length) {
+            if (this.modules[index] == path) {
+                return index;
+            }
+        }
+        this.modules.add(path);
+        return this.modules.length - 1;
+    }
+}
+
+/// The records of every module of a program, kept between compiles (by a watch, the MCP server, a language server)
+/// and between processes (written to and read from a cache folder by the command line).
+export class BodyCache {
+    var modules: Map<String, ModuleBodyRecord> = {};
+    /// What else every body's compile depends on: the frog's own sources, the host, the settings.
+    var stamp: String = "";
+    /// What the last compile did, for --verbose and the tests.
+    var replayedModules: Int = 0;
+    var compiledModules: Int = 0;
+    var uncachedModules: Int = 0;
+    /// The modules the last compile recorded or replayed, by path.
+    var touched: List<String> = [];
+    /// The modules the last compile recorded, by path: the records a writer saves.
+    var recorded: List<String> = [];
+
+    init(stamp: String = "") {
+        this.stamp = stamp;
+    }
+}
+
+/// A copy of a diagnostic that no later change to the original reaches.
+export fun copyDiagnostic(source: Diagnostic): Diagnostic {
+    Diagnostic copy = Diagnostic(source.code, source.message, source.filePath, TextSpan(source.span.start, source.span.length), TextPosition(source.position.line, source.position.column));
+    copy.severity = source.severity;
+    copy.origin = source.origin;
+    copy.help = source.help;
+    copy.write = source.write;
+    copy.writeIsCertain = source.writeIsCertain;
+    copy.writeJoinsNext = source.writeJoinsNext;
+    copy.nameIsNew = source.nameIsNew;
+    copy.nearNames = source.nearNames[:];
+    copy.receiverType = source.receiverType;
+    copy.receiverStart = source.receiverStart;
+    copy.receiverEnd = source.receiverEnd;
+    copy.memberStart = source.memberStart;
+    copy.memberEnd = source.memberEnd;
+    copy.memberIsCall = source.memberIsCall;
+    copy.notes = source.notes[:];
+    List<FletDiagnosticFix> fixes = [];
+    for (fix in source.fixes) {
+        fixes.add(fix);
+    }
+    copy.fixes = fixes;
+    copy.platforms = source.platforms[:];
+    return copy;
+}
+
+/// A hash of text, as 24 hexadecimal digits: three polynomial hashes of its code units, each modulo a prime below
+/// 2^31 (so no product overflows). Not a cryptographic digest: it tells versions of the same file apart.
+export class TextHash {
+    var first: Int = 0;
+    var second: Int = 0;
+    var third: Int = 0;
+    var count: Int = 0;
+
+    init() {
+    }
+
+    fun addCodes(codes: List<Int>, from: Int, to: Int) {
+        var a = this.first;
+        var b = this.second;
+        var c = this.third;
+        var index = from;
+        while (index < to) {
+            Int unit = codes[index] + 1;
+            a = (a * 131 + unit) % 2147483629;
+            b = (b * 65599 + unit) % 2147483587;
+            c = (c * 1000003 + unit) % 2147483549;
+            index += 1;
+        }
+        this.first = a;
+        this.second = b;
+        this.third = c;
+        this.count += to - from;
+    }
+
+    fun addText(text: String) {
+        List<UInt8> bytes = toUtf8(text);
+        List<Int> units = [];
+        for (index in 0..bytes.length) {
+            Int unit = bytes[index];
+            units.add(unit);
+        }
+        this.addCodes(units, 0, units.length);
+        // A separator no UTF-8 byte (+1) can be: "ab"+"c" and "a"+"bc" hash apart.
+        this.addCodes([300], 0, 1);
+    }
+
+    fun hex(): String {
+        return TextHash.hexOf(this.first) + TextHash.hexOf(this.second) + TextHash.hexOf(this.third);
+    }
+
+    static fun hexOf(value: Int): String {
+        String digits = "0123456789abcdef";
+        var text = "";
+        var rest = value;
+        for (i in 0..8) {
+            text = digits.substring(rest % 16, 1) + text;
+            rest = rest / 16;
+        }
+        return text;
+    }
+}
+
+// ==== Records as text: what the command line writes to its cache folder and reads back in a later process ====
+//
+// A record is a stream of fields separated by tabs (a line break between groups, for reading): a String field has
+// its backslashes, tabs, line breaks and carriage returns escaped (\\, \t, \n, \r), null is \N, and an
+// enumeration is its position among its members. The stream starts with the format's name and version and ends with
+// "end": a file cut short, from another version or another format, is not read (readModuleBodyRecord gives null).
+
+/// The format's version: a record of another version is ignored.
+export fun bodyRecordFormat(): String {
+    return "frog-bodies 1";
+}
+
+export fun allOpCodes(): List<OpCode> {
+    return [OpCode.LoadConstant, OpCode.LoadGlobal, OpCode.StoreGlobal, OpCode.LoadLocal, OpCode.StoreLocal,
+        OpCode.CreateLocalReference, OpCode.CreateGlobalReference, OpCode.CreateObjectFieldReference,
+        OpCode.CreateNativePropertyReference, OpCode.CreateIndexReference, OpCode.LoadReference,
+        OpCode.StoreReference, OpCode.StoreReferenceDiscard, OpCode.CheckType, OpCode.TypeIs, OpCode.CopyValue,
+        OpCode.Duplicate, OpCode.Add, OpCode.Subtract, OpCode.Multiply, OpCode.Divide, OpCode.Remainder,
+        OpCode.Negate, OpCode.Not, OpCode.Equal, OpCode.NotEqual, OpCode.Less, OpCode.LessOrEqual, OpCode.Greater,
+        OpCode.GreaterOrEqual, OpCode.ToBoolean, OpCode.Jump, OpCode.JumpIfFalse, OpCode.CallFlet,
+        OpCode.CallObjectMethod, OpCode.CallNative, OpCode.CreateObject, OpCode.CreateError, OpCode.GetObjectField,
+        OpCode.SetObjectField, OpCode.InitializeObjectField, OpCode.CreateList, OpCode.CreateMap, OpCode.GetIndex,
+        OpCode.SetIndex, OpCode.SliceList, OpCode.GetIterationVersion, OpCode.GetIterationCount,
+        OpCode.GetIterationItem, OpCode.CheckRangeStep, OpCode.EnterTry, OpCode.LeaveTry, OpCode.LeaveCatch,
+        OpCode.Throw, OpCode.GetNativeProperty, OpCode.CallNativeMethod, OpCode.Return, OpCode.Pop, OpCode.Halt,
+        OpCode.AppendChildren, OpCode.MakeClosure, OpCode.LoadUpvalue, OpCode.StoreUpvalue,
+        OpCode.CreateUpvalueReference, OpCode.CallValue, OpCode.FreshLocalCell, OpCode.FreshGlobalCell,
+        OpCode.MakeEnum, OpCode.IsEnumVariant, OpCode.GetEnumPayload, OpCode.MakeRecord, OpCode.CopyRecord,
+        OpCode.GetRecordField, OpCode.UpdateRecordField, OpCode.CallExtern, OpCode.CreateCollection,
+        OpCode.CreateFuture, OpCode.CompleteFuture, OpCode.CompletedFuture, OpCode.FutureThen, OpCode.CastType,
+        OpCode.GetIterationValue];
+}
+
+Map<String, Int> opCodeNumbers = {};
+
+fun opCodeNumber(opCode: OpCode): Int {
+    if (opCodeNumbers.length == 0) {
+        List<OpCode> all = allOpCodes();
+        for (index in 0..all.length) {
+            opCodeNumbers[str(all[index])] = index;
+        }
+    }
+    return opCodeNumbers[str(opCode)] as Int;
+}
+
+fun severityNumber(severity: FletDiagnosticSeverity): Int {
+    return match (severity) {
+        FletDiagnosticSeverity.Error => 0,
+        FletDiagnosticSeverity.Warning => 1,
+        FletDiagnosticSeverity.Information => 2,
+        FletDiagnosticSeverity.Hint => 3
+    };
+}
+
+fun severityOf(number: Int): FletDiagnosticSeverity {
+    List<FletDiagnosticSeverity> all = [FletDiagnosticSeverity.Error, FletDiagnosticSeverity.Warning, FletDiagnosticSeverity.Information, FletDiagnosticSeverity.Hint];
+    return all[number];
+}
+
+fun originNumber(origin: FletDiagnosticOrigin): Int {
+    return if (origin == FletDiagnosticOrigin.Compiler) 0 else 1;
+}
+
+fun valuePointKindNumber(kind: FletValuePointKind): Int {
+    return match (kind) {
+        FletValuePointKind.Assignment => 0,
+        FletValuePointKind.Argument => 1,
+        FletValuePointKind.Result => 2
+    };
+}
+
+fun valuePointKindOf(number: Int): FletValuePointKind {
+    List<FletValuePointKind> all = [FletValuePointKind.Assignment, FletValuePointKind.Argument, FletValuePointKind.Result];
+    return all[number];
+}
+
+fun captureSourceNumber(source: FletCaptureSource): Int {
+    return match (source) {
+        FletCaptureSource.Local => 0,
+        FletCaptureSource.Upvalue => 1,
+        FletCaptureSource.Global => 2
+    };
+}
+
+fun captureSourceOf(number: Int): FletCaptureSource {
+    List<FletCaptureSource> all = [FletCaptureSource.Local, FletCaptureSource.Upvalue, FletCaptureSource.Global];
+    return all[number];
+}
+
+fun lengthUnitNumber(unit: FletLengthUnit): Int {
+    return match (unit) {
+        FletLengthUnit.Px => 0,
+        FletLengthUnit.Em => 1,
+        FletLengthUnit.Rem => 2,
+        FletLengthUnit.Vw => 3,
+        FletLengthUnit.Vh => 4,
+        FletLengthUnit.Percent => 5,
+        FletLengthUnit.Fr => 6
+    };
+}
+
+fun lengthUnitOf(number: Int): FletLengthUnit {
+    List<FletLengthUnit> all = [FletLengthUnit.Px, FletLengthUnit.Em, FletLengthUnit.Rem, FletLengthUnit.Vw, FletLengthUnit.Vh, FletLengthUnit.Percent, FletLengthUnit.Fr];
+    return all[number];
+}
+
+/// Writes the fields of a record (see above).
+export class RecordWriter {
+    var builder: StringBuilder;
+    var first: Bool = true;
+
+    init() {
+        this.builder = StringBuilder();
+    }
+
+    fun raw(field: String) {
+        if (!this.first) {
+            this.builder.append("\t");
+        }
+        this.first = false;
+        this.builder.append(field);
+    }
+
+    fun breakLine() {
+        this.builder.append("\n");
+        this.first = true;
+    }
+
+    fun int(value: Int) {
+        this.raw(str(value));
+    }
+
+    fun flag(value: Bool) {
+        this.raw(if (value) "1" else "0");
+    }
+
+    fun text(value: String) {
+        if (value.contains("\\") || value.contains("\t") || value.contains("\n") || value.contains("\r")) {
+            this.raw(value.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n").replace("\r", "\\r"));
+        } else {
+            this.raw(value);
+        }
+    }
+
+    fun optional(value: String?) {
+        if (value == null) {
+            this.raw("\\N");
+        } else {
+            this.text(value as String);
+        }
+    }
+
+    fun texts(values: List<String>) {
+        this.int(values.length);
+        for (value in values) {
+            this.text(value);
+        }
+    }
+
+    fun optionalTexts(values: List<String?>) {
+        this.int(values.length);
+        for (value in values) {
+            this.optional(value);
+        }
+    }
+
+    fun ints(values: List<Int>) {
+        this.int(values.length);
+        for (value in values) {
+            this.int(value);
+        }
+    }
+
+    fun intMap(values: Map<Int, String>) {
+        this.int(values.length);
+        for (key in values) {
+            this.int(key);
+            this.text(values[key]);
+        }
+    }
+
+    fun toString(): String {
+        return this.builder.toString();
+    }
+}
+
+/// Reads the fields RecordWriter wrote, in order; `failed` is set (and every later read gives a default) at the
+/// first field that is missing or not of its kind.
+export class RecordReader {
+    var source: String;
+    var codes: List<Int>;
+    var position: Int = 0;
+    var failed: Bool = false;
+
+    init(text: String) {
+        this.source = text;
+        this.codes = codeUnitsOf(text);
+    }
+
+    /// The next field as written (escapes kept), or null at the end.
+    fun rawField(): String? {
+        if (this.position > this.codes.length || this.failed) {
+            this.failed = true;
+            return null;
+        }
+        Int start = this.position;
+        var end = start;
+        while (end < this.codes.length && this.codes[end] != 9 && this.codes[end] != 10) {
+            end += 1;
+        }
+        this.position = end + 1;
+        return this.source.substring(start, end - start);
+    }
+
+    fun int(): Int {
+        if (this.position >= this.codes.length || this.failed) {
+            this.failed = true;
+            return 0;
+        }
+        var index = this.position;
+        var negative = false;
+        if (this.codes[index] == 45) {
+            negative = true;
+            index += 1;
+        }
+        var value = 0;
+        var digits = 0;
+        while (index < this.codes.length && this.codes[index] >= 48 && this.codes[index] <= 57) {
+            value = value * 10 + (this.codes[index] - 48);
+            index += 1;
+            digits += 1;
+        }
+        if (digits == 0 || (index < this.codes.length && this.codes[index] != 9 && this.codes[index] != 10)) {
+            this.failed = true;
+            return 0;
+        }
+        this.position = index + 1;
+        return if (negative) -value else value;
+    }
+
+    fun flag(): Bool {
+        return this.int() == 1;
+    }
+
+    fun optional(): String? {
+        String? raw = this.rawField();
+        if (raw == null) {
+            return null;
+        }
+        String field = raw as String;
+        if (field == "\\N") {
+            return null;
+        }
+        if (!field.contains("\\")) {
+            return field;
+        }
+        List<String> parts = [];
+        var index = 0;
+        var runStart = 0;
+        while (index < field.length) {
+            if (field.substring(index, 1) == "\\" && index + 1 < field.length) {
+                if (index > runStart) {
+                    parts.add(field.substring(runStart, index - runStart));
+                }
+                String next = field.substring(index + 1, 1);
+                parts.add(if (next == "t") "\t" else if (next == "n") "\n" else if (next == "r") "\r" else next);
+                index += 2;
+                runStart = index;
+            } else {
+                index += 1;
+            }
+        }
+        if (field.length > runStart) {
+            parts.add(field.substring(runStart, field.length - runStart));
+        }
+        return parts.join();
+    }
+
+    fun text(): String {
+        String? value = this.optional();
+        if (value == null) {
+            this.failed = true;
+            return "";
+        }
+        return value as String;
+    }
+
+    fun texts(): List<String> {
+        Int count = this.int();
+        List<String> values = [];
+        for (i in 0..count) {
+            values.add(this.text());
+        }
+        return values;
+    }
+
+    fun optionalTexts(): List<String?> {
+        Int count = this.int();
+        List<String?> values = [];
+        for (i in 0..count) {
+            values.add(this.optional());
+        }
+        return values;
+    }
+
+    fun ints(): List<Int> {
+        Int count = this.int();
+        List<Int> values = [];
+        for (i in 0..count) {
+            values.add(this.int());
+        }
+        return values;
+    }
+
+    fun intMap(): Map<Int, String> {
+        Int count = this.int();
+        Map<Int, String> values = {};
+        for (i in 0..count) {
+            Int key = this.int();
+            values[key] = this.text();
+        }
+        return values;
+    }
+}
+
+/// The text of a record, or null when one of its constants does not survive the trip through text (a Float whose
+/// shortest text reads back as another value).
+export fun writeModuleBodyRecord(record: ModuleBodyRecord): String? {
+    RecordWriter out = RecordWriter();
+    out.text(bodyRecordFormat());
+    out.text(record.path);
+    out.text(record.key);
+    out.flag(record.readsUiReaders);
+    out.texts(record.modules);
+    out.int(record.functions.length);
+    out.breakLine();
+    for (body in record.functions) {
+        if (!writeFunctionBodyRecord(out, body)) {
+            return null;
+        }
+    }
+    out.text("end");
+    out.breakLine();
+    return out.toString();
+}
+
+fun writeFunctionBodyRecord(out: RecordWriter, body: FunctionBodyRecord): Bool {
+    out.int(body.constants.length);
+    for (constant in body.constants) {
+        if (!writeConstant(out, constant)) {
+            return false;
+        }
+    }
+    out.breakLine();
+    out.int(body.instructions.length);
+    out.breakLine();
+    for (instruction in body.instructions) {
+        out.int(opCodeNumber(instruction.opCode));
+        out.int(instruction.operand);
+        out.int(instruction.operandModule);
+        out.int(instruction.operand2);
+        out.int(instruction.operand2Module);
+        out.int(instruction.spanStart);
+        out.int(instruction.spanLength);
+        out.int(instruction.sourceModule);
+        out.breakLine();
+    }
+    out.int(body.events.length);
+    for (bodyEvent in body.events) {
+        out.int(bodyEvent.kind);
+        out.int(bodyEvent.ordinal);
+        out.text(bodyEvent.name);
+        out.texts(bodyEvent.parameterNames);
+        out.int(bodyEvent.parameterIsReference.length);
+        for (reference in bodyEvent.parameterIsReference) {
+            out.flag(reference);
+        }
+        out.optionalTexts(bodyEvent.parameterTypeNames);
+        out.optional(bodyEvent.returnTypeName);
+        out.int(bodyEvent.module);
+        out.text(bodyEvent.typeName);
+        out.flag(bodyEvent.deep);
+        out.int(bodyEvent.spanStart);
+        out.int(bodyEvent.spanLength);
+        out.int(bodyEvent.classModule);
+        out.int(bodyEvent.classOrdinal);
+        out.int(bodyEvent.functionModule);
+        out.int(bodyEvent.functionOrdinal);
+    }
+    out.breakLine();
+    out.int(body.diagnostics.length);
+    for (diagnostic in body.diagnostics) {
+        writeDiagnostic(out, diagnostic);
+    }
+    out.int(body.warnings.length);
+    for (warning in body.warnings) {
+        writeDiagnostic(out, warning);
+    }
+    out.breakLine();
+    out.ints(body.sequencePoints);
+    out.breakLine();
+    out.int(body.locals.length);
+    for (local in body.locals) {
+        out.text(local.name);
+        out.int(local.slot);
+        out.int(local.slotModule);
+        out.flag(local.isGlobalSlot);
+        out.optional(local.typeName);
+        out.flag(local.isParameter);
+        out.int(local.end);
+    }
+    out.breakLine();
+    out.int(body.valuePoints.length);
+    for (point in body.valuePoints) {
+        out.int(point.instruction);
+        out.int(point.sourceModule);
+        out.int(point.line);
+        out.optional(point.name);
+        out.int(valuePointKindNumber(point.kind));
+        out.int(point.resultInstruction);
+    }
+    out.breakLine();
+    out.ints(body.loopCells);
+    out.ints(body.capturedGlobals);
+    out.texts(body.castWarningKeys);
+    out.ints(body.counters);
+    RecordedFunctionState? kept = body.state;
+    out.flag(kept != null);
+    if (kept != null) {
+        RecordedFunctionState state = kept as RecordedFunctionState;
+        out.text(state.inferredReturnTypeName);
+        out.optionalTexts(state.parameterTypeNames);
+        out.int(state.localCount);
+        out.int(state.nextLocalSlot);
+        out.ints(state.capturedLocals);
+        out.int(state.captureSources.length);
+        for (source in state.captureSources) {
+            out.int(captureSourceNumber(source));
+        }
+        out.ints(state.captureSlots);
+        out.ints(state.captureSlotModules);
+        out.intMap(state.captureNames);
+        out.intMap(state.cellTypeNames);
+        out.intMap(state.captureTypeNames);
+        out.intMap(state.declaredLocalTypes);
+    }
+    out.breakLine();
+    return true;
+}
+
+fun writeConstant(out: RecordWriter, value: FletValue): Bool {
+    if (value.kind == FletValueKind.Null) {
+        out.raw("n");
+    } else if (value.kind == FletValueKind.Bool) {
+        out.raw(if (value.boolValue) "b1" else "b0");
+    } else if (value.kind == FletValueKind.Integer) {
+        out.raw("i");
+        out.int(value.integerValue);
+    } else if (value.kind == FletValueKind.String) {
+        out.raw("s");
+        out.text(value.stringValue);
+    } else if (value.kind == FletValueKind.Float || value.kind == FletValueKind.Length) {
+        String written = str(value.floatValue);
+        Float? back = tryParseFloat(written);
+        if (back == null || !FletValue.floatEquals(back as Float, value.floatValue) || str(back as Float) != written) {
+            return false;
+        }
+        if (value.kind == FletValueKind.Float) {
+            out.raw("f");
+        } else {
+            out.raw("l");
+            out.int(lengthUnitNumber(value.lengthUnit));
+        }
+        out.text(written);
+    } else if (value.kind == FletValueKind.PersistentList) {
+        out.raw("pl");
+    } else if (value.kind == FletValueKind.PersistentMap) {
+        out.raw("pm");
+    } else {
+        return false;
+    }
+    return true;
+}
+
+fun readConstant(input: RecordReader): FletValue? {
+    String kind = input.text();
+    if (kind == "n") {
+        return FletValue.nullValue();
+    }
+    if (kind == "b1" || kind == "b0") {
+        return FletValue.fromBoolean(kind == "b1");
+    }
+    if (kind == "i") {
+        return FletValue.fromInteger(input.int());
+    }
+    if (kind == "s") {
+        return FletValue.fromString(input.text());
+    }
+    if (kind == "f") {
+        Float? value = tryParseFloat(input.text());
+        return if (value == null) null else FletValue.fromFloat(value as Float);
+    }
+    if (kind == "l") {
+        FletLengthUnit unit = lengthUnitOf(input.int());
+        Float? value = tryParseFloat(input.text());
+        return if (value == null) null else FletValue.fromLength(FletLength(value as Float, unit));
+    }
+    if (kind == "pl") {
+        return FletValue.emptyPersistentList();
+    }
+    if (kind == "pm") {
+        return FletValue.emptyPersistentMap();
+    }
+    return null;
+}
+
+fun writeDiagnostic(out: RecordWriter, diagnostic: Diagnostic) {
+    out.text(diagnostic.code);
+    out.text(diagnostic.message);
+    out.text(diagnostic.filePath);
+    out.int(diagnostic.span.start);
+    out.int(diagnostic.span.length);
+    out.int(diagnostic.position.line);
+    out.int(diagnostic.position.column);
+    out.int(severityNumber(diagnostic.severity));
+    out.int(originNumber(diagnostic.origin));
+    out.optional(diagnostic.help);
+    out.optional(diagnostic.write);
+    out.flag(diagnostic.writeIsCertain);
+    out.flag(diagnostic.writeJoinsNext);
+    out.flag(diagnostic.nameIsNew);
+    out.texts(diagnostic.nearNames);
+    out.optional(diagnostic.receiverType);
+    out.int(diagnostic.receiverStart);
+    out.int(diagnostic.receiverEnd);
+    out.int(diagnostic.memberStart);
+    out.int(diagnostic.memberEnd);
+    out.flag(diagnostic.memberIsCall);
+    out.texts(diagnostic.notes);
+    out.int(diagnostic.fixes.length);
+    for (fix in diagnostic.fixes) {
+        out.text(fix.title);
+        out.int(fix.edits.length);
+        for (edit in fix.edits) {
+            out.text(edit.filePath);
+            out.int(edit.span.start);
+            out.int(edit.span.length);
+            out.text(edit.newText);
+        }
+    }
+    out.texts(diagnostic.platforms);
+}
+
+fun readDiagnostic(input: RecordReader): Diagnostic {
+    String code = input.text();
+    String message = input.text();
+    String filePath = input.text();
+    Int spanStart = input.int();
+    Int spanLength = input.int();
+    Int line = input.int();
+    Int column = input.int();
+    Diagnostic diagnostic = Diagnostic(code, message, filePath, TextSpan(spanStart, spanLength), TextPosition(line, column));
+    diagnostic.severity = severityOf(input.int());
+    diagnostic.origin = if (input.int() == 0) FletDiagnosticOrigin.Compiler else FletDiagnosticOrigin.Analyzer;
+    diagnostic.help = input.optional();
+    diagnostic.write = input.optional();
+    diagnostic.writeIsCertain = input.flag();
+    diagnostic.writeJoinsNext = input.flag();
+    diagnostic.nameIsNew = input.flag();
+    diagnostic.nearNames = input.texts();
+    diagnostic.receiverType = input.optional();
+    diagnostic.receiverStart = input.int();
+    diagnostic.receiverEnd = input.int();
+    diagnostic.memberStart = input.int();
+    diagnostic.memberEnd = input.int();
+    diagnostic.memberIsCall = input.flag();
+    diagnostic.notes = input.texts();
+    Int fixCount = input.int();
+    List<FletDiagnosticFix> fixes = [];
+    for (i in 0..fixCount) {
+        String title = input.text();
+        Int editCount = input.int();
+        List<FletDiagnosticEdit> edits = [];
+        for (j in 0..editCount) {
+            String editPath = input.text();
+            Int editStart = input.int();
+            Int editLength = input.int();
+            edits.add(FletDiagnosticEdit(filePath: editPath, span: TextSpan(editStart, editLength), newText: input.text()));
+        }
+        fixes.add(FletDiagnosticFix(title: title, edits: edits));
+    }
+    diagnostic.fixes = fixes;
+    diagnostic.platforms = input.texts();
+    return diagnostic;
+}
+
+/// The record a text written by writeModuleBodyRecord holds, or null when the text is not one of this format's.
+export fun readModuleBodyRecord(text: String): ModuleBodyRecord? {
+    RecordReader input = RecordReader(text);
+    if (input.text() != bodyRecordFormat()) {
+        return null;
+    }
+    String path = input.text();
+    ModuleBodyRecord record = ModuleBodyRecord(path, input.text());
+    record.readsUiReaders = input.flag();
+    record.modules = input.texts();
+    Int functionCount = input.int();
+    List<OpCode> opCodes = allOpCodes();
+    for (f in 0..functionCount) {
+        if (input.failed) {
+            return null;
+        }
+        FunctionBodyRecord body = FunctionBodyRecord();
+        Int constantCount = input.int();
+        for (c in 0..constantCount) {
+            FletValue? constant = readConstant(input);
+            if (constant == null) {
+                return null;
+            }
+            body.constants.add(constant as FletValue);
+        }
+        Int instructionCount = input.int();
+        for (i in 0..instructionCount) {
+            Int number = input.int();
+            if (number < 0 || number >= opCodes.length) {
+                return null;
+            }
+            Int operand = input.int();
+            Int operandModule = input.int();
+            Int operand2 = input.int();
+            Int operand2Module = input.int();
+            Int spanStart = input.int();
+            Int spanLength = input.int();
+            body.instructions.add(RecordedInstruction(opCodes[number], operand, operandModule, operand2, operand2Module, spanStart, spanLength, input.int()));
+        }
+        Int eventCount = input.int();
+        for (e in 0..eventCount) {
+            RecordedEvent bodyEvent = RecordedEvent(input.int());
+            bodyEvent.ordinal = input.int();
+            bodyEvent.name = input.text();
+            bodyEvent.parameterNames = input.texts();
+            Int referenceCount = input.int();
+            for (r in 0..referenceCount) {
+                bodyEvent.parameterIsReference.add(input.flag());
+            }
+            bodyEvent.parameterTypeNames = input.optionalTexts();
+            bodyEvent.returnTypeName = input.optional();
+            bodyEvent.module = input.int();
+            bodyEvent.typeName = input.text();
+            bodyEvent.deep = input.flag();
+            bodyEvent.spanStart = input.int();
+            bodyEvent.spanLength = input.int();
+            bodyEvent.classModule = input.int();
+            bodyEvent.classOrdinal = input.int();
+            bodyEvent.functionModule = input.int();
+            bodyEvent.functionOrdinal = input.int();
+            body.events.add(bodyEvent);
+        }
+        Int diagnosticCount = input.int();
+        for (d in 0..diagnosticCount) {
+            body.diagnostics.add(readDiagnostic(input));
+        }
+        Int warningCount = input.int();
+        for (w in 0..warningCount) {
+            body.warnings.add(readDiagnostic(input));
+        }
+        body.sequencePoints = input.ints();
+        Int localCount = input.int();
+        for (l in 0..localCount) {
+            String name = input.text();
+            Int slot = input.int();
+            Int slotModule = input.int();
+            Bool isGlobalSlot = input.flag();
+            String? typeName = input.optional();
+            Bool isParameter = input.flag();
+            body.locals.add(RecordedLocal(name, slot, slotModule, isGlobalSlot, typeName, isParameter, input.int()));
+        }
+        Int pointCount = input.int();
+        for (p in 0..pointCount) {
+            Int instruction = input.int();
+            Int sourceModule = input.int();
+            Int line = input.int();
+            String? name = input.optional();
+            FletValuePointKind kind = valuePointKindOf(input.int());
+            body.valuePoints.add(RecordedValuePoint(instruction, sourceModule, line, name, kind, input.int()));
+        }
+        body.loopCells = input.ints();
+        body.capturedGlobals = input.ints();
+        body.castWarningKeys = input.texts();
+        body.counters = input.ints();
+        if (input.flag()) {
+            RecordedFunctionState state = RecordedFunctionState();
+            state.inferredReturnTypeName = input.text();
+            state.parameterTypeNames = input.optionalTexts();
+            state.localCount = input.int();
+            state.nextLocalSlot = input.int();
+            state.capturedLocals = input.ints();
+            Int sourceCount = input.int();
+            for (s in 0..sourceCount) {
+                Int source = input.int();
+                if (source < 0 || source > 2) {
+                    return null;
+                }
+                state.captureSources.add(captureSourceOf(source));
+            }
+            state.captureSlots = input.ints();
+            state.captureSlotModules = input.ints();
+            state.captureNames = input.intMap();
+            state.cellTypeNames = input.intMap();
+            state.captureTypeNames = input.intMap();
+            state.declaredLocalTypes = input.intMap();
+            body.state = state;
+        }
+        record.functions.add(body);
+    }
+    if (input.text() != "end" || input.failed) {
+        return null;
+    }
+    return record;
+}
