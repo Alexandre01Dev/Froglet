@@ -18,6 +18,8 @@ To point an agent here, put this line in the project's `AGENTS.md` or `CLAUDE.md
 6. `pack/`, when this release has it: the lookup pack. Search it with grep before you guess a member.
    Each example it names is a folder `pack/examples/<id>/`: `solution.flet`, `prompt.md` with its exact
    output, and `driver.flet` when something calls the example.
+7. `guarantees.md`: what `frog check` guarantees about a program, what still fails when it runs, what nobody
+   checks. Test what it lists as failing at run time; review what it lists as trusted.
 
 ## Commands
 
@@ -29,6 +31,7 @@ To point an agent here, put this line in the project's `AGENTS.md` or `CLAUDE.md
 | build the project for the web | `frog build --target web` (writes `../<name>-web`) |
 | build a screen into a page | `frog build --target web ui -o out` (writes `out/app.html`, `app.css`, `app.js`) |
 | read about an error code | `frog explain <code>` |
+| list what the project trusts without checking | `frog audit` (`--format agent`; `--strict` fails on an item `audit.lock` does not list) |
 | give the project a skill and an MCP entry | `frog ai skills` (writes `.agents/skills/froglet/SKILL.md` and `.mcp.json`) |
 
 ## Traps of this frog

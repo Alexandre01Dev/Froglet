@@ -6,6 +6,7 @@
 #
 # The destination must not exist yet, or be empty. It receives:
 #   README.md        installer/ai/README.md: what is here and the order to read it in
+#   guarantees.md    Docs/froglet/guarantees.md: what a program that compiles is guaranteed, and what it is not
 #   examples/        installer/ai/examples/: a web page with one screen and its style
 #   text/            Tools/FrogletEvals/text/*.md: the rules, the examples, the interfaces
 #   starters/        Tools/FrogletEvals/starters/: small runnable projects, by area
@@ -21,7 +22,7 @@ set -eu
 repo="$1"
 dest="$2"
 evals="$repo/Tools/FrogletEvals"
-for needed in "$repo/installer/ai/README.md" "$repo/installer/ai/examples" "$evals/text" "$evals/starters"; do
+for needed in "$repo/installer/ai/README.md" "$repo/installer/ai/examples" "$repo/Docs/froglet/guarantees.md" "$evals/text" "$evals/starters"; do
     [ -e "$needed" ] || { echo "error: $needed not found: $repo is not a checkout of froglet" >&2; exit 66; }
 done
 if [ -e "$dest" ] && [ -n "$(ls -A "$dest" 2>/dev/null)" ]; then
@@ -31,6 +32,7 @@ fi
 
 mkdir -p "$dest/text"
 cp "$repo/installer/ai/README.md" "$dest/README.md"
+cp "$repo/Docs/froglet/guarantees.md" "$dest/guarantees.md"
 cp -R "$repo/installer/ai/examples" "$dest/examples"
 cp "$evals"/text/*.md "$dest/text/"
 cp -R "$evals/starters" "$dest/starters"
