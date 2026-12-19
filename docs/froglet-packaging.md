@@ -1,8 +1,10 @@
 # Froglet local preview packages
 
 This opt-in workflow produces packages for local evaluation, not a release or publication. It does not configure a
-feed, push packages, or modify LillyFrame. Froglet is dual-licensed under MIT OR Apache-2.0; all three packages
-declare that expression and carry the repository's `LICENSE-MIT` and `LICENSE-APACHE` files.
+feed, push packages, or modify LillyFrame. The three packages
+declare `MIT OR Apache-2.0` and carry the repository's `LICENSE-MIT` and `LICENSE-APACHE` files. Since 2026-12-19
+the tools are under MPL-2.0 (root `LICENSE`): `Froglet.Sdk` and `Froglet.InterfaceModel` are MPL-2.0 and `Froglet`
+holds both parts, but their `.csproj` metadata is not changed yet (the C# projects are frozen; HANDOVER-licence.md).
 
 ## Build and check
 
