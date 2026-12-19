@@ -2,11 +2,11 @@
 project contracts_z3_example {
     version = "0.1.0"
 
-    // Contracts (requires, ensures) are built into today's frog. Once they become the library syntax
-    // std.contracts (DESIGN-CONTRACTS-LIB.md), this line turns them on:
-    // syntax = [contracts]
+    // Contracts (requires, ensures) are the library syntax std.contracts (DESIGN-CONTRACTS-LIB.md): this line turns
+    // them on.
+    syntax = [contracts]
 
-    // Read by the package contracts.z3 (and, once it is built, by std.contracts): today's frog ignores this block.
+    // solver, solverTimeout and solverPath are read by the package contracts.z3; std.contracts leaves them to it.
     contracts {
         // What std.contracts' own prover leaves open goes to Z3.
         solver = "z3"

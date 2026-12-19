@@ -411,9 +411,13 @@ export class FletSyntaxSettings {
                 for (word in words) {
                     settings.contractProve.add(word.text);
                 }
+            } else if (name == "solver" || name == "solverTimeout" || name == "solverPath") {
+                // The settings of the optional package contracts.z3 (Packages/contracts/z3/z3/settings.flet), which
+                // reads and checks them itself, as it leaves checks, inputs and prove to std.contracts.
             } else {
                 diagnostics.report(FletSyntaxSettings.malformedCode,
-                    "'${name}' is not a contracts setting: write checks, inputs or prove (DESIGN-CONTRACTS-LIB.md §6).",
+                    "'${name}' is not a contracts setting: write checks, inputs or prove (DESIGN-CONTRACTS-LIB.md §6), " +
+                    "or solver, solverTimeout and solverPath for the package contracts.z3.",
                     source, span);
             }
         }
