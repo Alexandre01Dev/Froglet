@@ -345,5 +345,5 @@ Measured with the tests above; everything not listed gave the same bytes.
 - **`repair`'s box is `frog fix`** of the Froglet-written frog, not the C# rules: other rule names, more rules (other
   languages' syntax), three C# rules it has no counterpart for and one it only proposes (section
   [repair](#repair)). It runs in `../grader/sandbox.sh`, so `repair` is Linux only.
-- The `openai` profile kind is ported but untested (the tests never call a model).
+- The `openai` profile kind ran once, on 2026-12-19, against the author's LAN model (Ollama behind an OpenAI-compatible proxy, no key): `Examples/evals/suite` under `once`, 3 calls in 70 s; the request, the token counts, the extraction and the grading all worked. No test calls a model.
 - Runs at `--parallel N` finish in another order, so `results.jsonl` lines are in another order (as in C#).
