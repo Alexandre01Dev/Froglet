@@ -242,6 +242,9 @@ class FunctionLowering {
     var signatureEnd: Int;
     /// The local function of the class's invariants, checked after the ensures ("" for none).
     var pendingInvariant: String = "";
+    /// Whether the body returns early through `?`: then it becomes a local function whose value goes through the
+    /// checks, its own returns left as written.
+    var wrapped: Bool = false;
 
     init(f: SlotFunction, options: ContractsOptions) {
         this.f = f;
@@ -291,6 +294,7 @@ class FunctionLowering {
         } else if (this.returnType == "" && !this.f.isInit && (valueReturned || resultNamed)) {
             this.mode = "untyped";
         }
+        this.wrapped = !this.f.isInit && this.propagates();
         this.checkProblems(returns);
         if (this.problems.length > 0) {
             return this.refused();
@@ -495,7 +499,7 @@ class FunctionLowering {
                 }
             }
         }
-        if (ensures && !this.f.isInit) {
+        if (ensures && !this.f.isInit && !this.wrapped) {
             for (site in returns) {
                 if (this.insideCatchingTry(site.keyword)) {
                     this.problem(this.tokens[site.keyword].position, "FLET1375", "This return is inside a try with a catch, in '${this.display}', which has ensures: the catch would intercept a failed ensures. Keep the value in a variable and return it after the try.");
@@ -635,6 +639,36 @@ class FunctionLowering {
         return sites;
     }
 
+    /// Whether the body has an own `?` that returns early (`parse(text)?`): a `?` after a value, not before a name, `=`
+    /// or `>` as in a type (`Int? n`). A `?` that is a type after all (`x as Int?;`) only makes the body a local function.
+    fun propagates(): Bool {
+        Int open = this.bodyOpen();
+        if (open < 0) {
+            return false;
+        }
+        Int close = matching(this.tokens, open);
+        var i = open + 1;
+        while (i < close) {
+            SyntaxToken token = this.tokens[i];
+            if (token.kind == SyntaxKind.FunKeyword) {
+                Int skipTo = nestedBodyEnd(this.tokens, i);
+                if (skipTo > i) {
+                    i = skipTo + 1;
+                    continue;
+                }
+            }
+            if (token.kind == SyntaxKind.QuestionToken && i + 1 < close) {
+                SyntaxKind next = this.tokens[i + 1].kind;
+                if (next != SyntaxKind.IdentifierToken && next != SyntaxKind.EqualsToken && next != SyntaxKind.GreaterToken &&
+                    next != SyntaxKind.GreaterGreaterToken && next != SyntaxKind.QuestionToken) {
+                    return true;
+                }
+            }
+            i += 1;
+        }
+        return false;
+    }
+
     /// The token index of the body's `{` (-1 when the body is `=> expression` or missing).
     fun bodyOpen(): Int {
         if (this.f.bodyStart < 0) {
@@ -701,6 +735,15 @@ class FunctionLowering {
         if (open >= 0) {
             Int close = matching(this.tokens, open);
             Int closeAt = this.tokens[close].position;
+            if (this.wrapped && this.allChecks().length > 0) {
+                // `?` returns early: the body is a local function, its value checked once it returns.
+                String body = "${this.base}_body";
+                String signature = if (this.mode == "typed") "(): " + this.returnType else if (this.mode == "none") "(): Void" else "()";
+                String tail = if (this.mode == "none") body + "(); " + this.endChecks() else "return " + this.chain(body + "()") + ";";
+                out = out + "fun " + body + signature + " {" + slice(this.text, bodyStart + 1, closeAt) + "}; " + tail + " " +
+                    slice(this.text, closeAt, this.text.length);
+                return SlotLowering(padded(out, this.text));
+            }
             List<BodyEdit> edits = [];
             for (site in returns) {
                 BodyEdit? edit = this.returnEdit(site);

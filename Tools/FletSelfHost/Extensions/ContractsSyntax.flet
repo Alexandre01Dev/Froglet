@@ -884,7 +884,42 @@ export class ContractsSyntax {
             ContractsSyntax.isWordCharacter(source.getText(TextSpan.fromBounds(at + length, at + length + 1)))) {
             length += 1;
         }
-        return if (length == 0) 1 else length;
+        if (length == 0) {
+            return 1;
+        }
+        // A call (`old(xs.length)`) is underlined to its `)`, a `return` to the end of its value, as the parser did.
+        String word = source.getText(TextSpan(at, length));
+        var end = at + length;
+        if (end < source.length() && source.getText(TextSpan(end, 1)) == "(") {
+            var depth = 0;
+            while (end < source.length()) {
+                String c = source.getText(TextSpan(end, 1));
+                if (c == "(") {
+                    depth += 1;
+                } else if (c == ")") {
+                    depth -= 1;
+                    if (depth == 0) {
+                        return end + 1 - at;
+                    }
+                } else if (c == "\n") {
+                    break;
+                }
+                end += 1;
+            }
+        } else if (word == "return") {
+            while (end < source.length()) {
+                String c = source.getText(TextSpan(end, 1));
+                if (c == ";" || c == "\n" || c == "\r" || c == "}") {
+                    break;
+                }
+                end += 1;
+            }
+            while (end > at + length && source.getText(TextSpan(end - 1, 1)) == " ") {
+                end -= 1;
+            }
+            return end - at;
+        }
+        return length;
     }
 
     /// `edits` by where they start.
