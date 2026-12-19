@@ -65,9 +65,9 @@ echo 1 > "$work/one.want"
 
 # The program every case starts from: a constant written over three lines, a traced function, a call.
 cat > "$work/main.flet" <<'FLET'
-constant LIMIT =
-    10 +
-    5;
+constant LIMIT = 10 +
+    2 +
+    3;
 
 fun area(w: Int, h: Int): Int traced {
     return w * h;
