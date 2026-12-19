@@ -6,7 +6,8 @@
 # on with `syntax = [demo.trace]` or `import demo.trace.* with syntax`; off otherwise (FLET1709, naming both); denied
 # by `syntax.deny` (FLET1759, and FLET1760 on `with syntax`); declined in one file by `without syntax`. It also checks
 # the line numbers after a lowered form, a lowering's problem at its place, two features in one file (with
-# std.contracts), that each form is lowered once (the pass is idempotent), a feature with no lowering compiled in
+# std.contracts), that each form is lowered once (the pass is idempotent), misplaced forms (FLET1710), a feature with no
+# lowering compiled in
 # (FLET1601), and that the copy of std.contracts' manifest in Extensions/LibrarySlotsRegistry.flet is the file's.
 #
 #   Tools/FletSelfHost/tests/library_slots.sh <native frog> <work folder> [<FletVm binary>]
@@ -213,7 +214,25 @@ codes "$work/unknown" main.flet
 printf 'FLET1601\nexit 1\n' > "$work/unknown.want"
 check no-lowering "$work/unknown/codes.got" "$work/unknown.want"
 
-# 11. The copy of std.contracts' manifest compiled in is the bundled file, white space aside.
+# 11. Misplaced forms are FLET1710 at their keyword: a class member written as a function's clause, a module
+#     declaration inside a block, a class member at module scope.
+project "$work/misplaced" "    syntax = [contracts, demo.trace]"
+cat > "$work/misplaced/main.flet" <<'FLET'
+fun f(x: Int): Int invariant x > 0 {
+    constant INNER = 1;
+    return x;
+}
+invariant 1 > 0
+print(f(1));
+FLET
+codes "$work/misplaced" main.flet
+printf 'FLET1710\nFLET1710\nFLET1710\nexit 1\n' > "$work/misplaced.want"
+check misplaced-refused "$work/misplaced/codes.got" "$work/misplaced.want"
+grep -oE 'main.flet:[0-9]+:[0-9]+' "$work/misplaced/check.out" | sort -u > "$work/misplaced.places"
+printf 'main.flet:1:20\nmain.flet:2:5\nmain.flet:5:1\n' > "$work/misplaced.places.want"
+check misplaced-places "$work/misplaced.places" "$work/misplaced.places.want"
+
+# 12. The copy of std.contracts' manifest compiled in is the bundled file, white space aside.
 tr -d ' \t\r\n' < "$root/Tools/FletSelfHost/Bundled/std.contracts/froglet-package.json" > "$work/manifest.file"
 grep '^const STD_CONTRACTS_MANIFEST = ' "$root/Tools/FletSelfHost/Extensions/LibrarySlotsRegistry.flet" |
     sed 's/^const STD_CONTRACTS_MANIFEST = "//; s/";[[:space:]]*$//; s/\\"/"/g' | tr -d '\r\n' > "$work/manifest.copy"
