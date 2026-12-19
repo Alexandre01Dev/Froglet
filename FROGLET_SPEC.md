@@ -3550,8 +3550,8 @@ module's text before it is parsed and knows no keyword of its own: it takes them
 bundled ones and those of the project's `extensions`. The policy above gates every form: off is `FLET1709` naming
 `syntax = [<syntaxName>]` and `import <package>.* with syntax`, a file's `import <package>.* without syntax` declines
 it there (`FLET1709` naming that line), a deny is `FLET1759` (and `FLET1760` on `with syntax`); the form's text is
-then blanked, its line breaks kept. A module declaration inside a block, or a class member outside a class body, is
-`FLET1710`.
+then blanked, its line breaks kept. A module declaration inside a block, or a class member outside a class body or
+between a function's signature and its body, is `FLET1710`.
 
 On, each form goes to its feature's **lowering**, Froglet compiled into the compiler as std.parallel's is, with two
 entry points over the shared types of `Extensions/LibrarySlots.flet`:
