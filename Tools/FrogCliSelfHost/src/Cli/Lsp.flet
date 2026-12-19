@@ -18,6 +18,7 @@ import Cli.LspEditing.{completionJson, signatureHelpJson, codeActionsJson};
 import Cli.LspSymbols.{Declaration, flatten, identifierAt, renameRefusal};
 import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxTree.{SyntaxTree};
+import Syntax.SyntaxNodes.{CompilationUnitSyntax};
 import Text.TextSpan.{TextSpan};
 import Text.TextPosition.{TextPosition};
 import Cli.LspAnalysis.{LspAnalysis, analyzeFile, checkHost, sourceOf, diagnosticJson, isQuiet, millisSince};
