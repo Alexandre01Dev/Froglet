@@ -13,7 +13,10 @@ import Cli.DefaultHostSurface.{defaultHostSurfaceText};
 import Cli.CliArgs.{CliArguments, parseCliArgs};
 import Cli.ProjectManifest.{ProjectManifest, ProjectDependency, findProjectRoot, loadProjectManifest, readLockfilePackages, writeLockfile};
 import Cli.Diagnostics.{printDiagnostics, explainDiagnostic, hintedDiagnostics, agentDiagnostics, printAgentReport};
-import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, buildNativeFromBytecode, isWindowsHost, toolchainCacheDir, nativeCacheKey};
+import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, buildNativeFromModule, isWindowsHost, toolchainCacheDir, nativeCacheKey};
+import Cli.NativeModule.{nativeModuleOf};
+import Llvm.Bytecode.Module.{Module, readModule};
+import Llvm.Ir.FullEmitter.{FullUnits, emitFullModule};
 import Cli.BuildCache.{BuildCache, openBuildCache, beginBuildObservation, endBuildObservation};
 import Cli.WebEmitter.{emitWebBuild, findIncludedPage, FrogletScript, frogletScripts, sitePageHtml};
 import Cli.PageWriter.{writeScreenPage, writePageModule, writePageRuntime, screenCss, mossSheetsOf, templatesOfModule};
@@ -48,7 +51,7 @@ fun printHelp() {
     print("  check --dry-run [file]       Print the repairs check would apply, write nothing, check the files as they are");
     print("  fix <file|folder> [--dry-run] Apply the certain repairs to a file the compiler refuses, print the rest");
     print("  fix --skip|--only <category>  Turn categories of repairs off (repeatable); --list [--rules] prints them; --report <file>");
-    print("  build --native [file]        Compile to a standalone native executable (LLVM + clang)");
+    print("  build --native [file]        Compile to a standalone native executable (LLVM + clang; add --dev while working)");
     print("  build --llvm [file]          Compile to a standalone native executable via FletLlvm");
     print("  build --bytecode [file]      Compile to a .fletbc bytecode file");
     print("  build --target web [file]    Build ES module (.mjs) and index.html for web (--keep-all: no cut)");
@@ -74,7 +77,8 @@ fun printHelp() {
     print("Options:");
     print("  -o, --output <path>          Output file or folder");
     print("  --entry <fn>                 Entry function name (default: top-level; main for CLI)");
-    print("  --dev | --release            Optimization level (-O1 dev, -O2 release)");
+    print("  --dev | --release            --dev: the fast build to use while working (units -O1, the runtime objects compiled");
+    print("                               once, lld when installed); --release (the default of build): all -O2");
     print("  --cc <path>                  Path to clang compiler");
     print("  --runtime <folder>           Froglet runtime: an install's runtime folder or a checkout (default: FROG_REPO_ROOT,");
     print("                               then <folder of frog>/../runtime, then a checkout above frog or the current folder)");
@@ -656,9 +660,16 @@ fun cmdBuild(args: CliArguments): Int {
     }
     BytecodeModule mod = res.module as BytecodeModule;
     var compiled = now();
-    List<UInt8> bcBytes = writeBytecode(mod, res.host);
+    // The bytecode file is written only when one is asked for (--bytecode, or FROG_KEEP_BYTECODE=1 for the copy a
+    // native build keeps beside its units): a native build hands the module to the LLVM back end in memory.
+    Bool keepBytecode = wantBytecode || (wantNative && !wantWeb && !wantLib && keepBytecodeAsked());
+    List<UInt8> bcBytes = [];
+    if (keepBytecode || mod.externs.length > 0) {
+        // A module with an extern is refused here as before (CCMEL04), whatever the target.
+        bcBytes = writeBytecode(mod, res.host);
+    }
     if (args.hasFlag("verbose")) {
-        print("  compiled in ${compiled - started}, bytecode written in ${now() - compiled}");
+        print(if (keepBytecode) "  compiled in ${compiled - started}, bytecode written in ${now() - compiled}" else "  compiled in ${compiled - started}");
         for (phase in lastPhaseTimes()) {
             print("    ${phase}");
         }
@@ -730,7 +741,16 @@ fun cmdBuild(args: CliArguments): Int {
         }
         Int chunks = chunksFor(args, mod.functions.length);
         String workDir = combine(tc.cacheDir, "work_${baseName}");
-        Bool ok = buildNativeFromBytecode(tc, bcBytes, outPath, entryFn, args.hasFlag("dev"), chunks, workDir, args.hasFlag("verbose"));
+        var converted = now();
+        Module native = nativeModuleOf(mod, res.host);
+        if (args.hasFlag("verbose")) {
+            print("  native module made in ${now() - converted}");
+        }
+        if (!nativeModuleChecked(native, mod, res.host, chunks, entryFn)) {
+            return 1;
+        }
+        List<UInt8>? kept = if (keepBytecode) bcBytes else null;
+        Bool ok = buildNativeFromModule(tc, native, kept, outPath, entryFn, args.hasFlag("dev"), chunks, workDir, args.hasFlag("verbose"));
         if (!ok) {
             return 1;
         }
@@ -741,6 +761,54 @@ fun cmdBuild(args: CliArguments): Int {
         return 0;
     }
     return 0;
+}
+
+/// FROG_KEEP_BYTECODE=1: a native build also writes its bytecode, kept beside its LLVM units as module.fletbc
+/// (tests/RebuildTime.sh compares it with a build from scratch). Unset or not granted by the host: no.
+fun keepBytecodeAsked(): Bool {
+    try {
+        String? value = environmentVariable("FROG_KEEP_BYTECODE");
+        return value != null && value != "" && value != "0";
+    } catch (e: Error) {
+        return false;
+    }
+}
+
+/// FROG_CHECK_NATIVE_MODULE=1: checks that the module made in memory (Cli/NativeModule.flet) gives, unit by unit, the
+/// keys and the IR that writing the bytecode and reading it back gives. True when the check is off or passes.
+fun nativeModuleChecked(native: Module, mod: BytecodeModule, host: FletHost, chunks: Int, entryFn: String?): Bool {
+    var asked = "";
+    try {
+        asked = environmentVariable("FROG_CHECK_NATIVE_MODULE") ?? "";
+    } catch (e: Error) {
+        asked = "";
+    }
+    if (asked == "" || asked == "0") {
+        return true;
+    }
+    Module read = readModule(writeBytecode(mod, host));
+    if (emitFullModule(native, entryFn) != emitFullModule(read, entryFn)) {
+        cli.eprint("native module check: the whole module's IR differs from the bytecode's");
+        return false;
+    }
+    FullUnits made = FullUnits(native, chunks, entryFn);
+    FullUnits written = FullUnits(read, chunks, entryFn);
+    if (made.count() != written.count()) {
+        cli.eprint("native module check: ${made.count()} units against ${written.count()} from the bytecode");
+        return false;
+    }
+    for (i in 0..made.count()) {
+        if (made.holdsFunctions(i) && made.key(i) != written.key(i)) {
+            cli.eprint("native module check: the key of unit ${i} differs from the bytecode's");
+            return false;
+        }
+        if (made.unitIr(i) != written.unitIr(i)) {
+            cli.eprint("native module check: the IR of unit ${i} differs from the bytecode's");
+            return false;
+        }
+    }
+    print("  native module check: the whole module and its ${made.count()} units give the same IR as the bytecode");
+    return true;
 }
 
 /// Functions per LLVM IR unit: --chunks, else one unit for a program of 128 functions or fewer and units of 16 for a
@@ -774,7 +842,7 @@ fun cmdRun(args: CliArguments): Int {
         cli.eprint("error: ${tc.error}");
         return 1;
     }
-    List<UInt8> bcBytes = writeBytecode(res.module as BytecodeModule, res.host);
+    Module native = nativeModuleOf(res.module as BytecodeModule, res.host);
     String baseName = getFileNameWithoutExtension(target.entryPath);
     String ext = if (isWindowsHost()) ".exe" else "";
     String workDir = combine(tc.cacheDir, "run_${baseName}");
@@ -785,9 +853,9 @@ fun cmdRun(args: CliArguments): Int {
         entryFn = runProj.startupFunction;
     }
     Int chunks = chunksFor(args, (res.module as BytecodeModule).functions.length);
-    // Default --dev (-O1) for fast `frog run` turnaround unless --release was requested.
+    // --dev (NativeToolchain: the fast build) unless --release was requested.
     Bool dev = !args.hasFlag("release");
-    if (!buildNativeFromBytecode(tc, bcBytes, binPath, entryFn, dev, chunks, workDir, args.hasFlag("verbose"))) {
+    if (!buildNativeFromModule(tc, native, null, binPath, entryFn, dev, chunks, workDir, args.hasFlag("verbose"))) {
         return 1;
     }
     return process.run(binPath, args.passthrough);
@@ -847,10 +915,10 @@ fun cmdTest(args: CliArguments): Int {
             failed += 1;
             continue;
         }
-        List<UInt8> bcBytes = writeBytecode(res.module as BytecodeModule, res.host);
+        Module native = nativeModuleOf(res.module as BytecodeModule, res.host);
         String workDir = combine(tc.cacheDir, "test_${name}");
         String binPath = combine(workDir, "${name}${ext}");
-        if (!buildNativeFromBytecode(tc, bcBytes, binPath, null, true, 128, workDir, false)) {
+        if (!buildNativeFromModule(tc, native, null, binPath, null, true, 128, workDir, false)) {
             cli.eprint("FAIL ${name} (native build error)");
             failed += 1;
             continue;
