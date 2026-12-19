@@ -1,0 +1,4 @@
+print("ab" * 3, "ab".repeat(3))
+print("[" + "-".repeat(0) + "]")
+print("[" + "42".padStart(5, " ") + "]", "[" + "42".padEnd(5, " ") + "]")
+print("7".padStart(3, "0"), "12345".padStart(3, "0"))

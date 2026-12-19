@@ -50,6 +50,7 @@ Froglet is statically checked. Write only the forms below; a form not listed may
 - `Set<String> seen = Set()`; `{}` is an empty map; `xs.toSet()` builds a set. <!-- ex: set-create-add -->
 - `length` is a property of String, List, Map, Set: `xs.length == 0` tests empty. <!-- ex: list-is-empty -->
 - `a..b` includes `a` and excludes `b`: 1 to 5 is `1..6`. <!-- ex: loop-range-exclusive -->
+- Before a block the parentheses of a condition may be left out: `if x > 0 {`, `while i > 0 {`, `for x in xs {`. <!-- ex: loop-bare-condition -->
 - Steps: `0..11 step 2`; down: `5..0 step -1` (end still excluded). <!-- ex: loop-backwards -->
 - Every index: `for (i in 0..xs.length)`; with the index: `for (i, name in names.enumerate())`. <!-- ex: loop-with-index -->
 - `for (key, value in map)`; one name gives the keys. <!-- ex: map-iterate -->
@@ -67,7 +68,8 @@ Froglet is statically checked. Write only the forms below; a form not listed may
 - A collection cannot change while a `for` walks it (FLET2504): use `while` with an index. <!-- ex: loop-growing-list -->
 - Queue: `Deque<String>()`, `pushBack`, `popFront`; also `PriorityQueue`, `SortedMap`, `SortedSet`. <!-- ex: set-deque-queue -->
 - `s.substring(start, length)`: the second argument is a length; `s.substring(start)` runs to the end. <!-- ex: text-substring -->
-- `s[i]` and `s[a:b]` compile and fail when run: use `substring`. <!-- ex: text-substring-from -->
+- A String has no index or slice, `s[i]` and `s[a:b]`: use `substring`. <!-- ex: text-substring-from -->
+- `"ab" * 3` or `"ab".repeat(3)`; `"7".padStart(3, "0")` is `"007"`, `padEnd` pads after. <!-- ex: text-repeat-method -->
 - A String is not iterable: `for (i in 0..word.length) { word.substring(i, 1) }`. <!-- ex: loop-string-chars -->
 - String methods: `indexOf` (-1 if absent), `contains`, `startsWith`, `endsWith`, `replace` (every occurrence), `trim()`, `toUpper()`, `toLower()`. <!-- ex: text-replace-all -->
 - `str(n)` turns a value into text; `print(a, b)` separates with a space and ends the line. <!-- ex: print-several-values -->
@@ -97,8 +99,7 @@ Froglet is statically checked. Write only the forms below; a form not listed may
 - A list of mixed classes gets the interface type: `List<Priced> cart = [Book(), Lamp()]`. <!-- ex: iface-list -->
 
 ## Async, pools and actors
-- A function that awaits is async; declare the value's type (`fun f(): Int`, `async fun f(): String`), never `Future<...>`. <!-- ex: async-declare -->
-- Every caller awaits: `var name = await loadName(id)`; without `await` it holds a Future. <!-- ex: async-declare -->
+- A function that awaits is async; declare the value's type (`fun f(): Int`, `async fun f(): String`), never `Future<...>`; every caller awaits, `var name = await loadName(id)`, else it holds a Future. <!-- ex: async-declare -->
 - Top-level code cannot `await`: `fun main() { ... }` then `main().detach()`. <!-- ex: async-entry-point -->
 - `task().detach()` runs without waiting; a failure nothing observes fails the run (FLET2032). <!-- ex: async-unobserved-error -->
 - `await Future.all([a(), b()])` waits for all, in order; `await Future.any([...])` takes the first. <!-- ex: async-future-all -->
@@ -132,7 +133,6 @@ Froglet is statically checked. Write only the forms below; a form not listed may
 - `unwrap()`, `isOk` → `match` on `Ok` and `Err`. <!-- ex: error-match-result -->
 - `split` → a loop of `indexOf` and `substring`. <!-- ex: text-split -->
 - `lastIndexOf` → `indexOf` again on the rest. <!-- ex: text-last-index-of -->
-- `"ab" * 3`, `repeat`, `padStart` → `List<String> parts = []`, `parts.resize(n, text)`, `parts.join()`. <!-- ex: text-repeat -->
 - `Int("42")` → read the digits: `"0123456789".indexOf(text.substring(i, 1))`. <!-- ex: text-parse-int -->
 - `"a" < "b"`, `compareTo` → sort the pair. <!-- ex: text-compare-order -->
 - StringBuilder → a `List<String>` and one `join`. <!-- ex: text-build-in-loop -->

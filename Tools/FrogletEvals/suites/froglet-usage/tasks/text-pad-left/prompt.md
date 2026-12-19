@@ -1,6 +1,6 @@
 # Pad a string on the left to a width (padStart)
 
-There is no `padStart`: build the padding with `resize` and `join()`. A negative count is a runtime error, so bound it with `max(0, …)` for text already wider than the width.
+`text.padStart(width, fill)` does it (text-repeat-method). By hand: build the padding with `resize` and `join()`. A negative count is a runtime error, so bound it with `max(0, …)` for text already wider than the width.
 
 Output:
 ```text
