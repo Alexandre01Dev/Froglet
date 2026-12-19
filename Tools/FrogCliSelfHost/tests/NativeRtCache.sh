@@ -58,7 +58,8 @@ build() { # <runtime root> <exe> [entry]: the verbose output in $work/<exe>.log
     (cd "$work" && "$frog" build --native --verbose --runtime "$1" -o "$work/$2" "${3:-prog.flet}") > "$work/$2.log" 2>&1
 }
 marker() { nm "$work/$1" 2>/dev/null | grep -c froglet_stale_runtime_marker; true; }
-times() { stat -c '%Y.%y' "$cache"/froglet-rt-rel.o "$cache"/fletllvm-full-rt-rel.o 2>/dev/null | tr '\n' ' '; }
+# Every runtime object of the cache (named after their sources, flags and clang: one pair a runtime variant).
+times() { stat -c '%Y.%y' "$cache"/froglet-rt-*.o "$cache"/fletllvm-full-rt-*.o 2>/dev/null | tr '\n' ' '; }
 
 build "$work/marked" stale
 code=$?

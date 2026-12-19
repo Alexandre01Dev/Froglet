@@ -18,7 +18,8 @@
 #  11. A file of the project's folder that nothing reads, added: still reused.
 #  12. Lib/Words.flet, two imports away, changed: built again, its new word printed.
 #  13. FROG_NO_CACHE=1: built again although nothing changed.
-#  14. Another frog whose program differs by one byte: built again (the compiler's identity is its content).
+#  14. Another frog whose program differs by one byte: built again (the compiler's identity is its content; on
+#      Windows, the stamp of its sources: reused).
 #  15. A copy of the same frog at another path: reused (the identity is the content, not the path).
 #  16. The runtime (FROG_REPO_ROOT) unchanged: reused; one of its headers changed by a comment: built again.
 #  17-18. build --bytecode twice: the second reused, and equal to a cold build's bytecode.
@@ -119,7 +120,14 @@ check "FROG_NO_CACHE=1 builds again" bash -c "! grep -qF '(reused)' '$work/b9.lo
 cp "$frog" "$work/frog-other"
 printf '\0' >> "$work/frog-other"
 build b10.log "$work/frog-other"
-check "a compiler whose program differs builds again" lacks "$work/b10.log" "(reused)"
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*)
+        # On Windows the identity is the stamp of the frog's sources (Cli/BuildStamp.flet, no /proc to find the
+        # executable): a byte appended to the program changes no source.
+        check "on Windows, a compiler of the same sources is reused" has "$work/b10.log" "(reused)" ;;
+    *)
+        check "a compiler whose program differs builds again" lacks "$work/b10.log" "(reused)" ;;
+esac
 
 build b10b.log
 cp "$frog" "$work/frog-copy"
