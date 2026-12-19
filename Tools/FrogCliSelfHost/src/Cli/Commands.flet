@@ -163,14 +163,19 @@ class FrontendResult {
 
 /// `--format`, else $FROG_FORMAT (the project's .claude/settings.json sets it to agent for Claude Code's commands),
 /// else human. An unknown value from the variable is ignored; one given as --format is kept (and printed as human).
+/// A hosted run whose manifest does not grant the variable reads it as unset.
 fun diagnosticFormat(args: CliArguments): String {
     String? given = args.getValue("format");
     if (given != null) {
         return given as String;
     }
-    String? fromEnv = environmentVariable("FROG_FORMAT");
-    if (fromEnv != null && (fromEnv == "agent" || fromEnv == "agent-line" || fromEnv == "human")) {
-        return fromEnv as String;
+    try {
+        String? fromEnv = environmentVariable("FROG_FORMAT");
+        if (fromEnv != null && (fromEnv == "agent" || fromEnv == "agent-line" || fromEnv == "human")) {
+            return fromEnv as String;
+        }
+    } catch (error: Error) {
+        return "human";
     }
     return "human";
 }
