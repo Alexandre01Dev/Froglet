@@ -1,0 +1,9 @@
+// A LilyFrame site: screens in Froglet markup (.fletx) styled with typed MOSS (.moss), no HTML nor CSS file to write.
+// `site = "ui"`: a bare `frog build` builds the screens of ui/ into build/web/, `frog check` checks them.
+project site {
+    version = "0.1.0"
+    froglet = "0.1"
+    site    = "ui"
+    targets web
+    include std
+}

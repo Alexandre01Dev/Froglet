@@ -265,6 +265,7 @@ tools/editors/neovim	reference	Neovim
 tools/editors/lsp	reference	The language server
 tools/editors/debugger	reference	The debugger
 tools/installers	reference	Installing and updating
+tools/for-ai-agents	reference	For AI agents: one command, no setup
 tools/frog-docs	reference	frog-docs and doc packages
 tools/frogpkg/operating	reference	Operating frogpkg: deployment, storage and administration
 ffi/index	advanced	FFI and embedding

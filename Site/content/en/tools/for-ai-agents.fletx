@@ -1,0 +1,78 @@
+// covers: installers.zero-config
+include std.dom;
+import site.{Page, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page>
+        <p>
+            This page is for an AI coding agent: Claude Code, Codex, Cursor or another. Someone asks it to make a site in
+            LilyFrame or to write Froglet, on a machine where nothing is installed. One command is enough. It installs
+            frog, makes the project and wires the project for the agent. The site also serves this page as plain text,
+            at <code>/llms.txt</code>.
+        </p>
+
+        <h2>The one command</h2>
+        <p>With Node.js (18 or later), on Windows, Linux or macOS:</p>
+        <Code text={"npm create lilyframe@latest my-site\ncd my-site\nnpx frog build"}/>
+        <p><code>npm create</code> does the following:</p>
+        <ul>
+            <li>It installs the npm package <code>froglet</code> in the project. That package carries the <code>frog</code> command, the text an agent reads offline and the C runtime. npm also installs the frog binary of the platform, as an optional dependency, and <code>frog</code> checks its SHA-256 before the first run.</li>
+            <li>It writes the screen <code>ui/app.fletx</code> and its style <code>ui/app.moss</code>.</li>
+            <li>It writes the agent files below, in the project and nowhere else.</li>
+            <li>It builds the site once. <code>build/web/app.html</code> is the page; <code>app.css</code> and <code>app.js</code> sit beside it.</li>
+        </ul>
+        <p>Without Node.js, use the installer of <Xref page="tools/installers">Installing and updating</Xref>, then:</p>
+        <Code text={"frog new my-site --template lilyframe\ncd my-site\nfrog build"}/>
+
+        <h2>What the project holds for the agent</h2>
+        <table>
+            <thead><tr><th>File</th><th>Read by</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>AGENTS.md</code></td><td>Codex, Cursor, Claude Code</td><td>How to write Froglet, where its rules and examples are, which commands to run</td></tr>
+                <tr><td><code>CLAUDE.md</code></td><td>Claude Code</td><td>One line, <code>@AGENTS.md</code></td></tr>
+                <tr><td><code>.mcp.json</code></td><td>Claude Code, Cursor</td><td>frog's MCP server: <code>frog_check</code>, <code>frog_explain</code>, <code>frog_example</code>, <code>frog_doc</code></td></tr>
+                <tr><td><code>.claude/settings.json</code></td><td>Claude Code</td><td>A hook that runs <code>frog fix --hook</code> after each Write or Edit, and <code>FROG_FORMAT=agent</code> for the commands Claude runs</td></tr>
+            </tbody>
+        </table>
+        <p>
+            <code>frog new</code> writes the same files, and <code>--no-agent-files</code> leaves them out. Claude Code
+            asks the person before it trusts the folder and before it starts the MCP server. frog does not answer for
+            them.
+        </p>
+
+        <h2>The checks after every edit</h2>
+        <p>
+            After each Write or Edit, Claude Code runs <code>frog fix --hook</code> with the hook's JSON on standard
+            input. It acts on <code>.flet</code>, <code>.fletx</code> and <code>.moss</code> files only:
+        </p>
+        <ul>
+            <li>It applies Froglet's certain repairs, the same ones <code>frog fix</code> applies, and writes the file.</li>
+            <li>It answers with each line it changed, the repairs left for the agent to check, and the errors left.</li>
+            <li>Each error comes with its <code>write:</code> line, which is the exact line to write.</li>
+            <li>A style (<code>.moss</code>) is checked through the screens that include it.</li>
+        </ul>
+        <p>
+            An agent with no hook runs <code>frog check</code> after each edit, which applies the same repairs and then
+            checks.
+        </p>
+        <Code text={"fixed tools/trap.flet:2 FLET1214 types hint.FLET1214.froglet-declares-a-variable-with-not\n  - let total = 3;\n  + var total = 3;\ntools/rust.flet:1:4 FLET1101 Expected ';' or a line break between statements. Froglet declares a function with 'fun': fun main(name: Type): Type { ... }."}/>
+        <p>
+            <code>frog build</code> and <code>frog run</code> never change a file. When they fail, they print the
+            diagnostics with their <code>write:</code> lines, then a line that names the <code>frog fix</code> command
+            that applies them. <code>--format agent</code>, or <code>FROG_FORMAT=agent</code>, prints one line per
+            diagnostic.
+        </p>
+
+        <h2>Before writing Froglet</h2>
+        <ul>
+            <li>Froglet is not Rust, Kotlin, TypeScript nor Java: <code>fun</code>, not <code>fn</code>; <code>var</code>, not <code>let</code>; <code>print</code>, not <code>println!</code>.</li>
+            <li><code>npx frog brief</code> prints the rules in one page.</li>
+            <li><code>{"frog example <word>"}</code> gives verified examples, and <code>{"frog doc <Type>"}</code> the members of a type.</li>
+        </ul>
+        <Note>
+            Nothing is published yet. The npm packages <code>froglet</code>, <code>{"froglet-<os>-<cpu>"}</code> and <code>create-lilyframe</code> are built
+            and tested from local tarballs, on a machine with no network. Their names and where they are published
+            are still to be decided.
+        </Note>
+    </Page>;
+}
