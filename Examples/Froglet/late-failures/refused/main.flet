@@ -30,6 +30,21 @@ fun shout(word: String): String {
     return loud;
 }
 
+var visits = 0;
+
+fun visit(): String {
+    visits += 1;
+    return "visits: " + visits;
+}
+
+fun counter(): fun(): String {
+    var calls = 0;
+    return fun(): String {
+        calls += 1;
+        return "calls: " + calls;
+    };
+}
+
 print(middle("frog"));
 print(rest("frog"));
 print(label([1, 2, 3]));

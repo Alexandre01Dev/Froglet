@@ -804,6 +804,8 @@ export class BytecodeCompiler {
     /// The program is compiled for the bytecode backend (FletVm, `frog build --bytecode`), whose gaps are refused when
     /// compiling (section "Backend gaps refused for the bytecode backend").
     var bytecodeBackend: Bool = false;
+    /// The module-level `var`s of each file that never hold a String, by source index (neverStringGlobalLabel).
+    var neverStringGlobals: Map<Int, Map<String, String>> = {};
     /// The lambdas given where a typed function is expected, checked once every body is compiled (bytecode backend).
     var pendingLambdaChecks: List<PendingLambdaCheck> = [];
     /// The project's `syntax` and `syntax.deny` (Extensions/FletSyntaxPolicy.flet): which core shortcuts its own files
@@ -5190,18 +5192,28 @@ export class BytecodeCompiler {
     }
 
     /// The type shown for `name` when it is a local `var` of the function being compiled that never holds a String
-    /// (findNeverStringLocals), else null.
+    /// (findNeverStringLocals), a `var` of an enclosing function captured here (neverStringCapturedLabel), or a
+    /// module-level `var` of this file (neverStringGlobalLabel); else null.
     fun neverStringLocalLabel(name: String): String? {
-        FunctionBuilder? current = this.currentFunction;
-        if (current == null) {
-            return null;
-        }
         VariableSymbol? symbol = this.tryLookupVariable(name);
         if (symbol == null) {
             return null;
         }
         VariableSymbol found = symbol as VariableSymbol;
-        if (found.storage != VariableStorage.Local || found.typeName != null || found.inferredTypeName != null || found.isReference) {
+        if (found.typeName != null || found.inferredTypeName != null || found.isReference) {
+            return null;
+        }
+        if (found.storage == VariableStorage.Global) {
+            return this.neverStringGlobalLabel(name);
+        }
+        FunctionBuilder? current = this.currentFunction;
+        if (current == null) {
+            return null;
+        }
+        if (found.storage == VariableStorage.Upvalue) {
+            return this.neverStringCapturedLabel(name, current as FunctionBuilder);
+        }
+        if (found.storage != VariableStorage.Local) {
             return null;
         }
         FunctionBuilder function = current as FunctionBuilder;
@@ -5220,6 +5232,62 @@ export class BytecodeCompiler {
         return locals[name];
     }
 
+    /// `name` read inside a lambda or a nested function, captured from an enclosing function: kept when the nearest
+    /// enclosing function whose body keeps it (findNeverStringLocals over that body, the lambdas inside included, so
+    /// that their assignments count and a shadowing name there disqualifies it) is reached before one that declares it
+    /// as a parameter.
+    fun neverStringCapturedLabel(name: String, current: FunctionBuilder): String? {
+        FunctionBuilder? ancestor = current.parent;
+        while (true) {
+            if (ancestor == null) {
+                break;
+            }
+            FunctionBuilder function = ancestor as FunctionBuilder;
+            for (parameter in function.parameters) {
+                if (parameter.identifier.text == name) {
+                    return null;
+                }
+            }
+            if (function.neverStringLocals == null) {
+                function.neverStringLocals = BytecodeCompiler.findNeverStringLocals(function.body, function.parameters);
+            }
+            Map<String, String> locals = function.neverStringLocals as Map<String, String>;
+            if (locals.containsKey(name)) {
+                return locals[name];
+            }
+            ancestor = function.parent;
+        }
+        return null;
+    }
+
+    /// `name` a `var` declared at the top level of this file, not exported (an exported one may be assigned elsewhere):
+    /// findNeverStringLocals over the whole file, every function included, so that an assignment anywhere counts and
+    /// a parameter, local or field of the same name anywhere disqualifies it.
+    fun neverStringGlobalLabel(name: String): String? {
+        CompilationUnitSyntax unit = this.currentModule.source.syntaxTree.root;
+        var declaredHere = false;
+        for (statement in unit.statements) {
+            if (statement is VariableDeclarationSyntax declaration) {
+                if (declaration.identifier.text == name) {
+                    declaredHere = true;
+                }
+            }
+        }
+        if (!declaredHere) {
+            return null;
+        }
+        Int key = this.currentModule.source.sourceIndex;
+        if (!this.neverStringGlobals.containsKey(key)) {
+            List<ParameterSyntax> none = [];
+            this.neverStringGlobals[key] = BytecodeCompiler.findNeverStringLocals(unit, none);
+        }
+        Map<String, String> globals = this.neverStringGlobals[key];
+        if (!globals.containsKey(name)) {
+            return null;
+        }
+        return globals[name];
+    }
+
     /// The local `var`s (or `const`s) of a function body that never hold a String, each with the type shown for it (Int,
     /// Float, Number or Bool). One is kept when it is declared once, without a type, and its name is written nowhere
     /// else than where it is read or assigned: no second declaration, parameter, loop variable, pattern, field, label
@@ -5228,7 +5296,7 @@ export class BytecodeCompiler {
     /// itself (`n = n + 1`) and the function's parameters typed as numbers or Bool. `x + y` with one number is a sum or
     /// a failure, never a String; `x * y` needs two. Another local's name is not followed: the read could be outside
     /// its scope, of another variable. Empty for a body the async lowering rewrote.
-    static fun findNeverStringLocals(body: BlockStatementSyntax, parameters: List<ParameterSyntax>): Map<String, String> {
+    static fun findNeverStringLocals(body: SyntaxNode, parameters: List<ParameterSyntax>): Map<String, String> {
         Map<String, String> kept = {};
         Map<String, Int> declarations = {};
         Map<String, Bool> elsewhere = {};
