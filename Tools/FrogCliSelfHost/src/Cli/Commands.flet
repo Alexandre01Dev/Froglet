@@ -64,7 +64,7 @@ fun printHelp() {
     print("  init                         Initialize a Froglet project in the current folder");
     print("  ai skills [folder] [--user]  Write a project's agent skill and its sheets (one per structure), AGENTS.md, CLAUDE.md,");
     print("                               .mcp.json, and the accepted skills and MCP servers of its packages and tools (--user: the skill in ~/.claude)");
-    print("  mcp                          Serve the MCP tools over stdio (frog_check, frog_explain, frog_example, frog_doc)");
+    print("  mcp                          Serve the MCP tools over stdio (frog_check, frog_fix, frog_explain, frog_example, frog_doc)");
     print("  lower [file]                 Emit compiled module / bytecode disassembly dump");
     print("  explain <code>               Explain a diagnostic code (e.g. FLET1101)");
     print("  diagnose | doctor            Check native toolchain (clang, MSVC/vcvars, runtime)");

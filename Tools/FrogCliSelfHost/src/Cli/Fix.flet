@@ -22,7 +22,7 @@ import Diagnostics.Diagnostic.{Diagnostic};
 import Diagnostics.Hints.{withHints, spellTokenKinds};
 import Diagnostics.MossHints.{withMossHints};
 import Diagnostics.FixTable.{FormTable, FormRule, TableMatch, TableRepair, coreTable, bundledTables, libraryTable, finishLibraryTable, matchTables, isParseCode, coreCategories, tokenize, solid, Tok, splitOn};
-import Cli.CliArgs.{CliArguments};
+import Cli.CliArgs.{CliArguments, parseCliArgs};
 import Cli.ProjectManifest.{findProjectRoot};
 
 /// The most kinds of repair a file may need, applied and to check together: beyond, it is not Froglet written with a
@@ -1794,6 +1794,77 @@ fun writeReport(path: String?, entries: List<String>): Bool {
         return false;
     }
     return true;
+}
+
+/// What `frog fix` did for the MCP tool frog_fix (Cli/Mcp.flet), nothing printed: each repair as `--report` writes it,
+/// the errors left, and the counts.
+export class FixForMcp {
+    var failure: String? = null;
+    var entries: List<String> = [];
+    var left: List<Diagnostic> = [];
+    var files: Int = 0;
+    var failing: Int = 0;
+    var applied: Int = 0;
+    var toCheck: Int = 0;
+    var refused: Int = 0;
+    var written: Int = 0;
+}
+
+/// `frog fix <target> [--dry-run] [--bytecode]` for the MCP server: the same repairs, settings and limits as the
+/// command (the project's project.pad included), the files written unless `dryRun` (frog_fix's preview); a file that compiles is not
+/// touched, a file that needs too many repairs is refused and left as it is.
+export fun fixForMcp(target: String, dryRun: Bool, bytecode: Bool, host: FletHost): FixForMcp {
+    FixForMcp out = FixForMcp();
+    List<String> argv = ["fix", target];
+    if (bytecode) {
+        argv.add("--bytecode");
+    }
+    CliArguments args = parseCliArgs(argv);
+    String? root = findProjectRoot(if (isDirectory(target)) target else (getDirectoryName(target) ?? target));
+    FixSettings settings = fixSettings(args, root);
+    setBytecodeBackend(bytecode);
+    List<String> files = [];
+    if (isDirectory(target)) {
+        collectFletFiles(target, files);
+    } else {
+        files.add(target);
+    }
+    for (file in files) {
+        FileFix fix = FileFix(file, file);
+        repairFile(fix, host, settings);
+        out.files += 1;
+        if (fix.unreadable) {
+            out.failure = "cannot read '${file}'.";
+            return out;
+        }
+        if (fix.compiledAtFirst) {
+            continue;
+        }
+        if (fix.refused) {
+            out.refused += 1;
+            out.failing += 1;
+            reportEntries(fix, out.entries);
+            continue;
+        }
+        if (fix.applied.length > 0 && !dryRun) {
+            if (!writeAllText(fix.path, fix.text)) {
+                out.failure = "cannot write '${file}'.";
+                return out;
+            }
+            out.written += 1;
+        }
+        out.applied += fix.applied.length;
+        out.toCheck += fix.toCheck.length + fix.proposed.length;
+        if (!fix.compiles) {
+            out.failing += 1;
+        }
+        for (d in fix.left) {
+            out.left.add(d);
+        }
+        reportEntries(fix, out.entries);
+    }
+    setBytecodeBackend(false);
+    return out;
 }
 
 /// `frog fix <file.flet | folder> [--dry-run] [--skip <category>] [--only <category>] [--report <file>]`,
