@@ -1,0 +1,11 @@
+// Written in edition 2026. Under the test editions (FROGLET_EDITIONS_TEST=1), the current edition is `test-next`, which
+// retires the range of a `for` head and the slice; `frog migrate` rewrites both with the same meaning (README.md).
+List<Int> scores = [3, 1, 2];
+List<Int> sorted = scores[:];
+sorted.sort();
+var total = 0;
+for (i in 0..sorted.length) {
+    total += sorted[i];
+}
+print("${sorted} ${total}");
+for (i in 0..2) { print(scores[:].length + i); }

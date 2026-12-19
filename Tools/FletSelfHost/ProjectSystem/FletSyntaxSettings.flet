@@ -12,7 +12,11 @@
 //   (`package <path>` in the line format) and the features `features { flint.strict = [declarative] }` authorizes
 //   (`feature <name> <permissions>` in the line format). A malformed entry of either is skipped, not reported (C#'s
 //   FLET1507 and the manifest lowering's errors are not ported).
+// - The dated edition of `edition` (`edition = 2026`, ProjectSystem/FletEditions.flet): a word other than `gradual` or
+//   `strict`, the rule sets this compiler does not read. A second dated edition is FLET1510; an unknown or retired one
+//   is FLET1509 (Extensions/FletSyntaxPolicy.flet's checkProjectSettings).
 import ProjectSystem.FletProjectManifest.{FletProjectFeatureAuthorization};
+import ProjectSystem.FletEditions.{baseEdition, currentEdition, currentEditionOverride};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Text.TextPosition.{TextPosition};
@@ -37,6 +41,10 @@ export class FletSyntaxSetting {
     var span: TextSpan;
     /// The manifest's file name, for messages.
     var fileName: String;
+    /// The edition that refuses the form, when the refusal comes from an edition and not from `syntax.deny`.
+    var edition: String? = null;
+    /// Where that edition comes from, for messages (FletSyntaxSettings.editionOrigin).
+    var editionOrigin: String = "";
 
     init(name: String, deny: Bool, line: Int, text: String, span: TextSpan, fileName: String) {
         this.name = name;
@@ -91,10 +99,62 @@ export class FletSyntaxSettings {
     var packagePaths: List<String> = [];
     /// The features `features { flint.strict = [declarative] }` authorizes, each with the span of its name.
     var authorizedFeatures: List<FletProjectFeatureAuthorization> = [];
+    /// The dated edition the manifest states (`edition = 2026`), as written; null when it states none.
+    var editionStated: String? = null;
+    /// The 1-based line of the manifest that states it, the line as written, and the edition's span.
+    var editionLine: Int = 0;
+    var editionText: String = "";
+    var editionSpan: TextSpan;
+    /// The file these settings were discovered for when it belongs to no project: it is compiled in the current edition.
+    var looseFile: String? = null;
 
     init(entries: List<FletSyntaxSetting>, source: SourceText?) {
         this.entries = entries;
         this.source = source;
+        this.editionSpan = TextSpan(0, 0);
+    }
+
+    /// The edition the project's files are compiled in: `frog migrate`'s target while it runs, else the one project.pad
+    /// states, else the base edition (2026) for a project that states none, else the current edition for a file of no
+    /// project; null when there is neither a project nor a file.
+    fun edition(): String? {
+        if (this.projectDirectory != null) {
+            String? forced = currentEditionOverride();
+            if (forced != null) {
+                return forced;
+            }
+            return this.editionStated ?? baseEdition();
+        }
+        if (this.looseFile != null) {
+            return currentEdition();
+        }
+        return null;
+    }
+
+    /// Whether the edition applies to `path`: one of the project's own files, or the file of no project these settings
+    /// were discovered for. A dependency's files keep their own edition, and the standard library is always current.
+    fun ownsEditionFile(path: String): Bool {
+        String? loose = this.looseFile;
+        if (loose != null) {
+            return path.length > 0 && !path.startsWith("<") && getFullPath(path) == (loose as String);
+        }
+        return this.ownsFile(path);
+    }
+
+    /// Where the edition comes from, for messages: `stated at line 2 of project.pad ('edition = 2026')`, `frog migrate`, the
+    /// default of a project that states none, or of a file outside any project.
+    fun editionOrigin(): String {
+        if (this.projectDirectory != null && currentEditionOverride() != null) {
+            return "the edition frog migrate moves the project to";
+        }
+        if (this.editionStated != null) {
+            String fileName = if (this.source != null) getFileName((this.source as SourceText).filePath) else "project.pad";
+            return "stated at line ${this.editionLine} of ${fileName} ('${this.editionText}')";
+        }
+        if (this.projectDirectory != null) {
+            return "the edition of a project whose project.pad states none";
+        }
+        return "the current edition, which a file outside any project is in";
     }
 
     /// The settings of a project that says nothing about syntax.
@@ -193,7 +253,9 @@ export class FletSyntaxSettings {
             directory = parent;
             guard += 1;
         }
-        return FletSyntaxSettings.none();
+        FletSyntaxSettings loose = FletSyntaxSettings.none();
+        loose.looseFile = getFullPath(sourcePath);
+        return loose;
     }
 
     /// Reads the `syntax` and `syntax.deny` entries of a manifest's text; a malformed name is FLET1756.
@@ -279,6 +341,13 @@ export class FletSyntaxSettings {
             }
             if (key == "features" && blockFormat) {
                 index = FletSyntaxSettings.readFeatures(tokens, keyEnd, source, settings.authorizedFeatures);
+                continue;
+            }
+            if (key == "edition") {
+                Int editionLine = source.getPosition(token.position).line;
+                List<ManifestWord> editionWords = [];
+                index = FletSyntaxSettings.readWords(tokens, keyEnd, editionWords);
+                FletSyntaxSettings.readEdition(settings, editionWords, editionLine, source, fileName, diagnostics);
                 continue;
             }
             if (key != FletSyntaxSettings.enableKey && key != FletSyntaxSettings.denyKey) {
@@ -463,6 +532,28 @@ export class FletSyntaxSettings {
                 continue;
             }
             entries.add(FletSyntaxSetting(word.text, deny, line, text, word.span, if (fileName.length > 0) fileName else "project.pad"));
+        }
+    }
+
+    /// The words of an `edition` entry: `gradual` and `strict` are the rule sets, which this compiler does not read; any
+    /// other word is the dated edition (`2026`, bare or quoted). A second dated edition is FLET1510.
+    static fun readEdition(settings: FletSyntaxSettings, words: List<ManifestWord>, line: Int, source: SourceText, fileName: String, diagnostics: DiagnosticBag) {
+        String shown = if (fileName.length > 0) fileName else "project.pad";
+        for (word in words) {
+            if (!word.quoted && (word.text == "gradual" || word.text == "strict")) {
+                continue;
+            }
+            String? earlier = settings.editionStated;
+            if (earlier != null) {
+                diagnostics.report("FLET1510",
+                    "The project already states edition '${earlier as String}', at line ${settings.editionLine} of ${shown}: " +
+                    "state one edition.", source, word.span);
+                continue;
+            }
+            settings.editionStated = word.text;
+            settings.editionLine = line;
+            settings.editionText = FletSyntaxSettings.lineText(source, line);
+            settings.editionSpan = word.span;
         }
     }
 
