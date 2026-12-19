@@ -1,0 +1,78 @@
+// std.contracts' word outside its forms (DESIGN-CONTRACTS-LIB.md §3, §8). The library-syntax slots pass
+// (Extensions/LibrarySlotsPass.flet) finds, gates and lowers every form of the library (`requires`, `ensures` and
+// `uses` clauses, `contract` declarations, `invariant` members), and Extensions/ContractsLowering.flet lowers them to
+// plain Froglet. What is left here is the one word a contract reads that is not a form: `implies`, which a module
+// may write outside every form only by mistake. The pass calls `strayImplies` through
+// Extensions/LibrarySlotsRegistry.flet before it gates the forms.
+import Lexing.Lexer.{Lexer};
+import Syntax.SyntaxKind.{SyntaxKind};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+
+export class ContractsSyntax {
+    /// `a implies b` outside every span of `inside` (the library's forms): FLET1371 naming the form to write, and the
+    /// text with each such `implies` made `||` (spaces after it keep the columns), so that nothing else is reported
+    /// about the line; null when there is none.
+    ///
+    ///     String? corrected = ContractsSyntax.strayImplies(source, inside, diagnostics);
+    static fun strayImplies(source: SourceText, inside: List<TextSpan>, diagnostics: DiagnosticBag): String? {
+        List<SyntaxToken> tokens = [];
+        for (token in Lexer(source).lexAll()) {
+            if (token.kind != SyntaxKind.BadToken && token.kind != SyntaxKind.EndOfFileToken) {
+                tokens.add(token);
+            }
+        }
+        String all = source.toString();
+        var out = "";
+        var at = 0;
+        for (i in 1..tokens.length) {
+            SyntaxToken token = tokens[i];
+            if (token.kind != SyntaxKind.IdentifierToken || token.text != "implies" || !ContractsSyntax.startsCondition(tokens, i + 1)) {
+                continue;
+            }
+            SyntaxKind before = tokens[i - 1].kind;
+            Bool afterValue = before == SyntaxKind.IdentifierToken || before == SyntaxKind.NumberToken ||
+                before == SyntaxKind.StringToken || before == SyntaxKind.InterpolatedStringToken ||
+                before == SyntaxKind.TrueKeyword || before == SyntaxKind.FalseKeyword || before == SyntaxKind.NullKeyword ||
+                before == SyntaxKind.ThisKeyword || before == SyntaxKind.CloseParenthesisToken ||
+                before == SyntaxKind.CloseBracketToken;
+            if (!afterValue) {
+                continue;
+            }
+            var within = false;
+            for (span in inside) {
+                if (token.position >= span.start && token.position < span.end()) {
+                    within = true;
+                    break;
+                }
+            }
+            if (within) {
+                continue;
+            }
+            diagnostics.report("FLET1371", "'implies' is read only in a contract: a requires, ensures or invariant clause, " +
+                "or the body of a contract (std.contracts). Here write '!(a) || (b)' for 'a implies b'.", source, token.span());
+            out = out + all.substring(at, token.position - at) + "||" + "     ";
+            at = token.position + token.text.length;
+        }
+        if (at == 0) {
+            return null;
+        }
+        return out + all.substring(at, all.length - at);
+    }
+
+    /// Whether the token at `i` can start a condition (not an assignment, a member access, a separator, the end).
+    static fun startsCondition(tokens: List<SyntaxToken>, i: Int): Bool {
+        if (i >= tokens.length) {
+            return false;
+        }
+        SyntaxKind next = tokens[i].kind;
+        return !(next == SyntaxKind.EqualsToken || next == SyntaxKind.DotToken || next == SyntaxKind.QuestionDotToken ||
+            next == SyntaxKind.PlusEqualsToken || next == SyntaxKind.MinusEqualsToken || next == SyntaxKind.StarEqualsToken ||
+            next == SyntaxKind.SlashEqualsToken || next == SyntaxKind.PercentEqualsToken ||
+            next == SyntaxKind.QuestionQuestionEqualsToken || next == SyntaxKind.SemicolonToken ||
+            next == SyntaxKind.NewLineToken || next == SyntaxKind.CloseParenthesisToken ||
+            next == SyntaxKind.CloseBraceToken || next == SyntaxKind.CommaToken || next == SyntaxKind.ColonToken);
+    }
+}

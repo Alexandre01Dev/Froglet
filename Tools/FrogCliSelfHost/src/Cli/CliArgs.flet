@@ -42,7 +42,8 @@ fun isValueOption(name: String): Bool {
            name == "name" || name == "filter" || name == "format" || name == "malloc" ||
            name == "port" || name == "max-instructions" || name == "surface" ||
            name == "runtime" || name == "chunks" || name == "template" ||
-           name == "skip" || name == "only" || name == "report";
+           name == "skip" || name == "only" || name == "report" ||
+           name == "runs" || name == "seed" || name == "fletvm";
 }
 
 fun isKnownFlag(name: String): Bool {
@@ -53,7 +54,7 @@ fun isKnownFlag(name: String): Bool {
            name == "dump" || name == "ast" || name == "ir" || name == "warnings" ||
            name == "all" || name == "json" || name == "keep-ir" || name == "ui" || name == "lines" ||
            name == "dry-run" || name == "list" || name == "user" || name == "rules" || name == "keep-all" ||
-           name == "no-fix";
+           name == "no-fix" || name == "contracts" || name == "no-contracts" || name == "compare";
 }
 
 fun remember(parsed: CliArguments, name: String, value: String) {

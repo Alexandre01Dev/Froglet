@@ -418,8 +418,10 @@ export class Parser {
         return this.wrapStateAssignment(ExpressionStatementSyntax(this.parseExpression()));
     }
 
+    /// `with syntax` (turn the library's syntax on in this file) or `without syntax` (decline it in this file, FROGLET_SPEC.md
+    /// §15.1, Docs/MODULAR.md) after an import or include: the two words are kept as withKeyword and syntaxKeyword.
     fun hasSyntaxSuffix(): Bool {
-        return this.current().kind == SyntaxKind.IdentifierToken && this.current().text == "with" &&
+        return this.current().kind == SyntaxKind.IdentifierToken && (this.current().text == "with" || this.current().text == "without") &&
             this.peek(1).kind == SyntaxKind.IdentifierToken && this.peek(1).text == "syntax";
     }
 

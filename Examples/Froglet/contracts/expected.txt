@@ -1,0 +1,4 @@
+3
+10
+[1, 2, 3]
+FLET2016: divide(a = 7, b = 0) breaks its requires: b != 0

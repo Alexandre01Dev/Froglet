@@ -1,0 +1,7 @@
+5
+7
+100
+70
+10
+15
+FLET2016: half(n = 7) breaks its requires: n % 2 == 0

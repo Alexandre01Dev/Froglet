@@ -1,0 +1,39 @@
+// requires and ensures (DESIGN-CONTRACTS.md, README.md): each clause is checked when the program runs, on every
+// engine; `frog test --contracts main.flet` tries the functions on drawn inputs.
+
+fun divide(a: Int, b: Int): Int
+    requires b != 0
+    ensures result * b + a % b == a
+{
+    return a / b;
+}
+
+fun clamp(x: Int, low: Int, high: Int): Int
+    requires low <= high
+    ensures result >= low && result <= high
+{
+    if (x < low) {
+        return low;
+    }
+    if (x > high) {
+        return high;
+    }
+    return x;
+}
+
+fun push(xs: List<Int>, x: Int): Void
+    ensures xs.length == before(xs.length) + 1
+{
+    xs.add(x);
+}
+
+print(divide(7, 2));
+print(clamp(15, 0, 10));
+List<Int> xs = [1, 2];
+push(xs, 3);
+print(xs);
+try {
+    print(divide(7, 0));
+} catch (e: Error) {
+    print("${e.code}: ${e.message}");
+}

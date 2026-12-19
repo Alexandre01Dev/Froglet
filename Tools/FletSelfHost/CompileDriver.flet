@@ -2,6 +2,7 @@
 // bytecode parity tests in Tests/Froglet.Tests/SelfHost compile `runCompileList(...)` and `hostSurfaceSummary(...)`
 // against this module). Not a port of a C# file.
 import Extensions.FletBundledLowering.{FletBundledLowering};
+import Extensions.LibrarySlotsPass.{LibrarySlotsPass};
 import Extensions.FletSyntaxPolicy.{FletSyntaxPolicy};
 import Extensions.FletValidationPolicy.{FletValidationPolicy};
 import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings};
@@ -51,6 +52,15 @@ export fun setCompileProgress(on: Bool): Void {
     compileProgress = on;
 }
 
+var contractChecks = true;
+
+/// Whether the next compilations run the checks of `requires` and `ensures` (DESIGN-CONTRACTS.md §4): false under
+/// `--no-contracts`, which still compiles the clauses and gives their diagnostics. An option of std.contracts' lowering
+/// (Extensions/ContractsLowering.flet), through the syntax policy.
+export fun setContractChecks(on: Bool): Void {
+    contractChecks = on;
+}
+
 /// The dump of what `source` compiles to (FletSelfHostModuleDump.Write on the C# side).
 export fun compileDump(source: SourceText, host: FletHost): String {
     CompiledSource compiled = compileSource(source, host);
@@ -79,6 +89,9 @@ fun compileSourceOnce(entrySource: SourceText, host: FletHost): CompiledSource {
     DiagnosticBag manifestDiagnostics = DiagnosticBag();
     FletSyntaxSettings settings = FletSyntaxSettings.discover(entrySource.filePath, manifestDiagnostics);
     FletSyntaxPolicy policy = FletSyntaxPolicy(settings);
+    // std.contracts' `contracts { checks = all | requires | off }` (DESIGN-CONTRACTS-LIB.md §6); --no-contracts wins.
+    policy.contractRequiresChecks = contractChecks && (settings.contractChecks ?? "all") != "off";
+    policy.contractEnsuresChecks = contractChecks && (settings.contractChecks ?? "all") == "all";
     // Flint's validation profiles (Packages/flint): the descriptors `extensions` names, read before anything else
     // looks at them, and the features `features` enables (Extensions/FletValidationPolicy.flet).
     FletValidationPolicy validation = FletValidationPolicy.empty();
@@ -88,6 +101,8 @@ fun compileSourceOnce(entrySource: SourceText, host: FletHost): CompiledSource {
             return CompiledSource(null, manifestDiagnostics.toArray());
         }
     }
+    // The library-syntax slots the project's descriptors install (Extensions/LibrarySlotsPass.flet).
+    policy.slotFeatures = validation.slotFeatures;
     List<Diagnostic> manifestWarnings = [];
     policy.checkProjectSettings(manifestDiagnostics, manifestWarnings);
     if (manifestDiagnostics.count() > 0) {
@@ -116,6 +131,10 @@ fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSynt
     // imports are lowered by the pipeline's parseAndLower (Extensions/FletBundledLowering.flet).
     DiagnosticBag bundledDiagnostics = DiagnosticBag();
     SourceText source = FletBundledLowering.lowerSource(withCcmelHelpers(entrySource), bundledDiagnostics, policy.deniedPool());
+    // The library-syntax slots (std.contracts and any installed feature with clauses, module declarations or class
+    // members): refused when off, lowered by their feature when on (Extensions/LibrarySlotsPass.flet), std.contracts'
+    // to plain Froglet by Extensions/ContractsLowering.flet.
+    source = LibrarySlotsPass.apply(source, policy, bundledDiagnostics);
     if (bundledDiagnostics.count() > 0) {
         return CompiledSource(null, bundledDiagnostics.toArray());
     }

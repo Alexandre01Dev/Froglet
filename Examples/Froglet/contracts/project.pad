@@ -1,0 +1,6 @@
+project contracts {
+    include std
+    // Contracts are the optional library syntax of std.contracts: this line turns them on for the project.
+    syntax = [contracts]
+    startup = "main.flet"
+}

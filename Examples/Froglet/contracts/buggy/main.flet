@@ -1,0 +1,35 @@
+// Two functions whose bodies break their ensures for some inputs: `frog test --contracts main.flet` finds an input
+// that fails and shrinks it to the smallest it can (README.md).
+
+fun absolute(x: Int): Int
+    ensures result >= 0
+{
+    if (x < -5) {
+        return -x;
+    }
+    return x;
+}
+
+fun largest(xs: List<Int>): Int
+    requires xs.length > 0
+    ensures xs.contains(result)
+{
+    var best = 0;
+    for (x in xs) {
+        if (x > best) {
+            best = x;
+        }
+    }
+    return best;
+}
+
+fun middle(low: Int, high: Int): Int
+    requires low <= high
+    ensures result >= low && result <= high
+{
+    return low + (high - low) / 2;
+}
+
+print(absolute(-9));
+print(largest([3, 8, 5]));
+print(middle(2, 8));

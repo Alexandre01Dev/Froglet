@@ -179,8 +179,43 @@ export fun printAgentReport(shown: List<Diagnostic>, later: List<Diagnostic>, la
     return errors;
 }
 
+/// The codes of `requires` and `ensures` (DESIGN-CONTRACTS.md §6): the Froglet-written compiler's own, not in the
+/// frozen C# registry.
+fun explainContractDiagnostic(c: String): String? {
+    String example = "\n\n    fun divide(a: Int, b: Int): Int\n        requires b != 0\n        ensures result * b + a % b == a\n    {\n        return a / b;\n    }";
+    if (c == "FLET1370") {
+        return "FLET1370: A requires or ensures clause is not a Bool.\nEach clause is one Bool expression: `requires xs.length > 0`, not `requires xs.length`." + example;
+    }
+    if (c == "FLET1371") {
+        return "FLET1371: requires or ensures where they cannot be checked.\nContracts go on functions with a body: module functions, local functions and methods. Not on an interface method, an abstract fun, an extern, a lambda (name it as a local function), a constructor or an async fun, in this version." + example;
+    }
+    if (c == "FLET1372") {
+        return "FLET1372: An override adds a requires.\nA caller of the base method does not know a condition the override adds. Put the condition on the base method, or check it in the override's body; an override may add ensures.";
+    }
+    if (c == "FLET1373") {
+        return "FLET1373: 'result' cannot name the returned value here.\nIn an ensures, `result` is the value being returned. A function that returns nothing has none: state what it changed (`ensures xs.length == before(xs.length) + 1`). A parameter named `result` would hide it: rename the parameter.";
+    }
+    if (c == "FLET1374") {
+        return "FLET1374: Write before(...) for a value at the entry.\nIn an ensures, `before(e)` is `e` as it was when the function was entered, evaluated once at the entry: `ensures xs.length == before(xs.length) + 1`. Froglet does not write `old(e)`, and `before` takes one expression. It keeps the value, not a copy: compare `before(xs.length)`, not `before(xs).length`.";
+    }
+    if (c == "FLET1375") {
+        return "FLET1375: A return inside a try with a catch, in a function with ensures.\nThe catch would intercept a failed ensures. Keep the value in a variable and return it after the try:\n\n    var value = 0;\n    try { value = parse(text); } catch (e: Error) { value = -1; }\n    return value;";
+    }
+    if (c == "FLET2016") {
+        return "FLET2016: A requires was false when the function was called.\nThe caller broke the function's contract: the message names the function, its arguments and the clause. Fix the call, or the requires if it asks too much. Checks are on unless the program was built with --no-contracts; a catch sees error.code == \"FLET2016\".";
+    }
+    if (c == "FLET2017") {
+        return "FLET2017: An ensures was false when the function returned.\nThe function broke its promise: the message names the function, its arguments, the clause and the value returned (`result`). Fix the body, or the ensures if it promises too much. `frog test --contracts file.flet` tries the function on drawn inputs and prints the smallest one that fails.";
+    }
+    return null;
+}
+
 export fun explainDiagnostic(code: String): String? {
     String c = code.trim().toUpper();
+    String? contract = explainContractDiagnostic(c);
+    if (contract != null) {
+        return contract;
+    }
     if (c == "FLET1001" || c == "FLET1002") {
         return "${c}: Lexical error — unexpected character or unterminated literal.\nCheck string quotes, escape sequences, and numeric literal syntax.";
     }

@@ -1,0 +1,1377 @@
+// The library-syntax slots (FROGLET_SPEC.md §15.1, "Library syntax slots"): a pass over a module's text before it is
+// parsed, where std.parallel's lowering runs (CompileDriver.flet for the entry, EmptyExtensionPipeline.parseAndLower
+// in Compilation/SourceModuleGraph.flet for every module). It knows no library's keyword: it takes them from the
+// manifests of the installed features (the bundled ones, Extensions/LibrarySlotsRegistry.flet, and those of the
+// project's `extensions`), each under one of three categories:
+//
+//     function-clause      fun f(x: Int): Int requires x > 0 { ... }    between a function's signature and its body
+//     module-declaration   contract Percent(p: Int) { ... }             a keyword-led declaration at module scope
+//     class-member         invariant this.balance >= 0                  a keyword-led member of a class body
+//
+// For each form it finds, the feature that owns the keyword decides:
+// - off (an optional syntax the project's `syntax` does not name and the file does not import `with syntax`): FLET1709
+//   at the keyword, naming both ways to turn it on; declined by `import <package>.* without syntax`: FLET1709 naming
+//   that line; denied by `syntax.deny`: FLET1759. The form's text is blanked, line breaks kept;
+// - on: the feature's lowering (LibrarySlotsRegistry) gets the form as the shared types (Extensions/LibrarySlots.flet)
+//   and answers plain Froglet, spliced in its place. Class members go first: the clauses they give
+//   (SlotLowering.classClauses) reach every method and `init` with a body of their class (not a static method), with
+//   `at` -1, beside the function's own clauses. A function inside another is lowered first, and the outer one is
+//   given its text with the inner lowerings made. A function with clauses of two features is lowered by one, then the
+//   other, each seeing only its own clauses (the other's blanked, then written back after the signature of the
+//   answer). Each lowering is also given the compilation's policy (its options) and its feature's module declarations
+//   of the module, as written (std.contracts' `uses Name(args)` reads the module's `contract`s).
+//
+// An answer must hold as many line breaks as the text it replaces (FLET1746 otherwise, and the form is blanked), so
+// that what follows keeps its line numbers; a lowering's problems (`line:column: CODE message`) are reported with
+// their code at their place in the file, every problem of a round in the order of the text. A module-declaration
+// keyword inside a block, a class-member keyword outside a class body or between a signature and a body, is FLET1710.
+//
+// The pass is idempotent: a lowering that leaves one of its keywords in its answer for a later stage marks it with a
+// block comment right after it (`kw /*why*/ ...`), and such a keyword is left alone; clauses a lowering leaves
+// unmarked are handed to it again, and it answers the same text. Up to eight rounds lower what an answer still holds.
+import Lexing.Lexer.{Lexer};
+import Syntax.SyntaxKind.{SyntaxKind};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+import Text.TextPosition.{TextPosition};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Extensions.FletSyntaxPolicy.{FletSyntaxPolicy};
+import Extensions.FletPackageModel.{FletSlotFeature, FletSlotSyntax, FletSlotCategory};
+import Extensions.LibrarySlots.{SlotClause, SlotFunction, SlotForm, SlotLowering};
+import Diagnostics.Diagnostic.{Diagnostic};
+import Extensions.LibrarySlotsRegistry.{LibrarySlotsRegistry};
+import ProjectSystem.FletSyntaxSettings.{FletSyntaxSetting};
+
+/// One change of the text: `length` characters at `at` become `text`.
+class SlotEdit {
+    var at: Int;
+    var length: Int;
+    var text: String;
+
+    init(at: Int, length: Int, text: String) {
+        this.at = at;
+        this.length = length;
+        this.text = text;
+    }
+}
+
+/// One clause found in a function's header: its feature (an index into the pass's features), its keyword's token, the
+/// bounds of its text.
+class FoundClause {
+    var feature: Int;
+    var keyword: Int;
+    var start: Int;
+    var end: Int;
+    /// Whether it is a class member's keyword written between a signature and a body (FLET1710).
+    var misplaced: Bool = false;
+
+    init(feature: Int, keyword: Int, start: Int, end: Int) {
+        this.feature = feature;
+        this.keyword = keyword;
+        this.start = start;
+        this.end = end;
+    }
+}
+
+/// A function's declaration as the pass reads it: its first word (a modifier, `fun` or `init`), its keyword, its
+/// parameters' `(` and `)`, the last token of its signature, its body's `{` or `=>` (-1 for none), its last token, and
+/// its clauses (token indices).
+class FoundFunction {
+    var first: Int;
+    var keyword: Int;
+    var open: Int;
+    var close: Int;
+    var signatureLast: Int;
+    var body: Int;
+    var last: Int;
+    var clauses: List<FoundClause> = [];
+
+    init(keyword: Int, open: Int, close: Int) {
+        this.first = keyword;
+        this.keyword = keyword;
+        this.open = open;
+        this.close = close;
+        this.signatureLast = close;
+        this.body = -1;
+        this.last = close;
+    }
+}
+
+/// A module declaration or class member found: its feature, its category, its keyword's token, its bounds, the class
+/// body it is in (-1), and whether it stands where its category does not allow it.
+class FoundForm {
+    var feature: Int;
+    var category: String;
+    var keyword: Int;
+    var start: Int;
+    var end: Int;
+    var owner: Int;
+    var misplaced: Bool;
+
+    init(feature: Int, category: String, keyword: Int, start: Int, end: Int, owner: Int) {
+        this.feature = feature;
+        this.category = category;
+        this.keyword = keyword;
+        this.start = start;
+        this.end = end;
+        this.owner = owner;
+        this.misplaced = false;
+    }
+}
+
+/// A class clause a class member's lowering gave: the class body it holds in, its feature, the clause.
+class ClassClause {
+    var owner: Int;
+    var feature: Int;
+    var clause: SlotClause;
+
+    init(owner: Int, feature: Int, clause: SlotClause) {
+        this.owner = owner;
+        this.feature = feature;
+        this.clause = clause;
+    }
+}
+
+/// The keywords of the installed features by category, each to the index of its feature (the first feature to claim
+/// a keyword keeps it).
+class SlotKeywords {
+    var clauses: Map<String, Int> = {};
+    var declarations: Map<String, Int> = {};
+    var members: Map<String, Int> = {};
+    var all: List<String> = [];
+
+    init(features: List<FletSlotFeature>) {
+        for (n in 0..features.length) {
+            for (syntax in features[n].syntaxes) {
+                if (this.all.contains(syntax.keyword)) {
+                    continue;
+                }
+                this.all.add(syntax.keyword);
+                if (syntax.category == FletSlotCategory.functionClause) {
+                    this.clauses[syntax.keyword] = n;
+                } else if (syntax.category == FletSlotCategory.moduleDeclaration) {
+                    this.declarations[syntax.keyword] = n;
+                } else {
+                    this.members[syntax.keyword] = n;
+                }
+            }
+        }
+    }
+}
+
+export class LibrarySlotsPass {
+    /// `source` with the slot forms of every installed feature gated and lowered; `source` itself when it has none.
+    ///
+    ///     SourceText lowered = LibrarySlotsPass.apply(source, policy, diagnostics);
+    static fun apply(source: SourceText, policy: FletSyntaxPolicy, diagnostics: DiagnosticBag): SourceText {
+        List<FletSlotFeature> features = LibrarySlotsPass.installed(policy);
+        SlotKeywords keywords = SlotKeywords(features);
+        String all = source.toString();
+        var mentions = false;
+        for (word in keywords.all) {
+            if (LibrarySlotsPass.mentions(all, word)) {
+                mentions = true;
+                break;
+            }
+        }
+        var outside = false;
+        for (word in LibrarySlotsRegistry.outsideWords()) {
+            if (LibrarySlotsPass.mentions(all, word)) {
+                outside = true;
+                break;
+            }
+        }
+        if (!mentions && !outside) {
+            return source;
+        }
+        var current = source;
+        Int before = diagnostics.count();
+        for (round in 0..8) {
+            SourceText next = LibrarySlotsPass.lowerOnce(current, policy, features, keywords, diagnostics, round == 0 && outside);
+            if (next.toString() == current.toString()) {
+                break;
+            }
+            current = next;
+            if (diagnostics.count() > before) {
+                break;
+            }
+        }
+        if (LibrarySlotsPass.lineBreaks(current.toString()) != LibrarySlotsPass.lineBreaks(all)) {
+            diagnostics.report("FLET1746", "The library syntax of this file was lowered to a text with a different number " +
+                "of lines; the lines after it would be misnumbered.", source, TextSpan(0, 0));
+        }
+        return current;
+    }
+
+    /// The installed slot features: the bundled ones, then those of the project's descriptors.
+    static fun installed(policy: FletSyntaxPolicy): List<FletSlotFeature> {
+        List<FletSlotFeature> features = [];
+        for (feature in LibrarySlotsRegistry.bundledFeatures()) {
+            features.add(feature);
+        }
+        for (feature in policy.slotFeatures) {
+            var known = false;
+            for (existing in features) {
+                if (existing.featureName == feature.featureName) {
+                    known = true;
+                }
+            }
+            if (!known) {
+                features.add(feature);
+            }
+        }
+        return features;
+    }
+
+    /// One round of the pass over `source`: the forms refused or lowered, and their problems reported in the order of
+    /// the text.
+    static fun lowerOnce(source: SourceText, policy: FletSyntaxPolicy, features: List<FletSlotFeature>, keywords: SlotKeywords, diagnostics: DiagnosticBag, refuseOutside: Bool): SourceText {
+        DiagnosticBag found = DiagnosticBag();
+        SourceText lowered = LibrarySlotsPass.lowerRound(source, policy, features, keywords, found, refuseOutside);
+        List<Diagnostic> all = found.toArray();
+        List<Bool> taken = [];
+        for (one in all) {
+            taken.add(false);
+        }
+        List<Diagnostic> sorted = [];
+        for (round in 0..all.length) {
+            var best = -1;
+            for (i in 0..all.length) {
+                if (!taken[i] && (best < 0 || all[i].span.start < all[best].span.start)) {
+                    best = i;
+                }
+            }
+            taken[best] = true;
+            sorted.add(all[best]);
+        }
+        diagnostics.addRange(sorted);
+        return lowered;
+    }
+
+    static fun lowerRound(source: SourceText, policy: FletSyntaxPolicy, features: List<FletSlotFeature>, keywords: SlotKeywords, diagnostics: DiagnosticBag, refuseOutside: Bool): SourceText {
+        List<SyntaxToken> tokens = LibrarySlotsPass.tokensOf(source);
+        List<Int> owners = LibrarySlotsPass.owners(tokens);
+        Map<Int, Bool> classBodies = LibrarySlotsPass.classBodies(tokens);
+        List<FoundFunction> functions = LibrarySlotsPass.functions(source, tokens, keywords);
+        List<FoundForm> forms = LibrarySlotsPass.declarations(source, tokens, owners, classBodies, keywords);
+
+        if (refuseOutside) {
+            List<TextSpan> inside = [];
+            for (function in functions) {
+                for (clause in function.clauses) {
+                    inside.add(TextSpan.fromBounds(clause.start, clause.end));
+                }
+            }
+            for (form in forms) {
+                inside.add(TextSpan.fromBounds(form.start, form.end));
+            }
+            String? refused = LibrarySlotsRegistry.refuseOutside(source, inside, diagnostics);
+            if (refused != null) {
+                SourceText corrected = SourceText.from(refused as String, source.filePath);
+                return LibrarySlotsPass.lowerOnce(corrected, policy, features, keywords, diagnostics, false);
+            }
+        }
+
+        // Which features are on in this module.
+        List<Bool> active = [];
+        for (feature in features) {
+            active.add(LibrarySlotsPass.isActive(feature, policy, tokens));
+        }
+
+        List<SlotEdit> edits = [];
+
+        // Off, declined or denied (FLET1709, FLET1759), misplaced (FLET1710) or with no lowering here (FLET1601): each
+        // form refused at its keyword, in the order of the text, and blanked.
+        List<Refusal> refusals = [];
+        for (function in functions) {
+            for (clause in function.clauses) {
+                if (!active[clause.feature]) {
+                    refusals.add(Refusal(0, clause.feature, clause.keyword, clause.start, clause.end, FletSlotCategory.functionClause));
+                } else if (clause.misplaced) {
+                    // A class member's keyword written as a clause of a function.
+                    refusals.add(Refusal(1, clause.feature, clause.keyword, clause.start, clause.end, FletSlotCategory.classMember));
+                }
+            }
+        }
+        for (form in forms) {
+            FletSlotFeature feature = features[form.feature];
+            if (!active[form.feature]) {
+                refusals.add(Refusal(0, form.feature, form.keyword, form.start, form.end, form.category));
+            } else if (form.misplaced) {
+                refusals.add(Refusal(1, form.feature, form.keyword, form.start, form.end, form.category));
+            } else if (!LibrarySlotsRegistry.hasLowering(feature.featureName)) {
+                refusals.add(Refusal(2, form.feature, form.keyword, form.start, form.end, form.category));
+            }
+        }
+        List<Bool> done = [];
+        for (refusal in refusals) {
+            done.add(false);
+        }
+        for (round in 0..refusals.length) {
+            var next = -1;
+            for (i in 0..refusals.length) {
+                if (!done[i] && (next < 0 || refusals[i].keyword < refusals[next].keyword)) {
+                    next = i;
+                }
+            }
+            done[next] = true;
+            Refusal refusal = refusals[next];
+            FletSlotFeature feature = features[refusal.feature];
+            if (refusal.kind == 0) {
+                LibrarySlotsPass.refuse(source, tokens, feature, policy, refusal.keyword, diagnostics);
+            } else if (refusal.kind == 1) {
+                String where = if (refusal.category == FletSlotCategory.moduleDeclaration)
+                    "is declared at module scope, beside the functions: move it out of this block"
+                    else "is a member of a class body";
+                diagnostics.report("FLET1710", "'${tokens[refusal.keyword].text}' of '${feature.packageId}' ${where}.", source,
+                    tokens[refusal.keyword].span());
+            } else {
+                LibrarySlotsPass.noLowering(source, tokens[refusal.keyword], feature, diagnostics);
+            }
+            edits.add(LibrarySlotsPass.blank(source, refusal.start, refusal.end));
+        }
+
+        // On: class members and module declarations first, each to its feature's lowering. A feature's module
+        // declarations, as written, go with each of its functions (std.contracts' `uses Name(args)` reads them).
+        List<ClassClause> classClauses = [];
+        List<SlotForm> declared = [];
+        List<Int> declaredFeature = [];
+        for (form in forms) {
+            FletSlotFeature feature = features[form.feature];
+            if (!active[form.feature] || form.misplaced || !LibrarySlotsRegistry.hasLowering(feature.featureName)) {
+                continue;
+            }
+            String text = source.getText(TextSpan.fromBounds(form.start, form.end));
+            SlotForm slot = SlotForm(tokens[form.keyword].text, text);
+            slot.className = if (form.owner >= 0) LibrarySlotsPass.classNameOf(tokens, form.owner) else "";
+            slot.line = source.getPosition(form.start).line;
+            slot.file = source.filePath;
+            if (form.category == FletSlotCategory.moduleDeclaration) {
+                declared.add(slot);
+                declaredFeature.add(form.feature);
+            }
+            SlotLowering answer = LibrarySlotsRegistry.lowerForm(feature.featureName, slot);
+            String lowered = LibrarySlotsPass.checked(source, form.start, text, answer, feature, tokens[form.keyword].text, diagnostics);
+            edits.add(SlotEdit(form.start, form.end - form.start, lowered));
+            if (form.category == FletSlotCategory.classMember && form.owner >= 0) {
+                for (clause in answer.classClauses) {
+                    classClauses.add(ClassClause(form.owner, form.feature, clause));
+                }
+            }
+        }
+
+        // Then each function with clauses of a feature that is on, or in a class whose members gave clauses: the last to
+        // start first, so that a function inside another is lowered before it, and the outer one gets its text with
+        // the inner lowerings made.
+        var u = functions.length - 1;
+        while (u >= 0) {
+            FoundFunction function = functions[u];
+            u -= 1;
+            Int owner = owners[function.keyword];
+            // A class's clauses reach its methods and `init`s with a body, not a static method.
+            Bool inClass = owner >= 0 && classBodies.containsKey(owner) && function.body >= 0 &&
+                !LibrarySlotsPass.hasModifier(tokens, function, "static");
+            List<Int> order = [];
+            for (clause in function.clauses) {
+                if (active[clause.feature] && !clause.misplaced && !order.contains(clause.feature)) {
+                    order.add(clause.feature);
+                }
+            }
+            if (inClass) {
+                for (given in classClauses) {
+                    if (given.owner == owner && !order.contains(given.feature)) {
+                        order.add(given.feature);
+                    }
+                }
+            }
+            if (order.length == 0) {
+                continue;
+            }
+            List<Int> lowered = [];
+            for (n in order) {
+                if (LibrarySlotsRegistry.hasLowering(features[n].featureName)) {
+                    lowered.add(n);
+                } else {
+                    for (clause in function.clauses) {
+                        if (clause.feature == n) {
+                            LibrarySlotsPass.noLowering(source, tokens[clause.keyword], features[n], diagnostics);
+                            edits.add(LibrarySlotsPass.blank(source, clause.start, clause.end));
+                            break;
+                        }
+                    }
+                }
+            }
+            if (lowered.length == 0) {
+                continue;
+            }
+            Int start = tokens[function.first].position;
+            Int end = tokens[function.last].position + tokens[function.last].text.length;
+            String text = LibrarySlotsPass.takeInside(source, start, end, edits);
+            String className = if (owner >= 0 && classBodies.containsKey(owner)) LibrarySlotsPass.classNameOf(tokens, owner) else "";
+            List<SlotClause> fromClass = [];
+            List<Int> fromClassFeature = [];
+            if (inClass) {
+                for (given in classClauses) {
+                    if (given.owner == owner) {
+                        fromClass.add(given.clause);
+                        fromClassFeature.add(given.feature);
+                    }
+                }
+            }
+            String answer = LibrarySlotsPass.lowerFunction(source, start, text, className, features, keywords, lowered, fromClass,
+                fromClassFeature, policy, declared, declaredFeature, diagnostics);
+            edits.add(SlotEdit(start, end - start, answer));
+        }
+
+        if (edits.length == 0) {
+            return source;
+        }
+        return SourceText.from(LibrarySlotsPass.applied(source, edits), source.filePath);
+    }
+
+    /// The text of a function (`text`, at `start` in the file) lowered by each feature of `order` in turn.
+    static fun lowerFunction(source: SourceText, start: Int, text: String, className: String, features: List<FletSlotFeature>, keywords: SlotKeywords, order: List<Int>, fromClass: List<SlotClause>, fromClassFeature: List<Int>, policy: FletSyntaxPolicy, declared: List<SlotForm>, declaredFeature: List<Int>, diagnostics: DiagnosticBag): String {
+        var current = text;
+        for (n in order) {
+            SourceText snippet = SourceText.from(current, source.filePath);
+            List<SyntaxToken> tokens = LibrarySlotsPass.tokensOf(snippet);
+            List<FoundFunction> found = LibrarySlotsPass.functions(snippet, tokens, keywords);
+            if (found.length == 0) {
+                break;
+            }
+            FoundFunction function = found[0];
+            // Its own clauses as the shared type; the other features' blanked in what it is given, and kept.
+            List<SlotClause> clauses = [];
+            List<String> others = [];
+            List<SlotEdit> blanked = [];
+            for (clause in function.clauses) {
+                if (clause.feature == n) {
+                    Int after = tokens[clause.keyword].position + tokens[clause.keyword].text.length;
+                    String condition = if (clause.end > after) snippet.getText(TextSpan.fromBounds(after, clause.end)).trim() else "";
+                    clauses.add(SlotClause(tokens[clause.keyword].text, condition, tokens[clause.keyword].position));
+                } else {
+                    others.add(LibrarySlotsPass.oneLine(snippet.getText(TextSpan.fromBounds(clause.start, clause.end))));
+                    blanked.add(LibrarySlotsPass.blank(snippet, clause.start, clause.end));
+                }
+            }
+            for (i in 0..fromClass.length) {
+                if (fromClassFeature[i] == n) {
+                    clauses.add(fromClass[i]);
+                }
+            }
+            if (clauses.length == 0) {
+                continue;
+            }
+            String given = if (blanked.length == 0) current else LibrarySlotsPass.applied(snippet, blanked);
+            SlotFunction slot = LibrarySlotsPass.describe(snippet, tokens, function, given);
+            slot.className = className;
+            slot.clauses = clauses;
+            slot.line = source.getPosition(start).line;
+            slot.file = source.filePath;
+            List<SlotForm> forms = [];
+            for (i in 0..declared.length) {
+                if (declaredFeature[i] == n) {
+                    forms.add(declared[i]);
+                }
+            }
+            SlotLowering answer = LibrarySlotsRegistry.lowerFunction(features[n].featureName, slot, policy, forms);
+            Int keyword = if (function.clauses.length > 0) function.clauses[0].keyword else function.keyword;
+            current = LibrarySlotsPass.checked(source, start, given, answer, features[n], tokens[keyword].text, diagnostics);
+            if (others.length > 0) {
+                current = LibrarySlotsPass.writeBack(current, others, keywords);
+            }
+        }
+        return current;
+    }
+
+    /// The shared type of the function `function` of `snippet` (its whole text), `given` as its text.
+    static fun describe(snippet: SourceText, tokens: List<SyntaxToken>, function: FoundFunction, given: String): SlotFunction {
+        Bool isInit = tokens[function.keyword].kind == SyntaxKind.InitKeyword;
+        var name = "";
+        if (isInit) {
+            name = "init";
+        } else if (function.keyword + 1 < tokens.length && tokens[function.keyword + 1].kind == SyntaxKind.IdentifierToken) {
+            name = tokens[function.keyword + 1].text;
+        }
+        Int base = tokens[function.first].position;
+        SlotFunction slot = SlotFunction(given, name);
+        slot.signatureEnd = tokens[function.signatureLast].position + tokens[function.signatureLast].text.length - base;
+        slot.bodyStart = if (function.body >= 0) tokens[function.body].position - base else -1;
+        slot.isInit = isInit;
+        slot.isAsync = LibrarySlotsPass.hasModifier(tokens, function, "async");
+        slot.isOverride = LibrarySlotsPass.hasModifier(tokens, function, "override");
+        if (function.close + 1 < tokens.length && tokens[function.close + 1].kind == SyntaxKind.ColonToken &&
+            function.signatureLast > function.close + 1) {
+            slot.returnType = snippet.getText(TextSpan.fromBounds(tokens[function.close + 2].position,
+                tokens[function.signatureLast].position + tokens[function.signatureLast].text.length)).trim();
+        }
+        // The parameters: split at the commas outside brackets; a name, then `: Type`, then `= default`.
+        var depth = 0;
+        var segment = function.open + 1;
+        var k = function.open + 1;
+        while (k <= function.close) {
+            SyntaxKind kind = tokens[k].kind;
+            Bool ends = k == function.close || (depth == 0 && kind == SyntaxKind.CommaToken);
+            if (ends) {
+                LibrarySlotsPass.parameter(snippet, tokens, segment, k, slot);
+                segment = k + 1;
+            } else if (kind == SyntaxKind.OpenParenthesisToken || kind == SyntaxKind.OpenBracketToken ||
+                kind == SyntaxKind.OpenBraceToken || kind == SyntaxKind.LessToken) {
+                depth += 1;
+            } else if (kind == SyntaxKind.CloseParenthesisToken || kind == SyntaxKind.CloseBracketToken ||
+                kind == SyntaxKind.CloseBraceToken || kind == SyntaxKind.GreaterToken) {
+                depth -= 1;
+            }
+            k += 1;
+        }
+        return slot;
+    }
+
+    /// One parameter, the tokens [from, to): its name and its written type.
+    static fun parameter(snippet: SourceText, tokens: List<SyntaxToken>, from: Int, to: Int, slot: SlotFunction) {
+        var name = "";
+        var colon = -1;
+        var equals = to;
+        var depth = 0;
+        for (k in from..to) {
+            SyntaxKind kind = tokens[k].kind;
+            if (kind == SyntaxKind.OpenParenthesisToken || kind == SyntaxKind.OpenBracketToken || kind == SyntaxKind.LessToken) {
+                depth += 1;
+            } else if (kind == SyntaxKind.CloseParenthesisToken || kind == SyntaxKind.CloseBracketToken || kind == SyntaxKind.GreaterToken) {
+                depth -= 1;
+            } else if (depth == 0 && kind == SyntaxKind.ColonToken && colon < 0) {
+                colon = k;
+            } else if (depth == 0 && kind == SyntaxKind.EqualsToken && equals == to) {
+                equals = k;
+            } else if (colon < 0 && equals == to && kind == SyntaxKind.IdentifierToken) {
+                name = tokens[k].text;
+            }
+        }
+        if (name.length == 0) {
+            return;
+        }
+        var type = "";
+        if (colon >= 0 && equals > colon + 1) {
+            type = snippet.getText(TextSpan.fromBounds(tokens[colon + 1].position,
+                tokens[equals - 1].position + tokens[equals - 1].text.length)).trim();
+        }
+        slot.parameters.add(name);
+        slot.parameterTypes.add(type);
+    }
+
+    /// `answer` with the other features' clauses (`others`, each on one line) written back after its signature.
+    static fun writeBack(answer: String, others: List<String>, keywords: SlotKeywords): String {
+        SourceText snippet = SourceText.from(answer, "<slots>");
+        List<SyntaxToken> tokens = LibrarySlotsPass.tokensOf(snippet);
+        List<FoundFunction> found = LibrarySlotsPass.functions(snippet, tokens, keywords);
+        String clauses = " " + others.join(" ") + " ";
+        if (found.length == 0) {
+            return answer;
+        }
+        FoundFunction function = found[0];
+        Int at = tokens[function.signatureLast].position + tokens[function.signatureLast].text.length;
+        return answer.substring(0, at) + clauses + answer.substring(at, answer.length - at);
+    }
+
+    // ───────────────────────────── for frog test --contracts ─────────────────────────────
+
+    /// The functions at module level of `source` with a body and clauses of the bundled feature `feature`, as the pass
+    /// gives them to its lowering (the same finder, so that `frog test --contracts` reads what the compiler lowers).
+    ///
+    ///     List<SlotFunction> targets = LibrarySlotsPass.moduleFunctions(source, "std.contracts.clauses");
+    static fun moduleFunctions(source: SourceText, feature: String): List<SlotFunction> {
+        List<FletSlotFeature> features = LibrarySlotsRegistry.bundledFeatures();
+        SlotKeywords keywords = SlotKeywords(features);
+        List<SlotFunction> found = [];
+        var n = -1;
+        for (i in 0..features.length) {
+            if (features[i].featureName == feature) {
+                n = i;
+            }
+        }
+        if (n < 0) {
+            return found;
+        }
+        List<SyntaxToken> tokens = LibrarySlotsPass.tokensOf(source);
+        List<Int> owners = LibrarySlotsPass.owners(tokens);
+        for (function in LibrarySlotsPass.functions(source, tokens, keywords)) {
+            if (owners[function.keyword] >= 0 || function.body < 0) {
+                continue;
+            }
+            Int base = tokens[function.first].position;
+            List<SlotClause> clauses = [];
+            for (clause in function.clauses) {
+                if (clause.feature != n || clause.misplaced) {
+                    continue;
+                }
+                Int after = tokens[clause.keyword].position + tokens[clause.keyword].text.length;
+                String condition = if (clause.end > after) source.getText(TextSpan.fromBounds(after, clause.end)).trim() else "";
+                clauses.add(SlotClause(tokens[clause.keyword].text, condition, tokens[clause.keyword].position - base));
+            }
+            if (clauses.length == 0) {
+                continue;
+            }
+            Int end = tokens[function.last].position + tokens[function.last].text.length;
+            SlotFunction slot = LibrarySlotsPass.describe(source, tokens, function, source.getText(TextSpan.fromBounds(base, end)));
+            slot.clauses = clauses;
+            slot.line = source.getPosition(base).line;
+            slot.file = source.filePath;
+            found.add(slot);
+        }
+        return found;
+    }
+
+    /// The module declarations of `source` led by `keyword` (a bundled feature's), as the pass gives them to its
+    /// lowering.
+    ///
+    ///     List<SlotForm> contracts = LibrarySlotsPass.moduleForms(source, "contract");
+    static fun moduleForms(source: SourceText, keyword: String): List<SlotForm> {
+        SlotKeywords keywords = SlotKeywords(LibrarySlotsRegistry.bundledFeatures());
+        List<SyntaxToken> tokens = LibrarySlotsPass.tokensOf(source);
+        List<Int> owners = LibrarySlotsPass.owners(tokens);
+        Map<Int, Bool> classBodies = LibrarySlotsPass.classBodies(tokens);
+        List<SlotForm> found = [];
+        for (form in LibrarySlotsPass.declarations(source, tokens, owners, classBodies, keywords)) {
+            if (form.category != FletSlotCategory.moduleDeclaration || form.misplaced || tokens[form.keyword].text != keyword) {
+                continue;
+            }
+            SlotForm slot = SlotForm(keyword, source.getText(TextSpan.fromBounds(form.start, form.end)));
+            slot.line = source.getPosition(form.start).line;
+            slot.file = source.filePath;
+            found.add(slot);
+        }
+        return found;
+    }
+
+    // ───────────────────────────── gating ─────────────────────────────
+
+    /// Whether `feature`'s syntax is on in the module of `tokens`: not denied, not declined by `without syntax`, and
+    /// recommended, or named by the project's `syntax`, or imported `with syntax`.
+    static fun isActive(feature: FletSlotFeature, policy: FletSyntaxPolicy, tokens: List<SyntaxToken>): Bool {
+        if (policy.deniedSlot(feature) != null || LibrarySlotsPass.directive(tokens, feature.packageId, "without") >= 0) {
+            return false;
+        }
+        return feature.level == "recommended" || policy.enabledSlot(feature) != null ||
+            LibrarySlotsPass.directive(tokens, feature.packageId, "with") >= 0;
+    }
+
+    /// FLET1759 (denied) or FLET1709 (declined, or off) at the keyword `k`.
+    static fun refuse(source: SourceText, tokens: List<SyntaxToken>, feature: FletSlotFeature, policy: FletSyntaxPolicy, k: Int, diagnostics: DiagnosticBag) {
+        SyntaxToken keyword = tokens[k];
+        FletSyntaxSetting? deny = policy.deniedSlot(feature);
+        Int declined = LibrarySlotsPass.directive(tokens, feature.packageId, "without");
+        if (deny != null) {
+            diagnostics.report(FletSyntaxPolicy.deniedKeywordCode, "Syntax '${keyword.text}' of '${feature.packageId}' is denied " +
+                "by ${(deny as FletSyntaxSetting).origin()}. Write it in plain Froglet, or change the restriction.", source, keyword.span());
+        } else if (declined >= 0) {
+            Int line = source.getPosition(tokens[declined].position).line;
+            diagnostics.report("FLET1709", "Syntax '${keyword.text}' of '${feature.packageId}' is declined in this file by " +
+                "'without syntax' on line ${line}. Remove 'without syntax' to write it here.", source, keyword.span());
+        } else {
+            diagnostics.report("FLET1709", "Syntax '${keyword.text}' is provided by the library '${feature.packageId}' and is " +
+                "not enabled here (it is optional). Enable it with 'syntax = [${feature.syntaxName}]' in project.pad (the whole " +
+                "project), or 'import ${feature.packageId}.* with syntax' (this file).", source, keyword.span());
+        }
+    }
+
+    /// FLET1601 at `keyword`: the feature's descriptor brings slots that no lowering of this compiler knows.
+    static fun noLowering(source: SourceText, keyword: SyntaxToken, feature: FletSlotFeature, diagnostics: DiagnosticBag) {
+        diagnostics.report("FLET1601", "Syntax '${keyword.text}' of feature '${feature.featureName}' (package " +
+            "'${feature.packageId}') has no lowering in this compiler, so it cannot be compiled here.", source, keyword.span());
+    }
+
+    /// The token index of an `import` or `include` of `package` written with `<word> syntax` (`with`, `without`), or -1.
+    static fun directive(tokens: List<SyntaxToken>, package: String, word: String): Int {
+        for (i in 0..tokens.length) {
+            SyntaxKind kind = tokens[i].kind;
+            if ((kind != SyntaxKind.ImportKeyword && kind != SyntaxKind.IncludeKeyword) || !LibrarySlotsPass.startsStatement(tokens, i)) {
+                continue;
+            }
+            var path = "";
+            var j = i + 1;
+            while (j < tokens.length && (tokens[j].kind == SyntaxKind.IdentifierToken || tokens[j].kind == SyntaxKind.DotToken)) {
+                path = path + tokens[j].text;
+                j += 1;
+            }
+            if (path.endsWith(".")) {
+                path = path.substring(0, path.length - 1);
+            }
+            if (path != package && !path.startsWith(package + ".")) {
+                continue;
+            }
+            var depth = 0;
+            while (j < tokens.length) {
+                SyntaxKind at = tokens[j].kind;
+                if (at == SyntaxKind.OpenBraceToken) {
+                    depth += 1;
+                } else if (at == SyntaxKind.CloseBraceToken) {
+                    depth -= 1;
+                } else if (depth == 0 && (at == SyntaxKind.NewLineToken || at == SyntaxKind.SemicolonToken)) {
+                    break;
+                } else if (tokens[j].kind == SyntaxKind.IdentifierToken && tokens[j].text == word && j + 1 < tokens.length &&
+                    tokens[j + 1].kind == SyntaxKind.IdentifierToken && tokens[j + 1].text == "syntax") {
+                    return i;
+                }
+                j += 1;
+            }
+        }
+        return -1;
+    }
+
+    // ───────────────────────────── a lowering's answer ─────────────────────────────
+
+    /// The answer's text when it keeps the line count of `text` (at `start` in the file), else `text` blanked and
+    /// FLET1746; its problems reported at their place.
+    static fun checked(source: SourceText, start: Int, text: String, answer: SlotLowering, feature: FletSlotFeature, keyword: String, diagnostics: DiagnosticBag): String {
+        for (problem in answer.problems) {
+            LibrarySlotsPass.reportProblem(source, start, problem, diagnostics);
+        }
+        if (LibrarySlotsPass.lineBreaks(answer.text) != LibrarySlotsPass.lineBreaks(text)) {
+            Int end = start + keyword.length;
+            diagnostics.report("FLET1746", "The lowering of '${keyword}' (${feature.featureName}) answered ${LibrarySlotsPass.lineBreaks(answer.text)} " +
+                "line breaks for a text of ${LibrarySlotsPass.lineBreaks(text)}: a lowering keeps the line count, so that the " +
+                "lines after it keep their numbers.", source, TextSpan.fromBounds(start, if (end <= source.length()) end else start));
+            SourceText alone = SourceText.from(text, source.filePath);
+            return LibrarySlotsPass.blank(alone, 0, alone.length()).text;
+        }
+        return answer.text;
+    }
+
+    /// A lowering's problem, `line:column: CODE message` counted in the text that starts at `start`, reported at its
+    /// place in the file with its code.
+    static fun reportProblem(source: SourceText, start: Int, problem: String, diagnostics: DiagnosticBag) {
+        var line = 1;
+        var column = 1;
+        var code = "FLET1746";
+        var message = problem;
+        Int first = problem.indexOf(":");
+        if (first > 0) {
+            Int? parsedLine = LibrarySlotsPass.number(problem.substring(0, first));
+            String rest = problem.substring(first + 1, problem.length - first - 1);
+            Int second = rest.indexOf(":");
+            if (parsedLine != null && second > 0) {
+                Int? parsedColumn = LibrarySlotsPass.number(rest.substring(0, second));
+                String tail = rest.substring(second + 1, rest.length - second - 1).trim();
+                Int space = tail.indexOf(" ");
+                if (parsedColumn != null && space > 0) {
+                    line = parsedLine as Int;
+                    column = parsedColumn as Int;
+                    code = tail.substring(0, space);
+                    message = tail.substring(space + 1, tail.length - space - 1).trim();
+                }
+            }
+        }
+        TextPosition at = source.getPosition(start);
+        Int fileLine = at.line + line - 1;
+        Int fileColumn = if (line == 1) at.column + column - 1 else column;
+        var offset = start;
+        if (fileLine - 1 < source.lineCount()) {
+            Int lineStart = source.getLineStart(fileLine - 1);
+            Int lineEnd = source.getLineEnd(fileLine - 1);
+            offset = lineStart + fileColumn - 1;
+            if (offset > lineEnd) {
+                offset = lineEnd;
+            }
+        }
+        var end = offset;
+        String all = source.toString();
+        while (end < all.length && "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_".contains(all.substring(end, 1))) {
+            end += 1;
+        }
+        if (end == offset && end < all.length) {
+            end += 1;
+        }
+        diagnostics.report(code, message, source, TextSpan.fromBounds(offset, end));
+    }
+
+    /// A whole number written in `text`, or null.
+    static fun number(text: String): Int? {
+        String digits = text.trim();
+        if (digits.length == 0) {
+            return null;
+        }
+        var value = 0;
+        for (i in 0..digits.length) {
+            Int digit = "0123456789".indexOf(digits.substring(i, 1));
+            if (digit < 0) {
+                return null;
+            }
+            value = value * 10 + digit;
+        }
+        return value;
+    }
+
+    // ───────────────────────────── finding the forms ─────────────────────────────
+
+    /// Whether `word` appears in `all` as a whole word outside a `//` comment: most modules write none, and need no
+    /// lexing here.
+    static fun mentions(all: String, word: String): Bool {
+        if (!all.contains(word)) {
+            return false;
+        }
+        var offset = 0;
+        var rest = all;
+        while (true) {
+            Int at = rest.indexOf(word);
+            if (at < 0) {
+                break;
+            }
+            Int position = offset + at;
+            Int after = position + word.length;
+            Bool whole = (position == 0 || !LibrarySlotsPass.isWordChar(all.substring(position - 1, 1))) &&
+                (after >= all.length || !LibrarySlotsPass.isWordChar(all.substring(after, 1)));
+            if (whole && !LibrarySlotsPass.inLineComment(all, position)) {
+                return true;
+            }
+            offset = after;
+            rest = all.substring(offset, all.length - offset);
+        }
+        return false;
+    }
+
+    static fun isWordChar(c: String): Bool {
+        return "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_".contains(c);
+    }
+
+    /// Whether `position` is after `//` on its line.
+    static fun inLineComment(all: String, position: Int): Bool {
+        var i = position - 1;
+        while (i >= 1) {
+            String c = all.substring(i, 1);
+            if (c == "\n") {
+                return false;
+            }
+            if (c == "/" && all.substring(i - 1, 1) == "/") {
+                return true;
+            }
+            i -= 1;
+        }
+        return false;
+    }
+
+    static fun tokensOf(source: SourceText): List<SyntaxToken> {
+        List<SyntaxToken> tokens = [];
+        for (token in Lexer(source).lexAll()) {
+            if (token.kind != SyntaxKind.BadToken && token.kind != SyntaxKind.EndOfFileToken) {
+                tokens.add(token);
+            }
+        }
+        return tokens;
+    }
+
+    /// Whether the keyword `token` is followed by a block comment: a lowering's own output, left alone.
+    static fun marked(source: SourceText, token: SyntaxToken): Bool {
+        String all = source.toString();
+        var i = token.position + token.text.length;
+        while (i < all.length && (all.substring(i, 1) == " " || all.substring(i, 1) == "\t")) {
+            i += 1;
+        }
+        return i + 1 < all.length && all.substring(i, 2) == "/*";
+    }
+
+    /// For each token, the index of the `{` of the innermost brace pair holding it, -1 at module level.
+    static fun owners(tokens: List<SyntaxToken>): List<Int> {
+        List<Int> owners = [];
+        List<Int> open = [];
+        for (i in 0..tokens.length) {
+            SyntaxKind kind = tokens[i].kind;
+            if (kind == SyntaxKind.CloseBraceToken && open.length > 0) {
+                open.removeAt(open.length - 1);
+            }
+            owners.add(if (open.length > 0) open[open.length - 1] else -1);
+            if (kind == SyntaxKind.OpenBraceToken) {
+                open.add(i);
+            }
+        }
+        return owners;
+    }
+
+    /// The `{` of each class body, by token index.
+    static fun classBodies(tokens: List<SyntaxToken>): Map<Int, Bool> {
+        Map<Int, Bool> bodies = {};
+        for (i in 0..tokens.length) {
+            if (tokens[i].kind != SyntaxKind.ClassKeyword) {
+                continue;
+            }
+            var depth = 0;
+            var j = i + 1;
+            while (j < tokens.length) {
+                SyntaxKind kind = tokens[j].kind;
+                if (kind == SyntaxKind.OpenParenthesisToken) {
+                    depth += 1;
+                } else if (kind == SyntaxKind.CloseParenthesisToken) {
+                    depth -= 1;
+                } else if (depth == 0 && kind == SyntaxKind.OpenBraceToken) {
+                    bodies[j] = true;
+                    break;
+                } else if (depth == 0 && (kind == SyntaxKind.SemicolonToken || kind == SyntaxKind.CloseBraceToken)) {
+                    break;
+                }
+                j += 1;
+            }
+        }
+        return bodies;
+    }
+
+    static fun startsStatement(tokens: List<SyntaxToken>, i: Int): Bool {
+        if (i == 0) {
+            return true;
+        }
+        SyntaxKind kind = tokens[i - 1].kind;
+        return kind == SyntaxKind.NewLineToken || kind == SyntaxKind.SemicolonToken || kind == SyntaxKind.OpenBraceToken ||
+            kind == SyntaxKind.CloseBraceToken;
+    }
+
+    /// Whether the token at `i` is a clause keyword of an installed feature where a clause may start: not an
+    /// assignment, a member access, a declaration's colon or a separator after it.
+    static fun isClauseWord(source: SourceText, tokens: List<SyntaxToken>, i: Int, keywords: SlotKeywords): Bool {
+        if (i >= tokens.length || tokens[i].kind != SyntaxKind.IdentifierToken || (!keywords.clauses.containsKey(tokens[i].text) && !keywords.members.containsKey(tokens[i].text))) {
+            return false;
+        }
+        if (LibrarySlotsPass.marked(source, tokens[i])) {
+            return false;
+        }
+        if (i + 1 >= tokens.length) {
+            return true;
+        }
+        SyntaxKind next = tokens[i + 1].kind;
+        return !(next == SyntaxKind.EqualsToken || next == SyntaxKind.DotToken || next == SyntaxKind.QuestionDotToken ||
+            next == SyntaxKind.PlusEqualsToken || next == SyntaxKind.MinusEqualsToken || next == SyntaxKind.StarEqualsToken ||
+            next == SyntaxKind.SlashEqualsToken || next == SyntaxKind.PercentEqualsToken ||
+            next == SyntaxKind.QuestionQuestionEqualsToken || next == SyntaxKind.CloseParenthesisToken ||
+            next == SyntaxKind.CommaToken || next == SyntaxKind.ColonToken);
+    }
+
+    /// Whether the token at `i` can start a member's condition (not an assignment, a member access, a separator, the
+    /// end).
+    static fun startsCondition(tokens: List<SyntaxToken>, i: Int): Bool {
+        if (i >= tokens.length) {
+            return false;
+        }
+        SyntaxKind next = tokens[i].kind;
+        return !(next == SyntaxKind.EqualsToken || next == SyntaxKind.DotToken || next == SyntaxKind.QuestionDotToken ||
+            next == SyntaxKind.PlusEqualsToken || next == SyntaxKind.MinusEqualsToken || next == SyntaxKind.StarEqualsToken ||
+            next == SyntaxKind.SlashEqualsToken || next == SyntaxKind.PercentEqualsToken ||
+            next == SyntaxKind.QuestionQuestionEqualsToken || next == SyntaxKind.SemicolonToken ||
+            next == SyntaxKind.NewLineToken || next == SyntaxKind.CloseParenthesisToken ||
+            next == SyntaxKind.CloseBraceToken || next == SyntaxKind.CommaToken || next == SyntaxKind.ColonToken);
+    }
+
+    /// Every `fun` (named or not) and `init` with its header read, its clauses among them.
+    static fun functions(source: SourceText, tokens: List<SyntaxToken>, keywords: SlotKeywords): List<FoundFunction> {
+        List<FoundFunction> found = [];
+        for (i in 0..tokens.length) {
+            SyntaxKind kind = tokens[i].kind;
+            if (kind != SyntaxKind.FunKeyword && kind != SyntaxKind.InitKeyword) {
+                continue;
+            }
+            var j = i + 1;
+            if (kind == SyntaxKind.FunKeyword && j < tokens.length && tokens[j].kind == SyntaxKind.IdentifierToken) {
+                j += 1;
+            }
+            if (j < tokens.length && tokens[j].kind == SyntaxKind.LessToken) {
+                j = LibrarySlotsPass.angleEnd(tokens, j) + 1;
+            }
+            if (j <= 0 || j >= tokens.length || tokens[j].kind != SyntaxKind.OpenParenthesisToken) {
+                continue;
+            }
+            Int close = LibrarySlotsPass.matching(tokens, j);
+            if (close < 0) {
+                continue;
+            }
+            FoundFunction function = FoundFunction(i, j, close);
+            LibrarySlotsPass.readHeader(source, tokens, function, keywords);
+            // Its first word: the modifiers before it on its line.
+            var first = i;
+            while (first > 0 && LibrarySlotsPass.isModifier(tokens[first - 1].text)) {
+                first -= 1;
+            }
+            function.first = first;
+            found.add(function);
+        }
+        return found;
+    }
+
+    static fun isModifier(word: String): Bool {
+        return word == "export" || word == "static" || word == "async" || word == "override" || word == "private" ||
+            word == "public" || word == "protected" || word == "internal" || word == "open" || word == "abstract" ||
+            word == "final" || word == "virtual";
+    }
+
+    /// Whether the function is written with `word` among its modifiers.
+    static fun hasModifier(tokens: List<SyntaxToken>, function: FoundFunction, word: String): Bool {
+        for (k in function.first..function.keyword) {
+            if (tokens[k].text == word) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// From the parameters' `)`: the return type, the clauses (each ending before the next clause keyword, at a line
+    /// break or at the body), the body's `{` or `=>`, and the declaration's last token.
+    static fun readHeader(source: SourceText, tokens: List<SyntaxToken>, function: FoundFunction, keywords: SlotKeywords) {
+        var k = function.close + 1;
+        var depth = 0;
+        FoundClause? clause = null;
+        var last = function.close;
+        var ending = -1;
+        while (k < tokens.length) {
+            SyntaxKind kind = tokens[k].kind;
+            if (depth == 0) {
+                Bool ends = kind == SyntaxKind.OpenBraceToken || kind == SyntaxKind.SemicolonToken ||
+                    kind == SyntaxKind.ArrowToken || kind == SyntaxKind.FunKeyword || kind == SyntaxKind.CloseBraceToken ||
+                    (kind == SyntaxKind.EqualsToken && clause == null);
+                Bool lineEnds = kind == SyntaxKind.NewLineToken;
+                if (lineEnds) {
+                    var m = k;
+                    while (m < tokens.length && tokens[m].kind == SyntaxKind.NewLineToken) {
+                        m += 1;
+                    }
+                    if (!(LibrarySlotsPass.isClauseWord(source, tokens, m, keywords) ||
+                        (m < tokens.length && (tokens[m].kind == SyntaxKind.OpenBraceToken || tokens[m].kind == SyntaxKind.ArrowToken)))) {
+                        ends = true;
+                    }
+                }
+                Bool word = !lineEnds && LibrarySlotsPass.isClauseWord(source, tokens, k, keywords);
+                if (ends || lineEnds || word) {
+                    if (clause != null && last >= 0) {
+                        (clause as FoundClause).end = tokens[last].position + tokens[last].text.length;
+                        function.clauses.add(clause as FoundClause);
+                        clause = null;
+                    }
+                }
+                if (ends) {
+                    ending = k;
+                    break;
+                }
+                if (word) {
+                    if (function.clauses.length == 0) {
+                        function.signatureLast = last;
+                    }
+                    Bool member = !keywords.clauses.containsKey(tokens[k].text);
+                    FoundClause started = FoundClause(if (member) keywords.members[tokens[k].text] else keywords.clauses[tokens[k].text],
+                        k, tokens[k].position, tokens[k].position + tokens[k].text.length);
+                    started.misplaced = member;
+                    clause = started;
+                    last = k;
+                    k += 1;
+                    continue;
+                }
+            }
+            if (kind == SyntaxKind.OpenParenthesisToken || kind == SyntaxKind.OpenBracketToken || kind == SyntaxKind.OpenBraceToken) {
+                depth += 1;
+            } else if (kind == SyntaxKind.CloseParenthesisToken || kind == SyntaxKind.CloseBracketToken || kind == SyntaxKind.CloseBraceToken) {
+                depth -= 1;
+                if (depth < 0) {
+                    break;
+                }
+            }
+            if (kind != SyntaxKind.NewLineToken) {
+                last = k;
+            }
+            k += 1;
+        }
+        if (clause != null) {
+            (clause as FoundClause).end = tokens[last].position + tokens[last].text.length;
+            function.clauses.add(clause as FoundClause);
+        }
+        if (function.clauses.length == 0) {
+            function.signatureLast = last;
+        }
+        function.last = last;
+        if (ending < 0) {
+            return;
+        }
+        SyntaxKind kind = tokens[ending].kind;
+        if (kind == SyntaxKind.OpenBraceToken) {
+            function.body = ending;
+            Int close = LibrarySlotsPass.matching(tokens, ending);
+            function.last = if (close >= 0) close else last;
+        } else if (kind == SyntaxKind.ArrowToken) {
+            function.body = ending;
+            function.last = LibrarySlotsPass.formEnd(tokens, ending);
+        } else if (kind == SyntaxKind.SemicolonToken) {
+            function.last = ending;
+        }
+    }
+
+    /// The module declarations and class members of the installed features (and the misplaced ones).
+    static fun declarations(source: SourceText, tokens: List<SyntaxToken>, owners: List<Int>, classBodies: Map<Int, Bool>, keywords: SlotKeywords): List<FoundForm> {
+        List<FoundForm> found = [];
+        for (i in 0..tokens.length) {
+            SyntaxToken token = tokens[i];
+            if (token.kind != SyntaxKind.IdentifierToken) {
+                continue;
+            }
+            Bool declaration = keywords.declarations.containsKey(token.text);
+            Bool member = keywords.members.containsKey(token.text);
+            if (!declaration && !member) {
+                continue;
+            }
+            Bool exported = i > 0 && tokens[i - 1].kind == SyntaxKind.ExportKeyword && LibrarySlotsPass.startsStatement(tokens, i - 1);
+            if (!exported && !LibrarySlotsPass.startsStatement(tokens, i)) {
+                continue;
+            }
+            if (LibrarySlotsPass.marked(source, token)) {
+                continue;
+            }
+            Int owner = owners[i];
+            Bool inClass = owner >= 0 && classBodies.containsKey(owner);
+            Int start = if (exported) tokens[i - 1].position else token.position;
+            if (declaration) {
+                // `kw Name ...`: two words in a row, which plain Froglet never writes.
+                if (i + 1 >= tokens.length || tokens[i + 1].kind != SyntaxKind.IdentifierToken) {
+                    continue;
+                }
+                Int last = LibrarySlotsPass.formEnd(tokens, i);
+                FoundForm form = FoundForm(keywords.declarations[token.text], FletSlotCategory.moduleDeclaration, i, start,
+                    tokens[last].position + tokens[last].text.length, -1);
+                form.misplaced = owner >= 0;
+                found.add(form);
+                continue;
+            }
+            if (!LibrarySlotsPass.startsCondition(tokens, i + 1)) {
+                continue;
+            }
+            Bool call = i + 1 < tokens.length && tokens[i + 1].kind == SyntaxKind.OpenParenthesisToken;
+            if (!inClass && (owner >= 0 || call)) {
+                // Inside a function `kw (...)` is a call, and any other use a name: not the library's.
+                continue;
+            }
+            Int last = LibrarySlotsPass.formEnd(tokens, i);
+            FoundForm form = FoundForm(keywords.members[token.text], FletSlotCategory.classMember, i, start,
+                tokens[last].position + tokens[last].text.length, if (inClass) owner else -1);
+            form.misplaced = !inClass;
+            found.add(form);
+        }
+        return found;
+    }
+
+    /// The last token of the form that starts at `i`: the `}` of its first block at its level, or its `;`, or the end
+    /// of its line (a line that ends with an operator, or whose next line starts with one or with `{`, goes on).
+    static fun formEnd(tokens: List<SyntaxToken>, i: Int): Int {
+        var depth = 0;
+        var last = i;
+        var k = i;
+        while (k < tokens.length) {
+            SyntaxKind kind = tokens[k].kind;
+            if (depth == 0) {
+                if (kind == SyntaxKind.OpenBraceToken && k > i) {
+                    Int close = LibrarySlotsPass.matching(tokens, k);
+                    return if (close >= 0) close else last;
+                }
+                if (kind == SyntaxKind.SemicolonToken) {
+                    return k;
+                }
+                if (kind == SyntaxKind.CloseBraceToken || kind == SyntaxKind.CloseParenthesisToken || kind == SyntaxKind.CloseBracketToken) {
+                    return last;
+                }
+                if (kind == SyntaxKind.NewLineToken) {
+                    var m = k;
+                    while (m < tokens.length && tokens[m].kind == SyntaxKind.NewLineToken) {
+                        m += 1;
+                    }
+                    Bool goesOn = m < tokens.length && (tokens[m].kind == SyntaxKind.OpenBraceToken ||
+                        LibrarySlotsPass.isOperator(tokens[last]) || LibrarySlotsPass.startsWithOperator(tokens[m]));
+                    if (!goesOn) {
+                        return last;
+                    }
+                    k = m;
+                    continue;
+                }
+            }
+            if (kind == SyntaxKind.OpenParenthesisToken || kind == SyntaxKind.OpenBracketToken || kind == SyntaxKind.OpenBraceToken) {
+                depth += 1;
+            } else if (kind == SyntaxKind.CloseParenthesisToken || kind == SyntaxKind.CloseBracketToken || kind == SyntaxKind.CloseBraceToken) {
+                depth -= 1;
+            }
+            if (kind != SyntaxKind.NewLineToken) {
+                last = k;
+            }
+            k += 1;
+        }
+        return last;
+    }
+
+    /// Whether a line that ends with `token` goes on to the next (a binary operator, an opening or a comma).
+    static fun isOperator(token: SyntaxToken): Bool {
+        SyntaxKind kind = token.kind;
+        return kind == SyntaxKind.AmpersandAmpersandToken || kind == SyntaxKind.PipePipeToken || kind == SyntaxKind.PlusToken ||
+            kind == SyntaxKind.MinusToken || kind == SyntaxKind.StarToken || kind == SyntaxKind.SlashToken ||
+            kind == SyntaxKind.PercentToken || kind == SyntaxKind.EqualsEqualsToken || kind == SyntaxKind.BangEqualsToken ||
+            kind == SyntaxKind.LessToken || kind == SyntaxKind.LessOrEqualsToken || kind == SyntaxKind.GreaterToken ||
+            kind == SyntaxKind.GreaterOrEqualsToken || kind == SyntaxKind.BangToken || kind == SyntaxKind.CommaToken ||
+            kind == SyntaxKind.DotToken || kind == SyntaxKind.EqualsToken ||
+            (kind == SyntaxKind.IdentifierToken && token.text == "implies");
+    }
+
+    /// Whether a line that starts with `token` continues the one before it.
+    static fun startsWithOperator(token: SyntaxToken): Bool {
+        SyntaxKind kind = token.kind;
+        return kind == SyntaxKind.AmpersandAmpersandToken || kind == SyntaxKind.PipePipeToken || kind == SyntaxKind.DotToken ||
+            kind == SyntaxKind.QuestionDotToken || (kind == SyntaxKind.IdentifierToken && token.text == "implies");
+    }
+
+    /// The name written after `class` before the body `{` at `owner`.
+    static fun classNameOf(tokens: List<SyntaxToken>, owner: Int): String {
+        var k = owner - 1;
+        while (k >= 0 && tokens[k].kind != SyntaxKind.ClassKeyword) {
+            k -= 1;
+        }
+        if (k >= 0 && k + 1 < tokens.length && tokens[k + 1].kind == SyntaxKind.IdentifierToken) {
+            return tokens[k + 1].text;
+        }
+        return "";
+    }
+
+    /// The index of the bracket that closes the one at `open` (`(`, `[` or `{`), or -1.
+    static fun matching(tokens: List<SyntaxToken>, open: Int): Int {
+        var depth = 0;
+        var k = open;
+        while (k < tokens.length) {
+            SyntaxKind kind = tokens[k].kind;
+            if (kind == SyntaxKind.OpenParenthesisToken || kind == SyntaxKind.OpenBracketToken || kind == SyntaxKind.OpenBraceToken) {
+                depth += 1;
+            } else if (kind == SyntaxKind.CloseParenthesisToken || kind == SyntaxKind.CloseBracketToken || kind == SyntaxKind.CloseBraceToken) {
+                depth -= 1;
+                if (depth == 0) {
+                    return k;
+                }
+            }
+            k += 1;
+        }
+        return -1;
+    }
+
+    /// The index of the `>` that closes the type parameters opened at `open`, or -1.
+    static fun angleEnd(tokens: List<SyntaxToken>, open: Int): Int {
+        var depth = 0;
+        var k = open;
+        while (k < tokens.length) {
+            SyntaxKind kind = tokens[k].kind;
+            if (kind == SyntaxKind.LessToken) {
+                depth += 1;
+            } else if (kind == SyntaxKind.GreaterToken) {
+                depth -= 1;
+                if (depth == 0) {
+                    return k;
+                }
+            } else if (kind == SyntaxKind.OpenParenthesisToken || kind == SyntaxKind.OpenBraceToken || kind == SyntaxKind.NewLineToken) {
+                return -1;
+            }
+            k += 1;
+        }
+        return -1;
+    }
+
+    // ───────────────────────────── text ─────────────────────────────
+
+    static fun lineBreaks(text: String): Int {
+        if (!text.contains("\n")) {
+            return 0;
+        }
+        return SourceText.from(text, "<slots>").lineCount() - 1;
+    }
+
+    static fun oneLine(text: String): String {
+        return text.replace("\r", " ").replace("\n", " ");
+    }
+
+    /// The edit that blanks [start, end): spaces, its line breaks kept, so that the columns after it stay.
+    static fun blank(source: SourceText, start: Int, end: Int): SlotEdit {
+        String original = source.getText(TextSpan.fromBounds(start, end));
+        var kept = "";
+        for (i in 0..original.length) {
+            String c = original.substring(i, 1);
+            kept = kept + (if (c == "\n" || c == "\r") c else " ");
+        }
+        return SlotEdit(start, end - start, kept);
+    }
+
+    /// The text of [start, end) with the edits inside it made (blanks, forms, functions lowered inside it), and those
+    /// edits taken out of `edits`: the edit of [start, end) replaces them.
+    static fun takeInside(source: SourceText, start: Int, end: Int, edits: List<SlotEdit>): String {
+        List<SlotEdit> inside = [];
+        List<SlotEdit> outside = [];
+        for (edit in edits) {
+            if (edit.at >= start && edit.at + edit.length <= end) {
+                inside.add(edit);
+            } else {
+                outside.add(edit);
+            }
+        }
+        while (edits.length > 0) {
+            edits.removeAt(edits.length - 1);
+        }
+        for (edit in outside) {
+            edits.add(edit);
+        }
+        var text = "";
+        var at = start;
+        for (edit in LibrarySlotsPass.ordered(inside)) {
+            if (edit.at < at) {
+                continue;
+            }
+            text = text + source.getText(TextSpan.fromBounds(at, edit.at)) + edit.text;
+            at = edit.at + edit.length;
+        }
+        return text + source.getText(TextSpan.fromBounds(at, end));
+    }
+
+    /// `edits` by where they start (a stable selection sort: of two at one place, the first given first).
+    static fun ordered(edits: List<SlotEdit>): List<SlotEdit> {
+        List<SlotEdit> ordered = [];
+        List<Bool> taken = [];
+        for (edit in edits) {
+            taken.add(false);
+        }
+        for (round in 0..edits.length) {
+            var best = -1;
+            for (i in 0..edits.length) {
+                if (!taken[i] && (best < 0 || edits[i].at < edits[best].at)) {
+                    best = i;
+                }
+            }
+            taken[best] = true;
+            ordered.add(edits[best]);
+        }
+        return ordered;
+    }
+
+    /// The source's text with `edits` made; an edit inside an earlier one (a blank inside a function lowered whole,
+    /// already made in its text) is left out.
+    static fun applied(source: SourceText, edits: List<SlotEdit>): String {
+        var text = "";
+        var at = 0;
+        for (edit in LibrarySlotsPass.ordered(edits)) {
+            if (edit.at < at) {
+                continue;
+            }
+            text = text + source.getText(TextSpan.fromBounds(at, edit.at)) + edit.text;
+            at = edit.at + edit.length;
+        }
+        return text + source.getText(TextSpan.fromBounds(at, source.length()));
+    }
+}
+
+/// A form refused: why (0 off, declined or denied; 1 misplaced; 2 no lowering here), its feature, its keyword's token,
+/// its bounds, its category.
+class Refusal {
+    var kind: Int;
+    var feature: Int;
+    var keyword: Int;
+    var start: Int;
+    var end: Int;
+    var category: String;
+
+    init(kind: Int, feature: Int, keyword: Int, start: Int, end: Int, category: String) {
+        this.kind = kind;
+        this.feature = feature;
+        this.keyword = keyword;
+        this.start = start;
+        this.end = end;
+        this.category = category;
+    }
+}

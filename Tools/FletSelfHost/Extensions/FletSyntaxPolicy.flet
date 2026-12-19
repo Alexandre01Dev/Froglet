@@ -4,6 +4,10 @@
 // - the bundled std.parallel's `pool` (package `std.parallel`, feature `std.parallel.pool`, library `std.parallel`,
 //   keyword `pool`), a `recommended` syntax, so on unless denied (Extensions/FletBundledLowering.flet). As in C#, its
 //   denial holds in every module of the compilation;
+// - std.contracts' syntax, `contracts` (package `std.contracts`, feature `std.contracts.clauses`, keywords `requires`,
+//   `ensures`, `uses`, `contract`, `invariant`), an `optional` syntax, so off unless the project's `syntax` names it
+//   or a file imports std.contracts `with syntax` (Extensions/LibrarySlotsPass.flet, DESIGN-CONTRACTS-LIB.md §3); its
+//   denial holds in every module of the compilation, and `without syntax` declines it in one file;
 // - the core shortcuts, the family `shortcuts`: `shortcuts.repeat` (`"ab" * 3`), `shortcuts.slice` (`xs[a:b:c]`),
 //   `shortcuts.range` (`for (i in a..b)`) and `shortcuts.bare-condition` (`if ready {`), on unless denied, refused
 //   where the bytecode compiler compiles them (BytecodeCompiler.deniedShortcut), in the project's own files only;
@@ -11,6 +15,7 @@
 //   renames or providers), FLET1759 on the keyword, in the project's own files only.
 import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings, FletSyntaxSetting};
 import Extensions.FletPackageLimits.{FletCoreKeywords};
+import Extensions.FletPackageModel.{FletSlotFeature};
 import Diagnostics.Diagnostic.{Diagnostic, FletDiagnosticSeverity};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import Syntax.SyntaxTree.{SyntaxTree};
@@ -34,8 +39,22 @@ export class FletSyntaxPolicy {
     static var shortcutsFamily: String = "shortcuts";
     static var poolPackage: String = "std.parallel";
     static var poolFeature: String = "std.parallel.pool";
+    static var contractsPackage: String = "std.contracts";
+    static var contractsFeature: String = "std.contracts.clauses";
+    /// The syntax name a project writes: `syntax = [contracts]`.
+    static var contractsName: String = "contracts";
 
     var settings: FletSyntaxSettings;
+    /// Whether the `requires` checks run (CompileDriver: off under `--no-contracts` or `contracts { checks = off }`).
+    /// Off, std.contracts' lowering still writes them, never run, for their diagnostics (Extensions/ContractsLowering.flet).
+    var contractRequiresChecks: Bool = true;
+    /// Whether the `ensures` and invariant checks run (CompileDriver: off under `--no-contracts` or `contracts { checks =
+    /// requires }` or `off`).
+    var contractEnsuresChecks: Bool = true;
+    /// The library-syntax slot features the project's descriptors install (`extensions = [...]`, read by
+    /// Extensions/FletValidationPolicy.flet); the bundled ones (std.contracts) are the pass's own
+    /// (Extensions/LibrarySlotsRegistry.flet).
+    var slotFeatures: List<FletSlotFeature> = [];
 
     init(settings: FletSyntaxSettings) {
         this.settings = settings;
@@ -56,13 +75,61 @@ export class FletSyntaxPolicy {
         return name == FletSyntaxPolicy.poolPackage || name == FletSyntaxPolicy.poolFeature || name == "pool";
     }
 
+    /// Matches for std.contracts' syntax: its name, its package id (the library), its feature, its keywords.
+    static fun matchesContracts(name: String): Bool {
+        return name == FletSyntaxPolicy.contractsName || name == FletSyntaxPolicy.contractsPackage ||
+            name == FletSyntaxPolicy.contractsFeature || name == "requires" || name == "ensures" || name == "contract" ||
+            name == "invariant";
+    }
+
     static fun matchesShortcuts(name: String): Bool {
         return name == FletSyntaxPolicy.shortcutsFamily || FletSyntaxPolicy.shortcutNames().contains(name);
     }
 
     /// Whether a name of the lists means a syntax this compiler has.
     static fun isKnown(name: String): Bool {
-        return FletSyntaxPolicy.matchesPool(name) || FletSyntaxPolicy.matchesShortcuts(name);
+        return FletSyntaxPolicy.matchesPool(name) || FletSyntaxPolicy.matchesShortcuts(name) ||
+            FletSyntaxPolicy.matchesContracts(name);
+    }
+
+    /// The `syntax.deny` entry that turns std.contracts' syntax off, or null.
+    fun deniedContracts(): FletSyntaxSetting? {
+        for (entry in this.settings.entries) {
+            if (entry.deny && FletSyntaxPolicy.matchesContracts(entry.name)) {
+                return entry;
+            }
+        }
+        return null;
+    }
+
+    /// The `syntax` entry that turns std.contracts' syntax on in every file, or null.
+    fun enabledContracts(): FletSyntaxSetting? {
+        for (entry in this.settings.entries) {
+            if (!entry.deny && FletSyntaxPolicy.matchesContracts(entry.name)) {
+                return entry;
+            }
+        }
+        return null;
+    }
+
+    /// The `syntax.deny` entry that turns the slot feature `feature` off, or null.
+    fun deniedSlot(feature: FletSlotFeature): FletSyntaxSetting? {
+        for (entry in this.settings.entries) {
+            if (entry.deny && feature.matches(entry.name)) {
+                return entry;
+            }
+        }
+        return null;
+    }
+
+    /// The `syntax` entry that turns the slot feature `feature` on in every file, or null.
+    fun enabledSlot(feature: FletSlotFeature): FletSyntaxSetting? {
+        for (entry in this.settings.entries) {
+            if (!entry.deny && feature.matches(entry.name)) {
+                return entry;
+            }
+        }
+        return null;
     }
 
     /// The `syntax.deny` entry that turns std.parallel's `pool` off, or null.
@@ -130,7 +197,8 @@ export class FletSyntaxPolicy {
             if (!entry.deny && !known) {
                 errors.report(FletSyntaxPolicy.unknownEnableCode,
                     "'${entry.name}' in ${FletSyntaxSettings.enableKey} names no installed syntax: write a library, package, " +
-                    "feature or keyword name (installed: ${FletSyntaxPolicy.poolPackage}, ${FletSyntaxPolicy.shortcutsFamily}).",
+                    "feature or keyword name (installed: ${FletSyntaxPolicy.poolPackage}, ${FletSyntaxPolicy.contractsName} " +
+                    "(${FletSyntaxPolicy.contractsPackage}), ${FletSyntaxPolicy.shortcutsFamily}).",
                     manifest, entry.span);
             } else if (entry.deny && !known && !FletCoreKeywords.isKeyword(entry.name) &&
                 entry.name != "allocation" && entry.name != "recursion") {
@@ -151,19 +219,20 @@ export class FletSyntaxPolicy {
     }
 
     /// The directives of one module (FletSyntaxPolicy.Decide's reports): a `use` of std.parallel's feature, or a `with
-    /// syntax` on std.parallel, under a denial is FLET1760; a `with syntax` on a module no library brings syntax for
-    /// is FLET1761.
+    /// syntax` on std.parallel or std.contracts, under a denial is FLET1760; a `with syntax` on a module no library
+    /// brings syntax for is FLET1761. `without syntax` asks for nothing (std.contracts reads it before parsing).
     fun checkDirectives(tree: SyntaxTree, source: SourceText, diagnostics: DiagnosticBag) {
         FletSyntaxSetting? deny = this.deniedPool();
+        FletSyntaxSetting? contractsDeny = this.deniedContracts();
         for (statement in tree.root.statements) {
             String? requested = null;
             if (statement is ImportDeclarationSyntax imported) {
-                if (imported.syntaxKeyword != null) {
+                if (imported.syntaxKeyword != null && FletSyntaxPolicy.asksForSyntax(imported.withKeyword)) {
                     requested = imported.qualifiedName();
                 }
             }
             if (statement is IncludeDeclarationSyntax included) {
-                if (included.syntaxKeyword != null) {
+                if (included.syntaxKeyword != null && FletSyntaxPolicy.asksForSyntax(included.withKeyword)) {
                     requested = included.moduleQualifiedName();
                 }
             }
@@ -180,6 +249,33 @@ export class FletSyntaxPolicy {
             }
             String name = requested as String;
             Bool touchesPool = name == FletSyntaxPolicy.poolPackage || name.startsWith(FletSyntaxPolicy.poolPackage + ".");
+            Bool touchesContracts = name == FletSyntaxPolicy.contractsPackage ||
+                name.startsWith(FletSyntaxPolicy.contractsPackage + ".");
+            if (touchesContracts) {
+                if (contractsDeny != null) {
+                    diagnostics.report(FletSyntaxPolicy.deniedDirectiveCode,
+                        "The syntax of '${FletSyntaxPolicy.contractsPackage}' is denied by ${(contractsDeny as FletSyntaxSetting).origin()}. " +
+                        "Drop 'with syntax' (its contracts stay callable) or change the restriction.", source, statement.span());
+                }
+                continue;
+            }
+            // A package of the project's descriptors that brings library-syntax slots (Extensions/LibrarySlotsPass.flet).
+            FletSlotFeature? slot = null;
+            for (feature in this.slotFeatures) {
+                if (name == feature.packageId || name.startsWith(feature.packageId + ".")) {
+                    slot = feature;
+                    break;
+                }
+            }
+            if (slot != null) {
+                FletSyntaxSetting? slotDeny = this.deniedSlot(slot as FletSlotFeature);
+                if (slotDeny != null) {
+                    diagnostics.report(FletSyntaxPolicy.deniedDirectiveCode,
+                        "The syntax of '${(slot as FletSlotFeature).packageId}' is denied by ${(slotDeny as FletSyntaxSetting).origin()}. " +
+                        "Drop 'with syntax' or change the restriction.", source, statement.span());
+                }
+                continue;
+            }
             if (touchesPool && deny != null) {
                 diagnostics.report(FletSyntaxPolicy.deniedDirectiveCode,
                     "The syntax of '${FletSyntaxPolicy.poolPackage}' is denied by ${(deny as FletSyntaxSetting).origin()}. " +
@@ -190,6 +286,11 @@ export class FletSyntaxPolicy {
                     "on. Remove it, or install the library whose syntax you want.", source, statement.span());
             }
         }
+    }
+
+    /// Whether the word before `syntax` asks for it (`with`), not declines it (`without`).
+    static fun asksForSyntax(word: SyntaxToken?): Bool {
+        return word == null || (word as SyntaxToken).text != "without";
     }
 
     /// FLET1759 on each core keyword of `source` that the project denies, when `source` is one of the project's files

@@ -360,6 +360,20 @@ project game {
 One file alone writes `import units.* with syntax` (or the long form `use acme.units;`). Writing a denied keyword
 is `FLET1759`, naming the `project.pad` line; the other codes are `FLET1756`-`FLET1762` (`frog explain FLET1759`).
 
+Besides statements and expressions, a feature's `syntaxes` may name keywords for three **slots** (FROGLET_SPEC.md
+§15.1, "Library syntax slots"): `function-clause` (between a function's signature and its body, as `requires`),
+`module-declaration` (a keyword-led declaration at module scope, as `contract Name(...) { ... }`) and `class-member`
+(a keyword-led member of a class body, as `invariant ...`):
+
+```json
+{ "id": "traced", "category": "function-clause", "keyword": "traced" }
+```
+
+The same policy turns them on and off. Only the compiler written in Froglet reads these categories (the frozen C#
+compiler does not), and it lowers a slot with Froglet compiled into it, so a package's slot feature works only once its
+lowering is part of the compiler; until then its forms are `FLET1601` where they are used. `std.contracts` is the
+first package on slots; `Tools/FletSelfHost/tests/fixtures/demo.trace` is a small test package.
+
 ### Native libraries
 
 ```froglet

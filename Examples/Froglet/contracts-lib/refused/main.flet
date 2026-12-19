@@ -1,0 +1,8 @@
+// This project does not turn contracts on, so `frog check main.flet` refuses the clause below (FLET1709) and names the
+// two ways to turn them on: `syntax = [contracts]` in project.pad, or `import std.contracts.* with syntax` here.
+fun half(n: Int): Int
+    requires n % 2 == 0
+{
+    return n / 2;
+}
+print(half(10));

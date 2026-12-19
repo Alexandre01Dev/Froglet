@@ -1,0 +1,72 @@
+// The lowering of the test package demo.trace (Tools/FletSelfHost/tests/fixtures/demo.trace, checked by
+// Tools/FletSelfHost/tests/library_slots.sh), compiled in as every slot lowering is (Extensions/LibrarySlotsRegistry.flet).
+// It proves the slots are not the contracts' alone. A project has its syntax only when it installs the fixture's
+// manifest (`extensions = ["demo.trace/froglet-package.json"]`) and turns it on, like any optional library syntax:
+//
+//     fun area(w: Int, h: Int): Int traced { return w * h; }   // prints "enter area" each time it is called
+//     constant LIMIT = 10;                                     // const LIMIT = 10;
+//
+// A `traced` function needs a block body, and a constant's name is written in capitals: either problem is FLET1710 at
+// its place.
+import Extensions.LibrarySlots.{SlotClause, SlotFunction, SlotForm, SlotLowering};
+
+export class SlotDemoTrace {
+    static fun lowerFunction(f: SlotFunction): SlotLowering {
+        if (f.bodyStart < 0 || f.text.substring(f.bodyStart, 1) != "{") {
+            SlotLowering refused = SlotLowering(f.text);
+            Int at = if (f.clauses.length > 0 && f.clauses[0].at >= 0) f.clauses[0].at else 0;
+            refused.problems.add("${SlotDemoTrace.place(f.text, at)}: FLET1710 'traced' needs a function with a block body " +
+                "'{ ... }': write the body as a block.");
+            return refused;
+        }
+        String label = if (f.className.length > 0) "${f.className}.${f.name}" else (if (f.name.length > 0) f.name else "fun");
+        // The clauses, between the signature and the body, give way to spaces (line breaks kept); the body starts by
+        // printing the function's name.
+        String clauses = f.text.substring(f.signatureEnd, f.bodyStart - f.signatureEnd);
+        var kept = "";
+        for (i in 0..clauses.length) {
+            String c = clauses.substring(i, 1);
+            kept = kept + (if (c == "\n" || c == "\r") c else " ");
+        }
+        return SlotLowering(f.text.substring(0, f.signatureEnd) + kept + "{ print(\"enter ${label}\");" +
+            f.text.substring(f.bodyStart + 1, f.text.length - f.bodyStart - 1));
+    }
+
+    static fun lowerForm(f: SlotForm): SlotLowering {
+        Int at = f.text.indexOf("constant");
+        if (at < 0) {
+            return SlotLowering(f.text);
+        }
+        SlotLowering lowering = SlotLowering(f.text.substring(0, at) + "const" + f.text.substring(at + 8, f.text.length - at - 8));
+        // The name: the word after the keyword.
+        var start = at + 8;
+        while (start < f.text.length && (f.text.substring(start, 1) == " " || f.text.substring(start, 1) == "\t")) {
+            start += 1;
+        }
+        var end = start;
+        while (end < f.text.length && "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_".contains(f.text.substring(end, 1))) {
+            end += 1;
+        }
+        String name = f.text.substring(start, end - start);
+        if (name != name.toUpper()) {
+            lowering.problems.add("${SlotDemoTrace.place(f.text, start)}: FLET1710 A constant's name is written in " +
+                "capitals: '${name.toUpper()}'.");
+        }
+        return lowering;
+    }
+
+    /// `line:column` (1-based) of the offset `at` in `text`.
+    static fun place(text: String, at: Int): String {
+        var line = 1;
+        var column = 1;
+        for (i in 0..at) {
+            if (text.substring(i, 1) == "\n") {
+                line += 1;
+                column = 1;
+            } else {
+                column += 1;
+            }
+        }
+        return "${line}:${column}";
+    }
+}

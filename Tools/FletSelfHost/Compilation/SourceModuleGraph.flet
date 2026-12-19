@@ -58,6 +58,7 @@ import Host.Ordinal.{orderByOrdinal};
 import Host.Chars.{codeUnitsOf, isLetter, isLetterOrDigit};
 import Extensions.FletBundledLowering.{FletBundledLowering};
 import Extensions.FletSyntaxPolicy.{FletSyntaxPolicy};
+import Extensions.LibrarySlotsPass.{LibrarySlotsPass};
 
 export class SourceModuleGraph {
     /// The project settings this graph was resolved under, for project-level opt-ins.
@@ -256,6 +257,8 @@ export class EmptyExtensionPipeline {
         // A core keyword the project denies is FLET1759 in its own files, before anything is lowered.
         this.syntaxPolicy.checkKeywords(source, loweringDiagnostics);
         SourceText lowered = FletBundledLowering.lowerSource(source, loweringDiagnostics, this.syntaxPolicy.deniedPool());
+        // The library-syntax slots (std.contracts, ...), gated and lowered (Extensions/LibrarySlotsPass.flet); idempotent on the entry's text.
+        lowered = LibrarySlotsPass.apply(lowered, this.syntaxPolicy, loweringDiagnostics);
         SyntaxTree tree = if (parsed != null && sameText(parsed.text, lowered)) parsed else SyntaxTree.parse(lowered);
         // `with syntax` and `use` asking for a syntax: the only one this pipeline has is std.parallel's (FLET1760 when
         // denied); on any other module FLET1761. A plain import still resolves through the graph.
