@@ -1,0 +1,25 @@
+// A class invariant: a condition on the object's fields that holds after the constructor and after each method.
+// When a method breaks it, the program stops there, naming the method, its arguments and the invariant.
+export class Account {
+    var balance: Int;
+    invariant this.balance >= 0
+
+    init(balance: Int) {
+        this.balance = balance;
+    }
+
+    fun deposit(amount: Int)
+        requires amount > 0
+    {
+        this.balance = this.balance + amount;
+    }
+
+    // Takes out at most what is there, so the invariant holds.
+    fun withdraw(amount: Int)
+        requires amount > 0
+    {
+        if (amount <= this.balance) {
+            this.balance = this.balance - amount;
+        }
+    }
+}

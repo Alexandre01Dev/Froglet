@@ -815,6 +815,9 @@ export class BytecodeCompiler {
     /// Whether `requires` and `ensures` are checked when the program runs (DESIGN-CONTRACTS.md §4): false under
     /// `--no-contracts` (CompileDriver.setContractChecks), the clauses still compiled for their diagnostics.
     var contractChecks: Bool = true;
+    /// Whether `ensures` (and a class's invariant) are checked when the program runs: false under the project's
+    /// `contracts { checks = requires }` (std.contracts, DESIGN-CONTRACTS-LIB.md §6), the `requires` still checked.
+    var ensuresChecks: Bool = true;
     /// Above 0 while a contract is compiled again at a return: its diagnostics were given at the entry.
     var contractQuiet: Int = 0;
     /// How many `try` bodies with a `catch` enclose the statement being compiled, in the current function (FLET1375).
@@ -19874,7 +19877,7 @@ export class BytecodeCompiler {
         if (this.contractTryDepth > 0) {
             this.report("FLET1375", "This return is inside a try with a catch, in '${function.contractName}', which has ensures: the catch would intercept a failed ensures. Keep the value in a variable and return it after the try.", span);
         }
-        if (!this.contractChecks) {
+        if (!this.contractChecks || !this.ensuresChecks) {
             return;
         }
         VariableSymbol? result = function.contractResult;
@@ -19931,10 +19934,15 @@ export class BytecodeCompiler {
             }
         }
         String clauseText = this.textOf(clause.conditionSpan());
-        this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.fromString(") breaks its ${clause.keyword.text}: ${clauseText}")), span);
+        // A class invariant (std.contracts) names its class: "Account.withdraw(amount = 50) breaks the invariant of
+        // Account: this.balance >= 0".
+        Int dot = function.contractName.indexOf(".");
+        String className = if (dot > 0) function.contractName.substring(0, dot) else function.contractName;
+        String broken = if (clause.isInvariant()) "the invariant of ${className}" else "its ${clause.keyword.text}";
+        this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.fromString(") breaks ${broken}: ${clauseText}")), span);
         this.emitOp(OpCode.Add, span);
         VariableSymbol? result = function.contractResult;
-        if (atReturn && result != null && conversion != null) {
+        if (atReturn && result != null && conversion != null && !clause.isInvariant()) {
             String quote = if ((result as VariableSymbol).inferredTypeName == "String") "\"" else "";
             this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.fromString(" (result = " + quote)), span);
             this.emitOp(OpCode.Add, span);

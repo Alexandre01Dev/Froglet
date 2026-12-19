@@ -120,6 +120,8 @@ export class Parser {
     /// "Contracts"); null otherwise.
     private var ensuresBeforeNames: List<String>? = null;
     private var ensuresBeforeValues: List<ExpressionSyntax> = [];
+    /// Whether a contract clause's condition is being read: there `a implies b` is `!(a) || (b)` (std.contracts).
+    private var inContractClause: Bool = false;
     /// How many `before(e)` the file has: each gets the hidden name `before$N`.
     private var beforeCount: Int = 0;
 
@@ -424,8 +426,10 @@ export class Parser {
         return this.wrapStateAssignment(ExpressionStatementSyntax(this.parseExpression()));
     }
 
+    /// `with syntax` (turn the library's syntax on in this file) or `without syntax` (decline it in this file, FROGLET_SPEC.md
+    /// §15.1, Docs/MODULAR.md) after an import or include: the two words are kept as withKeyword and syntaxKeyword.
     fun hasSyntaxSuffix(): Bool {
-        return this.current().kind == SyntaxKind.IdentifierToken && this.current().text == "with" &&
+        return this.current().kind == SyntaxKind.IdentifierToken && (this.current().text == "with" || this.current().text == "without") &&
             this.peek(1).kind == SyntaxKind.IdentifierToken && this.peek(1).text == "syntax";
     }
 
@@ -1533,14 +1537,16 @@ export class Parser {
     // `requires` and `ensures` are contextual: a clause only between a signature and its body, the keyword followed by
     // what can start its condition. `before` and `result` are special only inside an `ensures` condition.
 
-    /// How many line breaks come before the contract keyword ahead (`requires` or `ensures`), or -1 when none is.
+    /// How many line breaks come before the contract keyword ahead (`requires` or `ensures`), or -1 when none is. A
+    /// third word, `invariant`, is read as an `ensures` of a class's invariant: only the std.contracts pre-pass writes
+    /// it there (Extensions/ContractsSyntax.flet, DESIGN-CONTRACTS-LIB.md §8), and it refuses a user's.
     fun contractKeywordAhead(): Int {
         var offset = 0;
         while (this.peek(offset).kind == SyntaxKind.NewLineToken) {
             offset += 1;
         }
         SyntaxToken token = this.peek(offset);
-        if (token.kind != SyntaxKind.IdentifierToken || (token.text != "requires" && token.text != "ensures")) {
+        if (token.kind != SyntaxKind.IdentifierToken || (token.text != "requires" && token.text != "ensures" && token.text != "invariant")) {
             return -1;
         }
         SyntaxKind next = this.peek(offset + 1).kind;
@@ -1568,7 +1574,7 @@ export class Parser {
                 this.nextToken();
             }
             SyntaxToken keyword = this.nextToken();
-            Bool ensures = keyword.text == "ensures";
+            Bool ensures = keyword.text == "ensures" || keyword.text == "invariant";
             Int previousBrace = this.bareBlockBrace;
             List<String>? previousNames = this.ensuresBeforeNames;
             List<ExpressionSyntax> previousValues = this.ensuresBeforeValues;
@@ -1581,12 +1587,15 @@ export class Parser {
             }
             this.ensuresBeforeValues = values;
             ExpressionSyntax? condition = null;
+            Bool previousClause = this.inContractClause;
+            this.inContractClause = true;
             try {
                 condition = this.parseHeaderExpression();
             } finally {
                 this.bareBlockBrace = previousBrace;
                 this.ensuresBeforeNames = previousNames;
                 this.ensuresBeforeValues = previousValues;
+                this.inContractClause = previousClause;
             }
             ContractClauseSyntax clause = ContractClauseSyntax(keyword, condition as ExpressionSyntax);
             clause.beforeNames = names;
@@ -2342,7 +2351,32 @@ export class Parser {
             result = BinaryExpressionSyntax(result, operatorToken, right);
         }
 
+        if (parentPrecedence == 0 && this.inContractClause && this.current().kind == SyntaxKind.IdentifierToken &&
+            this.current().text == "implies") {
+            result = this.parseImplies(result);
+        }
         return result;
+    }
+
+    /// `a implies b` in a contract clause (std.contracts, DESIGN-CONTRACTS-LIB.md §5.5): read as `!(a) || (b)`, so `a`
+    /// is evaluated first and `b` only when `a` holds. It binds looser than every other operator and to the right:
+    /// `a && b implies c || d` is `!(a && b) || (c || d)`, `a implies b implies c` is `a implies (b implies c)`.
+    fun parseImplies(condition: ExpressionSyntax): ExpressionSyntax {
+        SyntaxToken word = this.nextToken();
+        this.skipLineBreaksAfterBinaryOperator();
+        ExpressionSyntax consequence = this.parseBinaryExpression();
+        // The tokens written here take the places of the text they stand for, so that the clause's span (and the text a
+        // broken clause prints) runs from the start of `a` to the end of `b`.
+        Int first = condition.span().start;
+        Int firstEnd = condition.span().end() - 1;
+        Int second = consequence.span().start;
+        Int secondEnd = consequence.span().end() - 1;
+        ExpressionSyntax notCondition = UnaryExpressionSyntax(SyntaxToken(SyntaxKind.BangToken, first, "!"),
+            ParenthesizedExpressionSyntax(SyntaxToken(SyntaxKind.OpenParenthesisToken, first, "("), condition,
+                SyntaxToken(SyntaxKind.CloseParenthesisToken, firstEnd, ")")));
+        return BinaryExpressionSyntax(notCondition, SyntaxToken(SyntaxKind.PipePipeToken, word.position, "||"),
+            ParenthesizedExpressionSyntax(SyntaxToken(SyntaxKind.OpenParenthesisToken, second, "("), consequence,
+                SyntaxToken(SyntaxKind.CloseParenthesisToken, secondEnd, ")")));
     }
 
     /// CCMEL's shift at the current token: LessLessToken or GreaterGreaterToken when it and the next are the same

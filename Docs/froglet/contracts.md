@@ -7,6 +7,75 @@ clause is a Bool expression, checked when the program runs. The design, with the
 Contracts are known to the compiler written in Froglet (`Tools/FletSelfHost`, the native `frog`). The frozen C# frog
 does not know them.
 
+## Turning them on
+
+Contracts are the optional library syntax of `std.contracts` (design: `DESIGN-CONTRACTS-LIB.md`; example:
+`Examples/Froglet/contracts-lib/`). They are off until a project or a file turns them on:
+
+    // project.pad: the whole project
+    syntax = [contracts]
+
+    // one file
+    import std.contracts.* with syntax;
+
+Off, a clause is refused (FLET1709) with a message naming both lines. `syntax.deny = [contracts]` in project.pad
+refuses them everywhere (FLET1759), and `import std.contracts.* without syntax;` declines them in one file of a project
+that has them on. The words `requires`, `ensures`, `implies`, `contract` and `invariant` are the library's: off, they
+are ordinary names.
+
+The project chooses which checks run (`--no-contracts` still turns them all off):
+
+    contracts {
+        checks = all        // all (default), requires (only the entry checks), off
+        inputs = 100        // inputs per function for frog test --contracts
+    }
+
+## `implies`
+
+Inside a contract, `a implies b` says "when a holds, b must hold too". It is `!(a) || (b)`: `a` is evaluated first,
+`b` only when `a` is true, and it binds looser than every other operator. Outside a contract it is refused (FLET1371)
+with the form to write instead, `!(a) || (b)`.
+
+    fun price(total: Int, discount: Int): Int
+        ensures discount > 0 implies result < total
+    { ... }
+
+Contract clauses are plain Froglet expressions with full English words: no arrows, no symbols.
+
+## Named contracts
+
+A condition used by many clauses is written once:
+
+    contract Percent(p: Int) {
+        p >= 0
+        p <= 100
+    }
+
+    fun discountOf(total: Int): Int
+        ensures Percent(result)
+    { ... }
+
+Each line of the body is a condition; the contract holds when they all do. It is a function returning Bool, callable
+anywhere. Inside it, `result` and `before(...)` mean nothing (FLET1373, FLET1374): pass them as arguments.
+
+## Class invariants
+
+    class Account {
+        var balance: Int;
+        invariant this.balance >= 0
+        ...
+    }
+
+An invariant is checked at the end of each constructor and after each method (not static ones). A broken one stops
+the program: `Account.withdraw(amount = 20) breaks the invariant of Account: this.balance >= 0` (FLET2017).
+
+## The standard set
+
+`import std.contracts.*` gives small conditions that come back in many contracts, usable in clauses and in plain code:
+`NonEmpty(xs)`, `NotBlank(s)`, `InRange(x, low, high)`, `Positive(x)`, `NonNegative(x)`, `Sorted(xs)`,
+`Distinct(xs)`, `SameLength(a, b)`, `SameElements(a, b)`, `OneOf(x, xs)` (Int lists). Each has a doc line in
+`Tools/FletSelfHost/Bundled/std.contracts/contracts.flet`.
+
 ## Writing them
 
 The clauses stand between the function's header and its body, in any number and order, on the header's line or on
@@ -122,5 +191,7 @@ the exit status is 2.
 
 ## Not yet
 
-Class invariants, contracts inherited by overrides, and function levels such as `never_panics` or `total` are
-described in `DESIGN-CONTRACTS.md` §9 and wait for the author's decision.
+Designed, not built yet (`DESIGN-CONTRACTS-LIB.md` §9, §10): `frog contracts status`, `audit` and `suggest`, the MCP
+tool, `frog test --contracts --save`; the prover (proved / unknown / counterexample), `@neverFails`, asserts proved at
+compile time, and the optional external solver. Contracts inherited by overrides, `@terminates` and loop invariants
+are left for later.

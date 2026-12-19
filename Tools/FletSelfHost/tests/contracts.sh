@@ -60,6 +60,8 @@ check example-web "$work/example.web3" "$work/example.want3"
 
 # 2. A broken requires and a broken ensures, uncaught: the message names the arguments, the clause and the result.
 mkdir -p "$work/p"
+# Contracts are std.contracts' optional syntax: the probes' project turns it on.
+printf 'project probes {\n    include std\n    syntax = [contracts]\n}\n' > "$work/p/project.pad"
 cat > "$work/p/requires.flet" <<'FLET'
 fun divide(a: Int, b: Int): Int
     requires b != 0
@@ -97,7 +99,7 @@ run_all ensures ensures.flet
 check ensures-llvm "$work/ensures.llvm" "$work/ensures.want"
 [ -n "$fletvm" ] && check ensures-fletvm "$work/ensures.fletvm" "$work/ensures.want"
 mkdir -p "$work/pw/out"
-printf 'project ensures_web {\n    include std\n    startup = "main.flet"\n}\n' > "$work/pw/project.pad"
+printf 'project ensures_web {\n    include std\n    syntax = [contracts]\n    startup = "main.flet"\n}\n' > "$work/pw/project.pad"
 cp "$work/p/ensures.flet" "$work/pw/main.flet"
 (cd "$work/pw" && timeout 300 "$frog" build --target web main.flet -o "$work/pw/out" > "$work/pw.log" 2>&1)
 timeout 30 node "$here/shortcuts_web.mjs" "$work/pw/out/ensures_web.js" > "$work/ensures.webout" 2>&1

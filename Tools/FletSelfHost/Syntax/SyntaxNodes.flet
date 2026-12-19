@@ -1437,8 +1437,12 @@ export class ContractClauseSyntax extends SyntaxNode {
 
     override fun kind(): SyntaxKind { return SyntaxKind.ContractClause; }
 
-    /// Whether this is an `ensures` clause (else a `requires`).
-    fun isEnsures(): Bool { return this.keyword.text == "ensures"; }
+    /// Whether this is an `ensures` clause (else a `requires`); a class invariant's clause (`invariant`, written by the
+    /// std.contracts pre-pass) is one.
+    fun isEnsures(): Bool { return this.keyword.text == "ensures" || this.keyword.text == "invariant"; }
+
+    /// Whether this is the clause of a class invariant.
+    fun isInvariant(): Bool { return this.keyword.text == "invariant"; }
 
     /// The condition as written, `before(e)` calls included.
     fun conditionSpan(): TextSpan {

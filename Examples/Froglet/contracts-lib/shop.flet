@@ -1,0 +1,32 @@
+// Named contracts and `implies`.
+//
+// A named contract is a condition written once and used in many clauses. Each line of its body is a condition; the
+// contract holds when they all do. It is a plain function returning Bool, so it can also be called anywhere.
+contract Percent(p: Int) {
+    p >= 0
+    p <= 100
+}
+
+// `a implies b` reads "when a holds, b must hold too": it is true when a is false, and when both are true. Here: a
+// discount lowers the price, and no discount keeps it.
+export fun price(total: Int, discount: Int): Int
+    requires total >= 0 && discount >= 0
+    ensures discount > 0 implies result < total
+    ensures discount == 0 implies result == total
+{
+    if (discount >= total) {
+        return 0;
+    }
+    return total - discount;
+}
+
+// The discount in percent for an order of `total`: always a Percent.
+export fun discountOf(total: Int): Int
+    requires total >= 0
+    ensures Percent(result)
+{
+    if (total >= 200) {
+        return 10;
+    }
+    return 0;
+}

@@ -12,6 +12,10 @@ import Host.Files.{readAllText, writeAllText, writeAllBytes, createFolder, envir
 import Host.FileSystem.{fileExists, getFullPath, getFileNameWithoutExtension, combine};
 import Host.Numbers.{tryParseInt};
 import Text.SourceText.{SourceText};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings};
+import Extensions.FletSyntaxPolicy.{FletSyntaxPolicy};
+import Extensions.ContractsSyntax.{ContractsSyntax};
 import Text.TextSpan.{TextSpan};
 import Hosting.FletHost.{FletHost};
 import Bytecode.BytecodeModule.{BytecodeModule};
@@ -512,7 +516,11 @@ export fun runContractTests(args: CliArguments, host: FletHost): Int {
         cli.eprint("error: cannot read '${entryPath}'.");
         return 1;
     }
-    Int runs = tryParseInt(args.getValue("runs") ?? "100") ?? 100;
+    // The project's `contracts { inputs = N }` is the default count (std.contracts, DESIGN-CONTRACTS-LIB.md §6).
+    DiagnosticBag settingsDiagnostics = DiagnosticBag();
+    FletSyntaxSettings settings = FletSyntaxSettings.discover(entryPath, settingsDiagnostics);
+    Int defaultRuns = settings.contractInputs ?? 100;
+    Int runs = tryParseInt(args.getValue("runs") ?? "${defaultRuns}") ?? defaultRuns;
     Int seed = tryParseInt(args.getValue("seed") ?? "1") ?? 1;
     if (runs < 1) {
         runs = 1;
@@ -521,7 +529,15 @@ export fun runContractTests(args: CliArguments, host: FletHost): Int {
     if (seed < 1) {
         seed = seed + 2147483646;
     }
-    SyntaxTree tree = SyntaxTree.parse(SourceText.fromCodes((read as FileText).text, (read as FileText).codes, entryPath));
+    // The library's forms lowered first (a `contract` becomes the function it is), line numbers kept.
+    DiagnosticBag gateDiagnostics = DiagnosticBag();
+    SourceText original = SourceText.fromCodes((read as FileText).text, (read as FileText).codes, entryPath);
+    SourceText lowered = ContractsSyntax.apply(original, FletSyntaxPolicy(settings), gateDiagnostics);
+    if (gateDiagnostics.count() > 0) {
+        printDiagnostics(gateDiagnostics.toArray(), false, "human");
+        return 1;
+    }
+    SyntaxTree tree = SyntaxTree.parse(lowered);
     if (tree.diagnostics.length > 0) {
         printDiagnostics(tree.diagnostics, false, "human");
         return 1;

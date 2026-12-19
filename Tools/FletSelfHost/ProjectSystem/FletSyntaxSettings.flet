@@ -12,6 +12,9 @@
 //   (`package <path>` in the line format) and the features `features { flint.strict = [declarative] }` authorizes
 //   (`feature <name> <permissions>` in the line format). A malformed entry of either is skipped, not reported (C#'s
 //   FLET1507 and the manifest lowering's errors are not ported).
+// - For std.contracts (DESIGN-CONTRACTS-LIB.md §6), the block `contracts { checks = all, inputs = 100, prove = [f] }`
+//   of the block format: which checks run, how many inputs `frog test --contracts` draws, which functions' `ensures`
+//   must be proved. A wrong value is FLET1756.
 import ProjectSystem.FletProjectManifest.{FletProjectFeatureAuthorization};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
@@ -22,6 +25,7 @@ import Syntax.SyntaxToken.{SyntaxToken};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import Host.Files.{readAllText, FileText};
 import Host.FileSystem.{fileExists, getFullPath, getDirectoryName, combine, getFileName};
+import Host.Numbers.{tryParseInt};
 
 /// One name of a project's `syntax` or `syntax.deny` list, with the manifest line that wrote it.
 export class FletSyntaxSetting {
@@ -91,6 +95,12 @@ export class FletSyntaxSettings {
     var packagePaths: List<String> = [];
     /// The features `features { flint.strict = [declarative] }` authorizes, each with the span of its name.
     var authorizedFeatures: List<FletProjectFeatureAuthorization> = [];
+    /// `contracts { checks = ... }`: "all", "requires" or "off"; null when not written (all).
+    var contractChecks: String? = null;
+    /// `contracts { inputs = N }`: the inputs per function `frog test --contracts` draws; null when not written (100).
+    var contractInputs: Int? = null;
+    /// `contracts { prove = [f, g] }`: the functions whose `ensures` must be proved when compiling.
+    var contractProve: List<String> = [];
 
     init(entries: List<FletSyntaxSetting>, source: SourceText?) {
         this.entries = entries;
@@ -281,6 +291,10 @@ export class FletSyntaxSettings {
                 index = FletSyntaxSettings.readFeatures(tokens, keyEnd, source, settings.authorizedFeatures);
                 continue;
             }
+            if (key == "contracts" && blockFormat) {
+                index = FletSyntaxSettings.readContracts(tokens, keyEnd, source, settings, diagnostics);
+                continue;
+            }
             if (key != FletSyntaxSettings.enableKey && key != FletSyntaxSettings.denyKey) {
                 index = keyEnd;
                 continue;
@@ -330,6 +344,78 @@ export class FletSyntaxSettings {
                 }
             }
             features.add(FletProjectFeatureAuthorization(name, permissions, source, span));
+        }
+        if (index < tokens.length) {
+            index += 1;
+        }
+        return index;
+    }
+
+    /// `contracts { checks = requires, inputs = 200, prove = [clampPercent] }` (DESIGN-CONTRACTS-LIB.md §6): each property
+    /// into `settings`, a wrong one FLET1756. Returns the index of the first token after the block.
+    static fun readContracts(tokens: List<SyntaxToken>, start: Int, source: SourceText, settings: FletSyntaxSettings, diagnostics: DiagnosticBag): Int {
+        var index = start;
+        if (index >= tokens.length || tokens[index].kind != SyntaxKind.OpenBraceToken) {
+            return index;
+        }
+        index += 1;
+        while (index < tokens.length && tokens[index].kind != SyntaxKind.CloseBraceToken) {
+            SyntaxKind kind = tokens[index].kind;
+            if (kind == SyntaxKind.NewLineToken || kind == SyntaxKind.CommaToken || kind == SyntaxKind.SemicolonToken) {
+                index += 1;
+                continue;
+            }
+            SyntaxToken nameToken = tokens[index];
+            Int nameEnd = FletSyntaxSettings.nameEnd(tokens, index);
+            if (nameEnd == index) {
+                index += 1;
+                continue;
+            }
+            String name = FletSyntaxSettings.joined(tokens, index, nameEnd);
+            List<ManifestWord> words = [];
+            if (nameEnd + 1 < tokens.length && tokens[nameEnd].kind == SyntaxKind.EqualsToken &&
+                tokens[nameEnd + 1].kind == SyntaxKind.OpenBracketToken) {
+                index = FletSyntaxSettings.readWords(tokens, nameEnd, words);
+            } else {
+                // `name = value`, the value ending at a comma, a line break or the block's end.
+                index = nameEnd;
+                if (index < tokens.length && tokens[index].kind == SyntaxKind.EqualsToken) {
+                    index += 1;
+                }
+                while (index < tokens.length && tokens[index].kind != SyntaxKind.NewLineToken &&
+                    tokens[index].kind != SyntaxKind.CommaToken && tokens[index].kind != SyntaxKind.SemicolonToken &&
+                    tokens[index].kind != SyntaxKind.CloseBraceToken) {
+                    index = FletSyntaxSettings.readWord(tokens, index, words);
+                }
+            }
+            TextSpan span = TextSpan.fromBounds(nameToken.position, tokens[nameEnd - 1].position + tokens[nameEnd - 1].text.length);
+            if (name == "checks") {
+                String value = if (words.length == 1) words[0].text else "";
+                if (value == "all" || value == "requires" || value == "off") {
+                    settings.contractChecks = value;
+                } else {
+                    diagnostics.report(FletSyntaxSettings.malformedCode,
+                        "'contracts { checks = ${value} }' is not a choice: write all (every check runs), requires (only the " +
+                        "entry checks) or off (none).", source, span);
+                }
+            } else if (name == "inputs") {
+                Int? count = if (words.length == 1) tryParseInt(words[0].text) else null;
+                if (count != null && (count as Int) > 0) {
+                    settings.contractInputs = count;
+                } else {
+                    diagnostics.report(FletSyntaxSettings.malformedCode,
+                        "'contracts { inputs = ... }' is a whole number above 0: how many inputs frog test --contracts draws " +
+                        "for each function (100 when not written).", source, span);
+                }
+            } else if (name == "prove") {
+                for (word in words) {
+                    settings.contractProve.add(word.text);
+                }
+            } else {
+                diagnostics.report(FletSyntaxSettings.malformedCode,
+                    "'${name}' is not a contracts setting: write checks, inputs or prove (DESIGN-CONTRACTS-LIB.md §6).",
+                    source, span);
+            }
         }
         if (index < tokens.length) {
             index += 1;

@@ -20,7 +20,7 @@ Everything is in the compiler written in Froglet (`Tools/FletSelfHost`) and the 
 |---|---|---|
 | `requires`, `ensures`, `result`, `before(e)` | always on | on where the syntax `contracts` is on; same spelling, same meaning, same messages |
 | Turning them on | nothing to do | `syntax = [contracts]` in `project.pad`, or `import std.contracts.* with syntax` in a file |
-| Turning them off | `--no-contracts` (no check runs) | also `syntax.deny = [contracts]` (refused), `import std.contracts without syntax` (one file), `contracts { checks = requires / off }` (fewer checks run) |
+| Turning them off | `--no-contracts` (no check runs) | also `syntax.deny = [contracts]` (refused), `import std.contracts.* without syntax` (one file), `contracts { checks = requires / off }` (fewer checks run) |
 | A clause where the syntax is off | n/a | FLET1709 naming the two lines that turn it on; under a deny FLET1759 naming the deny line |
 | Named contracts | none | `contract Percent(p: Int) { p >= 0; p <= 100 }`, applied as `requires Percent(level)` |
 | Helpers in clauses | any call | checked to change nothing: no assignment outside the helper, no input or output (FLET1370) |
@@ -64,7 +64,7 @@ project shop {
 
 ```flet
 import std.contracts.* with syntax  // on in this file only (and its helpers imported)
-import std.contracts without syntax // off in this file, whatever project.pad says; the helpers stay available
+import std.contracts.* without syntax // off in this file, whatever project.pad says; the helpers stay available
 ```
 
 `syntax.deny = [contracts]` always wins: a clause, a `contract` or an `invariant` written anywhere is FLET1759 naming the
@@ -367,6 +367,139 @@ checked at run time, and the build never waits for a proof unless asked.
 cannot prove is FLET1370 (`... cannot be proved by intervals: ...`), so the build fails. `contracts { prove = [f] }`
 asks it for every `ensures` of `f`. A proved clause is still checked at run time unless `checks` says otherwise.
 
+### 10.1 Spelling (the author's decision of 2026-12-19)
+
+- The clause words stay the full English words `requires` and `ensures`, with `result` and `before(e)`: full words are
+  what models and people read and write correctly the first time; an abbreviation is one more thing to learn.
+- No symbolic notation: no arrows, no mathematical symbols. A clause is a plain Froglet expression.
+- Implication is the word `implies`, read only inside a contract (a `requires`, `ensures` or `invariant` clause, or the
+  body of a `contract`), part of the library's syntax. `a implies b` is `!(a) || (b)`: `a` is evaluated first and `b`
+  only when `a` is true; it binds looser than every other operator and to the right. The parser reads it in a clause
+  (Parser.parseImplies); the pre-pass lowers it in a contract's body and in an invariant's check after `init`
+  (ContractsSyntax.lowerImplies). Elsewhere it is FLET1371: "'implies' is read only in a contract ... Here write
+  '!(a) || (b)' for 'a implies b'." Example: `ensures discount > 0 implies result < total`.
+
+### 10.2 The prover (required; the author's decision of 2026-12-19)
+
+The prover is written in Froglet, with no dependency (`Tools/FletSelfHost/Compilation/ContractProver.flet`). It
+answers each *obligation* (an `ensures`, an invariant, an `implies`, an `assert`, a possible failure inside a
+`@neverFails` function) with one of three answers:
+
+| Answer | Meaning | What follows |
+|---|---|---|
+| proved | holds for every input the `requires` admit | `status` says `proved`; the check may stay at run time |
+| unknown | the prover cannot decide | tested by `frog test --contracts` and checked at run time, as today |
+| counterexample | an input that satisfies the `requires` and breaks it | a build error naming the input, when a proof was asked; else a warning |
+
+Facts, gathered along each path of the body: the `requires`; the conditions of the enclosing `if`, `else` (negated),
+`while` and `match` arms; earlier `assert`s (proved or not: after a checked assert the condition holds); `x != null`
+tests; the length of a List or String (`>= 0`; exact for a literal). Reasoning: linear Int arithmetic over intervals
+and differences of two variables (`x - y <= c`), enough for `0 <= i && i < xs.length`; constants folded; `min`, `max`,
+`abs`, `clamp`, `%` by a positive literal. Small finite domains (Bool, enums without payload, Int within `InRange` or
+literal bounds, at most 4096 inputs) are checked exhaustively by running the function (§10, case 1). A bound past
+2^53 gives up (no overflow is assumed away). An obligation outside this fragment is `unknown`, never `proved`.
+
+### 10.3 `@neverFails` (the author's decision of 2026-12-19)
+
+Written as an annotation, the mechanism `@allow(...)` already uses before a declaration (FROGLET_SPEC.md §14):
+
+    @neverFails
+    fun average(xs: List<Int>): Int
+        requires xs.length > 0
+    {
+        return xs.sum() / xs.length;
+    }
+
+It is part of the library's syntax (refused as FLET1709 when the syntax is off). It means the function can never end
+in a run-time error. Each operation that can fail is an obligation for the prover: a division or `%` by a value that
+may be 0; a List or String index; a Map lookup that can miss; unwrapping a null; a cast; `throw` and `panic`; an
+`assert`; a call to a function that is not itself `@neverFails` (standard functions included, from a list of those
+that cannot fail: `length`, `abs`, `min`/`max` of two values, `str`...). An obligation that is not `proved` is
+FLET1370 naming the fact to add: "average is marked @neverFails, but xs.length can be 0 here: the division can fail.
+Add 'requires xs.length > 0'." Project default in project.pad: `contracts { neverFails = all | public | off }`
+(`off` by default). `frog test --contracts` also reports any run-time error in a `@neverFails` function, with its
+shrunk input.
+
+### 10.4 `assert` with the library
+
+`assert(condition, message)` is unchanged without the library (FLET2011, always checked when the program runs). With
+the library active, the prover tries each assert: a proved one is `proved` in `frog contracts status`, and its
+condition is a fact for the code after it (as is an unproved one, since it was checked); a counterexample is a
+warning naming the input; `frog test --contracts` reports a failing assert with the shrunk input. No new keyword.
+
+### 10.5 An external solver (interface only)
+
+The prover may hand an obligation it answers `unknown` to an SMT solver already on the machine, when the project asks
+for it: `contracts { solver = "z3" }` (the command, found on PATH; nothing is downloaded or installed). The obligation
+is written as SMT-LIB 2 text on the solver's standard input: the parameters as `(declare-const x Int)`, the facts as
+`(assert ...)`, the negated goal as `(assert (not ...))`, then `(check-sat)` and `(get-model)`. The answer is read
+back: `unsat` → proved; `sat` with a model → counterexample (the model's values are the input); anything else, a
+time-out (`contracts { solverSeconds = 5 }`) or a missing command → unknown, with one warning. The interface is tested
+with a fake solver script answering fixed text. A dated line in SPEC.md records the optional external tool.
+
+### 10.6 Future work (not now)
+
+`@terminates` (a proof that a function returns) and loop invariants (`while (...) invariant <Bool> { ... }`) are left
+for later, by the author's decision of 2026-12-19.
+
+## 10.7 Route (a): contracts out of the core language (the author's decision of 2026-12-19)
+
+The author decided that contracts are not part of the language at all: « il n'y a pas dans le langage, c'est un
+module ». What this branch delivers first is an interim: P3.9's `requires`/`ensures` stay in the core parser and
+compiler, behind the gate of §4 (`Extensions/ContractsSyntax.flet`). The next step replaces that with a general
+mechanism any package can use, and moves every contract-specific piece into `std.contracts`.
+
+**1. The mechanism** (Froglet-written compiler only; the C# compiler is frozen and will not honour it).
+
+- Two new manifest categories beside `statement`/`expression` and annotations:
+  - `function-clause`: a keyword between a function's (or method's) header and its body, followed by an expression,
+    ending at the next clause keyword, a line break at depth 0, or the body.
+  - `module-declaration`: a keyword-led declaration at module scope, `kw Name[<T>](params) { ... }`.
+- Generic syntax nodes, with their SyntaxKinds, `getChildren` regenerated by `tests/syntax_children.py`, and a sheet in
+  `SkillSheets.flet` for Skills.sh: `FunctionClauseSyntax` (keyword token, expression, owning package) on
+  `FunctionDeclarationSyntax` and methods, and `ModuleDeclarationSyntax` (keyword, name, type parameters, parameters,
+  body tokens).
+- The parser takes the clause keywords from the active syntax set (`FletSyntaxPolicy`), never from a fixed list.
+  Off, denied or declined, a form gets the usual FLET1709 or FLET1759 at its keyword, naming the line to add.
+- The package's lowering is Froglet, compiled in as `ParallelLowering.flet` is, and a test checks that the copy
+  matches. Its entry point receives a whole function (its header, clauses and body as text with their spans) or a
+  module declaration, plus the project's options. It returns plain Froglet with the same number of lines.
+- `pool` could later become a `statement` form of the same mechanism. It stays as it is until every pool test passes
+  on the new route.
+
+**2. std.contracts on the mechanism.** For `fun f(a: Int): T requires R ensures E { body }`, the lowering writes:
+
+    fun f(a: Int): T {
+        if (!(R)) { throw Error("FLET2016", "f(a = " + str(a) + ") breaks its requires: R"); }
+        var _contracts_before0 = e;                // one per before(e) of an ensures
+        ...body, each `return x;` turned into
+        { var _contracts_result = x; if (!(E')) { throw Error("FLET2017", "... breaks its ensures: E (result = " +
+          str(_contracts_result) + ")"); } return _contracts_result; }
+    }
+
+Here `E'` is `E` with `result` and each `before(e)` renamed, and `implies` turned into `!(a) || (b)` (§10.1). A
+function returning nothing is checked at its end and before each `return;`. An expression body `=> x` is handled
+like a `return x;`. Nested `fun`s and lambdas keep their own returns. `throw Error(code, message)` already prints
+`FLET2017: message` on every backend: the init check of an invariant in this branch does exactly that, and
+contracts_lib.sh checks it natively. So no new run-time function is needed.
+
+Invariants are checked after `init` and after each non-static method. `contract Name(params) { ... }` becomes a
+module declaration. `uses Name(args)` applies both the named contract's requires and its ensures (decided): a
+contract body then holds `requires ...` and `ensures ...` lines, lowered to two predicates. `--no-contracts` and
+`contracts { checks }` are options passed to the lowering. FLET1370 to FLET1375 become the lowering's own
+diagnostics.
+
+**3. What leaves the core**:
+- Parser: the section "Contracts", `parseImplies`, the `without syntax` suffix stays.
+- `ContractClauseSyntax`.
+- BytecodeCompiler's section "Contracts": `contractChecks`, `ensuresChecks`, `emitContractEntry`,
+  `emitEnsuresChecks` and `emitContractCheck`, plus FunctionBuilder's contract fields.
+- `CompileDriver.setContractChecks`, which becomes a lowering option.
+- Check: `frog check --no-fix` over every tracked .flet file gives the same results as main, except files that use
+  contracts, which must declare the syntax.
+
+`feat/contracts-lib` replaces `feat/p3-contracts`, which is not to be merged on its own.
+
 ## 11. Getting reliable contracts
 
 What each level guarantees, and how far:
@@ -401,5 +534,6 @@ syntax showing FLET1709. The guide is `Docs/froglet/contracts.md`.
 - A contract that groups `requires` and `ensures`, applied with `uses Name(args)` (§5.2 says why predicates first).
 - Invariants checked after async methods; contracts inherited by overrides; contracts on interface methods.
 - `use std.contracts.clauses;` (C#'s long form; no feature registry here).
-- Proofs beyond intervals and small domains: no solver is added (no dependency).
+- Proofs beyond the prover's fragment (§10.2): no solver is added as a dependency; one already on the machine may be
+  used through the interface of §10.5.
 - Whether `pool` should also honour `import std.parallel without syntax` (the C# compiler does; left as it was).
