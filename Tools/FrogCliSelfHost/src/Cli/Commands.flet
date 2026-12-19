@@ -7,7 +7,8 @@ import Hosting.FletHost.{FletHost};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.FletFunction.{FletFunction};
 import Dump.ModuleDump.{writeModuleDump};
-import CompileDriver.{compileSource, CompiledSource, lastPhaseTimes, setCompileProgress};
+import CompileDriver.{compileSource, CompiledSource, lastPhaseTimes, setCompileProgress, setContractChecks};
+import Cli.Contracts.{runContractTests, runCompared};
 import Ccmel.BytecodeWriter.{writeBytecode};
 import Cli.DefaultHostSurface.{defaultHostSurfaceText};
 import Cli.CliArgs.{CliArguments, parseCliArgs};
@@ -1095,6 +1096,10 @@ export fun runCli(rawArgs: List<String>): Int {
         printHelp();
         return 0;
     }
+    // Contracts (DESIGN-CONTRACTS.md): checked unless --no-contracts; tests drawn from them; two engines compared.
+    setContractChecks(!args.hasFlag("no-contracts"));
+    if (args.command == "test" && args.hasFlag("contracts")) { return runContractTests(args, loadHost(args)); }
+    if (args.command == "run" && args.hasFlag("compare")) { return runCompared(args, loadHost(args)); }
     if (args.command == "check") { return briefHintAfter(cmdCheck(args)); }
     if (args.command == "fix") { return runFix(args, loadHost(args)); }
     if (args.command == "build") { return briefHintAfter(cmdBuild(args)); }
