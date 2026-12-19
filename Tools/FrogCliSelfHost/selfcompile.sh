@@ -9,6 +9,8 @@
 #                                                         # LLVM objects of unchanged units are reused
 #   Tools/FrogCliSelfHost/selfcompile.sh --cold --runs 3  # three, each with every cache emptied first
 #   Tools/FrogCliSelfHost/selfcompile.sh --fixed-point    # also: the new frog compiles the tree to the same bytecode
+#   Tools/FrogCliSelfHost/selfcompile.sh --dev            # the fast development build (`frog build --native --dev`):
+#                                                         # what to run while working on the language
 #
 # OUT (default ~/build/frog-selfhost): src/ the assembled tree, home/ the object cache (USERPROFILE of the runs),
 # frog the compiler that runs, frog-next what it builds. FROG overrides the compiler. CSFROG (default `frog`) is the
@@ -18,13 +20,14 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 OUT=${OUT:-$HOME/build/frog-selfhost}
-cold=0; runs=1; bootstrap=0; fixed=0
+cold=0; runs=1; bootstrap=0; fixed=0; dev=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --cold) cold=1 ;;
         --runs) runs=$2; shift ;;
         --bootstrap) bootstrap=1 ;;
         --fixed-point) fixed=1 ;;
+        --dev) dev="--dev" ;;
         *) echo "unknown option $1" >&2; exit 2 ;;
     esac
     shift
@@ -60,10 +63,10 @@ if [ "$bootstrap" = 1 ]; then
     start=$(date +%s%N)
     # The C# virtual machine stops a child process after 30 s: stage 1 compiles its LLVM units four at a time, each
     # group its own process, instead of all of them and the link in one.
-    FROG_STEP_JOBS=4 "${CSFROG:-frog}" run --vm "$OUT/src0/stage0.flet" -- build --native --entry main -o "$OUT/frog-boot" "$OUT/src/main.flet"
+    FROG_STEP_JOBS=4 "${CSFROG:-frog}" run --vm "$OUT/src0/stage0.flet" -- build --native $dev --entry main -o "$OUT/frog-boot" "$OUT/src/main.flet"
     echo "stage 1 (the C# VM runs the CLI): $(ms "$start") ms"
     start=$(date +%s%N)
-    "$OUT/frog-boot" build --native --entry main -o "$OUT/frog" "$OUT/src/main.flet"
+    "$OUT/frog-boot" build --native $dev --entry main -o "$OUT/frog" "$OUT/src/main.flet"
     echo "stage 2 (stage 1 compiles the CLI): $(ms "$start") ms"
     FROG="$OUT/frog"
 fi
@@ -76,8 +79,8 @@ fi
 for run in $(seq 1 "$runs"); do
     [ "$cold" = 1 ] && rm -rf "$OUT/home/.frog/cache/selfhost-rt"
     start=$(date +%s%N)
-    "$FROG" build --native --verbose --entry main -o "$OUT/frog-next" "$OUT/src/main.flet"
-    echo "self-compilation $run of $runs ($([ "$cold" = 1 ] && echo cold || echo warm)): $(ms "$start") ms"
+    "$FROG" build --native $dev --verbose --entry main -o "$OUT/frog-next" "$OUT/src/main.flet"
+    echo "self-compilation $run of $runs ($([ "$cold" = 1 ] && echo cold || echo warm)${dev:+, dev}): $(ms "$start") ms"
 done
 
 if [ "$fixed" = 1 ]; then

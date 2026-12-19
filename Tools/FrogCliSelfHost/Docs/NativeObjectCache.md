@@ -32,5 +32,6 @@ The executable cache lives under `~/.frog/cache/selfhost-rt`. Libraries
 keep their units in `.work` in the output directory and recompile the C
 bridge. Delete the relevant `.o.key` files to force an IR rebuild after
 changing implicit compiler settings. This mechanism assumes a single
-writer per build directory. The separate C runtime object cache is
-unchanged.
+writer per build directory. The C runtime objects are cached apart, each
+named from its sources, flags and clang, shared by --dev and release
+builds (../README.md).
