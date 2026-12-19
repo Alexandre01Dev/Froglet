@@ -44,8 +44,11 @@ export class FletSyntaxPolicy {
     static var contractsName: String = "contracts";
 
     var settings: FletSyntaxSettings;
-    /// Whether the `ensures` checks run (CompileDriver: off under `--no-contracts` or `contracts { checks = requires }`
-    /// or `off`): the constructor checks of a class invariant are written only then (Extensions/ContractsSyntax.flet).
+    /// Whether the `requires` checks run (CompileDriver: off under `--no-contracts` or `contracts { checks = off }`).
+    /// Off, std.contracts' lowering still writes them, never run, for their diagnostics (Extensions/ContractsLowering.flet).
+    var contractRequiresChecks: Bool = true;
+    /// Whether the `ensures` and invariant checks run (CompileDriver: off under `--no-contracts` or `contracts { checks =
+    /// requires }` or `off`).
     var contractEnsuresChecks: Bool = true;
 
     init(settings: FletSyntaxSettings) {

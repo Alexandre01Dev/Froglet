@@ -54,8 +54,9 @@ export fun setCompileProgress(on: Bool): Void {
 
 var contractChecks = true;
 
-/// Whether the next compilations emit the checks of `requires` and `ensures` (DESIGN-CONTRACTS.md §4): false under
-/// `--no-contracts`, which still compiles the clauses and gives their diagnostics.
+/// Whether the next compilations run the checks of `requires` and `ensures` (DESIGN-CONTRACTS.md §4): false under
+/// `--no-contracts`, which still compiles the clauses and gives their diagnostics. An option of std.contracts' lowering
+/// (Extensions/ContractsLowering.flet), through the syntax policy.
 export fun setContractChecks(on: Bool): Void {
     contractChecks = on;
 }
@@ -89,6 +90,7 @@ fun compileSourceOnce(entrySource: SourceText, host: FletHost): CompiledSource {
     FletSyntaxSettings settings = FletSyntaxSettings.discover(entrySource.filePath, manifestDiagnostics);
     FletSyntaxPolicy policy = FletSyntaxPolicy(settings);
     // std.contracts' `contracts { checks = all | requires | off }` (DESIGN-CONTRACTS-LIB.md §6); --no-contracts wins.
+    policy.contractRequiresChecks = contractChecks && (settings.contractChecks ?? "all") != "off";
     policy.contractEnsuresChecks = contractChecks && (settings.contractChecks ?? "all") == "all";
     // Flint's validation profiles (Packages/flint): the descriptors `extensions` names, read before anything else
     // looks at them, and the features `features` enables (Extensions/FletValidationPolicy.flet).
@@ -127,8 +129,8 @@ fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSynt
     // imports are lowered by the pipeline's parseAndLower (Extensions/FletBundledLowering.flet).
     DiagnosticBag bundledDiagnostics = DiagnosticBag();
     SourceText source = FletBundledLowering.lowerSource(withCcmelHelpers(entrySource), bundledDiagnostics, policy.deniedPool());
-    // std.contracts' syntax: refused when off, its `contract` and `invariant` lowered when on
-    // (Extensions/ContractsSyntax.flet).
+    // std.contracts' syntax: refused when off, every form lowered to plain Froglet when on (Extensions/ContractsSyntax.flet,
+    // Extensions/ContractsLowering.flet).
     source = ContractsSyntax.apply(source, policy, bundledDiagnostics);
     if (bundledDiagnostics.count() > 0) {
         return CompiledSource(null, bundledDiagnostics.toArray());
@@ -185,9 +187,6 @@ fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSynt
     BytecodeCompiler compiler = BytecodeCompiler(graph.graph as SourceModuleGraph, host, FletEdition.Gradual);
     compiler.selectedPlatform = selection.platform;
     compiler.reportProgress = compileProgress;
-    String checks = policy.settings.contractChecks ?? "all";
-    compiler.contractChecks = contractChecks && checks != "off";
-    compiler.ensuresChecks = checks == "all";
     compiler.syntaxPolicy = policy;
     if (!validation.isEmpty()) {
         compiler.validationPolicy = validation;

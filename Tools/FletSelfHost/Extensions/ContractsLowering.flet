@@ -1,0 +1,1632 @@
+// std.contracts' lowering (DESIGN-CONTRACTS-LIB.md §10.7): every contract form becomes plain Froglet text holding as many
+// line breaks as the text it replaces, so that the core parser and compiler know nothing of contracts and every line
+// after a contract keeps its number. The library-syntax slots pass (Extensions/LibrarySlots.flet) hands it a function
+// with its clauses (`lowerFunction`) or a module or class form (`lowerForm`).
+//
+// A function's `{` moves up to the end of its signature, and each clause becomes, on its own line, a statement of the
+// body:
+//
+//     fun divide(a: Int, b: Int): Int         fun divide(a: Int, b: Int): Int {
+//         requires b != 0                         if (!(b != 0)) { throw Error("FLET2016", "divide(a = " + ...); };
+//         ensures result * b + a % b == a         fun _contracts_ensures1(result: Int, a: Int, b: Int): Int { ... };
+//     {
+//         return a / b;                           return _contracts_ensures1(a / b, a, b);
+//     }                                       }
+//
+// - `requires C` is checked where it stands, at the entry, in the order written: FLET2016.
+// - `ensures C` is a local function at its own line (so that a diagnostic of C names that line, once) taking `result`
+//   and the parameters; every `return x;` of the body (not of a nested function or lambda) returns it applied to x,
+//   each ensures in turn, then the class's invariants. A function that returns nothing calls them before each `return;`
+//   and at the end of its body. `before(e)` is a local of the entry, `var _contracts_before1 = e;`, which the local
+//   function reads. FLET2017, with `(result = ...)`.
+// - `uses Name(args)` applies a contract of the module: its `requires` lines at the entry, its `ensures` lines at each
+//   return, its parameters replaced by the arguments.
+// - `implies` in a clause: `a implies b` is `!(a) || (b)`.
+// - The class's invariants (`invariant` clauses the pass adds, `at` -1): a local function after every method's own
+//   ensures; at the end of `init` (and before its `return;`), inline checks.
+// - Checks off (`--no-contracts`, `contracts { checks = requires | off }`): the statements stay, inside `if (false)`,
+//   so that the clauses are still compiled for their diagnostics.
+//
+// The names it adds start with `_contracts`, one `_` more until the function's text holds none of them.
+import Lexing.Lexer.{Lexer};
+import Syntax.SyntaxKind.{SyntaxKind};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+import Text.TextPosition.{TextPosition};
+import Extensions.LibrarySlots.{SlotClause, SlotFunction, SlotForm, SlotLowering};
+
+/// What the lowering of a function needs besides the function: whether the entry checks (`requires`) and the return
+/// checks (`ensures`, invariants) run, and the module's `contract` forms, which `uses Name(args)` expands.
+export class ContractsOptions {
+    var requiresChecks: Bool = true;
+    var ensuresChecks: Bool = true;
+    var contracts: List<SlotForm> = [];
+}
+
+/// `f` as plain Froglet, every check on, no contract of the module known to `uses`.
+///
+///     SlotLowering lowered = lowerFunction(f);
+export fun lowerFunction(f: SlotFunction): SlotLowering {
+    return lowerFunctionWith(f, ContractsOptions());
+}
+
+/// `f` as plain Froglet under `options`.
+export fun lowerFunctionWith(f: SlotFunction, options: ContractsOptions): SlotLowering {
+    FunctionLowering lowering = FunctionLowering(f, options);
+    return lowering.lower();
+}
+
+/// A `contract Name(params) { ... }` declaration (a module form) as the Bool function `Name`, true when every condition
+/// of its body holds; an `invariant C` member (a class form) as blank text, its condition given back as a class clause.
+export fun lowerForm(f: SlotForm): SlotLowering {
+    if (f.keyword == "invariant") {
+        SlotLowering blank = SlotLowering(blankKeepingLines(f.text));
+        List<SyntaxToken> tokens = significant(tokensOf(f.text));
+        var first = -1;
+        for (i in 0..tokens.length) {
+            if (tokens[i].kind == SyntaxKind.IdentifierToken && tokens[i].text == "invariant") {
+                first = i + 1;
+                break;
+            }
+        }
+        if (first > 0 && first < tokens.length) {
+            Int end = tokens[tokens.length - 1].position + tokens[tokens.length - 1].text.length;
+            if (tokens[tokens.length - 1].kind == SyntaxKind.SemicolonToken) {
+                end = tokens[tokens.length - 1].position;
+            }
+            String condition = slice(f.text, tokens[first].position, end).trim();
+            blank.classClauses.add(SlotClause("invariant", oneLine(condition), -1));
+        }
+        return blank;
+    }
+    return lowerContract(f);
+}
+
+/// The `requires` conditions of `f` as Froglet in terms of its parameters, `implies` lowered and each `uses` of a known
+/// contract expanded to its `requires` lines: what `frog test --contracts` asks of a drawn input.
+export fun requiresConditions(f: SlotFunction, options: ContractsOptions): List<String> {
+    FunctionLowering lowering = FunctionLowering(f, options);
+    lowering.readClauses();
+    List<String> conditions = [];
+    for (clause in lowering.clauses) {
+        if (clause.keyword == "requires") {
+            conditions.add(lowerImplies(clause.condition));
+        } else if (clause.keyword == "uses") {
+            ContractUse? expanded = lowering.contractUse(clause, false);
+            if (expanded != null && (expanded as ContractUse).requiresPart.length > 0 && !mentions((expanded as ContractUse).requiresPart, "result")) {
+                conditions.add((expanded as ContractUse).requiresPart);
+            }
+        }
+    }
+    return conditions;
+}
+
+/// Whether the parameter `index` of `f` is written `ref`.
+export fun isRefParameter(f: SlotFunction, index: Int): Bool {
+    List<SyntaxToken> tokens = significant(tokensOf(f.text));
+    Int open = parametersOpen(tokens);
+    if (open < 0) {
+        return false;
+    }
+    Int close = matching(tokens, open);
+    var n = 0;
+    var depth = 0;
+    var startOfParameter = true;
+    for (k in (open + 1)..close) {
+        SyntaxKind kind = tokens[k].kind;
+        if (kind == SyntaxKind.OpenParenthesisToken || kind == SyntaxKind.OpenBracketToken || kind == SyntaxKind.LessToken) {
+            depth += 1;
+        } else if (kind == SyntaxKind.CloseParenthesisToken || kind == SyntaxKind.CloseBracketToken || kind == SyntaxKind.GreaterToken) {
+            depth -= 1;
+        } else if (depth == 0 && kind == SyntaxKind.CommaToken) {
+            n += 1;
+            startOfParameter = true;
+            continue;
+        }
+        if (startOfParameter && n == index && kind == SyntaxKind.RefKeyword) {
+            return true;
+        }
+        startOfParameter = false;
+    }
+    return false;
+}
+
+/// Whether `f` declares type parameters (`fun first<T>(...)`).
+export fun isGenericFunction(f: SlotFunction): Bool {
+    List<SyntaxToken> tokens = significant(tokensOf(f.text));
+    Int open = parametersOpen(tokens);
+    return open > 0 && tokens[open - 1].kind == SyntaxKind.GreaterToken;
+}
+
+/// `text` with each `a implies b` of it as `!(a) || (b)`, `a` read first and `b` only when `a` holds. Right-associative,
+/// below every other operator: `a && b implies c || d` is `!(a && b) || (c || d)`.
+///
+///     lowerImplies("discount > 0 implies total < price")   // "!(discount > 0) || (total < price)"
+export fun lowerImplies(text: String): String {
+    if (!text.contains("implies")) {
+        return text;
+    }
+    SourceText source = SourceText.from(text, "<implies>");
+    List<SyntaxToken> tokens = significant(tokensOf(text));
+    return impliesRange(source, tokens, 0, tokens.length, 0, source.length());
+}
+
+// ───────────────────────────── a function ─────────────────────────────
+
+/// A clause of the function being lowered: its keyword, where it is in the function's text (`at` -1 for an invariant
+/// the class adds) and its condition as written.
+class LoweredClause {
+    var keyword: String;
+    var at: Int;
+    var conditionStart: Int;
+    var conditionEnd: Int;
+    var condition: String;
+
+    init(keyword: String, at: Int, condition: String) {
+        this.keyword = keyword;
+        this.at = at;
+        this.conditionStart = -1;
+        this.conditionEnd = -1;
+        this.condition = condition;
+    }
+}
+
+/// A `uses Name(args)` expanded: the contract's requires lines and ensures lines as one condition each ("" for none),
+/// its parameters replaced by the arguments.
+class ContractUse {
+    var name: String = "";
+    var requiresPart: String = "";
+    var ensuresPart: String = "";
+}
+
+/// A contract read from its text: its parameters' names and its conditions, each with its label ("requires",
+/// "ensures", or "" for none, which is a requires), each on one line.
+class ContractShape {
+    var name: String = "";
+    var parameters: List<String> = [];
+    var labels: List<String> = [];
+    var conditions: List<String> = [];
+}
+
+/// One own `return` of the body: its token, its value's first and last tokens (-1 for none) and its `;` (-1).
+class ReturnSite {
+    var keyword: Int;
+    var first: Int;
+    var last: Int;
+    var semicolon: Int;
+
+    init(keyword: Int) {
+        this.keyword = keyword;
+        this.first = -1;
+        this.last = -1;
+        this.semicolon = -1;
+    }
+}
+
+/// One change of the body: `length` characters at `at` become `text`.
+class BodyEdit {
+    var at: Int;
+    var length: Int;
+    var text: String;
+
+    init(at: Int, length: Int, text: String) {
+        this.at = at;
+        this.length = length;
+        this.text = text;
+    }
+}
+
+class FunctionLowering {
+    var f: SlotFunction;
+    var options: ContractsOptions;
+    var text: String;
+    var source: SourceText;
+    /// The text's tokens, line breaks kept.
+    var tokens: List<SyntaxToken> = [];
+    var problems: List<String> = [];
+    var problemOffsets: List<Int> = [];
+    /// The clauses written on the function, in order.
+    var clauses: List<LoweredClause> = [];
+    /// The invariants of the class that apply to it.
+    var invariants: List<String> = [];
+    var base: String;
+    var display: String;
+    var returnType: String;
+    /// "typed" (a written return type: `result` is a T), "untyped" (none written, a value returned) or "none".
+    var mode: String;
+    /// The local functions a returned value goes through, in order.
+    var checkNames: List<String> = [];
+    var beforeCount: Int = 0;
+    var ensuresCount: Int = 0;
+    var signatureEnd: Int;
+    /// The local function of the class's invariants, checked after the ensures ("" for none).
+    var pendingInvariant: String = "";
+
+    init(f: SlotFunction, options: ContractsOptions) {
+        this.f = f;
+        this.options = options;
+        this.text = f.text;
+        this.source = SourceText.from(f.text, if (f.file == "") "<contracts>" else f.file);
+        this.tokens = tokensOf(f.text);
+        var base = "_contracts";
+        while (f.text.contains(base)) {
+            base = base + "_";
+        }
+        this.base = base;
+        this.display = if (f.isInit) f.className else if (f.className != "") "${f.className}.${f.name}" else f.name;
+        this.returnType = f.returnType.trim();
+        this.mode = "none";
+        this.signatureEnd = f.signatureEnd;
+    }
+
+    /// The function as plain Froglet, or its text with the clauses blanked and the problems that stop it.
+    fun lower(): SlotLowering {
+        this.readClauses();
+        if (this.clauses.length == 0 && this.invariants.length == 0) {
+            return SlotLowering(this.text);
+        }
+        if (this.placementProblems()) {
+            return this.refused();
+        }
+        this.readProblems();
+        if (this.problems.length > 0) {
+            return this.refused();
+        }
+        List<ReturnSite> returns = this.ownReturns();
+        Bool valueReturned = false;
+        for (site in returns) {
+            if (site.first >= 0) {
+                valueReturned = true;
+            }
+        }
+        Bool resultNamed = false;
+        for (clause in this.clauses) {
+            if (clause.keyword != "requires" && mentions(clause.condition, "result")) {
+                resultNamed = true;
+            }
+        }
+        if (this.returnType != "" && this.returnType != "Void") {
+            this.mode = "typed";
+        } else if (this.returnType == "" && !this.f.isInit && (valueReturned || resultNamed)) {
+            this.mode = "untyped";
+        }
+        this.checkProblems(returns);
+        if (this.problems.length > 0) {
+            return this.refused();
+        }
+        return this.written(returns);
+    }
+
+    // ───── reading ─────
+
+    fun readClauses() {
+        List<SlotClause> own = [];
+        for (clause in this.f.clauses) {
+            if (clause.at >= 0) {
+                own.add(clause);
+            } else if (clause.keyword == "invariant") {
+                this.invariants.add(oneLine(clause.condition));
+            }
+        }
+        for (n in 0..own.length) {
+            SlotClause clause = own[n];
+            Int limit = if (n + 1 < own.length) own[n + 1].at else if (this.f.bodyStart >= 0) this.f.bodyStart else this.text.length;
+            Int from = clause.at + clause.keyword.length;
+            var first = -1;
+            var last = -1;
+            for (i in 0..this.tokens.length) {
+                SyntaxToken token = this.tokens[i];
+                if (token.position < from || token.position + token.text.length > limit || token.kind == SyntaxKind.NewLineToken) {
+                    continue;
+                }
+                if (first < 0) {
+                    first = i;
+                }
+                last = i;
+            }
+            LoweredClause lowered = LoweredClause(clause.keyword, clause.at, "");
+            if (first >= 0) {
+                lowered.conditionStart = this.tokens[first].position;
+                lowered.conditionEnd = this.tokens[last].position + this.tokens[last].text.length;
+                lowered.condition = slice(this.text, lowered.conditionStart, lowered.conditionEnd);
+            } else {
+                lowered.conditionStart = from;
+                lowered.conditionEnd = from;
+            }
+            this.clauses.add(lowered);
+        }
+        // A static or async method, or one with no body, has no invariant checked (DESIGN-CONTRACTS-LIB.md §5.4).
+        if (this.invariants.length > 0 && (this.f.isAsync || this.f.bodyStart < 0 || this.isStatic())) {
+            this.invariants = List<String>();
+        }
+        if (this.signatureEnd < 0) {
+            Int stop = if (this.clauses.length > 0) this.clauses[0].at else this.f.bodyStart;
+            var end = 0;
+            for (token in this.tokens) {
+                if (token.position >= stop) {
+                    break;
+                }
+                if (token.kind != SyntaxKind.NewLineToken) {
+                    end = token.position + token.text.length;
+                }
+            }
+            this.signatureEnd = end;
+        }
+    }
+
+    fun isStatic(): Bool {
+        for (token in this.tokens) {
+            if (token.kind == SyntaxKind.OpenParenthesisToken) {
+                return false;
+            }
+            if (token.kind == SyntaxKind.StaticKeyword) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// FLET1371 and FLET1372: the declarations whose clauses cannot be checked (DESIGN-CONTRACTS.md §5).
+    fun placementProblems(): Bool {
+        if (this.clauses.length == 0) {
+            return false;
+        }
+        Int at = this.clauses[0].at;
+        if (this.f.name == "" && !this.f.isInit) {
+            this.problem(at, "FLET1371", "A lambda cannot carry requires or ensures: name it as a local function, `fun name(x: Int): Int requires x > 0 { ... }`, and pass `name`.");
+            return true;
+        }
+        if (this.f.isInit) {
+            this.problem(at, "FLET1371", "A constructor cannot carry requires or ensures in this version: check the arguments in its body with assert, or put the contract on a function that builds the object.");
+            return true;
+        }
+        if (this.f.bodyStart < 0) {
+            this.problem(at, "FLET1371", "'${this.f.name}' has no body, so its requires and ensures could never be checked: put them on the functions that implement it.");
+            return true;
+        }
+        if (this.f.isAsync) {
+            this.problem(at, "FLET1371", "An async function cannot carry requires or ensures in this version: put them on a plain function it calls, or check with assert.");
+            return true;
+        }
+        if (this.f.isOverride) {
+            for (clause in this.clauses) {
+                if (clause.keyword == "requires") {
+                    this.problem(clause.at, "FLET1372", "An override cannot add a requires: callers of the base method do not know it. Put the condition on the base method, or check it in the body.");
+                }
+            }
+            return this.problems.length > 0;
+        }
+        return false;
+    }
+
+    /// What the parser said of a clause: an `invariant` written in a header, `old(e)`, `before` with other than one
+    /// expression, a `uses` that names no contract of the module.
+    fun readProblems() {
+        for (clause in this.clauses) {
+            if (clause.keyword == "invariant") {
+                this.problem(clause.at, "FLET1371", "'invariant' belongs in a class body, where it holds after every method: " +
+                    "between a function's signature and its body, write 'ensures'.");
+                continue;
+            }
+            if (clause.keyword == "ensures" || clause.keyword == "uses") {
+                List<SyntaxToken> tokens = significant(tokensOf(clause.condition));
+                for (i in 0..tokens.length) {
+                    SyntaxToken token = tokens[i];
+                    if (!isCallOf(tokens, i, "before") && !isCallOf(tokens, i, "old")) {
+                        continue;
+                    }
+                    Int close = matching(tokens, i + 1);
+                    Int at = clause.conditionStart + token.position;
+                    if (close < 0) {
+                        continue;
+                    }
+                    if (token.text == "old") {
+                        String inside = slice(clause.condition, tokens[i + 1].position, tokens[close].position + 1);
+                        this.problem(at, "FLET1374", "Froglet writes 'before(...)' for a value as it was when the function was entered: " +
+                            "write 'before${inside}'.");
+                    } else if (argumentCount(tokens, i + 1, close) != 1) {
+                        this.problem(at, "FLET1374", "'before' takes one expression, the value to read at the entry: 'before(xs.length)'.");
+                    }
+                }
+            }
+            if (clause.keyword == "uses") {
+                this.contractUse(clause, true);
+            }
+        }
+    }
+
+    /// What the compiler said of the clauses: one that is not a Bool (FLET1370), `result` where there is none
+    /// (FLET1373), a return inside a try with a catch when ensures are checked there (FLET1375).
+    fun checkProblems(returns: List<ReturnSite>) {
+        Bool ensures = this.invariants.length > 0;
+        for (clause in this.clauses) {
+            if (clause.keyword == "ensures") {
+                ensures = true;
+            } else if (clause.keyword == "uses") {
+                ContractUse? expanded = this.contractUse(clause, false);
+                if (expanded != null && (expanded as ContractUse).ensuresPart.length > 0) {
+                    ensures = true;
+                }
+            }
+        }
+        for (clause in this.clauses) {
+            if (clause.keyword != "requires" && clause.keyword != "ensures") {
+                continue;
+            }
+            String? type = this.knownType(clause.condition);
+            if (type != null && type != "Bool" && type != "Bool?" && type != "Any" && type != "Any?") {
+                this.problem(clause.conditionStart, "FLET1370", "A ${clause.keyword} clause must be a Bool, but '${clause.condition}' is '${type as String}'.");
+            }
+        }
+        if (ensures) {
+            for (i in 0..this.f.parameters.length) {
+                if (this.f.parameters[i] == "result") {
+                    this.problem(this.parameterOffset(i), "FLET1373", "A parameter named 'result' hides the returned value in '${this.display}''s ensures: rename the parameter.");
+                }
+            }
+        }
+        if (this.returnType == "Void") {
+            for (clause in this.clauses) {
+                if (clause.keyword != "ensures" && clause.keyword != "uses") {
+                    continue;
+                }
+                List<SyntaxToken> tokens = significant(tokensOf(clause.condition));
+                for (i in 0..tokens.length) {
+                    if (isName(tokens, i, "result")) {
+                        this.problem(clause.conditionStart + tokens[i].position, "FLET1373", "'${this.display}' returns nothing, so its ensures has no 'result': state what the function changed instead.");
+                    }
+                }
+            }
+        }
+        for (clause in this.clauses) {
+            if (clause.keyword != "uses") {
+                continue;
+            }
+            ContractUse? expanded = this.contractUse(clause, false);
+            if (expanded != null && mentions((expanded as ContractUse).requiresPart, "result")) {
+                List<SyntaxToken> tokens = significant(tokensOf(clause.condition));
+                for (i in 0..tokens.length) {
+                    if (isName(tokens, i, "result")) {
+                        this.problem(clause.conditionStart + tokens[i].position, "FLET1373", "'result' is the returned value, and '${(expanded as ContractUse).name}' " +
+                            "reads it in a requires line, which is checked at the entry: move that line to an ensures, or pass another value.");
+                        break;
+                    }
+                }
+            }
+        }
+        if (ensures && !this.f.isInit) {
+            for (site in returns) {
+                if (this.insideCatchingTry(site.keyword)) {
+                    this.problem(this.tokens[site.keyword].position, "FLET1375", "This return is inside a try with a catch, in '${this.display}', which has ensures: the catch would intercept a failed ensures. Keep the value in a variable and return it after the try.");
+                }
+            }
+        }
+    }
+
+    /// The type of a condition that is a parameter or a literal on its own, else null.
+    fun knownType(condition: String): String? {
+        List<SyntaxToken> tokens = significant(tokensOf(condition));
+        if (tokens.length != 1) {
+            return null;
+        }
+        SyntaxToken token = tokens[0];
+        if (token.kind == SyntaxKind.NumberToken) {
+            return if (token.text.contains(".")) "Float" else "Int";
+        }
+        if (token.kind == SyntaxKind.StringToken || token.kind == SyntaxKind.InterpolatedStringToken) {
+            return "String";
+        }
+        if (token.kind == SyntaxKind.IdentifierToken) {
+            for (i in 0..this.f.parameters.length) {
+                if (this.f.parameters[i] == token.text && i < this.f.parameterTypes.length && this.f.parameterTypes[i].trim() != "") {
+                    return this.f.parameterTypes[i].trim();
+                }
+            }
+        }
+        return null;
+    }
+
+    /// The offset of parameter `index`'s name in the text.
+    fun parameterOffset(index: Int): Int {
+        List<SyntaxToken> tokens = significant(this.tokens);
+        Int open = parametersOpen(tokens);
+        if (open < 0) {
+            return 0;
+        }
+        for (k in (open + 1)..tokens.length) {
+            if (tokens[k].kind == SyntaxKind.IdentifierToken && tokens[k].text == this.f.parameters[index]) {
+                return tokens[k].position;
+            }
+        }
+        return tokens[open].position;
+    }
+
+    /// `uses Name(args)` with the module's contract `Name` expanded, or null (and, when `report`, FLET1371) when the
+    /// clause is not a contract applied to arguments or the module declares no contract of that name.
+    fun contractUse(clause: LoweredClause, report: Bool): ContractUse? {
+        List<SyntaxToken> tokens = significant(tokensOf(clause.condition));
+        if (tokens.length < 3 || tokens[0].kind != SyntaxKind.IdentifierToken || tokens[1].kind != SyntaxKind.OpenParenthesisToken ||
+            matching(tokens, 1) != tokens.length - 1) {
+            if (report) {
+                this.problem(clause.at, "FLET1371", "'uses' applies a contract to arguments, as in 'uses Percent(level)'.");
+            }
+            return null;
+        }
+        String name = tokens[0].text;
+        ContractShape? shape = null;
+        for (form in this.options.contracts) {
+            ContractShape? read = contractShape(form.text);
+            if (read != null && (read as ContractShape).name == name) {
+                shape = read;
+            }
+        }
+        if (shape == null) {
+            if (report) {
+                this.problem(clause.at, "FLET1371", "'uses ${name}' applies a contract declared in this module, and none is named '${name}': " +
+                    "declare 'contract ${name}(...) { requires ... ensures ... }' here, or write 'requires ${name}(...)'.");
+            }
+            return null;
+        }
+        ContractShape contract = shape as ContractShape;
+        List<String> arguments = [];
+        var at = tokens[2].position;
+        var depth = 0;
+        for (k in 2..(tokens.length - 1)) {
+            SyntaxKind kind = tokens[k].kind;
+            if (kind == SyntaxKind.OpenParenthesisToken || kind == SyntaxKind.OpenBracketToken || kind == SyntaxKind.OpenBraceToken) {
+                depth += 1;
+            } else if (kind == SyntaxKind.CloseParenthesisToken || kind == SyntaxKind.CloseBracketToken || kind == SyntaxKind.CloseBraceToken) {
+                depth -= 1;
+            } else if (depth == 0 && kind == SyntaxKind.CommaToken) {
+                arguments.add(oneLine(slice(clause.condition, at, tokens[k].position).trim()));
+                at = tokens[k].position + 1;
+            }
+        }
+        if (tokens.length > 3) {
+            arguments.add(oneLine(slice(clause.condition, at, tokens[tokens.length - 1].position).trim()));
+        }
+        if (arguments.length != contract.parameters.length) {
+            if (report) {
+                this.problem(clause.at, "FLET1371", "'${name}' takes ${contract.parameters.length} argument(s), but 'uses' gives it ${arguments.length}.");
+            }
+            return null;
+        }
+        ContractUse expanded = ContractUse();
+        expanded.name = name;
+        List<String> requiresLines = [];
+        List<String> ensuresLines = [];
+        for (n in 0..contract.conditions.length) {
+            String line = "(" + lowerImplies(substituted(contract.conditions[n], contract.parameters, arguments)) + ")";
+            if (contract.labels[n] == "ensures") {
+                ensuresLines.add(line);
+            } else {
+                requiresLines.add(line);
+            }
+        }
+        expanded.requiresPart = withoutBefore(requiresLines.join(" && "));
+        expanded.ensuresPart = ensuresLines.join(" && ");
+        return expanded;
+    }
+
+    /// The own returns of the body: not those of a nested function or lambda.
+    fun ownReturns(): List<ReturnSite> {
+        List<ReturnSite> sites = [];
+        Int open = this.bodyOpen();
+        if (open < 0) {
+            return sites;
+        }
+        Int close = matching(this.tokens, open);
+        var i = open + 1;
+        while (i < close) {
+            SyntaxToken token = this.tokens[i];
+            if (token.kind == SyntaxKind.FunKeyword) {
+                Int skipTo = nestedBodyEnd(this.tokens, i);
+                if (skipTo > i) {
+                    i = skipTo + 1;
+                    continue;
+                }
+            }
+            if (token.kind == SyntaxKind.ReturnKeyword) {
+                sites.add(returnSite(this.tokens, i, close));
+            }
+            i += 1;
+        }
+        return sites;
+    }
+
+    /// The token index of the body's `{` (-1 when the body is `=> expression` or missing).
+    fun bodyOpen(): Int {
+        if (this.f.bodyStart < 0) {
+            return -1;
+        }
+        for (i in 0..this.tokens.length) {
+            if (this.tokens[i].position == this.f.bodyStart) {
+                return if (this.tokens[i].kind == SyntaxKind.OpenBraceToken) i else -1;
+            }
+        }
+        return -1;
+    }
+
+    /// Whether the token at `k` is inside the block of a `try` that has a `catch`.
+    fun insideCatchingTry(k: Int): Bool {
+        for (i in 0..k) {
+            if (this.tokens[i].kind != SyntaxKind.TryKeyword) {
+                continue;
+            }
+            var open = i + 1;
+            while (open < this.tokens.length && this.tokens[open].kind == SyntaxKind.NewLineToken) {
+                open += 1;
+            }
+            if (open >= this.tokens.length || this.tokens[open].kind != SyntaxKind.OpenBraceToken) {
+                continue;
+            }
+            Int close = matching(this.tokens, open);
+            if (close < 0 || k <= open || k >= close) {
+                continue;
+            }
+            var next = close + 1;
+            while (next < this.tokens.length && this.tokens[next].kind == SyntaxKind.NewLineToken) {
+                next += 1;
+            }
+            if (next < this.tokens.length && this.tokens[next].kind == SyntaxKind.CatchKeyword) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // ───── writing ─────
+
+    fun written(returns: List<ReturnSite>): SlotLowering {
+        // The clauses, each a statement on its own line.
+        List<String> statements = [];
+        for (clause in this.clauses) {
+            statements.add(this.clauseStatement(clause));
+        }
+        String invariantDefinition = this.invariantDefinition();
+        var out = slice(this.text, 0, this.signatureEnd) + " {";
+        if (invariantDefinition.length > 0) {
+            out = out + " " + invariantDefinition;
+        }
+        var cursor = this.signatureEnd;
+        for (n in 0..this.clauses.length) {
+            LoweredClause clause = this.clauses[n];
+            out = out + slice(this.text, cursor, clause.at) + padded(statements[n], slice(this.text, clause.at, clause.conditionEnd));
+            cursor = clause.conditionEnd;
+        }
+        Int bodyStart = this.f.bodyStart;
+        out = out + slice(this.text, cursor, bodyStart);
+        Int open = this.bodyOpen();
+        if (open >= 0) {
+            Int close = matching(this.tokens, open);
+            Int closeAt = this.tokens[close].position;
+            List<BodyEdit> edits = [];
+            for (site in returns) {
+                BodyEdit? edit = this.returnEdit(site);
+                if (edit != null) {
+                    edits.add(edit as BodyEdit);
+                }
+            }
+            String atEnd = this.endChecks();
+            if (atEnd.length > 0) {
+                var previous = close - 1;
+                while (previous > open && this.tokens[previous].kind == SyntaxKind.NewLineToken) {
+                    previous -= 1;
+                }
+                Bool separated = previous == open || this.tokens[previous].kind == SyntaxKind.SemicolonToken ||
+                    this.tokens[previous].kind == SyntaxKind.CloseBraceToken || this.tokens[close - 1].kind == SyntaxKind.NewLineToken;
+                edits.add(BodyEdit(closeAt, 0, (if (separated) " " else "; ") + atEnd + " "));
+            }
+            out = out + " " + applyEdits(this.text, bodyStart + 1, closeAt, edits) + slice(this.text, closeAt, this.text.length);
+        } else {
+            // `=> expression`: the expression returned, then the body closed.
+            Int arrow = -1;
+            for (i in 0..this.tokens.length) {
+                if (this.tokens[i].position == bodyStart) {
+                    arrow = i;
+                }
+            }
+            var first = arrow + 1;
+            while (first < this.tokens.length && this.tokens[first].kind == SyntaxKind.NewLineToken) {
+                first += 1;
+            }
+            var last = this.tokens.length - 1;
+            while (last > first && (this.tokens[last].kind == SyntaxKind.NewLineToken || this.tokens[last].kind == SyntaxKind.SemicolonToken)) {
+                last -= 1;
+            }
+            Int from = this.tokens[first].position;
+            Int to = this.tokens[last].position + this.tokens[last].text.length;
+            String value = slice(this.text, from, to);
+            String rest = slice(this.text, to, this.text.length).replace(";", " ");
+            if (this.mode == "none") {
+                out = out + "  " + slice(this.text, bodyStart + 2, from) + value + "; " + this.endChecks() + " }" + rest;
+            } else {
+                out = out + "  " + slice(this.text, bodyStart + 2, from) + "return " + this.chain(value) + "; }" + rest;
+            }
+        }
+        out = padded(out, this.text);
+        SlotLowering lowered = SlotLowering(out);
+        return lowered;
+    }
+
+    /// The statement a clause becomes.
+    fun clauseStatement(clause: LoweredClause): String {
+        if (clause.keyword == "requires") {
+            return this.requiresStatement(lowerImplies(clause.condition), clause.condition);
+        }
+        if (clause.keyword == "ensures") {
+            return this.ensuresStatement(clause.condition, clause.condition);
+        }
+        // uses Name(args)
+        ContractUse expanded = this.contractUse(clause, false) as ContractUse;
+        var statement = "";
+        if (expanded.requiresPart.length > 0) {
+            statement = this.requiresStatement(expanded.requiresPart, clause.condition);
+        }
+        if (expanded.ensuresPart.length > 0) {
+            statement = statement + (if (statement.length > 0) " " else "") + this.ensuresStatement(expanded.ensuresPart, clause.condition);
+        }
+        return statement;
+    }
+
+    fun requiresStatement(condition: String, written: String): String {
+        String check = "if (!(" + condition + ")) { throw Error(\"FLET2016\", " + this.message("its requires", written, false) + "); };";
+        return if (this.options.requiresChecks) check else "if (false) { " + check + " };";
+    }
+
+    /// The local function that checks one ensures, its `before(e)` values captured first.
+    fun ensuresStatement(condition: String, written: String): String {
+        List<String> captures = [];
+        String rewritten = lowerImplies(this.capturedBefores(condition, captures));
+        this.ensuresCount += 1;
+        String name = "${this.base}_ensures${this.ensuresCount}";
+        String check = "if (!(" + rewritten + ")) { throw Error(\"FLET2017\", " + this.message("its ensures", written, this.mode != "none") + "); };";
+        String definition = "fun " + name + this.checkSignature() + " { " + check + this.checkReturn() + " };";
+        var statement = definition;
+        if (captures.length > 0) {
+            statement = captures.join(" ") + " " + definition;
+        }
+        if (!this.options.ensuresChecks) {
+            return "if (false) { " + statement + " };";
+        }
+        this.checkNames.add(name);
+        return statement;
+    }
+
+    /// The local function of the class's invariants (not for `init`, which checks them inline at its end).
+    fun invariantDefinition(): String {
+        if (this.invariants.length == 0 || this.f.isInit) {
+            return "";
+        }
+        String name = "${this.base}_invariant";
+        var checks = "";
+        for (condition in this.invariants) {
+            checks = checks + "if (!(" + lowerImplies(condition) + ")) { throw Error(\"FLET2017\", " +
+                this.message("the invariant of ${this.f.className}", condition, false) + "); }; ";
+        }
+        String definition = "fun " + name + this.checkSignature() + " { " + checks.trim() + this.checkReturn() + " };";
+        if (!this.options.ensuresChecks) {
+            return "if (false) { " + definition + " };";
+        }
+        // Checked after the method's own ensures.
+        this.pendingInvariant = name;
+        return definition;
+    }
+
+    /// ` (result: T, a: A, b: B): T`, the parameters of a check's local function.
+    fun checkSignature(): String {
+        List<String> parts = [];
+        if (this.mode == "typed") {
+            parts.add("result: " + this.returnType);
+        } else if (this.mode == "untyped") {
+            parts.add("result");
+        }
+        for (i in 0..this.f.parameters.length) {
+            String type = if (i < this.f.parameterTypes.length) this.f.parameterTypes[i].trim() else "";
+            parts.add(if (type == "") this.f.parameters[i] else "${this.f.parameters[i]}: ${type}");
+        }
+        String list = "(" + parts.join(", ") + ")";
+        if (this.mode == "typed") {
+            return list + ": " + this.returnType;
+        }
+        if (this.mode == "none") {
+            return list + ": Void";
+        }
+        return list;
+    }
+
+    fun checkReturn(): String {
+        return if (this.mode == "none") "" else " return result;";
+    }
+
+    /// The names of the checks a returned value goes through: the ensures in order, then the invariant.
+    fun allChecks(): List<String> {
+        List<String> names = this.checkNames[:];
+        if (this.pendingInvariant.length > 0) {
+            names.add(this.pendingInvariant);
+        }
+        return names;
+    }
+
+    /// `value` through every check: `_contracts_ensures2(_contracts_ensures1(value, a, b), a, b)`.
+    fun chain(value: String): String {
+        var text = value;
+        String arguments = this.argumentsSuffix();
+        for (name in this.allChecks()) {
+            text = name + "(" + text + arguments + ")";
+        }
+        return text;
+    }
+
+    /// `, a, b`: the parameters passed to a check.
+    fun argumentsSuffix(): String {
+        var text = "";
+        for (name in this.f.parameters) {
+            text = text + ", " + name;
+        }
+        return text;
+    }
+
+    /// The checks of a function that returns nothing, as statements (`init`: its invariants inline).
+    fun endChecks(): String {
+        if (this.f.isInit) {
+            if (!this.options.ensuresChecks) {
+                return "";
+            }
+            var checks = "";
+            for (condition in this.invariants) {
+                checks = checks + "if (!(" + lowerImplies(condition) + ")) { throw Error(\"FLET2017\", " +
+                    this.message("the invariant of ${this.f.className}", condition, false) + "); }; ";
+            }
+            return checks.trim();
+        }
+        var text = "";
+        String arguments = this.argumentsSuffix();
+        for (name in this.allChecks()) {
+            if (this.mode == "untyped") {
+                text = text + name + "(null" + arguments + "); ";
+            } else if (this.mode == "none") {
+                text = text + name + "(" + (if (arguments.length > 0) arguments.substring(2, arguments.length - 2) else "") + "); ";
+            }
+        }
+        return text.trim();
+    }
+
+    /// The change of one own return, or null when it needs none.
+    fun returnEdit(site: ReturnSite): BodyEdit? {
+        if (this.allChecks().length == 0 && !(this.f.isInit && this.invariants.length > 0 && this.options.ensuresChecks)) {
+            return null;
+        }
+        SyntaxToken keyword = this.tokens[site.keyword];
+        if (site.first >= 0 && this.mode != "none") {
+            Int from = this.tokens[site.first].position;
+            Int to = this.tokens[site.last].position + this.tokens[site.last].text.length;
+            return BodyEdit(from, to - from, this.chain(slice(this.text, from, to)));
+        }
+        Int end = if (site.semicolon >= 0) this.tokens[site.semicolon].position + 1
+            else if (site.last >= 0) this.tokens[site.last].position + this.tokens[site.last].text.length
+            else keyword.position + keyword.text.length;
+        String value = if (site.first >= 0) slice(this.text, this.tokens[site.first].position, this.tokens[site.last].position + this.tokens[site.last].text.length) + "; " else "";
+        String checks = if (this.mode == "untyped") this.chain("null") + ";" else this.endChecks();
+        return BodyEdit(keyword.position, end - keyword.position, "{ " + value + checks + " return; }");
+    }
+
+    /// The Froglet of a failure's message: `"f(a = " + str(a) + ") breaks <what>: <written>"`, and the returned value
+    /// when `withResult`.
+    fun message(what: String, written: String, withResult: Bool): String {
+        var text = "\"" + escapedText(this.display) + "(";
+        for (i in 0..this.f.parameters.length) {
+            String name = this.f.parameters[i];
+            String label = (if (i == 0) "" else ", ") + name + " = ";
+            String type = if (i < this.f.parameterTypes.length) this.f.parameterTypes[i].replace(" ", "") else "";
+            if (type == "String") {
+                text = text + label + "\\\"\" + " + name + " + \"\\\"";
+            } else {
+                text = text + label + "\" + str(" + name + ") + \"";
+            }
+        }
+        text = text + ") breaks " + escapedText(what) + ": " + escapedText(written.trim());
+        if (withResult) {
+            String quote = if (this.returnType.replace(" ", "") == "String") "\\\"" else "";
+            text = text + " (result = " + quote + "\" + str(result) + \"" + quote + ")";
+        }
+        return text + "\"";
+    }
+
+    /// `condition` with each `before(e)` read from a local of the entry, whose declarations are added to `captures`.
+    fun capturedBefores(condition: String, captures: List<String>): String {
+        List<SyntaxToken> tokens = significant(tokensOf(condition));
+        var text = "";
+        var at = 0;
+        var i = 0;
+        while (i < tokens.length) {
+            if (isCallOf(tokens, i, "before")) {
+                Int close = matching(tokens, i + 1);
+                if (close > i) {
+                    this.beforeCount += 1;
+                    String name = "${this.base}_before${this.beforeCount}";
+                    String value = slice(condition, tokens[i + 1].position + 1, tokens[close].position);
+                    captures.add("var ${name} = ${value};");
+                    text = text + slice(condition, at, tokens[i].position) + name;
+                    at = tokens[close].position + 1;
+                    i = close + 1;
+                    continue;
+                }
+            }
+            i += 1;
+        }
+        return text + slice(condition, at, condition.length);
+    }
+
+    /// The text with the clauses blanked (line breaks kept), and the problems.
+    fun refused(): SlotLowering {
+        var out = "";
+        var cursor = 0;
+        for (clause in this.clauses) {
+            out = out + slice(this.text, cursor, clause.at) + blankKeepingLines(slice(this.text, clause.at, clause.conditionEnd));
+            cursor = clause.conditionEnd;
+        }
+        out = out + slice(this.text, cursor, this.text.length);
+        SlotLowering lowered = SlotLowering(out);
+        // By where they are.
+        List<Bool> taken = [];
+        for (one in this.problems) {
+            taken.add(false);
+        }
+        for (round in 0..this.problems.length) {
+            var best = -1;
+            for (i in 0..this.problems.length) {
+                if (!taken[i] && (best < 0 || this.problemOffsets[i] < this.problemOffsets[best])) {
+                    best = i;
+                }
+            }
+            taken[best] = true;
+            lowered.problems.add(this.problems[best]);
+        }
+        return lowered;
+    }
+
+    fun problem(at: Int, code: String, message: String) {
+        for (i in 0..this.problems.length) {
+            if (this.problemOffsets[i] == at && this.problems[i].contains(code)) {
+                return;
+            }
+        }
+        TextPosition position = this.source.getPosition(at);
+        this.problems.add("${position.line}:${position.column}: ${code} ${message}");
+        this.problemOffsets.add(at);
+    }
+}
+
+// ───────────────────────────── a contract ─────────────────────────────
+
+/// `[export] contract N[<T>](params) { c1 NEWLINE requires c2 NEWLINE ensures c3 }` → `[export] fun N[<T>](params):
+/// Bool { return (c1) && NEWLINE (c2) && NEWLINE (c3); }`, every line break kept: true when every condition holds.
+fun lowerContract(form: SlotForm): SlotLowering {
+    String text = form.text;
+    SourceText source = SourceText.from(text, if (form.file == "") "<contracts>" else form.file);
+    List<SyntaxToken> tokens = tokensOf(text);
+    List<String> problems = [];
+    var k = 0;
+    while (k < tokens.length && !(tokens[k].kind == SyntaxKind.IdentifierToken && tokens[k].text == "contract")) {
+        k += 1;
+    }
+    if (k + 2 >= tokens.length || tokens[k + 1].kind != SyntaxKind.IdentifierToken) {
+        return SlotLowering(text);
+    }
+    var j = k + 2;
+    if (tokens[j].kind == SyntaxKind.LessToken) {
+        j = angleEnd(tokens, j) + 1;
+    }
+    if (j <= 0 || j >= tokens.length || tokens[j].kind != SyntaxKind.OpenParenthesisToken) {
+        return SlotLowering(text);
+    }
+    Int close = matching(tokens, j);
+    var open = close + 1;
+    while (open < tokens.length && tokens[open].kind != SyntaxKind.OpenBraceToken) {
+        if (tokens[open].kind != SyntaxKind.NewLineToken) {
+            SlotLowering refused = SlotLowering(blankKeepingLines(text));
+            refused.problems.add(positionOf(source, tokens[open].position) + ": FLET1371 A contract has no return type: it is a Bool, true when every condition of its " +
+                "body holds. Write 'contract ${tokens[k + 1].text}(...) { ... }'.");
+            return refused;
+        }
+        open += 1;
+    }
+    if (open >= tokens.length) {
+        return SlotLowering(text);
+    }
+    Int end = matching(tokens, open);
+    List<Int> starts = [];
+    List<Int> lasts = [];
+    List<Int> labels = [];
+    var depth = 0;
+    var first = -1;
+    var last = -1;
+    for (t in (open + 1)..end) {
+        SyntaxToken token = tokens[t];
+        SyntaxKind kind = token.kind;
+        if (depth == 0 && (kind == SyntaxKind.SemicolonToken || kind == SyntaxKind.NewLineToken)) {
+            Bool goesOn = kind == SyntaxKind.NewLineToken && first >= 0 &&
+                (isOperator(tokens[last]) || nextStartsWithOperator(tokens, t, end));
+            if (!goesOn && first >= 0) {
+                starts.add(first);
+                lasts.add(last);
+                first = -1;
+            }
+            continue;
+        }
+        if (kind == SyntaxKind.IdentifierToken && (token.text == "result" || token.text == "before") &&
+            !(t > 0 && tokens[t - 1].kind == SyntaxKind.DotToken)) {
+            Bool call = t + 1 < tokens.length && tokens[t + 1].kind == SyntaxKind.OpenParenthesisToken;
+            if (token.text == "result") {
+                problems.add(positionOf(source, token.position) + ": FLET1373 A contract reads only its own parameters, so 'result' means nothing here: " +
+                    "give the value as an argument where the contract is used, 'ensures ${tokens[k + 1].text}(result)'.");
+            } else if (call) {
+                problems.add(positionOf(source, token.position) + ": FLET1374 A contract reads only its own parameters, so 'before(...)' means nothing " +
+                    "here: give 'before(...)' as an argument where the contract is used, in an ensures.");
+            }
+        }
+        if (kind == SyntaxKind.OpenParenthesisToken || kind == SyntaxKind.OpenBracketToken || kind == SyntaxKind.OpenBraceToken) {
+            depth += 1;
+        } else if (kind == SyntaxKind.CloseParenthesisToken || kind == SyntaxKind.CloseBracketToken || kind == SyntaxKind.CloseBraceToken) {
+            depth -= 1;
+        }
+        if (first < 0) {
+            first = t;
+        }
+        last = t;
+    }
+    if (first >= 0) {
+        starts.add(first);
+        lasts.add(last);
+    }
+    Int keywordEnd = tokens[k].position + tokens[k].text.length;
+    Int parametersEnd = tokens[close].position + 1;
+    var out = slice(text, 0, tokens[k].position) + "fun" + slice(text, keywordEnd, parametersEnd) + ": Bool" +
+        slice(text, parametersEnd, tokens[open].position) + "{";
+    var at = tokens[open].position + 1;
+    for (n in 0..starts.length) {
+        Int conditionFirst = if (isLabel(tokens, starts[n], lasts[n])) starts[n] + 1 else starts[n];
+        Int from = tokens[conditionFirst].position;
+        Int to = tokens[lasts[n]].position + tokens[lasts[n]].text.length;
+        out = out + slice(text, at, tokens[starts[n]].position).replace(";", " ") + spaces(from - tokens[starts[n]].position);
+        String condition = lowerImplies(slice(text, from, to));
+        out = out + (if (n == 0) "return " else "") + "(" + condition + ")" + (if (n + 1 < starts.length) " &&" else ";");
+        at = to;
+    }
+    if (starts.length == 0) {
+        out = out + " return true;";
+    }
+    out = out + slice(text, at, tokens[end].position).replace(";", " ") + "}" + slice(text, tokens[end].position + 1, text.length);
+    SlotLowering lowered = SlotLowering(padded(out, text));
+    for (one in problems) {
+        lowered.problems.add(one);
+    }
+    return lowered;
+}
+
+/// Whether the condition line [first, last] starts with a label, `requires` or `ensures`, followed by its condition.
+fun isLabel(tokens: List<SyntaxToken>, first: Int, last: Int): Bool {
+    return first < last && tokens[first].kind == SyntaxKind.IdentifierToken && (tokens[first].text == "requires" || tokens[first].text == "ensures") &&
+        startsCondition(tokens[first + 1].kind);
+}
+
+/// The contract declared in `text` (a `contract` form), its conditions each on one line, or null.
+fun contractShape(text: String): ContractShape? {
+    List<SyntaxToken> tokens = tokensOf(text);
+    var k = 0;
+    while (k < tokens.length && !(tokens[k].kind == SyntaxKind.IdentifierToken && tokens[k].text == "contract")) {
+        k += 1;
+    }
+    if (k + 2 >= tokens.length || tokens[k + 1].kind != SyntaxKind.IdentifierToken) {
+        return null;
+    }
+    ContractShape shape = ContractShape();
+    shape.name = tokens[k + 1].text;
+    var j = k + 2;
+    if (tokens[j].kind == SyntaxKind.LessToken) {
+        j = angleEnd(tokens, j) + 1;
+    }
+    if (j <= 0 || j >= tokens.length || tokens[j].kind != SyntaxKind.OpenParenthesisToken) {
+        return null;
+    }
+    Int close = matching(tokens, j);
+    if (close < 0) {
+        return null;
+    }
+    var depth = 0;
+    var startOfParameter = true;
+    for (p in (j + 1)..close) {
+        SyntaxKind kind = tokens[p].kind;
+        if (kind == SyntaxKind.OpenParenthesisToken || kind == SyntaxKind.OpenBracketToken || kind == SyntaxKind.LessToken) {
+            depth += 1;
+        } else if (kind == SyntaxKind.CloseParenthesisToken || kind == SyntaxKind.CloseBracketToken || kind == SyntaxKind.GreaterToken) {
+            depth -= 1;
+        } else if (depth == 0 && kind == SyntaxKind.CommaToken) {
+            startOfParameter = true;
+        } else if (startOfParameter && kind == SyntaxKind.IdentifierToken) {
+            shape.parameters.add(tokens[p].text);
+            startOfParameter = false;
+        }
+    }
+    var open = close + 1;
+    while (open < tokens.length && tokens[open].kind != SyntaxKind.OpenBraceToken) {
+        open += 1;
+    }
+    if (open >= tokens.length) {
+        return null;
+    }
+    Int end = matching(tokens, open);
+    var first = -1;
+    var last = -1;
+    depth = 0;
+    for (t in (open + 1)..(end + 1)) {
+        SyntaxKind kind = if (t == end) SyntaxKind.NewLineToken else tokens[t].kind;
+        if (depth == 0 && (kind == SyntaxKind.SemicolonToken || kind == SyntaxKind.NewLineToken)) {
+            Bool goesOn = t < end && kind == SyntaxKind.NewLineToken && first >= 0 &&
+                (isOperator(tokens[last]) || nextStartsWithOperator(tokens, t, end));
+            if (!goesOn && first >= 0) {
+                Bool labelled = isLabel(tokens, first, last);
+                shape.labels.add(if (labelled) tokens[first].text else "");
+                Int from = if (labelled) first + 1 else first;
+                shape.conditions.add(oneLine(slice(text, tokens[from].position, tokens[last].position + tokens[last].text.length)));
+                first = -1;
+            }
+            continue;
+        }
+        if (kind == SyntaxKind.OpenParenthesisToken || kind == SyntaxKind.OpenBracketToken || kind == SyntaxKind.OpenBraceToken) {
+            depth += 1;
+        } else if (kind == SyntaxKind.CloseParenthesisToken || kind == SyntaxKind.CloseBracketToken || kind == SyntaxKind.CloseBraceToken) {
+            depth -= 1;
+        }
+        if (first < 0) {
+            first = t;
+        }
+        last = t;
+    }
+    return shape;
+}
+
+/// `condition` with each name of `parameters` (not a member after `.`) replaced by its argument in parentheses.
+fun substituted(condition: String, parameters: List<String>, arguments: List<String>): String {
+    List<SyntaxToken> tokens = significant(tokensOf(condition));
+    var text = "";
+    var at = 0;
+    for (i in 0..tokens.length) {
+        SyntaxToken token = tokens[i];
+        if (token.kind != SyntaxKind.IdentifierToken || (i > 0 && (tokens[i - 1].kind == SyntaxKind.DotToken || tokens[i - 1].kind == SyntaxKind.QuestionDotToken))) {
+            continue;
+        }
+        for (p in 0..parameters.length) {
+            if (parameters[p] == token.text) {
+                text = text + slice(condition, at, token.position) + "(" + arguments[p] + ")";
+                at = token.position + token.text.length;
+                break;
+            }
+        }
+    }
+    return text + slice(condition, at, condition.length);
+}
+
+/// `condition` with each `before(e)` read as `(e)`: at the entry a value is as it was at the entry.
+fun withoutBefore(condition: String): String {
+    List<SyntaxToken> tokens = significant(tokensOf(condition));
+    var text = "";
+    var at = 0;
+    for (i in 0..tokens.length) {
+        if (isCallOf(tokens, i, "before")) {
+            text = text + slice(condition, at, tokens[i].position);
+            at = tokens[i + 1].position;
+        }
+    }
+    return text + slice(condition, at, condition.length);
+}
+
+// ───────────────────────────── tokens and text ─────────────────────────────
+
+fun tokensOf(text: String): List<SyntaxToken> {
+    List<SyntaxToken> tokens = [];
+    for (token in Lexer(SourceText.from(text, "<contracts>")).lexAll()) {
+        if (token.kind != SyntaxKind.BadToken && token.kind != SyntaxKind.EndOfFileToken) {
+            tokens.add(token);
+        }
+    }
+    return tokens;
+}
+
+/// `tokens` without the line breaks.
+fun significant(tokens: List<SyntaxToken>): List<SyntaxToken> {
+    List<SyntaxToken> kept = [];
+    for (token in tokens) {
+        if (token.kind != SyntaxKind.NewLineToken) {
+            kept.add(token);
+        }
+    }
+    return kept;
+}
+
+/// The index of the `(` of the parameters: the first one of the text.
+fun parametersOpen(tokens: List<SyntaxToken>): Int {
+    for (i in 0..tokens.length) {
+        if (tokens[i].kind == SyntaxKind.OpenParenthesisToken) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+/// Whether the token at `i` is the name `word` called: `word(`, not a member.
+fun isCallOf(tokens: List<SyntaxToken>, i: Int, word: String): Bool {
+    return isName(tokens, i, word) && i + 1 < tokens.length && tokens[i + 1].kind == SyntaxKind.OpenParenthesisToken;
+}
+
+/// Whether the token at `i` is the name `word`, not a member after `.`.
+fun isName(tokens: List<SyntaxToken>, i: Int, word: String): Bool {
+    return tokens[i].kind == SyntaxKind.IdentifierToken && tokens[i].text == word &&
+        !(i > 0 && (tokens[i - 1].kind == SyntaxKind.DotToken || tokens[i - 1].kind == SyntaxKind.QuestionDotToken));
+}
+
+/// Whether `text` names `word` (not as a member).
+fun mentions(text: String, word: String): Bool {
+    if (!text.contains(word)) {
+        return false;
+    }
+    List<SyntaxToken> tokens = significant(tokensOf(text));
+    for (i in 0..tokens.length) {
+        if (isName(tokens, i, word)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// How many arguments the call whose `(` is at `open` and `)` at `close` has.
+fun argumentCount(tokens: List<SyntaxToken>, open: Int, close: Int): Int {
+    if (close == open + 1) {
+        return 0;
+    }
+    var count = 1;
+    var depth = 0;
+    for (k in (open + 1)..close) {
+        SyntaxKind kind = tokens[k].kind;
+        if (kind == SyntaxKind.OpenParenthesisToken || kind == SyntaxKind.OpenBracketToken || kind == SyntaxKind.OpenBraceToken) {
+            depth += 1;
+        } else if (kind == SyntaxKind.CloseParenthesisToken || kind == SyntaxKind.CloseBracketToken || kind == SyntaxKind.CloseBraceToken) {
+            depth -= 1;
+        } else if (depth == 0 && kind == SyntaxKind.CommaToken) {
+            count += 1;
+        }
+    }
+    return count;
+}
+
+/// The index of the `}` that ends the body of the nested function or lambda whose `fun` is at `k`, or -1 when its body
+/// is an expression (which holds no return).
+fun nestedBodyEnd(tokens: List<SyntaxToken>, k: Int): Int {
+    var depth = 0;
+    var i = k + 1;
+    while (i < tokens.length) {
+        SyntaxKind kind = tokens[i].kind;
+        if (kind == SyntaxKind.OpenParenthesisToken || kind == SyntaxKind.OpenBracketToken) {
+            depth += 1;
+        } else if (kind == SyntaxKind.CloseParenthesisToken || kind == SyntaxKind.CloseBracketToken) {
+            depth -= 1;
+        } else if (depth == 0 && kind == SyntaxKind.OpenBraceToken) {
+            return matching(tokens, i);
+        } else if (depth == 0 && (kind == SyntaxKind.ArrowToken || kind == SyntaxKind.SemicolonToken)) {
+            return -1;
+        }
+        i += 1;
+    }
+    return -1;
+}
+
+/// The return at `k` (inside a body that closes at `close`): its value's tokens and its `;`.
+fun returnSite(tokens: List<SyntaxToken>, k: Int, close: Int): ReturnSite {
+    ReturnSite site = ReturnSite(k);
+    var i = k + 1;
+    if (i >= close) {
+        return site;
+    }
+    SyntaxKind next = tokens[i].kind;
+    if (next == SyntaxKind.SemicolonToken) {
+        site.semicolon = i;
+        return site;
+    }
+    if (next == SyntaxKind.NewLineToken || next == SyntaxKind.CloseBraceToken) {
+        return site;
+    }
+    var depth = 0;
+    var last = -1;
+    while (i < close) {
+        SyntaxKind kind = tokens[i].kind;
+        if (depth == 0) {
+            if (kind == SyntaxKind.SemicolonToken) {
+                site.semicolon = i;
+                break;
+            }
+            if (kind == SyntaxKind.CloseBraceToken || kind == SyntaxKind.CloseParenthesisToken || kind == SyntaxKind.CloseBracketToken) {
+                break;
+            }
+            if (kind == SyntaxKind.NewLineToken) {
+                Bool goesOn = last >= 0 && (isOperator(tokens[last]) || nextStartsWithOperator(tokens, i, close) || nextIs(tokens, i, close, SyntaxKind.ElseKeyword));
+                if (!goesOn) {
+                    break;
+                }
+                i += 1;
+                continue;
+            }
+        }
+        if (kind == SyntaxKind.OpenParenthesisToken || kind == SyntaxKind.OpenBracketToken || kind == SyntaxKind.OpenBraceToken) {
+            depth += 1;
+        } else if (kind == SyntaxKind.CloseParenthesisToken || kind == SyntaxKind.CloseBracketToken || kind == SyntaxKind.CloseBraceToken) {
+            depth -= 1;
+        }
+        if (kind != SyntaxKind.NewLineToken) {
+            if (site.first < 0) {
+                site.first = i;
+            }
+            last = i;
+        }
+        i += 1;
+    }
+    site.last = last;
+    return site;
+}
+
+/// Whether the first token after the line breaks from `t` (before `end`) is of `kind`.
+fun nextIs(tokens: List<SyntaxToken>, t: Int, end: Int, kind: SyntaxKind): Bool {
+    var m = t;
+    while (m < end && tokens[m].kind == SyntaxKind.NewLineToken) {
+        m += 1;
+    }
+    return m < end && tokens[m].kind == kind;
+}
+
+/// Whether a token of `kind` can start a condition (not an assignment, a member access, a separator, the end).
+fun startsCondition(next: SyntaxKind): Bool {
+    return !(next == SyntaxKind.EqualsToken || next == SyntaxKind.DotToken || next == SyntaxKind.QuestionDotToken ||
+        next == SyntaxKind.PlusEqualsToken || next == SyntaxKind.MinusEqualsToken || next == SyntaxKind.StarEqualsToken ||
+        next == SyntaxKind.SlashEqualsToken || next == SyntaxKind.PercentEqualsToken ||
+        next == SyntaxKind.QuestionQuestionEqualsToken || next == SyntaxKind.SemicolonToken ||
+        next == SyntaxKind.NewLineToken || next == SyntaxKind.CloseParenthesisToken ||
+        next == SyntaxKind.CloseBraceToken || next == SyntaxKind.CommaToken || next == SyntaxKind.ColonToken ||
+        next == SyntaxKind.OpenBraceToken);
+}
+
+/// The index of the bracket that closes the one at `open` (`(`, `[` or `{`), or -1.
+fun matching(tokens: List<SyntaxToken>, open: Int): Int {
+    var depth = 0;
+    var k = open;
+    while (k < tokens.length) {
+        SyntaxKind kind = tokens[k].kind;
+        if (kind == SyntaxKind.OpenParenthesisToken || kind == SyntaxKind.OpenBracketToken || kind == SyntaxKind.OpenBraceToken) {
+            depth += 1;
+        } else if (kind == SyntaxKind.CloseParenthesisToken || kind == SyntaxKind.CloseBracketToken || kind == SyntaxKind.CloseBraceToken) {
+            depth -= 1;
+            if (depth == 0) {
+                return k;
+            }
+        }
+        k += 1;
+    }
+    return -1;
+}
+
+/// The index of the `>` that closes the type parameters opened at `open`, or -1.
+fun angleEnd(tokens: List<SyntaxToken>, open: Int): Int {
+    var depth = 0;
+    var k = open;
+    while (k < tokens.length) {
+        SyntaxKind kind = tokens[k].kind;
+        if (kind == SyntaxKind.LessToken) {
+            depth += 1;
+        } else if (kind == SyntaxKind.GreaterToken) {
+            depth -= 1;
+            if (depth == 0) {
+                return k;
+            }
+        } else if (kind == SyntaxKind.OpenParenthesisToken || kind == SyntaxKind.OpenBraceToken || kind == SyntaxKind.NewLineToken) {
+            return -1;
+        }
+        k += 1;
+    }
+    return -1;
+}
+
+/// Whether a line that ends with `token` goes on to the next (a binary operator, an opening or a comma).
+fun isOperator(token: SyntaxToken): Bool {
+    SyntaxKind kind = token.kind;
+    return kind == SyntaxKind.AmpersandAmpersandToken || kind == SyntaxKind.PipePipeToken || kind == SyntaxKind.PlusToken ||
+        kind == SyntaxKind.MinusToken || kind == SyntaxKind.StarToken || kind == SyntaxKind.SlashToken ||
+        kind == SyntaxKind.PercentToken || kind == SyntaxKind.EqualsEqualsToken || kind == SyntaxKind.BangEqualsToken ||
+        kind == SyntaxKind.LessToken || kind == SyntaxKind.LessOrEqualsToken || kind == SyntaxKind.GreaterToken ||
+        kind == SyntaxKind.GreaterOrEqualsToken || kind == SyntaxKind.BangToken || kind == SyntaxKind.CommaToken ||
+        kind == SyntaxKind.DotToken || kind == SyntaxKind.OpenParenthesisToken || kind == SyntaxKind.OpenBracketToken ||
+        (kind == SyntaxKind.IdentifierToken && token.text == "implies");
+}
+
+/// Whether the first token after the line breaks from `t` (before `end`) continues the line before them.
+fun nextStartsWithOperator(tokens: List<SyntaxToken>, t: Int, end: Int): Bool {
+    var m = t;
+    while (m < end && tokens[m].kind == SyntaxKind.NewLineToken) {
+        m += 1;
+    }
+    if (m >= end) {
+        return false;
+    }
+    SyntaxKind kind = tokens[m].kind;
+    return kind == SyntaxKind.AmpersandAmpersandToken || kind == SyntaxKind.PipePipeToken || kind == SyntaxKind.DotToken ||
+        kind == SyntaxKind.QuestionDotToken || (kind == SyntaxKind.IdentifierToken && tokens[m].text == "implies");
+}
+
+/// The text of [from, to) of `source`, the tokens [first, last) in it, with each `implies` at this level lowered;
+/// commas at this level (arguments) part it first, and each bracket inside is lowered on its own.
+fun impliesRange(source: SourceText, tokens: List<SyntaxToken>, first: Int, last: Int, from: Int, to: Int): String {
+    List<Int> commas = [];
+    List<Int> words = [];
+    var depth = 0;
+    for (i in first..last) {
+        SyntaxKind kind = tokens[i].kind;
+        if (kind == SyntaxKind.OpenParenthesisToken || kind == SyntaxKind.OpenBracketToken || kind == SyntaxKind.OpenBraceToken) {
+            depth += 1;
+        } else if (kind == SyntaxKind.CloseParenthesisToken || kind == SyntaxKind.CloseBracketToken || kind == SyntaxKind.CloseBraceToken) {
+            depth -= 1;
+        } else if (depth == 0 && kind == SyntaxKind.CommaToken) {
+            commas.add(i);
+        } else if (depth == 0 && i > first && kind == SyntaxKind.IdentifierToken && tokens[i].text == "implies") {
+            words.add(i);
+        }
+    }
+    if (commas.length > 0) {
+        var text = "";
+        var segment = first;
+        var at = from;
+        for (comma in commas) {
+            text = text + impliesRange(source, tokens, segment, comma, at, tokens[comma].position) + ",";
+            segment = comma + 1;
+            at = tokens[comma].position + 1;
+        }
+        return text + impliesRange(source, tokens, segment, last, at, to);
+    }
+    if (words.length == 0) {
+        var text = "";
+        var at = from;
+        var i = first;
+        while (i < last) {
+            SyntaxKind kind = tokens[i].kind;
+            if (kind == SyntaxKind.OpenParenthesisToken || kind == SyntaxKind.OpenBracketToken) {
+                Int close = matching(tokens, i);
+                if (close > i && close < last) {
+                    Int inside = tokens[i].position + 1;
+                    text = text + source.getText(TextSpan.fromBounds(at, inside)) +
+                        impliesRange(source, tokens, i + 1, close, inside, tokens[close].position);
+                    at = tokens[close].position;
+                    i = close;
+                }
+            }
+            i += 1;
+        }
+        return text + source.getText(TextSpan.fromBounds(at, to));
+    }
+    List<String> parts = [];
+    var segment = first;
+    var at = from;
+    for (word in words) {
+        parts.add(impliesRange(source, tokens, segment, word, at, tokens[word].position).trim());
+        segment = word + 1;
+        at = tokens[word].position + tokens[word].text.length;
+    }
+    parts.add(impliesRange(source, tokens, segment, last, at, to).trim());
+    var lowered = parts[parts.length - 1];
+    var n = parts.length - 2;
+    while (n >= 0) {
+        lowered = "!(" + parts[n] + ") || (" + lowered + ")";
+        n -= 1;
+    }
+    return " " + lowered + " ";
+}
+
+/// [from, to) of `text`.
+fun slice(text: String, from: Int, to: Int): String {
+    if (to <= from) {
+        return "";
+    }
+    return text.substring(from, to - from);
+}
+
+fun spaces(count: Int): String {
+    var text = "";
+    for (i in 0..count) {
+        text = text + " ";
+    }
+    return text;
+}
+
+fun newlines(text: String): Int {
+    var count = 0;
+    for (i in 0..text.length) {
+        if (text.substring(i, 1) == "\n") {
+            count += 1;
+        }
+    }
+    return count;
+}
+
+/// `generated` with line breaks added at its end until it holds as many as `original`.
+fun padded(generated: String, original: String): String {
+    var text = generated;
+    var missing = newlines(original) - newlines(generated);
+    while (missing > 0) {
+        text = text + "\n";
+        missing -= 1;
+    }
+    return text;
+}
+
+/// `text` blanked, its line breaks kept.
+fun blankKeepingLines(text: String): String {
+    var kept = "";
+    for (i in 0..newlines(text)) {
+        kept = kept + "\n";
+    }
+    return kept;
+}
+
+/// `text` on one line: each line break (and the spaces around it) one space.
+fun oneLine(text: String): String {
+    if (!text.contains("\n")) {
+        return text;
+    }
+    List<SyntaxToken> tokens = significant(tokensOf(text));
+    var out = "";
+    for (i in 0..tokens.length) {
+        if (i > 0) {
+            String gap = slice(text, tokens[i - 1].position + tokens[i - 1].text.length, tokens[i].position);
+            out = out + (if (gap.contains("\n") || gap.contains("/")) " " else gap);
+        }
+        out = out + tokens[i].text;
+    }
+    return out;
+}
+
+/// `text` inside a Froglet string literal.
+fun escapedText(text: String): String {
+    return text.replace("\\", "\\\\").replace("\"", "\\\"").replace("$", "\\$").replace("\r", "\\r").replace("\n", "\\n").replace("\t", "\\t");
+}
+
+/// `line:column` of `offset` in `source`.
+fun positionOf(source: SourceText, offset: Int): String {
+    TextPosition position = source.getPosition(offset);
+    return "${position.line}:${position.column}";
+}
+
+/// The text of [from, to) of `text` with `edits` made (ordered, never overlapping).
+fun applyEdits(text: String, from: Int, to: Int, edits: List<BodyEdit>): String {
+    List<BodyEdit> ordered = [];
+    List<Bool> taken = [];
+    for (edit in edits) {
+        taken.add(false);
+    }
+    for (round in 0..edits.length) {
+        var best = -1;
+        for (i in 0..edits.length) {
+            if (!taken[i] && (best < 0 || edits[i].at < edits[best].at)) {
+                best = i;
+            }
+        }
+        taken[best] = true;
+        ordered.add(edits[best]);
+    }
+    var out = "";
+    var at = from;
+    for (edit in ordered) {
+        if (edit.at < at) {
+            continue;
+        }
+        out = out + slice(text, at, edit.at) + edit.text;
+        at = edit.at + edit.length;
+    }
+    return out + slice(text, at, to);
+}

@@ -23,7 +23,9 @@ import CompileDriver.{compileSource, CompiledSource};
 import Ccmel.BytecodeWriter.{writeBytecode};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Syntax.SyntaxKind.{SyntaxKind};
-import Syntax.SyntaxNodes.{StatementSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, CompilationUnitSyntax, ParameterSyntax, ContractClauseSyntax, TypeReferenceSyntax};
+import Syntax.SyntaxNodes.{StatementSyntax, CompilationUnitSyntax};
+import Extensions.LibrarySlots.{SlotFunction};
+import Extensions.ContractsLowering.{ContractsOptions, requiresConditions, isRefParameter, isGenericFunction};
 import Syntax.SyntaxToken.{SyntaxToken};
 import Cli.CliArgs.{CliArguments};
 import Diagnostics.FixTable.{splitOn};
@@ -100,50 +102,45 @@ export fun declarationsOnly(tree: SyntaxTree): String {
 }
 
 /// The functions of the file that carry contracts, at module level; the others with contracts are in `skipped`, one
-/// line each with the reason.
-fun contractTargets(tree: SyntaxTree, filter: String?, skipped: List<String>): List<ContractTarget> {
+/// line each with the reason. Read from the file as written: std.contracts' lowering gives each one's requires, a
+/// `uses` of a contract of the file expanded (Extensions/ContractsLowering.flet).
+fun contractTargets(source: SourceText, filter: String?, skipped: List<String>): List<ContractTarget> {
     List<ContractTarget> targets = [];
-    for (statement in tree.root.statements) {
-        StatementSyntax declaration = statement;
-        if (statement is ExportDeclarationSyntax exported) {
-            declaration = exported.declaration;
-        }
-        if (!(declaration is FunctionDeclarationSyntax)) {
+    ContractsOptions options = ContractsOptions();
+    options.contracts = ContractsSyntax.contractForms(source);
+    for (function in ContractsSyntax.clauseFunctions(source)) {
+        SlotFunction f = function;
+        String name = f.name;
+        if (name == "") {
             continue;
         }
-        FunctionDeclarationSyntax function = declaration as FunctionDeclarationSyntax;
-        if (function.contracts.length == 0 || function.body == null) {
-            continue;
-        }
-        String name = function.identifier.text;
         if (filter != null && !name.contains(filter as String)) {
             continue;
         }
-        if (function.typeParameters != null) {
+        if (isGenericFunction(f)) {
             skipped.add("skip ${name}: a generic function has no generator");
             continue;
         }
         ContractTarget target = ContractTarget();
         target.name = name;
         String? why = null;
-        for (parameter in function.parameters) {
-            ParameterSyntax one = parameter;
-            TypeReferenceSyntax? type = one.type;
-            if (one.refKeyword != null) {
-                why = "parameter ${one.identifier.text} is a ref";
+        for (i in 0..f.parameters.length) {
+            String parameter = f.parameters[i];
+            String typeName = if (i < f.parameterTypes.length) f.parameterTypes[i].replace(" ", "") else "";
+            if (isRefParameter(f, i)) {
+                why = "parameter ${parameter} is a ref";
                 break;
             }
-            if (type == null) {
-                why = "parameter ${one.identifier.text} has no type";
+            if (typeName == "") {
+                why = "parameter ${parameter} has no type";
                 break;
             }
-            String typeName = (type as TypeReferenceSyntax).name();
             String? suffix = contractGeneratorSuffix(typeName);
             if (suffix == null) {
-                why = "parameter ${one.identifier.text} of type ${typeName}: no generator";
+                why = "parameter ${parameter} of type ${typeName}: no generator";
                 break;
             }
-            target.parameterNames.add(one.identifier.text);
+            target.parameterNames.add(parameter);
             target.parameterTypes.add(typeName);
             target.suffixes.add(suffix as String);
         }
@@ -151,11 +148,8 @@ fun contractTargets(tree: SyntaxTree, filter: String?, skipped: List<String>): L
             skipped.add("skip ${name}: ${why}");
             continue;
         }
-        for (clause in function.contracts) {
-            ContractClauseSyntax one = clause;
-            if (!one.isEnsures()) {
-                target.requires.add(tree.text.getText(one.conditionSpan()));
-            }
+        for (condition in requiresConditions(f, options)) {
+            target.requires.add(condition);
         }
         targets.add(target);
     }
@@ -543,7 +537,7 @@ export fun runContractTests(args: CliArguments, host: FletHost): Int {
         return 1;
     }
     List<String> skipped = [];
-    List<ContractTarget> targets = contractTargets(tree, args.getValue("filter"), skipped);
+    List<ContractTarget> targets = contractTargets(original, args.getValue("filter"), skipped);
     for (line in skipped) {
         print(line);
     }
