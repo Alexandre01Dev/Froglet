@@ -696,7 +696,9 @@ fun windowsToolEnvironment(tc: ToolchainPaths): List<String>? {
     List<String> entries = [];
     for (key in keys) {
         String value = after[key];
-        if (before.get(key) == value) {
+        // A name starting with __ is vcvars64.bat's own bookkeeping (__VSCMD_PREINIT_PATH: PATH as it was, with
+        // whatever % it holds): no compiler reads it.
+        if (before.get(key) == value || key.startsWith("__")) {
             continue;
         }
         if (key == "PATH") {
