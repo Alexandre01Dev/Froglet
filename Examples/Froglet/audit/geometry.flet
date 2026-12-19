@@ -1,0 +1,7 @@
+// The C library's cube root, through the C ABI: Froglet takes the signature as written and cannot check it against
+// the library.
+export extern "m" fun cbrt(x: Float): Float
+
+export fun cubeRoot(x: Float): Float {
+    return cbrt(x);
+}

@@ -25,7 +25,19 @@ export fun readAllBytes(path: String): List<UInt8>? {
     }
 }
 
+/// Texts read instead of the files at these paths: `frog check --watch` (Cli/Watch.flet) gives the modules it does not
+/// check again without their function bodies, for one compilation, then an empty map.
+Map<String, String> readInstead = {};
+
+export fun setReadInstead(texts: Map<String, String>): Void {
+    readInstead = texts;
+}
+
 export fun readAllText(path: String): FileText? {
+    String? instead = readInstead.get(path);
+    if (instead != null) {
+        return FileText(instead, codeUnitsOf(instead));
+    }
     // Each branch notes what it saw as Host/InputLog.observedText would (Cli/BuildCache.flet).
     if (!fs.exists(path)) {
         noteInput("read", path, "A");

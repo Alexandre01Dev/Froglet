@@ -30,6 +30,8 @@ import Cli.Lookup.{LookupAnswer, lookupExample, lookupDoc, briefText, newFromTem
 import Cli.ToolSkills.{writePackageAgentFiles};
 import Cli.Fix.{runFix, laterRounds, LaterRounds, repairBeforeCheck, CheckRepairs};
 import Cli.Migrate.{runMigrate};
+import Cli.Audit.{runAudit};
+import Cli.Watch.{runCheckWatch};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Text.TextPosition.{TextPosition};
 import Diagnostics.ScreenChecks.{screenRepeatsKept};
@@ -49,11 +51,14 @@ fun printHelp() {
     print("Commands:");
     print("  check [file] [--no-fix]      Apply frog fix's certain repairs, print each, then typecheck a file or project");
     print("  check --dry-run [file]       Print the repairs check would apply, write nothing, check the files as they are");
+    print("  check --watch [file]         Check again on each save, only the changed files and those importing them; print what changed");
     print("  fix <file|folder> [--dry-run] Apply the certain repairs to a file the compiler refuses, print the rest");
     print("  fix --hook                   Claude Code's PostToolUse hook: the edited file from the hook's JSON on stdin");
     print("  fix --skip|--only <category>  Turn categories of repairs off (repeatable); --list [--rules] prints them; --report <file>");
     print("  migrate [folder] [--to <ed>]  Move a project to the current edition with certain rewrites, or refuse (--check, --list)");
     print("  check|fix --bytecode [file]  Check or repair for the bytecode backend (FletVm), which refuses s[i] on a String and untyped lambdas");
+    print("  audit [folder] [--strict]    What the project trusts without checking (extern, capabilities, @allow, dependencies);");
+    print("                               --update writes audit.lock, --strict fails on an item it does not list");
     print("  build --native [file]        Compile to a standalone native executable (LLVM + clang)");
     print("  build --llvm [file]          Compile to a standalone native executable via FletLlvm");
     print("  build --bytecode [file]      Compile to a .fletbc bytecode file");
@@ -396,6 +401,7 @@ fun cmdCheck(args: CliArguments): Int {
         cli.eprint("error: ${target.error}");
         return 1;
     }
+    if (args.hasFlag("watch")) { return runCheckWatch(args, target.entryPath, loadHost(args)); }
     FrontendResult res = compileEntry(target.entryPath, args);
     if (res.module == null || res.errorCount > 0) {
         return 1;
@@ -1256,6 +1262,7 @@ export fun runCli(rawArgs: List<String>): Int {
     if (args.command == "check") { return briefHintAfter(cmdCheck(args)); }
     if (args.command == "fix") { return if (args.hasFlag("hook")) runHook(args, loadHost(args)) else runFix(args, loadHost(args)); }
     if (args.command == "migrate") { return runMigrate(args, loadHost(args)); }
+    if (args.command == "audit") { return runAudit(args, loadHost(args)); }
     if (args.command == "build") { return briefHintAfter(cmdBuild(args)); }
     if (args.command == "run") { return briefHintAfter(cmdRun(args)); }
     if (args.command == "test") { return cmdTest(args); }

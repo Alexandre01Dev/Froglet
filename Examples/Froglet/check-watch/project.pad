@@ -1,0 +1,4 @@
+// `frog check --watch` checks this project again on each save (README.md).
+project check_watch {
+    include std
+}
