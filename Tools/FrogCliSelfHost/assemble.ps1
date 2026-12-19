@@ -52,5 +52,40 @@ Copy-Item -Recurse -Force (Join-Path $cliSrc '*') $buildSrc
 $bench = Join-Path $buildSrc 'Bench.flet'
 if (Test-Path $bench) { Remove-Item -Force $bench }
 
+# 5. What the frog is built from, in Cli/BuildStamp.flet (as assemble.sh writes it): the SHA-256 of every assembled
+#    file but that one and of the runtime sources, and that of Llvm/ alone (the IR writer). The frog's identity for its
+#    build cache and its LLVM object cache (Cli/BuildCache.flet), known without reading its own executable.
+function Get-FileSums([string]$Base, [string[]]$Paths) {
+    $lines = foreach ($path in $Paths) {
+        $relative = './' + $path.Substring($Base.Length).TrimStart('\', '/').Replace('\', '/')
+        (Get-FileHash -Algorithm SHA256 -LiteralPath $path).Hash.ToLowerInvariant() + '  ' + $relative
+    }
+    return @($lines | Sort-Object -Property { $_.Substring(66) } -CaseSensitive)
+}
+function Get-TextSum([string[]]$Lines) {
+    $bytes = [System.Text.UTF8Encoding]::new($false).GetBytes(($Lines -join "`n") + "`n")
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    return (($sha.ComputeHash($bytes) | ForEach-Object { $_.ToString('x2') }) -join '')
+}
+$stampFile = Join-Path $buildSrc 'Cli\BuildStamp.flet'
+$treeFiles = @(Get-ChildItem -Path $buildSrc -Recurse -File | Where-Object { $_.FullName -ne $stampFile } | ForEach-Object { $_.FullName })
+$runtimeFiles = @(Get-ChildItem -Path (Join-Path $RepoRoot 'Froglet\Native'), (Join-Path $RepoRoot 'Tools\FletLlvm\runtime') -File |
+    Where-Object { $_.Extension -in @('.c', '.h') } | ForEach-Object { $_.FullName })
+$frogStamp = Get-TextSum ((Get-FileSums $buildSrc $treeFiles) + (Get-FileSums $RepoRoot $runtimeFiles))
+$llvmFiles = @($treeFiles | Where-Object { $_.StartsWith((Join-Path $buildSrc 'Llvm\')) })
+$emitterStamp = Get-TextSum (Get-FileSums $buildSrc $llvmFiles)
+$stampText = @(
+    '// Written by Tools/FrogCliSelfHost/assemble.ps1: what this frog is built from (see src/Cli/BuildStamp.flet).',
+    '',
+    'export fun frogSourceStamp(): String {',
+    "    return `"$frogStamp`";",
+    '}',
+    '',
+    'export fun emitterSourceStamp(): String {',
+    "    return `"$emitterStamp`";",
+    '}'
+) -join "`n"
+[System.IO.File]::WriteAllText($stampFile, $stampText + "`n", [System.Text.UTF8Encoding]::new($false))
+
 $count = (Get-ChildItem -Path $buildSrc -Recurse -Filter '*.flet').Count
 Write-Host "Assembled FrogCliSelfHost into $buildSrc ($count .flet files)"
