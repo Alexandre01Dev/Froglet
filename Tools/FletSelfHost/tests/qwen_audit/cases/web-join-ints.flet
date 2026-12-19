@@ -1,0 +1,5 @@
+try {
+    print([1, 2, 3].join(", "))
+} catch (e: Error) {
+    print("caught")
+}
