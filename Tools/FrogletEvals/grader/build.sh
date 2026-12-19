@@ -31,6 +31,9 @@ rm -rf "$out/vm-src"
 mkdir -p "$out/vm-src"
 cp -R "$root/Tools/FletVm/." "$out/vm-src/"
 cp "$here/vm/GraderVm.flet" "$out/vm-src/GraderVm.flet"
+# GraderVm reads the .fletbc file it is given (std.fs): FletVm's project.pad, which it is built under, says so.
+sed -i 's/^    include std$/&\n    capability fs-read "\/"/' "$out/vm-src/project.pad"
+grep -q '^    capability fs-read "/"$' "$out/vm-src/project.pad" || { echo "build.sh: cannot grant fs-read in $out/vm-src/project.pad" >&2; exit 1; }
 (cd "$out/vm-src" && FROG_JOBS=${FROG_JOBS:-4} "$frog" build --native --release --entry main GraderVm.flet -o "$out/gradervm")
 # Built from a copy, so that nothing the build writes lands in the repository.
 rm -rf "$out/grader-src"

@@ -129,6 +129,9 @@ fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSynt
     }
     SyntaxTree parsed = SyntaxTree.parse(source);
     FletProjectSettings settings = FletProjectSettings.withDefaultStandardLibrary(source);
+    if (policy.settings.source != null) {
+        settings.ownManifest = policy.settings;
+    }
     if (parsed.diagnostics.length > 0) {
         return CompiledSource(null, parsed.diagnostics);
     }

@@ -31,7 +31,7 @@ import ProjectSystem.FletEdition.{FletEdition};
 import ProjectSystem.FletInstalledPackages.{FletInstalledPackage};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest};
 import ProjectSystem.FletProjectSettings.{FletProjectSettings};
-import ProjectSystem.FletSyntaxSettings.{FletSyntaxSetting};
+import ProjectSystem.FletSyntaxSettings.{FletSyntaxSetting, FletSyntaxSettings};
 import Extensions.FletSyntaxPolicy.{FletSyntaxPolicy};
 import Extensions.FletValidationPolicy.{FletValidationPolicy};
 import Runtime.FletListForms.{FletListForms};
@@ -7027,6 +7027,33 @@ export class BytecodeCompiler {
         this.instructions.add(Instruction(OpCode.CallFlet, implementation.id, boundCall.arguments.length + 1, boundCall.span(), this.currentModule.source.sourceIndex));
     }
 
+    /// `server.listen(...)` of std.http in a file of a project whose project.pad has no `capability net` line: the listen
+    /// fails whenever it runs (FLET3006), so it is FLET4202 at the call, naming the line to add. std.http's other members
+    /// (escape, the routes) need no grant, so the include alone is not refused (SourceModuleGraph.checkOwnCapabilities);
+    /// a manifest with a `capabilities` line is held to that line there instead.
+    fun checkListenGrant(candidates: List<NativeMemberDescriptor>, call: CallExpressionSyntax) {
+        var listens = false;
+        for (candidate in candidates) {
+            if (candidate.moduleName == "std.http" && candidate.name == "listen") {
+                listens = true;
+            }
+        }
+        if (!listens) {
+            return;
+        }
+        FletSyntaxSettings? found = this.sourceGraph.projectSettings.ownManifest;
+        if (found == null) {
+            return;
+        }
+        FletSyntaxSettings manifest = found as FletSyntaxSettings;
+        if (manifest.source == null || manifest.declaresCapabilities || manifest.grants("net") ||
+            !manifest.ownsFile(this.currentModule.source.syntaxTree.text.filePath)) {
+            return;
+        }
+        String fileName = manifest.manifestFileName();
+        this.report("FLET4202", "'listen' of std.http needs the 'net' capability (network access: servers, sockets, HTTP), which ${fileName} does not grant, so it fails when it runs (FLET3006): add ${FletSyntaxSettings.grantLine("net")} to ${fileName}.", call.span());
+    }
+
     fun compileNativeMethodCall(call: CallExpressionSyntax, memberAccess: MemberAccessExpressionSyntax) {
         String memberName = memberAccess.nameToken.text;
         List<NativeMemberDescriptor> candidates = this.getMemberCandidatesForReceiver(memberName, NativeMemberKind.Method, memberAccess.receiver);
@@ -7045,6 +7072,7 @@ export class BytecodeCompiler {
             this.reportMissingMember(memberName, NativeMemberKind.Method, memberAccess);
             return;
         }
+        this.checkListenGrant(candidates, call);
 
         Int argumentCount = call.arguments.length;
         Bool anyFits = false;

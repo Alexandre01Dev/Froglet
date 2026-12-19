@@ -48,6 +48,7 @@ import ProjectSystem.FletProjectSettings.{FletProjectSettings};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata, FletAutoInclude, FletProjectFeatureAuthorization, FletProjectForbids, FletForbid};
 import ProjectSystem.FletInstalledPackages.{FletInstalledPackage, FletInstalledPackageSet};
 import ProjectSystem.FletCapabilities.{FletCapabilities};
+import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings};
 import Compilation.FletSourceSynthesis.{FletSourceSynthesis};
 import Compilation.FletExternGlueSynthesis.{FletExternGlueSynthesis};
 import Compilation.ModuleGrammar.{ModuleGrammar};
@@ -2325,6 +2326,7 @@ export class SourceModuleGraphBuilder {
         for (module in this.dependencyOrder) {
             List<String>? allowedOrNull = this.allowedCapabilities(module);
             if (allowedOrNull == null) {
+                this.checkOwnCapabilities(module);
                 continue;
             }
             List<String> allowed = allowedOrNull;
@@ -2384,6 +2386,73 @@ export class SourceModuleGraphBuilder {
                 String handleLibrary = handle.libraryName() ?? "";
                 this.reportCapability(module, FletCapabilities.ffi, "native code (extern \"${handleLibrary}\" handle ${handle.identifier.text})", handle.span());
             }
+        }
+    }
+
+    /// Holds the project's own code to the `capability` lines of its project.pad, for the host modules that cannot work
+    /// without one: every function of std.fs and std.env needs its grant (`fs`, `env`), which the project gives with
+    /// its line, so without it every call fails when it runs (FLET3006); std.process is refused without its line
+    /// (FLET4202 in the C# frog). An include or import of such a module, written in a file under the manifest's
+    /// folder, is FLET4202 naming the line to add. std.http needs `net` only to listen, so the compiler refuses the
+    /// call to listen, not the include (BytecodeCompiler.checkListenGrant). A file of no project is not checked, nor a
+    /// line of the manifest's own `include` list, nor what a package or Froglet's code reaches.
+    /// A manifest with a `capabilities` line holds the project's code to it instead, as the C# frog does: a module of
+    /// a capability it does not declare is FLET1736 (FROGLET_SPEC.md §15.1.2).
+    fun checkOwnCapabilities(module: SourceModule) {
+        FletSyntaxSettings? found = this.projectSettings.ownManifest;
+        if (found == null) {
+            return;
+        }
+        FletSyntaxSettings manifest = found as FletSyntaxSettings;
+        SourceText? manifestText = manifest.source;
+        if (manifestText == null || this.generatedModules.contains(module.sourceIndex) || !manifest.ownsFile(module.syntaxTree.text.filePath)) {
+            return;
+        }
+        String fileName = manifest.manifestFileName();
+        Set<String> reported = Set<String>();
+        for (importValue in module.imports) {
+            if (importValue.isAutomatic) {
+                continue;
+            }
+            String? nativeModule = SourceModuleGraphBuilder.nativeModuleOf(importValue);
+            if (nativeModule == null) {
+                continue;
+            }
+            String? capability = this.capabilityOf(nativeModule as String);
+            if (capability == null) {
+                continue;
+            }
+            String needed = capability as String;
+            if (manifest.declaresCapabilities) {
+                if (!FletCapabilities.isKnown(needed) || manifest.declaredCapabilities.contains(needed)) {
+                    continue;
+                }
+                if (!SourceModuleGraphBuilder.setAdd(reported, nativeModule as String)) {
+                    continue;
+                }
+                var who = "This project";
+                String? projectName = manifest.projectName;
+                if (projectName != null) {
+                    who = "Package '${projectName}'";
+                }
+                this.report("FLET1736", "${who} reaches module '${nativeModule}', which needs the '${needed}' capability (${FletCapabilities.describe(needed)}), but its ${fileName} does not declare it; add '${needed}' to its 'capabilities' line.", module, importValue.span);
+                continue;
+            }
+            if (needed == FletCapabilities.net) {
+                continue;
+            }
+            String line = FletSyntaxSettings.grantLine(needed);
+            if (line.length == 0 || manifest.grants(needed)) {
+                continue;
+            }
+            if (!SourceModuleGraphBuilder.setAdd(reported, nativeModule as String)) {
+                continue;
+            }
+            var effect = "every call fails when it runs (FLET3006)";
+            if (needed == FletCapabilities.process) {
+                effect = "the project must request it";
+            }
+            this.report("FLET4202", "'${nativeModule}' needs the '${needed}' capability (${FletCapabilities.describe(needed)}), which ${fileName} does not grant, so ${effect}: add ${line} to ${fileName}.", module, importValue.span);
         }
     }
 

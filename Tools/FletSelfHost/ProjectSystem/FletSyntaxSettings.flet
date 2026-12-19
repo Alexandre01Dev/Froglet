@@ -91,6 +91,15 @@ export class FletSyntaxSettings {
     var packagePaths: List<String> = [];
     /// The features `features { flint.strict = [declarative] }` authorizes, each with the span of its name.
     var authorizedFeatures: List<FletProjectFeatureAuthorization> = [];
+    /// The capabilities the manifest grants the project's own code when it runs: the names of its
+    /// `capability <name> ...` lines, a later `capability <name> off` withdrawing one (FROGLET_SPEC.md §15.4.8).
+    var capabilities: List<String> = [];
+    /// Whether the manifest has a `capabilities` line, which holds the project's code to what it declares, as a
+    /// package is held (FROGLET_SPEC.md §15.1.2), and the names it declares.
+    var declaresCapabilities: Bool = false;
+    var declaredCapabilities: List<String> = [];
+    /// The name after `project` in a block manifest, or null.
+    var projectName: String? = null;
 
     init(entries: List<FletSyntaxSetting>, source: SourceText?) {
         this.entries = entries;
@@ -123,6 +132,41 @@ export class FletSyntaxSettings {
             if (entry.deny) { found.add(entry); }
         }
         return found;
+    }
+
+    /// The manifest's file name (project.pad, or a legacy froglet.fletproj); "project.pad" without a manifest.
+    fun manifestFileName(): String {
+        SourceText? text = this.source;
+        if (text == null) {
+            return "project.pad";
+        }
+        return getFileName((text as SourceText).filePath);
+    }
+
+    /// The `capability` line that grants `capability` to the project's own code, or "" for one this compiler does not
+    /// hold the project to (FletCapabilities: fs, net, env, process).
+    static fun grantLine(capability: String): String {
+        if (capability == "fs") {
+            return "'capability fs \"<folder>\"' (or 'capability fs-read \"<folder>\"' to read only)";
+        }
+        if (capability == "net") {
+            return "'capability net \"<origin>\"' (for example \"127.0.0.1:8080\")";
+        }
+        if (capability == "env") {
+            return "'capability env \"<VARIABLE>\"'";
+        }
+        if (capability == "process") {
+            return "'capability process \"<why your app uses it>\"'";
+        }
+        return "";
+    }
+
+    /// Whether the manifest grants `capability`: `fs-read` grants reading files, so it counts for `fs`.
+    fun grants(capability: String): Bool {
+        if (this.capabilities.contains(capability)) {
+            return true;
+        }
+        return capability == "fs" && this.capabilities.contains("fs-read");
     }
 
     /// Whether `path` is one of the project's own files (under the manifest's folder), not a generated module or one
@@ -216,6 +260,9 @@ export class FletSyntaxSettings {
             }
         }
         Int entryDepth = if (blockFormat) 1 else 0;
+        if (blockFormat && tokens.length > 1 && tokens[0].text == "project" && FletSyntaxSettings.isWordToken(tokens[1])) {
+            settings.projectName = FletSyntaxSettings.joined(tokens, 1, FletSyntaxSettings.nameEnd(tokens, 1));
+        }
         var depth = 0;
         var brackets = 0;
         var atEntry = true;
@@ -273,6 +320,30 @@ export class FletSyntaxSettings {
                 for (path in paths) {
                     if (path.quoted) {
                         settings.packagePaths.add(path.text);
+                    }
+                }
+                continue;
+            }
+            if (key == "capability" || key == "capabilities") {
+                List<ManifestWord> granted = [];
+                index = FletSyntaxSettings.readWords(tokens, keyEnd, granted);
+                if (key == "capabilities") {
+                    settings.declaresCapabilities = true;
+                    for (word in granted) {
+                        settings.declaredCapabilities.add(word.text);
+                    }
+                } else if (granted.length > 0) {
+                    String name = granted[0].text;
+                    if (granted.length >= 2 && !granted[1].quoted && granted[1].text == "off") {
+                        List<String> kept = [];
+                        for (earlier in settings.capabilities) {
+                            if (earlier != name) {
+                                kept.add(earlier);
+                            }
+                        }
+                        settings.capabilities = kept;
+                    } else {
+                        settings.capabilities.add(name);
                     }
                 }
                 continue;
