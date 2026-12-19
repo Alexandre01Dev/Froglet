@@ -5842,6 +5842,7 @@ FROGLET_RT_API bool froglet_workers_dynamic_member(FrogletValue receiver, const 
 
 #if defined(_WIN32)
 #include <io.h>
+#include <fcntl.h>
 #include <ctype.h>
 #else
 #include <ctype.h>
@@ -6015,6 +6016,89 @@ FROGLET_RT_API FrogletValue froglet_std_cli_read_line(FrogletStatus *status) {
     FrogletValue result = froglet_text_from_utf8(buffer, length, status);
     free(buffer);
     return result;
+}
+
+/*
+ * readText(byteCount): the next byteCount bytes of the standard input as UTF-8 text, fewer at its end, null when it
+ * has ended. For a protocol that frames its messages by a byte length (the Language Server Protocol's Content-Length):
+ * readLine cannot read a body that no line end follows. On Windows the input is read as bytes from the first call on,
+ * so that a "\r\n" counts two bytes as the sender counted it.
+ */
+FROGLET_RT_API FrogletValue froglet_std_cli_read_text(FrogletValue byte_count, FrogletStatus *status) {
+    fflush(stdout);
+    if (byte_count.kind != FROGLET_INTEGER) {
+        froglet_fail(status, FROGLET_NATIVE_ARGUMENT, "readText takes the number of bytes to read.");
+        return froglet_null();
+    }
+    int64_t wanted = froglet_as_i64(byte_count);
+    if (wanted < 0 || (uint64_t)wanted > (uint64_t)FROGLET_CLI_MAX_INPUT) {
+        froglet_fail(status, "FLET3007", "readText reads from 0 to 16777216 bytes at a time.");
+        return froglet_null();
+    }
+#if defined(_WIN32)
+    static bool binary_input = false;
+    if (!binary_input) {
+        (void)_setmode(_fileno(stdin), _O_BINARY);
+        binary_input = true;
+    }
+#endif
+    size_t count = (size_t)wanted;
+    uint8_t *buffer = (uint8_t *)malloc(count > 0 ? count : 1);
+    if (buffer == NULL) {
+        froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory reading standard input.");
+        return froglet_null();
+    }
+    size_t length = 0;
+    while (length < count) {
+        size_t got = fread(buffer + length, 1, count - length, stdin);
+        length += got;
+        if (got == 0) {
+            if (ferror(stdin)) {
+                free(buffer);
+                froglet_fail(status, "FLET3007", "The input cannot be read.");
+                return froglet_null();
+            }
+            break;
+        }
+    }
+    if (length == 0 && count > 0) {
+        free(buffer);
+        return froglet_null();
+    }
+    FrogletValue result = froglet_text_from_utf8(buffer, length, status);
+    free(buffer);
+    return result;
+}
+
+/*
+ * writeText(text): the text on the standard output as it is, its UTF-8 bytes and nothing more: no line end after it,
+ * no cut past 16 KiB as print's display has, no "\n" written "\r\n" on Windows. Flushed at once. For a protocol
+ * whose messages carry their own byte length.
+ */
+FROGLET_RT_API void froglet_std_cli_write_text(FrogletValue value, FrogletStatus *status) {
+    if (value.kind != FROGLET_STRING) {
+        froglet_fail(status, FROGLET_NATIVE_ARGUMENT, "writeText takes a String.");
+        return;
+    }
+    size_t length = 0;
+    char *utf8 = froglet_lib_text_to_utf8(value, &length);
+    if (utf8 == NULL) {
+        froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory writing to standard output.");
+        return;
+    }
+    fflush(stdout);
+#if defined(_WIN32)
+    int previous = _setmode(_fileno(stdout), _O_BINARY);
+#endif
+    size_t written = length > 0 ? fwrite(utf8, 1, length, stdout) : 0;
+    fflush(stdout);
+#if defined(_WIN32)
+    if (previous != -1)
+        (void)_setmode(_fileno(stdout), previous);
+#endif
+    free(utf8);
+    if (written != length)
+        froglet_fail(status, "FLET3007", "The output cannot be written.");
 }
 
 FROGLET_RT_API FrogletValue froglet_std_cli_read_all(FrogletStatus *status) {

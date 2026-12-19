@@ -2736,6 +2736,15 @@ void fletllvm_call_native(FletLlvmModule *mod, int32_t native_idx,
         froglet_move(out, froglet_std_cli_read_line(status));
         return;
     }
+    if (strcmp(name, "std.cli.readText") == 0 && argc == 1) {
+        froglet_move(out, froglet_std_cli_read_text(args[0], status));
+        return;
+    }
+    if (strcmp(name, "std.cli.writeText") == 0 && argc == 1) {
+        froglet_std_cli_write_text(args[0], status);
+        froglet_move(out, froglet_null());
+        return;
+    }
     if (strcmp(name, "std.cli.readAll") == 0) {
         froglet_move(out, froglet_std_cli_read_all(status));
         return;

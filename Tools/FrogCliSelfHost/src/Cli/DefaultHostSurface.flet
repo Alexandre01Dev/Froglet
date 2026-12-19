@@ -1166,12 +1166,16 @@ fun surfaceChunk14(out: List<String>) {
     out.add("function\t255\tstd.cli\treadAll\tstd.cli.readAll\t0\t0\t0\t1\t\\N\t0\tNone\t1\tString\t0\t0\t0");
     out.add("function\t256\tstd.cli\tisTerminal\tstd.cli.isTerminal\t0\t0\t0\t0\t\\N\t0\tNone\t1\tBool\t0\t0\t0");
     out.add("function\t257\tstd.cli\tfrogPath\tstd.cli.frogPath\t0\t0\t0\t1\t\\N\t0\tNone\t1\tString?\t0\t0\t0");
+    out.add("function\t258\tstd.cli\treadText\tstd.cli.readText\t1\t1\t0\t1\t\\N\t0\tNone\t1\tString?\t0\t0\t1\tbyteCount\tInt\t0\t0");
+    out.add("function\t259\tstd.cli\twriteText\tstd.cli.writeText\t1\t1\t0\t0\t\\N\t0\tNone\t1\tNull\t0\t0\t1\ttext\tString\t0\t0");
     out.add("functionName\tstd.cli.args\t252");
     out.add("functionName\tstd.cli.eprint\t253");
     out.add("functionName\tstd.cli.readLine\t254");
     out.add("functionName\tstd.cli.readAll\t255");
     out.add("functionName\tstd.cli.isTerminal\t256");
     out.add("functionName\tstd.cli.frogPath\t257");
+    out.add("functionName\tstd.cli.readText\t258");
+    out.add("functionName\tstd.cli.writeText\t259");
     out.add("module\tstd.cli\tstd.cli\t\\N\twindows, macos, linux\t463");
     out.add("member\t284\tString\trepeat\tstd\tString\trepeat\tMethod\t1\t1\t0\t1\t0\t1\tString\t0\t1\tcount\tInt\t0\t0");
     out.add("member\t285\tString\tpadStart\tstd\tString\tpadStart\tMethod\t1\t2\t0\t1\t0\t1\tString\t0\t2\twidth\tInt\t0\t0\tfill\tString\t1\t0");
