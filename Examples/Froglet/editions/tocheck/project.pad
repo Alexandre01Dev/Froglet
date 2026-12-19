@@ -1,0 +1,4 @@
+// A project `frog migrate` refuses under the test editions: `xs[1:3]` has no certain rewrite (README.md).
+project editions_tocheck {
+    include std
+}

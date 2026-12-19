@@ -1,0 +1,529 @@
+// `frog migrate`: step P3.8 of Tools/FrogletEvals/DESIGN-AI-FIRST.md, designed in Tools/FrogletEvals/DESIGN-EDITIONS.md.
+// It moves a project to the current edition (ProjectSystem/FletEditions.flet), or to the one `--to` names, with
+// certainty, or refuses and changes nothing. The project must compile in its own edition. Then its own files are
+// compiled in the target edition: each place a later edition refuses (FLET1759, an edition's refusal) is rewritten with
+// the compiler's hint when the hint is certain, round after round until none is left; a place whose hint is to check, or
+// an error the target adds that no rewrite covers, refuses the migration. Last, project.pad states the target edition
+// and the project is compiled as it now stands. Anything that fails puts every file back as it was.
+//
+// Rule R2 is untouched: `frog fix` and `frog check` never change a project's edition, and `run`, `build`, `test` write
+// nothing. `--check` does the whole migration, prints it, puts the files back and exits 1 when there was something to
+// move. `--list` prints the editions and their changes. The C# frog's `frog migrate` (the manifest's line format, the
+// owner names) is not ported here.
+import Host.Files.{readAllText, writeAllText, listDir, FileText};
+import Host.FileSystem.{fileExists, isDirectory, getFullPath, getDirectoryName, combine, currentDirectory, lastIndexOf};
+import Text.SourceText.{SourceText};
+import Text.TextPosition.{TextPosition};
+import Hosting.FletHost.{FletHost};
+import CompileDriver.{compileSource, CompiledSource};
+import Diagnostics.Diagnostic.{Diagnostic};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Diagnostics.FixTable.{splitOn};
+import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings};
+import ProjectSystem.FletEditions.{FletEditionInfo, FletEditionChange, editions, editionChanges, findEdition, currentEdition, baseEdition, editionIndex, editionNames, changesBetween, setEditionOverride};
+import Extensions.FletSyntaxPolicy.{FletSyntaxPolicy};
+import Cli.CliArgs.{CliArguments};
+import Cli.ProjectManifest.{findProjectRoot};
+
+/// The rounds of rewriting before a migration is refused as not converging.
+fun maxMigrateRounds(): Int {
+    return 32;
+}
+
+/// One of the project's own files: its text as read, and as the migration leaves it.
+class MigrateFile {
+    var path: String;
+    var shown: String;
+    var original: String;
+    var text: String;
+
+    init(path: String, shown: String, original: String) {
+        this.path = path;
+        this.shown = shown;
+        this.original = original;
+        this.text = original;
+    }
+}
+
+/// One line the migration changes: the forms rewritten on it, the line before and after.
+class MigrateChange {
+    var shown: String;
+    var line: Int;
+    var forms: List<String> = [];
+    var before: String;
+    var after: String;
+
+    init(shown: String, line: Int, before: String) {
+        this.shown = shown;
+        this.line = line;
+        this.before = before;
+        this.after = before;
+    }
+}
+
+/// What one compilation of every file in one edition found.
+class MigrateScan {
+    /// The edition's refusals in the project's own files, with their hints.
+    var places: List<Diagnostic> = [];
+    /// Every other error, said as `file:line code: message`.
+    var errors: List<String> = [];
+}
+
+fun isErrorDiagnostic(d: Diagnostic): Bool {
+    return str(d.severity).endsWith("Error");
+}
+
+fun leadingSpace(line: String): String {
+    var i = 0;
+    while (i < line.length && (line.substring(i, 1) == " " || line.substring(i, 1) == "\t")) {
+        i += 1;
+    }
+    return line.substring(0, i);
+}
+
+/// The shortcut name of an edition's refusal: `shortcuts.range` in `'0..3' (shortcuts.range) is not part of ...`.
+fun refusedForm(message: String): String {
+    Int end = message.indexOf(") is not part of edition ");
+    if (end < 0) {
+        return "";
+    }
+    String head = message.substring(0, end);
+    Int open = lastIndexOf(head, " (");
+    if (open < 0) {
+        return "";
+    }
+    return head.substring(open + 2);
+}
+
+/// The project's own source files under `dir`, sorted: .flet and .fletx, not in a hidden folder, a build output or a
+/// folder with a project.pad of its own, and not saying they are generated.
+fun collectOwnSources(dir: String, root: String, out: List<String>) {
+    if (dir != root && fileExists(combine(dir, "project.pad"))) {
+        return;
+    }
+    List<String>? entries = listDir(dir);
+    if (entries == null) {
+        return;
+    }
+    List<String> names = (entries as List<String>)[:];
+    names.sort();
+    for (entry in names) {
+        if (entry.startsWith(".") || entry == "build" || entry == "bin" || entry == "obj" || entry == "node_modules") {
+            continue;
+        }
+        String full = combine(dir, entry);
+        if (isDirectory(full)) {
+            collectOwnSources(full, root, out);
+        } else if ((entry.endsWith(".flet") || entry.endsWith(".fletx")) && !saysGenerated(full)) {
+            out.add(full);
+        }
+    }
+}
+
+/// Whether one of the first five lines of the file is a comment saying it is generated.
+fun saysGenerated(path: String): Bool {
+    FileText? read = readAllText(path);
+    if (read == null) {
+        return true;
+    }
+    var n = 0;
+    for (raw in splitOn((read as FileText).text, "\n")) {
+        if (n >= 5) {
+            break;
+        }
+        n += 1;
+        String line = raw.trim().toLower();
+        if (line.startsWith("//") && (line.contains("generated by") || line.contains("generated from") || line.contains("do not edit"))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// Compiles every file as an entry, in the edition `frog migrate` set; an edition's refusal in one of `files` is a
+/// place to rewrite (once, however many entries reach it), any other error is an error.
+fun scanFiles(files: List<MigrateFile>, host: FletHost): MigrateScan {
+    MigrateScan scan = MigrateScan();
+    Map<String, Bool> own = {};
+    for (file in files) {
+        own[file.path] = true;
+    }
+    Map<String, Bool> seen = {};
+    for (file in files) {
+        FileText? read = readAllText(file.path);
+        if (read == null) {
+            scan.errors.add("${file.shown}: cannot be read");
+            continue;
+        }
+        CompiledSource compiled = compileSource(SourceText.fromCodes((read as FileText).text, (read as FileText).codes, file.path), host);
+        for (d in compiled.diagnostics) {
+            if (!isErrorDiagnostic(d)) {
+                continue;
+            }
+            String path = getFullPath(d.filePath);
+            String key = "${path}:${d.position.line}:${d.position.column}:${d.code}:${d.message}";
+            if (seen.containsKey(key)) {
+                continue;
+            }
+            seen[key] = true;
+            if (d.code == "FLET1759" && FletSyntaxPolicy.isEditionRefusal(d.message) && own.containsKey(path)) {
+                scan.places.add(d);
+            } else {
+                scan.errors.add("${shownPath(path, files)}:${d.position.line} ${d.code}: ${d.message}");
+            }
+        }
+    }
+    return scan;
+}
+
+fun shownPath(path: String, files: List<MigrateFile>): String {
+    for (file in files) {
+        if (file.path == path) {
+            return file.shown;
+        }
+    }
+    return path;
+}
+
+fun fileAt(path: String, files: List<MigrateFile>): MigrateFile? {
+    for (file in files) {
+        if (file.path == path) {
+            return file;
+        }
+    }
+    return null;
+}
+
+/// Puts every file back as it was read.
+fun restoreFiles(files: List<MigrateFile>, manifestPath: String, manifestText: String) {
+    for (file in files) {
+        if (file.text != file.original) {
+            writeAllText(file.path, file.original);
+            file.text = file.original;
+        }
+    }
+    writeAllText(manifestPath, manifestText);
+}
+
+/// The text of `line` (1-based) of `text`, without its line break, or "" past the end.
+fun lineOf(text: String, line: Int): String {
+    List<String> lines = splitOn(text, "\n");
+    if (line < 1 || line > lines.length) {
+        return "";
+    }
+    String raw = lines[line - 1];
+    if (raw.endsWith("\r")) {
+        return raw.substring(0, raw.length - 1);
+    }
+    return raw;
+}
+
+/// `text` with `line` (1-based) replaced by `replacement`, its line break kept.
+fun withLine(text: String, line: Int, replacement: String): String {
+    List<String> lines = splitOn(text, "\n");
+    if (line < 1 || line > lines.length) {
+        return text;
+    }
+    String carriage = if (lines[line - 1].endsWith("\r")) "\r" else "";
+    lines[line - 1] = replacement + carriage;
+    return lines.join("\n");
+}
+
+/// project.pad's text stating `to`: the stated edition replaced where it is written (bare or quoted as it was), or, for
+/// a manifest that states none, an `edition` entry added at the end of the project block (or as a last line).
+fun manifestWithEdition(text: String, settings: FletSyntaxSettings, to: String): String {
+    String? stated = settings.editionStated;
+    if (stated != null) {
+        // By line and word, not by offset: the manifest's spans count code points.
+        String line = lineOf(text, settings.editionLine);
+        Int key = line.indexOf("edition");
+        if (key < 0) {
+            return text;
+        }
+        String rest = line.substring(key + 7);
+        Int at = rest.indexOf(stated as String);
+        if (at < 0) {
+            return text;
+        }
+        String replaced = line.substring(0, key + 7) + rest.substring(0, at) + to + rest.substring(at + (stated as String).length);
+        return withLine(text, settings.editionLine, replaced);
+    }
+    Int close = lastIndexOf(text, "}");
+    if (close >= 0 && text.contains("{")) {
+        Int lineStart = lastIndexOf(text.substring(0, close), "\n") + 1;
+        String before = text.substring(lineStart, close - lineStart);
+        if (before.trim().length == 0) {
+            return text.substring(0, lineStart) + "    edition = ${to}\n" + text.substring(lineStart);
+        }
+        return text.substring(0, close) + "\n    edition = ${to}\n" + text.substring(close);
+    }
+    String ending = if (text.length == 0 || text.endsWith("\n")) "" else "\n";
+    return text + ending + "edition ${to}\n";
+}
+
+fun printList(): Int {
+    print("Editions, oldest first:");
+    for (edition in editions()) {
+        String name = edition.name;
+        if (edition.state == "current") {
+            print("  ${name}  current");
+        } else if (edition.state == "accepted") {
+            print("  ${name}  accepted until ${edition.acceptedUntil}");
+        } else {
+            print("  ${name}  retired (was accepted until ${edition.acceptedUntil})");
+        }
+    }
+    print("A project that states no edition is in edition ${baseEdition()}; a file outside any project in the current one.");
+    List<FletEditionChange> changes = editionChanges();
+    if (changes.length == 0) {
+        print("Changes: none yet; no form of the language has changed.");
+        return 0;
+    }
+    print("Changes:");
+    for (change in changes) {
+        print("  ${change.edition}  ${change.form}: write ${change.instead} (${change.why})");
+    }
+    return 0;
+}
+
+/// The changes sorted by file, then line.
+fun inFileOrder(changes: List<MigrateChange>): List<MigrateChange> {
+    List<String> keys = [];
+    Map<String, MigrateChange> byKey = {};
+    for (change in changes) {
+        var number = "${change.line}";
+        while (number.length < 10) {
+            number = "0" + number;
+        }
+        String key = "${change.shown}\n${number}";
+        keys.add(key);
+        byKey[key] = change;
+    }
+    keys.sort();
+    List<MigrateChange> sorted = [];
+    for (key in keys) {
+        sorted.add(byKey[key]);
+    }
+    return sorted;
+}
+
+fun plural(count: Int, one: String, many: String): String {
+    if (count == 1) {
+        return "${count} ${one}";
+    }
+    return "${count} ${many}";
+}
+
+/// `frog migrate [folder] [--to <edition>] [--check] [--list]`.
+export fun runMigrate(args: CliArguments, host: FletHost): Int {
+    if (args.hasFlag("list")) {
+        return printList();
+    }
+    String start = getFullPath(args.firstPositional() ?? currentDirectory());
+    String startDir = if (isDirectory(start)) start else (getDirectoryName(start) ?? start);
+    String? found = findProjectRoot(startDir);
+    if (found == null) {
+        print("error: frog migrate moves a project: there is no project.pad in '${startDir}' or above it.");
+        return 1;
+    }
+    String root = found as String;
+    String manifestPath = combine(root, "project.pad");
+    FileText? manifestRead = readAllText(manifestPath);
+    if (manifestRead == null) {
+        print("error: cannot read ${manifestPath}.");
+        return 1;
+    }
+    String manifestText = (manifestRead as FileText).text;
+    DiagnosticBag manifestDiagnostics = DiagnosticBag();
+    FletSyntaxSettings settings = FletSyntaxSettings.discover(manifestPath, manifestDiagnostics);
+    if (manifestDiagnostics.count() > 0) {
+        for (d in manifestDiagnostics.toArray()) {
+            print("error ${d.code}: ${d.message}");
+        }
+        print("not migrated: project.pad has errors; fix them first.");
+        return 1;
+    }
+    String from = settings.editionStated ?? baseEdition();
+    String to = args.getValue("to") ?? currentEdition();
+    if (findEdition(from) == null) {
+        print("not migrated: project.pad states '${from}', which is not a Froglet edition; the editions are ${editionNames()}.");
+        return 1;
+    }
+    if (findEdition(to) == null) {
+        print("error: '${to}' is not a Froglet edition; the editions are ${editionNames()}.");
+        return 2;
+    }
+    if (editionIndex(to) < editionIndex(from)) {
+        print("not migrated: the project is in edition ${from}, after ${to}; frog migrate moves a project forward only.");
+        return 1;
+    }
+    if (from == to) {
+        String stated = if (settings.editionStated != null) "" else " (project.pad states none, so it is in the base edition)";
+        print("nothing to migrate: the project is in edition ${to}${stated}.");
+        return 0;
+    }
+    Bool checkOnly = args.hasFlag("check");
+
+    List<String> paths = [];
+    collectOwnSources(root, root, paths);
+    List<MigrateFile> files = [];
+    for (path in paths) {
+        FileText? read = readAllText(path);
+        if (read != null) {
+            files.add(MigrateFile(path, path.substring(root.length + 1).replace("\\", "/"), (read as FileText).text));
+        }
+    }
+    print("migrate ${root}: edition ${from} -> ${to}, ${plural(files.length, "file", "files")}");
+    for (change in changesBetween(from, to)) {
+        print("  ${change.edition} ${change.form}: write ${change.instead}");
+    }
+
+    // 1. The project compiles in its own edition, or there is nothing certain to move.
+    setEditionOverride(from);
+    MigrateScan before = scanFiles(files, host);
+    if (before.errors.length > 0 || before.places.length > 0) {
+        setEditionOverride(null);
+        for (error in before.errors) {
+            print("error ${error}");
+        }
+        for (place in before.places) {
+            print("error ${shownPath(getFullPath(place.filePath), files)}:${place.position.line} ${place.code}: ${place.message}");
+        }
+        print("not migrated: the project does not compile in its own edition ${from}; fix it first. No file was changed.");
+        return 1;
+    }
+
+    // 2. In the target edition, the certain rewrites, round after round.
+    setEditionOverride(to);
+    List<MigrateChange> changes = [];
+    Map<String, Int> changeAt = {};
+    var rounds = 0;
+    var refusal = "";
+    while (refusal.length == 0) {
+        MigrateScan scan = scanFiles(files, host);
+        if (scan.errors.length > 0) {
+            for (error in scan.errors) {
+                print("refused ${error}");
+            }
+            refusal = "edition ${to} reports ${plural(scan.errors.length, "error", "errors")} that no rewrite of frog migrate covers";
+            break;
+        }
+        if (scan.places.length == 0) {
+            break;
+        }
+        rounds += 1;
+        if (rounds > maxMigrateRounds()) {
+            refusal = "the rewrites did not settle in ${maxMigrateRounds()} rounds";
+            break;
+        }
+        var uncertain = 0;
+        for (place in scan.places) {
+            if (place.write == null || !place.writeIsCertain) {
+                uncertain += 1;
+                String path = getFullPath(place.filePath);
+                var proposal = "";
+                if (place.write != null) {
+                    proposal = " (to check: '${place.write as String}')";
+                }
+                print("refused ${shownPath(path, files)}:${place.position.line} ${refusedForm(place.message)}: no certain rewrite${proposal}");
+                print("  ${place.message}");
+            }
+        }
+        if (uncertain > 0) {
+            refusal = "${plural(uncertain, "place", "places")} cannot be moved with certainty; rewrite each by hand in a form both editions accept";
+            break;
+        }
+        // One rewrite per line and round: a hint writes the whole line, so a second place on it waits for the next round.
+        Map<String, Bool> lineTaken = {};
+        Map<String, Bool> touched = {};
+        for (place in scan.places) {
+            String path = getFullPath(place.filePath);
+            MigrateFile? target = fileAt(path, files);
+            if (target == null) {
+                continue;
+            }
+            MigrateFile file = target as MigrateFile;
+            Int line = place.position.line;
+            String lineKey = "${path}:${line}";
+            if (lineTaken.containsKey(lineKey)) {
+                continue;
+            }
+            lineTaken[lineKey] = true;
+            String old = lineOf(file.text, line);
+            String rewritten = leadingSpace(old) + (place.write as String);
+            file.text = withLine(file.text, line, rewritten);
+            touched[path] = true;
+            if (!changeAt.containsKey(lineKey)) {
+                changeAt[lineKey] = changes.length;
+                changes.add(MigrateChange(file.shown, line, lineOf(file.original, line)));
+            }
+            MigrateChange change = changes[changeAt[lineKey]];
+            change.after = rewritten;
+            String form = refusedForm(place.message);
+            if (!change.forms.contains(form)) {
+                change.forms.add(form);
+            }
+        }
+        for (file in files) {
+            if (touched.containsKey(file.path) && !writeAllText(file.path, file.text)) {
+                refusal = "${file.shown} cannot be written";
+            }
+        }
+    }
+
+    // 3. project.pad states the target, and the project compiles as it now stands.
+    String newManifest = manifestWithEdition(manifestText, settings, to);
+    if (refusal.length == 0 && newManifest == manifestText) {
+        refusal = "project.pad's edition entry could not be rewritten";
+    }
+    if (refusal.length == 0) {
+        setEditionOverride(null);
+        if (!writeAllText(manifestPath, newManifest)) {
+            refusal = "project.pad cannot be written";
+        } else {
+            MigrateScan after = scanFiles(files, host);
+            for (error in after.errors) {
+                print("refused ${error}");
+            }
+            if (after.errors.length > 0 || after.places.length > 0) {
+                refusal = "the migrated project does not compile in edition ${to}";
+            }
+        }
+    }
+    setEditionOverride(null);
+    if (refusal.length > 0) {
+        restoreFiles(files, manifestPath, manifestText);
+        print("not migrated: ${refusal}. No file was changed.");
+        return 1;
+    }
+
+    String verb = if (checkOnly) "would change" else "changed";
+    changes = inFileOrder(changes);
+    var changedFiles = 0;
+    for (file in files) {
+        if (file.text != file.original) {
+            changedFiles += 1;
+        }
+    }
+    for (change in changes) {
+        print("${verb} ${change.shown}:${change.line} ${change.forms.join(", ")} (edition ${to})");
+        print("  - ${change.before.trim()}");
+        print("  + ${change.after.trim()}");
+    }
+    var oldStatement = "(no edition stated)";
+    var newStatement = if (newManifest.contains("{")) "edition = ${to}" else "edition ${to}";
+    if (settings.editionStated != null) {
+        oldStatement = settings.editionText;
+        newStatement = lineOf(newManifest, settings.editionLine).trim();
+    }
+    print("${verb} project.pad: edition ${from} -> ${to}");
+    print("  - ${oldStatement}");
+    print("  + ${newStatement}");
+    if (checkOnly) {
+        restoreFiles(files, manifestPath, manifestText);
+        print("check: the project can move from edition ${from} to ${to}: ${plural(changes.length, "line", "lines")} in ${plural(changedFiles, "file", "files")}, and project.pad. Nothing was written.");
+        return 1;
+    }
+    print("migrated ${root} from edition ${from} to ${to}: ${plural(changes.length, "line", "lines")} in ${plural(changedFiles, "file", "files")}, and project.pad.");
+    return 0;
+}

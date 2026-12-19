@@ -13,7 +13,12 @@
 //   where the bytecode compiler compiles them (BytecodeCompiler.deniedShortcut), in the project's own files only;
 // - a core keyword (`for`, `while`): the project-wide part of FletModulePolicy.cs (not its `disable` headers, blocks,
 //   renames or providers), FLET1759 on the keyword, in the project's own files only.
+// The project's edition (ProjectSystem/FletEditions.flet, Tools/FrogletEvals/DESIGN-EDITIONS.md) refuses the core
+// shortcuts an edition up to it has retired, as a denial does: FLET1759 naming the edition and the form to write. An
+// unknown or retired edition is FLET1509, an older one still accepted a warning FLET1509 naming its date and
+// `frog migrate`, a second dated edition FLET1510 (ProjectSystem/FletSyntaxSettings.flet).
 import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings, FletSyntaxSetting};
+import ProjectSystem.FletEditions.{FletEditionInfo, FletEditionChange, findEdition, formChange, currentEdition, editionNames, currentEditionOverride};
 import Extensions.FletPackageLimits.{FletCoreKeywords};
 import Extensions.FletPackageModel.{FletSlotFeature};
 import Diagnostics.Diagnostic.{Diagnostic, FletDiagnosticSeverity};
@@ -34,6 +39,8 @@ export class FletSyntaxPolicy {
     static var unknownEnableCode: String = "FLET1757";
     static var unknownDenyCode: String = "FLET1758";
     static var enabledAndDeniedCode: String = "FLET1762";
+    /// An edition project.pad cannot be compiled in (unknown, retired), or an older one still accepted (a warning).
+    static var editionCode: String = "FLET1509";
 
     /// The family of the core shortcuts: `syntax.deny = [shortcuts]` denies every one of them.
     static var shortcutsFamily: String = "shortcuts";
@@ -145,15 +152,39 @@ export class FletSyntaxPolicy {
     /// The `syntax.deny` entry that turns the shortcut `feature` (`shortcuts.repeat`) off in the file `filePath`, or
     /// null: `shortcuts` or the shortcut's own name, in one of the project's files.
     fun deniedShortcut(feature: String, filePath: String): FletSyntaxSetting? {
-        if (this.settings.isEmpty() || !this.settings.ownsFile(filePath)) {
-            return null;
-        }
-        for (entry in this.settings.entries) {
-            if (entry.deny && (entry.name == FletSyntaxPolicy.shortcutsFamily || entry.name == feature)) {
-                return entry;
+        if (!this.settings.isEmpty() && this.settings.ownsFile(filePath)) {
+            for (entry in this.settings.entries) {
+                if (entry.deny && (entry.name == FletSyntaxPolicy.shortcutsFamily || entry.name == feature)) {
+                    return entry;
+                }
             }
         }
-        return null;
+        return this.retiredShortcut(feature, filePath);
+    }
+
+    /// The refusal of the shortcut `feature` in the file `filePath` by the edition it is compiled in, when that edition
+    /// or one before it retired the form (ProjectSystem/FletEditions.flet's formChange); null otherwise. Its origin
+    /// names the edition's line of project.pad, or why the file has that edition.
+    fun retiredShortcut(feature: String, filePath: String): FletSyntaxSetting? {
+        String? edition = this.settings.edition();
+        if (edition == null || !this.settings.ownsEditionFile(filePath)) {
+            return null;
+        }
+        FletEditionChange? change = formChange(edition as String, feature);
+        if (change == null) {
+            return null;
+        }
+        String fileName = if (this.settings.source != null) "project.pad" else "";
+        FletSyntaxSetting refusal = FletSyntaxSetting(feature, true, this.settings.editionLine, this.settings.editionText,
+            this.settings.editionSpan, fileName);
+        refusal.edition = edition;
+        refusal.editionOrigin = this.settings.editionOrigin();
+        return refusal;
+    }
+
+    /// Whether a FLET1759 message is an edition's refusal (deniedShortcutMessage), which `frog migrate` rewrites.
+    static fun isEditionRefusal(message: String): Bool {
+        return message.contains(") is not part of edition ");
     }
 
     /// The `syntax.deny` entry that turns the core keyword `word` off (`async` turns `await` off too), or null.
@@ -175,6 +206,14 @@ export class FletSyntaxPolicy {
     /// FLET1759 on a denied core shortcut: `form` as written, `instead` the method to write (null when no method does
     /// the same yet).
     static fun deniedShortcutMessage(form: String, feature: String, deny: FletSyntaxSetting, instead: String?): String {
+        String? edition = deny.edition;
+        if (edition != null) {
+            String retired = "'${form}' (${feature}) is not part of edition ${edition as String}, ${deny.editionOrigin}.";
+            if (instead == null) {
+                return retired + " No method does the same yet: write it out with a loop.";
+            }
+            return retired + " Write '${instead as String}'; frog migrate moves a project from an older edition.";
+        }
         String head = "Shortcut '${form}' (${feature}) is denied by ${deny.origin()}.";
         if (instead == null) {
             return head + " No method does the same yet: write it out with a loop, or change the restriction.";
@@ -188,6 +227,9 @@ export class FletSyntaxPolicy {
     /// which this compiler cannot read: its names are not called unknown.
     fun checkProjectSettings(errors: DiagnosticBag, warnings: List<Diagnostic>) {
         SourceText? source = this.settings.source;
+        if (source != null) {
+            this.checkEdition(source as SourceText, errors, warnings);
+        }
         if (this.settings.isEmpty() || source == null) {
             return;
         }
@@ -215,6 +257,43 @@ export class FletSyntaxPolicy {
                     }
                 }
             }
+        }
+    }
+
+    /// The project's edition: a name no edition has is FLET1509 (an error), and so is a retired edition, whose message
+    /// names `frog migrate`; an older edition still accepted is a warning FLET1509 naming its last day and the current
+    /// edition. Nothing while `frog migrate` compiles the project in an edition of its choosing.
+    fun checkEdition(manifest: SourceText, errors: DiagnosticBag, warnings: List<Diagnostic>) {
+        if (this.settings.projectDirectory == null || currentEditionOverride() != null) {
+            return;
+        }
+        String? edition = this.settings.edition();
+        if (edition == null) {
+            return;
+        }
+        String name = edition as String;
+        String current = currentEdition();
+        FletEditionInfo? info = findEdition(name);
+        TextSpan at = this.settings.editionSpan;
+        if (info == null) {
+            errors.report(FletSyntaxPolicy.editionCode,
+                "'${name}' is not a Froglet edition; the editions are ${editionNames()}. Write 'edition = ${current}'.",
+                manifest, at);
+            return;
+        }
+        FletEditionInfo known = info as FletEditionInfo;
+        var which = "Edition ${name}";
+        if (this.settings.editionStated == null) {
+            which = "This project states no edition, so it is in edition ${name}, which";
+        }
+        if (known.state == "retired") {
+            errors.report(FletSyntaxPolicy.editionCode,
+                "${which} was accepted until ${known.acceptedUntil} and is retired: 'frog migrate' moves the project to " +
+                "edition ${current}, the current one, or says why it cannot.", manifest, at);
+        } else if (known.state == "accepted") {
+            warnings.add(FletSyntaxPolicy.warning(FletSyntaxPolicy.editionCode,
+                "${which} is accepted until ${known.acceptedUntil}; the current edition is ${current}. 'frog migrate' moves " +
+                "the project ('frog migrate --list' says what changes).", manifest, at));
         }
     }
 

@@ -3790,6 +3790,16 @@ reports `FLET1509`, a second declaration `FLET1510`), and a source file may star
 recorded on the compilation result and the syntax tree. Either form requires `Bool` conditions in `if` expressions
 (§9); the broader strict rule set is a separate phase.
 
+**Dated editions.** Any other word of `edition` is a dated edition (`edition = 2026`, `edition = [2026, strict]`; line
+format `edition 2026`), read by the compiler written in Froglet (the C# compiler refuses it with `FLET1509`). A project
+that states none is in the base edition, 2026; a file outside any project is in the current edition. An edition may
+retire a core form that has a deny name: in the project's own files, from that edition on, the form is `FLET1759` naming
+the edition and the form to write, as `syntax.deny` refuses it. An older edition stays accepted for twelve months after
+its successor becomes current (a warning `FLET1509` on the `edition` line gives the date), then is retired (`FLET1509`, an
+error); an unknown name is `FLET1509`, a second dated edition `FLET1510`. `frog migrate` moves a project to the current
+edition with the compiler's certain rewrites, or refuses and changes nothing. Today 2026 is the only edition and no form
+is retired. Docs/froglet/editions.md; Tools/FrogletEvals/DESIGN-EDITIONS.md.
+
 **Native allocator.** `allocator auto|malloc|mimalloc` (block: `allocator = mimalloc`) chooses the allocator of the
 project's native builds (Docs/froglet/memory.md). `auto`, the default, is mimalloc for a program built for Windows and
 the C library's `malloc` for a `frog build --lib` library and on every other system; `--malloc malloc|mimalloc` and
