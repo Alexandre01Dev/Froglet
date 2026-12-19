@@ -1,0 +1,23 @@
+# The rulings of the example repository (Examples/public-copy/run.sh), in the format of Tools/PublicCopy/rulings.txt.
+trap T1 open    s[i] on a String
+trap T2 open    0..n excludes n
+trap T3 open    substring(start, length)
+trap T4 open    "$x" prints $x; Froglet interpolates "${x}"
+trap T5 open    map[k] on a missing key
+trap T6 open    "n=" + n with a var
+trap T7 open    an untyped lambda where fun(Int): Int is expected
+trap T8 open    xs = [] on a typed local; a field default wants = []
+trap T9 open    a field without this.
+trap T10 open   a Float prints without .0
+keep shortcuts.repeat   "ab" * 3, with "ab".repeat(3)
+keep padStart           String padStart
+keep padEnd             String padEnd
+
+private Libs/secret/                    a library kept private
+
+judge Tools/FrogletEvals/blind/         the blind suite's families
+judge-mention 123456                    names the (stand-in) drawn blind suite
+mention-allowed Tools/PublicCopy/rulings.txt   this file
+
+example Examples/
+source Libs/                            frog test, in each library

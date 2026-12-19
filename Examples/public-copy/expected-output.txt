@@ -1,0 +1,44 @@
+Files in the copy:
+  Examples/hello/example.json
+  Examples/hello/expected.txt
+  Examples/hello/main.flet
+  PUBLIC-MANIFEST.txt
+  README.md
+  Tools/PublicCopy/rulings.txt
+
+Files in the copy: 5
+Files left out: 13
+
+Left out, per reason (a file counts once):
+  judge	2
+  private	1
+  unverified	4
+  trap	6
+
+Verified examples left out for a trap, per trap (an example with two traps counts under both): its
+ruling, the examples, their files, and the uses found by the compiler and by a pattern:
+  T1	open	0 examples	0 files	0 by the compiler	0 by a pattern	s[i] on a String
+  T2	open	1 examples	3 files	1 by the compiler	1 by a pattern	0..n excludes n
+  T3	open	0 examples	0 files	0 by the compiler	0 by a pattern	substring(start, length)
+  T4	open	1 examples	3 files	0 by the compiler	1 by a pattern	"$x" prints $x; Froglet interpolates "${x}"
+  T5	open	0 examples	0 files	0 by the compiler	0 by a pattern	map[k] on a missing key
+  T6	open	0 examples	0 files	0 by the compiler	0 by a pattern	"n=" + n with a var
+  T7	open	0 examples	0 files	0 by the compiler	0 by a pattern	an untyped lambda where fun(Int): Int is expected
+  T8	open	0 examples	0 files	0 by the compiler	0 by a pattern	xs = [] on a typed local; a field default wants = []
+  T9	open	0 examples	0 files	0 by the compiler	0 by a pattern	a field without this.
+  T10	open	0 examples	0 files	0 by the compiler	0 by a pattern	a Float prints without .0
+
+Files left out: path, reason, detail (a judge file's detail is its rule; its text was never read).
+Docs/history.md	judge	judge-mention: its text names a drawn blind suite
+Examples/count/example.json	trap T2	T2 Examples/count/main.flet:1 compiler; T2 Examples/count/main.flet:1 pattern
+Examples/count/expected.txt	trap T2	T2 Examples/count/main.flet:1 compiler; T2 Examples/count/main.flet:1 pattern
+Examples/count/main.flet	trap T2	T2 Examples/count/main.flet:1 compiler; T2 Examples/count/main.flet:1 pattern
+Examples/greet/example.json	trap T4	T4 Examples/greet/main.flet:2 pattern
+Examples/greet/expected.txt	trap T4	T4 Examples/greet/main.flet:2 pattern
+Examples/greet/main.flet	trap T4	T4 Examples/greet/main.flet:2 pattern
+Examples/scratch.flet	unverified	no stated output
+Examples/wrong-output/example.json	unverified	Examples/wrong-output: its output differs from the output it states
+Examples/wrong-output/expected.txt	unverified	Examples/wrong-output: its output differs from the output it states
+Examples/wrong-output/main.flet	unverified	Examples/wrong-output: its output differs from the output it states
+Libs/secret/secret.flet	private	private Libs/secret/
+Tools/FrogletEvals/blind/families/sum.md	judge	judge Tools/FrogletEvals/blind/
