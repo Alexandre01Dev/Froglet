@@ -1,0 +1,42 @@
+// Error values on the web (qwen audit Q2, Q3): code and message of an Error made, thrown or raised at run time, and
+// its text in print, str and interpolation.
+var e = Error("CODE", "text")
+print(e.code, e.message)
+print(e)
+print("got ${e}")
+print(str(e))
+print([e])
+try {
+    throw Error("MINE", "thrown here")
+} catch (err: Error) {
+    print(err.code, err.message)
+    print(err)
+}
+try {
+    var xs = [1]
+    print(xs[3])
+} catch (err: Error) {
+    print(err.code)
+}
+Int zero = 0
+try {
+    print(10 / zero)
+} catch (err: Error) {
+    print(err.code, err.message)
+}
+fun check(n: Int): Int {
+    if (n < 0) {
+        throw Error("NEGATIVE", "got ${n}")
+    }
+    return n
+}
+List<String> seen = []
+for (n in [1, -2, 3]) {
+    try {
+        check(n)
+        seen.add("ok")
+    } catch (err: Error) {
+        seen.add(err.code + "/" + err.message)
+    }
+}
+print(seen)

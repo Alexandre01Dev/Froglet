@@ -1,0 +1,4 @@
+case	engine	state	note
+web-field-default	web	fixed	Q1: a class field default read the wrong module constant (5 and undefined for 0 and "box"); the class table holds the default values themselves (FletField.DefaultValue), froglet-vm.js read them as constant indexes; fixed on fix/web-defaults-errors
+web-error-fields	web	fixed	Q2: e.code and e.message read null, for thrown and run-time errors alike; the web VM's errors are {c, m, e: 1} and its member read did not know that shape; fixed on fix/web-defaults-errors
+web-print-error	web	fixed	Q3: print of an Error stopped with FLET3000 (Cannot read properties of undefined, reading 'n') in $S of froglet-lib.js, which did not know the same {c, m, e: 1} shape; fixed on fix/web-defaults-errors
