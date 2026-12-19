@@ -2,8 +2,8 @@
 # The module a native build hands to FletLlvm's emitter in memory (Cli/NativeModule.flet) against the one written as
 # bytecode and read back: with FROG_CHECK_NATIVE_MODULE=1, `frog build --native` emits the IR of the whole module and
 # of every unit (--chunks 2: units of the stable layout) both ways and stops on the first difference. A few examples
-# cover classes, enums, records, closures, errors, events, floats and lengths; then the frog's own tree when
-# SELF=1 (a minute or more).
+# cover classes, enums, records, closures, errors, events declared in source, floats and lengths; then the frog's own
+# tree when SELF=1 (a minute or more).
 #
 #   Tools/FrogCliSelfHost/tests/NativeModule.sh <frog> <work folder>
 #
@@ -31,7 +31,7 @@ check() {
         echo "FAIL $name: $(grep -E 'native module check|error' "$work/$name.log" | head -3 | tr '\n' ' ')"
     fi
 }
-for example in classes error_handling functions collections events casts control_flow; do
+for example in classes error_handling functions collections source_events casts control_flow; do
     check "$example" "$root/Examples/Froglet/$example.flet" --chunks 2
 done
 if [ "${SELF:-0}" = 1 ]; then
