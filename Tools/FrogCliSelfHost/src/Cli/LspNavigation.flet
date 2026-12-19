@@ -114,10 +114,14 @@ export class LspWorkspace {
                 for (p in signature.parameters) {
                     parameters.add(parameterText(p));
                 }
+                // The last parameter takes any number of arguments, as the C# server writes it: `values?: Any...`.
+                if (signature.isVariadic && parameters.length > 0) {
+                    parameters[parameters.length - 1] = parameters[parameters.length - 1] + "...";
+                }
                 returns = signature.returnTypeName;
             }
             String shown = if (returns.length == 0 || returns == "Null") "" else ": " + returns;
-            LibraryEntry entry = LibraryEntry(f.name, f.moduleName, "fun " + f.name + "(" + parameters.join(", ") + ")" + shown, returns);
+            LibraryEntry entry = LibraryEntry(f.name, f.moduleName, f.name + "(" + parameters.join(", ") + ")" + shown, returns);
             entry.parameters = parameters;
             this.qualifiedFunctions[f.moduleName + "." + f.name] = entry;
             if (!this.functionsByModule.containsKey(f.moduleName)) {
@@ -142,11 +146,14 @@ export class LspWorkspace {
                     for (p in signature.parameters) {
                         parameters.add(parameterText(p));
                     }
+                    if (signature.isVariadic && parameters.length > 0) {
+                        parameters[parameters.length - 1] = parameters[parameters.length - 1] + "...";
+                    }
                     returns = signature.returnTypeName;
                 }
                 Bool isProperty = str(m.kind).endsWith("Property");
                 String shown = if (returns.length == 0 || returns == "Null") "" else ": " + returns;
-                String signature = if (isProperty) m.typeName + "." + m.name + shown else "fun " + m.typeName + "." + m.name + "(" + parameters.join(", ") + ")" + shown;
+                String signature = if (isProperty) m.typeName + "." + m.name + shown else m.typeName + "." + m.name + "(" + parameters.join(", ") + ")" + shown;
                 LibraryEntry entry = LibraryEntry(m.name, m.typeName, signature, returns);
                 entry.parameters = parameters;
                 entry.isProperty = isProperty;
@@ -317,6 +324,11 @@ export fun baseTypeName(typeText: String): String {
         t = t.substring(0, angle);
     }
     return t.trim();
+}
+
+/// The types every program knows (the C# server's FrogletBuiltInTypes).
+export fun builtInTypes(): List<String> {
+    return ["Any", "Null", "Bool", "Number", "String", "List", "Map", "Set", "Deque", "Future", "Worker", "WorkerChannel", "PriorityQueue", "PersistentList", "SortedSet", "SortedMap", "SlotMap", "PersistentMap", "ReadList", "ReadMap", "Read", "Optional", "Result", "Void", "Error", "Disposable", "Duration", "Angle", "Length", "LengthUnit", "Pointer", "Int", "Float", "Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64", "Float32", "Float64"];
 }
 
 fun hoverJson(signature: String, documentation: String?, source: SourceText, span: TextSpan): String {
@@ -507,6 +519,13 @@ export fun hoverAt(file: ParsedFile, offset: Int, workspace: LspWorkspace): Stri
     }
     LibraryEntry? entry = workspace.globals.get(identifier.text) ?? workspace.anyMember(identifier.text);
     if (entry == null) {
+        // A type every program knows (List, Int…) or one of the host's (Window…): its name and where it comes from.
+        if (builtInTypes().contains(identifier.text)) {
+            return hoverJson(identifier.text, "*std*", file.source, identifier.span());
+        }
+        if (workspace.typeNames.contains(identifier.text)) {
+            return hoverJson(identifier.text, "*native*", file.source, identifier.span());
+        }
         return null;
     }
     return hoverJson((entry as LibraryEntry).signature, "*" + (entry as LibraryEntry).owner + "*", file.source, identifier.span());
@@ -773,6 +792,11 @@ export fun semanticTokensJson(file: ParsedFile): String {
     var lastLine = 0;
     var lastStart = 0;
     for (token in classifyTokens(file.source, file.tree)) {
+        // A .fletx file's markup is lexed into tokens of glue code that lie outside the file's text, or before a
+        // token already given: they have no place in the file and are left out.
+        if (token.span.start < 0 || token.span.end() > file.source.length()) {
+            continue;
+        }
         TextPosition start = file.source.getPosition(token.span.start);
         TextPosition end = file.source.getPosition(token.span.end());
         if (start.line != end.line || end.column <= start.column) {
@@ -780,6 +804,9 @@ export fun semanticTokensJson(file: ParsedFile): String {
         }
         Int line = start.line - 1;
         Int character = start.column - 1;
+        if (line < lastLine || (line == lastLine && character < lastStart)) {
+            continue;
+        }
         Int deltaLine = line - lastLine;
         Int deltaStart = if (deltaLine == 0) character - lastStart else character;
         data.add(str(deltaLine) + "," + str(deltaStart) + "," + str(end.column - start.column) + "," + str(token.tokenType) + "," + (if (token.isDeclaration) "1" else "0"));

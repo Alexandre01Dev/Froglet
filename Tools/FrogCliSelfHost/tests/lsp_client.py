@@ -136,7 +136,7 @@ class Client:
 
     def diagnostics(self, uri, since, timeout=120):
         message = self.wait(lambda m: m.get("method") == "textDocument/publishDiagnostics"
-                            and m["params"]["uri"] == uri, since, timeout)
+                            and same_uri(m["params"]["uri"], uri), since, timeout)
         return None if message is None else message["params"]["diagnostics"]
 
     def stop(self, timeout=30):
@@ -152,6 +152,12 @@ class Client:
 
 def uri_of(path):
     return pathlib.Path(path).resolve().as_uri()
+
+
+def same_uri(left, right):
+    """Whether two file URIs name one file: a server may write the drive in lower case or escape its colon."""
+    from urllib.parse import unquote
+    return unquote(left).lower() == unquote(right).lower()
 
 
 def utf16_position(text, index):
@@ -374,6 +380,9 @@ def run_checks(frog, repo, work):
     c.check("hover on a call: the function's signature", "```froglet" in value and "total(a: Int, b: Int): Int" in value, h)
     h = client.request("textDocument/hover", at("print(sum)", delta=7)).get("result") or {}
     c.check("hover on a variable: var sum", "sum" in h.get("contents", {}).get("value", ""), h)
+    h = client.request("textDocument/hover", at("x: Int", delta=3)).get("result") or {}
+    c.check("hover on a built-in type: Int, std", "Int" in h.get("contents", {}).get("value", "")
+            and "*std*" in h.get("contents", {}).get("value", ""), h)
     h = client.request("textDocument/hover", at('frog", sum', delta=7)).get("result") or {}
     c.check("hover after an emoji: the range is in UTF-16", h.get("range", {}).get("start") ==
             position_of(NAV, 'frog", sum', delta=7), h)
@@ -394,6 +403,9 @@ def run_checks(frog, repo, work):
     r = client.request("textDocument/semanticTokens/full", {"textDocument": doc}).get("result") or {}
     data = r.get("data", [])
     c.check("semanticTokens/full: tokens, five numbers each", len(data) > 50 and len(data) % 5 == 0, len(data))
+    r = client.request("textDocument/semanticTokens/full", {"textDocument": {"uri": good_uri}})
+    data = (r.get("result") or {}).get("data", [])
+    c.check("semanticTokens/full of a .fletx file (its markup left out)", len(data) > 20 and len(data) % 5 == 0, r)
     r = client.request("textDocument/completion", at("print(sum)", delta=7)).get("result") or {}
     labels = {i["label"] for i in r.get("items", [])}
     c.check("completion: names in scope, keywords, the library", {"sum", "total", "p", "var", "print"} <= labels,
@@ -448,6 +460,15 @@ def run_checks(frog, repo, work):
     r = client.request("froglet/introspect/analysis", {"uri": main_uri}).get("result") or {}
     print("     main.flet analyses: %s" % json.dumps(r), flush=True)
     c.check("froglet/introspect/analysis: the checks of main.flet counted", r.get("runs", 0) >= 7, r)
+    since = client.mark()
+    client.notify("textDocument/didChange", {"textDocument": {"uri": main_uri, "version": 50},
+                                             "contentChanges": [{"text": main_text}]})
+    client.diagnostics(main_uri, since)
+    checked = client.request("froglet/introspect/analysis", {"uri": main_uri}).get("result") or {}
+    client.notify("textDocument/didSave", {"textDocument": {"uri": main_uri}})
+    saved = client.request("froglet/introspect/analysis", {"uri": main_uri}).get("result") or {}
+    c.check("didSave right after its check: not checked again (nothing it reads changed)",
+            checked.get("runs", 0) > 0 and saved.get("runs") == checked.get("runs"), (checked, saved))
     package = os.path.join(work, "home", ".frog", "packages", "demo", "demo.fleti")
     r = client.request("froglet/contractAccess", {"uris": [nav_uri, uri_of(package)]}).get("result") or {}
     owners = [(e.get("owner"), e.get("readOnly")) for e in r.get("contracts", [])]
@@ -556,8 +577,11 @@ def run_memory(frog, repo, work, edits):
         if edit % every == 0:
             resident, private = memory_of(client.process.pid)
             samples.append((edit, resident, private))
-            print("     edit %4d  resident %7.1f MiB  private %7.1f MiB  %6.1f s" %
-                  (edit, resident / 1048576, private / 1048576, time.perf_counter() - started), flush=True)
+            # The bytes the runtime's world holds after the collection that follows each check (std.memory.bytes).
+            held = (client.request("froglet/introspect/analysis", {"uri": main_uri}).get("result") or {}).get("heldBytes")
+            print("     edit %4d  resident %7.1f MiB  private %7.1f MiB  held %s  %6.1f s" %
+                  (edit, resident / 1048576, private / 1048576, "?" if held is None else "%.1f MiB" % (held / 1048576),
+                   time.perf_counter() - started), flush=True)
     code = client.stop()
     third = len(samples) // 3
     if third < 2:
@@ -590,9 +614,10 @@ def normal_locations(result):
         result = [result]
     found = []
     for item in result:
+        from urllib.parse import unquote
         uri = item.get("targetUri", item.get("uri", ""))
         where = item.get("targetSelectionRange", item.get("range", {})).get("start", {})
-        found.append((uri.lower(), where.get("line"), where.get("character")))
+        found.append((unquote(uri).lower(), where.get("line"), where.get("character")))
     return sorted(found)
 
 
@@ -625,6 +650,8 @@ class Server:
 
     def __init__(self, command, work, root):
         self.client = Client(command, work, server_env(work))
+        self.spent = {}
+        self.unanswered = {}
         initialize(self.client, uri_of(root))
         self.client.notify("initialized", {})
 
@@ -632,17 +659,22 @@ class Server:
         uri = uri_of(path)
         since = self.client.mark()
         self.client.notify("textDocument/didOpen", {"textDocument": {"uri": uri, "languageId": "froglet", "version": 1, "text": text}})
-        first = self.client.diagnostics(uri, since, timeout=180)
+        first = self.client.diagnostics(uri, since, timeout=60)
         # A server may publish more than once (a quick pass, then the full check): the last one within a quiet second.
         quiet = self.client.wait(lambda m: False, self.client.mark(), timeout=1.5)
         last = None
         for message in self.client.notifications[since:]:
-            if message.get("method") == "textDocument/publishDiagnostics" and message["params"]["uri"] == uri:
+            if message.get("method") == "textDocument/publishDiagnostics" and same_uri(message["params"]["uri"], uri):
                 last = message["params"]["diagnostics"]
         return uri, (last if last is not None else first) or []
 
     def ask(self, method, params):
-        return self.client.request(method, params, timeout=120).get("result")
+        began = time.perf_counter()
+        answer = self.client.request(method, params, timeout=20)
+        self.spent[method] = self.spent.get(method, 0.0) + time.perf_counter() - began
+        if "error" in answer and answer["error"].get("code") == 0:
+            self.unanswered[method] = self.unanswered.get(method, 0) + 1
+        return answer.get("result")
 
     def close(self, uri):
         self.client.notify("textDocument/didClose", {"textDocument": {"uri": uri}})
@@ -679,8 +711,10 @@ def run_parity(frog, repo, work, other, files):
     differ = {f: 0 for f in features}
     firsts = {f: [] for f in features}
     # A .dll in place of the frog checks the harness itself: the other server against itself.
-    ours = Server(["dotnet", frog, "--stdio"] if frog.lower().endswith(".dll") else [frog, "lsp"], work, repo)
-    theirs = Server(other, work, repo)
+    # The folder the files share is the workspace: the repository's root would have each server read all of it.
+    root = os.path.commonpath([os.path.dirname(f) for f in files])
+    ours = Server(["dotnet", frog, "--stdio"] if frog.lower().endswith(".dll") else [frog, "lsp"], work, root)
+    theirs = Server(other, work, root)
 
     def compare(feature, where, a, b):
         if a == b:
@@ -704,6 +738,7 @@ def run_parity(frog, repo, work, other, files):
     for path in files:
         text = read_text(path)
         name = os.path.relpath(path, repo).replace("\\", "/")
+        print("     " + name, file=sys.stderr, flush=True)
         uri, ours_diagnostics = ours.open(path, text)
         _, their_diagnostics = theirs.open(path, text)
         compare("diagnostics", name, sorted(diagnostic_key(d) for d in ours_diagnostics),
@@ -738,6 +773,9 @@ def run_parity(frog, repo, work, other, files):
         theirs.close(uri)
     ours.client.stop()
     theirs.client.stop()
+    for label, server in (("frog lsp", ours), ("other", theirs)):
+        print("%s: seconds per method %s; unanswered %s" % (label, json.dumps({k: round(v, 1) for k, v in server.spent.items()}),
+                                                          json.dumps(server.unanswered)))
     print("| Feature | Same | Different | First differences |")
     print("|---|---|---|---|")
     for feature in features:

@@ -30,7 +30,10 @@ error.
 Positions are UTF-16 (`positionEncoding: "utf-16"`).
 
 A file an editor holds open is read from the editor, not from the disk, by every check: an unsaved `counter.html`
-changes the diagnostics of the `.flet` that includes it. Saving or closing a file checks the open Froglet files again.
+changes the diagnostics of the `.flet` that includes it. Saving or closing a file checks the open Froglet files again,
+except those whose last check read nothing that changed since (their text, the other open texts, the settings): a save
+right after the check of an edit costs nothing. `workspace/didChangeWatchedFiles`, a file changed outside the editor,
+checks every open file again.
 
 The project of a file is the nearest folder above it holding a `project.pad` (or a `.frogproj`); without one, the
 file's own folder. References and rename read the `.flet` and `.fletx` files of the project.
@@ -207,8 +210,24 @@ cannot compile the tree that uses them, so a first build goes in two steps: the 
 that adds them (`Add std.cli.readText and std.cli.writeText…`), which does not use them yet; that frog builds the
 tree with `frog lsp`.
 
+## Speed and memory
+
+A check is a whole `frog check --no-fix` of the file in memory, with the host's library read once per server. On this
+PC: an edit of a small file without includes is diagnosed in about 10 ms; `include_html/main.flet` takes about 1.3 s,
+most of it checking again, at every edit, the functions generated for `counter.html` (230) and `std.ui`. The checks
+sit behind one function, `analyzeFile` (Cli/LspAnalysis.flet), so that an incremental front end, which keeps what did
+not change between checks, can replace it.
+
+After each check the server runs the runtime's cycle collector (`std.memory.collect`): the frog is built to collect
+only past millions of candidates, a threshold made for one compile per process, and a server that compiles at every
+edit would otherwise hold gigabytes of garbage within minutes. `froglet/introspect/analysis` answers `heldBytes`, what
+the runtime's world holds after that collection.
+
 ## Tests
 
-- `Tools/FrogCliSelfHost/tests/Lsp.sh <native frog> <work folder>`: about forty checks, a minute.
+- `Tools/FrogCliSelfHost/tests/Lsp.sh <native frog> <work folder>`: about fifty checks, a minute.
 - `Tools/FrogCliSelfHost/tests/LspMemory.sh <native frog> <work folder> [edits]`: hundreds of edits; passes when the
   memory levels off. Slow.
+- `py tests/lsp_client.py parity <frog> <repo> <work> <other server's command...> --files <file...>`: the same
+  requests to `frog lsp` and to another server (the C# one: `dotnet FrogletLanguageServer.dll --stdio`), a table of
+  the answers that are the same and the first that differ, per feature.

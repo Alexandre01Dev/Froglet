@@ -13,18 +13,13 @@ import Cli.Json.{JsonValue};
 import Cli.LspJson.{member, memberAt, stringMember, intMember, boolMember, arrayMember, jsonObject, jsonArray, jsonField, stringField, intField, boolField, lspQuote};
 import Cli.LspDocuments.{rangeJson, offsetIn};
 import Cli.LspSymbols.{Declaration, DeclarationKind, flatten, inScopeAt, declarationFor, containsOffset, pathTo, identifierAt};
-import Cli.LspNavigation.{ParsedFile, ProjectHit, LspWorkspace, LibraryEntry, isTypeKind, baseTypeName, inferType, receiverTypeOf, projectRootOf};
+import Cli.LspNavigation.{ParsedFile, ProjectHit, LspWorkspace, LibraryEntry, isTypeKind, baseTypeName, inferType, receiverTypeOf, projectRootOf, builtInTypes};
 
 // ---- completion ----
 
 /// The words of the language a completion offers (the C# server's FrogletKeywords, the same order).
 fun keywords(): List<String> {
     return ["var", "const", "ref", "if", "else", "while", "for", "in", "is", "break", "continue", "defer", "using", "try", "catch", "finally", "throw", "fun", "return", "on", "event", "emit", "import", "include", "use", "as", "exclude", "export", "abstract", "static", "override", "class", "struct", "interface", "extends", "init", "private", "readonly", "this", "super", "true", "false", "null", "match", "record", "enum"];
-}
-
-/// The types every program knows (the C# server's FrogletBuiltInTypes).
-fun builtInTypes(): List<String> {
-    return ["Any", "Null", "Bool", "Number", "String", "List", "Map", "Set", "Deque", "Future", "Worker", "WorkerChannel", "PriorityQueue", "PersistentList", "SortedSet", "SortedMap", "SlotMap", "PersistentMap", "ReadList", "ReadMap", "Read", "Optional", "Result", "Void", "Error", "Disposable", "Duration", "Angle", "Length", "LengthUnit", "Pointer", "Int", "Float", "Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64", "Float32", "Float64"];
 }
 
 /// The protocol's CompletionItemKind of a declaration.

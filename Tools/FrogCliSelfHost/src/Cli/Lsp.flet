@@ -23,6 +23,7 @@ import Text.TextSpan.{TextSpan};
 import Text.TextPosition.{TextPosition};
 import Cli.LspAnalysis.{LspAnalysis, analyzeFile, checkHost, sourceOf, diagnosticJson, isQuiet, millisSince};
 include std.cli as cli;
+include std.memory as memory;
 
 export fun lspServerVersion(): String {
     return "0.1.0-selfhost";
@@ -49,6 +50,10 @@ export class LspServer {
     var publishedFor: Map<String, List<String>> = {};
     /// The documents to check before the next message is read.
     var dirty: List<String> = [];
+    /// Counts what can change a check's diagnostics besides the document's own text: the text of another open
+    /// document, a document opened or closed, the settings. Saving changes nothing a check reads: an open buffer is
+    /// read before the disk.
+    var generation = 0;
     var nextRequestId = 1;
     /// The time of each analysis, for --verbose and the tests.
     var lastAnalysisMillis = 0;
@@ -433,7 +438,7 @@ export class LspServer {
             return jsonObject([intField("runs", 0), intField("lastMilliseconds", 0), intField("maxMilliseconds", 0), intField("averageMilliseconds", 0)]);
         }
         List<Int> t = this.timings[uri];
-        return jsonObject([intField("runs", t[0]), intField("lastMilliseconds", t[1]), intField("maxMilliseconds", t[2]), intField("averageMilliseconds", t[3] / t[0])]);
+        return jsonObject([intField("runs", t[0]), intField("lastMilliseconds", t[1]), intField("maxMilliseconds", t[2]), intField("averageMilliseconds", t[3] / t[0]), intField("heldBytes", memory.bytes())]);
     }
 
     fun recordTiming(uri: String, millis: Int) {
@@ -485,6 +490,10 @@ export class LspServer {
                     this.applySettings(member(settings, "lsp"));
                 }
                 this.requestConfiguration();
+                this.markAllDirty();
+            } else if (method == "workspace/didChangeWatchedFiles") {
+                // A file changed on the disk, outside the editor's buffers: every open document is checked again.
+                this.generation += 1;
                 this.markAllDirty();
             }
         } catch (error: Error) {
@@ -547,8 +556,9 @@ export class LspServer {
             return;
         }
         Bool? warnings = boolMember(settings, "warnings");
-        if (warnings != null) {
+        if (warnings != null && warnings as Bool != this.showWarnings) {
             this.showWarnings = warnings as Bool;
+            this.generation += 1;
         }
         String? check = stringMember(settings, "check");
         if (check != null) {
@@ -591,6 +601,7 @@ export class LspServer {
         LspDocument doc = LspDocument(uri as String, this.pathOf(uri as String), stringMember(item, "languageId") ?? "froglet", intMember(item, "version") ?? 0, text as String);
         this.documents[doc.uri] = doc;
         this.holdText(doc);
+        this.generation += 1;
         this.changed(doc);
     }
 
@@ -618,6 +629,7 @@ export class LspServer {
         }
         doc.version = intMember(member(params, "textDocument"), "version") ?? doc.version;
         this.holdText(doc);
+        this.generation += 1;
         if (this.checkOnChange) {
             this.changed(doc);
         }
@@ -630,7 +642,7 @@ export class LspServer {
         }
         LspDocument doc = found as LspDocument;
         // A saved file may change what the other open files compile to (an import, an included page): all are
-        // checked again.
+        // checked again, those whose check read nothing that changed since being skipped (LspServer.check).
         this.markAllDirty();
         this.markDirty(doc);
     }
@@ -643,6 +655,7 @@ export class LspServer {
         LspDocument doc = found as LspDocument;
         this.documents.remove(doc.uri);
         setOpenText(doc.path, null);
+        this.generation += 1;
         List<String> next = [];
         for (uri in this.dirty) {
             if (uri != doc.uri) {
@@ -724,11 +737,17 @@ export class LspServer {
     }
 
     fun check(doc: LspDocument) {
+        if (doc.checkedGeneration == this.generation && doc.checkedText == doc.text) {
+            // Nothing it reads changed since its last check (a save, the same settings again): same diagnostics.
+            return;
+        }
         if (this.host == null) {
             this.host = checkHost();
         }
         Duration started = now();
         LspAnalysis analysis = analyzeFile(doc.path, FileText(doc.text, doc.codes), this.host as FletHost);
+        doc.checkedText = doc.text;
+        doc.checkedGeneration = this.generation;
         this.lastAnalysisMillis = millisSince(started);
         this.recordTiming(doc.uri, this.lastAnalysisMillis);
         this.log("checked " + doc.path + " v" + str(doc.version) + " in " + str(this.lastAnalysisMillis) + " ms");
@@ -757,6 +776,12 @@ export class LspServer {
             }
         }
         this.publishedFor[doc.uri] = others;
+        // A check leaves cycles behind (syntax trees, the module graph). The frog's runtime collects them only past
+        // millions of candidates, a threshold made for one compile per process: a server that compiles at each edit
+        // collects them here, or it grows by megabytes per edit (tests/LspMemory.sh).
+        Duration collecting = now();
+        Int freed = memory.collect();
+        this.log("collected " + str(freed) + " cells in " + str(millisSince(collecting)) + " ms; " + str(memory.bytes() / 1048576) + " MiB held");
     }
 
     fun visible(diagnostics: List<Diagnostic>): List<Diagnostic> {

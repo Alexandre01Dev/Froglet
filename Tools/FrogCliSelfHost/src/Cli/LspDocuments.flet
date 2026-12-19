@@ -16,6 +16,10 @@ export class LspDocument {
     var text: String = "";
     var codes: List<Int> = [];
     var source: SourceText;
+    /// The text of its last check and the server's generation then (LspServer.generation): equal to the current ones,
+    /// a check would publish the same diagnostics, and is skipped.
+    var checkedText: String? = null;
+    var checkedGeneration = 0;
 
     init(uri: String, path: String, languageId: String, version: Int, text: String) {
         this.uri = uri;
