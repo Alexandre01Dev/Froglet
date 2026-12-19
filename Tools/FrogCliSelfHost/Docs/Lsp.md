@@ -1,0 +1,212 @@
+# `frog lsp`: the language server of the frog written in Froglet
+
+`frog lsp` serves the Language Server Protocol over its standard input and output, for any editor that speaks it.
+Its diagnostics are those of `frog check --no-fix`: same compiler, codes, places and messages. It reads
+`project.pad`, packages, and the `include` of `.html`, `.css`, `.moss` and `.fletx` files, so it does not report the
+errors the C# server reports on code the newer compiler accepts. It never writes a file.
+
+```
+frog lsp [--stdio] [--verbose]
+```
+
+`--stdio` is accepted and ignored: standard input and output are the only transport. The other arguments an editor
+adds, such as `--clientProcessId=…`, are ignored too. `--verbose` writes each check and its time to the standard
+error.
+
+## What it answers
+
+| Request | Answer |
+|---|---|
+| `textDocument/didOpen`, `didChange` (ranges or the whole text), `didSave`, `didClose` | diagnostics in `textDocument/publishDiagnostics` |
+| `textDocument/hover` | the declaration, with the type a test narrows a variable to; the library's signatures |
+| `textDocument/definition`, `typeDefinition` | in the file, then across the project |
+| `textDocument/references`, `prepareRename`, `rename` | across the project, open buffers first; a library name is not renamed |
+| `textDocument/documentSymbol`, `foldingRange`, `semanticTokens/full` | from the syntax tree, also while the file does not compile |
+| `textDocument/completion` | names in scope, members after a dot, types where a type goes, a module's functions, imported names |
+| `textDocument/signatureHelp` | the function a call names and the argument the caret is in |
+| `textDocument/codeAction` | `frog fix`'s repairs, the certain ones preferred, and `import` of a name another project file exports |
+| `froglet/introspect/document`, `froglet/introspect/analysis`, `froglet/contractAccess` | as the C# server answers them |
+
+Positions are UTF-16 (`positionEncoding: "utf-16"`).
+
+A file an editor holds open is read from the editor, not from the disk, by every check: an unsaved `counter.html`
+changes the diagnostics of the `.flet` that includes it. Saving or closing a file checks the open Froglet files again.
+
+The project of a file is the nearest folder above it holding a `project.pad` (or a `.frogproj`); without one, the
+file's own folder. References and rename read the `.flet` and `.fletx` files of the project.
+
+Each diagnostic carries, in `data`, the line `frog fix` would write (`write`), whether it is certain (`certain`) and
+whether it joins the next line (`joinsNext`). The quick fix offers it: preferred when certain, titled "(to check)"
+when `frog fix` only proposes it.
+
+## Settings
+
+Read from `initializationOptions` (`{"froglet": {"lsp": {...}}}`, or the object itself) and from
+`workspace/configuration`, section `froglet`, its `lsp` object; `workspace/didChangeConfiguration` asks again.
+
+| Setting | Default | Does |
+|---|---|---|
+| `warnings` | `true` | `false` shows errors only |
+| `check` | `"change"` | `"save"` checks a file when it is saved, not as it changes |
+
+## Editors
+
+Each configuration below starts `frog lsp`. Give the full path of `frog` when it is not on the `PATH`.
+
+### VS Code
+
+The Froglet extension (`Editors/VSCode`) starts `frog lsp` when `froglet.lsp.path` names a native `frog` (`frog`
+or `frog.exe`), or when the `FROGLET_LSP` variable does. A path to `FrogletLanguageServer.dll` still starts the C#
+server with `dotnet`.
+
+```json
+{ "froglet.lsp.path": "C:/froglet/frog.exe", "froglet.lsp.warnings": true, "froglet.lsp.check": "change" }
+```
+
+### Neovim
+
+The plugin in `Editors/Neovim` starts `frog lsp` when `FROGLET_LSP` names a native `frog`. Without the plugin
+(Neovim 0.11 or later):
+
+```lua
+vim.filetype.add({ extension = { flet = "froglet", fletx = "froglet", fleti = "froglet" } })
+vim.lsp.config("frog", {
+  cmd = { "frog", "lsp" },
+  filetypes = { "froglet" },
+  root_markers = { "project.pad", ".git" },
+  settings = { froglet = { lsp = { warnings = true } } },
+})
+vim.lsp.enable("frog")
+```
+
+### Helix
+
+In `languages.toml`:
+
+```toml
+[language-server.frog]
+command = "frog"
+args = ["lsp"]
+
+[[language]]
+name = "froglet"
+scope = "source.froglet"
+file-types = ["flet", "fletx", "fleti"]
+roots = ["project.pad"]
+comment-token = "//"
+indent = { tab-width = 4, unit = "    " }
+language-servers = ["frog"]
+```
+
+### Zed
+
+Zed attaches a language server through an extension. A dev extension (Extensions > Install Dev Extension) needs three
+files:
+
+`extension.toml`:
+
+```toml
+id = "froglet"
+name = "Froglet"
+version = "0.1.0"
+schema_version = 1
+
+[language_servers.frog]
+name = "frog"
+languages = ["Froglet"]
+```
+
+`languages/froglet/config.toml`:
+
+```toml
+name = "Froglet"
+grammar = "froglet"
+path_suffixes = ["flet", "fletx", "fleti"]
+line_comments = ["// "]
+```
+
+`src/lib.rs` (with `zed_extension_api` in `Cargo.toml`, `crate-type = ["cdylib"]`):
+
+```rust
+use zed_extension_api as zed;
+
+struct Froglet;
+
+impl zed::Extension for Froglet {
+    fn new() -> Self {
+        Froglet
+    }
+
+    fn language_server_command(&mut self, _id: &zed::LanguageServerId, worktree: &zed::Worktree) -> zed::Result<zed::Command> {
+        let frog = worktree.which("frog").ok_or("frog is not on the PATH")?;
+        Ok(zed::Command { command: frog, args: vec!["lsp".into()], env: Default::default() })
+    }
+}
+
+zed::register_extension!(Froglet);
+```
+
+Zed wants a Tree-sitter grammar for `grammar`; without one, leave the line out and the files open as plain text with
+the server's diagnostics, hover and navigation.
+
+### Sublime Text
+
+With the LSP package, in `LSP.sublime-settings`:
+
+```json
+{
+  "clients": {
+    "frog": {
+      "enabled": true,
+      "command": ["frog", "lsp"],
+      "selector": "source.froglet"
+    }
+  }
+}
+```
+
+`source.froglet` is the scope of a Froglet syntax; Sublime reads the TextMate grammar of the VS Code extension
+(`Editors/VSCode/syntaxes`) once converted to a `.tmLanguage` or `.sublime-syntax` file.
+
+### Emacs
+
+With Eglot (Emacs 29 or later):
+
+```elisp
+(define-derived-mode froglet-mode prog-mode "Froglet"
+  (setq-local comment-start "// "))
+(add-to-list 'auto-mode-alist '("\\.flet[xi]?\\'" . froglet-mode))
+(with-eval-after-load 'eglot
+  (add-to-list 'eglot-server-programs '(froglet-mode . ("frog" "lsp"))))
+```
+
+With lsp-mode:
+
+```elisp
+(with-eval-after-load 'lsp-mode
+  (add-to-list 'lsp-language-id-configuration '(froglet-mode . "froglet"))
+  (lsp-register-client
+   (make-lsp-client :new-connection (lsp-stdio-connection '("frog" "lsp"))
+                    :activation-fn (lsp-activate-on "froglet")
+                    :server-id 'frog)))
+```
+
+### JetBrains IDEs
+
+The plugin in `Editors/JetBrains` starts `frog lsp` when its setting `froglet.lsp.path` (or `FROGLET_LSP`) names a
+native `frog`. With LSP4IJ instead: Languages & Frameworks > Language Servers > New Language Server, command
+`frog lsp`, mapping the file name patterns `*.flet;*.fletx;*.fleti` to the language id `froglet`.
+
+## Building it
+
+`frog lsp` reads its messages with `std.cli.readText` and writes them with `std.cli.writeText`, two functions of the
+native runtime that frogs built before them do not have (`Bundled/std.cli/README.md`). A frog built before them
+cannot compile the tree that uses them, so a first build goes in two steps: the old frog builds a frog from the commit
+that adds them (`Add std.cli.readText and std.cli.writeText…`), which does not use them yet; that frog builds the
+tree with `frog lsp`.
+
+## Tests
+
+- `Tools/FrogCliSelfHost/tests/Lsp.sh <native frog> <work folder>`: about forty checks, a minute.
+- `Tools/FrogCliSelfHost/tests/LspMemory.sh <native frog> <work folder> [edits]`: hundreds of edits; passes when the
+  memory levels off. Slow.

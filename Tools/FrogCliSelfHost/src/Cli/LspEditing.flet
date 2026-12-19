@@ -1,7 +1,7 @@
 // Editing help in `frog lsp` (Cli/Lsp.flet): completion, signature help, rename and quick fixes. Like navigation
 // (Cli/LspNavigation.flet) they read the syntax tree, so they answer while the code does not compile. The quick fixes
-// are `frog fix`'s certain repairs, carried by each diagnostic's `data` (Cli/LspAnalysis.flet), and the imports of a
-// name another file of the project exports, as the C# server offers them (Tools/FrogletLanguageServer).
+// are `frog fix`'s repairs, the certain ones preferred, carried by each diagnostic's `data` (Cli/LspAnalysis.flet), and
+// the imports of a name another file of the project exports, as the C# server offers them (Tools/FrogletLanguageServer).
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Syntax.SyntaxToken.{SyntaxToken};
@@ -495,14 +495,17 @@ fun actionJson(title: String, diagnostic: JsonValue, uri: String, edits: List<St
     return jsonObject(fields);
 }
 
-/// The line `frog fix` would write for a diagnostic: its `write` when certain, on the diagnostic's line after its
-/// indentation, the next line emptied when the write joins it.
+/// The line `frog fix` would write for a diagnostic, its `write`, on the diagnostic's line after its indentation, the
+/// next line emptied when the write joins it: preferred when certain, marked "to check" when frog fix only proposes it.
 fun repairAction(file: ParsedFile, uri: String, diagnostic: JsonValue): String? {
     JsonValue? data = member(diagnostic, "data");
     String? write = stringMember(data, "write");
-    if (write == null || !(boolMember(data, "certain") ?? false)) {
+    if (write == null) {
         return null;
     }
+    // frog fix applies the certain repairs and proposes the others ("to check"): the editor offers both, the certain
+    // one preferred, as a person picks the quick fix.
+    Bool certain = boolMember(data, "certain") ?? false;
     Int line = intMember(member(member(diagnostic, "range"), "start"), "line") ?? -1;
     SourceText source = file.source;
     if (line < 0 || line >= source.lineCount()) {
@@ -522,7 +525,7 @@ fun repairAction(file: ParsedFile, uri: String, diagnostic: JsonValue): String? 
         edits.add(editJson(source, TextSpan(nextStart, source.getLineEnd(line + 1) - nextStart), ""));
     }
     String shown = if ((write as String).length > 60) (write as String).substring(0, 57) + "..." else write as String;
-    return actionJson("Write `" + shown + "`", diagnostic, uri, edits, true);
+    return actionJson(if (certain) "Write `" + shown + "`" else "Write `" + shown + "` (to check)", diagnostic, uri, edits, certain);
 }
 
 /// The module name another project file has for `file`: its path from the file's folder, dots for separators, when
@@ -617,7 +620,7 @@ fun importActions(file: ParsedFile, uri: String, diagnostic: JsonValue, code: St
     return actions;
 }
 
-/// textDocument/codeAction: for each diagnostic of the request, `frog fix`'s certain repair and the imports that
+/// textDocument/codeAction: for each diagnostic of the request, `frog fix`'s repair and the imports that
 /// would declare an unknown name.
 export fun codeActionsJson(file: ParsedFile, uri: String, params: JsonValue?, files: List<String>, workspace: LspWorkspace): String {
     List<String> actions = [];
