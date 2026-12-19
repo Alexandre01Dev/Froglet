@@ -69,6 +69,23 @@ scripts/pack-local.sh --output ../froglet-feed --version 0.2.0-preview.1
 
 `docs/froglet-packaging.md` describes the packages and how a host consumes them.
 
+## The public copy
+
+`Tools/PublicCopy/public-copy.sh` rebuilds, in a local folder, the copy of this repository that would be published:
+the tracked files of one commit, without history, minus the judges and blind material, the private libraries, the
+Froglet code that is not verified, and the examples that use a trap of the AI-first plan that is not ruled "keep".
+It publishes nothing: publishing waits for the author's decision on where, under which licence and which libraries
+stay private. The rulings are `Tools/PublicCopy/rulings.txt`; `Tools/PublicCopy/README.md` has the details.
+
+```bash
+FROG=/tmp/natfrog/frog-74359c53 bash Tools/PublicCopy/public-copy.sh --out /tmp/public-copy/copy
+FROG=/tmp/natfrog/frog-74359c53 bash Examples/public-copy/run.sh      # the same on a small repository
+FROG=/tmp/natfrog/frog-74359c53 bash Tools/PublicCopy/tests/public_copy.sh /tmp/public-copy-test
+```
+
+On the agents machine (2026-12-19) a run takes 100 s and keeps 11,178 of 15,833 files; the test passes 20 of 20
+checks. `HANDOVER-public-copy.md` has the counts and what is not done.
+
 ## License
 
 Licensed under either of

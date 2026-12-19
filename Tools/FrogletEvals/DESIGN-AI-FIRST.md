@@ -375,6 +375,8 @@ learn *(guess: 6 to 18 months later)*.
 - After publication a script reads what can be counted without asking anyone: downloads from the registry, and
   public projects that hold Froglet files.
 - Stops: nothing is published while decision 2 is open. Cost: 2 sessions.
+- 2026-12-19: the copy command exists, `Tools/PublicCopy/public-copy.sh` (`HANDOVER-public-copy.md`): it rebuilds the
+  copy in a local folder from the rulings in `Tools/PublicCopy/rulings.txt`; publishing still waits for decision 2.
 
 ### Phase 3: the language and `frog`, after checkpoint 2
 
