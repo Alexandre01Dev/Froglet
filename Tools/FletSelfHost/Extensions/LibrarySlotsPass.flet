@@ -60,6 +60,8 @@ class FoundClause {
     var keyword: Int;
     var start: Int;
     var end: Int;
+    /// Whether it is a class member's keyword written between a signature and a body (FLET1710).
+    var misplaced: Bool = false;
 
     init(feature: Int, keyword: Int, start: Int, end: Int) {
         this.feature = feature;
@@ -261,6 +263,9 @@ export class LibrarySlotsPass {
             for (clause in function.clauses) {
                 if (!active[clause.feature]) {
                     refusals.add(Refusal(0, clause.feature, clause.keyword, clause.start, clause.end, FletSlotCategory.functionClause));
+                } else if (clause.misplaced) {
+                    // A class member's keyword written as a clause of a function.
+                    refusals.add(Refusal(1, clause.feature, clause.keyword, clause.start, clause.end, FletSlotCategory.classMember));
                 }
             }
         }
@@ -333,7 +338,7 @@ export class LibrarySlotsPass {
             Bool inClass = owner >= 0 && classBodies.containsKey(owner) && !LibrarySlotsPass.hasModifier(tokens, function, "static");
             List<Int> order = [];
             for (clause in function.clauses) {
-                if (active[clause.feature] && !order.contains(clause.feature)) {
+                if (active[clause.feature] && !clause.misplaced && !order.contains(clause.feature)) {
                     order.add(clause.feature);
                 }
             }
@@ -808,7 +813,7 @@ export class LibrarySlotsPass {
     /// Whether the token at `i` is a clause keyword of an installed feature where a clause may start: not an
     /// assignment, a member access, a declaration's colon or a separator after it.
     static fun isClauseWord(source: SourceText, tokens: List<SyntaxToken>, i: Int, keywords: SlotKeywords): Bool {
-        if (i >= tokens.length || tokens[i].kind != SyntaxKind.IdentifierToken || !keywords.clauses.containsKey(tokens[i].text)) {
+        if (i >= tokens.length || tokens[i].kind != SyntaxKind.IdentifierToken || (!keywords.clauses.containsKey(tokens[i].text) && !keywords.members.containsKey(tokens[i].text))) {
             return false;
         }
         if (LibrarySlotsPass.marked(source, tokens[i])) {
@@ -932,8 +937,10 @@ export class LibrarySlotsPass {
                     if (function.clauses.length == 0) {
                         function.signatureLast = last;
                     }
-                    FoundClause started = FoundClause(keywords.clauses[tokens[k].text], k, tokens[k].position,
-                        tokens[k].position + tokens[k].text.length);
+                    Bool member = !keywords.clauses.containsKey(tokens[k].text);
+                    FoundClause started = FoundClause(if (member) keywords.members[tokens[k].text] else keywords.clauses[tokens[k].text],
+                        k, tokens[k].position, tokens[k].position + tokens[k].text.length);
+                    started.misplaced = member;
                     clause = started;
                     last = k;
                     k += 1;
