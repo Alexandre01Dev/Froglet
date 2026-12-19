@@ -41,10 +41,10 @@ Names (R1: Froglet's naming, plain English words, not another language's spellin
 |---|---|---|---|
 | `requires` | after the signature | what the caller must give | given by the plan's text |
 | `ensures` | after the signature | what the function promises at each return | given by the plan's text |
-| `result` | inside `ensures` only | the value being returned | Rust-verifier and Spec# spell it so too; it is also the plain word, and `Result<T, E>` keeps its capital |
-| `before(e)` | inside `ensures` only | `e` evaluated when the function was entered | `old(e)` (Eiffel, Dafny, JML), `self.old` (Rattle): borrowed spellings. `before` says the moment in Froglet's plain words |
+| `result` | inside `ensures` only | the value being returned | it is the plain word for what is returned, and `Result<T, E>` keeps its capital |
+| `before(e)` | inside `ensures` only | `e` evaluated when the function was entered | `old(e)`: a word that names no moment. `before` says the moment in Froglet's plain words |
 
-The mutated argument itself needs no "new" view (Rattle's `self.new`): in `ensures`, a parameter name reads the
+The mutated argument itself needs no separate "new" view: in `ensures`, a parameter name reads the
 argument as it is at the return, `before(...)` as it was at the entry.
 
 All four are contextual: `requires` and `ensures` are clauses only between a signature and its body, `result` and
@@ -187,6 +187,6 @@ contracts hold on one engine and fail on the other is reported.
   it waits for the author's yes on the name and on what counts as public.
 - Contracts inherited by overrides (a base `requires` checked on the override's entry, the base `ensures` at its
   returns), and contracts on interface methods.
-- Levels of functions such as Rattle's (a function with no contract does no IO; `never panics`; `total`): only a
+- Levels of functions (a function with no contract does no IO; `never panics`; `total`): only a
   possible later step, after S4 is measured with these checks.
 - Generators for records, enums and classes; generating inputs that reach every `requires` boundary.
