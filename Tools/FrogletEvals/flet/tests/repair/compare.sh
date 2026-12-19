@@ -8,7 +8,9 @@
 #   - the same attempts in both files;
 #   - per model and condition: the same attempts, the same passes at round 1 as stored, and every first answer graded
 #     the same today by both graders;
-#   - per attempt: "same" (both pass or both fail, and the rules applied are counterparts, as many on each side), or
+#   - per attempt: "same" (both pass or both fail, and the rules applied are counterparts: the same rules on each side,
+#     counted once each, since frog fix repairs one diagnostic per application where a C# rule rewrites a whole line,
+#     two `s[i]` of one line included), or
 #     "explained" (a rule one box has and the other lacks: the side that passes applied one, or, both passing or both
 #     failing, either side applied one); "unexplained" fails the check.
 # Prints the counts of repair.md side by side, each paired rule's applications and rescues, and every attempt that is
@@ -90,8 +92,8 @@ compare_repairs() {
         | [$f.applications[].rule] as $fr
         | ($cr | map(select($pair[.] == null)) | unique) as $csOnly
         | ($fr | map(select(. as $r | $paired | any(. == $r) | not)) | unique) as $flOnly
-        | ($cr | map($pair[.] // empty) | sort) as $crPaired
-        | ($fr | map(select(. as $r | $paired | any(. == $r))) | sort) as $frPaired
+        | ($cr | map($pair[.] // empty) | unique) as $crPaired
+        | ($fr | map(select(. as $r | $paired | any(. == $r))) | unique) as $frPaired
         | ($c.after == "passed") as $cp
         | ($f.after == "passed") as $fp
         | (if $cp == $fp and ($csOnly | length) == 0 and ($flOnly | length) == 0 and $crPaired == $frPaired then "same"

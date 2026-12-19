@@ -7,7 +7,7 @@ import Hosting.FletHost.{FletHost};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.FletFunction.{FletFunction};
 import Dump.ModuleDump.{writeModuleDump};
-import CompileDriver.{compileSource, CompiledSource, lastPhaseTimes, setCompileProgress};
+import CompileDriver.{compileSource, CompiledSource, lastPhaseTimes, setCompileProgress, setBytecodeBackend};
 import Ccmel.BytecodeWriter.{writeBytecode};
 import Cli.DefaultHostSurface.{defaultHostSurfaceText};
 import Cli.CliArgs.{CliArguments, parseCliArgs};
@@ -48,6 +48,7 @@ fun printHelp() {
     print("  check --dry-run [file]       Print the repairs check would apply, write nothing, check the files as they are");
     print("  fix <file|folder> [--dry-run] Apply the certain repairs to a file the compiler refuses, print the rest");
     print("  fix --skip|--only <category>  Turn categories of repairs off (repeatable); --list [--rules] prints them; --report <file>");
+    print("  check|fix --bytecode [file]  Check or repair for the bytecode backend (FletVm), which refuses s[i] on a String and untyped lambdas");
     print("  build --native [file]        Compile to a standalone native executable (LLVM + clang)");
     print("  build --llvm [file]          Compile to a standalone native executable via FletLlvm");
     print("  build --bytecode [file]      Compile to a .fletbc bytecode file");
@@ -182,6 +183,8 @@ fun isScreenFolder(dir: String): Bool {
 }
 
 fun compileEntry(entryPath: String, args: CliArguments): FrontendResult {
+    // `--bytecode` (build, check): compiled for FletVm, whose gaps are refused when compiling.
+    setBytecodeBackend(args.hasFlag("bytecode"));
     FletHost host = loadHost(args);
     FileText? ft = readAllText(entryPath);
     if (ft == null) {

@@ -801,6 +801,11 @@ export class BytecodeCompiler {
     /// Whether compile() prints a progress line about once a second while it checks the function bodies (`frog build
     /// --verbose`, CompileDriver.setCompileProgress): "bodies N of M, <file>, <seconds> s".
     var reportProgress: Bool = false;
+    /// The program is compiled for the bytecode backend (FletVm, `frog build --bytecode`), whose gaps are refused when
+    /// compiling (section "Backend gaps refused for the bytecode backend").
+    var bytecodeBackend: Bool = false;
+    /// The lambdas given where a typed function is expected, checked once every body is compiled (bytecode backend).
+    var pendingLambdaChecks: List<PendingLambdaCheck> = [];
     /// The project's `syntax` and `syntax.deny` (Extensions/FletSyntaxPolicy.flet): which core shortcuts its own files
     /// may not write. Null (nothing denied) unless the driver sets it.
     var syntaxPolicy: FletSyntaxPolicy? = null;
@@ -1005,6 +1010,7 @@ export class BytecodeCompiler {
         this.phaseTimes.add("function bodies checked and emitted (${this.functionBuilders.length}): ${now() - stepStart}");
         stepStart = now();
 
+        this.checkPendingLambdaSignatures();
         this.patchCapturedLoopCells();
         this.validateRealTimeClosureBytecode();
         this.analyzeReferenceAliasLifetimes();
@@ -2961,6 +2967,7 @@ export class BytecodeCompiler {
             this.validateReturnType(expressionType, returnExpression.span());
             (this.currentFunction as FunctionBuilder).observeReturnType(expressionType);
             this.compileExpression(returnExpression, this.currentReturnTypeName());
+            this.noteReturnedLambda(returnExpression);
             this.emitCopyIfStruct(BytecodeCompiler.selectCopyType(this.currentReturnTypeName(), expressionType), returnExpression.span());
         }
 
@@ -4310,6 +4317,7 @@ export class BytecodeCompiler {
             return;
         }
         this.refuseSetPosition(index.receiver, index.span(), "indexing", "index");
+        this.refuseStringIndexOnBytecode(index);
         this.validateIndexType(index.receiver, index.index);
         this.compileExpression(index.receiver);
         this.compileExpression(index.index);
@@ -4804,6 +4812,198 @@ export class BytecodeCompiler {
         String write = "${receiver}.substring(${start})";
         this.attachHint("FLET3002", call.span(), lateFailureHint(this.currentModule.source.syntaxTree.text, call.span().start,
             call.span().end(), "From ${start} to the end is ${write}.", write, true));
+    }
+
+    // ==== Backend gaps refused for the bytecode backend (HANDOVER-gaps-after-p3.md) ====
+    // `frog build --bytecode`, and `frog check --bytecode` or `frog fix --bytecode`, compile for FletVm, which stops on
+    // two constructs that LLVM and the web run: a String read by index, and a lambda whose own signature is not the
+    // function type expected where it is returned or passed. On that backend each fails whenever it runs, so it is
+    // refused when compiling with the backend named (step P3.3 of the AI-first plan); the other backends are unchanged.
+
+    /// `s[i]` on a String, bytecode backend: FLET2503, the code FletVm stops with. The hint writes `s.substring(i, 1)`,
+    /// what LLVM and the web give; certain unless the index is a negative literal (from the end, in other languages).
+    fun refuseStringIndexOnBytecode(index: IndexExpressionSyntax) {
+        if (!this.bytecodeBackend || this.inferExpressionType(index.receiver) != FletTypeFacts.string) {
+            return;
+        }
+        String receiver = this.textOf(index.receiver.span());
+        String at = this.textOf(index.index.span());
+        String shown = this.textOf(index.span());
+        this.report("FLET2503", "Type 'String' does not support indexing on the bytecode backend (FletVm): '${shown}' fails whenever the program runs there.", index.span());
+        String? write = null;
+        if (receiver.length > 0 && at.length > 0) {
+            write = "${receiver}.substring(${at}, 1)";
+        }
+        String help = "One character is a one-letter String: s.substring(i, 1).";
+        if (write != null) {
+            help = "One character is a one-letter String: ${write}.";
+        }
+        this.attachHint("FLET2503", index.span(), lateFailureHint(this.currentModule.source.syntaxTree.text,
+            index.span().start, index.span().end(), help, write, !BytecodeCompiler.isNegativeLiteral(index.index)));
+    }
+
+    /// A lambda returned from a function whose return type is a function type (bytecode backend).
+    fun noteReturnedLambda(returned: ExpressionSyntax) {
+        if (!this.bytecodeBackend || !(returned is AnonymousFunctionExpressionSyntax)) {
+            return;
+        }
+        String? expected = this.currentReturnTypeName();
+        if (expected == null || !FletTypeFacts.isFunctionType(expected as String)) {
+            return;
+        }
+        FunctionBuilder site = this.currentFunction as FunctionBuilder;
+        this.pendingLambdaChecks.add(PendingLambdaCheck(returned as AnonymousFunctionExpressionSyntax, this.currentModule, site, -1, expected as String));
+    }
+
+    /// The lambdas passed to parameters of `function` typed as functions (bytecode backend).
+    fun noteLambdaArguments(call: CallExpressionSyntax, function: FunctionBuilder) {
+        if (!this.bytecodeBackend) {
+            return;
+        }
+        Int count = if (call.arguments.length < function.parameters.length) call.arguments.length else function.parameters.length;
+        for (index in 0..count) {
+            ExpressionSyntax argument = call.arguments[index];
+            TypeReferenceSyntax? parameterType = function.parameters[index].type;
+            if (argument is AnonymousFunctionExpressionSyntax && parameterType != null) {
+                String written = (parameterType as TypeReferenceSyntax).name();
+                if (FletTypeFacts.isFunctionType(written)) {
+                    this.pendingLambdaChecks.add(PendingLambdaCheck(argument as AnonymousFunctionExpressionSyntax, this.currentModule, function, index, written));
+                }
+            }
+        }
+    }
+
+    /// Once every body is compiled, each noted lambda's function as FletVm will see it against the function type it
+    /// is checked against there: the same test as FletVm's isFunctionValueAssignableTo (each parameter's type, then the
+    /// return type, a missing one being Any). A mismatch fails whenever that return or call runs on FletVm: FLET2006
+    /// for a return, FLET2005 for an argument, the codes FletVm stops with.
+    fun checkPendingLambdaSignatures() {
+        if (this.pendingLambdaChecks.length == 0) {
+            return;
+        }
+        ModuleState saved = this.currentModule;
+        Map<String, Bool> checked = {};
+        for (pending in this.pendingLambdaChecks) {
+            String key = "${pending.module.source.sourceIndex}:${pending.lambda.span().start}";
+            if (!this.workerLambdaBuilders.containsKey(key) || pending.lambda.isAsync() || checked.containsKey(key)) {
+                continue;
+            }
+            checked[key] = true;
+            FunctionBuilder builder = this.workerLambdaBuilders[key];
+            FletFunction lambda = builder.toFunction(this.createErasingNormalizer(this.getTypeParameterScope(builder)));
+            FletFunction site = pending.site.toFunction(this.createErasingNormalizer(this.getTypeParameterScope(pending.site)));
+            String? target = null;
+            String parameterName = "";
+            if (pending.parameterIndex < 0) {
+                target = site.runtimeReturnTypeName ?? site.returnTypeName;
+            } else {
+                Int offset = site.parameters.length - pending.site.parameters.length;
+                FletParameterInfo info = site.parameters[offset + pending.parameterIndex];
+                target = info.runtimeTypeName ?? info.typeName;
+                parameterName = info.name;
+            }
+            if (target == null) {
+                continue;
+            }
+            List<String>? parts = FletTypeFacts.tryGetFunctionType(target as String);
+            if (parts == null || BytecodeCompiler.closureMatchesOnFletVm(lambda, parts as List<String>)) {
+                continue;
+            }
+            this.currentModule = pending.module;
+            String own = BytecodeCompiler.closureSignature(lambda);
+            TextSpan span = pending.lambda.span();
+            if (pending.parameterIndex < 0) {
+                this.report("FLET2006", "Function '${pending.site.name}' expects return type '${pending.expected}', but this lambda is '${own}': the bytecode backend (FletVm) checks the signature of a returned function, so this return fails whenever it runs there.", span);
+            } else {
+                this.report("FLET2005", "Parameter '${parameterName}' of '${pending.site.name}' expects '${pending.expected}', but this lambda is '${own}': the bytecode backend (FletVm) checks the signature of a function argument, so this call fails whenever it runs there.", span);
+            }
+            this.attachHint(if (pending.parameterIndex < 0) "FLET2006" else "FLET2005", span, this.typedLambdaHint(pending));
+        }
+        this.currentModule = saved;
+    }
+
+    /// FletVm's isFunctionValueAssignableTo for a closure of `function` and the parts of a function type.
+    static fun closureMatchesOnFletVm(function: FletFunction, parts: List<String>): Bool {
+        Int count = parts.length - 1;
+        if (function.parameters.length != count) {
+            return false;
+        }
+        for (i in 0..count) {
+            FletParameterInfo parameter = function.parameters[i];
+            if (parameter.isReference) {
+                return false;
+            }
+            String declared = parameter.runtimeTypeName ?? parameter.typeName ?? FletTypeFacts.any;
+            if (declared != parts[i]) {
+                return false;
+            }
+        }
+        String returned = function.runtimeReturnTypeName ?? function.returnTypeName ?? FletTypeFacts.any;
+        return returned == parts[count];
+    }
+
+    /// The function type a closure of `function` has for FletVm, a missing type being Any.
+    static fun closureSignature(function: FletFunction): String {
+        List<String> names = [];
+        for (parameter in function.parameters) {
+            names.add(parameter.runtimeTypeName ?? parameter.typeName ?? FletTypeFacts.any);
+        }
+        return FletTypeFacts.makeFunctionType(names, function.runtimeReturnTypeName ?? function.returnTypeName ?? FletTypeFacts.any);
+    }
+
+    /// The lambda with the expected type written on it: `() -> {` becomes `fun(): Int {`, `x -> x + 1` becomes
+    /// `fun(x: Int): Int => x + 1`. Certain: the lambda was meant for that type (LLVM and the web run it as such), and a
+    /// rewrite that does not compile is undone. To check for a `->` block whose last statement is a bare value (its
+    /// value is returned there, not in a `fun` body) unless the type returns Void. No write when the counts differ or
+    /// a parameter already has another type.
+    fun typedLambdaHint(pending: PendingLambdaCheck): Hint {
+        AnonymousFunctionExpressionSyntax lambda = pending.lambda;
+        String help = "A lambda given where '${pending.expected}' is expected declares that type: fun(x: T): R => ... or fun(x: T): R { ... }.";
+        List<String>? parts = FletTypeFacts.tryGetFunctionType(pending.expected);
+        SourceText source = this.currentModule.source.syntaxTree.text;
+        if (parts == null || (parts as List<String>).length - 1 != lambda.parameters.length) {
+            return lateFailureHint(source, lambda.span().start, lambda.span().end(), help, null, false);
+        }
+        List<String> typeParts = parts as List<String>;
+        List<String> written = [];
+        for (i in 0..lambda.parameters.length) {
+            ParameterSyntax parameter = lambda.parameters[i];
+            TypeReferenceSyntax? own = parameter.type;
+            if (parameter.isReference() || parameter.defaultValue != null || (own != null && (own as TypeReferenceSyntax).name() != typeParts[i])) {
+                return lateFailureHint(source, lambda.span().start, lambda.span().end(), help, null, false);
+            }
+            written.add("${parameter.identifier.text}: ${typeParts[i]}");
+        }
+        String returned = typeParts[typeParts.length - 1];
+        String header = "fun(${written.join(", ")}): ${returned}";
+        SyntaxToken? arrow = lambda.arrowToken;
+        Int end = lambda.closeParenthesisToken.span().end();
+        TypeReferenceSyntax? returnType = lambda.returnType;
+        if (returnType != null) {
+            end = (returnType as TypeReferenceSyntax).span().end();
+        }
+        String replacement = header;
+        Bool certain = true;
+        if (arrow != null) {
+            end = (arrow as SyntaxToken).span().end();
+            if (lambda.expressionBody != null) {
+                replacement = "${header} =>";
+            } else if ((arrow as SyntaxToken).text == "->" && returned != "Void") {
+                certain = this.endsWithWrittenReturn(lambda.body);
+            }
+        }
+        help = "A lambda given where '${pending.expected}' is expected declares that type: ${header}.";
+        return lateFailureHint(source, lambda.span().start, end, help, replacement, certain);
+    }
+
+    /// The block's last statement is a `return` written in the source.
+    fun endsWithWrittenReturn(body: BlockStatementSyntax?): Bool {
+        if (body == null || (body as BlockStatementSyntax).statements.length == 0) {
+            return false;
+        }
+        List<StatementSyntax> statements = (body as BlockStatementSyntax).statements;
+        StatementSyntax last = statements[statements.length - 1];
+        return last is ReturnStatementSyntax && this.textOf(last.span()).startsWith("return");
     }
 
     /// `x / 0`, `x % 0`, `x /= 0`, `x %= 0`, the divisor the literal 0 or 0.0: FLET2002 on every backend whenever it
@@ -7684,6 +7884,7 @@ export class BytecodeCompiler {
 
     fun validateFunctionArguments(call: CallExpressionSyntax, function: FunctionBuilder) {
         this.validateFunctionArguments(call, function.parameters, function.module);
+        this.noteLambdaArguments(call, function);
     }
 
     fun validateFunctionArguments(call: CallExpressionSyntax, parameters: List<ParameterSyntax>, declaringModule: ModuleState? = null, typeArguments: Map<String, String>? = null) {
@@ -15061,6 +15262,7 @@ export class BytecodeCompiler {
 
         this.compileFunctionArguments(boundCall, function.parameters, function.module, typeArguments);
         this.validateFunctionArguments(boundCall, function.parameters, function.module, typeArguments);
+        this.noteLambdaArguments(boundCall, function);
         this.instructions.add(Instruction(OpCode.CallFlet, function.id, argumentCount, boundCall.span(), this.currentModule.source.sourceIndex));
     }
 
@@ -26797,6 +26999,27 @@ class MoveFlow {
 // ==== Froglet/Compilation/Lowering/FletLoweredModule.cs (what WorkerChecks uses) ====
 
 /// One module function with its resolved, exclusive instruction extent.
+/// A lambda returned or passed where a function type is expected, checked for the bytecode backend once every body is
+/// compiled (BytecodeCompiler.checkPendingLambdaSignatures).
+class PendingLambdaCheck {
+    var lambda: AnonymousFunctionExpressionSyntax;
+    var module: ModuleState;
+    /// The function that returns it, or the function it is passed to.
+    var site: FunctionBuilder;
+    /// -1 for the site's return; else the index of the site's parameter (as written, without `this`).
+    var parameterIndex: Int;
+    /// The function type as written there.
+    var expected: String;
+
+    init(lambda: AnonymousFunctionExpressionSyntax, module: ModuleState, site: FunctionBuilder, parameterIndex: Int, expected: String) {
+        this.lambda = lambda;
+        this.module = module;
+        this.site = site;
+        this.parameterIndex = parameterIndex;
+        this.expected = expected;
+    }
+}
+
 class FletLoweredFunction {
     var functionId: Int = 0;
     var function: FletFunction;

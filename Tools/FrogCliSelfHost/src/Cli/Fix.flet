@@ -17,7 +17,7 @@ import Text.SourceText.{SourceText};
 import Text.TextPosition.{TextPosition};
 import Text.TextSpan.{TextSpan};
 import Hosting.FletHost.{FletHost};
-import CompileDriver.{compileSource, CompiledSource};
+import CompileDriver.{compileSource, CompiledSource, setBytecodeBackend};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Diagnostics.Hints.{withHints, spellTokenKinds};
 import Diagnostics.MossHints.{withMossHints};
@@ -1801,9 +1801,11 @@ fun writeReport(path: String?, entries: List<String>): Bool {
 export fun runFix(args: CliArguments, host: FletHost): Int {
     String? given = args.firstPositional();
     if (given == null && !args.hasFlag("list")) {
-        print("usage: frog fix <file.flet | project folder> [--dry-run] [--skip <category>] [--only <category>] [--report <file>] | frog fix --list [folder]");
+        print("usage: frog fix <file.flet | project folder> [--dry-run] [--bytecode] [--skip <category>] [--only <category>] [--report <file>] | frog fix --list [folder]");
         return 2;
     }
+    // `--bytecode`: repaired for FletVm, which refuses what it cannot run (a String's index, an untyped lambda).
+    setBytecodeBackend(args.hasFlag("bytecode"));
     String full = getFullPath(given ?? currentDirectory());
     String? root = findProjectRoot(if (isDirectory(full)) full else (getDirectoryName(full) ?? full));
     FixSettings settings = fixSettings(args, root);

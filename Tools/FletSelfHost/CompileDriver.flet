@@ -45,6 +45,14 @@ export fun lastPhaseTimes(): List<String> {
 }
 
 var compileProgress = false;
+var bytecodeBackend = false;
+
+/// Whether the next compilations are for the bytecode backend (FletVm): `frog build --bytecode`, `frog check --bytecode`,
+/// `frog fix --bytecode`. Its gaps are then refused when compiling (BytecodeCompiler, "Backend gaps refused for the
+/// bytecode backend").
+export fun setBytecodeBackend(on: Bool): Void {
+    bytecodeBackend = on;
+}
 
 /// Whether the next compilations print their progress through the function bodies (BytecodeCompiler.reportProgress).
 export fun setCompileProgress(on: Bool): Void {
@@ -171,6 +179,7 @@ fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSynt
     BytecodeCompiler compiler = BytecodeCompiler(graph.graph as SourceModuleGraph, host, FletEdition.Gradual);
     compiler.selectedPlatform = selection.platform;
     compiler.reportProgress = compileProgress;
+    compiler.bytecodeBackend = bytecodeBackend;
     compiler.syntaxPolicy = policy;
     if (!validation.isEmpty()) {
         compiler.validationPolicy = validation;

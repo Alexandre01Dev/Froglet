@@ -215,10 +215,13 @@ export fun explainDiagnostic(code: String): String? {
         return "FLET2003: Integer arithmetic overflow.\nFroglet checks 64-bit signed integer arithmetic for overflow.";
     }
     if (c == "FLET2005" || c == "FLET2012") {
-        return "${c}: Runtime type contract or checked cast failure.\nA dynamic value did not satisfy the expected runtime type.";
+        return "${c}: Runtime type contract or checked cast failure.\nA dynamic value did not satisfy the expected runtime type. For the bytecode backend (`frog build --bytecode`), a lambda passed to a parameter typed as a function is refused with FLET2005 when compiling if its own signature is not that type (`x -> x * 2` for `fun(Int): Int`): FletVm checks it whenever the call runs. Write the type on the lambda, `fun(x: Int): Int => x * 2`; `frog fix --bytecode` writes it.";
+    }
+    if (c == "FLET2006") {
+        return "FLET2006: A function returned a value of another type than it declares.\nWhen running: the value returned is not the declared return type. For the bytecode backend (`frog build --bytecode`), a lambda returned from a function whose return type is a function type is refused when compiling if its own signature is not that type (`return () -> { ... }` for `fun(): Int`): FletVm checks it whenever the return runs. Write the type on the lambda, `return fun(): Int { ... }`; `frog fix --bytecode` writes it.";
     }
     if (c == "FLET2503") {
-        return "FLET2503: The type does not support this index, slice or assignment.\nA String has no slice (`s[a:b]`) and cannot change (`s[i] = c`): take its characters with substring(start, length) and build a new String, `s = s.substring(0, i) + c + s.substring(i + 1)`. A Set has no positions: ask it with contains(x) or go through it with for. The compiler refuses each of these when compiling, since they fail whenever they run.";
+        return "FLET2503: The type does not support this index, slice or assignment.\nA String has no slice (`s[a:b]`) and cannot change (`s[i] = c`): take its characters with substring(start, length) and build a new String, `s = s.substring(0, i) + c + s.substring(i + 1)`. A Set has no positions: ask it with contains(x) or go through it with for. The compiler refuses each of these when compiling, since they fail whenever they run. For the bytecode backend (`frog build --bytecode`, `frog check --bytecode`), `s[i]` on a String is refused too: FletVm cannot index a String, where LLVM and the web give the one-letter String; write `s.substring(i, 1)`, which `frog fix --bytecode` writes.";
     }
     if (c == "FLET3002") {
         return "FLET3002: Invalid argument passed to a standard library function.\nCheck path validity (non-empty, no NUL), bounds, and expected argument types.";

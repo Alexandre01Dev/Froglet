@@ -25,7 +25,7 @@ const usage = [
     "  frog-evals report  --out <folder>",
     "  frog-evals compare --a <run folder> --b <run folder>",
     "  frog-evals repair  --run <run folder> [--suite <folder>] [--out <folder>] [--parallel N] [--frog <command>]",
-    "                     [--fix-frog <path>] [--fix-root <checkout>]",
+    "                     [--fix-frog <path>] [--fix-root <checkout>] [--fix-target bytecode|native]",
     "",
     "list     the tasks and the conditions of a suite",
     "verify   checks the suite with no model: every reference solution passes, and none passes another task",
@@ -57,6 +57,8 @@ const usage = [
     "             Tools/FrogletEvals/grader/sandbox.sh, 60 s and 4 GiB at most per answer",
     "--fix-root   repair: the checkout that frog reads its runtime from, given to it as FROG_REPO_ROOT (default: the",
     "             repository this harness is in)",
+    "--fix-target repair: the backend frog fix repairs for, bytecode (frog fix --bytecode, the default: the graders run a",
+    "             virtual machine) or native",
     ""
 ]
 
@@ -341,6 +343,11 @@ class Tool {
         var evals = paths.directory(this.home)
         var root = paths.full(options.value("fix-root") ?? paths.directory(paths.directory(evals)), this.cwd)
         var box = repairs.Box(this.fixFrog(options), paths.combine(evals, "grader/sandbox.sh"), root)
+        var fixTarget = options.value("fix-target") ?? "bytecode"
+        if (fixTarget != "bytecode" && fixTarget != "native") {
+            throw suites.failed("--fix-target: '" + fixTarget + "'; give bytecode or native.")
+        }
+        box.target = fixTarget
         var context = this.context(options, suite)
         var replay = repairs.Replay(context, box, options.integer("parallel", 4), run)
         var attempts = replay.replay()

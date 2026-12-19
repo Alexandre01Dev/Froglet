@@ -110,7 +110,8 @@ error: Compilation failed: 4 error(s)
 
 What is not refused, because a program that reaches it may run: `s[i]` on a String (the LLVM backend and the web
 give the character), an untyped lambda where a typed function is expected, a function that ends without `return`,
-`m[k]` on a missing key, `substring(i, i + 1)`; `HANDOVER-late-failures.md` says why for each.
+`m[k]` on a missing key, `substring(i, i + 1)`; `HANDOVER-late-failures.md` says why for each. The first two fail on
+the bytecode backend (FletVm), and `frog check --bytecode` refuses them there (`Examples/Froglet/bytecode-gaps`).
 
 ## The check
 
