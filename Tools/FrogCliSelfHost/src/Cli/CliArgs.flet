@@ -53,7 +53,7 @@ fun isKnownFlag(name: String): Bool {
            name == "dump" || name == "ast" || name == "ir" || name == "warnings" ||
            name == "all" || name == "json" || name == "keep-ir" || name == "ui" || name == "lines" ||
            name == "dry-run" || name == "list" || name == "user" || name == "rules" || name == "keep-all" ||
-           name == "no-fix";
+           name == "no-fix" || name == "strict" || name == "update";
 }
 
 fun remember(parsed: CliArguments, name: String, value: String) {

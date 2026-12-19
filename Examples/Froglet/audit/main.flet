@@ -1,0 +1,6 @@
+// Prints a cube root computed by the C library and the length of this file, read with std.fs.
+import geometry.{cubeRoot};
+include std.fs as fs;
+
+print("cube root of 27: ${cubeRoot(27.0)}")
+print("main.flet: ${fs.readText("main.flet").length} characters")
