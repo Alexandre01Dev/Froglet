@@ -7,17 +7,15 @@ that compiles into `frog`: FletSelfHost's compiler, Ccmel's bytecode writer, Fle
 ## Native builds while working: `--dev`
 
 `frog build --native --dev` is the build to use while working, on a program or on the language itself (`frog run`
-builds that way unless given `--release`). Without `--dev` it is a release build: every unit at `-O2`, clang's
-default linker; the program behaves the same either way.
+builds that way unless given `--release`). Without `--dev` it is a release build: every unit at `-O2`; the
+program behaves the same either way.
 
 What `--dev` changes:
 
-- The program's own LLVM units are compiled at `-O1` (`FROG_DEV_OPT=0|1|2` to choose another level).
-- The runtime objects are the release ones (`-O2`): compiled once per machine, kept in the cache under a name made
-  from their sources, flags and clang, shared by `--dev` and release builds and by every frog with the same runtime;
-  compiled again by themselves when a runtime source changes.
-- The link uses lld when it is installed beside clang (`lld-link.exe` on Windows, `ld.lld` elsewhere), else clang's
-  default linker.
+- The program's own LLVM units are compiled at `-O1` (`FROG_DEV_OPT=0|1|2` to choose another level). `-O0` halves
+  clang's time on a cold build of the frog (47 s against 91 s on the author's PC) but makes slower programs (the frog
+  built so took 94 s to compile its own tree, the `-O1` ones 77 to 84 s): rebuilding the frog, where the front end
+  runs every time and two units compile, costs more than it saves.
 - The build cache knows the compiler by a stamp of its sources (`Cli/BuildStamp.flet`, written by `assemble.sh`)
   instead of a SHA-256 of the executable.
 
@@ -30,8 +28,17 @@ What every native build does, `--dev` or not:
   removing or changing a function recompiles its own unit and the initialization unit only.
 - A unit whose key (what its IR is written from, and the emitter's identity) is unchanged is reused without writing
   its IR; its object is checked against the SHA-256 recorded when it was compiled.
-- On Windows the units compile `FROG_JOBS` at a time (default: one a processor; `FROG_STEP_JOBS` makes groups, each
-  its own process), with the environment of `vcvars64.bat` captured once in the cache.
+- The runtime objects (`-O2`) are compiled once per machine, kept in the cache under a name made from their sources,
+  flags and clang, shared by `--dev` and release builds and by every frog with the same runtime; compiled again by
+  themselves when a runtime source changes.
+- The units compile at once, the largest first, as many as the machine has processors and free memory for (each
+  compile's memory estimated from the length of its IR, 512 MB kept free); `FROG_JOBS` sets the number instead.
+  On Windows `FROG_STEP_JOBS` makes groups, each its own process, and the environment of `vcvars64.bat` is captured
+  once in the cache.
+- On Windows, `-o <path>` without an extension writes `<path>.exe` (the output line says so): Windows starts a
+  program only by its extension.
+- The link uses lld when it is installed beside clang (`lld-link.exe` on Windows, `ld.lld` elsewhere), else clang's
+  default linker; on Windows with `/Brepro`, so that the same objects give the same program, byte for byte.
 
 ## Rebuilding the frog while working on the language
 

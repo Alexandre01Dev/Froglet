@@ -312,11 +312,9 @@ export fun nativeCacheKey(tc: ToolchainPaths, devMode: Bool): String {
     }
     String? gcThreshold = runtimeGcThreshold();
     String gcLine = if (gcThreshold == null) "" else "runtime gc threshold ${gcThreshold}\n";
-    var devLine = "dev false";
-    if (devMode) {
-        devLine = "dev " + devOptLevel() + (if (lldBesideClang(tc)) " lld" else "");
-    }
-    return "${devLine}\nclang ${tc.clang}\nclang version ${version}\n${gcLine}runtime\n${runtimeSources(tc) ?? ""}";
+    String devLine = if (devMode) "dev " + devOptLevel() else "dev false";
+    String linkLine = if (lldBesideClang(tc)) "link lld" else "link default";
+    return "${devLine}\n${linkLine}\nclang ${tc.clang}\nclang version ${version}\n${gcLine}runtime\n${runtimeSources(tc) ?? ""}";
 }
 
 export fun runBuildBatch(tc: ToolchainPaths, commands: List<String>, workDir: String): Int {
@@ -362,11 +360,11 @@ export fun runBuildBatch(tc: ToolchainPaths, commands: List<String>, workDir: St
     return process.run("sh", [shPath]);
 }
 
-/// The compiles in the order they start: longest processing time first, so that the largest unit is not the last one
-/// left (`sizes`: the length of each one's IR, 0 for a runtime object).
-fun longestFirst(compiles: List<String>, sizes: List<Int>): List<String> {
+/// The order the compiles start in: longest processing time first, so that the largest unit is not the last one left
+/// (`sizes`: the length of each one's IR, 0 for a runtime object); equal ones in their order.
+fun longestFirstOrder(sizes: List<Int>): List<Int> {
     List<Int> order = [];
-    for (i in 0..compiles.length) {
+    for (i in 0..sizes.length) {
         var at = order.length;
         while (at > 0 && sizes[order[at - 1]] < sizes[i]) {
             at -= 1;
@@ -379,11 +377,24 @@ fun longestFirst(compiles: List<String>, sizes: List<Int>): List<String> {
         }
         order[at] = i;
     }
-    List<String> lines = [];
-    for (i in order) {
-        lines.add(compiles[i]);
+    return order;
+}
+
+/// The memory, in MB, one compile may take, from the length of its IR (0: a runtime object). Measured with clang 23
+/// on the frog's own units: 46 MB at most for one of 0.1 MB of IR, 156 for 1.1 MB, 336 for 1.8 MB, 369 for the
+/// 6.6 MB init unit (its tables are cheap), at -O1 and -O2 alike; -O0 takes about half.
+fun compileMemory(size: Int): Int {
+    if (size == 0) {
+        return 200;
     }
-    return lines;
+    Int estimate = 40 + size / 5000;
+    return if (estimate > 450) 450 else estimate;
+}
+
+/// The memory, in MB, kept free beside the compiles: they start only while their estimates (compileMemory) fit in
+/// the memory free at the start less this. -1 (no such rule) when FROG_JOBS gives the number of compiles.
+fun compileMemoryReserve(): Int {
+    return if (digitsVariable("FROG_JOBS") > 0) -1 else 512;
 }
 
 /// The value of a variable of decimal digits; 0 when unset, not a number, or not granted by the host (the hosted test
@@ -408,16 +419,25 @@ fun parallelJobs(): Int {
     return if (processors > 0) processors else 4;
 }
 
-/// Runs `compiles`, which do not depend on one another, then `finals` in order. The compiles run at once, as many as
-/// the machine has processors (FROG_JOBS overrides), the largest first: through xargs outside Windows, through a
-/// PowerShell script on Windows (runWindowsCompiles).
+/// Runs `compiles`, which do not depend on one another, then `finals` in order. The compiles run at once, the largest
+/// first, as many as the machine has processors and free memory for (FROG_JOBS overrides both): through xargs
+/// outside Windows, through a PowerShell script on Windows (runWindowsCompiles), which leaves in
+/// <workDir>/compiles.report how many ran at once and the memory free at the start.
 export fun runParallelBuild(tc: ToolchainPaths, compiles: List<String>, sizes: List<Int>, finals: List<String>, workDir: String): Int {
-    List<String> lines = longestFirst(compiles, sizes);
+    List<Int> order = longestFirstOrder(sizes);
+    List<String> lines = [];
+    List<Int> needs = [];
+    for (i in order) {
+        lines.add(compiles[i]);
+        needs.add(compileMemory(sizes[i]));
+    }
     // A host that stops a child process after a time limit (the C# virtual machine stops one after 30 s) gets the
     // compiles in groups of FROG_STEP_JOBS, each group its own process, then the link in another.
     Int stepJobs = digitsVariable("FROG_STEP_JOBS");
     if (isWindowsHost()) {
         Int jobs = if (stepJobs > 0) stepJobs else parallelJobs();
+        String reportPath = combine(workDir, "compiles.report");
+        writeAllText(reportPath, "");
         // vcvars64.bat's environment, for the runtime objects' headers; none needed when INCLUDE is already set.
         List<String>? environment = windowsToolEnvironment(tc);
         if (lines.length > 1 && jobs > 1 && environment != null) {
@@ -426,6 +446,8 @@ export fun runParallelBuild(tc: ToolchainPaths, compiles: List<String>, sizes: L
             if (!writeAllText(envPath, (environment as List<String>).join("\n") + "\n") || !writeAllText(scriptPath, compileRunnerScript())) {
                 return 1;
             }
+            // FROG_STEP_JOBS groups are small: no memory rule for them.
+            Int reserve = if (stepJobs > 0) -1 else compileMemoryReserve();
             var first = 0;
             var group = 0;
             while (first < lines.length) {
@@ -433,11 +455,11 @@ export fun runParallelBuild(tc: ToolchainPaths, compiles: List<String>, sizes: L
                 List<String> part = [];
                 var k = first;
                 while (k < lines.length && k < first + count) {
-                    part.add(lines[k]);
+                    part.add("${needs[k]}\t${lines[k]}");
                     k += 1;
                 }
                 String listPath = combine(workDir, if (stepJobs > 0) "compiles_${group}.txt" else "compiles.txt");
-                Int rc = runWindowsCompiles(part, jobs, listPath, scriptPath, envPath);
+                Int rc = runWindowsCompiles(part, jobs, reserve, listPath, scriptPath, envPath, reportPath);
                 if (rc != 0) {
                     return rc;
                 }
@@ -484,6 +506,15 @@ export fun runParallelBuild(tc: ToolchainPaths, compiles: List<String>, sizes: L
     sh.add("#!/bin/sh");
     sh.add("set -e");
     sh.add("max=\${FROG_JOBS:-\$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}");
+    // Without FROG_JOBS, no more at once than the free memory holds of the largest compile's estimate (compileMemory)
+    // after 512 MB kept free, where /proc/meminfo tells.
+    Int largest = if (needs.length > 0) needs[0] else 450;
+    sh.add("free=\$(awk '/^MemAvailable:/ { print int(\$2 / 1024) }' /proc/meminfo 2>/dev/null || true)");
+    sh.add("if [ -z \"\${FROG_JOBS:-}\" ] && [ -n \"\$free\" ]; then");
+    sh.add("    fit=\$(( (free - 512) / ${largest} ))");
+    sh.add("    if [ \"\$fit\" -lt 1 ]; then fit=1; fi");
+    sh.add("    if [ \"\$fit\" -lt \"\$max\" ]; then max=\$fit; fi");
+    sh.add("fi");
     if (compiles.length > 0) {
         sh.add("tr '\\n' '\\000' < \"${listPath}\" | xargs -0 -n 1 -P \"\$max\" sh -c");
     }
@@ -538,21 +569,30 @@ fun powershellPath(): String {
     return "powershell";
 }
 
-/// Runs independent compiles on Windows, `jobs` at a time, through the script of compileRunnerScript: one command a
-/// line of `listPath`, the environment of `envPath` set first. Its exit code: 0 when every compile succeeded.
-fun runWindowsCompiles(lines: List<String>, jobs: Int, listPath: String, scriptPath: String, envPath: String): Int {
+/// Runs independent compiles on Windows, `jobs` at a time and within the free memory less `reserve` MB (-1: no such
+/// rule), through the script of compileRunnerScript: one `<MB>\t<command>` a line of `listPath`, the environment of
+/// `envPath` set first. Its exit code: 0 when every compile succeeded.
+fun runWindowsCompiles(lines: List<String>, jobs: Int, reserve: Int, listPath: String, scriptPath: String, envPath: String, reportPath: String): Int {
     if (!writeAllText(listPath, lines.join("\n") + "\n")) {
         return 1;
     }
-    return process.run(powershellPath(), ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", scriptPath, "-List", listPath, "-Jobs", "${jobs}", "-EnvFile", envPath]);
+    List<String> args = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", scriptPath, "-List", listPath, "-Jobs", "${jobs}", "-EnvFile", envPath, "-Report", reportPath];
+    if (reserve >= 0) {
+        args.add("-ReserveMB");
+        args.add("${reserve}");
+    }
+    return process.run(powershellPath(), args);
 }
 
 /// The PowerShell script that runs the compiles of a list file, `-Jobs` at a time, each started directly (a line
 /// `"<program>" <arguments>`, else through cmd), and stops starting new ones after the first failure. `-EnvFile` holds
-/// `NAME=VALUE` lines set before (`PATH+=<folders>` puts folders before PATH).
+/// `NAME=VALUE` lines set before (`PATH+=<folders>` puts folders before PATH). A line may start with `<MB>` and a tab:
+/// the memory that compile may take; with `-ReserveMB` 0 or more, a compile starts only while the ones running and it
+/// fit in the memory free at the start less that reserve (one always runs). `-Report`: a file that gets
+/// `<most at once> <free MB>`.
 fun compileRunnerScript(): String {
     List<String> s = [];
-    s.add("param([string]\$List, [int]\$Jobs, [string]\$EnvFile)");
+    s.add("param([string]\$List, [int]\$Jobs, [string]\$EnvFile, [int]\$ReserveMB = -1, [string]\$Report = '')");
     s.add("\$ErrorActionPreference = 'Stop'");
     s.add("if (\$EnvFile -ne '' -and (Test-Path -LiteralPath \$EnvFile)) {");
     s.add("    foreach (\$line in [System.IO.File]::ReadAllLines(\$EnvFile)) {");
@@ -564,13 +604,32 @@ fun compileRunnerScript(): String {
     s.add("        else { [System.Environment]::SetEnvironmentVariable(\$name, \$value, 'Process') }");
     s.add("    }");
     s.add("}");
-    s.add("\$commands = @([System.IO.File]::ReadAllLines(\$List) | Where-Object { \$_.Length -gt 0 })");
+    s.add("\$commands = New-Object System.Collections.Generic.List[string]");
+    s.add("\$needs = New-Object System.Collections.Generic.List[int]");
+    s.add("foreach (\$line in [System.IO.File]::ReadAllLines(\$List)) {");
+    s.add("    if (\$line.Length -eq 0) { continue }");
+    s.add("    if (\$line -match '^(\\d+)\\t(.*)\$') { \$needs.Add([int]\$Matches[1]); \$commands.Add(\$Matches[2]) }");
+    s.add("    else { \$needs.Add(0); \$commands.Add(\$line) }");
+    s.add("}");
+    s.add("\$free = -1");
+    s.add("\$budget = [int]::MaxValue");
+    s.add("if (\$ReserveMB -ge 0) {");
+    s.add("    try {");
+    s.add("        Add-Type -AssemblyName Microsoft.VisualBasic");
+    s.add("        \$free = [int]((New-Object Microsoft.VisualBasic.Devices.ComputerInfo).AvailablePhysicalMemory / 1MB)");
+    s.add("        \$budget = \$free - \$ReserveMB");
+    s.add("    } catch { \$free = -1 }");
+    s.add("}");
     s.add("\$running = New-Object System.Collections.Generic.List[System.Diagnostics.Process]");
+    s.add("\$needOf = @{}");
+    s.add("\$inUse = 0");
+    s.add("\$most = 0");
     s.add("\$next = 0");
     s.add("\$failed = 0");
     s.add("while ((\$next -lt \$commands.Count -and \$failed -eq 0) -or \$running.Count -gt 0) {");
-    s.add("    while (\$next -lt \$commands.Count -and \$failed -eq 0 -and \$running.Count -lt \$Jobs) {");
+    s.add("    while (\$next -lt \$commands.Count -and \$failed -eq 0 -and \$running.Count -lt \$Jobs -and (\$running.Count -eq 0 -or \$inUse + \$needs[\$next] -le \$budget)) {");
     s.add("        \$command = \$commands[\$next]");
+    s.add("        \$need = \$needs[\$next]");
     s.add("        \$next += 1");
     s.add("        \$info = New-Object System.Diagnostics.ProcessStartInfo");
     s.add("        if (\$command -match '^\"([^\"]+)\"\\s*(.*)\$') {");
@@ -581,16 +640,22 @@ fun compileRunnerScript(): String {
     s.add("            \$info.Arguments = '/d /s /c \"' + \$command + '\"'");
     s.add("        }");
     s.add("        \$info.UseShellExecute = \$false");
-    s.add("        \$running.Add([System.Diagnostics.Process]::Start(\$info))");
+    s.add("        \$started = [System.Diagnostics.Process]::Start(\$info)");
+    s.add("        \$running.Add(\$started)");
+    s.add("        \$needOf[\$started.Id] = \$need");
+    s.add("        \$inUse += \$need");
+    s.add("        if (\$running.Count -gt \$most) { \$most = \$running.Count }");
     s.add("    }");
     s.add("    \$done = \$null");
     s.add("    foreach (\$p in \$running) { if (\$p.HasExited) { \$done = \$p; break } }");
     s.add("    if (\$null -eq \$done) { Start-Sleep -Milliseconds 10; continue }");
     s.add("    \$done.WaitForExit()");
     s.add("    if (\$done.ExitCode -ne 0) { \$failed = \$done.ExitCode }");
+    s.add("    \$inUse -= \$needOf[\$done.Id]");
     s.add("    [void]\$running.Remove(\$done)");
     s.add("    \$done.Dispose()");
     s.add("}");
+    s.add("if (\$Report -ne '') { [System.IO.File]::WriteAllText(\$Report, \"\$most \$free\") }");
     s.add("if (\$failed -ne 0) { exit 1 }");
     s.add("exit 0");
     return s.join("\r\n") + "\r\n";
@@ -1276,9 +1341,11 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
     if (outParent != null) {
         createFolder(outParent);
     }
-    String linkExtra = if (isWindowsHost()) "" else "-lm -lpthread";
-    // --dev links with lld when it is installed beside clang (faster on a large program), else with clang's default.
-    String linker = if (devMode && lldBesideClang(tc)) "-fuse-ld=lld " else "";
+    // Windows: /Brepro, a program whose header carries no link time: the same objects give the same bytes; an 8 MB
+    // stack, as Linux gives (1 MB by default: a frog whose units are -O0 overflowed it compiling its own tree).
+    String linkExtra = if (isWindowsHost()) "-Wl,/Brepro -Wl,/STACK:8388608" else "-lm -lpthread";
+    // lld when it is installed beside clang (faster on a large program), else clang's default linker.
+    String linker = if (lldBesideClang(tc)) "-fuse-ld=lld " else "";
     if (verbose && linker != "") {
         print("  linking with lld");
     }
@@ -1292,6 +1359,17 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
     }
     if (verbose) {
         print("  clang and link in ${now() - clangStarted}");
+        String report = "";
+        try {
+            report = if (fileExists(combine(workDir, "compiles.report"))) fs.readText(combine(workDir, "compiles.report")).trim() else "";
+        } catch (e: Error) {
+            report = "";
+        }
+        List<String> parts = splitOn(report, " ");
+        if (parts.length == 2 && parts[0] != "0") {
+            String free = if (parts[1] == "-1") "" else " (${parts[1]} MB free at the start)";
+            print("  at most ${parts[0]} compiles at once${free}");
+        }
     }
     cache.publish();
     return true;
