@@ -88,7 +88,8 @@ public final class FrogletLspServerLocator {
      *
      * <p>{@code dotnet build} produces no native launcher here, so what a user has in hand after
      * following the README is a {@code .dll}. Accepting both spellings costs one branch and
-     * removes the likeliest cause of "it says the server is missing" when it is right there.
+     * removes the likeliest cause of "it says the server is missing" when it is right there. A native
+     * {@code frog} runs as {@code frog lsp}: the server written in Froglet.
      */
     public static @NotNull List<String> commandFor(@NotNull String target) {
         List<String> command = new ArrayList<>();
@@ -96,6 +97,10 @@ public final class FrogletLspServerLocator {
             command.add("dotnet");
         }
         command.add(target);
+        String name = target.substring(Math.max(target.lastIndexOf('/'), target.lastIndexOf('\\')) + 1).toLowerCase(java.util.Locale.ROOT);
+        if (name.equals("frog") || name.equals("frog.exe")) {
+            command.add("lsp");
+        }
         command.add("--stdio");
         return command;
     }

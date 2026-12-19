@@ -81,19 +81,32 @@ function serverInDirectory(directory) {
 }
 
 /**
+ * Whether a path names the native `frog` (`frog`, `frog.exe`), whose language server is its `lsp` command.
+ * @param {string} target
+ */
+function isFrog(target) {
+  const name = target.split(/[\\/]/u).pop().toLowerCase();
+  return name === "frog" || name === "frog.exe";
+}
+
+/**
  * Builds the command for a path the user gave.
  *
  * `dotnet build` produces no native launcher here: what the user has after following the README is a `.dll`.
  * Accepting both spellings costs one branch and removes "it says the server is missing" when it is right there. A
- * folder holding the server is accepted too: it is what `dotnet publish -o` leaves.
+ * folder holding the server is accepted too: it is what `dotnet publish -o` leaves. A native `frog` runs as
+ * `frog lsp`: the server written in Froglet, which checks with the same compiler as `frog check`.
  * @param {string} target
  */
 function commandFor(target) {
   if (isDirectory(target)) {
     target = serverInDirectory(target) ?? target;
   }
-  return target.toLowerCase().endsWith(".dll")
-    ? { command: "dotnet", args: [target, "--stdio"] }
+  if (target.toLowerCase().endsWith(".dll")) {
+    return { command: "dotnet", args: [target, "--stdio"] };
+  }
+  return isFrog(target)
+    ? { command: target, args: ["lsp", "--stdio"] }
     : { command: target, args: ["--stdio"] };
 }
 
@@ -479,6 +492,7 @@ module.exports = {
   SERVER_DLL,
   SERVER_NAMES,
   commandFor,
+  isFrog,
   findBundledServer,
   findDotnet,
   findServerOnPath,
