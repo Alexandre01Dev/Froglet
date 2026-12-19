@@ -1,3 +1,7 @@
+// Since the library-syntax slots (Extensions/LibrarySlotsPass.flet), `apply` is no longer called: the slots pass gates
+// the forms, and the temporary Extensions/ContractsSlotAdapter.flet lowers `contract` and `invariant` with
+// `lowerContractText`, `lowerImplies` and `strayImplies` below. What follows describes the pass as it was.
+//
 // std.contracts' syntax (DESIGN-CONTRACTS-LIB.md §3, §4, §8): a pass over a module's text before it is parsed, where
 // std.parallel's lowering runs (CompileDriver.flet for the entry, the pipeline's parseAndLower in
 // Compilation/SourceModuleGraph.flet for every other module).
