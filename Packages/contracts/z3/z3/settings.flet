@@ -1,0 +1,197 @@
+// The solver's settings in a project's project.pad, in the `contracts { }` block that std.contracts reads:
+//
+//     contracts {
+//         solver = "z3"          // "z3": hand what the built-in prover leaves open to Z3; "none" (the default): do not
+//         solverTimeout = 5      // seconds per obligation, 1 to 60 (default 5)
+//         solverPath = "/opt/z3/bin/z3"   // optional: this z3 rather than the one installed by the package or on PATH
+//     }
+//
+// Entries are separated by line breaks or `;`. The other entries of the block (`checks`, `inputs`, `prove`) belong to
+// std.contracts and are left alone here.
+include std.fs as fs;
+import z3.system.{join};
+
+/// What the settings say, and what was wrong in them.
+///
+/// ```froglet
+/// var s = readSettingsText("project demo {\n    contracts { solver = \"z3\"; solverTimeout = 3 }\n}\n", "project.pad");
+/// print(s.solver, s.timeoutSeconds, s.problems.length);   // z3 3 0
+/// ```
+export class Settings {
+    /// "z3", "none", or "" when project.pad does not say.
+    var solver: String = "";
+    var timeoutSeconds: Int = 5;
+    /// The z3 to run, from `solverPath` or `--solver`; "" to look for one.
+    var solverPath: String = "";
+    /// The project.pad read, or "" when there was none.
+    var projectFile: String = "";
+    /// One line per value that was wrong (and replaced by the default).
+    var problems: List<String> = [];
+
+    init() {
+    }
+}
+
+/// The text between the `{` of the `contracts` block and its `}`, or null when there is no such block.
+fun contractsBlock(text: String): String? {
+    var i = 0;
+    while (i < text.length) {
+        Int at = text.substring(i).indexOf("contracts");
+        if (at < 0) {
+            return null;
+        }
+        Int start = i + at;
+        Int after = start + 9;
+        Bool wordStart = start == 0 || " \t\r\n{;".indexOf(text.substring(start - 1, 1)) >= 0;
+        var j = after;
+        while (j < text.length && " \t\r\n".indexOf(text.substring(j, 1)) >= 0) {
+            j += 1;
+        }
+        if (wordStart && j < text.length && text.substring(j, 1) == "{") {
+            var depth = 1;
+            var k = j + 1;
+            var inString = false;
+            while (k < text.length && depth > 0) {
+                String c = text.substring(k, 1);
+                if (inString) {
+                    if (c == "\\") {
+                        k += 1;
+                    } else if (c == "\"") {
+                        inString = false;
+                    }
+                } else if (c == "\"") {
+                    inString = true;
+                } else if (c == "/" && k + 1 < text.length && text.substring(k + 1, 1) == "/") {
+                    while (k < text.length && text.substring(k, 1) != "\n") {
+                        k += 1;
+                    }
+                } else if (c == "{") {
+                    depth += 1;
+                } else if (c == "}") {
+                    depth -= 1;
+                }
+                if (depth > 0) {
+                    k += 1;
+                }
+            }
+            return text.substring(j + 1, k - j - 1);
+        }
+        i = after;
+    }
+    return null;
+}
+
+/// The entries of a block: `key = value` pieces, split on line breaks and `;`, comments dropped.
+fun entriesOf(block: String): List<String> {
+    List<String> entries = [];
+    var current: List<String> = [];
+    var inString = false;
+    var i = 0;
+    while (i < block.length) {
+        String c = block.substring(i, 1);
+        if (inString) {
+            current.add(c);
+            if (c == "\"") {
+                inString = false;
+            }
+        } else if (c == "\"") {
+            inString = true;
+            current.add(c);
+        } else if (c == "/" && i + 1 < block.length && block.substring(i + 1, 1) == "/") {
+            while (i + 1 < block.length && block.substring(i + 1, 1) != "\n") {
+                i += 1;
+            }
+        } else if (c == ";" || c == "\n") {
+            String entry = current.join("").trim();
+            if (entry != "") {
+                entries.add(entry);
+            }
+            current = List<String>();
+        } else {
+            current.add(c);
+        }
+        i += 1;
+    }
+    String last = current.join("").trim();
+    if (last != "") {
+        entries.add(last);
+    }
+    return entries;
+}
+
+fun unquote(value: String): String? {
+    if (value.length >= 2 && value.startsWith("\"") && value.endsWith("\"")) {
+        return value.substring(1, value.length - 2);
+    }
+    return null;
+}
+
+fun smallInt(value: String): Int? {
+    if (value == "" || value.length > 6) {
+        return null;
+    }
+    var n = 0;
+    for (i in 0..value.length) {
+        Int d = "0123456789".indexOf(value.substring(i, 1));
+        if (d < 0) {
+            return null;
+        }
+        n = n * 10 + d;
+    }
+    return n;
+}
+
+/// Reads the settings from the text of a project.pad (`file` is only named in the problems).
+export fun readSettingsText(text: String, file: String): Settings {
+    var s = Settings();
+    s.projectFile = file;
+    String? block = contractsBlock(text);
+    if (block == null) {
+        return s;
+    }
+    for (entry in entriesOf(block as String)) {
+        Int eq = entry.indexOf("=");
+        if (eq <= 0) {
+            continue;
+        }
+        String key = entry.substring(0, eq).trim();
+        String value = entry.substring(eq + 1).trim();
+        if (key == "solver") {
+            String? name = unquote(value);
+            if (name == "z3" || name == "none") {
+                s.solver = name as String;
+            } else {
+                s.problems.add("${file}: contracts { solver = ${value} }: write \"z3\" or \"none\"");
+            }
+        } else if (key == "solverTimeout") {
+            Int? seconds = smallInt(value);
+            if (seconds != null && (seconds as Int) >= 1 && (seconds as Int) <= 60) {
+                s.timeoutSeconds = seconds as Int;
+            } else {
+                s.problems.add("${file}: contracts { solverTimeout = ${value} }: write whole seconds from 1 to 60 (5 is used)");
+            }
+        } else if (key == "solverPath") {
+            String? path = unquote(value);
+            if (path != null && (path as String) != "") {
+                s.solverPath = path as String;
+            } else {
+                s.problems.add("${file}: contracts { solverPath = ${value} }: write the path of a z3 between quotes");
+            }
+        }
+    }
+    return s;
+}
+
+/// Reads the settings of the project in `folder` (its project.pad), or the defaults when it has none. A relative
+/// `solverPath` is read from that folder.
+export fun readSettings(folder: String): Settings {
+    String file = join(folder, "project.pad");
+    if (!fs.exists(file)) {
+        return Settings();
+    }
+    var s = readSettingsText(fs.readText(file), file);
+    if (s.solverPath != "" && !s.solverPath.startsWith("/") && s.solverPath.indexOf(":") != 1 && !s.solverPath.startsWith("\\")) {
+        s.solverPath = join(folder, s.solverPath);
+    }
+    return s;
+}

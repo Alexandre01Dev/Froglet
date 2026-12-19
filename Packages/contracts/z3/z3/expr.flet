@@ -1,0 +1,547 @@
+// The Froglet expressions an obligation is written in, read and written out as SMT-LIB 2 terms.
+//
+// An obligation (z3/obligation.flet) states its facts and its goal in Froglet: `x > 0`, `result == x * x`,
+// `if (p < 0) 0 else p`. This module reads that subset of Froglet and writes each expression as the term Z3 reads.
+// Where Froglet and SMT-LIB disagree, Froglet's meaning is kept:
+//
+// - `/` and `%` on two Ints truncate toward zero in Froglet (`-7 / 2` is `-3`, `-7 % 2` is `-1`); SMT-LIB's `div` and
+//   `mod` round toward negative infinity. They are written with the helpers `froglet.div` and `froglet.rem`, defined in
+//   the script by `helperDefinitions`.
+// - A Float is read as a Real: exact arithmetic, no rounding. The caller is told (`usesReal`), because a proof over the
+//   reals says nothing about rounding.
+// - A List, a String, a Set or a Map has one property here, `.length`, an Int that is never negative.
+//
+// What is read: Int, Float and Bool literals; names; `xs.length`; `+ - * / %`; `< <= > >= == !=`; `&& || !`;
+// `implies` (an obligation's word, not Froglet's: `a implies b` is `!a || b`); `if (c) a else b`; `abs`, `min`, `max`.
+// Anything else is refused with an Error whose code is "unsupported", and the obligation is answered `unknown`.
+
+/// One token of an expression: kind "num" (an Int literal), "real" (a Float literal), "name", "op" or "end".
+class Token {
+    var kind: String = "";
+    var text: String = "";
+    var at: Int = 0;
+
+    init(kind: String, text: String, at: Int) {
+        this.kind = kind;
+        this.text = text;
+        this.at = at;
+    }
+}
+
+/// A node of a read expression: kind "int", "real", "bool", "var", "unary", "binary", "if" or "call"; `text` is the
+/// literal, the name, the operator or the function; `kids` its operands in order.
+export class Node {
+    var kind: String = "";
+    var text: String = "";
+    var kids: List<Node> = [];
+
+    init(kind: String, text: String) {
+        this.kind = kind;
+        this.text = text;
+    }
+}
+
+/// A translated term and its SMT-LIB sort: "Int", "Real" or "Bool".
+export class Term {
+    var smt: String = "";
+    var sort: String = "";
+
+    init(smt: String, sort: String) {
+        this.smt = smt;
+        this.sort = sort;
+    }
+}
+
+fun unsupported(message: String): Error {
+    return Error("unsupported", message);
+}
+
+fun isDigit(c: String): Bool {
+    return c.length == 1 && "0123456789".indexOf(c) >= 0;
+}
+
+fun isNameStart(c: String): Bool {
+    return c.length == 1 && "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_".indexOf(c) >= 0;
+}
+
+fun isNamePart(c: String): Bool {
+    return isNameStart(c) || isDigit(c);
+}
+
+/// The tokens of `text`; an Error "unsupported" names the first character that is not part of the subset.
+fun tokenize(text: String): List<Token> {
+    List<Token> tokens = [];
+    List<String> pairs = ["<=", ">=", "==", "!=", "&&", "||"];
+    String singles = "()+-*/%<>!,.";
+    var i = 0;
+    while (i < text.length) {
+        String c = text.substring(i, 1);
+        if (c == " " || c == "\t" || c == "\r" || c == "\n") {
+            i += 1;
+        } else if (isDigit(c)) {
+            var j = i;
+            while (j < text.length && isDigit(text.substring(j, 1))) {
+                j += 1;
+            }
+            var kind = "num";
+            if (j + 1 < text.length && text.substring(j, 1) == "." && isDigit(text.substring(j + 1, 1))) {
+                kind = "real";
+                j += 1;
+                while (j < text.length && isDigit(text.substring(j, 1))) {
+                    j += 1;
+                }
+            }
+            tokens.add(Token(kind, text.substring(i, j - i), i));
+            i = j;
+        } else if (isNameStart(c)) {
+            var j = i;
+            while (j < text.length && isNamePart(text.substring(j, 1))) {
+                j += 1;
+            }
+            tokens.add(Token("name", text.substring(i, j - i), i));
+            i = j;
+        } else if (i + 1 < text.length && pairs.indexOf(text.substring(i, 2)) >= 0) {
+            tokens.add(Token("op", text.substring(i, 2), i));
+            i += 2;
+        } else if (singles.indexOf(c) >= 0) {
+            tokens.add(Token("op", c, i));
+            i += 1;
+        } else {
+            throw unsupported("'${c}' at column ${i + 1} is not part of what an obligation may say");
+        }
+    }
+    tokens.add(Token("end", "", text.length));
+    return tokens;
+}
+
+/// Reads an expression of the subset, by precedence from the loosest: `implies`, `||`, `&&`, `==` `!=`, `<` `<=` `>`
+/// `>=`, `+` `-`, `*` `/` `%`, then the unary `!` `-` `+`.
+class Reader {
+    var tokens: List<Token> = [];
+    var pos: Int = 0;
+
+    init(tokens: List<Token>) {
+        this.tokens = tokens;
+    }
+
+    fun peek(): Token {
+        return this.tokens[this.pos];
+    }
+
+    fun isOp(text: String): Bool {
+        Token t = this.peek();
+        return t.kind == "op" && t.text == text;
+    }
+
+    fun isWord(text: String): Bool {
+        Token t = this.peek();
+        return t.kind == "name" && t.text == text;
+    }
+
+    fun advance(): Token {
+        Token t = this.tokens[this.pos];
+        if (this.pos + 1 < this.tokens.length) {
+            this.pos += 1;
+        }
+        return t;
+    }
+
+    fun expectOp(text: String) {
+        if (!this.isOp(text)) {
+            Token t = this.peek();
+            String found = if (t.kind == "end") "the end" else "'${t.text}'";
+            throw unsupported("expected '${text}' at column ${t.at + 1}, found ${found}");
+        }
+        this.advance();
+    }
+
+    fun binary(op: String, left: Node, right: Node): Node {
+        var node = Node("binary", op);
+        node.kids.add(left);
+        node.kids.add(right);
+        return node;
+    }
+
+    fun readImplies(): Node {
+        Node left = this.readOr();
+        if (this.isWord("implies")) {
+            this.advance();
+            Node right = this.readImplies();
+            return this.binary("implies", left, right);
+        }
+        return left;
+    }
+
+    fun readOr(): Node {
+        Node left = this.readAnd();
+        while (this.isOp("||")) {
+            this.advance();
+            left = this.binary("||", left, this.readAnd());
+        }
+        return left;
+    }
+
+    fun readAnd(): Node {
+        Node left = this.readEquality();
+        while (this.isOp("&&")) {
+            this.advance();
+            left = this.binary("&&", left, this.readEquality());
+        }
+        return left;
+    }
+
+    fun readEquality(): Node {
+        Node left = this.readComparison();
+        while (this.isOp("==") || this.isOp("!=")) {
+            String op = this.advance().text;
+            left = this.binary(op, left, this.readComparison());
+        }
+        return left;
+    }
+
+    fun readComparison(): Node {
+        Node left = this.readAdditive();
+        while (this.isOp("<") || this.isOp("<=") || this.isOp(">") || this.isOp(">=")) {
+            String op = this.advance().text;
+            left = this.binary(op, left, this.readAdditive());
+        }
+        return left;
+    }
+
+    fun readAdditive(): Node {
+        Node left = this.readMultiplicative();
+        while (this.isOp("+") || this.isOp("-")) {
+            String op = this.advance().text;
+            left = this.binary(op, left, this.readMultiplicative());
+        }
+        return left;
+    }
+
+    fun readMultiplicative(): Node {
+        Node left = this.readUnary();
+        while (this.isOp("*") || this.isOp("/") || this.isOp("%")) {
+            String op = this.advance().text;
+            left = this.binary(op, left, this.readUnary());
+        }
+        return left;
+    }
+
+    fun readUnary(): Node {
+        if (this.isOp("!") || this.isOp("-") || this.isOp("+")) {
+            String op = this.advance().text;
+            var node = Node("unary", op);
+            node.kids.add(this.readUnary());
+            return node;
+        }
+        return this.readPrimary();
+    }
+
+    fun readPrimary(): Node {
+        Token t = this.peek();
+        if (t.kind == "num") {
+            this.advance();
+            return Node("int", t.text);
+        }
+        if (t.kind == "real") {
+            this.advance();
+            return Node("real", t.text);
+        }
+        if (this.isOp("(")) {
+            this.advance();
+            Node inner = this.readImplies();
+            this.expectOp(")");
+            return inner;
+        }
+        if (t.kind != "name") {
+            String found = if (t.kind == "end") "the end" else "'${t.text}'";
+            throw unsupported("expected a value at column ${t.at + 1}, found ${found}");
+        }
+        this.advance();
+        if (t.text == "true" || t.text == "false") {
+            return Node("bool", t.text);
+        }
+        if (t.text == "if") {
+            // `if (c) a else b`: the else branch reaches as far as it can, as in Froglet.
+            this.expectOp("(");
+            var node = Node("if", "if");
+            node.kids.add(this.readImplies());
+            this.expectOp(")");
+            node.kids.add(this.readImplies());
+            if (!this.isWord("else")) {
+                throw unsupported("an 'if' used as a value needs its 'else' (column ${this.peek().at + 1})");
+            }
+            this.advance();
+            node.kids.add(this.readImplies());
+            return node;
+        }
+        if (this.isOp("(")) {
+            this.advance();
+            var call = Node("call", t.text);
+            if (!this.isOp(")")) {
+                call.kids.add(this.readImplies());
+                while (this.isOp(",")) {
+                    this.advance();
+                    call.kids.add(this.readImplies());
+                }
+            }
+            this.expectOp(")");
+            return call;
+        }
+        var name = t.text;
+        while (this.isOp(".")) {
+            this.advance();
+            Token member = this.peek();
+            if (member.kind != "name") {
+                throw unsupported("expected a name after '.' at column ${member.at + 1}");
+            }
+            this.advance();
+            name = name + "." + member.text;
+        }
+        return Node("var", name);
+    }
+}
+
+/// Reads one Froglet expression of the subset. Throws an Error "unsupported" naming what it could not read.
+///
+/// ```froglet
+/// var node = readExpression("x * x >= 0");
+/// print(node.kind, node.text);   // binary >=
+/// ```
+export fun readExpression(text: String): Node {
+    var reader = Reader(tokenize(text));
+    Node node = reader.readImplies();
+    Token rest = reader.peek();
+    if (rest.kind != "end") {
+        throw unsupported("unexpected '${rest.text}' at column ${rest.at + 1}");
+    }
+    return node;
+}
+
+/// The largest Froglet Int, as text: a literal above it is not an Int.
+fun maxIntText(): String {
+    return "9223372036854775807";
+}
+
+/// Whether a run of digits is at most the largest Int.
+fun fitsInt(digits: String): Bool {
+    var trimmed = digits;
+    while (trimmed.length > 1 && trimmed.substring(0, 1) == "0") {
+        trimmed = trimmed.substring(1);
+    }
+    String most = maxIntText();
+    if (trimmed.length != most.length) {
+        return trimmed.length < most.length;
+    }
+    for (i in 0..most.length) {
+        Int a = "0123456789".indexOf(trimmed.substring(i, 1));
+        Int b = "0123456789".indexOf(most.substring(i, 1));
+        if (a != b) {
+            return a < b;
+        }
+    }
+    return true;
+}
+
+/// An SMT-LIB symbol for a Froglet name: always between bars, so that no name (`div`, `and`, `xs.length`) is read
+/// as one of SMT-LIB's own words.
+export fun symbolFor(name: String): String {
+    return "|${name}|";
+}
+
+/// Writes read expressions as SMT-LIB terms, given the sort of each declared name: "Int", "Bool" or "Real".
+///
+/// ```froglet
+/// var t = Translator();
+/// t.declare("x", "Int");
+/// print(t.term(readExpression("x * x >= 0")).smt);   // (>= (* |x| |x|) 0)
+/// ```
+export class Translator {
+    /// The sort of each declared name, `xs.length` included.
+    var sorts: Map<String, String> = {};
+    /// Whether a term used `froglet.div` (and `froglet.rem`, which is written with it).
+    var usesDiv: Bool = false;
+    var usesRem: Bool = false;
+    /// Whether a term reads a Float as a Real.
+    var usesReal: Bool = false;
+
+    init() {
+    }
+
+    fun declare(name: String, sort: String) {
+        this.sorts[name] = sort;
+        if (sort == "Real") {
+            this.usesReal = true;
+        }
+    }
+
+    fun numeric(t: Term): Bool {
+        return t.sort == "Int" || t.sort == "Real";
+    }
+
+    /// `t` as a Real: an Int term is converted.
+    fun asReal(t: Term): String {
+        if (t.sort == "Real") {
+            return t.smt;
+        }
+        return "(to_real ${t.smt})";
+    }
+
+    fun expectBool(t: Term, what: String): String {
+        if (t.sort != "Bool") {
+            throw unsupported("${what} needs a Bool, found ${this.froglet(t.sort)}");
+        }
+        return t.smt;
+    }
+
+    fun froglet(sort: String): String {
+        if (sort == "Real") {
+            return "Float";
+        }
+        return sort;
+    }
+
+    /// Two numeric terms brought to one sort: both Int, or both Real.
+    fun pair(a: Term, b: Term, op: String): List<String> {
+        if (!this.numeric(a) || !this.numeric(b)) {
+            throw unsupported("'${op}' needs two numbers, found ${this.froglet(a.sort)} and ${this.froglet(b.sort)}");
+        }
+        if (a.sort == "Real" || b.sort == "Real") {
+            this.usesReal = true;
+            return [this.asReal(a), this.asReal(b), "Real"];
+        }
+        return [a.smt, b.smt, "Int"];
+    }
+
+    /// The SMT-LIB term of a node, with its sort. Throws an Error "unsupported" for anything outside the subset.
+    fun term(node: Node): Term {
+        if (node.kind == "int") {
+            if (!fitsInt(node.text)) {
+                throw unsupported("${node.text} is larger than the largest Int");
+            }
+            return Term(node.text, "Int");
+        }
+        if (node.kind == "real") {
+            this.usesReal = true;
+            return Term(node.text, "Real");
+        }
+        if (node.kind == "bool") {
+            return Term(node.text, "Bool");
+        }
+        if (node.kind == "var") {
+            String? sort = this.sorts.get(node.text);
+            if (sort == null) {
+                if (node.text.indexOf(".") >= 0) {
+                    throw unsupported("'${node.text}' is not something an obligation can read (a List or String has '.length' only)");
+                }
+                throw unsupported("'${node.text}' is not declared (add 'var ${node.text}: Int' or its type)");
+            }
+            return Term(symbolFor(node.text), sort as String);
+        }
+        if (node.kind == "unary") {
+            Term operand = this.term(node.kids[0]);
+            if (node.text == "!") {
+                return Term("(not ${this.expectBool(operand, "'!'")})", "Bool");
+            }
+            if (!this.numeric(operand)) {
+                throw unsupported("'${node.text}' needs a number, found ${this.froglet(operand.sort)}");
+            }
+            if (node.text == "-") {
+                return Term("(- ${operand.smt})", operand.sort);
+            }
+            return operand;
+        }
+        if (node.kind == "if") {
+            String condition = this.expectBool(this.term(node.kids[0]), "the condition of 'if'");
+            Term whenTrue = this.term(node.kids[1]);
+            Term whenFalse = this.term(node.kids[2]);
+            if (whenTrue.sort == "Bool" && whenFalse.sort == "Bool") {
+                return Term("(ite ${condition} ${whenTrue.smt} ${whenFalse.smt})", "Bool");
+            }
+            List<String> both = this.pair(whenTrue, whenFalse, "if ... else");
+            return Term("(ite ${condition} ${both[0]} ${both[1]})", both[2]);
+        }
+        if (node.kind == "call") {
+            return this.call(node);
+        }
+        return this.binaryTerm(node);
+    }
+
+    fun call(node: Node): Term {
+        if (node.text == "abs" && node.kids.length == 1) {
+            Term x = this.term(node.kids[0]);
+            if (x.sort == "Int") {
+                return Term("(abs ${x.smt})", "Int");
+            }
+            if (x.sort == "Real") {
+                return Term("(ite (>= ${x.smt} 0.0) ${x.smt} (- ${x.smt}))", "Real");
+            }
+            throw unsupported("'abs' needs a number, found ${this.froglet(x.sort)}");
+        }
+        if ((node.text == "min" || node.text == "max") && node.kids.length == 2) {
+            List<String> both = this.pair(this.term(node.kids[0]), this.term(node.kids[1]), node.text);
+            String op = if (node.text == "min") "<=" else ">=";
+            return Term("(ite (${op} ${both[0]} ${both[1]}) ${both[0]} ${both[1]})", both[2]);
+        }
+        throw unsupported("the call '${node.text}(...)' cannot be given to the solver (only abs, min and max)");
+    }
+
+    fun binaryTerm(node: Node): Term {
+        String op = node.text;
+        Term a = this.term(node.kids[0]);
+        Term b = this.term(node.kids[1]);
+        if (op == "&&" || op == "||" || op == "implies") {
+            String smtOp = if (op == "&&") "and" else if (op == "||") "or" else "=>";
+            return Term("(${smtOp} ${this.expectBool(a, "'${op}'")} ${this.expectBool(b, "'${op}'")})", "Bool");
+        }
+        if (op == "==" || op == "!=") {
+            var equal = "";
+            if (a.sort == "Bool" && b.sort == "Bool") {
+                equal = "(= ${a.smt} ${b.smt})";
+            } else {
+                List<String> both = this.pair(a, b, op);
+                equal = "(= ${both[0]} ${both[1]})";
+            }
+            return Term(if (op == "==") equal else "(not ${equal})", "Bool");
+        }
+        List<String> both = this.pair(a, b, op);
+        if (op == "<" || op == "<=" || op == ">" || op == ">=") {
+            return Term("(${op} ${both[0]} ${both[1]})", "Bool");
+        }
+        if (op == "+" || op == "-" || op == "*") {
+            return Term("(${op} ${both[0]} ${both[1]})", both[2]);
+        }
+        if (op == "/") {
+            if (both[2] == "Real") {
+                return Term("(/ ${both[0]} ${both[1]})", "Real");
+            }
+            this.usesDiv = true;
+            return Term("(froglet.div ${both[0]} ${both[1]})", "Int");
+        }
+        if (op == "%") {
+            if (both[2] == "Real") {
+                throw unsupported("'%' on Floats cannot be given to the solver");
+            }
+            this.usesDiv = true;
+            this.usesRem = true;
+            return Term("(froglet.rem ${both[0]} ${both[1]})", "Int");
+        }
+        throw unsupported("the operator '${op}' cannot be given to the solver");
+    }
+
+    /// The definitions of the helpers the terms used, to write before them: Froglet's `/` and `%` on Ints, which
+    /// truncate toward zero.
+    fun helperDefinitions(): List<String> {
+        List<String> lines = [];
+        if (this.usesDiv) {
+            lines.add("; Froglet's Int division truncates toward zero (-7 / 2 is -3); SMT-LIB's div rounds down.");
+            lines.add("(define-fun froglet.div ((a Int) (b Int)) Int");
+            lines.add("  (ite (>= a 0) (ite (> b 0) (div a b) (- (div a (- b))))");
+            lines.add("                (ite (> b 0) (- (div (- a) b)) (div (- a) (- b)))))");
+        }
+        if (this.usesRem) {
+            lines.add("; Froglet's % keeps the sign of the left side (-7 % 2 is -1).");
+            lines.add("(define-fun froglet.rem ((a Int) (b Int)) Int (- a (* b (froglet.div a b))))");
+        }
+        return lines;
+    }
+}

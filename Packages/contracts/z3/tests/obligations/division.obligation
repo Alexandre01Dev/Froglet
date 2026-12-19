@@ -1,0 +1,7 @@
+; id: half.ensures.1
+; fake: unsat
+var n: Int
+var xs: List<Int>
+fact n >= -100 && n <= 100
+fact xs.length > 0
+goal n / 2 * 2 + n % 2 == n implies abs(n % 2) < 2 && (if (n < 0) -n else n) >= 0

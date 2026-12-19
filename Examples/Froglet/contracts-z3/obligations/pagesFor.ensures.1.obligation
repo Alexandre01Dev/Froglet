@@ -1,0 +1,13 @@
+; froglet-obligation 1
+; id: pagesFor.ensures.1
+; clause: ensures result * perPage >= count
+; at: main.flet:32
+// What std.contracts knows when pagesFor returns: its requires, and what it returned. `/` is Froglet's: on two
+// Ints it truncates toward zero, and the package writes it so for Z3.
+var count: Int
+var perPage: Int
+var result: Int
+fact count >= 0 && perPage > 0
+fact result == count / perPage
+// What must follow: the ensures. Z3 is asked whether it can be false; it can, and it says for which inputs.
+goal result * perPage >= count

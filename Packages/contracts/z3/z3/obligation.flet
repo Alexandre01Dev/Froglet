@@ -1,0 +1,287 @@
+// Obligations: what the contracts library asks the solver, in one of two forms.
+//
+// 1. SMT-LIB 2 (`.smt2`): a script Z3 reads as it is, preceded by comment lines that say what it is about:
+//
+//        ; froglet-obligation 1
+//        ; id: clampPercent.ensures.1
+//        ; show: p: Int
+//        (declare-const |p| Int)
+//        (assert (> |p| (- 1000)))
+//        (assert (not (>= |p| 0)))
+//        (check-sat)
+//        (get-model)
+//
+//    The facts are `assert`ed, the goal is asserted negated: unsat means the goal holds whenever the facts do.
+//    `; show: name: Type` lines (Int, Bool, Float) name the values a counterexample reports.
+//
+// 2. Froglet (`.obligation`): the same thing in Froglet's words, which this package writes as SMT-LIB:
+//
+//        ; froglet-obligation 1
+//        ; id: square.ensures.1
+//        var x: Int
+//        fact x > -1000000
+//        goal x * x >= 0
+//
+//    `var name: Type` declares a value (Int, Bool, Float; a String, List, Set or Map is known by its `.length`),
+//    `fact` adds what is known, `goal` is what must follow (exactly one). Lines starting with `;` are kept as
+//    comments, `//` lines are dropped.
+import z3.expr.{Translator, Term, readExpression, symbolFor};
+import z3.answer.{Shown};
+
+/// An obligation ready for the solver: its id, the SMT-LIB script, the names to report, whether a Float is read as
+/// a Real; or, when it could not be prepared, `problem` and `reason` ("unsupported" or "bad-obligation").
+export class Prepared {
+    var id: String = "";
+    var script: String = "";
+    var shown: List<Shown> = [];
+    var floats: Bool = false;
+    var problem: String = "";
+    var reason: String = "";
+
+    init(id: String) {
+        this.id = id;
+    }
+}
+
+/// The lines of a text, without their line breaks.
+export fun linesOf(text: String): List<String> {
+    List<String> out = [];
+    var rest = text.replace("\r\n", "\n");
+    while (true) {
+        Int end = rest.indexOf("\n");
+        if (end < 0) {
+            out.add(rest);
+            return out;
+        }
+        out.add(rest.substring(0, end));
+        rest = rest.substring(end + 1);
+    }
+    return out;
+}
+
+/// An id usable in a `key=value` line: blanks become `_`.
+export fun cleanId(id: String): String {
+    var s = id.trim().replace(" ", "_").replace("\t", "_").replace("=", "_");
+    if (s == "") {
+        return "obligation";
+    }
+    return s;
+}
+
+/// The value of a header line `; key: value`, or null when the line is not that key.
+fun headerValue(line: String, key: String): String? {
+    String t = line.trim();
+    if (!t.startsWith(";")) {
+        return null;
+    }
+    String body = t.substring(1).trim();
+    if (!body.startsWith(key + ":")) {
+        return null;
+    }
+    return body.substring(key.length + 1).trim();
+}
+
+/// A `name: Type` pair (a `show:` line or a `var` line): [name, type], or [] when it is not one.
+fun namedType(text: String): List<String> {
+    Int colon = text.indexOf(":");
+    if (colon <= 0) {
+        return List<String>();
+    }
+    String name = text.substring(0, colon).trim();
+    String type = text.substring(colon + 1).trim();
+    if (name == "" || type == "") {
+        return List<String>();
+    }
+    return [name, type];
+}
+
+/// Whether a Froglet type is one a value of the obligation may have, and how the solver sees it: "Int", "Bool",
+/// "Real" (a Float), "Length" (a String or a collection: only its `.length`), or "" when it is none of those.
+fun sortOfType(type: String): String {
+    if (type == "Int") {
+        return "Int";
+    }
+    if (type == "Bool") {
+        return "Bool";
+    }
+    if (type == "Float") {
+        return "Real";
+    }
+    if (type == "String" || type.startsWith("List<") || type.startsWith("Set<") || type.startsWith("Map<")) {
+        return "Length";
+    }
+    return "";
+}
+
+/// Prepares an SMT-LIB obligation: its header is read, its script is passed on as it is.
+///
+/// ```froglet
+/// var p = prepareSmtLib("; id: f.1\n; show: x: Int\n(declare-const x Int)\n(assert (not (> x 0)))\n(check-sat)\n(get-model)\n", "fallback");
+/// print(p.id, p.shown.length, p.problem == "");   // f.1 1 true
+/// ```
+export fun prepareSmtLib(text: String, fallbackId: String): Prepared {
+    var p = Prepared(cleanId(fallbackId));
+    for (line in linesOf(text)) {
+        String? id = headerValue(line, "id");
+        if (id != null) {
+            p.id = cleanId(id as String);
+        }
+        String? show = headerValue(line, "show");
+        if (show != null) {
+            List<String> pair = namedType(show as String);
+            if (pair.length == 2) {
+                p.shown.add(Shown(pair[0], pair[1]));
+                if (pair[1] == "Float") {
+                    p.floats = true;
+                }
+            }
+        }
+    }
+    if (text.indexOf("(check-sat)") < 0) {
+        p.problem = "the script has no (check-sat): the solver would answer nothing";
+        p.reason = "bad-obligation";
+        return p;
+    }
+    p.script = text;
+    return p;
+}
+
+/// Prepares a Froglet obligation: its declarations, facts and goal are written as an SMT-LIB script. Every Int is
+/// bounded to Froglet's 64 bits, so that a counterexample is always a value a Froglet Int can hold.
+///
+/// ```froglet
+/// var p = prepareFroglet("; id: square\nvar x: Int\ngoal x * x >= 0\n", "fallback");
+/// print(p.id, p.problem == "", p.script.indexOf("(assert (not (>= (* |x| |x|) 0)))") >= 0);   // square true true
+/// ```
+export fun prepareFroglet(text: String, fallbackId: String): Prepared {
+    var p = Prepared(cleanId(fallbackId));
+    var t = Translator();
+    List<String> header = [];
+    List<String> declarations = [];
+    List<String> facts = [];
+    String? goal = null;
+    var lineNumber = 0;
+    try {
+        for (raw in linesOf(text)) {
+            lineNumber += 1;
+            String line = raw.trim();
+            if (line == "" || line.startsWith("//")) {
+                continue;
+            }
+            if (line.startsWith(";")) {
+                String? id = headerValue(line, "id");
+                if (id != null) {
+                    p.id = cleanId(id as String);
+                }
+                if (headerValue(line, "show") == null) {
+                    header.add(line);
+                }
+                continue;
+            }
+            if (line.startsWith("var ")) {
+                List<String> pair = namedType(line.substring(4));
+                if (pair.length != 2) {
+                    throw Error("bad-obligation", "line ${lineNumber}: write 'var name: Type'");
+                }
+                String sort = sortOfType(pair[1]);
+                if (sort == "") {
+                    throw Error("unsupported", "line ${lineNumber}: a ${pair[1]} cannot be given to the solver (Int, Bool, Float, or a String or collection by its length)");
+                }
+                if (sort == "Length") {
+                    String name = pair[0] + ".length";
+                    t.declare(name, "Int");
+                    declarations.add("(declare-const ${symbolFor(name)} Int)");
+                    declarations.add("(assert (and (<= 0 ${symbolFor(name)}) (<= ${symbolFor(name)} 9223372036854775807)))");
+                    p.shown.add(Shown(name, "Int"));
+                } else {
+                    t.declare(pair[0], sort);
+                    declarations.add("(declare-const ${symbolFor(pair[0])} ${sort})");
+                    if (sort == "Int") {
+                        declarations.add("(assert (and (<= (- 9223372036854775808) ${symbolFor(pair[0])}) (<= ${symbolFor(pair[0])} 9223372036854775807)))");
+                    }
+                    p.shown.add(Shown(pair[0], if (sort == "Real") "Float" else sort));
+                }
+                continue;
+            }
+            if (line.startsWith("fact ")) {
+                String source = line.substring(5).trim();
+                String smt = t.term(readExpression(source)).smt;
+                facts.add("; fact ${source}");
+                facts.add("(assert ${smt})");
+                continue;
+            }
+            if (line.startsWith("goal ")) {
+                if (goal != null) {
+                    throw Error("bad-obligation", "line ${lineNumber}: an obligation has one goal");
+                }
+                String source = line.substring(5).trim();
+                var term = t.term(readExpression(source));
+                if (term.sort != "Bool") {
+                    throw Error("unsupported", "line ${lineNumber}: the goal must be a Bool");
+                }
+                goal = source;
+                facts.add("; goal ${source}");
+                facts.add("(assert (not ${term.smt}))");
+                continue;
+            }
+            throw Error("bad-obligation", "line ${lineNumber}: expected 'var', 'fact' or 'goal', found '${line}'");
+        }
+    } catch (e: Error) {
+        p.reason = if (e.code == "unsupported") "unsupported" else "bad-obligation";
+        p.problem = if (e.message.startsWith("line ")) e.message else "line ${lineNumber}: ${e.message}";
+        return p;
+    }
+    if (goal == null) {
+        p.reason = "bad-obligation";
+        p.problem = "the obligation has no goal";
+        return p;
+    }
+    p.floats = t.usesReal;
+    List<String> script = [];
+    if (header.length == 0 || !header[0].startsWith("; froglet-obligation")) {
+        script.add("; froglet-obligation 1");
+    }
+    for (h in header) {
+        script.add(h);
+    }
+    if (header.length == 0 || text.indexOf("; id:") < 0) {
+        script.add("; id: ${p.id}");
+    }
+    for (s in p.shown) {
+        script.add("; show: ${s.name}: ${s.type}");
+    }
+    script.add("(set-option :produce-models true)");
+    for (h in t.helperDefinitions()) {
+        script.add(h);
+    }
+    for (d in declarations) {
+        script.add(d);
+    }
+    for (f in facts) {
+        script.add(f);
+    }
+    script.add("(check-sat)");
+    script.add("(get-model)");
+    p.script = script.join("\n") + "\n";
+    return p;
+}
+
+/// Prepares the obligation of a file by its extension: `.smt2` is SMT-LIB, `.obligation` is Froglet.
+export fun prepareFile(name: String, text: String): Prepared {
+    var stem = name;
+    Int slash = stem.indexOf("/");
+    while (slash >= 0) {
+        stem = stem.substring(slash + 1);
+        slash = stem.indexOf("/");
+    }
+    if (stem.endsWith(".obligation")) {
+        return prepareFroglet(text, stem.substring(0, stem.length - 11));
+    }
+    if (stem.endsWith(".smt2")) {
+        return prepareSmtLib(text, stem.substring(0, stem.length - 5));
+    }
+    var p = Prepared(cleanId(stem));
+    p.reason = "bad-obligation";
+    p.problem = "'${name}' is neither a .smt2 nor an .obligation file";
+    return p;
+}

@@ -1,0 +1,3 @@
+; id: nogoal.ensures.1
+var x: Int
+fact x > 0

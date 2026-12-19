@@ -1,0 +1,5 @@
+; id: average.ensures.1
+; fake: unsat
+var a: Float
+var b: Float
+goal (a + b) / 2.0 <= max(a, b)
