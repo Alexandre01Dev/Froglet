@@ -14,19 +14,22 @@ Left out, per reason (a file counts once):
   private	1
   unverified	4
   trap	6
+  (judge: 1 by path, 1 by mention)
 
-Verified examples left out for a trap, per trap (an example with two traps counts under both): its
-ruling, the examples, their files, and the uses found by the compiler and by a pattern:
-  T1	open	0 examples	0 files	0 by the compiler	0 by a pattern	s[i] on a String
-  T2	open	1 examples	3 files	1 by the compiler	1 by a pattern	0..n excludes n
-  T3	open	0 examples	0 files	0 by the compiler	0 by a pattern	substring(start, length)
-  T4	open	1 examples	3 files	0 by the compiler	1 by a pattern	"$x" prints $x; Froglet interpolates "${x}"
-  T5	open	0 examples	0 files	0 by the compiler	0 by a pattern	map[k] on a missing key
-  T6	open	0 examples	0 files	0 by the compiler	0 by a pattern	"n=" + n with a var
-  T7	open	0 examples	0 files	0 by the compiler	0 by a pattern	an untyped lambda where fun(Int): Int is expected
-  T8	open	0 examples	0 files	0 by the compiler	0 by a pattern	xs = [] on a typed local; a field default wants = []
-  T9	open	0 examples	0 files	0 by the compiler	0 by a pattern	a field without this.
-  T10	open	0 examples	0 files	0 by the compiler	0 by a pattern	a Float prints without .0
+Examples (units that state an output): 4; kept 1, unverified 1, left out for a trap 2; 0 did not end in time.
+
+Per trap, over the verified examples (an example with two traps counts under both):
+  trap	ruling	examples	files	by compiler	by pattern	form
+  T1	open	0	0	0	0	s[i] on a String
+  T2	open	1	3	1	1	0..n excludes n
+  T3	open	0	0	0	0	substring(start, length)
+  T4	open	1	3	0	1	"$x" prints $x; Froglet interpolates "${x}"
+  T5	open	0	0	0	0	map[k] on a missing key
+  T6	open	0	0	0	0	"n=" + n with a var
+  T7	open	0	0	0	0	an untyped lambda where fun(Int): Int is expected
+  T8	open	0	0	0	0	xs = [] on a typed local; a field default wants = []
+  T9	open	0	0	0	0	a field without this.
+  T10	open	0	0	0	0	a Float prints without .0
 
 Files left out: path, reason, detail (a judge file's detail is its rule; its text was never read).
 Docs/history.md	judge	judge-mention: its text names a drawn blind suite
