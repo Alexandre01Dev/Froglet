@@ -1,0 +1,638 @@
+// Editing help in `frog lsp` (Cli/Lsp.flet): completion, signature help, rename and quick fixes. Like navigation
+// (Cli/LspNavigation.flet) they read the syntax tree, so they answer while the code does not compile. The quick fixes
+// are `frog fix`'s certain repairs, carried by each diagnostic's `data` (Cli/LspAnalysis.flet), and the imports of a
+// name another file of the project exports, as the C# server offers them (Tools/FrogletLanguageServer).
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Text.TextPosition.{TextPosition};
+import Syntax.SyntaxNodes.{SyntaxNode, CompilationUnitSyntax, ExpressionSyntax, StatementSyntax, CallExpressionSyntax, MemberAccessExpressionSyntax, NameExpressionSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax};
+import Host.FileSystem.{getDirectoryName, getFullPath, combine, fileExists, endsWithIgnoreCase, separator};
+import Cli.Json.{JsonValue};
+import Cli.LspJson.{member, memberAt, stringMember, intMember, boolMember, arrayMember, jsonObject, jsonArray, jsonField, stringField, intField, boolField, lspQuote};
+import Cli.LspDocuments.{rangeJson, offsetIn};
+import Cli.LspSymbols.{Declaration, DeclarationKind, flatten, inScopeAt, declarationFor, containsOffset, pathTo, identifierAt};
+import Cli.LspNavigation.{ParsedFile, ProjectHit, LspWorkspace, LibraryEntry, isTypeKind, baseTypeName, inferType, receiverTypeOf, projectRootOf};
+
+// ---- completion ----
+
+/// The words of the language a completion offers (the C# server's FrogletKeywords, the same order).
+fun keywords(): List<String> {
+    return ["var", "const", "ref", "if", "else", "while", "for", "in", "is", "break", "continue", "defer", "using", "try", "catch", "finally", "throw", "fun", "return", "on", "event", "emit", "import", "include", "use", "as", "exclude", "export", "abstract", "static", "override", "class", "struct", "interface", "extends", "init", "private", "readonly", "this", "super", "true", "false", "null", "match", "record", "enum"];
+}
+
+/// The types every program knows (the C# server's FrogletBuiltInTypes).
+fun builtInTypes(): List<String> {
+    return ["Any", "Null", "Bool", "Number", "String", "List", "Map", "Set", "Deque", "Future", "Worker", "WorkerChannel", "PriorityQueue", "PersistentList", "SortedSet", "SortedMap", "SlotMap", "PersistentMap", "ReadList", "ReadMap", "Read", "Optional", "Result", "Void", "Error", "Disposable", "Duration", "Angle", "Length", "LengthUnit", "Pointer", "Int", "Float", "Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64", "Float32", "Float64"];
+}
+
+/// The protocol's CompletionItemKind of a declaration.
+fun completionKind(kind: DeclarationKind): Int {
+    if (kind == DeclarationKind.Constant) { return 21; }
+    if (kind == DeclarationKind.Function) { return 3; }
+    if (kind == DeclarationKind.Method || kind == DeclarationKind.Constructor) { return 2; }
+    if (kind == DeclarationKind.Class) { return 7; }
+    if (kind == DeclarationKind.Struct || kind == DeclarationKind.Record) { return 22; }
+    if (kind == DeclarationKind.Enum) { return 13; }
+    if (kind == DeclarationKind.EnumMember) { return 20; }
+    if (kind == DeclarationKind.Interface) { return 8; }
+    if (kind == DeclarationKind.Parameter) { return 6; }
+    if (kind == DeclarationKind.Field) { return 5; }
+    if (kind == DeclarationKind.Event) { return 23; }
+    if (kind == DeclarationKind.Import) { return 9; }
+    return 6;
+}
+
+/// The completion items built so far, one per kind and label.
+class Completions {
+    var items: List<String> = [];
+    var seen: Map<String, Bool> = {};
+
+    fun add(label: String, kind: Int, detail: String?, documentation: String?, sortText: String?) {
+        if (label.length == 0) {
+            return;
+        }
+        String key = str(kind) + ":" + label;
+        if (this.seen.containsKey(key)) {
+            return;
+        }
+        this.seen[key] = true;
+        List<String> fields = [stringField("label", label), intField("kind", kind)];
+        if (detail != null) {
+            fields.add(stringField("detail", detail as String));
+        }
+        if (documentation != null) {
+            fields.add(jsonField("documentation", jsonObject([stringField("kind", "markdown"), stringField("value", documentation as String)])));
+        }
+        if (sortText != null) {
+            fields.add(stringField("sortText", sortText as String));
+        }
+        this.items.add(jsonObject(fields));
+    }
+
+    fun declaration(d: Declaration) {
+        this.add(d.name, completionKind(d.kind), d.detail, null, null);
+    }
+
+    fun library(entry: LibraryEntry, kind: Int) {
+        this.add(entry.name, kind, entry.signature, "*" + entry.owner + "*", null);
+    }
+
+    fun json(): String {
+        return jsonObject([boolField("isIncomplete", false), jsonField("items", jsonArray(this.items))]);
+    }
+}
+
+fun isWordCharacter(c: String): Bool {
+    return c == "_" || "0123456789".contains(c) || c.toLower() != c.toUpper() || "abcdefghijklmnopqrstuvwxyz".contains(c.toLower());
+}
+
+/// Where the word under the caret starts.
+fun wordStart(text: String, offset: Int): Int {
+    var start = if (offset > text.length) text.length else offset;
+    while (start > 0 && isWordCharacter(text.substring(start - 1, 1))) {
+        start -= 1;
+    }
+    return start;
+}
+
+/// The last character before `offset` that is not a space or a tab, or "" at the start of the text.
+fun previousCharacter(text: String, offset: Int): String {
+    var at = offset - 1;
+    while (at >= 0) {
+        String c = text.substring(at, 1);
+        if (c != " " && c != "\t") {
+            return c;
+        }
+        at -= 1;
+    }
+    return "";
+}
+
+/// The modules a file can name: the prelude ("std"), and those it includes or imports.
+fun activeModules(file: ParsedFile): Map<String, String> {
+    Map<String, String> byAlias = {};
+    byAlias["std"] = "std";
+    for (statement in file.tree.root.statements) {
+        if (statement is IncludeDeclarationSyntax includeNode) {
+            if (!includeNode.isPathInclude()) {
+                String name = includeNode.moduleQualifiedName();
+                byAlias[name] = name;
+                SyntaxToken? alias = includeNode.alias;
+                if (alias != null && (alias as SyntaxToken).text.length > 0) {
+                    byAlias[(alias as SyntaxToken).text] = name;
+                }
+            }
+        }
+    }
+    return byAlias;
+}
+
+/// The module files a file imports, found next to it or from its project's root (`import a.b` is a/b.flet).
+export fun importedModuleFile(file: ParsedFile, moduleName: String): String? {
+    if (moduleName.length == 0) {
+        return null;
+    }
+    String relative = moduleName.replace(".", separator()) + ".flet";
+    String? folder = getDirectoryName(file.path);
+    if (folder != null) {
+        String near = combine(folder as String, relative);
+        if (fileExists(near)) {
+            return near;
+        }
+    }
+    String fromRoot = combine(projectRootOf(file.path), relative);
+    return if (fileExists(fromRoot)) fromRoot else null;
+}
+
+/// The completion list at `offset` (LanguageFeatures.Complete): after a dot, the members of what precedes it; where a
+/// type goes, the types; elsewhere, the words of the language, the names in scope, the library's functions of the
+/// modules the file uses and the names the file imports.
+export fun completionJson(file: ParsedFile, offset: Int, workspace: LspWorkspace): String {
+    Completions found = Completions();
+    String text = file.text;
+    Int start = wordStart(text, offset);
+    String before = previousCharacter(text, start);
+    if (before == ".") {
+        completeMembers(file, start, workspace, found);
+        return found.json();
+    }
+    Bool typePosition = before == ":" || before == "<" || (before == "," && insideAngles(text, start));
+    Bool statementStart = before == "" || before == "{" || before == "}" || before == ";" || before == "\n" || before == "\r";
+    if (typePosition) {
+        for (name in builtInTypes()) {
+            found.add(name, 22, null, null, "0" + name);
+        }
+        for (d in flatten(file.declarations)) {
+            if (isTypeKind(d.kind)) {
+                found.add(d.name, completionKind(d.kind), d.detail, null, "0" + d.name);
+            }
+        }
+        for (name in workspace.typeNames) {
+            found.add(name, 7, null, null, "0" + name);
+        }
+        importedNames(file, workspace, found, true);
+        return found.json();
+    }
+    for (word in keywords()) {
+        found.add(word, 14, null, null, null);
+    }
+    if (statementStart) {
+        for (name in builtInTypes()) {
+            found.add(name, 22, null, null, null);
+        }
+    }
+    for (d in inScopeAt(file.declarations, offset)) {
+        if (d.kind != DeclarationKind.Constructor) {
+            found.declaration(d);
+        }
+    }
+    Map<String, String> modules = activeModules(file);
+    for (alias in modules) {
+        if (alias != "std") {
+            found.add(alias, 9, modules[alias], null, null);
+        }
+    }
+    for (name in workspace.globals) {
+        LibraryEntry entry = workspace.globals[name];
+        if (entry.owner == "std") {
+            found.library(entry, 3);
+        }
+    }
+    importedNames(file, workspace, found, false);
+    return found.json();
+}
+
+fun insideAngles(text: String, start: Int): Bool {
+    var depth = 0;
+    var at = start - 1;
+    while (at >= 0) {
+        String c = text.substring(at, 1);
+        if (c == ">") {
+            depth += 1;
+        } else if (c == "<") {
+            if (depth == 0) {
+                return true;
+            }
+            depth -= 1;
+        } else if (c == "(" || c == ")" || c == ";" || c == "{" || c == "}" || c == "=" || c == "\n") {
+            return false;
+        }
+        at -= 1;
+    }
+    return false;
+}
+
+/// The exported names of the project modules the file imports.
+fun importedNames(file: ParsedFile, workspace: LspWorkspace, found: Completions, typesOnly: Bool) {
+    for (statement in file.tree.root.statements) {
+        if (statement is ImportDeclarationSyntax importNode) {
+            String? path = importedModuleFile(file, importNode.moduleQualifiedName());
+            if (path == null) {
+                continue;
+            }
+            ParsedFile? imported = workspace.parseFile(path as String);
+            if (imported == null) {
+                continue;
+            }
+            List<String> names = [];
+            for (token in importNode.importedNames) {
+                names.add(token.text);
+            }
+            for (d in (imported as ParsedFile).declarations) {
+                if (!d.isExported || (typesOnly && !isTypeKind(d.kind))) {
+                    continue;
+                }
+                if (importNode.isWildcard() || names.contains(d.name) || importNode.importedName() == d.name) {
+                    found.declaration(d);
+                }
+            }
+        }
+    }
+}
+
+/// The access whose dot ends at `start`: the receiver of the member being written.
+fun accessEndingAt(root: SyntaxNode, start: Int): MemberAccessExpressionSyntax? {
+    for (node in root.descendantsAndSelf()) {
+        if (node is MemberAccessExpressionSyntax access) {
+            if (access.dotToken.span().end() == start) {
+                return access;
+            }
+        }
+    }
+    return null;
+}
+
+fun addMembersOf(d: Declaration, found: Completions) {
+    for (child in d.children) {
+        if (child.kind != DeclarationKind.Constructor) {
+            found.declaration(child);
+        }
+    }
+}
+
+fun completeMembers(file: ParsedFile, start: Int, workspace: LspWorkspace, found: Completions) {
+    MemberAccessExpressionSyntax? found0 = accessEndingAt(file.tree.root, start);
+    if (found0 == null) {
+        return;
+    }
+    MemberAccessExpressionSyntax access = found0 as MemberAccessExpressionSyntax;
+    if (access.receiver is NameExpressionSyntax receiverName) {
+        String receiver = receiverName.identifierToken.text;
+        Map<String, String> modules = activeModules(file);
+        if (modules.containsKey(receiver)) {
+            String moduleName = modules[receiver];
+            for (entry in workspace.moduleFunctions(moduleName)) {
+                found.library(entry, 3);
+            }
+            if (found.items.length > 0) {
+                return;
+            }
+        }
+        Declaration? declared = declarationFor(file.declarations, receiver, start);
+        if (declared != null) {
+            Declaration d = declared as Declaration;
+            if (isTypeKind(d.kind)) {
+                addMembersOf(d, found);
+                return;
+            }
+        }
+    }
+    String? receiverType = receiverTypeOf(access, file, start);
+    if (receiverType != null) {
+        String typeName = baseTypeName(receiverType as String);
+        if (workspace.membersByType.containsKey(typeName)) {
+            for (entry in workspace.membersByType[typeName]) {
+                found.library(entry, if (entry.isProperty) 10 else 2);
+            }
+            return;
+        }
+        for (d in flatten(file.declarations)) {
+            if (isTypeKind(d.kind) && d.name == typeName) {
+                addMembersOf(d, found);
+                return;
+            }
+        }
+    }
+}
+
+// ---- signature help ----
+
+/// The call around `offset` whose parentheses hold it.
+fun callAround(root: SyntaxNode, offset: Int): CallExpressionSyntax? {
+    List<SyntaxNode> path = pathTo(root, offset);
+    var index = path.length - 1;
+    while (index >= 0) {
+        SyntaxNode node = path[index];
+        if (node is CallExpressionSyntax call) {
+            Int open = call.openParenthesisToken.span().end();
+            SyntaxToken close = call.closeParenthesisToken;
+            Bool closed = close.text.length > 0;
+            if (offset >= open && (!closed || offset <= close.span().start)) {
+                return call;
+            }
+        }
+        index -= 1;
+    }
+    return null;
+}
+
+/// Which argument `offset` is in: the commas before it at the call's own depth.
+fun argumentIndex(text: String, from: Int, offset: Int): Int {
+    var depth = 0;
+    var commas = 0;
+    var inString = false;
+    var at = from;
+    Int end = if (offset > text.length) text.length else offset;
+    while (at < end) {
+        String c = text.substring(at, 1);
+        if (inString) {
+            if (c == "\\") {
+                at += 1;
+            } else if (c == "\"") {
+                inString = false;
+            }
+        } else if (c == "\"") {
+            inString = true;
+        } else if (c == "(" || c == "[" || c == "{") {
+            depth += 1;
+        } else if (c == ")" || c == "]" || c == "}") {
+            depth -= 1;
+        } else if (c == "," && depth == 0) {
+            commas += 1;
+        }
+        at += 1;
+    }
+    return commas;
+}
+
+fun signatureJson(label: String, parameters: List<String>, documentation: String?): String {
+    List<String> items = [];
+    for (p in parameters) {
+        items.add(jsonObject([stringField("label", p)]));
+    }
+    List<String> fields = [stringField("label", label), jsonField("parameters", jsonArray(items))];
+    if (documentation != null) {
+        fields.add(jsonField("documentation", jsonObject([stringField("kind", "markdown"), stringField("value", documentation as String)])));
+    }
+    return jsonObject(fields);
+}
+
+fun declaredParameters(d: Declaration): List<String> {
+    List<String> parameters = [];
+    for (p in d.scoped) {
+        if (p.kind == DeclarationKind.Parameter) {
+            parameters.add(if (p.detail == null) p.name else p.name + ": " + (p.detail as String));
+        }
+    }
+    return parameters;
+}
+
+/// textDocument/signatureHelp: the signatures of the function a call names, and the argument the caret is in.
+export fun signatureHelpJson(file: ParsedFile, offset: Int, workspace: LspWorkspace): String? {
+    CallExpressionSyntax? around = callAround(file.tree.root, offset);
+    if (around == null) {
+        return null;
+    }
+    CallExpressionSyntax call = around as CallExpressionSyntax;
+    List<String> signatures = [];
+    if (call.target is NameExpressionSyntax callee) {
+        String name = callee.identifierToken.text;
+        for (d in flatten(file.declarations)) {
+            if (d.name != name) {
+                continue;
+            }
+            if (d.kind == DeclarationKind.Function || d.kind == DeclarationKind.Method) {
+                signatures.add(signatureJson(name + (d.detail ?? "()"), declaredParameters(d), null));
+            } else if (isTypeKind(d.kind)) {
+                for (child in d.children) {
+                    if (child.kind == DeclarationKind.Constructor) {
+                        signatures.add(signatureJson(name + (child.detail ?? "()"), declaredParameters(child), null));
+                    }
+                }
+                if (d.kind == DeclarationKind.Record && d.detail != null) {
+                    List<String> fields = [];
+                    for (field in d.children) {
+                        fields.add(field.name + ": " + (field.detail ?? "?"));
+                    }
+                    signatures.add(signatureJson(name + (d.detail as String), fields, null));
+                }
+            }
+        }
+        if (signatures.length == 0) {
+            LibraryEntry? entry = workspace.globals.get(name);
+            if (entry != null) {
+                signatures.add(signatureJson((entry as LibraryEntry).signature, (entry as LibraryEntry).parameters, "*" + (entry as LibraryEntry).owner + "*"));
+            }
+        }
+    } else if (call.target is MemberAccessExpressionSyntax access) {
+        String name = access.nameToken.text;
+        LibraryEntry? entry = null;
+        if (access.receiver is NameExpressionSyntax receiverName) {
+            Map<String, String> modules = activeModules(file);
+            String receiver = receiverName.identifierToken.text;
+            if (modules.containsKey(receiver)) {
+                entry = workspace.qualifiedFunctions.get(modules[receiver] + "." + name);
+            }
+        }
+        if (entry == null) {
+            String? receiverType = receiverTypeOf(access, file, offset);
+            if (receiverType != null) {
+                String typeName = baseTypeName(receiverType as String);
+                for (d in flatten(file.declarations)) {
+                    if (isTypeKind(d.kind) && d.name == typeName) {
+                        for (child in d.children) {
+                            if (child.name == name && (child.kind == DeclarationKind.Method || child.kind == DeclarationKind.Function)) {
+                                signatures.add(signatureJson(name + (child.detail ?? "()"), declaredParameters(child), null));
+                            }
+                        }
+                    }
+                }
+                if (signatures.length == 0) {
+                    entry = workspace.member(typeName, name);
+                }
+            }
+        }
+        if (entry != null) {
+            signatures.add(signatureJson((entry as LibraryEntry).signature, (entry as LibraryEntry).parameters, "*" + (entry as LibraryEntry).owner + "*"));
+        }
+    }
+    if (signatures.length == 0) {
+        return null;
+    }
+    Int active = argumentIndex(file.text, call.openParenthesisToken.span().end(), offset);
+    return jsonObject([jsonField("signatures", jsonArray(signatures)), intField("activeSignature", 0), intField("activeParameter", active)]);
+}
+
+// ---- quick fixes ----
+
+fun indentLength(line: String): Int {
+    var n = 0;
+    while (n < line.length && (line.substring(n, 1) == " " || line.substring(n, 1) == "\t")) {
+        n += 1;
+    }
+    return n;
+}
+
+fun lineText(source: SourceText, lineIndex: Int): String {
+    Int start = source.getLineStart(lineIndex);
+    Int end = source.getLineEnd(lineIndex);
+    return source.toString().substring(start, end - start);
+}
+
+fun editJson(source: SourceText, span: TextSpan, newText: String): String {
+    return jsonObject([jsonField("range", rangeJson(source, span)), stringField("newText", newText)]);
+}
+
+fun actionJson(title: String, diagnostic: JsonValue, uri: String, edits: List<String>, preferred: Bool): String {
+    String changes = "{" + lspQuote(uri) + ":" + jsonArray(edits) + "}";
+    List<String> fields = [stringField("title", title), stringField("kind", "quickfix"), jsonField("diagnostics", "[" + diagnostic.encode() + "]")];
+    if (preferred) {
+        fields.add(boolField("isPreferred", true));
+    }
+    fields.add(jsonField("edit", jsonObject([jsonField("changes", changes)])));
+    return jsonObject(fields);
+}
+
+/// The line `frog fix` would write for a diagnostic: its `write` when certain, on the diagnostic's line after its
+/// indentation, the next line emptied when the write joins it.
+fun repairAction(file: ParsedFile, uri: String, diagnostic: JsonValue): String? {
+    JsonValue? data = member(diagnostic, "data");
+    String? write = stringMember(data, "write");
+    if (write == null || !(boolMember(data, "certain") ?? false)) {
+        return null;
+    }
+    Int line = intMember(member(member(diagnostic, "range"), "start"), "line") ?? -1;
+    SourceText source = file.source;
+    if (line < 0 || line >= source.lineCount()) {
+        return null;
+    }
+    String before = lineText(source, line);
+    if (before.trim() == write) {
+        return null;
+    }
+    Int lineStart = source.getLineStart(line);
+    List<String> edits = [editJson(source, TextSpan(lineStart + indentLength(before), before.length - indentLength(before)), write as String)];
+    if (boolMember(data, "joinsNext") ?? false) {
+        if (line + 1 >= source.lineCount()) {
+            return null;
+        }
+        Int nextStart = source.getLineStart(line + 1);
+        edits.add(editJson(source, TextSpan(nextStart, source.getLineEnd(line + 1) - nextStart), ""));
+    }
+    String shown = if ((write as String).length > 60) (write as String).substring(0, 57) + "..." else write as String;
+    return actionJson("Write `" + shown + "`", diagnostic, uri, edits, true);
+}
+
+/// The module name another project file has for `file`: its path from the file's folder, dots for separators, when
+/// it lies under that folder (AutoImportHelper.ComputeModuleName).
+fun moduleNameFor(file: ParsedFile, target: String): String? {
+    String? folder = getDirectoryName(getFullPath(file.path));
+    if (folder == null || !endsWithIgnoreCase(target, ".flet")) {
+        return null;
+    }
+    String root = folder as String;
+    String full = getFullPath(target);
+    if (full.length <= root.length + 1 || full.substring(0, root.length).toLower() != root.toLower()) {
+        return null;
+    }
+    String rest = full.substring(root.length + 1, full.length - root.length - 1 - 5);
+    String name = rest.replace("\\", ".").replace("/", ".");
+    if (name.length == 0 || name.startsWith(".") || name.contains("..")) {
+        return null;
+    }
+    return name;
+}
+
+/// The edit that imports `name` from `moduleName` (AutoImportHelper.CreateImportEdit): into the module's grouped
+/// import when there is one, else a new import after the last, else at the top.
+fun importEdit(file: ParsedFile, moduleName: String, name: String): String {
+    String newline = if (file.text.contains("\r\n")) "\r\n" else "\n";
+    ImportDeclarationSyntax? last = null;
+    for (statement in file.tree.root.statements) {
+        if (statement is ImportDeclarationSyntax importNode) {
+            last = importNode;
+            SyntaxToken? close = importNode.closeBraceToken;
+            if (importNode.isGrouped() && close != null && importNode.moduleQualifiedName() == moduleName) {
+                if (importNode.importedNames.length > 0) {
+                    SyntaxToken lastName = importNode.importedNames[importNode.importedNames.length - 1];
+                    return editJson(file.source, TextSpan(lastName.span().end(), 0), ", " + name);
+                }
+                return editJson(file.source, TextSpan((close as SyntaxToken).span().start, 0), name);
+            }
+        }
+    }
+    String statement = "import " + moduleName + ".{" + name + "};";
+    if (last != null) {
+        Int end = (last as ImportDeclarationSyntax).span().end();
+        Int line = file.source.getPosition(end).line - 1;
+        if (line + 1 < file.source.lineCount()) {
+            return editJson(file.source, TextSpan(file.source.getLineStart(line + 1), 0), statement + newline);
+        }
+        return editJson(file.source, TextSpan(file.text.length, 0), newline + statement + newline);
+    }
+    return editJson(file.source, TextSpan(0, 0), statement + newline);
+}
+
+/// The imports that would declare the unknown name of a FLET1202, FLET1204 or FLET1214: an exported declaration of
+/// another project file under the file's folder, not already declared or imported here.
+fun importActions(file: ParsedFile, uri: String, diagnostic: JsonValue, code: String, files: List<String>, workspace: LspWorkspace, offered: Map<String, Bool>): List<String> {
+    List<String> actions = [];
+    JsonValue? start = member(member(diagnostic, "range"), "start");
+    Int offset = offsetIn(file.source, intMember(start, "line") ?? 0, intMember(start, "character") ?? 0);
+    SyntaxToken? identifier = identifierAt(file.tree.root, offset);
+    if (identifier == null) {
+        return actions;
+    }
+    String name = (identifier as SyntaxToken).text;
+    for (d in file.declarations) {
+        if (d.name == name) {
+            return actions;
+        }
+    }
+    Bool typesOnly = code == "FLET1214";
+    for (path in files) {
+        if (path == file.path) {
+            continue;
+        }
+        String? moduleName = moduleNameFor(file, path);
+        if (moduleName == null || offered.containsKey((moduleName as String) + "." + name)) {
+            continue;
+        }
+        ParsedFile? other = workspace.parseFile(path);
+        if (other == null || !(other as ParsedFile).text.contains(name)) {
+            continue;
+        }
+        for (d in (other as ParsedFile).declarations) {
+            if (d.name != name || !d.isExported || d.kind == DeclarationKind.Variable || (typesOnly && !isTypeKind(d.kind))) {
+                continue;
+            }
+            String qualified = (moduleName as String) + "." + name;
+            offered[qualified] = true;
+            actions.add(actionJson("Import '" + qualified + "'", diagnostic, uri, [importEdit(file, moduleName as String, name)], false));
+            break;
+        }
+    }
+    return actions;
+}
+
+/// textDocument/codeAction: for each diagnostic of the request, `frog fix`'s certain repair and the imports that
+/// would declare an unknown name.
+export fun codeActionsJson(file: ParsedFile, uri: String, params: JsonValue?, files: List<String>, workspace: LspWorkspace): String {
+    List<String> actions = [];
+    Map<String, Bool> offered = {};
+    for (diagnostic in arrayMember(member(params, "context"), "diagnostics")) {
+        String? repaired = repairAction(file, uri, diagnostic);
+        if (repaired != null) {
+            actions.add(repaired as String);
+        }
+        String code = stringMember(diagnostic, "code") ?? "";
+        if (code == "FLET1202" || code == "FLET1204" || code == "FLET1214") {
+            for (action in importActions(file, uri, diagnostic, code, files, workspace, offered)) {
+                actions.add(action);
+            }
+        }
+    }
+    return jsonArray(actions);
+}

@@ -12,7 +12,7 @@ import Ccmel.BytecodeWriter.{writeBytecode};
 import Cli.DefaultHostSurface.{defaultHostSurfaceText};
 import Cli.CliArgs.{CliArguments, parseCliArgs};
 import Cli.ProjectManifest.{ProjectManifest, ProjectDependency, findProjectRoot, loadProjectManifest, readLockfilePackages, writeLockfile};
-import Cli.Diagnostics.{printDiagnostics, explainDiagnostic, hintedDiagnostics, agentDiagnostics, printAgentReport};
+import Cli.Diagnostics.{printDiagnostics, explainDiagnostic, hintedDiagnostics, agentDiagnostics, printAgentReport, withoutRepeats};
 import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, buildNativeFromBytecode, isWindowsHost, toolchainCacheDir, nativeCacheKey};
 import Cli.BuildCache.{BuildCache, openBuildCache, beginBuildObservation, endBuildObservation};
 import Cli.WebEmitter.{emitWebBuild, findIncludedPage, FrogletScript, frogletScripts, sitePageHtml};
@@ -24,6 +24,7 @@ import Cli.PageShake.{PageUsage};
 import Cli.LibEmitter.{buildCLibrary};
 import Cli.AgentFiles.{agentsText, skillRelativePath, claudeSkillRelativePath, uiFletxText, uiMossText, writeIfAbsent, writeMcpEntry, writeClaudeEntry, writeProjectSkills, writeUserSkill, noteCompileFailure, briefHintAfter};
 import Cli.Mcp.{runMcpServer};
+import Cli.Lsp.{runLspServer};
 import Cli.Lookup.{LookupAnswer, lookupExample, lookupDoc, briefText, newFromTemplate, aiHome};
 import Cli.ToolSkills.{writePackageAgentFiles};
 import Cli.Fix.{runFix, laterRounds, LaterRounds, repairBeforeCheck, CheckRepairs};
@@ -64,6 +65,7 @@ fun printHelp() {
     print("  ai skills [folder] [--user]  Write a project's agent skill and its sheets (one per structure), AGENTS.md, CLAUDE.md,");
     print("                               .mcp.json, and the accepted skills and MCP servers of its packages and tools (--user: the skill in ~/.claude)");
     print("  mcp                          Serve the MCP tools over stdio (frog_check, frog_explain, frog_example, frog_doc)");
+    print("  lsp [--verbose]              Serve the Language Server Protocol over stdio, for any editor (diagnostics of check --no-fix)");
     print("  lower [file]                 Emit compiled module / bytecode disassembly dump");
     print("  explain <code>               Explain a diagnostic code (e.g. FLET1101)");
     print("  diagnose | doctor            Check native toolchain (clang, MSVC/vcvars, runtime)");
@@ -236,21 +238,6 @@ fun compileEntry(entryPath: String, args: CliArguments): FrontendResult {
         if (format == "human") { noteCompileFailure(entryPath); }
     }
     return FrontendResult(compiled.module, host, errors);
-}
-
-/// The diagnostics but those repeating one before them in file, place, code and message, as the C# frog's check prints
-/// them (Cli.Check.cs): two expressions that start at the same place give one line (Flint's no-any on `x * 2` and `x`).
-fun withoutRepeats(diagnostics: List<Diagnostic>): List<Diagnostic> {
-    Map<String, Bool> printed = {};
-    List<Diagnostic> kept = [];
-    for (d in diagnostics) {
-        String key = "${d.filePath}|${d.position.line}|${d.position.column}|${d.code}|${d.message}";
-        if (!printed.containsKey(key)) {
-            printed[key] = true;
-            kept.add(d);
-        }
-    }
-    return kept;
 }
 
 fun cmdCheck(args: CliArguments): Int {
@@ -1081,6 +1068,10 @@ fun cmdFactsOrApi(args: CliArguments, isApi: Bool): Int {
 }
 
 export fun runCli(rawArgs: List<String>): Int {
+    // An editor starts `frog lsp` with arguments of its own (--stdio, --clientProcessId=…): the server reads them.
+    if (rawArgs.length > 0 && rawArgs[0] == "lsp") {
+        return runLspServer(rawArgs[1:]);
+    }
     CliArguments args = parseCliArgs(rawArgs);
     if (args.error != null) {
         cli.eprint("frog: ${args.error}");
