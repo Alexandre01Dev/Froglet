@@ -138,7 +138,14 @@ fun classJson(mod: BytecodeModule, cls: FletClass, newFunction: List<Int>): Stri
     for (field in cls.fields) {
         String kind = lastName(str(field.defaultKind));
         Int empty = if (kind == "EmptyList") 1 else (if (kind == "EmptyMap") 2 else 0);
-        fields.add("[${jsonText(field.name)},${constantJson(field.defaultValue)},${empty}]");
+        // The default itself, not a constant's index (froglet-vm.js reads it as it reads a constant); an Int written
+        // for a Float field starts as that Float, as FletField.StoredDefaultValue makes it.
+        FletValue initial = field.defaultValue;
+        String value = constantJson(initial);
+        if (lastName(str(initial.kind)) == "Integer" && isFloatType(field.runtimeTypeName ?? field.typeName)) {
+            value = "{\"F\":\"" + str(initial.integerValue) + "\"}";
+        }
+        fields.add("[${jsonText(field.name)},${value},${empty}]");
     }
     // The methods of the class and of its bases, the class's own last (an override replaces the base's).
     List<FletClass> chain = classChain(mod, cls);
@@ -308,9 +315,9 @@ export fun moduleJson(mod: BytecodeModule, host: FletHost, showsScreen: Bool, us
     List<String> code = [];
     Int topLocals = 1;
     var written = 0;
-    // The constants the kept code names, in the order it names them, renumbered: not for a module with classes, whose
-    // field defaults the runtime reads as constant indexes too.
-    Bool compact = !usage.all && mod.classes.length == 0;
+    // The constants the kept code names, in the order it names them, renumbered. A class's field defaults are values
+    // (classJson), not constant indexes, so a module with classes is renumbered too.
+    Bool compact = !usage.all;
     Map<Int, Int> constantIndex = {};
     List<Int> constantOrder = [];
     for (i in 0..n) {

@@ -1,0 +1,6 @@
+5 box 2 1.5 true 9007199254740993 true
+0.5 Float Int
+[3] {a: 1} box:5
+0 0 0 box:0
+box more box:2 2.5
+[exit 0]

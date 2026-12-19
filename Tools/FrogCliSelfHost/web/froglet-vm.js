@@ -59,6 +59,10 @@ return true};
 let R_NAMES=new Set,E_NAMES=new Set,C_NAMES=new Set;
 // The value a place of this type holds: an Int given to a Float place is a Float (the virtual machine's StoreAs).
 const $fa=(v,t)=>(typeof v=="number"||typeof v=="bigint")&&(t=="Float"||t=="Float?")?new $F(Number(v)):v;
+// A value as the page writer writes it (PageWriter.flet's constantJson): a module constant, or a field's default value
+// (the value itself, as FletField.DefaultValue holds it, not a constant's index): {"F": text} a Float, {"I": text} an
+// Int past 2^53, else the JSON value.
+const $kv=c=>c!==null&&typeof c=="object"?("F" in c?new $F(Number(c.F)):"I" in c?BigInt(c.I):null):c;
 
 // std.dom: the flat natives the compiler calls (receiver first), as DomApi.cs writes them for the web.
 const $tog=(e,n,f)=>{const r=$fl.toggleAttribute(e,n,f);if(n=="checked"&&"checked" in e&&e.checked!==r)e.checked=r;return r};
@@ -147,8 +151,9 @@ const NATIVE={
 // std.dom.$Element.addEventListener and the like: the listener helpers of every type that has them.
 for(const t of["Document","Element","Window"]){NATIVE[D+"$"+t+".addEventListener"]=(o,y,f)=>$fl.on($nn(o),y,f);NATIVE[D+"$"+t+".removeEventListener"]=(o,y,f)=>$fl.off($nn(o),y,f)}
 
-// The members of the values that are not objects of a class: String, List, Map, Int and Float (the virtual machine's
-// native members of these types), found by the value's kind when the page runs.
+// The members of the values that are not objects of a class: String, List, Map, Int, Float and Error (the virtual
+// machine's native members of these types), found by the value's kind when the page runs. An Error is froglet-lib.js's
+// {c, m, e: 1} ($er): its code and message are c and m.
 const $cmp=(a,b)=>typeof a=="string"&&typeof b=="string"?(a<b?-1:a>b?1:0):$C("<",a,b)?-1:$C(">",a,b)?1:0;
 const $mem=(o,n,a,prop)=>{
 if(typeof o=="string")switch(n){
@@ -158,8 +163,10 @@ case"endsWith":return o.endsWith(a[0]);case"indexOf":return o.indexOf(a[0]);case
 case"substring":return $ss(o,a[0],a[1]);case"replace":return $sr(o,a[0],a[1]);case"trim":return $st(o);
 case"trimStart":return o.replace(/^\s+/,"");case"trimEnd":return o.replace(/\s+$/,"");
 case"toUpper":return $su(o);case"toLower":return $sl(o);case"split":return o.split(a[0]);
-case"repeat":return o.repeat(a[0]);case"padStart":return o.padStart(a[0],a[1]===undefined?" ":a[1]);
-case"padEnd":return o.padEnd(a[0],a[1]===undefined?" ":a[1]);case"charAt":return o.charAt(a[0]);
+// `s * n` reaches here as `s.repeat(n)`, lowered by the compiler; a negative count is FLET3002 on every backend.
+case"repeat":return a[0]<0?$E("FLET3002","repeat expects a count of zero or more."):o.repeat(Number(a[0]));
+case"padStart":return o.padStart(Number(a[0]),a[1]===undefined?" ":a[1]);
+case"padEnd":return o.padEnd(Number(a[0]),a[1]===undefined?" ":a[1]);case"charAt":return o.charAt(a[0]);
 case"chars":return Array.from(o);case"toString":return o}
 else if(Array.isArray(o))switch(n){
 case"length":return o.length;case"isEmpty":return o.length===0;case"last":return $ll(o);
@@ -186,6 +193,7 @@ case"toString":return $S(o);case"isNaN":return o instanceof $F&&Number.isNaN(o.f
 else if(o instanceof $R){const i=o.d.f.indexOf(n);if(i>=0&&prop)return o.v[i]}
 else if(o instanceof $O){const i=o.c.fn.indexOf(n);if(i>=0&&prop)return o.f[i];const m=o.c.m[n];if(m!==undefined)return m(o,...a)}
 else if(o===null||o===undefined)$E("FLET3304",`The receiver of '${n}' is null.`);
+else if(o.e===1&&prop&&(n=="code"||n=="message"))return n=="code"?o.c:o.m;
 else if(typeof o=="object"||typeof o=="function"){const v=o[n];if(prop)return v===undefined?null:v;if(typeof v=="function")return v.apply(o,a)}
 $E("FLET2404",`A '${$tn(o)}' has no member '${n}' here.`)};
 
@@ -198,7 +206,7 @@ export function run(M){
 const C=Int32Array.from(M.code);
 const map=M.ops.map(n=>{const i=OPS.indexOf(n);if(i<0)throw new Error("froglet: unknown operation "+n);return i});
 for(let i=0;i<C.length;i+=3)C[i]=map[C[i]];
-const K=M.consts.map(c=>c!==null&&typeof c=="object"?("F" in c?new $F(Number(c.F)):"I" in c?BigInt(c.I):null):c);
+const K=M.consts.map($kv);
 const G=[];for(let i=0;i<M.globals;i++)G.push({v:null});
 const RD=M.records.map(r=>({n:r[0],f:r[1],fl:r[2]}));
 const ED=M.enums.map(e=>({n:e[0],k:e[1]}));
@@ -208,7 +216,7 @@ return{n:f[0],e:f[1],p:f[2],l:f[3],cap:f[4],caps:f[5],fp:f[6],rf:f[7],cell}});
 const CD=M.classes.map(c=>({n:c[0],a:c[1],fn:c[2].map(x=>x[0]),fd:c[2],m:{},s:c[4]}));
 C_NAMES=new Set(CD.map(c=>c.n));
 CD.forEach((c,i)=>{const ms=M.classes[i][3];for(const k in ms){const id=ms[k];c.m[k]=(r,...a)=>exec(id,[r,...a],null)}
-c.f=()=>c.fd.map(d=>d[2]==1?[]:d[2]==2?new Map:d[1]<0?null:K[d[1]])});
+c.f=()=>c.fd.map(d=>d[2]==1?[]:d[2]==2?new Map:$kv(d[1]))});
 const NT=[];for(const id in M.natives){const n=M.natives[id];NT[id]=NATIVE[n]||((...a)=>$E("FLET3301",`${n} is not in the page written by this frog yet.`))}
 const FV=[];
 const mk=(fid,cs)=>{const F=FN[fid];if(!cs.length&&FV[fid])return FV[fid];const f=(...a)=>exec(fid,a,cs);
