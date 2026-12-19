@@ -224,7 +224,7 @@ export fun explainDiagnostic(code: String): String? {
         return "FLET2503: The type does not support this index, slice or assignment.\nA String has no slice (`s[a:b]`) and cannot change (`s[i] = c`): take its characters with substring(start, length) and build a new String, `s = s.substring(0, i) + c + s.substring(i + 1)`. A Set has no positions: ask it with contains(x) or go through it with for. The compiler refuses each of these when compiling, since they fail whenever they run. For the bytecode backend (`frog build --bytecode`, `frog check --bytecode`), `s[i]` on a String is refused too: FletVm cannot index a String, where LLVM and the web give the one-letter String; write `s.substring(i, 1)`, which `frog fix --bytecode` writes.";
     }
     if (c == "FLET3002") {
-        return "FLET3002: Invalid argument passed to a standard library function.\nCheck path validity (non-empty, no NUL), bounds, and expected argument types.";
+        return "FLET3002: Invalid argument passed to a standard library function.\nWhen running: a library function refused an argument, a path (empty, or with NUL), a bound (substring past the end of its String, removeAt outside the List) or a type; check the value before the call. When compiling: `w.substring(k, w.length)` with k an Int literal of 1 or more is refused, because substring takes a start and a length, not an end, so it reaches past the end of w whatever w is and fails whenever it runs; from k to the end is `w.substring(k)`, which `frog fix` and `frog check` write.";
     }
     if (c == "FLET4202") {
         return "FLET4202: Missing capability in project.pad.\nAdd e.g. `capability process \"<reason>\"` or `capability fs \"<reason>\"` to project.pad.";
