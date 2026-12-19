@@ -62,6 +62,8 @@ as `xs`. Write the part you want to compare.
   `?` that returns an `Err`), after the returned value is computed and before `defer` actions and `finally` blocks
   run, in the order written. The first false one stops the call with **FLET2017**. `result` is the returned value, of
   the function's return type; a function that returns nothing has no `result` (FLET1373 when an `ensures` uses it).
+  One exception to the order: when a function that returns nothing reaches the end of its body, the body's `defer`
+  actions have already run (they belong to the block), so its `ensures` see their effect.
 - **`before(e)`**: each one is evaluated at the entry, after the `requires` checks, in the order written, and kept in a
   hidden local.
 - A clause is an ordinary expression: it may call functions, read fields, use `this` in a method. It should not change
@@ -80,7 +82,8 @@ FLET2016: divide(a = 7, b = 0) breaks its requires: b != 0
 FLET2017: abs(x = -3) breaks its ensures: result >= 0 (result = -3)
 ```
 
-Arguments are shown as `str` shows them, at the moment of the failure (an `ensures` shows them at the return).
+Arguments are shown as `str` shows them, at the moment of the failure (an `ensures` shows them at the return); a
+parameter or result declared `String` is shown in quotes, so that an empty String is seen.
 
 A function with `ensures` cannot `return` from inside a `try` that has a `catch` in the same function (FLET1375): the
 `catch` would intercept the failed `ensures` and turn a broken promise into a handled error. Keep the value in a
@@ -153,7 +156,7 @@ it:
 ```
 ok   divide: 100 inputs
 FAIL average(xs = [1, 2]): FLET2017: average(xs = [1, 2]) breaks its ensures: result * xs.length == sum(xs) (result = 1)
-     shrunk from xs = [7, -3, 12, 5] in 6 steps
+     shrunk from average(xs = [7, -3, 12, 5]) in 6 steps
 skip parse: parameter text of type Token: no generator
 Contracts: 1 passed, 1 failed, 1 skipped
 ```
@@ -170,9 +173,11 @@ frog run --compare main.flet [--fletvm <path>]
 
 Builds the program once to bytecode, runs it natively (FletLlvm, as `frog run`) and on FletVm (the virtual machine
 written in Froglet), and compares what each printed, the error code and message of a failure, and the exit status.
-Prints `same on native and fletvm: N lines, exit S`, or the first differing line of each, and exits with 1 when they
-differ. FletVm is found at `--fletvm`, else `FROG_FLETVM`, else a `fletvm` beside `frog`; when there is none, the
-command says so and exits with 2. A contract failure is compared like any run-time error, so a program whose
+Prints one line per engine (`native: N lines, exit S[, FLETnnnn: message]`), then `same on native and fletvm`, or the
+first differing line of each, and exits with 1 when they differ. FletVm is found at `--fletvm`, else `FROG_FLETVM`,
+else a `fletvm` on the PATH; when there is none, the command says so and exits with 2. Each engine's output is captured
+through files in `frog`'s cache, written by `sh` (or `cmd` on Windows) redirections, since `std.process` gives either
+the exit status or the output of a run that succeeded, not both. A contract failure is compared like any run-time error, so a program whose
 contracts hold on one engine and fail on the other is reported.
 
 ## 9. Later, not built

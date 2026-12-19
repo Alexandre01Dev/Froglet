@@ -39,7 +39,7 @@ import Runtime.FletNumericType.{FletNumericType};
 import Runtime.FletTypeFacts.{FletTypeFacts};
 import Runtime.FletValue.{FletLengthUnit, FletLength, FletValueKind, FletValue};
 import Syntax.SyntaxKind.{SyntaxKind};
-import Syntax.SyntaxNodes.{InteropDirectiveSyntax, ForeignImportDeclarationSyntax, AnnotationStatementSyntax, AnonymousFunctionExpressionSyntax, AssignmentExpressionSyntax, AwaitExpressionSyntax, BinaryExpressionSyntax, BlockStatementSyntax, BreakStatementSyntax, CallExpressionSyntax, CastExpressionSyntax, CatchClauseSyntax, ChildBlockSyntax, ClassDeclarationSyntax, CompilationUnitSyntax, ConstructorDeclarationSyntax, ContextualMemberAccessExpressionSyntax, ContinueStatementSyntax, DeferStatementSyntax, EmitStatementSyntax, EnumDeclarationSyntax, EnumVariantPatternSyntax, EnumVariantSyntax, EventContractDeclarationSyntax, EventDeclarationSyntax, ExcludeDeclarationSyntax, ExportDeclarationSyntax, ExpressionStatementSyntax, ExpressionSyntax, ExtensionDeclarationSyntax, ExternBlockSyntax, ExternConstantDeclarationSyntax, ExternHandleDeclarationSyntax, FinallyClauseSyntax, ForStatementSyntax, FunctionDeclarationSyntax, FutureCompletionStatementSyntax, GenericConstructionExpressionSyntax, IFletClosureCreatingSyntax, IfExpressionSyntax, IfStatementSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax, IndexAssignmentExpressionSyntax, IndexExpressionSyntax, InterfaceDeclarationSyntax, InterpolatedStringExpressionPartSyntax, InterpolatedStringExpressionSyntax, InterpolatedStringPartSyntax, InterpolatedStringTextPartSyntax, IsExpressionSyntax, ListExpressionSyntax, LiteralExpressionSyntax, LoweredAwaitStatementSyntax, LoweredAwaitedValueStatementSyntax, LoweredCheckStatementSyntax, LoweredCompletionStatementSyntax, LoweredFutureCreationExpressionSyntax, LoweredIterationExpressionSyntax, LoweredIterationPart, LoweredOptionalSourceExpressionSyntax, LoweredPropagationExpressionSyntax, LoweredRangeValueExpressionSyntax, LoweredRootReturnStatementSyntax, LoweredTypedDeclarationSyntax, MapEntrySyntax, MapExpressionSyntax, MatchArmSyntax, MatchBindingPatternSyntax, MatchExpressionSyntax, MatchLiteralPatternSyntax, MatchPatternSyntax, MatchStatementSyntax, MatchWildcardPatternSyntax, MemberAccessExpressionSyntax, MemberAssignmentExpressionSyntax, MoveExpressionSyntax, NameExpressionSyntax, NamedArgumentSyntax, NewtypeDeclarationSyntax, ParameterSyntax, ParenthesizedExpressionSyntax, RangeExpressionSyntax, RecordDeclarationSyntax, RecordFieldPatternSyntax, RecordFieldSyntax, RecordPatternSyntax, RecordWithExpressionSyntax, ReferenceExpressionSyntax, ResultPropagationExpressionSyntax, ReturnStatementSyntax, SliceExpressionSyntax, StatementSyntax, SyntaxNode, ThrowExpressionSyntax, ThrowStatementSyntax, TryStatementSyntax, TypeParameterListSyntax, TypePatternSyntax, TypeReferenceSyntax, UnaryExpressionSyntax, UseDeclarationSyntax, UsingStatementSyntax, VariableDeclarationSyntax, WhileStatementSyntax};
+import Syntax.SyntaxNodes.{InteropDirectiveSyntax, ContractClauseSyntax, ForeignImportDeclarationSyntax, AnnotationStatementSyntax, AnonymousFunctionExpressionSyntax, AssignmentExpressionSyntax, AwaitExpressionSyntax, BinaryExpressionSyntax, BlockStatementSyntax, BreakStatementSyntax, CallExpressionSyntax, CastExpressionSyntax, CatchClauseSyntax, ChildBlockSyntax, ClassDeclarationSyntax, CompilationUnitSyntax, ConstructorDeclarationSyntax, ContextualMemberAccessExpressionSyntax, ContinueStatementSyntax, DeferStatementSyntax, EmitStatementSyntax, EnumDeclarationSyntax, EnumVariantPatternSyntax, EnumVariantSyntax, EventContractDeclarationSyntax, EventDeclarationSyntax, ExcludeDeclarationSyntax, ExportDeclarationSyntax, ExpressionStatementSyntax, ExpressionSyntax, ExtensionDeclarationSyntax, ExternBlockSyntax, ExternConstantDeclarationSyntax, ExternHandleDeclarationSyntax, FinallyClauseSyntax, ForStatementSyntax, FunctionDeclarationSyntax, FutureCompletionStatementSyntax, GenericConstructionExpressionSyntax, IFletClosureCreatingSyntax, IfExpressionSyntax, IfStatementSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax, IndexAssignmentExpressionSyntax, IndexExpressionSyntax, InterfaceDeclarationSyntax, InterpolatedStringExpressionPartSyntax, InterpolatedStringExpressionSyntax, InterpolatedStringPartSyntax, InterpolatedStringTextPartSyntax, IsExpressionSyntax, ListExpressionSyntax, LiteralExpressionSyntax, LoweredAwaitStatementSyntax, LoweredAwaitedValueStatementSyntax, LoweredCheckStatementSyntax, LoweredCompletionStatementSyntax, LoweredFutureCreationExpressionSyntax, LoweredIterationExpressionSyntax, LoweredIterationPart, LoweredOptionalSourceExpressionSyntax, LoweredPropagationExpressionSyntax, LoweredRangeValueExpressionSyntax, LoweredRootReturnStatementSyntax, LoweredTypedDeclarationSyntax, MapEntrySyntax, MapExpressionSyntax, MatchArmSyntax, MatchBindingPatternSyntax, MatchExpressionSyntax, MatchLiteralPatternSyntax, MatchPatternSyntax, MatchStatementSyntax, MatchWildcardPatternSyntax, MemberAccessExpressionSyntax, MemberAssignmentExpressionSyntax, MoveExpressionSyntax, NameExpressionSyntax, NamedArgumentSyntax, NewtypeDeclarationSyntax, ParameterSyntax, ParenthesizedExpressionSyntax, RangeExpressionSyntax, RecordDeclarationSyntax, RecordFieldPatternSyntax, RecordFieldSyntax, RecordPatternSyntax, RecordWithExpressionSyntax, ReferenceExpressionSyntax, ResultPropagationExpressionSyntax, ReturnStatementSyntax, SliceExpressionSyntax, StatementSyntax, SyntaxNode, ThrowExpressionSyntax, ThrowStatementSyntax, TryStatementSyntax, TypeParameterListSyntax, TypePatternSyntax, TypeReferenceSyntax, UnaryExpressionSyntax, UseDeclarationSyntax, UsingStatementSyntax, VariableDeclarationSyntax, WhileStatementSyntax};
 import Compilation.FletFutureSynthesis.{FletFutureSynthesis};
 import Compilation.FletSourceSynthesisDetection.{FletSourceSynthesisDetection};
 import Syntax.SyntaxToken.{SyntaxToken};
@@ -759,6 +759,10 @@ export class BytecodeCompiler {
     }
 
     fun report(code: String, message: String, span: TextSpan) {
+        // A contract compiled again at a return: said once, where it was compiled first (section "Contracts").
+        if (this.contractQuiet > 0) {
+            return;
+        }
         // An error that follows from one the module graph reported (an id the page does not have): kept quiet.
         for (quiet in this.currentModule.source.quietSpans) {
             if (span.start >= quiet.start && span.start <= quiet.end()) {
@@ -808,6 +812,13 @@ export class BytecodeCompiler {
     var validationPolicy: FletValidationPolicy? = null;
     /// _validationFindings: the FLINT1002 already reported, by file and span.
     var validationFindings: Map<String, Bool> = {};
+    /// Whether `requires` and `ensures` are checked when the program runs (DESIGN-CONTRACTS.md §4): false under
+    /// `--no-contracts` (CompileDriver.setContractChecks), the clauses still compiled for their diagnostics.
+    var contractChecks: Bool = true;
+    /// Above 0 while a contract is compiled again at a return: its diagnostics were given at the entry.
+    var contractQuiet: Int = 0;
+    /// How many `try` bodies with a `catch` enclose the statement being compiled, in the current function (FLET1375).
+    var contractTryDepth: Int = 0;
 
     /// ActiveValidationPolicy: the project's profiles in one of its own modules (SourceModule.validationTree), outside
     /// a function its synthesized glue declares; null elsewhere.
@@ -1774,6 +1785,7 @@ export class BytecodeCompiler {
         FunctionBuilder builder = FunctionBuilder(this.functionBuilders.length, function.identifier.text, function.parameters, effectiveBody as BlockStatementSyntax, this.currentModule, effectiveReturnType);
         builder.isExported = isExported;
         builder.declarationSpan = function.identifier.span();
+        builder.setContracts(function.contracts, name);
         List<String> typeParameters = this.validateTypeParameterList(function.typeParameters, "function '${name}'");
         if (typeParameters.length > 0) {
             // _functionTypeParameters is keyed by the builder's identity: its id stands for it (CONVENTIONS).
@@ -2502,6 +2514,7 @@ export class BytecodeCompiler {
         FunctionBuilder? implementation = null;
         if (method.hasBody()) {
             FunctionBuilder created = FunctionBuilder(this.functionBuilders.length, "${classBuilder.name}.${name}", method.parameters, methodBody as BlockStatementSyntax, classBuilder.module, methodReturnType, declaringClass: classBuilder, isStatic: method.isStatic());
+            created.setContracts(method.contracts, "${classBuilder.name}.${name}");
             implementation = created;
             this.functionBuilders.add(created);
         }
@@ -2895,6 +2908,8 @@ export class BytecodeCompiler {
             for (i in function.entryPoint..this.instructions.length) { this.instructions[i].span = at; }
         } else {
             this.emitCloneParameters(function, parameterOffset);
+            this.contractTryDepth = 0;
+            this.emitContractEntry(function);
             this.leadingSuperConstructorCall = if (function.isConstructor) this.findLeadingSuperConstructorCall(function) else null;
             this.compileBlockStatement(function.body);
             this.markSequencePoint(function.body.closeBraceToken.span());
@@ -2902,6 +2917,9 @@ export class BytecodeCompiler {
                 this.emitOp(OpCode.LoadLocal, 0, function.body.closeBraceToken.span());
             } else {
                 this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), function.body.closeBraceToken.span());
+                if (this.contractReturnsNothing(function)) {
+                    this.emitEnsuresChecks(function.body.closeBraceToken.span());
+                }
             }
             this.emitOp(OpCode.Return, function.body.closeBraceToken.span());
         }
@@ -2961,6 +2979,7 @@ export class BytecodeCompiler {
             this.compileExpression(returnExpression, this.currentReturnTypeName());
             this.emitCopyIfStruct(BytecodeCompiler.selectCopyType(this.currentReturnTypeName(), expressionType), returnExpression.span());
         }
+        this.emitEnsuresChecks(returnStatement.span());
 
         this.emitDeferredScopes(0);
         this.emitFinallyScopes(0);
@@ -3121,7 +3140,9 @@ export class BytecodeCompiler {
         VariableSymbol errorSymbol = this.allocateTemporary("caught-error", FletTypeFacts.error);
         Int enterTry = this.emitEnterTry(FletTypeFacts.error, tryStatement.tryKeyword.span());
 
+        this.contractTryDepth += 1;
         List<ExpressionSyntax> tryDeferred = this.compileTryBody(tryStatement);
+        this.contractTryDepth -= 1;
         this.emitOp(OpCode.LeaveTry, tryStatement.tryBody.closeBraceToken.span());
         Int jumpToEnd = this.emitJump(OpCode.Jump, tryStatement.span());
 
@@ -9771,6 +9792,9 @@ export class BytecodeCompiler {
     }
 
     fun reportWarning(code: String, message: String, span: TextSpan) {
+        if (this.contractQuiet > 0) {
+            return;
+        }
         SourceText source = this.currentModule.source.syntaxTree.text;
         // Math.Clamp(span.Start, 0, source.Length)
         var clamped = span.start;
@@ -10544,6 +10568,7 @@ export class BytecodeCompiler {
         binding.isReadOnly = true;
         this.scopes[this.scopes.length - 1][name] = binding;
         FunctionBuilder builder = this.createClosureBuilder("\$local:${this.functionBuilders.length}:${name}", syntax.parameters, syntax.returnType, syntax.body as BlockStatementSyntax, null, syntax.isAsync());
+        builder.setContracts(syntax.contracts, name);
         this.reserveFreshLoopCell(binding, syntax.span(), this.loopContexts.length > 0);
         this.emitOp(OpCode.MakeClosure, builder.id, syntax.span());
         this.emitStore(binding, syntax.span());
@@ -19594,6 +19619,7 @@ export class BytecodeCompiler {
             this.emitTypeCheck(propagatedErrorType, propagation.span());
         }
         this.emitEnumInstruction(OpCode.MakeEnum, resultEnum.id, 1, propagation.span());
+        this.emitEnsuresChecks(propagation.span());
         this.emitDeferredScopes(0);
         this.emitFinallyScopes(0);
         this.emitOp(OpCode.Return, propagation.span());
@@ -19712,6 +19738,215 @@ export class BytecodeCompiler {
         }
         this.emitOp(OpCode.CreateError, 2, span);
         this.emitOp(OpCode.Throw, span);
+    }
+
+    // ==== Contracts (DESIGN-CONTRACTS.md; the Froglet-written compiler's own, no C# counterpart) ====
+    // `requires` is checked at the entry, `ensures` at each return before `defer` and `finally` run; a false clause is
+    // `throw Error("FLET2016" or "FLET2017", message)`, as assert is, so every backend runs the same instructions.
+    // Every clause is compiled once at the entry for its diagnostics, in a region the function jumps over; with checks
+    // on, `ensures` is compiled again, quietly, at each return.
+
+    /// The requires checks, the `before(e)` values and the region that gives every clause's diagnostics, at the entry of
+    /// `function` (its parameters bound, its scope the innermost).
+    fun emitContractEntry(function: FunctionBuilder) {
+        if (function.contracts.length == 0) {
+            return;
+        }
+        TextSpan at = function.contracts[0].span();
+        Bool ensures = function.hasEnsures();
+        TypeReferenceSyntax? written = function.returnType;
+        Bool returnsNothing = written != null && (written as TypeReferenceSyntax).name() == FletTypeFacts.void;
+        for (parameter in function.parameters) {
+            if (ensures && parameter.identifier.text == "result") {
+                this.report("FLET1373", "A parameter named 'result' hides the returned value in '${function.contractName}''s ensures: rename the parameter.", parameter.identifier.span());
+            }
+        }
+        if (ensures && returnsNothing) {
+            for (clause in function.contracts) {
+                if (!clause.isEnsures()) {
+                    continue;
+                }
+                for (node in clause.condition.descendantsAndSelf()) {
+                    if (node is NameExpressionSyntax name) {
+                        if (name.identifierToken.text == "result") {
+                            this.report("FLET1373", "'${function.contractName}' returns nothing, so its ensures has no 'result': state what the function changed instead.", name.span());
+                        }
+                    }
+                }
+            }
+        }
+        function.contractResult = null;
+        if (ensures && !returnsNothing) {
+            String? typeName = if (written != null) (written as TypeReferenceSyntax).name() else null;
+            VariableSymbol result = this.allocateTemporary("contract-result", typeName);
+            result.isReadOnly = true;
+            function.contractResult = result;
+        }
+        function.contractScopeDepth = this.scopes.length;
+        // The before(e) values: hidden locals of the function's scope, named as the parser named them.
+        Map<String, VariableSymbol> functionScope = this.scopes[this.scopes.length - 1];
+        List<VariableSymbol> beforeSymbols = [];
+        List<ExpressionSyntax> beforeValues = [];
+        for (clause in function.contracts) {
+            for (i in 0..clause.beforeNames.length) {
+                ExpressionSyntax value = clause.beforeValues[i];
+                VariableSymbol symbol = this.allocateTemporary("contract-before", this.inferExpressionType(value));
+                symbol.isReadOnly = true;
+                functionScope[clause.beforeNames[i]] = symbol;
+                beforeSymbols.add(symbol);
+                beforeValues.add(value);
+            }
+        }
+
+        Int skip = if (this.contractChecks) -1 else this.emitJump(OpCode.Jump, at);
+        for (clause in function.contracts) {
+            if (!clause.isEnsures()) {
+                this.checkContractCondition(clause);
+                this.emitContractCheck(function, clause, "FLET2016", false);
+            }
+        }
+        for (i in 0..beforeSymbols.length) {
+            this.compileExpression(beforeValues[i], null);
+            this.emitStore(beforeSymbols[i], beforeValues[i].span());
+        }
+        if (!ensures) {
+            if (skip >= 0) {
+                this.patchJump(skip, this.instructions.length);
+            }
+            return;
+        }
+        if (skip < 0) {
+            skip = this.emitJump(OpCode.Jump, at);
+        }
+        Map<String, VariableSymbol> resultScope = this.contractResultScope(function);
+        if (returnsNothing && !resultScope.containsKey("result")) {
+            // FLET1373 has said it: a stand-in keeps a second error (FLET1202) from naming the same 'result'.
+            resultScope["result"] = this.allocateTemporary("contract-no-result", FletTypeFacts.any);
+        }
+        this.scopes.add(resultScope);
+        for (clause in function.contracts) {
+            if (clause.isEnsures()) {
+                this.checkContractCondition(clause);
+                this.compileExpression(clause.condition, null);
+                this.emitOp(OpCode.Pop, clause.span());
+            }
+        }
+        this.scopes.removeAt(this.scopes.length - 1);
+        this.patchJump(skip, this.instructions.length);
+    }
+
+    /// The scope an ensures is read in: `result`, the returned value, when the function returns one.
+    fun contractResultScope(function: FunctionBuilder): Map<String, VariableSymbol> {
+        Map<String, VariableSymbol> scope = {};
+        VariableSymbol? result = function.contractResult;
+        if (result != null) {
+            scope["result"] = result;
+        }
+        return scope;
+    }
+
+    /// FLET1370 when a clause's condition is known not to be a Bool (an Any is checked when it runs).
+    fun checkContractCondition(clause: ContractClauseSyntax) {
+        String type = this.inferExpressionType(clause.condition);
+        if (type != FletTypeFacts.bool && type != FletTypeFacts.any && type != FletTypeFacts.never) {
+            this.report("FLET1370", "A ${clause.keyword.text} clause must be a Bool, but '${this.textOf(clause.conditionSpan())}' is '${type}'.", clause.conditionSpan());
+        }
+    }
+
+    /// Whether the end of `function`'s body returns through its ensures: a function that returns nothing, or whose
+    /// return type is not written.
+    fun contractReturnsNothing(function: FunctionBuilder): Bool {
+        TypeReferenceSyntax? written = function.returnType;
+        return written == null || (written as TypeReferenceSyntax).name() == FletTypeFacts.void;
+    }
+
+    /// At a return of the current function, its value on the stack: each ensures checked with `result` naming the
+    /// value, read in the function's own scopes (not the body's locals), then the value back on the stack.
+    fun emitEnsuresChecks(span: TextSpan) {
+        FunctionBuilder? current = this.currentFunction;
+        if (current == null) {
+            return;
+        }
+        FunctionBuilder function = current as FunctionBuilder;
+        if (!function.hasEnsures()) {
+            return;
+        }
+        if (this.contractTryDepth > 0) {
+            this.report("FLET1375", "This return is inside a try with a catch, in '${function.contractName}', which has ensures: the catch would intercept a failed ensures. Keep the value in a variable and return it after the try.", span);
+        }
+        if (!this.contractChecks) {
+            return;
+        }
+        VariableSymbol? result = function.contractResult;
+        if (result != null) {
+            this.emitStore(result as VariableSymbol, span);
+        }
+        List<Map<String, VariableSymbol>> saved = this.scopes;
+        List<Map<String, VariableSymbol>> limited = [];
+        for (i in 0..function.contractScopeDepth) {
+            limited.add(saved[i]);
+        }
+        limited.add(this.contractResultScope(function));
+        this.scopes = limited;
+        this.contractQuiet += 1;
+        for (clause in function.contracts) {
+            if (clause.isEnsures()) {
+                this.emitContractCheck(function, clause, "FLET2017", true);
+            }
+        }
+        this.contractQuiet -= 1;
+        this.scopes = saved;
+        if (result != null) {
+            this.emitLoad(result as VariableSymbol, span);
+        }
+    }
+
+    /// One clause: its condition as a Bool, and when it is false the error `code` naming the function, its arguments,
+    /// the clause and, at a return, the value returned.
+    fun emitContractCheck(function: FunctionBuilder, clause: ContractClauseSyntax, code: String, atReturn: Bool) {
+        this.compileExpression(clause.condition, null);
+        this.emitTypeCheck(FletTypeFacts.bool, clause.conditionSpan());
+        Int toFailure = this.emitJump(OpCode.JumpIfFalse, clause.span());
+        Int toEnd = this.emitJump(OpCode.Jump, clause.span());
+        this.patchJump(toFailure, this.instructions.length);
+        TextSpan span = clause.span();
+        this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.fromString(code)), span);
+        NativeFunctionDescriptor? conversion = this.tryResolveNativeFunction("str");
+        this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.fromString("${function.contractName}(")), span);
+        for (i in 0..function.parameters.length) {
+            SyntaxToken name = function.parameters[i].identifier;
+            String label = if (i == 0) "${name.text} = " else ", ${name.text} = ";
+            TypeReferenceSyntax? declared = function.parameters[i].type;
+            String quote = if (declared != null && (declared as TypeReferenceSyntax).name() == "String") "\"" else "";
+            this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.fromString(label + quote)), span);
+            this.emitOp(OpCode.Add, span);
+            if (conversion != null) {
+                this.compileExpression(NameExpressionSyntax(SyntaxToken(SyntaxKind.IdentifierToken, name.position, name.text)), null);
+                this.instructions.add(Instruction(OpCode.CallNative, (conversion as NativeFunctionDescriptor).id, 1, span, this.currentModule.source.sourceIndex));
+                this.emitOp(OpCode.Add, span);
+            }
+            if (quote.length > 0) {
+                this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.fromString(quote)), span);
+                this.emitOp(OpCode.Add, span);
+            }
+        }
+        String clauseText = this.textOf(clause.conditionSpan());
+        this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.fromString(") breaks its ${clause.keyword.text}: ${clauseText}")), span);
+        this.emitOp(OpCode.Add, span);
+        VariableSymbol? result = function.contractResult;
+        if (atReturn && result != null && conversion != null) {
+            String quote = if ((result as VariableSymbol).inferredTypeName == "String") "\"" else "";
+            this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.fromString(" (result = " + quote)), span);
+            this.emitOp(OpCode.Add, span);
+            this.emitLoad(result as VariableSymbol, span);
+            this.instructions.add(Instruction(OpCode.CallNative, (conversion as NativeFunctionDescriptor).id, 1, span, this.currentModule.source.sourceIndex));
+            this.emitOp(OpCode.Add, span);
+            this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.fromString(quote + ")")), span);
+            this.emitOp(OpCode.Add, span);
+        }
+        this.emitOp(OpCode.CreateError, 2, span);
+        this.emitOp(OpCode.Throw, span);
+        this.patchJump(toEnd, this.instructions.length);
     }
 
     /// The checks a standard function needs beyond its declared parameter types. Returns true when it replaced the
@@ -23687,6 +23922,35 @@ class FunctionBuilder {
     /// Of the captures, by index, the declared type of the variable each reads.
     var captureTypeNames: Map<Int, String> = {};
     var inferredReturnTypeName: String = "Void";
+    /// The `requires` and `ensures` clauses (DESIGN-CONTRACTS.md), and the name their failures give the function.
+    var contracts: List<ContractClauseSyntax> = [];
+    var contractName: String = "";
+    /// The hidden local an `ensures` reads as `result`, allocated at the entry; null without one.
+    var contractResult: VariableSymbol? = null;
+    /// How many scopes were open at the entry, the function's own the last: what an ensures sees at a return.
+    var contractScopeDepth: Int = 0;
+
+    /// Takes the clauses of the declaration; a lambda in a clause makes the function one that may create closures.
+    fun setContracts(clauses: List<ContractClauseSyntax>, name: String) {
+        this.contracts = clauses;
+        this.contractName = name;
+        for (clause in clauses) {
+            for (node in clause.descendantsAndSelf()) {
+                if (node is AnonymousFunctionExpressionSyntax) {
+                    this.mayCreateClosures = true;
+                }
+            }
+        }
+    }
+
+    fun hasEnsures(): Bool {
+        for (clause in this.contracts) {
+            if (clause.isEnsures()) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     init(id: Int, name: String, parameters: List<ParameterSyntax>, body: BlockStatementSyntax, module: ModuleState, returnType: TypeReferenceSyntax? = null, eventName: String? = null, eventSpan: TextSpan? = null, isRealTime: Bool = false, declaringClass: ClassBuilder? = null, isConstructor: Bool = false, isStatic: Bool = false, parameterTypeNames: List<String?>? = null) {
         this.id = id;

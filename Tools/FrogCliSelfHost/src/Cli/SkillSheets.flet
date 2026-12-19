@@ -79,7 +79,7 @@ export fun sheetTable(): List<SheetSpec> {
             "VariableDeclaration LiteralExpression NameExpression AssignmentExpression TypeReference UnaryExpression BinaryExpression ParenthesizedExpression NewtypeDeclaration MoveExpression",
             "Values and types", "num-", "keyword::|type::y = 1|type::y = 2.5|operator:Int:", "", ""),
         sheet("functions", "Functions, lambdas and events", "writing a function, a lambda or a callback",
-            "FunctionDeclaration Parameter ReturnStatement CallExpression NamedArgument AnonymousFunctionExpression ReferenceExpression EventContractDeclaration EventDeclaration EmitStatement",
+            "FunctionDeclaration Parameter ReturnStatement CallExpression NamedArgument AnonymousFunctionExpression ReferenceExpression EventContractDeclaration EventDeclaration EmitStatement ContractClause",
             "Functions and lambdas", "fn-", "function::add|function::hello|type::f =|function::greet", "", ""),
         sheet("control-flow", "Control flow", "writing if, while, for or a loop over a range",
             "BlockStatement ExpressionStatement IfStatement IfExpression WhileStatement ForStatement BreakStatement ContinueStatement RangeExpression",

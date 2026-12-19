@@ -191,5 +191,7 @@ export enum SyntaxKind {
     CaretToken,
     TildeToken,
     LessLessToken,
-    GreaterGreaterToken
+    GreaterGreaterToken,
+    // A `requires` or `ensures` clause of a function (DESIGN-CONTRACTS.md): the Froglet-written compiler's only, last.
+    ContractClause
 }
