@@ -95,6 +95,10 @@ function M.command_for(path)
 
   local name = (path:match("[^/\\]+$") or path):lower()
   if name == "frog" or name == "frog.exe" then
+    -- Windows starts only a file whose name ends in .exe: `frog` there means the `frog.exe` beside it.
+    if name == "frog" and vim.fn.has("win32") == 1 and vim.fn.filereadable(path .. ".exe") == 1 then
+      path = path .. ".exe"
+    end
     return { path, "lsp", "--stdio" }
   end
 

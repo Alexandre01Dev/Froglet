@@ -51,12 +51,14 @@ Read from `initializationOptions` (`{"froglet": {"lsp": {...}}}`, or the object 
 
 ## Editors
 
-Each configuration below starts `frog lsp`. Give the full path of `frog` when it is not on the `PATH`.
+Each configuration below starts `frog lsp`. Give the full path of `frog` when it is not on the `PATH`. On Windows,
+name `frog.exe`: Windows starts only a file whose name ends in `.exe`, and asks which app should open any other (the
+VS Code, Neovim and JetBrains launchers turn a path to `frog` into the `frog.exe` beside it).
 
 ### VS Code
 
-The Froglet extension (`Editors/VSCode`) starts `frog lsp` when `froglet.lsp.path` names a native `frog` (`frog`
-or `frog.exe`), or when the `FROGLET_LSP` variable does. A path to `FrogletLanguageServer.dll` still starts the C#
+The Froglet extension (`Editors/VSCode`) starts `frog lsp` when `froglet.lsp.path` names a native `frog` (`frog.exe`
+on Windows), or when the `FROGLET_LSP` variable does. A path to `FrogletLanguageServer.dll` still starts the C#
 server with `dotnet`.
 
 ```json

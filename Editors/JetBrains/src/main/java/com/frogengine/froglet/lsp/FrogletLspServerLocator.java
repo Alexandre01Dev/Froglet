@@ -96,8 +96,13 @@ public final class FrogletLspServerLocator {
         if (target.endsWith(".dll")) {
             command.add("dotnet");
         }
-        command.add(target);
         String name = target.substring(Math.max(target.lastIndexOf('/'), target.lastIndexOf('\\')) + 1).toLowerCase(java.util.Locale.ROOT);
+        boolean windows = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).startsWith("windows");
+        if (name.equals("frog") && windows && new java.io.File(target + ".exe").isFile()) {
+            // Windows starts only a file whose name ends in .exe: `frog` there means the `frog.exe` beside it.
+            target = target + ".exe";
+        }
+        command.add(target);
         if (name.equals("frog") || name.equals("frog.exe")) {
             command.add("lsp");
         }

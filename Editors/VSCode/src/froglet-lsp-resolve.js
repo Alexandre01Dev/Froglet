@@ -105,9 +105,14 @@ function commandFor(target) {
   if (target.toLowerCase().endsWith(".dll")) {
     return { command: "dotnet", args: [target, "--stdio"] };
   }
-  return isFrog(target)
-    ? { command: target, args: ["lsp", "--stdio"] }
-    : { command: target, args: ["--stdio"] };
+  if (!isFrog(target)) {
+    return { command: target, args: ["--stdio"] };
+  }
+  // Windows starts only a file whose name ends in .exe: a path to `frog` there means the `frog.exe` beside it.
+  if (process.platform === "win32" && !target.toLowerCase().endsWith(".exe") && isFile(target + ".exe")) {
+    target += ".exe";
+  }
+  return { command: target, args: ["lsp", "--stdio"] };
 }
 
 /**
