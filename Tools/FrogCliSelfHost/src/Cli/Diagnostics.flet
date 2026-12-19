@@ -184,6 +184,9 @@ export fun explainDiagnostic(code: String): String? {
     if (c == "FLET1001" || c == "FLET1002") {
         return "${c}: Lexical error — unexpected character or unterminated literal.\nCheck string quotes, escape sequences, and numeric literal syntax.";
     }
+    if (c == "FLET1003") {
+        return "FLET1003: An escape sequence of a string literal, or a dollar that is not an interpolation.\nAs an error: an unknown or unterminated escape (`\\q`), or a `\\u{...}` that names no Unicode scalar value. As a warning: `\"Hello \$name\"` where `name` is a variable in scope prints `\$name` as it is, since Froglet interpolates with braces only; write `\"\${name}\"` for the value (`frog fix` shows it as a repair to check), or `\\\$name` when the dollar sign is meant, which silences the warning.";
+    }
     if (c == "FLET1101") {
         return "FLET1101: Expected ';' or a line break between statements.\nSeparate statements on the same line with ';' or put each statement on its own line.";
     }

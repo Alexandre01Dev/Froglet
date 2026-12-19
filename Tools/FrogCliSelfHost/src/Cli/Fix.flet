@@ -167,6 +167,8 @@ class FileFix {
     var explanations: Map<Int, String> = {};
     /// The diagnostics of the last compilation, for this file, with their hints.
     var left: List<Diagnostic> = [];
+    /// The warnings of the last compilation that carry a write: repairs to check, printed and never applied.
+    var warned: List<Diagnostic> = [];
     var compiledAtFirst: Bool = false;
     var compiles: Bool = false;
     var refused: Bool = false;
@@ -232,6 +234,8 @@ fun isError(d: Diagnostic): Bool {
 class Checked {
     var compiles: Bool = false;
     var left: List<Diagnostic> = [];
+    /// The warnings of the file that carry a write (`"$name"`): printed as repairs to check, never applied.
+    var warned: List<Diagnostic> = [];
 }
 
 fun checkText(path: String, text: String, host: FletHost): Checked {
@@ -252,6 +256,9 @@ fun checkText(path: String, text: String, host: FletHost): Checked {
     var errors = 0;
     for (d in hinted) {
         if (!isError(d)) {
+            if (d.filePath == path && d.write != null) {
+                out.warned.add(d);
+            }
             continue;
         }
         errors += 1;
@@ -267,6 +274,7 @@ fun checkText(path: String, text: String, host: FletHost): Checked {
 fun compileText(fix: FileFix, text: String, host: FletHost): Bool {
     Checked checked = checkText(fix.path, text, host);
     fix.left = checked.left;
+    fix.warned = checked.warned;
     return checked.compiles;
 }
 
@@ -1006,8 +1014,9 @@ fun reportFile(fix: FileFix, dryRun: Bool, quietWhenClean: Bool): Int {
         print("error: cannot read '${fix.shown}'.");
         return 1;
     }
+    printWarnedRepairs(fix);
     if (fix.compiledAtFirst) {
-        if (!quietWhenClean) {
+        if (!quietWhenClean || fix.warned.length > 0) {
             print("nothing to fix: ${fix.shown} compiles.");
         }
         return 0;
@@ -1074,6 +1083,24 @@ fun reportFile(fix: FileFix, dryRun: Bool, quietWhenClean: Bool): Int {
     String errors = if (fix.left.length == 1) "1 error" else "${fix.left.length} errors";
     print("${fix.shown} still fails after ${count}${written}: ${errors} left.");
     return 1;
+}
+
+/// The warnings that carry a write (`"$name"` where a variable has that name): to check, never applied, since the
+/// program compiles and may mean the dollar.
+fun printWarnedRepairs(fix: FileFix) {
+    if (fix.warned.length == 0) {
+        return;
+    }
+    Lines lines = Lines(fix.text);
+    for (w in fix.warned) {
+        Int line = w.position.line;
+        String before = if (line >= 1 && line <= lines.contents.length) lines.contents[line - 1].trim() else "";
+        print("to check ${fix.shown}:${line} ${w.code} (a warning), not applied:");
+        print("  - ${before}");
+        print("  + ${w.write ?? before}");
+        String? help = w.help;
+        print("  ${w.message}" + (if (help != null) " ${help}" else ""));
+    }
 }
 
 /// What `frog check --format agent` adds after the diagnostics of a file (later rounds): the errors that the file's
