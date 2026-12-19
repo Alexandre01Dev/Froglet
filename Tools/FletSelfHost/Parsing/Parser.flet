@@ -19,7 +19,7 @@ import Lexing.InterpolatedStringTokenValue.{InterpolatedStringTokenValue, Interp
 import Syntax.SyntaxKind.{SyntaxKind};
 import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxFacts.{SyntaxFacts};
-import Syntax.SyntaxNodes.{InteropDirectiveSyntax, ForeignImportDeclarationSyntax, FileSelectionHeader, ExternBlockSyntax, ExternHandleDeclarationSyntax, ExternConstantDeclarationSyntax, AnnotationArgumentSyntax, AnnotationStatementSyntax, AnonymousFunctionExpressionSyntax, AssignmentExpressionSyntax, AwaitExpressionSyntax, BinaryExpressionSyntax, BlockStatementSyntax, BreakStatementSyntax, CallExpressionSyntax, CastExpressionSyntax, CatchClauseSyntax, ChildBlockSyntax, ClassDeclarationSyntax, CompilationUnitSyntax, ConstructorDeclarationSyntax, ContextualMemberAccessExpressionSyntax, ContinueStatementSyntax, ContractClauseSyntax, DeferStatementSyntax, EmitStatementSyntax, EnumDeclarationSyntax, EnumVariantPatternSyntax, EnumVariantSyntax, EventContractDeclarationSyntax, EventDeclarationSyntax, ExcludeDeclarationSyntax, ExportDeclarationSyntax, ExpressionStatementSyntax, ExpressionSyntax, ExtensionClassBodyCapture, ExtensionDeclarationSyntax, ExtensionExpressionSyntax, FinallyClauseSyntax, FletSyntaxCapture, ForStatementSyntax, FunctionDeclarationSyntax, GenericConstructionExpressionSyntax, IfExpressionSyntax, IfStatementSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax, IndexAssignmentExpressionSyntax, IndexExpressionSyntax, InterfaceDeclarationSyntax, InterpolatedStringExpressionPartSyntax, InterpolatedStringExpressionSyntax, InterpolatedStringPartSyntax, InterpolatedStringTextPartSyntax, IsExpressionSyntax, ListExpressionSyntax, LiteralExpressionSyntax, MapEntrySyntax, MapExpressionSyntax, MatchArmSyntax, MatchBindingPatternSyntax, MatchExpressionSyntax, MatchLiteralPatternSyntax, MatchPatternSyntax, MatchStatementSyntax, MatchWildcardPatternSyntax, MemberAccessExpressionSyntax, MemberAssignmentExpressionSyntax, MoveExpressionSyntax, NameExpressionSyntax, NamedArgumentSyntax, NewtypeDeclarationSyntax, ParameterSyntax, ParenthesizedExpressionSyntax, RangeExpressionSyntax, RecordDeclarationSyntax, RecordFieldPatternSyntax, RecordFieldSyntax, RecordPatternSyntax, RecordWithExpressionSyntax, ReferenceExpressionSyntax, ResultPropagationExpressionSyntax, ReturnStatementSyntax, SliceExpressionSyntax, StatementSyntax, ThrowExpressionSyntax, ThrowStatementSyntax, TryStatementSyntax, TypeParameterListSyntax, TypePatternSyntax, TypeReferenceSyntax, UnaryExpressionSyntax, UseDeclarationSyntax, UsingStatementSyntax, VariableDeclarationSyntax, WhenPlatformArmSyntax, WhenPlatformExpressionSyntax, WhenPlatformStatementSyntax, WhileStatementSyntax};
+import Syntax.SyntaxNodes.{InteropDirectiveSyntax, ForeignImportDeclarationSyntax, FileSelectionHeader, ExternBlockSyntax, ExternHandleDeclarationSyntax, ExternConstantDeclarationSyntax, AnnotationArgumentSyntax, AnnotationStatementSyntax, AnonymousFunctionExpressionSyntax, AssignmentExpressionSyntax, AwaitExpressionSyntax, BinaryExpressionSyntax, BlockStatementSyntax, BreakStatementSyntax, CallExpressionSyntax, CastExpressionSyntax, CatchClauseSyntax, ChildBlockSyntax, ClassDeclarationSyntax, CompilationUnitSyntax, ConstructorDeclarationSyntax, ContextualMemberAccessExpressionSyntax, ContinueStatementSyntax, DeferStatementSyntax, EmitStatementSyntax, EnumDeclarationSyntax, EnumVariantPatternSyntax, EnumVariantSyntax, EventContractDeclarationSyntax, EventDeclarationSyntax, ExcludeDeclarationSyntax, ExportDeclarationSyntax, ExpressionStatementSyntax, ExpressionSyntax, ExtensionClassBodyCapture, ExtensionDeclarationSyntax, ExtensionExpressionSyntax, FinallyClauseSyntax, FletSyntaxCapture, ForStatementSyntax, FunctionDeclarationSyntax, GenericConstructionExpressionSyntax, IfExpressionSyntax, IfStatementSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax, IndexAssignmentExpressionSyntax, IndexExpressionSyntax, InterfaceDeclarationSyntax, InterpolatedStringExpressionPartSyntax, InterpolatedStringExpressionSyntax, InterpolatedStringPartSyntax, InterpolatedStringTextPartSyntax, IsExpressionSyntax, ListExpressionSyntax, LiteralExpressionSyntax, MapEntrySyntax, MapExpressionSyntax, MatchArmSyntax, MatchBindingPatternSyntax, MatchExpressionSyntax, MatchLiteralPatternSyntax, MatchPatternSyntax, MatchStatementSyntax, MatchWildcardPatternSyntax, MemberAccessExpressionSyntax, MemberAssignmentExpressionSyntax, MoveExpressionSyntax, NameExpressionSyntax, NamedArgumentSyntax, NewtypeDeclarationSyntax, ParameterSyntax, ParenthesizedExpressionSyntax, RangeExpressionSyntax, RecordDeclarationSyntax, RecordFieldPatternSyntax, RecordFieldSyntax, RecordPatternSyntax, RecordWithExpressionSyntax, ReferenceExpressionSyntax, ResultPropagationExpressionSyntax, ReturnStatementSyntax, SliceExpressionSyntax, StatementSyntax, ThrowExpressionSyntax, ThrowStatementSyntax, TryStatementSyntax, TypeParameterListSyntax, TypePatternSyntax, TypeReferenceSyntax, UnaryExpressionSyntax, UseDeclarationSyntax, UsingStatementSyntax, VariableDeclarationSyntax, WhenPlatformArmSyntax, WhenPlatformExpressionSyntax, WhenPlatformStatementSyntax, WhileStatementSyntax};
 import Extensions.FletActiveSyntaxSet.{FletActiveSyntaxSet, FletActiveSyntax};
 import Extensions.FletPackageModel.{FletSyntaxExtension, FletPatternElement, FletPatternElementKind, FletSyntaxCategory, FletSyntaxContexts};
 import Extensions.FletPackageLimits.{FletPackageLimits};
@@ -116,14 +116,6 @@ export class Parser {
     /// While a bare condition is read (`if ready {`), the index in `tokens` of the `{` that ends it and opens the block;
     /// -1 otherwise. No map literal, record `with { }` or lambda block starts there (section "Bare conditions").
     private var bareBlockBrace: Int = 0;
-    /// While an `ensures` condition is read, the hidden names of its `before(e)` values and the values (section
-    /// "Contracts"); null otherwise.
-    private var ensuresBeforeNames: List<String>? = null;
-    private var ensuresBeforeValues: List<ExpressionSyntax> = [];
-    /// Whether a contract clause's condition is being read: there `a implies b` is `!(a) || (b)` (std.contracts).
-    private var inContractClause: Bool = false;
-    /// How many `before(e)` the file has: each gets the hidden name `before$N`.
-    private var beforeCount: Int = 0;
 
     init(source: SourceText, extensions: FletActiveSyntaxSet? = null) {
         this.diagnostics = DiagnosticBag();
@@ -1472,7 +1464,6 @@ export class Parser {
         ReturnTypeClause returnClause = this.parseOptionalReturnType();
         SyntaxToken? returnTypeColon = returnClause.colon;
         TypeReferenceSyntax? returnType = returnClause.returnType;
-        List<ContractClauseSyntax> contracts = this.parseContractClauses();
         BlockStatementSyntax? body = null;
         if (this.current().kind == SyntaxKind.OpenBraceToken) {
             body = this.parseBlockStatement();
@@ -1490,7 +1481,7 @@ export class Parser {
         } else {
             body = null;
         }
-        FunctionDeclarationSyntax declaration = FunctionDeclarationSyntax(
+        return FunctionDeclarationSyntax(
             overrideKeyword,
             abstractKeyword,
             staticKeyword,
@@ -1504,156 +1495,6 @@ export class Parser {
             body,
             typeParameters: typeParameters,
             asyncKeyword: asyncKeyword);
-        declaration.contracts = contracts;
-        this.checkContractPlacement(declaration);
-        return declaration;
-    }
-
-    /// FLET1371 and FLET1372: the declarations whose clauses this version cannot check (DESIGN-CONTRACTS.md §5).
-    fun checkContractPlacement(declaration: FunctionDeclarationSyntax) {
-        if (declaration.contracts.length == 0) {
-            return;
-        }
-        TextSpan at = declaration.contracts[0].keyword.span();
-        String name = declaration.identifier.text;
-        if (declaration.body == null) {
-            this.diagnostics.report("FLET1371", "'${name}' has no body, so its requires and ensures could never be checked: put them on the functions that implement it.", this.source, at);
-            return;
-        }
-        if (declaration.asyncKeyword != null) {
-            this.diagnostics.report("FLET1371", "An async function cannot carry requires or ensures in this version: put them on a plain function it calls, or check with assert.", this.source, at);
-            return;
-        }
-        if (declaration.overrideKeyword != null) {
-            for (clause in declaration.contracts) {
-                if (!clause.isEnsures()) {
-                    this.diagnostics.report("FLET1372", "An override cannot add a requires: callers of the base method do not know it. Put the condition on the base method, or check it in the body.", this.source, clause.keyword.span());
-                }
-            }
-        }
-    }
-
-    // ==== Contracts (DESIGN-CONTRACTS.md; the Froglet-written compiler's own, no C# counterpart) ====
-    // `requires` and `ensures` are contextual: a clause only between a signature and its body, the keyword followed by
-    // what can start its condition. `before` and `result` are special only inside an `ensures` condition.
-
-    /// How many line breaks come before the contract keyword ahead (`requires` or `ensures`), or -1 when none is. A
-    /// third word, `invariant`, is read as an `ensures` of a class's invariant: only the std.contracts pre-pass writes
-    /// it there (Extensions/ContractsSyntax.flet, DESIGN-CONTRACTS-LIB.md §8), and it refuses a user's.
-    fun contractKeywordAhead(): Int {
-        var offset = 0;
-        while (this.peek(offset).kind == SyntaxKind.NewLineToken) {
-            offset += 1;
-        }
-        SyntaxToken token = this.peek(offset);
-        if (token.kind != SyntaxKind.IdentifierToken || (token.text != "requires" && token.text != "ensures" && token.text != "invariant")) {
-            return -1;
-        }
-        SyntaxKind next = this.peek(offset + 1).kind;
-        if (next == SyntaxKind.EqualsToken || next == SyntaxKind.DotToken || next == SyntaxKind.QuestionDotToken ||
-            next == SyntaxKind.PlusEqualsToken || next == SyntaxKind.MinusEqualsToken || next == SyntaxKind.StarEqualsToken ||
-            next == SyntaxKind.SlashEqualsToken || next == SyntaxKind.PercentEqualsToken ||
-            next == SyntaxKind.QuestionQuestionEqualsToken || next == SyntaxKind.SemicolonToken ||
-            next == SyntaxKind.NewLineToken || next == SyntaxKind.EndOfFileToken || next == SyntaxKind.CloseParenthesisToken ||
-            next == SyntaxKind.CloseBraceToken || next == SyntaxKind.CommaToken || next == SyntaxKind.ColonToken ||
-            next == SyntaxKind.OpenBraceToken) {
-            return -1;
-        }
-        return offset;
-    }
-
-    /// The clauses after a function's signature, in the order written; none when no contract keyword follows.
-    fun parseContractClauses(): List<ContractClauseSyntax> {
-        List<ContractClauseSyntax> clauses = [];
-        while (true) {
-            Int offset = this.contractKeywordAhead();
-            if (offset < 0) {
-                break;
-            }
-            for (i in 0..offset) {
-                this.nextToken();
-            }
-            SyntaxToken keyword = this.nextToken();
-            Bool ensures = keyword.text == "ensures" || keyword.text == "invariant";
-            Int previousBrace = this.bareBlockBrace;
-            List<String>? previousNames = this.ensuresBeforeNames;
-            List<ExpressionSyntax> previousValues = this.ensuresBeforeValues;
-            List<String> names = [];
-            List<ExpressionSyntax> values = [];
-            this.bareBlockBrace = this.bareConditionBrace();
-            this.ensuresBeforeNames = null;
-            if (ensures) {
-                this.ensuresBeforeNames = names;
-            }
-            this.ensuresBeforeValues = values;
-            ExpressionSyntax? condition = null;
-            Bool previousClause = this.inContractClause;
-            this.inContractClause = true;
-            try {
-                condition = this.parseHeaderExpression();
-            } finally {
-                this.bareBlockBrace = previousBrace;
-                this.ensuresBeforeNames = previousNames;
-                this.ensuresBeforeValues = previousValues;
-                this.inContractClause = previousClause;
-            }
-            ContractClauseSyntax clause = ContractClauseSyntax(keyword, condition as ExpressionSyntax);
-            clause.beforeNames = names;
-            clause.beforeValues = values;
-            if (this.position > 0) {
-                clause.textEnd = this.tokens[this.position - 1].span().end();
-            }
-            clauses.add(clause);
-        }
-        return clauses;
-    }
-
-    /// Reads the clauses a lambda or a constructor may not carry, reporting FLET1371 once with `message`, so that the
-    /// rest of the declaration still reads.
-    fun refuseContractClauses(message: String) {
-        List<ContractClauseSyntax> clauses = this.parseContractClauses();
-        if (clauses.length == 0) {
-            return;
-        }
-        this.diagnostics.report("FLET1371", message, this.source, clauses[0].keyword.span());
-        var offset = 0;
-        while (this.peek(offset).kind == SyntaxKind.NewLineToken) {
-            offset += 1;
-        }
-        if (this.peek(offset).kind == SyntaxKind.OpenBraceToken) {
-            this.skipLineBreaks();
-        }
-    }
-
-    /// `before(e)` in an `ensures` condition: the name of a hidden local `before$N`, its token at the call, with `e`
-    /// kept for the entry. `old(e)` is read the same way after FLET1374, which names `before`.
-    fun parseBeforeValue(): ExpressionSyntax {
-        SyntaxToken name = this.nextToken();
-        SyntaxToken open = this.matchToken(SyntaxKind.OpenParenthesisToken);
-        List<ExpressionSyntax> arguments = this.parseCallArgumentList();
-        SyntaxToken close = this.matchToken(SyntaxKind.CloseParenthesisToken);
-        TextSpan span = TextSpan.fromBounds(name.span().start, close.span().end());
-        if (name.text == "old") {
-            this.diagnostics.report("FLET1374", "Froglet writes 'before(...)' for a value as it was when the function was entered: " +
-                "write 'before${this.textBetween(open.span().start, close.span().end())}'.", this.source, span);
-        } else if (arguments.length != 1) {
-            this.diagnostics.report("FLET1374", "'before' takes one expression, the value to read at the entry: 'before(xs.length)'.",
-                this.source, span);
-        }
-        this.beforeCount += 1;
-        String hidden = "before\$${this.beforeCount}";
-        ExpressionSyntax value = LiteralExpressionSyntax(SyntaxToken(SyntaxKind.NullKeyword, name.position, ""));
-        if (arguments.length > 0) {
-            value = arguments[0];
-        }
-        (this.ensuresBeforeNames as List<String>).add(hidden);
-        this.ensuresBeforeValues.add(value);
-        return NameExpressionSyntax(SyntaxToken(SyntaxKind.IdentifierToken, name.position, hidden));
-    }
-
-    /// The source text from `start` to `end`.
-    fun textBetween(start: Int, end: Int): String {
-        return this.source.getText(TextSpan.fromBounds(start, end));
     }
 
     /// `extern` is contextual: it starts a declaration only when a library string follows, so a program that
@@ -1894,7 +1735,6 @@ export class Parser {
         SyntaxToken openParenthesis = this.matchToken(SyntaxKind.OpenParenthesisToken);
         List<ParameterSyntax> parameters = this.parseParameterList();
         SyntaxToken closeParenthesis = this.matchToken(SyntaxKind.CloseParenthesisToken);
-        this.refuseContractClauses("A constructor cannot carry requires or ensures in this version: check the arguments in its body with assert, or put the contract on a function that builds the object.");
         this.skipSeparators();
         BlockStatementSyntax body = this.parseRequiredBlock("constructor declaration");
         return ConstructorDeclarationSyntax(
@@ -2351,32 +2191,7 @@ export class Parser {
             result = BinaryExpressionSyntax(result, operatorToken, right);
         }
 
-        if (parentPrecedence == 0 && this.inContractClause && this.current().kind == SyntaxKind.IdentifierToken &&
-            this.current().text == "implies") {
-            result = this.parseImplies(result);
-        }
         return result;
-    }
-
-    /// `a implies b` in a contract clause (std.contracts, DESIGN-CONTRACTS-LIB.md §5.5): read as `!(a) || (b)`, so `a`
-    /// is evaluated first and `b` only when `a` holds. It binds looser than every other operator and to the right:
-    /// `a && b implies c || d` is `!(a && b) || (c || d)`, `a implies b implies c` is `a implies (b implies c)`.
-    fun parseImplies(condition: ExpressionSyntax): ExpressionSyntax {
-        SyntaxToken word = this.nextToken();
-        this.skipLineBreaksAfterBinaryOperator();
-        ExpressionSyntax consequence = this.parseBinaryExpression();
-        // The tokens written here take the places of the text they stand for, so that the clause's span (and the text a
-        // broken clause prints) runs from the start of `a` to the end of `b`.
-        Int first = condition.span().start;
-        Int firstEnd = condition.span().end() - 1;
-        Int second = consequence.span().start;
-        Int secondEnd = consequence.span().end() - 1;
-        ExpressionSyntax notCondition = UnaryExpressionSyntax(SyntaxToken(SyntaxKind.BangToken, first, "!"),
-            ParenthesizedExpressionSyntax(SyntaxToken(SyntaxKind.OpenParenthesisToken, first, "("), condition,
-                SyntaxToken(SyntaxKind.CloseParenthesisToken, firstEnd, ")")));
-        return BinaryExpressionSyntax(notCondition, SyntaxToken(SyntaxKind.PipePipeToken, word.position, "||"),
-            ParenthesizedExpressionSyntax(SyntaxToken(SyntaxKind.OpenParenthesisToken, second, "("), consequence,
-                SyntaxToken(SyntaxKind.CloseParenthesisToken, secondEnd, ")")));
     }
 
     /// CCMEL's shift at the current token: LessLessToken or GreaterGreaterToken when it and the next are the same
@@ -2676,10 +2491,6 @@ export class Parser {
             return LiteralExpressionSyntax(this.nextToken());
         }
 
-        if (kind == SyntaxKind.IdentifierToken && this.ensuresBeforeNames != null && this.peek(1).kind == SyntaxKind.OpenParenthesisToken &&
-            (this.current().text == "before" || this.current().text == "old")) {
-            return this.parseBeforeValue();
-        }
         if (kind == SyntaxKind.IdentifierToken || kind == SyntaxKind.ThisKeyword || kind == SyntaxKind.SuperKeyword) {
             return this.readName(this.nextToken());
         }
@@ -3257,7 +3068,6 @@ export class Parser {
         ReturnTypeClause returnClause = this.parseOptionalReturnType();
         SyntaxToken? colon = returnClause.colon;
         TypeReferenceSyntax? returnType = returnClause.returnType;
-        this.refuseContractClauses("A lambda cannot carry requires or ensures: name it as a local function, `fun name(x: Int): Int requires x > 0 { ... }`, and pass `name`.");
         if (this.current().kind == SyntaxKind.ArrowToken) {
             SyntaxToken arrow = this.nextToken();
             if (this.isThinArrowBlock(arrow)) {

@@ -14,19 +14,21 @@
 //   that line; denied by `syntax.deny`: FLET1759. The form's text is blanked, line breaks kept;
 // - on: the feature's lowering (LibrarySlotsRegistry) gets the form as the shared types (Extensions/LibrarySlots.flet)
 //   and answers plain Froglet, spliced in its place. Class members go first: the clauses they give
-//   (SlotLowering.classClauses) reach every method and `init` of their class (not a static method), with `at` -1,
-//   beside the function's own clauses. A function with clauses of two features is lowered by one, then the other,
-//   each seeing only its own clauses (the other's blanked, then written back after the signature of the answer).
+//   (SlotLowering.classClauses) reach every method and `init` with a body of their class (not a static method), with
+//   `at` -1, beside the function's own clauses. A function inside another is lowered first, and the outer one is
+//   given its text with the inner lowerings made. A function with clauses of two features is lowered by one, then the
+//   other, each seeing only its own clauses (the other's blanked, then written back after the signature of the
+//   answer). Each lowering is also given the compilation's policy (its options) and its feature's module declarations
+//   of the module, as written (std.contracts' `uses Name(args)` reads the module's `contract`s).
 //
 // An answer must hold as many line breaks as the text it replaces (FLET1746 otherwise, and the form is blanked), so
 // that what follows keeps its line numbers; a lowering's problems (`line:column: CODE message`) are reported with
-// their code at their place in the file. A module-declaration keyword inside a block, or a class-member keyword
-// outside a class body, is FLET1710.
+// their code at their place in the file, every problem of a round in the order of the text. A module-declaration
+// keyword inside a block, a class-member keyword outside a class body or between a signature and a body, is FLET1710.
 //
 // The pass is idempotent: a lowering that leaves one of its keywords in its answer for a later stage marks it with a
-// block comment right after it (`invariant /*class invariant*/ ...`), and such a keyword is left alone; clauses a
-// lowering leaves unmarked are handed to it again, and it answers the same text. Up to eight rounds lower what an
-// answer still holds (a function with clauses inside another one).
+// block comment right after it (`kw /*why*/ ...`), and such a keyword is left alone; clauses a lowering leaves
+// unmarked are handed to it again, and it answers the same text. Up to eight rounds lower what an answer still holds.
 import Lexing.Lexer.{Lexer};
 import Syntax.SyntaxKind.{SyntaxKind};
 import Syntax.SyntaxToken.{SyntaxToken};
@@ -36,7 +38,8 @@ import Text.TextPosition.{TextPosition};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import Extensions.FletSyntaxPolicy.{FletSyntaxPolicy};
 import Extensions.FletPackageModel.{FletSlotFeature, FletSlotSyntax, FletSlotCategory};
-import Extensions.LibrarySlots.{SlotClause, SlotFunction, SlotForm, SlotLowering, SlotOptions};
+import Extensions.LibrarySlots.{SlotClause, SlotFunction, SlotForm, SlotLowering};
+import Diagnostics.Diagnostic.{Diagnostic};
 import Extensions.LibrarySlotsRegistry.{LibrarySlotsRegistry};
 import ProjectSystem.FletSyntaxSettings.{FletSyntaxSetting};
 
@@ -182,7 +185,6 @@ export class LibrarySlotsPass {
         if (!mentions && !outside) {
             return source;
         }
-        SlotOptions.set("contracts.checks", policy.contractChecks);
         var current = source;
         Int before = diagnostics.count();
         for (round in 0..8) {
@@ -222,7 +224,32 @@ export class LibrarySlotsPass {
         return features;
     }
 
+    /// One round of the pass over `source`: the forms refused or lowered, and their problems reported in the order of
+    /// the text.
     static fun lowerOnce(source: SourceText, policy: FletSyntaxPolicy, features: List<FletSlotFeature>, keywords: SlotKeywords, diagnostics: DiagnosticBag, refuseOutside: Bool): SourceText {
+        DiagnosticBag found = DiagnosticBag();
+        SourceText lowered = LibrarySlotsPass.lowerRound(source, policy, features, keywords, found, refuseOutside);
+        List<Diagnostic> all = found.toArray();
+        List<Bool> taken = [];
+        for (one in all) {
+            taken.add(false);
+        }
+        List<Diagnostic> sorted = [];
+        for (round in 0..all.length) {
+            var best = -1;
+            for (i in 0..all.length) {
+                if (!taken[i] && (best < 0 || all[i].span.start < all[best].span.start)) {
+                    best = i;
+                }
+            }
+            taken[best] = true;
+            sorted.add(all[best]);
+        }
+        diagnostics.addRange(sorted);
+        return lowered;
+    }
+
+    static fun lowerRound(source: SourceText, policy: FletSyntaxPolicy, features: List<FletSlotFeature>, keywords: SlotKeywords, diagnostics: DiagnosticBag, refuseOutside: Bool): SourceText {
         List<SyntaxToken> tokens = LibrarySlotsPass.tokensOf(source);
         List<Int> owners = LibrarySlotsPass.owners(tokens);
         Map<Int, Bool> classBodies = LibrarySlotsPass.classBodies(tokens);
@@ -253,8 +280,6 @@ export class LibrarySlotsPass {
         }
 
         List<SlotEdit> edits = [];
-        // Blanked ranges, also blanked in the text of a function lowered around them.
-        List<SlotEdit> blanks = [];
 
         // Off, declined or denied (FLET1709, FLET1759), misplaced (FLET1710) or with no lowering here (FLET1601): each
         // form refused at its keyword, in the order of the text, and blanked.
@@ -304,14 +329,14 @@ export class LibrarySlotsPass {
             } else {
                 LibrarySlotsPass.noLowering(source, tokens[refusal.keyword], feature, diagnostics);
             }
-            blanks.add(LibrarySlotsPass.blank(source, refusal.start, refusal.end));
-        }
-        for (blank in blanks) {
-            edits.add(blank);
+            edits.add(LibrarySlotsPass.blank(source, refusal.start, refusal.end));
         }
 
-        // On: class members and module declarations first, each to its feature's lowering.
+        // On: class members and module declarations first, each to its feature's lowering. A feature's module
+        // declarations, as written, go with each of its functions (std.contracts' `uses Name(args)` reads them).
         List<ClassClause> classClauses = [];
+        List<SlotForm> declared = [];
+        List<Int> declaredFeature = [];
         for (form in forms) {
             FletSlotFeature feature = features[form.feature];
             if (!active[form.feature] || form.misplaced || !LibrarySlotsRegistry.hasLowering(feature.featureName)) {
@@ -322,6 +347,10 @@ export class LibrarySlotsPass {
             slot.className = if (form.owner >= 0) LibrarySlotsPass.classNameOf(tokens, form.owner) else "";
             slot.line = source.getPosition(form.start).line;
             slot.file = source.filePath;
+            if (form.category == FletSlotCategory.moduleDeclaration) {
+                declared.add(slot);
+                declaredFeature.add(form.feature);
+            }
             SlotLowering answer = LibrarySlotsRegistry.lowerForm(feature.featureName, slot);
             String lowered = LibrarySlotsPass.checked(source, form.start, text, answer, feature, tokens[form.keyword].text, diagnostics);
             edits.add(SlotEdit(form.start, form.end - form.start, lowered));
@@ -332,10 +361,17 @@ export class LibrarySlotsPass {
             }
         }
 
-        // Then each function with clauses of a feature that is on, or in a class whose members gave clauses.
-        for (function in functions) {
+        // Then each function with clauses of a feature that is on, or in a class whose members gave clauses: the last to
+        // start first, so that a function inside another is lowered before it, and the outer one gets its text with
+        // the inner lowerings made.
+        var u = functions.length - 1;
+        while (u >= 0) {
+            FoundFunction function = functions[u];
+            u -= 1;
             Int owner = owners[function.keyword];
-            Bool inClass = owner >= 0 && classBodies.containsKey(owner) && !LibrarySlotsPass.hasModifier(tokens, function, "static");
+            // A class's clauses reach its methods and `init`s with a body, not a static method.
+            Bool inClass = owner >= 0 && classBodies.containsKey(owner) && function.body >= 0 &&
+                !LibrarySlotsPass.hasModifier(tokens, function, "static");
             List<Int> order = [];
             for (clause in function.clauses) {
                 if (active[clause.feature] && !clause.misplaced && !order.contains(clause.feature)) {
@@ -371,7 +407,7 @@ export class LibrarySlotsPass {
             }
             Int start = tokens[function.first].position;
             Int end = tokens[function.last].position + tokens[function.last].text.length;
-            String text = LibrarySlotsPass.withBlanks(source, start, end, blanks);
+            String text = LibrarySlotsPass.takeInside(source, start, end, edits);
             String className = if (owner >= 0 && classBodies.containsKey(owner)) LibrarySlotsPass.classNameOf(tokens, owner) else "";
             List<SlotClause> fromClass = [];
             List<Int> fromClassFeature = [];
@@ -383,7 +419,8 @@ export class LibrarySlotsPass {
                     }
                 }
             }
-            String answer = LibrarySlotsPass.lowerFunction(source, start, text, className, features, keywords, lowered, fromClass, fromClassFeature, diagnostics);
+            String answer = LibrarySlotsPass.lowerFunction(source, start, text, className, features, keywords, lowered, fromClass,
+                fromClassFeature, policy, declared, declaredFeature, diagnostics);
             edits.add(SlotEdit(start, end - start, answer));
         }
 
@@ -394,7 +431,7 @@ export class LibrarySlotsPass {
     }
 
     /// The text of a function (`text`, at `start` in the file) lowered by each feature of `order` in turn.
-    static fun lowerFunction(source: SourceText, start: Int, text: String, className: String, features: List<FletSlotFeature>, keywords: SlotKeywords, order: List<Int>, fromClass: List<SlotClause>, fromClassFeature: List<Int>, diagnostics: DiagnosticBag): String {
+    static fun lowerFunction(source: SourceText, start: Int, text: String, className: String, features: List<FletSlotFeature>, keywords: SlotKeywords, order: List<Int>, fromClass: List<SlotClause>, fromClassFeature: List<Int>, policy: FletSyntaxPolicy, declared: List<SlotForm>, declaredFeature: List<Int>, diagnostics: DiagnosticBag): String {
         var current = text;
         for (n in order) {
             SourceText snippet = SourceText.from(current, source.filePath);
@@ -432,7 +469,13 @@ export class LibrarySlotsPass {
             slot.clauses = clauses;
             slot.line = source.getPosition(start).line;
             slot.file = source.filePath;
-            SlotLowering answer = LibrarySlotsRegistry.lowerFunction(features[n].featureName, slot);
+            List<SlotForm> forms = [];
+            for (i in 0..declared.length) {
+                if (declaredFeature[i] == n) {
+                    forms.add(declared[i]);
+                }
+            }
+            SlotLowering answer = LibrarySlotsRegistry.lowerFunction(features[n].featureName, slot, policy, forms);
             Int keyword = if (function.clauses.length > 0) function.clauses[0].keyword else function.keyword;
             current = LibrarySlotsPass.checked(source, start, given, answer, features[n], tokens[keyword].text, diagnostics);
             if (others.length > 0) {
@@ -529,6 +572,76 @@ export class LibrarySlotsPass {
         FoundFunction function = found[0];
         Int at = tokens[function.signatureLast].position + tokens[function.signatureLast].text.length;
         return answer.substring(0, at) + clauses + answer.substring(at, answer.length - at);
+    }
+
+    // ───────────────────────────── for frog test --contracts ─────────────────────────────
+
+    /// The functions at module level of `source` with a body and clauses of the bundled feature `feature`, as the pass
+    /// gives them to its lowering (the same finder, so that `frog test --contracts` reads what the compiler lowers).
+    ///
+    ///     List<SlotFunction> targets = LibrarySlotsPass.moduleFunctions(source, "std.contracts.clauses");
+    static fun moduleFunctions(source: SourceText, feature: String): List<SlotFunction> {
+        List<FletSlotFeature> features = LibrarySlotsRegistry.bundledFeatures();
+        SlotKeywords keywords = SlotKeywords(features);
+        List<SlotFunction> found = [];
+        var n = -1;
+        for (i in 0..features.length) {
+            if (features[i].featureName == feature) {
+                n = i;
+            }
+        }
+        if (n < 0) {
+            return found;
+        }
+        List<SyntaxToken> tokens = LibrarySlotsPass.tokensOf(source);
+        List<Int> owners = LibrarySlotsPass.owners(tokens);
+        for (function in LibrarySlotsPass.functions(source, tokens, keywords)) {
+            if (owners[function.keyword] >= 0 || function.body < 0) {
+                continue;
+            }
+            Int base = tokens[function.first].position;
+            List<SlotClause> clauses = [];
+            for (clause in function.clauses) {
+                if (clause.feature != n || clause.misplaced) {
+                    continue;
+                }
+                Int after = tokens[clause.keyword].position + tokens[clause.keyword].text.length;
+                String condition = if (clause.end > after) source.getText(TextSpan.fromBounds(after, clause.end)).trim() else "";
+                clauses.add(SlotClause(tokens[clause.keyword].text, condition, tokens[clause.keyword].position - base));
+            }
+            if (clauses.length == 0) {
+                continue;
+            }
+            Int end = tokens[function.last].position + tokens[function.last].text.length;
+            SlotFunction slot = LibrarySlotsPass.describe(source, tokens, function, source.getText(TextSpan.fromBounds(base, end)));
+            slot.clauses = clauses;
+            slot.line = source.getPosition(base).line;
+            slot.file = source.filePath;
+            found.add(slot);
+        }
+        return found;
+    }
+
+    /// The module declarations of `source` led by `keyword` (a bundled feature's), as the pass gives them to its
+    /// lowering.
+    ///
+    ///     List<SlotForm> contracts = LibrarySlotsPass.moduleForms(source, "contract");
+    static fun moduleForms(source: SourceText, keyword: String): List<SlotForm> {
+        SlotKeywords keywords = SlotKeywords(LibrarySlotsRegistry.bundledFeatures());
+        List<SyntaxToken> tokens = LibrarySlotsPass.tokensOf(source);
+        List<Int> owners = LibrarySlotsPass.owners(tokens);
+        Map<Int, Bool> classBodies = LibrarySlotsPass.classBodies(tokens);
+        List<SlotForm> found = [];
+        for (form in LibrarySlotsPass.declarations(source, tokens, owners, classBodies, keywords)) {
+            if (form.category != FletSlotCategory.moduleDeclaration || form.misplaced || tokens[form.keyword].text != keyword) {
+                continue;
+            }
+            SlotForm slot = SlotForm(keyword, source.getText(TextSpan.fromBounds(form.start, form.end)));
+            slot.line = source.getPosition(form.start).line;
+            slot.file = source.filePath;
+            found.add(slot);
+        }
+        return found;
     }
 
     // ───────────────────────────── gating ─────────────────────────────
@@ -1177,16 +1290,32 @@ export class LibrarySlotsPass {
         return SlotEdit(start, end - start, kept);
     }
 
-    /// The text of [start, end) with the blanks inside it made.
-    static fun withBlanks(source: SourceText, start: Int, end: Int, blanks: List<SlotEdit>): String {
+    /// The text of [start, end) with the edits inside it made (blanks, forms, functions lowered inside it), and those
+    /// edits taken out of `edits`: the edit of [start, end) replaces them.
+    static fun takeInside(source: SourceText, start: Int, end: Int, edits: List<SlotEdit>): String {
+        List<SlotEdit> inside = [];
+        List<SlotEdit> outside = [];
+        for (edit in edits) {
+            if (edit.at >= start && edit.at + edit.length <= end) {
+                inside.add(edit);
+            } else {
+                outside.add(edit);
+            }
+        }
+        while (edits.length > 0) {
+            edits.removeAt(edits.length - 1);
+        }
+        for (edit in outside) {
+            edits.add(edit);
+        }
         var text = "";
         var at = start;
-        for (blank in LibrarySlotsPass.ordered(blanks)) {
-            if (blank.at < at || blank.at + blank.length > end) {
+        for (edit in LibrarySlotsPass.ordered(inside)) {
+            if (edit.at < at) {
                 continue;
             }
-            text = text + source.getText(TextSpan.fromBounds(at, blank.at)) + blank.text;
-            at = blank.at + blank.length;
+            text = text + source.getText(TextSpan.fromBounds(at, edit.at)) + edit.text;
+            at = edit.at + edit.length;
         }
         return text + source.getText(TextSpan.fromBounds(at, end));
     }

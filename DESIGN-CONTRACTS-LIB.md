@@ -473,10 +473,9 @@ change were needed. It has a third category, `class-member` (`invariant`), whose
 pass adds to every method and `init` of the class. The shared types are `Extensions/LibrarySlots.flet`; the
 lowerings are registered by feature name in `Extensions/LibrarySlotsRegistry.flet`; std.contracts' keywords come from
 `Tools/FletSelfHost/Bundled/std.contracts/froglet-package.json` (`requires`, `ensures`, `uses`, `contract`,
-`invariant`). Until `ContractsLowering.lowerFunction`/`lowerForm` replace it, the temporary
-`Extensions/ContractsSlotAdapter.flet` leaves `requires`/`ensures` to P3.9's parser and lowers `contract` and
-`invariant` as `ContractsSyntax.flet` did. A test package, `demo.trace` (`tests/library_slots.sh`), proves the pass
-general. FROGLET_SPEC.md §15.1, "Library syntax slots", states the lowering contract.
+`invariant`), lowered by `Extensions/ContractsLowering.flet` (the registry gives it `ContractsOptions` from the
+policy and the module's `contract` declarations). A test package, `demo.trace` (`tests/library_slots.sh`), proves
+the pass general. FROGLET_SPEC.md §15.1, "Library syntax slots", states the lowering contract.
 
 **2. std.contracts on the mechanism.** For `fun f(a: Int): T requires R ensures E { body }`, the lowering writes:
 

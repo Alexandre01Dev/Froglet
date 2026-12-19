@@ -3556,23 +3556,26 @@ between a function's signature and its body, is `FLET1710`.
 On, each form goes to its feature's **lowering**, Froglet compiled into the compiler as std.parallel's is, with two
 entry points over the shared types of `Extensions/LibrarySlots.flet`:
 
-- `lowerFunction(f: SlotFunction): SlotLowering`: the whole declaration (`text`, from its first word to the end of
-  its body), where its signature ends and its body starts, its parameters' names and written types, its return type,
-  its class, whether it is an `init`, `async` or `override`, its clauses (keyword, condition, offset), its line and
-  file. A function with clauses of two features goes to each in turn, each seeing only its own clauses;
+- `lowerFunction(f: SlotFunction): SlotLowering`: the whole declaration (`text`, from its first modifier to the end
+  of its body), where its signature ends and its body starts, its parameters' names and written types, its return
+  type, its class, whether it is an `init`, `async` or `override`, its clauses (keyword, condition, offset), its line
+  and file. A function with clauses of two features goes to each in turn, each seeing only its own clauses. A function
+  inside another is lowered first, and the outer one is given its text with the inner lowerings made;
 - `lowerForm(f: SlotForm): SlotLowering`: a module declaration or class member, its keyword, text, class, line, file.
   A class member's answer may give `classClauses`, which the pass adds (with offset -1) to the clauses of every
-  method and `init` of the class, not a static method.
+  method and `init` of the class that has a body, not a static method.
 
-The answer is plain Froglet that replaces the form, with exactly as many line breaks (else `FLET1746`, and the form is
-blanked), so that every line after it keeps its number, and its problems, `line:column: CODE message` counted in the
-form's text, which the compiler reports with that code at that place in the file. The compilation's options reach a
-lowering as `SlotOptions` (`contracts.checks`: `all`, `requires` or `off`). The pass is idempotent: a lowering that
-leaves one of its keywords for a later stage writes a block comment right after it, and such a keyword is left alone.
-A project's descriptor whose slot feature has no lowering in the compiler is `FLET1601` where the syntax is used.
-`std.contracts` declares `requires`, `ensures`, `uses` (function clauses), `contract` (module declaration) and
-`invariant` (class member); until its own lowering lands, a temporary adapter keeps `requires`/`ensures` for the
-parser (DESIGN-CONTRACTS-LIB.md §10.7).
+Beside the form, a lowering is given the compilation's syntax policy, which carries its options (for std.contracts,
+which checks run: `contracts { checks = ... }`, `--no-contracts`), and its feature's module declarations of the same
+module as written (std.contracts' `uses Name(args)` reads the module's `contract`s). The answer is plain Froglet that
+replaces the form, with exactly as many line breaks (else `FLET1746`, and the form is blanked), so that every line
+after it keeps its number, and its problems, `line:column: CODE message` counted in the form's text, which the
+compiler reports with that code at that place in the file, every problem of a module in the order of the text. The
+pass is idempotent: a lowering that leaves one of its keywords for a later stage writes a block comment right after
+it, and such a keyword is left alone. A project's descriptor whose slot feature has no lowering in the compiler is
+`FLET1601` where the syntax is used. `std.contracts` declares `requires`, `ensures`, `uses` (function clauses),
+`contract` (module declaration) and `invariant` (class member), and its lowering (`Extensions/ContractsLowering.flet`)
+writes them all as plain Froglet: the core parser and compiler know none of these words, nor `implies`.
 
 **Core shortcuts.** Every shortcut of the core language has a method that gives the same result, and a project may
 turn the shortcut off; where it is not denied, both forms compile (ruling of 2026-12-18). The shortcuts that can be

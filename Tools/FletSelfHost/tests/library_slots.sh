@@ -6,9 +6,9 @@
 # on with `syntax = [demo.trace]` or `import demo.trace.* with syntax`; off otherwise (FLET1709, naming both); denied
 # by `syntax.deny` (FLET1759, and FLET1760 on `with syntax`); declined in one file by `without syntax`. It also checks
 # the line numbers after a lowered form, a lowering's problem at its place, two features in one file (with
-# std.contracts), that each form is lowered once (the pass is idempotent), misplaced forms (FLET1710), a feature with no
-# lowering compiled in (FLET1601), and that the copy of std.contracts' manifest in Extensions/LibrarySlotsRegistry.flet
-# is the file's.
+# std.contracts), that each form is lowered once (the pass is idempotent), misplaced forms (FLET1710), a function inside
+# another lowered first, a feature with no lowering compiled in (FLET1601), and that the copy of std.contracts' manifest
+# in Extensions/LibrarySlotsRegistry.flet is the file's.
 #
 #   Tools/FletSelfHost/tests/library_slots.sh <native frog> <work folder> [<FletVm binary>]
 #
@@ -232,7 +232,25 @@ grep -oE 'main.flet:[0-9]+:[0-9]+' "$work/misplaced/check.out" | sort -u > "$wor
 printf 'main.flet:1:20\nmain.flet:2:5\nmain.flet:5:1\n' > "$work/misplaced.places.want"
 check misplaced-places "$work/misplaced.places" "$work/misplaced.places.want"
 
-# 12. The copy of std.contracts' manifest compiled in is the bundled file, white space aside.
+# 12. A function inside another is lowered first, by both features, and the outer one around its lowered text.
+project "$work/nested" "    syntax = [contracts, demo.trace]"
+cat > "$work/nested/main.flet" <<'FLET'
+fun outer(x: Int): Int
+    requires x > 0
+{
+    fun inner(y: Int): Int requires y > 1 traced {
+        return y * 10;
+    }
+    return inner(x + 1);
+}
+print(outer(1));
+print(outer(0));
+FLET
+run nested "$work/nested" main.flet
+printf 'enter inner\n20\nFLET2016: outer(x = 0) breaks its requires: x > 0\nexit 2\n' > "$work/nested.want"
+same nested "$work/nested.want"
+
+# 13. The copy of std.contracts' manifest compiled in is the bundled file, white space aside.
 tr -d ' \t\r\n' < "$root/Tools/FletSelfHost/Bundled/std.contracts/froglet-package.json" > "$work/manifest.file"
 grep '^const STD_CONTRACTS_MANIFEST = ' "$root/Tools/FletSelfHost/Extensions/LibrarySlotsRegistry.flet" |
     sed 's/^const STD_CONTRACTS_MANIFEST = "//; s/";[[:space:]]*$//; s/\\"/"/g' | tr -d '\r\n' > "$work/manifest.copy"

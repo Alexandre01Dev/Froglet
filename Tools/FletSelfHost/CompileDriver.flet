@@ -54,8 +54,9 @@ export fun setCompileProgress(on: Bool): Void {
 
 var contractChecks = true;
 
-/// Whether the next compilations emit the checks of `requires` and `ensures` (DESIGN-CONTRACTS.md §4): false under
-/// `--no-contracts`, which still compiles the clauses and gives their diagnostics.
+/// Whether the next compilations run the checks of `requires` and `ensures` (DESIGN-CONTRACTS.md §4): false under
+/// `--no-contracts`, which still compiles the clauses and gives their diagnostics. An option of std.contracts' lowering
+/// (Extensions/ContractsLowering.flet), through the syntax policy.
 export fun setContractChecks(on: Bool): Void {
     contractChecks = on;
 }
@@ -89,11 +90,8 @@ fun compileSourceOnce(entrySource: SourceText, host: FletHost): CompiledSource {
     FletSyntaxSettings settings = FletSyntaxSettings.discover(entrySource.filePath, manifestDiagnostics);
     FletSyntaxPolicy policy = FletSyntaxPolicy(settings);
     // std.contracts' `contracts { checks = all | requires | off }` (DESIGN-CONTRACTS-LIB.md §6); --no-contracts wins.
+    policy.contractRequiresChecks = contractChecks && (settings.contractChecks ?? "all") != "off";
     policy.contractEnsuresChecks = contractChecks && (settings.contractChecks ?? "all") == "all";
-    policy.contractChecks = settings.contractChecks ?? "all";
-    if (!contractChecks) {
-        policy.contractChecks = "off";
-    }
     // Flint's validation profiles (Packages/flint): the descriptors `extensions` names, read before anything else
     // looks at them, and the features `features` enables (Extensions/FletValidationPolicy.flet).
     FletValidationPolicy validation = FletValidationPolicy.empty();
@@ -134,7 +132,8 @@ fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSynt
     DiagnosticBag bundledDiagnostics = DiagnosticBag();
     SourceText source = FletBundledLowering.lowerSource(withCcmelHelpers(entrySource), bundledDiagnostics, policy.deniedPool());
     // The library-syntax slots (std.contracts and any installed feature with clauses, module declarations or class
-    // members): refused when off, lowered by their feature when on (Extensions/LibrarySlotsPass.flet).
+    // members): refused when off, lowered by their feature when on (Extensions/LibrarySlotsPass.flet), std.contracts'
+    // to plain Froglet by Extensions/ContractsLowering.flet.
     source = LibrarySlotsPass.apply(source, policy, bundledDiagnostics);
     if (bundledDiagnostics.count() > 0) {
         return CompiledSource(null, bundledDiagnostics.toArray());
@@ -191,9 +190,6 @@ fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSynt
     BytecodeCompiler compiler = BytecodeCompiler(graph.graph as SourceModuleGraph, host, FletEdition.Gradual);
     compiler.selectedPlatform = selection.platform;
     compiler.reportProgress = compileProgress;
-    String checks = policy.settings.contractChecks ?? "all";
-    compiler.contractChecks = contractChecks && checks != "off";
-    compiler.ensuresChecks = checks == "all";
     compiler.syntaxPolicy = policy;
     if (!validation.isEmpty()) {
         compiler.validationPolicy = validation;

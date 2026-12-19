@@ -101,21 +101,3 @@ export class SlotLowering {
         this.text = text;
     }
 }
-
-/// The compilation's options a lowering may read, set by the pass before it lowers anything
-/// (Extensions/LibrarySlotsPass.flet): `contracts.checks` is `all`, `requires` or `off` (the project's
-/// `contracts { checks = ... }`, `off` under `--no-contracts`). A name nobody set reads as "".
-export class SlotOptions {
-    static var values: Map<String, String> = {};
-
-    static fun get(name: String): String {
-        if (SlotOptions.values.containsKey(name)) {
-            return SlotOptions.values[name];
-        }
-        return "";
-    }
-
-    static fun set(name: String, value: String) {
-        SlotOptions.values[name] = value;
-    }
-}

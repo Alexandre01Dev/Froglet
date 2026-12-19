@@ -5,9 +5,9 @@
 //   keyword `pool`), a `recommended` syntax, so on unless denied (Extensions/FletBundledLowering.flet). As in C#, its
 //   denial holds in every module of the compilation;
 // - std.contracts' syntax, `contracts` (package `std.contracts`, feature `std.contracts.clauses`, keywords `requires`,
-//   `ensures`, `contract`, `invariant`), an `optional` syntax, so off unless the project's `syntax` names it or a file
-//   imports std.contracts `with syntax` (Extensions/ContractsSyntax.flet, DESIGN-CONTRACTS-LIB.md §3); its denial
-//   holds in every module of the compilation, and `without syntax` declines it in one file;
+//   `ensures`, `uses`, `contract`, `invariant`), an `optional` syntax, so off unless the project's `syntax` names it
+//   or a file imports std.contracts `with syntax` (Extensions/LibrarySlotsPass.flet, DESIGN-CONTRACTS-LIB.md §3); its
+//   denial holds in every module of the compilation, and `without syntax` declines it in one file;
 // - the core shortcuts, the family `shortcuts`: `shortcuts.repeat` (`"ab" * 3`), `shortcuts.slice` (`xs[a:b:c]`),
 //   `shortcuts.range` (`for (i in a..b)`) and `shortcuts.bare-condition` (`if ready {`), on unless denied, refused
 //   where the bytecode compiler compiles them (BytecodeCompiler.deniedShortcut), in the project's own files only;
@@ -45,12 +45,12 @@ export class FletSyntaxPolicy {
     static var contractsName: String = "contracts";
 
     var settings: FletSyntaxSettings;
-    /// Whether the `ensures` checks run (CompileDriver: off under `--no-contracts` or `contracts { checks = requires }`
-    /// or `off`): the constructor checks of a class invariant are written only then (Extensions/ContractsSyntax.flet).
+    /// Whether the `requires` checks run (CompileDriver: off under `--no-contracts` or `contracts { checks = off }`).
+    /// Off, std.contracts' lowering still writes them, never run, for their diagnostics (Extensions/ContractsLowering.flet).
+    var contractRequiresChecks: Bool = true;
+    /// Whether the `ensures` and invariant checks run (CompileDriver: off under `--no-contracts` or `contracts { checks =
+    /// requires }` or `off`).
     var contractEnsuresChecks: Bool = true;
-    /// `all`, `requires` or `off`: the project's `contracts { checks = ... }`, `off` under `--no-contracts`; handed to
-    /// the slot lowerings as the option `contracts.checks` (Extensions/LibrarySlots.flet's SlotOptions).
-    var contractChecks: String = "all";
     /// The library-syntax slot features the project's descriptors install (`extensions = [...]`, read by
     /// Extensions/FletValidationPolicy.flet); the bundled ones (std.contracts) are the pass's own
     /// (Extensions/LibrarySlotsRegistry.flet).
