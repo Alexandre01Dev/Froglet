@@ -88,14 +88,23 @@ checks. `HANDOVER-public-copy.md` has the counts and what is not done.
 
 ## License
 
-Licensed under either of
+Froglet is licensed in two parts (the author's decision of 2026-12-19). [LICENSE](LICENSE) lists which path is under
+which licence; a `LICENSE` file inside a folder says the same for that folder.
 
-- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE) or <http://www.apache.org/licenses/LICENSE-2.0>)
-- MIT license ([LICENSE-MIT](LICENSE-MIT) or <http://opensource.org/licenses/MIT>)
+- **The tools** that build, check, edit or analyse programs (the compilers, `frog`, the language server, the debug
+  adapter, the MCP server, the editor extensions, the evals and benchmarks, the installers' tooling, the scripts):
+  the Mozilla Public License, Version 2.0 ([LICENSE-MPL](LICENSE-MPL) or <https://mozilla.org/MPL/2.0/>),
+  `SPDX-License-Identifier: MPL-2.0`.
+- **What ends up inside a user's program or is needed to run it** (the runtimes and virtual machines, the standard
+  library, the packages), and the examples, starters, documentation and site: either of
+  - Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE) or <http://www.apache.org/licenses/LICENSE-2.0>)
+  - MIT license ([LICENSE-MIT](LICENSE-MIT) or <http://opensource.org/licenses/MIT>)
 
-at your option.
+  at your option, `SPDX-License-Identifier: MIT OR Apache-2.0`.
+
+Third-party code (`ThirdParty/`, and any folder with its own licence file) keeps its own licence.
 
 ### Contribution
 
-Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you, as
-defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
+Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you is
+licensed under the licence of the path it changes, as above, without any additional terms or conditions.
