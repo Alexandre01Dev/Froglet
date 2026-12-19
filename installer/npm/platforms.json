@@ -1,0 +1,7 @@
+[
+  { "os": "linux", "cpu": "x64", "package": "froglet-linux-x64", "exe": "frog" },
+  { "os": "linux", "cpu": "arm64", "package": "froglet-linux-arm64", "exe": "frog" },
+  { "os": "darwin", "cpu": "x64", "package": "froglet-darwin-x64", "exe": "frog" },
+  { "os": "darwin", "cpu": "arm64", "package": "froglet-darwin-arm64", "exe": "frog" },
+  { "os": "win32", "cpu": "x64", "package": "froglet-win32-x64", "exe": "frog.exe" }
+]

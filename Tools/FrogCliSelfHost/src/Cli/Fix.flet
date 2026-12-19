@@ -117,7 +117,7 @@ fun isScreenSlip(r: LineRepair): Bool {
 
 /// One line changed (or to check, proposed, undone): where, the diagnostic's code, the line before and after (trimmed),
 /// and the rule that gave it.
-class LineRepair {
+export class LineRepair {
     var line: Int;
     var code: String;
     var before: String;
@@ -156,7 +156,7 @@ class LineRepair {
 }
 
 /// What `frog fix` did to one file.
-class FileFix {
+export class FileFix {
     var path: String;
     var shown: String;
     var original: String = "";
@@ -805,7 +805,7 @@ fun inChangedText(oldTrimmed: String, newLine: String, column: Int): Bool {
 }
 
 /// Runs the repairs on one file, in memory: nothing is written here.
-fun repairFile(fix: FileFix, host: FletHost, settings: FixSettings) {
+export fun repairFile(fix: FileFix, host: FletHost, settings: FixSettings) {
     FileText? read = readAllText(fix.path);
     if (read == null) {
         fix.unreadable = true;

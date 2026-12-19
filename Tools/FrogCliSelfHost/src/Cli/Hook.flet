@@ -1,0 +1,265 @@
+// `frog fix --hook`: the PostToolUse hook that `frog new` writes into a project's `.claude/settings.json`
+// (DESIGN-ZERO-CONFIG.md). Claude Code runs it after each Write or Edit and passes the hook's JSON on standard input:
+// `tool_input.file_path` is the file written, `cwd` the session's folder. For a `.flet` or `.fletx` file the hook
+// applies frog fix's certain repairs (Cli.Fix.repairFile, the same repairs as `frog fix`, not a copy of them) and writes
+// the file; for a `.moss` style, which frog fix does not repair, it repairs and checks the screens beside it that include
+// the style. It answers on standard output with one JSON object, as Claude Code reads it: what it changed, the repairs
+// left to check, and the errors left with their `write:` line, in `hookSpecificOutput.additionalContext`, or, when
+// errors are left, in `reason` with `decision: "block"` (the tool has already run: "block" puts the reason in front of
+// the model). Any other file, a file that compiles, or input that is not a hook's JSON: nothing printed, exit 0.
+import Host.Files.{readAllText, writeAllText, listDir, FileText};
+import Host.FileSystem.{fileExists, isDirectory, getFullPath, getDirectoryName, getFileName, combine, currentDirectory, isPathRooted, endsWithIgnoreCase};
+import Text.SourceText.{SourceText};
+import Text.TextPosition.{TextPosition};
+import Hosting.FletHost.{FletHost};
+import CompileDriver.{compileSource, CompiledSource};
+import Diagnostics.Diagnostic.{Diagnostic};
+import Diagnostics.Hints.{spellTokenKinds};
+import Cli.CliArgs.{CliArguments};
+import Cli.Json.{JsonValue, parseJson, jsonQuote};
+import Cli.Diagnostics.{agentDiagnostics};
+import Cli.Fix.{FileFix, LineRepair, FixSettings, repairFile, fixSettings};
+import Cli.ProjectManifest.{findProjectRoot};
+include std.cli as cli;
+
+/// True for the files the hook acts on: Froglet code, screens and styles.
+export fun isHookFile(path: String): Bool {
+    return endsWithIgnoreCase(path, ".flet") || endsWithIgnoreCase(path, ".fletx") || endsWithIgnoreCase(path, ".moss");
+}
+
+/// The edited file from the hook's JSON: `tool_input.file_path` (Write, Edit, MultiEdit), else
+/// `tool_input.notebook_path`, resolved against `cwd` when it is relative. Null when the JSON names no file.
+export fun hookFilePath(input: JsonValue): String? {
+    JsonValue? toolInput = input.get("tool_input");
+    if (toolInput == null) {
+        return null;
+    }
+    var given: JsonValue? = (toolInput as JsonValue).get("file_path");
+    if (given == null) {
+        given = (toolInput as JsonValue).get("notebook_path");
+    }
+    if (given == null || (given as JsonValue).kind != 3) {
+        return null;
+    }
+    String path = (given as JsonValue).text;
+    if (path.length == 0) {
+        return null;
+    }
+    if (isPathRooted(path)) {
+        return getFullPath(path);
+    }
+    JsonValue? cwd = input.get("cwd");
+    String base = if (cwd != null && (cwd as JsonValue).kind == 3) (cwd as JsonValue).text else currentDirectory();
+    return getFullPath(combine(base, path));
+}
+
+/// A file under node_modules or a dot folder (.git, .claude, ...) is not the project's own source.
+fun outsideSources(path: String): Bool {
+    String p = path.replace("\\", "/");
+    return p.contains("/node_modules/") || p.contains("/.git/") || p.contains("/.claude/") || p.contains("/build/web/");
+}
+
+/// The screens (.fletx) in the style's folder whose text includes it by name.
+fun screensIncluding(mossPath: String): List<String> {
+    List<String> found = [];
+    String? folder = getDirectoryName(mossPath);
+    if (folder == null) {
+        return found;
+    }
+    List<String>? entries = listDir(folder as String);
+    if (entries == null) {
+        return found;
+    }
+    String quoted = "\"${getFileName(mossPath)}\"";
+    for (entry in entries as List<String>) {
+        if (!endsWithIgnoreCase(entry, ".fletx")) {
+            continue;
+        }
+        String full = combine(folder as String, entry);
+        FileText? read = readAllText(full);
+        if (read != null && (read as FileText).text.contains(quoted)) {
+            found.add(full);
+        }
+    }
+    return found;
+}
+
+/// The path as the report shows it: relative to the project's folder when inside it.
+fun shownPath(path: String, root: String?): String {
+    if (root == null) {
+        return path;
+    }
+    String r = root as String;
+    if (!path.startsWith(r)) {
+        return path;
+    }
+    var shown = path.substring(r.length);
+    while (shown.startsWith("/") || shown.startsWith("\\")) {
+        shown = shown.substring(1);
+    }
+    return if (shown.length == 0) path else shown;
+}
+
+/// What the hook says of one file: the report's lines, and what it found.
+class HookResult {
+    var lines: List<String> = [];
+    var errors: Int = 0;
+    var rewritten: List<String> = [];
+    var refused: Bool = false;
+    var toCheck: Int = 0;
+}
+
+fun addRepair(lines: List<String>, head: String, r: LineRepair) {
+    lines.add(head);
+    lines.add("  - ${r.before}");
+    lines.add("  + ${r.after}");
+}
+
+/// The errors of `path` as compiled from disk now (every file it includes, the styles too), one line each in the agent
+/// format: `file:line:column CODE message hint`, then `  write: <line>` when the hint gives the exact line.
+fun errorsNow(path: String, root: String?, host: FletHost, result: HookResult, seen: Map<String, Bool>) {
+    FileText? read = readAllText(path);
+    if (read == null) {
+        return;
+    }
+    CompiledSource compiled = compileSource(SourceText.fromCodes((read as FileText).text, (read as FileText).codes, path), host);
+    for (d in agentDiagnostics(compiled.diagnostics)) {
+        if (!str(d.severity).endsWith("Error")) {
+            continue;
+        }
+        String key = "${d.filePath}|${d.position.line}|${d.position.column}|${d.code}|${d.message}";
+        if (seen.containsKey(key)) {
+            continue;
+        }
+        seen[key] = true;
+        result.errors += 1;
+        String message = spellTokenKinds(d.message);
+        String? help = d.help;
+        String text = if (help != null) "${message} ${help}" else message;
+        result.lines.add("${shownPath(d.filePath, root)}:${d.position.line}:${d.position.column} ${d.code} ${text}");
+        String? write = d.write;
+        if (write != null) {
+            result.lines.add("  write: ${write}");
+        }
+    }
+}
+
+/// frog fix on one file, as `frog fix <file>` does it, the report kept as lines; the file is written when a repair was kept.
+fun repairForHook(path: String, root: String?, host: FletHost, settings: FixSettings, result: HookResult, seen: Map<String, Bool>) {
+    String shown = shownPath(path, root);
+    FileFix fix = FileFix(path, shown);
+    repairFile(fix, host, settings);
+    if (fix.unreadable) {
+        result.lines.add("error: cannot read '${shown}'.");
+        result.errors += 1;
+        return;
+    }
+    if (fix.compiledAtFirst) {
+        return;
+    }
+    if (fix.refused) {
+        result.refused = true;
+        result.lines.add("refused: ${shown} needs too many kinds of repair to be Froglet written with a few habits of another language; nothing was changed. Rewrite it in Froglet: `frog brief` gives the rules, `frog example <word>` verified examples.");
+    }
+    for (r in fix.applied) {
+        addRepair(result.lines, "fixed ${shown}:${r.line} ${r.code} ${r.category} ${r.name}", r);
+    }
+    for (r in fix.undone) {
+        addRepair(result.lines, "undone ${shown}:${r.line} ${r.code} ${r.category} ${r.name}: ${r.reason}", r);
+    }
+    result.toCheck += fix.toCheck.length + fix.proposed.length;
+    for (r in fix.toCheck) {
+        addRepair(result.lines, "to check ${shown}:${r.line} ${r.code}, not applied (rule ${r.category} ${r.name}):", r);
+    }
+    for (r in fix.proposed) {
+        result.lines.add("to check ${shown}:${r.line} ${r.code}, not applied (rule ${r.category} ${r.name}), forms that check:");
+        result.lines.add("  - ${r.before}");
+        for (a in r.alternatives) {
+            result.lines.add("  + ${a}");
+        }
+    }
+    if (fix.applied.length > 0 && !fix.refused) {
+        if (!writeAllText(fix.path, fix.text)) {
+            result.lines.add("error: cannot write '${shown}'.");
+            result.errors += 1;
+            return;
+        }
+        result.rewritten.add(shown);
+    }
+    if (!fix.compiles) {
+        errorsNow(path, root, host, result, seen);
+    }
+}
+
+/// The JSON object Claude Code reads from a PostToolUse hook.
+export fun hookAnswer(text: String, block: Bool): String {
+    String context = "{\"hookEventName\":\"PostToolUse\",\"additionalContext\":${jsonQuote(text)}}";
+    if (block) {
+        return "{\"decision\":\"block\",\"reason\":${jsonQuote(text)},\"hookSpecificOutput\":{\"hookEventName\":\"PostToolUse\"}}";
+    }
+    return "{\"hookSpecificOutput\":${context}}";
+}
+
+/// `frog fix --hook`: reads the hook's JSON on standard input, repairs and checks the Froglet file it names, answers.
+export fun runHook(args: CliArguments, host: FletHost): Int {
+    List<String> input = [];
+    var reading = true;
+    while (reading) {
+        String? line = cli.readLine();
+        if (line == null) {
+            reading = false;
+        } else {
+            input.add(line as String);
+        }
+    }
+    JsonValue? parsed = parseJson(input.join("\n"));
+    if (parsed == null) {
+        cli.eprint("frog fix --hook: standard input is not the JSON of a Claude Code hook (PostToolUse on Write or Edit); nothing done. To repair a file by hand: frog fix <file>.");
+        return 1;
+    }
+    String? named = hookFilePath(parsed as JsonValue);
+    if (named == null) {
+        return 0;
+    }
+    String path = named as String;
+    if (!isHookFile(path) || outsideSources(path) || !fileExists(path)) {
+        return 0;
+    }
+    String? root = findProjectRoot(getDirectoryName(path) ?? path);
+    FixSettings settings = fixSettings(args, root);
+    HookResult result = HookResult();
+    Map<String, Bool> seen = {};
+    String shown = shownPath(path, root);
+    if (endsWithIgnoreCase(path, ".moss")) {
+        List<String> screens = screensIncluding(path);
+        if (screens.length == 0) {
+            result.lines.add("note: no .fletx screen beside ${shown} includes it (`include \"${getFileName(path)}\" as s;`), so the style was not checked: frog checks a style through the screens that include it.");
+        }
+        for (screen in screens) {
+            repairForHook(screen, root, host, settings, result, seen);
+        }
+    } else {
+        repairForHook(path, root, host, settings, result, seen);
+    }
+    if (result.lines.length == 0) {
+        return 0;
+    }
+    List<String> out = ["Froglet's checks after this edit of ${shown} (frog fix --hook, the project's .claude/settings.json):"];
+    for (line in result.lines) {
+        out.add(line);
+    }
+    if (result.rewritten.length > 0) {
+        out.add("frog fix rewrote ${result.rewritten.join(", ")} with the certain repairs above: read it again before you edit it.");
+    }
+    if (result.toCheck > 0) {
+        out.add("A \"to check\" repair was not applied: write it yourself when it is what you meant.");
+    }
+    if (result.errors > 0 || result.refused) {
+        String errors = if (result.errors == 1) "1 error is left: correct it" else "${result.errors} errors are left: correct them";
+        out.add("${errors} in Froglet, not in the language the form comes from. A `write:` line is the exact line to write; `frog explain <code>` explains a code, `frog brief` gives the rules.");
+    } else {
+        out.add("${shown} compiles now.");
+    }
+    print(hookAnswer(out.join("\n"), result.errors > 0 || result.refused));
+    return 0;
+}

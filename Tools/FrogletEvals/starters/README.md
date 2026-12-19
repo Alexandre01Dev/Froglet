@@ -21,7 +21,7 @@ complete form. To start a project of that kind, copy the folder and change it; d
 | `files-json-network` | `read-write-file`, `json-typed` (JSON to and from records), `http-local` (a server and a client on loopback) |
 | `plugins` | `host-and-plugin` (a plugin typed by a shared interface), `fuel-and-caps` (a budget and granted capabilities), `store-reload` (state kept across a reload) |
 | `native-code` | `extern-zlib` (a C library through `extern`), `env-permission` (a capability the manifest grants). No starter builds with the native backend: see below |
-| `interface` | `counter` (a state, a click, MOSS styles), `todo-form` (a list fed by a form), `themed-forms` (light and dark, a phone and a desktop form). They need a `frog` with MOSS: release 0.1.2 builds them; a development build without LilyFrame gives FLET1280 |
+| `interface` | `counter` (a state, a click, MOSS styles), `todo-form` (a list fed by a form), `themed-forms` (light and dark, a phone and a desktop form), `lilyframe` (a LilyFrame site: `site = "ui"`, so a bare `frog build` builds it; `frog new <name> --template lilyframe` and `npm create lilyframe` start from it). They need a `frog` with MOSS: release 0.1.2 builds them; a development build without LilyFrame gives FLET1280 |
 
 An area with no working program to cut from has no starter: it is reported, not invented.
 

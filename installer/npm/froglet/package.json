@@ -1,0 +1,21 @@
+{
+  "name": "froglet",
+  "version": "0.0.0",
+  "description": "frog, the Froglet command: compiler, checker, repairs (frog fix), MCP server and project starter, with the text an AI agent reads offline.",
+  "license": "MPL-2.0",
+  "bin": {
+    "frog": "bin/frog.js"
+  },
+  "files": [
+    "bin/frog.js",
+    "platforms.json",
+    "checksums.json",
+    "ai/",
+    "runtime/",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "optionalDependencies": {}
+}
