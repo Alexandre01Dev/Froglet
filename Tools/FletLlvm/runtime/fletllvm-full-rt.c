@@ -177,6 +177,19 @@ static const FrogletMapDef fletllvm_any_set_def = {
     0
 };
 
+/*
+ * A mutable collection made here holds values of any type, so it can be on a reference cycle, as a List<Any> can
+ * (fletllvm_any_list_def's `cyclic`): its value carries FROGLET_AUX_CYCLIC, so a count dropping on it makes it a
+ * candidate and trial deletion subtracts the counts its elements hold. Without the mark, a cycle through a Map or a
+ * Set (an object whose map holds an object that points back) was never collected. Persistent collections are never
+ * marked (froglet-rt-collections.h).
+ */
+static FrogletValue fletllvm_traced(FrogletValue value) {
+    if (froglet_is_reference(value))
+        value.auxiliary |= FROGLET_AUX_CYCLIC;
+    return value;
+}
+
 /* Dynamic object cell: FrogletObject header followed by field_count FrogletValue fields. */
 typedef struct FletLlvmObjectCell {
     FrogletObject header;
@@ -661,9 +674,8 @@ static bool fletllvm_values_equal(FletLlvmModule *mod, FrogletValue a, FrogletVa
     if (a.kind == FROGLET_ENUM && b.kind == FROGLET_ENUM) {
         FrogletRecord *ra = froglet_as_record(a);
         FrogletRecord *rb = froglet_as_record(b);
+        /* Each variant has its own definition (fletllvm_make_enum): the same definition is the same variant. */
         if (ra->header.definition != rb->header.definition)
-            return false;
-        if (a.auxiliary != b.auxiliary)
             return false;
         int32_t n = ra->header.definition->field_count;
         for (int32_t i = 0; i < n; i++) {
@@ -1429,11 +1441,11 @@ void fletllvm_create_object(FletLlvmModule *mod, int32_t class_id, FrogletValue 
         if (dk == 1) {
             froglet_move(&obj->fields[i], froglet_list_new(&fletllvm_any_list_def, 0, status));
         } else if (dk == 2) {
-            froglet_move(&obj->fields[i], froglet_map_new(&fletllvm_any_map_def, status));
+            froglet_move(&obj->fields[i], fletllvm_traced(froglet_map_new(&fletllvm_any_map_def, status)));
         } else if (dk == 3) {
             FrogletValue sv = froglet_map_new(&fletllvm_any_set_def, status);
             if (!froglet_failed(status)) sv.kind = FROGLET_SET;
-            froglet_move(&obj->fields[i], sv);
+            froglet_move(&obj->fields[i], fletllvm_traced(sv));
         } else if (dk >= 4) {
             froglet_move(&obj->fields[i], froglet_list_new(&fletllvm_any_list_def, 0, status));
         } else {
@@ -1564,11 +1576,13 @@ void fletllvm_make_enum(FletLlvmModule *mod, int32_t enum_id, int32_t variant_id
         return;
     }
     e->variant_defs[variant_idx].field_count = payload_count;
+    /* The variant is the cell's definition, &e->variant_defs[variant_idx], never the value's auxiliary byte: that byte
+     * holds FROGLET_AUX_FRAME and FROGLET_AUX_CYCLIC, so a variant numbered 64 to 127 made a cell retain and release
+     * ignored (never freed: every SyntaxKind keyword the compiler named leaked), and one from 128 a cell traced as
+     * if it could be on a cycle. */
     FrogletValue v = fletllvm_make_record_with_fields(&e->variant_defs[variant_idx], payloads, payload_count, status);
-    if (!froglet_failed(status)) {
+    if (!froglet_failed(status))
         v.kind = FROGLET_ENUM;
-        v.auxiliary = (uint8_t)variant_idx;
-    }
     froglet_move(out, v);
 }
 
@@ -1706,14 +1720,31 @@ static void fletllvm_bind_results(FletLlvmModule *mod) {
     }
 }
 
-void fletllvm_is_enum_variant(const FrogletValue *val, int32_t enum_id, int32_t variant_idx, FrogletValue *out) {
-    (void)enum_id;
-    bool ok = val->kind == FROGLET_ENUM && (int32_t)val->auxiliary == variant_idx;
-    if (val->kind == FROGLET_ENUM && fletllvm_result_defs != NULL) {
-        const FrogletRecordDef *definition = froglet_as_record(*val)->header.definition;
-        if (definition >= fletllvm_result_defs && definition < fletllvm_result_defs + fletllvm_result_def_count)
-            ok = (int32_t)(definition - fletllvm_result_defs) == variant_idx;
+/* The variant of an enum cell: where its definition sits in its enum's table of variant definitions, the table of the
+   enum `enum_id` names looked at first; -1 when no enum of the module holds it. */
+static int32_t fletllvm_enum_variant_of(const FrogletRecordDef *definition, int32_t enum_id) {
+    if (fletllvm_result_defs != NULL && definition >= fletllvm_result_defs &&
+            definition < fletllvm_result_defs + fletllvm_result_def_count)
+        return (int32_t)(definition - fletllvm_result_defs);
+    FletLlvmModule *mod = fletllvm_active_mod;
+    if (mod == NULL)
+        return -1;
+    if (enum_id >= 0 && enum_id < mod->enum_count) {
+        const FletLlvmEnumDesc *e = &mod->enums[enum_id];
+        if (e->variant_defs != NULL && definition >= e->variant_defs && definition < e->variant_defs + e->variant_count)
+            return (int32_t)(definition - e->variant_defs);
     }
+    for (int32_t i = 0; i < mod->enum_count; i++) {
+        const FletLlvmEnumDesc *e = &mod->enums[i];
+        if (e->variant_defs != NULL && definition >= e->variant_defs && definition < e->variant_defs + e->variant_count)
+            return (int32_t)(definition - e->variant_defs);
+    }
+    return -1;
+}
+
+void fletllvm_is_enum_variant(const FrogletValue *val, int32_t enum_id, int32_t variant_idx, FrogletValue *out) {
+    bool ok = val->kind == FROGLET_ENUM &&
+        fletllvm_enum_variant_of(froglet_as_record(*val)->header.definition, enum_id) == variant_idx;
     froglet_move(out, froglet_from_bool(ok));
 }
 
@@ -1810,7 +1841,7 @@ void fletllvm_create_list(const FrogletValue *items, int32_t count, FrogletValue
 }
 
 void fletllvm_create_map(const FrogletValue *pairs, int32_t pair_count, FrogletValue *out, FrogletStatus *status) {
-    FrogletValue v = froglet_map_new(&fletllvm_any_map_def, status);
+    FrogletValue v = fletllvm_traced(froglet_map_new(&fletllvm_any_map_def, status));
     if (froglet_failed(status))
         return;
     FrogletMap *map = froglet_as_map(v);
@@ -2051,18 +2082,22 @@ static bool fletllvm_sorted_method(const FrogletValue *receiver, const char *m, 
 }
 
 void fletllvm_create_collection(int32_t kind_tag, FrogletValue *out, FrogletStatus *status) {
-    if (kind_tag == 22 || kind_tag == 23) {
-        froglet_move(out, froglet_sorted_new(&fletllvm_sorted_defs[kind_tag == 23 ? 3 : 0],
-            kind_tag == 23 ? FROGLET_SORTED_MAP : FROGLET_SORTED_SET, status));
+    if (kind_tag == 22) {
+        /* A SortedSet's keys are numbers or Strings: it is never on a cycle. */
+        froglet_move(out, froglet_sorted_new(&fletllvm_sorted_defs[0], FROGLET_SORTED_SET, status));
+        return;
+    }
+    if (kind_tag == 23) {
+        froglet_move(out, fletllvm_traced(froglet_sorted_new(&fletllvm_sorted_defs[3], FROGLET_SORTED_MAP, status)));
         return;
     }
     /* The tag is the value kind's number (BytecodeCompiler.valueKindNumber): 18 is a Deque, std.sync's queues. */
     if (kind_tag == 18) {
-        froglet_move(out, froglet_deque_new(&fletllvm_any_list_def, status));
+        froglet_move(out, fletllvm_traced(froglet_deque_new(&fletllvm_any_list_def, status)));
         return;
     }
     if (kind_tag == 19) {
-        froglet_move(out, froglet_queue_new(&fletllvm_any_queue_def, status));
+        froglet_move(out, fletllvm_traced(froglet_queue_new(&fletllvm_any_queue_def, status)));
         return;
     }
     /* 20 is a PersistentList: std.parallel keeps its pool's inboxes in one. */
@@ -2074,7 +2109,7 @@ void fletllvm_create_collection(int32_t kind_tag, FrogletValue *out, FrogletStat
     FrogletValue v = froglet_map_new(&fletllvm_any_set_def, status);
     if (!froglet_failed(status))
         v.kind = FROGLET_SET;
-    froglet_move(out, v);
+    froglet_move(out, fletllvm_traced(v));
 }
 
 /* A collection built from a source, `PersistentList<T>(list)`; the other kinds keep the source's elements out, as
@@ -2623,7 +2658,7 @@ void fletllvm_call_native(FletLlvmModule *mod, int32_t native_idx,
     if (strcmp(name, "std.Set") == 0) {
         FrogletValue v = froglet_map_new(&fletllvm_any_set_def, status);
         if (!froglet_failed(status)) v.kind = FROGLET_SET;
-        froglet_move(out, v);
+        froglet_move(out, fletllvm_traced(v));
         return;
     }
     if (strcmp(name, "std.sleep") == 0 && argc == 1) {
@@ -3515,7 +3550,6 @@ static FrogletValue fletllvm_runtime_affinity(FletLlvmModule *mod, FrogletValue 
         if (froglet_failed(status))
             return froglet_null();
         copy.kind = FROGLET_ENUM;
-        copy.auxiliary = (uint8_t)v;
         for (int32_t f = 0; f < e->variant_defs[v].field_count; f++)
             froglet_assign(&froglet_as_record(copy)->fields[f], froglet_as_record(value)->fields[f]);
         return copy;
