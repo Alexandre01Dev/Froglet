@@ -3,8 +3,8 @@
 # names for the same mistake ("-" when it has none); how frog fix holds it (certain: applied; to-check: proposed,
 # never applied; none: frog fix has nothing to repair there); why. tests/repair_counterparts.sh checks each row on the
 # form of tests/repair/forms/<C# rule>.flet; tests/repair/explain.jq reads the certain rows as pairs.
-string-index	-	none	s[i] on a String compiles in the Froglet-written compiler (its LLVM backend and the web give the character; FletVm and the C# VM stop with FLET2503), so frog fix has no error to repair; refusing it is the author's call (HANDOVER-late-failures.md, section 3)
-map-missing-key	-	none	map[k] fails only when the key is missing, when the program runs (FLET2502); frog fix acts on what the compiler refuses
+string-index	hint.FLET2503.one-character-is-a-one-letter	certain	the same rewrite, s[i] to s.substring(i, 1), for the bytecode backend: frog fix --bytecode (the box's default target) refuses s[i] on a String, which FletVm and the C# VM stop on (FLET2503); without --bytecode it compiles, since the LLVM backend and the web give the character (HANDOVER-gaps-after-p3.md, gap 1)
+map-missing-key	-	none	map[k] fails only when the key is missing, when the program runs (FLET2502): no compile-time refusal is right for every program that reaches it, and frog fix acts on what the compiler refuses
 boolean-type	hint.FLET1214.froglets-type-of-true-and-false	certain	the same rewrite: Boolean to Bool
 let-or-val	hint.FLET1214.froglet-declares-a-variable-with-not	certain	the same rewrite: val and let to var
 arrow-function-type	hint.FLET1103.a-function-type-is-written-in	certain	the same rewrite: (A) -> B to fun(A): B where a type goes
@@ -13,5 +13,5 @@ list-literal-return	hint.FLET1217.this-list-literal-is-typed-and	to-check	frog f
 lower-case-method	hint.FLET1213.string-has-no-method-froglets-is	certain	the same rewrite: toLowerCase() and lowercase() to toLower()
 enum-class	hint.FLET1103.froglet-has-no-an-enumeration-is	certain	the same rewrite: enum class to enum
 enum-payload-labels	hint.FLET1103.an-cases-payloads-are-positional-in	certain	the same rewrite: the labels of an enum case's payload removed
-untyped-block-lambda	-	none	() -> { ... } where a typed function is expected compiles in the Froglet-written compiler and runs natively and on the web; FletVm and the C# VM check the signature when it runs (FLET2006; HANDOVER-late-failures.md, section 3)
+untyped-block-lambda	hint.FLET2006.a-lambda-given-where-is-expected	certain	the same rewrite, () -> { ... } to fun(): T { ... }, for the bytecode backend: frog fix --bytecode refuses an untyped lambda returned or passed where a typed function is expected, which FletVm and the C# VM stop on (FLET2006, FLET2005); certain when the block ends with a written return, to check otherwise (HANDOVER-gaps-after-p3.md, gap 1)
 assignment-declares	hint.FLET1202.is-assigned-here-before-it-is	certain	the same rewrite: a first assignment gets var

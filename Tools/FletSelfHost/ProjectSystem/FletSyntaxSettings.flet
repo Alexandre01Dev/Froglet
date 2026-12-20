@@ -12,7 +12,14 @@
 //   (`package <path>` in the line format) and the features `features { flint.strict = [declarative] }` authorizes
 //   (`feature <name> <permissions>` in the line format). A malformed entry of either is skipped, not reported (C#'s
 //   FLET1507 and the manifest lowering's errors are not ported).
+// - For std.contracts (DESIGN-CONTRACTS-LIB.md §6), the block `contracts { checks = all, inputs = 100, prove = [f] }`
+//   of the block format: which checks run, how many inputs `frog test --contracts` draws, which functions' `ensures`
+//   must be proved. A wrong value is FLET1756.
+// - The dated edition of `edition` (`edition = 2026`, ProjectSystem/FletEditions.flet): a word other than `gradual` or
+//   `strict`, the rule sets this compiler does not read. A second dated edition is FLET1510; an unknown or retired one
+//   is FLET1509 (Extensions/FletSyntaxPolicy.flet's checkProjectSettings).
 import ProjectSystem.FletProjectManifest.{FletProjectFeatureAuthorization};
+import ProjectSystem.FletEditions.{baseEdition, currentEdition, currentEditionOverride};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Text.TextPosition.{TextPosition};
@@ -22,6 +29,7 @@ import Syntax.SyntaxToken.{SyntaxToken};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import Host.Files.{readAllText, FileText};
 import Host.FileSystem.{fileExists, getFullPath, getDirectoryName, combine, getFileName};
+import Host.Numbers.{tryParseInt};
 
 /// One name of a project's `syntax` or `syntax.deny` list, with the manifest line that wrote it.
 export class FletSyntaxSetting {
@@ -37,6 +45,10 @@ export class FletSyntaxSetting {
     var span: TextSpan;
     /// The manifest's file name, for messages.
     var fileName: String;
+    /// The edition that refuses the form, when the refusal comes from an edition and not from `syntax.deny`.
+    var edition: String? = null;
+    /// Where that edition comes from, for messages (FletSyntaxSettings.editionOrigin).
+    var editionOrigin: String = "";
 
     init(name: String, deny: Bool, line: Int, text: String, span: TextSpan, fileName: String) {
         this.name = name;
@@ -91,10 +103,77 @@ export class FletSyntaxSettings {
     var packagePaths: List<String> = [];
     /// The features `features { flint.strict = [declarative] }` authorizes, each with the span of its name.
     var authorizedFeatures: List<FletProjectFeatureAuthorization> = [];
+    /// `contracts { checks = ... }`: "all", "requires" or "off"; null when not written (all).
+    var contractChecks: String? = null;
+    /// `contracts { inputs = N }`: the inputs per function `frog test --contracts` draws; null when not written (100).
+    var contractInputs: Int? = null;
+    /// `contracts { prove = [f, g] }`: the functions whose `ensures` must be proved when compiling.
+    var contractProve: List<String> = [];
+    /// The dated edition the manifest states (`edition = 2026`), as written; null when it states none.
+    var editionStated: String? = null;
+    /// The 1-based line of the manifest that states it, the line as written, and the edition's span.
+    var editionLine: Int = 0;
+    var editionText: String = "";
+    var editionSpan: TextSpan;
+    /// The file these settings were discovered for when it belongs to no project: it is compiled in the current edition.
+    var looseFile: String? = null;
+    /// The capabilities the manifest grants the project's own code when it runs: the names of its
+    /// `capability <name> ...` lines, a later `capability <name> off` withdrawing one (FROGLET_SPEC.md §15.4.8).
+    var capabilities: List<String> = [];
+    /// Whether the manifest has a `capabilities` line, which holds the project's code to what it declares, as a
+    /// package is held (FROGLET_SPEC.md §15.1.2), and the names it declares.
+    var declaresCapabilities: Bool = false;
+    var declaredCapabilities: List<String> = [];
+    /// The name after `project` in a block manifest, or null.
+    var projectName: String? = null;
 
     init(entries: List<FletSyntaxSetting>, source: SourceText?) {
         this.entries = entries;
         this.source = source;
+        this.editionSpan = TextSpan(0, 0);
+    }
+
+    /// The edition the project's files are compiled in: `frog migrate`'s target while it runs, else the one project.pad
+    /// states, else the base edition (2026) for a project that states none, else the current edition for a file of no
+    /// project; null when there is neither a project nor a file.
+    fun edition(): String? {
+        if (this.projectDirectory != null) {
+            String? forced = currentEditionOverride();
+            if (forced != null) {
+                return forced;
+            }
+            return this.editionStated ?? baseEdition();
+        }
+        if (this.looseFile != null) {
+            return currentEdition();
+        }
+        return null;
+    }
+
+    /// Whether the edition applies to `path`: one of the project's own files, or the file of no project these settings
+    /// were discovered for. A dependency's files keep their own edition, and the standard library is always current.
+    fun ownsEditionFile(path: String): Bool {
+        String? loose = this.looseFile;
+        if (loose != null) {
+            return path.length > 0 && !path.startsWith("<") && getFullPath(path) == (loose as String);
+        }
+        return this.ownsFile(path);
+    }
+
+    /// Where the edition comes from, for messages: `stated at line 2 of project.pad ('edition = 2026')`, `frog migrate`, the
+    /// default of a project that states none, or of a file outside any project.
+    fun editionOrigin(): String {
+        if (this.projectDirectory != null && currentEditionOverride() != null) {
+            return "the edition frog migrate moves the project to";
+        }
+        if (this.editionStated != null) {
+            String fileName = if (this.source != null) getFileName((this.source as SourceText).filePath) else "project.pad";
+            return "stated at line ${this.editionLine} of ${fileName} ('${this.editionText}')";
+        }
+        if (this.projectDirectory != null) {
+            return "the edition of a project whose project.pad states none";
+        }
+        return "the current edition, which a file outside any project is in";
     }
 
     /// The settings of a project that says nothing about syntax.
@@ -123,6 +202,41 @@ export class FletSyntaxSettings {
             if (entry.deny) { found.add(entry); }
         }
         return found;
+    }
+
+    /// The manifest's file name (project.pad, or a legacy froglet.fletproj); "project.pad" without a manifest.
+    fun manifestFileName(): String {
+        SourceText? text = this.source;
+        if (text == null) {
+            return "project.pad";
+        }
+        return getFileName((text as SourceText).filePath);
+    }
+
+    /// The `capability` line that grants `capability` to the project's own code, or "" for one this compiler does not
+    /// hold the project to (FletCapabilities: fs, net, env, process).
+    static fun grantLine(capability: String): String {
+        if (capability == "fs") {
+            return "'capability fs \"<folder>\"' (or 'capability fs-read \"<folder>\"' to read only)";
+        }
+        if (capability == "net") {
+            return "'capability net \"<origin>\"' (for example \"127.0.0.1:8080\")";
+        }
+        if (capability == "env") {
+            return "'capability env \"<VARIABLE>\"'";
+        }
+        if (capability == "process") {
+            return "'capability process \"<why your app uses it>\"'";
+        }
+        return "";
+    }
+
+    /// Whether the manifest grants `capability`: `fs-read` grants reading files, so it counts for `fs`.
+    fun grants(capability: String): Bool {
+        if (this.capabilities.contains(capability)) {
+            return true;
+        }
+        return capability == "fs" && this.capabilities.contains("fs-read");
     }
 
     /// Whether `path` is one of the project's own files (under the manifest's folder), not a generated module or one
@@ -193,7 +307,9 @@ export class FletSyntaxSettings {
             directory = parent;
             guard += 1;
         }
-        return FletSyntaxSettings.none();
+        FletSyntaxSettings loose = FletSyntaxSettings.none();
+        loose.looseFile = getFullPath(sourcePath);
+        return loose;
     }
 
     /// Reads the `syntax` and `syntax.deny` entries of a manifest's text; a malformed name is FLET1756.
@@ -216,6 +332,9 @@ export class FletSyntaxSettings {
             }
         }
         Int entryDepth = if (blockFormat) 1 else 0;
+        if (blockFormat && tokens.length > 1 && tokens[0].text == "project" && FletSyntaxSettings.isWordToken(tokens[1])) {
+            settings.projectName = FletSyntaxSettings.joined(tokens, 1, FletSyntaxSettings.nameEnd(tokens, 1));
+        }
         var depth = 0;
         var brackets = 0;
         var atEntry = true;
@@ -277,8 +396,43 @@ export class FletSyntaxSettings {
                 }
                 continue;
             }
+            if (key == "capability" || key == "capabilities") {
+                List<ManifestWord> granted = [];
+                index = FletSyntaxSettings.readWords(tokens, keyEnd, granted);
+                if (key == "capabilities") {
+                    settings.declaresCapabilities = true;
+                    for (word in granted) {
+                        settings.declaredCapabilities.add(word.text);
+                    }
+                } else if (granted.length > 0) {
+                    String name = granted[0].text;
+                    if (granted.length >= 2 && !granted[1].quoted && granted[1].text == "off") {
+                        List<String> kept = [];
+                        for (earlier in settings.capabilities) {
+                            if (earlier != name) {
+                                kept.add(earlier);
+                            }
+                        }
+                        settings.capabilities = kept;
+                    } else {
+                        settings.capabilities.add(name);
+                    }
+                }
+                continue;
+            }
             if (key == "features" && blockFormat) {
                 index = FletSyntaxSettings.readFeatures(tokens, keyEnd, source, settings.authorizedFeatures);
+                continue;
+            }
+            if (key == "contracts" && blockFormat) {
+                index = FletSyntaxSettings.readContracts(tokens, keyEnd, source, settings, diagnostics);
+                continue;
+            }
+            if (key == "edition") {
+                Int editionLine = source.getPosition(token.position).line;
+                List<ManifestWord> editionWords = [];
+                index = FletSyntaxSettings.readWords(tokens, keyEnd, editionWords);
+                FletSyntaxSettings.readEdition(settings, editionWords, editionLine, source, fileName, diagnostics);
                 continue;
             }
             if (key != FletSyntaxSettings.enableKey && key != FletSyntaxSettings.denyKey) {
@@ -330,6 +484,82 @@ export class FletSyntaxSettings {
                 }
             }
             features.add(FletProjectFeatureAuthorization(name, permissions, source, span));
+        }
+        if (index < tokens.length) {
+            index += 1;
+        }
+        return index;
+    }
+
+    /// `contracts { checks = requires, inputs = 200, prove = [clampPercent] }` (DESIGN-CONTRACTS-LIB.md §6): each property
+    /// into `settings`, a wrong one FLET1756. Returns the index of the first token after the block.
+    static fun readContracts(tokens: List<SyntaxToken>, start: Int, source: SourceText, settings: FletSyntaxSettings, diagnostics: DiagnosticBag): Int {
+        var index = start;
+        if (index >= tokens.length || tokens[index].kind != SyntaxKind.OpenBraceToken) {
+            return index;
+        }
+        index += 1;
+        while (index < tokens.length && tokens[index].kind != SyntaxKind.CloseBraceToken) {
+            SyntaxKind kind = tokens[index].kind;
+            if (kind == SyntaxKind.NewLineToken || kind == SyntaxKind.CommaToken || kind == SyntaxKind.SemicolonToken) {
+                index += 1;
+                continue;
+            }
+            SyntaxToken nameToken = tokens[index];
+            Int nameEnd = FletSyntaxSettings.nameEnd(tokens, index);
+            if (nameEnd == index) {
+                index += 1;
+                continue;
+            }
+            String name = FletSyntaxSettings.joined(tokens, index, nameEnd);
+            List<ManifestWord> words = [];
+            if (nameEnd + 1 < tokens.length && tokens[nameEnd].kind == SyntaxKind.EqualsToken &&
+                tokens[nameEnd + 1].kind == SyntaxKind.OpenBracketToken) {
+                index = FletSyntaxSettings.readWords(tokens, nameEnd, words);
+            } else {
+                // `name = value`, the value ending at a comma, a line break or the block's end.
+                index = nameEnd;
+                if (index < tokens.length && tokens[index].kind == SyntaxKind.EqualsToken) {
+                    index += 1;
+                }
+                while (index < tokens.length && tokens[index].kind != SyntaxKind.NewLineToken &&
+                    tokens[index].kind != SyntaxKind.CommaToken && tokens[index].kind != SyntaxKind.SemicolonToken &&
+                    tokens[index].kind != SyntaxKind.CloseBraceToken) {
+                    index = FletSyntaxSettings.readWord(tokens, index, words);
+                }
+            }
+            TextSpan span = TextSpan.fromBounds(nameToken.position, tokens[nameEnd - 1].position + tokens[nameEnd - 1].text.length);
+            if (name == "checks") {
+                String value = if (words.length == 1) words[0].text else "";
+                if (value == "all" || value == "requires" || value == "off") {
+                    settings.contractChecks = value;
+                } else {
+                    diagnostics.report(FletSyntaxSettings.malformedCode,
+                        "'contracts { checks = ${value} }' is not a choice: write all (every check runs), requires (only the " +
+                        "entry checks) or off (none).", source, span);
+                }
+            } else if (name == "inputs") {
+                Int? count = if (words.length == 1) tryParseInt(words[0].text) else null;
+                if (count != null && (count as Int) > 0) {
+                    settings.contractInputs = count;
+                } else {
+                    diagnostics.report(FletSyntaxSettings.malformedCode,
+                        "'contracts { inputs = ... }' is a whole number above 0: how many inputs frog test --contracts draws " +
+                        "for each function (100 when not written).", source, span);
+                }
+            } else if (name == "prove") {
+                for (word in words) {
+                    settings.contractProve.add(word.text);
+                }
+            } else if (name == "solver" || name == "solverTimeout" || name == "solverPath") {
+                // The settings of the optional package contracts.z3 (Packages/contracts/z3/z3/settings.flet), which
+                // reads and checks them itself, as it leaves checks, inputs and prove to std.contracts.
+            } else {
+                diagnostics.report(FletSyntaxSettings.malformedCode,
+                    "'${name}' is not a contracts setting: write checks, inputs or prove (DESIGN-CONTRACTS-LIB.md §6), " +
+                    "or solver, solverTimeout and solverPath for the package contracts.z3.",
+                    source, span);
+            }
         }
         if (index < tokens.length) {
             index += 1;
@@ -463,6 +693,28 @@ export class FletSyntaxSettings {
                 continue;
             }
             entries.add(FletSyntaxSetting(word.text, deny, line, text, word.span, if (fileName.length > 0) fileName else "project.pad"));
+        }
+    }
+
+    /// The words of an `edition` entry: `gradual` and `strict` are the rule sets, which this compiler does not read; any
+    /// other word is the dated edition (`2026`, bare or quoted). A second dated edition is FLET1510.
+    static fun readEdition(settings: FletSyntaxSettings, words: List<ManifestWord>, line: Int, source: SourceText, fileName: String, diagnostics: DiagnosticBag) {
+        String shown = if (fileName.length > 0) fileName else "project.pad";
+        for (word in words) {
+            if (!word.quoted && (word.text == "gradual" || word.text == "strict")) {
+                continue;
+            }
+            String? earlier = settings.editionStated;
+            if (earlier != null) {
+                diagnostics.report("FLET1510",
+                    "The project already states edition '${earlier as String}', at line ${settings.editionLine} of ${shown}: " +
+                    "state one edition.", source, word.span);
+                continue;
+            }
+            settings.editionStated = word.text;
+            settings.editionLine = line;
+            settings.editionText = FletSyntaxSettings.lineText(source, line);
+            settings.editionSpan = word.span;
         }
     }
 

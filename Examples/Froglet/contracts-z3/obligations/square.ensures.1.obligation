@@ -1,0 +1,11 @@
+; froglet-obligation 1
+; id: square.ensures.1
+; clause: ensures result >= 0
+; at: main.flet:18
+// What std.contracts knows when square returns: its requires, and what it returned.
+var x: Int
+var result: Int
+fact x > -1000000 && x < 1000000
+fact result == x * x
+// What must follow: the ensures. Z3 is asked whether it can be false; it cannot, so the clause is proved.
+goal result >= 0

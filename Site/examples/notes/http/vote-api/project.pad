@@ -1,0 +1,4 @@
+project vote_api {
+    include std
+    capability net "127.0.0.1:8085"
+}

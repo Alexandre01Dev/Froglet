@@ -249,7 +249,23 @@ static FrogletValue fletllvm_closure_trampoline(FrogletClosure *closure, const F
     }
     FletLlvmFuncDesc *desc = (FletLlvmFuncDesc *)(void *)((char *)closure->definition - offsetof(FletLlvmFuncDesc, rt_def));
     FrogletValue ret = froglet_null();
-    desc->fn(mod, (FletLlvmClosure *)closure, (FrogletValue *)arguments, desc->param_count, &ret, status);
+    /* A compiled function borrows its arguments for the call (FullEmitter reads a parameter it never assigns where
+     * the caller put it): they are held here, as a compiled caller holds them in its own slots, so that the C
+     * runtime's own (a collection's elements, a future's result) stay alive whatever the function does to them. */
+    int32_t count = desc->param_count;
+    FrogletValue held_buf[16];
+    FrogletValue *held = count <= 16 ? held_buf : (FrogletValue *)malloc((size_t)count * sizeof(FrogletValue));
+    if (held == NULL) {
+        froglet_fail(status, "FLET2005", "Out of memory.");
+        return ret;
+    }
+    for (int32_t i = 0; i < count; i++)
+        held[i] = froglet_retain(arguments[i]);
+    desc->fn(mod, (FletLlvmClosure *)closure, held, count, &ret, status);
+    for (int32_t i = 0; i < count; i++)
+        froglet_release(&held[i]);
+    if (held != held_buf)
+        free(held);
     return ret;
 }
 
@@ -539,6 +555,43 @@ void fletllvm_mod_set_record_field(FletLlvmModule *mod, int32_t record_index, in
 
 void fletllvm_val_init_null(FrogletValue *slot) { *slot = froglet_null(); }
 void fletllvm_val_release(FrogletValue *slot) { froglet_release(slot); }
+
+/* The numbers FullEmitter's inline reference counting (emitValueHelpers) writes into every unit. */
+_Static_assert(FROGLET_RECORD == 4 && FROGLET_ERROR == 11 && FROGLET_SET == 32 && FROGLET_SLOT_MAP == 39 &&
+    FROGLET_OBJECT == 9 && FROGLET_AUX_FRAME == 0x40u && FROGLET_AUX_CYCLIC == 0x80u &&
+    offsetof(FrogletValue, kind) == 8 && offsetof(FrogletValue, auxiliary) == 9 && sizeof(FrogletValue) == 16,
+    "FullEmitter's emitValueHelpers reads these kinds, flags and offsets");
+
+/* The release of a value the generated code holds in registers (emitValueHelpers' fl_release_v, which handles the
+ * scalars itself): the value rebuilt from its parts, then froglet_release. Out of line, so that each of the many
+ * release sites in a unit stays a test and a call (a unit's compile time grows with inlined counting). */
+void fletllvm_release_parts(void *cell, uint8_t kind, uint8_t auxiliary) {
+    FrogletValue value = froglet_null();
+    value.payload.reference = cell;
+    value.kind = kind;
+    value.auxiliary = auxiliary;
+    froglet_release(&value);
+}
+
+/* The offsets FullWriter.objectOfClass, emitGetField and emitSetField write into the code: where a module keeps its
+ * classes, a class descriptor's size and where its FrogletClassDef lies in it, an object's class and fields. */
+_Static_assert(offsetof(struct FletLlvmModule, classes) == 64 && sizeof(FletLlvmClassDesc) == 160 &&
+    offsetof(FletLlvmClassDesc, rt_def) == 80 && offsetof(FrogletObject, klass) == 8 &&
+    sizeof(FrogletObject) == 16 && offsetof(FletLlvmObjectCell, fields) == 16,
+    "FullEmitter's field access in place reads these offsets");
+
+/* The kinds FullWriter.typeTestKind tests for a CheckType (fletllvm_classify_type's), and the offsets the emitter's
+ * list and record paths (FullWriter.listElementAt, emitIterationCount, emitListProperty, emitReferenceStore,
+ * emitGetRecordField) write into the code: a list's version, count, items and definition, the element kind of a list
+ * definition (a list of bytes is read by fletllvm_get_index), a record's definition and fields, and a record
+ * definition's field count. */
+_Static_assert(FROGLET_BOOL == 1 && FROGLET_INTEGER == 2 && FROGLET_FLOAT == 3 && FROGLET_LIST == 5 &&
+    FROGLET_STRING == 6 && FROGLET_MAP == 7 && FROGLET_SLOT_UINT8 == 19 &&
+    offsetof(FrogletList, version) == 4 && offsetof(FrogletList, count) == 8 && offsetof(FrogletList, items) == 24 &&
+    offsetof(FrogletList, definition) == 32 && offsetof(FrogletListDef, element_kind) == 8 &&
+    offsetof(FrogletRecordHeader, definition) == 8 && offsetof(FrogletRecord, fields) == 16 &&
+    offsetof(FrogletRecordDef, field_count) == 8,
+    "FullEmitter's list and record reads in place read these offsets");
 void fletllvm_val_assign(FrogletValue *dst, const FrogletValue *src) { froglet_assign(dst, *src); }
 void fletllvm_val_move(FrogletValue *dst, FrogletValue *src) { froglet_move(dst, froglet_take(src)); }
 
@@ -1632,8 +1685,11 @@ static FrogletValue fletllvm_run_hook(FrogletValue self, const char *name, const
         froglet_fail(status, "FLET2005", "Undefined method on object.");
         return result;
     }
-    FrogletValue args[2] = { self, other != NULL ? *other : froglet_null() };
+    /* Held for the call, as fletllvm_closure_trampoline holds its arguments. */
+    FrogletValue args[2] = { froglet_retain(self), other != NULL ? froglet_retain(*other) : froglet_null() };
     mod->funcs[fn].fn(mod, NULL, args, other != NULL ? 2 : 1, &result, status);
+    froglet_release(&args[0]);
+    froglet_release(&args[1]);
     return result;
 }
 

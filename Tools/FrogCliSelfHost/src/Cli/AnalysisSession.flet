@@ -1,0 +1,182 @@
+// What the front end keeps for the length of one process: the default host surface, read once, and the function
+// bodies of the programs it compiled (Compilation/BodyRecords.flet), replayed when a module did not change.
+
+import Hosting.FletHost.{FletHost};
+import Cli.DefaultHostSurface.{defaultHostSurfaceText};
+import Text.SourceText.{SourceText};
+import CompileDriver.{compileSource, CompiledSource, setBodyCache};
+import Compilation.BodyRecords.{BodyCache, ModuleBodyRecord, TextHash, readModuleBodyRecord, writeModuleBodyRecord};
+import Dump.ModuleDump.{writeModuleDump};
+import Cli.BuildStamp.{frogSourceStamp};
+import Host.FileSystem.{combine, getFullPath};
+include std.fs as fs;
+include std.env as env;
+
+FletHost? defaultHostOfProcess = null;
+
+/// The default host surface (Cli/DefaultHostSurface.flet, about 250 KB of text), read the first time it is asked
+/// for and shared after that: a FletHost is not written once read, but for the three provider flags, which every
+/// caller sets to true.
+export fun defaultHost(): FletHost {
+    FletHost? known = defaultHostOfProcess;
+    if (known != null) {
+        return known;
+    }
+    FletHost host = FletHost.parse(defaultHostSurfaceText());
+    host.mossProvider = true;
+    host.htmlProvider = true;
+    host.cssProvider = true;
+    defaultHostOfProcess = host;
+    return host;
+}
+
+/// The function bodies of each program this process compiled, by the entry's full path (Compilation/BodyRecords.flet):
+/// a watch, the MCP server or a language server compiles the same program again and replays the modules that did
+/// not change.
+Map<String, BodyCache> bodyCachesOfProcess = {};
+
+/// The cache of function bodies of the program whose entry is `entryPath`: the one this process kept, else the
+/// records an earlier process left in the cache folder (frontendCacheFolder), else an empty one.
+export fun bodyCacheFor(entryPath: String): BodyCache {
+    String entry = getFullPath(entryPath);
+    BodyCache? known = bodyCachesOfProcess.get(entry);
+    if (known != null) {
+        return known as BodyCache;
+    }
+    BodyCache cache = BodyCache(frogSourceStamp());
+    bodyCachesOfProcess[entry] = cache;
+    String? folder = frontendCacheFolder(entry);
+    if (folder != null && fs.exists(folder as String)) {
+        try {
+            for (name in fs.list(folder as String)) {
+                if (!name.endsWith(".bodies")) {
+                    continue;
+                }
+                ModuleBodyRecord? record = readModuleBodyRecord(fs.readText(combine(folder as String, name)));
+                if (record != null) {
+                    cache.modules[(record as ModuleBodyRecord).path] = record as ModuleBodyRecord;
+                }
+            }
+        } catch (error: Error) {
+            // An unreadable cache is an empty one.
+        }
+    }
+    return cache;
+}
+
+/// Writes the records the last compile made to the cache folder, one file per module (named by a hash of the
+/// module's path), for the next process. Nothing when the frog does not know its own sources (frogSourceStamp is
+/// empty outside an assembled tree): a record must not outlive the compiler that wrote it.
+export fun saveBodyCache(cache: BodyCache, entryPath: String) {
+    String? folder = frontendCacheFolder(getFullPath(entryPath));
+    if (folder == null) {
+        return;
+    }
+    try {
+        fs.createFolder(folder as String);
+        for (path in cache.recorded) {
+            ModuleBodyRecord? record = cache.modules.get(path);
+            if (record == null) {
+                continue;
+            }
+            String? text = writeModuleBodyRecord(record as ModuleBodyRecord);
+            if (text != null) {
+                fs.writeText(combine(folder as String, recordFileName(path)), text as String);
+            }
+        }
+    } catch (error: Error) {
+        // A cache that cannot be written is not kept.
+    }
+}
+
+/// ~/.frog/cache/frontend/<a hash of the entry's full path> (USERPROFILE, else HOME), or null when the frog's
+/// sources are not known or no home is.
+fun frontendCacheFolder(entry: String): String? {
+    if (frogSourceStamp().length == 0) {
+        return null;
+    }
+    String? home = env.get("USERPROFILE") ?? env.get("HOME");
+    if (home == null || (home as String).length == 0) {
+        return null;
+    }
+    TextHash hash = TextHash();
+    hash.addText(entry);
+    return combine(combine(combine(combine(home as String, ".frog"), "cache"), "frontend"), hash.hex());
+}
+
+fun recordFileName(path: String): String {
+    TextHash hash = TextHash();
+    hash.addText(path);
+    return hash.hex() + ".bodies";
+}
+
+/// `frog check --replay-check`: compiles the entry three times, recording its modules' bodies, then replaying them,
+/// then with no record at all, and tells whether the three give the same module and diagnostics (the dump of
+/// Dump/ModuleDump.flet), with the first line where they part.
+export fun replayCheck(source: SourceText, host: FletHost): String {
+    BodyCache cache = BodyCache("replay-check");
+    setBodyCache(cache);
+    var start = now();
+    CompiledSource recorded = compileSource(source, host);
+    Duration recordTime = now() - start;
+    Int recordedModules = cache.compiledModules;
+    Int uncachedModules = cache.uncachedModules;
+    List<String> refusals = cache.refusals;
+    start = now();
+    CompiledSource replayed = compileSource(source, host);
+    Duration replayTime = now() - start;
+    Int replayedModules = cache.replayedModules;
+    Int recompiledModules = cache.compiledModules;
+    setBodyCache(null);
+    start = now();
+    CompiledSource cold = compileSource(source, host);
+    Duration coldTime = now() - start;
+    String coldDump = writeModuleDump(cold.module, cold.diagnostics);
+    List<String> lines = [];
+    lines.add("replay check: ${recordedModules} module(s) recorded, ${uncachedModules} without a record; then ${replayedModules} replayed, ${recompiledModules} compiled again");
+    lines.add("  times: recording ${recordTime}, replaying ${replayTime}, without records ${coldTime}");
+    Set<String> told = Set<String>();
+    for (refusal in refusals) {
+        String module = refusal.substring(0, refusal.indexOf(": "));
+        if (told.add(module)) {
+            lines.add("  without a record: " + refusal);
+        }
+    }
+    lines.add("  recorded vs cold: " + firstDifference(writeModuleDump(recorded.module, recorded.diagnostics), coldDump));
+    lines.add("  replayed vs cold: " + firstDifference(writeModuleDump(replayed.module, replayed.diagnostics), coldDump));
+    return lines.join("\n");
+}
+
+/// "same", or where two dumps first differ (a dump can be tens of megabytes: the common prefix is found by halving).
+fun firstDifference(left: String, right: String): String {
+    if (left == right) {
+        return "same";
+    }
+    var same = 0;
+    var differs = if (left.length < right.length) left.length + 1 else right.length + 1;
+    while (differs - same > 1) {
+        Int middle = (same + differs) / 2;
+        if (middle <= left.length && middle <= right.length && left.substring(0, middle) == right.substring(0, middle)) {
+            same = middle;
+        } else {
+            differs = middle;
+        }
+    }
+    return "DIFFERENT after ${same} characters:\n    got      ${lineAround(left, same)}\n    expected ${lineAround(right, same)}";
+}
+
+/// The line of `text` that holds the position, or "<end>".
+fun lineAround(text: String, position: Int): String {
+    if (position >= text.length) {
+        return "<end>";
+    }
+    var first = position;
+    while (first > 0 && text.substring(first - 1, 1) != "\n") {
+        first -= 1;
+    }
+    var last = position;
+    while (last < text.length && text.substring(last, 1) != "\n") {
+        last += 1;
+    }
+    return text.substring(first, last - first);
+}

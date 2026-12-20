@@ -1,0 +1,9 @@
+; froglet-obligation 1
+; id: square.ensures.1
+; clause: ensures result >= 0
+; fake: unsat
+// The built-in prover reads x * x over intervals: x unbounded gives no bound on x * x, so it leaves this open.
+var x: Int
+var result: Int
+fact result == x * x
+goal result >= 0

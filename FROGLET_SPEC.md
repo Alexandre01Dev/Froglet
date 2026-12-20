@@ -3526,6 +3526,57 @@ matching none (a warning: a project may refuse a syntax before any library bring
 written; `FLET1760` a denied syntax asked for; `FLET1761` `with syntax` on a module no installed library brings
 syntax for; `FLET1762` a name in both lists (a warning: the deny wins).
 
+**Library syntax slots.** Besides statements, expressions and annotations, a library's syntax may fill three places
+of a program, each led by a keyword the package names in a feature's `syntaxes`:
+
+| Category | Where | Example |
+|---|---|---|
+| `function-clause` | between a function's (method's, `init`'s, lambda's) signature and its body; it runs to the next clause keyword, a line break that is not followed by a clause or the body, or the body | `fun f(x: Int): Int requires x > 0 { ... }` |
+| `module-declaration` | a declaration at module scope, `kw Name ...`, to the `}` of its first block, its `;` or the end of its line | `contract Percent(p: Int) { p >= 0 }` |
+| `class-member` | a member of a class body, to its `;` or the end of its line | `invariant this.balance >= 0` |
+
+```json
+"syntaxes": [
+  { "id": "requires", "category": "function-clause", "keyword": "requires" },
+  { "id": "contract", "category": "module-declaration", "keyword": "contract" },
+  { "id": "invariant", "category": "class-member", "keyword": "invariant" }
+]
+```
+
+A feature may also give `"syntaxName"`, the name a project writes in `syntax = [...]` (`contracts` for
+`std.contracts`; the package id otherwise). Only the Froglet-written compiler reads these categories; the C#
+compiler is frozen and does not. Its slots pass (`Tools/FletSelfHost/Extensions/LibrarySlotsPass.flet`) runs on a
+module's text before it is parsed and knows no keyword of its own: it takes them from the installed features, the
+bundled ones and those of the project's `extensions`. The policy above gates every form: off is `FLET1709` naming
+`syntax = [<syntaxName>]` and `import <package>.* with syntax`, a file's `import <package>.* without syntax` declines
+it there (`FLET1709` naming that line), a deny is `FLET1759` (and `FLET1760` on `with syntax`); the form's text is
+then blanked, its line breaks kept. A module declaration inside a block, or a class member outside a class body or
+between a function's signature and its body, is `FLET1710`.
+
+On, each form goes to its feature's **lowering**, Froglet compiled into the compiler as std.parallel's is, with two
+entry points over the shared types of `Extensions/LibrarySlots.flet`:
+
+- `lowerFunction(f: SlotFunction): SlotLowering`: the whole declaration (`text`, from its first modifier to the end
+  of its body), where its signature ends and its body starts, its parameters' names and written types, its return
+  type, its class, whether it is an `init`, `async` or `override`, its clauses (keyword, condition, offset), its line
+  and file. A function with clauses of two features goes to each in turn, each seeing only its own clauses. A function
+  inside another is lowered first, and the outer one is given its text with the inner lowerings made;
+- `lowerForm(f: SlotForm): SlotLowering`: a module declaration or class member, its keyword, text, class, line, file.
+  A class member's answer may give `classClauses`, which the pass adds (with offset -1) to the clauses of every
+  method and `init` of the class that has a body, not a static method.
+
+Beside the form, a lowering is given the compilation's syntax policy, which carries its options (for std.contracts,
+which checks run: `contracts { checks = ... }`, `--no-contracts`), and its feature's module declarations of the same
+module as written (std.contracts' `uses Name(args)` reads the module's `contract`s). The answer is plain Froglet that
+replaces the form, with exactly as many line breaks (else `FLET1746`, and the form is blanked), so that every line
+after it keeps its number, and its problems, `line:column: CODE message` counted in the form's text, which the
+compiler reports with that code at that place in the file, every problem of a module in the order of the text. The
+pass is idempotent: a lowering that leaves one of its keywords for a later stage writes a block comment right after
+it, and such a keyword is left alone. A project's descriptor whose slot feature has no lowering in the compiler is
+`FLET1601` where the syntax is used. `std.contracts` declares `requires`, `ensures`, `uses` (function clauses),
+`contract` (module declaration) and `invariant` (class member), and its lowering (`Extensions/ContractsLowering.flet`)
+writes them all as plain Froglet: the core parser and compiler know none of these words, nor `implies`.
+
 **Core shortcuts.** Every shortcut of the core language has a method that gives the same result, and a project may
 turn the shortcut off; where it is not denied, both forms compile (ruling of 2026-12-18). The shortcuts that can be
 denied are named under one family, `shortcuts`: `syntax.deny = [shortcuts]` refuses them all, a member one of them.
@@ -3739,6 +3790,16 @@ reports `FLET1509`, a second declaration `FLET1510`), and a source file may star
 recorded on the compilation result and the syntax tree. Either form requires `Bool` conditions in `if` expressions
 (§9); the broader strict rule set is a separate phase.
 
+**Dated editions.** Any other word of `edition` is a dated edition (`edition = 2026`, `edition = [2026, strict]`; line
+format `edition 2026`), read by the compiler written in Froglet (the C# compiler refuses it with `FLET1509`). A project
+that states none is in the base edition, 2026; a file outside any project is in the current edition. An edition may
+retire a core form that has a deny name: in the project's own files, from that edition on, the form is `FLET1759` naming
+the edition and the form to write, as `syntax.deny` refuses it. An older edition stays accepted for twelve months after
+its successor becomes current (a warning `FLET1509` on the `edition` line gives the date), then is retired (`FLET1509`, an
+error); an unknown name is `FLET1509`, a second dated edition `FLET1510`. `frog migrate` moves a project to the current
+edition with the compiler's certain rewrites, or refuses and changes nothing. Today 2026 is the only edition and no form
+is retired. Docs/froglet/editions.md; Tools/FrogletEvals/DESIGN-EDITIONS.md.
+
 **Native allocator.** `allocator auto|malloc|mimalloc` (block: `allocator = mimalloc`) chooses the allocator of the
 project's native builds (Docs/froglet/memory.md). `auto`, the default, is mimalloc for a program built for Windows and
 the C library's `malloc` for a `frog build --lib` library and on every other system; `--malloc malloc|mimalloc` and
@@ -3856,7 +3917,13 @@ is complete at compile time: an `include`, an `import`, a manifest `include` lin
 reaches a capability, or an `extern` beyond the package's capabilities is `FLET1736`; a capability the package
 declares but the lock does not grant is `FLET1737`; a path include leaving the package folder is `FLET1738`. A
 project's own code is unrestricted unless its manifest has a `capabilities` line; `FletCompilation.CompileAsPackage`
-holds a library to its declaration as its users will. Granting, the new-version cooldown and the registry's
+holds a library to its declaration as its users will. The compiler written in Froglet also holds the project's own
+files (those under the manifest's folder) to its `capability` lines (§15.4.8): an include or import of `std.fs`,
+`std.env` or `std.process` without the line that grants it is `FLET4202` at the include, naming the line to add,
+since without it every function of the module fails when it runs (`FLET3006`) or the request is missing; `fs-read`
+counts for `std.fs`. `std.http` needs `net` only to listen: a call to `listen` without `capability net` is `FLET4202`
+at the call. With a `capabilities` line, the project is held to that line instead (`FLET1736`). A file of no project
+and the manifest's own `include` lines are not checked. Granting, the new-version cooldown and the registry's
 rules belong to `frog` (`Docs/PACKAGES.md`, "Supply-chain defences").
 
 ### 15.1.3 Project Folders and the Site

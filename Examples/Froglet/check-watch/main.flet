@@ -1,0 +1,6 @@
+// Prints the total area of two rectangles.
+import shapes.{Rect, total};
+import labels.{label};
+
+List<Rect> rects = [Rect(width: 2.0, height: 3.0), Rect(width: 1.5, height: 4.0)];
+print(label("total area", total(rects)))

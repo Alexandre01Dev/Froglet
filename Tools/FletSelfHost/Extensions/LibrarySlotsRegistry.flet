@@ -1,0 +1,113 @@
+// The lowerings of the library-syntax slots compiled into this compiler (FROGLET_SPEC.md §15.1, "Library syntax
+// slots"), by feature name, and the manifests of the bundled packages that bring slots. This compiler has no virtual
+// machine to run a package's own lowering, so a slot feature's lowering is Froglet compiled in, as std.parallel's is
+// (Extensions/ParallelLowering.flet), behind two functions of the shared types (Extensions/LibrarySlots.flet):
+//
+//     lowerFunction(f: SlotFunction): SlotLowering    a function, method or init with clauses of the feature
+//     lowerForm(f: SlotForm): SlotLowering            a module declaration or class member of the feature
+//
+// The pass hands the registry, beside the form, the compilation's syntax policy (its options, such as which contract
+// checks run) and the feature's module declarations of the same module (`forms`, as written), which a function's
+// clauses may name.
+//
+// - std.contracts (feature std.contracts.clauses): its manifest is Bundled/std.contracts/froglet-package.json, copied
+//   below on one line (tests/library_slots.sh checks the copy); its lowering is Extensions/ContractsLowering.flet,
+//   with ContractsOptions built from the policy (`contracts { checks = ... }`, `--no-contracts`) and the module's
+//   `contract` declarations (for `uses Name(args)`).
+// - demo.trace (feature demo.trace.slots): the test package of tests/library_slots.sh, whose manifest stays in
+//   tests/fixtures/demo.trace: a project installs it with `extensions = [...]` (Extensions/FletValidationPolicy.flet).
+//
+// A project's descriptor may declare slot features no lowering here knows: their forms are FLET1601 where they are
+// used (Extensions/LibrarySlotsPass.flet).
+import Extensions.LibrarySlots.{SlotFunction, SlotForm, SlotLowering};
+import Extensions.FletPackageModel.{FletSlotFeature};
+import Extensions.FletValidationPolicy.{FletValidationPackages};
+import Extensions.FletSyntaxPolicy.{FletSyntaxPolicy};
+import Extensions.ContractsLowering.{ContractsOptions, lowerFunctionWith, lowerForm};
+import Extensions.SlotDemoTrace.{SlotDemoTrace};
+import Extensions.ContractsSyntax.{ContractsSyntax};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+
+/// Bundled/std.contracts/froglet-package.json without its white space.
+const STD_CONTRACTS_MANIFEST = "{\"schemaVersion\":1,\"id\":\"std.contracts\",\"version\":\"1.0.0\",\"syntaxLevel\":\"optional\",\"features\":[{\"name\":\"std.contracts.clauses\",\"syntaxName\":\"contracts\",\"permissions\":[\"declarative\",\"lowering-code\"],\"syntaxes\":[{\"id\":\"requires\",\"category\":\"function-clause\",\"keyword\":\"requires\"},{\"id\":\"ensures\",\"category\":\"function-clause\",\"keyword\":\"ensures\"},{\"id\":\"uses\",\"category\":\"function-clause\",\"keyword\":\"uses\"},{\"id\":\"contract\",\"category\":\"module-declaration\",\"keyword\":\"contract\"},{\"id\":\"invariant\",\"category\":\"class-member\",\"keyword\":\"invariant\"}]}]}";
+
+/// std.contracts' feature, whose lowering is Extensions/ContractsLowering.flet.
+const CONTRACTS_FEATURE = "std.contracts.clauses";
+
+export class LibrarySlotsRegistry {
+    static var bundled: List<FletSlotFeature>? = null;
+
+    /// The slot features of the packages bundled with this compiler, read once from their manifests.
+    static fun bundledFeatures(): List<FletSlotFeature> {
+        List<FletSlotFeature>? known = LibrarySlotsRegistry.bundled;
+        if (known != null) {
+            return known as List<FletSlotFeature>;
+        }
+        List<FletSlotFeature> read = FletValidationPackages.readSlotFeatures(STD_CONTRACTS_MANIFEST, "Bundled/std.contracts/froglet-package.json");
+        LibrarySlotsRegistry.bundled = read;
+        return read;
+    }
+
+    /// Whether a lowering of the feature `feature` is compiled in.
+    static fun hasLowering(feature: String): Bool {
+        return feature == CONTRACTS_FEATURE || feature == "demo.trace.slots";
+    }
+
+    /// The feature's lowering of a function that carries its clauses, under the compilation's `policy`; `forms` are
+    /// the feature's module declarations of the same module, as written.
+    static fun lowerFunction(feature: String, f: SlotFunction, policy: FletSyntaxPolicy, forms: List<SlotForm>): SlotLowering {
+        if (feature == CONTRACTS_FEATURE) {
+            return contractsFunction(f, policy, forms);
+        }
+        if (feature == "demo.trace.slots") {
+            return SlotDemoTrace.lowerFunction(f);
+        }
+        return SlotLowering(f.text);
+    }
+
+    /// The feature's lowering of one of its module declarations or class members.
+    static fun lowerForm(feature: String, f: SlotForm): SlotLowering {
+        if (feature == CONTRACTS_FEATURE) {
+            return contractsForm(f);
+        }
+        if (feature == "demo.trace.slots") {
+            return SlotDemoTrace.lowerForm(f);
+        }
+        return SlotLowering(f.text);
+    }
+
+    /// The words a bundled library refuses outside its own forms: std.contracts' `implies`, read only in a contract.
+    static fun outsideWords(): List<String> {
+        return ["implies"];
+    }
+
+    /// Each such word of `source` outside `inside` (the spans of every slot form found) refused (FLET1371 for
+    /// `implies`), and the text that results; null when there is none.
+    static fun refuseOutside(source: SourceText, inside: List<TextSpan>, diagnostics: DiagnosticBag): String? {
+        return ContractsSyntax.strayImplies(source, inside, diagnostics);
+    }
+}
+
+/// std.contracts' options for one module: which checks run (CompileDriver sets them on the policy from `contracts {
+/// checks = ... }` and `--no-contracts`) and the module's `contract` declarations, which `uses Name(args)` expands.
+export fun contractsOptions(policy: FletSyntaxPolicy, forms: List<SlotForm>): ContractsOptions {
+    ContractsOptions options = ContractsOptions();
+    options.requiresChecks = policy.contractRequiresChecks;
+    options.ensuresChecks = policy.contractEnsuresChecks;
+    for (form in forms) {
+        if (form.keyword == "contract") {
+            options.contracts.add(form);
+        }
+    }
+    return options;
+}
+
+fun contractsFunction(f: SlotFunction, policy: FletSyntaxPolicy, forms: List<SlotForm>): SlotLowering {
+    return lowerFunctionWith(f, contractsOptions(policy, forms));
+}
+
+fun contractsForm(f: SlotForm): SlotLowering {
+    return lowerForm(f);
+}

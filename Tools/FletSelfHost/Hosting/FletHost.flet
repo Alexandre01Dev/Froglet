@@ -10,6 +10,7 @@
 import Runtime.FletTypeFacts.{FletTypeFacts};
 import Host.Files.{readAllText, FileText};
 import Host.Ordinal.{orderByOrdinal};
+import Host.Chars.{codeUnitsOf};
 
 export enum FletBuildTarget { Native, Web }
 
@@ -356,18 +357,26 @@ export class FletHost {
         return FletHost.parse(file.text);
     }
 
+    /// Reads a host surface in one pass over its code units: each field is taken out of the text once, and no line
+    /// nor rest of the text is copied (the default surface is about 250 KB).
     static fun parse(text: String): FletHost {
         FletHost host = FletHost();
         List<NativeMemberDescriptor> membersByIndex = [];
-        String remaining = text;
-        while (remaining.length > 0) {
-            Int newline = remaining.indexOf("\n");
-            String line = if (newline >= 0) remaining.substring(0, newline) else remaining;
-            remaining = if (newline >= 0) remaining.substring(newline + 1) else "";
-            if (line.length == 0) {
+        List<Int> codes = codeUnitsOf(text);
+        var lineStart = 0;
+        var lineEnd = 0;
+        while (lineStart < codes.length) {
+            lineEnd = lineStart;
+            while (lineEnd < codes.length && codes[lineEnd] != 10) {
+                lineEnd += 1;
+            }
+            Int start = lineStart;
+            Int end = lineEnd;
+            lineStart = lineEnd + 1;
+            if (end == start) {
                 continue;
             }
-            List<String?> fields = FletHost.splitFields(line);
+            List<String?> fields = FletHost.splitFieldsOf(text, codes, start, end);
             SurfaceReader reader = SurfaceReader(fields);
             String kind = reader.text();
             if (kind == "target") {
@@ -498,6 +507,56 @@ export class FletHost {
             "Assert" => FletStandardFunction.Assert,
             _ => FletStandardFunction.None
         };
+    }
+
+    /// The tab-separated fields of the line text[start, end), unescaped; `\N` is null.
+    static fun splitFieldsOf(text: String, codes: List<Int>, start: Int, end: Int): List<String?> {
+        List<String?> fields = [];
+        var fieldStart = start;
+        var index = start;
+        var escaped = false;
+        while (index <= end) {
+            if (index == end || codes[index] == 9) {
+                Int length = index - fieldStart;
+                if (length == 2 && codes[fieldStart] == 92 && codes[fieldStart + 1] == 78) {
+                    fields.add(null);
+                } else if (escaped) {
+                    fields.add(FletHost.unescapeOf(text, codes, fieldStart, index));
+                } else {
+                    fields.add(text.substring(fieldStart, length));
+                }
+                fieldStart = index + 1;
+                escaped = false;
+            } else if (codes[index] == 92) {
+                escaped = true;
+            }
+            index += 1;
+        }
+        return fields;
+    }
+
+    /// FletHost.unescape of text[start, end): the runs between escapes are copied whole.
+    static fun unescapeOf(text: String, codes: List<Int>, start: Int, end: Int): String {
+        List<String> parts = [];
+        var runStart = start;
+        var index = start;
+        while (index < end) {
+            if (codes[index] == 92 && index + 1 < end) {
+                if (index > runStart) {
+                    parts.add(text.substring(runStart, index - runStart));
+                }
+                Int next = codes[index + 1];
+                parts.add(if (next == 116) "\t" else if (next == 110) "\n" else if (next == 114) "\r" else text.substring(index + 1, 1));
+                index += 2;
+                runStart = index;
+            } else {
+                index += 1;
+            }
+        }
+        if (end > runStart) {
+            parts.add(text.substring(runStart, end - runStart));
+        }
+        return parts.join();
     }
 
     /// The tab-separated fields of a line, unescaped; `\N` is null.

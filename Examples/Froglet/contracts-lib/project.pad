@@ -1,0 +1,11 @@
+project contracts_lib {
+    include std
+    // Contracts are the optional library syntax of std.contracts: this line turns them on for every file of the
+    // project. Without it, a `requires` is refused (see refused/).
+    syntax = [contracts]
+    // Which checks run when the program runs: all (the default), requires (only the entry checks), off.
+    contracts {
+        checks = all
+    }
+    startup = "main.flet"
+}

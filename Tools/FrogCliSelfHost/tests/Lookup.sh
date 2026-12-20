@@ -133,7 +133,7 @@ missing_one_line() { # <name>: exit 1 and one line naming the folder it looked i
         printf '%s\n' "$out" | grep -qF "$work/empty-home/.frog/ai" &&
         printf '%s\n' "$out" | grep -qF "installer"
 }
-same_tree() { diff -r -x AGENTS.md -x CLAUDE.md -x .mcp.json "$1" "$2"; }
+same_tree() { diff -r -x AGENTS.md -x CLAUDE.md -x .mcp.json -x .claude "$1" "$2"; }
 
 help_lists() { has help "example <word|id>" && has help "doc <Type|package|T.member>" && has help "brief [--lines]" && has help "--template <s>"; }
 rules=$ai/text/froglet-rules.md

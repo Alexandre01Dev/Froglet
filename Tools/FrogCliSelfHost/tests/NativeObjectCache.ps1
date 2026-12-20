@@ -10,8 +10,10 @@ $previous = $env:USERPROFILE, $env:FROG_CWD, $env:FROG_REPO_ROOT
 $ext = if ($env:WINDIR) { '.exe' } else { '' }
 $batch = if ($env:WINDIR) { 'build_step.cmd' } else { 'build_step.sh' }
 
-function Invoke-CheckedBuild([string[]]$Options) {
-    $log = & $Frog build report.flet @Options
+function Invoke-CheckedBuild([string[]]$Options, [string]$Source = 'report.flet') {
+    # The build cache (Cli/BuildCache.flet) emptied first: it would answer an unchanged build before the units are seen.
+    Remove-Item -LiteralPath (Join-Path $sandbox '.frog/cache/selfhost-rt/builds') -Recurse -Force -ErrorAction SilentlyContinue
+    $log = & $Frog build $Source @Options
     if ($LASTEXITCODE -ne 0) { throw "Build failed with $Options. $log" }
     return $log -join "`n"
 }
@@ -54,11 +56,11 @@ try {
     Assert-Reuse '0 of 1' @('--dev')
 
     $split = @('--dev', '--chunks', '1')
-    Assert-Reuse '0 of 4' $split
-    Assert-Reuse '4 of 4' $split
+    Assert-Reuse '0 of 5' $split
+    Assert-Reuse '5 of 5' $split
     $source = (Get-Content report.flet -Raw).Replace('return 42;', 'return 99;')
     [IO.File]::WriteAllText("$sandbox/report.flet", $source)
-    Assert-Reuse '[1-3] of 4' $split
+    Assert-Reuse '[1-4] of 5' $split
     Assert-Report 99
 
     & $Frog run report.flet --entry report --dev >stdout.txt 2>stderr.txt
@@ -67,9 +69,11 @@ try {
         throw 'frog run lost output or the nonzero exit status'
     }
 
+    # A library needs an exported function: report.flet has none.
+    [IO.File]::WriteAllText("$sandbox/answer.flet", "export fun answer(): Int {`n    return 42;`n}`n")
     $library = @('--lib', '--shared', '--dev', '-o', 'lib')
-    Invoke-CheckedBuild $library
-    Invoke-CheckedBuild $library
+    [void](Invoke-CheckedBuild $library 'answer.flet')
+    [void](Invoke-CheckedBuild $library 'answer.flet')
     if ((Get-Content "lib/.work/$batch" -Raw) -match 'Wno-override-module') {
         throw 'Library IR recompiled on a warm build'
     }

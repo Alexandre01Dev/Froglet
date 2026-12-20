@@ -1,0 +1,4 @@
+// A project in the base edition: it states none, so it is in edition 2026 (Docs/froglet/editions.md).
+project editions_demo {
+    include std
+}

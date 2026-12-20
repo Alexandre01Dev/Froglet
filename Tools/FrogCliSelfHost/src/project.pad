@@ -5,5 +5,7 @@ project frog_selfhost {
     description = "Self-hosted native Froglet CLI (compiler, LLVM native toolchain, bytecode, web, lib, runner)"
     license     = "MPL-2.0"
     include std
+    // What the CLI's own code reaches (files, the environment, the toolchain it starts): checked when compiling.
+    capabilities fs env process
     capability process "Invoke clang/linker and run compiled programs"
 }

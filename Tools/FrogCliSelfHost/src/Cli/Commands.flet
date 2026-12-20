@@ -1,20 +1,25 @@
 // Pure Froglet `frog` CLI command implementations.
 import Host.Files.{readAllText, readAllBytes, writeAllText, writeAllBytes, createFolder, listDir, environmentVariable, FileText};
-import Host.FileSystem.{fileExists, isDirectory, getFullPath, getDirectoryName, getFileName, getFileNameWithoutExtension, combine, currentDirectory};
+import Host.FileSystem.{fileExists, isDirectory, getFullPath, getDirectoryName, getFileName, getFileNameWithoutExtension, getExtension, combine, currentDirectory};
 import Host.Numbers.{tryParseInt};
 import Text.SourceText.{SourceText};
 import Hosting.FletHost.{FletHost};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.FletFunction.{FletFunction};
 import Dump.ModuleDump.{writeModuleDump};
-import CompileDriver.{compileSource, CompiledSource, lastPhaseTimes, setCompileProgress};
+import CompileDriver.{compileSource, CompiledSource, lastPhaseTimes, setCompileProgress, setContractChecks, setBytecodeBackend, setBodyCache};
+import Cli.Contracts.{runContractTests, runCompared};
 import Ccmel.BytecodeWriter.{writeBytecode};
-import Cli.DefaultHostSurface.{defaultHostSurfaceText};
+import Cli.AnalysisSession.{defaultHost, replayCheck, bodyCacheFor, saveBodyCache};
+import Compilation.BodyRecords.{BodyCache};
 import Cli.CliArgs.{CliArguments, parseCliArgs};
 import Cli.ProjectManifest.{ProjectManifest, ProjectDependency, findProjectRoot, loadProjectManifest, readLockfilePackages, writeLockfile};
 import Cli.Diagnostics.{printDiagnostics, explainDiagnostic, hintedDiagnostics, agentDiagnostics, printAgentReport, withoutRepeats};
-import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, buildNativeFromBytecode, isWindowsHost, toolchainCacheDir, nativeCacheKey};
-import Cli.BuildCache.{BuildCache, openBuildCache, beginBuildObservation, endBuildObservation};
+import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, buildNativeFromModule, isWindowsHost, toolchainCacheDir, nativeCacheKey};
+import Cli.NativeModule.{nativeModuleOf};
+import Llvm.Bytecode.Module.{Module, readModule};
+import Llvm.Ir.FullEmitter.{FullUnits, emitFullModule};
+import Cli.BuildCache.{BuildCache, openBuildCache, beginBuildObservation, endBuildObservation, cachesDisabled};
 import Cli.WebEmitter.{emitWebBuild, findIncludedPage, FrogletScript, frogletScripts, sitePageHtml};
 import Cli.PageWriter.{writeScreenPage, writePageModule, writePageRuntime, screenCss, mossSheetsOf, templatesOfModule};
 import Syntax.SyntaxTree.{SyntaxTree};
@@ -22,12 +27,16 @@ import Syntax.SyntaxNodes.{StatementSyntax, ExportDeclarationSyntax, FunctionDec
 import Syntax.SyntaxToken.{SyntaxToken};
 import Cli.PageShake.{PageUsage};
 import Cli.LibEmitter.{buildCLibrary};
-import Cli.AgentFiles.{agentsText, skillRelativePath, claudeSkillRelativePath, uiFletxText, uiMossText, writeIfAbsent, writeMcpEntry, writeClaudeEntry, writeProjectSkills, writeUserSkill, noteCompileFailure, briefHintAfter};
+import Cli.AgentFiles.{agentsText, skillRelativePath, claudeSkillRelativePath, uiFletxText, uiMossText, writeIfAbsent, writeMcpEntry, writeClaudeEntry, writeClaudeSettings, writeAgentFiles, writeProjectSkills, writeUserSkill, noteCompileFailure, briefHintAfter};
 import Cli.Mcp.{runMcpServer};
+import Cli.Hook.{runHook};
 import Cli.Lsp.{runLspServer};
 import Cli.Lookup.{LookupAnswer, lookupExample, lookupDoc, briefText, newFromTemplate, aiHome};
 import Cli.ToolSkills.{writePackageAgentFiles};
 import Cli.Fix.{runFix, laterRounds, LaterRounds, repairBeforeCheck, CheckRepairs};
+import Cli.Migrate.{runMigrate};
+import Cli.Audit.{runAudit};
+import Cli.Watch.{runCheckWatch};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Text.TextPosition.{TextPosition};
 import Diagnostics.ScreenChecks.{screenRepeatsKept};
@@ -47,16 +56,23 @@ fun printHelp() {
     print("Commands:");
     print("  check [file] [--no-fix]      Apply frog fix's certain repairs, print each, then typecheck a file or project");
     print("  check --dry-run [file]       Print the repairs check would apply, write nothing, check the files as they are");
+    print("  check --watch [file]         Check again on each save, only the changed files and those importing them; print what changed");
     print("  fix <file|folder> [--dry-run] Apply the certain repairs to a file the compiler refuses, print the rest");
+    print("  fix --hook                   Claude Code's PostToolUse hook: the edited file from the hook's JSON on stdin");
     print("  fix --skip|--only <category>  Turn categories of repairs off (repeatable); --list [--rules] prints them; --report <file>");
-    print("  build --native [file]        Compile to a standalone native executable (LLVM + clang)");
+    print("  migrate [folder] [--to <ed>]  Move a project to the current edition with certain rewrites, or refuse (--check, --list)");
+    print("  check|fix --bytecode [file]  Check or repair for the bytecode backend (FletVm), which refuses s[i] on a String and untyped lambdas");
+    print("  audit [folder] [--strict]    What the project trusts without checking (extern, capabilities, @allow, dependencies);");
+    print("                               --update writes audit.lock, --strict fails on an item it does not list");
+    print("  build --native [file]        Compile to a standalone native executable (LLVM + clang; add --dev while working)");
     print("  build --llvm [file]          Compile to a standalone native executable via FletLlvm");
     print("  build --bytecode [file]      Compile to a .fletbc bytecode file");
     print("  build --target web [file]    Build ES module (.mjs) and index.html for web (--keep-all: no cut)");
     print("  build --lib [file]           Build a C ABI library (.h, .dll/.so, .lib/.a)");
     print("  run [file] [-- args...]      Compile and run natively (--native / --llvm)");
     print("  test [path] [--filter name]  Discover and run Froglet tests");
-    print("  new <name> [--ui]            Create a project folder (--ui: ui/app.fletx and ui/app.moss)");
+    print("  new <name> [--ui]            Create a project folder (--ui: ui/app.fletx and ui/app.moss), with AGENTS.md,");
+    print("                               CLAUDE.md, .mcp.json and .claude/settings.json for agents (--no-agent-files: none)");
     print("  new <name> --template <s>    Create a project as a copy of a starter (--template alone lists them)");
     print("  example <word|id>            Examples for a word, or one example: its code and output");
     print("  doc <Type|package|T.member>  A type or package: its members (--all: the whole page); FLETnnnn too");
@@ -64,7 +80,7 @@ fun printHelp() {
     print("  init                         Initialize a Froglet project in the current folder");
     print("  ai skills [folder] [--user]  Write a project's agent skill and its sheets (one per structure), AGENTS.md, CLAUDE.md,");
     print("                               .mcp.json, and the accepted skills and MCP servers of its packages and tools (--user: the skill in ~/.claude)");
-    print("  mcp                          Serve the MCP tools over stdio (frog_check, frog_explain, frog_example, frog_doc)");
+    print("  mcp                          Serve the MCP tools over stdio (frog_check, frog_fix, frog_explain, frog_example, frog_doc)");
     print("  lsp [--verbose]              Serve the Language Server Protocol over stdio, for any editor (diagnostics of check --no-fix)");
     print("  lower [file]                 Emit compiled module / bytecode disassembly dump");
     print("  explain <code>               Explain a diagnostic code (e.g. FLET1101)");
@@ -76,7 +92,8 @@ fun printHelp() {
     print("Options:");
     print("  -o, --output <path>          Output file or folder");
     print("  --entry <fn>                 Entry function name (default: top-level; main for CLI)");
-    print("  --dev | --release            Optimization level (-O1 dev, -O2 release)");
+    print("  --dev | --release            --dev: the fast build to use while working (units -O1, the runtime objects compiled");
+    print("                               once, lld when installed); --release (the default of build): all -O2");
     print("  --cc <path>                  Path to clang compiler");
     print("  --runtime <folder>           Froglet runtime: an install's runtime folder or a checkout (default: FROG_REPO_ROOT,");
     print("                               then <folder of frog>/../runtime, then a checkout above frog or the current folder)");
@@ -137,7 +154,7 @@ fun loadHost(args: CliArguments): FletHost {
     if (surfacePath != null && fileExists(surfacePath)) {
         host = FletHost.load(surfacePath);
     }
-    FletHost chosen = host ?? FletHost.parse(defaultHostSurfaceText());
+    FletHost chosen = host ?? defaultHost();
     // This frog claims .moss files with MOSS ported to Froglet (Tools/FletSelfHost/Moss): `include "app.moss" as s;`
     // compiles, and a wrong style, property, value or variant is an error at its place.
     chosen.mossProvider = true;
@@ -158,6 +175,126 @@ class FrontendResult {
         this.host = host;
         this.errorCount = errorCount;
     }
+}
+
+/// `--format`, else $FROG_FORMAT (the project's .claude/settings.json sets it to agent for Claude Code's commands),
+/// else human. An unknown value from the variable is ignored; one given as --format is kept (and printed as human).
+/// A hosted run whose manifest does not grant the variable reads it as unset.
+fun diagnosticFormat(args: CliArguments): String {
+    String? given = args.getValue("format");
+    if (given != null) {
+        return given as String;
+    }
+    try {
+        String? fromEnv = environmentVariable("FROG_FORMAT");
+        if (fromEnv != null && (fromEnv == "agent" || fromEnv == "agent-line" || fromEnv == "human")) {
+            return fromEnv as String;
+        }
+    } catch (error: Error) {
+        return "human";
+    }
+    return "human";
+}
+
+/// After a failed build, run or test: which command applies the `write:` lines (DESIGN-ZERO-CONFIG.md). frog build and
+/// frog run never rewrite a file; frog fix does, and frog check runs it first. Null when no diagnostic has a write.
+fun fixLineAfter(diagnostics: List<Diagnostic>, command: String): String? {
+    List<String> files = [];
+    for (d in hintedDiagnostics(diagnostics)) {
+        if (d.write != null && str(d.severity).endsWith("Error") && !files.contains(d.filePath) && (d.filePath.endsWith(".flet") || d.filePath.endsWith(".fletx"))) {
+            files.add(d.filePath);
+        }
+    }
+    if (files.length == 0) {
+        return null;
+    }
+    List<String> shown = [];
+    for (f in files) {
+        shown.add(getFileName(f));
+    }
+    String target = if (files.length == 1) files[0] else (findProjectRoot(getDirectoryName(files[0]) ?? ".") ?? files[0]);
+    return "fix: `frog fix ${target}` applies the certain `write:` lines above to ${shown.join(", ")} (or `frog check`, which applies them, then checks); frog ${command} never changes a file.";
+}
+
+/// A LilyFrame site project: project.pad says `site = "ui"`. Its root, its folder of screens and where it is built.
+class SiteProject {
+    var root: String = "";
+    var folder: String = "";
+    var output: String = "";
+}
+
+/// The site project of the current folder when the command names no file, target nor backend: a bare `frog build`,
+/// `frog run` or `frog check` of a site builds or checks its screens. Null otherwise.
+fun siteProjectOf(args: CliArguments): SiteProject? {
+    if (args.firstPositional() != null || args.getValue("target") != null || args.getValue("entry") != null ||
+        args.hasFlag("native") || args.hasFlag("llvm") || args.hasFlag("ccmel") || args.hasFlag("bytecode") || args.hasFlag("lib")) {
+        return null;
+    }
+    String? root = findProjectRoot(currentDirectory());
+    if (root == null) {
+        return null;
+    }
+    ProjectManifest? proj = loadProjectManifest(root as String);
+    if (proj == null || (proj as ProjectManifest).siteFolder == null) {
+        return null;
+    }
+    SiteProject site = SiteProject();
+    site.root = root as String;
+    site.folder = getFullPath(combine(site.root, ((proj as ProjectManifest).siteFolder as String).replace("\"", "")));
+    site.output = getFullPath(args.getValue("output") ?? combine(site.root, "build/web"));
+    return site;
+}
+
+fun buildSite(args: CliArguments, site: SiteProject): Int {
+    if (!isDirectory(site.folder)) {
+        cli.eprint("error: project.pad names the site folder '${site.folder}', which does not exist: create it with a screen (ui/app.fletx), or change `site = ...`.");
+        return 1;
+    }
+    args.values["output"] = site.output;
+    return buildScreens(args, site.folder);
+}
+
+fun collectScreens(dir: String, out: List<String>) {
+    List<String>? entries = listDir(dir);
+    if (entries == null) {
+        return;
+    }
+    for (entry in entries as List<String>) {
+        if (entry.startsWith(".") || entry == "build" || entry == "node_modules") {
+            continue;
+        }
+        String full = combine(dir, entry);
+        if (isDirectory(full)) {
+            collectScreens(full, out);
+        } else if (entry.endsWith(".fletx")) {
+            out.add(full);
+        }
+    }
+}
+
+/// `frog check` of a site: every screen of its folder, each as `frog check <screen>` checks it (repairs first).
+fun checkSite(args: CliArguments, site: SiteProject): Int {
+    List<String> screens = [];
+    collectScreens(site.folder, screens);
+    if (screens.length == 0) {
+        cli.eprint("error: the site folder '${site.folder}' holds no .fletx screen.");
+        return 1;
+    }
+    var failed = 0;
+    for (screen in screens) {
+        FrontendResult res = compileEntry(screen, args);
+        if (res.module == null || res.errorCount > 0) {
+            failed += 1;
+        }
+    }
+    if (failed > 0) {
+        return 1;
+    }
+    if (!args.hasFlag("quiet")) {
+        String count = if (screens.length == 1) "1 screen" else "${screens.length} screens";
+        print("OK ${count} of ${getFileName(site.folder)}");
+    }
+    return 0;
 }
 
 /// A folder of screens, or a site: no project.pad, at least one .fletx file, or a page naming a Froglet script.
@@ -184,6 +321,8 @@ fun isScreenFolder(dir: String): Bool {
 }
 
 fun compileEntry(entryPath: String, args: CliArguments): FrontendResult {
+    // `--bytecode` (build, check): compiled for FletVm, whose gaps are refused when compiling.
+    setBytecodeBackend(args.hasFlag("bytecode"));
     FletHost host = loadHost(args);
     FileText? ft = readAllText(entryPath);
     if (ft == null) {
@@ -191,10 +330,29 @@ fun compileEntry(entryPath: String, args: CliArguments): FrontendResult {
         return FrontendResult(null, host, 1);
     }
     SourceText source = SourceText.fromCodes(ft.text, ft.codes, entryPath);
+    if (args.hasFlag("replay-check")) {
+        // A check of the incremental front end (Compilation/BodyRecords.flet): recorded, replayed and cold compiles
+        // of the entry give the same module and diagnostics.
+        String report = replayCheck(source, host);
+        print(report);
+        return FrontendResult(null, host, if (report.contains("DIFFERENT")) 1 else 0);
+    }
+    // The function bodies of the modules that did not change since the last check or build are replayed, not
+    // compiled again (Compilation/BodyRecords.flet); --no-cache, FROG_NO_CACHE or a host surface of its own compiles
+    // them all.
+    BodyCache? bodies = null;
+    if ((args.command == "check" || args.command == "build") && !args.hasFlag("no-cache") && !cachesDisabled() && args.getValue("surface") == null) {
+        bodies = bodyCacheFor(entryPath);
+    }
+    setBodyCache(bodies);
     CompiledSource compiled = compileSource(source, host);
+    setBodyCache(null);
+    if (bodies != null) {
+        saveBodyCache(bodies as BodyCache, entryPath);
+    }
     var entryText = ft.text;
     Bool showWarnings = args.hasFlag("warnings");
-    String format = args.getValue("format") ?? "human";
+    String format = diagnosticFormat(args);
     var errors = 0;
     if (args.command == "check") {
         compiled.diagnostics = withoutRepeats(compiled.diagnostics);
@@ -211,8 +369,8 @@ fun compileEntry(entryPath: String, args: CliArguments): FrontendResult {
             }
         }
     }
-    if (args.command == "check" && (format == "agent" || format == "agent-line")) {
-        // One run reports what frog fix --dry-run would reach: after the certain repairs, applied in memory, the
+    if (format == "agent" || format == "agent-line") {
+        // One run reports what frog fix --dry-run would reach (check, build, run and test alike; nothing is written): after the certain repairs, applied in memory, the
         // errors they uncover (a parse error hides the checker's), each with its own hint. No file is changed.
         List<Diagnostic> shown = agentDiagnostics(compiled.diagnostics);
         LaterRounds later = laterRounds(entryPath, entryText, shown, host);
@@ -235,18 +393,40 @@ fun compileEntry(entryPath: String, args: CliArguments): FrontendResult {
     }
     if (errors > 0) {
         cli.eprint("error: Compilation failed: ${errors} error(s)");
+        if (args.command != "check") {
+            String? fixLine = fixLineAfter(compiled.diagnostics, args.command);
+            if (fixLine != null) { cli.eprint(fixLine as String); }
+        }
         if (format == "human") { noteCompileFailure(entryPath); }
     }
     return FrontendResult(compiled.module, host, errors);
 }
 
 fun cmdCheck(args: CliArguments): Int {
+    SiteProject? site = siteProjectOf(args);
+    if (site != null) {
+        return checkSite(args, site as SiteProject);
+    }
     ResolvedTarget target = resolveEntryTarget(args);
     if (target.error != null) {
         cli.eprint("error: ${target.error}");
         return 1;
     }
+    if (args.hasFlag("watch")) { return runCheckWatch(args, target.entryPath, loadHost(args)); }
+    var started = now();
     FrontendResult res = compileEntry(target.entryPath, args);
+    if (args.hasFlag("replay-check")) {
+        // The report is printed; it fails when a compile differs.
+        return if (res.errorCount > 0) 1 else 0;
+    }
+    if (args.hasFlag("verbose")) {
+        // Where the time went, as `frog build --verbose` says it: the phases, and how many modules had their
+        // function bodies replayed from the cache (Compilation/BodyRecords.flet).
+        print("  checked in ${now() - started}");
+        for (phase in lastPhaseTimes()) {
+            print("    ${phase}");
+        }
+    }
     if (res.module == null || res.errorCount > 0) {
         return 1;
     }
@@ -590,6 +770,10 @@ fun cmdBuild(args: CliArguments): Int {
     beginBuildObservation();
     String? targetOpt = args.getValue("target");
     Bool wantWeb = targetOpt != null && targetOpt == "web";
+    SiteProject? site = siteProjectOf(args);
+    if (site != null) {
+        return buildSite(args, site as SiteProject);
+    }
     String? screen = args.firstPositional();
     if (wantWeb && screen != null && (screen.endsWith(".fletx") || isScreenFolder(getFullPath(screen)))) {
         return buildScreens(args, getFullPath(screen as String));
@@ -611,6 +795,8 @@ fun cmdBuild(args: CliArguments): Int {
     // A build whose inputs are all unchanged gives what the last one wrote, compiling nothing (Cli/BuildCache.flet).
     BuildCache cache = BuildCache();
     String cachedOut = "";
+    // Windows starts a program only by a name with an extension: -o <path> without one writes <path>.exe.
+    var exeAdded = "";
     if (wantBytecode) {
         cachedOut = getFullPath(args.getValue("output") ?? combine(defaultOutDir, "${baseName}.fletbc"));
         cache = openBuildCache(toolchainCacheDir(), args, "bytecode", getFullPath(target.entryPath), "");
@@ -619,6 +805,10 @@ fun cmdBuild(args: CliArguments): Int {
         cachedOut = getFullPath(args.getValue("output") ?? combine(defaultOutDir, "${baseName}${ext}"));
         if (isDirectory(cachedOut)) {
             cachedOut = combine(cachedOut, "${baseName}${ext}");
+        }
+        if (isWindowsHost() && getExtension(cachedOut) == "") {
+            cachedOut = cachedOut + ".exe";
+            exeAdded = " (.exe added: Windows starts a program by its extension)";
         }
         ToolchainPaths early = resolveToolchain(args.getValue("cc"), args.getValue("runtime"));
         if (early.error == null) {
@@ -631,7 +821,7 @@ fun cmdBuild(args: CliArguments): Int {
             print("  nothing the last build read has changed: its result reused in ${now() - started}");
         }
         if (!args.hasFlag("quiet")) {
-            print(if (wantBytecode) "Built bytecode: ${cachedOut} (reused)" else "Built native executable: ${cachedOut} (reused)");
+            print(if (wantBytecode) "Built bytecode: ${cachedOut} (reused)" else "Built native executable: ${cachedOut} (reused)${exeAdded}");
         }
         return 0;
     }
@@ -643,9 +833,16 @@ fun cmdBuild(args: CliArguments): Int {
     }
     BytecodeModule mod = res.module as BytecodeModule;
     var compiled = now();
-    List<UInt8> bcBytes = writeBytecode(mod, res.host);
+    // The bytecode file is written only when one is asked for (--bytecode, or FROG_KEEP_BYTECODE=1 for the copy a
+    // native build keeps beside its units): a native build hands the module to the LLVM back end in memory.
+    Bool keepBytecode = wantBytecode || (wantNative && !wantWeb && !wantLib && keepBytecodeAsked());
+    List<UInt8> bcBytes = [];
+    if (keepBytecode || mod.externs.length > 0) {
+        // A module with an extern is refused here as before (CCMEL04), whatever the target.
+        bcBytes = writeBytecode(mod, res.host);
+    }
     if (args.hasFlag("verbose")) {
-        print("  compiled in ${compiled - started}, bytecode written in ${now() - compiled}");
+        print(if (keepBytecode) "  compiled in ${compiled - started}, bytecode written in ${now() - compiled}" else "  compiled in ${compiled - started}");
         for (phase in lastPhaseTimes()) {
             print("    ${phase}");
         }
@@ -717,17 +914,74 @@ fun cmdBuild(args: CliArguments): Int {
         }
         Int chunks = chunksFor(args, mod.functions.length);
         String workDir = combine(tc.cacheDir, "work_${baseName}");
-        Bool ok = buildNativeFromBytecode(tc, bcBytes, outPath, entryFn, args.hasFlag("dev"), chunks, workDir, args.hasFlag("verbose"));
+        var converted = now();
+        Module native = nativeModuleOf(mod, res.host);
+        if (args.hasFlag("verbose")) {
+            print("  native module made in ${now() - converted}");
+        }
+        if (!nativeModuleChecked(native, mod, res.host, chunks, entryFn)) {
+            return 1;
+        }
+        List<UInt8>? kept = if (keepBytecode) bcBytes else null;
+        Bool ok = buildNativeFromModule(tc, native, kept, outPath, entryFn, args.hasFlag("dev"), chunks, workDir, args.hasFlag("verbose"));
         if (!ok) {
             return 1;
         }
         cache.store(outPath);
         if (!args.hasFlag("quiet")) {
-            print("Built native executable: ${outPath}");
+            print("Built native executable: ${outPath}${exeAdded}");
         }
         return 0;
     }
     return 0;
+}
+
+/// FROG_KEEP_BYTECODE=1: a native build also writes its bytecode, kept beside its LLVM units as module.fletbc
+/// (tests/RebuildTime.sh compares it with a build from scratch). Unset or not granted by the host: no.
+fun keepBytecodeAsked(): Bool {
+    try {
+        String? value = environmentVariable("FROG_KEEP_BYTECODE");
+        return value != null && value != "" && value != "0";
+    } catch (e: Error) {
+        return false;
+    }
+}
+
+/// FROG_CHECK_NATIVE_MODULE=1: checks that the module made in memory (Cli/NativeModule.flet) gives, unit by unit, the
+/// keys and the IR that writing the bytecode and reading it back gives. True when the check is off or passes.
+fun nativeModuleChecked(native: Module, mod: BytecodeModule, host: FletHost, chunks: Int, entryFn: String?): Bool {
+    var asked = "";
+    try {
+        asked = environmentVariable("FROG_CHECK_NATIVE_MODULE") ?? "";
+    } catch (e: Error) {
+        asked = "";
+    }
+    if (asked == "" || asked == "0") {
+        return true;
+    }
+    Module read = readModule(writeBytecode(mod, host));
+    if (emitFullModule(native, entryFn) != emitFullModule(read, entryFn)) {
+        cli.eprint("native module check: the whole module's IR differs from the bytecode's");
+        return false;
+    }
+    FullUnits made = FullUnits(native, chunks, entryFn);
+    FullUnits written = FullUnits(read, chunks, entryFn);
+    if (made.count() != written.count()) {
+        cli.eprint("native module check: ${made.count()} units against ${written.count()} from the bytecode");
+        return false;
+    }
+    for (i in 0..made.count()) {
+        if (made.holdsFunctions(i) && made.key(i) != written.key(i)) {
+            cli.eprint("native module check: the key of unit ${i} differs from the bytecode's");
+            return false;
+        }
+        if (made.unitIr(i) != written.unitIr(i)) {
+            cli.eprint("native module check: the IR of unit ${i} differs from the bytecode's");
+            return false;
+        }
+    }
+    print("  native module check: the whole module and its ${made.count()} units give the same IR as the bytecode");
+    return true;
 }
 
 /// Functions per LLVM IR unit: --chunks, else one unit for a program of 128 functions or fewer and units of 16 for a
@@ -741,6 +995,15 @@ fun chunksFor(args: CliArguments, functionCount: Int): Int {
 }
 
 fun cmdRun(args: CliArguments): Int {
+    SiteProject? site = siteProjectOf(args);
+    if (site != null) {
+        // A site has no program to run: frog run builds its pages and names the one to open.
+        Int built = buildSite(args, site as SiteProject);
+        if (built == 0 && !args.hasFlag("quiet")) {
+            print("Open ${combine((site as SiteProject).output, "app.html")} in a browser (frog run of a site builds it; it serves nothing).");
+        }
+        return built;
+    }
     ResolvedTarget target = resolveEntryTarget(args);
     if (target.error != null) {
         cli.eprint("error: ${target.error}");
@@ -761,7 +1024,7 @@ fun cmdRun(args: CliArguments): Int {
         cli.eprint("error: ${tc.error}");
         return 1;
     }
-    List<UInt8> bcBytes = writeBytecode(res.module as BytecodeModule, res.host);
+    Module native = nativeModuleOf(res.module as BytecodeModule, res.host);
     String baseName = getFileNameWithoutExtension(target.entryPath);
     String ext = if (isWindowsHost()) ".exe" else "";
     String workDir = combine(tc.cacheDir, "run_${baseName}");
@@ -772,9 +1035,9 @@ fun cmdRun(args: CliArguments): Int {
         entryFn = runProj.startupFunction;
     }
     Int chunks = chunksFor(args, (res.module as BytecodeModule).functions.length);
-    // Default --dev (-O1) for fast `frog run` turnaround unless --release was requested.
+    // --dev (NativeToolchain: the fast build) unless --release was requested.
     Bool dev = !args.hasFlag("release");
-    if (!buildNativeFromBytecode(tc, bcBytes, binPath, entryFn, dev, chunks, workDir, args.hasFlag("verbose"))) {
+    if (!buildNativeFromModule(tc, native, null, binPath, entryFn, dev, chunks, workDir, args.hasFlag("verbose"))) {
         return 1;
     }
     return process.run(binPath, args.passthrough);
@@ -834,10 +1097,10 @@ fun cmdTest(args: CliArguments): Int {
             failed += 1;
             continue;
         }
-        List<UInt8> bcBytes = writeBytecode(res.module as BytecodeModule, res.host);
+        Module native = nativeModuleOf(res.module as BytecodeModule, res.host);
         String workDir = combine(tc.cacheDir, "test_${name}");
         String binPath = combine(workDir, "${name}${ext}");
-        if (!buildNativeFromBytecode(tc, bcBytes, binPath, null, true, 128, workDir, false)) {
+        if (!buildNativeFromModule(tc, native, null, binPath, null, true, 128, workDir, false)) {
             cli.eprint("FAIL ${name} (native build error)");
             failed += 1;
             continue;
@@ -865,7 +1128,7 @@ fun cmdNewOrInit(args: CliArguments, isNew: Bool): Int {
             return 2;
         }
         String target = getFullPath(given ?? ".");
-        return printAnswer(newFromTemplate(target, getFileName(target), if (given == null) null else starter));
+        return printAnswer(newFromTemplate(target, getFileName(target), if (given == null) null else starter, !args.hasFlag("no-agent-files")));
     }
     if (isNew && given == null) {
         cli.eprint("usage: frog new <project-name>");
@@ -883,7 +1146,10 @@ fun cmdNewOrInit(args: CliArguments, isNew: Bool): Int {
     if (!fileExists(combine(dir, "main.flet"))) {
         writeAllText(combine(dir, "main.flet"), mainSrc);
     }
-    List<String> written = [writeIfAbsent(dir, "AGENTS.md", agentsText(name)), writeClaudeEntry(dir), writeMcpEntry(dir)];
+    List<String> written = [];
+    if (!args.hasFlag("no-agent-files")) {
+        written = writeAgentFiles(dir, name);
+    }
     if (args.hasFlag("ui")) {
         written.add(writeIfAbsent(dir, "ui/app.fletx", uiFletxText(name)));
         written.add(writeIfAbsent(dir, "ui/app.moss", uiMossText()));
@@ -928,6 +1194,7 @@ fun cmdAi(args: CliArguments): Int {
         lines = writeProjectSkills(dir, aiHome());
         lines.add(writeIfAbsent(dir, "AGENTS.md", agentsText(name)));
         lines.add(writeClaudeEntry(dir));
+        lines.add(writeClaudeSettings(dir));
         for (line in writePackageAgentFiles(dir)) {
             lines.add(line);
         }
@@ -1086,8 +1353,14 @@ export fun runCli(rawArgs: List<String>): Int {
         printHelp();
         return 0;
     }
+    // Contracts (DESIGN-CONTRACTS.md): checked unless --no-contracts; tests drawn from them; two engines compared.
+    setContractChecks(!args.hasFlag("no-contracts"));
+    if (args.command == "test" && args.hasFlag("contracts")) { return runContractTests(args, loadHost(args)); }
+    if (args.command == "run" && args.hasFlag("compare")) { return runCompared(args, loadHost(args)); }
     if (args.command == "check") { return briefHintAfter(cmdCheck(args)); }
-    if (args.command == "fix") { return runFix(args, loadHost(args)); }
+    if (args.command == "fix") { return if (args.hasFlag("hook")) runHook(args, loadHost(args)) else runFix(args, loadHost(args)); }
+    if (args.command == "migrate") { return runMigrate(args, loadHost(args)); }
+    if (args.command == "audit") { return runAudit(args, loadHost(args)); }
     if (args.command == "build") { return briefHintAfter(cmdBuild(args)); }
     if (args.command == "run") { return briefHintAfter(cmdRun(args)); }
     if (args.command == "test") { return cmdTest(args); }

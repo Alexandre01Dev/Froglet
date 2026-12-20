@@ -372,6 +372,8 @@ if (runner) {
 try { fs.rmdirSync(path.join(site, ".stage")); } catch { /* another build is still using it */ }
 fs.mkdirSync(out, { recursive: true });
 fs.writeFileSync(path.join(out, "coderun-examples.json"), JSON.stringify({ version: 1, examples: manifest }, null, 2));
+// llms.txt at the root of the site: the one command an AI agent needs first (tools/for-ai-agents).
+if (fs.existsSync(path.join(site, "llms.txt"))) fs.copyFileSync(path.join(site, "llms.txt"), path.join(out, "llms.txt"));
 if (problems.length > 0) {
     console.error(problems.join("\n\n"));
     process.exit(1);

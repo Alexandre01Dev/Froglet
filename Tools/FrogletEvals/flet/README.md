@@ -188,7 +188,9 @@ a wrong result is not touched. It writes `repair.md`, `repair.jsonl` and the cha
 
 Options: `--run` (required), `--suite` (the run's suite; default froglet-core), `--out`, `--parallel N` (jobs at once,
 default 4; `--grade-parallel` is not read), `--frog` and `--grade-timeout` (as for `run`), `--fix-frog` (a name is
-looked up on PATH and made absolute: the sandbox's PATH is `/usr/bin:/bin`), `--fix-root` (the frog's
+looked up on PATH and made absolute: the sandbox's PATH is `/usr/bin:/bin`), `--fix-target` (`bytecode`, the default:
+`frog fix --bytecode`, which also repairs `s[i]` on a String and an untyped lambda where a typed function is expected,
+the forms FletVm and the C# VM stop on; `native`: `frog fix` without it), `--fix-root` (the frog's
 `FROG_REPO_ROOT`; default: the repository this harness is in). `--rules` is refused: the rules are frog fix's own
 (`frog fix --list --rules`). Linux only: the sandbox needs user, mount and network namespaces (`unshare`, `prlimit`).
 
@@ -235,26 +237,29 @@ An attempt rescued with several rules counts for each of them.
 Written: /tmp/erp/readme/habits-repair/repair.md
 ```
 
-The C# box rescues all four. The two left need rules frog fix does not hold: `s[i]` on a String and `map[k]` on a
-missing key compile in the Froglet-written compiler, so frog fix, which acts only on what the compiler refuses, has
-nothing to repair. Each rule of the C# box and its counterpart in frog fix, as `tests/repair/counterparts.tsv` gives
+The C# box rescues all four. That box was `frog fix` without `--bytecode`, where `s[i]` on a String compiles. Since
+2026-12-19 the box is `frog fix --bytecode` by default (`--fix-target`): the bytecode backend's compiler refuses `s[i]`
+on a String, and an untyped lambda where a typed function is expected, and frog fix rewrites them; `map[k]` on a
+missing key still compiles, fails only when the key is missing, and frog fix, which acts only on what the compiler
+refuses, has nothing to repair there. Each rule of the C# box and its counterpart in frog fix, as `tests/repair/counterparts.tsv` gives
 them and `repair_counterparts.sh` checks them:
 
 | C# rule | frog fix | why |
 | --- | --- | --- |
 | `boolean-type`, `let-or-val`, `arrow-function-type`, `empty-list-assignment`, `lower-case-method`, `enum-class`, `enum-payload-labels`, `assignment-declares` | applied (certain), under `hint.FLET1214.froglets-type-of-true-and-false`, `hint.FLET1214.froglet-declares-a-variable-with-not`, `hint.FLET1103.a-function-type-is-written-in`, `hint.FLET1215.a-bare-is-a-here-is`, `hint.FLET1213.string-has-no-method-froglets-is`, `hint.FLET1103.froglet-has-no-an-enumeration-is`, `hint.FLET1103.an-cases-payloads-are-positional-in`, `hint.FLET1202.is-assigned-here-before-it-is` | the same rewrite |
 | `list-literal-return` | proposed, not applied (`hint.FLET1217.this-list-literal-is-typed-and`, to check) | `as List<T>` is right only when every element has that type |
-| `string-index` | none | `s[i]` compiles in the Froglet-written compiler (LLVM and the web give the character, the VMs stop): the author's call (HANDOVER-late-failures.md §3) |
+| `string-index` | applied (certain) with `--bytecode`, under `hint.FLET2503.one-character-is-a-one-letter` | the same rewrite, `s.substring(i, 1)`; without `--bytecode` `s[i]` compiles (LLVM and the web give the character) |
 | `map-missing-key` | none | fails only when the key is missing, when the program runs |
-| `untyped-block-lambda` | none | compiles, and runs natively and on the web; the VMs check the signature when run (HANDOVER-late-failures.md §3) |
+| `untyped-block-lambda` | applied (certain) with `--bytecode`, under `hint.FLET2006.a-lambda-given-where-is-expected` | the typed header `fun(): T`; to check when the block does not end with a written `return` |
 
 frog fix holds many rules the C# box lacks (another language's syntax: `fn`, `->`, `let mut`, `self`, `int`…): on a
 stored froglet-core run of Haiku (`~/evals-out/20261216-haiku/froglet`, 100 attempts, `repair_core.sh`), after the
-box C# / Froglet: bare 0 / 2, kotlin-diff 23 / 22, skill 23 / 21, skill-check 23 / 20, of 25 each. The C# box's six
-extra rescues are `string-index` (4), `map-missing-key` (1) and `untyped-block-lambda` (1); frog fix's two are Rust
-answers under `bare` (`fn … -> T` rewritten). 69 attempts get the same rules (counterparts, as many) and the same
-outcome from both boxes; the other 31 differ only where a rule one box lacks acted (all 25 `bare` answers, which
-frog fix rewrites and the C# box does not, and the six above).
+box C# / Froglet (`frog fix --bytecode`, 2026-12-19, HANDOVER-gaps-after-p3.md): bare 0 / 2, kotlin-diff 23 / 23,
+skill 23 / 23, skill-check 23 / 22, of 25 each (without `--bytecode`: 22, 21 and 20). The C# box's one extra rescue
+is `map-missing-key`; frog fix's two are Rust answers under `bare` (`fn … -> T` rewritten). 74 attempts get the same
+rules (counterparts, each counted once: frog fix repairs one `s[i]` per application, the C# rule a whole line) and the
+same outcome from both boxes; the other 26 differ only where a rule one box lacks acted (the 25 `bare` answers, which
+frog fix rewrites and the C# box does not, and `map-missing-key`).
 
 ## Fake profiles
 
@@ -289,7 +294,7 @@ Each prints a last line `N of M`. They compare with the C# harness (`CSHARP_EVAL
 | `report_compare.sh` | `report` and `compare` on three run folders, every pair | 9 of 9 |
 | `repair_counterparts.sh` | each row of `tests/repair/counterparts.tsv`: the C# rule's form (`tests/repair/forms/`) through frog fix: applied under the rule named, proposed only, or nothing to fix | 12 of 12 |
 | `repair_example.sh` | `repair` on Examples/evals/repair (habits.json, run by this harness): the run and both repairs exit 0, the C# box rescues the 4, the run is unchanged, an `--out` inside it and a `--fix-frog` naming no file are refused; then `tests/repair/compare.sh`: the same attempts, per condition the same inputs, each attempt the same in both boxes or explained by a rule one box lacks | 13 of 13 |
-| `repair_core.sh <run>` | the same comparison on a stored run of froglet-core, counts only (`~/evals-out/20261216-haiku/froglet`, 100 attempts: 69 the same, 31 explained, 0 unexplained) | 107 of 107 |
+| `repair_core.sh <run>` | the same comparison on a stored run of froglet-core, counts only (`~/evals-out/20261216-haiku/froglet`, 100 attempts: 74 the same, 26 explained, 0 unexplained) | 107 of 107 |
 
 The `repair_*` tests need `jq`, and `FIX_FROG`, the Froglet-written frog whose `frog fix` is the box (`FIX_ROOT`, its
 `FROG_REPO_ROOT`, defaults to this repository):

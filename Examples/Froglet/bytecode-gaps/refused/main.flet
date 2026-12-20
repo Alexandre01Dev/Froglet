@@ -1,0 +1,23 @@
+// Each function compiles and runs with the LLVM backend and the web, and fails whenever it runs on the
+// bytecode backend (FletVm): `frog check --bytecode` refuses it.
+
+fun initial(name: String): String {
+    return name[0];
+}
+
+fun makeCounter(): fun(): Int {
+    var n = 6;
+    return () -> {
+        n += 1;
+        return n;
+    };
+}
+
+fun twice(f: fun(Int): Int, x: Int): Int {
+    return f(f(x));
+}
+
+var next = makeCounter();
+print(initial("frog"));
+print(next());
+print(twice(x -> x * 3, 2));

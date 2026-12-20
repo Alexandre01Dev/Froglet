@@ -1,0 +1,4 @@
+project notes {
+    include std
+    capability net "127.0.0.1:8090"
+}

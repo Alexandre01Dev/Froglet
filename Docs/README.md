@@ -42,3 +42,9 @@ The guide links to the [generated reference](index.html), the [delivered invento
 [`LANG-WORKBENCH.md`](LANG-WORKBENCH.md) is the reference of the language workbench: the `language.json` manifest,
 the `.fgram` file, `frog lower`, the editor features and the `FLW` codes, as the current code accepts and does them.
 [`DESIGN-LANG-WORKBENCH.md`](DESIGN-LANG-WORKBENCH.md) is its design, with what is planned and not built.
+
+## What Froglet guarantees
+
+[`froglet/guarantees.md`](froglet/guarantees.md) says, per backend, what a program that compiles is guaranteed, what
+still fails when it runs, what is trusted without being checked, and the known gaps; each line names the test or the
+handover that shows it. `frog audit` lists a project's own trusted places (`../Examples/Froglet/audit/README.md`).

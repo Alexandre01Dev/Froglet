@@ -1,0 +1,4 @@
+// A label for a number; main.flet imports this module.
+export fun label(name: String, value: Float): String {
+    return "${name}: ${value}";
+}

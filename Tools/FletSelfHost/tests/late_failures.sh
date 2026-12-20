@@ -54,25 +54,39 @@ error FLET2503
 error FLET3002
 error FLET1224
 error FLET2503
+error FLET2002
+error FLET2503
+error FLET1224
+error FLET1224
 refused/main.flet:4:12
 refused/main.flet:8:12
 refused/main.flet:16:12
 refused/main.flet:20:12
+refused/main.flet:24:20
+refused/main.flet:29:5
+refused/main.flet:37:12
+refused/main.flet:44:16
 exit 1
 WANT
 check refused "$work/refused.got" "$work/refused.want"
 
-# frog fix on a copy: the two certain repairs written, the String's slice and the Set's index left to the reader.
+# frog fix on a copy: the four certain repairs written; the String's slice, the Set's index, the division by 0 and the
+# String's index assignment (its rebuilt String shown to check) left to the reader.
 mkdir -p "$work/fix"
 cp "$example/refused/main.flet" "$work/fix/main.flet"
 (cd "$work/fix" && timeout 300 "$frog" fix main.flet > "$work/fix.out" 2>&1)
 {
     grep -c 'word.substring(1)' "$work/fix/main.flet"
     grep -c '"count: ${count}"' "$work/fix/main.flet"
+    grep -c '"visits: ${visits}"' "$work/fix/main.flet"
+    grep -c '"calls: ${calls}"' "$work/fix/main.flet"
     grep -c 'word\[1:3\]' "$work/fix/main.flet"
     grep -c 'seen\[0\]' "$work/fix/main.flet"
+    grep -c 'total / 0' "$work/fix/main.flet"
+    grep -c 'loud\[0\] = "F"' "$work/fix/main.flet"
+    grep -c '^to check main.flet:29 FLET2503' "$work/fix.out"
 } > "$work/fix.got"
-printf '1\n1\n1\n1\n' > "$work/fix.want"
+printf '1\n1\n1\n1\n1\n1\n1\n1\n1\n' > "$work/fix.want"
 check fix "$work/fix.got" "$work/fix.want"
 
 # Programs near each rule that run: each still compiles (`--no-fix`, nothing written).
@@ -120,8 +134,46 @@ fun indexed(word: String): String {
 fun listSlice(xs: List<Int>): List<Int> {
     return xs[1:3];
 }
+fun caught(): Int {
+    try {
+        return 1 / 0;
+    } catch (error) {
+        return -1;
+    }
+}
+fun divided(n: Int, d: Int): Float {
+    return n / d + n % d + n / 0.5;
+}
+fun written(xs: List<Int>, m: Map<String, Int>): Int {
+    xs[0] = 1;
+    m["a"] = 2;
+    return xs[0] + m["a"];
+}
 print(reassigned(), captured(), copied("five"), fromLocal(), loopVariable(["a", "b"]), reference());
 print(fromStart("frog", 0), indexed("frog"), listSlice([1, 2, 3, 4]));
+var renamed = 0;
+fun rename() {
+    renamed = "none";
+}
+fun globalSometimesText(): String {
+    return "renamed: " + renamed;
+}
+export var shared = 0;
+fun exported(): String {
+    return "shared: " + shared;
+}
+var hidden = 0;
+fun shadowed(hidden: String): String {
+    return "hidden: " + hidden;
+}
+fun capturedSometimesText(): String {
+    var calls = 0;
+    var change = fun() { calls = "many"; };
+    change();
+    return (fun(): String { return "calls: " + calls; })();
+}
+print(caught(), divided(7, 2), written([0], {"a": 0}));
+print(globalSometimesText(), exported(), shadowed("x"), capturedSometimesText());
 FLET
 (cd "$work/near" && timeout 300 "$frog" check --no-fix main.flet > "$work/near.out" 2>&1)
 echo "exit $?" > "$work/near.got"

@@ -1,0 +1,16 @@
+// project.pad — contracts.z3, the Z3 SMT solver for std.contracts: optional, installed on demand.
+project contracts.z3 {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "The Z3 SMT solver for std.contracts: the clauses its own prover leaves open, proved or refuted by Z3, which this package installs on demand"
+    license     = "MIT OR Apache-2.0"
+    keywords    = ["contracts", "smt", "z3", "proof", "solver"]
+
+    include std
+
+    // process: starts z3, and to install it curl, a checksum program (sha256sum, shasum or certutil) and unzip or
+    // tar, each for a bounded time. fs: reads the obligations and writes their results, and keeps the solver it
+    // installs in its own folder of frog's home (tools/contracts.z3). env: HOME, FROG_HOME, PATH, and on Windows OS
+    // and PROCESSOR_ARCHITECTURE.
+    capabilities process, fs, env
+}

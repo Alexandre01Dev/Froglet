@@ -1,0 +1,1 @@
+solver-result id=square.ensures.1 verdict=proved solver=z3 ms=N

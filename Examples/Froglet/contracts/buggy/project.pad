@@ -1,0 +1,5 @@
+project contracts_buggy {
+    include std
+    // Contracts are the optional library syntax of std.contracts: this line turns them on here.
+    syntax = [contracts]
+}

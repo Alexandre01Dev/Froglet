@@ -1,0 +1,272 @@
+// The commands of contracts.z3, run with frog from the project the package is installed in. `--entry main` makes
+// `main`'s Int the exit code (0 done, 1 refused, 2 a wrong command line):
+//
+//     frog run .frog/packages/contracts.z3/cli.flet --entry main -- status
+//     frog run .frog/packages/contracts.z3/cli.flet --entry main -- install [--dry-run] [--mirror <address>]
+//                                                   [--archive <address or file> --sha256 <hex>]
+//     frog run .frog/packages/contracts.z3/cli.flet --entry main -- check <file.smt2 | file.obligation>
+//     frog run .frog/packages/contracts.z3/cli.flet --entry main -- solve <folder>
+//     frog run .frog/packages/contracts.z3/cli.flet --entry main -- translate <file.obligation>
+//
+// Options of check and solve: --timeout <seconds> (else project.pad's solverTimeout, else 5), --solver <path> (else
+// project.pad's solverPath, else the installed one, else PATH), --project <folder> (where project.pad is; the current
+// folder by default).
+//
+// `solve <folder>` is how std.contracts hands its obligations over: one file per obligation in the folder, then one
+// call; each answer goes to `<name>.result` beside its obligation, and its lines to standard output. `check` and
+// `solve` exit with 0 whatever the verdicts: an unknown is an answer, not a failure.
+include std.cli as cli;
+include std.fs as fs;
+import z3.{packageVersion, locateSolver, solvePrepared, solverVersion, installedFolder, Located};
+import z3.system.{join, toolFolder};
+import z3.settings.{Settings, readSettings};
+import z3.answer.{Answer};
+import z3.obligation.{Prepared, prepareFile, prepareFroglet};
+import z3.release.{Archive, pinnedVersion, archiveFor};
+import z3.install.{InstallOptions, install, hostPlatform};
+
+fun usage(): Int {
+    cli.eprint("usage: frog run <package>/cli.flet --entry main -- <command>");
+    cli.eprint("  status                                 where the solver is, its version, the project's settings");
+    cli.eprint("  install [--dry-run] [--mirror <address>] [--archive <address or file> --sha256 <hex>]");
+    cli.eprint("  check <file.smt2 | file.obligation>    one obligation, its answer on standard output");
+    cli.eprint("  solve <folder>                         every obligation of the folder, each answer in <name>.result");
+    cli.eprint("  translate <file.obligation>            the SMT-LIB script a Froglet obligation becomes");
+    cli.eprint("options of check and solve: --timeout <seconds>, --solver <path>, --project <folder>");
+    return 2;
+}
+
+/// The arguments, read: the command, its positional words, and the options that take a value.
+class Parsed {
+    var command: String = "";
+    var words: List<String> = [];
+    var options: Map<String, String> = {};
+    var flags: List<String> = [];
+    var problem: String = "";
+
+    init() {
+    }
+
+    fun option(name: String): String {
+        return this.options.get(name) ?? "";
+    }
+}
+
+fun parse(args: List<String>): Parsed {
+    var p = Parsed();
+    List<String> valued = ["timeout", "solver", "project", "mirror", "archive", "sha256"];
+    var i = 0;
+    while (i < args.length) {
+        String a = args[i];
+        if (a.startsWith("--")) {
+            String name = a.substring(2);
+            if (valued.indexOf(name) >= 0) {
+                if (i + 1 >= args.length) {
+                    p.problem = "--${name} needs a value";
+                    return p;
+                }
+                p.options[name] = args[i + 1];
+                i += 2;
+                continue;
+            }
+            if (name == "dry-run") {
+                p.flags.add(name);
+                i += 1;
+                continue;
+            }
+            p.problem = "unknown option ${a}";
+            return p;
+        }
+        if (p.command == "") {
+            p.command = a;
+        } else {
+            p.words.add(a);
+        }
+        i += 1;
+    }
+    return p;
+}
+
+/// The settings: project.pad of `--project` (or the current folder), then the options, which win.
+fun settingsFor(p: Parsed): Settings {
+    String folder = if (p.option("project") != "") p.option("project") else ".";
+    var s = readSettings(folder);
+    for (problem in s.problems) {
+        cli.eprint("contracts.z3: ${problem}");
+    }
+    String timeout = p.option("timeout");
+    if (timeout != "") {
+        var n = 0;
+        var ok = timeout.length <= 3;
+        for (i in 0..timeout.length) {
+            Int d = "0123456789".indexOf(timeout.substring(i, 1));
+            if (d < 0) {
+                ok = false;
+            } else {
+                n = n * 10 + d;
+            }
+        }
+        if (ok && n >= 1 && n <= 60) {
+            s.timeoutSeconds = n;
+        } else {
+            cli.eprint("contracts.z3: --timeout ${timeout}: whole seconds from 1 to 60 (${s.timeoutSeconds} is used)");
+        }
+    }
+    if (p.option("solver") != "") {
+        s.solverPath = p.option("solver");
+    }
+    return s;
+}
+
+fun printAnswer(a: Answer) {
+    for (line in a.lines()) {
+        print(line);
+    }
+}
+
+fun cmdCheck(p: Parsed): Int {
+    if (p.words.length != 1) {
+        return usage();
+    }
+    String file = p.words[0];
+    if (!fs.exists(file)) {
+        cli.eprint("contracts.z3: ${file} does not exist");
+        return 2;
+    }
+    var s = settingsFor(p);
+    Prepared prepared = prepareFile(file, fs.readText(file));
+    printAnswer(solvePrepared(prepared, locateSolver(s), s.timeoutSeconds, join(join(toolFolder(), "work"), "check")));
+    return 0;
+}
+
+fun cmdSolve(p: Parsed): Int {
+    if (p.words.length != 1) {
+        return usage();
+    }
+    String folder = p.words[0];
+    if (!fs.exists(folder)) {
+        cli.eprint("contracts.z3: ${folder} does not exist");
+        return 2;
+    }
+    var s = settingsFor(p);
+    Located solver = locateSolver(s);
+    String work = join(folder, ".contracts-z3-work");
+    var count = 0;
+    for (name in fs.list(folder)) {
+        var stem = "";
+        if (name.endsWith(".smt2")) {
+            stem = name.substring(0, name.length - 5);
+        } else if (name.endsWith(".obligation")) {
+            stem = name.substring(0, name.length - 11);
+        } else {
+            continue;
+        }
+        String path = join(folder, name);
+        Prepared prepared = prepareFile(name, fs.readText(path));
+        Answer answer = solvePrepared(prepared, solver, s.timeoutSeconds, work);
+        List<String> lines = answer.lines();
+        fs.writeText(join(folder, stem + ".result"), lines.join("\n") + "\n");
+        for (line in lines) {
+            print(line);
+        }
+        count += 1;
+    }
+    if (count == 0) {
+        cli.eprint("contracts.z3: no .smt2 or .obligation file in ${folder}");
+    }
+    return 0;
+}
+
+fun cmdTranslate(p: Parsed): Int {
+    if (p.words.length != 1 || !p.words[0].endsWith(".obligation")) {
+        return usage();
+    }
+    String file = p.words[0];
+    if (!fs.exists(file)) {
+        cli.eprint("contracts.z3: ${file} does not exist");
+        return 2;
+    }
+    Prepared prepared = prepareFile(file, fs.readText(file));
+    if (prepared.problem != "") {
+        cli.eprint("contracts.z3: ${prepared.reason}: ${prepared.problem}");
+        return 1;
+    }
+    print(prepared.script.trim());
+    return 0;
+}
+
+fun cmdStatus(p: Parsed): Int {
+    var s = settingsFor(p);
+    print("contracts.z3 ${packageVersion()}");
+    if (s.projectFile == "") {
+        print("project   no project.pad here: the defaults apply (timeout 5 s)");
+    } else if (s.solver == "z3") {
+        print("project   ${s.projectFile}: solver = \"z3\", solverTimeout = ${s.timeoutSeconds} s");
+    } else {
+        print("project   ${s.projectFile} does not turn the solver on: add contracts { solver = \"z3\" }");
+    }
+    Located solver = locateSolver(s);
+    if (solver.problem != "") {
+        print("solver    none: ${solver.problem}");
+    } else {
+        String where = if (solver.source == "installed") "installed by this package" else if (solver.source == "PATH") "found on PATH" else "set by solverPath";
+        print("solver    ${solver.path} (${where})");
+        print("version   ${solverVersion(solver.path, join(toolFolder(), "work"))}");
+        String? folder = installedFolder();
+        if (solver.source == "installed" && folder != null) {
+            String licence = join(folder as String, "LICENSE.txt");
+            print("licence   ${licence}${if (fs.exists(licence)) "" else " (missing)"}");
+        }
+    }
+    String platform = hostPlatform();
+    Archive? pinned = archiveFor(platform);
+    if (pinned == null) {
+        print("release   Z3 ${pinnedVersion()} has no pinned archive for ${platform}");
+    } else {
+        Archive a = pinned as Archive;
+        print("release   Z3 ${pinnedVersion()} for ${platform}: ${a.name}, ${a.megabytes} MB, sha256 ${a.sha256}");
+    }
+    return 0;
+}
+
+fun cmdInstall(p: Parsed): Int {
+    if (p.words.length != 0) {
+        return usage();
+    }
+    var options = InstallOptions();
+    options.mirror = p.option("mirror");
+    options.archive = p.option("archive");
+    options.sha256 = p.option("sha256");
+    options.dryRun = p.flags.indexOf("dry-run") >= 0;
+    if (options.archive != "" && options.mirror != "") {
+        cli.eprint("contracts.z3: --mirror and --archive do not go together");
+        return 2;
+    }
+    return install(options, "frog run .frog/packages/contracts.z3/cli.flet --entry main --");
+}
+
+fun main(): Int {
+    Parsed p = parse(cli.args());
+    if (p.problem != "") {
+        cli.eprint("contracts.z3: ${p.problem}");
+        return usage();
+    }
+    if (p.command == "check") {
+        return cmdCheck(p);
+    }
+    if (p.command == "solve") {
+        return cmdSolve(p);
+    }
+    if (p.command == "translate") {
+        return cmdTranslate(p);
+    }
+    if (p.command == "status") {
+        return cmdStatus(p);
+    }
+    if (p.command == "install") {
+        return cmdInstall(p);
+    }
+    return usage();
+}
+
+

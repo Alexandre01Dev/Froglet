@@ -1,0 +1,275 @@
+// The machine this package runs on: which system and processor, where frog's home is, how to find a program on
+// PATH, and how to run a program for at most a given number of seconds.
+//
+// std.process waits for a program as long as it runs and gives no way to stop it, so a solver that hangs would hang
+// the build. `runBounded` runs the program under a small watchdog instead: on Linux and macOS a POSIX `sh` script
+// (the program in the background, a timer that kills it), on Windows a PowerShell script (Process.WaitForExit with a
+// limit, then Kill). Every argument reaches the program as one argument: none is read by a shell, so a path with a
+// space or a quote in it is not split or run.
+include std.process as process;
+include std.fs as fs;
+include std.env as env;
+
+var knownOs: String = "";
+
+/// "windows", "macos", "linux", or "other". Read when the program runs (not when it is compiled), from the
+/// environment on Windows and from `uname -s` elsewhere.
+///
+/// ```froglet
+/// print(hostOs() != "");   // true
+/// ```
+export fun hostOs(): String {
+    if (knownOs != "") {
+        return knownOs;
+    }
+    if ((env.get("OS") ?? "") == "Windows_NT") {
+        knownOs = "windows";
+        return knownOs;
+    }
+    var name = "";
+    try {
+        name = process.output("uname", ["-s"]).trim();
+    } catch (e: Error) {
+        name = "";
+    }
+    knownOs = if (name == "Linux") "linux" else if (name == "Darwin") "macos" else "other";
+    return knownOs;
+}
+
+/// "x64", "arm64", or what the system calls its processor when it is neither.
+export fun hostArch(): String {
+    if (hostOs() == "windows") {
+        String machine = (env.get("PROCESSOR_ARCHITEW6432") ?? env.get("PROCESSOR_ARCHITECTURE") ?? "").toUpper();
+        if (machine == "AMD64" || machine == "X64") {
+            return "x64";
+        }
+        if (machine == "ARM64") {
+            return "arm64";
+        }
+        return machine.toLower();
+    }
+    var machine = "";
+    try {
+        machine = process.output("uname", ["-m"]).trim();
+    } catch (e: Error) {
+        machine = "";
+    }
+    if (machine == "x86_64" || machine == "amd64") {
+        return "x64";
+    }
+    if (machine == "arm64" || machine == "aarch64") {
+        return "arm64";
+    }
+    return machine;
+}
+
+/// The separator of paths on this system.
+export fun separator(): String {
+    return if (hostOs() == "windows") "\\" else "/";
+}
+
+/// `a` and `b` joined by the system's separator.
+///
+/// ```froglet
+/// print(join("tools", "z3").endsWith("z3"));   // true
+/// ```
+export fun join(a: String, b: String): String {
+    if (a == "") {
+        return b;
+    }
+    if (a.endsWith("/") || a.endsWith("\\")) {
+        return a + b;
+    }
+    return a + separator() + b;
+}
+
+/// frog's home: `FROG_HOME` when it is set, else `.frog` in the user's home folder.
+export fun frogHome(): String {
+    String? set = env.get("FROG_HOME");
+    if (set != null && (set as String) != "") {
+        return set as String;
+    }
+    String home = if (hostOs() == "windows") (env.get("USERPROFILE") ?? env.get("HOME") ?? "") else (env.get("HOME") ?? "");
+    return join(home, ".frog");
+}
+
+/// The package's folder in frog's home: where the solver it installs is kept, with its licence, and its scratch files.
+export fun toolFolder(): String {
+    return join(join(frogHome(), "tools"), "contracts.z3");
+}
+
+/// The file name of a program on this system: `z3` is `z3.exe` on Windows.
+export fun programFile(name: String): String {
+    return if (hostOs() == "windows") name + ".exe" else name;
+}
+
+/// The first `name` in the folders of PATH, or null.
+export fun findOnPath(name: String): String? {
+    String path = env.get("PATH") ?? env.get("Path") ?? "";
+    String sep = if (hostOs() == "windows") ";" else ":";
+    String file = programFile(name);
+    var rest = path;
+    while (rest.length > 0) {
+        Int at = rest.indexOf(sep);
+        String folder = if (at < 0) rest else rest.substring(0, at);
+        rest = if (at < 0) "" else rest.substring(at + 1);
+        if (folder != "") {
+            String candidate = join(folder, file);
+            if (fs.exists(candidate)) {
+                return candidate;
+            }
+        }
+    }
+    return null;
+}
+
+/// What a bounded run gave: everything the program printed (standard output, then standard error on Windows; both
+/// interleaved elsewhere), its exit code, and whether the watchdog stopped it.
+export class Bounded {
+    var output: String = "";
+    var exitCode: Int = 0;
+    var killed: Bool = false;
+    /// Set when the run could not be made at all (the watchdog script could not be written or started).
+    var problem: String = "";
+
+    init() {
+    }
+}
+
+fun parseExitCode(text: String): Int {
+    String t = text.trim();
+    var negative = false;
+    var digits = t;
+    if (t.startsWith("-")) {
+        negative = true;
+        digits = t.substring(1);
+    }
+    if (digits == "") {
+        return -1;
+    }
+    var value = 0;
+    for (i in 0..digits.length) {
+        Int d = "0123456789".indexOf(digits.substring(i, 1));
+        if (d < 0) {
+            return -1;
+        }
+        value = value * 10 + d;
+    }
+    return if (negative) -value else value;
+}
+
+// The POSIX watchdog: $1 seconds, $2 the output file, then the program and its arguments. The program runs in the
+// background with its input closed; a timer kills it after $1 seconds and leaves "$2.watchdog". The exit code goes
+// to "$2.exit".
+fun posixWatchdog(): String {
+    List<String> lines = [
+        "secs=\"$1\"; out=\"$2\"; shift 2",
+        "exec 2> /dev/null",
+        "rm -f \"$out\" \"$out.exit\" \"$out.watchdog\"",
+        "\"$@\" > \"$out\" 2>&1 < /dev/null &",
+        "child=$!",
+        "( trap 'kill \"$nap\" 2>/dev/null; exit 0' TERM",
+        "  sleep \"$secs\" & nap=$!",
+        "  wait \"$nap\"",
+        "  if kill -9 \"$child\" 2>/dev/null; then : > \"$out.watchdog\"; fi ) > /dev/null 2>&1 &",
+        "dog=$!",
+        "wait \"$child\"; code=$?",
+        "kill \"$dog\" 2>/dev/null; wait \"$dog\" 2>/dev/null",
+        "echo \"$code\" > \"$out.exit\"",
+        "exit 0"
+    ];
+    return lines.join("\n");
+}
+
+// The Windows watchdog, a PowerShell script: the same contract as the POSIX one, the program's arguments read from
+// "$out.args", one per line (so that PowerShell never reads an argument such as `-smt2` as one of its own). Each is
+// quoted by the rules of the C runtime's command line: in double quotes when it holds a blank, with the backslashes
+// that end it doubled; one holding a double quote is refused.
+fun windowsWatchdog(): String {
+    List<String> lines = [
+        "param([int]$secs, [string]$out, [string]$program)",
+        "$rest = @(Get-Content -LiteralPath \"$out.args\" -Encoding UTF8 | Where-Object { $_ -ne '' })",
+        "Remove-Item -LiteralPath $out, \"$out.exit\", \"$out.watchdog\" -ErrorAction SilentlyContinue",
+        "function Quote([string]$a) {",
+        "  if ($a.Contains('\"')) { throw 'an argument holds a double quote' }",
+        "  if (-not $a.Contains(' ') -and -not $a.Contains(\"`t\")) { return $a }",
+        "  $n = 0; while ($n -lt $a.Length -and $a[$a.Length - 1 - $n] -eq '\\') { $n++ }",
+        "  return '\"' + $a + ('\\' * $n) + '\"'",
+        "}",
+        "$psi = New-Object System.Diagnostics.ProcessStartInfo",
+        "$psi.FileName = $program",
+        "$psi.Arguments = ($rest | ForEach-Object { Quote $_ }) -join ' '",
+        "$psi.UseShellExecute = $false",
+        "$psi.RedirectStandardOutput = $true",
+        "$psi.RedirectStandardError = $true",
+        "$psi.RedirectStandardInput = $true",
+        "$psi.CreateNoWindow = $true",
+        "try { $p = [System.Diagnostics.Process]::Start($psi) } catch { Set-Content -LiteralPath \"$out.exit\" -Value 127; [System.IO.File]::WriteAllText($out, $_.Exception.Message); exit 0 }",
+        "$p.StandardInput.Close()",
+        "$o = $p.StandardOutput.ReadToEndAsync()",
+        "$e = $p.StandardError.ReadToEndAsync()",
+        "if (-not $p.WaitForExit($secs * 1000)) { try { $p.Kill() } catch { }; Set-Content -LiteralPath \"$out.watchdog\" -Value killed }",
+        "$p.WaitForExit()",
+        "[System.IO.File]::WriteAllText($out, $o.Result + $e.Result)",
+        "Set-Content -LiteralPath \"$out.exit\" -Value $p.ExitCode",
+        "exit 0"
+    ];
+    return lines.join("\r\n");
+}
+
+/// Runs `program` with `arguments` for at most `seconds`, its input closed, and gives what it printed. `work` is a
+/// folder for the run's files (`<tag>.out`, `<tag>.exit`, `<tag>.watchdog`), created if needed. A program that runs
+/// past its time is killed: `killed` is then true.
+///
+/// ```froglet
+/// var run = runBounded("echo", ["hello"], 5, "/tmp/contracts-z3-doc", "echo");
+/// print(run.output.trim(), run.exitCode, run.killed);   // hello 0 false
+/// ```
+export fun runBounded(program: String, arguments: List<String>, seconds: Int, work: String, tag: String): Bounded {
+    var result = Bounded();
+    String out = join(work, tag + ".out");
+    try {
+        fs.createFolder(work);
+        if (hostOs() == "windows") {
+            for (a in arguments) {
+                if (a == "" || a.indexOf("\n") >= 0 || a.indexOf("\r") >= 0) {
+                    result.problem = "an argument is empty or holds a line break";
+                    result.exitCode = -1;
+                    return result;
+                }
+            }
+            String script = join(work, "watchdog.ps1");
+            fs.writeText(script, windowsWatchdog());
+            fs.writeText(out + ".args", arguments.join("\n") + "\n");
+            process.run("powershell", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, "${seconds}", out, program]);
+        } else {
+            List<String> all = ["-c", posixWatchdog(), "contracts-z3", "${seconds}", out, program];
+            for (a in arguments) {
+                all.add(a);
+            }
+            process.run("sh", all);
+        }
+    } catch (e: Error) {
+        result.problem = e.message;
+        result.exitCode = -1;
+        return result;
+    }
+    result.output = if (fs.exists(out)) fs.readText(out) else "";
+    result.exitCode = if (fs.exists(out + ".exit")) parseExitCode(fs.readText(out + ".exit")) else -1;
+    result.killed = fs.exists(out + ".watchdog");
+    return result;
+}
+
+/// Removes a file or a folder and what it holds, quietly: used for the downloaded archive and failed installs.
+export fun removePath(path: String) {
+    try {
+        if (hostOs() == "windows") {
+            // The path goes in a single-quoted PowerShell string, where only a doubled quote is special.
+            String quoted = "'" + path.replace("'", "''") + "'";
+            process.run("powershell", ["-NoProfile", "-NonInteractive", "-Command", "Remove-Item -LiteralPath ${quoted} -Recurse -Force -ErrorAction SilentlyContinue"]);
+        } else {
+            process.run("rm", ["-rf", "--", path]);
+        }
+    } catch (e: Error) {
+    }
+}

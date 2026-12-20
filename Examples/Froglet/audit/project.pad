@@ -1,0 +1,7 @@
+// A project that trusts what the compiler cannot check: `frog audit` lists it (README.md).
+project audit_demo {
+    include std
+    native m
+    capability fs-read "."
+    syntax.deny = [shortcuts.repeat]
+}

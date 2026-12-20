@@ -407,7 +407,8 @@ where that compiler keeps its codes; if a convention still asks for a C# file, t
   edition for a stated time, and a separate command, `frog migrate`, moves the project to the current edition
   with certainty, or refuses; `frog fix` stays as R2 says. One edition is current: the others are a way out,
   not dialects to keep. A model that learned last year's Froglet stays usable, and the language can go on
-  changing. It is a new feature: no log can show a need for it, so the author's yes alone decides.
+  changing. It is a new feature: no log can show a need for it, so the author's yes alone decides. *(His yes:
+  2026-12-19. The machinery, with no change of the language yet: `DESIGN-EDITIONS.md`, branch `feat/p3-editions`.)*
 - P3.9 **Checks beyond tests**, aimed at S4, which no repair can reach: `requires` and `ensures` on functions,
   tests generated from them, and the same program run on two engines and compared. A new feature too: his yes
   alone decides.

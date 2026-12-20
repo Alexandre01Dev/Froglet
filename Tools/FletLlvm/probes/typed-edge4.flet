@@ -1,0 +1,85 @@
+// Assignments through references whose right-hand side changes the container: each line prints what the base
+// emitter's program prints.
+class Box {
+    Int n = 1
+    List<Int> items = []
+
+    fun bump(by: Int): Int {
+        this.n += by
+        this.items.add(by)
+        return by
+    }
+}
+
+fun grow(xs: List<Int>): Int {
+    xs.add(7)
+    return 100
+}
+
+fun shrinkThenAdd(xs: List<Int>): String {
+    try {
+        xs[1] += shrink(xs)
+        return "${xs}"
+    } catch (e: Error) {
+        return "${e.code} ${xs}"
+    }
+}
+
+fun shrink(xs: List<Int>): Int {
+    xs.pop()
+    return 1
+}
+
+fun main() {
+    List<Int> xs = [1, 2]
+    xs[0] += grow(xs)
+    print(xs)
+    print(shrinkThenAdd([5, 6]))
+    Box b = Box()
+    b.items.add(10)
+    b.items.add(20)
+    b.n += b.bump(5)
+    print(b.n, b.items)
+    b.items[0] += b.bump(2)
+    print(b.n, b.items)
+    List<List<Int>> grid = [[1, 2], [3, 4]]
+    var i = 0
+    while (i < 2) {
+        var j = 0
+        while (j < 2) {
+            grid[i][j] += i * 10 + j
+            grid[i][j] *= 2
+            j += 1
+        }
+        i += 1
+    }
+    print(grid)
+    List<Int> ys = [3, 4]
+    ys[0] += ys[0]
+    ys[1] = ys[0] + ys[1]
+    print(ys)
+    Map<String, Int> m = {"k": 1}
+    m["k"] += 41
+    m["new"] = 5
+    print(m)
+    List<String> words = ["x"]
+    words[0] += words[0] + "y"
+    print(words)
+    List<Float> fs = [0.5]
+    fs[0] += 1
+    fs[0] *= 3.0
+    print(fs)
+    List<Any> mixed = [1, "a", 2.5]
+    mixed[0] += 1
+    mixed[1] += "b"
+    mixed[2] += 1
+    print(mixed)
+    var total = 0
+    for (v in grid) {
+        for (w in v) {
+            total += w
+        }
+    }
+    print(total, grid.length, grid[0].length)
+}
+main()

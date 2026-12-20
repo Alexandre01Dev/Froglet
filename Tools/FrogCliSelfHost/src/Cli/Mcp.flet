@@ -1,5 +1,6 @@
 // `frog mcp`: the Froglet MCP server of the frog written in Froglet, over stdio (one JSON-RPC message per line).
-// Tools: frog_check (the diagnostics of a .flet or .fletx file, or of a folder), frog_explain (a code), and frog_example
+// Tools: frog_check (the diagnostics of a .flet or .fletx file, or of a folder), frog_fix (frog fix's certain repairs,
+// previewed, written with apply, and what is left), frog_explain (a code), and frog_example
 // and frog_doc (the text `frog example` and `frog doc` print, from ~/.frog/ai).
 import Host.Files.{readAllText, listDir, FileText};
 import Host.FileSystem.{fileExists, isDirectory, getFullPath, combine, isPathRooted, endsWithIgnoreCase};
@@ -8,12 +9,13 @@ import Text.TextPosition.{TextPosition};
 import Hosting.FletHost.{FletHost};
 import Diagnostics.Diagnostic.{Diagnostic};
 import CompileDriver.{compileSource, CompiledSource};
-import Cli.DefaultHostSurface.{defaultHostSurfaceText};
+import Cli.AnalysisSession.{defaultHost};
 import Cli.ProjectManifest.{ProjectManifest, loadProjectManifest};
 import Cli.Diagnostics.{explainDiagnostic};
 import Cli.Json.{JsonValue, parseJson, jsonQuote};
 import Diagnostics.MossHints.{withMossHints};
 import Cli.Lookup.{LookupAnswer, lookupExample, lookupDoc};
+import Cli.Fix.{FixForMcp, fixForMcp};
 include std.cli as cli;
 
 fun isSourceFile(path: String): Bool {
@@ -91,10 +93,7 @@ fun checkForMcp(path: String, cwd: String): CheckOutcome {
         outcome.failure = "'${path}' is not a Froglet source file (.flet or .fletx) nor a folder.";
         return outcome;
     }
-    FletHost host = FletHost.parse(defaultHostSurfaceText());
-    host.mossProvider = true;
-    host.htmlProvider = true;
-    host.cssProvider = true;
+    FletHost host = defaultHost();
     List<String> files = sourcesOf(target);
     List<String> items = [];
     Map<String, Bool> seen = {};
@@ -140,12 +139,73 @@ fun checkForMcp(path: String, cwd: String): CheckOutcome {
     return outcome;
 }
 
+/// A boolean argument of a tool call: true only for a JSON `true`.
+fun jsonFlag(args: JsonValue, name: String): Bool {
+    JsonValue? value = args.get(name);
+    return value != null && (value as JsonValue).text == "true";
+}
+
+/// frog_fix's result object (as JSON text), or `failure` when the path cannot be repaired.
+class FixOutcome {
+    var json: String = "";
+    var failure: String? = null;
+}
+
+/// frog_fix: `frog fix` on a .flet file or a folder (its .flet files): the certain repairs previewed, written only with
+/// `apply` (as the C# server's frog_fix, Docs/froglet/security.md).
+fun fixToolForMcp(path: String, cwd: String, dryRun: Bool, bytecode: Bool): FixOutcome {
+    FixOutcome outcome = FixOutcome();
+    String target = getFullPath(if (isPathRooted(path)) path else combine(cwd, path));
+    if (!isDirectory(target) && !fileExists(target)) {
+        outcome.failure = "'${path}' does not exist.";
+        return outcome;
+    }
+    if (!isDirectory(target) && !endsWithIgnoreCase(target, ".flet")) {
+        outcome.failure = "'${path}' is not a .flet file nor a folder: frog fix repairs .flet files.";
+        return outcome;
+    }
+    FletHost host = defaultHost();
+    FixForMcp fixed = fixForMcp(target, dryRun, bytecode, host);
+    String? failure = fixed.failure;
+    if (failure != null) {
+        outcome.failure = failure;
+        return outcome;
+    }
+    List<String> left = [];
+    for (d in fixed.left) {
+        left.add(diagnosticJson(d, true));
+    }
+    String written = if (dryRun) "a preview, nothing written: apply=true writes them" else "${fixed.written} file(s) written";
+    String summary = if (fixed.failing == 0) "${fixed.files} file(s) compile after ${fixed.applied} repair(s) (${written})." else "${fixed.failing} of ${fixed.files} file(s) still fail after ${fixed.applied} repair(s) (${written}): ${fixed.left.length} error(s) left, ${fixed.toCheck} repair(s) to check, ${fixed.refused} file(s) refused as needing too many repairs.";
+    List<String> repairs = [];
+    for (entry in fixed.entries) {
+        repairs.add(entry.trim());
+    }
+    List<String> fields = [
+        "\"ok\":${if (fixed.failing == 0) "true" else "false"}",
+        "\"summary\":${jsonQuote(summary)}",
+        "\"path\":${jsonQuote(target)}",
+        "\"written\":${if (dryRun) "false" else "true"}",
+        "\"filesChecked\":${fixed.files}",
+        "\"filesWritten\":${fixed.written}",
+        "\"certain\":${fixed.applied}",
+        "\"toCheck\":${fixed.toCheck}",
+        "\"refused\":${fixed.refused}",
+        "\"repairs\":[${repairs.join(",")}]",
+        "\"errorCount\":${fixed.left.length}",
+        "\"diagnostics\":[${left.join(",")}]"
+    ];
+    outcome.json = "{${fields.join(",")}}";
+    return outcome;
+}
+
 fun toolsListJson(): String {
     String check = "{\"name\":\"frog_check\",\"title\":\"Check Froglet code\",\"description\":\"Compiles Froglet code and returns every diagnostic (code, severity, message, file, line, column). Give a .flet or .fletx file, or a folder (a project's entry when it holds project.pad, else every .flet and .fletx under it). Nothing is run. ok=true means no error.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\",\"description\":\"A .flet or .fletx file or a folder, absolute or relative to the server's folder. Default: the server's folder.\"}}},\"annotations\":{\"readOnlyHint\":true}}";
+    String fix = "{\"name\":\"frog_fix\",\"title\":\"Repair Froglet code\",\"description\":\"The repairs frog fix is certain of, for a .flet file or the .flet files of a folder that the compiler refuses: each change (file, line, rule, before, after), the repairs to check (never applied) and the errors left. Nothing is written unless apply is true; then the files are rewritten as frog fix does. A file that compiles is not touched; a file that needs too many repairs is refused and left as it is. bytecode=true repairs for the bytecode backend (FletVm).\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\",\"description\":\"A .flet file or a folder, absolute or relative to the server's folder. Default: the server's folder.\"},\"apply\":{\"type\":\"boolean\",\"description\":\"Write the repairs to disk. Default false: preview only.\"},\"bytecode\":{\"type\":\"boolean\",\"description\":\"Repair for the bytecode backend (frog build --bytecode). Default false.\"}}},\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":true}}";
     String explain = "{\"name\":\"frog_explain\",\"title\":\"Explain a diagnostic code\",\"description\":\"The explanation of a Froglet diagnostic code such as FLET1101.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"code\":{\"type\":\"string\",\"description\":\"The code, such as FLET1101.\"}},\"required\":[\"code\"]},\"annotations\":{\"readOnlyHint\":true}}";
     String example = "{\"name\":\"frog_example\",\"title\":\"Froglet examples for a word\",\"description\":\"The verified examples for a word or a need (split, json, sort, a word from another language): one example prints its code and exact output, several print one line each. An example id prints that example. Same text as frog example.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\",\"description\":\"A word, or an example id such as text-split.\"}},\"required\":[\"query\"]},\"annotations\":{\"readOnlyHint\":true}}";
     String doc = "{\"name\":\"frog_doc\",\"title\":\"Froglet type or package\",\"description\":\"The members of a type (List), a package (std.math or math) or one member (List.sort), or a diagnostic code's entry (FLET1217). A long page gives signatures only; all=true gives the page. Same text as frog doc.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"description\":\"List, std.math, math, List.sort or FLET1217.\"},\"all\":{\"type\":\"boolean\",\"description\":\"The whole page. Default false.\"}},\"required\":[\"name\"]},\"annotations\":{\"readOnlyHint\":true}}";
-    return "{\"tools\":[${check},${explain},${example},${doc}]}";
+    return "{\"tools\":[${check},${fix},${explain},${example},${doc}]}";
 }
 
 fun textResult(text: String, isError: Bool): String {
@@ -205,7 +265,27 @@ fun callTool(params: JsonValue?, cwd: String): String {
         LookupAnswer answer = if (name == "frog_example") lookupExample(given) else lookupDoc(given, all);
         return textResult(answer.text, answer.code != 0);
     }
-    return textResult("Unknown tool '${name}'. Tools: frog_check, frog_explain, frog_example, frog_doc.", true);
+    if (name == "frog_fix") {
+        var path = ".";
+        var dryRun = true;
+        var bytecode = false;
+        if (args != null) {
+            JsonValue given = args as JsonValue;
+            JsonValue? pathValue = given.get("path");
+            if (pathValue != null && (pathValue as JsonValue).kind == 3) {
+                path = (pathValue as JsonValue).text;
+            }
+            dryRun = !jsonFlag(given, "apply");
+            bytecode = jsonFlag(given, "bytecode");
+        }
+        FixOutcome outcome = fixToolForMcp(path, cwd, dryRun, bytecode);
+        String? failure = outcome.failure;
+        if (failure != null) {
+            return textResult(failure, true);
+        }
+        return "{\"content\":[{\"type\":\"text\",\"text\":${jsonQuote(outcome.json)}}],\"structuredContent\":${outcome.json},\"isError\":false}";
+    }
+    return textResult("Unknown tool '${name}'. Tools: frog_check, frog_fix, frog_explain, frog_example, frog_doc.", true);
 }
 
 fun reply(id: String, result: String) {
@@ -243,7 +323,7 @@ export fun handleMcpLine(line: String, cwd: String) {
                 version = (asked as JsonValue).text;
             }
         }
-        reply(id, "{\"protocolVersion\":${jsonQuote(version)},\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"frog\",\"version\":\"0.1.0-selfhost\"},\"instructions\":\"Froglet tools of the frog written in Froglet: frog_check after every edit of a .flet or .fletx file; frog_explain for a code; frog_example and frog_doc to look a name up.\"}");
+        reply(id, "{\"protocolVersion\":${jsonQuote(version)},\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"frog\",\"version\":\"0.1.0-selfhost\"},\"instructions\":\"Froglet tools of the frog written in Froglet: frog_check after every edit of a .flet or .fletx file; frog_fix to preview the repairs frog fix is certain of, apply: true to write them; frog_explain for a code; frog_example and frog_doc to look a name up.\"}");
         return;
     }
     if (method == "ping") {

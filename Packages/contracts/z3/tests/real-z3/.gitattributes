@@ -1,0 +1,2 @@
+# Answers recorded from the real Z3 on Windows: kept byte for byte, CRLF line ends included.
+*.out -text

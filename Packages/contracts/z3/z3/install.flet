@@ -1,0 +1,430 @@
+// Installing Z3 into this package's folder in frog's home: the official release archive for this platform,
+// downloaded, checked against the SHA-256 pinned in z3/release.flet, and only two of its files unpacked: the z3
+// program and its licence (LICENSE.txt, MIT). Nothing else of the archive is kept, and nothing is installed anywhere
+// else: the folder is `<frog home>/tools/contracts.z3/z3-<version>/`.
+//
+// The download, the checksum and the unpacking are done by the system's own programs, which every supported system
+// has: curl; sha256sum, shasum or certutil; unzip or tar. They are started directly, each argument whole (no shell
+// reads them), each for a bounded time (z3/system.flet).
+//
+// Order of the checks, so that nothing is downloaded that could not be used:
+//   1. a platform the release has an archive for, or an archive you name with its SHA-256 (`--archive`, `--sha256`);
+//   2. on Linux, a glibc at least as new as the one the archive was built for;
+//   3. an https address (or a file, or http on this machine itself: a local mirror);
+//   4. the download, then its SHA-256: a mismatch removes it and installs nothing;
+//   5. the two members, unpacked; the program must answer `--version`, or nothing is installed;
+//   6. `installed.txt`, then `current`: only then does the package use it.
+include std.fs as fs;
+include std.process as process;
+import z3.system.{hostOs, hostArch, join, toolFolder, findOnPath, programFile, runBounded, removePath, Bounded};
+import z3.release.{Archive, pinnedVersion, releaseBase, pinnedArchives, archiveFor};
+import z3.answer.{firstLine};
+import z3.obligation.{linesOf};
+
+/// What `install` was asked.
+export class InstallOptions {
+    /// A base address that replaces the release's (a mirror); the pinned SHA-256 still has to match.
+    var mirror: String = "";
+    /// An archive of your choice, by address or path, with `sha256` its SHA-256: no pinned value applies to it.
+    var archive: String = "";
+    var sha256: String = "";
+    /// Say what would be downloaded and where it would go, and stop.
+    var dryRun: Bool = false;
+
+    init() {
+    }
+}
+
+/// This machine's platform as the release names them: "linux-x64", "windows-x64", "macos-arm64"...
+///
+/// ```froglet
+/// print(hostPlatform().indexOf("-") > 0);   // true
+/// ```
+export fun hostPlatform(): String {
+    return hostOs() + "-" + hostArch();
+}
+
+/// The glibc of this machine ("2.41"), or "" when it has none or it cannot be told (musl, another system).
+export fun glibcVersion(): String {
+    try {
+        String text = process.output("getconf", ["GNU_LIBC_VERSION"]).trim();
+        if (text.startsWith("glibc ")) {
+            return text.substring(6).trim();
+        }
+    } catch (e: Error) {
+    }
+    try {
+        String first = firstLine(process.output("ldd", ["--version"]));
+        if (first.indexOf("GLIBC") >= 0 || first.indexOf("GNU libc") >= 0) {
+            var rest = first;
+            Int space = rest.indexOf(" ");
+            while (space >= 0) {
+                rest = rest.substring(space + 1);
+                space = rest.indexOf(" ");
+            }
+            return rest;
+        }
+    } catch (e: Error) {
+    }
+    return "";
+}
+
+fun numberOr(text: String, fallback: Int): Int {
+    if (text == "") {
+        return fallback;
+    }
+    var n = 0;
+    for (i in 0..text.length) {
+        Int d = "0123456789".indexOf(text.substring(i, 1));
+        if (d < 0) {
+            return n;
+        }
+        n = n * 10 + d;
+    }
+    return n;
+}
+
+/// Whether version `have` ("2.41") is at least `need` ("2.43"): major, then minor.
+///
+/// ```froglet
+/// print(atLeast("2.41", "2.43"), atLeast("2.43", "2.43"), atLeast("3.0", "2.43"));   // false true true
+/// ```
+export fun atLeast(have: String, need: String): Bool {
+    Int hd = have.indexOf(".");
+    Int nd = need.indexOf(".");
+    Int hMajor = numberOr(if (hd < 0) have else have.substring(0, hd), 0);
+    Int nMajor = numberOr(if (nd < 0) need else need.substring(0, nd), 0);
+    if (hMajor != nMajor) {
+        return hMajor > nMajor;
+    }
+    Int hMinor = numberOr(if (hd < 0) "" else have.substring(hd + 1), 0);
+    Int nMinor = numberOr(if (nd < 0) "" else need.substring(nd + 1), 0);
+    return hMinor >= nMinor;
+}
+
+/// How an address may be fetched: "https", "http-local" (http on 127.0.0.1, localhost or [::1] only), "file", "path"
+/// (no scheme: a file of this machine), or "" (refused: plain http elsewhere, ftp, anything else).
+///
+/// ```froglet
+/// print(addressKind("https://github.com/x"), addressKind("http://127.0.0.1:8000/a.zip"), addressKind("http://example.org/a.zip") == "");   // https http-local true
+/// ```
+export fun addressKind(address: String): String {
+    if (address.startsWith("https://")) {
+        return "https";
+    }
+    for (local in ["http://127.0.0.1:", "http://127.0.0.1/", "http://localhost:", "http://localhost/", "http://[::1]:", "http://[::1]/"]) {
+        if (address.startsWith(local)) {
+            return "http-local";
+        }
+    }
+    if (address.startsWith("file://")) {
+        return "file";
+    }
+    if (address.indexOf("://") >= 0) {
+        return "";
+    }
+    return "path";
+}
+
+/// The last segment of an address or a path.
+fun lastSegment(address: String): String {
+    var rest = address;
+    Int q = rest.indexOf("?");
+    if (q >= 0) {
+        rest = rest.substring(0, q);
+    }
+    for (sep in ["/", "\\"]) {
+        Int at = rest.indexOf(sep);
+        while (at >= 0) {
+            rest = rest.substring(at + 1);
+            at = rest.indexOf(sep);
+        }
+    }
+    return rest;
+}
+
+fun isHex64(text: String): Bool {
+    if (text.length != 64) {
+        return false;
+    }
+    for (i in 0..64) {
+        if ("0123456789abcdef".indexOf(text.substring(i, 1)) < 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// The SHA-256 a checksum program printed: the first run of 64 hexadecimal digits at the start of a line, blanks
+/// removed (certutil prints them in pairs on older systems). "" when there is none.
+export fun hashFrom(output: String): String {
+    for (line in linesOf(output)) {
+        String compact = line.replace(" ", "").toLower();
+        if (compact.length >= 64 && isHex64(compact.substring(0, 64))) {
+            return compact.substring(0, 64);
+        }
+    }
+    return "";
+}
+
+/// Whether an archive member's path is safe to unpack: relative, with no `..` part, no drive and no backslash.
+fun safeMember(member: String): Bool {
+    if (member == "" || member.startsWith("/") || member.indexOf("\\") >= 0 || member.indexOf(":") >= 0) {
+        return false;
+    }
+    return member != ".." && !member.startsWith("../") && member.indexOf("/../") < 0 && !member.endsWith("/..");
+}
+
+fun depthOf(member: String): Int {
+    var n = 0;
+    for (i in 0..member.length) {
+        if (member.substring(i, 1) == "/") {
+            n += 1;
+        }
+    }
+    return n;
+}
+
+/// The member of `members` that is `wanted` (a path such as "bin/z3") under at most one top folder, or "".
+export fun findMember(members: List<String>, wanted: String): String {
+    var best = "";
+    for (m in members) {
+        String member = m.trim();
+        if ((member == wanted || member.endsWith("/" + wanted)) && safeMember(member) && depthOf(member) <= depthOf(wanted) + 1) {
+            if (best == "" || member.length < best.length) {
+                best = member;
+            }
+        }
+    }
+    return best;
+}
+
+/// Runs one step of the install for at most `seconds`; prints and returns null when it failed.
+fun step(what: String, program: String, args: List<String>, seconds: Int, work: String, tag: String): Bounded? {
+    Bounded run = runBounded(program, args, seconds, work, tag);
+    if (run.problem != "") {
+        print("contracts.z3: ${what} could not be started: ${run.problem}");
+        return null;
+    }
+    if (run.killed) {
+        print("contracts.z3: ${what} took longer than ${seconds} s and was stopped");
+        return null;
+    }
+    if (run.exitCode != 0) {
+        print("contracts.z3: ${what} failed (exit code ${run.exitCode}): ${firstLine(run.output)}");
+        return null;
+    }
+    return run;
+}
+
+fun refuse(lines: List<String>): Int {
+    for (line in lines) {
+        print(line);
+    }
+    return 1;
+}
+
+/// What to do instead when the pinned archive cannot serve this machine.
+fun alternatives(cli: String): List<String> {
+    return [
+        "What works instead:",
+        "  - a z3 of your system's packages (on Debian or Ubuntu: apt install z3), found on PATH, or named in",
+        "    project.pad: contracts { solver = \"z3\"; solverPath = \"/usr/bin/z3\" };",
+        "  - an archive you choose and check yourself: ${cli} install --archive <https address or file> --sha256 <its SHA-256>"
+    ];
+}
+
+/// Installs Z3 as the options say; prints each step. 0 when the solver is installed (or, with `dryRun`, would be
+/// downloaded), 1 when anything refused it: then nothing was installed and `current` still names what it named.
+/// `cli` is how the user runs this package's commands, for the messages.
+export fun install(options: InstallOptions, cli: String): Int {
+    String os = hostOs();
+    String platform = hostPlatform();
+    if (os == "other") {
+        return refuse(["contracts.z3: this system is neither Linux, macOS nor Windows; no Z3 archive serves it."]);
+    }
+    var name = "";
+    var address = "";
+    var expected = "";
+    var size = "";
+    var label = "";
+    var folderName = "";
+    String program = if (os == "windows") "bin/z3.exe" else "bin/z3";
+    var licenceRequired = true;
+    if (options.archive != "") {
+        expected = options.sha256.trim().toLower();
+        if (!isHex64(expected)) {
+            return refuse(["contracts.z3: --archive needs --sha256 with the archive's SHA-256 (64 hexadecimal digits): nothing is installed unchecked."]);
+        }
+        address = options.archive;
+        name = lastSegment(address);
+        label = "the archive ${name}";
+        folderName = "z3-custom-" + expected.substring(0, 12);
+        licenceRequired = false;
+    } else {
+        Archive? pinned = archiveFor(platform);
+        if (pinned == null) {
+            List<String> lines = ["contracts.z3: Z3 ${pinnedVersion()} has no pinned archive for ${platform} (pinned: linux-x64, windows-x64, macos-x64, macos-arm64)."];
+            for (l in alternatives(cli)) {
+                lines.add(l);
+            }
+            return refuse(lines);
+        }
+        Archive a = pinned as Archive;
+        if (a.minGlibc != "") {
+            String have = glibcVersion();
+            if (have != "" && !atLeast(have, a.minGlibc)) {
+                List<String> lines = [
+                    "contracts.z3: not installed. This machine's C library is glibc ${have}, and the Z3 ${pinnedVersion()} archive for",
+                    "${platform} (${a.name}) is built for glibc ${a.minGlibc} or newer: its z3 would not start here."
+                ];
+                for (l in alternatives(cli)) {
+                    lines.add(l);
+                }
+                return refuse(lines);
+            }
+            if (have == "") {
+                print("contracts.z3: the glibc of this machine could not be read; the archive needs ${a.minGlibc} or newer (the program is tried before it is kept).");
+            }
+        }
+        name = a.name;
+        String base = if (options.mirror != "") options.mirror else releaseBase();
+        address = if (base.endsWith("/")) base + name else base + "/" + name;
+        expected = a.sha256;
+        size = " (${a.megabytes} MB)";
+        label = "Z3 ${pinnedVersion()} for ${platform}";
+        folderName = "z3-" + pinnedVersion();
+        program = a.program;
+    }
+    String kind = addressKind(address);
+    if (kind == "") {
+        return refuse(["contracts.z3: ${address} is refused: an archive comes over https, from a file, or over http from this machine (127.0.0.1) only."]);
+    }
+    String tool = toolFolder();
+    String target = join(tool, folderName);
+    print("contracts.z3: installing ${label}");
+    print("  from     ${address}${size}");
+    print("  sha256   ${expected}");
+    print("  into     ${target} (the z3 program and its licence, LICENSE.txt; nothing else of the archive)");
+    if (options.dryRun) {
+        print("contracts.z3: --dry-run: nothing was downloaded or installed.");
+        return 0;
+    }
+
+    // The programs each step needs, all checked before anything is fetched.
+    String? curl = if (kind == "path") null else findOnPath("curl");
+    if (kind != "path" && curl == null) {
+        return refuse(["contracts.z3: curl is not on PATH: it downloads the archive. Install it, or download the archive yourself and give it with --archive <file> --sha256 <hex>."]);
+    }
+    String? hasher = findOnPath("sha256sum") ?? findOnPath("shasum") ?? findOnPath("certutil");
+    if (hasher == null) {
+        return refuse(["contracts.z3: no checksum program on PATH (sha256sum, shasum or certutil): the archive cannot be checked, so it is not installed."]);
+    }
+    String? unzip = findOnPath("unzip");
+    String? tar = findOnPath("tar");
+    if (unzip == null && tar == null) {
+        return refuse(["contracts.z3: neither unzip nor tar is on PATH: the archive cannot be unpacked."]);
+    }
+
+    String work = join(tool, "work");
+    String downloads = join(tool, "downloads");
+    fs.createFolder(work);
+    fs.createFolder(downloads);
+    var file = "";
+    if (kind == "path") {
+        if (!fs.exists(address)) {
+            return refuse(["contracts.z3: ${address} does not exist."]);
+        }
+        file = address;
+    } else {
+        file = join(downloads, name);
+        removePath(file);
+        String proto = if (kind == "https") "=https" else if (kind == "file") "=file" else "=http";
+        print("contracts.z3: downloading ${address}");
+        Bounded? got = step("the download", curl as String, ["--fail", "--location", "--silent", "--show-error",
+            "--proto", proto, "--proto-redir", proto, "--max-filesize", "209715200", "--max-time", "1100",
+            "--output", file, address], 1200, work, "download");
+        if (got == null || !fs.exists(file)) {
+            removePath(file);
+            return 1;
+        }
+    }
+
+    String hasherName = lastSegment(hasher as String).toLower();
+    List<String> hashArgs = if (hasherName.startsWith("shasum")) ["-a", "256", file] else if (hasherName.startsWith("certutil")) ["-hashfile", file, "SHA256"] else [file];
+    Bounded? hashed = step("the checksum", hasher as String, hashArgs, 120, work, "hash");
+    String actual = if (hashed == null) "" else hashFrom((hashed as Bounded).output);
+    if (actual != expected) {
+        if (kind != "path") {
+            removePath(file);
+        }
+        String what = if (actual == "") "could not be computed" else "is ${actual}";
+        return refuse(["contracts.z3: not installed. The SHA-256 of ${name} ${what}, not ${expected}: the archive is not the one expected."]);
+    }
+    print("contracts.z3: sha256 matches");
+
+    Bounded? listing = if (unzip != null) step("listing the archive", unzip as String, ["-Z1", file], 120, work, "list")
+        else step("listing the archive", tar as String, ["-tf", file], 120, work, "list");
+    if (listing == null) {
+        return refuse(["contracts.z3: not installed: the archive could not be read."]);
+    }
+    List<String> members = linesOf((listing as Bounded).output);
+    String programMember = findMember(members, program);
+    String licenceMember = findMember(members, "LICENSE.txt");
+    if (programMember == "") {
+        return refuse(["contracts.z3: not installed: the archive holds no ${program}."]);
+    }
+    if (licenceMember == "" && licenceRequired) {
+        return refuse(["contracts.z3: not installed: the archive holds no LICENSE.txt, the notice Z3's licence asks to keep."]);
+    }
+
+    // A folder being filled is not used: `installed.txt` goes in last, `current` after it.
+    removePath(target);
+    fs.createFolder(target);
+    List<String> wanted = [programMember];
+    if (licenceMember != "") {
+        wanted.add(licenceMember);
+    }
+    for (member in wanted) {
+        Bounded? out = if (unzip != null) step("unpacking ${member}", unzip as String, ["-o", "-j", "-q", file, member, "-d", target], 300, work, "unpack")
+            else step("unpacking ${member}", tar as String, ["-xf", file, "-C", target, "--strip-components=${depthOf(member)}", member], 300, work, "unpack");
+        if (out == null) {
+            removePath(target);
+            return refuse(["contracts.z3: not installed: ${member} could not be unpacked."]);
+        }
+    }
+    String installed = join(target, programFile("z3"));
+    if (os != "windows") {
+        runBounded("chmod", ["755", installed], 30, work, "chmod");
+    }
+    Bounded check = runBounded(installed, ["--version"], 20, work, "verify");
+    String version = firstLine(check.output);
+    if (check.killed || check.exitCode != 0 || version.indexOf("Z3 version") < 0) {
+        removePath(target);
+        return refuse([
+            "contracts.z3: not installed: the unpacked z3 does not start here (it printed: ${version}).",
+            "  On Linux this is most often a glibc older than the one the archive was built for."
+        ]);
+    }
+    List<String> record = [
+        "version: ${version}",
+        "archive: ${name}",
+        "from: ${address}",
+        "sha256: ${expected}",
+        "licence: LICENSE.txt (Z3 is released under the MIT licence; keep this notice with the program)"
+    ];
+    fs.writeText(join(target, "installed.txt"), record.join("\n") + "\n");
+    fs.writeText(join(tool, "current"), folderName + "\n");
+    if (kind != "path") {
+        removePath(file);
+    }
+    print("contracts.z3: installed ${version}");
+    print("  program  ${installed}");
+    if (licenceMember != "") {
+        print("  licence  ${join(target, "LICENSE.txt")} (MIT: keep it with the program)");
+    } else {
+        print("  licence  none in this archive: keep the licence of what you installed beside it yourself");
+    }
+    print("  use it   contracts { solver = \"z3\" } in project.pad");
+    return 0;
+}

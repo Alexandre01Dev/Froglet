@@ -1,0 +1,23 @@
+// The forms that run on every backend, the bytecode backend (FletVm) included: each line marked is what
+// `frog check --bytecode`, or `frog fix --bytecode`, writes for the form beside it in refused/main.flet.
+
+fun initial(name: String): String {
+    return name.substring(0, 1);            // refused with --bytecode: name[0]
+}
+
+fun makeCounter(): fun(): Int {
+    var n = 6;
+    return fun(): Int {                     // refused with --bytecode: return () -> {
+        n += 1;
+        return n;
+    };
+}
+
+fun twice(f: fun(Int): Int, x: Int): Int {
+    return f(f(x));
+}
+
+var next = makeCounter();
+print(initial("frog"));
+print(next());
+print(twice(fun(x: Int): Int => x * 3, 2));     // refused with --bytecode: twice(x -> x * 3, 2)

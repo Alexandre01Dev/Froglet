@@ -17,12 +17,14 @@ import Text.SourceText.{SourceText};
 import Text.TextPosition.{TextPosition};
 import Text.TextSpan.{TextSpan};
 import Hosting.FletHost.{FletHost};
-import CompileDriver.{compileSource, CompiledSource};
+import CompileDriver.{compileSource, CompiledSource, setBytecodeBackend};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Diagnostics.Hints.{withHints, spellTokenKinds};
 import Diagnostics.MossHints.{withMossHints};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Moss.MossModule.{mossLoadModule, MossModuleResult, MossModuleProblem};
 import Diagnostics.FixTable.{FormTable, FormRule, TableMatch, TableRepair, coreTable, bundledTables, libraryTable, finishLibraryTable, matchTables, isParseCode, coreCategories, tokenize, solid, Tok, splitOn};
-import Cli.CliArgs.{CliArguments};
+import Cli.CliArgs.{CliArguments, parseCliArgs};
 import Cli.ProjectManifest.{findProjectRoot};
 
 /// The most kinds of repair a file may need, applied and to check together: beyond, it is not Froglet written with a
@@ -115,7 +117,7 @@ fun isScreenSlip(r: LineRepair): Bool {
 
 /// One line changed (or to check, proposed, undone): where, the diagnostic's code, the line before and after (trimmed),
 /// and the rule that gave it.
-class LineRepair {
+export class LineRepair {
     var line: Int;
     var code: String;
     var before: String;
@@ -154,7 +156,7 @@ class LineRepair {
 }
 
 /// What `frog fix` did to one file.
-class FileFix {
+export class FileFix {
     var path: String;
     var shown: String;
     var original: String = "";
@@ -167,6 +169,8 @@ class FileFix {
     var explanations: Map<Int, String> = {};
     /// The diagnostics of the last compilation, for this file, with their hints.
     var left: List<Diagnostic> = [];
+    /// The warnings of the last compilation that carry a write: repairs to check, printed and never applied.
+    var warned: List<Diagnostic> = [];
     var compiledAtFirst: Bool = false;
     var compiles: Bool = false;
     var refused: Bool = false;
@@ -232,9 +236,14 @@ fun isError(d: Diagnostic): Bool {
 class Checked {
     var compiles: Bool = false;
     var left: List<Diagnostic> = [];
+    /// The warnings of the file that carry a write (`"$name"`): printed as repairs to check, never applied.
+    var warned: List<Diagnostic> = [];
 }
 
 fun checkText(path: String, text: String, host: FletHost): Checked {
+    if (isStyleFile(path)) {
+        return checkStyle(path, text);
+    }
     SourceText source = SourceText.from(text, path);
     CompiledSource compiled = compileSource(source, host);
     var read = fun(p: String): SourceText? {
@@ -252,6 +261,9 @@ fun checkText(path: String, text: String, host: FletHost): Checked {
     var errors = 0;
     for (d in hinted) {
         if (!isError(d)) {
+            if (d.filePath == path && d.write != null) {
+                out.warned.add(d);
+            }
             continue;
         }
         errors += 1;
@@ -263,10 +275,43 @@ fun checkText(path: String, text: String, host: FletHost): Checked {
     return out;
 }
 
+/// Whether `path` is a MOSS style (.moss), which frog fix compiles as a style, not as Froglet.
+fun isStyleFile(path: String): Bool {
+    return path.toLower().endsWith(".moss");
+}
+
+/// Compiles `text` as the style at `path`, as `include "app.moss" as s;` compiles it (MOSS ported to Froglet,
+/// Tools/FletSelfHost/Moss): its errors, with the repairs of the moss table (Diagnostics/MossHints.flet).
+fun checkStyle(path: String, text: String): Checked {
+    SourceText source = SourceText.from(text, path);
+    MossModuleResult result = mossLoadModule(source);
+    DiagnosticBag bag = DiagnosticBag();
+    for (problem in result.problems) {
+        Int start = if (problem.span.start < 0) 0 else if (problem.span.start > source.length()) source.length() else problem.span.start;
+        Int end = if (problem.span.end() < start) start else if (problem.span.end() > source.length()) source.length() else problem.span.end();
+        bag.report(problem.code, problem.message, source, TextSpan.fromBounds(start, end));
+    }
+    var read = fun(p: String): SourceText? {
+        if (p == path) {
+            return source;
+        }
+        return null;
+    };
+    Checked out = Checked();
+    for (d in withMossHints(bag.toArray(), read)) {
+        if (isError(d) && d.filePath == path) {
+            out.left.add(d);
+        }
+    }
+    out.compiles = result.problems.length == 0;
+    return out;
+}
+
 /// Compiles `text` as the file at `path`; true when it compiles. `fix.left` gets the file's errors, with their hints.
 fun compileText(fix: FileFix, text: String, host: FletHost): Bool {
     Checked checked = checkText(fix.path, text, host);
     fix.left = checked.left;
+    fix.warned = checked.warned;
     return checked.compiles;
 }
 
@@ -760,7 +805,7 @@ fun inChangedText(oldTrimmed: String, newLine: String, column: Int): Bool {
 }
 
 /// Runs the repairs on one file, in memory: nothing is written here.
-fun repairFile(fix: FileFix, host: FletHost, settings: FixSettings) {
+export fun repairFile(fix: FileFix, host: FletHost, settings: FixSettings) {
     FileText? read = readAllText(fix.path);
     if (read == null) {
         fix.unreadable = true;
@@ -1006,8 +1051,9 @@ fun reportFile(fix: FileFix, dryRun: Bool, quietWhenClean: Bool): Int {
         print("error: cannot read '${fix.shown}'.");
         return 1;
     }
+    printWarnedRepairs(fix);
     if (fix.compiledAtFirst) {
-        if (!quietWhenClean) {
+        if (!quietWhenClean || fix.warned.length > 0) {
             print("nothing to fix: ${fix.shown} compiles.");
         }
         return 0;
@@ -1074,6 +1120,24 @@ fun reportFile(fix: FileFix, dryRun: Bool, quietWhenClean: Bool): Int {
     String errors = if (fix.left.length == 1) "1 error" else "${fix.left.length} errors";
     print("${fix.shown} still fails after ${count}${written}: ${errors} left.");
     return 1;
+}
+
+/// The warnings that carry a write (`"$name"` where a variable has that name): to check, never applied, since the
+/// program compiles and may mean the dollar.
+fun printWarnedRepairs(fix: FileFix) {
+    if (fix.warned.length == 0) {
+        return;
+    }
+    Lines lines = Lines(fix.text);
+    for (w in fix.warned) {
+        Int line = w.position.line;
+        String before = if (line >= 1 && line <= lines.contents.length) lines.contents[line - 1].trim() else "";
+        print("to check ${fix.shown}:${line} ${w.code} (a warning), not applied:");
+        print("  - ${before}");
+        print("  + ${w.write ?? before}");
+        String? help = w.help;
+        print("  ${w.message}" + (if (help != null) " ${help}" else ""));
+    }
 }
 
 /// What `frog check --format agent` adds after the diagnostics of a file (later rounds): the errors that the file's
@@ -1796,14 +1860,87 @@ fun writeReport(path: String?, entries: List<String>): Bool {
     return true;
 }
 
+/// What `frog fix` did for the MCP tool frog_fix (Cli/Mcp.flet), nothing printed: each repair as `--report` writes it,
+/// the errors left, and the counts.
+export class FixForMcp {
+    var failure: String? = null;
+    var entries: List<String> = [];
+    var left: List<Diagnostic> = [];
+    var files: Int = 0;
+    var failing: Int = 0;
+    var applied: Int = 0;
+    var toCheck: Int = 0;
+    var refused: Int = 0;
+    var written: Int = 0;
+}
+
+/// `frog fix <target> [--dry-run] [--bytecode]` for the MCP server: the same repairs, settings and limits as the
+/// command (the project's project.pad included), the files written unless `dryRun` (frog_fix's preview); a file that compiles is not
+/// touched, a file that needs too many repairs is refused and left as it is.
+export fun fixForMcp(target: String, dryRun: Bool, bytecode: Bool, host: FletHost): FixForMcp {
+    FixForMcp out = FixForMcp();
+    List<String> argv = ["fix", target];
+    if (bytecode) {
+        argv.add("--bytecode");
+    }
+    CliArguments args = parseCliArgs(argv);
+    String? root = findProjectRoot(if (isDirectory(target)) target else (getDirectoryName(target) ?? target));
+    FixSettings settings = fixSettings(args, root);
+    setBytecodeBackend(bytecode);
+    List<String> files = [];
+    if (isDirectory(target)) {
+        collectFletFiles(target, files);
+    } else {
+        files.add(target);
+    }
+    for (file in files) {
+        FileFix fix = FileFix(file, file);
+        repairFile(fix, host, settings);
+        out.files += 1;
+        if (fix.unreadable) {
+            out.failure = "cannot read '${file}'.";
+            return out;
+        }
+        if (fix.compiledAtFirst) {
+            continue;
+        }
+        if (fix.refused) {
+            out.refused += 1;
+            out.failing += 1;
+            reportEntries(fix, out.entries);
+            continue;
+        }
+        if (fix.applied.length > 0 && !dryRun) {
+            if (!writeAllText(fix.path, fix.text)) {
+                out.failure = "cannot write '${file}'.";
+                return out;
+            }
+            out.written += 1;
+        }
+        out.applied += fix.applied.length;
+        out.toCheck += fix.toCheck.length + fix.proposed.length;
+        if (!fix.compiles) {
+            out.failing += 1;
+        }
+        for (d in fix.left) {
+            out.left.add(d);
+        }
+        reportEntries(fix, out.entries);
+    }
+    setBytecodeBackend(false);
+    return out;
+}
+
 /// `frog fix <file.flet | folder> [--dry-run] [--skip <category>] [--only <category>] [--report <file>]`,
 /// `frog fix --list [file | folder]`.
 export fun runFix(args: CliArguments, host: FletHost): Int {
     String? given = args.firstPositional();
     if (given == null && !args.hasFlag("list")) {
-        print("usage: frog fix <file.flet | project folder> [--dry-run] [--skip <category>] [--only <category>] [--report <file>] | frog fix --list [folder]");
+        print("usage: frog fix <file.flet | file.moss | project folder> [--dry-run] [--bytecode] [--skip <category>] [--only <category>] [--report <file>] | frog fix --list [folder]");
         return 2;
     }
+    // `--bytecode`: repaired for FletVm, which refuses what it cannot run (a String's index, an untyped lambda).
+    setBytecodeBackend(args.hasFlag("bytecode"));
     String full = getFullPath(given ?? currentDirectory());
     String? root = findProjectRoot(if (isDirectory(full)) full else (getDirectoryName(full) ?? full));
     FixSettings settings = fixSettings(args, root);
@@ -1847,6 +1984,11 @@ export fun runFix(args: CliArguments, host: FletHost): Int {
     }
     if (!fileExists(full)) {
         print("error: file not found: '${shownGiven}'.");
+        return 1;
+    }
+    String lowerFull = full.toLower();
+    if (!lowerFull.endsWith(".flet") && !lowerFull.endsWith(".fletx") && !isStyleFile(full)) {
+        print("error: '${shownGiven}' is not Froglet code (.flet, .fletx) nor a MOSS style (.moss): frog fix repairs those.");
         return 1;
     }
     FileFix fix = FileFix(full, shownGiven);

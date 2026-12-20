@@ -222,13 +222,20 @@ export fun agentsText(name: String): String {
         "- `frog check` after every edit (a `.flet` or `.fletx` file, or the project): it applies the certain repairs itself,",
         "  prints each changed line (`fixed file:line`, `- old`, `+ new`), then the errors left. `frog explain <code>` for a code.",
         "- `frog fix <file|folder> [--dry-run]`: the same repairs without a check, and those to check; `frog check --no-fix` checks only.",
-        "- `frog run`, `frog test` (`*_test.flet`), `frog build` (the project's entry from `project.pad`).",
+        "- `frog run`, `frog test` (`*_test.flet`), `frog build` (the project's entry from `project.pad`). A LilyFrame site",
+        "  (`site = \"ui\"` in `project.pad`): `frog build` builds the screens of `ui/` into `build/web/`, `frog check` checks them.",
+        "  `frog build` and `frog run` never change a file: on an error they print the `write:` line to apply, or run `frog fix`.",
+        "- While working, `frog build --native --dev`: the fast native build (`frog run` builds so); without `--dev` for a release.",
         "- The MCP server: `frog mcp`, registered in `.mcp.json` as `{ \"type\": \"stdio\", \"command\": \"frog\", \"args\": [\"mcp\"] }`.",
         "  Its tools: `frog_check` (diagnostics of a `.flet`/`.fletx` file or a folder), `frog_explain` (a code's explanation),",
         "  `frog_example` and `frog_doc` (the answers of `frog example` and `frog doc`).",
         "- `frog ai skills` writes the skill `.agents/skills/froglet/SKILL.md` and `.claude/skills/froglet/SKILL.md`, with one",
         "  sheet per structure in `sheets/` (open only the one you need), and the skills and MCP servers of the project's tools.",
-        "- `CLAUDE.md` holds `@AGENTS.md`: Claude Code reads this file through it.",
+        "- `CLAUDE.md` holds `@AGENTS.md`: Claude Code reads this file through it. In Claude Code, `.claude/settings.json` runs",
+        "  `frog fix --hook` after each Write or Edit of a `.flet`, `.fletx` or `.moss` file: it applies the certain repairs and",
+        "  gives you back what is left. Other agents: run `frog check` after each edit.",
+        "- frog installed with npm (`node_modules/froglet`): type `npx frog <command>`. The AI folder named above is then",
+        "  `node_modules/froglet/ai`; `frog brief`, `frog example` and `frog doc` find it by themselves.",
         ""
     ];
     return lines.join("\n");
@@ -316,6 +323,7 @@ export fun skillTextWith(index: List<String>, rules: List<String>): String {
         "  `--no-fix`: check only; `--dry-run`: print the repairs, write nothing.",
         "- `frog fix <file|folder> [--dry-run]`: the same repairs without a check (for a workflow that only runs), and those to check.",
         "- `frog run`, `frog test`, `frog build` (the project's entry), `frog build --target web`.",
+        "- While working, `frog build --native --dev`: the fast native build (`frog run` builds so); without `--dev` for a release.",
         "- `frog new <name> [--ui]`: a project; `--ui` adds `ui/app.fletx` and its style `ui/app.moss`.",
         "- `frog new <name> --template <starter>`: a copy of a starter (`frog new --template` lists them).",
         "- `frog example <word>`, `frog doc <Type|package|Type.member>`, `frog brief`: one short answer from `~/.frog/ai`.",
@@ -421,6 +429,50 @@ export fun writeIfAbsent(dir: String, relative: String, text: String): String {
         return "error: could not write ${path}";
     }
     return "wrote ${relative}";
+}
+
+/// The project's `.claude/settings.json` (DESIGN-ZERO-CONFIG.md): Claude Code runs `frog fix --hook` after each Write or
+/// Edit (the hook acts on .flet, .fletx and .moss files only), and the commands Claude runs print diagnostics in the
+/// agent format (FROG_FORMAT). Nothing outside the project is written.
+export fun claudeSettingsText(): String {
+    List<String> lines = [
+        "{",
+        "  \"$schema\": \"https://json.schemastore.org/claude-code-settings.json\",",
+        "  \"env\": { \"FROG_FORMAT\": \"agent\" },",
+        "  \"hooks\": {",
+        "    \"PostToolUse\": [",
+        "      {",
+        "        \"matcher\": \"Write|Edit|MultiEdit\",",
+        "        \"hooks\": [",
+        "          { \"type\": \"command\", \"command\": \"frog fix --hook\", \"timeout\": 120 }",
+        "        ]",
+        "      }",
+        "    ]",
+        "  }",
+        "}",
+        ""
+    ];
+    return lines.join("\n");
+}
+
+/// `.claude/settings.json`: written when absent; an existing one is never changed (the person's or the team's), and
+/// when it does not run the hook the lines to add are said.
+export fun writeClaudeSettings(dir: String): String {
+    String relative = ".claude/settings.json";
+    FileText? existing = readAllText(combine(dir, relative));
+    if (existing == null) {
+        return writeIfAbsent(dir, relative, claudeSettingsText());
+    }
+    if (existing.text.contains("frog fix --hook")) {
+        return "kept ${relative} (it runs frog fix --hook)";
+    }
+    return "kept ${relative}: add under \"hooks\": \"PostToolUse\": [{ \"matcher\": \"Write|Edit|MultiEdit\", \"hooks\": [{ \"type\": \"command\", \"command\": \"frog fix --hook\" }] }]";
+}
+
+/// The agent files of a new project, in the project only: AGENTS.md, CLAUDE.md, .mcp.json, .claude/settings.json.
+/// `frog new --no-agent-files` writes none of them.
+export fun writeAgentFiles(dir: String, name: String): List<String> {
+    return [writeIfAbsent(dir, "AGENTS.md", agentsText(name)), writeClaudeEntry(dir), writeMcpEntry(dir), writeClaudeSettings(dir)];
 }
 
 /// `.mcp.json`: written when absent; an existing one without a `froglet` server is kept and the entry to add is said.

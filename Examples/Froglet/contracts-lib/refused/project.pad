@@ -1,0 +1,5 @@
+project refused {
+    include std
+    // No `syntax = [contracts]` here: contracts are off, and a clause is refused with a message naming the line to add.
+    startup = "main.flet"
+}

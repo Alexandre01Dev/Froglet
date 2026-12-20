@@ -1,0 +1,23 @@
+fun sign(x: Int): String {
+    if x > 0 {
+        return "positive"
+    } else if x < 0 {
+        return "negative"
+    }
+    return "zero"
+}
+
+fun countdown(n: Int): List<Int> {
+    List<Int> out = []
+    var i = n
+    while i > 0 {
+        out.add(i)
+        i -= 1
+    }
+    return out
+}
+
+for x in [3, -1, 0] {
+    print(x, sign(x))
+}
+print(countdown(3))

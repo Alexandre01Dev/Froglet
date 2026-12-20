@@ -1,0 +1,3 @@
+.frog/
+obligations/*.result
+obligations/.contracts-z3-work/

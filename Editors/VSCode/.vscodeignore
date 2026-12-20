@@ -2,3 +2,5 @@ test/**
 **/*.test.js
 scripts/**
 .gitignore
+LICENSE-APACHE
+LICENSE-MIT

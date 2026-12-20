@@ -1,0 +1,47 @@
+// Two contracts that std.contracts' own prover leaves open, and that the Z3 solver settles (README.md).
+//
+//     frog run main.flet          runs the program; every requires and ensures is checked as it runs
+//
+// The obligations Z3 is asked about are in obligations/, one file each. A file holds what std.contracts knows when
+// the function returns (its `requires`, what it returned), and what must follow (the `ensures`).
+
+/// The square of a whole number, never negative.
+///
+/// The ensures is true, but std.contracts' own prover (DESIGN-CONTRACTS-LIB.md §10) cannot show it:
+///   - "every input" tries each x one by one only when there are at most 4096 of them; here there are 1999999;
+///   - "intervals" reads x * x as the product of two unrelated values of [-999999, 999999], so it learns only that
+///     x * x lies in [-999998000001, 999998000001], and cannot rule out a negative square.
+/// The clause stays "tested" and checked at run time. Z3 reasons about x * x itself, and proves the clause
+/// (obligations/square.ensures.1.obligation).
+fun square(x: Int): Int
+    requires x > -1000000 && x < 1000000
+    ensures result >= 0
+{
+    return x * x;
+}
+
+/// How many pages `count` items fill, `perPage` to a page.
+///
+/// The ensures says that every item gets a page. The body rounds down (Froglet's `/` on two Ints drops the
+/// remainder), so it is wrong whenever `count` is not a multiple of `perPage`. std.contracts' prover does not read
+/// `/`, nor a clause that multiplies `result`, so the clause stays "tested". Z3 finds inputs that break it from the
+/// clause and the body alone, without running anything (obligations/pagesFor.ensures.1.obligation).
+/// The fix is `(count + perPage - 1) / perPage`.
+fun pagesFor(count: Int, perPage: Int): Int
+    requires count >= 0 && perPage > 0
+    ensures result * perPage >= count
+{
+    return count / perPage;
+}
+
+include std.cli as cli;
+
+print(square(12))           // 144
+print(square(-7))           // 49
+print(pagesFor(40, 10))     // 4: 40 is a multiple of 10, so the ensures holds on this call
+
+// `frog run main.flet -- replay` runs the inputs of Z3's counterexample (count = 1, perPage = 2): the ensures
+// fails as the program runs, which confirms the counterexample.
+if (cli.args().contains("replay")) {
+    print(pagesFor(1, 2))
+}

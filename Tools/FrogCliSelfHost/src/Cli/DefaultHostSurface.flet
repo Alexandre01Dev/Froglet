@@ -1183,6 +1183,11 @@ fun surfaceChunk14(out: List<String>) {
     out.add("memberName\trepeat\t2\t249\t284");
     out.add("memberName\tpadStart\t1\t285");
     out.add("memberName\tpadEnd\t1\t286");
+    out.add("generatedModule\tstd.contracts");
+}
+fun surfaceChunk15(out: List<String>) {
+    out.add("generatedSource\tstd.contracts\t// std.contracts: contracts for Froglet functions and classes (DESIGN-CONTRACTS-LIB.md, Docs/froglet/contracts.md).\t//\t// Contracts are an optional library syntax. A project turns them on in its project.pad:\t//\t//     syntax = [contracts]\t//\t// and one file can turn them on for itself alone:\t//\t//     import std.contracts.* with syntax;\t//\t// With the syntax on, a function may say what it needs and what it gives back, between its signature and its body:\t//\t//     fun average(xs: List<Int>): Int\t//         requires NonEmpty(xs)\t//         ensures result >= xs.min() && result <= xs.max()\t//     {\t//         return xs.sum() / xs.length;\t//     }\t//\t// The functions below are the standard set: small conditions that come back in many contracts. Each one reads its\t// arguments and changes nothing, so it can be called in any clause, and in ordinary code as well (they are plain\t// functions: importing this module without its syntax still gives them).\t\t/// At least one element: `requires NonEmpty(scores)`.\texport fun NonEmpty<T>(xs: List<T>): Bool {\t    return xs.length > 0;\t}\t\t/// Some character other than spaces, tabs and line breaks: `requires NotBlank(name)`.\texport fun NotBlank(text: String): Bool {\t    return text.trim().length > 0;\t}\t\t/// `low <= x <= high`, both bounds included: `requires InRange(percent, 0, 100)`.\texport fun InRange(x: Int, low: Int, high: Int): Bool {\t    return low <= x && x <= high;\t}\t\t/// Above zero: `requires Positive(count)`.\texport fun Positive(x: Int): Bool {\t    return x > 0;\t}\t\t/// Zero or above: `ensures NonNegative(result)`.\texport fun NonNegative(x: Int): Bool {\t    return x >= 0;\t}\t\t/// Each element no greater than the next: `ensures Sorted(result)`.\texport fun Sorted(xs: List<Int>): Bool {\t    for (i in 1..xs.length) {\t        if (xs[i - 1] > xs[i]) {\t            return false;\t        }\t    }\t    return true;\t}\t\t/// No element twice: `ensures Distinct(result)`.\texport fun Distinct(xs: List<Int>): Bool {\t    for (i in 0..xs.length) {\t        if (xs.indexOf(xs[i]) != i) {\t            return false;\t        }\t    }\t    return true;\t}\t\t/// As many elements in both: `ensures SameLength(result, xs)`.\texport fun SameLength(a: List<Int>, b: List<Int>): Bool {\t    return a.length == b.length;\t}\t\t/// The same elements, each as many times, in any order: `ensures SameElements(result, xs)` says a sort lost and added\t/// nothing.\texport fun SameElements(a: List<Int>, b: List<Int>): Bool {\t    if (a.length != b.length) {\t        return false;\t    }\t    for (x in a) {\t        if (CountOf(x, a) != CountOf(x, b)) {\t            return false;\t        }\t    }\t    return true;\t}\t\t/// One of the given values: `requires OneOf(level, [1, 2, 3])`.\texport fun OneOf(x: Int, xs: List<Int>): Bool {\t    return xs.contains(x);\t}\t\t/// How many times `x` is in `xs` (used by SameElements).\tfun CountOf(x: Int, xs: List<Int>): Int {\t    var n = 0;\t    for (y in xs) {\t        if (y == x) {\t            n += 1;\t        }\t    }\t    return n;\t}");
+    out.add("bundledModule\tstd.contracts\tstd.contracts\t0");
 }
 export fun defaultHostSurfaceText(): String {
     List<String> lines = [];
@@ -1201,5 +1206,6 @@ export fun defaultHostSurfaceText(): String {
     surfaceChunk12(lines);
     surfaceChunk13(lines);
     surfaceChunk14(lines);
+    surfaceChunk15(lines);
     return lines.join("\n");
 }

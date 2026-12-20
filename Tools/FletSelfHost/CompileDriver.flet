@@ -2,6 +2,7 @@
 // bytecode parity tests in Tests/Froglet.Tests/SelfHost compile `runCompileList(...)` and `hostSurfaceSummary(...)`
 // against this module). Not a port of a C# file.
 import Extensions.FletBundledLowering.{FletBundledLowering};
+import Extensions.LibrarySlotsPass.{LibrarySlotsPass};
 import Extensions.FletSyntaxPolicy.{FletSyntaxPolicy};
 import Extensions.FletValidationPolicy.{FletValidationPolicy};
 import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings};
@@ -19,6 +20,7 @@ import Compilation.FletSourceSynthesis.{FletSourceSynthesis};
 import Text.TextSpan.{TextSpan};
 import Hosting.FletHost.{FletBuildTarget};
 import Compilation.BytecodeCompiler.{BytecodeCompiler, FletCompilationResult};
+import Compilation.BodyRecords.{BodyCache, ModuleBodyRecord};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Driver.{processList};
 import Syntax.CcmelLanguage.{enableCcmelExtensions, ccmelExtensions, takeNewHelperRequests, withCcmelHelpers};
@@ -45,10 +47,36 @@ export fun lastPhaseTimes(): List<String> {
 }
 
 var compileProgress = false;
+var bytecodeBackend = false;
+
+/// Whether the next compilations are for the bytecode backend (FletVm): `frog build --bytecode`, `frog check --bytecode`,
+/// `frog fix --bytecode`. Its gaps are then refused when compiling (BytecodeCompiler, "Backend gaps refused for the
+/// bytecode backend").
+export fun setBytecodeBackend(on: Bool): Void {
+    bytecodeBackend = on;
+}
 
 /// Whether the next compilations print their progress through the function bodies (BytecodeCompiler.reportProgress).
 export fun setCompileProgress(on: Bool): Void {
     compileProgress = on;
+}
+
+var contractChecks = true;
+
+/// The function bodies kept from the last compiles (Compilation/BodyRecords.flet): a module whose text and whose view
+/// of the others did not change has its bodies replayed instead of compiled. Null (the default) keeps none.
+BodyCache? frontendBodyCache = null;
+
+/// Sets the cache of function bodies the next compilations replay from and record into; null keeps none.
+export fun setBodyCache(cache: BodyCache?): Void {
+    frontendBodyCache = cache;
+}
+
+/// Whether the next compilations run the checks of `requires` and `ensures` (DESIGN-CONTRACTS.md §4): false under
+/// `--no-contracts`, which still compiles the clauses and gives their diagnostics. An option of std.contracts' lowering
+/// (Extensions/ContractsLowering.flet), through the syntax policy.
+export fun setContractChecks(on: Bool): Void {
+    contractChecks = on;
 }
 
 /// The dump of what `source` compiles to (FletSelfHostModuleDump.Write on the C# side).
@@ -64,6 +92,21 @@ export fun compileDump(source: SourceText, host: FletHost): String {
 /// the gradual edition. What the port leaves out is a FLETSH diagnostic (SourceModuleGraph.flet's header).
 export fun compileSource(source: SourceText, host: FletHost): CompiledSource {
     CompiledSource compiled = compileSourceOnce(source, host);
+    // A record of function bodies that stopped fitting after part of its module was replayed (BodyCache.restart):
+    // that compile is thrown away and the program compiled again, the record gone; a third time without any.
+    BodyCache? bodies = frontendBodyCache;
+    if (bodies != null && (bodies as BodyCache).restart) {
+        (bodies as BodyCache).restart = false;
+        compiled = compileSourceOnce(source, host);
+        if ((bodies as BodyCache).restart) {
+            (bodies as BodyCache).restart = false;
+            Map<String, ModuleBodyRecord> none = {};
+            (bodies as BodyCache).modules = none;
+            frontendBodyCache = null;
+            compiled = compileSourceOnce(source, host);
+            frontendBodyCache = bodies;
+        }
+    }
     // A module asked for a helper of CCMEL's language (Syntax/CcmelLanguage.flet): compile again with it appended.
     if (ccmelExtensions() && takeNewHelperRequests() > 0) {
         compiled = compileSourceOnce(source, host);
@@ -79,6 +122,9 @@ fun compileSourceOnce(entrySource: SourceText, host: FletHost): CompiledSource {
     DiagnosticBag manifestDiagnostics = DiagnosticBag();
     FletSyntaxSettings settings = FletSyntaxSettings.discover(entrySource.filePath, manifestDiagnostics);
     FletSyntaxPolicy policy = FletSyntaxPolicy(settings);
+    // std.contracts' `contracts { checks = all | requires | off }` (DESIGN-CONTRACTS-LIB.md §6); --no-contracts wins.
+    policy.contractRequiresChecks = contractChecks && (settings.contractChecks ?? "all") != "off";
+    policy.contractEnsuresChecks = contractChecks && (settings.contractChecks ?? "all") == "all";
     // Flint's validation profiles (Packages/flint): the descriptors `extensions` names, read before anything else
     // looks at them, and the features `features` enables (Extensions/FletValidationPolicy.flet).
     FletValidationPolicy validation = FletValidationPolicy.empty();
@@ -88,6 +134,8 @@ fun compileSourceOnce(entrySource: SourceText, host: FletHost): CompiledSource {
             return CompiledSource(null, manifestDiagnostics.toArray());
         }
     }
+    // The library-syntax slots the project's descriptors install (Extensions/LibrarySlotsPass.flet).
+    policy.slotFeatures = validation.slotFeatures;
     List<Diagnostic> manifestWarnings = [];
     policy.checkProjectSettings(manifestDiagnostics, manifestWarnings);
     if (manifestDiagnostics.count() > 0) {
@@ -110,17 +158,33 @@ fun withWarnings(diagnostics: List<Diagnostic>, warnings: List<Diagnostic>): Lis
     return all;
 }
 
+/// What a function body's compile reads of the project's settings: the manifest's text and where it is, the checks
+/// of contracts, the validation rules and syntax (BodyRecords.flet: part of every module's key).
+fun bodySettingsOf(policy: FletSyntaxPolicy, validation: FletValidationPolicy): String {
+    SourceText? manifest = policy.settings.source;
+    String manifestText = if (manifest != null) (manifest as SourceText).toString() else "";
+    return "${manifestText}\n${policy.settings.projectDirectory ?? ""}\n${policy.contractRequiresChecks} ${policy.contractEnsuresChecks}\n" +
+        "${validation.rules.join(",")}\n${validation.syntax.join(",")}\n${validation.slotFeatures.length}\n${contractChecks}";
+}
+
 fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSyntaxPolicy, validation: FletValidationPolicy): CompiledSource {
     var phaseStart = now();
     // The syntax of the bundled packages (std.parallel's `pool`), lowered before the entry is parsed; the modules it
     // imports are lowered by the pipeline's parseAndLower (Extensions/FletBundledLowering.flet).
     DiagnosticBag bundledDiagnostics = DiagnosticBag();
     SourceText source = FletBundledLowering.lowerSource(withCcmelHelpers(entrySource), bundledDiagnostics, policy.deniedPool());
+    // The library-syntax slots (std.contracts and any installed feature with clauses, module declarations or class
+    // members): refused when off, lowered by their feature when on (Extensions/LibrarySlotsPass.flet), std.contracts'
+    // to plain Froglet by Extensions/ContractsLowering.flet.
+    source = LibrarySlotsPass.apply(source, policy, bundledDiagnostics);
     if (bundledDiagnostics.count() > 0) {
         return CompiledSource(null, bundledDiagnostics.toArray());
     }
     SyntaxTree parsed = SyntaxTree.parse(source);
     FletProjectSettings settings = FletProjectSettings.withDefaultStandardLibrary(source);
+    if (policy.settings.source != null) {
+        settings.ownManifest = policy.settings;
+    }
     if (parsed.diagnostics.length > 0) {
         return CompiledSource(null, parsed.diagnostics);
     }
@@ -171,9 +235,15 @@ fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSynt
     BytecodeCompiler compiler = BytecodeCompiler(graph.graph as SourceModuleGraph, host, FletEdition.Gradual);
     compiler.selectedPlatform = selection.platform;
     compiler.reportProgress = compileProgress;
+    compiler.bytecodeBackend = bytecodeBackend;
     compiler.syntaxPolicy = policy;
     if (!validation.isEmpty()) {
         compiler.validationPolicy = validation;
+    }
+    BodyCache? bodies = frontendBodyCache;
+    if (bodies != null) {
+        compiler.bodyCache = bodies;
+        compiler.bodySettings = bodySettingsOf(policy, validation);
     }
     FletCompilationResult result = compiler.compile();
     phaseTimes.add("checked and compiled to bytecode (one pass): ${now() - phaseStart}");

@@ -1,0 +1,736 @@
+// `frog test --contracts` and `frog run --compare` (DESIGN-CONTRACTS.md §7 and §8, step P3.9 of the AI-first plan).
+//
+// `frog test --contracts main.flet` tries each function of the file that carries `requires` or `ensures` on drawn
+// inputs: it writes a driver program, the file's declarations followed by one check per function, compiles it in
+// memory as if it were the file (its imports resolve as the file's, nothing is written beside it), builds it natively
+// in frog's cache and runs it. The driver keeps the inputs that satisfy `requires`, calls the function with its
+// contracts on, and shrinks a failing input to the smallest one it finds.
+//
+// `frog run --compare main.flet` builds the program once to bytecode, runs it natively and on FletVm, and compares
+// what each printed, the error of a failure and the exit status.
+import Host.Files.{readAllText, writeAllText, writeAllBytes, createFolder, environmentVariable, FileText};
+import Host.FileSystem.{fileExists, getFullPath, getFileNameWithoutExtension, combine};
+import Host.Numbers.{tryParseInt};
+import Text.SourceText.{SourceText};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings};
+import Extensions.FletSyntaxPolicy.{FletSyntaxPolicy};
+import Extensions.LibrarySlotsPass.{LibrarySlotsPass};
+import Text.TextSpan.{TextSpan};
+import Hosting.FletHost.{FletHost};
+import Bytecode.BytecodeModule.{BytecodeModule};
+import CompileDriver.{compileSource, CompiledSource};
+import Ccmel.BytecodeWriter.{writeBytecode};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Syntax.SyntaxKind.{SyntaxKind};
+import Syntax.SyntaxNodes.{StatementSyntax, CompilationUnitSyntax};
+import Extensions.LibrarySlots.{SlotFunction};
+import Extensions.ContractsLowering.{ContractsOptions, requiresConditions, isRefParameter, isGenericFunction};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Cli.CliArgs.{CliArguments};
+import Diagnostics.FixTable.{splitOn};
+import Cli.Diagnostics.{printDiagnostics};
+import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, buildNativeFromBytecode, isWindowsHost};
+include std.cli as cli;
+include std.process as process;
+
+/// The prefix of every name the driver adds to the file's own.
+fun prefix(): String { return "frogContracts_"; }
+
+/// One function the driver tries: its name, its parameters' names and generator suffixes, its requires as written.
+class ContractTarget {
+    var name: String = "";
+    var parameterNames: List<String> = [];
+    var parameterTypes: List<String> = [];
+    var suffixes: List<String> = [];
+    var requires: List<String> = [];
+}
+
+/// The generator suffix of a parameter type (`Int`, `ListString`), or null when the driver cannot draw it.
+export fun contractGeneratorSuffix(type: String): String? {
+    for (scalar in ["Int", "Float", "Bool", "String"]) {
+        if (type == scalar) {
+            return scalar;
+        }
+        if (type == "List<${scalar}>") {
+            return "List${scalar}";
+        }
+    }
+    return null;
+}
+
+/// A statement the driver leaves out: what runs at the top level, not what declares.
+fun runsAtTopLevel(statement: StatementSyntax): Bool {
+    SyntaxKind kind = statement.kind();
+    return kind == SyntaxKind.ExpressionStatement || kind == SyntaxKind.IfStatement || kind == SyntaxKind.WhileStatement ||
+        kind == SyntaxKind.ForStatement || kind == SyntaxKind.BlockStatement || kind == SyntaxKind.MatchStatement ||
+        kind == SyntaxKind.TryStatement || kind == SyntaxKind.ThrowStatement || kind == SyntaxKind.ReturnStatement ||
+        kind == SyntaxKind.DeferStatement || kind == SyntaxKind.UsingStatement || kind == SyntaxKind.EmitStatement ||
+        kind == SyntaxKind.BreakStatement || kind == SyntaxKind.ContinueStatement || kind == SyntaxKind.WhenPlatformStatement;
+}
+
+/// `count` line breaks.
+fun lineBreaks(count: Int): String {
+    var text = "";
+    for (i in 0..count) {
+        text = text + "\n";
+    }
+    return text;
+}
+
+/// The file's text with each statement that runs at the top level replaced by as many line breaks as it spans, so that
+/// a diagnostic in the driver names the file's own lines.
+export fun declarationsOnly(tree: SyntaxTree): String {
+    SourceText source = tree.text;
+    var text = "";
+    var at = 0;
+    for (statement in tree.root.statements) {
+        if (!runsAtTopLevel(statement)) {
+            continue;
+        }
+        TextSpan span = statement.span();
+        if (span.start < at) {
+            continue;
+        }
+        text = text + source.getText(TextSpan.fromBounds(at, span.start));
+        String dropped = source.getText(span);
+        text = text + lineBreaks(splitOn(dropped, "\n").length - 1);
+        at = span.end();
+    }
+    text = text + source.getText(TextSpan.fromBounds(at, source.length()));
+    return text;
+}
+
+/// The functions of the file that carry contracts, at module level; the others with contracts are in `skipped`, one
+/// line each with the reason. Read from the file as written: std.contracts' lowering gives each one's requires, a
+/// `uses` of a contract of the file expanded (Extensions/ContractsLowering.flet).
+fun contractTargets(source: SourceText, filter: String?, skipped: List<String>): List<ContractTarget> {
+    List<ContractTarget> targets = [];
+    ContractsOptions options = ContractsOptions();
+    options.contracts = LibrarySlotsPass.moduleForms(source, "contract");
+    for (function in LibrarySlotsPass.moduleFunctions(source, "std.contracts.clauses")) {
+        SlotFunction f = function;
+        String name = f.name;
+        if (name == "") {
+            continue;
+        }
+        if (filter != null && !name.contains(filter as String)) {
+            continue;
+        }
+        if (isGenericFunction(f)) {
+            skipped.add("skip ${name}: a generic function has no generator");
+            continue;
+        }
+        ContractTarget target = ContractTarget();
+        target.name = name;
+        String? why = null;
+        for (i in 0..f.parameters.length) {
+            String parameter = f.parameters[i];
+            String typeName = if (i < f.parameterTypes.length) f.parameterTypes[i].replace(" ", "") else "";
+            if (isRefParameter(f, i)) {
+                why = "parameter ${parameter} is a ref";
+                break;
+            }
+            if (typeName == "") {
+                why = "parameter ${parameter} has no type";
+                break;
+            }
+            String? suffix = contractGeneratorSuffix(typeName);
+            if (suffix == null) {
+                why = "parameter ${parameter} of type ${typeName}: no generator";
+                break;
+            }
+            target.parameterNames.add(parameter);
+            target.parameterTypes.add(typeName);
+            target.suffixes.add(suffix as String);
+        }
+        if (why != null) {
+            skipped.add("skip ${name}: ${why}");
+            continue;
+        }
+        for (condition in requiresConditions(f, options)) {
+            target.requires.add(condition);
+        }
+        targets.add(target);
+    }
+    return targets;
+}
+
+/// The helpers every driver has: the draws (Park-Miller, the same on every engine), the shrinking steps and the
+/// display of each type the driver draws.
+fun driverLibrary(): String {
+    String p = prefix();
+    List<String> lines = [
+        "",
+        "// ---- frog test --contracts: the driver (DESIGN-CONTRACTS.md §7) ----",
+        "var ${p}state: Int = 1;",
+        "fun ${p}below(n: Int): Int {",
+        "    ${p}state = ${p}state * 48271 % 2147483647;",
+        "    return ${p}state % n;",
+        "}",
+        "fun ${p}genInt(): Int {",
+        "    Int pick = ${p}below(10);",
+        "    if (pick == 0) { return 0; }",
+        "    if (pick == 1) { return 1; }",
+        "    if (pick == 2) { return -1; }",
+        "    if (pick < 6) { return ${p}below(21) - 10; }",
+        "    if (pick < 9) { return ${p}below(2001) - 1000; }",
+        "    return ${p}below(2000001) - 1000000;",
+        "}",
+        "fun ${p}genFloat(): Float {",
+        "    Int pick = ${p}below(6);",
+        "    if (pick == 0) { return 0.0; }",
+        "    if (pick == 1) { return 1.0; }",
+        "    if (pick == 2) { return -1.0; }",
+        "    return Float(${p}below(20001) - 10000) / 100.0;",
+        "}",
+        "fun ${p}genBool(): Bool {",
+        "    return ${p}below(2) == 1;",
+        "}",
+        "fun ${p}genString(): String {",
+        "    String letters = \"abcxyz AZ09-\";",
+        "    Int length = ${p}below(7);",
+        "    var text = \"\";",
+        "    for (i in 0..length) {",
+        "        text = text + letters.substring(${p}below(letters.length), 1);",
+        "    }",
+        "    return text;",
+        "}",
+        "fun ${p}shrinkInt(x: Int): List<Int> {",
+        "    List<Int> out = [];",
+        "    if (x == 0) { return out; }",
+        "    out.add(0);",
+        "    if (x / 2 != 0) { out.add(x / 2); }",
+        "    if (x > 0) { out.add(x - 1); } else { out.add(x + 1); out.add(-x); }",
+        "    return out;",
+        "}",
+        "fun ${p}shrinkFloat(x: Float): List<Float> {",
+        "    List<Float> out = [];",
+        "    if (x == 0.0) { return out; }",
+        "    out.add(0.0);",
+        "    Float half = x / 2.0;",
+        "    if (half > 0.01 || half < -0.01) { out.add(half); }",
+        "    if (x < 0.0) { out.add(-x); }",
+        "    return out;",
+        "}",
+        "fun ${p}shrinkBool(x: Bool): List<Bool> {",
+        "    List<Bool> out = [];",
+        "    if (x) { out.add(false); }",
+        "    return out;",
+        "}",
+        "fun ${p}shrinkString(s: String): List<String> {",
+        "    List<String> out = [];",
+        "    if (s.length == 0) { return out; }",
+        "    out.add(\"\");",
+        "    if (s.length > 1) {",
+        "        out.add(s.substring(0, s.length / 2));",
+        "        out.add(s.substring(1, s.length - 1));",
+        "        out.add(s.substring(0, s.length - 1));",
+        "    }",
+        "    return out;",
+        "}",
+        "fun ${p}showInt(x: Int): String { return str(x); }",
+        "fun ${p}showFloat(x: Float): String { return str(x); }",
+        "fun ${p}showBool(x: Bool): String { return str(x); }",
+        "fun ${p}showString(s: String): String { return \"\\\"\" + s + \"\\\"\"; }"
+    ];
+    for (element in ["Int", "Float", "Bool", "String"]) {
+        String e = element;
+        for (line in [
+            "fun ${p}genList${e}(): List<${e}> {",
+            "    List<${e}> xs = [];",
+            "    Int n = ${p}below(7);",
+            "    for (i in 0..n) { xs.add(${p}gen${e}()); }",
+            "    return xs;",
+            "}",
+            "fun ${p}shrinkList${e}(xs: List<${e}>): List<List<${e}>> {",
+            "    List<List<${e}>> out = [];",
+            "    if (xs.length == 0) { return out; }",
+            "    List<${e}> none = [];",
+            "    out.add(none);",
+            "    for (i in 0..xs.length) {",
+            "        List<${e}> without = [];",
+            "        for (j in 0..xs.length) {",
+            "            if (j != i) { without.add(xs[j]); }",
+            "        }",
+            "        out.add(without);",
+            "    }",
+            "    for (i in 0..xs.length) {",
+            "        for (smaller in ${p}shrink${e}(xs[i])) {",
+            "            List<${e}> changed = xs.clone();",
+            "            changed[i] = smaller;",
+            "            out.add(changed);",
+            "        }",
+            "    }",
+            "    return out;",
+            "}",
+            "fun ${p}showList${e}(xs: List<${e}>): String {",
+            "    var text = \"[\";",
+            "    for (i in 0..xs.length) {",
+            "        if (i > 0) { text = text + \", \"; }",
+            "        text = text + ${p}show${e}(xs[i]);",
+            "    }",
+            "    return text + \"]\";",
+            "}"
+        ]) {
+            lines.add(line);
+        }
+    }
+    return lines.join("\n") + "\n";
+}
+
+/// `a: Int, b: List<Int>`, the target's parameters as declared.
+fun parameterList(target: ContractTarget): String {
+    List<String> parts = [];
+    for (i in 0..target.parameterNames.length) {
+        parts.add("${target.parameterNames[i]}: ${target.parameterTypes[i]}");
+    }
+    return parts.join(", ");
+}
+
+/// The arguments of a call, each List cloned so that a function that changes its argument does not change the input.
+fun argumentList(target: ContractTarget, names: List<String>): String {
+    List<String> parts = [];
+    for (i in 0..names.length) {
+        parts.add(if (target.suffixes[i].startsWith("List")) "${names[i]}.clone()" else names[i]);
+    }
+    return parts.join(", ");
+}
+
+/// The check of one target, number `k`: its requires (an error in it means the input is not valid), the call, the
+/// display of an input, and the loop that draws, calls and shrinks.
+fun driverCheck(target: ContractTarget, k: Int): String {
+    String p = prefix();
+    String own = parameterList(target);
+    List<String> locals = [];
+    for (i in 0..target.parameterNames.length) {
+        locals.add("${p}p${i}");
+    }
+    String condition = "true";
+    if (target.requires.length > 0) {
+        List<String> parts = [];
+        for (text in target.requires) {
+            parts.add("(${text})");
+        }
+        condition = parts.join(" && ");
+    }
+    List<String> shown = [];
+    for (i in 0..target.parameterNames.length) {
+        String label = if (i == 0) "" else ", ";
+        shown.add("\"${label}${target.parameterNames[i]} = \" + ${p}show${target.suffixes[i]}(${target.parameterNames[i]})");
+    }
+    String shownText = if (shown.length == 0) "\"\"" else shown.join(" + ");
+    List<String> lines = [
+        "fun ${p}requires${k}(${own}): Bool {",
+        "    try {",
+        "        return ${condition};",
+        "    } catch (${p}error: Error) {",
+        "        return false;",
+        "    }",
+        "}",
+        "fun ${p}fails${k}(${own}): String? {",
+        "    try {",
+        "        ${target.name}(${argumentList(target, target.parameterNames)});",
+        "    } catch (${p}error: Error) {",
+        "        return ${p}error.code + \": \" + ${p}error.message;",
+        "    }",
+        "    return null;",
+        "}",
+        "fun ${p}show${k}(${own}): String {",
+        "    return \"${target.name}(\" + ${shownText} + \")\";",
+        "}",
+        "fun ${p}check${k}(${p}runs: Int): Int {",
+        "    var ${p}valid = 0;",
+        "    var ${p}draws = 0;",
+        "    while (${p}valid < ${p}runs && ${p}draws < ${p}runs * 50) {",
+        "        ${p}draws += 1;"
+    ];
+    for (i in 0..locals.length) {
+        lines.add("        ${target.parameterTypes[i]} ${locals[i]} = ${p}gen${target.suffixes[i]}();");
+    }
+    String args = locals.join(", ");
+    for (line in [
+        "        if (!${p}requires${k}(${args})) {",
+        "            continue;",
+        "        }",
+        "        ${p}valid += 1;",
+        "        String? ${p}failure = ${p}fails${k}(${args});",
+        "        if (${p}failure == null) {",
+        "            continue;",
+        "        }",
+        "        String ${p}first = ${p}show${k}(${args});",
+        "        var ${p}steps = 0;",
+        "        var ${p}better = true;",
+        "        while (${p}better && ${p}steps < 500) {",
+        "            ${p}better = false;"
+    ]) {
+        lines.add(line);
+    }
+    for (i in 0..locals.length) {
+        List<String> tried = locals.clone();
+        tried[i] = "${p}c";
+        String triedArgs = tried.join(", ");
+        String guard = if (i == 0) "" else "if (!${p}better) ";
+        lines.add("            ${guard}{");
+        lines.add("                for (${p}c in ${p}shrink${target.suffixes[i]}(${locals[i]})) {");
+        lines.add("                    if (${p}requires${k}(${triedArgs}) && ${p}fails${k}(${triedArgs}) != null) {");
+        lines.add("                        ${locals[i]} = ${p}c;");
+        lines.add("                        ${p}better = true;");
+        lines.add("                        break;");
+        lines.add("                    }");
+        lines.add("                }");
+        lines.add("            }");
+    }
+    for (line in [
+        "            if (${p}better) { ${p}steps += 1; }",
+        "        }",
+        "        String ${p}last = ${p}fails${k}(${args}) ?? (${p}failure ?? \"\");",
+        "        print(\"FAIL \" + ${p}show${k}(${args}) + \": \" + ${p}last);",
+        "        if (${p}steps > 0) {",
+        "            print(\"     shrunk from \" + ${p}first + \" in \" + str(${p}steps) + \" steps\");",
+        "        }",
+        "        return 1;",
+        "    }",
+        "    if (${p}valid == 0) {",
+        "        print(\"skip ${target.name}: no drawn input satisfied its requires in \" + str(${p}draws) + \" draws\");",
+        "        return 2;",
+        "    }",
+        "    print(\"ok   ${target.name}: \" + str(${p}valid) + \" inputs\");",
+        "    return 0;",
+        "}"
+    ]) {
+        lines.add(line);
+    }
+    return lines.join("\n") + "\n";
+}
+
+/// The driver's top level: the seed, each check in turn, then the counts on a last line frog reads.
+fun driverMain(count: Int, runs: Int, seed: Int): String {
+    String p = prefix();
+    List<String> lines = [
+        "${p}state = ${seed};",
+        "var ${p}passed = 0;",
+        "var ${p}failed = 0;",
+        "var ${p}skipped = 0;",
+        "var ${p}outcome = 0;"
+    ];
+    for (k in 0..count) {
+        lines.add("${p}outcome = ${p}check${k}(${runs});");
+        lines.add("if (${p}outcome == 0) { ${p}passed += 1; } else if (${p}outcome == 1) { ${p}failed += 1; } else { ${p}skipped += 1; }");
+    }
+    lines.add("print(\"frog-contracts \" + str(${p}passed) + \" \" + str(${p}failed) + \" \" + str(${p}skipped));");
+    return lines.join("\n") + "\n";
+}
+
+/// The whole driver of `tree` for `targets`.
+export fun contractDriver(tree: SyntaxTree, targets: List<ContractTarget>, runs: Int, seed: Int): String {
+    var text = declarationsOnly(tree);
+    if (!text.endsWith("\n")) {
+        text = text + "\n";
+    }
+    text = text + driverLibrary();
+    for (k in 0..targets.length) {
+        text = text + driverCheck(targets[k], k);
+    }
+    return text + driverMain(targets.length, runs, seed);
+}
+
+/// What a program printed, on each output, and how it ended; `error` when it could not be run.
+class CapturedRun {
+    var output: String = "";
+    var errors: String = "";
+    var status: Int = 0;
+    var error: String? = null;
+}
+
+/// Runs `program` with `arguments` (and `NAME=value` in `environment`), its outputs written to files of `workDir`
+/// and read back: std.process gives only the exit status of a run, or the output of one that succeeded.
+fun runCaptured(program: String, arguments: List<String>, environment: List<String>, workDir: String): CapturedRun {
+    CapturedRun run = CapturedRun();
+    createFolder(workDir);
+    String outPath = combine(workDir, "stdout.txt");
+    String errPath = combine(workDir, "stderr.txt");
+    writeAllText(outPath, "");
+    writeAllText(errPath, "");
+    try {
+        if (isWindowsHost()) {
+            var line = "";
+            for (setting in environment) {
+                line = line + "set \"${setting}\" && ";
+            }
+            line = line + "\"${program}\"";
+            for (argument in arguments) {
+                line = line + " \"${argument}\"";
+            }
+            line = line + " > \"${outPath}\" 2> \"${errPath}\"";
+            run.status = process.run("cmd", ["/d", "/s", "/c", "\"${line}\""]);
+        } else {
+            // The paths and arguments reach sh as its own arguments, never inside the script's text.
+            List<String> all = ["-c", "out=\$1; err=\$2; shift 2; exec \"\$@\" > \"\$out\" 2> \"\$err\" < /dev/null", "sh", outPath, errPath, "env"];
+            for (setting in environment) {
+                all.add(setting);
+            }
+            all.add(program);
+            for (argument in arguments) {
+                all.add(argument);
+            }
+            run.status = process.run("sh", all);
+        }
+    } catch (e: Error) {
+        run.error = e.message;
+        return run;
+    }
+    FileText? out = readAllText(outPath);
+    FileText? err = readAllText(errPath);
+    run.output = if (out != null) (out as FileText).text else "";
+    run.errors = if (err != null) (err as FileText).text else "";
+    return run;
+}
+
+/// Compiles `text` as if it were the file at `entryPath`, prints its diagnostics, and gives the module or null.
+fun compileAs(text: String, entryPath: String, host: FletHost): BytecodeModule? {
+    CompiledSource compiled = compileSource(SourceText.from(text, entryPath), host);
+    Int errors = printDiagnostics(compiled.diagnostics, false, "human");
+    if (compiled.module == null || errors > 0) {
+        return null;
+    }
+    return compiled.module;
+}
+
+/// `frog test --contracts <file> [--runs N] [--seed S] [--filter name]`.
+export fun runContractTests(args: CliArguments, host: FletHost): Int {
+    String? given = args.firstPositional();
+    if (given == null) {
+        cli.eprint("usage: frog test --contracts <file.flet> [--runs 100] [--seed 1] [--filter name]");
+        return 2;
+    }
+    String entryPath = getFullPath(given as String);
+    FileText? read = readAllText(entryPath);
+    if (read == null) {
+        cli.eprint("error: cannot read '${entryPath}'.");
+        return 1;
+    }
+    // The project's `contracts { inputs = N }` is the default count (std.contracts, DESIGN-CONTRACTS-LIB.md §6).
+    DiagnosticBag settingsDiagnostics = DiagnosticBag();
+    FletSyntaxSettings settings = FletSyntaxSettings.discover(entryPath, settingsDiagnostics);
+    Int defaultRuns = settings.contractInputs ?? 100;
+    Int runs = tryParseInt(args.getValue("runs") ?? "${defaultRuns}") ?? defaultRuns;
+    Int seed = tryParseInt(args.getValue("seed") ?? "1") ?? 1;
+    if (runs < 1) {
+        runs = 1;
+    }
+    seed = seed % 2147483646;
+    if (seed < 1) {
+        seed = seed + 2147483646;
+    }
+    // The library's forms lowered first (a `contract` becomes the function it is), line numbers kept.
+    DiagnosticBag gateDiagnostics = DiagnosticBag();
+    SourceText original = SourceText.fromCodes((read as FileText).text, (read as FileText).codes, entryPath);
+    SourceText lowered = LibrarySlotsPass.apply(original, FletSyntaxPolicy(settings), gateDiagnostics);
+    if (gateDiagnostics.count() > 0) {
+        printDiagnostics(gateDiagnostics.toArray(), false, "human");
+        return 1;
+    }
+    SyntaxTree tree = SyntaxTree.parse(lowered);
+    if (tree.diagnostics.length > 0) {
+        printDiagnostics(tree.diagnostics, false, "human");
+        return 1;
+    }
+    List<String> skipped = [];
+    List<ContractTarget> targets = contractTargets(original, args.getValue("filter"), skipped);
+    for (line in skipped) {
+        print(line);
+    }
+    if (targets.length == 0) {
+        print("Contracts: 0 passed, 0 failed, ${skipped.length} skipped (no function of ${given} has requires or ensures and parameters frog can draw)");
+        return 0;
+    }
+    BytecodeModule? module = compileAs(contractDriver(tree, targets, runs, seed), entryPath, host);
+    if (module == null) {
+        cli.eprint("error: the contracts driver of ${given} did not compile (the file's own errors come first).");
+        return 1;
+    }
+    ToolchainPaths tc = resolveToolchain(args.getValue("cc"), args.getValue("runtime"));
+    if (tc.error != null) {
+        cli.eprint("error: ${tc.error}");
+        return 1;
+    }
+    String name = getFileNameWithoutExtension(entryPath);
+    String workDir = combine(tc.cacheDir, "contracts_${name}");
+    String ext = if (isWindowsHost()) ".exe" else "";
+    String binPath = combine(workDir, "${name}_contracts${ext}");
+    if (!buildNativeFromBytecode(tc, writeBytecode(module as BytecodeModule, host), binPath, null, true, 128, workDir, false)) {
+        cli.eprint("error: the contracts driver of ${given} did not build.");
+        return 1;
+    }
+    List<String> none = [];
+    CapturedRun run = runCaptured(binPath, none, none, combine(workDir, "run"));
+    if (run.error != null) {
+        cli.eprint("error: the contracts driver did not run: ${run.error}");
+        return 1;
+    }
+    var passed = 0;
+    var failed = 0;
+    var skippedCount = skipped.length;
+    var counted = false;
+    for (line in splitOn(run.output, "\n")) {
+        String one = line;
+        if (one.startsWith("frog-contracts ")) {
+            List<String> counts = splitOn(one, " ");
+            if (counts.length == 4) {
+                passed = tryParseInt(counts[1]) ?? 0;
+                failed = tryParseInt(counts[2]) ?? 0;
+                skippedCount += tryParseInt(counts[3]) ?? 0;
+                counted = true;
+            }
+        } else if (one.length > 0) {
+            print(one);
+        }
+    }
+    if (!counted) {
+        String why = run.errors.trim();
+        String detail = if (why.length > 0) ": " + why else ".";
+        cli.eprint("error: the contracts driver stopped (exit ${run.status})" + detail);
+        return 1;
+    }
+    print("Contracts: ${passed} passed, ${failed} failed, ${skippedCount} skipped");
+    return if (failed > 0) 1 else 0;
+}
+
+/// The first error line of a run's error output, as `FLETnnnn: message` (FletVm writes `error FLETnnnn: message`, the
+/// native runtime `FLETnnnn: message`); empty when there is none.
+export fun failureLine(errors: String): String {
+    for (line in splitOn(errors, "\n")) {
+        String one = line.trim();
+        if (one.startsWith("error ")) {
+            one = one.substring(6, one.length - 6);
+        }
+        if (one.startsWith("FLET") && one.contains(": ")) {
+            return one;
+        }
+    }
+    return "";
+}
+
+/// FletVm: `--fletvm`, else FROG_FLETVM, else a `fletvm` on the PATH; null when none is found.
+fun findFletVm(args: CliArguments): String? {
+    String? given = args.getValue("fletvm") ?? environmentVariable("FROG_FLETVM");
+    if (given != null && (given as String).length > 0) {
+        return if (fileExists(given as String)) getFullPath(given as String) else null;
+    }
+    String? path = environmentVariable("PATH");
+    if (path == null) {
+        return null;
+    }
+    String separator = if (isWindowsHost()) ";" else ":";
+    String name = if (isWindowsHost()) "fletvm.exe" else "fletvm";
+    for (folder in splitOn(path as String, separator)) {
+        String one = folder;
+        if (one.length > 0 && fileExists(combine(one, name))) {
+            return combine(one, name);
+        }
+    }
+    return null;
+}
+
+/// `lines` without a last empty line (a program's output ends with a line break).
+fun outputLines(text: String): List<String> {
+    List<String> lines = splitOn(text, "\n");
+    if (lines.length > 0 && lines[lines.length - 1].length == 0) {
+        lines.removeAt(lines.length - 1);
+    }
+    return lines;
+}
+
+/// One engine's run in one line: how many lines it printed, its exit status, its failure.
+fun summary(lines: List<String>, run: CapturedRun): String {
+    String failure = failureLine(run.errors);
+    String detail = if (failure.length > 0) ", " + failure else "";
+    return "${lines.length} lines, exit ${run.status}" + detail;
+}
+
+/// `frog run --compare <file> [--fletvm <path>] [--entry name]`.
+export fun runCompared(args: CliArguments, host: FletHost): Int {
+    String? given = args.firstPositional();
+    if (given == null) {
+        cli.eprint("usage: frog run --compare <file.flet> [--fletvm <path>]");
+        return 2;
+    }
+    String entryPath = getFullPath(given as String);
+    FileText? read = readAllText(entryPath);
+    if (read == null) {
+        cli.eprint("error: cannot read '${entryPath}'.");
+        return 1;
+    }
+    String? fletvm = findFletVm(args);
+    if (fletvm == null) {
+        cli.eprint("error: no FletVm to compare with: give its path with --fletvm, set FROG_FLETVM, or put `fletvm` on the PATH (Tools/FletVm, built by `frog build --native Tools/FletVm/main.flet`).");
+        return 2;
+    }
+    CompiledSource compiled = compileSource(SourceText.fromCodes((read as FileText).text, (read as FileText).codes, entryPath), host);
+    Int errors = printDiagnostics(compiled.diagnostics, false, "human");
+    if (compiled.module == null || errors > 0) {
+        return 1;
+    }
+    ToolchainPaths tc = resolveToolchain(args.getValue("cc"), args.getValue("runtime"));
+    if (tc.error != null) {
+        cli.eprint("error: ${tc.error}");
+        return 1;
+    }
+    String name = getFileNameWithoutExtension(entryPath);
+    String workDir = combine(tc.cacheDir, "compare_${name}");
+    createFolder(workDir);
+    List<UInt8> bytes = writeBytecode(compiled.module as BytecodeModule, host);
+    String bcPath = combine(workDir, "${name}.fletbc");
+    if (!writeAllBytes(bcPath, bytes)) {
+        cli.eprint("error: cannot write ${bcPath}.");
+        return 1;
+    }
+    String ext = if (isWindowsHost()) ".exe" else "";
+    String binPath = combine(workDir, "${name}${ext}");
+    if (!buildNativeFromBytecode(tc, bytes, binPath, args.getValue("entry"), true, 128, workDir, false)) {
+        return 1;
+    }
+    if (args.passthrough.length > 0) {
+        print("note: FletVm gives a program no arguments; both engines run without the ${args.passthrough.length} given after --.");
+    }
+    List<String> none = [];
+    CapturedRun nativeRun = runCaptured(binPath, none, none, combine(workDir, "native"));
+    CapturedRun vmRun = runCaptured(fletvm as String, none, ["FLETVM_FILE=${bcPath}"], combine(workDir, "fletvm"));
+    if (nativeRun.error != null || vmRun.error != null) {
+        cli.eprint("error: ${nativeRun.error ?? vmRun.error}");
+        return 2;
+    }
+    List<String> nativeLines = outputLines(nativeRun.output);
+    List<String> vmLines = outputLines(vmRun.output);
+    print("native: ${summary(nativeLines, nativeRun)}");
+    print("fletvm: ${summary(vmLines, vmRun)}");
+    Int shared = if (nativeLines.length < vmLines.length) nativeLines.length else vmLines.length;
+    for (i in 0..shared) {
+        if (nativeLines[i] != vmLines[i]) {
+            print("differ at line ${i + 1}:");
+            print("  native: ${nativeLines[i]}");
+            print("  fletvm: ${vmLines[i]}");
+            return 1;
+        }
+    }
+    if (nativeLines.length != vmLines.length) {
+        Bool nativeLonger = nativeLines.length > vmLines.length;
+        String extra = if (nativeLonger) nativeLines[shared] else vmLines[shared];
+        String longer = if (nativeLonger) "native" else "fletvm";
+        print("differ at line ${shared + 1}: only ${longer} printed it: ${extra}");
+        return 1;
+    }
+    if (failureLine(nativeRun.errors) != failureLine(vmRun.errors)) {
+        print("differ in the failure:");
+        print("  native: ${failureLine(nativeRun.errors)}");
+        print("  fletvm: ${failureLine(vmRun.errors)}");
+        return 1;
+    }
+    if (nativeRun.status != vmRun.status) {
+        print("differ in the exit status: native ${nativeRun.status}, fletvm ${vmRun.status}");
+        return 1;
+    }
+    print("same on native and fletvm");
+    return 0;
+}

@@ -1,0 +1,36 @@
+// The look of app.fletx, in typed MOSS: app.fletx reads each style as a value (s.page, s.button(primary: true)).
+tokens {
+    color.text: #1b2130
+    color.accent: #2f9e44
+    color.panel: #f6fbf4
+}
+
+style page {
+    display: flex
+    direction: column
+    gap: 12px
+    padding: 24px
+    background: color.panel
+    color: color.text
+}
+
+style title {
+    font-size: 22px
+    font-weight: 600
+}
+
+style button {
+    padding: 6px 14px
+    radius: 6px
+    variant primary {
+        background: color.accent
+        color: #ffffff
+    }
+}
+
+style note {
+    variant size: small | default medium | large {
+        small { font-size: 12px }
+        large { font-size: 16px }
+    }
+}

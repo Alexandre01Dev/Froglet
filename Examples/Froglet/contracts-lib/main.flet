@@ -1,0 +1,40 @@
+// A tour of std.contracts, one form per section. Run it with `frog run main.flet`; expected.txt is what it prints.
+// Each section's functions live beside it so that the clause and the code it guards read together.
+import std.contracts.*;
+import shop.{price, discountOf};
+import account.{Account};
+
+// 1. requires and ensures: what a function needs, and what it gives back. `result` is the value returned.
+fun half(n: Int): Int
+    requires n % 2 == 0
+    ensures result * 2 == n
+{
+    return n / 2;
+}
+print(half(10));
+
+// 2. The standard set: small conditions that come back in many contracts (NonEmpty, InRange, Sorted...).
+fun average(xs: List<Int>): Int
+    requires NonEmpty(xs)
+    ensures InRange(result, xs.min() ?? 0, xs.max() ?? 0)
+{
+    return xs.sum() / xs.length;
+}
+print(average([4, 8, 9]));
+
+// 3. implies: "when a holds, b must hold too". shop.flet uses it, with a named contract.
+print(price(100, 0));
+print(price(100, 30));
+print(discountOf(250));
+
+// 4. A class invariant: checked after the constructor and after each method (account.flet).
+Account account = Account(10);
+account.deposit(5);
+print(account.balance);
+
+// 5. A broken requires stops the program at the call, naming the arguments and the clause.
+try {
+    print(half(7));
+} catch (e: Error) {
+    print("${e.code}: ${e.message}");
+}

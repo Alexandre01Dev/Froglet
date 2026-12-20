@@ -5,9 +5,12 @@
 # nothing, a none row when frog fix finds nothing to fix. Last line: "<rows that hold> of <rows>".
 #   FIX_FROG  the Froglet-written frog (required, an absolute path)
 #   FIX_ROOT  the checkout it reads its runtime from (default: this repository)
+#   FIX_TARGET  bytecode (default, as the box of `frog-evals repair`: frog fix --bytecode) or native
 source "$(dirname "$0")/common.sh"
 : "${FIX_FROG:?FIX_FROG must name the Froglet-written frog}"
 FIX_ROOT="${FIX_ROOT:-$REPO}"
+target_flag=()
+if [ "${FIX_TARGET:-bytecode}" = bytecode ]; then target_flag=(--bytecode); fi
 pass=0
 total=0
 mkdir -p "$TEST_WORK/home"
@@ -19,7 +22,7 @@ while IFS=$'\t' read -r rule fix level why; do
     mkdir -p "$folder"
     cp "$TESTS/repair/forms/$rule.flet" "$folder/candidate.flet"
     (cd "$folder" && HOME="$TEST_WORK/home" FROG_REPO_ROOT="$FIX_ROOT" FROG_JOBS=1 timeout 60 "$FIX_FROG" fix candidate.flet \
-        --report report.json > fix.out 2>&1)
+        "${target_flag[@]}" --report report.json > fix.out 2>&1)
     case "$level" in
         certain) jq -e --arg r "$fix" 'any(.[]; .status == "applied" and .rule == $r)' "$folder/report.json" > /dev/null 2>&1 ;;
         to-check) jq -e --arg r "$fix" 'any(.[]; .status == "to-check" and .rule == $r) and (any(.[]; .status == "applied") | not)' \

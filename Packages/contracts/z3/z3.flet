@@ -1,0 +1,159 @@
+/// contracts.z3: the Z3 SMT solver for std.contracts, optional, installed on demand.
+///
+/// std.contracts proves the cheap clauses itself (every input of a small domain, intervals) and leaves the others
+/// tested and checked at run time. With this package installed and `contracts { solver = "z3" }` in project.pad, it
+/// hands each clause it could not settle to Z3 as an obligation (z3/obligation.flet) and reads one of three answers
+/// back (z3/answer.flet): proved, a counterexample with its values, or unknown with a reason. An unknown, a timeout
+/// or a missing solver never fails a build: the clause stays tested and checked at run time.
+///
+/// The solver is found in this order (`locateSolver`): the path set in project.pad (`solverPath`, or `--solver`),
+/// then the one this package installed in frog's home (`frog run <package>/cli.flet --entry main -- install`), then `z3` on PATH.
+///
+/// ```froglet
+/// var settings = Settings();
+/// settings.timeoutSeconds = 5;
+/// var answer = solveText("square.obligation", "var x: Int\ngoal x * x >= 0\n", settings, "/tmp/contracts-z3-doc");
+/// print(answer.verdict);   // proved (with Z3 installed; unknown, reason solver-not-found, without it)
+/// ```
+include std.fs as fs;
+import z3.system.{join, toolFolder, findOnPath, programFile, runBounded, Bounded};
+import z3.settings.{Settings};
+import z3.answer.{Answer, unknownAnswer, readAnswer, firstLine};
+import z3.obligation.{Prepared, prepareFile};
+
+/// The version of this package.
+export fun packageVersion(): String {
+    return "0.1.0";
+}
+
+/// A solver found, and where it came from: "solverPath" (project.pad or `--solver`), "installed" (this package's
+/// folder in frog's home) or "PATH"; or `problem` when none was found.
+export class Located {
+    var path: String = "";
+    var source: String = "";
+    var problem: String = "";
+
+    init() {
+    }
+}
+
+/// The folder of the solver this package installed, as its `current` file names it, or null when none is installed.
+/// A folder counts only once its `installed.txt` is there: the installer writes it last.
+export fun installedFolder(): String? {
+    String current = join(toolFolder(), "current");
+    if (!fs.exists(current)) {
+        return null;
+    }
+    String name = fs.readText(current).trim();
+    if (name == "" || name.indexOf("/") >= 0 || name.indexOf("\\") >= 0 || name.indexOf("..") >= 0) {
+        return null;
+    }
+    String folder = join(toolFolder(), name);
+    if (!fs.exists(join(folder, "installed.txt")) || !fs.exists(join(folder, programFile("z3")))) {
+        return null;
+    }
+    return folder;
+}
+
+/// Finds the solver to run: `settings.solverPath` when it is set (and only it: a path you set that is missing is a
+/// problem, not a reason to run another z3), else the one this package installed, else `z3` on PATH.
+///
+/// ```froglet
+/// var s = Settings();
+/// s.solverPath = "/nowhere/z3";
+/// print(locateSolver(s).problem);   // solverPath names /nowhere/z3, which does not exist
+/// ```
+export fun locateSolver(settings: Settings): Located {
+    var found = Located();
+    if (settings.solverPath != "") {
+        if (fs.exists(settings.solverPath)) {
+            found.path = settings.solverPath;
+            found.source = "solverPath";
+        } else {
+            found.problem = "solverPath names ${settings.solverPath}, which does not exist";
+        }
+        return found;
+    }
+    String? installed = installedFolder();
+    if (installed != null) {
+        found.path = join(installed as String, programFile("z3"));
+        found.source = "installed";
+        return found;
+    }
+    String? onPath = findOnPath("z3");
+    if (onPath != null) {
+        found.path = onPath as String;
+        found.source = "PATH";
+        return found;
+    }
+    found.problem = "no z3: solverPath is not set, this package installed none (its command: install), none is on PATH";
+    return found;
+}
+
+/// Milliseconds since `start`.
+fun msSince(start: Duration): Int {
+    Any raw = now() - start;
+    Float seconds = raw as Float;
+    return Int(seconds * 1000.0);
+}
+
+/// A file name for an id: letters, digits, `.`, `-` and `_` kept, anything else `_`.
+fun fileStem(id: String): String {
+    List<String> parts = [];
+    for (i in 0..id.length) {
+        String c = id.substring(i, 1);
+        if ("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_".indexOf(c) >= 0) {
+            parts.add(c);
+        } else {
+            parts.add("_");
+        }
+    }
+    return parts.join("");
+}
+
+/// Asks the solver about a prepared obligation, for at most `timeoutSeconds` (Z3's own limit, `-T`, then a
+/// watchdog one second later). `work` is a folder for the script and the solver's output.
+export fun solvePrepared(p: Prepared, solver: Located, timeoutSeconds: Int, work: String): Answer {
+    if (p.problem != "") {
+        return unknownAnswer(p.id, p.reason, p.problem);
+    }
+    if (solver.problem != "") {
+        return unknownAnswer(p.id, "solver-not-found", solver.problem);
+    }
+    String stem = fileStem(p.id);
+    String script = join(work, stem + ".smt2");
+    var started = now();
+    try {
+        fs.createFolder(work);
+        fs.writeText(script, p.script);
+    } catch (e: Error) {
+        return unknownAnswer(p.id, "bad-obligation", "the script could not be written in ${work}: ${e.message}");
+    }
+    Bounded run = runBounded(solver.path, ["-smt2", "-T:${timeoutSeconds}", script], timeoutSeconds + 1, work, stem);
+    if (run.problem != "") {
+        var failed = unknownAnswer(p.id, "solver-crashed", "the solver could not be started: ${run.problem}");
+        failed.ms = msSince(started);
+        return failed;
+    }
+    var answer = readAnswer(p.id, run.output, run.exitCode, run.killed, p.shown, p.floats, timeoutSeconds);
+    answer.ms = msSince(started);
+    return answer;
+}
+
+/// Asks the solver about the obligation held in `text`: `name` ends with `.smt2` (SMT-LIB) or `.obligation`
+/// (Froglet), and gives the id when the obligation does not say one.
+export fun solveText(name: String, text: String, settings: Settings, work: String): Answer {
+    return solvePrepared(prepareFile(name, text), locateSolver(settings), settings.timeoutSeconds, work);
+}
+
+/// What `z3 --version` prints, on one line ("Z3 version 5.5.0 - 64 bit"), or why it printed nothing.
+export fun solverVersion(path: String, work: String): String {
+    Bounded run = runBounded(path, ["--version"], 10, work, "version");
+    if (run.killed) {
+        return "(no answer to --version within 10 s)";
+    }
+    if (run.problem != "") {
+        return "(could not be started: ${run.problem})";
+    }
+    return firstLine(run.output);
+}

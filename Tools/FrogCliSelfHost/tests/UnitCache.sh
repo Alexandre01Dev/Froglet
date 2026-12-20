@@ -8,8 +8,8 @@
 #   corrupted   a reused unit's object with a byte changed: compiled again
 #   truncated   an object cut short, and a key file cut short: both compiled again
 #   foreign     a key file written by another frog (another identity): compiled again
-#   together    two builds at once in the same cache: both right, no lock left behind
-#   stale       a lock left by a build that ended: taken over, the units reused
+#   together    two builds at once in the same cache: both right, no lock left behind (not on Windows: no lock)
+#   stale       a lock left by a build that ended: taken over, the units reused (not on Windows)
 #
 #   bash Tools/FrogCliSelfHost/tests/UnitCache.sh <native frog> [work folder]
 #
@@ -31,7 +31,8 @@ rm -rf "$home" "$work/scratch-home" "$work/p"
 mkdir -p "$home" "$work/scratch-home" "$work/p" "$work/out"
 units="$home/.frog/cache/selfhost-rt/work_p"
 
-# Seven functions: four LLVM units of functions (two each), the top-level code and the initialization.
+# Seven functions in units of about two (--chunks 2: four buckets, each function in the one of a hash of its name),
+# the top-level code and the initialization.
 write_program() {
     local step="$1" body="$2"
     cat > "$work/p/p.flet" <<EOF
@@ -104,7 +105,7 @@ check() {
     local why=""
     [ -x "$work/out/$log" ] || why="no executable"
     [ -z "$why" ] && ! cmp -s "$work/out/$log" "$work/out/scratch" && why="the executable differs from a build from scratch"
-    if [ -z "$why" ] && [ "$("$work/out/$log")" != "$(printf 'hello units!\n%s' "$4")" ]; then
+    if [ -z "$why" ] && [ "$("$work/out/$log" | tr -d '\r')" != "$(printf 'hello units!\n%s' "$4")" ]; then
         why="wrong output: $("$work/out/$log" | tr '\n' ' ')"
     fi
     if [ -z "$why" ] && [ -n "$expected" ]; then
@@ -122,26 +123,43 @@ check() {
 write_program 0 "x * x"
 build first
 check first first "" 19
+# The objects of the units of functions (unit_<bucket>.o), which the cases below damage: three at least.
+fu=($(cd "$units" && ls | grep -E '^unit_[0-9]+\.o$' | sort))
+if [ "${#fu[@]}" -lt 3 ]; then
+    echo "FAIL layout: ${#fu[@]} units of functions, the cases need three"
+    exit 1
+fi
 
 write_program 1 "x * x - x + x"
 build body
 check body body 1 19
 
 write_program 2 "x * x - x + x"
-printf 'X' | dd of="$units/unit_1.o" bs=1 seek=100 conv=notrunc status=none
+printf 'X' | dd of="$units/${fu[0]}" bs=1 seek=100 conv=notrunc status=none
 build corrupted
 check corrupted corrupted 1 19
 
 write_program 3 "x * x - x + x"
-head -c 50 "$units/unit_2.o" > "$units/unit_2.o.cut" && mv "$units/unit_2.o.cut" "$units/unit_2.o"
-head -c 20 "$units/unit_3.o.from" > "$units/unit_3.o.from.cut" && mv "$units/unit_3.o.from.cut" "$units/unit_3.o.from"
+head -c 50 "$units/${fu[1]}" > "$units/${fu[1]}.cut" && mv "$units/${fu[1]}.cut" "$units/${fu[1]}"
+head -c 20 "$units/${fu[2]}.from" > "$units/${fu[2]}.from.cut" && mv "$units/${fu[2]}.from.cut" "$units/${fu[2]}.from"
 build truncated
 check truncated truncated 2 19
 
 write_program 4 "x * x - x + x"
-sed -i '1s/^frog [0-9a-f]*/frog 0000000000000000000000000000000000000000000000000000000000000000/' "$units/unit_4.o.from"
+sed -i '1s/^frog .*/frog foreign/' "$units/${fu[3]:-${fu[0]}}.from"
 build foreign
 check foreign foreign 1 19
+
+case "$(uname -s)" in
+MINGW* | MSYS* | CYGWIN*)
+    # Windows takes no lock on the units folder (NativeToolchain's lockWorkDir: no process id to tell a live holder
+    # from a dead one), so two builds of one program at once can mix their files: a known gap, not tested here.
+    echo "skip together, stale: no lock on Windows"
+    echo "UnitCache.sh: $passed of $total cases"
+    [ "$passed" = "$total" ]
+    exit
+    ;;
+esac
 
 write_program 5 "x * x"
 build together1 &

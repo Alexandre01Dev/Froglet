@@ -4,7 +4,7 @@
 import Host.Files.{readAllBytes, readAllText, writeAllBytes, createFolder, listDir, environmentVariable, FileText};
 import Host.FileSystem.{fileExists, isDirectory, combine, lastIndexOf};
 import Host.Chars.{stringFromUtf8, codeUnitsOf};
-import Cli.AgentFiles.{agentsText, writeIfAbsent, writeMcpEntry, writeClaudeEntry};
+import Cli.AgentFiles.{agentsText, writeIfAbsent, writeMcpEntry, writeClaudeEntry, writeAgentFiles};
 
 /// What a lookup prints and the exit code it gives; `toError` sends the text to standard error.
 export class LookupAnswer {
@@ -865,7 +865,7 @@ fun runLine(dir: String): String? {
 
 /// `frog new <name> --template <starter>`: a copy of starters/<area>/<starter>, then AGENTS.md and .mcp.json.
 /// With no starter, the list of starters; an unknown one gives the list and exit 1.
-export fun newFromTemplate(dir: String, name: String, template: String?): LookupAnswer {
+export fun newFromTemplate(dir: String, name: String, template: String?, agentFiles: Bool = true): LookupAnswer {
     String root = aiHome();
     String startersDir = combine(root, "starters");
     LookupAnswer? missing = missingAnswer(root, startersDir);
@@ -901,12 +901,12 @@ export fun newFromTemplate(dir: String, name: String, template: String?): Lookup
         failed.toError = true;
         return failed;
     }
-    List<String> out = [
-        "Created '${name}' in ${dir} from the starter ${starter.area}/${starter.name} (${copied} files): ${starter.purpose}",
-        "  ${writeIfAbsent(dir, "AGENTS.md", agentsText(name))}",
-        "  ${writeClaudeEntry(dir)}",
-        "  ${writeMcpEntry(dir)}"
-    ];
+    List<String> out = ["Created '${name}' in ${dir} from the starter ${starter.area}/${starter.name} (${copied} files): ${starter.purpose}"];
+    if (agentFiles) {
+        for (line in writeAgentFiles(dir, name)) {
+            out.add("  ${line}");
+        }
+    }
     String? run = runLine(dir);
     if (run != null) {
         out.add("${run}   (README.md; expected.txt holds its output)");

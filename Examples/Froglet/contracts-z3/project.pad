@@ -1,0 +1,17 @@
+// project.pad — contracts handed to the Z3 solver (Examples/Froglet/contracts-z3, README.md).
+project contracts_z3_example {
+    version = "0.1.0"
+
+    // Contracts (requires, ensures) are the library syntax std.contracts (DESIGN-CONTRACTS-LIB.md): this line turns
+    // them on.
+    syntax = [contracts]
+
+    // solver, solverTimeout and solverPath are read by the package contracts.z3; std.contracts leaves them to it.
+    contracts {
+        // What std.contracts' own prover leaves open goes to Z3.
+        solver = "z3"
+        // At most 5 seconds per obligation; past it the answer is "unknown" and the clause stays tested and
+        // checked at run time.
+        solverTimeout = 5
+    }
+}
