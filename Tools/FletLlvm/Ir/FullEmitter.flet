@@ -301,6 +301,46 @@ fun cellLocalsOf(module: Module, start: Int, end: Int, localCount: Int, paramCou
     return cells;
 }
 
+/// A null, Bool, Int or Float constant as a %FrogletValue literal, which the code then holds inline; "" for any other.
+/// A unit's key carries these values (FullUnits.key).
+fun scalarConstant(c: Constant): String {
+    if (c.kind == 0) {
+        return "zeroinitializer";
+    }
+    if (c.kind == 1 || c.kind == 2) {
+        return "{ i64 ${c.kind - 1}, i8 1, i8 0, [6 x i8] zeroinitializer }";
+    }
+    if (c.kind == 3) {
+        return "{ i64 ${c.intValue}, i8 2, i8 0, [6 x i8] zeroinitializer }";
+    }
+    if (c.kind == 4) {
+        return "{ i64 bitcast (double ${c.text} to i64), i8 3, i8 0, [6 x i8] zeroinitializer }";
+    }
+    return "";
+}
+
+/// The instructions of [start, end) that begin a basic block, by offset from `start`: the first, every jump's and
+/// every catch's target, and what follows a conditional jump. The operand stack is in memory at each of them.
+fun blockLeaders(module: Module, start: Int, end: Int): List<Bool> {
+    List<Bool> leaders = [];
+    for (ip in start..end) {
+        leaders.add(ip == start);
+    }
+    for (ip in start..end) {
+        Int op = module.ops[ip];
+        if (op == 31 || op == 32 || op == 50) {
+            Int target = module.operands[ip];
+            if (target >= start && target < end) {
+                leaders[target - start] = true;
+            }
+        }
+        if (op == 32 && ip + 1 < end) {
+            leaders[ip + 1 - start] = true;
+        }
+    }
+    return leaders;
+}
+
 /// Which locals the code in [start, end) assigns (StoreLocal), by local index, over `size` locals.
 fun storedLocalsOf(module: Module, start: Int, end: Int, size: Int): List<Bool> {
     List<Bool> stored = [];
@@ -316,6 +356,48 @@ fun storedLocalsOf(module: Module, start: Int, end: Int, size: Int): List<Bool> 
         }
     }
     return stored;
+}
+
+/// One operand-stack entry while the code of a basic block is written (FullWriter.vs): where its value is, and whether
+/// it holds a count of its own. At the start of a block every entry is in its slot (state 0): the virtual stack only
+/// lives inside a block, so a value that crosses an edge is always in memory, as the code before this had it.
+class VEntry {
+    // 0: in its stack slot, which owns it; 1: the same, its value also known as `value`; 2: borrowed, `value` read
+    // from a plain local or a parameter that keeps it alive (not in its slot, no count of its own); 3: a scalar
+    // `value` (null, Bool, Int, Float), not in its slot: nothing to count.
+    var state: Int;
+    var value: String;
+    // The kind the value is known to have when it is written (0 null, 1 Bool, 2 Int, 3 Float), else -1.
+    var kind: Int;
+    // A borrowed entry's plain local (-1: a parameter the body never assigns, or nothing).
+    var local: Int;
+
+    init(state: Int, value: String, kind: Int, local: Int) {
+        this.state = state;
+        this.value = value;
+        this.kind = kind;
+        this.local = local;
+    }
+}
+
+/// Whether an instruction's runtime call only reads its operand at `position` (0 the deepest of those it pops), and
+/// the code after the call checks the status before it releases or moves that slot: a borrowed value can then be
+/// lent to the call, copied into its slot without a count and cleared right after (FullWriter.vLend), with no retain
+/// and release around it.
+fun lendsOperand(op: Int, position: Int): Bool {
+    if (op == 33 || op == 34 || op == 35 || op == 55 || op == 64) {
+        return true;
+    }
+    if (op == 39 || op == 40) {
+        // SetObjectField: the object is only read; the value moves into the field's place on the stack.
+        return position == 0;
+    }
+    if (op == 44) {
+        // SetIndex: the container and the index are only read.
+        return position < 2;
+    }
+    return op == 7 || op == 9 || op == 10 || op == 15 || op == 37 || op == 38 || op == 41 || op == 43 || op == 46 ||
+        op == 47 || op == 48 || op == 54 || op == 67 || op == 69 || op == 70 || op == 72 || op == 81;
 }
 
 /// The module tables an LLVM unit's code indexes (constants, globals, classes, natives, functions, enums, records),
@@ -396,6 +478,10 @@ class FullWriter {
     // Plain parameters the body never assigns: read where the caller put them (`%a<k>`, loaded once on entry) and
     // borrowed, since every caller holds its arguments for the call; no alloca, no count taken or given back.
     var borrowedParam: List<Bool> = [];
+    // The operand stack of the block being written (VEntry), and the slots lent to the runtime call being written
+    // (vLend), cleared right after it (afterCall).
+    var vs: List<VEntry> = [];
+    var pendingClear: List<Int> = [];
 
     init(module: Module, pool: StringPool) {
         this.module = module;
@@ -449,10 +535,10 @@ class FullWriter {
         this.out.add("  ${text}");
     }
 
+    /// Slot `slotIndex` of `%stack`: its address is computed once, in the entry block (emitBody), so that it dominates
+    /// every block that uses it.
     fun slotPtr(slotIndex: Int): String {
-        String r = this.fresh();
-        this.line("${r} = getelementptr inbounds %FrogletValue, ptr %stack, i32 ${slotIndex}");
-        return r;
+        return "%s${slotIndex}";
     }
 
     /// A cell local's place in `%locals` (cellLocalsOf).
@@ -491,6 +577,96 @@ class FullWriter {
         this.line("call void @fl_release_v(%FrogletValue ${old})");
     }
 
+    /// The virtual stack at the start of a block: `depth` entries, each in its slot.
+    fun vReset(depth: Int) {
+        List<VEntry> entries = [];
+        for (d in 0..depth) {
+            entries.add(VEntry(0, "", -1, -1));
+        }
+        this.vs = entries;
+        List<Int> none = [];
+        this.pendingClear = none;
+    }
+
+    fun vPush(state: Int, value: String, kind: Int, local: Int) {
+        this.vs.add(VEntry(state, value, kind, local));
+    }
+
+    fun vDrop(count: Int) {
+        var n = count;
+        while (n > 0 && this.vs.length > 0) {
+            this.vs.removeAt(this.vs.length - 1);
+            n -= 1;
+        }
+    }
+
+    /// Entry `d`'s value as an SSA %FrogletValue; an entry known only in its slot is loaded from it.
+    fun vValue(d: Int): String {
+        VEntry e = this.vs[d];
+        if (e.state == 0) {
+            String p = this.slotPtr(d);
+            String v = this.fresh();
+            this.line("${v} = load %FrogletValue, ptr ${p}");
+            e.state = 1;
+            e.value = v;
+        }
+        return e.value;
+    }
+
+    /// Entry `d` in its slot with a count of its own: a borrowed value is retained, a scalar stored.
+    fun vOwn(d: Int) {
+        VEntry e = this.vs[d];
+        if (e.state == 2) {
+            this.line("call void @fl_retain(%FrogletValue ${e.value})");
+        }
+        if (e.state == 2 || e.state == 3) {
+            String p = this.slotPtr(d);
+            this.line("store %FrogletValue ${e.value}, ptr ${p}");
+            e.state = 1;
+            e.local = -1;
+        }
+    }
+
+    /// Entry `d` in its slot for a runtime call that only reads it (lendsOperand): a borrowed value is copied there
+    /// without a count and cleared right after the call (afterCall), a scalar just stored.
+    fun vLend(d: Int) {
+        VEntry e = this.vs[d];
+        if (e.state == 2 || e.state == 3) {
+            String p = this.slotPtr(d);
+            this.line("store %FrogletValue ${e.value}, ptr ${p}");
+            if (e.state == 2) {
+                this.pendingClear.add(d);
+            }
+        }
+    }
+
+    /// Empties the slots lent to the call just written, before a failure path or the code after it releases them.
+    fun afterCall() {
+        for (d in this.pendingClear) {
+            String p = this.slotPtr(d);
+            this.line("store %FrogletValue zeroinitializer, ptr ${p}");
+        }
+        List<Int> none = [];
+        this.pendingClear = none;
+    }
+
+    /// Every entry in its slot, owned: what a block boundary needs.
+    fun vFlush() {
+        for (d in 0..this.vs.length) {
+            this.vOwn(d);
+        }
+    }
+
+    /// Before plain local `k` is assigned: the entries below `below` borrowed from it take a count of their own.
+    fun vDetach(k: Int, below: Int) {
+        for (d in 0..below) {
+            VEntry e = this.vs[d];
+            if (e.state == 2 && e.local == k) {
+                this.vOwn(d);
+            }
+        }
+    }
+
     fun releaseRange(fromSlot: Int, toSlotExclusive: Int) {
         var i = fromSlot;
         while (i < toSlotExclusive) {
@@ -502,6 +678,7 @@ class FullWriter {
 
     /// Checks `status->code != null`. If failed, unwinds through any active try handlers or jumps to `%epilogue`.
     fun checkStatus(curDepth: Int, tryIps: List<Int>, tryDepths: List<Int>, tryTypes: List<Int>) {
+        this.afterCall();
         String code = this.fresh();
         this.line("${code} = load ptr, ptr %status");
         String failed = this.fresh();
@@ -535,6 +712,19 @@ class FullWriter {
             String missLbl = if (h > 0) this.freshLabel("catch_miss") else "epilogue";
             this.line("br i1 ${mBool}, label %${hitLbl}, label %${missLbl}");
             this.out.add("${hitLbl}:");
+            // The catch is a block of its own: what lies below its depth goes there in memory, owned.
+            var below = 0;
+            while (below < catchDepth && below < this.vs.length) {
+                VEntry e = this.vs[below];
+                if (e.state == 2) {
+                    this.line("call void @fl_retain(%FrogletValue ${e.value})");
+                }
+                if (e.state == 2 || e.state == 3) {
+                    String p = this.slotPtr(below);
+                    this.line("store %FrogletValue ${e.value}, ptr ${p}");
+                }
+                below += 1;
+            }
             this.releaseRange(catchDepth, curDepth);
             String catchSlot = this.slotPtr(catchDepth);
             this.line("call void @fl_val_move(ptr ${catchSlot}, ptr ${dst})");
@@ -584,6 +774,9 @@ class FullWriter {
             }
         }
         this.line("%stack = alloca [${allocStack} x %FrogletValue]");
+        for (s in 0..allocStack) {
+            this.line("%s${s} = getelementptr inbounds %FrogletValue, ptr %stack, i32 ${s}");
+        }
         this.line("%tmp = alloca %FrogletValue");
         this.line("%tmp2 = alloca %FrogletValue");
         this.line("%callret = alloca %FrogletValue");
@@ -636,11 +829,18 @@ class FullWriter {
             this.line("br label %epilogue");
         }
 
+        List<Bool> leaders = blockLeaders(this.module, start, end);
+        this.vReset(0);
         for (ip in start..end) {
             Int rel = ip - start;
             Int depth = flow.depthAt[rel];
             if (depth < 0) {
                 continue;
+            }
+            if (leaders[rel]) {
+                this.vReset(depth);
+            } else if (this.vs.length != depth) {
+                throw Error("FLET2005", "FletLlvm: ${fnName}, instruction ${ip}: the operand stack holds ${this.vs.length} entries where ${depth} are expected.");
             }
             this.out.add("L${ip - this.base}:");
             Int op = this.module.ops[ip];
@@ -652,6 +852,9 @@ class FullWriter {
             Bool terminated = this.emitInstruction(ip, op, op1, op2, depth, tIps, tDepths, tTypes, isTopLevel);
             if (!terminated) {
                 if (ip + 1 < end && flow.depthAt[rel + 1] >= 0) {
+                    if (leaders[rel + 1]) {
+                        this.vFlush();
+                    }
                     this.line("br label %L${ip + 1 - this.base}");
                 } else {
                     this.line("br label %epilogue");
@@ -683,7 +886,450 @@ class FullWriter {
         this.out.add("");
     }
 
+    /// Writes one instruction over the virtual stack (vs). Plain locals, scalar constants, Int and Float arithmetic
+    /// and comparisons, equality of scalars, truthiness and returns are written inline, each with the runtime's
+    /// operation as the slow path where a value of another kind turns up; every other instruction is the runtime's
+    /// code (emitRuntimeInstruction) with its operands in their slots, lent where it only reads them.
     fun emitInstruction(ip: Int, op: Int, op1: Int, op2: Int, depth: Int, tIps: List<Int>, tDepths: List<Int>, tTypes: List<Int>, isTopLevel: Bool): Bool {
+        if (op == 3 && this.isPlainLocal(op1)) {
+            // LoadLocal: the local's value, borrowed while the local keeps it.
+            if (this.isBorrowedParam(op1)) {
+                this.vPush(2, "%a${op1}", -1, -1);
+            } else {
+                String v = this.fresh();
+                this.line("${v} = load %FrogletValue, ptr ${this.plainLocal(op1)}");
+                this.vPush(2, v, -1, op1);
+            }
+            return false;
+        }
+        if (op == 0) {
+            Constant c = this.module.constants[op1];
+            String literal = scalarConstant(c);
+            if (literal != "") {
+                Int kind = if (c.kind == 0) 0 else if (c.kind <= 2) 1 else if (c.kind == 3) 2 else 3;
+                this.vPush(3, literal, kind, -1);
+                return false;
+            }
+        }
+        if (op == 4 && this.isPlainLocal(op1)) {
+            // StoreLocal: the value moves (or, borrowed, is retained) into the local, whose old value is released.
+            Int d = depth - 1;
+            this.vDetach(op1, d);
+            VEntry e = this.vs[d];
+            String v = this.vValue(d);
+            if (e.state == 1) {
+                this.line("store %FrogletValue zeroinitializer, ptr ${this.slotPtr(d)}");
+            } else if (e.state == 2) {
+                this.line("call void @fl_retain(%FrogletValue ${v})");
+            }
+            String old = this.fresh();
+            String lp = this.plainLocal(op1);
+            this.line("${old} = load %FrogletValue, ptr ${lp}");
+            this.line("store %FrogletValue ${v}, ptr ${lp}");
+            this.line("call void @fl_release_v(%FrogletValue ${old})");
+            this.vDrop(1);
+            return false;
+        }
+        if (op == 57) {
+            // Pop
+            VEntry e = this.vs[depth - 1];
+            if (e.state == 0 || e.state == 1) {
+                this.line("call void @fl_val_release(ptr ${this.slotPtr(depth - 1)})");
+            }
+            this.vDrop(1);
+            return false;
+        }
+        if (op == 16) {
+            // Duplicate: a borrowed or scalar entry is copied as it is.
+            VEntry e = this.vs[depth - 1];
+            if (e.state == 2 || e.state == 3) {
+                this.vPush(e.state, e.value, e.kind, e.local);
+                return false;
+            }
+        }
+        if (op >= 17 && op <= 21) {
+            this.emitArithmetic(op, depth, tIps, tDepths, tTypes);
+            return false;
+        }
+        if (op >= 24 && op <= 29) {
+            this.emitComparison(op, depth, tIps, tDepths, tTypes);
+            return false;
+        }
+        if (op == 23 || op == 30) {
+            // Not, ToBoolean
+            Int d = depth - 1;
+            VEntry e = this.vs[d];
+            String v = this.vValue(d);
+            String t = this.truthOf(e, v);
+            String r = t;
+            if (op == 23) {
+                r = this.fresh();
+                this.line("${r} = xor i1 ${t}, true");
+            }
+            if (e.state == 0 || e.state == 1) {
+                this.line("call void @fl_val_release(ptr ${this.slotPtr(d)})");
+            }
+            this.vDrop(1);
+            this.vPush(3, this.boolValue(r), 1, -1);
+            return false;
+        }
+        if (op == 32) {
+            // JumpIfFalse
+            Int d = depth - 1;
+            VEntry e = this.vs[d];
+            String v = this.vValue(d);
+            String t = this.truthOf(e, v);
+            if (e.state == 0 || e.state == 1) {
+                this.line("call void @fl_val_release(ptr ${this.slotPtr(d)})");
+            }
+            this.vDrop(1);
+            this.vFlush();
+            this.line("br i1 ${t}, label %L${ip + 1 - this.base}, label %L${op1 - this.base}");
+            return true;
+        }
+        if (op == 56) {
+            // Return: the value moves (or, borrowed, is retained) into %ret.
+            Int d = depth - 1;
+            VEntry e = this.vs[d];
+            if (e.state == 2 || e.state == 3) {
+                if (e.state == 2) {
+                    this.line("call void @fl_retain(%FrogletValue ${e.value})");
+                }
+                this.line("call void @fl_val_set(ptr %ret, %FrogletValue ${e.value})");
+            } else {
+                this.line("call void @fl_val_move(ptr %ret, ptr ${this.slotPtr(d)})");
+            }
+            this.line("br label %epilogue");
+            return true;
+        }
+        Int pops = opPops(this.module, op, op1, op2);
+        Int pushes = opPushes(op);
+        if (op == 31 || op == 50 || op == 51 || op == 52 || op == 53 || op == 58) {
+            this.vFlush();
+        } else {
+            Int first = depth - pops;
+            for (d in first..depth) {
+                if (lendsOperand(op, d - first)) {
+                    this.vLend(d);
+                } else {
+                    this.vOwn(d);
+                }
+            }
+        }
+        Bool terminated = this.emitRuntimeInstruction(ip, op, op1, op2, depth, tIps, tDepths, tTypes, isTopLevel);
+        if (this.pendingClear.length > 0) {
+            throw Error("FLET2005", "FletLlvm: ${this.fnName}, instruction ${ip}: operation ${op} lent an operand without checking the status.");
+        }
+        this.vDrop(pops);
+        for (n in 0..pushes) {
+            this.vPush(0, "", -1, -1);
+        }
+        return terminated;
+    }
+
+    fun boolValue(bit: String): String {
+        String x = this.fresh();
+        this.line("${x} = zext i1 ${bit} to i64");
+        String v = this.fresh();
+        this.line("${v} = insertvalue %FrogletValue { i64 0, i8 1, i8 0, [6 x i8] zeroinitializer }, i64 ${x}, 0");
+        return v;
+    }
+
+    /// The truth of entry `e`'s value `v` as an i1: a known Bool is its bit, anything else fl_truthy.
+    fun truthOf(e: VEntry, v: String): String {
+        String t = this.fresh();
+        if (e.kind == 1) {
+            String x = this.fresh();
+            this.line("${x} = extractvalue %FrogletValue ${v}, 0");
+            this.line("${t} = icmp ne i64 ${x}, 0");
+        } else {
+            this.line("${t} = call i1 @fl_truthy(%FrogletValue ${v})");
+        }
+        return t;
+    }
+
+    /// Add, Subtract, Multiply, Divide, Remainder of the two top entries. Two Ints: checked inline (an overflow, a zero
+    /// divisor or MIN / -1 goes to the slow path, which reports it); two Floats: inline but for a zero divisor and the
+    /// remainder; anything else: the runtime's operation. The result is owned in the first operand's slot.
+    fun emitArithmetic(op: Int, depth: Int, tIps: List<Int>, tDepths: List<Int>, tTypes: List<Int>) {
+        Int da = depth - 2;
+        Int db = depth - 1;
+        String a = this.vValue(da);
+        String b = this.vValue(db);
+        String ka = this.fresh();
+        this.line("${ka} = extractvalue %FrogletValue ${a}, 1");
+        String kb = this.fresh();
+        this.line("${kb} = extractvalue %FrogletValue ${b}, 1");
+        String xa = this.fresh();
+        this.line("${xa} = extractvalue %FrogletValue ${a}, 0");
+        String xb = this.fresh();
+        this.line("${xb} = extractvalue %FrogletValue ${b}, 0");
+        String ia = this.fresh();
+        this.line("${ia} = icmp eq i8 ${ka}, 2");
+        String ib = this.fresh();
+        this.line("${ib} = icmp eq i8 ${kb}, 2");
+        String both = this.fresh();
+        this.line("${both} = and i1 ${ia}, ${ib}");
+        String intLbl = this.freshLabel("int");
+        String intOk = this.freshLabel("intok");
+        String notInt = this.freshLabel("nint");
+        String fltLbl = this.freshLabel("flt");
+        String fltOk = this.freshLabel("fltok");
+        String slowLbl = this.freshLabel("slow");
+        String slowEnd = this.freshLabel("slowend");
+        String join = this.freshLabel("join");
+        this.line("br i1 ${both}, label %${intLbl}, label %${notInt}");
+        this.out.add("${intLbl}:");
+        String rv = this.fresh();
+        if (op <= 19) {
+            String intrinsic = match (op) {
+                17 => "sadd",
+                18 => "ssub",
+                _ => "smul"
+            };
+            String pair = this.fresh();
+            this.line("${pair} = call { i64, i1 } @llvm.${intrinsic}.with.overflow.i64(i64 ${xa}, i64 ${xb})");
+            String ov = this.fresh();
+            this.line("${ov} = extractvalue { i64, i1 } ${pair}, 1");
+            this.line("br i1 ${ov}, label %${slowLbl}, label %${intOk}, !prof !0");
+            this.out.add("${intOk}:");
+            this.line("${rv} = extractvalue { i64, i1 } ${pair}, 0");
+        } else {
+            String zero = this.fresh();
+            this.line("${zero} = icmp eq i64 ${xb}, 0");
+            String minusOne = this.fresh();
+            this.line("${minusOne} = icmp eq i64 ${xb}, -1");
+            String least = this.fresh();
+            this.line("${least} = icmp eq i64 ${xa}, -9223372036854775808");
+            String wraps = this.fresh();
+            this.line("${wraps} = and i1 ${minusOne}, ${least}");
+            String bad = this.fresh();
+            this.line("${bad} = or i1 ${zero}, ${wraps}");
+            this.line("br i1 ${bad}, label %${slowLbl}, label %${intOk}, !prof !0");
+            this.out.add("${intOk}:");
+            String instr = if (op == 20) "sdiv" else "srem";
+            this.line("${rv} = ${instr} i64 ${xa}, ${xb}");
+        }
+        String iv = this.fresh();
+        this.line("${iv} = insertvalue %FrogletValue { i64 0, i8 2, i8 0, [6 x i8] zeroinitializer }, i64 ${rv}, 0");
+        this.line("br label %${join}");
+        this.out.add("${notInt}:");
+        String fv = this.fresh();
+        Bool floats = op != 21;
+        if (floats) {
+            String fa = this.fresh();
+            this.line("${fa} = icmp eq i8 ${ka}, 3");
+            String fb = this.fresh();
+            this.line("${fb} = icmp eq i8 ${kb}, 3");
+            String bothF = this.fresh();
+            this.line("${bothF} = and i1 ${fa}, ${fb}");
+            this.line("br i1 ${bothF}, label %${fltLbl}, label %${slowLbl}");
+            this.out.add("${fltLbl}:");
+            String da2 = this.fresh();
+            this.line("${da2} = bitcast i64 ${xa} to double");
+            String db2 = this.fresh();
+            this.line("${db2} = bitcast i64 ${xb} to double");
+            if (op == 20) {
+                String nz = this.fresh();
+                this.line("${nz} = fcmp une double ${db2}, 0.0");
+                this.line("br i1 ${nz}, label %${fltOk}, label %${slowLbl}, !prof !1");
+            } else {
+                this.line("br label %${fltOk}");
+            }
+            this.out.add("${fltOk}:");
+            String instr = match (op) {
+                17 => "fadd",
+                18 => "fsub",
+                19 => "fmul",
+                _ => "fdiv"
+            };
+            String fr = this.fresh();
+            this.line("${fr} = ${instr} double ${da2}, ${db2}");
+            String bits = this.fresh();
+            this.line("${bits} = bitcast double ${fr} to i64");
+            this.line("${fv} = insertvalue %FrogletValue { i64 0, i8 3, i8 0, [6 x i8] zeroinitializer }, i64 ${bits}, 0");
+            this.line("br label %${join}");
+        } else {
+            this.line("br label %${slowLbl}");
+        }
+        this.out.add("${slowLbl}:");
+        String fn = match (op) {
+            17 => "fletllvm_op_add",
+            18 => "fletllvm_op_sub",
+            19 => "fletllvm_op_mul",
+            20 => "fletllvm_op_div",
+            _ => "fletllvm_op_rem"
+        };
+        this.vLend(da);
+        this.vLend(db);
+        String pa = this.slotPtr(da);
+        String pb = this.slotPtr(db);
+        this.line("call void @${fn}(ptr ${pa}, ptr ${pb}, ptr %tmp, ptr %status)");
+        this.checkStatus(depth, tIps, tDepths, tTypes);
+        this.line("call void @fl_val_release(ptr ${pb})");
+        this.line("call void @fl_val_move(ptr ${pa}, ptr %tmp)");
+        this.line("br label %${slowEnd}");
+        this.out.add("${slowEnd}:");
+        String sv = this.fresh();
+        this.line("${sv} = load %FrogletValue, ptr ${pa}");
+        this.line("br label %${join}");
+        this.out.add("${join}:");
+        String res = this.fresh();
+        if (floats) {
+            this.line("${res} = phi %FrogletValue [ ${iv}, %${intOk} ], [ ${fv}, %${fltOk} ], [ ${sv}, %${slowEnd} ]");
+        } else {
+            this.line("${res} = phi %FrogletValue [ ${iv}, %${intOk} ], [ ${sv}, %${slowEnd} ]");
+        }
+        this.line("store %FrogletValue ${res}, ptr ${pa}");
+        // The fast paths leave the second operand's slot as it was: an owned scalar there needs no release.
+        this.vDrop(2);
+        this.vPush(1, res, -1, -1);
+    }
+
+    /// Equal, NotEqual, Less, LessOrEqual, Greater, GreaterOrEqual of the two top entries, a Bool scalar. Equality is
+    /// inline where either is null or both are a Bool or both an Int (their bits); an order inline for two Ints or two
+    /// Floats (ordered: NaN is none of them); anything else is the runtime's operation.
+    fun emitComparison(op: Int, depth: Int, tIps: List<Int>, tDepths: List<Int>, tTypes: List<Int>) {
+        Int da = depth - 2;
+        Int db = depth - 1;
+        String a = this.vValue(da);
+        String b = this.vValue(db);
+        String ka = this.fresh();
+        this.line("${ka} = extractvalue %FrogletValue ${a}, 1");
+        String kb = this.fresh();
+        this.line("${kb} = extractvalue %FrogletValue ${b}, 1");
+        String xa = this.fresh();
+        this.line("${xa} = extractvalue %FrogletValue ${a}, 0");
+        String xb = this.fresh();
+        this.line("${xb} = extractvalue %FrogletValue ${b}, 0");
+        String fastLbl = this.freshLabel("cmp");
+        String fltLbl = this.freshLabel("fcmp");
+        String notInt = this.freshLabel("ncmp");
+        String slowLbl = this.freshLabel("slow");
+        String slowEnd = this.freshLabel("slowend");
+        String join = this.freshLabel("join");
+        String fastBit = this.fresh();
+        String fltBit = this.fresh();
+        Bool order = op >= 26;
+        if (!order) {
+            String same = this.fresh();
+            this.line("${same} = icmp eq i8 ${ka}, ${kb}");
+            String small = this.fresh();
+            this.line("${small} = icmp ule i8 ${ka}, 2");
+            String plain = this.fresh();
+            this.line("${plain} = and i1 ${same}, ${small}");
+            String na = this.fresh();
+            this.line("${na} = icmp eq i8 ${ka}, 0");
+            String nb = this.fresh();
+            this.line("${nb} = icmp eq i8 ${kb}, 0");
+            String eitherNull = this.fresh();
+            this.line("${eitherNull} = or i1 ${na}, ${nb}");
+            String fast = this.fresh();
+            this.line("${fast} = or i1 ${plain}, ${eitherNull}");
+            this.line("br i1 ${fast}, label %${fastLbl}, label %${slowLbl}");
+            this.out.add("${fastLbl}:");
+            String bitsEq = this.fresh();
+            this.line("${bitsEq} = icmp eq i64 ${xa}, ${xb}");
+            String nullOrBits = this.fresh();
+            this.line("${nullOrBits} = or i1 ${na}, ${bitsEq}");
+            String eq = this.fresh();
+            this.line("${eq} = and i1 ${same}, ${nullOrBits}");
+            if (op == 24) {
+                this.line("${fastBit} = or i1 ${eq}, false");
+            } else {
+                this.line("${fastBit} = xor i1 ${eq}, true");
+            }
+            this.line("br label %${join}");
+        } else {
+            String ia = this.fresh();
+            this.line("${ia} = icmp eq i8 ${ka}, 2");
+            String ib = this.fresh();
+            this.line("${ib} = icmp eq i8 ${kb}, 2");
+            String both = this.fresh();
+            this.line("${both} = and i1 ${ia}, ${ib}");
+            this.line("br i1 ${both}, label %${fastLbl}, label %${notInt}");
+            this.out.add("${fastLbl}:");
+            String pred = match (op) {
+                26 => "slt",
+                27 => "sle",
+                28 => "sgt",
+                _ => "sge"
+            };
+            this.line("${fastBit} = icmp ${pred} i64 ${xa}, ${xb}");
+            this.line("br label %${join}");
+            this.out.add("${notInt}:");
+            String fa = this.fresh();
+            this.line("${fa} = icmp eq i8 ${ka}, 3");
+            String fb = this.fresh();
+            this.line("${fb} = icmp eq i8 ${kb}, 3");
+            String bothF = this.fresh();
+            this.line("${bothF} = and i1 ${fa}, ${fb}");
+            this.line("br i1 ${bothF}, label %${fltLbl}, label %${slowLbl}");
+            this.out.add("${fltLbl}:");
+            String fda = this.fresh();
+            this.line("${fda} = bitcast i64 ${xa} to double");
+            String fdb = this.fresh();
+            this.line("${fdb} = bitcast i64 ${xb} to double");
+            String fpred = match (op) {
+                26 => "olt",
+                27 => "ole",
+                28 => "ogt",
+                _ => "oge"
+            };
+            this.line("${fltBit} = fcmp ${fpred} double ${fda}, ${fdb}");
+            this.line("br label %${join}");
+        }
+        this.out.add("${slowLbl}:");
+        this.vLend(da);
+        this.vLend(db);
+        String pa = this.slotPtr(da);
+        String pb = this.slotPtr(db);
+        if (!order) {
+            String fn = if (op == 24) "fletllvm_op_eq" else "fletllvm_op_ne";
+            this.line("call void @${fn}(ptr %mod, ptr ${pa}, ptr ${pb}, ptr %tmp)");
+            this.afterCall();
+        } else {
+            String fn = match (op) {
+                26 => "fletllvm_op_lt",
+                27 => "fletllvm_op_le",
+                28 => "fletllvm_op_gt",
+                _ => "fletllvm_op_ge"
+            };
+            this.line("call void @${fn}(ptr ${pa}, ptr ${pb}, ptr %tmp, ptr %status)");
+            this.checkStatus(depth, tIps, tDepths, tTypes);
+        }
+        this.line("call void @fl_val_release(ptr ${pb})");
+        this.line("call void @fl_val_release(ptr ${pa})");
+        String sv = this.fresh();
+        this.line("${sv} = load %FrogletValue, ptr %tmp");
+        this.line("store %FrogletValue zeroinitializer, ptr %tmp");
+        String sx = this.fresh();
+        this.line("${sx} = extractvalue %FrogletValue ${sv}, 0");
+        String sbit = this.fresh();
+        this.line("${sbit} = icmp ne i64 ${sx}, 0");
+        this.line("br label %${slowEnd}");
+        this.out.add("${slowEnd}:");
+        this.line("br label %${join}");
+        this.out.add("${join}:");
+        String bit = this.fresh();
+        if (order) {
+            this.line("${bit} = phi i1 [ ${fastBit}, %${fastLbl} ], [ ${fltBit}, %${fltLbl} ], [ ${sbit}, %${slowEnd} ]");
+        } else {
+            this.line("${bit} = phi i1 [ ${fastBit}, %${fastLbl} ], [ ${sbit}, %${slowEnd} ]");
+        }
+        // An owned operand is released here, after the fast paths too (`x == null` with x an owned object); the slow
+        // path has emptied its slots already.
+        if (this.vs[da].state <= 1) {
+            this.line("call void @fl_val_release(ptr ${pa})");
+        }
+        if (this.vs[db].state <= 1) {
+            this.line("call void @fl_val_release(ptr ${pb})");
+        }
+        this.vDrop(2);
+        this.vPush(3, this.boolValue(bit), 1, -1);
+    }
+
+    fun emitRuntimeInstruction(ip: Int, op: Int, op1: Int, op2: Int, depth: Int, tIps: List<Int>, tDepths: List<Int>, tTypes: List<Int>, isTopLevel: Bool): Bool {
         // A module index in a unit with its own table: loaded from it before the instruction (FullWriter.tableRef).
         String a1 = this.tableRef(operandTable(op, false), op1);
         String a2 = this.tableRef(operandTable(op, true), op2);
@@ -1555,6 +2201,37 @@ fun emitValueHelpers(out: List<String>) {
     out.add("  call void @fletllvm_load_cell(ptr %s, ptr %o)");
     out.add("  ret void");
     out.add("}");
+    out.add("");
+    // Truthiness (fletllvm_is_truthy): null false, Bool and Int their bits, Float neither zero nor NaN; a String or
+    // anything else is asked of the runtime. The alloca stays in the entry block, so an inlined copy is static.
+    out.add("define internal i1 @fl_truthy(%FrogletValue %v) alwaysinline {");
+    out.add("entry:");
+    out.add("  %p = alloca %FrogletValue");
+    out.add("  %k = extractvalue %FrogletValue %v, 1");
+    out.add("  %x = extractvalue %FrogletValue %v, 0");
+    out.add("  %small = icmp ule i8 %k, 2");
+    out.add("  br i1 %small, label %s, label %big");
+    out.add("s:");
+    out.add("  %some = icmp ne i8 %k, 0");
+    out.add("  %nz = icmp ne i64 %x, 0");
+    out.add("  %r = and i1 %some, %nz");
+    out.add("  ret i1 %r");
+    out.add("big:");
+    out.add("  %isf = icmp eq i8 %k, 3");
+    out.add("  br i1 %isf, label %f, label %other");
+    out.add("f:");
+    out.add("  %d = bitcast i64 %x to double");
+    out.add("  %fr = fcmp one double %d, 0.0");
+    out.add("  ret i1 %fr");
+    out.add("other:");
+    out.add("  store %FrogletValue %v, ptr %p");
+    out.add("  %t = call i1 @fletllvm_is_truthy(ptr %p)");
+    out.add("  ret i1 %t");
+    out.add("}");
+    out.add("");
+    out.add("declare { i64, i1 } @llvm.sadd.with.overflow.i64(i64, i64)");
+    out.add("declare { i64, i1 } @llvm.ssub.with.overflow.i64(i64, i64)");
+    out.add("declare { i64, i1 } @llvm.smul.with.overflow.i64(i64, i64)");
     out.add("!0 = !{!\"branch_weights\", i32 1, i32 1048575}");
     out.add("!1 = !{!\"branch_weights\", i32 1048575, i32 1}");
     out.add("");
@@ -2108,6 +2785,9 @@ export class FullUnits {
                     code.add("${op} ${a} ${b} c${captures.join(",")}");
                 } else if (op == 33) {
                     code.add("${op} ${this.symbols[op1]} ${b}");
+                } else if (op == 0 && scalarConstant(this.module.constants[op1]) != "") {
+                    // LoadConstant of a scalar: its value is in the code (emitInstruction).
+                    code.add("${op} ${scalarConstant(this.module.constants[op1])}");
                 } else if (op == 31 || op == 32) {
                     // Jump, JumpIfFalse: the target relative to the function, as the IR names it.
                     code.add("${op} r${op1 - start} ${b}");
