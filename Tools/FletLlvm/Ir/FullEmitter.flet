@@ -240,6 +240,84 @@ fun enqueueTarget(flow: RegionFlow, work: List<Int>, target: Int, depth: Int, ip
     }
 }
 
+/// Which locals of the code in [start, end) a cell, a closure or a reference can reach, by local index: the captured
+/// locals the function boxes on entry, a FreshLocalCell's, a CreateLocalReference's (the reference keeps the slot's
+/// address), and the locals a MakeClosure captures (fletllvm_make_closure boxes them in place). Those stay in the
+/// `%locals` array, whose address the runtime gets; every other local is plain: it holds its value itself, so a
+/// load or a store needs no test for a cell, and no runtime call ever sees its address. Sized to cover every local
+/// the code names, should one lie past `localCount`.
+fun cellLocalsOf(module: Module, start: Int, end: Int, localCount: Int, paramCount: Int, capturedLocals: List<Int>): List<Bool> {
+    var size = if (localCount > paramCount) localCount else paramCount;
+    for (slot in capturedLocals) {
+        if (slot + 1 > size) {
+            size = slot + 1;
+        }
+    }
+    for (ip in start..end) {
+        Int op = module.ops[ip];
+        if (op == 3 || op == 4 || op == 5 || op == 65) {
+            Int slot = module.operands[ip];
+            if (slot + 1 > size) {
+                size = slot + 1;
+            }
+        } else if (op == 60) {
+            Int target = module.operands[ip];
+            if (target >= 0 && target < module.functions.length) {
+                for (c in module.functions[target].captures) {
+                    if (c.source == 0 && c.index + 1 > size) {
+                        size = c.index + 1;
+                    }
+                }
+            }
+        }
+    }
+    List<Bool> cells = [];
+    for (k in 0..size) {
+        cells.add(false);
+    }
+    for (slot in capturedLocals) {
+        if (slot >= 0) {
+            cells[slot] = true;
+        }
+    }
+    for (ip in start..end) {
+        Int op = module.ops[ip];
+        if (op == 5 || op == 65) {
+            Int slot = module.operands[ip];
+            if (slot >= 0) {
+                cells[slot] = true;
+            }
+        } else if (op == 60) {
+            Int target = module.operands[ip];
+            if (target >= 0 && target < module.functions.length) {
+                for (c in module.functions[target].captures) {
+                    if (c.source == 0 && c.index >= 0) {
+                        cells[c.index] = true;
+                    }
+                }
+            }
+        }
+    }
+    return cells;
+}
+
+/// Which locals the code in [start, end) assigns (StoreLocal), by local index, over `size` locals.
+fun storedLocalsOf(module: Module, start: Int, end: Int, size: Int): List<Bool> {
+    List<Bool> stored = [];
+    for (k in 0..size) {
+        stored.add(false);
+    }
+    for (ip in start..end) {
+        if (module.ops[ip] == 4) {
+            Int slot = module.operands[ip];
+            if (slot >= 0 && slot < size) {
+                stored[slot] = true;
+            }
+        }
+    }
+    return stored;
+}
+
 /// The module tables an LLVM unit's code indexes (constants, globals, classes, natives, functions, enums, records),
 /// reached through a table of the unit's own, `@flet_refs_<unit>`, that the initialization unit defines: the unit's IR
 /// then holds only its own slot numbers, so that a constant, a global or a function added elsewhere, which moves
@@ -311,10 +389,26 @@ class FullWriter {
     var symbols: List<String>? = null;
     // The unit's table of module indices (FullUnits); null: the indices are written in the IR as they are.
     var refs: UnitRefs? = null;
+    // Where each local of the body being written lives (cellLocalsOf): -1 for a plain local, its own alloca `%l<k>`;
+    // else its index in the `%locals` array, which holds only the locals a cell, a closure or a reference can reach.
+    var cellIndex: List<Int> = [];
+    var cellCount: Int = 0;
+    // Plain parameters the body never assigns: read where the caller put them (`%a<k>`, loaded once on entry) and
+    // borrowed, since every caller holds its arguments for the call; no alloca, no count taken or given back.
+    var borrowedParam: List<Bool> = [];
 
     init(module: Module, pool: StringPool) {
         this.module = module;
         this.pool = pool;
+    }
+
+    fun isPlainLocal(localIndex: Int): Bool {
+        return localIndex >= 0 && localIndex < this.cellIndex.length && this.cellIndex[localIndex] < 0;
+    }
+
+    /// A plain local's alloca: it never escapes (no runtime call gets its address), so LLVM keeps it in registers.
+    fun plainLocal(localIndex: Int): String {
+        return "%l${localIndex}";
     }
 
     fun fnSymbol(id: Int): String {
@@ -361,10 +455,40 @@ class FullWriter {
         return r;
     }
 
+    /// A cell local's place in `%locals` (cellLocalsOf).
     fun localPtr(localIndex: Int): String {
         String r = this.fresh();
-        this.line("${r} = getelementptr inbounds %FrogletValue, ptr %locals, i32 ${localIndex}");
+        Int at = if (localIndex >= 0 && localIndex < this.cellIndex.length) this.cellIndex[localIndex] else localIndex;
+        this.line("${r} = getelementptr inbounds %FrogletValue, ptr %locals, i32 ${at}");
         return r;
+    }
+
+    fun isBorrowedParam(localIndex: Int): Bool {
+        return localIndex >= 0 && localIndex < this.borrowedParam.length && this.borrowedParam[localIndex];
+    }
+
+    /// Loads plain local `localIndex`, retained, into the stack slot `dst` (LoadLocal).
+    fun loadPlain(localIndex: Int, dst: String) {
+        var v = "%a${localIndex}";
+        if (!this.isBorrowedParam(localIndex)) {
+            v = this.fresh();
+            this.line("${v} = load %FrogletValue, ptr ${this.plainLocal(localIndex)}");
+        }
+        this.line("call void @fl_retain(%FrogletValue ${v})");
+        this.line("call void @fl_val_set(ptr ${dst}, %FrogletValue ${v})");
+    }
+
+    /// Moves the stack slot `src` into plain local `localIndex` (StoreLocal): the slot's count goes to the local, and
+    /// the local's old value is released.
+    fun storePlain(localIndex: Int, src: String) {
+        String v = this.fresh();
+        this.line("${v} = load %FrogletValue, ptr ${src}");
+        this.line("store %FrogletValue zeroinitializer, ptr ${src}");
+        String old = this.fresh();
+        String lp = this.plainLocal(localIndex);
+        this.line("${old} = load %FrogletValue, ptr ${lp}");
+        this.line("store %FrogletValue ${v}, ptr ${lp}");
+        this.line("call void @fl_release_v(%FrogletValue ${old})");
     }
 
     fun releaseRange(fromSlot: Int, toSlotExclusive: Int) {
@@ -431,26 +555,66 @@ class FullWriter {
         this.labelCounter = 0;
         this.base = start;
         this.fnName = fnName;
+        // Plain locals get their own allocas; the others (cellLocalsOf) share %locals, numbered among themselves.
+        List<Bool> cells = cellLocalsOf(this.module, start, end, localCount, paramCount, capturedLocals);
+        List<Int> noCells = [];
+        this.cellIndex = noCells;
+        this.cellCount = 0;
+        List<Bool> noParams = [];
+        this.borrowedParam = noParams;
+        List<Bool> stored = storedLocalsOf(this.module, start, end, cells.length);
+        for (k in 0..cells.length) {
+            if (cells[k]) {
+                this.cellIndex.add(this.cellCount);
+                this.cellCount += 1;
+            } else {
+                this.cellIndex.add(-1);
+            }
+            this.borrowedParam.add(!cells[k] && k < paramCount && !stored[k]);
+        }
 
         this.out.add("define void @${fnName}(ptr %mod, ptr %env, ptr %args, i32 %argc, ptr %ret, ptr %status) {");
         this.out.add("entry:");
-        this.line("%locals = alloca [${allocLocals} x %FrogletValue]");
+        if (this.cellCount > 0) {
+            this.line("%locals = alloca [${this.cellCount} x %FrogletValue]");
+        }
+        for (k in 0..cells.length) {
+            if (!cells[k] && !this.borrowedParam[k]) {
+                this.line("${this.plainLocal(k)} = alloca %FrogletValue");
+            }
+        }
         this.line("%stack = alloca [${allocStack} x %FrogletValue]");
         this.line("%tmp = alloca %FrogletValue");
         this.line("%tmp2 = alloca %FrogletValue");
         this.line("%callret = alloca %FrogletValue");
-        this.line("call void @llvm.memset.p0.i64(ptr %locals, i8 0, i64 ${allocLocals * 16}, i1 false)");
+        if (this.cellCount > 0) {
+            this.line("call void @llvm.memset.p0.i64(ptr %locals, i8 0, i64 ${this.cellCount * 16}, i1 false)");
+        }
+        for (k in 0..cells.length) {
+            if (!cells[k] && k >= paramCount) {
+                this.line("store %FrogletValue zeroinitializer, ptr ${this.plainLocal(k)}");
+            }
+        }
         this.line("call void @llvm.memset.p0.i64(ptr %stack, i8 0, i64 ${allocStack * 16}, i1 false)");
         this.line("call void @llvm.memset.p0.i64(ptr %tmp, i8 0, i64 16, i1 false)");
         this.line("call void @llvm.memset.p0.i64(ptr %tmp2, i8 0, i64 16, i1 false)");
         this.line("call void @llvm.memset.p0.i64(ptr %callret, i8 0, i64 16, i1 false)");
 
-        // Copy arguments into locals[0..paramCount-1]
+        // Copy arguments into locals[0..paramCount-1], each retained: the caller keeps its own count.
         for (p in 0..paramCount) {
             String ap = this.fresh();
             this.line("${ap} = getelementptr inbounds %FrogletValue, ptr %args, i32 ${p}");
-            String lp = this.localPtr(p);
-            this.line("call void @fl_val_assign(ptr ${lp}, ptr ${ap})");
+            if (this.isBorrowedParam(p)) {
+                this.line("%a${p} = load %FrogletValue, ptr ${ap}");
+            } else if (this.isPlainLocal(p)) {
+                String av = this.fresh();
+                this.line("${av} = load %FrogletValue, ptr ${ap}");
+                this.line("call void @fl_retain(%FrogletValue ${av})");
+                this.line("store %FrogletValue ${av}, ptr ${this.plainLocal(p)}");
+            } else {
+                String lp = this.localPtr(p);
+                this.line("call void @fl_val_assign(ptr ${lp}, ptr ${ap})");
+            }
         }
         // Box captured parameter locals into cells
         for (slot in capturedLocals) {
@@ -500,9 +664,15 @@ class FullWriter {
         this.line("call void @fl_val_release(ptr %tmp)");
         this.line("call void @fl_val_release(ptr %tmp2)");
         this.line("call void @fl_val_release(ptr %callret)");
-        for (i in 0..allocLocals) {
-            String lp = this.localPtr(i);
-            this.line("call void @fl_val_release(ptr ${lp})");
+        for (k in 0..cells.length) {
+            if (cells[k]) {
+                String lp = this.localPtr(k);
+                this.line("call void @fl_val_release(ptr ${lp})");
+            } else if (!this.borrowedParam[k]) {
+                String v = this.fresh();
+                this.line("${v} = load %FrogletValue, ptr ${this.plainLocal(k)}");
+                this.line("call void @fl_release_v(%FrogletValue ${v})");
+            }
         }
         for (s in 0..allocStack) {
             String sp = this.slotPtr(s);
@@ -538,15 +708,23 @@ class FullWriter {
         }
         if (op == 3) {
             // LoadLocal
-            String lp = this.localPtr(op1);
             String dst = this.slotPtr(depth);
+            if (this.isPlainLocal(op1)) {
+                this.loadPlain(op1, dst);
+                return false;
+            }
+            String lp = this.localPtr(op1);
             this.line("call void @fl_load_cell(ptr ${lp}, ptr ${dst})");
             return false;
         }
         if (op == 4) {
             // StoreLocal
-            String lp = this.localPtr(op1);
             String src = this.slotPtr(depth - 1);
+            if (this.isPlainLocal(op1)) {
+                this.storePlain(op1, src);
+                return false;
+            }
+            String lp = this.localPtr(op1);
             this.line("call void @fletllvm_store_cell(ptr ${lp}, ptr ${src})");
             this.line("call void @fl_val_release(ptr ${src})");
             return false;
@@ -961,8 +1139,9 @@ class FullWriter {
             Function target = this.module.functions[op1];
             Int capCount = target.captures.length;
             String dst = this.slotPtr(depth);
+            String localsArg = if (this.cellCount > 0) "%locals" else "null";
             if (capCount == 0) {
-                this.line("call void @fletllvm_make_closure(ptr %mod, i32 ${a1}, ptr %env, ptr %locals, ptr null, ptr null, i32 0, ptr ${dst}, ptr %status)");
+                this.line("call void @fletllvm_make_closure(ptr %mod, i32 ${a1}, ptr %env, ptr ${localsArg}, ptr null, ptr null, i32 0, ptr ${dst}, ptr %status)");
             } else {
                 String srcArr = "@.cap_src_${this.fnName}_${ip - this.base}";
                 String idxArr = "@.cap_idx_${this.fnName}_${ip - this.base}";
@@ -970,11 +1149,13 @@ class FullWriter {
                 List<String> idxs = [];
                 for (c in target.captures) {
                     srcs.add("i32 ${c.source}");
-                    idxs.add("i32 ${c.index}");
+                    // A captured local (source 0) by its place in %locals (cellLocalsOf counts it among the cells).
+                    Int index = if (c.source == 0 && c.index >= 0 && c.index < this.cellIndex.length) this.cellIndex[c.index] else c.index;
+                    idxs.add("i32 ${index}");
                 }
                 this.extraGlobals.add("${srcArr} = private unnamed_addr constant [${capCount} x i32] [${srcs.join(", ")}]");
                 this.extraGlobals.add("${idxArr} = private unnamed_addr constant [${capCount} x i32] [${idxs.join(", ")}]");
-                this.line("call void @fletllvm_make_closure(ptr %mod, i32 ${a1}, ptr %env, ptr %locals, ptr ${srcArr}, ptr ${idxArr}, i32 ${capCount}, ptr ${dst}, ptr %status)");
+                this.line("call void @fletllvm_make_closure(ptr %mod, i32 ${a1}, ptr %env, ptr ${localsArg}, ptr ${srcArr}, ptr ${idxArr}, i32 ${capCount}, ptr ${dst}, ptr %status)");
             }
             this.checkStatus(depth + 1, tIps, tDepths, tTypes);
             return false;
@@ -1213,68 +1394,9 @@ fun emitRuntimeDecls(out: List<String>) {
     out.add("declare void @fletllvm_fresh_local_cell(ptr, ptr)");
     out.add("declare void @fletllvm_fresh_global_cell(ptr, i32, ptr)");
     out.add("declare void @fletllvm_load_cell(ptr, ptr)");
-    // Inline fast paths of the five commonest value operations: a scalar (null, Bool, Int, Float: kinds 0 to 3) holds no
-    // count, so it is copied or cleared here and only a counted value calls the runtime. Internal to each unit.
-    out.add("define internal void @fl_val_release(ptr %s) alwaysinline {");
-    out.add("entry:");
-    out.add("  %kp = getelementptr inbounds %FrogletValue, ptr %s, i32 0, i32 1");
-    out.add("  %k = load i8, ptr %kp");
-    out.add("  %scalar = icmp ule i8 %k, 3");
-    out.add("  br i1 %scalar, label %fast, label %slow");
-    out.add("fast:");
-    out.add("  store %FrogletValue zeroinitializer, ptr %s");
-    out.add("  ret void");
-    out.add("slow:");
-    out.add("  call void @fletllvm_val_release(ptr %s)");
-    out.add("  ret void");
-    out.add("}");
-    out.add("");
-    out.add("define internal void @fl_val_init_null(ptr %s) alwaysinline {");
-    out.add("entry:");
-    out.add("  store %FrogletValue zeroinitializer, ptr %s");
-    out.add("  ret void");
-    out.add("}");
-    out.add("");
-    out.add("define internal void @fl_val_move(ptr %d, ptr %s) alwaysinline {");
-    out.add("entry:");
-    out.add("  %v = load %FrogletValue, ptr %s");
-    out.add("  store %FrogletValue zeroinitializer, ptr %s");
-    out.add("  call void @fl_val_release(ptr %d)");
-    out.add("  store %FrogletValue %v, ptr %d");
-    out.add("  ret void");
-    out.add("}");
-    out.add("");
-    out.add("define internal void @fl_val_assign(ptr %d, ptr %s) alwaysinline {");
-    out.add("entry:");
-    out.add("  %kp = getelementptr inbounds %FrogletValue, ptr %s, i32 0, i32 1");
-    out.add("  %k = load i8, ptr %kp");
-    out.add("  %scalar = icmp ule i8 %k, 3");
-    out.add("  br i1 %scalar, label %fast, label %slow");
-    out.add("fast:");
-    out.add("  %v = load %FrogletValue, ptr %s");
-    out.add("  call void @fl_val_release(ptr %d)");
-    out.add("  store %FrogletValue %v, ptr %d");
-    out.add("  ret void");
-    out.add("slow:");
-    out.add("  call void @fletllvm_val_assign(ptr %d, ptr %s)");
-    out.add("  ret void");
-    out.add("}");
-    out.add("");
-    out.add("define internal void @fl_load_cell(ptr %s, ptr %o) alwaysinline {");
-    out.add("entry:");
-    out.add("  %kp = getelementptr inbounds %FrogletValue, ptr %s, i32 0, i32 1");
-    out.add("  %k = load i8, ptr %kp");
-    out.add("  %scalar = icmp ule i8 %k, 3");
-    out.add("  br i1 %scalar, label %fast, label %slow");
-    out.add("fast:");
-    out.add("  %v = load %FrogletValue, ptr %s");
-    out.add("  call void @fl_val_release(ptr %o)");
-    out.add("  store %FrogletValue %v, ptr %o");
-    out.add("  ret void");
-    out.add("slow:");
-    out.add("  call void @fletllvm_load_cell(ptr %s, ptr %o)");
-    out.add("  ret void");
-    out.add("}");
+    out.add("declare void @fletllvm_cycle_note(ptr, i8)");
+    out.add("declare void @fletllvm_release_dead(ptr, i8, i8)");
+    emitValueHelpers(out);
     out.add("declare void @fletllvm_store_cell(ptr, ptr)");
     out.add("declare void @fletllvm_make_closure(ptr, i32, ptr, ptr, ptr, ptr, i32, ptr, ptr)");
     out.add("declare void @fletllvm_load_upvalue(ptr, i32, ptr)");
@@ -1311,6 +1433,130 @@ fun emitRuntimeDecls(out: List<String>) {
     out.add("declare void @fletllvm_future_complete(ptr, ptr, ptr)");
     out.add("declare void @fletllvm_future_completed(ptr, i32, ptr, ptr)");
     out.add("declare void @fletllvm_future_then(ptr, ptr, ptr, ptr)");
+    out.add("");
+}
+
+/// The value operations every unit inlines (internal, alwaysinline). Reference counting is written out here, on the
+/// value rather than its address, as froglet-rt.h's froglet_retain and froglet_release do it: a counted value is a
+/// kind from 4 (Record) to 11 (Error) or from 32 (Set) to 39 (SlotMap), not counted when its auxiliary byte has the
+/// frame bit (0x40); its count is the first 32 bits of its cell. Only a count that reaches zero
+/// (fletllvm_release_dead) or a count that drops on a cell that can be on a cycle (aux 0x80, fletllvm_cycle_note)
+/// calls the runtime, by the cell's address: no local's address ever reaches it, so LLVM keeps plain locals
+/// (cellLocalsOf) in registers. fletllvm-full-rt.c checks these numbers against froglet-rt.h when it compiles.
+fun emitValueHelpers(out: List<String>) {
+    out.add("define internal i1 @fl_counted(%FrogletValue %v) alwaysinline {");
+    out.add("entry:");
+    out.add("  %k = extractvalue %FrogletValue %v, 1");
+    out.add("  %a = extractvalue %FrogletValue %v, 2");
+    out.add("  %k4 = sub i8 %k, 4");
+    out.add("  %r1 = icmp ule i8 %k4, 7");
+    out.add("  %k32 = sub i8 %k, 32");
+    out.add("  %r2 = icmp ule i8 %k32, 7");
+    out.add("  %ref = or i1 %r1, %r2");
+    out.add("  %fr = and i8 %a, 64");
+    out.add("  %nf = icmp eq i8 %fr, 0");
+    out.add("  %c = and i1 %ref, %nf");
+    out.add("  ret i1 %c");
+    out.add("}");
+    out.add("");
+    out.add("define internal void @fl_retain(%FrogletValue %v) alwaysinline {");
+    out.add("entry:");
+    out.add("  %c = call i1 @fl_counted(%FrogletValue %v)");
+    out.add("  br i1 %c, label %inc, label %done");
+    out.add("inc:");
+    out.add("  %b = extractvalue %FrogletValue %v, 0");
+    out.add("  %p = inttoptr i64 %b to ptr");
+    out.add("  %n = load i32, ptr %p");
+    out.add("  %n1 = add i32 %n, 1");
+    out.add("  store i32 %n1, ptr %p");
+    out.add("  br label %done");
+    out.add("done:");
+    out.add("  ret void");
+    out.add("}");
+    out.add("");
+    out.add("define internal void @fl_release_v(%FrogletValue %v) alwaysinline {");
+    out.add("entry:");
+    out.add("  %c = call i1 @fl_counted(%FrogletValue %v)");
+    out.add("  br i1 %c, label %dec, label %done");
+    out.add("dec:");
+    out.add("  %k = extractvalue %FrogletValue %v, 1");
+    out.add("  %a = extractvalue %FrogletValue %v, 2");
+    out.add("  %b = extractvalue %FrogletValue %v, 0");
+    out.add("  %p = inttoptr i64 %b to ptr");
+    out.add("  %n = load i32, ptr %p");
+    out.add("  %n1 = sub i32 %n, 1");
+    out.add("  store i32 %n1, ptr %p");
+    out.add("  %live = icmp sgt i32 %n1, 0");
+    out.add("  br i1 %live, label %alive, label %dead, !prof !1");
+    out.add("alive:");
+    out.add("  %cy = and i8 %a, -128");
+    out.add("  %isc = icmp ne i8 %cy, 0");
+    out.add("  br i1 %isc, label %note, label %done");
+    out.add("note:");
+    out.add("  call void @fletllvm_cycle_note(ptr %p, i8 %k)");
+    out.add("  br label %done");
+    out.add("dead:");
+    out.add("  call void @fletllvm_release_dead(ptr %p, i8 %k, i8 %a)");
+    out.add("  br label %done");
+    out.add("done:");
+    out.add("  ret void");
+    out.add("}");
+    out.add("");
+    // A slot's value is replaced by `v` (whose count the slot takes), and the slot's old value released.
+    out.add("define internal void @fl_val_set(ptr %d, %FrogletValue %v) alwaysinline {");
+    out.add("entry:");
+    out.add("  %old = load %FrogletValue, ptr %d");
+    out.add("  store %FrogletValue %v, ptr %d");
+    out.add("  call void @fl_release_v(%FrogletValue %old)");
+    out.add("  ret void");
+    out.add("}");
+    out.add("");
+    out.add("define internal void @fl_val_release(ptr %s) alwaysinline {");
+    out.add("entry:");
+    out.add("  %v = load %FrogletValue, ptr %s");
+    out.add("  store %FrogletValue zeroinitializer, ptr %s");
+    out.add("  call void @fl_release_v(%FrogletValue %v)");
+    out.add("  ret void");
+    out.add("}");
+    out.add("");
+    out.add("define internal void @fl_val_init_null(ptr %s) alwaysinline {");
+    out.add("entry:");
+    out.add("  store %FrogletValue zeroinitializer, ptr %s");
+    out.add("  ret void");
+    out.add("}");
+    out.add("");
+    out.add("define internal void @fl_val_move(ptr %d, ptr %s) alwaysinline {");
+    out.add("entry:");
+    out.add("  %v = load %FrogletValue, ptr %s");
+    out.add("  store %FrogletValue zeroinitializer, ptr %s");
+    out.add("  call void @fl_val_set(ptr %d, %FrogletValue %v)");
+    out.add("  ret void");
+    out.add("}");
+    out.add("");
+    out.add("define internal void @fl_val_assign(ptr %d, ptr %s) alwaysinline {");
+    out.add("entry:");
+    out.add("  %v = load %FrogletValue, ptr %s");
+    out.add("  call void @fl_retain(%FrogletValue %v)");
+    out.add("  call void @fl_val_set(ptr %d, %FrogletValue %v)");
+    out.add("  ret void");
+    out.add("}");
+    out.add("");
+    // A cell local (cellLocalsOf) holds its value or, once captured, a cell box (an Object): only an Object can be one.
+    out.add("define internal void @fl_load_cell(ptr %s, ptr %o) alwaysinline {");
+    out.add("entry:");
+    out.add("  %kp = getelementptr inbounds %FrogletValue, ptr %s, i32 0, i32 1");
+    out.add("  %k = load i8, ptr %kp");
+    out.add("  %obj = icmp eq i8 %k, 9");
+    out.add("  br i1 %obj, label %slow, label %fast");
+    out.add("fast:");
+    out.add("  call void @fl_val_assign(ptr %o, ptr %s)");
+    out.add("  ret void");
+    out.add("slow:");
+    out.add("  call void @fletllvm_load_cell(ptr %s, ptr %o)");
+    out.add("  ret void");
+    out.add("}");
+    out.add("!0 = !{!\"branch_weights\", i32 1, i32 1048575}");
+    out.add("!1 = !{!\"branch_weights\", i32 1048575, i32 1}");
     out.add("");
 }
 
