@@ -164,10 +164,7 @@ fun fixToolForMcp(path: String, cwd: String, dryRun: Bool, bytecode: Bool): FixO
         outcome.failure = "'${path}' is not a .flet file nor a folder: frog fix repairs .flet files.";
         return outcome;
     }
-    FletHost host = FletHost.parse(defaultHostSurfaceText());
-    host.mossProvider = true;
-    host.htmlProvider = true;
-    host.cssProvider = true;
+    FletHost host = defaultHost();
     FixForMcp fixed = fixForMcp(target, dryRun, bytecode, host);
     String? failure = fixed.failure;
     if (failure != null) {
