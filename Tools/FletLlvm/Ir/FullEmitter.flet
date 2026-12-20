@@ -627,6 +627,9 @@ class FullWriter {
     // The references of the body being written that are never values (virtualReferences): CreateReference's offset
     // to its store's.
     var refSites: Map<Int, Int> = {};
+    // The globals of the body being written that remember, for one CheckType each, the last class or definition that
+    // passed it (emitCheckType); written after the body.
+    var typeCaches: List<String> = [];
 
     init(module: Module, pool: StringPool) {
         this.module = module;
@@ -937,6 +940,8 @@ class FullWriter {
         RegionFlow flow = analyseFlow(this.module, start, end);
         List<Bool> leaders = blockLeaders(this.module, start, end);
         this.refSites = virtualReferences(this.module, start, end, flow, leaders);
+        List<String> noCaches = [];
+        this.typeCaches = noCaches;
         Int allocLocals = if (localCount > 0) localCount else 1;
         Int allocStack = if (flow.maxStack > 4) flow.maxStack else 4;
         this.temp = 0;
@@ -1122,6 +1127,12 @@ class FullWriter {
         }
         this.out.add("}");
         this.out.add("");
+        for (cache in this.typeCaches) {
+            this.out.add("${cache} = internal global ptr null, align 8");
+        }
+        if (this.typeCaches.length > 0) {
+            this.out.add("");
+        }
     }
 
     /// The common entry of a function (`define void @<symbol>(ptr %mod, ptr %env, ptr %args, i32 %argc, ptr %ret,
@@ -1367,7 +1378,7 @@ class FullWriter {
         }
         if (op == 13 && op1 >= 0 && op1 < this.module.constants.length) {
             Int test = typeTestKind(this.module.constants[op1]);
-            if (test >= 0) {
+            if (test >= 0 || this.module.constants[op1].kind == 5) {
                 this.emitCheckType(op1, test, depth, tIps, tDepths, tTypes);
                 return false;
             }
@@ -2010,7 +2021,8 @@ class FullWriter {
 
     /// CheckType against a type that only tests a value's kind (typeTestKind): a value of that kind passes inline, as
     /// it is; any other (null, an Int a Float type converts, a mismatch to report) goes through fletllvm_check_type,
-    /// which may change the value in its slot. A value already known to pass costs nothing.
+    /// which may change the value in its slot. A value already known to pass costs nothing. Any other type with a name
+    /// (test -1) is emitRememberedCheckType's.
     fun emitCheckType(typeConst: Int, test: Int, depth: Int, tIps: List<Int>, tDepths: List<Int>, tTypes: List<Int>) {
         Int d = depth - 1;
         VEntry e = this.vs[d];
@@ -2023,6 +2035,11 @@ class FullWriter {
         Int state = e.state;
         String k = this.fresh();
         this.line("${k} = extractvalue %FrogletValue ${v}, 1");
+        if (test < 0) {
+            this.emitRememberedCheckType(typeConst, v, k, state, depth, tIps, tDepths, tTypes);
+            e.kind = -1;
+            return;
+        }
         var pass = this.fresh();
         if (test == 0) {
             this.line("${pass} = icmp ne i8 ${k}, 0");
@@ -2066,6 +2083,82 @@ class FullWriter {
         this.line("${res} = phi %FrogletValue [ ${v}, %${before} ], [ ${sv}, %${slowEnd} ]");
         e.value = res;
         e.kind = -1;
+    }
+
+    /// CheckType against a type that is not a kind (a class, a record, an enum, an optional or generic type): an
+    /// object, a record or an enum value whose class or definition already passed this CheckType passes again
+    /// without a call, as fletllvm_matches_type_const's own cache has it (the answer depends only on that class or
+    /// definition, which never changes once registered); anything else is fletllvm_check_type, and a cell that
+    /// passes it is remembered in a global of the site (one class or definition, the last that passed).
+    fun emitRememberedCheckType(typeConst: Int, v: String, k: String, state: Int, depth: Int, tIps: List<Int>, tDepths: List<Int>, tTypes: List<Int>) {
+        Int d = depth - 1;
+        String cache = "@fl_tc.${this.fnName}.${this.typeCaches.length}";
+        this.typeCaches.add(cache);
+        String isObject = this.fresh();
+        this.line("${isObject} = icmp eq i8 ${k}, 9");
+        String isRecord = this.fresh();
+        this.line("${isRecord} = icmp eq i8 ${k}, 4");
+        String isEnum = this.fresh();
+        this.line("${isEnum} = icmp eq i8 ${k}, 8");
+        String either = this.fresh();
+        this.line("${either} = or i1 ${isObject}, ${isRecord}");
+        String isCell = this.fresh();
+        this.line("${isCell} = or i1 ${either}, ${isEnum}");
+        String before = this.freshLabel("type");
+        String probe = this.freshLabel("typecache");
+        String slowLbl = this.freshLabel("slow");
+        String remember = this.freshLabel("typeremember");
+        String slowEnd = this.freshLabel("slowend");
+        String join = this.freshLabel("join");
+        this.line("br label %${before}");
+        this.out.add("${before}:");
+        this.line("br i1 ${isCell}, label %${probe}, label %${slowLbl}");
+        this.out.add("${probe}:");
+        String bits = this.fresh();
+        this.line("${bits} = extractvalue %FrogletValue ${v}, 0");
+        String cell = this.fresh();
+        this.line("${cell} = inttoptr i64 ${bits} to ptr");
+        String dp = this.fresh();
+        this.line("${dp} = getelementptr inbounds i8, ptr ${cell}, i64 8");
+        String def = this.fresh();
+        this.line("${def} = load ptr, ptr ${dp}");
+        String last = this.fresh();
+        this.line("${last} = load atomic ptr, ptr ${cache} monotonic, align 8");
+        String same = this.fresh();
+        this.line("${same} = icmp eq ptr ${def}, ${last}");
+        this.line("br i1 ${same}, label %${join}, label %${slowLbl}, !prof !1");
+        this.out.add("${slowLbl}:");
+        String p = this.slotPtr(d);
+        if (state >= 2) {
+            this.line("store %FrogletValue ${v}, ptr ${p}");
+        }
+        String typeRef = this.tableRef("c", typeConst);
+        this.line("call void @fletllvm_check_type(ptr %mod, ptr ${p}, i32 ${typeRef}, ptr %status)");
+        String sv = this.fresh();
+        this.line("${sv} = load %FrogletValue, ptr ${p}");
+        if (state >= 2) {
+            // Borrowed or a scalar, the value was only lent; a changed one is a Float, which needs no count.
+            this.line("store %FrogletValue zeroinitializer, ptr ${p}");
+        }
+        this.checkStatus(depth, tIps, tDepths, tTypes);
+        this.line("br i1 ${isCell}, label %${remember}, label %${slowEnd}");
+        this.out.add("${remember}:");
+        String bits2 = this.fresh();
+        this.line("${bits2} = extractvalue %FrogletValue ${v}, 0");
+        String cell2 = this.fresh();
+        this.line("${cell2} = inttoptr i64 ${bits2} to ptr");
+        String dp2 = this.fresh();
+        this.line("${dp2} = getelementptr inbounds i8, ptr ${cell2}, i64 8");
+        String def2 = this.fresh();
+        this.line("${def2} = load ptr, ptr ${dp2}");
+        this.line("store atomic ptr ${def2}, ptr ${cache} monotonic, align 8");
+        this.line("br label %${slowEnd}");
+        this.out.add("${slowEnd}:");
+        this.line("br label %${join}");
+        this.out.add("${join}:");
+        String res = this.fresh();
+        this.line("${res} = phi %FrogletValue [ ${v}, %${probe} ], [ ${sv}, %${slowEnd} ]");
+        this.vs[d].value = res;
     }
 
     /// The allocas that hold the parts of the body's virtual references, by site: `%rt<site>` its target (a container
@@ -4069,8 +4162,8 @@ export class FullUnits {
                     // CallNativeMethod: whether its name is a List method written in place.
                     code.add("${op} ${a} ${b} m${listMethodOf(this.module.constants[op1])}");
                 } else if (op == 13 && op1 >= 0 && op1 < this.module.constants.length) {
-                    // CheckType: what its type constant's text lets the code test inline.
-                    code.add("${op} ${a} ${b} t${typeTestKind(this.module.constants[op1])}");
+                    // CheckType: what its type constant lets the code test inline (emitCheckType).
+                    code.add("${op} ${a} ${b} t${typeTestKind(this.module.constants[op1])} k${this.module.constants[op1].kind}");
                 } else if (op == 0 && scalarConstant(this.module.constants[op1]) != "") {
                     // LoadConstant of a scalar: its value is in the code (emitInstruction).
                     code.add("${op} ${scalarConstant(this.module.constants[op1])}");
