@@ -41,7 +41,7 @@ fun sectionDebug(): Int { return 129; }
 fun sectionLocalTypes(): Int { return 131; }
 
 /// FletBytecodeFile.OpCodeByTag, by name: the tag on disk is the position in this list, whatever the enum's order.
-fun opCodeNames(): List<String> {
+export fun opCodeNames(): List<String> {
     return ["LoadConstant", "LoadGlobal", "StoreGlobal", "LoadLocal", "StoreLocal", "CreateLocalReference",
         "CreateGlobalReference", "CreateObjectFieldReference", "CreateNativePropertyReference", "CreateIndexReference",
         "LoadReference", "StoreReference", "StoreReferenceDiscard", "CheckType", "TypeIs", "CopyValue", "Duplicate",
@@ -59,21 +59,21 @@ fun opCodeNames(): List<String> {
 
 /// FletBytecodeFile.ValueKindByTag, by name. CreateCollection's operand is the C# FletValueKind number, which
 /// FletSelfHost's FletValueKind enum (and BytecodeCompiler.valueKindNumber) keeps in C#'s order.
-fun valueKindNames(): List<String> {
+export fun valueKindNames(): List<String> {
     return ["Null", "Bool", "Integer", "Float", "String", "NativeObject", "Object", "List", "Map", "Error",
         "Reference", "Length", "LengthUnit", "Function", "Enum", "Record", "Future", "Set", "Deque", "PriorityQueue",
         "PersistentList", "PersistentMap", "SortedSet", "SortedMap", "SlotMap", "Shared"];
 }
 
-fun lengthUnitNames(): List<String> {
+export fun lengthUnitNames(): List<String> {
     return ["Px", "Em", "Rem", "Vw", "Vh", "Percent", "Fr"];
 }
 
-fun captureSourceNames(): List<String> {
+export fun captureSourceNames(): List<String> {
     return ["Local", "Upvalue", "Global"];
 }
 
-fun fieldDefaultNames(): List<String> {
+export fun fieldDefaultNames(): List<String> {
     return ["Value", "EmptyList", "EmptyMap", "EmptySet", "EmptyDeque", "EmptyPriorityQueue", "EmptySortedSet",
         "EmptySortedMap", "EmptySlotMap"];
 }
@@ -83,7 +83,7 @@ fun valuePointNames(): List<String> {
 }
 
 /// The tag of `name` in `table` (FletBytecodeFile.TagOf); a name with no tag cannot be written.
-fun tagOf(table: List<String>, name: String, what: String): Int {
+export fun tagOf(table: List<String>, name: String, what: String): Int {
     for (index in 0..table.length) {
         if (table[index] == name) {
             return index;
@@ -94,7 +94,7 @@ fun tagOf(table: List<String>, name: String, what: String): Int {
 
 /// The enum member's name: `str` of an enum value is `Type.Member` or `Member` depending on the tier; the part after
 /// the last dot is the name either way.
-fun memberName(text: String): String {
+export fun memberName(text: String): String {
     var index = text.length - 1;
     while (index >= 0) {
         if (text.substring(index, 1) == ".") {

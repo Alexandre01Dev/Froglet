@@ -1,0 +1,16 @@
+// What this frog was built from, written again by assemble.sh and assemble.ps1 in the tree they assemble: the frog's
+// identity for its build cache and LLVM object cache (Cli/BuildCache.flet) without reading its own executable, which
+// a program on Windows cannot name. Here, in a tree no assembly script wrote, both are empty: the frog then falls back
+// to the SHA-256 of its executable where it can find it (/proc on Linux), else uses no cache.
+
+/// The SHA-256 of every source of the assembled tree but this file, and of the runtime sources (Froglet/Native and
+/// Tools/FletLlvm/runtime), as 64 hexadecimal digits; "" when not assembled.
+export fun frogSourceStamp(): String {
+    return "";
+}
+
+/// The SHA-256 of the LLVM back end's sources (the tree's Llvm/ folder: the bytecode reader and the IR writer), which
+/// alone write a unit's IR from its key; "" when not assembled.
+export fun emitterSourceStamp(): String {
+    return "";
+}

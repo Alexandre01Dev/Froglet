@@ -9,27 +9,38 @@
 #                                                         # LLVM objects of unchanged units are reused
 #   Tools/FrogCliSelfHost/selfcompile.sh --cold --runs 3  # three, each with every cache emptied first
 #   Tools/FrogCliSelfHost/selfcompile.sh --fixed-point    # also: the new frog compiles the tree to the same bytecode
+#   Tools/FrogCliSelfHost/selfcompile.sh --dev            # the fast development build (`frog build --native --dev`):
+#                                                         # what to run while working on the language
 #
 # OUT (default ~/build/frog-selfhost): src/ the assembled tree, home/ the object cache (USERPROFILE of the runs),
-# frog the compiler that runs, frog-next what it builds. FROG overrides the compiler. CSFROG (default `frog`) is the
-# C# frog --bootstrap uses. FROG_JOBS caps the parallel clang processes (default: one a processor).
+# frog the compiler that runs, frog-next what it builds (frog.exe, frog-next.exe on Windows). FROG overrides the
+# compiler. CSFROG (default `frog`) is the C# frog --bootstrap uses. FROG_JOBS sets the number of parallel clang
+# processes (default: as many as the processors and the free memory allow).
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 OUT=${OUT:-$HOME/build/frog-selfhost}
-cold=0; runs=1; bootstrap=0; fixed=0
+cold=0; runs=1; bootstrap=0; fixed=0; dev=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --cold) cold=1 ;;
         --runs) runs=$2; shift ;;
         --bootstrap) bootstrap=1 ;;
         --fixed-point) fixed=1 ;;
+        --dev) dev="--dev" ;;
         *) echo "unknown option $1" >&2; exit 2 ;;
     esac
     shift
 done
-FROG=${FROG:-$OUT/frog}
+# Windows starts a program by its extension: the self-hosted frog writes <path>.exe there for an -o without one, and
+# the programs built here are named so (a frog of before, without .exe, is still found).
+exe=""
+case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) exe=".exe" ;; esac
+if [ -z "${FROG:-}" ]; then
+    FROG="$OUT/frog$exe"
+    [ -e "$FROG" ] || FROG="$OUT/frog"
+fi
 mkdir -p "$OUT/home"
 export USERPROFILE="$OUT/home" FROG_REPO_ROOT="$root"
 # The frog is a compiler: a large live heap for a short run. Its own runtime object is built with a collector threshold
@@ -60,12 +71,12 @@ if [ "$bootstrap" = 1 ]; then
     start=$(date +%s%N)
     # The C# virtual machine stops a child process after 30 s: stage 1 compiles its LLVM units four at a time, each
     # group its own process, instead of all of them and the link in one.
-    FROG_STEP_JOBS=4 "${CSFROG:-frog}" run --vm "$OUT/src0/stage0.flet" -- build --native --entry main -o "$OUT/frog-boot" "$OUT/src/main.flet"
+    FROG_STEP_JOBS=4 "${CSFROG:-frog}" run --vm "$OUT/src0/stage0.flet" -- build --native $dev --entry main -o "$OUT/frog-boot" "$OUT/src/main.flet"
     echo "stage 1 (the C# VM runs the CLI): $(ms "$start") ms"
     start=$(date +%s%N)
-    "$OUT/frog-boot" build --native --entry main -o "$OUT/frog" "$OUT/src/main.flet"
+    "$OUT/frog-boot" build --native $dev --entry main -o "$OUT/frog$exe" "$OUT/src/main.flet"
     echo "stage 2 (stage 1 compiles the CLI): $(ms "$start") ms"
-    FROG="$OUT/frog"
+    FROG="$OUT/frog$exe"
 fi
 
 if [ ! -x "$FROG" ]; then
@@ -76,15 +87,15 @@ fi
 for run in $(seq 1 "$runs"); do
     [ "$cold" = 1 ] && rm -rf "$OUT/home/.frog/cache/selfhost-rt"
     start=$(date +%s%N)
-    "$FROG" build --native --verbose --entry main -o "$OUT/frog-next" "$OUT/src/main.flet"
-    echo "self-compilation $run of $runs ($([ "$cold" = 1 ] && echo cold || echo warm)): $(ms "$start") ms"
+    "$FROG" build --native $dev --verbose --entry main -o "$OUT/frog-next$exe" "$OUT/src/main.flet"
+    echo "self-compilation $run of $runs ($([ "$cold" = 1 ] && echo cold || echo warm)${dev:+, dev}): $(ms "$start") ms"
 done
 
 if [ "$fixed" = 1 ]; then
     # The bytecode is the compiler's output: the running frog and the frog it built must write the same bytes. Both
     # compile (FROG_NO_CACHE=1): two identical programs would otherwise share the build cache's answer.
     FROG_NO_CACHE=1 "$FROG" build --bytecode --entry main -o "$OUT/stage-a.fletbc" "$OUT/src/main.flet" > /dev/null
-    FROG_NO_CACHE=1 "$OUT/frog-next" build --bytecode --entry main -o "$OUT/stage-b.fletbc" "$OUT/src/main.flet" > /dev/null
+    FROG_NO_CACHE=1 "$OUT/frog-next$exe" build --bytecode --entry main -o "$OUT/stage-b.fletbc" "$OUT/src/main.flet" > /dev/null
     if cmp -s "$OUT/stage-a.fletbc" "$OUT/stage-b.fletbc"; then
         echo "fixed point: same bytecode ($(sha256sum < "$OUT/stage-a.fletbc" | cut -c1-16))"
     else

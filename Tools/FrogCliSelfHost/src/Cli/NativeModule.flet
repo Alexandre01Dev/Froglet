@@ -1,0 +1,280 @@
+// The module FletLlvm's IR emitter reads (Llvm/Bytecode/Module.flet), made in memory from the module the front end
+// compiled, instead of writing the bytecode file (Ccmel/BytecodeWriter.flet) and reading it straight back
+// (readModule) in the same process: 3 to 4 s less on the compiler's own tree. It gives what readModule(writeBytecode(m))
+// gives, field for field, with the writer's conventions (string table aside: no reader of the native path uses it):
+// natives numbered in their order of first use, a class's fourth flag (`isError` to the reader) its isExported, a
+// field's isReadOnly its isConst and its isMutable its isReadOnly, and the same refusal of an extern (CCMEL04).
+// FROG_CHECK_NATIVE_MODULE=1 (NativeToolchain) compares the two ways' IR, unit by unit.
+import Bytecode.BytecodeModule.{BytecodeModule};
+import Bytecode.FletFunction.{FletFunction, FletParameterInfo, FletCapture, FletExportedGlobal, FletEnumDefinition, FletEnumVariantDefinition, FletRecordDefinition, FletRecordFieldDefinition, FletEventHandler};
+import Bytecode.FletExternFunction.{FletExternFunction};
+import Bytecode.OpCode.{OpCode};
+import Bytecode.Instruction.{Instruction};
+import Text.SourceText.{SourceText};
+import Bytecode.FletClass.{FletClass, FletField, FletStaticField, FletConstructor, FletMethod};
+import Hosting.FletHost.{FletHost, NativeFunctionDescriptor};
+import Runtime.FletValue.{FletValue, FletValueKind};
+import Ccmel.ByteSink.{doubleBytes};
+import Ccmel.BytecodeWriter.{opCodeNames, valueKindNames, lengthUnitNames, captureSourceNames, fieldDefaultNames, tagOf, memberName};
+import Llvm.Bytecode.ByteSource.{hexDigit};
+import Llvm.Bytecode.Module.{Module, Constant, Parameter, Capture, Function, ExportedGlobal, ClassField, ClassStaticField, ClassMethod, ClassConstructor, ClassDef, EnumVariantDef, EnumDef, RecordFieldDef, RecordDef, EventHandlerDef};
+
+/// The module the IR emitter reads, from the front end's module compiled against `host`.
+export fun nativeModuleOf(module: BytecodeModule, host: FletHost): Module {
+    if (module.externs.length > 0) {
+        throw Error("CCMEL04", "the module declares ${module.externs.length} extern function(s) ('${module.externs[0].name}'): an extern binds a native library of the machine it was compiled on, so it cannot travel in a bytecode file.");
+    }
+    Module out = Module();
+    out.hasSourceText = true;
+    for (source in module.sources) {
+        out.sourcePaths.add(source.filePath);
+    }
+    for (value in module.constants) {
+        out.constants.add(constantOf(value));
+    }
+    convertCode(module, host, out);
+    for (name in module.globalNames) {
+        out.globalNames.add(name);
+    }
+    for (global in module.exportedGlobals) {
+        out.exportedGlobals.add(ExportedGlobal(global.name, global.slot, global.typeName));
+    }
+    for (function in module.functions) {
+        out.functions.add(functionOf(function));
+    }
+    for (definition in module.classes) {
+        out.classes.add(classOf(definition));
+    }
+    for (definition in module.enums) {
+        List<EnumVariantDef> variants = [];
+        for (variant in definition.variants) {
+            List<String>? runtime = null;
+            if (variant.runtimePayloadTypes != null) {
+                runtime = copyStrings(variant.runtimePayloadTypes as List<String>);
+            }
+            variants.add(EnumVariantDef(variant.name, copyStrings(variant.payloadTypes), runtime));
+        }
+        out.enums.add(EnumDef(definition.id, definition.name, variants));
+    }
+    for (definition in module.records) {
+        List<RecordFieldDef> fields = [];
+        for (field in definition.fields) {
+            fields.add(RecordFieldDef(field.name, field.typeName, field.runtimeTypeName));
+        }
+        out.records.add(RecordDef(definition.id, definition.name, definition.runtimeTypeKey, fields));
+    }
+    for (handler in module.eventHandlers) {
+        out.events.add(EventHandlerDef(handler.eventName, handler.functionId, handler.parameterCount));
+    }
+    return out;
+}
+
+fun copyStrings(values: List<String>): List<String> {
+    List<String> out = [];
+    for (value in values) {
+        out.add(value);
+    }
+    return out;
+}
+
+/// The instructions, each opcode as its tag in the file format (its name's place in opCodeNames, whatever the enum's
+/// order), a CallNative's operand as the native's number in the order of first use, a CreateCollection's operand
+/// checked against the value kinds.
+fun convertCode(module: BytecodeModule, host: FletHost, out: Module) {
+    Map<String, Int> tagByName = {};
+    List<String> names = opCodeNames();
+    for (index in 0..names.length) {
+        tagByName[names[index]] = index;
+    }
+    // str(opCode) once per distinct text: Map lookups instead of a member name cut out of each one.
+    Map<String, Int> tagByText = {};
+    Int callNative = tagByName["CallNative"];
+    Int createCollection = tagByName["CreateCollection"];
+    Int kindCount = valueKindNames().length;
+    Map<Int, Int> nativeIds = {};
+    for (instruction in module.instructions) {
+        String text = str(instruction.opCode);
+        Int? known = tagByText.get(text);
+        var tag = 0;
+        if (known != null) {
+            tag = known as Int;
+        } else {
+            Int? named = tagByName.get(memberName(text));
+            if (named == null) {
+                throw Error("CCMEL03", "OpCode.${memberName(text)} has no tag in the bytecode file format.");
+            }
+            tag = named as Int;
+            tagByText[text] = tag;
+        }
+        var operand = instruction.operand;
+        if (tag == callNative) {
+            Int? index = nativeIds.get(operand);
+            if (index == null) {
+                NativeFunctionDescriptor function = host.getFunction(operand);
+                Int next = out.nativeNames.length;
+                out.nativeNames.add(function.qualifiedName);
+                out.nativeIsGlobal.add(function.isGlobalValue);
+                nativeIds[operand] = next;
+                operand = next;
+            } else {
+                operand = index as Int;
+            }
+        } else if (tag == createCollection) {
+            if (operand < 0 || operand >= kindCount) {
+                throw Error("CCMEL03", "FletValueKind ${operand} has no tag in the bytecode file format.");
+            }
+        }
+        out.ops.add(tag);
+        out.operands.add(operand);
+        out.operands2.add(instruction.operand2);
+    }
+}
+
+/// "0x" and the double's eight bytes from the most significant, as ByteSource.readDoubleHex reads them.
+fun doubleHex(value: Float): String {
+    List<Int> bytes = doubleBytes(value);
+    List<String> parts = ["0x"];
+    var index = 7;
+    while (index >= 0) {
+        parts.add(hexDigit(bytes[index] / 16));
+        parts.add(hexDigit(bytes[index] % 16));
+        index -= 1;
+    }
+    return parts.join("");
+}
+
+/// A constant as the writer writes it and the reader reads it back (BytecodeWriter.constant, Module.readConstant).
+fun constantOf(value: FletValue): Constant {
+    String kind = memberName(str(value.kind));
+    if (kind == "Null") {
+        return Constant(0, 0, "");
+    }
+    if (kind == "Bool") {
+        return Constant(if (value.boolValue) 2 else 1, 0, "");
+    }
+    if (kind == "Integer") {
+        Constant integer = Constant(3, 0, "");
+        integer.intValue = value.integerValue;
+        return integer;
+    }
+    if (kind == "Float") {
+        return Constant(4, 0, doubleHex(value.floatValue));
+    }
+    if (kind == "String") {
+        return Constant(5, 0, value.stringValue);
+    }
+    if (kind == "Length") {
+        Constant length = Constant(6, 0, doubleHex(value.floatValue));
+        length.unit = tagOf(lengthUnitNames(), memberName(str(value.lengthUnit)), "LengthUnit");
+        return length;
+    }
+    if (kind == "LengthUnit") {
+        Constant unit = Constant(7, 0, "");
+        unit.unit = tagOf(lengthUnitNames(), memberName(str(value.lengthUnit)), "LengthUnit");
+        return unit;
+    }
+    throw Error("CCMEL04", "a constant of kind ${kind} cannot be written: the compiler never emits one.");
+}
+
+fun parametersOf(parameters: List<FletParameterInfo>): List<Parameter> {
+    List<Parameter> out = [];
+    for (parameter in parameters) {
+        Parameter converted = Parameter(parameter.name, parameter.typeName, parameter.isReference);
+        converted.runtimeTypeName = parameter.runtimeTypeName;
+        out.add(converted);
+    }
+    return out;
+}
+
+/// The slots of a slot-to-type map, ascending.
+fun sortedSlots(map: Map<Int, String>): List<Int> {
+    List<Int> slots = [];
+    for (slot in map) {
+        slots.add(slot);
+    }
+    slots.sort();
+    return slots;
+}
+
+fun functionOf(function: FletFunction): Function {
+    List<Int> capturedLocals = [];
+    for (slot in function.capturedLocals) {
+        capturedLocals.add(slot);
+    }
+    List<Capture> captures = [];
+    for (capture in function.captures) {
+        captures.add(Capture(tagOf(captureSourceNames(), memberName(str(capture.source)), "FletCaptureSource"), capture.slot));
+    }
+    Function out = Function(function.name, function.entryPoint, parametersOf(function.parameters), function.localCount, function.returnTypeName, capturedLocals.length, captures.length);
+    out.runtimeReturnTypeName = function.runtimeReturnTypeName;
+    out.capturedLocals = capturedLocals;
+    out.captures = captures;
+    Map<Int, String>? cells = function.cellTypeNames;
+    if (cells != null) {
+        Map<Int, String> cellMap = cells as Map<Int, String>;
+        for (slot in sortedSlots(cellMap)) {
+            out.cellTypeSlots.add(slot);
+            out.cellTypeNames.add(cellMap.get(slot) as String);
+        }
+    }
+    Map<Int, String>? typed = function.localTypeNames;
+    if (typed != null) {
+        Map<Int, String> localMap = typed as Map<Int, String>;
+        for (slot in sortedSlots(localMap)) {
+            out.localTypeSlots.add(slot);
+            out.localTypeNames.add(localMap.get(slot) as String);
+        }
+    }
+    return out;
+}
+
+fun methodOf(method: FletMethod): ClassMethod {
+    return ClassMethod(method.name, method.sourceName, method.functionId, method.parameterCount, method.returnTypeName, method.runtimeReturnTypeName, method.isAbstract);
+}
+
+fun classOf(definition: FletClass): ClassDef {
+    List<ClassField> fields = [];
+    for (field in definition.fields) {
+        Int defaultKind = tagOf(fieldDefaultNames(), memberName(str(field.defaultKind)), "FletFieldDefaultKind");
+        fields.add(ClassField(field.name, field.typeName, field.runtimeTypeName, field.isConst, field.isReadOnly, field.isPrivate, defaultKind, constantOf(field.defaultValue)));
+    }
+    List<ClassStaticField> staticFields = [];
+    for (field in definition.staticFields) {
+        staticFields.add(ClassStaticField(field.name, field.typeName, field.runtimeTypeName, field.isConst, field.isReadOnly, field.isPrivate, field.globalSlot));
+    }
+    List<ClassConstructor> constructors = [];
+    for (constructor in definition.constructors) {
+        constructors.add(ClassConstructor(constructor.functionId, parametersOf(constructor.parameters), constructor.name));
+    }
+    // The unnamed constructor: the list's own entry when it is one of them, else one of its own.
+    ClassConstructor? unnamed = null;
+    FletConstructor? chosen = definition.constructor;
+    if (chosen != null) {
+        var index = -1;
+        for (position in 0..definition.constructors.length) {
+            if (index < 0 && definition.constructors[position] == chosen) {
+                index = position;
+            }
+        }
+        if (index >= 0) {
+            unnamed = constructors[index];
+        } else {
+            FletConstructor own = chosen as FletConstructor;
+            unnamed = ClassConstructor(own.functionId, parametersOf(own.parameters), own.name);
+        }
+    }
+    List<ClassMethod> methods = [];
+    for (method in definition.methods) {
+        methods.add(methodOf(method));
+    }
+    List<ClassMethod> staticMethods = [];
+    for (method in definition.staticMethods) {
+        staticMethods.add(methodOf(method));
+    }
+    List<Int> compatible = [];
+    for (id in definition.compatibleClassIds) {
+        compatible.add(id);
+    }
+    Int baseClassId = definition.baseClassId ?? -1;
+    return ClassDef(definition.id, definition.name, definition.isAbstract, definition.isInterface, definition.isStruct, definition.isExported, baseClassId, copyStrings(definition.interfaceNames), compatible, copyStrings(definition.assignableTypeNames), fields, staticFields, constructors, unnamed, methods, staticMethods);
+}

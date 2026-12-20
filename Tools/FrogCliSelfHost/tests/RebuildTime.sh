@@ -44,6 +44,9 @@ mkdir -p "$logs" "$work/out"
 export FROG_REPO_ROOT="$root"
 # The machine is shared: four clang processes at a time unless told otherwise (FROG_JOBS, NativeToolchain.flet).
 export FROG_JOBS="${FROG_JOBS:-4}"
+# A native build hands its module to the LLVM back end in memory; this keeps its bytecode beside the units
+# (module.fletbc), to compare with a build from scratch.
+export FROG_KEEP_BYTECODE=1
 
 load() { cut -d' ' -f1 /proc/loadavg 2>/dev/null || echo "?"; }
 # The machine's disk pressure (avg10 of "some" in /proc/pressure/io): a time measured above 20 is not usable.
