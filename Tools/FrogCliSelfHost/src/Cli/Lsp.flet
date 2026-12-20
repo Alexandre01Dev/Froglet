@@ -15,13 +15,16 @@ import Cli.LspJson.{member, memberAt, stringMember, intMember, boolMember, array
 import Cli.LspDocuments.{LspDocument, uriToPath, pathToUri, offsetIn, rangeJson};
 import Cli.LspNavigation.{LspWorkspace, ParsedFile, ProjectHit, hoverAt, definitionsAt, typeDefinitionsAt, referencesAt, isLibraryName, documentSymbolsJson, foldingRangesJson, semanticTokensJson, semanticTokensLegendJson, projectFiles, locationJson};
 import Cli.LspEditing.{completionJson, signatureHelpJson, codeActionsJson};
+import Cli.LspTypes.{memberHoverJson, memberDefinitions, aliasDefinitions, includePathOf};
+import Cli.LspPages.{isIncludedSheet, sheetHover, sheetDefinition, sheetCompletion, sheetDiagnostics};
 import Cli.LspSymbols.{Declaration, flatten, identifierAt, renameRefusal};
 import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxTree.{SyntaxTree};
-import Syntax.SyntaxNodes.{CompilationUnitSyntax};
+import Syntax.SyntaxNodes.{CompilationUnitSyntax, IncludeDeclarationSyntax};
 import Text.TextSpan.{TextSpan};
 import Text.TextPosition.{TextPosition};
 import Cli.LspAnalysis.{LspAnalysis, analyzeFile, checkHost, sourceOf, diagnosticJson, isQuiet, millisSince};
+import Cli.LspInput.{lspReader, lspTimer};
 include std.cli as cli;
 include std.memory as memory;
 
@@ -64,9 +67,22 @@ export class LspServer {
     /// The error a request answers with, set by the request's handler (a refused rename).
     var failureCode = 0;
     var failureMessage = "";
+    /// The inbox the reader fills (Cli/LspInput.flet), and the delays the timer is asked for.
+    var inbox: WorkerChannel<String>? = null;
+    var delays: WorkerChannel<Int>? = null;
+    var inputEnded = false;
+    var timerArmed = false;
+    /// The ids of the requests cancelled in the batch being handled.
+    var cancelled: List<String> = [];
+    /// Counts what can change every document's diagnostics at once: an included page or style changed, a document
+    /// opened or closed, the settings, a file changed on the disk. A check that saw an older one is outdated.
+    var sharedGeneration = 0;
+    /// When the last edit came (now()), for the pause a slow check waits for.
+    var lastEdit: Duration;
 
     init() {
         this.workspace = LspWorkspace();
+        this.lastEdit = now();
     }
 
     fun fail(code: Int, message: String): String {
@@ -82,66 +98,6 @@ export class LspServer {
     }
 
     // ---- framing ----
-
-    /// The next header line, without its line end, or null when the input has ended. Read with readText, as the
-    /// body is: on Windows, readText reads the input as bytes from its first call on.
-    fun readHeaderLine(): String? {
-        List<String> characters = [];
-        while (true) {
-            String? next = cli.readText(1);
-            if (next == null) {
-                return if (characters.length == 0) null else characters.join("");
-            }
-            String c = next as String;
-            if (c == "\n") {
-                return characters.join("");
-            }
-            if (c != "\r") {
-                characters.add(c);
-            }
-            if (characters.length > 1000) {
-                return characters.join("");
-            }
-        }
-        return null;
-    }
-
-    /// The body of the next message, or null when the input has ended.
-    fun readMessage(): String? {
-        var length = -1;
-        while (true) {
-            String? line = this.readHeaderLine();
-            if (line == null) {
-                return null;
-            }
-            String header = (line as String).trim();
-            if (header.length == 0) {
-                if (length >= 0) {
-                    break;
-                }
-                continue;
-            }
-            Int colon = header.indexOf(":");
-            if (colon > 0 && header.substring(0, colon).trim().toLower() == "content-length") {
-                String digits = header.substring(colon + 1).trim();
-                var value = 0;
-                var valid = digits.length > 0;
-                for (i in 0..digits.length) {
-                    Int d = "0123456789".indexOf(digits.substring(i, 1));
-                    if (d < 0) {
-                        valid = false;
-                        break;
-                    }
-                    value = value * 10 + d;
-                }
-                length = if (valid) value else -1;
-            }
-        }
-        if (length == 0) {
-            return "";
-        }
-        return cli.readText(length);
-    }
 
     /// Writes one message, whole: writeText neither cuts a long text nor turns "\n" into "\r\n" on Windows, as
     /// print does.
@@ -170,22 +126,89 @@ export class LspServer {
 
     // ---- the loop ----
 
+    /// Serves until `exit` or the end of the input. A worker reads the input (Cli/LspInput.flet), so every message
+    /// already sent is in the inbox before a check starts: a burst of edits is applied at once, the requests are
+    /// answered first, and only the last text is checked. A check never waits behind another one.
     fun run(): Int {
-        while (true) {
-            if (this.dirty.length > 0) {
-                this.checkDirty();
-            }
-            String? body = this.readMessage();
-            if (body == null) {
-                this.log("the input ended");
-                return if (this.shutdownAsked) 0 else 1;
-            }
-            this.handle(body as String);
-            if (this.exitAsked) {
-                return if (this.shutdownAsked) 0 else 1;
+        WorkerChannel<String> inbox = WorkerChannel<String>();
+        WorkerChannel<Int> delays = WorkerChannel<Int>();
+        this.inbox = inbox;
+        this.delays = delays;
+        var reader = Worker.spawn(lspReader, inbox);
+        var timer = Worker.spawn(lspTimer, delays, inbox);
+        this.log("reading on " + reader.placement() + ", timer on " + timer.placement());
+        while (!this.inputEnded && !this.exitAsked) {
+            String first = inbox.receiveBlocking();
+            this.take(first);
+            this.drainInbox();
+            if (!this.inputEnded && !this.exitAsked) {
+                this.checkDue();
             }
         }
-        return 0;
+        delays.close();
+        inbox.close();
+        if (this.inputEnded && !this.exitAsked) {
+            this.log("the input ended");
+        }
+        return if (this.shutdownAsked) 0 else 1;
+    }
+
+    /// Handles every item already in the inbox, without waiting for more. The `$/cancelRequest`s among them are read
+    /// first: a request cancelled before it was answered is refused (RequestCancelled) without being computed.
+    fun drainInbox() {
+        List<String> waiting = [];
+        while (this.inbox != null && (this.inbox as WorkerChannel<String>).size() > 0) {
+            String item = (this.inbox as WorkerChannel<String>).receiveBlocking();
+            waiting.add(item);
+        }
+        for (item in waiting) {
+            if (item.startsWith("m") && item.contains("$/cancelRequest")) {
+                this.noteCancel(item.substring(1));
+            }
+        }
+        for (item in waiting) {
+            if (this.inputEnded || this.exitAsked) {
+                return;
+            }
+            this.take(item);
+        }
+        List<String> none = [];
+        this.cancelled = none;
+    }
+
+    fun take(item: String) {
+        if (item == "e") {
+            this.inputEnded = true;
+        } else if (item == "t") {
+            this.timerArmed = false;
+        } else if (item.startsWith("m")) {
+            this.handle(item.substring(1));
+        }
+    }
+
+    fun noteCancel(body: String) {
+        JsonValue? parsed = parseJson(body);
+        if (parsed == null || stringMember(parsed, "method") != "$/cancelRequest") {
+            return;
+        }
+        JsonValue? id = member(member(parsed, "params"), "id");
+        if (id != null) {
+            this.cancelled.add((id as JsonValue).encode());
+        }
+    }
+
+    /// Whether more input waits: a check should not start, and a check's result may be outdated.
+    fun inputWaiting(): Bool {
+        return this.inbox != null && (this.inbox as WorkerChannel<String>).size() > 0;
+    }
+
+    /// Asks the timer for a wake in `millis`, unless one is already coming.
+    fun wakeIn(millis: Int) {
+        if (this.timerArmed || this.delays == null) {
+            return;
+        }
+        this.timerArmed = true;
+        (this.delays as WorkerChannel<Int>).sendBlocking(if (millis < 1) 1 else millis);
     }
 
     fun handle(body: String) {
@@ -216,6 +239,10 @@ export class LspServer {
         }
         if (this.shutdownAsked) {
             this.replyError(id, -32600, "The server is shut down: only exit is accepted.");
+            return;
+        }
+        if (this.cancelled.contains(id)) {
+            this.replyError(id, -32800, "Cancelled before it was answered.");
             return;
         }
         try {
@@ -255,6 +282,9 @@ export class LspServer {
             return null;
         }
         LspDocument? found = this.document(params);
+        if (found != null && isIncludedSheet((found as LspDocument).path)) {
+            return this.answerSheet(method, params, found as LspDocument);
+        }
         if (found == null || !isFrogletSource((found as LspDocument).path)) {
             return this.emptyAnswer(method);
         }
@@ -263,9 +293,13 @@ export class LspServer {
         JsonValue? position = member(params, "position");
         Int offset = offsetIn(doc.source, intMember(position, "line") ?? 0, intMember(position, "character") ?? 0);
         if (method == "textDocument/hover") {
-            return hoverAt(file, offset, this.workspace) ?? "null";
+            return memberHoverJson(file, offset, this.workspace) ?? hoverAt(file, offset, this.workspace) ?? "null";
         }
         if (method == "textDocument/definition") {
+            List<ProjectHit>? member = memberDefinitions(file, offset, this.workspace) ?? aliasDefinitions(file, offset);
+            if (member != null && (member as List<ProjectHit>).length > 0) {
+                return this.locations(member as List<ProjectHit>);
+            }
             return this.locations(definitionsAt(file, offset, this.filesFor(doc), this.workspace));
         }
         if (method == "textDocument/typeDefinition") {
@@ -302,6 +336,89 @@ export class LspServer {
         return null;
     }
 
+    /// A request on a file a program includes (a page, a style sheet, a MOSS sheet): Cli/LspPages.flet. Its colours
+    /// stay the editor's own (no semantic tokens).
+    fun answerSheet(method: String, params: JsonValue?, doc: LspDocument): String? {
+        JsonValue? position = member(params, "position");
+        Int offset = offsetIn(doc.source, intMember(position, "line") ?? 0, intMember(position, "character") ?? 0);
+        if (method == "textDocument/hover") {
+            return sheetHover(doc.source, doc.text, offset) ?? "null";
+        }
+        if (method == "textDocument/definition") {
+            return sheetDefinition(doc.source, doc.text, offset, this.openUris());
+        }
+        if (method == "textDocument/completion") {
+            return sheetCompletion(doc.source, doc.text, offset);
+        }
+        if (method == "textDocument/semanticTokens/full") {
+            return "null";
+        }
+        return this.emptyAnswer(method);
+    }
+
+    /// The URI each open document was opened by, by its path.
+    fun openUris(): Map<String, String> {
+        Map<String, String> byPath = {};
+        for (uri in this.documents) {
+            byPath[this.documents[uri].path] = uri;
+        }
+        return byPath;
+    }
+
+    /// The open Froglet documents whose includes name the file `path`.
+    fun includersOf(path: String): List<LspDocument> {
+        List<LspDocument> found = [];
+        String wanted = getFullPath(path).toLower();
+        for (uri in this.documents) {
+            LspDocument doc = this.documents[uri];
+            if (!isFrogletSource(doc.path)) {
+                continue;
+            }
+            ParsedFile file = this.workspace.parse(doc.path, doc.text, doc.codes);
+            for (statement in file.tree.root.statements) {
+                if (statement is IncludeDeclarationSyntax includeNode) {
+                    String? included = includePathOf(file, includeNode);
+                    if (included != null && (included as String).toLower() == wanted) {
+                        found.add(doc);
+                        break;
+                    }
+                }
+            }
+        }
+        return found;
+    }
+
+    /// Whether an open document is a sheet that publishes its own diagnostics (LspServer.checkSheet).
+    fun isOpenSheet(path: String): Bool {
+        String wanted = getFullPath(path).toLower();
+        for (uri in this.documents) {
+            LspDocument doc = this.documents[uri];
+            if (isIncludedSheet(doc.path) && getFullPath(doc.path).toLower() == wanted) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// The diagnostics of an open page, style sheet or MOSS sheet, from the compiler's own reader: a MOSS sheet always,
+    /// a page or a CSS file once an open Froglet document includes it (an HTML file of another kind of project is
+    /// left alone).
+    fun checkSheet(doc: LspDocument) {
+        List<String> items = [];
+        if (endsWithIgnoreCase(doc.path, ".moss") || this.includersOf(doc.path).length > 0) {
+            items = sheetDiagnostics(doc.source);
+        }
+        this.notify("textDocument/publishDiagnostics", jsonObject([stringField("uri", doc.uri), intField("version", doc.version), jsonField("diagnostics", jsonArray(items))]));
+    }
+
+    fun checkOpenSheets() {
+        for (uri in this.documents) {
+            if (isIncludedSheet(this.documents[uri].path)) {
+                this.checkSheet(this.documents[uri]);
+            }
+        }
+    }
+
     /// What a request on a document the server does not analyse (an unknown one, an included page) answers.
     fun emptyAnswer(method: String): String? {
         if (method == "textDocument/semanticTokens/full") {
@@ -323,7 +440,7 @@ export class LspServer {
         for (uri in this.documents) {
             open.add(this.documents[uri].path);
         }
-        return projectFiles(doc.path, open);
+        return this.workspace.projectFilesOf(doc.path, open);
     }
 
     fun locations(hits: List<ProjectHit>): String {
@@ -493,7 +610,8 @@ export class LspServer {
                 this.markAllDirty();
             } else if (method == "workspace/didChangeWatchedFiles") {
                 // A file changed on the disk, outside the editor's buffers: every open document is checked again.
-                this.generation += 1;
+                this.sharedChange();
+                this.workspace.forgetProjectFiles();
                 this.markAllDirty();
             }
         } catch (error: Error) {
@@ -532,7 +650,7 @@ export class LspServer {
             boolField("documentSymbolProvider", true),
             boolField("foldingRangeProvider", true),
             jsonField("semanticTokensProvider", jsonObject([jsonField("legend", semanticTokensLegendJson()), boolField("full", true), boolField("range", false)])),
-            jsonField("completionProvider", jsonObject([jsonField("triggerCharacters", "[\".\",\":\"]"), boolField("resolveProvider", false)])),
+            jsonField("completionProvider", jsonObject([jsonField("triggerCharacters", "[\".\",\":\",\"<\",\"\\\"\",\"/\"]"), boolField("resolveProvider", false)])),
             jsonField("signatureHelpProvider", jsonObject([jsonField("triggerCharacters", "[\"(\",\",\"]")])),
             jsonField("renameProvider", jsonObject([boolField("prepareProvider", true)])),
             jsonField("codeActionProvider", jsonObject([jsonField("codeActionKinds", "[\"quickfix\"]"), boolField("resolveProvider", false)])),
@@ -558,7 +676,7 @@ export class LspServer {
         Bool? warnings = boolMember(settings, "warnings");
         if (warnings != null && warnings as Bool != this.showWarnings) {
             this.showWarnings = warnings as Bool;
-            this.generation += 1;
+            this.sharedChange();
         }
         String? check = stringMember(settings, "check");
         if (check != null) {
@@ -591,6 +709,12 @@ export class LspServer {
         setOpenText(doc.path, FileText(doc.text, doc.codes));
     }
 
+    /// A change that can alter every open document's diagnostics (LspServer.sharedGeneration).
+    fun sharedChange() {
+        this.generation += 1;
+        this.sharedGeneration += 1;
+    }
+
     fun didOpen(params: JsonValue?) {
         JsonValue? item = member(params, "textDocument");
         String? uri = stringMember(item, "uri");
@@ -601,7 +725,8 @@ export class LspServer {
         LspDocument doc = LspDocument(uri as String, this.pathOf(uri as String), stringMember(item, "languageId") ?? "froglet", intMember(item, "version") ?? 0, text as String);
         this.documents[doc.uri] = doc;
         this.holdText(doc);
-        this.generation += 1;
+        this.sharedChange();
+        this.workspace.forgetProjectFiles();
         this.changed(doc);
     }
 
@@ -629,7 +754,12 @@ export class LspServer {
         }
         doc.version = intMember(member(params, "textDocument"), "version") ?? doc.version;
         this.holdText(doc);
+        this.lastEdit = now();
         this.generation += 1;
+        if (!isFrogletSource(doc.path) && this.includersOf(doc.path).length > 0) {
+            // An included page or style changed: what the checks of the files including it read changed.
+            this.sharedGeneration += 1;
+        }
         if (this.checkOnChange) {
             this.changed(doc);
         }
@@ -655,7 +785,7 @@ export class LspServer {
         LspDocument doc = found as LspDocument;
         this.documents.remove(doc.uri);
         setOpenText(doc.path, null);
-        this.generation += 1;
+        this.sharedChange();
         List<String> next = [];
         for (uri in this.dirty) {
             if (uri != doc.uri) {
@@ -670,17 +800,40 @@ export class LspServer {
         }
         this.publishedFor.remove(doc.uri);
         if (!isFrogletSource(doc.path)) {
-            this.markAllDirty();
+            for (includer in this.includersOf(doc.path)) {
+                this.markDirty(includer);
+            }
+        } else {
+            this.checkOpenSheets();
         }
     }
 
     /// A document's text changed: it is checked, or, when it is not Froglet (an included page or style), the Froglet
-    /// documents are.
+    /// documents are. The document edited is checked first.
     fun changed(doc: LspDocument) {
-        if (isFrogletSource(doc.path)) {
-            this.markDirty(doc);
-        } else {
-            this.markAllDirty();
+        if (!isFrogletSource(doc.path)) {
+            this.sheetChanged(doc);
+            return;
+        }
+        this.markDirty(doc);
+        if (this.dirty.length > 1 && this.dirty[0] != doc.uri) {
+            List<String> ordered = [doc.uri];
+            for (uri in this.dirty) {
+                if (uri != doc.uri) {
+                    ordered.add(uri);
+                }
+            }
+            this.dirty = ordered;
+        }
+    }
+
+    /// A page, style sheet or MOSS sheet changed: its own diagnostics, and the Froglet documents that include it.
+    fun sheetChanged(doc: LspDocument) {
+        if (isIncludedSheet(doc.path)) {
+            this.checkSheet(doc);
+        }
+        for (includer in this.includersOf(doc.path)) {
+            this.markDirty(includer);
         }
     }
 
@@ -701,15 +854,44 @@ export class LspServer {
 
     // ---- diagnostics ----
 
-    fun checkDirty() {
-        List<String> pending = this.dirty;
-        List<String> none = [];
-        this.dirty = none;
-        for (uri in pending) {
-            LspDocument? doc = this.documents.get(uri);
-            if (doc != null) {
-                this.check(doc as LspDocument);
+    /// How long a check of `doc` waits after the last edit: none for a file that checks fast; for one whose last check
+    /// was slow, a pause in the typing, so that the requests typing sends (completion, tokens, symbols) are answered
+    /// at once instead of after a check whose text is already outdated.
+    fun pauseFor(doc: LspDocument): Int {
+        if (!this.timings.containsKey(doc.uri)) {
+            return 0;
+        }
+        Int last = this.timings[doc.uri][1];
+        if (last < 120) {
+            return 0;
+        }
+        return if (last > 1500) 400 else 250;
+    }
+
+    /// Checks the dirty documents, the one edited last first, while no input waits. A document whose last check was
+    /// slow waits for a pause in the typing (LspServer.pauseFor): the timer wakes the loop when it is over.
+    fun checkDue() {
+        while (this.dirty.length > 0) {
+            if (this.inputWaiting()) {
+                return;
             }
+            String uri = this.dirty[0];
+            LspDocument? found = this.documents.get(uri);
+            if (found == null) {
+                this.dirty.removeAt(0);
+                continue;
+            }
+            LspDocument doc = found as LspDocument;
+            Int pause = this.pauseFor(doc);
+            if (pause > 0) {
+                Int since = millisSince(this.lastEdit);
+                if (since < pause) {
+                    this.wakeIn(pause - since);
+                    return;
+                }
+            }
+            this.dirty.removeAt(0);
+            this.check(doc);
         }
     }
 
@@ -736,6 +918,9 @@ export class LspServer {
         return pathToUri(path);
     }
 
+    /// Checks `doc` and publishes its diagnostics, unless what came in during the check made them outdated (its text
+    /// changed, or something every document reads): then it is checked again, from its new text, once the input is
+    /// handled.
     fun check(doc: LspDocument) {
         if (doc.checkedGeneration == this.generation && doc.checkedText == doc.text) {
             // Nothing it reads changed since its last check (a save, the same settings again): same diagnostics.
@@ -744,17 +929,32 @@ export class LspServer {
         if (this.host == null) {
             this.host = checkHost();
         }
+        String text = doc.text;
+        Int generation = this.generation;
+        Int shared = this.sharedGeneration;
         Duration started = now();
         LspAnalysis analysis = analyzeFile(doc.path, FileText(doc.text, doc.codes), this.host as FletHost);
-        doc.checkedText = doc.text;
-        doc.checkedGeneration = this.generation;
         this.lastAnalysisMillis = millisSince(started);
         this.recordTiming(doc.uri, this.lastAnalysisMillis);
         this.log("checked " + doc.path + " v" + str(doc.version) + " in " + str(this.lastAnalysisMillis) + " ms");
+        // The requests that came during the check are answered before its result is published.
+        this.drainInbox();
+        LspDocument? still = this.documents.get(doc.uri);
+        if (still == null || this.inputEnded || this.exitAsked) {
+            return;
+        }
+        if (doc.text != text || this.sharedGeneration != shared) {
+            this.log("dropped the check of " + doc.path + ": outdated by what came during it");
+            this.markDirty(doc);
+            this.collectAfterCheck();
+            return;
+        }
+        doc.checkedText = text;
+        doc.checkedGeneration = generation;
         List<String> others = [];
         this.publishFile(doc.uri, doc.version, doc.source, analysis.of(doc.path), true);
         for (path in analysis.files) {
-            if (path == doc.path) {
+            if (path == doc.path || this.isOpenSheet(path)) {
                 continue;
             }
             List<Diagnostic> shown = this.visible(analysis.of(path));
@@ -776,9 +976,14 @@ export class LspServer {
             }
         }
         this.publishedFor[doc.uri] = others;
-        // A check leaves cycles behind (syntax trees, the module graph). The frog's runtime collects them only past
-        // millions of candidates, a threshold made for one compile per process: a server that compiles at each edit
-        // collects them here, or it grows by megabytes per edit (tests/LspMemory.sh).
+        this.checkOpenSheets();
+        this.collectAfterCheck();
+    }
+
+    /// A check leaves cycles behind (syntax trees, the module graph). The frog's runtime collects them only past
+    /// millions of candidates, a threshold made for one compile per process: a server that compiles at each edit
+    /// collects them here, or it grows by megabytes per edit (tests/LspMemory.sh).
+    fun collectAfterCheck() {
         Duration collecting = now();
         Int freed = memory.collect();
         this.log("collected " + str(freed) + " cells in " + str(millisSince(collecting)) + " ms; " + str(memory.bytes() / 1048576) + " MiB held");

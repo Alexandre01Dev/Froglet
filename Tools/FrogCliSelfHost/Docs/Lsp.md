@@ -22,7 +22,8 @@ error.
 | `textDocument/definition`, `typeDefinition` | in the file, then across the project |
 | `textDocument/references`, `prepareRename`, `rename` | across the project, open buffers first; a library name is not renamed |
 | `textDocument/documentSymbol`, `foldingRange`, `semanticTokens/full` | from the syntax tree, also while the file does not compile |
-| `textDocument/completion` | names in scope, members after a dot, types where a type goes, a module's functions, imported names |
+| `textDocument/completion` | by context, also on Ctrl+Space without a trigger character. After a dot: the members of the receiver's type, read from the syntax trees, so `page.` lists a page's ids and `page.more.` its element's methods while the file does not compile. At statement start: locals, parameters, globals, imported names, the library, keywords and snippets (`for`, `fun`, `if`, `match`, …). Inside an expression: the same without statement snippets. Where a type goes: types. After `import` or `include`: module names; inside `include "…"`: the files an include can name. Nothing in a comment or a string. Trigger characters: `.` `:` `<` `"` `/` |
+| hover, definition, completion in an included `.html`, `.css` or `.moss` file | an id's member and handle type, a class's rule in the linked style sheet, a MOSS property's kind and keywords, a token's declaration; the classes the linked sheets style inside `class="…"`; MOSS properties, their keywords and the sheet's tokens |
 | `textDocument/signatureHelp` | the function a call names and the argument the caret is in |
 | `textDocument/codeAction` | `frog fix`'s repairs, the certain ones preferred, and `import` of a name another project file exports |
 | `froglet/introspect/document`, `froglet/introspect/analysis`, `froglet/contractAccess` | as the C# server answers them |
@@ -34,6 +35,10 @@ changes the diagnostics of the `.flet` that includes it. Saving or closing a fil
 except those whose last check read nothing that changed since (their text, the other open texts, the settings): a save
 right after the check of an edit costs nothing. `workspace/didChangeWatchedFiles`, a file changed outside the editor,
 checks every open file again.
+
+An open `.html`, `.css` or `.moss` file has its own diagnostics, from the compiler's own reader of includes: a MOSS
+sheet always, a page or a style sheet once an open Froglet file includes it (an HTML file of another kind of project is
+left alone). Editing it checks again only the open Froglet files that include it.
 
 The project of a file is the nearest folder above it holding a `project.pad` (or a `.frogproj`); without one, the
 file's own folder. References and rename read the `.flet` and `.fletx` files of the project.
@@ -218,6 +223,17 @@ most of it checking again, at every edit, the functions generated for `counter.h
 sit behind one function, `analyzeFile` (Cli/LspAnalysis.flet), so that an incremental front end, which keeps what did
 not change between checks, can replace it.
 
+The server never waits for a check to answer. A reader thread (`Cli/LspInput.flet`) reads the editor's messages into a
+channel. The main loop takes every waiting message before it checks:
+- requests are answered first, and `$/cancelRequest` is honoured;
+- a burst of edits becomes one check of the last text, and the edited file goes first;
+- after an edit of a file whose last check was slow (over 120 ms), the check waits 250 ms (400 ms past 1.5 s);
+- a check whose text changed while it ran is dropped, not published.
+
+Completion, hover and definition read the syntax trees, the library and the modules generated for includes, so they
+never wait for a check. A running check is not interrupted yet: one arriving request waits at most one check. The
+incremental front end's `stopWhen` will remove that wait.
+
 After each check the server runs the runtime's cycle collector (`std.memory.collect`): the frog is built to collect
 only past millions of candidates, a threshold made for one compile per process, and a server that compiles at every
 edit would otherwise hold gigabytes of garbage within minutes. `froglet/introspect/analysis` answers `heldBytes`, what
@@ -225,7 +241,7 @@ the runtime's world holds after that collection.
 
 ## Tests
 
-- `Tools/FrogCliSelfHost/tests/Lsp.sh <native frog> <work folder>`: about fifty checks, a minute.
+- `Tools/FrogCliSelfHost/tests/Lsp.sh <native frog> <empty work folder>`: 64 checks, about a minute and a half.
 - `Tools/FrogCliSelfHost/tests/LspMemory.sh <native frog> <work folder> [edits]`: hundreds of edits; passes when the
   memory levels off. Slow.
 - `py tests/lsp_client.py parity <frog> <repo> <work> <other server's command...> --files <file...>`: the same

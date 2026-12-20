@@ -8,12 +8,14 @@ import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Text.TextPosition.{TextPosition};
 import Syntax.SyntaxNodes.{SyntaxNode, CompilationUnitSyntax, ExpressionSyntax, StatementSyntax, CallExpressionSyntax, MemberAccessExpressionSyntax, NameExpressionSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax};
-import Host.FileSystem.{getDirectoryName, getFullPath, combine, fileExists, endsWithIgnoreCase, separator};
+import Host.FileSystem.{getDirectoryName, getFullPath, combine, fileExists, endsWithIgnoreCase, separator, lastIndexOf};
+import Host.Files.{listDir};
 import Cli.Json.{JsonValue};
 import Cli.LspJson.{member, memberAt, stringMember, intMember, boolMember, arrayMember, jsonObject, jsonArray, jsonField, stringField, intField, boolField, lspQuote};
 import Cli.LspDocuments.{rangeJson, offsetIn};
 import Cli.LspSymbols.{Declaration, DeclarationKind, flatten, inScopeAt, declarationFor, containsOffset, pathTo, identifierAt};
-import Cli.LspNavigation.{ParsedFile, ProjectHit, LspWorkspace, LibraryEntry, isTypeKind, baseTypeName, inferType, receiverTypeOf, projectRootOf, builtInTypes};
+import Cli.LspNavigation.{ParsedFile, ProjectHit, LspWorkspace, LibraryEntry, isTypeKind, baseTypeName, inferType, receiverTypeOf, projectRootOf, builtInTypes, inferredDetail};
+import Cli.LspTypes.{Receiver, MemberItem, receiverBeforeDot, membersOfReceiver, includedModulesOf, importedFilesOf, includePathOf};
 
 // ---- completion ----
 
@@ -72,6 +74,27 @@ class Completions {
 
     fun library(entry: LibraryEntry, kind: Int) {
         this.add(entry.name, kind, entry.signature, "*" + entry.owner + "*", null);
+    }
+
+    /// A snippet: `body` is inserted with its placeholders ($1, ${1:name}, $0).
+    fun snippet(label: String, body: String, detail: String) {
+        String key = "15:" + label;
+        if (this.seen.containsKey(key)) {
+            return;
+        }
+        this.seen[key] = true;
+        this.items.add(jsonObject([stringField("label", label), intField("kind", 15), stringField("detail", detail), stringField("insertText", body), intField("insertTextFormat", 2), stringField("sortText", "5" + label)]));
+    }
+
+    /// A module's name, after what is already typed of it: `std.` typed, std.cli is offered as `cli`.
+    fun moduleName(name: String, typed: String, documentation: String?) {
+        if (!name.startsWith(typed)) {
+            return;
+        }
+        String rest = name.substring(typed.length);
+        if (rest.length > 0) {
+            this.add(rest, 9, name, documentation, "1" + rest);
+        }
     }
 
     fun json(): String {
@@ -141,62 +164,402 @@ export fun importedModuleFile(file: ParsedFile, moduleName: String): String? {
     return if (fileExists(fromRoot)) fromRoot else null;
 }
 
-/// The completion list at `offset` (LanguageFeatures.Complete): after a dot, the members of what precedes it; where a
-/// type goes, the types; elsewhere, the words of the language, the names in scope, the library's functions of the
-/// modules the file uses and the names the file imports.
+/// The completion list at `offset` (Ctrl+Space as well as a trigger character). By what precedes the word under the
+/// caret:
+/// - in a comment, nothing; in a string, nothing, but the files of the folder in an `include "…"`;
+/// - after `include` or `import`, the modules: the library's, the project's files;
+/// - after a dot, the members of what the chain before it is (Cli/LspTypes.flet): an included page's elements, a
+///   module's functions, a type's fields and methods, a library type's members;
+/// - where a type goes (`x: `, `-> `, `as `, `is `, `extends `, `List<`), the types;
+/// - after `<` in markup (.fletx), the tags and the components;
+/// - elsewhere, the names in scope (locals and parameters first), the file's and the imported names, the modules, the
+///   library's functions, the types, the words of the language and, where a statement starts, snippets.
 export fun completionJson(file: ParsedFile, offset: Int, workspace: LspWorkspace): String {
     Completions found = Completions();
     String text = file.text;
-    Int start = wordStart(text, offset);
+    Int at = if (offset > text.length) text.length else offset;
+    Int start = wordStart(text, at);
+    Int context = codeContext(text, start);
+    String line = lineBefore(text, start);
+    String trimmedLine = line.trim();
+    if (context == 2) {
+        return found.json();
+    }
+    if (context == 1) {
+        if (trimmedLine.startsWith("include \"")) {
+            includableFiles(file, found);
+        }
+        return found.json();
+    }
+    if (isModuleNamePosition(trimmedLine)) {
+        Int keywordEnd = trimmedLine.indexOf(" ");
+        String typed = if (trimmedLine.startsWith("export ")) trimmedLine.substring(14).trim() else trimmedLine.substring(keywordEnd + 1).trim();
+        moduleNames(file, workspace, found, trimmedLine.contains("import "), typed);
+        return found.json();
+    }
     String before = previousCharacter(text, start);
     if (before == ".") {
+        Int dot = previousCharacterAt(text, start);
+        if (dot > 0 && text.substring(dot - 1, 1) == ".") {
+            // A range (`0..`): a value follows.
+            valuesInScope(file, at, workspace, found, false);
+            return found.json();
+        }
+        Receiver? receiver = receiverBeforeDot(file, dot, workspace);
+        if (receiver != null) {
+            for (item in membersOfReceiver(file, receiver as Receiver, workspace)) {
+                found.add(item.name, item.kind, item.detail, item.documentation, null);
+            }
+            if (found.items.length > 0) {
+                return found.json();
+            }
+        }
         completeMembers(file, start, workspace, found);
         return found.json();
     }
-    Bool typePosition = before == ":" || before == "<" || (before == "," && insideAngles(text, start));
-    Bool statementStart = before == "" || before == "{" || before == "}" || before == ";" || before == "\n" || before == "\r";
-    if (typePosition) {
-        for (name in builtInTypes()) {
-            found.add(name, 22, null, null, "0" + name);
-        }
-        for (d in flatten(file.declarations)) {
-            if (isTypeKind(d.kind)) {
-                found.add(d.name, completionKind(d.kind), d.detail, null, "0" + d.name);
-            }
-        }
-        for (name in workspace.typeNames) {
-            found.add(name, 7, null, null, "0" + name);
-        }
-        importedNames(file, workspace, found, true);
+    if (before == "<" && isMarkupFile(file.path) && isTagStart(text, previousCharacterAt(text, start))) {
+        markupTags(file, at, workspace, found);
         return found.json();
     }
-    for (word in keywords()) {
-        found.add(word, 14, null, null, null);
+    if (isTypePosition(text, start)) {
+        typesInScope(file, workspace, found);
+        return found.json();
     }
-    if (statementStart) {
-        for (name in builtInTypes()) {
-            found.add(name, 22, null, null, null);
+    Bool statementStart = before == "" || before == "{" || before == "}" || before == ";" || before == "\n" || before == "\r" || trimmedLine.length == 0;
+    valuesInScope(file, at, workspace, found, statementStart);
+    return found.json();
+}
+
+/// 0 in code, 1 in a string, 2 in a comment, at `offset`: the line is read from its start (a string's `${…}` is
+/// code), and a block comment opened before and not closed.
+fun codeContext(text: String, offset: Int): Int {
+    Int opened = lastIndexOf(text.substring(0, offset), "/*");
+    if (opened >= 0 && lastIndexOf(text.substring(0, offset), "*/") < opened) {
+        return 2;
+    }
+    var i = offset - 1;
+    while (i >= 0 && text.substring(i, 1) != "\n") {
+        i -= 1;
+    }
+    i += 1;
+    var inString = false;
+    var holes = 0;
+    while (i < offset) {
+        String c = text.substring(i, 1);
+        if (inString) {
+            if (c == "\\") {
+                i += 2;
+                continue;
+            }
+            if (c == "\"") {
+                inString = false;
+            } else if (c == "$" && i + 1 < offset && text.substring(i + 1, 1) == "{") {
+                inString = false;
+                holes += 1;
+                i += 2;
+                continue;
+            }
+        } else {
+            if (c == "\"") {
+                inString = true;
+            } else if (c == "/" && i + 1 < offset && text.substring(i + 1, 1) == "/") {
+                return 2;
+            } else if (c == "}" && holes > 0) {
+                holes -= 1;
+                inString = true;
+            }
+        }
+        i += 1;
+    }
+    return if (inString) 1 else 0;
+}
+
+/// The text of the line from its start to `offset`.
+fun lineBefore(text: String, offset: Int): String {
+    var i = offset - 1;
+    while (i >= 0 && text.substring(i, 1) != "\n") {
+        i -= 1;
+    }
+    return text.substring(i + 1, offset - i - 1);
+}
+
+/// Where the last character before `offset` that is not a space or a tab is, or -1.
+fun previousCharacterAt(text: String, offset: Int): Int {
+    var at = offset - 1;
+    while (at >= 0) {
+        String c = text.substring(at, 1);
+        if (c != " " && c != "\t") {
+            return at;
+        }
+        at -= 1;
+    }
+    return -1;
+}
+
+/// The word before `offset`, spaces skipped (`return <` gives return).
+fun wordBefore(text: String, offset: Int): String {
+    var end = offset;
+    while (end > 0 && (text.substring(end - 1, 1) == " " || text.substring(end - 1, 1) == "\t")) {
+        end -= 1;
+    }
+    Int begin = wordStart(text, end);
+    return text.substring(begin, end - begin);
+}
+
+/// `include std.` or `import game.` being written: a module's name, not a value.
+fun isModuleNamePosition(trimmedLine: String): Bool {
+    for (keyword in ["include ", "import ", "export import "]) {
+        if (trimmedLine.startsWith(keyword)) {
+            String rest = trimmedLine.substring(keyword.length);
+            return !rest.contains("{") && !rest.contains(" as ") && !rest.contains("\"") && !rest.contains(";");
         }
     }
+    return false;
+}
+
+fun isMarkupFile(path: String): Bool {
+    return endsWithIgnoreCase(path, ".fletx");
+}
+
+/// Whether the `<` at `at` opens a tag: it follows no name, number or closing bracket (`a < b`, `List<`).
+fun isTagStart(text: String, at: Int): Bool {
+    Int previous = previousCharacterAt(text, at);
+    if (previous < 0) {
+        return true;
+    }
+    String c = text.substring(previous, 1);
+    if (c == ")" || c == "]" || isWordCharacter(c)) {
+        String word = wordBefore(text, at);
+        return word == "return" || word == "yield";
+    }
+    return true;
+}
+
+/// Where a type goes: after a declaration's colon, a return type's, `as`, `is`, `extends`, `implements`, or inside
+/// the angle brackets of a type's arguments.
+fun isTypePosition(text: String, start: Int): Bool {
+    Int at = previousCharacterAt(text, start);
+    if (at < 0) {
+        return false;
+    }
+    String c = text.substring(at, 1);
+    String word = wordBefore(text, start);
+    if (word == "as" || word == "is" || word == "extends" || word == "implements") {
+        return true;
+    }
+    if (c == "<" || (c == "," && insideAngles(text, start))) {
+        String owner = wordBefore(text, at);
+        return owner.length > 0 && owner.substring(0, 1) != owner.substring(0, 1).toLower();
+    }
+    if (c != ":") {
+        return false;
+    }
+    Int before = previousCharacterAt(text, at);
+    if (before < 0) {
+        return false;
+    }
+    if (text.substring(before, 1) == ")") {
+        return true;
+    }
+    // `var x:`, a field, a parameter of a declaration (`fun f(a:`), not a named argument of a call (`f(a: 1)`).
+    String name = wordBefore(text, at);
+    Int nameStart = wordStart(text, before + 1);
+    String keyword = wordBefore(text, nameStart);
+    if (keyword == "var" || keyword == "const" || keyword == "let" || keyword == "val") {
+        return true;
+    }
+    String line = lineBefore(text, nameStart);
+    if (name.length > 0 && (line.contains("fun ") || line.contains("init(") || line.contains("record ") || line.contains("on "))) {
+        String last = previousCharacter(text, nameStart);
+        return last == "(" || last == ",";
+    }
+    return false;
+}
+
+/// The types a file can name: the built-in ones, its own, those of its imports and includes, the library's.
+fun typesInScope(file: ParsedFile, workspace: LspWorkspace, found: Completions) {
+    for (name in builtInTypes()) {
+        found.add(name, 22, null, null, "2" + name);
+    }
+    for (d in flatten(file.declarations)) {
+        if (isTypeKind(d.kind)) {
+            found.add(d.name, completionKind(d.kind), d.detail, null, "0" + d.name);
+        }
+    }
+    List<ParsedFile> sources = importedFilesOf(file, workspace);
+    for (m in includedModulesOf(file, workspace)) {
+        sources.add(m);
+    }
+    for (source in sources) {
+        for (d in flatten(source.declarations)) {
+            if (isTypeKind(d.kind) && (d.isExported || source.generatedFrom != null)) {
+                found.add(d.name, completionKind(d.kind), d.detail, null, "1" + d.name);
+            }
+        }
+    }
+    for (name in workspace.typeNames) {
+        found.add(name, 7, null, "*native*", "3" + name);
+    }
+    for (name in workspace.membersByType) {
+        found.add(name, 7, null, "*library*", "3" + name);
+    }
+}
+
+/// The words of the language that start an expression.
+fun expressionKeywords(): List<String> {
+    return ["true", "false", "null", "this", "super", "if", "match", "fun", "await", "move", "is", "as", "in"];
+}
+
+/// What a statement can start with, written out: the snippet's label, its body (with placeholders) and a detail.
+fun snippets(): List<List<String>> {
+    return [
+        ["fun", "fun \${1:name}(\${2}) {\n\t\$0\n}", "function"],
+        ["if", "if (\${1:condition}) {\n\t\$0\n}", "if statement"],
+        ["ifelse", "if (\${1:condition}) {\n\t\$2\n} else {\n\t\$0\n}", "if / else"],
+        ["for", "for (\${1:item} in \${2:items}) {\n\t\$0\n}", "for loop"],
+        ["fori", "for (\${1:i} in 0..\${2:count}) {\n\t\$0\n}", "for over a range"],
+        ["while", "while (\${1:condition}) {\n\t\$0\n}", "while loop"],
+        ["match", "match (\${1:value}) {\n\t\${2:pattern} => \$0\n}", "match"],
+        ["try", "try {\n\t\$1\n} catch (\${2:error}: Error) {\n\t\$0\n}", "try / catch"],
+        ["class", "class \${1:Name} {\n\tinit(\${2}) {\n\t\t\$0\n\t}\n}", "class"],
+        ["record", "record \${1:Name}(\${2:field}: \${3:Int});", "record"],
+        ["enum", "enum \${1:Name} { \${2:First}, \${0:Second} }", "enum"]
+    ];
+}
+
+/// The names a value can be written with at `offset`.
+fun valuesInScope(file: ParsedFile, offset: Int, workspace: LspWorkspace, found: Completions, statementStart: Bool) {
+    // Locals and parameters first, then the file's own names.
     for (d in inScopeAt(file.declarations, offset)) {
-        if (d.kind != DeclarationKind.Constructor) {
-            found.declaration(d);
+        if (d.kind == DeclarationKind.Constructor) {
+            continue;
         }
+        Bool local = !isTopLevel(file, d);
+        found.add(d.name, completionKind(d.kind), d.detail ?? inferredDetail(d, file), null, (if (local) "0" else "1") + d.name);
     }
     Map<String, String> modules = activeModules(file);
     for (alias in modules) {
         if (alias != "std") {
-            found.add(alias, 9, modules[alias], null, null);
+            found.add(alias, 9, modules[alias], null, "1" + alias);
         }
+    }
+    // Names the imports and the includes without alias bring in.
+    importedNames(file, workspace, found, false);
+    for (statement in file.tree.root.statements) {
+        if (statement is IncludeDeclarationSyntax includeNode) {
+            if (includeNode.isPathInclude() && includeNode.alias == null) {
+                String? path = includePathOf(file, includeNode);
+                ParsedFile? module = if (path == null) null else workspace.includedModule(path as String);
+                if (module != null) {
+                    for (d in (module as ParsedFile).declarations) {
+                        found.add(d.name, completionKind(d.kind), d.detail, null, "2" + d.name);
+                    }
+                }
+            }
+        }
+    }
+    // The library's functions of the prelude and of the modules the file includes by name.
+    List<String> included = [];
+    for (alias in modules) {
+        included.add(modules[alias]);
     }
     for (name in workspace.globals) {
         LibraryEntry entry = workspace.globals[name];
-        if (entry.owner == "std") {
-            found.library(entry, 3);
+        if (included.contains(entry.owner)) {
+            found.add(entry.name, 3, entry.signature, "*" + entry.owner + "*", "3" + entry.name);
         }
     }
-    importedNames(file, workspace, found, false);
-    return found.json();
+    for (name in builtInTypes()) {
+        found.add(name, 22, null, null, "3" + name);
+    }
+    if (statementStart) {
+        for (word in keywords()) {
+            found.add(word, 14, null, null, "4" + word);
+        }
+        for (s in snippets()) {
+            found.snippet(s[0], s[1], s[2]);
+        }
+    } else {
+        for (word in expressionKeywords()) {
+            found.add(word, 14, null, null, "4" + word);
+        }
+    }
+}
+
+/// Whether a declaration is one of the file's top level (not a local).
+fun isTopLevel(file: ParsedFile, d: Declaration): Bool {
+    for (top in file.declarations) {
+        if (top == d) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// After `include` or `import`: the library's modules, the project's modules.
+fun moduleNames(file: ParsedFile, workspace: LspWorkspace, found: Completions, projectOnly: Bool, typed: String) {
+    if (!projectOnly) {
+        for (name in workspace.functionsByModule) {
+            if (name != "std") {
+                found.moduleName(name, typed, "*library*");
+            }
+        }
+        for (name in ["std.ui", "std.dom", "std.workers", "std.parallel", "std.sync", "std.json", "std.fs", "std.cli", "std.http"]) {
+            found.moduleName(name, typed, "*library*");
+        }
+    }
+    String root = projectRootOf(file.path);
+    String prefix = root + separator();
+    List<String> none = [];
+    for (path in workspace.projectFilesOf(file.path, none)) {
+        if (!path.startsWith(prefix) || !endsWithIgnoreCase(path, ".flet") || path == file.path) {
+            continue;
+        }
+        String relative = path.substring(prefix.length, path.length - prefix.length - 5);
+        found.moduleName(relative.replace(separator(), "."), typed, null);
+    }
+}
+
+/// In an `include "…"`: the files of the folder an include can name.
+fun includableFiles(file: ParsedFile, found: Completions) {
+    String? folder = getDirectoryName(file.path);
+    if (folder == null) {
+        return;
+    }
+    List<String>? names = listDir(folder as String);
+    if (names == null) {
+        return;
+    }
+    for (name in names as List<String>) {
+        for (suffix in [".html", ".css", ".moss", ".fletx", ".flet"]) {
+            if (endsWithIgnoreCase(name, suffix) && combine(folder as String, name) != file.path) {
+                found.add(name, 17, null, null, "0" + name);
+            }
+        }
+    }
+}
+
+/// After `<` in markup: the components the file can use (its functions and the fragments it includes, by their
+/// names) and the HTML tags.
+fun markupTags(file: ParsedFile, offset: Int, workspace: LspWorkspace, found: Completions) {
+    for (d in file.declarations) {
+        if ((d.kind == DeclarationKind.Function || d.kind == DeclarationKind.Method) && d.name.length > 0 && d.name.substring(0, 1) != d.name.substring(0, 1).toLower()) {
+            found.add(d.name, 7, d.detail, null, "0" + d.name);
+        }
+    }
+    for (statement in file.tree.root.statements) {
+        if (statement is IncludeDeclarationSyntax includeNode) {
+            if (includeNode.alias != null) {
+                String alias = (includeNode.alias as SyntaxToken).text;
+                if (alias.length > 0 && alias.substring(0, 1) != alias.substring(0, 1).toLower()) {
+                    found.add(alias, 7, includeNode.moduleQualifiedName(), null, "0" + alias);
+                }
+            }
+        }
+    }
+    for (tag in ["div", "span", "p", "a", "button", "input", "label", "form", "img", "ul", "ol", "li", "h1", "h2", "h3", "section", "header", "footer", "nav", "main", "article", "table", "tr", "td", "th", "textarea", "select", "option", "slot"]) {
+        found.add(tag, 10, null, null, "1" + tag);
+    }
 }
 
 fun insideAngles(text: String, start: Int): Bool {
