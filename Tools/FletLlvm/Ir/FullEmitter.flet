@@ -401,6 +401,15 @@ fun listPropertyOf(c: Constant): Int {
     return 0;
 }
 
+/// The List method a CallNativeMethod of the name constant `c` with one argument writes in place
+/// (FullWriter.emitListAdd): 1 `add` or `push`, 0 any other.
+fun listMethodOf(c: Constant): Int {
+    if (c.kind == 5 && (c.text == "add" || c.text == "push")) {
+        return 1;
+    }
+    return 0;
+}
+
 /// The instructions of [start, end) that begin a basic block, by offset from `start`: the first, every jump's and
 /// every catch's target, and what follows a conditional jump. The operand stack is in memory at each of them.
 fun blockLeaders(module: Module, start: Int, end: Int): List<Bool> {
@@ -1340,6 +1349,11 @@ class FullWriter {
             this.emitIterationCount(depth, tIps, tDepths, tTypes);
             return false;
         }
+        if (op == 55 && op2 == 1 && op1 >= 0 && op1 < this.module.constants.length &&
+            listMethodOf(this.module.constants[op1]) == 1) {
+            this.emitListAdd(op1, depth, tIps, tDepths, tTypes);
+            return false;
+        }
         if (op == 54 && op1 >= 0 && op1 < this.module.constants.length) {
             Int property = listPropertyOf(this.module.constants[op1]);
             if (property > 0) {
@@ -1769,6 +1783,106 @@ class FullWriter {
         this.line("${res} = phi %FrogletValue [ ${iv}, %${hit} ], [ ${sv}, %${slowEnd} ]");
         this.vDrop(2);
         this.vPush(3, res, 2, -1);
+    }
+
+    /// CallNativeMethod `add` or `push` with one argument on a List of values with room for it: the argument stored
+    /// at its end in place, its count and version moved on, as fletllvm_list_append_val does; anything else (another
+    /// receiver, a list of bytes, a full list that must grow) is fletllvm_call_native_method. The result, null on the
+    /// inline path, is owned in the receiver's slot.
+    fun emitListAdd(nameConst: Int, depth: Int, tIps: List<Int>, tDepths: List<Int>, tTypes: List<Int>) {
+        Int dr = depth - 2;
+        Int da = depth - 1;
+        VEntry er = this.vs[dr];
+        VEntry ea = this.vs[da];
+        String r = this.vValue(dr);
+        String a = this.vValue(da);
+        String check = this.freshLabel("add");
+        String hit = this.freshLabel("add");
+        String slowLbl = this.freshLabel("slow");
+        String slowEnd = this.freshLabel("slowend");
+        String join = this.freshLabel("join");
+        String pr = this.slotPtr(dr);
+        String pa = this.slotPtr(da);
+        String kr = this.fresh();
+        this.line("${kr} = extractvalue %FrogletValue ${r}, 1");
+        String isList = this.fresh();
+        this.line("${isList} = icmp eq i8 ${kr}, 5");
+        this.line("br i1 ${isList}, label %${check}, label %${slowLbl}, !prof !1");
+        this.out.add("${check}:");
+        String bits = this.fresh();
+        this.line("${bits} = extractvalue %FrogletValue ${r}, 0");
+        String cell = this.fresh();
+        this.line("${cell} = inttoptr i64 ${bits} to ptr");
+        String dp = this.fresh();
+        this.line("${dp} = getelementptr inbounds i8, ptr ${cell}, i64 32");
+        String def = this.fresh();
+        this.line("${def} = load ptr, ptr ${dp}");
+        String ekp = this.fresh();
+        this.line("${ekp} = getelementptr inbounds i8, ptr ${def}, i64 8");
+        String ek = this.fresh();
+        this.line("${ek} = load i8, ptr ${ekp}");
+        String values = this.fresh();
+        this.line("${values} = icmp ne i8 ${ek}, 19");
+        String cp = this.fresh();
+        this.line("${cp} = getelementptr inbounds i8, ptr ${cell}, i64 8");
+        String count = this.fresh();
+        this.line("${count} = load i64, ptr ${cp}");
+        String capp = this.fresh();
+        this.line("${capp} = getelementptr inbounds i8, ptr ${cell}, i64 16");
+        String cap = this.fresh();
+        this.line("${cap} = load i64, ptr ${capp}");
+        String room = this.fresh();
+        this.line("${room} = icmp slt i64 ${count}, ${cap}");
+        String ok = this.fresh();
+        this.line("${ok} = and i1 ${values}, ${room}");
+        this.line("br i1 ${ok}, label %${hit}, label %${slowLbl}, !prof !1");
+        this.out.add("${hit}:");
+        String ip = this.fresh();
+        this.line("${ip} = getelementptr inbounds i8, ptr ${cell}, i64 24");
+        String items = this.fresh();
+        this.line("${items} = load ptr, ptr ${ip}");
+        String ep = this.fresh();
+        this.line("${ep} = getelementptr inbounds %FrogletValue, ptr ${items}, i64 ${count}");
+        // An owned argument's count moves into the list; a borrowed one is retained.
+        if (ea.state == 1) {
+            this.line("store %FrogletValue zeroinitializer, ptr ${pa}");
+        } else if (ea.state == 2) {
+            this.line("call void @fl_retain(%FrogletValue ${a})");
+        }
+        this.line("store %FrogletValue ${a}, ptr ${ep}");
+        String next = this.fresh();
+        this.line("${next} = add i64 ${count}, 1");
+        this.line("store i64 ${next}, ptr ${cp}");
+        String vp = this.fresh();
+        this.line("${vp} = getelementptr inbounds i8, ptr ${cell}, i64 4");
+        String version = this.fresh();
+        this.line("${version} = load i32, ptr ${vp}");
+        String nextVersion = this.fresh();
+        this.line("${nextVersion} = add i32 ${version}, 1");
+        this.line("store i32 ${nextVersion}, ptr ${vp}");
+        if (er.state <= 1) {
+            this.line("call void @fl_val_release(ptr ${pr})");
+        }
+        this.line("br label %${join}");
+        this.out.add("${slowLbl}:");
+        this.vLend(dr);
+        this.vLend(da);
+        this.line("call void @fl_val_init_null(ptr %callret)");
+        String nameRef = this.tableRef("c", nameConst);
+        this.line("call void @fletllvm_call_native_method(ptr %mod, ptr ${pr}, i32 ${nameRef}, ptr ${pa}, i32 1, ptr %callret, ptr %status)");
+        this.checkStatus(depth, tIps, tDepths, tTypes);
+        this.releaseRange(dr, depth);
+        this.line("call void @fl_val_move(ptr ${pr}, ptr %callret)");
+        this.line("br label %${slowEnd}");
+        this.out.add("${slowEnd}:");
+        String sv = this.fresh();
+        this.line("${sv} = load %FrogletValue, ptr ${pr}");
+        this.line("br label %${join}");
+        this.out.add("${join}:");
+        String res = this.fresh();
+        this.line("${res} = phi %FrogletValue [ zeroinitializer, %${hit} ], [ ${sv}, %${slowEnd} ]");
+        this.vDrop(2);
+        this.vPush(1, res, -1, -1);
     }
 
     /// GetNativeProperty `length` (1) or `isEmpty` (2) of a List: its count, or whether it is 0, read in place; any
@@ -3951,6 +4065,9 @@ export class FullUnits {
                 } else if (op == 54 && op1 >= 0 && op1 < this.module.constants.length) {
                     // GetNativeProperty: whether its name is a List property read in place.
                     code.add("${op} ${a} ${b} p${listPropertyOf(this.module.constants[op1])}");
+                } else if (op == 55 && op1 >= 0 && op1 < this.module.constants.length) {
+                    // CallNativeMethod: whether its name is a List method written in place.
+                    code.add("${op} ${a} ${b} m${listMethodOf(this.module.constants[op1])}");
                 } else if (op == 13 && op1 >= 0 && op1 < this.module.constants.length) {
                     // CheckType: what its type constant's text lets the code test inline.
                     code.add("${op} ${a} ${b} t${typeTestKind(this.module.constants[op1])}");
