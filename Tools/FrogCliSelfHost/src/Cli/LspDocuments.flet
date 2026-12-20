@@ -1,0 +1,209 @@
+// The documents an editor holds open in `frog lsp` (Cli/Lsp.flet): their text, positions as the protocol counts them
+// (a zero-based line and UTF-16 code units in it, the protocol's default and the only encoding the compiler's spans
+// use), and the file URIs editors name them by.
+import Host.Chars.{codeUnitsOf};
+import Host.FileSystem.{separator};
+import Text.SourceText.{SourceText};
+import Text.TextPosition.{TextPosition};
+import Text.TextSpan.{TextSpan};
+import Cli.LspJson.{intField, jsonObject, jsonField};
+
+export class LspDocument {
+    var uri: String;
+    var path: String;
+    var languageId: String;
+    var version: Int;
+    var text: String = "";
+    var codes: List<Int> = [];
+    var source: SourceText;
+    /// The text of its last check and the server's generation then (LspServer.generation): equal to the current ones,
+    /// a check would publish the same diagnostics, and is skipped.
+    var checkedText: String? = null;
+    var checkedGeneration = 0;
+
+    init(uri: String, path: String, languageId: String, version: Int, text: String) {
+        this.uri = uri;
+        this.path = path;
+        this.languageId = languageId;
+        this.version = version;
+        this.text = text;
+        this.codes = codeUnitsOf(text);
+        this.source = SourceText.fromCodes(text, this.codes, path);
+    }
+
+    fun setText(text: String) {
+        this.text = text;
+        this.codes = codeUnitsOf(text);
+        this.source = SourceText.fromCodes(text, this.codes, this.path);
+    }
+
+    /// The offset of a protocol position: a line past the end is the end of the text, a character past the end of
+    /// its line is the end of that line.
+    fun offsetAt(line: Int, character: Int): Int {
+        return offsetIn(this.source, line, character);
+    }
+
+    /// Replaces the code units from `start` to `end` with `replacement` (an incremental change).
+    fun applyChange(start: Int, end: Int, replacement: String) {
+        Int from = if (start < 0) 0 else if (start > this.codes.length) this.codes.length else start;
+        Int to = if (end < from) from else if (end > this.codes.length) this.codes.length else end;
+        this.setText(this.text.substring(0, from) + replacement + this.text.substring(to));
+    }
+}
+
+/// The offset of a protocol position in `source` (see LspDocument.offsetAt).
+export fun offsetIn(source: SourceText, line: Int, character: Int): Int {
+    if (line < 0) {
+        return 0;
+    }
+    if (line >= source.lineCount()) {
+        return source.length();
+    }
+    Int start = source.getLineStart(line);
+    Int end = source.getLineEnd(line);
+    Int at = start + (if (character < 0) 0 else character);
+    return if (at > end) end else at;
+}
+
+/// `{"line":l,"character":c}` of an offset of `source`.
+export fun positionJson(source: SourceText, offset: Int): String {
+    Int at = if (offset < 0) 0 else if (offset > source.length()) source.length() else offset;
+    TextPosition p = source.getPosition(at);
+    return jsonObject([intField("line", p.line - 1), intField("character", p.column - 1)]);
+}
+
+/// `{"start":…,"end":…}` of a span of `source`.
+export fun rangeJson(source: SourceText, span: TextSpan): String {
+    return jsonObject([jsonField("start", positionJson(source, span.start)), jsonField("end", positionJson(source, span.end()))]);
+}
+
+/// The span `span` widened to one character when it is empty, as editors draw nothing for an empty range: the
+/// character after it, or before it at the end of a line.
+export fun visibleSpan(source: SourceText, span: TextSpan): TextSpan {
+    if (span.length > 0 || source.length() == 0) {
+        return span;
+    }
+    Int start = if (span.start > source.length()) source.length() else span.start;
+    TextPosition p = source.getPosition(start);
+    Int lineEnd = source.getLineEnd(p.line - 1);
+    if (start < lineEnd) {
+        return TextSpan(start, 1);
+    }
+    return if (start > 0) TextSpan(start - 1, 1) else TextSpan(start, 0);
+}
+
+fun hexValue(code: Int): Int {
+    if (code >= 48 && code <= 57) {
+        return code - 48;
+    }
+    if (code >= 65 && code <= 70) {
+        return code - 55;
+    }
+    if (code >= 97 && code <= 102) {
+        return code - 87;
+    }
+    return -1;
+}
+
+fun pushByte(bytes: List<UInt8>, value: UInt8) {
+    bytes.add(value);
+}
+
+/// `text` with its %XX escapes decoded as UTF-8 bytes.
+export fun percentDecode(text: String): String {
+    if (!text.contains("%")) {
+        return text;
+    }
+    List<UInt8> bytes = toUtf8(text);
+    List<UInt8> out = [];
+    var i = 0;
+    while (i < bytes.length) {
+        Int b = Int(bytes[i]);
+        if (b == 37 && i + 2 < bytes.length) {
+            Int high = hexValue(Int(bytes[i + 1]));
+            Int low = hexValue(Int(bytes[i + 2]));
+            if (high >= 0 && low >= 0) {
+                pushByte(out, high * 16 + low);
+                i += 3;
+                continue;
+            }
+        }
+        out.add(bytes[i]);
+        i += 1;
+    }
+    return fromUtf8(out);
+}
+
+String hexDigits = "0123456789ABCDEF";
+
+/// `text` with every byte but an unreserved character or a slash written %XX, as editors write a file URI's path.
+export fun percentEncode(text: String): String {
+    List<String> parts = [];
+    List<UInt8> bytes = toUtf8(text);
+    List<UInt8> plain = [];
+    for (byte in bytes) {
+        Int b = Int(byte);
+        Bool keep = (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 45 || b == 46 || b == 95 || b == 126 || b == 47;
+        if (keep) {
+            plain.add(byte);
+        } else {
+            if (plain.length > 0) {
+                parts.add(fromUtf8(plain));
+                plain.clear();
+            }
+            parts.add("%" + hexDigits.substring(b / 16, 1) + hexDigits.substring(b % 16, 1));
+        }
+    }
+    if (plain.length > 0) {
+        parts.add(fromUtf8(plain));
+    }
+    return parts.join("");
+}
+
+fun isDriveLetter(text: String): Bool {
+    if (text.length != 1) {
+        return false;
+    }
+    return "abcdefghijklmnopqrstuvwxyz".contains(text.toLower());
+}
+
+/// The file path of a `file:` URI (another scheme is given back as it is). On Windows, `file:///c%3A/x/a.flet` is
+/// `c:\x\a.flet` and `file://server/share/a.flet` is `\\server\share\a.flet`.
+export fun uriToPath(uri: String): String {
+    if (!uri.toLower().startsWith("file://")) {
+        return uri;
+    }
+    String rest = percentDecode(uri.substring(7));
+    Bool windows = separator() == "\\";
+    if (!rest.startsWith("/")) {
+        // file://server/share/...: a host before the path.
+        return if (windows) "\\\\" + rest.replace("/", "\\") else "//" + rest;
+    }
+    if (windows) {
+        var path = rest;
+        if (path.length >= 3 && isDriveLetter(path.substring(1, 1)) && path.substring(2, 1) == ":") {
+            path = path.substring(1);
+        }
+        return path.replace("/", "\\");
+    }
+    return rest;
+}
+
+/// The `file:` URI of a path, written as editors write it: on Windows the drive letter in lower case and its colon
+/// escaped (`file:///c%3A/x/a.flet`).
+export fun pathToUri(path: String): String {
+    var p = path;
+    if (separator() == "\\") {
+        p = p.replace("\\", "/");
+        if (p.startsWith("//")) {
+            return "file:" + percentEncode(p);
+        }
+        if (p.length >= 2 && isDriveLetter(p.substring(0, 1)) && p.substring(1, 1) == ":") {
+            return "file:///" + p.substring(0, 1).toLower() + "%3A" + percentEncode(p.substring(2));
+        }
+    }
+    if (!p.startsWith("/")) {
+        p = "/" + p;
+    }
+    return "file://" + percentEncode(p);
+}

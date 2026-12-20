@@ -85,12 +85,21 @@ end
 --- `dotnet build` does not produce a native launcher here, so the thing a user has in hand
 --- after following the README is a `.dll`. Accepting both spellings costs one branch and
 --- removes the most likely reason for "it says the server is not found" when it is right
---- there.
+--- there. A native `frog` runs as `frog lsp`: the server written in Froglet.
 --- @param path string
 --- @return string[]
 function M.command_for(path)
   if path:sub(-4) == ".dll" then
     return { "dotnet", path, "--stdio" }
+  end
+
+  local name = (path:match("[^/\\]+$") or path):lower()
+  if name == "frog" or name == "frog.exe" then
+    -- Windows starts only a file whose name ends in .exe: `frog` there means the `frog.exe` beside it.
+    if name == "frog" and vim.fn.has("win32") == 1 and vim.fn.filereadable(path .. ".exe") == 1 then
+      path = path .. ".exe"
+    end
+    return { path, "lsp", "--stdio" }
   end
 
   return { path, "--stdio" }

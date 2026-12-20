@@ -4902,6 +4902,8 @@ FROGLET_RT_API FrogletValue froglet_std_cli_args(const FrogletListDef *string_li
 FROGLET_RT_API void froglet_std_cli_eprint(FrogletValue value, FrogletStatus *status);
 FROGLET_RT_API FrogletValue froglet_std_cli_read_line(FrogletStatus *status);
 FROGLET_RT_API FrogletValue froglet_std_cli_read_all(FrogletStatus *status);
+FROGLET_RT_API FrogletValue froglet_std_cli_read_text(FrogletValue byte_count, FrogletStatus *status);
+FROGLET_RT_API void froglet_std_cli_write_text(FrogletValue value, FrogletStatus *status);
 FROGLET_RT_API bool froglet_std_cli_is_terminal(void);
 FROGLET_RT_API FrogletValue froglet_std_cli_frog_path(FrogletStatus *status);
 

@@ -1,6 +1,7 @@
 // Pure Froglet filesystem & environment helpers (zero extern "c", uses std.fs / std.env).
 import Host.Chars.{codeUnitsOf};
 import Host.InputLog.{noteInput, noteUnsafeInput};
+import Host.FileSystem.{getFullPath, separator};
 include std.fs as fs;
 include std.env as env;
 
@@ -33,7 +34,47 @@ export fun setReadInstead(texts: Map<String, String>): Void {
     readInstead = texts;
 }
 
+/// The texts of the files an editor holds open, by full path (`frog lsp`, Cli/Lsp.flet): what the editor shows, which
+/// may differ from what is saved. readAllText answers with them, so that the compiler, its hints and its checks of
+/// included pages and styles read the editor's text. Empty in every other command.
+Map<String, FileText> openTexts = {};
+var openTextCount = 0;
+
+fun openTextKey(path: String): String {
+    String full = getFullPath(path);
+    return if (separator() == "\\") full.toLower() else full;
+}
+
+/// Makes readAllText(path) answer `text` (the editor's), or the file on disk again when `text` is null.
+export fun setOpenText(path: String, text: FileText?): Void {
+    String key = openTextKey(path);
+    if (text == null) {
+        if (openTexts.containsKey(key)) {
+            openTexts.remove(key);
+            openTextCount -= 1;
+        }
+        return;
+    }
+    if (!openTexts.containsKey(key)) {
+        openTextCount += 1;
+    }
+    openTexts[key] = text as FileText;
+}
+
+/// The editor's text of `path`, when an editor holds it open (setOpenText).
+export fun openTextOf(path: String): FileText? {
+    if (openTextCount == 0 || path.length == 0) {
+        return null;
+    }
+    return openTexts.get(openTextKey(path));
+}
+
 export fun readAllText(path: String): FileText? {
+    FileText? open = openTextOf(path);
+    if (open != null) {
+        noteInput("read", path, "T" + (open as FileText).text);
+        return open;
+    }
     String? instead = readInstead.get(path);
     if (instead != null) {
         return FileText(instead, codeUnitsOf(instead));

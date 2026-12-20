@@ -109,6 +109,21 @@ export fun printDiagnostics(diagnostics: List<Diagnostic>, showWarnings: Bool, f
     return errors;
 }
 
+/// The diagnostics but those repeating one before them in file, place, code and message, as the C# frog's check prints
+/// them (Cli.Check.cs): two expressions that start at the same place give one line (Flint's no-any on `x * 2` and `x`).
+export fun withoutRepeats(diagnostics: List<Diagnostic>): List<Diagnostic> {
+    Map<String, Bool> printed = {};
+    List<Diagnostic> kept = [];
+    for (d in diagnostics) {
+        String key = "${d.filePath}|${d.position.line}|${d.position.column}|${d.code}|${d.message}";
+        if (!printed.containsKey(key)) {
+            printed[key] = true;
+            kept.add(d);
+        }
+    }
+    return kept;
+}
+
 /// The diagnostics with their hints (Diagnostics/Hints.flet), the files read from disk.
 export fun hintedDiagnostics(diagnostics: List<Diagnostic>): List<Diagnostic> {
     return withMossHints(withHints(diagnostics, fun(path: String): SourceText? => readSource(path)), fun(path: String): SourceText? => readSource(path));

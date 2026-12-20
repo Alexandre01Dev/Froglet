@@ -44,15 +44,23 @@ Standard error:
 |---|---|
 | `eprint(text: Any)` | writes a line to the standard error; a value that is not a String is shown as `print` shows it |
 
+Standard output, for a program that frames its own messages (a language server's `Content-Length`), native programs
+only:
+
+| Function | Does |
+|---|---|
+| `writeText(text: String)` | writes the text as it is and flushes: no line end after it, no cut past 16 KiB as `print` has, and no `\n` written as `\r\n` on Windows |
+
 Standard input:
 
 | Function | Answers |
 |---|---|
 | `readLine(): String?` | the next line of the standard input without its line end (`\n`, or `\r\n`), or null at the end of the input |
 | `readAll(): String` | the rest of the standard input |
+| `readText(byteCount: Int): String?` | the next `byteCount` bytes of the standard input as UTF-8 text (fewer at its end), or null at the end of the input; native programs only. On Windows the input is read as bytes from the first call on, so read a message's header lines with `readText` too |
 
-A line longer than 16 MiB, input longer than 16 MiB for `readAll`, or input that cannot be read fails with the
-run-time error FLET3007.
+A line longer than 16 MiB, input longer than 16 MiB for `readAll`, a `byteCount` outside 0 to 16 MiB, input that
+cannot be read or output that cannot be written fails with the run-time error FLET3007.
 
 ## Capabilities
 

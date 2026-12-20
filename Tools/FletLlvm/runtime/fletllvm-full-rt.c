@@ -2360,6 +2360,40 @@ void fletllvm_check_range_step(const FrogletValue *step, FrogletStatus *status) 
 
 /* ── Natives, properties, native methods, futures ────────────────────────────────────────────────────────── */
 
+#ifdef FROGLET_TRACK_ALLOCATIONS
+/*
+ * A counted build (-DFROGLET_TRACK_ALLOCATIONS) run with FROGLET_LEAK_SINCE=<n>: std.memory.collect() number n takes a
+ * mark (froglet_leak_mark), and every later one reports on stderr, by type, the cells born since that mark and still
+ * alive after the collection (froglet_leak_check). A long-running program that collects after each unit of work, as
+ * frog lsp does after each check, shows its leak as the types whose counts grow from one report to the next: what a
+ * unit of work leaves behind and the next one replaces stays constant.
+ */
+static int64_t fletllvm_leak_collects = 0;
+static uint64_t fletllvm_leak_mark_at = 0;
+
+static void fletllvm_leak_line(void *context, const char *text) {
+    fprintf(stderr, "froglet-rt: leak since collect %lld: %s\n", (long long)*(const int64_t *)context, text);
+}
+
+static void fletllvm_leak_report_on_collect(void) {
+    const char *setting = getenv("FROGLET_LEAK_SINCE");
+    if (setting == NULL)
+        return;
+    int64_t since = (int64_t)strtoll(setting, NULL, 10);
+    fletllvm_leak_collects++;
+    if (fletllvm_leak_collects == since) {
+        fletllvm_leak_mark_at = froglet_leak_mark();
+        return;
+    }
+    if (since <= 0 || fletllvm_leak_collects < since)
+        return;
+    uint64_t alive = froglet_leak_check(fletllvm_leak_mark_at, fletllvm_leak_line, &since);
+    fprintf(stderr, "froglet-rt: collect %lld: %llu cells born since collect %lld are alive\n",
+        (long long)fletllvm_leak_collects, (unsigned long long)alive, (long long)since);
+    fflush(stderr);
+}
+#endif
+
 #ifdef FROGLET_RT_WORKERS
 static FrogletValue fletllvm_runtime_affinity(FletLlvmModule *mod, FrogletValue value, FrogletStatus *status);
 #endif
@@ -2651,6 +2685,14 @@ void fletllvm_call_native(FletLlvmModule *mod, int32_t native_idx,
         if (strcmp(m, "isFinite") == 0) { froglet_move(out, froglet_from_bool(isfinite(x))); return; }
     }
     /* std.memory's host module: the runtime's world and collector (froglet-rt-mem.h). */
+#ifdef FROGLET_TRACK_ALLOCATIONS
+    if (strcmp(name, "nativememory.collect") == 0) {
+        int64_t freed = froglet_memory_collect();
+        fletllvm_leak_report_on_collect();
+        froglet_move(out, froglet_from_i64(freed));
+        return;
+    }
+#endif
     if (strcmp(name, "nativememory.collect") == 0) { froglet_move(out, froglet_from_i64(froglet_memory_collect())); return; }
     if (strcmp(name, "nativememory.collectFor") == 0 && argc == 1) {
         froglet_move(out, froglet_from_i64(froglet_memory_collect_for(froglet_as_i64(args[0]))));
@@ -2734,6 +2776,15 @@ void fletllvm_call_native(FletLlvmModule *mod, int32_t native_idx,
     }
     if (strcmp(name, "std.cli.readLine") == 0) {
         froglet_move(out, froglet_std_cli_read_line(status));
+        return;
+    }
+    if (strcmp(name, "std.cli.readText") == 0 && argc == 1) {
+        froglet_move(out, froglet_std_cli_read_text(args[0], status));
+        return;
+    }
+    if (strcmp(name, "std.cli.writeText") == 0 && argc == 1) {
+        froglet_std_cli_write_text(args[0], status);
+        froglet_move(out, froglet_null());
         return;
     }
     if (strcmp(name, "std.cli.readAll") == 0) {

@@ -33,6 +33,23 @@ function repositoryWithBuild(prefix) {
   return { root, dll: path.join(binary, "FrogletLanguageServer.dll") };
 }
 
+test("a native frog runs as frog lsp", () => {
+  assert.deepEqual(commandFor("/opt/froglet/frog"), { command: "/opt/froglet/frog", args: ["lsp", "--stdio"] });
+  assert.deepEqual(commandFor("C:\\froglet\\frog.exe"), { command: "C:\\froglet\\frog.exe", args: ["lsp", "--stdio"] });
+  assert.deepEqual(commandFor("/opt/froglet/froglet-lsp"), { command: "/opt/froglet/froglet-lsp", args: ["--stdio"] });
+});
+
+test("on Windows, a path to frog starts the frog.exe beside it", { skip: process.platform !== "win32" }, () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "frog-exe-"));
+  fs.writeFileSync(path.join(folder, "frog.exe"), "");
+  assert.deepEqual(commandFor(path.join(folder, "frog")), { command: path.join(folder, "frog.exe"), args: ["lsp", "--stdio"] });
+});
+
+test("FROGLET_LSP naming a native frog runs frog lsp", () => {
+  const resolved = resolveServer("/nowhere", "", { FROGLET_LSP: "/opt/froglet/frog", PATH: "" });
+  assert.deepEqual([resolved.command, resolved.args], ["/opt/froglet/frog", ["lsp", "--stdio"]]);
+});
+
 test("a .dll path runs with dotnet", () => {
   assert.deepEqual(commandFor("/x/FrogletLanguageServer.dll"), {
     command: "dotnet",

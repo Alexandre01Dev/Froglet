@@ -79,7 +79,21 @@
           "type": "string",
           "default": "",
           "scope": "machine-overridable",
-          "description": "Path to froglet-lsp: a launcher, FrogletLanguageServer.dll (run with `dotnet`) or the folder holding them. Empty: the FROGLET_LSP variable, then froglet-lsp or FrogletLanguageServer on the PATH, then (in a trusted folder, after you agree) a build inside the repository, then the server bundled with the extension (needs the .NET 10 runtime). A value from the folder's own settings is ignored in Restricted Mode and asked about once otherwise."
+          "description": "Path to froglet-lsp: a launcher, FrogletLanguageServer.dll (run with `dotnet`), a native `frog` (run as `frog lsp`: the server written in Froglet, with the compiler of `frog check`) or the folder holding them. Empty: the FROGLET_LSP variable, then froglet-lsp or FrogletLanguageServer on the PATH, then (in a trusted folder, after you agree) a build inside the repository, then the server bundled with the extension (needs the .NET 10 runtime). A value from the folder's own settings is ignored in Restricted Mode and asked about once otherwise."
+        },
+        "froglet.lsp.warnings": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show warnings and hints, not only errors. Read by `frog lsp` (froglet.lsp.path set to a native frog)."
+        },
+        "froglet.lsp.check": {
+          "type": "string",
+          "default": "change",
+          "enum": [
+            "change",
+            "save"
+          ],
+          "description": "When `frog lsp` checks a file: as it changes, or when it is saved."
         },
         "froglet.lsp.logLevel": {
           "type": "string",
