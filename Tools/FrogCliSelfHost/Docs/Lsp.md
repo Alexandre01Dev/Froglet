@@ -242,8 +242,12 @@ the runtime's world holds after that collection.
 ## Tests
 
 - `Tools/FrogCliSelfHost/tests/Lsp.sh <native frog> <empty work folder>`: 64 checks, about a minute and a half.
-- `Tools/FrogCliSelfHost/tests/LspMemory.sh <native frog> <work folder> [edits]`: hundreds of edits; passes when the
-  memory levels off. Slow.
+- `Tools/FrogCliSelfHost/tests/LspMemory.sh <native frog> <work folder> [edits]`: 600 edits by default, about 11
+  minutes.
+  - It passes when the resident memory, the private memory and the runtime's held bytes level off: the last third's
+    peak is at most 5% above the middle third's.
+  - The process memory is a sawtooth (77 to 111 MiB on this PC) whose peaks keep rising for about 450 edits. The world
+    stays at 7.5 MiB throughout. A run of 300 edits ends during that rise and fails without a leak.
 - `py tests/lsp_client.py parity <frog> <repo> <work> <other server's command...> --files <file...>`: the same
   requests to `frog lsp` and to another server (the C# one: `dotnet FrogletLanguageServer.dll --stdio`), a table of
   the answers that are the same and the first that differ, per feature.

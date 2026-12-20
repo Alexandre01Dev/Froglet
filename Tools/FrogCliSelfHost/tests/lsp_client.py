@@ -668,9 +668,9 @@ def run_memory(frog, repo, work, edits):
             client.request("textDocument/semanticTokens/full", {"textDocument": {"uri": mid_uri}})
         if edit % every == 0:
             resident, private = memory_of(client.process.pid)
-            samples.append((edit, resident, private))
             # The bytes the runtime's world holds after the collection that follows each check (std.memory.bytes).
             held = (client.request("froglet/introspect/analysis", {"uri": main_uri}).get("result") or {}).get("heldBytes")
+            samples.append((edit, resident, private, held))
             print("     edit %4d  resident %7.1f MiB  private %7.1f MiB  held %s  %6.1f s" %
                   (edit, resident / 1048576, private / 1048576, "?" if held is None else "%.1f MiB" % (held / 1048576),
                    time.perf_counter() - started), flush=True)
@@ -682,7 +682,10 @@ def run_memory(frog, repo, work, edits):
     middle = samples[third:2 * third]
     last = samples[2 * third:]
     result = 0
-    for index, name in ((1, "resident"), (2, "private")):
+    series = [(1, "resident"), (2, "private")]
+    if all(s[3] is not None for s in samples):
+        series.append((3, "held (the runtime's world)"))
+    for index, name in series:
         middle_peak = max(s[index] for s in middle)
         last_peak = max(s[index] for s in last)
         growth = (samples[-1][index] - samples[third][index]) / max(1, samples[-1][0] - samples[third][0])
