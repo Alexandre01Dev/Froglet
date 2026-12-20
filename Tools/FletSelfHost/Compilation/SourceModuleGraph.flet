@@ -1023,6 +1023,9 @@ export class SourceModuleGraphBuilder {
     var generatedModuleNames: Map<Int, String> = {};
     var extensions: EmptyExtensionPipeline? = null;
     var platforms: DefaultPlatformSelection? = null;
+    /// What resolveModulePath answered for each module path it resolved: every import of a module asks for the same
+    /// file, and the file system is probed once for it (a path it could not resolve is not kept: it reports).
+    var resolvedModulePaths: Map<String, String> = {};
     /// The entry's validation tree; when set, the project's own modules keep theirs (SourceModule.validationTree).
     var validationEntryTree: SyntaxTree? = null;
     /// The tree the last parseModuleTree parsed, before its glue was appended.
@@ -3242,7 +3245,7 @@ export class SourceModuleGraphBuilder {
         }
         // A per-platform file (name.ios.flet, name.phone.flet, name.native.flet, name.web.flet) stands for the module
         // in the program of the platforms it covers (FROGLET_SPEC.md §15.4.4).
-        String? path = this.tryResolvePlatformFile(getFullPath(combine(root, combineAll(segments)) + ".flet"), module, segments, reportSpan);
+        String? path = this.resolveModulePath(combine(root, combineAll(segments)) + ".flet", module, segments, reportSpan);
         if (path == null) {
             return null;
         }
@@ -3310,11 +3313,25 @@ export class SourceModuleGraphBuilder {
                 }
             }
         }
-        String? packagePath = this.tryResolvePlatformFile(getFullPath(combine(target.rootDirectory, combineAll(segments)) + ".flet"), module, segments, reportSpan);
+        String? packagePath = this.resolveModulePath(combine(target.rootDirectory, combineAll(segments)) + ".flet", module, segments, reportSpan);
         if (packagePath == null) {
             return null;
         }
         return LocateModuleResult(packagePath, target);
+    }
+
+    /// tryResolvePlatformFile of the full path of `path`, kept per path once resolved (resolvedModulePaths). The answer
+    /// depends only on the path, the platform and the files, which do not change while the graph is built.
+    fun resolveModulePath(path: String, module: SourceModule, segments: List<String>, pathSpan: TextSpan): String? {
+        String? known = this.resolvedModulePaths.get(path);
+        if (known != null) {
+            return known;
+        }
+        String? resolved = this.tryResolvePlatformFile(getFullPath(path), module, segments, pathSpan);
+        if (resolved != null) {
+            this.resolvedModulePaths[path] = resolved;
+        }
+        return resolved;
     }
 
     /// The file of the module `basePath` for the platform being checked, or null after a diagnostic.
