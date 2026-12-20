@@ -1435,9 +1435,10 @@ export class BytecodeCompiler {
     }
 
     /// What the bodies leave for the whole-program passes that a record does not keep: a body that adds to it makes
-    /// its module's bodies compile in every compile.
+    /// its module's bodies compile in every compile. Not the lambdas (workerLambdaBuilders, every lambda by its place):
+    /// only a spawn site of the same body looks one up, and a spawn site is such an effect.
     fun unrecordedEffects(): String {
-        return "${this.workerSpawnSites.length} ${this.workerLambdaBuilders.length} ${this.modulesWithMoves.length} " +
+        return "${this.workerSpawnSites.length} ${this.modulesWithMoves.length} " +
             "${this.modulesWithReferenceAliases.length} ${this.referenceAliasTargets.length} ${this.acceptedMoveSpans.length} " +
             "${this.movableMoveTypes.length} ${this.freshWorkerResults.length} ${this.forAwaitChannelStarts.length} " +
             "${this.probedTypes.length} ${this.loopGlobalSlots.length} ${this.eventBuilders.length} ${this.sourceEventHandlers.length} " +
