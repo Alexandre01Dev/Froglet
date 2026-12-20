@@ -479,8 +479,10 @@ class FullWriter {
     var pool: StringPool;
     var out: List<String> = [];
     var extraGlobals: List<String> = [];
-    // The functions the bodies written so far call (CallFlet), so that a unit declares only those.
+    // The functions the bodies written so far call (CallFlet), so that a unit declares only those: through their
+    // common entry, and directly (emitDirectCall).
     var called: Map<Int, Bool> = {};
+    var calledDirect: Map<Int, Bool> = {};
     var temp: Int = 0;
     var labelCounter: Int = 0;
     // The first instruction of the body being written: labels and private globals are named from it, so that the IR of
@@ -524,6 +526,46 @@ class FullWriter {
             return "flet_fn_${id}";
         }
         return (names as List<String>)[id];
+    }
+
+    /// The symbol of function `id`'s direct entry (directSymbolOf).
+    fun directSymbol(id: Int): String {
+        return directSymbolOf(this.fnSymbol(id));
+    }
+
+    /// `v` as the two i64 words a direct entry passes and returns a value in (directSymbolOf): its payload, and its kind
+    /// and auxiliary byte.
+    fun splitValue(v: String): List<String> {
+        String payload = this.fresh();
+        this.line("${payload} = extractvalue %FrogletValue ${v}, 0");
+        String kind = this.fresh();
+        this.line("${kind} = extractvalue %FrogletValue ${v}, 1");
+        String aux = this.fresh();
+        this.line("${aux} = extractvalue %FrogletValue ${v}, 2");
+        String k64 = this.fresh();
+        this.line("${k64} = zext i8 ${kind} to i64");
+        String a64 = this.fresh();
+        this.line("${a64} = zext i8 ${aux} to i64");
+        String high = this.fresh();
+        this.line("${high} = shl i64 ${a64}, 8");
+        String tag = this.fresh();
+        this.line("${tag} = or i64 ${k64}, ${high}");
+        return [payload, tag];
+    }
+
+    /// The value of the two words `payload` and `tag` (splitValue), named `dst`.
+    fun joinValue(payload: String, tag: String, dst: String) {
+        String kind = this.fresh();
+        this.line("${kind} = trunc i64 ${tag} to i8");
+        String high = this.fresh();
+        this.line("${high} = lshr i64 ${tag}, 8");
+        String aux = this.fresh();
+        this.line("${aux} = trunc i64 ${high} to i8");
+        String v1 = this.fresh();
+        this.line("${v1} = insertvalue %FrogletValue zeroinitializer, i64 ${payload}, 0");
+        String v2 = this.fresh();
+        this.line("${v2} = insertvalue %FrogletValue ${v1}, i8 ${kind}, 1");
+        this.line("${dst} = insertvalue %FrogletValue ${v2}, i8 ${aux}, 2");
     }
 
     /// The IR operand for index `value` of the table `kind` (operandTable): the number itself, or, in a unit with its
@@ -791,8 +833,23 @@ class FullWriter {
             this.borrowedParam.add(!cells[k] && k < paramCount && !stored[k]);
         }
 
-        this.out.add("define void @${fnName}(ptr %mod, ptr %env, ptr %args, i32 %argc, ptr %ret, ptr %status) {");
-        this.out.add("entry:");
+        // A function's code is its direct entry (directSignature), which the common entry calls (emitCommonEntry); the
+        // top-level code has the common entry only.
+        Bool direct = funcId >= 0;
+        if (direct) {
+            this.emitCommonEntry(fnName, paramCount);
+            List<String> params = [];
+            for (p in 0..paramCount) {
+                params.add(", i64 %p${p}, i64 %q${p}");
+            }
+            this.out.add("define { i64, i64 } @${directSymbolOf(fnName)}(ptr %mod, ptr %env, ptr %status${params.join("")}) {");
+            this.out.add("entry:");
+            this.line("%ret = alloca %FrogletValue");
+            this.line("store %FrogletValue zeroinitializer, ptr %ret");
+        } else {
+            this.out.add("define void @${fnName}(ptr %mod, ptr %env, ptr %args, i32 %argc, ptr %ret, ptr %status) {");
+            this.out.add("entry:");
+        }
         if (this.cellCount > 0) {
             this.line("%locals = alloca [${this.cellCount} x %FrogletValue]");
         }
@@ -806,7 +863,6 @@ class FullWriter {
             this.line("%s${s} = getelementptr inbounds %FrogletValue, ptr %stack, i32 ${s}");
         }
         this.line("%tmp = alloca %FrogletValue");
-        this.line("%tmp2 = alloca %FrogletValue");
         this.line("%callret = alloca %FrogletValue");
         if (this.cellCount > 0) {
             this.line("call void @llvm.memset.p0.i64(ptr %locals, i8 0, i64 ${this.cellCount * 16}, i1 false)");
@@ -818,23 +874,22 @@ class FullWriter {
         }
         this.line("call void @llvm.memset.p0.i64(ptr %stack, i8 0, i64 ${allocStack * 16}, i1 false)");
         this.line("call void @llvm.memset.p0.i64(ptr %tmp, i8 0, i64 16, i1 false)");
-        this.line("call void @llvm.memset.p0.i64(ptr %tmp2, i8 0, i64 16, i1 false)");
         this.line("call void @llvm.memset.p0.i64(ptr %callret, i8 0, i64 16, i1 false)");
 
         // Copy arguments into locals[0..paramCount-1], each retained: the caller keeps its own count.
         for (p in 0..paramCount) {
-            String ap = this.fresh();
-            this.line("${ap} = getelementptr inbounds %FrogletValue, ptr %args, i32 ${p}");
-            if (this.isBorrowedParam(p)) {
-                this.line("%a${p} = load %FrogletValue, ptr ${ap}");
-            } else if (this.isPlainLocal(p)) {
-                String av = this.fresh();
-                this.line("${av} = load %FrogletValue, ptr ${ap}");
-                this.line("call void @fl_retain(%FrogletValue ${av})");
-                this.line("store %FrogletValue ${av}, ptr ${this.plainLocal(p)}");
+            String av = if (this.isBorrowedParam(p)) "%a${p}" else this.fresh();
+            if (direct) {
+                this.joinValue("%p${p}", "%q${p}", av);
             } else {
-                String lp = this.localPtr(p);
-                this.line("call void @fl_val_assign(ptr ${lp}, ptr ${ap})");
+                String ap = this.fresh();
+                this.line("${ap} = getelementptr inbounds %FrogletValue, ptr %args, i32 ${p}");
+                this.line("${av} = load %FrogletValue, ptr ${ap}");
+            }
+            if (!this.isBorrowedParam(p)) {
+                this.line("call void @fl_retain(%FrogletValue ${av})");
+                String lp = if (this.isPlainLocal(p)) this.plainLocal(p) else this.localPtr(p);
+                this.line("store %FrogletValue ${av}, ptr ${lp}");
             }
         }
         // Box captured parameter locals into cells
@@ -890,11 +945,18 @@ class FullWriter {
             }
         }
 
-        // Epilogue: release all locals and stack slots, then return.
+        // Epilogue, where a failure or the end of the code leads: every stack slot and temporary released, then the
+        // exit, where a Return leads with only its own stack's entries released (emitInstruction): the locals released,
+        // the result returned (by a direct entry) or left in %ret.
         this.out.add("epilogue:");
         this.line("call void @fl_val_release(ptr %tmp)");
-        this.line("call void @fl_val_release(ptr %tmp2)");
         this.line("call void @fl_val_release(ptr %callret)");
+        for (s in 0..allocStack) {
+            String sp = this.slotPtr(s);
+            this.line("call void @fl_val_release(ptr ${sp})");
+        }
+        this.line("br label %exit");
+        this.out.add("exit:");
         for (k in 0..cells.length) {
             if (cells[k]) {
                 String lp = this.localPtr(k);
@@ -905,13 +967,89 @@ class FullWriter {
                 this.line("call void @fl_release_v(%FrogletValue ${v})");
             }
         }
-        for (s in 0..allocStack) {
-            String sp = this.slotPtr(s);
-            this.line("call void @fl_val_release(ptr ${sp})");
+        if (direct) {
+            String rv = this.fresh();
+            this.line("${rv} = load %FrogletValue, ptr %ret");
+            List<String> words = this.splitValue(rv);
+            String r1 = this.fresh();
+            this.line("${r1} = insertvalue { i64, i64 } undef, i64 ${words[0]}, 0");
+            String r2 = this.fresh();
+            this.line("${r2} = insertvalue { i64, i64 } ${r1}, i64 ${words[1]}, 1");
+            this.line("ret { i64, i64 } ${r2}");
+        } else {
+            this.line("ret void");
         }
+        this.out.add("}");
+        this.out.add("");
+    }
+
+    /// The common entry of a function (`define void @<symbol>(ptr %mod, ptr %env, ptr %args, i32 %argc, ptr %ret,
+    /// ptr %status)`, which the module's tables, closures and methods call): its arguments read where the caller put
+    /// them, borrowed as the caller holds them, its direct entry called, the result set in %ret unless it failed.
+    fun emitCommonEntry(fnName: String, paramCount: Int) {
+        this.out.add("define void @${fnName}(ptr %mod, ptr %env, ptr %args, i32 %argc, ptr %ret, ptr %status) {");
+        this.out.add("entry:");
+        List<String> args = [];
+        for (p in 0..paramCount) {
+            String ap = this.fresh();
+            this.line("${ap} = getelementptr inbounds %FrogletValue, ptr %args, i32 ${p}");
+            String av = this.fresh();
+            this.line("${av} = load %FrogletValue, ptr ${ap}");
+            List<String> words = this.splitValue(av);
+            args.add(", i64 ${words[0]}, i64 ${words[1]}");
+        }
+        String r = this.fresh();
+        this.line("${r} = call { i64, i64 } @${directSymbolOf(fnName)}(ptr %mod, ptr %env, ptr %status${args.join("")})");
+        String code = this.fresh();
+        this.line("${code} = load ptr, ptr %status");
+        String failed = this.fresh();
+        this.line("${failed} = icmp ne ptr ${code}, null");
+        this.line("br i1 ${failed}, label %done, label %set");
+        this.out.add("set:");
+        String payload = this.fresh();
+        this.line("${payload} = extractvalue { i64, i64 } ${r}, 0");
+        String tag = this.fresh();
+        this.line("${tag} = extractvalue { i64, i64 } ${r}, 1");
+        String v = this.fresh();
+        this.joinValue(payload, tag, v);
+        this.line("call void @fl_val_set(ptr %ret, %FrogletValue ${v})");
+        this.line("br label %done");
+        this.out.add("done:");
         this.line("ret void");
         this.out.add("}");
         this.out.add("");
+    }
+
+    /// CallFlet of a function with as many parameters as the call has arguments: its direct entry called with the
+    /// arguments' values as they are (the call holds those it owns in their slots, released after it), the result
+    /// owned in the first argument's slot.
+    fun emitDirectCall(funcId: Int, argc: Int, depth: Int, tIps: List<Int>, tDepths: List<Int>, tTypes: List<Int>) {
+        Int base = depth - argc;
+        List<String> args = [];
+        for (d in base..depth) {
+            List<String> words = this.splitValue(this.vValue(d));
+            args.add(", i64 ${words[0]}, i64 ${words[1]}");
+        }
+        this.calledDirect[funcId] = true;
+        String r = this.fresh();
+        this.line("${r} = call { i64, i64 } @${this.directSymbol(funcId)}(ptr %mod, ptr null, ptr %status${args.join("")})");
+        this.checkStatus(depth, tIps, tDepths, tTypes);
+        for (d in base..depth) {
+            VEntry e = this.vs[d];
+            if (e.state == 1) {
+                this.line("store %FrogletValue zeroinitializer, ptr ${this.slotPtr(d)}");
+                this.line("call void @fl_release_v(%FrogletValue ${e.value})");
+            }
+        }
+        String payload = this.fresh();
+        this.line("${payload} = extractvalue { i64, i64 } ${r}, 0");
+        String tag = this.fresh();
+        this.line("${tag} = extractvalue { i64, i64 } ${r}, 1");
+        String v = this.fresh();
+        this.joinValue(payload, tag, v);
+        this.line("store %FrogletValue ${v}, ptr ${this.slotPtr(base)}");
+        this.vDrop(argc);
+        this.vPush(1, v, -1, -1);
     }
 
     /// Writes one instruction over the virtual stack (vs). Plain locals, scalar constants, Int and Float arithmetic
@@ -1030,8 +1168,20 @@ class FullWriter {
             } else {
                 this.line("call void @fl_val_move(ptr %ret, ptr ${this.slotPtr(d)})");
             }
-            this.line("br label %epilogue");
+            // The entries below it released, the stack holds nothing else (a slot above the stack holds null, or a
+            // scalar a lent operand left): straight to the exit, past the epilogue's releases.
+            for (below in 0..d) {
+                VEntry b = this.vs[below];
+                if (b.state == 0 || b.state == 1) {
+                    this.line("call void @fl_val_release(ptr ${this.slotPtr(below)})");
+                }
+            }
+            this.line("br label %exit");
             return true;
+        }
+        if (op == 33 && op1 >= 0 && op1 < this.module.functions.length && this.module.functions[op1].parameters.length == op2) {
+            this.emitDirectCall(op1, op2, depth, tIps, tDepths, tTypes);
+            return false;
         }
         if ((op == 38 || op == 39 || op == 40) && classFieldCount(this.module, op2, op1) >= 0) {
             if (op == 38) {
@@ -2651,6 +2801,27 @@ fun calledDeclarations(w: FullWriter, defined: Map<Int, Bool>, out: List<String>
     for (id in ids) {
         out.add("declare void @${w.fnSymbol(id)}(ptr, ptr, ptr, i32, ptr, ptr)");
     }
+    List<Int> direct = [];
+    for (id in w.calledDirect) {
+        if (!defined.containsKey(id)) {
+            direct.add(id);
+        }
+    }
+    direct.sort();
+    for (id in direct) {
+        List<String> params = [];
+        for (p in 0..w.module.functions[id].parameters.length) {
+            params.add(", i64, i64");
+        }
+        out.add("declare { i64, i64 } @${w.directSymbol(id)}(ptr, ptr, ptr${params.join("")})");
+    }
+}
+
+/// The symbol of the direct entry of the function whose common entry is `symbol`: `define { i64, i64 }
+/// @<it>(ptr %mod, ptr %env, ptr %status, i64, i64, ...)`, each argument and the result a value's two words
+/// (FullWriter.splitValue), the arguments borrowed. Every function symbol starts with `flet_`; none with `flcall_`.
+fun directSymbolOf(symbol: String): String {
+    return "flcall_" + symbol;
 }
 
 /// A number from `text`'s bytes, the same on every machine and in every build: picks a function's unit.
@@ -2941,7 +3112,8 @@ export class FullUnits {
                     }
                     code.add("${op} ${a} ${b} c${captures.join(",")}");
                 } else if (op == 33) {
-                    code.add("${op} ${this.symbols[op1]} ${b}");
+                    // CallFlet: the callee by symbol, and its parameter count, which chooses its direct entry.
+                    code.add("${op} ${this.symbols[op1]} ${b} p${this.module.functions[op1].parameters.length}");
                 } else if (op == 38 || op == 39 || op == 40) {
                     // Field access: in place for a class of this many fields (emitGetField, emitSetField).
                     code.add("${op} ${a} ${b} f${classFieldCount(this.module, op2, op1)}");
