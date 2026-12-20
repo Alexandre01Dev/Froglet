@@ -98,6 +98,11 @@ export fun utf8Decode(bytes: List<UInt8>, start: Int, end: Int): List<Int> {
 /// The UTF-16 code units of `text` (C#'s `text[i]` for every i).
 export fun codeUnitsOf(text: String): List<Int> {
     List<UInt8> bytes = utf8Bytes(text);
+    // An ASCII text (as many bytes as code units, and the bytes give the text back) has one code unit per byte, of
+    // the byte's value: the fresh list toUtf8 answered is the answer, with no loop over it.
+    if (bytes.length == text.length && fromUtf8(bytes) == text) {
+        return bytes as List<Int>;
+    }
     return utf8Decode(bytes, 0, bytes.length);
 }
 
