@@ -549,27 +549,23 @@ _Static_assert(FROGLET_RECORD == 4 && FROGLET_ERROR == 11 && FROGLET_SET == 32 &
     offsetof(FrogletValue, kind) == 8 && offsetof(FrogletValue, auxiliary) == 9 && sizeof(FrogletValue) == 16,
     "FullEmitter's emitValueHelpers reads these kinds, flags and offsets");
 
-/* The slow halves of froglet_release, for the generated code, which decrements the count itself. A count that
- * dropped without reaching zero on a cell that can be on a cycle: */
-void fletllvm_cycle_note(void *cell, uint8_t kind) {
-    froglet_cycle_note(cell, kind);
-}
-
-/* A count that reached zero: what froglet_release does next. */
-void fletllvm_release_dead(void *cell, uint8_t kind, uint8_t auxiliary) {
+/* The release of a value the generated code holds in registers (emitValueHelpers' fl_release_v, which handles the
+ * scalars itself): the value rebuilt from its parts, then froglet_release. Out of line, so that each of the many
+ * release sites in a unit stays a test and a call (a unit's compile time grows with inlined counting). */
+void fletllvm_release_parts(void *cell, uint8_t kind, uint8_t auxiliary) {
     FrogletValue value = froglet_null();
     value.payload.reference = cell;
     value.kind = kind;
     value.auxiliary = auxiliary;
-    if (kind == FROGLET_LIST)
-        froglet_release_list(froglet_as_list(value));
-    else if (kind == FROGLET_RECORD || kind == FROGLET_ENUM || kind == FROGLET_ERROR)
-        froglet_release_cell(froglet_as_record(value));
-    else if (kind == FROGLET_STRING || kind == FROGLET_MAP)
-        froglet_release_text_or_map(value);
-    else
-        froglet_release_dead(value);
+    froglet_release(&value);
 }
+
+/* The offsets FullWriter.objectOfClass, emitGetField and emitSetField write into the code: where a module keeps its
+ * classes, a class descriptor's size and where its FrogletClassDef lies in it, an object's class and fields. */
+_Static_assert(offsetof(struct FletLlvmModule, classes) == 64 && sizeof(FletLlvmClassDesc) == 160 &&
+    offsetof(FletLlvmClassDesc, rt_def) == 80 && offsetof(FrogletObject, klass) == 8 &&
+    sizeof(FrogletObject) == 16 && offsetof(FletLlvmObjectCell, fields) == 16,
+    "FullEmitter's field access in place reads these offsets");
 void fletllvm_val_assign(FrogletValue *dst, const FrogletValue *src) { froglet_assign(dst, *src); }
 void fletllvm_val_move(FrogletValue *dst, FrogletValue *src) { froglet_move(dst, froglet_take(src)); }
 

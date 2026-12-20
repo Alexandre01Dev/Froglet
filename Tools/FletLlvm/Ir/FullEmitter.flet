@@ -409,7 +409,8 @@ fun lendsOperand(op: Int, position: Int): Bool {
         // SetIndex: the container and the index are only read.
         return position < 2;
     }
-    return op == 7 || op == 9 || op == 10 || op == 15 || op == 37 || op == 38 || op == 41 || op == 43 || op == 46 ||
+    return (op >= 17 && op <= 22) || (op >= 26 && op <= 29) || op == 7 || op == 9 || op == 10 || op == 15 ||
+        op == 38 || op == 41 || op == 43 || op == 46 ||
         op == 47 || op == 48 || op == 54 || op == 67 || op == 69 || op == 70 || op == 72 || op == 81;
 }
 
@@ -960,11 +961,14 @@ class FullWriter {
                 return false;
             }
         }
-        if (op >= 17 && op <= 21) {
+        // An operand known to be a String (a constant, or what adding one gave) skips the inline paths, which could
+        // not serve it: the runtime's operation alone.
+        Bool stringOperand = op >= 17 && op <= 29 && (this.vs[depth - 2].kind == 6 || this.vs[depth - 1].kind == 6);
+        if (op >= 17 && op <= 21 && !stringOperand) {
             this.emitArithmetic(op, depth, tIps, tDepths, tTypes);
             return false;
         }
-        if (op >= 24 && op <= 29) {
+        if (op >= 24 && op <= 29 && !stringOperand) {
             this.emitComparison(op, depth, tIps, tDepths, tTypes);
             return false;
         }
@@ -1044,6 +1048,10 @@ class FullWriter {
         this.vDrop(pops);
         for (n in 0..pushes) {
             this.vPush(0, "", -1, -1);
+        }
+        if ((op == 0 && this.module.constants[op1].kind == 5) || (op == 17 && stringOperand)) {
+            // A String constant, or a String added to: a String.
+            this.vs[this.vs.length - 1].kind = 6;
         }
         return terminated;
     }
@@ -2189,8 +2197,7 @@ fun emitRuntimeDecls(out: List<String>) {
     out.add("declare void @fletllvm_fresh_local_cell(ptr, ptr)");
     out.add("declare void @fletllvm_fresh_global_cell(ptr, i32, ptr)");
     out.add("declare void @fletllvm_load_cell(ptr, ptr)");
-    out.add("declare void @fletllvm_cycle_note(ptr, i8)");
-    out.add("declare void @fletllvm_release_dead(ptr, i8, i8)");
+    out.add("declare void @fletllvm_release_parts(ptr, i8, i8)");
     emitValueHelpers(out);
     out.add("declare void @fletllvm_store_cell(ptr, ptr)");
     out.add("declare void @fletllvm_make_closure(ptr, i32, ptr, ptr, ptr, ptr, i32, ptr, ptr)");
@@ -2231,13 +2238,13 @@ fun emitRuntimeDecls(out: List<String>) {
     out.add("");
 }
 
-/// The value operations every unit inlines (internal, alwaysinline). Reference counting is written out here, on the
-/// value rather than its address, as froglet-rt.h's froglet_retain and froglet_release do it: a counted value is a
-/// kind from 4 (Record) to 11 (Error) or from 32 (Set) to 39 (SlotMap), not counted when its auxiliary byte has the
-/// frame bit (0x40); its count is the first 32 bits of its cell. Only a count that reaches zero
-/// (fletllvm_release_dead) or a count that drops on a cell that can be on a cycle (aux 0x80, fletllvm_cycle_note)
-/// calls the runtime, by the cell's address: no local's address ever reaches it, so LLVM keeps plain locals
-/// (cellLocalsOf) in registers. fletllvm-full-rt.c checks these numbers against froglet-rt.h when it compiles.
+/// The value operations every unit inlines (internal, alwaysinline), on the value rather than its address, so that no
+/// local's address reaches the runtime and LLVM keeps plain locals (cellLocalsOf) in registers. A retain is written
+/// out, as froglet-rt.h's froglet_retain does it: a counted value is a kind from 4 (Record) to 11 (Error) or from 32
+/// (Set) to 39 (SlotMap), not counted when its auxiliary byte has the frame bit (0x40); its count is the first 32 bits
+/// of its cell. A release tests for a scalar (kinds 0 to 3) inline and calls fletllvm_release_parts for anything else:
+/// releases are many in a unit, and inlining the whole of froglet_release at each one tripled the frog's compile time.
+/// fletllvm-full-rt.c checks these numbers against froglet-rt.h when it compiles.
 fun emitValueHelpers(out: List<String>) {
     out.add("define internal i1 @fl_counted(%FrogletValue %v) alwaysinline {");
     out.add("entry:");
@@ -2271,27 +2278,14 @@ fun emitValueHelpers(out: List<String>) {
     out.add("");
     out.add("define internal void @fl_release_v(%FrogletValue %v) alwaysinline {");
     out.add("entry:");
-    out.add("  %c = call i1 @fl_counted(%FrogletValue %v)");
-    out.add("  br i1 %c, label %dec, label %done");
-    out.add("dec:");
     out.add("  %k = extractvalue %FrogletValue %v, 1");
+    out.add("  %scalar = icmp ule i8 %k, 3");
+    out.add("  br i1 %scalar, label %done, label %slow");
+    out.add("slow:");
     out.add("  %a = extractvalue %FrogletValue %v, 2");
     out.add("  %b = extractvalue %FrogletValue %v, 0");
     out.add("  %p = inttoptr i64 %b to ptr");
-    out.add("  %n = load i32, ptr %p");
-    out.add("  %n1 = sub i32 %n, 1");
-    out.add("  store i32 %n1, ptr %p");
-    out.add("  %live = icmp sgt i32 %n1, 0");
-    out.add("  br i1 %live, label %alive, label %dead, !prof !1");
-    out.add("alive:");
-    out.add("  %cy = and i8 %a, -128");
-    out.add("  %isc = icmp ne i8 %cy, 0");
-    out.add("  br i1 %isc, label %note, label %done");
-    out.add("note:");
-    out.add("  call void @fletllvm_cycle_note(ptr %p, i8 %k)");
-    out.add("  br label %done");
-    out.add("dead:");
-    out.add("  call void @fletllvm_release_dead(ptr %p, i8 %k, i8 %a)");
+    out.add("  call void @fletllvm_release_parts(ptr %p, i8 %k, i8 %a)");
     out.add("  br label %done");
     out.add("done:");
     out.add("  ret void");
