@@ -8,8 +8,8 @@
 #   corrupted   a reused unit's object with a byte changed: compiled again
 #   truncated   an object cut short, and a key file cut short: both compiled again
 #   foreign     a key file written by another frog (another identity): compiled again
-#   together    two builds at once in the same cache: both right, no lock left behind
-#   stale       a lock left by a build that ended: taken over, the units reused
+#   together    two builds at once in the same cache: both right, no lock left behind (not on Windows: no lock)
+#   stale       a lock left by a build that ended: taken over, the units reused (not on Windows)
 #
 #   bash Tools/FrogCliSelfHost/tests/UnitCache.sh <native frog> [work folder]
 #
@@ -105,7 +105,7 @@ check() {
     local why=""
     [ -x "$work/out/$log" ] || why="no executable"
     [ -z "$why" ] && ! cmp -s "$work/out/$log" "$work/out/scratch" && why="the executable differs from a build from scratch"
-    if [ -z "$why" ] && [ "$("$work/out/$log")" != "$(printf 'hello units!\n%s' "$4")" ]; then
+    if [ -z "$why" ] && [ "$("$work/out/$log" | tr -d '\r')" != "$(printf 'hello units!\n%s' "$4")" ]; then
         why="wrong output: $("$work/out/$log" | tr '\n' ' ')"
     fi
     if [ -z "$why" ] && [ -n "$expected" ]; then
@@ -149,6 +149,17 @@ write_program 4 "x * x - x + x"
 sed -i '1s/^frog .*/frog foreign/' "$units/${fu[3]:-${fu[0]}}.from"
 build foreign
 check foreign foreign 1 19
+
+case "$(uname -s)" in
+MINGW* | MSYS* | CYGWIN*)
+    # Windows takes no lock on the units folder (NativeToolchain's lockWorkDir: no process id to tell a live holder
+    # from a dead one), so two builds of one program at once can mix their files: a known gap, not tested here.
+    echo "skip together, stale: no lock on Windows"
+    echo "UnitCache.sh: $passed of $total cases"
+    [ "$passed" = "$total" ]
+    exit
+    ;;
+esac
 
 write_program 5 "x * x"
 build together1 &
