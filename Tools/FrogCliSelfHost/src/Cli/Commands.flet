@@ -282,6 +282,10 @@ fun cmdCheck(args: CliArguments): Int {
     }
     var started = now();
     FrontendResult res = compileEntry(target.entryPath, args);
+    if (args.hasFlag("replay-check")) {
+        // The report is printed; it fails when a compile differs.
+        return if (res.errorCount > 0) 1 else 0;
+    }
     if (args.hasFlag("verbose")) {
         // Where the time went, as `frog build --verbose` says it: the phases, and how many modules had their
         // function bodies replayed from the cache (Compilation/BodyRecords.flet).

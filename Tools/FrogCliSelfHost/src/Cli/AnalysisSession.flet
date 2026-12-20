@@ -121,6 +121,7 @@ export fun replayCheck(source: SourceText, host: FletHost): String {
     Duration recordTime = now() - start;
     Int recordedModules = cache.compiledModules;
     Int uncachedModules = cache.uncachedModules;
+    List<String> refusals = cache.refusals;
     start = now();
     CompiledSource replayed = compileSource(source, host);
     Duration replayTime = now() - start;
@@ -134,6 +135,13 @@ export fun replayCheck(source: SourceText, host: FletHost): String {
     List<String> lines = [];
     lines.add("replay check: ${recordedModules} module(s) recorded, ${uncachedModules} without a record; then ${replayedModules} replayed, ${recompiledModules} compiled again");
     lines.add("  times: recording ${recordTime}, replaying ${replayTime}, without records ${coldTime}");
+    Set<String> told = Set<String>();
+    for (refusal in refusals) {
+        String module = refusal.substring(0, refusal.indexOf(": "));
+        if (told.add(module)) {
+            lines.add("  without a record: " + refusal);
+        }
+    }
     lines.add("  recorded vs cold: " + firstDifference(writeModuleDump(recorded.module, recorded.diagnostics), coldDump));
     lines.add("  replayed vs cold: " + firstDifference(writeModuleDump(replayed.module, replayed.diagnostics), coldDump));
     return lines.join("\n");

@@ -1040,6 +1040,16 @@ export class BytecodeCompiler {
             this.endBodyCache(done);
             this.phaseTimes.add("  bodies replayed for ${done.replayedModules} modules, compiled for ${done.compiledModules}, " +
                 "compiled without a record for ${done.uncachedModules}");
+            // Why the others have no record: the first of each module.
+            Set<String> told = Set<String>();
+            var toldCount = 0;
+            for (refusal in done.refusals) {
+                String module = refusal.substring(0, refusal.indexOf(": "));
+                if (toldCount < 12 && told.add(module)) {
+                    toldCount += 1;
+                    this.phaseTimes.add("    without a record: " + refusal);
+                }
+            }
         }
         this.phaseTimes.add("function bodies checked and emitted (${this.functionBuilders.length}): ${now() - stepStart}");
         stepStart = now();
@@ -1189,6 +1199,8 @@ export class BytecodeCompiler {
         cache.touched = touched;
         List<String> recorded = [];
         cache.recorded = recorded;
+        List<String> refusals = [];
+        cache.refusals = refusals;
         for (sourceModule in this.sourceGraph.modules) {
             this.modulesByPath[sourceModule.syntaxTree.text.filePath] = this.moduleStateOf(sourceModule);
         }
@@ -1372,6 +1384,8 @@ export class BytecodeCompiler {
                 this.bodyRecordOf[index] = ModuleBodyRecord(path, "");
                 mode = 2;
             }
+        } else {
+            cache.refusals.add("${path}: includes pages, styles or constants, whose files are not in its text");
         }
         this.bodyModes[index] = mode;
         return mode;
@@ -1398,6 +1412,7 @@ export class BytecodeCompiler {
             BodyCache cache = this.bodyCache as BodyCache;
             String path = function.module.source.syntaxTree.text.filePath;
             cache.modules.remove(path);
+            cache.refusals.add("${path}: ${function.name}: its record does not fit (${this.bodyRecordRefusal})");
             if ((this.bodyReplayedCounts.get(index) ?? 0) > 0) {
                 cache.restart = true;
             }
@@ -1410,6 +1425,7 @@ export class BytecodeCompiler {
             if (this.recordFunction(function)) {
                 return;
             }
+            (this.bodyCache as BodyCache).refusals.add("${function.module.source.syntaxTree.text.filePath}: ${function.name}: ${this.bodyRecordRefusal}");
             this.bodyModes[index] = 3;
             this.bodyRecordOf.remove(index);
             return;
@@ -1426,6 +1442,14 @@ export class BytecodeCompiler {
             "${this.movableMoveTypes.length} ${this.freshWorkerResults.length} ${this.forAwaitChannelStarts.length} " +
             "${this.probedTypes.length} ${this.loopGlobalSlots.length} ${this.eventBuilders.length} ${this.sourceEventHandlers.length} " +
             "${this.externs.length} ${this.globalNames.length} ${this.classBuilders.length} ${this.enumBuilders.length} ${this.recordBuilders.length}";
+    }
+
+    /// Why the last recordFunction returned false, for `check --verbose` (BodyCache.refusals).
+    var bodyRecordRefusal: String = "";
+
+    fun refuseRecord(why: String): Bool {
+        this.bodyRecordRefusal = why;
+        return false;
     }
 
     /// Compiles a function of a recorded module and keeps what it did; false when it did something a record cannot
@@ -1466,11 +1490,15 @@ export class BytecodeCompiler {
         if (this.recordingReadsUiReaders) {
             record.readsUiReaders = true;
         }
-        if (this.unrecordedEffects() != effects || this.functionOrdinals.get(function.id) != record.functions.length) {
-            return false;
+        String effectsAfter = this.unrecordedEffects();
+        if (effectsAfter != effects) {
+            return this.refuseRecord("it left effects a record does not keep (workers, moves, aliases, events, externs, globals or types: ${effects} -> ${effectsAfter})");
+        }
+        if (this.functionOrdinals.get(function.id) != record.functions.length) {
+            return this.refuseRecord("its ordinal ${this.functionOrdinals.get(function.id) ?? -1} is not the record's next, ${record.functions.length}");
         }
         if (sequenceStart > 0 && this.sequencePoints[sequenceStart - 1] != lastPoint) {
-            return false;
+            return this.refuseRecord("a sequence point before it was moved");
         }
 
         FunctionBodyRecord body = FunctionBodyRecord();
@@ -1485,7 +1513,7 @@ export class BytecodeCompiler {
         for (pending in events) {
             RecordedEvent? bodyEvent = this.recordEvent(pending, record, function);
             if (bodyEvent == null) {
-                return false;
+                return this.refuseRecord("a function it created or asked for cannot be named");
             }
             FunctionBuilder? created = pending.builder;
             if (created != null && !eventOf.containsKey((created as FunctionBuilder).id)) {
@@ -1500,7 +1528,7 @@ export class BytecodeCompiler {
             List<Int>? second = this.symbolizeOperand(kinds[1], instruction.operand2, start, constantPositions, eventOf, record);
             Int sourceModule = this.moduleRefOfSource(instruction.sourceIndex, record);
             if (first == null || second == null || sourceModule < 0) {
-                return false;
+                return this.refuseRecord("an operand names something a record cannot name");
             }
             body.instructions.add(RecordedInstruction(instruction.opCode, (first as List<Int>)[0], (first as List<Int>)[1],
                 (second as List<Int>)[0], (second as List<Int>)[1], instruction.span.start, instruction.span.length, sourceModule));
@@ -1511,14 +1539,14 @@ export class BytecodeCompiler {
             // A diagnostic that names a place in another module (FLET1441 lists overloads with their lines) would not
             // follow a change of that module.
             if (diagnostic.filePath != path || diagnostic.code == "FLET1441") {
-                return false;
+                return this.refuseRecord("a diagnostic names another file or is FLET1441");
             }
             body.diagnostics.add(copyDiagnostic(diagnostic));
         }
         for (index in warningStart..this.warnings.length) {
             Diagnostic warning = this.warnings[index];
             if (warning.filePath != path) {
-                return false;
+                return this.refuseRecord("a warning names another file");
             }
             body.warnings.add(copyDiagnostic(warning));
         }
@@ -1526,7 +1554,7 @@ export class BytecodeCompiler {
             FletSequencePoint point = this.sequencePoints[index];
             Int sourceModule = this.moduleRefOfSource(point.sourceIndex, record);
             if (sourceModule < 0 || point.instruction < start) {
-                return false;
+                return this.refuseRecord("a sequence point is in another module");
             }
             body.sequencePoints.add(point.instruction - start);
             body.sequencePoints.add(sourceModule);
@@ -1536,14 +1564,14 @@ export class BytecodeCompiler {
         for (index in localStart..this.debugLocals.length) {
             PendingDebugLocal local = this.debugLocals[index];
             if (local.functionId != function.id) {
-                return false;
+                return this.refuseRecord("a debug local belongs to another function");
             }
             var slot = local.slot;
             var slotModule = -1;
             if (local.isGlobalSlot) {
                 List<Int>? global = this.symbolizeOperand(operandGlobal(), local.slot, start, constantPositions, eventOf, record);
                 if (global == null) {
-                    return false;
+                    return this.refuseRecord("a global debug local cannot be named");
                 }
                 slot = (global as List<Int>)[0];
                 slotModule = (global as List<Int>)[1];
@@ -1554,7 +1582,7 @@ export class BytecodeCompiler {
             FletValuePoint point = this.expressionValuePoints[index];
             Int sourceModule = this.moduleRefOfSource(point.sourceIndex, record);
             if (sourceModule < 0) {
-                return false;
+                return this.refuseRecord("a value point is in another module");
             }
             body.valuePoints.add(RecordedValuePoint(point.instruction - start, sourceModule, point.line, point.name, point.kind,
                 if (point.resultInstruction < 0) -1 else point.resultInstruction - start));
@@ -1562,7 +1590,7 @@ export class BytecodeCompiler {
         for (index in cellStart..this.loopCellPatches.length) {
             LoopCellPatchesEntry patch = this.loopCellPatches[index];
             if (patch.owner != function) {
-                return false;
+                return this.refuseRecord("a loop cell of another function");
             }
             body.loopCells.add(patch.instruction - start);
             body.loopCells.add(patch.slot);
@@ -1571,7 +1599,7 @@ export class BytecodeCompiler {
             if (!capturedBefore.contains(slot)) {
                 List<Int>? global = this.symbolizeOperand(operandGlobal(), slot, start, constantPositions, eventOf, record);
                 if (global == null) {
-                    return false;
+                    return this.refuseRecord("a captured global cannot be named");
                 }
                 body.capturedGlobals.add((global as List<Int>)[1]);
                 body.capturedGlobals.add((global as List<Int>)[0]);
@@ -1582,7 +1610,7 @@ export class BytecodeCompiler {
             FunctionBuilder read = inferredReads[index];
             List<Int>? symbol = this.symbolizeOperand(operandFunction(), read.id, start, {}, {}, record);
             if (symbol == null || (symbol as List<Int>)[1] < 0) {
-                return false;
+                return this.refuseRecord("it read the inferred return type of a function a record cannot name");
             }
             body.inferredReads.add((symbol as List<Int>)[1]);
             body.inferredReads.add((symbol as List<Int>)[0]);
@@ -1765,23 +1793,23 @@ export class BytecodeCompiler {
         ModuleBodyRecord record = this.bodyRecordOf[moduleIndex] as ModuleBodyRecord;
         Int? ordinal = this.functionOrdinals.get(function.id);
         if (ordinal == null || (ordinal as Int) >= record.functions.length) {
-            return false;
+            return this.refuseRecord("no record for its ordinal");
         }
         FunctionBodyRecord body = record.functions[ordinal as Int];
         RecordedFunctionState? state = body.state;
         if (state == null) {
-            return false;
+            return this.refuseRecord("no state recorded");
         }
         List<ModuleState> modules = [];
         for (path in record.modules) {
             ModuleState? module = this.modulesByPath.get(path);
             if (module == null) {
-                return false;
+                return this.refuseRecord("a module it names is gone");
             }
             modules.add(module as ModuleState);
         }
         if (!BytecodeCompiler.recordedModulesFit(body, modules.length)) {
-            return false;
+            return this.refuseRecord("a module or position out of range");
         }
         // Everything an operand names, but the functions the body creates, exists before the body: checked first,
         // so that a record that does not fit changes nothing.
@@ -1789,27 +1817,27 @@ export class BytecodeCompiler {
         for (instruction in body.instructions) {
             List<Int> kinds = operandKinds(instruction.opCode);
             if (instruction.operandModule >= 0 && this.resolveOperand(kinds[0], instruction.operand, instruction.operandModule, 0, noEvents, modules) < 0) {
-                return false;
+                return this.refuseRecord("an operand no longer resolves");
             }
             if (instruction.operand2Module >= 0 && this.resolveOperand(kinds[1], instruction.operand2, instruction.operand2Module, 0, noEvents, modules) < 0) {
-                return false;
+                return this.refuseRecord("an operand no longer resolves");
             }
             if (kinds[0] == operandConstant() && instruction.operandModule == operandIsValue() && instruction.operand >= body.constants.length) {
-                return false;
+                return this.refuseRecord("a constant position out of range");
             }
             if (kinds[1] == operandConstant() && instruction.operand2Module == operandIsValue() && instruction.operand2 >= body.constants.length) {
-                return false;
+                return this.refuseRecord("a constant position out of range");
             }
         }
         for (bodyEvent in body.events) {
             if (bodyEvent.kind == 2 && this.resolveOperand(operandFunction(), bodyEvent.functionOrdinal, bodyEvent.functionModule, 0, noEvents, modules) < 0) {
-                return false;
+                return this.refuseRecord("a constructor it asked for no longer resolves");
             }
             if (bodyEvent.kind == 1 && bodyEvent.classModule >= 0 && this.resolveOperand(operandClass(), bodyEvent.classOrdinal, bodyEvent.classModule, 0, noEvents, modules) < 0) {
-                return false;
+                return this.refuseRecord("a class it asked for no longer resolves");
             }
             if (bodyEvent.kind == 1 && (bodyEvent.module < 0 || bodyEvent.module >= modules.length)) {
-                return false;
+                return this.refuseRecord("a copy helper's module out of range");
             }
         }
         // What the body read of the others when it was recorded is what it would read now.
@@ -1817,7 +1845,7 @@ export class BytecodeCompiler {
         while (read + 1 < body.inferredReads.length) {
             Int id = this.resolveOperand(operandFunction(), body.inferredReads[read + 1], body.inferredReads[read], 0, noEvents, modules);
             if (id < 0 || this.functionBuilders[id].inferredReturnTypeName != body.inferredValues[read / 2]) {
-                return false;
+                return this.refuseRecord("an inferred return type it read changed");
             }
             read += 2;
         }
@@ -1827,7 +1855,7 @@ export class BytecodeCompiler {
             Bool wasNew = castCheck.startsWith("+");
             Bool isNew = !this.reportedCastWarnings.contains(castKey) && !castKeysNow.contains(castKey);
             if (wasNew != isNew) {
-                return false;
+                return this.refuseRecord("a redundant-cast warning would now be said or not");
             }
             castKeysNow.add(castKey);
         }
