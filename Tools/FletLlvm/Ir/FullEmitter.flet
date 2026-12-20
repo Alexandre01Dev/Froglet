@@ -301,6 +301,19 @@ fun cellLocalsOf(module: Module, start: Int, end: Int, localCount: Int, paramCou
     return cells;
 }
 
+/// The field count of class `classId` when the code reads or writes its field `fieldIndex` in place (emitGetField,
+/// emitSetField): the class is registered at its own index, and has that field; else -1. A unit's key carries it.
+fun classFieldCount(module: Module, classId: Int, fieldIndex: Int): Int {
+    if (classId < 0 || classId >= module.classes.length || fieldIndex < 0) {
+        return -1;
+    }
+    ClassDef c = module.classes[classId];
+    if (c.id != classId || fieldIndex >= c.fields.length) {
+        return -1;
+    }
+    return c.fields.length;
+}
+
 /// A null, Bool, Int or Float constant as a %FrogletValue literal, which the code then holds inline; "" for any other.
 /// A unit's key carries these values (FullUnits.key).
 fun scalarConstant(c: Constant): String {
@@ -1002,6 +1015,14 @@ class FullWriter {
             this.line("br label %epilogue");
             return true;
         }
+        if ((op == 38 || op == 39 || op == 40) && classFieldCount(this.module, op2, op1) >= 0) {
+            if (op == 38) {
+                this.emitGetField(op1, op2, depth, tIps, tDepths, tTypes);
+            } else {
+                this.emitSetField(op, op1, op2, depth, tIps, tDepths, tTypes);
+            }
+            return false;
+        }
         Int pops = opPops(this.module, op, op1, op2);
         Int pushes = opPushes(op);
         if (op == 31 || op == 50 || op == 51 || op == 52 || op == 53 || op == 58) {
@@ -1025,6 +1046,134 @@ class FullWriter {
             this.vPush(0, "", -1, -1);
         }
         return terminated;
+    }
+
+    /// Branches to `hit` when `v` is an object of class `classRef` itself (its class is the one the module registered
+    /// at that index: mod->classes[classRef].rt_def, offsets checked by fletllvm-full-rt.c), else to `miss`; returns
+    /// the object's cell, valid in `hit`.
+    fun objectOfClass(v: String, classRef: String, hit: String, miss: String): String {
+        String k = this.fresh();
+        this.line("${k} = extractvalue %FrogletValue ${v}, 1");
+        String isObj = this.fresh();
+        this.line("${isObj} = icmp eq i8 ${k}, 9");
+        String check = this.freshLabel("isobj");
+        this.line("br i1 ${isObj}, label %${check}, label %${miss}");
+        this.out.add("${check}:");
+        String bits = this.fresh();
+        this.line("${bits} = extractvalue %FrogletValue ${v}, 0");
+        String cell = this.fresh();
+        this.line("${cell} = inttoptr i64 ${bits} to ptr");
+        String kp = this.fresh();
+        this.line("${kp} = getelementptr inbounds i8, ptr ${cell}, i64 8");
+        String klass = this.fresh();
+        this.line("${klass} = load ptr, ptr ${kp}");
+        String mp = this.fresh();
+        this.line("${mp} = getelementptr inbounds i8, ptr %mod, i64 64");
+        String classes = this.fresh();
+        this.line("${classes} = load ptr, ptr ${mp}");
+        String ci = this.fresh();
+        this.line("${ci} = sext i32 ${classRef} to i64");
+        String off = this.fresh();
+        this.line("${off} = mul i64 ${ci}, 160");
+        String off2 = this.fresh();
+        this.line("${off2} = add i64 ${off}, 80");
+        String expected = this.fresh();
+        this.line("${expected} = getelementptr inbounds i8, ptr ${classes}, i64 ${off2}");
+        String same = this.fresh();
+        this.line("${same} = icmp eq ptr ${klass}, ${expected}");
+        this.line("br i1 ${same}, label %${hit}, label %${miss}, !prof !1");
+        return cell;
+    }
+
+    /// GetObjectField of an object of the field's own class: the field read in place and retained; any other value
+    /// (a subclass, not an object) goes through fletllvm_get_field. The result is owned in the object's slot.
+    fun emitGetField(fieldIndex: Int, classId: Int, depth: Int, tIps: List<Int>, tDepths: List<Int>, tTypes: List<Int>) {
+        Int d = depth - 1;
+        VEntry e = this.vs[d];
+        String v = this.vValue(d);
+        String classRef = this.tableRef("k", classId);
+        String hit = this.freshLabel("field");
+        String slowLbl = this.freshLabel("slow");
+        String slowEnd = this.freshLabel("slowend");
+        String join = this.freshLabel("join");
+        String cell = this.objectOfClass(v, classRef, hit, slowLbl);
+        String p = this.slotPtr(d);
+        this.out.add("${hit}:");
+        String fp = this.fresh();
+        this.line("${fp} = getelementptr inbounds i8, ptr ${cell}, i64 ${16 + 16 * fieldIndex}");
+        String fv = this.fresh();
+        this.line("${fv} = load %FrogletValue, ptr ${fp}");
+        this.line("call void @fl_retain(%FrogletValue ${fv})");
+        if (e.state <= 1) {
+            this.line("call void @fl_val_release(ptr ${p})");
+        }
+        this.line("store %FrogletValue ${fv}, ptr ${p}");
+        this.line("br label %${join}");
+        this.out.add("${slowLbl}:");
+        this.vLend(d);
+        this.line("call void @fletllvm_get_field(ptr %mod, ptr ${p}, i32 ${fieldIndex}, i32 ${classRef}, ptr %tmp, ptr %status)");
+        this.checkStatus(depth, tIps, tDepths, tTypes);
+        this.line("call void @fl_val_move(ptr ${p}, ptr %tmp)");
+        this.line("br label %${slowEnd}");
+        this.out.add("${slowEnd}:");
+        String sv = this.fresh();
+        this.line("${sv} = load %FrogletValue, ptr ${p}");
+        this.line("br label %${join}");
+        this.out.add("${join}:");
+        String res = this.fresh();
+        this.line("${res} = phi %FrogletValue [ ${fv}, %${hit} ], [ ${sv}, %${slowEnd} ]");
+        this.vDrop(1);
+        this.vPush(1, res, -1, -1);
+    }
+
+    /// SetObjectField and InitializeObjectField of an object of the field's own class: the value retained into the
+    /// field in place, the old one released; else fletllvm_set_field. The value stays on the stack, owned in the
+    /// object's slot, as the runtime's path leaves it.
+    fun emitSetField(op: Int, fieldIndex: Int, classId: Int, depth: Int, tIps: List<Int>, tDepths: List<Int>, tTypes: List<Int>) {
+        Int da = depth - 2;
+        Int db = depth - 1;
+        VEntry eo = this.vs[da];
+        VEntry ev = this.vs[db];
+        String o = this.vValue(da);
+        String vv = this.vValue(db);
+        Int objState = eo.state;
+        Int valState = ev.state;
+        String classRef = this.tableRef("k", classId);
+        String hit = this.freshLabel("field");
+        String slowLbl = this.freshLabel("slow");
+        String join = this.freshLabel("join");
+        String cell = this.objectOfClass(o, classRef, hit, slowLbl);
+        String pa = this.slotPtr(da);
+        String pb = this.slotPtr(db);
+        this.out.add("${hit}:");
+        String fp = this.fresh();
+        this.line("${fp} = getelementptr inbounds i8, ptr ${cell}, i64 ${16 + 16 * fieldIndex}");
+        String old = this.fresh();
+        this.line("${old} = load %FrogletValue, ptr ${fp}");
+        this.line("call void @fl_retain(%FrogletValue ${vv})");
+        this.line("store %FrogletValue ${vv}, ptr ${fp}");
+        this.line("call void @fl_release_v(%FrogletValue ${old})");
+        if (objState <= 1) {
+            this.line("call void @fl_val_release(ptr ${pa})");
+        }
+        if (valState <= 1) {
+            this.line("store %FrogletValue zeroinitializer, ptr ${pb}");
+        } else if (valState == 2) {
+            this.line("call void @fl_retain(%FrogletValue ${vv})");
+        }
+        this.line("store %FrogletValue ${vv}, ptr ${pa}");
+        this.line("br label %${join}");
+        this.out.add("${slowLbl}:");
+        this.vLend(da);
+        this.vOwn(db);
+        String initFlag = if (op == 40) "true" else "false";
+        this.line("call void @fletllvm_set_field(ptr %mod, ptr ${pa}, i32 ${fieldIndex}, i32 ${classRef}, ptr ${pb}, i1 ${initFlag}, ptr %status)");
+        this.checkStatus(depth, tIps, tDepths, tTypes);
+        this.line("call void @fl_val_move(ptr ${pa}, ptr ${pb})");
+        this.line("br label %${join}");
+        this.out.add("${join}:");
+        this.vDrop(2);
+        this.vPush(1, vv, -1, -1);
     }
 
     fun boolValue(bit: String): String {
@@ -2785,6 +2934,9 @@ export class FullUnits {
                     code.add("${op} ${a} ${b} c${captures.join(",")}");
                 } else if (op == 33) {
                     code.add("${op} ${this.symbols[op1]} ${b}");
+                } else if (op == 38 || op == 39 || op == 40) {
+                    // Field access: in place for a class of this many fields (emitGetField, emitSetField).
+                    code.add("${op} ${a} ${b} f${classFieldCount(this.module, op2, op1)}");
                 } else if (op == 0 && scalarConstant(this.module.constants[op1]) != "") {
                     // LoadConstant of a scalar: its value is in the code (emitInstruction).
                     code.add("${op} ${scalarConstant(this.module.constants[op1])}");
