@@ -7,10 +7,11 @@ import Hosting.FletHost.{FletHost};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.FletFunction.{FletFunction};
 import Dump.ModuleDump.{writeModuleDump};
-import CompileDriver.{compileSource, CompiledSource, lastPhaseTimes, setCompileProgress, setContractChecks, setBytecodeBackend};
+import CompileDriver.{compileSource, CompiledSource, lastPhaseTimes, setCompileProgress, setContractChecks, setBytecodeBackend, setBodyCache};
 import Cli.Contracts.{runContractTests, runCompared};
 import Ccmel.BytecodeWriter.{writeBytecode};
-import Cli.DefaultHostSurface.{defaultHostSurfaceText};
+import Cli.AnalysisSession.{defaultHost, replayCheck, bodyCacheFor, saveBodyCache};
+import Compilation.BodyRecords.{BodyCache};
 import Cli.CliArgs.{CliArguments, parseCliArgs};
 import Cli.ProjectManifest.{ProjectManifest, ProjectDependency, findProjectRoot, loadProjectManifest, readLockfilePackages, writeLockfile};
 import Cli.Diagnostics.{printDiagnostics, explainDiagnostic, hintedDiagnostics, agentDiagnostics, printAgentReport, withoutRepeats};
@@ -18,7 +19,7 @@ import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, buildNativeFromMod
 import Cli.NativeModule.{nativeModuleOf};
 import Llvm.Bytecode.Module.{Module, readModule};
 import Llvm.Ir.FullEmitter.{FullUnits, emitFullModule};
-import Cli.BuildCache.{BuildCache, openBuildCache, beginBuildObservation, endBuildObservation};
+import Cli.BuildCache.{BuildCache, openBuildCache, beginBuildObservation, endBuildObservation, cachesDisabled};
 import Cli.WebEmitter.{emitWebBuild, findIncludedPage, FrogletScript, frogletScripts, sitePageHtml};
 import Cli.PageWriter.{writeScreenPage, writePageModule, writePageRuntime, screenCss, mossSheetsOf, templatesOfModule};
 import Syntax.SyntaxTree.{SyntaxTree};
@@ -153,7 +154,7 @@ fun loadHost(args: CliArguments): FletHost {
     if (surfacePath != null && fileExists(surfacePath)) {
         host = FletHost.load(surfacePath);
     }
-    FletHost chosen = host ?? FletHost.parse(defaultHostSurfaceText());
+    FletHost chosen = host ?? defaultHost();
     // This frog claims .moss files with MOSS ported to Froglet (Tools/FletSelfHost/Moss): `include "app.moss" as s;`
     // compiles, and a wrong style, property, value or variant is an error at its place.
     chosen.mossProvider = true;
@@ -329,7 +330,26 @@ fun compileEntry(entryPath: String, args: CliArguments): FrontendResult {
         return FrontendResult(null, host, 1);
     }
     SourceText source = SourceText.fromCodes(ft.text, ft.codes, entryPath);
+    if (args.hasFlag("replay-check")) {
+        // A check of the incremental front end (Compilation/BodyRecords.flet): recorded, replayed and cold compiles
+        // of the entry give the same module and diagnostics.
+        String report = replayCheck(source, host);
+        print(report);
+        return FrontendResult(null, host, if (report.contains("DIFFERENT")) 1 else 0);
+    }
+    // The function bodies of the modules that did not change since the last check or build are replayed, not
+    // compiled again (Compilation/BodyRecords.flet); --no-cache, FROG_NO_CACHE or a host surface of its own compiles
+    // them all.
+    BodyCache? bodies = null;
+    if ((args.command == "check" || args.command == "build") && !args.hasFlag("no-cache") && !cachesDisabled() && args.getValue("surface") == null) {
+        bodies = bodyCacheFor(entryPath);
+    }
+    setBodyCache(bodies);
     CompiledSource compiled = compileSource(source, host);
+    setBodyCache(null);
+    if (bodies != null) {
+        saveBodyCache(bodies as BodyCache, entryPath);
+    }
     var entryText = ft.text;
     Bool showWarnings = args.hasFlag("warnings");
     String format = diagnosticFormat(args);
@@ -393,7 +413,20 @@ fun cmdCheck(args: CliArguments): Int {
         return 1;
     }
     if (args.hasFlag("watch")) { return runCheckWatch(args, target.entryPath, loadHost(args)); }
+    var started = now();
     FrontendResult res = compileEntry(target.entryPath, args);
+    if (args.hasFlag("replay-check")) {
+        // The report is printed; it fails when a compile differs.
+        return if (res.errorCount > 0) 1 else 0;
+    }
+    if (args.hasFlag("verbose")) {
+        // Where the time went, as `frog build --verbose` says it: the phases, and how many modules had their
+        // function bodies replayed from the cache (Compilation/BodyRecords.flet).
+        print("  checked in ${now() - started}");
+        for (phase in lastPhaseTimes()) {
+            print("    ${phase}");
+        }
+    }
     if (res.module == null || res.errorCount > 0) {
         return 1;
     }

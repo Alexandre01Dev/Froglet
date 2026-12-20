@@ -10,6 +10,7 @@ import Bytecode.FletFunction.{FletCaptureSource, FletCapture, FletEnumDefinition
 import Bytecode.Instruction.{Instruction};
 import Bytecode.OpCode.{OpCode};
 import Compilation.AsyncLowerer.{AsyncLowerer};
+import Compilation.BodyRecords.{BodyCache, ModuleBodyRecord, FunctionBodyRecord, RecordedInstruction, RecordedEvent, RecordedLocal, RecordedValuePoint, RecordedFunctionState, TextHash, copyDiagnostic, operandKinds, operandLiteral, operandConstant, operandFunction, operandClass, operandEnum, operandRecord, operandGlobal, operandJump, operandIsValue, operandIsEvent};
 import Compilation.FletExternGlueSynthesis.{FletExternGlueSynthesis, GluePlan, GlueProblem, GlueHandleEntry};
 import Compilation.Semantics.ControlFlowAnalyzer.{ConstructorFlow, ControlFlowAnalyzer};
 import Compilation.Semantics.FletNarrowingAnalysis.{FletLostNarrowing, FletNarrowingAnalysis, FletNarrowingFact};
@@ -522,6 +523,23 @@ export class BytecodeCompiler {
     }
 
     fun copyHelper(module: ModuleState, type: String, deep: Bool, span: TextSpan, exact: ClassBuilder? = null): FunctionBuilder {
+        List<PendingBodyEvent>? log = this.recordingEvents;
+        if (log == null) {
+            return this.copyHelperCore(module, type, deep, span, exact);
+        }
+        PendingBodyEvent bodyEvent = PendingBodyEvent(1);
+        bodyEvent.module = module;
+        bodyEvent.typeName = type;
+        bodyEvent.deep = deep;
+        bodyEvent.span = span;
+        bodyEvent.exact = exact;
+        log.add(bodyEvent);
+        FunctionBuilder helper = this.copyHelperCore(module, type, deep, span, exact);
+        bodyEvent.builder = helper;
+        return helper;
+    }
+
+    fun copyHelperCore(module: ModuleState, type: String, deep: Bool, span: TextSpan, exact: ClassBuilder? = null): FunctionBuilder {
         String mode = if (deep) "deep" else "clone";
         String suffix = if (exact != null) "!" else "";
         String key = str(module.source.sourceIndex) + ":" + mode + ":" + type + suffix;
@@ -724,7 +742,9 @@ export class BytecodeCompiler {
     var catchDepth: Int = 0;
     /// How many `try` bodies of the function being compiled enclose the code being compiled (refuseDivisionByLiteralZero).
     var tryBodyDepth: Int = 0;
-    var temporaryCounter: Int = 0;
+    /// The names of the temporaries a top-level statement keeps in a global ("$for:<n>:<purpose>"), numbered for the
+    /// whole program. The names of the others are numbered per module (ModuleState.temporaryCounter).
+    var globalTemporaryCounter: Int = 0;
     // The chains compiled so far, for the real-time check (C#'s _compiledChains, searched with `==`, GAPS.md §48).
     var compiledChains: List<ChainPlan> = [];
     /// Declared in BytecodeCompiler.IfExpressions.cs; the constructor sets it.
@@ -995,6 +1015,17 @@ export class BytecodeCompiler {
         Map<String, Duration> fileSeconds = {};
         var functionIndex = 0;
         var lastProgress = now();
+        BodyCache? cache = null;
+        BodyCache? given = this.bodyCache;
+        if (given != null) {
+            if (this.bodyCacheUsable()) {
+                cache = given;
+                this.beginBodyCache(given as BodyCache);
+            } else {
+                Map<String, ModuleBodyRecord> none = {};
+                (given as BodyCache).modules = none;
+            }
+        }
         while (functionIndex < this.functionBuilders.length) {
             FunctionBuilder timed = this.functionBuilders[functionIndex];
             if (this.reportProgress && now() - lastProgress > 1s) {
@@ -1002,12 +1033,32 @@ export class BytecodeCompiler {
                 print("  bodies ${functionIndex} of ${this.functionBuilders.length}, ${timed.module.source.syntaxTree.text.filePath}, ${now() - stepStart} s");
             }
             var bodyStart = now();
-            this.compileFunction(timed);
+            if (cache != null) {
+                this.compileFunctionWithCache(timed);
+            } else {
+                this.compileFunction(timed);
+            }
             String bodyFile = timed.module.source.syntaxTree.text.filePath;
             Duration spent = now() - bodyStart;
             Duration? before = fileSeconds.get(bodyFile);
             fileSeconds[bodyFile] = if (before == null) spent else (before as Duration) + spent;
             functionIndex += 1;
+        }
+        if (cache != null) {
+            BodyCache done = cache as BodyCache;
+            this.endBodyCache(done);
+            this.phaseTimes.add("  bodies replayed for ${done.replayedModules} modules, compiled for ${done.compiledModules}, " +
+                "compiled without a record for ${done.uncachedModules}");
+            // Why the others have no record: the first of each module.
+            Set<String> told = Set<String>();
+            var toldCount = 0;
+            for (refusal in done.refusals) {
+                String module = refusal.substring(0, refusal.indexOf(": "));
+                if (toldCount < 12 && told.add(module)) {
+                    toldCount += 1;
+                    this.phaseTimes.add("    without a record: " + refusal);
+                }
+            }
         }
         this.phaseTimes.add("function bodies checked and emitted (${this.functionBuilders.length}): ${now() - stepStart}");
         stepStart = now();
@@ -1076,6 +1127,1053 @@ export class BytecodeCompiler {
             return FletCompilationResult(null, this.diagnosticsAndWarnings(), this.sourceGraph.features);
         }
         return FletCompilationResult(module, this.warnings[:], this.sourceGraph.features);
+    }
+
+
+    // ==== Incremental compile: recording and replaying the function bodies of a module (BodyRecords.flet) ====
+
+    /// The bodies kept from an earlier compile of this program, where this compile leaves its own; null when the
+    /// caller keeps none.
+    var bodyCache: BodyCache? = null;
+    /// What the bodies depend on that the cache's stamp does not say: the project's settings, given by the driver.
+    var bodySettings: String = "";
+    /// Per module, by source index: 1 replayed, 2 recorded, 3 compiled without a record.
+    var bodyModes: Map<Int, Int> = {};
+    var bodyRecordOf: Map<Int, ModuleBodyRecord> = {};
+    /// The key a recorded module was compiled under, by source index (moduleBodyKey).
+    var bodyKeyOf: Map<Int, String> = {};
+    /// Each function's ordinal among the functions of its module (helpers left out), by id, and those functions.
+    var functionOrdinals: Map<Int, Int> = {};
+    var moduleFunctionLists: Map<Int, List<FunctionBuilder>> = {};
+    var indexedFunctionCount: Int = 0;
+    var classOrdinals: Map<Int, Int> = {};
+    var moduleClassLists: Map<Int, List<ClassBuilder>> = {};
+    var enumOrdinals: Map<Int, Int> = {};
+    var moduleEnumLists: Map<Int, List<EnumBuilder>> = {};
+    var recordOrdinals: Map<Int, Int> = {};
+    var moduleRecordLists: Map<Int, List<RecordBuilder>> = {};
+    /// The module that allocated each global slot (its source index), the slot's ordinal among that module's, and
+    /// each module's slots.
+    var globalOwners: List<Int> = [];
+    var globalOrdinals: List<Int> = [];
+    var moduleGlobalLists: Map<Int, List<Int>> = {};
+    var modulesByPath: Map<String, ModuleState> = {};
+    /// The hash of what every module declares (moduleBodyKey).
+    var programShapeHash: String = "";
+    /// Per module, by source index, how many of its functions were replayed so far: a record that stops fitting
+    /// after the first has to be compiled again from the start (BodyCache.restart).
+    var bodyReplayedCounts: Map<Int, Int> = {};
+    /// While a body is recorded: the constants it asks for, the functions it creates or asks for, the cast warnings
+    /// it asks for ("+" new, "-" already said, then the key), whether it asks which functions read UI state, the
+    /// functions whose inferred return type it reads and what it read.
+    var recordingConstants: List<Int>? = null;
+    var recordingEvents: List<PendingBodyEvent>? = null;
+    var recordingCastKeys: List<String>? = null;
+    var recordingReadsUiReaders: Bool = false;
+    var recordingInferredReads: List<FunctionBuilder>? = null;
+    var recordingInferredValues: List<String> = [];
+
+    /// The return type a function declared without one has so far: what its body returned, once it is compiled
+    /// (FunctionBuilder.observeReturnType), "Void" before. A body that reads it depends on when it is compiled, which
+    /// its record keeps (FunctionBodyRecord.inferredReads) and a replay checks.
+    fun readInferredReturnType(function: FunctionBuilder): String {
+        List<FunctionBuilder>? reads = this.recordingInferredReads;
+        if (reads != null) {
+            reads.add(function);
+            this.recordingInferredValues.add(function.inferredReturnTypeName);
+        }
+        return function.inferredReturnTypeName;
+    }
+
+    /// Whether this program's bodies can be recorded and replayed at all: not when a body reads what other bodies
+    /// say (read-only views), when types are probed, or when a real-time bodyEvent checks the closures it reaches.
+    fun bodyCacheUsable(): Bool {
+        if (this.usesReadViews || this.typeProbes != null) {
+            return false;
+        }
+        for (eventBuilder in this.eventBuilders) {
+            if (eventBuilder.isRealTime) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// Numbers what the records name before the first body compiles: the classes, enums, records and global slots
+    /// of each module, the functions declared so far, and the hash of what every module declares.
+    fun beginBodyCache(cache: BodyCache) {
+        cache.replayedModules = 0;
+        cache.compiledModules = 0;
+        cache.uncachedModules = 0;
+        List<String> touched = [];
+        cache.touched = touched;
+        List<String> recorded = [];
+        cache.recorded = recorded;
+        List<String> refusals = [];
+        cache.refusals = refusals;
+        for (sourceModule in this.sourceGraph.modules) {
+            this.modulesByPath[sourceModule.syntaxTree.text.filePath] = this.moduleStateOf(sourceModule);
+        }
+        for (classBuilder in this.classBuilders) {
+            Int owner = classBuilder.module.source.sourceIndex;
+            List<ClassBuilder>? known = this.moduleClassLists.get(owner);
+            List<ClassBuilder> created = [];
+            List<ClassBuilder> list = known ?? created;
+            if (known == null) {
+                this.moduleClassLists[owner] = list;
+            }
+            this.classOrdinals[classBuilder.id] = list.length;
+            list.add(classBuilder);
+        }
+        for (enumBuilder in this.enumBuilders) {
+            Int owner = enumBuilder.module.source.sourceIndex;
+            List<EnumBuilder>? known = this.moduleEnumLists.get(owner);
+            List<EnumBuilder> created = [];
+            List<EnumBuilder> list = known ?? created;
+            if (known == null) {
+                this.moduleEnumLists[owner] = list;
+            }
+            this.enumOrdinals[enumBuilder.id] = list.length;
+            list.add(enumBuilder);
+        }
+        for (recordBuilder in this.recordBuilders) {
+            Int owner = recordBuilder.module.source.sourceIndex;
+            List<RecordBuilder>? known = this.moduleRecordLists.get(owner);
+            List<RecordBuilder> created = [];
+            List<RecordBuilder> list = known ?? created;
+            if (known == null) {
+                this.moduleRecordLists[owner] = list;
+            }
+            this.recordOrdinals[recordBuilder.id] = list.length;
+            list.add(recordBuilder);
+        }
+        for (slot in 0..this.globalOwners.length) {
+            Int owner = this.globalOwners[slot];
+            List<Int>? known = this.moduleGlobalLists.get(owner);
+            List<Int> created = [];
+            List<Int> list = known ?? created;
+            if (known == null) {
+                this.moduleGlobalLists[owner] = list;
+            }
+            this.globalOrdinals.add(list.length);
+            list.add(slot);
+        }
+        this.indexNewFunctions();
+
+        TextHash shape = TextHash();
+        shape.addText(cache.stamp);
+        shape.addText(this.bodySettings);
+        shape.addText(str(this.edition));
+        shape.addText(this.selectedPlatform ?? "");
+        shape.addText(str(this.globalNames.length));
+        for (sourceModule in this.sourceGraph.modules) {
+            shape.addText(sourceModule.syntaxTree.text.filePath);
+            this.addSkeleton(shape, sourceModule);
+        }
+        List<String> declared = [];
+        for (builder in this.functionBuilders) {
+            TypeReferenceSyntax? written = builder.returnType;
+            List<String> parameterTypes = [];
+            for (parameterType in builder.parameterTypeNames) {
+                parameterTypes.add(parameterType ?? "?");
+            }
+            declared.add("${builder.module.source.sourceIndex} ${builder.name} ${if (written != null) written.name() else "-"} " +
+                "${parameterTypes.join(",")} ${builder.isStatic} ${builder.isConstructor} ${builder.isExported}");
+        }
+        shape.addText(declared.join("\n"));
+        this.programShapeHash = shape.hex();
+    }
+
+    /// Hashes a module's text without the bodies of its functions, methods, constructors and bodyEvent handlers: what
+    /// the other modules' bodies see of it.
+    fun addSkeleton(hash: TextHash, sourceModule: SourceModule) {
+        List<TextSpan> bodies = [];
+        BytecodeCompiler.collectBodySpans(sourceModule.syntaxTree.root.statements, bodies);
+        List<Int> codes = sourceModule.syntaxTree.text.codeUnits();
+        var cursor = 0;
+        for (body in bodies) {
+            if (body.start < cursor || body.end() > codes.length) {
+                continue;
+            }
+            hash.addCodes(codes, cursor, body.start);
+            hash.addCodes([123, 125], 0, 2);
+            cursor = body.end();
+        }
+        hash.addCodes(codes, cursor, codes.length);
+    }
+
+    static fun collectBodySpans(statements: List<StatementSyntax>, spans: List<TextSpan>) {
+        for (statement in statements) {
+            StatementSyntax unwrapped = BytecodeCompiler.unwrapExport(statement);
+            if (unwrapped is FunctionDeclarationSyntax function) {
+                BlockStatementSyntax? body = function.body;
+                if (body != null) {
+                    spans.add(body.span());
+                }
+            } else if (unwrapped is ConstructorDeclarationSyntax constructor) {
+                spans.add(constructor.body.span());
+            } else if (unwrapped is EventDeclarationSyntax eventDeclaration) {
+                spans.add(eventDeclaration.body.span());
+            } else if (unwrapped is ClassDeclarationSyntax classDeclaration) {
+                BytecodeCompiler.collectBodySpans(classDeclaration.members, spans);
+            } else if (unwrapped is InterfaceDeclarationSyntax interfaceDeclaration) {
+                BytecodeCompiler.collectBodySpans(interfaceDeclaration.members, spans);
+            }
+        }
+    }
+
+    /// Gives an ordinal to the functions created since the last call, among those of their module.
+    fun indexNewFunctions() {
+        while (this.indexedFunctionCount < this.functionBuilders.length) {
+            FunctionBuilder builder = this.functionBuilders[this.indexedFunctionCount];
+            this.indexedFunctionCount += 1;
+            if (BytecodeCompiler.isBodyHelper(builder)) {
+                continue;
+            }
+            Int owner = builder.module.source.sourceIndex;
+            List<FunctionBuilder>? known = this.moduleFunctionLists.get(owner);
+            List<FunctionBuilder> created = [];
+            List<FunctionBuilder> list = known ?? created;
+            if (known == null) {
+                this.moduleFunctionLists[owner] = list;
+            }
+            this.functionOrdinals[builder.id] = list.length;
+            list.add(builder);
+        }
+    }
+
+    /// Everything a module's bodies read but what each body's record checks itself (the inferred return types it
+    /// read, the cast warnings already said): its text and what every module declares (uiReadersKey adds the rest
+    /// for bodies that ask which functions read UI state).
+    fun moduleBodyKey(module: ModuleState): String {
+        TextHash hash = TextHash();
+        hash.addText(this.programShapeHash);
+        List<Int> codes = module.source.syntaxTree.text.codeUnits();
+        hash.addCodes(codes, 0, codes.length);
+        return hash.hex();
+    }
+
+    /// The part of a key that says which functions read UI state (uiReaders), a whole-program answer.
+    fun uiReadersKey(): String {
+        List<String> readers = [];
+        for (name in this.uiReaders()) {
+            readers.add(name);
+        }
+        introSort(readers, fun(left: String, right: String): Int => compareOrdinal(left, right));
+        TextHash hash = TextHash();
+        hash.addText(readers.join("\n"));
+        return "u" + hash.hex();
+    }
+
+    /// Whether a module's bodies can be recorded: not when it includes pages, styles or constant modules, whose
+    /// files are not part of its text.
+    static fun moduleBodiesCacheable(module: ModuleState): Bool {
+        SourceModule source = module.source;
+        return source.fragmentAliases.length == 0 && source.cssAliases.length == 0 && source.constantModules.length == 0 &&
+            source.styleAliases.length == 0 && source.pageAliases.length == 0;
+    }
+
+    fun bodyModeOf(function: FunctionBuilder): Int {
+        Int index = function.module.source.sourceIndex;
+        Int? known = this.bodyModes.get(index);
+        if (known != null) {
+            return known as Int;
+        }
+        BodyCache cache = this.bodyCache as BodyCache;
+        ModuleState module = function.module;
+        String path = module.source.syntaxTree.text.filePath;
+        var mode = 3;
+        if (BytecodeCompiler.moduleBodiesCacheable(module)) {
+            ModuleBodyRecord? kept = cache.modules.get(path);
+            String key = this.moduleBodyKey(module);
+            if (kept != null && kept.key == key + (if (kept.readsUiReaders) this.uiReadersKey() else "")) {
+                this.bodyRecordOf[index] = kept as ModuleBodyRecord;
+                mode = 1;
+            } else {
+                this.bodyKeyOf[index] = key;
+                this.bodyRecordOf[index] = ModuleBodyRecord(path, "");
+                mode = 2;
+            }
+        } else {
+            cache.refusals.add("${path}: includes pages, styles or constants, whose files are not in its text");
+        }
+        this.bodyModes[index] = mode;
+        return mode;
+    }
+
+    /// Compiles a function's body, or replays it from the record of its module, recording it when its module is
+    /// recorded.
+    fun compileFunctionWithCache(function: FunctionBuilder) {
+        if (BytecodeCompiler.isBodyHelper(function)) {
+            this.compileFunction(function);
+            this.indexNewFunctions();
+            return;
+        }
+        Int mode = this.bodyModeOf(function);
+        Int index = function.module.source.sourceIndex;
+        if (mode == 1) {
+            if (this.replayFunction(function)) {
+                this.bodyReplayedCounts[index] = (this.bodyReplayedCounts.get(index) ?? 0) + 1;
+                return;
+            }
+            // The record does not fit. Before its first function was replayed, the module compiles as if it had
+            // none. After, its closures made again have no body to compile: the record is dropped and the caller
+            // compiles the program again (BodyCache.restart), this compile's result being thrown away.
+            BodyCache cache = this.bodyCache as BodyCache;
+            String path = function.module.source.syntaxTree.text.filePath;
+            cache.modules.remove(path);
+            cache.refusals.add("${path}: ${function.name}: its record does not fit (${this.bodyRecordRefusal})");
+            if ((this.bodyReplayedCounts.get(index) ?? 0) > 0) {
+                cache.restart = true;
+            }
+            this.bodyModes[index] = 3;
+            this.bodyRecordOf.remove(index);
+            if (function.isReplayed) {
+                return;
+            }
+        } else if (mode == 2) {
+            if (this.recordFunction(function)) {
+                return;
+            }
+            (this.bodyCache as BodyCache).refusals.add("${function.module.source.syntaxTree.text.filePath}: ${function.name}: ${this.bodyRecordRefusal}");
+            this.bodyModes[index] = 3;
+            this.bodyRecordOf.remove(index);
+            return;
+        }
+        this.compileFunction(function);
+        this.indexNewFunctions();
+    }
+
+    /// What the bodies leave for the whole-program passes that a record does not keep: a body that adds to it makes
+    /// its module's bodies compile in every compile. Not the lambdas (workerLambdaBuilders, every lambda by its place):
+    /// only a spawn site of the same body looks one up, and a spawn site is such an effect.
+    fun unrecordedEffects(): String {
+        return "${this.workerSpawnSites.length} ${this.modulesWithMoves.length} " +
+            "${this.modulesWithReferenceAliases.length} ${this.referenceAliasTargets.length} ${this.acceptedMoveSpans.length} " +
+            "${this.movableMoveTypes.length} ${this.freshWorkerResults.length} ${this.forAwaitChannelStarts.length} " +
+            "${this.probedTypes.length} ${this.loopGlobalSlots.length} ${this.eventBuilders.length} ${this.sourceEventHandlers.length} " +
+            "${this.externs.length} ${this.globalNames.length} ${this.classBuilders.length} ${this.enumBuilders.length} ${this.recordBuilders.length}";
+    }
+
+    /// Why the last recordFunction returned false, for `check --verbose` (BodyCache.refusals).
+    var bodyRecordRefusal: String = "";
+
+    fun refuseRecord(why: String): Bool {
+        this.bodyRecordRefusal = why;
+        return false;
+    }
+
+    /// Compiles a function of a recorded module and keeps what it did; false when it did something a record cannot
+    /// keep (the function is compiled either way).
+    fun recordFunction(function: FunctionBuilder): Bool {
+        Int moduleIndex = function.module.source.sourceIndex;
+        ModuleBodyRecord record = this.bodyRecordOf[moduleIndex] as ModuleBodyRecord;
+        Int start = this.instructions.length;
+        Int diagnosticStart = this.diagnostics.count();
+        Int warningStart = this.warnings.length;
+        Int sequenceStart = this.sequencePoints.length;
+        FletSequencePoint? lastPoint = if (sequenceStart > 0) this.sequencePoints[sequenceStart - 1] else null;
+        Int localStart = this.debugLocals.length;
+        Int valueStart = this.expressionValuePoints.length;
+        Int cellStart = this.loopCellPatches.length;
+        Set<Int> capturedBefore = Set<Int>();
+        for (slot in this.capturedGlobalSlots) {
+            capturedBefore.add(slot);
+        }
+        String effects = this.unrecordedEffects();
+        List<Int> constants = [];
+        List<PendingBodyEvent> events = [];
+        List<String> castKeys = [];
+        List<FunctionBuilder> inferredReads = [];
+        List<String> inferredValues = [];
+        this.recordingConstants = constants;
+        this.recordingEvents = events;
+        this.recordingCastKeys = castKeys;
+        this.recordingReadsUiReaders = false;
+        this.recordingInferredReads = inferredReads;
+        this.recordingInferredValues = inferredValues;
+        this.compileFunction(function);
+        this.recordingConstants = null;
+        this.recordingEvents = null;
+        this.recordingCastKeys = null;
+        this.recordingInferredReads = null;
+        this.indexNewFunctions();
+        if (this.recordingReadsUiReaders) {
+            record.readsUiReaders = true;
+        }
+        String effectsAfter = this.unrecordedEffects();
+        if (effectsAfter != effects) {
+            return this.refuseRecord("it left effects a record does not keep (workers, moves, aliases, events, externs, globals or types: ${effects} -> ${effectsAfter})");
+        }
+        if (this.functionOrdinals.get(function.id) != record.functions.length) {
+            return this.refuseRecord("its ordinal ${this.functionOrdinals.get(function.id) ?? -1} is not the record's next, ${record.functions.length}");
+        }
+        if (sequenceStart > 0 && this.sequencePoints[sequenceStart - 1] != lastPoint) {
+            return this.refuseRecord("a sequence point before it was moved");
+        }
+
+        FunctionBodyRecord body = FunctionBodyRecord();
+        Map<Int, Int> constantPositions = {};
+        for (constant in constants) {
+            if (!constantPositions.containsKey(constant)) {
+                constantPositions[constant] = body.constants.length;
+                body.constants.add(this.constants[constant]);
+            }
+        }
+        Map<Int, Int> eventOf = {};
+        for (pending in events) {
+            RecordedEvent? bodyEvent = this.recordEvent(pending, record, function);
+            if (bodyEvent == null) {
+                return this.refuseRecord("a function it created or asked for cannot be named");
+            }
+            FunctionBuilder? created = pending.builder;
+            if (created != null && !eventOf.containsKey((created as FunctionBuilder).id)) {
+                eventOf[(created as FunctionBuilder).id] = body.events.length;
+            }
+            body.events.add(bodyEvent as RecordedEvent);
+        }
+        for (at in start..this.instructions.length) {
+            Instruction instruction = this.instructions[at];
+            List<Int> kinds = operandKinds(instruction.opCode);
+            List<Int>? first = this.symbolizeOperand(kinds[0], instruction.operand, start, constantPositions, eventOf, record);
+            List<Int>? second = this.symbolizeOperand(kinds[1], instruction.operand2, start, constantPositions, eventOf, record);
+            Int sourceModule = this.moduleRefOfSource(instruction.sourceIndex, record);
+            if (first == null || second == null || sourceModule < 0) {
+                return this.refuseRecord("an operand names something a record cannot name");
+            }
+            body.instructions.add(RecordedInstruction(instruction.opCode, (first as List<Int>)[0], (first as List<Int>)[1],
+                (second as List<Int>)[0], (second as List<Int>)[1], instruction.span.start, instruction.span.length, sourceModule));
+        }
+        String path = record.path;
+        for (index in diagnosticStart..this.diagnostics.count()) {
+            Diagnostic diagnostic = this.diagnostics.items[index];
+            // A diagnostic that names a place in another module (FLET1441 lists overloads with their lines) would not
+            // follow a change of that module.
+            if (diagnostic.filePath != path || diagnostic.code == "FLET1441") {
+                return this.refuseRecord("a diagnostic names another file or is FLET1441");
+            }
+            body.diagnostics.add(copyDiagnostic(diagnostic));
+        }
+        for (index in warningStart..this.warnings.length) {
+            Diagnostic warning = this.warnings[index];
+            if (warning.filePath != path) {
+                return this.refuseRecord("a warning names another file");
+            }
+            body.warnings.add(copyDiagnostic(warning));
+        }
+        for (index in sequenceStart..this.sequencePoints.length) {
+            FletSequencePoint point = this.sequencePoints[index];
+            Int sourceModule = this.moduleRefOfSource(point.sourceIndex, record);
+            if (sourceModule < 0 || point.instruction < start) {
+                return this.refuseRecord("a sequence point is in another module");
+            }
+            body.sequencePoints.add(point.instruction - start);
+            body.sequencePoints.add(sourceModule);
+            body.sequencePoints.add(point.line);
+            body.sequencePoints.add(point.column);
+        }
+        for (index in localStart..this.debugLocals.length) {
+            PendingDebugLocal local = this.debugLocals[index];
+            if (local.functionId != function.id) {
+                return this.refuseRecord("a debug local belongs to another function");
+            }
+            var slot = local.slot;
+            var slotModule = -1;
+            if (local.isGlobalSlot) {
+                List<Int>? global = this.symbolizeOperand(operandGlobal(), local.slot, start, constantPositions, eventOf, record);
+                if (global == null) {
+                    return this.refuseRecord("a global debug local cannot be named");
+                }
+                slot = (global as List<Int>)[0];
+                slotModule = (global as List<Int>)[1];
+            }
+            body.locals.add(RecordedLocal(local.name, slot, slotModule, local.isGlobalSlot, local.typeName, local.isParameter, local.endInstruction - start));
+        }
+        for (index in valueStart..this.expressionValuePoints.length) {
+            FletValuePoint point = this.expressionValuePoints[index];
+            Int sourceModule = this.moduleRefOfSource(point.sourceIndex, record);
+            if (sourceModule < 0) {
+                return this.refuseRecord("a value point is in another module");
+            }
+            body.valuePoints.add(RecordedValuePoint(point.instruction - start, sourceModule, point.line, point.name, point.kind,
+                if (point.resultInstruction < 0) -1 else point.resultInstruction - start));
+        }
+        for (index in cellStart..this.loopCellPatches.length) {
+            LoopCellPatchesEntry patch = this.loopCellPatches[index];
+            if (patch.owner != function) {
+                return this.refuseRecord("a loop cell of another function");
+            }
+            body.loopCells.add(patch.instruction - start);
+            body.loopCells.add(patch.slot);
+        }
+        for (slot in this.capturedGlobalSlots) {
+            if (!capturedBefore.contains(slot)) {
+                List<Int>? global = this.symbolizeOperand(operandGlobal(), slot, start, constantPositions, eventOf, record);
+                if (global == null) {
+                    return this.refuseRecord("a captured global cannot be named");
+                }
+                body.capturedGlobals.add((global as List<Int>)[1]);
+                body.capturedGlobals.add((global as List<Int>)[0]);
+            }
+        }
+        body.castWarningKeys = castKeys;
+        for (index in 0..inferredReads.length) {
+            FunctionBuilder read = inferredReads[index];
+            List<Int>? symbol = this.symbolizeOperand(operandFunction(), read.id, start, {}, {}, record);
+            if (symbol == null || (symbol as List<Int>)[1] < 0) {
+                return this.refuseRecord("it read the inferred return type of a function a record cannot name");
+            }
+            body.inferredReads.add((symbol as List<Int>)[1]);
+            body.inferredReads.add((symbol as List<Int>)[0]);
+            body.inferredValues.add(inferredValues[index]);
+        }
+        ModuleState module = function.module;
+        body.counters = [module.temporaryCounter, module.asyncNameCounter, module.futureCompleterCounter];
+        record.functions.add(body);
+        return true;
+    }
+
+    /// The record's reference of the module with this source index, or -1.
+    fun moduleRefOfSource(sourceIndex: Int, record: ModuleBodyRecord): Int {
+        ModuleState? module = this.modules.get(sourceIndex);
+        if (module == null) {
+            return -1;
+        }
+        return record.moduleRef((module as ModuleState).source.syntaxTree.text.filePath);
+    }
+
+    /// An operand as [value, module reference] (BodyRecords.RecordedInstruction), or null when it names something a
+    /// record cannot name.
+    fun symbolizeOperand(kind: Int, value: Int, start: Int, constantPositions: Map<Int, Int>, eventOf: Map<Int, Int>, record: ModuleBodyRecord): List<Int>? {
+        if (kind == operandLiteral()) {
+            return [value, operandIsValue()];
+        }
+        if (kind == operandJump()) {
+            return [value - start, operandIsValue()];
+        }
+        if (value < 0) {
+            return [value, operandIsValue()];
+        }
+        if (kind == operandConstant()) {
+            Int? position = constantPositions.get(value);
+            return if (position == null) null else [position as Int, operandIsValue()];
+        }
+        if (kind == operandFunction()) {
+            Int? bodyEvent = eventOf.get(value);
+            if (bodyEvent != null) {
+                return [bodyEvent as Int, operandIsEvent()];
+            }
+            Int? ordinal = this.functionOrdinals.get(value);
+            if (ordinal == null || value >= this.functionBuilders.length) {
+                return null;
+            }
+            return [ordinal as Int, this.moduleRefOfSource(this.functionBuilders[value].module.source.sourceIndex, record)];
+        }
+        if (kind == operandClass()) {
+            Int? ordinal = this.classOrdinals.get(value);
+            if (ordinal == null) {
+                return null;
+            }
+            return [ordinal as Int, this.moduleRefOfSource(this.classBuilders[value].module.source.sourceIndex, record)];
+        }
+        if (kind == operandEnum()) {
+            Int? ordinal = this.enumOrdinals.get(value);
+            if (ordinal == null) {
+                return null;
+            }
+            return [ordinal as Int, this.moduleRefOfSource(this.enumBuilders[value].module.source.sourceIndex, record)];
+        }
+        if (kind == operandRecord()) {
+            Int? ordinal = this.recordOrdinals.get(value);
+            if (ordinal == null) {
+                return null;
+            }
+            return [ordinal as Int, this.moduleRefOfSource(this.recordBuilders[value].module.source.sourceIndex, record)];
+        }
+        if (kind == operandGlobal()) {
+            if (value >= this.globalOrdinals.length) {
+                return null;
+            }
+            return [this.globalOrdinals[value], this.moduleRefOfSource(this.globalOwners[value], record)];
+        }
+        // An extern: externs are declared with the program's declarations, which the module's key holds.
+        return [value, operandIsValue()];
+    }
+
+    /// The thing an operand symbol names in this compile, or -1 when nothing (BodyRecords.RecordedInstruction).
+    fun resolveOperand(kind: Int, value: Int, moduleRef: Int, start: Int, eventIds: List<Int>, modules: List<ModuleState>): Int {
+        if (kind == operandJump()) {
+            return value + start;
+        }
+        if (moduleRef == operandIsValue()) {
+            if (kind == operandConstant()) {
+                return value;
+            }
+            return value;
+        }
+        if (moduleRef == operandIsEvent()) {
+            return if (value < eventIds.length) eventIds[value] else -1;
+        }
+        Int owner = modules[moduleRef].source.sourceIndex;
+        if (kind == operandFunction()) {
+            List<FunctionBuilder>? list = this.moduleFunctionLists.get(owner);
+            return if (list == null || value >= (list as List<FunctionBuilder>).length) -1 else (list as List<FunctionBuilder>)[value].id;
+        }
+        if (kind == operandClass()) {
+            List<ClassBuilder>? list = this.moduleClassLists.get(owner);
+            return if (list == null || value >= (list as List<ClassBuilder>).length) -1 else (list as List<ClassBuilder>)[value].id;
+        }
+        if (kind == operandEnum()) {
+            List<EnumBuilder>? list = this.moduleEnumLists.get(owner);
+            return if (list == null || value >= (list as List<EnumBuilder>).length) -1 else (list as List<EnumBuilder>)[value].id;
+        }
+        if (kind == operandRecord()) {
+            List<RecordBuilder>? list = this.moduleRecordLists.get(owner);
+            return if (list == null || value >= (list as List<RecordBuilder>).length) -1 else (list as List<RecordBuilder>)[value].id;
+        }
+        if (kind == operandGlobal()) {
+            List<Int>? list = this.moduleGlobalLists.get(owner);
+            return if (list == null || value >= (list as List<Int>).length) -1 else (list as List<Int>)[value];
+        }
+        return -1;
+    }
+
+    /// A function a recorded body created or asked for, as the record keeps it; null when it cannot.
+    fun recordEvent(pending: PendingBodyEvent, record: ModuleBodyRecord, owner: FunctionBuilder): RecordedEvent? {
+        RecordedEvent bodyEvent = RecordedEvent(pending.kind);
+        FunctionBuilder? created = pending.builder;
+        if (created == null) {
+            return null;
+        }
+        FunctionBuilder builder = created as FunctionBuilder;
+        if (pending.kind == 0) {
+            Int? ordinal = this.functionOrdinals.get(builder.id);
+            // A replay makes the closure again in the module of the body it replays.
+            if (ordinal == null || builder.declaringClass != null || builder.isConstructor || builder.isStatic || builder.module != owner.module) {
+                return null;
+            }
+            bodyEvent.ordinal = ordinal as Int;
+            String own = str(builder.id);
+            if (builder.name == "\$lambda:${own}") {
+                bodyEvent.name = "\$lambda:#";
+            } else if (builder.name.startsWith("\$local:${own}:")) {
+                bodyEvent.name = "\$local:#:" + builder.name.substring("\$local:${own}:".length);
+            } else {
+                bodyEvent.name = builder.name;
+            }
+            for (parameter in builder.parameters) {
+                bodyEvent.parameterNames.add(parameter.identifier.text);
+                bodyEvent.parameterIsReference.add(parameter.isReference());
+            }
+            bodyEvent.parameterTypeNames = builder.parameterTypeNames[:];
+            TypeReferenceSyntax? written = builder.returnType;
+            bodyEvent.returnTypeName = if (written != null) written.name() else null;
+            return bodyEvent;
+        }
+        if (pending.kind == 1) {
+            bodyEvent.module = this.moduleRefOfSource((pending.module as ModuleState).source.sourceIndex, record);
+            bodyEvent.typeName = pending.typeName;
+            bodyEvent.deep = pending.deep;
+            bodyEvent.spanStart = pending.span.start;
+            bodyEvent.spanLength = pending.span.length;
+            ClassBuilder? exact = pending.exact;
+            if (exact != null) {
+                List<Int>? symbol = this.symbolizeOperand(operandClass(), (exact as ClassBuilder).id, 0, {}, {}, record);
+                if (symbol == null) {
+                    return null;
+                }
+                bodyEvent.classOrdinal = (symbol as List<Int>)[0];
+                bodyEvent.classModule = (symbol as List<Int>)[1];
+            }
+            return bodyEvent;
+        }
+        FunctionBuilder constructor = pending.constructor as FunctionBuilder;
+        Int? ordinal = this.functionOrdinals.get(constructor.id);
+        if (ordinal == null) {
+            return null;
+        }
+        bodyEvent.functionOrdinal = ordinal as Int;
+        bodyEvent.functionModule = this.moduleRefOfSource(constructor.module.source.sourceIndex, record);
+        return bodyEvent;
+    }
+
+    /// Replays the record of a function of a replayed module in place of compiling it: false, having changed
+    /// nothing, when the record names something this compile does not have.
+    fun replayFunction(function: FunctionBuilder): Bool {
+        Int moduleIndex = function.module.source.sourceIndex;
+        ModuleBodyRecord record = this.bodyRecordOf[moduleIndex] as ModuleBodyRecord;
+        Int? ordinal = this.functionOrdinals.get(function.id);
+        if (ordinal == null || (ordinal as Int) >= record.functions.length) {
+            return this.refuseRecord("no record for its ordinal");
+        }
+        FunctionBodyRecord body = record.functions[ordinal as Int];
+        RecordedFunctionState? state = body.state;
+        if (state == null) {
+            return this.refuseRecord("no state recorded");
+        }
+        List<ModuleState> modules = [];
+        for (path in record.modules) {
+            ModuleState? module = this.modulesByPath.get(path);
+            if (module == null) {
+                return this.refuseRecord("a module it names is gone");
+            }
+            modules.add(module as ModuleState);
+        }
+        if (!BytecodeCompiler.recordedModulesFit(body, modules.length)) {
+            return this.refuseRecord("a module or position out of range");
+        }
+        // Everything an operand names, but the functions the body creates, exists before the body: checked first,
+        // so that a record that does not fit changes nothing.
+        List<Int> noEvents = [];
+        for (instruction in body.instructions) {
+            List<Int> kinds = operandKinds(instruction.opCode);
+            if (instruction.operandModule >= 0 && this.resolveOperand(kinds[0], instruction.operand, instruction.operandModule, 0, noEvents, modules) < 0) {
+                return this.refuseRecord("an operand no longer resolves");
+            }
+            if (instruction.operand2Module >= 0 && this.resolveOperand(kinds[1], instruction.operand2, instruction.operand2Module, 0, noEvents, modules) < 0) {
+                return this.refuseRecord("an operand no longer resolves");
+            }
+            if (kinds[0] == operandConstant() && instruction.operandModule == operandIsValue() && instruction.operand >= body.constants.length) {
+                return this.refuseRecord("a constant position out of range");
+            }
+            if (kinds[1] == operandConstant() && instruction.operand2Module == operandIsValue() && instruction.operand2 >= body.constants.length) {
+                return this.refuseRecord("a constant position out of range");
+            }
+        }
+        for (bodyEvent in body.events) {
+            if (bodyEvent.kind == 2 && this.resolveOperand(operandFunction(), bodyEvent.functionOrdinal, bodyEvent.functionModule, 0, noEvents, modules) < 0) {
+                return this.refuseRecord("a constructor it asked for no longer resolves");
+            }
+            if (bodyEvent.kind == 1 && bodyEvent.classModule >= 0 && this.resolveOperand(operandClass(), bodyEvent.classOrdinal, bodyEvent.classModule, 0, noEvents, modules) < 0) {
+                return this.refuseRecord("a class it asked for no longer resolves");
+            }
+            if (bodyEvent.kind == 1 && (bodyEvent.module < 0 || bodyEvent.module >= modules.length)) {
+                return this.refuseRecord("a copy helper's module out of range");
+            }
+        }
+        // What the body read of the others when it was recorded is what it would read now.
+        var read = 0;
+        while (read + 1 < body.inferredReads.length) {
+            Int id = this.resolveOperand(operandFunction(), body.inferredReads[read + 1], body.inferredReads[read], 0, noEvents, modules);
+            if (id < 0 || this.functionBuilders[id].inferredReturnTypeName != body.inferredValues[read / 2]) {
+                return this.refuseRecord("an inferred return type it read changed");
+            }
+            read += 2;
+        }
+        Set<String> castKeysNow = Set<String>();
+        for (castCheck in body.castWarningKeys) {
+            String castKey = castCheck.substring(1);
+            Bool wasNew = castCheck.startsWith("+");
+            Bool isNew = !this.reportedCastWarnings.contains(castKey) && !castKeysNow.contains(castKey);
+            if (wasNew != isNew) {
+                return this.refuseRecord("a redundant-cast warning would now be said or not");
+            }
+            castKeysNow.add(castKey);
+        }
+
+        this.setCurrentModule(function.module);
+        Int start = this.instructions.length;
+        function.entryPoint = start;
+        List<Int> constantIndexes = [];
+        for (constant in body.constants) {
+            constantIndexes.add(this.addConstant(constant));
+        }
+        List<Int> eventIds = [];
+        for (bodyEvent in body.events) {
+            if (bodyEvent.kind == 0) {
+                Int id = this.functionBuilders.length;
+                List<ParameterSyntax> parameters = [];
+                for (index in 0..bodyEvent.parameterNames.length) {
+                    SyntaxToken? refKeyword = if (bodyEvent.parameterIsReference[index]) SyntaxToken(SyntaxKind.RefKeyword, 0, "ref") else null;
+                    parameters.add(ParameterSyntax(SyntaxToken(SyntaxKind.IdentifierToken, 0, bodyEvent.parameterNames[index]), refKeyword: refKeyword));
+                }
+                List<StatementSyntax> noStatements = [];
+                BlockStatementSyntax emptyBody = BlockStatementSyntax(SyntaxToken(SyntaxKind.OpenBraceToken, 0, "{"), noStatements, SyntaxToken(SyntaxKind.CloseBraceToken, 0, "}"));
+                String name = bodyEvent.name;
+                if (name.startsWith("\$lambda:#")) {
+                    name = "\$lambda:${id}";
+                } else if (name.startsWith("\$local:#:")) {
+                    name = "\$local:${id}:" + name.substring("\$local:#:".length);
+                }
+                FunctionBuilder child = FunctionBuilder(id, name, parameters, emptyBody, function.module, null, null, null, false, null, false, false, bodyEvent.parameterTypeNames[:]);
+                child.parent = function;
+                child.replayedReturnTypeName = bodyEvent.returnTypeName;
+                child.isReplayed = true;
+                this.functionBuilders.add(child);
+                eventIds.add(id);
+            } else if (bodyEvent.kind == 1) {
+                ClassBuilder? exact = null;
+                if (bodyEvent.classModule >= 0) {
+                    exact = this.classBuilders[this.resolveOperand(operandClass(), bodyEvent.classOrdinal, bodyEvent.classModule, 0, noEvents, modules)];
+                }
+                FunctionBuilder helper = this.copyHelper(modules[bodyEvent.module], bodyEvent.typeName, bodyEvent.deep, TextSpan(bodyEvent.spanStart, bodyEvent.spanLength), exact);
+                this.setCurrentModule(function.module);
+                eventIds.add(helper.id);
+            } else {
+                FunctionBuilder constructor = this.functionBuilders[this.resolveOperand(operandFunction(), bodyEvent.functionOrdinal, bodyEvent.functionModule, 0, noEvents, modules)];
+                eventIds.add(this.getConstructorThunk(constructor).id);
+            }
+        }
+        this.indexNewFunctions();
+        for (index in 0..body.events.length) {
+            RecordedEvent bodyEvent = body.events[index];
+            if (bodyEvent.kind == 0 && this.functionOrdinals.get(eventIds[index]) != bodyEvent.ordinal) {
+                // The record made its closures in another order than it says: this compile is thrown away and the
+                // program compiled again without the record (BodyCache.restart).
+                BodyCache cache = this.bodyCache as BodyCache;
+                cache.modules.remove(record.path);
+                cache.restart = true;
+            }
+        }
+        for (recorded in body.instructions) {
+            List<Int> kinds = operandKinds(recorded.opCode);
+            Int operand = this.resolveOperand(kinds[0], recorded.operand, recorded.operandModule, start, eventIds, modules);
+            Int operand2 = this.resolveOperand(kinds[1], recorded.operand2, recorded.operand2Module, start, eventIds, modules);
+            if (kinds[0] == operandConstant() && recorded.operandModule == operandIsValue() && recorded.operand >= 0) {
+                operand = constantIndexes[recorded.operand];
+            }
+            if (kinds[1] == operandConstant() && recorded.operand2Module == operandIsValue() && recorded.operand2 >= 0) {
+                operand2 = constantIndexes[recorded.operand2];
+            }
+            this.instructions.add(Instruction(recorded.opCode, operand, operand2, TextSpan(recorded.spanStart, recorded.spanLength), modules[recorded.sourceModule].source.sourceIndex));
+        }
+        for (diagnostic in body.diagnostics) {
+            this.diagnostics.items.add(copyDiagnostic(diagnostic));
+        }
+        for (warning in body.warnings) {
+            this.warnings.add(copyDiagnostic(warning));
+        }
+        var point = 0;
+        while (point + 3 < body.sequencePoints.length) {
+            this.sequencePoints.add(FletSequencePoint(start + body.sequencePoints[point], modules[body.sequencePoints[point + 1]].source.sourceIndex,
+                body.sequencePoints[point + 2], body.sequencePoints[point + 3]));
+            point += 4;
+        }
+        for (local in body.locals) {
+            Int slot = if (local.isGlobalSlot) this.resolveOperand(operandGlobal(), local.slot, local.slotModule, start, eventIds, modules) else local.slot;
+            this.debugLocals.add(PendingDebugLocal(function.id, local.name, slot, local.isGlobalSlot, local.typeName, local.isParameter, start + local.end));
+        }
+        for (value in body.valuePoints) {
+            this.expressionValuePoints.add(FletValuePoint(start + value.instruction, modules[value.sourceModule].source.sourceIndex, value.line, value.name, value.kind,
+                if (value.resultInstruction < 0) -1 else start + value.resultInstruction));
+        }
+        var cell = 0;
+        while (cell + 1 < body.loopCells.length) {
+            this.loopCellPatches.add(LoopCellPatchesEntry(start + body.loopCells[cell], function, body.loopCells[cell + 1]));
+            cell += 2;
+        }
+        var captured = 0;
+        while (captured + 1 < body.capturedGlobals.length) {
+            this.capturedGlobalSlots.add(this.resolveOperand(operandGlobal(), body.capturedGlobals[captured + 1], body.capturedGlobals[captured], start, eventIds, modules));
+            captured += 2;
+        }
+        for (castCheck in body.castWarningKeys) {
+            this.reportedCastWarnings.add(castCheck.substring(1));
+        }
+        ModuleState module = function.module;
+        if (body.counters.length == 3) {
+            module.temporaryCounter = body.counters[0];
+            module.asyncNameCounter = body.counters[1];
+            module.futureCompleterCounter = body.counters[2];
+        }
+        this.applyFunctionState(function, state as RecordedFunctionState, modules);
+        return true;
+    }
+
+    /// Whether every module reference and every position a body's record holds is one it can hold, for a record
+    /// read from a file that is not what was written (BodyRecords.readModuleBodyRecord checks its form only).
+    static fun recordedModulesFit(body: FunctionBodyRecord, moduleCount: Int): Bool {
+        Int count = body.instructions.length;
+        for (instruction in body.instructions) {
+            if (instruction.sourceModule < 0 || instruction.sourceModule >= moduleCount ||
+                instruction.operandModule >= moduleCount || instruction.operand2Module >= moduleCount ||
+                instruction.operandModule < operandIsEvent() || instruction.operand2Module < operandIsEvent()) {
+                return false;
+            }
+            List<Int> kinds = operandKinds(instruction.opCode);
+            if ((kinds[0] == operandJump() && (instruction.operand < 0 || instruction.operand > count)) ||
+                (kinds[1] == operandJump() && (instruction.operand2 < 0 || instruction.operand2 > count))) {
+                return false;
+            }
+            if ((instruction.operandModule == operandIsEvent() && instruction.operand >= body.events.length) ||
+                (instruction.operand2Module == operandIsEvent() && instruction.operand2 >= body.events.length)) {
+                return false;
+            }
+        }
+        var point = 0;
+        while (point + 3 < body.sequencePoints.length) {
+            Int module = body.sequencePoints[point + 1];
+            if (module < 0 || module >= moduleCount || body.sequencePoints[point] < 0 || body.sequencePoints[point] > count) {
+                return false;
+            }
+            point += 4;
+        }
+        for (value in body.valuePoints) {
+            if (value.sourceModule < 0 || value.sourceModule >= moduleCount) {
+                return false;
+            }
+        }
+        for (local in body.locals) {
+            if (local.isGlobalSlot && (local.slotModule < 0 || local.slotModule >= moduleCount)) {
+                return false;
+            }
+        }
+        var captured = 0;
+        while (captured + 1 < body.capturedGlobals.length) {
+            if (body.capturedGlobals[captured] < 0 || body.capturedGlobals[captured] >= moduleCount) {
+                return false;
+            }
+            captured += 2;
+        }
+        var read = 0;
+        while (read + 1 < body.inferredReads.length) {
+            if (body.inferredReads[read] < 0 || body.inferredReads[read] >= moduleCount || read / 2 >= body.inferredValues.length) {
+                return false;
+            }
+            read += 2;
+        }
+        for (castCheck in body.castWarningKeys) {
+            if (!castCheck.startsWith("+") && !castCheck.startsWith("-")) {
+                return false;
+            }
+        }
+        RecordedFunctionState? state = body.state;
+        if (state != null) {
+            RecordedFunctionState kept = state as RecordedFunctionState;
+            if (kept.captureSlots.length != kept.captureSources.length || kept.captureSlotModules.length != kept.captureSources.length) {
+                return false;
+            }
+            for (index in 0..kept.captureSources.length) {
+                if (kept.captureSources[index] == FletCaptureSource.Global &&
+                    (kept.captureSlotModules[index] < 0 || kept.captureSlotModules[index] >= moduleCount)) {
+                    return false;
+                }
+            }
+        }
+        for (bodyEvent in body.events) {
+            if (bodyEvent.kind == 0 && bodyEvent.parameterIsReference.length != bodyEvent.parameterNames.length) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// What a function's builder holds once every body is compiled, as a record keeps it; null when it cannot.
+    fun captureFunctionState(function: FunctionBuilder, record: ModuleBodyRecord): RecordedFunctionState? {
+        RecordedFunctionState state = RecordedFunctionState();
+        state.inferredReturnTypeName = function.inferredReturnTypeName;
+        state.parameterTypeNames = function.parameterTypeNames[:];
+        state.localCount = function.localCount;
+        state.nextLocalSlot = function.nextLocalSlot;
+        for (slot in function.capturedLocals) {
+            state.capturedLocals.add(slot);
+        }
+        for (capture in function.captures) {
+            state.captureSources.add(capture.source);
+            if (capture.source == FletCaptureSource.Global) {
+                List<Int>? global = this.symbolizeOperand(operandGlobal(), capture.slot, 0, {}, {}, record);
+                if (global == null) {
+                    return null;
+                }
+                state.captureSlots.add((global as List<Int>)[0]);
+                state.captureSlotModules.add((global as List<Int>)[1]);
+            } else {
+                state.captureSlots.add(capture.slot);
+                state.captureSlotModules.add(-1);
+            }
+        }
+        for (index in function.captureNames) {
+            state.captureNames[index] = function.captureNames[index];
+        }
+        for (slot in function.cellTypeNames) {
+            state.cellTypeNames[slot] = function.cellTypeNames[slot];
+        }
+        for (index in function.captureTypeNames) {
+            state.captureTypeNames[index] = function.captureTypeNames[index];
+        }
+        for (slot in function.declaredLocalTypes) {
+            state.declaredLocalTypes[slot] = function.declaredLocalTypes[slot];
+        }
+        return state;
+    }
+
+    fun applyFunctionState(function: FunctionBuilder, state: RecordedFunctionState, modules: List<ModuleState>) {
+        function.inferredReturnTypeName = state.inferredReturnTypeName;
+        function.parameterTypeNames = state.parameterTypeNames[:];
+        function.localCount = state.localCount;
+        function.nextLocalSlot = state.nextLocalSlot;
+        for (slot in state.capturedLocals) {
+            function.capturedLocals.add(slot);
+        }
+        List<FletCapture> captures = [];
+        List<Int> noEvents = [];
+        for (index in 0..state.captureSources.length) {
+            FletCaptureSource source = state.captureSources[index];
+            Int slot = if (source == FletCaptureSource.Global)
+                this.resolveOperand(operandGlobal(), state.captureSlots[index], state.captureSlotModules[index], 0, noEvents, modules)
+                else state.captureSlots[index];
+            captures.add(FletCapture(source, slot));
+        }
+        function.captures = captures;
+        for (index in state.captureNames) {
+            function.captureNames[index] = state.captureNames[index];
+        }
+        for (slot in state.cellTypeNames) {
+            function.cellTypeNames[slot] = state.cellTypeNames[slot];
+        }
+        for (index in state.captureTypeNames) {
+            function.captureTypeNames[index] = state.captureTypeNames[index];
+        }
+        for (slot in state.declaredLocalTypes) {
+            function.declaredLocalTypes[slot] = state.declaredLocalTypes[slot];
+        }
+    }
+
+    /// After the last body: the final state of the recorded modules' functions goes into their records, which
+    /// replace those the cache had.
+    fun endBodyCache(cache: BodyCache) {
+        if (cache.restart) {
+            // This compile is thrown away (compileFunctionWithCache): what it recorded is not kept either.
+            return;
+        }
+        for (index in this.bodyModes) {
+            Int mode = this.bodyModes[index];
+            ModuleState module = this.modules[index] as ModuleState;
+            String path = module.source.syntaxTree.text.filePath;
+            if (mode == 1) {
+                cache.replayedModules += 1;
+                cache.touched.add(path);
+                continue;
+            }
+            if (mode == 3) {
+                cache.uncachedModules += 1;
+                cache.modules.remove(path);
+                continue;
+            }
+            cache.compiledModules += 1;
+            ModuleBodyRecord record = this.bodyRecordOf[index] as ModuleBodyRecord;
+            List<FunctionBuilder>? functions = this.moduleFunctionLists.get(index);
+            Bool complete = functions != null && (functions as List<FunctionBuilder>).length == record.functions.length;
+            if (complete) {
+                for (ordinal in 0..record.functions.length) {
+                    RecordedFunctionState? state = this.captureFunctionState((functions as List<FunctionBuilder>)[ordinal], record);
+                    if (state == null) {
+                        complete = false;
+                        break;
+                    }
+                    record.functions[ordinal].state = state;
+                }
+            }
+            if (!complete) {
+                cache.modules.remove(path);
+                continue;
+            }
+            String key = this.bodyKeyOf[index] as String;
+            record.key = key + (if (record.readsUiReaders) this.uiReadersKey() else "");
+            cache.modules[path] = record;
+            cache.touched.add(path);
+            cache.recorded.add(path);
+        }
     }
 
     /// `[.. _diagnostics, .. _warnings]`.
@@ -1448,6 +2546,7 @@ export class BytecodeCompiler {
         symbol.markupType = markupType;
         currentScope[name] = symbol;
         this.globalNames.add(if (isTopLevel && !this.compilingImportedModuleVariables) name else "$local:${slot}:${name}");
+        this.globalOwners.add(this.currentModule.source.sourceIndex);
         if (this.loopContexts.length > 0) {
             this.reserveFreshLoopCell(symbol, variable.span(), true);
         }
@@ -2585,6 +3684,7 @@ export class BytecodeCompiler {
     fun allocateStaticFieldSlot(classBuilder: ClassBuilder, fieldName: String): Int {
         Int slot = this.globalNames.length;
         this.globalNames.add("${classBuilder.name}.${fieldName}");
+        this.globalOwners.add(this.currentModule.source.sourceIndex);
         return slot;
     }
 
@@ -2842,6 +3942,30 @@ export class BytecodeCompiler {
     }
 
     fun compileFunction(function: FunctionBuilder) {
+        this.setCurrentModule(function.module);
+        if (BytecodeCompiler.isBodyHelper(function)) {
+            // A helper compiles when a body first asks for it, from any module: the names it makes up must not move
+            // the numbering of its module's own bodies (ModuleState.temporaryCounter).
+            ModuleState module = this.currentModule;
+            Int temporaries = module.temporaryCounter;
+            Int asyncNames = module.asyncNameCounter;
+            Int futures = module.futureCompleterCounter;
+            this.compileFunctionBody(function);
+            module.temporaryCounter = temporaries;
+            module.asyncNameCounter = asyncNames;
+            module.futureCompleterCounter = futures;
+            return;
+        }
+        this.compileFunctionBody(function);
+    }
+
+    /// Whether the function is made by the compiler on demand (a copy helper, a constructor thunk) rather than
+    /// declared or written in a body: one is compiled again in every compile, never replayed (BodyRecords.flet).
+    static fun isBodyHelper(function: FunctionBuilder): Bool {
+        return function.copySpan != null || function.thunkConstructor != null;
+    }
+
+    fun compileFunctionBody(function: FunctionBuilder) {
         this.setCurrentModule(function.module);
         this.syntheticSpan = function.copySpan;
         this.scopes.clear();
@@ -5916,6 +7040,9 @@ export class BytecodeCompiler {
     var reactiveFunctions: Set<String>? = null;
 
     fun uiReaders(): Set<String> {
+        if (this.recordingConstants != null) {
+            this.recordingReadsUiReaders = true;
+        }
         Set<String>? cached = this.reactiveFunctions;
         if (cached != null) { return cached; }
         Set<String> result = Set<String>();
@@ -6878,7 +8005,7 @@ export class BytecodeCompiler {
         VariableSymbol receiver = this.allocateTemporary("safe-receiver", receiverType).copy();
         receiver.typeName = receiverType;
         receiver.inferredTypeName = receiverType;
-        String temporaryName = "$safe_receiver_${this.temporaryCounter}";
+        String temporaryName = "$safe_receiver_${this.currentModule.temporaryCounter}";
         SyntaxToken identifier = SyntaxToken(SyntaxKind.IdentifierToken, memberAccess.receiver.span().start, temporaryName);
         Map<String, VariableSymbol> safeScope = {};
         safeScope[temporaryName] = receiver;
@@ -8909,7 +10036,7 @@ export class BytecodeCompiler {
             FunctionBuilder? aliasedFunction = this.tryResolveFunction(qualifiedName);
             if (aliasedFunction != null) {
                 TypeReferenceSyntax? aliasedReturn = aliasedFunction.returnType;
-                String returnType = if (aliasedReturn != null) aliasedReturn.name() else aliasedFunction.inferredReturnTypeName;
+                String returnType = if (aliasedReturn != null) aliasedReturn.name() else this.readInferredReturnType(aliasedFunction);
                 return this.resolveVisibleTypeName(aliasedFunction.module, returnType);
             }
             ClassBuilder? aliasedClass = this.tryResolveClass(qualifiedName);
@@ -9310,6 +10437,15 @@ export class BytecodeCompiler {
     }
 
     fun addConstant(value: FletValue): Int {
+        Int index = this.addConstantCore(value);
+        List<Int>? log = this.recordingConstants;
+        if (log != null) {
+            log.add(index);
+        }
+        return index;
+    }
+
+    fun addConstantCore(value: FletValue): Int {
         // The first constant sameConstant finds equal: found by key for the kinds it compares by an exact key, by a
         // scan of the Float and Length constants for those (-0 equals 0, NaN equals NaN); other kinds equal nothing.
         String? key = BytecodeCompiler.constantKey(value);
@@ -9489,8 +10625,7 @@ export class BytecodeCompiler {
     }
 
     fun allocateTemporary(purpose: String, inferredTypeName: String?): VariableSymbol {
-        Int id = this.temporaryCounter;
-        this.temporaryCounter += 1;
+        this.currentModule.temporaryCounter += 1;
         FunctionBuilder? function = this.currentFunction;
         if (function != null) {
             Int localSlot = function.nextLocalSlot;
@@ -9498,8 +10633,11 @@ export class BytecodeCompiler {
             return VariableSymbol(localSlot, false, VariableStorage.Local, null, inferredTypeName);
         }
 
+        Int id = this.globalTemporaryCounter;
+        this.globalTemporaryCounter += 1;
         Int slot = this.globalNames.length;
         this.globalNames.add("\$for:${id}:${purpose}");
+        this.globalOwners.add(this.currentModule.source.sourceIndex);
         return VariableSymbol(slot, false, VariableStorage.Global, null, inferredTypeName);
     }
 
@@ -10144,12 +11282,13 @@ export class BytecodeCompiler {
     // rewrites their bodies, the nodes it produces, and the ignored-Future diagnostic.
 
     var warnings: List<Diagnostic> = [];
+    /// The awaited value types of the lowered awaits, by "<module source index>\n<raw name>": the raw names are
+    /// numbered per module (ModuleState.asyncNameCounter).
     var awaitedValueTypes: Map<String, String> = {};
-    var asyncNameCounter: Int = 0;
 
     fun freshAsyncName(purpose: String): String {
-        Int counter = this.asyncNameCounter;
-        this.asyncNameCounter += 1;
+        Int counter = this.currentModule.asyncNameCounter;
+        this.currentModule.asyncNameCounter += 1;
         return "\$${purpose}${counter}";
     }
 
@@ -10392,7 +11531,7 @@ export class BytecodeCompiler {
 
     fun compileLoweredAwait(node: LoweredAwaitStatementSyntax) {
         String awaited = this.getAwaitedType(this.inferExpressionType(node.future), node.future.span(), true);
-        this.awaitedValueTypes[node.rawValueName] = awaited;
+        this.awaitedValueTypes["${this.currentModule.source.sourceIndex}\n${node.rawValueName}"] = awaited;
         this.compileExpression(node.future);
         List<String?> continuationTypes = [BytecodeCompiler.makeFutureResultType(awaited)];
         this.compileAnonymousFunction(node.continuation, continuationTypes);
@@ -10413,7 +11552,7 @@ export class BytecodeCompiler {
     }
 
     fun compileLoweredAwaitedValue(node: LoweredAwaitedValueStatementSyntax) {
-        String type = this.awaitedValueTypes.get(node.rawName) ?? FletTypeFacts.any;
+        String type = this.awaitedValueTypes.get("${this.currentModule.source.sourceIndex}\n${node.rawName}") ?? FletTypeFacts.any;
         this.emitLoad(this.lookupLoweredName(node.rawName), node.span());
         this.declareLoweredLocal(node.name, type, node.span());
     }
@@ -10566,7 +11705,7 @@ export class BytecodeCompiler {
     fun compileLoweredIteration(node: LoweredIterationExpressionSyntax) {
         VariableSymbol collection = this.lookupLoweredName(node.collectionName);
         String collectionType = this.getLoweredCollectionType(node.collectionName);
-        Bool optional = this.optionalSourceNames.contains(node.collectionName);
+        Bool optional = this.optionalSourceNames.contains(this.loweredNameKey(node.collectionName));
         if (node.part == LoweredIterationPart.Version) {
             String runtimeCollectionType = FletTypeFacts.getRuntimeTypeName(collectionType);
             if (runtimeCollectionType != FletTypeFacts.any && runtimeCollectionType != FletTypeFacts.list &&
@@ -10904,7 +12043,15 @@ export class BytecodeCompiler {
             message = "This cast is redundant: ${BytecodeCompiler.quote(sourceType)} is always ${BytecodeCompiler.quote(target)}, so the cast cannot fail. " +
                 "Remove it, or declare the variable with that type.";
         }
-        if (this.reportedCastWarnings.add("FLET1471\n${cast.asKeyword.span().start}")) {
+        String castKey = "FLET1471\n${cast.asKeyword.span().start}";
+        Bool firstTime = this.reportedCastWarnings.add(castKey);
+        // The set is the whole program's (keyed by position alone, as C#'s): a recorded body keeps each key it asked
+        // for and whether it was new, which a replay checks against the set as it then is.
+        List<String>? castKeys = this.recordingCastKeys;
+        if (castKeys != null) {
+            castKeys.add((if (firstTime) "+" else "-") + castKey);
+        }
+        if (firstTime) {
             this.reportWarning("FLET1471", message, TextSpan.fromBounds(cast.asKeyword.span().start, cast.span().end()));
         }
     }
@@ -11039,6 +12186,12 @@ export class BytecodeCompiler {
         builder.parent = this.currentFunction;
         builder.enclosingScopes = this.snapshotEnclosingScopes();
         this.functionBuilders.add(builder);
+        List<PendingBodyEvent>? log = this.recordingEvents;
+        if (log != null) {
+            PendingBodyEvent bodyEvent = PendingBodyEvent(0);
+            bodyEvent.builder = builder;
+            log.add(bodyEvent);
+        }
         return builder;
     }
 
@@ -11499,7 +12652,7 @@ export class BytecodeCompiler {
             nonNullReceiver.inferredTypeName = receiverType;
         }
 
-        String temporaryName = "\$safe_member_receiver_${this.temporaryCounter}";
+        String temporaryName = "\$safe_member_receiver_${this.currentModule.temporaryCounter}";
         SyntaxToken identifier = SyntaxToken(SyntaxKind.IdentifierToken, target.receiver.span().start, temporaryName);
         Map<String, VariableSymbol> receiverScope = {};
         receiverScope[temporaryName] = nonNullReceiver;
@@ -13190,6 +14343,19 @@ export class BytecodeCompiler {
     }
 
     fun getConstructorThunk(constructor: FunctionBuilder): FunctionBuilder {
+        List<PendingBodyEvent>? log = this.recordingEvents;
+        if (log == null) {
+            return this.getConstructorThunkCore(constructor);
+        }
+        PendingBodyEvent bodyEvent = PendingBodyEvent(2);
+        bodyEvent.constructor = constructor;
+        log.add(bodyEvent);
+        FunctionBuilder thunk = this.getConstructorThunkCore(constructor);
+        bodyEvent.builder = thunk;
+        return thunk;
+    }
+
+    fun getConstructorThunkCore(constructor: FunctionBuilder): FunctionBuilder {
         FunctionBuilder? existing = this.constructorThunks.get(constructor.id);
         if (existing != null) {
             return existing;
@@ -14520,7 +15686,6 @@ export class BytecodeCompiler {
     static var futureFrom: String = "from";
     static var futureThenMethod: String = "then";
 
-    var futureCompleterCounter: Int = 0;
 
     static fun isFutureFromCall(node: SyntaxNode): Bool {
         if (node is CallExpressionSyntax call) {
@@ -14750,8 +15915,8 @@ export class BytecodeCompiler {
 
         Map<String, VariableSymbol> scope = {};
         this.scopes.add(scope);
-        String futureName = "$future:${this.futureCompleterCounter}";
-        this.futureCompleterCounter += 1;
+        String futureName = "$future:${this.currentModule.futureCompleterCounter}";
+        this.currentModule.futureCompleterCounter += 1;
         VariableSymbol future = this.allocateTemporary("future", futureType);
         scope[futureName] = future;
         this.reserveFreshLoopCell(future, span, true);
@@ -16593,6 +17758,7 @@ export class BytecodeCompiler {
         } else {
             Int slot = this.globalNames.length;
             this.globalNames.add("$match:${identifier.text}:${slot}");
+            this.globalOwners.add(this.currentModule.source.sourceIndex);
             scope[identifier.text] = VariableSymbol(slot, true, VariableStorage.Global, type, type);
             this.emitOp(OpCode.StoreGlobal, slot, identifier.span());
         }
@@ -17458,7 +18624,7 @@ export class BytecodeCompiler {
         ExpressionSyntax operand = node.propagation.operand;
         ReadOptionalSourceResult read = this.readOptionalSource(operand);
         if (read.reading == OptionalSourceReading.Optional) {
-            this.optionalSourceNames.add(node.collectionName);
+            this.optionalSourceNames.add(this.loweredNameKey(node.collectionName));
             this.compileExpression(operand);
         } else if (read.reading == OptionalSourceReading.NeverNull) {
             this.reportNeverNullSource(operand, read.operandType);
@@ -17477,13 +18643,19 @@ export class BytecodeCompiler {
         return operandType;
     }
 
-    /// The names of the lowered collections that hold an optional source, which may be null.
+    /// The names of the lowered collections that hold an optional source, which may be null, by loweredNameKey.
     var optionalSourceNames: Set<String>;
+
+    /// A lowered name with its module: the names the async lowering makes up are numbered per module
+    /// (ModuleState.asyncNameCounter), so two modules can both have a `$collection0`.
+    fun loweredNameKey(name: String): String {
+        return "${this.currentModule.source.sourceIndex}\n${name}";
+    }
 
     /// The type a lowered iteration reads its items from: the collection's, without the null it may hold.
     fun getLoweredCollectionType(collectionName: String): String {
         String type = this.getLoweredSymbolType(collectionName);
-        if (this.optionalSourceNames.contains(collectionName)) {
+        if (this.optionalSourceNames.contains(this.loweredNameKey(collectionName))) {
             return FletTypeFacts.getNonNullableTypeName(type);
         }
         return type;
@@ -18317,7 +19489,7 @@ export class BytecodeCompiler {
     }
 
     fun nameTemporary(scope: Map<String, VariableSymbol>, symbol: VariableSymbol, span: TextSpan): NameExpressionSyntax {
-        String name = "$overload_${this.temporaryCounter}_${scope.length}";
+        String name = "$overload_${this.currentModule.temporaryCounter}_${scope.length}";
         scope[name] = symbol;
         return NameExpressionSyntax(SyntaxToken(SyntaxKind.IdentifierToken, span.start, name));
     }
@@ -24076,10 +25248,34 @@ class ModuleState {
     var newtypes: Map<String, NewtypeBuilder> = {};
     var localNewtypes: Map<String, NewtypeBuilder> = {};
     var globalScope: Map<String, VariableSymbol> = {};
+    /// The counters of the names the compiler makes up in this module (temporaries, lowered awaits, future
+    /// completers): per module, so that a module's names do not depend on the modules compiled before it, which
+    /// lets a module's compiled bodies be reused in another compile of the program (BodyRecords.flet).
+    var temporaryCounter: Int = 0;
+    var asyncNameCounter: Int = 0;
+    var futureCompleterCounter: Int = 0;
 
     init(source: SourceModule, recordsBySignatureName: Map<String, RecordBuilder>) {
         this.source = source;
         this.records = RecordScope(recordsBySignatureName);
+    }
+}
+
+/// A function a body created or asked for while it was recorded (BytecodeCompiler.recordFunction): a closure (0),
+/// a copy helper (1) with what it was asked for with, a constructor thunk (2) with its constructor.
+class PendingBodyEvent {
+    var kind: Int = 0;
+    var builder: FunctionBuilder? = null;
+    var module: ModuleState? = null;
+    var typeName: String = "";
+    var deep: Bool = false;
+    var span: TextSpan;
+    var exact: ClassBuilder? = null;
+    var constructor: FunctionBuilder? = null;
+
+    init(kind: Int) {
+        this.kind = kind;
+        this.span = TextSpan(0, 0);
     }
 }
 
@@ -24152,6 +25348,11 @@ class FunctionBuilder {
     /// Of the captures, by index, the declared type of the variable each reads.
     var captureTypeNames: Map<Int, String> = {};
     var inferredReturnTypeName: String = "Void";
+    /// For a closure an earlier compile's record made again (BodyRecords.flet), which has no syntax: the return type
+    /// its declaration wrote, if any.
+    var replayedReturnTypeName: String? = null;
+    /// Whether this is such a closure: its body is empty, it can only be replayed.
+    var isReplayed: Bool = false;
 
     init(id: Int, name: String, parameters: List<ParameterSyntax>, body: BlockStatementSyntax, module: ModuleState, returnType: TypeReferenceSyntax? = null, eventName: String? = null, eventSpan: TextSpan? = null, isRealTime: Bool = false, declaringClass: ClassBuilder? = null, isConstructor: Bool = false, isStatic: Bool = false, parameterTypeNames: List<String?>? = null) {
         this.id = id;
@@ -24237,7 +25438,7 @@ class FunctionBuilder {
             returnType = (this.declaringClass as ClassBuilder).name;
         } else {
             TypeReferenceSyntax? written = this.returnType;
-            returnType = if (written != null) written.name() else this.inferredReturnTypeName;
+            returnType = if (written != null) written.name() else (this.replayedReturnTypeName ?? this.inferredReturnTypeName);
         }
         String? runtimeReturnType = null;
         if (returnType != null) {

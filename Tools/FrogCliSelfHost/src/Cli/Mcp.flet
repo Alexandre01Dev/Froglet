@@ -9,7 +9,7 @@ import Text.TextPosition.{TextPosition};
 import Hosting.FletHost.{FletHost};
 import Diagnostics.Diagnostic.{Diagnostic};
 import CompileDriver.{compileSource, CompiledSource};
-import Cli.DefaultHostSurface.{defaultHostSurfaceText};
+import Cli.AnalysisSession.{defaultHost};
 import Cli.ProjectManifest.{ProjectManifest, loadProjectManifest};
 import Cli.Diagnostics.{explainDiagnostic};
 import Cli.Json.{JsonValue, parseJson, jsonQuote};
@@ -93,10 +93,7 @@ fun checkForMcp(path: String, cwd: String): CheckOutcome {
         outcome.failure = "'${path}' is not a Froglet source file (.flet or .fletx) nor a folder.";
         return outcome;
     }
-    FletHost host = FletHost.parse(defaultHostSurfaceText());
-    host.mossProvider = true;
-    host.htmlProvider = true;
-    host.cssProvider = true;
+    FletHost host = defaultHost();
     List<String> files = sourcesOf(target);
     List<String> items = [];
     Map<String, Bool> seen = {};
