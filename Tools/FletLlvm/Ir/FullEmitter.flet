@@ -314,6 +314,13 @@ fun classFieldCount(module: Module, classId: Int, fieldIndex: Int): Int {
     return c.fields.length;
 }
 
+/// The size, in instructions, above which a function keeps its locals in %locals (emitBody). The frog's largest
+/// function, FullWriter.emitRuntimeInstruction, has some 124 locals; with them in registers its unit took minutes in
+/// LLVM's register allocator.
+fun largeFunction(): Int {
+    return 1500;
+}
+
 /// A null, Bool, Int or Float constant as a %FrogletValue literal, which the code then holds inline; "" for any other.
 /// A unit's key carries these values (FullUnits.key).
 fun scalarConstant(c: Constant): String {
@@ -761,6 +768,13 @@ class FullWriter {
         this.fnName = fnName;
         // Plain locals get their own allocas; the others (cellLocalsOf) share %locals, numbered among themselves.
         List<Bool> cells = cellLocalsOf(this.module, start, end, localCount, paramCount, capturedLocals);
+        if (end - start > largeFunction()) {
+            // A very large function keeps every local in %locals, as before plain locals: LLVM's register allocator
+            // grows faster than linearly with the values live across a function's blocks.
+            for (k in 0..cells.length) {
+                cells[k] = true;
+            }
+        }
         List<Int> noCells = [];
         this.cellIndex = noCells;
         this.cellCount = 0;
