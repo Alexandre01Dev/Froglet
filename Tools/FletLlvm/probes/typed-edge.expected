@@ -1,0 +1,14 @@
+FLET2003 3 FLET2003
+FLET2003 -21
+FLET2002 FLET2003 -3 -3
+FLET2002 FLET2003 -1 1
+FLET2002 -0 3
+false false false false true false
+true true false true true true true
+true false true false false true false
+true true false true true true
+false true false true true false true false
+3.5 5 6.5 xy n2
+one 4611686018427387904 two FLET2003 three FLET2003
+[q, p, p]
+285 5 10 0

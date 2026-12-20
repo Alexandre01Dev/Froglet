@@ -1,0 +1,97 @@
+// Edge cases of the inline paths of FletLlvm's typed code: each line prints what the base emitter's program prints.
+include std.math as math
+fun tryAdd(a: Int, b: Int): String {
+    try {
+        return "${a + b}"
+    } catch (e: Error) {
+        return e.code
+    }
+}
+
+fun tryMul(a: Int, b: Int): String {
+    try {
+        return "${a * b}"
+    } catch (e: Error) {
+        return e.code
+    }
+}
+
+fun tryDiv(a: Int, b: Int): String {
+    try {
+        return "${a / b}"
+    } catch (e: Error) {
+        return e.code
+    }
+}
+
+fun tryRem(a: Int, b: Int): String {
+    try {
+        return "${a % b}"
+    } catch (e: Error) {
+        return e.code
+    }
+}
+
+fun tryFloatDiv(a: Float, b: Float): String {
+    try {
+        return "${a / b}"
+    } catch (e: Error) {
+        return e.code
+    }
+}
+
+fun nested(x: Int, words: List<String>): String {
+    // A value below the try's depth, borrowed from a local, must survive the catch.
+    String head = words[0]
+    var total = 0
+    try {
+        total = x * 4611686018427387904
+    } catch (e: Error) {
+        return head + " " + e.code
+    }
+    return head + " ${total}"
+}
+
+fun swap(items: List<String>): List<String> {
+    var a = items[0]
+    var b = items[1]
+    var t = a
+    a = b
+    b = t
+    a = a
+    return [a, b, t]
+}
+
+fun main() {
+    Int big = 9223372036854775807
+    Int least = -9223372036854775807 - 1
+    print(tryAdd(big, 1), tryAdd(1, 2), tryAdd(least, -1))
+    print(tryMul(big, 2), tryMul(-3, 7))
+    print(tryDiv(7, 0), tryDiv(least, -1), tryDiv(-7, 2), tryDiv(7, -2))
+    print(tryRem(7, 0), tryRem(least, -1), tryRem(-7, 2), tryRem(7, -2))
+    print(tryFloatDiv(1.0, 0.0), tryFloatDiv(-0.0, 2.0), tryFloatDiv(7.5, 2.5))
+    Float nan = 0.0 / 1.0 - (0.0 / 1.0)
+    Float zero = 0.0
+    Float realNan = math.sqrt(-1.0) + zero
+    print(realNan < 1.0, realNan > 1.0, realNan <= realNan, realNan >= 1.0, realNan == realNan, realNan != realNan)
+    print(1 < 2, 2 <= 2, 3 > 4, 4 >= 4, 1.5 < 2.5, 1 < 1.5, 2.5 > 2)
+    print(1 == 1.0, 1 != 1.0, null == null, 0 == null, false == null, true == true, 3 == 4)
+    String? s = null
+    List<Int>? none = null
+    List<Int> some = [1]
+    print(s == null, none == null, some == null, some != null, "a" == "a", "a" + "b" == "ab")
+    print(!true, !0, !1, !0.0, !"", !"x", !null, !some)
+    print(1 + 2.5, 2.5 * 2, 7 - 0.5, "x" + "y", "n${1 + 1}")
+    print(nested(1, ["one"]), nested(2, ["two"]), nested(3, ["three"]))
+    print(swap(["p", "q"]))
+    var i = 0
+    var sum = 0
+    var f = 0.0
+    while (i < 10) {
+        sum = sum + i * i
+        f = f + 0.5
+        i = i + 1
+    }
+    print(sum, f, i, nan)
+}
+main()

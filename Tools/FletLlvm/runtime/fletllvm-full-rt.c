@@ -567,10 +567,11 @@ _Static_assert(offsetof(struct FletLlvmModule, classes) == 64 && sizeof(FletLlvm
     sizeof(FrogletObject) == 16 && offsetof(FletLlvmObjectCell, fields) == 16,
     "FullEmitter's field access in place reads these offsets");
 
-/* The kinds FullWriter.typeTestKind tests for a CheckType (fletllvm_classify_type's), and the offsets
- * FullWriter.listElement and emitGetRecordField write into the code: a list's version, count, items and definition,
- * the element kind of a list definition (a list of bytes is read by fletllvm_get_index), a record's definition and
- * fields, and a record definition's field count. */
+/* The kinds FullWriter.typeTestKind tests for a CheckType (fletllvm_classify_type's), and the offsets the emitter's
+ * list and record paths (FullWriter.listElementAt, emitIterationCount, emitListProperty, emitReferenceStore,
+ * emitGetRecordField) write into the code: a list's version, count, items and definition, the element kind of a list
+ * definition (a list of bytes is read by fletllvm_get_index), a record's definition and fields, and a record
+ * definition's field count. */
 _Static_assert(FROGLET_BOOL == 1 && FROGLET_INTEGER == 2 && FROGLET_FLOAT == 3 && FROGLET_LIST == 5 &&
     FROGLET_STRING == 6 && FROGLET_MAP == 7 && FROGLET_SLOT_UINT8 == 19 &&
     offsetof(FrogletList, version) == 4 && offsetof(FrogletList, count) == 8 && offsetof(FrogletList, items) == 24 &&

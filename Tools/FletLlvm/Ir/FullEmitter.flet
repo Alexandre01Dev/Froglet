@@ -386,6 +386,21 @@ fun typeTestKind(c: Constant): Int {
     return -1;
 }
 
+/// The List property a GetNativeProperty of the name constant `c` reads in place (FullWriter.emitListProperty): 1
+/// `length`, 2 `isEmpty`, 0 any other.
+fun listPropertyOf(c: Constant): Int {
+    if (c.kind != 5) {
+        return 0;
+    }
+    if (c.text == "length") {
+        return 1;
+    }
+    if (c.text == "isEmpty") {
+        return 2;
+    }
+    return 0;
+}
+
 /// The instructions of [start, end) that begin a basic block, by offset from `start`: the first, every jump's and
 /// every catch's target, and what follows a conditional jump. The operand stack is in memory at each of them.
 fun blockLeaders(module: Module, start: Int, end: Int): List<Bool> {
@@ -406,6 +421,53 @@ fun blockLeaders(module: Module, start: Int, end: Int): List<Bool> {
         }
     }
     return leaders;
+}
+
+/// The references of [start, end) the code never needs as values (FullWriter.emitVirtualReference): by offset from
+/// `start`, each CreateIndexReference or CreateObjectFieldReference whose reference only a StoreReference or
+/// StoreReferenceDiscard consumes (after, for a compound assignment, a Duplicate that a LoadReference consumes right
+/// away), in the same basic block, outside any try, with nothing between that leaves the block; mapped to the offset
+/// of that store.
+fun virtualReferences(module: Module, start: Int, end: Int, flow: RegionFlow, leaders: List<Bool>): Map<Int, Int> {
+    Map<Int, Int> sites = {};
+    for (ip in start..end) {
+        Int op = module.ops[ip];
+        Int rel = ip - start;
+        if ((op != 7 && op != 9) || ip + 1 >= end || flow.depthAt[rel] < 0) {
+            continue;
+        }
+        // The code after the reference's own instructions: CreateReference, and Duplicate, LoadReference for a
+        // compound assignment.
+        Int body = if (ip + 2 < end && module.ops[ip + 1] == 16 && module.ops[ip + 2] == 10) ip + 3 else ip + 1;
+        // The reference's place on the operand stack.
+        Int r = flow.depthAt[rel] - opPops(module, op, module.operands[ip], module.operands2[ip]);
+        var k = ip;
+        var found = -1;
+        while (k < end) {
+            Int kr = k - start;
+            Int kop = module.ops[k];
+            if (flow.depthAt[kr] < 0 || flow.tryIps[kr].length > 0 || (k > ip && leaders[kr])) {
+                break;
+            }
+            if (k >= body) {
+                if ((kop == 11 || kop == 12) && flow.depthAt[kr] == r + 2) {
+                    found = k;
+                    break;
+                }
+                if (kop == 31 || kop == 32 || (kop >= 50 && kop <= 53) || kop == 56 || kop == 58) {
+                    break;
+                }
+                if (flow.depthAt[kr] - opPops(module, kop, module.operands[k], module.operands2[k]) <= r) {
+                    break;
+                }
+            }
+            k += 1;
+        }
+        if (found >= 0) {
+            sites[rel] = found - start;
+        }
+    }
+    return sites;
 }
 
 /// Which locals the code in [start, end) assigns (StoreLocal), by local index, over `size` locals.
@@ -431,12 +493,13 @@ fun storedLocalsOf(module: Module, start: Int, end: Int, size: Int): List<Bool> 
 class VEntry {
     // 0: in its stack slot, which owns it; 1: the same, its value also known as `value`; 2: borrowed, `value` read
     // from a plain local or a parameter that keeps it alive (not in its slot, no count of its own); 3: a scalar
-    // `value` (null, Bool, Int, Float), not in its slot: nothing to count.
+    // `value` (null, Bool, Int, Float), not in its slot: nothing to count; 4: a reference that is never a value
+    // (virtualReferences), its parts held in the allocas of its site (`local`, the CreateReference's offset).
     var state: Int;
     var value: String;
     // The kind the value is known to have when it is written (0 null, 1 Bool, 2 Int, 3 Float), else -1.
     var kind: Int;
-    // A borrowed entry's plain local (-1: a parameter the body never assigns, or nothing).
+    // A borrowed entry's plain local (-1: a parameter the body never assigns, or nothing); a reference's site.
     var local: Int;
 
     init(state: Int, value: String, kind: Int, local: Int) {
@@ -552,6 +615,9 @@ class FullWriter {
     // (vLend), cleared right after it (afterCall).
     var vs: List<VEntry> = [];
     var pendingClear: List<Int> = [];
+    // The references of the body being written that are never values (virtualReferences): CreateReference's offset
+    // to its store's.
+    var refSites: Map<Int, Int> = {};
 
     init(module: Module, pool: StringPool) {
         this.module = module;
@@ -713,6 +779,7 @@ class FullWriter {
     /// Entry `d`'s value as an SSA %FrogletValue; an entry known only in its slot is loaded from it.
     fun vValue(d: Int): String {
         VEntry e = this.vs[d];
+        this.notReference(e);
         if (e.state == 0) {
             String p = this.slotPtr(d);
             String v = this.fresh();
@@ -726,6 +793,7 @@ class FullWriter {
     /// Entry `d` in its slot with a count of its own: a borrowed value is retained, a scalar stored.
     fun vOwn(d: Int) {
         VEntry e = this.vs[d];
+        this.notReference(e);
         if (e.state == 2) {
             this.line("call void @fl_retain(%FrogletValue ${e.value})");
         }
@@ -741,12 +809,21 @@ class FullWriter {
     /// without a count and cleared right after the call (afterCall), a scalar just stored.
     fun vLend(d: Int) {
         VEntry e = this.vs[d];
+        this.notReference(e);
         if (e.state == 2 || e.state == 3) {
             String p = this.slotPtr(d);
             this.line("store %FrogletValue ${e.value}, ptr ${p}");
             if (e.state == 2) {
                 this.pendingClear.add(d);
             }
+        }
+    }
+
+    /// A virtual reference (virtualReferences) is only duplicated, loaded through and stored through: anything else
+    /// asking for it as a value is an error of the emitter, not code to write.
+    fun notReference(e: VEntry) {
+        if (e.state == 4) {
+            throw Error("FLET2005", "FletLlvm: ${this.fnName}: a virtual reference used as a value.");
         }
     }
 
@@ -849,6 +926,8 @@ class FullWriter {
 
     fun emitBody(fnName: String, funcId: Int, start: Int, end: Int, localCount: Int, paramCount: Int, capturedLocals: List<Int>, isTopLevel: Bool) {
         RegionFlow flow = analyseFlow(this.module, start, end);
+        List<Bool> leaders = blockLeaders(this.module, start, end);
+        this.refSites = virtualReferences(this.module, start, end, flow, leaders);
         Int allocLocals = if (localCount > 0) localCount else 1;
         Int allocStack = if (flow.maxStack > 4) flow.maxStack else 4;
         this.temp = 0;
@@ -922,6 +1001,10 @@ class FullWriter {
         this.line("call void @llvm.memset.p0.i64(ptr %stack, i8 0, i64 ${allocStack * 16}, i1 false)");
         this.line("call void @llvm.memset.p0.i64(ptr %tmp, i8 0, i64 16, i1 false)");
         this.line("call void @llvm.memset.p0.i64(ptr %callret, i8 0, i64 16, i1 false)");
+        for (site in this.refParts()) {
+            this.line("${site} = alloca %FrogletValue");
+            this.line("store %FrogletValue zeroinitializer, ptr ${site}");
+        }
 
         // Copy arguments into locals[0..paramCount-1], each retained: the caller keeps its own count.
         for (p in 0..paramCount) {
@@ -959,7 +1042,6 @@ class FullWriter {
             this.line("br label %epilogue");
         }
 
-        List<Bool> leaders = blockLeaders(this.module, start, end);
         this.vReset(0);
         for (ip in start..end) {
             Int rel = ip - start;
@@ -1001,6 +1083,9 @@ class FullWriter {
         for (s in 0..allocStack) {
             String sp = this.slotPtr(s);
             this.line("call void @fl_val_release(ptr ${sp})");
+        }
+        for (site in this.refParts()) {
+            this.line("call void @fl_val_release(ptr ${site})");
         }
         this.line("br label %exit");
         this.out.add("exit:");
@@ -1153,9 +1238,10 @@ class FullWriter {
             return false;
         }
         if (op == 16) {
-            // Duplicate: a borrowed or scalar entry is copied as it is.
+            // Duplicate: a borrowed, scalar or virtual reference entry is copied as it is (the copy of a reference
+            // is only loaded through: its site's parts stay with the original, which a store consumes).
             VEntry e = this.vs[depth - 1];
-            if (e.state == 2 || e.state == 3) {
+            if (e.state == 2 || e.state == 3 || e.state == 4) {
                 this.vPush(e.state, e.value, e.kind, e.local);
                 return false;
             }
@@ -1230,6 +1316,18 @@ class FullWriter {
             this.emitDirectCall(op1, op2, depth, tIps, tDepths, tTypes);
             return false;
         }
+        if ((op == 7 || op == 9) && this.refSites.containsKey(ip - this.base)) {
+            this.emitVirtualReference(op, ip - this.base, depth);
+            return false;
+        }
+        if (op == 10 && this.vs[depth - 1].state == 4) {
+            this.emitReferenceLoad(this.vs[depth - 1].local, depth, tIps, tDepths, tTypes);
+            return false;
+        }
+        if ((op == 11 || op == 12) && this.vs[depth - 2].state == 4) {
+            this.emitReferenceStore(op, this.vs[depth - 2].local, depth, tIps, tDepths, tTypes);
+            return false;
+        }
         if (op == 43) {
             this.emitGetIndex(depth, tIps, tDepths, tTypes);
             return false;
@@ -1237,6 +1335,17 @@ class FullWriter {
         if (op == 48) {
             this.emitIterationItem(depth, tIps, tDepths, tTypes);
             return false;
+        }
+        if (op == 47) {
+            this.emitIterationCount(depth, tIps, tDepths, tTypes);
+            return false;
+        }
+        if (op == 54 && op1 >= 0 && op1 < this.module.constants.length) {
+            Int property = listPropertyOf(this.module.constants[op1]);
+            if (property > 0) {
+                this.emitListProperty(op1, property, depth, tIps, tDepths, tTypes);
+                return false;
+            }
         }
         if (op == 72 && op1 >= 0) {
             this.emitGetRecordField(op1, op2, depth, tIps, tDepths, tTypes);
@@ -1414,10 +1523,18 @@ class FullWriter {
         this.vPush(1, vv, -1, -1);
     }
 
+    /// The element listElementAt finds, read in place, not retained.
+    fun listElement(c: String, i: String, ver: String, hit: String, miss: String): String {
+        String at = this.listElementAt(c, i, ver, hit, miss);
+        String element = this.fresh();
+        this.line("${element} = load %FrogletValue, ptr ${at}");
+        return element;
+    }
+
     /// Branches to `miss` unless `c` is a List of values (not of bytes) and `i` an Int within its bounds (and, with
     /// `ver` not "", the Int `ver` its version, as an iteration checks it); else writes the block `hit` and returns
-    /// the element there, read in place, not retained. The offsets are checked by fletllvm-full-rt.c.
-    fun listElement(c: String, i: String, ver: String, hit: String, miss: String): String {
+    /// the element's address there. The offsets are checked by fletllvm-full-rt.c.
+    fun listElementAt(c: String, i: String, ver: String, hit: String, miss: String): String {
         String kc = this.fresh();
         this.line("${kc} = extractvalue %FrogletValue ${c}, 1");
         String ki = this.fresh();
@@ -1489,9 +1606,7 @@ class FullWriter {
         this.line("${items} = load ptr, ptr ${ip}");
         String at = this.fresh();
         this.line("${at} = getelementptr inbounds %FrogletValue, ptr ${items}, i64 ${idx}");
-        String element = this.fresh();
-        this.line("${element} = load %FrogletValue, ptr ${at}");
-        return element;
+        return at;
     }
 
     /// GetIndex of a List of values by an Int within its bounds: the element read in place and retained; anything else
@@ -1579,6 +1694,140 @@ class FullWriter {
         String res = this.fresh();
         this.line("${res} = phi %FrogletValue [ ${element}, %${hit} ], [ ${sv}, %${slowEnd} ]");
         this.vDrop(3);
+        this.vPush(1, res, -1, -1);
+    }
+
+    /// GetIterationCount of a List whose version is the Int the loop started with: its count, read in place; anything
+    /// else is fletllvm_iter_count. Either way an Int, so the result is a scalar entry.
+    fun emitIterationCount(depth: Int, tIps: List<Int>, tDepths: List<Int>, tTypes: List<Int>) {
+        Int dc = depth - 2;
+        Int dv = depth - 1;
+        VEntry ec = this.vs[dc];
+        String c = this.vValue(dc);
+        String ver = this.vValue(dv);
+        String check = this.freshLabel("count");
+        String hit = this.freshLabel("count");
+        String slowLbl = this.freshLabel("slow");
+        String slowEnd = this.freshLabel("slowend");
+        String join = this.freshLabel("join");
+        String pc = this.slotPtr(dc);
+        String pv = this.slotPtr(dv);
+        String kc = this.fresh();
+        this.line("${kc} = extractvalue %FrogletValue ${c}, 1");
+        String kv = this.fresh();
+        this.line("${kv} = extractvalue %FrogletValue ${ver}, 1");
+        String isList = this.fresh();
+        this.line("${isList} = icmp eq i8 ${kc}, 5");
+        String verInt = this.fresh();
+        this.line("${verInt} = icmp eq i8 ${kv}, 2");
+        String kinds = this.fresh();
+        this.line("${kinds} = and i1 ${isList}, ${verInt}");
+        this.line("br i1 ${kinds}, label %${check}, label %${slowLbl}, !prof !1");
+        this.out.add("${check}:");
+        String bits = this.fresh();
+        this.line("${bits} = extractvalue %FrogletValue ${c}, 0");
+        String cell = this.fresh();
+        this.line("${cell} = inttoptr i64 ${bits} to ptr");
+        String vp = this.fresh();
+        this.line("${vp} = getelementptr inbounds i8, ptr ${cell}, i64 4");
+        String version = this.fresh();
+        this.line("${version} = load i32, ptr ${vp}");
+        String v64 = this.fresh();
+        this.line("${v64} = sext i32 ${version} to i64");
+        String expected = this.fresh();
+        this.line("${expected} = extractvalue %FrogletValue ${ver}, 0");
+        String same = this.fresh();
+        this.line("${same} = icmp eq i64 ${v64}, ${expected}");
+        this.line("br i1 ${same}, label %${hit}, label %${slowLbl}, !prof !1");
+        this.out.add("${hit}:");
+        String cp = this.fresh();
+        this.line("${cp} = getelementptr inbounds i8, ptr ${cell}, i64 8");
+        String count = this.fresh();
+        this.line("${count} = load i64, ptr ${cp}");
+        String iv = this.fresh();
+        this.line("${iv} = insertvalue %FrogletValue { i64 0, i8 2, i8 0, [6 x i8] zeroinitializer }, i64 ${count}, 0");
+        // The version is an Int: its slot needs no release.
+        if (ec.state <= 1) {
+            this.line("call void @fl_val_release(ptr ${pc})");
+        }
+        this.line("br label %${join}");
+        this.out.add("${slowLbl}:");
+        this.vLend(dc);
+        this.vLend(dv);
+        this.line("call void @fletllvm_iter_count(ptr ${pc}, ptr ${pv}, ptr %tmp, ptr %status)");
+        this.checkStatus(depth, tIps, tDepths, tTypes);
+        this.line("call void @fl_val_release(ptr ${pv})");
+        this.line("call void @fl_val_release(ptr ${pc})");
+        String sv = this.fresh();
+        this.line("${sv} = load %FrogletValue, ptr %tmp");
+        this.line("store %FrogletValue zeroinitializer, ptr %tmp");
+        this.line("br label %${slowEnd}");
+        this.out.add("${slowEnd}:");
+        this.line("br label %${join}");
+        this.out.add("${join}:");
+        String res = this.fresh();
+        this.line("${res} = phi %FrogletValue [ ${iv}, %${hit} ], [ ${sv}, %${slowEnd} ]");
+        this.vDrop(2);
+        this.vPush(3, res, 2, -1);
+    }
+
+    /// GetNativeProperty `length` (1) or `isEmpty` (2) of a List: its count, or whether it is 0, read in place; any
+    /// other receiver is fletllvm_get_native_prop. The result is owned in the receiver's slot.
+    fun emitListProperty(nameConst: Int, property: Int, depth: Int, tIps: List<Int>, tDepths: List<Int>, tTypes: List<Int>) {
+        Int d = depth - 1;
+        VEntry e = this.vs[d];
+        String v = this.vValue(d);
+        String hit = this.freshLabel("prop");
+        String slowLbl = this.freshLabel("slow");
+        String slowEnd = this.freshLabel("slowend");
+        String join = this.freshLabel("join");
+        String p = this.slotPtr(d);
+        String k = this.fresh();
+        this.line("${k} = extractvalue %FrogletValue ${v}, 1");
+        String isList = this.fresh();
+        this.line("${isList} = icmp eq i8 ${k}, 5");
+        this.line("br i1 ${isList}, label %${hit}, label %${slowLbl}, !prof !1");
+        this.out.add("${hit}:");
+        String bits = this.fresh();
+        this.line("${bits} = extractvalue %FrogletValue ${v}, 0");
+        String cell = this.fresh();
+        this.line("${cell} = inttoptr i64 ${bits} to ptr");
+        String cp = this.fresh();
+        this.line("${cp} = getelementptr inbounds i8, ptr ${cell}, i64 8");
+        String count = this.fresh();
+        this.line("${count} = load i64, ptr ${cp}");
+        var fv = "";
+        if (property == 1) {
+            fv = this.fresh();
+            this.line("${fv} = insertvalue %FrogletValue { i64 0, i8 2, i8 0, [6 x i8] zeroinitializer }, i64 ${count}, 0");
+        } else {
+            String empty = this.fresh();
+            this.line("${empty} = icmp eq i64 ${count}, 0");
+            fv = this.boolValue(empty);
+        }
+        if (e.state <= 1) {
+            this.line("call void @fl_val_release(ptr ${p})");
+        }
+        this.line("store %FrogletValue ${fv}, ptr ${p}");
+        String hitEnd = this.freshLabel("propend");
+        this.line("br label %${hitEnd}");
+        this.out.add("${hitEnd}:");
+        this.line("br label %${join}");
+        this.out.add("${slowLbl}:");
+        this.vLend(d);
+        String nameRef = this.tableRef("c", nameConst);
+        this.line("call void @fletllvm_get_native_prop(ptr %mod, ptr ${p}, i32 ${nameRef}, ptr %tmp, ptr %status)");
+        this.checkStatus(depth, tIps, tDepths, tTypes);
+        this.line("call void @fl_val_move(ptr ${p}, ptr %tmp)");
+        this.line("br label %${slowEnd}");
+        this.out.add("${slowEnd}:");
+        String sv = this.fresh();
+        this.line("${sv} = load %FrogletValue, ptr ${p}");
+        this.line("br label %${join}");
+        this.out.add("${join}:");
+        String res = this.fresh();
+        this.line("${res} = phi %FrogletValue [ ${fv}, %${hitEnd} ], [ ${sv}, %${slowEnd} ]");
+        this.vDrop(1);
         this.vPush(1, res, -1, -1);
     }
 
@@ -1703,6 +1952,205 @@ class FullWriter {
         this.line("${res} = phi %FrogletValue [ ${v}, %${before} ], [ ${sv}, %${slowEnd} ]");
         e.value = res;
         e.kind = -1;
+    }
+
+    /// The allocas that hold the parts of the body's virtual references, by site: `%rt<site>` its target (a container
+    /// or an object), `%rk<site>` an index reference's index. Each holds a count while its reference lives, null
+    /// otherwise; the epilogue releases them.
+    fun refParts(): List<String> {
+        List<Int> sites = [];
+        for (site in this.refSites) {
+            sites.add(site);
+        }
+        sites.sort();
+        List<String> parts = [];
+        for (site in sites) {
+            parts.add("%rt${site}");
+            if (this.module.ops[this.base + site] == 9) {
+                parts.add("%rk${site}");
+            }
+        }
+        return parts;
+    }
+
+    /// Entry `d`'s value moved into `part` with a count of its own: an owned one leaves its slot, a borrowed one is
+    /// retained.
+    fun takePart(d: Int, part: String) {
+        VEntry e = this.vs[d];
+        if (e.state == 4) {
+            throw Error("FLET2005", "FletLlvm: ${this.fnName}: a reference held as a reference's part.");
+        }
+        String v = this.vValue(d);
+        if (e.state == 1) {
+            this.line("store %FrogletValue zeroinitializer, ptr ${this.slotPtr(d)}");
+        } else if (e.state == 2) {
+            this.line("call void @fl_retain(%FrogletValue ${v})");
+        }
+        this.line("store %FrogletValue ${v}, ptr ${part}");
+    }
+
+    /// CreateIndexReference or CreateObjectFieldReference at a site of virtualReferences: no reference is made, its
+    /// parts go to the site's allocas, and a reference entry (state 4) stands for it on the operand stack.
+    fun emitVirtualReference(op: Int, site: Int, depth: Int) {
+        if (op == 9) {
+            this.takePart(depth - 2, "%rt${site}");
+            this.takePart(depth - 1, "%rk${site}");
+            this.vDrop(2);
+        } else {
+            this.takePart(depth - 1, "%rt${site}");
+            this.vDrop(1);
+        }
+        this.vPush(4, "", -1, site);
+    }
+
+    /// LoadReference of a virtual reference (its site's parts): what GetIndex or GetObjectField of them reads, inline
+    /// where emitGetIndex and emitGetField are, else through fletllvm_get_index or fletllvm_get_field. The result is
+    /// owned in the slot of the reference entry it replaces.
+    fun emitReferenceLoad(site: Int, depth: Int, tIps: List<Int>, tDepths: List<Int>, tTypes: List<Int>) {
+        Int at = this.base + site;
+        Int refOp = this.module.ops[at];
+        String target = this.fresh();
+        this.line("${target} = load %FrogletValue, ptr %rt${site}");
+        String hit = this.freshLabel("refget");
+        String slowLbl = this.freshLabel("slow");
+        String slowEnd = this.freshLabel("slowend");
+        String join = this.freshLabel("join");
+        var value = "";
+        if (refOp == 9) {
+            String key = this.fresh();
+            this.line("${key} = load %FrogletValue, ptr %rk${site}");
+            value = this.listElement(target, key, "", hit, slowLbl);
+            this.line("call void @fl_retain(%FrogletValue ${value})");
+            this.line("br label %${join}");
+            this.out.add("${slowLbl}:");
+            this.line("call void @fletllvm_get_index(ptr %rt${site}, ptr %rk${site}, ptr %tmp, ptr %status)");
+        } else {
+            Int field = this.module.operands[at];
+            Int classId = this.module.operands2[at];
+            String classRef = this.tableRef("k", classId);
+            if (classFieldCount(this.module, classId, field) >= 0) {
+                String cell = this.objectOfClass(target, classRef, hit, slowLbl);
+                this.out.add("${hit}:");
+                String fp = this.fresh();
+                this.line("${fp} = getelementptr inbounds i8, ptr ${cell}, i64 ${16 + 16 * field}");
+                value = this.fresh();
+                this.line("${value} = load %FrogletValue, ptr ${fp}");
+                this.line("call void @fl_retain(%FrogletValue ${value})");
+                this.line("br label %${join}");
+            } else {
+                this.line("br label %${slowLbl}");
+            }
+            this.out.add("${slowLbl}:");
+            this.line("call void @fletllvm_get_field(ptr %mod, ptr %rt${site}, i32 ${field}, i32 ${classRef}, ptr %tmp, ptr %status)");
+        }
+        this.checkStatus(depth, tIps, tDepths, tTypes);
+        String sv = this.fresh();
+        this.line("${sv} = load %FrogletValue, ptr %tmp");
+        this.line("store %FrogletValue zeroinitializer, ptr %tmp");
+        this.line("br label %${slowEnd}");
+        this.out.add("${slowEnd}:");
+        this.line("br label %${join}");
+        this.out.add("${join}:");
+        String res = this.fresh();
+        if (value != "") {
+            this.line("${res} = phi %FrogletValue [ ${value}, %${hit} ], [ ${sv}, %${slowEnd} ]");
+        } else {
+            this.line("${res} = phi %FrogletValue [ ${sv}, %${slowEnd} ]");
+        }
+        this.vDrop(1);
+        this.line("store %FrogletValue ${res}, ptr ${this.slotPtr(depth - 1)}");
+        this.vPush(1, res, -1, -1);
+    }
+
+    /// StoreReference or StoreReferenceDiscard through a virtual reference: what SetIndex or SetObjectField of its
+    /// parts writes, in place for a List of values by an Int within its bounds (its version moved on, as
+    /// fletllvm_set_index moves it) or an object of the field's own class, else through the runtime's function. The
+    /// value is then dropped (StoreReferenceDiscard) or left in the reference's place, and the parts released.
+    fun emitReferenceStore(op: Int, site: Int, depth: Int, tIps: List<Int>, tDepths: List<Int>, tTypes: List<Int>) {
+        Int at = this.base + site;
+        Int refOp = this.module.ops[at];
+        Int dv = depth - 1;
+        VEntry ev = this.vs[dv];
+        String vv = this.vValue(dv);
+        String pv = this.slotPtr(dv);
+        String target = this.fresh();
+        this.line("${target} = load %FrogletValue, ptr %rt${site}");
+        String hit = this.freshLabel("refset");
+        String slowLbl = this.freshLabel("slow");
+        String join = this.freshLabel("join");
+        var inline = true;
+        var cell = "";
+        var place = "";
+        Int field = this.module.operands[at];
+        Int classId = this.module.operands2[at];
+        var classRef = "";
+        if (refOp == 9) {
+            String key = this.fresh();
+            this.line("${key} = load %FrogletValue, ptr %rk${site}");
+            place = this.listElementAt(target, key, "", hit, slowLbl);
+        } else {
+            classRef = this.tableRef("k", classId);
+            if (classFieldCount(this.module, classId, field) >= 0) {
+                cell = this.objectOfClass(target, classRef, hit, slowLbl);
+                this.out.add("${hit}:");
+                place = this.fresh();
+                this.line("${place} = getelementptr inbounds i8, ptr ${cell}, i64 ${16 + 16 * field}");
+            } else {
+                inline = false;
+                this.line("br label %${slowLbl}");
+            }
+        }
+        if (inline) {
+            String old = this.fresh();
+            this.line("${old} = load %FrogletValue, ptr ${place}");
+            this.line("call void @fl_retain(%FrogletValue ${vv})");
+            this.line("store %FrogletValue ${vv}, ptr ${place}");
+            this.line("call void @fl_release_v(%FrogletValue ${old})");
+            if (refOp == 9) {
+                String bits = this.fresh();
+                this.line("${bits} = extractvalue %FrogletValue ${target}, 0");
+                String list = this.fresh();
+                this.line("${list} = inttoptr i64 ${bits} to ptr");
+                String vp = this.fresh();
+                this.line("${vp} = getelementptr inbounds i8, ptr ${list}, i64 4");
+                String version = this.fresh();
+                this.line("${version} = load i32, ptr ${vp}");
+                String next = this.fresh();
+                this.line("${next} = add i32 ${version}, 1");
+                this.line("store i32 ${next}, ptr ${vp}");
+            }
+            this.line("br label %${join}");
+        }
+        this.out.add("${slowLbl}:");
+        this.vLend(dv);
+        if (refOp == 9) {
+            this.line("call void @fletllvm_set_index(ptr %rt${site}, ptr %rk${site}, ptr ${pv}, ptr %status)");
+        } else {
+            this.line("call void @fletllvm_set_field(ptr %mod, ptr %rt${site}, i32 ${field}, i32 ${classRef}, ptr ${pv}, i1 false, ptr %status)");
+        }
+        this.checkStatus(depth, tIps, tDepths, tTypes);
+        this.line("br label %${join}");
+        this.out.add("${join}:");
+        this.line("call void @fl_val_release(ptr %rt${site})");
+        if (refOp == 9) {
+            this.line("call void @fl_val_release(ptr %rk${site})");
+        }
+        Int valueState = ev.state;
+        String value = ev.value;
+        Int valueKind = ev.kind;
+        Int valueLocal = ev.local;
+        this.vDrop(2);
+        if (op == 12) {
+            if (valueState == 1) {
+                this.line("call void @fl_val_release(ptr ${pv})");
+            }
+        } else if (valueState == 1) {
+            this.line("store %FrogletValue zeroinitializer, ptr ${pv}");
+            this.line("store %FrogletValue ${value}, ptr ${this.slotPtr(depth - 2)}");
+            this.vPush(1, value, valueKind, -1);
+        } else {
+            this.vPush(valueState, value, valueKind, valueLocal);
+        }
     }
 
     fun boolValue(bit: String): String {
@@ -1904,7 +2352,37 @@ class FullWriter {
             this.line("${eitherNull} = or i1 ${na}, ${nb}");
             String fast = this.fresh();
             this.line("${fast} = or i1 ${plain}, ${eitherNull}");
-            this.line("br i1 ${fast}, label %${fastLbl}, label %${slowLbl}");
+            this.line("br i1 ${fast}, label %${fastLbl}, label %${notInt}");
+            // Two Floats: equal as froglet_eq_f64 has them, NaN equal to NaN and the two zeroes equal.
+            this.out.add("${notInt}:");
+            String fa = this.fresh();
+            this.line("${fa} = icmp eq i8 ${ka}, 3");
+            String fb = this.fresh();
+            this.line("${fb} = icmp eq i8 ${kb}, 3");
+            String bothF = this.fresh();
+            this.line("${bothF} = and i1 ${fa}, ${fb}");
+            this.line("br i1 ${bothF}, label %${fltLbl}, label %${slowLbl}");
+            this.out.add("${fltLbl}:");
+            String fda = this.fresh();
+            this.line("${fda} = bitcast i64 ${xa} to double");
+            String fdb = this.fresh();
+            this.line("${fdb} = bitcast i64 ${xb} to double");
+            String nanA = this.fresh();
+            this.line("${nanA} = fcmp uno double ${fda}, 0.0");
+            String nanB = this.fresh();
+            this.line("${nanB} = fcmp uno double ${fdb}, 0.0");
+            String bothNan = this.fresh();
+            this.line("${bothNan} = and i1 ${nanA}, ${nanB}");
+            String feq = this.fresh();
+            this.line("${feq} = fcmp oeq double ${fda}, ${fdb}");
+            String fsame = this.fresh();
+            this.line("${fsame} = or i1 ${bothNan}, ${feq}");
+            if (op == 24) {
+                this.line("${fltBit} = or i1 ${fsame}, false");
+            } else {
+                this.line("${fltBit} = xor i1 ${fsame}, true");
+            }
+            this.line("br label %${join}");
             this.out.add("${fastLbl}:");
             String bitsEq = this.fresh();
             this.line("${bitsEq} = icmp eq i64 ${xa}, ${xb}");
@@ -1990,11 +2468,7 @@ class FullWriter {
         this.line("br label %${join}");
         this.out.add("${join}:");
         String bit = this.fresh();
-        if (order) {
-            this.line("${bit} = phi i1 [ ${fastBit}, %${fastLbl} ], [ ${fltBit}, %${fltLbl} ], [ ${sbit}, %${slowEnd} ]");
-        } else {
-            this.line("${bit} = phi i1 [ ${fastBit}, %${fastLbl} ], [ ${sbit}, %${slowEnd} ]");
-        }
+        this.line("${bit} = phi i1 [ ${fastBit}, %${fastLbl} ], [ ${fltBit}, %${fltLbl} ], [ ${sbit}, %${slowEnd} ]");
         // An owned operand is released here, after the fast paths too (`x == null` with x an owned object); the slow
         // path has emptied its slots already.
         if (this.vs[da].state <= 1) {
@@ -3471,9 +3945,12 @@ export class FullUnits {
                 } else if (op == 33) {
                     // CallFlet: the callee by symbol, and its parameter count, which chooses its direct entry.
                     code.add("${op} ${this.symbols[op1]} ${b} p${this.module.functions[op1].parameters.length}");
-                } else if (op == 38 || op == 39 || op == 40) {
+                } else if (op == 7 || op == 38 || op == 39 || op == 40) {
                     // Field access: in place for a class of this many fields (emitGetField, emitSetField).
                     code.add("${op} ${a} ${b} f${classFieldCount(this.module, op2, op1)}");
+                } else if (op == 54 && op1 >= 0 && op1 < this.module.constants.length) {
+                    // GetNativeProperty: whether its name is a List property read in place.
+                    code.add("${op} ${a} ${b} p${listPropertyOf(this.module.constants[op1])}");
                 } else if (op == 13 && op1 >= 0 && op1 < this.module.constants.length) {
                     // CheckType: what its type constant's text lets the code test inline.
                     code.add("${op} ${a} ${b} t${typeTestKind(this.module.constants[op1])}");
