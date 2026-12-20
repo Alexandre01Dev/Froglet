@@ -79,6 +79,11 @@ refused join-never-string FLET1224
 program substring-past-end 'String w = "abc";
 print(w.substring(1, w.length))'
 refused substring-past-end FLET3002
+program join-at-top-level 'var n = 1;
+print("count: " + n)'
+refused join-at-top-level FLET1224
+program divide-by-literal-zero 'print(10 / 0)'
+refused divide-by-literal-zero FLET2002
 
 # ── compiles, runs, the null narrowed ──
 program null-narrowed 'fun find(n: Int): String? { return if (n > 0) "yes" else null; }
@@ -118,11 +123,6 @@ print(w.substring(1, n))'
 fails substring-bounds FLET3002
 
 # ── known gaps: compiles, and runs wrongly or fails although it could have been refused ──
-program join-at-top-level 'var n = 1;
-print("count: " + n)'
-fails join-at-top-level FLET2001
-program divide-by-literal-zero 'print(10 / 0)'
-fails divide-by-literal-zero FLET2002
 program end-without-return 'fun f(n: Int): Int {
     if (n > 0) { return 1; }
 }
@@ -133,12 +133,12 @@ f()
 print("done")'
 runs future-not-awaited done
 
-# ── a gap: a capability the project's own project.pad does not declare is not refused (packages are held to theirs) ──
+# ── the project's own code is held to its project.pad: a host module whose capability it does not grant is refused ──
 mkdir -p nocap
 printf 'project nocap {\n    include std\n}\n' > nocap/project.pad
 printf 'include std.fs as fs;\nprint(fs.readText("x.txt"))\n' > nocap/main.flet
 (cd nocap && timeout 120 "$frog" check --no-fix --format agent main.flet > ../nocap.check 2>&1)
-check "gap: a host module whose capability project.pad does not declare, accepted" sh -c "grep -q '^OK main.flet' nocap.check && ! grep -q FLET1736 nocap.check"
+check "refused: a host module whose capability project.pad does not grant (FLET4202)" sh -c "! grep -q '^OK main.flet' nocap.check && grep -q ' FLET4202 ' nocap.check"
 
 # ── the AI pack carries the page: installer/ai/assemble.sh on a checkout made of the files it needs ──
 fake=$work/checkout

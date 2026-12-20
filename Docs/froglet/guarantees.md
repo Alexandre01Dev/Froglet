@@ -55,13 +55,18 @@ are refused when compiling, for every backend:
 | a String's slice, `s[1:3]` | FLET2503, with `s.substring(1, 2)` written | [test: string-slice] |
 | `w.substring(k, w.length)`, `k` a literal of 1 or more | FLET3002 | [test: substring-past-end] |
 | `"text" + n`, `n` a local `var` of a function that never holds a String | FLET1224 | [test: join-never-string] |
+| `"text" + n`, `n` a top-level or captured `var` that never holds a String | FLET1224 | [test: join-at-top-level] |
+| an Int or a Float divided by the literal `0` (outside a `try` body) | FLET2002 | [test: divide-by-literal-zero] |
+| `s[i] = c` on a String | FLET2503 | [handover: gaps-after-p3] |
 | a Set read by index or slice | FLET2503 | [handover] |
 
-Capabilities, for packages only. An installed package that reaches a host module needing a capability its manifest
-does not declare, or `frog.lock` does not grant, is refused with FLET1736
-(`Tools/FletSelfHost/Compilation/SourceModuleGraph.flet`, `checkCapabilities`, `allowedCapabilities`) [code]. The
-project's own code is not held to its `project.pad`: see the gaps. An extern needs the host's permission (FLET1850)
-and its library listed in `project.pad` as `native` (FLET1851) (FROGLET_SPEC.md) [not checked].
+Capabilities. An installed package that reaches a host module needing a capability its manifest does not declare, or
+`frog.lock` does not grant, is refused with FLET1736 (`Tools/FletSelfHost/Compilation/SourceModuleGraph.flet`,
+`checkCapabilities`, `allowedCapabilities`) [code]. The project's own code is held to its `project.pad` too: a host
+module whose capability no `capability` line grants is refused with FLET4202, one its `capabilities` line does not
+declare with FLET1736 (`checkOwnCapabilities`) [test: refused: a host module whose capability...]. An extern needs the
+host's permission (FLET1850) and its library listed in `project.pad` as `native` (FLET1851) (FROGLET_SPEC.md) [not
+checked].
 
 ## What still fails when it runs
 
@@ -87,12 +92,9 @@ HANDOVER-p3-backend-gaps.md].
 | Gap | Where | |
 |---|---|---|
 | A function with a return type that ends without `return` gives `null` natively and goes on (an `Int` holding null); the VMs stop with FLET2006 | native, web; VMs fail | [test: end-without-return], VMs [handover: late-failures] |
-| An Int divided by a literal `0` compiles, then fails with FLET2002 | all | [test: divide-by-literal-zero] |
-| `"text" + n` at the top level (`n` a top-level `var`): not refused, fails with FLET2001 | all | [test: join-at-top-level] |
-| The project's own code reaches a host module (`include std.fs`) whose capability its `project.pad` does not declare, and compiles: `frog check` builds the module graph without the project's manifest (`CompileDriver.flet`, `withDefaultStandardLibrary`), and `allowedCapabilities` holds no one to a manifest it has not got | all | [test: gap: a host module whose capability...], [code] |
 | A Future nobody awaits compiles (warning FLET1961); its failure, if any, is lost | all | [test: future-not-awaited] |
-| `s[i]` on a String: a one-letter String natively and on the web, FLET2503 on the VMs | per backend | [handover: late-failures] |
-| An untyped lambda where a typed function is expected: runs natively and on the web, FLET2006/FLET2005 on the VMs | per backend | [handover: late-failures] |
+| `s[i]` on a String: a one-letter String natively and on the web, FLET2503 on the VMs (`frog check --bytecode` refuses it) | per backend | [handover: late-failures, gaps-after-p3] |
+| An untyped lambda where a typed function is expected: runs natively and on the web, FLET2006/FLET2005 on the VMs (`frog check --bytecode` refuses it) | per backend | [handover: late-failures, gaps-after-p3] |
 | Printing an object without `toString`: `<Box #1>` on the VM, FLET9032 natively | native | [handover: p3-backend-gaps] |
 | Workers (`std.parallel`, `std.pool`) are refused by FletVm (FLETVM02) | FletVm | [handover: p3-backend-gaps] |
 | FletJvm compiles a subset: Maps, closures, enums, generics, casts, futures are refused when compiling (FLETJVM1001) | JVM | [handover: p3-backend-gaps] |
@@ -114,9 +116,9 @@ HANDOVER-p3-backend-gaps.md].
   parentheses (HANDOVER-bare-conditions.md), `repeat`, `padStart` and `String * Int`, which the compiler written in
   Froglet accepts (HANDOVER-evals-repair.md) [handover].
 - **What `project.pad` says and the compiler does not read.** The compiler written in Froglet reads `syntax`,
-  `syntax.deny`, `extensions` and features; it does not read `forbid` lines, dependencies or, for the project itself, capabilities
-  (`Tools/FletSelfHost/ProjectSystem/FletProjectManifest.flet`, "Not ported") [code]. A `forbid` line is therefore not
-  enforced by this compiler [not checked by a test].
+  `syntax.deny`, `extensions`, features, `contracts`, `edition` and the `capability` and `capabilities` lines; it does
+  not read `forbid` lines or dependencies (`Tools/FletSelfHost/ProjectSystem/FletProjectManifest.flet`, "Not ported")
+  [code]. A `forbid` line is therefore not enforced by this compiler [not checked by a test].
 - **`@allow(CODE, reason: ...)`** silences an analyzer's diagnostic at that place (FROGLET_SPEC.md) [not checked];
   `frog audit` lists each one.
 - **Repairs.** `frog check` and `frog fix` apply a repair only when it is certain; a repair "to check" is printed, never
