@@ -67,7 +67,10 @@ if [ "$bootstrap" = 1 ]; then
     rm -rf "$OUT/src0"
     cp -R "$OUT/src" "$OUT/src0"
     cp "$here/bootstrap/stage0.flet" "$OUT/src0/stage0.flet"
-    sed -i 's/^    capability process .*/&\n    capability env "CC","CCMEL_CWD","FROG_CWD","FROGLET_CC","FROG_REPO_ROOT","HOME","INCLUDE","PWD","USERPROFILE","WINDIR","FROGLET_PROGRAM_ARGS","FROG_STEP_JOBS","FROG_RUNTIME_GC_THRESHOLD"\n    capability fs "\/"/' "$OUT/src0/project.pad"
+    # On Windows "/" is the tree's drive only, and the compiles go through Windows PowerShell, looked for under WINDIR.
+    powershell=""
+    [ -z "$exe" ] || powershell="\\n    capability fs-read \"${WINDIR//\\//}/System32/WindowsPowerShell/v1.0\""
+    sed -i 's|^    capability process .*|&\n    capability env "CC","CCMEL_CWD","FROG_CWD","FROGLET_CC","FROG_REPO_ROOT","HOME","INCLUDE","PWD","USERPROFILE","WINDIR","FROGLET_PROGRAM_ARGS","FROG_STEP_JOBS","FROG_RUNTIME_GC_THRESHOLD","FROGLET_EDITIONS_TEST"\n    capability fs "/"'"$powershell"'|' "$OUT/src0/project.pad"
     start=$(date +%s%N)
     # The C# virtual machine stops a child process after 30 s: stage 1 compiles its LLVM units four at a time, each
     # group its own process, instead of all of them and the link in one.

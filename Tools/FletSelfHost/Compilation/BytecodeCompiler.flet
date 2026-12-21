@@ -974,7 +974,7 @@ export class BytecodeCompiler {
                     continue;
                 }
                 this.setCurrentModule(this.moduleStateOf(sourceModule));
-                this.scopes.add(this.currentModule.globalScope);
+                this.openScope(this.currentModule.globalScope);
                 List<ExpressionSyntax> moduleDeferred = [];
                 this.deferredScopes.add(moduleDeferred);
                 this.compilingImportedModuleVariables = true;
@@ -998,7 +998,7 @@ export class BytecodeCompiler {
         }
 
         this.setCurrentModule(this.moduleStateOf(this.sourceGraph.entry));
-        this.scopes.add(this.currentModule.globalScope);
+        this.openScope(this.currentModule.globalScope);
         List<ExpressionSyntax> entryDeferred = [];
         this.deferredScopes.add(entryDeferred);
         for (statement in this.sourceGraph.entry.syntaxTree.root.statements) {
@@ -2099,6 +2099,7 @@ export class BytecodeCompiler {
 
     fun applyFunctionState(function: FunctionBuilder, state: RecordedFunctionState, modules: List<ModuleState>) {
         function.inferredReturnTypeName = state.inferredReturnTypeName;
+        this.typesChanged();
         function.parameterTypeNames = state.parameterTypeNames[:];
         function.localCount = state.localCount;
         function.nextLocalSlot = state.nextLocalSlot;
@@ -2533,7 +2534,7 @@ export class BytecodeCompiler {
             if (declaredType != null) {
                 currentFunction.declaredLocalTypes[localSlot] = declaredType;
             }
-            currentScope[name] = VariableSymbol(localSlot, isReadOnly, VariableStorage.Local, typeName, inferredTypeName, false, knownLengthUnit);
+            this.declareIn(currentScope, name, VariableSymbol(localSlot, isReadOnly, VariableStorage.Local, typeName, inferredTypeName, false, knownLengthUnit));
             (currentScope[name] as VariableSymbol).markupType = markupType;
             this.reserveFreshLoopCell(currentScope[name] as VariableSymbol, variable.span());
             this.emitOp(OpCode.StoreLocal, localSlot, variable.span());
@@ -2544,7 +2545,7 @@ export class BytecodeCompiler {
         Bool isTopLevel = this.scopes.length == 1;
         VariableSymbol symbol = VariableSymbol(slot, isReadOnly, VariableStorage.Global, typeName, inferredTypeName, false, knownLengthUnit);
         symbol.markupType = markupType;
-        currentScope[name] = symbol;
+        this.declareIn(currentScope, name, symbol);
         this.globalNames.add(if (isTopLevel && !this.compilingImportedModuleVariables) name else "$local:${slot}:${name}");
         this.globalOwners.add(this.currentModule.source.sourceIndex);
         if (this.loopContexts.length > 0) {
@@ -2714,7 +2715,7 @@ export class BytecodeCompiler {
         String? targetTypeName = if (targetType == FletTypeFacts.any) null else targetType;
         String? typeName = declaredType ?? targetTypeName;
         VariableSymbol alias = VariableSymbol(localSlot, false, VariableStorage.Local, typeName, typeName, true);
-        currentScope[name] = alias;
+        this.declareIn(currentScope, name, alias);
         this.registerReferenceAlias(alias, aliasTarget);
         this.emitOp(OpCode.StoreLocal, localSlot, variable.span());
     }
@@ -2887,6 +2888,7 @@ export class BytecodeCompiler {
         if (typeParameters.length > 0) {
             // _functionTypeParameters is keyed by the builder's identity: its id stands for it (CONVENTIONS).
             this.functionTypeParameters[builder.id] = typeParameters;
+            this.typesChanged();
         }
         this.enterTypeParameterScope(typeParameters);
         this.validateParameters(function.parameters);
@@ -2895,6 +2897,7 @@ export class BytecodeCompiler {
         this.leaveTypeParameterScope();
         if (!this.tryJoinFunctionOverloads(function, builder)) {
             this.functionTypeParameters.remove(builder.id);
+            this.typesChanged();
             return;
         }
         this.functionBuilders.add(builder);
@@ -3243,6 +3246,7 @@ export class BytecodeCompiler {
         classBuilder.methods.clear();
         classBuilder.staticFields.clear();
         classBuilder.staticMethods.clear();
+        classBuilder.forgetMethodNames();
 
         if (classBuilder.extendsBuiltInError && classBuilder.baseClass == null) {
             BytecodeCompiler.addBuiltInErrorFields(classBuilder);
@@ -3257,6 +3261,7 @@ export class BytecodeCompiler {
             for (name in baseClass.methods) {
                 classBuilder.methods[name] = baseClass.methods[name];
             }
+            classBuilder.forgetMethodNames();
         }
 
         for (interfaceType in classBuilder.interfaces) {
@@ -3309,6 +3314,7 @@ export class BytecodeCompiler {
                     implementation.name = "${classBuilder.name}.${method.runtimeName}";
                 }
                 classBuilder.staticMethods[method.runtimeName] = method;
+                classBuilder.forgetMethodNames();
             }
         }
 
@@ -3390,6 +3396,7 @@ export class BytecodeCompiler {
             implementation.name = "${classBuilder.name}.${method.runtimeName}";
         }
         classBuilder.methods[method.runtimeName] = method;
+        classBuilder.forgetMethodNames();
     }
 
     static fun addBuiltInErrorFields(classBuilder: ClassBuilder) {
@@ -3417,6 +3424,7 @@ export class BytecodeCompiler {
             }
 
             classBuilder.methods[method.runtimeName] = method;
+            classBuilder.forgetMethodNames();
         }
     }
 
@@ -3969,13 +3977,14 @@ export class BytecodeCompiler {
         this.setCurrentModule(function.module);
         this.syntheticSpan = function.copySpan;
         this.scopes.clear();
+        this.typesChanged();
         this.deferredScopes.clear();
         this.finallyScopes.clear();
-        this.scopes.add(this.currentModule.globalScope);
+        this.openScope(this.currentModule.globalScope);
         List<Map<String, VariableSymbol>>? enclosingScopes = function.enclosingScopes;
         if (enclosingScopes != null) {
             for (enclosing in enclosingScopes) {
-                this.scopes.add(enclosing);
+                this.openScope(enclosing);
             }
         }
         List<ExpressionSyntax> moduleDeferred = [];
@@ -3984,15 +3993,16 @@ export class BytecodeCompiler {
         Int parameterOffset = if (function.declaringClass == null || function.isStatic) 0 else 1;
         function.nextLocalSlot = function.parameters.length + parameterOffset;
         this.currentFunction = function;
+        this.typesChanged();
         this.leadingSuperConstructorCall = null;
         this.enterTypeParameterScope(this.getTypeParameterScope(function));
         Map<String, VariableSymbol> functionScope = {};
-        this.scopes.add(functionScope);
+        this.openScope(functionScope);
         List<ExpressionSyntax> functionDeferred = [];
         this.deferredScopes.add(functionDeferred);
         ClassBuilder? declaringClass = function.declaringClass;
         if (declaringClass != null && !function.isStatic) {
-            functionScope["this"] = VariableSymbol(0, true, VariableStorage.Local, declaringClass.name, declaringClass.name);
+            this.declareIn(functionScope, "this", VariableSymbol(0, true, VariableStorage.Local, declaringClass.name, declaringClass.name));
             // `this` captured by a closure is read from its cell as the class, as any typed parameter is
             // (cellTypeNames): an instance of the class or a subclass, never anything else. A struct's `this` is its
             // receiver's storage, which a cell does not alias, so it keeps no type.
@@ -4014,7 +4024,7 @@ export class BytecodeCompiler {
             if (functionScope.containsKey(parameter.identifier.text)) {
                 this.report("FLET1209", "Parameter '${parameter.identifier.text}' is already declared.", parameter.identifier.span());
             } else {
-                functionScope[parameter.identifier.text] = symbol;
+                this.declareIn(functionScope, parameter.identifier.text, symbol);
             }
         }
 
@@ -4046,6 +4056,7 @@ export class BytecodeCompiler {
         this.deferredScopes.removeAt(this.deferredScopes.length - 1);
         this.currentFunction = null;
         this.leaveTypeParameterScope();
+        this.typesChanged();
     }
 
     fun compileReturnStatement(returnStatement: ReturnStatementSyntax) {
@@ -4085,13 +4096,13 @@ export class BytecodeCompiler {
 
         if (returnExpression == null) {
             this.validateReturnType(FletTypeFacts.nullType, returnStatement.span());
-            (this.currentFunction as FunctionBuilder).observeReturnType(FletTypeFacts.void);
+            this.observeReturnType(FletTypeFacts.void);
             this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), returnStatement.span());
         } else {
             this.noteExpectedType(returnExpression, this.currentReturnTypeName());
             String expressionType = this.inferExpressionType(returnExpression);
             this.validateReturnType(expressionType, returnExpression.span());
-            (this.currentFunction as FunctionBuilder).observeReturnType(expressionType);
+            this.observeReturnType(expressionType);
             this.compileExpression(returnExpression, this.currentReturnTypeName());
             this.noteReturnedLambda(returnExpression);
             this.emitCopyIfStruct(BytecodeCompiler.selectCopyType(this.currentReturnTypeName(), expressionType), returnExpression.span());
@@ -4113,7 +4124,7 @@ export class BytecodeCompiler {
 
     fun compileBlockStatement(block: BlockStatementSyntax) {
         Map<String, VariableSymbol> blockScope = {};
-        this.scopes.add(blockScope);
+        this.openScope(blockScope);
         List<ExpressionSyntax> blockDeferred = [];
         this.deferredScopes.add(blockDeferred);
         var requiresExceptionCleanup = false;
@@ -4149,7 +4160,7 @@ export class BytecodeCompiler {
 
     fun compileUsingStatement(usingStatement: UsingStatementSyntax) {
         Map<String, VariableSymbol> usingScope = {};
-        this.scopes.add(usingScope);
+        this.openScope(usingScope);
         List<ExpressionSyntax> usingDeferred = [];
         this.deferredScopes.add(usingDeferred);
         this.compileVariableDeclaration(usingStatement.declaration);
@@ -4284,8 +4295,8 @@ export class BytecodeCompiler {
             typedError.typeName = catchType;
             typedError.inferredTypeName = catchType;
             Map<String, VariableSymbol> catchScope = {};
-            catchScope[parameter.identifier.text] = typedError;
-            this.scopes.add(catchScope);
+            this.declareIn(catchScope, parameter.identifier.text, typedError);
+            this.openScope(catchScope);
             List<ExpressionSyntax> catchDeferred = [];
             this.deferredScopes.add(catchDeferred);
             this.compileBlockStatement(catchClause.body);
@@ -4487,8 +4498,8 @@ export class BytecodeCompiler {
         Int jumpToElse = this.emitJump(OpCode.JumpIfFalse, ifStatement.condition.span());
         if (conditionBinding != null) {
             Map<String, VariableSymbol> bindingScope = {};
-            bindingScope[conditionBinding.name] = conditionBinding.symbol;
-            this.scopes.add(bindingScope);
+            this.declareIn(bindingScope, conditionBinding.name, conditionBinding.symbol);
+            this.openScope(bindingScope);
         }
         this.compileBlockStatement(ifStatement.thenStatement);
         if (conditionBinding != null) {
@@ -4514,8 +4525,8 @@ export class BytecodeCompiler {
         LoopContext loopContext = this.pushLoop(loopStart);
         if (conditionBinding != null) {
             Map<String, VariableSymbol> bindingScope = {};
-            bindingScope[conditionBinding.name] = conditionBinding.symbol;
-            this.scopes.add(bindingScope);
+            this.declareIn(bindingScope, conditionBinding.name, conditionBinding.symbol);
+            this.openScope(bindingScope);
         }
         this.compileBlockStatement(whileStatement.body);
         if (conditionBinding != null) {
@@ -4700,7 +4711,7 @@ export class BytecodeCompiler {
         LoopContext loopContext = this.pushLoop();
 
         Map<String, VariableSymbol> loopScope = {};
-        this.scopes.add(loopScope);
+        this.openScope(loopScope);
         List<ExpressionSyntax> loopDeferred = [];
         this.deferredScopes.add(loopDeferred);
         if (refinedCollectionName != null) {
@@ -4719,7 +4730,7 @@ export class BytecodeCompiler {
                 VariableSymbol refined = collectionSymbol.copy();
                 refined.typeName = collectionType;
                 refined.inferredTypeName = collectionType;
-                loopScope[refinedName] = refined;
+                this.declareIn(loopScope, refinedName, refined);
             }
         }
         String itemType = FletTypeFacts.any;
@@ -4735,7 +4746,7 @@ export class BytecodeCompiler {
             }
         }
         VariableSymbol item = this.allocateTemporary("item", itemType);
-        loopScope[forStatement.identifier.text] = item;
+        this.declareIn(loopScope, forStatement.identifier.text, item);
         if (optionalType != null) {
             this.bindOptionalSourceInBody(forStatement, source, collection, loopScope);
         }
@@ -4753,7 +4764,7 @@ export class BytecodeCompiler {
             // without looking the key up again.
             String valueType = BytecodeCompiler.tryGetIterationValueType(collectionType) ?? FletTypeFacts.any;
             VariableSymbol value = this.allocateTemporary("value", valueType);
-            loopScope[valueIdentifier.text] = value;
+            this.declareIn(loopScope, valueIdentifier.text, value);
             this.emitLoad(collection, forStatement.collection.span());
             this.emitLoad(index, valueIdentifier.span());
             this.emitLoad(version, forStatement.collection.span());
@@ -4821,11 +4832,11 @@ export class BytecodeCompiler {
         LoopContext loopContext = this.pushLoop();
 
         Map<String, VariableSymbol> loopScope = {};
-        this.scopes.add(loopScope);
+        this.openScope(loopScope);
         List<ExpressionSyntax> loopDeferred = [];
         this.deferredScopes.add(loopDeferred);
         VariableSymbol item = this.allocateTemporary("range-item", FletTypeFacts.int);
-        loopScope[forStatement.identifier.text] = item;
+        this.declareIn(loopScope, forStatement.identifier.text, item);
         this.emitLoad(index, forStatement.identifier.span());
         this.reserveFreshLoopCell(item, forStatement.identifier.span(), includeGlobal: true);
         this.emitStore(item, forStatement.identifier.span());
@@ -6049,7 +6060,7 @@ export class BytecodeCompiler {
             if (BytecodeCompiler.closureMatchesOnFletVm(lambda, parts)) {
                 continue;
             }
-            this.currentModule = pending.module;
+            this.setCurrentModule(pending.module);
             String own = BytecodeCompiler.closureSignature(lambda);
             TextSpan span = pending.lambda.span();
             if (pending.parameterIndex < 0) {
@@ -6059,7 +6070,7 @@ export class BytecodeCompiler {
             }
             this.attachHint(if (pending.parameterIndex < 0) "FLET2006" else "FLET2005", span, this.typedLambdaHint(pending));
         }
-        this.currentModule = saved;
+        this.setCurrentModule(saved);
     }
 
     /// FletVm's isFunctionValueAssignableTo for a closure of `function` and the parts of a function type, as FletVm's
@@ -7230,8 +7241,10 @@ export class BytecodeCompiler {
         if (call.arguments.length > index) {
             value = call.arguments[index];
             this.typingMarkup += 1;
+            this.typesChanged();
             type = this.inferExpressionType(value);
             this.typingMarkup -= 1;
+            this.typesChanged();
         }
         String suffix = BytecodeCompiler.uiLetters(type, name);
         if (suffix == "" || !allowed.contains(" " + suffix + " ")) {
@@ -7312,8 +7325,8 @@ export class BytecodeCompiler {
 
     fun compileCallExpression(callSyntax: CallExpressionSyntax, expectedType: String? = null) {
         if (callSyntax.target is MemberAccessExpressionSyntax callee) {
-            String key = BytecodeCompiler.memberKey(callee);
-            if (!this.calledMembers.containsKey(key)) {
+            String key = if (this.readsStyles()) BytecodeCompiler.memberKey(callee) else "";
+            if (key != "" && !this.calledMembers.containsKey(key)) {
                 this.calledMembers[key] = true;
                 try {
                     this.compileCallExpressionCore(callSyntax, expectedType);
@@ -8008,7 +8021,7 @@ export class BytecodeCompiler {
         String temporaryName = "$safe_receiver_${this.currentModule.temporaryCounter}";
         SyntaxToken identifier = SyntaxToken(SyntaxKind.IdentifierToken, memberAccess.receiver.span().start, temporaryName);
         Map<String, VariableSymbol> safeScope = {};
-        safeScope[temporaryName] = receiver;
+        this.declareIn(safeScope, temporaryName, receiver);
 
         this.compileExpression(memberAccess.receiver);
         this.emitStore(receiver, memberAccess.receiver.span());
@@ -8021,7 +8034,7 @@ export class BytecodeCompiler {
         Int jumpToEnd = this.emitJump(OpCode.Jump, memberAccess.span());
 
         this.patchJump(jumpToAccess, this.instructions.length);
-        this.scopes.add(safeScope);
+        this.openScope(safeScope);
         SyntaxToken dotToken = SyntaxToken(SyntaxKind.DotToken, memberAccess.dotToken.position, ".");
         compileAccess(MemberAccessExpressionSyntax(NameExpressionSyntax(identifier), dotToken, memberAccess.nameToken));
         this.emitTypeCheck(resultType, memberAccess.span());
@@ -8030,7 +8043,7 @@ export class BytecodeCompiler {
     }
 
     fun compileObjectMethodCall(call: CallExpressionSyntax, memberAccess: MemberAccessExpressionSyntax, classBuilder: ClassBuilder) {
-        List<MethodBuilder> methods = BytecodeCompiler.findMethods(classBuilder.methods, memberAccess.nameToken.text);
+        List<MethodBuilder> methods = classBuilder.methodsNamed(memberAccess.nameToken.text);
         if (methods.length == 0) {
             this.report("FLET1403", "Class '${classBuilder.name}' has no method '${memberAccess.nameToken.text}'" + this.narrowingNote(memberAccess.receiver) + ".", memberAccess.nameToken.span());
             this.noteReceiver("FLET1403", memberAccess, classBuilder.name, true);
@@ -8066,7 +8079,7 @@ export class BytecodeCompiler {
     }
 
     fun compileStaticMethodCall(call: CallExpressionSyntax, memberAccess: MemberAccessExpressionSyntax, classBuilder: ClassBuilder) {
-        List<MethodBuilder> staticMethods = BytecodeCompiler.findMethods(classBuilder.staticMethods, memberAccess.nameToken.text);
+        List<MethodBuilder> staticMethods = classBuilder.staticMethodsNamed(memberAccess.nameToken.text);
         if (staticMethods.length > 1) {
             List<OverloadCandidate> candidates = [];
             for (staticMethod in staticMethods) {
@@ -8246,10 +8259,12 @@ export class BytecodeCompiler {
             if (eventBuilder.isRealTime) {
                 this.setCurrentModule(eventBuilder.module);
                 this.currentValidationFunction = eventBuilder;
+                this.typesChanged();
                 this.validateRealTimeStatement(eventBuilder.body, visitedFunctions);
             }
         }
         this.currentValidationFunction = null;
+        this.typesChanged();
     }
 
     fun validateRealTimeStatement(statement: StatementSyntax, visitedFunctions: Set<Int>) {
@@ -8493,7 +8508,7 @@ export class BytecodeCompiler {
             }
             ClassBuilder? staticReceiver = this.tryResolveTypeReceiver(memberAccess.receiver);
             if (staticReceiver != null) {
-                List<MethodBuilder> staticMethods = BytecodeCompiler.findMethods(staticReceiver.staticMethods, memberAccess.nameToken.text);
+                List<MethodBuilder> staticMethods = staticReceiver.staticMethodsNamed(memberAccess.nameToken.text);
                 if (staticMethods.length > 0) {
                     for (argument in call.arguments) {
                         this.validateRealTimeExpression(argument, visitedFunctions);
@@ -8513,7 +8528,7 @@ export class BytecodeCompiler {
             }
             ClassBuilder? classBuilder = this.tryResolveReceiverClass(memberAccess.receiver);
             if (classBuilder != null) {
-                for (method in BytecodeCompiler.findMethods(classBuilder.methods, memberAccess.nameToken.text)) {
+                for (method in classBuilder.methodsNamed(memberAccess.nameToken.text)) {
                     FunctionBuilder? methodImplementation = method.implementation;
                     if (methodImplementation != null) {
                         this.validateRealTimeFunction(methodImplementation, visitedFunctions);
@@ -8567,9 +8582,11 @@ export class BytecodeCompiler {
         FunctionBuilder? previousFunction = this.currentValidationFunction;
         this.setCurrentModule(function.module);
         this.currentValidationFunction = function;
+        this.typesChanged();
         this.validateRealTimeStatement(function.body, visitedFunctions);
         this.setCurrentModule(previousModule);
         this.currentValidationFunction = previousFunction;
+        this.typesChanged();
     }
 
     fun validateRealTimeMember(name: String, kind: NativeMemberKind, argumentCount: Int, receiver: ExpressionSyntax, span: TextSpan) {
@@ -9416,7 +9433,9 @@ export class BytecodeCompiler {
     fun validateNativeFunctionArguments(call: CallExpressionSyntax, function: NativeFunctionDescriptor) {
         Bool saved = this.readMayBecomeAny;
         this.readMayBecomeAny = BytecodeCompiler.displayFunction(function.name);
+        if (this.readMayBecomeAny != saved) { this.typesChanged(); }
         this.validateNativeFunctionArgumentsCore(call, function);
+        if (this.readMayBecomeAny != saved) { this.typesChanged(); }
         this.readMayBecomeAny = saved;
     }
 
@@ -9602,6 +9621,45 @@ export class BytecodeCompiler {
 
     /// C#'s switch expression: each arm is tried in order, a type test then its `when` guard; a guard that fails
     /// goes on to the next arm.
+    /// The type of every expression inferred since the last change to what a type depends on: a name in scope, the
+    /// function, module or type parameters in effect, an expected type, a suspended narrowing. Whatever changes one of
+    /// these calls typesChanged(), which forgets them all; compiling an expression asks for its type, and for the types
+    /// of its parts, many times over between two such changes.
+    var settledTypes: Map<ExpressionSyntax, String> = {};
+    var typesEpoch: Int = 0;
+
+    fun typesChanged() {
+        this.typesEpoch += 1;
+        if (this.settledTypes.length > 0) {
+            this.settledTypes.clear();
+        }
+    }
+
+    fun openScope(scope: Map<String, VariableSymbol>) {
+        this.scopes.add(scope);
+        this.typesChanged();
+    }
+
+    fun declareIn(scope: Map<String, VariableSymbol>, name: String, symbol: VariableSymbol) {
+        scope[name] = symbol;
+        this.typesChanged();
+    }
+
+    fun observeReturnType(typeName: String) {
+        FunctionBuilder function = this.currentFunction as FunctionBuilder;
+        String before = function.inferredReturnTypeName;
+        function.observeReturnType(typeName);
+        if (function.inferredReturnTypeName != before) {
+            this.typesChanged();
+        }
+    }
+
+    /// Whether the module being compiled includes a style or a page, whose members read differently as callees.
+    fun readsStyles(): Bool {
+        SourceModule source = this.currentModule.source;
+        return source.styleAliases.length > 0 || source.pageAliases.length > 0;
+    }
+
     /// The types of the calls and member accesses inferred during the outermost inferExpressionType still running, by
     /// node: inferring a call infers its receiver many times over (each rule of inferCallExpressionType that looks at
     /// it), so a chain of n calls cost about ten to the n inferences; with this, each node of the chain is inferred
@@ -9623,8 +9681,24 @@ export class BytecodeCompiler {
     }
 
     fun inferExpressionType(expression: ExpressionSyntax): String {
+        if (expression is LiteralExpressionSyntax || this.readsStyles()) {
+            return this.inferExpressionTypeInContext(expression);
+        }
+        String? settled = this.settledTypes.get(expression);
+        if (settled != null) {
+            return settled;
+        }
+        Int epoch = this.typesEpoch;
+        String type = this.inferExpressionTypeInContext(expression);
+        if (this.typesEpoch == epoch) {
+            this.settledTypes[expression] = type;
+        }
+        return type;
+    }
+
+    fun inferExpressionTypeInContext(expression: ExpressionSyntax): String {
         Bool remembered = expression is CallExpressionSyntax || expression is MemberAccessExpressionSyntax;
-        String context = if (remembered && this.inferenceDepth > 0) this.calledMembersContext() else "";
+        String context = if (remembered && this.inferenceDepth > 0 && this.readsStyles()) this.calledMembersContext() else "";
         if (remembered && this.inferenceDepth > 0) {
             String? known = this.inferredTypes.get(expression);
             if (known != null && this.inferredContexts.get(expression) == context) {
@@ -9652,8 +9726,8 @@ export class BytecodeCompiler {
         // A call's callee is never read as a style's value (s.card is s.card(), but not the s.card of s.card()).
         if (expression is CallExpressionSyntax call) {
             if (call.target is MemberAccessExpressionSyntax callee) {
-                String key = BytecodeCompiler.memberKey(callee);
-                if (!this.calledMembers.containsKey(key)) {
+                String key = if (this.readsStyles()) BytecodeCompiler.memberKey(callee) else "";
+                if (key != "" && !this.calledMembers.containsKey(key)) {
                     this.calledMembers[key] = true;
                     try {
                         String calledType = this.inferExpressionTypeCore(expression);
@@ -10389,6 +10463,10 @@ export class BytecodeCompiler {
 
     fun encodeRuntimeTypeName(module: ModuleState, typeName: String): String {
         String erased = this.eraseGenericTypeName(module, BytecodeCompiler.eraseReadViews(typeName), this.typeParameterScope);
+        String? known = module.records.runtimeName(erased);
+        if (known != null) {
+            return known;
+        }
         StringBuilder result = StringBuilder();
         var index = 0;
         while (index < erased.length) {
@@ -10412,7 +10490,9 @@ export class BytecodeCompiler {
             result.append(name);
             index = end;
         }
-        return result.toString();
+        String encoded = result.toString();
+        module.records.rememberRuntimeName(erased, encoded);
+        return encoded;
     }
 
     /// char.IsLetter(value) || value == '_', for a one-character String (a character outside the BMP is two UTF-16
@@ -10874,7 +10954,7 @@ export class BytecodeCompiler {
             return null;
         }
 
-        List<MethodBuilder> found = BytecodeCompiler.findMethods(baseClass.methods, methodName);
+        List<MethodBuilder> found = baseClass.methodsNamed(methodName);
         if (found.length == 0) {
             return null;
         }
@@ -10889,7 +10969,7 @@ export class BytecodeCompiler {
         }
         List<MethodBuilder> methods = [];
         if (baseClass != null) {
-            methods = BytecodeCompiler.findMethods(baseClass.methods, methodName);
+            methods = baseClass.methodsNamed(methodName);
         }
         if (methods.length > 0) {
             return methods;
@@ -10964,6 +11044,7 @@ export class BytecodeCompiler {
 
     fun setCurrentModule(module: ModuleState) {
         this.currentModule = module;
+        this.typesChanged();
     }
 
     static fun unwrapExport(statement: StatementSyntax): StatementSyntax {
@@ -11570,7 +11651,7 @@ export class BytecodeCompiler {
         Int slot = function.nextLocalSlot;
         function.nextLocalSlot += 1;
         VariableSymbol symbol = VariableSymbol(slot, false, VariableStorage.Local, null, kept);
-        this.scopes[this.scopes.length - 1][name] = symbol;
+        this.declareIn(this.scopes[this.scopes.length - 1], name, symbol);
         this.reserveFreshLoopCell(symbol, span);
         this.emitStore(symbol, span);
     }
@@ -11676,12 +11757,12 @@ export class BytecodeCompiler {
         }
         this.emitEnumInstruction(OpCode.MakeEnum, resultEnum.id, 1, node.span());
         Map<String, VariableSymbol> scope = {};
-        this.scopes.add(scope);
+        this.openScope(scope);
         // Typed so that completing the function's Future with it is accepted; when the enclosing function does not
         // return a Result, FLET1268 above already says what is wrong.
         String propagatedType = if (enclosingIsResult) FletTypeFacts.makeResultType(FletTypeFacts.never, enclosingErrorType) else FletTypeFacts.any;
         VariableSymbol propagated = this.allocateTemporary("propagated", propagatedType);
-        scope[node.errorName] = propagated;
+        this.declareIn(scope, node.errorName, propagated);
         this.emitStore(propagated, node.span());
         this.compileBlockStatement(node.errorBody);
         this.popScope();
@@ -12153,7 +12234,7 @@ export class BytecodeCompiler {
         // AllocateTemporary("local-function", null) with { IsReadOnly = true }
         VariableSymbol binding = this.allocateTemporary("local-function", null).copy();
         binding.isReadOnly = true;
-        this.scopes[this.scopes.length - 1][name] = binding;
+        this.declareIn(this.scopes[this.scopes.length - 1], name, binding);
         FunctionBuilder builder = this.createClosureBuilder("\$local:${this.functionBuilders.length}:${name}", syntax.parameters, syntax.returnType, syntax.body as BlockStatementSyntax, null, syntax.isAsync());
         this.reserveFreshLoopCell(binding, syntax.span(), this.loopContexts.length > 0);
         this.emitOp(OpCode.MakeClosure, builder.id, syntax.span());
@@ -12361,6 +12442,7 @@ export class BytecodeCompiler {
         }
         if (current == null) {
             this.loopGlobalSlots.add(symbol.slot);
+            this.typesChanged();
         }
         Int index = this.instructions.length;
         this.emitOp(OpCode.Jump, index + 1, span);
@@ -12655,8 +12737,8 @@ export class BytecodeCompiler {
         String temporaryName = "\$safe_member_receiver_${this.currentModule.temporaryCounter}";
         SyntaxToken identifier = SyntaxToken(SyntaxKind.IdentifierToken, target.receiver.span().start, temporaryName);
         Map<String, VariableSymbol> receiverScope = {};
-        receiverScope[temporaryName] = nonNullReceiver;
-        this.scopes.add(receiverScope);
+        this.declareIn(receiverScope, temporaryName, nonNullReceiver);
+        this.openScope(receiverScope);
         MemberAccessExpressionSyntax safeTarget = MemberAccessExpressionSyntax(
             NameExpressionSyntax(identifier),
             SyntaxToken(SyntaxKind.DotToken, target.dotToken.position, "."),
@@ -14077,10 +14159,25 @@ export class BytecodeCompiler {
         return true;
     }
 
+    /// Whether the name a member chain starts with is a constant module's alias: no other chain is a constant.
+    fun startsConstantPath(expression: ExpressionSyntax): Bool {
+        ExpressionSyntax root = expression;
+        while (root is MemberAccessExpressionSyntax memberAccess) {
+            root = memberAccess.receiver;
+        }
+        if (root is NameExpressionSyntax name) {
+            return this.currentModule.source.constantModules.containsKey(name.identifierToken.text);
+        }
+        return false;
+    }
+
     /// The constant's type, or null where C# returns false.
     fun tryInferConstantType(expression: ExpressionSyntax): String? {
         // C#'s `default` ConstantPath, for any other expression, is NotConstant.
         if (!(expression is NameExpressionSyntax) && !(expression is MemberAccessExpressionSyntax)) {
+            return null;
+        }
+        if (!this.startsConstantPath(expression)) {
             return null;
         }
         ConstantPath path = this.resolveConstantPath(expression);
@@ -14496,6 +14593,7 @@ export class BytecodeCompiler {
     fun popScope() {
         Map<String, VariableSymbol> scope = this.scopes[this.scopes.length - 1];
         this.scopes.removeAt(this.scopes.length - 1);
+        this.typesChanged();
         if (scope == this.currentModule.globalScope) {
             return;
         }
@@ -15914,11 +16012,11 @@ export class BytecodeCompiler {
         }
 
         Map<String, VariableSymbol> scope = {};
-        this.scopes.add(scope);
+        this.openScope(scope);
         String futureName = "$future:${this.currentModule.futureCompleterCounter}";
         this.currentModule.futureCompleterCounter += 1;
         VariableSymbol future = this.allocateTemporary("future", futureType);
-        scope[futureName] = future;
+        this.declareIn(scope, futureName, future);
         this.reserveFreshLoopCell(future, span, true);
         this.emitOp(OpCode.CreateFuture, span);
         this.emitStore(future, span);
@@ -16121,10 +16219,12 @@ export class BytecodeCompiler {
         for (parameter in parameters) {
             this.typeParameterScope.add(parameter);
         }
+        this.typesChanged();
     }
 
     fun leaveTypeParameterScope() {
         this.typeParameterScope.clear();
+        this.typesChanged();
     }
 
     fun isGenericFunction(function: FunctionBuilder): Bool {
@@ -16434,10 +16534,17 @@ export class BytecodeCompiler {
             return;
         }
         if (expression is CallExpressionSyntax || expression is MemberAccessExpressionSyntax || expression is GenericConstructionExpressionSyntax) {
-            this.expectedTypeHintTable().set(expression, expected);
+            this.setExpectedTypeHint(expression, expected);
         } else if (expression is NameExpressionSyntax && FletTypeFacts.isFunctionType(FletTypeFacts.getNonNullableTypeName(expected))) {
             // A function type picks one overload when an overloaded name is used as a value.
+            this.setExpectedTypeHint(expression, expected);
+        }
+    }
+
+    fun setExpectedTypeHint(expression: ExpressionSyntax, expected: String) {
+        if (this.getExpectedTypeHint(expression) != expected) {
             this.expectedTypeHintTable().set(expression, expected);
+            this.typesChanged();
         }
     }
 
@@ -16869,8 +16976,8 @@ export class BytecodeCompiler {
     fun pushIfThenScope(binding: ConditionBinding?) {
         if (binding != null) {
             Map<String, VariableSymbol> scope = {};
-            scope[binding.name] = binding.symbol;
-            this.scopes.add(scope);
+            this.declareIn(scope, binding.name, binding.symbol);
+            this.openScope(scope);
         }
     }
 
@@ -17042,10 +17149,10 @@ export class BytecodeCompiler {
         MatchArmSyntax arm = arms[armIndex];
         Map<String, VariableSymbol>? narrowing = this.createMatchNarrowingScope(subject, subjectType, arms, armIndex);
         if (narrowing != null) {
-            this.scopes.add(narrowing as Map<String, VariableSymbol>);
+            this.openScope(narrowing as Map<String, VariableSymbol>);
         }
         Map<String, VariableSymbol> armScope = {};
-        this.scopes.add(armScope);
+        this.openScope(armScope);
         MatchPatternSyntax? variantPattern = arm.variantPattern;
         if (variantPattern != null) {
             this.addPatternBindingSymbols(variantPattern as MatchPatternSyntax, BytecodeCompiler.getPatternSubjectType(subjectType, arms), this.scopes[this.scopes.length - 1]);
@@ -17063,7 +17170,7 @@ export class BytecodeCompiler {
         if (pattern is MatchBindingPatternSyntax binding) {
             String type = staticType ?? FletTypeFacts.any;
             if (!scope.containsKey(binding.identifier.text)) {
-                scope[binding.identifier.text] = VariableSymbol(0, true, VariableStorage.Local, type, type);
+                this.declareIn(scope, binding.identifier.text, VariableSymbol(0, true, VariableStorage.Local, type, type));
             }
         } else if (pattern is EnumVariantPatternSyntax variantPattern) {
             ResolvePatternVariantResult? resolved = this.tryResolvePatternVariant(variantPattern, staticType);
@@ -17083,7 +17190,7 @@ export class BytecodeCompiler {
             if (!typePattern.discards()) {
                 String type = typePattern.type.name();
                 if (!scope.containsKey(typePattern.identifier.text)) {
-                    scope[typePattern.identifier.text] = VariableSymbol(0, true, VariableStorage.Local, type, type);
+                    this.declareIn(scope, typePattern.identifier.text, VariableSymbol(0, true, VariableStorage.Local, type, type));
                 }
             }
         } else if (pattern is RecordPatternSyntax recordPattern) {
@@ -17100,7 +17207,7 @@ export class BytecodeCompiler {
                     MatchPatternSyntax? fieldPattern = field.pattern;
                     if (fieldPattern == null) {
                         if (!scope.containsKey(field.fieldName.text)) {
-                            scope[field.fieldName.text] = VariableSymbol(0, true, VariableStorage.Local, fieldType, fieldType);
+                            this.declareIn(scope, field.fieldName.text, VariableSymbol(0, true, VariableStorage.Local, fieldType, fieldType));
                         }
                     } else {
                         this.addPatternBindingSymbols(fieldPattern as MatchPatternSyntax, fieldType, scope);
@@ -17408,10 +17515,10 @@ export class BytecodeCompiler {
 
             Map<String, VariableSymbol>? narrowing = this.createMatchNarrowingScope(subject, declaredSubjectType, arms, armIndex);
             if (narrowing != null) {
-                this.scopes.add(narrowing as Map<String, VariableSymbol>);
+                this.openScope(narrowing as Map<String, VariableSymbol>);
             }
             Map<String, VariableSymbol> armScope = {};
-            this.scopes.add(armScope);
+            this.openScope(armScope);
             var bound = false;
             if (armPattern is EnumVariantPatternSyntax bindingPattern) {
                 String? bindingSubject = if (hasEnum) subjectType else null;
@@ -17753,13 +17860,13 @@ export class BytecodeCompiler {
             FunctionBuilder current = function as FunctionBuilder;
             Int slot = current.nextLocalSlot;
             current.nextLocalSlot += 1;
-            scope[identifier.text] = VariableSymbol(slot, true, VariableStorage.Local, type, type);
+            this.declareIn(scope, identifier.text, VariableSymbol(slot, true, VariableStorage.Local, type, type));
             this.emitOp(OpCode.StoreLocal, slot, identifier.span());
         } else {
             Int slot = this.globalNames.length;
             this.globalNames.add("$match:${identifier.text}:${slot}");
             this.globalOwners.add(this.currentModule.source.sourceIndex);
-            scope[identifier.text] = VariableSymbol(slot, true, VariableStorage.Global, type, type);
+            this.declareIn(scope, identifier.text, VariableSymbol(slot, true, VariableStorage.Global, type, type));
             this.emitOp(OpCode.StoreGlobal, slot, identifier.span());
         }
     }
@@ -18038,7 +18145,7 @@ export class BytecodeCompiler {
         retyped.typeName = narrowed;
         retyped.inferredTypeName = narrowed;
         Map<String, VariableSymbol> scope = {};
-        scope[name.identifierToken.text] = retyped;
+        this.declareIn(scope, name.identifierToken.text, retyped);
         return scope;
     }
 
@@ -18214,6 +18321,7 @@ export class BytecodeCompiler {
             return narrowed;
         }
         this.narrowingSuspended += 1;
+        this.typesChanged();
         try {
             // Optional before any narrowing: it stays what it was. Otherwise the narrowed type is the only one
             // there is (`thing.target ?? x`, where only the narrowing gives `thing` a `target`).
@@ -18221,6 +18329,7 @@ export class BytecodeCompiler {
             return if (FletTypeFacts.isNullableType(declared)) declared else narrowed;
         } finally {
             this.narrowingSuspended -= 1;
+            this.typesChanged();
         }
     }
 
@@ -18573,7 +18682,7 @@ export class BytecodeCompiler {
                 return;
             }
             if (this.holdsNarrowedSource(forStatement, name, symbol)) {
-                loopScope[name] = collection;
+                this.declareIn(loopScope, name, collection);
                 return;
             }
             String declared = symbol.typeName ?? symbol.inferredTypeName ?? FletTypeFacts.any;
@@ -18581,7 +18690,7 @@ export class BytecodeCompiler {
             VariableSymbol refinedSymbol = symbol.copy();
             refinedSymbol.typeName = refined;
             refinedSymbol.inferredTypeName = refined;
-            loopScope[name] = refinedSymbol;
+            this.declareIn(loopScope, name, refinedSymbol);
         }
     }
 
@@ -18625,6 +18734,7 @@ export class BytecodeCompiler {
         ReadOptionalSourceResult read = this.readOptionalSource(operand);
         if (read.reading == OptionalSourceReading.Optional) {
             this.optionalSourceNames.add(this.loweredNameKey(node.collectionName));
+            this.typesChanged();
             this.compileExpression(operand);
         } else if (read.reading == OptionalSourceReading.NeverNull) {
             this.reportNeverNullSource(operand, read.operandType);
@@ -18941,6 +19051,7 @@ export class BytecodeCompiler {
     }
 
     /// Every method of a method table with the source name `name`.
+    /// Reads the whole table: once a class is declared, ask its `methodsNamed` or `staticMethodsNamed` instead.
     static fun findMethods(table: Map<String, MethodBuilder>, name: String): List<MethodBuilder> {
         List<MethodBuilder> found = [];
         for (key in table) {
@@ -19376,7 +19487,7 @@ export class BytecodeCompiler {
         }
 
         CallExpressionSyntax rewrittenCall = CallExpressionSyntax(call.target, call.openParenthesisToken, rewritten, call.closeParenthesisToken);
-        this.scopes.add(scope);
+        this.openScope(scope);
 
         // A candidate that constrains no gradual argument accepts whatever the others refuse, so it goes last
         // (OrderBy is stable: the constrained ones first, each group in its order).
@@ -19490,7 +19601,7 @@ export class BytecodeCompiler {
 
     fun nameTemporary(scope: Map<String, VariableSymbol>, symbol: VariableSymbol, span: TextSpan): NameExpressionSyntax {
         String name = "$overload_${this.currentModule.temporaryCounter}_${scope.length}";
-        scope[name] = symbol;
+        this.declareIn(scope, name, symbol);
         return NameExpressionSyntax(SyntaxToken(SyntaxKind.IdentifierToken, span.start, name));
     }
 
@@ -19656,13 +19767,13 @@ export class BytecodeCompiler {
             if (typeBuilder.namedConstructors.containsKey(name)) {
                 return null;
             }
-            methods = BytecodeCompiler.findMethods(typeBuilder.staticMethods, name);
+            methods = typeBuilder.staticMethodsNamed(name);
         } else if (BytecodeCompiler.isSuperReceiver(memberAccess.receiver)) {
             methods = this.tryResolveSuperMethods(name);
         } else {
             ClassBuilder? classBuilder = this.tryResolveReceiverClass(memberAccess.receiver);
             if (classBuilder != null) {
-                methods = BytecodeCompiler.findMethods((classBuilder as ClassBuilder).methods, name);
+                methods = (classBuilder as ClassBuilder).methodsNamed(name);
             }
         }
 
@@ -20416,6 +20527,7 @@ export class BytecodeCompiler {
             this.referenceAliasTargets.add(ReferenceAliasTargetsEntry(alias, target));
         }
         this.modulesWithReferenceAliases[this.currentModule.source.sourceIndex] = true;
+        this.typesChanged();
     }
 
     /// Refuses a call to a Froglet function, method, constructor or function value that would receive two references
@@ -23061,6 +23173,10 @@ export class BytecodeCompiler {
     fun refuseGlueNames(module: SourceModule) {
         Int glue = this.glueStartOf(this.currentModule);
         String prefix = FletExternGlueSynthesis.reservedPrefix;
+        // A name comes from the module's text: without the prefix there, no node has to be looked at.
+        if (!module.syntaxTree.text.toString().contains(prefix)) {
+            return;
+        }
         for (statement in module.syntaxTree.root.statements) {
             if (glue >= 0 && statement.span().start >= glue) {
                 break;
@@ -24065,7 +24181,7 @@ export class BytecodeCompiler {
                 scope.set(parameter.identifier.text, VariableSymbol(-1, true, VariableStorage.Local, type, type));
                 index += 1;
             }
-            this.scopes.add(scope);
+            this.openScope(scope);
             String result = FletTypeFacts.void;
             for (statement in function.prefix) {
                 if (statement is VariableDeclarationSyntax declaration) {
@@ -24074,6 +24190,7 @@ export class BytecodeCompiler {
                         TypeReferenceSyntax? declaredType = declaration.type;
                         String localType = if (declaredType == null) this.inferExpressionType(initializer as ExpressionSyntax) else this.resolveVisibleTypeName(this.currentModule, (declaredType as TypeReferenceSyntax).name());
                         scope.set(declaration.identifier.text, VariableSymbol(-1, false, VariableStorage.Local, localType, localType));
+                        this.typesChanged();
                     }
                 }
             }
@@ -24084,6 +24201,7 @@ export class BytecodeCompiler {
                 result = if (returnType == null) bodyType else this.resolveVisibleTypeName(this.currentModule, (returnType as TypeReferenceSyntax).name());
             }
             this.scopes.removeAt(this.scopes.length - 1);
+        this.typesChanged();
             return result;
         }
 
@@ -25082,7 +25200,7 @@ export class BytecodeCompiler {
             index += 1;
         }
 
-        this.scopes.add(scope);
+        this.openScope(scope);
         List<ExpressionSyntax> deferred = [];
         this.deferredScopes.add(deferred);
         TypeReferenceSyntax? returnType = lambda.returnType;
@@ -25559,6 +25677,9 @@ class ClassBuilder {
     var declaredStaticMethodGroups: Map<String, List<MethodBuilder>> = {};
     var methods: Map<String, MethodBuilder> = {};
     var staticMethods: Map<String, MethodBuilder> = {};
+    /// `methods` and `staticMethods` by source name, in table order: null until asked for, and again after a change.
+    var methodNames: Map<String, List<MethodBuilder>>? = null;
+    var staticMethodNames: Map<String, List<MethodBuilder>>? = null;
     var importedTypeNames: Set<String>;
     /// The unnamed `init` constructors, in declaration order.
     var unnamedConstructors: List<FunctionBuilder> = [];
@@ -25746,6 +25867,43 @@ class ClassBuilder {
             current = builder.baseClass;
         }
         return result;
+    }
+
+    /// The methods with the source name `name`, inherited ones included. The list is the class's own: read it only.
+    fun methodsNamed(name: String): List<MethodBuilder> {
+        Map<String, List<MethodBuilder>> index = this.methodNames ?? ClassBuilder.indexByName(this.methods);
+        this.methodNames = index;
+        List<MethodBuilder> none = [];
+        return index.get(name) ?? none;
+    }
+
+    /// The static methods with the source name `name`. The list is the class's own: read it only.
+    fun staticMethodsNamed(name: String): List<MethodBuilder> {
+        Map<String, List<MethodBuilder>> index = this.staticMethodNames ?? ClassBuilder.indexByName(this.staticMethods);
+        this.staticMethodNames = index;
+        List<MethodBuilder> none = [];
+        return index.get(name) ?? none;
+    }
+
+    /// To call after any change to `methods` or `staticMethods`.
+    fun forgetMethodNames() {
+        this.methodNames = null;
+        this.staticMethodNames = null;
+    }
+
+    static fun indexByName(table: Map<String, MethodBuilder>): Map<String, List<MethodBuilder>> {
+        Map<String, List<MethodBuilder>> index = {};
+        for (key in table) {
+            MethodBuilder method = table[key] as MethodBuilder;
+            List<MethodBuilder>? group = index.get(method.name);
+            if (group == null) {
+                List<MethodBuilder> created = [method];
+                index[method.name] = created;
+            } else {
+                group.add(method);
+            }
+        }
+        return index;
     }
 
     fun getAssignableTypeNames(): List<String> {
@@ -26737,6 +26895,9 @@ class RecordFieldBuilder {
 class RecordScope {
     var named: Map<String, RecordBuilder> = {};
     var recordsBySignatureName: Map<String, RecordBuilder>;
+    var runtimeNames: Map<String, String> = {};
+    /// How many records there were when `runtimeNames` was filled: records are only ever added.
+    var runtimeNamesRecords: Int = 0;
 
     init(recordsBySignatureName: Map<String, RecordBuilder>) {
         this.recordsBySignatureName = recordsBySignatureName;
@@ -26748,6 +26909,21 @@ class RecordScope {
             throw Error("Argument", "An item with the same key has already been added. Key: ${name}");
         }
         this.named[name] = builder;
+    }
+
+    /// The run-time form of a type name, as encodeRuntimeTypeName last wrote it with the records known now; null when
+    /// it has not, or when a record was added since.
+    fun runtimeName(typeName: String): String? {
+        return if (this.runtimeNamesRecords == this.named.length + this.recordsBySignatureName.length) this.runtimeNames.get(typeName) else null;
+    }
+
+    fun rememberRuntimeName(typeName: String, encoded: String) {
+        Int records = this.named.length + this.recordsBySignatureName.length;
+        if (this.runtimeNamesRecords != records) {
+            this.runtimeNames.clear();
+            this.runtimeNamesRecords = records;
+        }
+        this.runtimeNames[typeName] = encoded;
     }
 
     fun containsKey(name: String): Bool {

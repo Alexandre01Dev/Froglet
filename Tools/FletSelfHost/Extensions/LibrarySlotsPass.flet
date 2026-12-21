@@ -185,6 +185,10 @@ export class LibrarySlotsPass {
         if (!mentions && !outside) {
             return source;
         }
+        if (!outside && !LibrarySlotsPass.holdsKeyword(source, keywords)) {
+            // The words are only in strings and block comments: no form to find, nothing to change.
+            return source;
+        }
         var current = source;
         Int before = diagnostics.count();
         for (round in 0..8) {
@@ -826,6 +830,20 @@ export class LibrarySlotsPass {
             }
             offset = after;
             rest = all.substring(offset, all.length - offset);
+        }
+        return false;
+    }
+
+    /// Whether a token of `source` is one of the features' keywords: without one it holds no slot form.
+    static fun holdsKeyword(source: SourceText, keywords: SlotKeywords): Bool {
+        Map<String, Bool> words = {};
+        for (word in keywords.all) {
+            words[word] = true;
+        }
+        for (token in Lexer(source).lexAll()) {
+            if (words.containsKey(token.text)) {
+                return true;
+            }
         }
         return false;
     }
