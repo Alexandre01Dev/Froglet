@@ -63,6 +63,12 @@ export class Lexer {
     /// The source's code units, read directly by current() and peek() and by the loops over identifiers, spaces and
     /// comments (a call to the source per unit was most of the lexer's time).
     private var codes: List<Int> = [];
+    /// The source's text, cut directly by the fast path (source.getText checks a span the lexer always keeps inside).
+    private var text: String = "";
+    /// How many BadTokens lexPunctuation made: a lexer that made none gives the parser its tokens as they are.
+    private var badTokens: Int = 0;
+    /// Set when lexFast gave the end-of-file token: lexAll stops there without comparing each token's kind.
+    private var sawEnd: Bool = false;
     private var limit: Int;
     private var interpolationDepth: Int = 0;
     private var position: Int;
@@ -102,6 +108,7 @@ export class Lexer {
         this.diagnostics = DiagnosticBag();
         this.source = source;
         this.codes = source.codeUnits();
+        this.text = source.toString();
         this.position = 0;
         this.limit = source.length();
         this.markup = source.filePath.toLower().endsWith(".fletx");
@@ -114,6 +121,7 @@ export class Lexer {
         this.diagnostics = DiagnosticBag();
         this.source = source;
         this.codes = source.codeUnits();
+        this.text = source.toString();
         if (start < 0 || limit < start || limit > source.length()) {
             throw Error("ArgumentOutOfRange", "Specified argument was out of the range of valid values. (Parameter 'start')");
         }
@@ -128,6 +136,7 @@ export class Lexer {
         this.diagnostics = DiagnosticBag();
         this.source = source;
         this.codes = source.codeUnits();
+        this.text = source.toString();
         if (start < 0 || limit < start || limit > source.length()) {
             throw Error("ArgumentOutOfRange", "Specified argument was out of the range of valid values. (Parameter 'start')");
         }
@@ -147,7 +156,7 @@ export class Lexer {
     }
 
     fun lex(): SyntaxToken {
-        if (!this.markup) { return this.lexCore(); }
+        if (!this.markup) { return this.lexFast(); }
         SyntaxToken result = if (this.taken < this.pending.length) this.dequeue() else this.lexCore();
         if (result.kind != SyntaxKind.NewLineToken) { this.previous = result.kind; }
         this.previousRaw = result.kind;
@@ -1121,8 +1130,306 @@ export class Lexer {
         return this.lexPunctuation(start);
     }
 
+    /// lexCore for a lexer without markup: the same tokens and diagnostics with far fewer calls. The trivia is skipped
+    /// and the first character read once, here, and a newline or a punctuation token gets its text as a literal
+    /// instead of a cut of the source. Locals are `var`: a typed declaration checks its value's type at run time.
+    fun lexFast(): SyntaxToken {
+        var codes = this.codes;
+        var end = this.limit;
+        var at = this.position;
+        var c = 0;
+        var d = 0;
+        while (true) {
+            if (at >= end) {
+                c = 0;
+                break;
+            }
+            c = codes[at];
+            if (c == 32 || c == 9 || c == 12) {                                         // ' ', '\t', '\f'
+                at += 1;
+                continue;
+            }
+            if (c != 47 || at + 1 >= end) {                                             // '/'
+                break;
+            }
+            d = codes[at + 1];
+            if (d == 47) {                                                              // '/' '/'
+                at += 2;
+                while (at < end) {
+                    d = codes[at];
+                    if (d == 0 || d == 13 || d == 10) {
+                        break;
+                    }
+                    at += 1;
+                }
+                continue;
+            }
+            if (d != 42) {                                                              // '/' '*'
+                break;
+            }
+            d = at;
+            at += 2;
+            while (at < end) {
+                c = codes[at];
+                if (c == 0 || (c == 42 && at + 1 < end && codes[at + 1] == 47)) {
+                    break;
+                }
+                at += 1;
+            }
+            if (at >= end || codes[at] == 0) {
+                this.diagnostics.report("FLET1005", "Unterminated multi-line comment.", this.source,
+                    TextSpan.fromBounds(d, at));
+                c = 0;
+                break;
+            }
+            at += 2;
+        }
+        this.position = at;
+        if (c == 0) {
+            // The end, or a zero character: lexCore's end-of-file token (skipTrivia has nothing left to skip).
+            SyntaxToken last = this.lexCore();
+            if (last.kind == SyntaxKind.EndOfFileToken) {
+                this.sawEnd = true;
+            }
+            return last;
+        }
+        var start = at;
+        if ((c >= 97 && c <= 122) || (c >= 65 && c <= 90) || c == 95 || (c >= 128 && isLetter(c))) {
+            at += 1;
+            while (at < end) {
+                d = codes[at];
+                if (d < 128) {
+                    if (!((d >= 97 && d <= 122) || (d >= 65 && d <= 90) || (d >= 48 && d <= 57) || d == 95)) {
+                        break;
+                    }
+                } else if (!isLetterOrDigit(d)) {
+                    break;
+                }
+                at += 1;
+            }
+            this.position = at;
+            var word = this.text.substring(start, at - start);
+            var kind = SyntaxFacts.getKeywordKind(word);
+            if (c == 116 && word == "true") {                                           // 't'
+                return SyntaxToken(kind, start, word, true);
+            }
+            if (c == 102 && word == "false") {                                          // 'f'
+                return SyntaxToken(kind, start, word, false);
+            }
+            return SyntaxToken(kind, start, word);
+        }
+        d = if (at + 1 < end) codes[at + 1] else 0;
+        if (c == 40) {                                                                  // '('
+            this.position = at + 1;
+            return SyntaxToken(SyntaxKind.OpenParenthesisToken, start, "(");
+        }
+        if (c == 41) {                                                                  // ')'
+            this.position = at + 1;
+            return SyntaxToken(SyntaxKind.CloseParenthesisToken, start, ")");
+        }
+        if (c == 46) {                                                                  // '.'
+            if (d == 46) {
+                this.position = at + 2;
+                return SyntaxToken(SyntaxKind.DotDotToken, start, "..");
+            }
+            this.position = at + 1;
+            return SyntaxToken(SyntaxKind.DotToken, start, ".");
+        }
+        if (c == 10) {                                                                  // '\n'
+            this.position = at + 1;
+            return SyntaxToken(SyntaxKind.NewLineToken, start, "\n");
+        }
+        if (c == 13) {                                                                  // '\r'
+            if (d == 10) {
+                this.position = at + 2;
+                return SyntaxToken(SyntaxKind.NewLineToken, start, "\r\n");
+            }
+            this.position = at + 1;
+            return SyntaxToken(SyntaxKind.NewLineToken, start, "\r");
+        }
+        if (c == 44) {                                                                  // ','
+            this.position = at + 1;
+            return SyntaxToken(SyntaxKind.CommaToken, start, ",");
+        }
+        if (c == 59) {                                                                  // ';'
+            this.position = at + 1;
+            return SyntaxToken(SyntaxKind.SemicolonToken, start, ";");
+        }
+        if (c == 58) {                                                                  // ':'
+            this.position = at + 1;
+            return SyntaxToken(SyntaxKind.ColonToken, start, ":");
+        }
+        if (c == 123) {                                                                 // '{'
+            this.position = at + 1;
+            return SyntaxToken(SyntaxKind.OpenBraceToken, start, "{");
+        }
+        if (c == 125) {                                                                 // '}'
+            this.position = at + 1;
+            return SyntaxToken(SyntaxKind.CloseBraceToken, start, "}");
+        }
+        if (c == 34) {                                                                  // '"'
+            return this.lexString();
+        }
+        if ((c >= 48 && c <= 57) || (c >= 128 && isDigit(c))) {
+            return this.lexNumber();
+        }
+        if (c == 61) {                                                                  // '='
+            if (d == 62) {
+                this.position = at + 2;
+                return SyntaxToken(SyntaxKind.ArrowToken, start, "=>");
+            }
+            if (d == 61) {
+                this.position = at + 2;
+                return SyntaxToken(SyntaxKind.EqualsEqualsToken, start, "==");
+            }
+            this.position = at + 1;
+            return SyntaxToken(SyntaxKind.EqualsToken, start, "=");
+        }
+        if (c == 91) {                                                                  // '['
+            this.position = at + 1;
+            return SyntaxToken(SyntaxKind.OpenBracketToken, start, "[");
+        }
+        if (c == 93) {                                                                  // ']'
+            this.position = at + 1;
+            return SyntaxToken(SyntaxKind.CloseBracketToken, start, "]");
+        }
+        if (c == 63) {                                                                  // '?'
+            if (d == 63) {
+                if (at + 2 < end && codes[at + 2] == 61) {
+                    this.position = at + 3;
+                    return SyntaxToken(SyntaxKind.QuestionQuestionEqualsToken, start, "??=");
+                }
+                this.position = at + 2;
+                return SyntaxToken(SyntaxKind.QuestionQuestionToken, start, "??");
+            }
+            if (d == 58 && ccmelExtensions()) {                                         // CCMEL's Elvis '?:'
+                this.position = at + 2;
+                return SyntaxToken(SyntaxKind.QuestionQuestionToken, start, "?:");
+            }
+            if (d == 46) {
+                this.position = at + 2;
+                return SyntaxToken(SyntaxKind.QuestionDotToken, start, "?.");
+            }
+            if (d == 91) {
+                this.position = at + 2;
+                return SyntaxToken(SyntaxKind.QuestionOpenBracketToken, start, "?[");
+            }
+            this.position = at + 1;
+            return SyntaxToken(SyntaxKind.QuestionToken, start, "?");
+        }
+        if (c == 60) {                                                                  // '<'
+            if (d == 61) {
+                this.position = at + 2;
+                return SyntaxToken(SyntaxKind.LessOrEqualsToken, start, "<=");
+            }
+            this.position = at + 1;
+            return SyntaxToken(SyntaxKind.LessToken, start, "<");
+        }
+        if (c == 62) {                                                                  // '>'
+            if (d == 61) {
+                this.position = at + 2;
+                return SyntaxToken(SyntaxKind.GreaterOrEqualsToken, start, ">=");
+            }
+            this.position = at + 1;
+            return SyntaxToken(SyntaxKind.GreaterToken, start, ">");
+        }
+        if (c == 43) {                                                                  // '+'
+            if (d == 61) {
+                this.position = at + 2;
+                return SyntaxToken(SyntaxKind.PlusEqualsToken, start, "+=");
+            }
+            this.position = at + 1;
+            return SyntaxToken(SyntaxKind.PlusToken, start, "+");
+        }
+        if (c == 45) {                                                                  // '-'
+            if (d == 62) {
+                this.position = at + 2;
+                return SyntaxToken(SyntaxKind.ArrowToken, start, "->");
+            }
+            if (d == 61) {
+                this.position = at + 2;
+                return SyntaxToken(SyntaxKind.MinusEqualsToken, start, "-=");
+            }
+            this.position = at + 1;
+            return SyntaxToken(SyntaxKind.MinusToken, start, "-");
+        }
+        if (c == 33) {                                                                  // '!'
+            if (d == 61) {
+                this.position = at + 2;
+                return SyntaxToken(SyntaxKind.BangEqualsToken, start, "!=");
+            }
+            this.position = at + 1;
+            return SyntaxToken(SyntaxKind.BangToken, start, "!");
+        }
+        if (c == 38) {                                                                  // '&'
+            if (d == 38) {
+                this.position = at + 2;
+                return SyntaxToken(SyntaxKind.AmpersandAmpersandToken, start, "&&");
+            }
+            if (ccmelExtensions()) {
+                this.position = at + 1;
+                return SyntaxToken(SyntaxKind.AmpersandToken, start, "&");
+            }
+        } else if (c == 124) {                                                          // '|'
+            if (d == 124) {
+                this.position = at + 2;
+                return SyntaxToken(SyntaxKind.PipePipeToken, start, "||");
+            }
+            if (ccmelExtensions()) {
+                this.position = at + 1;
+                return SyntaxToken(SyntaxKind.PipeToken, start, "|");
+            }
+        } else if (c == 42) {                                                           // '*'
+            if (d == 61) {
+                this.position = at + 2;
+                return SyntaxToken(SyntaxKind.StarEqualsToken, start, "*=");
+            }
+            this.position = at + 1;
+            return SyntaxToken(SyntaxKind.StarToken, start, "*");
+        } else if (c == 47) {                                                           // '/'
+            if (d == 61) {
+                this.position = at + 2;
+                return SyntaxToken(SyntaxKind.SlashEqualsToken, start, "/=");
+            }
+            this.position = at + 1;
+            return SyntaxToken(SyntaxKind.SlashToken, start, "/");
+        } else if (c == 37) {                                                           // '%'
+            if (d == 61) {
+                this.position = at + 2;
+                return SyntaxToken(SyntaxKind.PercentEqualsToken, start, "%=");
+            }
+            this.position = at + 1;
+            return SyntaxToken(SyntaxKind.PercentToken, start, "%");
+        } else if (c == 64) {                                                           // '@'
+            this.position = at + 1;
+            return SyntaxToken(SyntaxKind.AtToken, start, "@");
+        } else if ((c == 94 || c == 126) && ccmelExtensions()) {                         // CCMEL's '^' '~'
+            this.position = at + 1;
+            return SyntaxToken(if (c == 94) SyntaxKind.CaretToken else SyntaxKind.TildeToken, start,
+                if (c == 94) "^" else "~");
+        }
+        this.position = at + 1;
+        this.badTokens += 1;
+        SyntaxToken bad = SyntaxToken(SyntaxKind.BadToken, start, this.text.substring(start, 1));
+        this.diagnostics.report("FLET1001", "Unexpected character '${bad.text}'.", this.source, bad.span());
+        return bad;
+    }
+
+    /// Whether no token lexAll gave is a BadToken: a lexer without markup that made none (markup brings tokens from
+    /// other lexers, so a lexer with markup never says so).
+    fun madeNoBadToken(): Bool {
+        return !this.markup && this.badTokens == 0;
+    }
+
     fun lexAll(): List<SyntaxToken> {
         List<SyntaxToken> tokens = [];
+        if (!this.markup) {
+            this.sawEnd = false;
+            while (!this.sawEnd) {
+                tokens.add(this.lexFast());
+            }
+            return tokens;
+        }
         while (true) {
             SyntaxToken token = this.lex();
             tokens.add(token);
@@ -1463,8 +1770,19 @@ export class Lexer {
                 continue;
             }
 
-            textValue.append(this.source.charText(this.position));
-            this.position += 1;
+            // A run of plain characters, appended at once: up to a quote, a `$`, a backslash, a line break or the end.
+            List<Int> codes = this.codes;
+            var at = this.position + 1;
+            var end = this.limit;
+            while (at < end) {
+                var d = codes[at];
+                if (d == 34 || d == 36 || d == 92 || d == 13 || d == 10 || d == 0) {                 // '"' '$' '\\' CR LF
+                    break;
+                }
+                at += 1;
+            }
+            textValue.append(this.text.substring(this.position, at - this.position));
+            this.position = at;
         }
 
         if (isInterpolated) {
@@ -1609,6 +1927,7 @@ export class Lexer {
 
         SyntaxToken token = this.token(kind, start);
         if (kind == SyntaxKind.BadToken) {
+            this.badTokens += 1;
             this.diagnostics.report("FLET1001", "Unexpected character '${token.text}'.", this.source, token.span());
         }
 

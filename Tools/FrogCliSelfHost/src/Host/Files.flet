@@ -1,6 +1,6 @@
 // Pure Froglet filesystem & environment helpers (zero extern "c", uses std.fs / std.env).
 import Host.Chars.{codeUnitsOf};
-import Host.InputLog.{noteInput, noteUnsafeInput};
+import Host.InputLog.{noteInput, noteUnsafeInput, inputLogRecording};
 include std.fs as fs;
 include std.env as env;
 
@@ -45,7 +45,9 @@ export fun readAllText(path: String): FileText? {
     }
     try {
         String text = fs.readText(path);
-        noteInput("read", path, "T" + text);
+        if (inputLogRecording()) {
+            noteInput("read", path, "T" + text);
+        }
         return FileText(text, codeUnitsOf(text));
     } catch (error: Error) {
         noteInput("read", path, "U");

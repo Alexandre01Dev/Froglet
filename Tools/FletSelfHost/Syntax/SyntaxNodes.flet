@@ -63,6 +63,11 @@ fun tokenString(token: SyntaxToken?): String? {
 
 /// `string.Join(separator, tokens.Select(token => token.Text))`.
 fun joinTokenTexts(separator: String, tokens: List<SyntaxToken>): String {
+    // Most names have one segment: its text is the name, with no string to build (type names are read this way
+    // many times over: TypeReferenceSyntax.baseName).
+    if (tokens.length == 1) {
+        return tokens[0].text;
+    }
     var text = "";
     for (i in 0..tokens.length) {
         if (i > 0) {
