@@ -4347,7 +4347,9 @@ static struct {
     FrogletChannelShared **idle;
     size_t idle_count;
     size_t idle_capacity;
-} froglet_family = { FROGLET_LOCK_STATIC, NULL, 0, 0, 0, false, 0, NULL, 0, 0 };
+    /* A member is closing those channels: some of the runtimes they wake have no news yet, so nobody is stuck. */
+    bool closing;
+} froglet_family = { FROGLET_LOCK_STATIC, NULL, 0, 0, 0, false, 0, NULL, 0, 0, false };
 
 static void froglet_channel_shared_close(FrogletChannelShared *channel);
 
@@ -4358,7 +4360,8 @@ static void froglet_channel_shared_close(FrogletChannelShared *channel);
  */
 static FrogletChannelShared **froglet_family_check(size_t *idle_count) {
     *idle_count = 0;
-    if (froglet_family.deadlocked || froglet_family.count == 0 || froglet_family.blocked < froglet_family.count)
+    if (froglet_family.deadlocked || froglet_family.closing || froglet_family.count == 0 ||
+            froglet_family.blocked < froglet_family.count)
         return NULL;
     for (size_t index = 0; index < froglet_family.count; index++) {
         if (froglet_inbox_count(froglet_family.members[index]) > 0)
@@ -4370,6 +4373,7 @@ static FrogletChannelShared **froglet_family_check(size_t *idle_count) {
         froglet_family.idle = NULL;
         froglet_family.idle_count = 0;
         froglet_family.idle_capacity = 0;
+        froglet_family.closing = true;
         return idle;
     }
     froglet_family.deadlocked = true;
@@ -4395,6 +4399,7 @@ static void froglet_family_close_idle(FrogletChannelShared **idle, size_t count)
         }
         free(idle);
         froglet_lock(&froglet_family.lock);
+        froglet_family.closing = false;
         idle = froglet_family_check(&count);
         froglet_unlock(&froglet_family.lock);
     }
