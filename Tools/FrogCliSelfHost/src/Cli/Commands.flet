@@ -18,6 +18,7 @@ import Cli.Diagnostics.{printDiagnostics, explainDiagnostic, hintedDiagnostics, 
 import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, buildNativeFromModule, isWindowsHost, toolchainCacheDir, nativeCacheKey};
 import Cli.NativeModule.{nativeModuleOf};
 import Llvm.Bytecode.Module.{Module, readModule};
+import Llvm.Ir.UnitShares.{UnitShare, ShareReader, shareOf};
 import Llvm.Ir.FullEmitter.{FullUnits, emitFullModule};
 import Cli.BuildCache.{BuildCache, openBuildCache, beginBuildObservation, endBuildObservation, cachesDisabled};
 import Cli.WebEmitter.{emitWebBuild, findIncludedPage, FrogletScript, frogletScripts, sitePageHtml};
@@ -979,6 +980,23 @@ fun nativeModuleChecked(native: Module, mod: BytecodeModule, host: FletHost, chu
         if (made.unitIr(i) != written.unitIr(i)) {
             cli.eprint("native module check: the IR of unit ${i} differs from the bytecode's");
             return false;
+        }
+    }
+    // The units shared out between three threads, as writeIr does (NativeToolchain).
+    for (part in 0..3) {
+        List<Int> which = [];
+        for (i in 0..made.count()) {
+            if (made.holdsFunctions(i) && i % 3 == part) {
+                which.add(i);
+            }
+        }
+        UnitShare share = shareOf(made, which);
+        ShareReader reader = ShareReader(share.numbers, share.texts);
+        for (i in which) {
+            if (reader.unitIr() != made.unitIr(i)) {
+                cli.eprint("native module check: the IR of unit ${i} written from its share differs");
+                return false;
+            }
         }
     }
     print("  native module check: the whole module and its ${made.count()} units give the same IR as the bytecode");

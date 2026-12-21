@@ -5,6 +5,7 @@ import Host.Chars.{codeUnitsOf};
 import Llvm.Bytecode.Module.{Module, readModule};
 import Cli.BuildCache.{cachesDisabled, copyFile, emitterIdentity, slotNumber};
 import Llvm.Ir.FullEmitter.{emitFullModule, FullUnits};
+import Llvm.Ir.UnitShares.{UnitShare, ShareReader, shareOf};
 include std.cli as cli;
 include std.fs as fs;
 include std.process as process;
@@ -301,8 +302,8 @@ export fun clangVersion(clang: String): String {
 }
 
 /// What a native build's result depends on besides the bytecode: the optimization or the code writer of a --dev build
-/// (unitWriterSource), clang (its path and its version) and the text of every runtime source, and FROG_RUNTIME_GC_THRESHOLD when it is set. Part of the build cache's key
-/// (Cli/BuildCache.flet).
+/// (unitWriterSource), clang (its path and its version) and the text of every runtime source, and
+/// FROG_RUNTIME_GC_THRESHOLD when it is set. Part of the build cache's key (Cli/BuildCache.flet).
 export fun nativeCacheKey(tc: ToolchainPaths, devMode: Bool): String {
     String version = "";
     try {
@@ -806,6 +807,90 @@ fun windowsToolEnvironment(tc: ToolchainPaths): List<String>? {
     return entries;
 }
 
+/// What putUnitIr gives instead of the length of an IR it wrote: the file already held it, and its object is good; or
+/// the file could not be written.
+const Int unitUnchanged = -1;
+const Int unitUnwritten = -2;
+
+/// Puts the IR of a unit in `llPath`; its length. Left as it is when `comparable` (IrObjectCache.comparable) and the
+/// same; else the object's stamp is emptied before the IR is replaced: an interrupted or failed compile must never
+/// associate an older object with the new input.
+fun putUnitIr(ir: String, llPath: String, stamp: String, comparable: Bool): Int {
+    if (comparable) {
+        try {
+            if (fs.readText(llPath) == ir) {
+                return unitUnchanged;
+            }
+        } catch (e: Error) {
+            // An unreadable snapshot: written again.
+        }
+    }
+    try {
+        fs.writeText(stamp, "");
+        fs.writeText(llPath, ir);
+        return ir.length;
+    } catch (e: Error) {
+        return unitUnwritten;
+    }
+}
+
+/// A thread: writes the IR of the units of a share (Llvm/Ir/UnitShares.flet), each as putUnitIr does and with its
+/// result, in order. `places`: two lines a unit, 1 (comparable) or 0 and the IR's path, then the path of its object's
+/// stamp.
+fun writeShare(places: String, numbers: List<Int>, texts: List<String>): List<Int> {
+    List<String> lines = splitOn(places, "\n");
+    ShareReader share = ShareReader(numbers, texts);
+    List<Int> results = [];
+    for (k in 0..share.units) {
+        String place = lines[2 * k];
+        results.add(putUnitIr(share.unitIr(), place.substring(1), lines[2 * k + 1], place.startsWith("1")));
+    }
+    return results;
+}
+
+/// The function units of `which` shared out between threads, about the same work each: as many shares as compiles may
+/// run at once (parallelJobs), 16 at most, of 4,000 instructions at least. None when one share would do, or in a frog
+/// that the C# frog runs.
+fun shareUnits(units: FullUnits, which: List<Int>): List<List<Int>> {
+    List<List<Int>> shares = [];
+    List<Int> loads = [];
+    var total = 0;
+    for (i in which) {
+        if (units.holdsFunctions(i)) {
+            total += units.size(i);
+        }
+    }
+    var count = total / 4000;
+    if (count > parallelJobs()) {
+        count = parallelJobs();
+    }
+    if (count > 16) {
+        count = 16;
+    }
+    if (count < 2 || cli.frogPath() != null) {
+        return shares;
+    }
+    for (s in 0..count) {
+        List<Int> none = [];
+        shares.add(none);
+        loads.add(0);
+    }
+    for (i in which) {
+        if (!units.holdsFunctions(i)) {
+            continue;
+        }
+        var lightest = 0;
+        for (s in 1..count) {
+            if (loads[s] < loads[lightest]) {
+                lightest = s;
+            }
+        }
+        shares[lightest].add(i);
+        loads[lightest] = loads[lightest] + units.size(i);
+    }
+    return shares;
+}
+
 /// One batch of LLVM units. The generated .ll file is the exact input snapshot.
 export class IrObjectCache {
     var compiler: String = "";
@@ -852,37 +937,50 @@ export class IrObjectCache {
         return if (this.writer == "") this.compiler + "\n" + cmd else this.compiler + "\nfletobj " + this.writerTag + "\n" + cmd;
     }
 
+    /// The IR `ir` in `llPath`, for `objPath`: reused when it is what that object was compiled from, else written and
+    /// left to compile.
     fun schedule(tc: ToolchainPaths, optFlag: String, llPath: String, objPath: String, ir: String, cmds: List<String>): Bool {
-        String cmd = this.unitCommand(tc, optFlag, llPath, objPath);
+        Int size = putUnitIr(ir, llPath, objPath + ".key", this.comparable(tc, optFlag, llPath, objPath));
+        return this.note(tc, optFlag, llPath, objPath, size, cmds);
+    }
+
+    /// Whether `objPath` was compiled from the IR now in `llPath` by this build's compiler and command: it is then
+    /// reused when the unit's IR has not changed.
+    fun comparable(tc: ToolchainPaths, optFlag: String, llPath: String, objPath: String): Bool {
         String stamp = objPath + ".key";
-        String key = this.unitStamp(cmd);
-        if (this.compiler != "" && !cachesDisabled() && fileExists(objPath) && fileExists(stamp) && fileExists(llPath)) {
-            try {
-                if (fs.readText(stamp) == key && fs.readText(llPath) == ir) {
-                    this.reused += 1;
-                    return true;
-                }
-            } catch (e: Error) {
-                // Treat an unreadable snapshot as a miss.
-            }
+        if (this.compiler == "" || cachesDisabled() || !fileExists(objPath) || !fileExists(stamp) || !fileExists(llPath)) {
+            return false;
         }
-        // Invalidate before replacing the IR. An interrupted or failed compile
-        // must never associate an older object with the new input.
-        if (!writeAllText(stamp, "") || !writeAllText(llPath, ir)) {
+        try {
+            return fs.readText(stamp) == this.unitStamp(this.unitCommand(tc, optFlag, llPath, objPath));
+        } catch (e: Error) {
+            // An unreadable stamp: a miss.
+            return false;
+        }
+    }
+
+    /// Notes what putUnitIr did of a unit's IR: its object reused, or to compile, by clang (`cmds`) or the code writer.
+    fun note(tc: ToolchainPaths, optFlag: String, llPath: String, objPath: String, size: Int, cmds: List<String>): Bool {
+        if (size == unitUnchanged) {
+            this.reused += 1;
+            return true;
+        }
+        if (size == unitUnwritten) {
             cli.eprint("error: cannot prepare LLVM unit ${llPath}");
             return false;
         }
+        String cmd = this.unitCommand(tc, optFlag, llPath, objPath);
         if (this.writer == "") {
             cmds.add(cmd);
-            this.sizes.add(ir.length);
+            this.sizes.add(size);
         } else {
             this.writerUnits.add(llPath);
             this.writerObjects.add(objPath);
             this.writerCommands.add(cmd);
-            this.writerSizes.add(ir.length);
+            this.writerSizes.add(size);
         }
-        this.stamps.add(stamp);
-        this.keys.add(key);
+        this.stamps.add(objPath + ".key");
+        this.keys.add(this.unitStamp(cmd));
         return true;
     }
 
@@ -950,26 +1048,72 @@ export class IrObjectCache {
         }
     }
 
-    /// One LLVM unit not reused on its key: its IR is written and compared with the last one (schedule), whose object
-    /// is reused only when `trusted` (its digest checked). Its key file is emptied first, so that an interrupted build
-    /// never leaves it beside another object; publish writes it again, with the digest of the object.
-    fun scheduleUnit(tc: ToolchainPaths, optFlag: String, llPath: String, objPath: String, units: FullUnits, i: Int, from: String?, trusted: Bool, cmds: List<String>): Bool {
-        String fromPath = objPath + ".from";
-        if (fileExists(fromPath) && !writeAllText(fromPath, "")) {
-            cli.eprint("error: cannot prepare LLVM unit ${llPath}");
-            return false;
+    /// The LLVM units `which`, not reused on their key: their IR is written and compared with the last one, whose object
+    /// is reused only when `trusted` (its digest checked). Their key files are emptied first, so that an interrupted
+    /// build never leaves one beside another object; publish writes them again, with the digest of the object. The IR
+    /// of a large program is written on several threads (shareUnits).
+    fun writeIr(tc: ToolchainPaths, optFlag: String, units: FullUnits, which: List<Int>, llPaths: List<String>, objPaths: List<String>, froms: List<String?>, trusted: List<Bool>, verbose: Bool, cmds: List<String>): Bool {
+        List<Bool> comparable = [];
+        for (i in 0..units.count()) {
+            comparable.add(false);
         }
-        String stamp = objPath + ".key";
-        if (!trusted && fileExists(stamp) && !writeAllText(stamp, "")) {
-            cli.eprint("error: cannot prepare LLVM unit ${llPath}");
-            return false;
+        for (i in which) {
+            String fromPath = objPaths[i] + ".from";
+            String stamp = objPaths[i] + ".key";
+            if ((fileExists(fromPath) && !writeAllText(fromPath, "")) || (!trusted[i] && fileExists(stamp) && !writeAllText(stamp, ""))) {
+                cli.eprint("error: cannot prepare LLVM unit ${llPaths[i]}");
+                return false;
+            }
+            comparable[i] = trusted[i] && this.comparable(tc, optFlag, llPaths[i], objPaths[i]);
         }
-        if (!this.schedule(tc, optFlag, llPath, objPath, units.unitIr(i), cmds)) {
-            return false;
+        Map<Int, Int> sizes = {};
+        List<List<Int>> shares = shareUnits(units, which);
+        List<Worker<List<Int>>> workers = [];
+        for (part in shares) {
+            UnitShare share = shareOf(units, part);
+            List<Int> numbers = share.numbers[:];
+            List<String> texts = share.texts[:];
+            List<String> places = [];
+            for (i in part) {
+                places.add((if (comparable[i]) "1" else "0") + llPaths[i] + "\n" + objPaths[i] + ".key");
+            }
+            workers.add(Worker.spawn(writeShare, places.join("\n"), move numbers, move texts));
         }
-        if (this.compiler != "" && !cachesDisabled()) {
-            this.sourcePaths.add(objPath);
-            this.sourceKeys.add(from ?? "");
+        // This thread writes what no share holds: the top-level code and the initialization at least.
+        Map<Int, Bool> shared = {};
+        for (part in shares) {
+            for (i in part) {
+                shared[i] = true;
+            }
+        }
+        for (i in which) {
+            if (!shared.containsKey(i)) {
+                sizes[i] = putUnitIr(units.unitIr(i), llPaths[i], objPaths[i] + ".key", comparable[i]);
+            }
+        }
+        for (w in 0..workers.length) {
+            List<Int> written = [];
+            try {
+                written = workers[w].joinBlocking();
+            } catch (e: Error) {
+                cli.eprint("warning: a thread writing LLVM units failed (${e.message}): written again");
+            }
+            for (k in 0..shares[w].length) {
+                Int i = shares[w][k];
+                sizes[i] = if (k < written.length) written[k] else putUnitIr(units.unitIr(i), llPaths[i], objPaths[i] + ".key", false);
+            }
+        }
+        if (verbose && shares.length > 0) {
+            print("  LLVM IR of ${shared.length} units written by ${shares.length} threads");
+        }
+        for (i in which) {
+            if (!this.note(tc, optFlag, llPaths[i], objPaths[i], sizes[i], cmds)) {
+                return false;
+            }
+            if (this.compiler != "" && !cachesDisabled()) {
+                this.sourcePaths.add(objPaths[i]);
+                this.sourceKeys.add(froms[i] ?? "");
+            }
         }
         return true;
     }
@@ -1637,15 +1781,19 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
         if (verbose) {
             print("  unit keys computed in ${now() - emitStarted}");
         }
+        List<Int> left = [];
+        List<String> llPaths = [];
         for (i in 0..units.count()) {
+            llPaths.add(combine(workDir, "${units.unitName(i)}.ll"));
             if (onKey[i]) {
                 cache.reused += 1;
                 cache.unwritten += 1;
-                continue;
+            } else {
+                left.add(i);
             }
-            if (!cache.scheduleUnit(tc, optFlag, combine(workDir, "${units.unitName(i)}.ll"), objFiles[i], units, i, keys[i], trusted[i], cmds)) {
-                return false;
-            }
+        }
+        if (!cache.writeIr(tc, optFlag, units, left, llPaths, objFiles, keys, trusted, verbose, cmds)) {
+            return false;
         }
     }
 

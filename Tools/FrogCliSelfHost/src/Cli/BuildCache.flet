@@ -234,8 +234,7 @@ export fun copyFile(from: String, to: String): Bool {
             // cmd reads a / as the start of a switch: its paths with backslashes only.
             String source = from.replace("/", "\\");
             String copied = temporary.replace("/", "\\");
-            process.output("cmd", ["/c", "copy", "/y", "/b", source, copied]);
-            process.output("cmd", ["/c", "move", "/y", copied, to.replace("/", "\\")]);
+            process.output("cmd", ["/d", "/c", "copy", "/y", "/b", source, copied, "&&", "move", "/y", copied, to.replace("/", "\\")]);
         } else {
             if (process.run("cp", ["-f", from, temporary]) != 0 || process.run("mv", ["-f", temporary, to]) != 0) {
                 return false;

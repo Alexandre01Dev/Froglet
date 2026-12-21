@@ -31,6 +31,8 @@ What every native build does, `--dev` or not:
 - A large program (more than 128 functions) is cut into LLVM units by a hash of each function's name (about 16
   functions a unit, `--chunks`), each unit reading the module's tables through its own table of indices: adding,
   removing or changing a function recompiles its own unit and the initialization unit only.
+- The IR of a large program (8,000 instructions to write or more) is written on several threads, `FROG_JOBS` of them,
+  16 at most (`writeIr` in `NativeToolchain.flet`, `Tools/FletLlvm/Ir/UnitShares.flet`); the same text as on one.
 - A unit whose key (what its IR is written from, and the emitter's identity) is unchanged is reused without writing
   its IR; its object is checked against the SHA-256 recorded when it was compiled.
 - The runtime objects (`-O2`) are compiled once per machine, kept in the cache under a name made from their sources,
