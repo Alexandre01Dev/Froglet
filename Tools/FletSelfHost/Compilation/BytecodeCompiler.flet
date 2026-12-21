@@ -2144,6 +2144,7 @@ export class BytecodeCompiler {
         classBuilder.methods.clear();
         classBuilder.staticFields.clear();
         classBuilder.staticMethods.clear();
+        classBuilder.forgetMethodNames();
 
         if (classBuilder.extendsBuiltInError && classBuilder.baseClass == null) {
             BytecodeCompiler.addBuiltInErrorFields(classBuilder);
@@ -2158,6 +2159,7 @@ export class BytecodeCompiler {
             for (name in baseClass.methods) {
                 classBuilder.methods[name] = baseClass.methods[name];
             }
+            classBuilder.forgetMethodNames();
         }
 
         for (interfaceType in classBuilder.interfaces) {
@@ -2210,6 +2212,7 @@ export class BytecodeCompiler {
                     implementation.name = "${classBuilder.name}.${method.runtimeName}";
                 }
                 classBuilder.staticMethods[method.runtimeName] = method;
+                classBuilder.forgetMethodNames();
             }
         }
 
@@ -2291,6 +2294,7 @@ export class BytecodeCompiler {
             implementation.name = "${classBuilder.name}.${method.runtimeName}";
         }
         classBuilder.methods[method.runtimeName] = method;
+        classBuilder.forgetMethodNames();
     }
 
     static fun addBuiltInErrorFields(classBuilder: ClassBuilder) {
@@ -2318,6 +2322,7 @@ export class BytecodeCompiler {
             }
 
             classBuilder.methods[method.runtimeName] = method;
+            classBuilder.forgetMethodNames();
         }
     }
 
@@ -6903,7 +6908,7 @@ export class BytecodeCompiler {
     }
 
     fun compileObjectMethodCall(call: CallExpressionSyntax, memberAccess: MemberAccessExpressionSyntax, classBuilder: ClassBuilder) {
-        List<MethodBuilder> methods = BytecodeCompiler.findMethods(classBuilder.methods, memberAccess.nameToken.text);
+        List<MethodBuilder> methods = classBuilder.methodsNamed(memberAccess.nameToken.text);
         if (methods.length == 0) {
             this.report("FLET1403", "Class '${classBuilder.name}' has no method '${memberAccess.nameToken.text}'" + this.narrowingNote(memberAccess.receiver) + ".", memberAccess.nameToken.span());
             this.noteReceiver("FLET1403", memberAccess, classBuilder.name, true);
@@ -6939,7 +6944,7 @@ export class BytecodeCompiler {
     }
 
     fun compileStaticMethodCall(call: CallExpressionSyntax, memberAccess: MemberAccessExpressionSyntax, classBuilder: ClassBuilder) {
-        List<MethodBuilder> staticMethods = BytecodeCompiler.findMethods(classBuilder.staticMethods, memberAccess.nameToken.text);
+        List<MethodBuilder> staticMethods = classBuilder.staticMethodsNamed(memberAccess.nameToken.text);
         if (staticMethods.length > 1) {
             List<OverloadCandidate> candidates = [];
             for (staticMethod in staticMethods) {
@@ -7366,7 +7371,7 @@ export class BytecodeCompiler {
             }
             ClassBuilder? staticReceiver = this.tryResolveTypeReceiver(memberAccess.receiver);
             if (staticReceiver != null) {
-                List<MethodBuilder> staticMethods = BytecodeCompiler.findMethods(staticReceiver.staticMethods, memberAccess.nameToken.text);
+                List<MethodBuilder> staticMethods = staticReceiver.staticMethodsNamed(memberAccess.nameToken.text);
                 if (staticMethods.length > 0) {
                     for (argument in call.arguments) {
                         this.validateRealTimeExpression(argument, visitedFunctions);
@@ -7386,7 +7391,7 @@ export class BytecodeCompiler {
             }
             ClassBuilder? classBuilder = this.tryResolveReceiverClass(memberAccess.receiver);
             if (classBuilder != null) {
-                for (method in BytecodeCompiler.findMethods(classBuilder.methods, memberAccess.nameToken.text)) {
+                for (method in classBuilder.methodsNamed(memberAccess.nameToken.text)) {
                     FunctionBuilder? methodImplementation = method.implementation;
                     if (methodImplementation != null) {
                         this.validateRealTimeFunction(methodImplementation, visitedFunctions);
@@ -9736,7 +9741,7 @@ export class BytecodeCompiler {
             return null;
         }
 
-        List<MethodBuilder> found = BytecodeCompiler.findMethods(baseClass.methods, methodName);
+        List<MethodBuilder> found = baseClass.methodsNamed(methodName);
         if (found.length == 0) {
             return null;
         }
@@ -9751,7 +9756,7 @@ export class BytecodeCompiler {
         }
         List<MethodBuilder> methods = [];
         if (baseClass != null) {
-            methods = BytecodeCompiler.findMethods(baseClass.methods, methodName);
+            methods = baseClass.methodsNamed(methodName);
         }
         if (methods.length > 0) {
             return methods;
@@ -12924,10 +12929,25 @@ export class BytecodeCompiler {
         return true;
     }
 
+    /// Whether the name a member chain starts with is a constant module's alias: no other chain is a constant.
+    fun startsConstantPath(expression: ExpressionSyntax): Bool {
+        ExpressionSyntax root = expression;
+        while (root is MemberAccessExpressionSyntax memberAccess) {
+            root = memberAccess.receiver;
+        }
+        if (root is NameExpressionSyntax name) {
+            return this.currentModule.source.constantModules.containsKey(name.identifierToken.text);
+        }
+        return false;
+    }
+
     /// The constant's type, or null where C# returns false.
     fun tryInferConstantType(expression: ExpressionSyntax): String? {
         // C#'s `default` ConstantPath, for any other expression, is NotConstant.
         if (!(expression is NameExpressionSyntax) && !(expression is MemberAccessExpressionSyntax)) {
+            return null;
+        }
+        if (!this.startsConstantPath(expression)) {
             return null;
         }
         ConstantPath path = this.resolveConstantPath(expression);
@@ -17769,6 +17789,7 @@ export class BytecodeCompiler {
     }
 
     /// Every method of a method table with the source name `name`.
+    /// Reads the whole table: once a class is declared, ask its `methodsNamed` or `staticMethodsNamed` instead.
     static fun findMethods(table: Map<String, MethodBuilder>, name: String): List<MethodBuilder> {
         List<MethodBuilder> found = [];
         for (key in table) {
@@ -18484,13 +18505,13 @@ export class BytecodeCompiler {
             if (typeBuilder.namedConstructors.containsKey(name)) {
                 return null;
             }
-            methods = BytecodeCompiler.findMethods(typeBuilder.staticMethods, name);
+            methods = typeBuilder.staticMethodsNamed(name);
         } else if (BytecodeCompiler.isSuperReceiver(memberAccess.receiver)) {
             methods = this.tryResolveSuperMethods(name);
         } else {
             ClassBuilder? classBuilder = this.tryResolveReceiverClass(memberAccess.receiver);
             if (classBuilder != null) {
-                methods = BytecodeCompiler.findMethods((classBuilder as ClassBuilder).methods, name);
+                methods = (classBuilder as ClassBuilder).methodsNamed(name);
             }
         }
 
@@ -24358,6 +24379,9 @@ class ClassBuilder {
     var declaredStaticMethodGroups: Map<String, List<MethodBuilder>> = {};
     var methods: Map<String, MethodBuilder> = {};
     var staticMethods: Map<String, MethodBuilder> = {};
+    /// `methods` and `staticMethods` by source name, in table order: null until asked for, and again after a change.
+    var methodNames: Map<String, List<MethodBuilder>>? = null;
+    var staticMethodNames: Map<String, List<MethodBuilder>>? = null;
     var importedTypeNames: Set<String>;
     /// The unnamed `init` constructors, in declaration order.
     var unnamedConstructors: List<FunctionBuilder> = [];
@@ -24545,6 +24569,43 @@ class ClassBuilder {
             current = builder.baseClass;
         }
         return result;
+    }
+
+    /// The methods with the source name `name`, inherited ones included. The list is the class's own: read it only.
+    fun methodsNamed(name: String): List<MethodBuilder> {
+        Map<String, List<MethodBuilder>> index = this.methodNames ?? ClassBuilder.indexByName(this.methods);
+        this.methodNames = index;
+        List<MethodBuilder> none = [];
+        return index.get(name) ?? none;
+    }
+
+    /// The static methods with the source name `name`. The list is the class's own: read it only.
+    fun staticMethodsNamed(name: String): List<MethodBuilder> {
+        Map<String, List<MethodBuilder>> index = this.staticMethodNames ?? ClassBuilder.indexByName(this.staticMethods);
+        this.staticMethodNames = index;
+        List<MethodBuilder> none = [];
+        return index.get(name) ?? none;
+    }
+
+    /// To call after any change to `methods` or `staticMethods`.
+    fun forgetMethodNames() {
+        this.methodNames = null;
+        this.staticMethodNames = null;
+    }
+
+    static fun indexByName(table: Map<String, MethodBuilder>): Map<String, List<MethodBuilder>> {
+        Map<String, List<MethodBuilder>> index = {};
+        for (key in table) {
+            MethodBuilder method = table[key] as MethodBuilder;
+            List<MethodBuilder>? group = index.get(method.name);
+            if (group == null) {
+                List<MethodBuilder> created = [method];
+                index[method.name] = created;
+            } else {
+                group.add(method);
+            }
+        }
+        return index;
     }
 
     fun getAssignableTypeNames(): List<String> {
