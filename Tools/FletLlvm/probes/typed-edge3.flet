@@ -1,0 +1,100 @@
+include std.math as math
+// Edge cases of FletLlvm's virtual references, float equality and list properties: each line prints what the base
+// emitter's program prints.
+class Counter {
+    Int n = 0
+    List<Int> items = []
+    String label = ""
+
+    fun bump(by: Int): Int {
+        this.n += by
+        this.label += "+"
+        return this.n
+    }
+}
+
+fun addAt(xs: List<Int>, at: Int, by: Int): String {
+    try {
+        xs[at] += by
+        return "${xs}"
+    } catch (e: Error) {
+        return e.code
+    }
+}
+
+fun setAt(xs: List<Int>, at: Int, value: Int): String {
+    try {
+        xs[at] = value
+        return "${xs}"
+    } catch (e: Error) {
+        return e.code
+    }
+}
+
+fun bumpKey(m: Map<String, Int>, key: String): String {
+    try {
+        m[key] += 1
+        return "${m[key]}"
+    } catch (e: Error) {
+        return e.code
+    }
+}
+
+fun writeWhileIterating(xs: List<Int>): String {
+    try {
+        for (v in xs) {
+            xs[0] = v
+        }
+        return "no error"
+    } catch (e: Error) {
+        return e.code
+    }
+}
+
+fun compoundInLoop(xs: List<Int>): List<Int> {
+    var i = 0
+    while (i < xs.length) {
+        xs[i] += i * 10
+        xs[i] *= 2
+        i += 1
+    }
+    return xs
+}
+
+fun appendWords(words: List<String>): List<String> {
+    var i = 0
+    while (i < words.length) {
+        words[i] += "!"
+        i += 1
+    }
+    return words
+}
+
+fun main() {
+    List<Int> xs = [1, 2, 3]
+    print(addAt(xs, 0, 5), addAt(xs, -1, 7), addAt(xs, 3, 1), addAt(xs, -9, 1))
+    print(setAt(xs, 1, 0), setAt(xs, 5, 0))
+    Map<String, Int> m = {"a": 1}
+    print(bumpKey(m, "a"), bumpKey(m, "zz"))
+    print(writeWhileIterating([1, 2]), compoundInLoop([1, 1, 1]), appendWords(["a", "b"]))
+    Counter c = Counter()
+    c.items.add(4)
+    c.items[0] += 1
+    print(c.bump(2), c.bump(3), c.n, c.label, c.items)
+    Float zero = 0.0
+    Float big = math.exp(1000.0)
+    Float nan = big - big
+    Float negZero = -0.0
+    print(nan == nan, nan != nan, zero == negZero, 1.5 == 1.5, 1.5 != 2.5, nan == 1.0, nan != 1.0, 2.0 == 2)
+    List<Int> empty = []
+    print(xs.length, empty.length, "abc".length, "".isEmpty, m.length)
+    var total = 0
+    for (v in xs) {
+        total += v
+    }
+    for (v in empty) {
+        total += 100
+    }
+    print(total)
+}
+main()

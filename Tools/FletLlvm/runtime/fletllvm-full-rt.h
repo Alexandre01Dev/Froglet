@@ -79,6 +79,8 @@ void fletllvm_val_release(FrogletValue *slot);
 void fletllvm_val_assign(FrogletValue *dst, const FrogletValue *src);
 void fletllvm_val_move(FrogletValue *dst, FrogletValue *src);
 void fletllvm_val_copy(FletLlvmModule *mod, const FrogletValue *src, FrogletValue *dst, FrogletStatus *status);
+/* The slow halves of the reference counting the generated code inlines (FullEmitter's emitValueHelpers). */
+void fletllvm_release_parts(void *cell, uint8_t kind, uint8_t auxiliary);
 
 void fletllvm_load_const(FletLlvmModule *mod, int32_t index, FrogletValue *dst);
 void fletllvm_load_global(FletLlvmModule *mod, int32_t slot, FrogletValue *dst);

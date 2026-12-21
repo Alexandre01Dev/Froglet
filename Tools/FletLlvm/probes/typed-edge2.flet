@@ -1,0 +1,162 @@
+// Edge cases of FletLlvm's direct calls, returns and in-place reads: each line prints what the base emitter's
+// program prints.
+record Point { x: Int, y: Float }
+record Named { name: String, tags: List<String> }
+
+fun pick(items: List<Int>, at: Int): String {
+    try {
+        return "${items[at]}"
+    } catch (e: Error) {
+        return e.code
+    }
+}
+
+fun pickAny(items: Any, at: Any): String {
+    try {
+        return "${items[at]}"
+    } catch (e: Error) {
+        return e.code
+    }
+}
+
+fun lookup(m: Map<String, Int>, key: String): String {
+    try {
+        return "${m[key]}"
+    } catch (e: Error) {
+        return e.code
+    }
+}
+
+fun half(x: Float): Float {
+    return x / 2.0
+}
+
+fun asInt(a: Any): String {
+    try {
+        Int i = a
+        return "${i + 1}"
+    } catch (e: Error) {
+        return e.code
+    }
+}
+
+fun asFloat(a: Any): String {
+    try {
+        Float f = a
+        return "${f}"
+    } catch (e: Error) {
+        return e.code
+    }
+}
+
+fun asText(a: Any): String {
+    try {
+        String s = a
+        return s + "."
+    } catch (e: Error) {
+        return e.code
+    }
+}
+
+fun asList(a: Any): String {
+    try {
+        List<Int> l = a
+        return "${l.length}"
+    } catch (e: Error) {
+        return e.code
+    }
+}
+
+fun countDown(n: Int): Int {
+    if (n == 0) {
+        return 0
+    }
+    return countDown(n - 1) + 1
+}
+
+fun fails(n: Int): Int {
+    if (n > 2) {
+        throw Error("X1", "boom")
+    }
+    return fails(n + 1) + 1
+}
+
+fun tryFails(): String {
+    try {
+        return "${fails(0)}"
+    } catch (e: Error) {
+        return e.code + " " + e.message
+    }
+}
+
+fun keep(items: List<String>): String {
+    for (item in items) {
+        for (again in items) {
+            if (item == "b" && again == "c") {
+                return item + again
+            }
+        }
+    }
+    return "none"
+}
+
+fun modify(items: List<Int>): String {
+    try {
+        for (item in items) {
+            items.add(item)
+        }
+        return "no error"
+    } catch (e: Error) {
+        return e.code
+    }
+}
+
+fun sumAll(items: List<Int>): Int {
+    var s = 0
+    for (v in items) {
+        s = s + v
+    }
+    return s
+}
+
+fun names(people: List<Named>): String {
+    var all = ""
+    for (p in people) {
+        all = all + p.name + p.tags[0]
+    }
+    return all
+}
+
+fun echo(a: Any, b: Any, c: Any): String {
+    return "${a}|${b}|${c}"
+}
+
+fun noArgs(): String {
+    return "none"
+}
+
+fun main() {
+    List<Int> xs = [10, 20, 30]
+    print(pick(xs, 0), pick(xs, 2), pick(xs, -1), pick(xs, 3), pick(xs, -4))
+    print(pickAny(xs, 1), pickAny(xs, 1.5), pickAny("hey", 1), pickAny("hey", 9))
+    Map<String, Int> m = {"a": 1}
+    print(lookup(m, "a"), lookup(m, "b"), pickAny(m, "a"))
+    Point p = Point(x: 3, y: 1.5)
+    print(p.x, p.y, p.x + 1, half(3), half(p.y))
+    Named n = Named(name: "n", tags: ["t1", "t2"])
+    print(n.name, n.tags[1], n.tags.length, names([n, Named(name: "m", tags: ["u"])]))
+    print(asInt(4), asInt(4.5), asInt("x"), asFloat(2), asFloat(2.5), asFloat("y"))
+    print(asText("t"), asText(5), asList([1, 2]), asList("z"))
+    print(countDown(1000), tryFails(), noArgs(), echo(1, "two", [3]))
+    print(keep(["a", "b", "c"]), keep([]))
+    print(modify([1, 2]))
+    print(sumAll(xs), sumAll([]))
+    for (k in m) {
+        print(k)
+    }
+    List<Any> mixed = [1, "s", 2.5, true, [4], p]
+    for (v in mixed) {
+        print(v)
+    }
+}
+main()
