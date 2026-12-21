@@ -9335,6 +9335,10 @@ export class BytecodeCompiler {
 
     fun encodeRuntimeTypeName(module: ModuleState, typeName: String): String {
         String erased = this.eraseGenericTypeName(module, BytecodeCompiler.eraseReadViews(typeName), this.typeParameterScope);
+        String? known = module.records.runtimeName(erased);
+        if (known != null) {
+            return known;
+        }
         StringBuilder result = StringBuilder();
         var index = 0;
         while (index < erased.length) {
@@ -9358,7 +9362,9 @@ export class BytecodeCompiler {
             result.append(name);
             index = end;
         }
-        return result.toString();
+        String encoded = result.toString();
+        module.records.rememberRuntimeName(erased, encoded);
+        return encoded;
     }
 
     /// char.IsLetter(value) || value == '_', for a one-character String (a character outside the BMP is two UTF-16
@@ -21994,6 +22000,10 @@ export class BytecodeCompiler {
     fun refuseGlueNames(module: SourceModule) {
         Int glue = this.glueStartOf(this.currentModule);
         String prefix = FletExternGlueSynthesis.reservedPrefix;
+        // A name comes from the module's text: without the prefix there, no node has to be looked at.
+        if (!module.syntaxTree.text.toString().contains(prefix)) {
+            return;
+        }
         for (statement in module.syntaxTree.root.statements) {
             if (glue >= 0 && statement.span().start >= glue) {
                 break;
@@ -25683,6 +25693,9 @@ class RecordFieldBuilder {
 class RecordScope {
     var named: Map<String, RecordBuilder> = {};
     var recordsBySignatureName: Map<String, RecordBuilder>;
+    var runtimeNames: Map<String, String> = {};
+    /// How many records there were when `runtimeNames` was filled: records are only ever added.
+    var runtimeNamesRecords: Int = 0;
 
     init(recordsBySignatureName: Map<String, RecordBuilder>) {
         this.recordsBySignatureName = recordsBySignatureName;
@@ -25694,6 +25707,21 @@ class RecordScope {
             throw Error("Argument", "An item with the same key has already been added. Key: ${name}");
         }
         this.named[name] = builder;
+    }
+
+    /// The run-time form of a type name, as encodeRuntimeTypeName last wrote it with the records known now; null when
+    /// it has not, or when a record was added since.
+    fun runtimeName(typeName: String): String? {
+        return if (this.runtimeNamesRecords == this.named.length + this.recordsBySignatureName.length) this.runtimeNames.get(typeName) else null;
+    }
+
+    fun rememberRuntimeName(typeName: String, encoded: String) {
+        Int records = this.named.length + this.recordsBySignatureName.length;
+        if (this.runtimeNamesRecords != records) {
+            this.runtimeNames.clear();
+            this.runtimeNamesRecords = records;
+        }
+        this.runtimeNames[typeName] = encoded;
     }
 
     fun containsKey(name: String): Bool {

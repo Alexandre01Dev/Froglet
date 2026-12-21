@@ -1571,6 +1571,11 @@ void fletllvm_call_method(FletLlvmModule *mod, const FrogletValue *receiver, int
         froglet_fail(status, "FLET2005", "Undefined method on object.");
         return;
     }
+    /* Compiled code keeps the receiver in the slot before its arguments: they are the callee's as they stand. */
+    if (args == receiver + 1) {
+        mod->funcs[fn_id].fn(mod, NULL, (FrogletValue *)receiver, argc + 1, ret, status);
+        return;
+    }
     FrogletValue full_buf[32];
     FrogletValue *full = (argc + 1 <= 32) ? full_buf : (FrogletValue *)malloc((size_t)(argc + 1) * sizeof(FrogletValue));
     full[0] = *receiver;
