@@ -33,6 +33,13 @@ typedef void (*FletLlvmFn)(
     FrogletValue *ret,
     FrogletStatus *status);
 
+/* A function's direct entry (FullEmitter's directSymbolOf): called only by generated code, which knows its type. */
+typedef void (*FletLlvmDirect)(void);
+
+/* What a method call site remembers (fletllvm-full-rt.c); fletllvm_no_method before its first call. */
+typedef struct FletLlvmMethodEntry FletLlvmMethodEntry;
+extern const FletLlvmMethodEntry fletllvm_no_method;
+
 /* ── Module metadata registration (called once by @fletllvm_init_module) ─────────────────────────────────── */
 
 void fletllvm_mod_init(FletLlvmModule *mod,
@@ -52,6 +59,7 @@ void fletllvm_mod_set_const_length_unit(FletLlvmModule *mod, int32_t index, int3
 
 void fletllvm_mod_set_func(FletLlvmModule *mod, int32_t index, FletLlvmFn fn, const char *name,
     int32_t param_count, int32_t capture_count, const char *return_type);
+void fletllvm_mod_set_direct(FletLlvmModule *mod, int32_t index, FletLlvmDirect direct);
 void fletllvm_mod_set_func_param(FletLlvmModule *mod, int32_t func_index, int32_t param_index,
     const char *name, const char *type_name, bool is_ref);
 
@@ -95,6 +103,7 @@ void fletllvm_op_div(const FrogletValue *a, const FrogletValue *b, FrogletValue 
 void fletllvm_op_rem(const FrogletValue *a, const FrogletValue *b, FrogletValue *out, FrogletStatus *status);
 void fletllvm_op_neg(const FrogletValue *a, FrogletValue *out, FrogletStatus *status);
 void fletllvm_op_not(const FrogletValue *a, FrogletValue *out);
+bool fletllvm_same(FletLlvmModule *mod, uint64_t payload_a, uint64_t tag_a, uint64_t payload_b, uint64_t tag_b);
 void fletllvm_op_eq(FletLlvmModule *mod, const FrogletValue *a, const FrogletValue *b, FrogletValue *out);
 void fletllvm_op_ne(FletLlvmModule *mod, const FrogletValue *a, const FrogletValue *b, FrogletValue *out);
 void fletllvm_op_lt(const FrogletValue *a, const FrogletValue *b, FrogletValue *out, FrogletStatus *status);
@@ -108,6 +117,7 @@ bool fletllvm_is_truthy(const FrogletValue *a);
 
 void fletllvm_check_type(FletLlvmModule *mod, FrogletValue *val, int32_t type_const_idx, FrogletStatus *status);
 void fletllvm_type_is(FletLlvmModule *mod, const FrogletValue *val, int32_t type_const_idx, FrogletValue *out);
+bool fletllvm_is_type(FletLlvmModule *mod, uint64_t payload, uint64_t tag, int32_t type_const_idx);
 void fletllvm_cast_type(FletLlvmModule *mod, const FrogletValue *val, int32_t type_const_idx, FrogletValue *out, FrogletStatus *status);
 void fletllvm_create_error(const FrogletValue *args, int32_t argc, FrogletValue *out, FrogletStatus *status);
 void fletllvm_throw(const FrogletValue *val, FrogletStatus *status);
@@ -146,6 +156,8 @@ void fletllvm_get_field(FletLlvmModule *mod, const FrogletValue *obj, int32_t fi
 void fletllvm_set_field(FletLlvmModule *mod, const FrogletValue *obj, int32_t field_idx, int32_t class_id, const FrogletValue *val, bool initializing, FrogletStatus *status);
 void fletllvm_call_method(FletLlvmModule *mod, const FrogletValue *receiver, int32_t name_const_idx,
     FrogletValue *args, int32_t argc, FrogletValue *ret, FrogletStatus *status);
+FletLlvmDirect fletllvm_method_miss(FletLlvmModule *mod, uint64_t payload, uint64_t tag, int32_t name_idx, int32_t argc,
+    const FletLlvmMethodEntry **site);
 
 void fletllvm_make_enum(FletLlvmModule *mod, int32_t enum_id, int32_t variant_idx,
     const FrogletValue *payloads, int32_t payload_count, FrogletValue *out, FrogletStatus *status);

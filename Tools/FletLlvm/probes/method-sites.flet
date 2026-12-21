@@ -1,0 +1,131 @@
+// The paths FletLlvm writes in place for method calls, String constants, equality, type tests and value copies: each
+// line prints what the runtime's own functions gave before them.
+class Shape {
+    var size: Int = 0
+    init(size: Int) { this.size = size }
+    fun name(): String { return "shape${this.size}" }
+    fun scaled(by: Int, more: Int): Int { return this.size * by + more }
+    fun fail(why: String): Int { throw Error("X1", "${this.name()} ${why}") }
+    fun self(): Shape { return this }
+}
+
+class Square extends Shape {
+    init(size: Int) { super(size) }
+    override fun name(): String { return "square${this.size}" }
+}
+
+class Tiny extends Square {
+    init() { super(1) }
+    override fun scaled(by: Int, more: Int): Int { return super.scaled(by, more) + 1000 }
+}
+
+struct Pair {
+    var a: Int = 0
+    var text: String = ""
+    init(a: Int, text: String) { this.a = a; this.text = text }
+    fun sum(): Int { return this.a + this.text.length }
+}
+
+class Money {
+    var cents: Int = 0
+    init(cents: Int) { this.cents = cents }
+    fun equals(other: Money): Bool { return other.cents == this.cents }
+    fun hashCode(): Int { return this.cents }
+}
+
+fun same(x: Any?, y: Any?): String { return "${x == y} ${x != y}" }
+
+fun kinds(x: Any?): String {
+    return "${x is Int} ${x is Float} ${x is Bool} ${x is String} ${x is List<Int>} ${x is Shape} ${x is Square} ${x is Pair}"
+}
+
+fun copied(x: Any): Any {
+    Any y = x
+    return y
+}
+
+fun changed(p: Pair): Int {
+    p.a = 100
+    return p.a
+}
+
+fun fib(s: Shape, n: Int): Int {
+    if (n < 2) { return n }
+    return fib(s.self(), n - 1) + fib(s.self(), n - 2)
+}
+
+fun word(n: Int): String {
+    var w = "none"
+    if (n == 1) { w = "one" } else if (n == 2) { w = "two" }
+    return w
+}
+
+fun main() {
+    // One site, three classes in turn, then one class many times.
+    List<Shape> shapes = [Shape(3), Square(4), Tiny(), Shape(5)]
+    var total = 0
+    for (round in 0..3) {
+        for (s in shapes) {
+            total += s.scaled(round, s.name().length)
+        }
+    }
+    print("${total} ${shapes[0].name()} ${shapes[1].name()} ${shapes[2].name()}")
+
+    // A failure inside a method, caught in and out of a loop; what the call held is released.
+    var caught = 0
+    for (s in shapes) {
+        try {
+            caught += s.fail("no" + "pe")
+        } catch (e: Error) {
+            caught += e.message.length
+            print(e.message)
+        }
+    }
+    print("${caught}")
+
+    // Receivers and arguments made for the call.
+    print(Shape(7).self().self().name() + Square(8).name())
+    print("${Shape(2).scaled(Square(3).scaled(2, 1), Shape(1).scaled(1, 1))}")
+    print("${fib(Tiny(), 15)}")
+
+    // Structs are copied when assigned, through Any too; a class is not.
+    Pair p = Pair(1, "q")
+    Pair q = p
+    q.a = 7
+    Any z = copied(p)
+    p.text = "changed"
+    print("${p.a} ${q.a} ${changed(p)} ${p.a} ${q.sum()} ${same(z, Pair(1, "q"))} ${same(z, p)}")
+    Shape one = Shape(9)
+    Any other = copied(one)
+    one.size = 10
+    print("${(other as Shape).size} ${same(one, other)} ${same(one, Shape(10))}")
+
+    // Equality: texts by their characters, numbers of two kinds, a class's own equals, null.
+    String built = "a" + "b"
+    print("${built == "ab"} ${built != "ab"} ${"ab" == "ba"} ${same("ab", built)} ${same("é", "e")} ${same("", "")}")
+    print("${same(1, 1.0)} ${same(1, "1")} ${same("1", 1)} ${same(null, "x")} ${same("x", null)} ${same(null, null)}")
+    print("${same(Money(5), Money(5))} ${same(Money(5), Money(6))} ${same([1, 2], [1, 2])}")
+    print("${word(1)} ${word(2)} ${word(3)}")
+
+    // Type tests on each kind of value.
+    print(kinds(1))
+    print(kinds(1.5))
+    print(kinds(true))
+    print(kinds("s"))
+    print(kinds([1]))
+    print(kinds(Shape(1)))
+    print(kinds(Tiny()))
+    print(kinds(p))
+    print(kinds(null))
+
+    // A constant kept, joined and compared: it stays what it is.
+    var text = "start"
+    for (i in 0..3) { text = text + "-" }
+    print("${text} ${"start".length} ${"start" + "!"} ${"start"}")
+    List<String> words = ["b", "a", "b"]
+    words.add("a")
+    words[0] = "c"
+    print("${words.join(",")} ${words.contains("b")} ${words.indexOf("a")} ${" x ".trim()} ${"a,b".replace(",", ";")}")
+}
+
+main()

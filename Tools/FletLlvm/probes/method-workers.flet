@@ -1,0 +1,49 @@
+// Several workers call methods through the same call sites at once, each with its own objects of three classes: what a
+// site remembers is shared between them, and the constants of a program belong to each of them.
+include std.parallel as parallel
+
+class Shape {
+    var size: Int = 0
+    init(size: Int) { this.size = size }
+    fun name(): String { return "shape" }
+    fun area(by: Int): Int { return this.size * by }
+}
+
+class Square extends Shape {
+    init(size: Int) { super(size) }
+    override fun name(): String { return "square" }
+    override fun area(by: Int): Int { return this.size * this.size + by }
+}
+
+class Tiny extends Square {
+    init() { super(1) }
+    override fun name(): String { return "tiny" }
+}
+
+fun work(seed: Int): Int {
+    List<Shape> shapes = [Shape(seed), Square(seed % 7), Tiny()]
+    var total = 0
+    for (i in 0..3000) {
+        Shape s = shapes[(i + seed) % 3]
+        total = (total + s.area(i)) % 1000003
+        String name = s.name()
+        if (name == "square") { total += 1 } else if (name == "ti" + "ny") { total += 2 }
+        if (s is Tiny) { total += name.length }
+    }
+    return total
+}
+
+fun main() {
+    List<Int> seeds = []
+    for (i in 0..200) { seeds.add(i) }
+    List<Int> found = parallel.mapBlocking(seeds, work)
+    var wrong = 0
+    var sum = 0
+    for (i in 0..seeds.length) {
+        if (found[i] != work(seeds[i])) { wrong += 1 }
+        sum = (sum + found[i]) % 1000003
+    }
+    print("${found.length} ${wrong} ${sum}")
+}
+
+main()
