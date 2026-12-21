@@ -165,6 +165,9 @@ struct FletLlvmModule {
     FletLlvmFuncDesc *funcs;
     int32_t class_count;
     FletLlvmClassDesc *classes;
+    /* In a worker, which shares the main thread's `classes`: those its own fletllvm_init_module made, read for the
+     * fields' default texts only. A text's count belongs to one thread. NULL in the main thread. */
+    FletLlvmClassDesc *own_classes;
     int32_t enum_count;
     FletLlvmEnumDesc *enums;
     int32_t record_count;
@@ -1628,6 +1631,7 @@ void fletllvm_create_object(FletLlvmModule *mod, int32_t class_id, FrogletValue 
     if (froglet_failed(status))
         return;
     FletLlvmObjectCell *obj = (FletLlvmObjectCell *)v.payload.reference;
+    const FletLlvmFieldDesc *defaults = mod->own_classes != NULL ? mod->own_classes[class_id].fields : cls->fields;
     for (int32_t i = 0; i < cls->field_count && !froglet_failed(status); i++) {
         int32_t dk = cls->fields[i].default_kind;
         if (dk == 1) {
@@ -1641,7 +1645,7 @@ void fletllvm_create_object(FletLlvmModule *mod, int32_t class_id, FrogletValue 
         } else if (dk >= 4) {
             froglet_move(&obj->fields[i], froglet_list_new(&fletllvm_any_list_def, 0, status));
         } else {
-            froglet_assign(&obj->fields[i], cls->fields[i].default_value);
+            froglet_assign(&obj->fields[i], defaults[i].default_value);
         }
     }
     froglet_move(out, v);
@@ -3792,6 +3796,7 @@ static void fletllvm_worker_start(void) {
     fletllvm_init_module(mod, &status);
     if (fletllvm_main_mod != NULL) {
         mod->funcs = fletllvm_main_mod->funcs;
+        mod->own_classes = mod->classes;
         mod->classes = fletllvm_main_mod->classes;
         mod->enums = fletllvm_main_mod->enums;
         mod->records = fletllvm_main_mod->records;
@@ -3820,6 +3825,9 @@ static void fletllvm_worker_release(void) {
         froglet_release(&mod->globals[i]);
     for (int32_t i = 0; i < mod->const_count; i++)
         froglet_release(&mod->consts[i]);
+    for (int32_t c = 0; mod->own_classes != NULL && c < mod->class_count; c++)
+        for (int32_t i = 0; i < mod->own_classes[c].field_count; i++)
+            froglet_release(&mod->own_classes[c].fields[i].default_value);
     froglet_error_objects_release();
     froglet_error_objects_release();
 }

@@ -3918,6 +3918,13 @@ static void froglet_reader_end(FrogletReader *reader) {
     reader->cells = NULL;
 }
 
+/* Reads the next of several values written one after the other (a worker's start): each was written with a writer of its
+ * own, which numbered its cells from zero. */
+static FrogletValue froglet_read_next(FrogletReader *reader, FrogletStatus *status) {
+    reader->count = 0;
+    return froglet_read_value(reader, status);
+}
+
 /* Reads one value out of a parcel written with one, into this thread's heap, and drops the parcel. */
 static FrogletValue froglet_parcel_take(FrogletParcel *parcel, FrogletStatus *status) {
     FrogletReader reader = { parcel->bytes, parcel->bytes + parcel->length, NULL, 0, 0 };
@@ -5583,15 +5590,15 @@ static void froglet_worker_main(FrogletWorkerShared *worker) {
 
     if (!froglet_failed(&status)) {
         FrogletReader reader = { worker->start.bytes, worker->start.bytes + worker->start.length, NULL, 0, 0 };
-        closure = froglet_read_value(&reader, &status);
+        closure = froglet_read_next(&reader, &status);
         for (int32_t index = 0; index < count && !froglet_failed(&status); index++)
-            arguments[index] = froglet_read_value(&reader, &status);
+            arguments[index] = froglet_read_next(&reader, &status);
         /* The statics, each a parcel's index and value, until -1. */
         while (!froglet_failed(&status)) {
             int32_t global;
             if (!froglet_read(&reader, &global, sizeof global) || global < 0)
                 break;
-            FrogletValue value = froglet_read_value(&reader, &status);
+            FrogletValue value = froglet_read_next(&reader, &status);
             if (!froglet_failed(&status))
                 froglet_worker_program->import_global(global, value, &status);
             froglet_release(&value);
