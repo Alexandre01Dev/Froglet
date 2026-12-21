@@ -92,8 +92,9 @@ fun printHelp() {
     print("Options:");
     print("  -o, --output <path>          Output file or folder");
     print("  --entry <fn>                 Entry function name (default: top-level; main for CLI)");
-    print("  --dev | --release            --dev: the fast build to use while working (units -O1, the runtime objects compiled");
-    print("                               once, lld when installed); --release (the default of build): all -O2");
+    print("  --dev | --release            --dev: the fast build to use while working (on x86-64 Windows frog writes the");
+    print("                               objects itself, elsewhere units at -O1; the runtime objects compiled once, lld when");
+    print("                               installed); --release (the default of build): all -O2");
     print("  --cc <path>                  Path to clang compiler");
     print("  --runtime <folder>           Froglet runtime: an install's runtime folder or a checkout (default: FROG_REPO_ROOT,");
     print("                               then <folder of frog>/../runtime, then a checkout above frog or the current folder)");

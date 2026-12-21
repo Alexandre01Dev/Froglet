@@ -114,7 +114,7 @@ fun firstDigest(text: String): String? {
 }
 
 /// A short number from `text`, to name a slot (not a key: the key file holds the whole key).
-fun slotNumber(text: String): Int {
+export fun slotNumber(text: String): Int {
     var h = 7;
     for (code in codeUnitsOf(text)) {
         h = (h * 31 + code) % 1000000007;

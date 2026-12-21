@@ -1,0 +1,196 @@
+#!/usr/bin/env bash
+# fletobj (Tools/FletLlvm/runtime/fletobj.c), which writes the objects of `frog build --native --dev` in place of clang
+# on x86-64 Windows, and what frog does with it (Cli/NativeToolchain.flet, writeUnits). On one small program:
+#   written     every unit written by fletobj, none compiled by clang; the program prints what clang's prints
+#   changed     one function's body changed: its unit written again (and the initialization, whose constants changed), the
+#               others reused; same bytes as from scratch
+#   corrupted   a reused unit's object with a byte changed: written again, same bytes
+#   refused     a fletobj that refuses every unit: clang compiles them, the program is right
+#   broken      a fletobj that cannot run: clang compiles the units, the program is right
+#   level       FROG_DEV_OPT=1: clang compiles the units, fletobj is not called
+#   folder      a project folder with spaces
+#   shapes      an IR with an instruction it does not know, one cut short and one missing: each said on its own line,
+#               the good one beside them written
+#
+#   bash Tools/FrogCliSelfHost/tests/Fletobj.sh <native frog> [work folder]
+#
+# Last line: "Fletobj.sh: N of N cases". Elsewhere than on Windows: nothing to test, "0 of 0".
+set -u
+usage="usage: Fletobj.sh <native frog> [work folder]"
+frog=${1:?$usage}
+frog=$(cd "$(dirname "$frog")" && pwd)/$(basename "$frog")
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../../.." && pwd)
+work=${2:-$(mktemp -d /tmp/fletobj.XXXXXX)}
+if [ -z "${WINDIR:-}" ]; then
+    echo "Fletobj.sh: 0 of 0 cases (not on Windows)"
+    exit 0
+fi
+mkdir -p "$work"
+work=$(cd "$work" && pwd)
+export FROG_REPO_ROOT="$root"
+export FROG_JOBS="${FROG_JOBS:-4}"
+unset FROG_DEV_OPT FROG_NO_CACHE
+cache="$work/home/.frog/cache/selfhost-rt"
+units="$cache/work_p"
+rm -rf "$work/home" "$work/scratch" "$work/p" "$work/out"
+mkdir -p "$work/scratch" "$cache" "$work/p" "$work/out"
+passed=0
+total=0
+
+case_is() {
+    # case_is <name> <0 when right> <what happened>
+    total=$((total + 1))
+    if [ "$2" = 0 ]; then
+        passed=$((passed + 1))
+        echo "ok   $1"
+    else
+        echo "FAIL $1: $3"
+    fi
+}
+
+write_program() {
+    # write_program <file> <body of square>
+    cat > "$1" <<END
+class Shape {
+    var side: Int;
+    init(side: Int) { this.side = side; }
+    fun area(): Int { return square(this.side); }
+}
+fun square(x: Int): Int {
+    return $2;
+}
+fun half(x: Float): Float {
+    return x / 2.0;
+}
+fun total(xs: List<Int>): Int {
+    var sum = 0;
+    for (x in xs) {
+        sum += x;
+    }
+    return sum;
+}
+fun checked(n: Int): String {
+    try {
+        if (n > 2) {
+            throw Error("BIG", "too big: \${n}");
+        }
+        return "fine";
+    } catch (e: Error) {
+        return e.message;
+    }
+}
+fun main() {
+    List<Shape> shapes = [Shape(3), Shape(4)];
+    List<Int> areas = [];
+    for (shape in shapes) {
+        areas.add(shape.area());
+    }
+    print(total(areas), half(5.0), checked(1), checked(7));
+}
+END
+}
+
+build() {
+    # build <log name> <source> [extra environment...]: in the cache, or in an empty one for the name scratch.
+    local name="$1" source="$2" home="$work/home"
+    shift 2
+    [ "$name" = scratch ] && home="$work/scratch"
+    env "$@" HOME="$home" USERPROFILE="$home" "$frog" build --native --dev --verbose --chunks 2 --entry main \
+        -o "$work/out/$name" "$source" > "$work/$name.log" 2>&1
+}
+
+line() {
+    # line <log name> <words>: the first line of a build's log with these words.
+    grep -m1 -F "$2" "$work/$1.log" | sed 's/^ *//' | tr -d '\r'
+}
+
+prints() {
+    # prints <program> <text>
+    [ "$("$work/out/$1.exe" 2>&1 | tr -d '\r')" = "$2" ]
+}
+
+right="25 2.5 fine too big: 7"
+write_program "$work/p/p.flet" "x * x"
+build written "$work/p/p.flet"
+all=$(line written "fletobj wrote" | sed -E 's/fletobj wrote ([0-9]+) of ([0-9]+) objects/\1 \2/')
+[ "${all% *}" = "${all#* }" ] && [ "${all% *}" -gt 3 ] && prints written "$right"
+case_is written $? "$(line written "fletobj wrote") / $("$work/out/written.exe" 2>&1 | head -3)"
+
+write_program "$work/p/p.flet" "x * x + 1"
+build changed "$work/p/p.flet"
+build scratch "$work/p/p.flet"
+line changed "fletobj wrote" | grep -qE '^fletobj wrote [12] of [12] objects' && prints changed "27 2.5 fine too big: 7" \
+    && cmp -s "$work/out/changed.exe" "$work/out/scratch.exe"
+case_is changed $? "$(line changed "fletobj wrote") / $(line changed "LLVM objects")"
+
+object=$(ls "$units"/unit_[0-9]*.o | head -1)
+printf 'X' | dd of="$object" bs=1 seek=200 conv=notrunc 2> /dev/null
+rm -rf "$cache/builds"
+build corrupted "$work/p/p.flet"
+[ "$(line corrupted "fletobj wrote")" = "fletobj wrote 1 of 1 objects" ] && cmp -s "$work/out/corrupted.exe" "$work/out/scratch.exe"
+case_is corrupted $? "$(line corrupted "fletobj wrote")"
+
+# A program of the same command line that refuses every unit, in the place of fletobj.
+writer=$(ls "$cache"/fletobj-*.exe | head -1)
+cp "$writer" "$work/fletobj.exe"
+cat > "$work/refuse.flet" <<'END'
+include std.cli as cli;
+include std.fs as fs;
+fun main() {
+    List<String> words = cli.args();
+    var list = "";
+    var report = "";
+    for (i in 0..words.length - 1) {
+        if (words[i] == "-list") { list = words[i + 1]; }
+        if (words[i] == "-report") { report = words[i + 1]; }
+    }
+    List<String> lines = [];
+    String units = fs.readText(list);
+    for (i in 0..units.length) {
+        if (units.substring(i, 1) == "\n") { lines.add("refused by the test"); }
+    }
+    fs.writeText(report, lines.join("\n") + "\n");
+}
+main();
+END
+HOME="$work/home" USERPROFILE="$work/home" "$frog" build --native --dev -o "$work/refuse.exe" "$work/refuse.flet" > "$work/refuse.log" 2>&1
+cp "$work/refuse.exe" "$writer"
+rm -rf "$units" "$cache/builds"
+build refused "$work/p/p.flet"
+line refused "fletobj wrote" | grep -q '^fletobj wrote 0 of' && grep -q 'clang compiles unit_top.ll: fletobj refused by the test' "$work/refused.log" \
+    && prints refused "27 2.5 fine too big: 7"
+case_is refused $? "$(line refused "fletobj") / $(tail -2 "$work/refuse.log")"
+
+printf 'not a program' > "$writer"
+rm -rf "$units" "$cache/builds"
+build broken "$work/p/p.flet"
+grep -q 'did not run: clang compiles the units' "$work/broken.log" && prints broken "27 2.5 fine too big: 7"
+case_is broken $? "$(tail -3 "$work/broken.log")"
+cp "$work/fletobj.exe" "$writer"
+
+rm -rf "$units" "$cache/builds"
+build level "$work/p/p.flet" FROG_DEV_OPT=1
+! grep -q fletobj "$work/level.log" && prints level "27 2.5 fine too big: 7"
+case_is level $? "$(line level fletobj)"
+
+mkdir -p "$work/Mes programmes"
+write_program "$work/Mes programmes/un essai.flet" "x"
+build folder "$work/Mes programmes/un essai.flet"
+line folder "fletobj wrote" | grep -q 'fletobj wrote' && ! line folder "fletobj wrote" | grep -q 'wrote 0 of' && prints folder "7 2.5 fine too big: 7"
+case_is folder $? "$(tail -3 "$work/folder.log")"
+
+cp "$units/unit_top.ll" "$work/good.ll"
+sed 's/^  ret /  freeze /' "$work/good.ll" > "$work/unknown.ll"
+awk '{ lines[NR] = $0; if ($0 ~ /^  ret /) last = NR } END { for (i = 1; i < last; i++) print lines[i] }' "$work/good.ll" > "$work/cut.ll"
+place=$(cygpath -m "$work")
+printf '%s\t%s\n' "$place/unknown.ll" "$place/unknown.o" "$place/good.ll" "$place/good.o" "$place/cut.ll" "$place/cut.o" \
+    "$place/missing.ll" "$place/missing.o" > "$work/list.txt"
+"$work/fletobj.exe" -j 2 -list "$place/list.txt" -report "$place/report.txt"
+code=$?
+said=$(cut -c1-7 "$work/report.txt" | tr -d '\r' | tr '\n' '|')
+[ $code = 0 ] && [ "$said" = "refused|ok $(sha256sum "$work/good.o" | cut -c1-4)|refused|failed |" ]
+case_is shapes $? "exit $code: $(cut -c1-120 "$work/report.txt")"
+
+echo "Fletobj.sh: $passed of $total cases"
+[ "$passed" = "$total" ]

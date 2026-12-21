@@ -12,7 +12,12 @@ program behaves the same either way.
 
 What `--dev` changes:
 
-- The program's own LLVM units are compiled at `-O1` (`FROG_DEV_OPT=0|1|2` to choose another level). `-O0` halves
+- On x86-64 Windows, clang does not compile the program's own LLVM units: `fletobj`
+  (`Tools/FletLlvm/runtime/fletobj.c`, compiled once per machine into the cache) writes their objects from the IR, all
+  of them in one process (the frog's 258 units: 1 s against 266 s). The programs are 5 to 10 % slower than `-O1`
+  ones. A unit it refuses goes to clang (`--verbose` says which and why). `FROG_DEV_OPT` set gives every unit to
+  clang.
+- Elsewhere they are compiled at `-O1` (`FROG_DEV_OPT=0|1|2` to choose another level). `-O0` halves
   clang's time on a cold build of the frog (47 s against 91 s on the author's PC) but makes slower programs (the frog
   built so took 94 s to compile its own tree, the `-O1` ones 77 to 84 s): rebuilding the frog, where the front end
   runs every time and two units compile, costs more than it saves.
