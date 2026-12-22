@@ -65,9 +65,11 @@ function objects() {
         #turns = 1;
         constructor() { super("quick", 1); }
         play(count) { return super.play(count) + this.#turns; }
+        label() { return "mine"; }
     }
     const quick = new Quick();
-    console.log(quick.play(3), club.labelOf(quick), quick instanceof Quick);
+    // The library calls its own methods, not those of a class made here.
+    console.log(quick.play(3), quick.label(), club.labelOf(quick), quick instanceof Quick);
     // What comes back is the very object that was given, that of a class of this program too.
     console.log(club.busiest(quick, null) === quick, club.chosen(games, (game) => games.includes(game)).every((game, k) => game === games[k]), new Set([...games, ...club.chosen(games, () => true)]).size);
     clock.dispose();
