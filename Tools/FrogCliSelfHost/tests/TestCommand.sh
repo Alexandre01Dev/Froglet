@@ -247,6 +247,13 @@ if [ "$windows" = 0 ]; then
     USERPROFILE="$work/home=x" frog_test "$work" "names/size=2_test.flet"
     [ "$code" = 1 ] && says "$err" "one is not two"
     check "so does one built under a folder whose name holds a =" $? "exit $code: $out $err"
+    # The commands of a library are written by another file (LibEmitter.flet). CLibrary.sh tests what it exports.
+    mkdir -p "$work/library"
+    printf 'export fun area(width: Float, height: Float): Float { return width * height; }\n' > "$work/library/geo.flet"
+    made="$work/library/\$(touch RAN)'\`touch RAN\`"
+    (cd "$work/library" && "$frog" build --lib --shared geo.flet -o "$made" > "$work/library.log" 2>&1)
+    [ $? = 0 ] && [ -n "$(find "$made" -name 'libgeo.*')" ] && [ -z "$(find "$work/library" "$work/home" -name RAN)" ]
+    check "a C library is written into a folder of such a name" $? "$(cat "$work/library.log")"
 fi
 
 # Several frogs at once on one file: each runs the program of the text it read, to the end. The first one's slow test
