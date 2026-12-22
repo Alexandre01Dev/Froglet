@@ -10,7 +10,7 @@ import Text.TextPosition.{TextPosition};
 import Syntax.SyntaxNodes.{SyntaxNode, CompilationUnitSyntax, ExpressionSyntax, StatementSyntax, CallExpressionSyntax, MemberAccessExpressionSyntax, NameExpressionSyntax, NamedArgumentSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax};
 import Host.FileSystem.{getDirectoryName, getFullPath, combine, endsWithIgnoreCase, separator, lastIndexOf, getFileName};
 import Host.Files.{listDir, readTextAlone};
-import Diagnostics.FixTable.{splitOn};
+import Diagnostics.FixTable.{splitOn, isWordChar};
 import Dew.DewLanguage.{dewExtension};
 import Foreign.ForeignModel.{ForeignLanguage, foreignLanguages, foreignLanguageOf};
 import Cli.Json.{JsonValue};
@@ -130,14 +130,10 @@ class Completions {
     }
 }
 
-fun isWordCharacter(c: String): Bool {
-    return c == "_" || "0123456789".contains(c) || c.toLower() != c.toUpper() || "abcdefghijklmnopqrstuvwxyz".contains(c.toLower());
-}
-
 /// Where the word under the caret starts.
 fun wordStart(text: String, offset: Int): Int {
     var start = if (offset > text.length) text.length else offset;
-    while (start > 0 && isWordCharacter(text.substring(start - 1, 1))) {
+    while (start > 0 && isWordChar(text.substring(start - 1, 1))) {
         start -= 1;
     }
     return start;
@@ -507,7 +503,7 @@ fun isTagStart(text: String, at: Int): Bool {
         return true;
     }
     String c = text.substring(previous, 1);
-    if (c == ")" || c == "]" || isWordCharacter(c)) {
+    if (c == ")" || c == "]" || isWordChar(c)) {
         String word = wordBefore(text, at);
         return word == "return" || word == "yield";
     }

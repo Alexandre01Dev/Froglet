@@ -4,7 +4,7 @@ import Cli.ForeignStep.{ForeignStep, quotedPath};
 import Cli.BuildCache.{textTag};
 import Cli.ForeignTools.{foreignMachine};
 import Foreign.CPreprocessor.{CPlatform};
-import Foreign.ForeignFiles.{CInputs, cInputsOf, cSourcesOf, isCppFile};
+import Foreign.ForeignFiles.{CInputs, cInputsOf, CDefinitions, cDefinitionsOf, isCppFile, isSharedLibrary};
 import Foreign.ForeignModel.{foreignC};
 import Host.FileSystem.{combine};
 
@@ -52,14 +52,23 @@ export fun cSteps(shims: List<ShimDef>, clang: String, runtime: String, folder: 
         for (packages in machine.packages) {
             installed = installed || shim.path.startsWith(packages + "/");
         }
-        steps.add(cStep(shim.path, shim.text, shim.name, " -I${quotedPath(runtime)}", shim.needs, !installed, false, clang, folder, machine));
+        ForeignStep calls = cStep(shim.path, shim.text, shim.name, " -I${quotedPath(runtime)}", shim.needs, !installed, false, clang, folder, machine);
+        steps.add(calls);
         if (shim.beside != "") {
             steps.add(cStep(shim.path, shim.beside, shim.name + "_guard", " -I${quotedPath(runtime)}", shim.needs, true, true, clang, folder, machine));
         }
         if (installed) {
             continue;
         }
-        for (source in cSourcesOf(shim.path, machine)) {
+        CDefinitions definitions = cDefinitionsOf(shim.path, machine);
+        for (library in definitions.libraries) {
+            calls.built.add(library);
+            // A shared one is looked for when the first of its functions is called.
+            if (!isSharedLibrary(library)) {
+                calls.links.add(library);
+            }
+        }
+        for (source in definitions.sources) {
             if (!compiled.contains(source)) {
                 compiled.add(source);
                 // Compiled through a file of one line, so that a change of what it includes is seen as one of a shim is.

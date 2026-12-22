@@ -1,0 +1,73 @@
+// What a writer of another language is given besides the description, and what it gives (Cli/Bindings/README.md): files as
+// texts, and where the library itself goes. It writes nothing: `frog build --lib --for` does (Cli/Bindings/Bindings.flet).
+import Cli.Bindings.Description.{BoundLibrary};
+import Host.Files.{readAllText, FileText};
+import Host.FileSystem.{combine};
+
+/// The machine the library was built for, and what the package made for it is called.
+export class BindingTarget {
+    /// `macos`, `linux` or `windows`; `arm64` or `x86_64`.
+    var system: String;
+    var processor: String;
+    /// The package's version.
+    var version: String;
+    /// The names of the library's files, as `frog build --lib` writes them: shared, static, and its header.
+    var sharedFile: String;
+    var staticFile: String;
+    var header: String;
+    /// The folder of the templates, Tools/FletLlvm/runtime/bindings.
+    var templates: String;
+
+    init(name: String, system: String, processor: String, version: String, templates: String) {
+        this.templates = templates;
+        this.system = system;
+        this.processor = processor;
+        this.version = version;
+        this.header = name + ".h";
+        this.sharedFile = if (system == "windows") name + ".dll" else if (system == "macos") "lib${name}.dylib" else "lib${name}.so";
+        this.staticFile = if (system == "windows") name + "_static.lib" else "lib${name}.a";
+    }
+
+    /// The part of a language's files that is the same for every library, but for the words between two @: @NAME@, @ABI@, the
+    /// functions of the library itself (@SHARED@, @FREE@...: BoundLibrary.own), and what `words` says.
+    fun template(language: String, library: BoundLibrary, words: Map<String, String>): String {
+        String path = combine(this.templates, language + ".template");
+        FileText? file = readAllText(path);
+        if (file == null) {
+            throw Error("FLET1392", "The Froglet runtime of this install has no ${path}: reinstall Froglet, then run `frog doctor`.");
+        }
+        var text = (file as FileText).text.trim().replace("@NAME@", library.name).replace("@ABI@", "${library.abi}");
+        for (key in library.own) { text = text.replace("@${key.toUpper()}@", library.own[key]); }
+        for (word in words) { text = text.replace("@${word}@", words[word]); }
+        return text;
+    }
+}
+
+export class BindingFile {
+    /// Under the folder of the language, with `/`.
+    var path: String;
+    var text: String;
+    /// The file of the library that goes there instead of a text, by its name; "" for none.
+    var copyOf: String;
+
+    init(path: String, text: String, copyOf: String = "") {
+        this.path = path;
+        this.text = text;
+        this.copyOf = copyOf;
+    }
+}
+
+/// Everything one language gets.
+export class BindingPackage {
+    var files: List<BindingFile> = [];
+    /// What to type to try it, one line each, `{}` for the language's folder.
+    var tryIt: List<String> = [];
+
+    fun add(path: String, lines: List<String>) {
+        this.files.add(BindingFile(path, lines.join("\n") + "\n"));
+    }
+
+    fun copy(library: String, path: String) {
+        this.files.add(BindingFile(path, "", library));
+    }
+}

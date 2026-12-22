@@ -442,6 +442,11 @@ fun defaultText(value: ExpressionSyntax): String {
     return if (value is NameExpressionSyntax name) name.identifierToken.text else "...";
 }
 
+/// The value of a constant written as a literal (`-1`, `"a"`), which its hover shows; null for one that is computed.
+fun literalOf(value: ExpressionSyntax?): String? {
+    return if (value is LiteralExpressionSyntax || value is UnaryExpressionSyntax) defaultText(value as ExpressionSyntax) else null;
+}
+
 /// The parameters as a signature shows each: `ref speed: Vec2`, `exponent: Float = 2.0`.
 fun parameterTexts(parameters: List<ParameterSyntax>): List<String> {
     List<String> parts = [];
@@ -556,7 +561,7 @@ fun describe(node: SyntaxNode): Declaration? {
         Declaration d = Declaration(variable.identifier.text, if (isConst) DeclarationKind.Constant else DeclarationKind.Variable, variable.identifier.span(), variable.span(), detail, none);
         ExpressionSyntax? initializer = variable.initializer;
         d.value = initializer;
-        d.literal = if (isConst && (initializer is LiteralExpressionSyntax || initializer is UnaryExpressionSyntax)) defaultText(initializer as ExpressionSyntax) else null;
+        d.literal = if (isConst) literalOf(initializer) else null;
         return d;
     }
     if (node is ExternHandleDeclarationSyntax handle) {
@@ -574,6 +579,7 @@ fun describe(node: SyntaxNode): Declaration? {
         }
         Declaration d = Declaration(constant.identifier.text, DeclarationKind.Constant, constant.identifier.span(), constant.span(), typeText(constant.type), none);
         d.library = tokenText(constant.library);
+        d.literal = literalOf(constant.value);
         return d;
     }
     if (node is RecordDeclarationSyntax recordNode) {

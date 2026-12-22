@@ -1,0 +1,9 @@
+// A program: it exports nothing. `frog build --for python jump-count.flet` makes a package that pip installs, whose command runs it.
+include std.cli as cli;
+
+List<String> words = cli.args();
+if (words.contains("--fail")) {
+    cli.eprint("no such jump");
+    throw Error("LOST", "the frog went the other way");
+}
+print("${words.length} words 🐸 ${words.join("|")}");

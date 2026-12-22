@@ -474,6 +474,10 @@ class RustTokens {
     }
 }
 
+/// How deep a type may be nested: what is written of each holds what is written of those inside it, so that the time and the
+/// room grow with the square of the depth.
+const mostInside = 60;
+
 class RustParser {
     var tokens: List<RustToken>;
     var at: Int = 0;
@@ -1309,9 +1313,25 @@ class RustParser {
 
     // ── Types ──
 
+    /// How many types the one being read is inside.
+    var inside: Int = 0;
+
     fun readType(): RustType {
         Int from = this.at;
+        if (this.inside >= mostInside) {
+            if (this.sees("(") || this.sees("[")) {
+                this.skipBrackets();
+            } else {
+                this.skipOne();
+                if (this.sees("<")) {
+                    this.skipAngles();
+                }
+            }
+            return RustType(RustKind.Other, "a type nested more than ${mostInside} deep");
+        }
+        this.inside += 1;
         RustType type = this.readTypeHere();
+        this.inside -= 1;
         List<String> words = [];
         for (k in from..this.at) {
             String word = this.tokens[k].text;

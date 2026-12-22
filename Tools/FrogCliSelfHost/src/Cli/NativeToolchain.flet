@@ -10,7 +10,7 @@ import Llvm.Ir.FullEmitter.{emitFullModule, FullUnits};
 import Llvm.Ir.UnitShares.{UnitShare, ShareReader, shareOf};
 import Llvm.Ir.ExternCalls.{externFile};
 import Llvm.Bytecode.Module.{ExternDef, ShimDef, isShimHandle};
-import Cli.ForeignStep.{ForeignStep};
+import Cli.ForeignStep.{ForeignStep, quotedPath};
 import Cli.ForeignBuild.{foreignSteps};
 include std.cli as cli;
 include std.fs as fs;
@@ -1961,7 +1961,7 @@ fun shimsOfUnits(units: FullUnits): Set<String> {
 const callExtern = 74;
 
 /// The same for a module in one unit, whose IR declares each.
-fun shimsOfText(ir: String): Set<String> {
+export fun shimsOfText(ir: String): Set<String> {
     const start = "declare void @";
     Set<String> called = Set<String>();
     for (line in splitOn(ir, "\n")) {
@@ -1974,8 +1974,8 @@ fun shimsOfText(ir: String): Set<String> {
 }
 
 /// The files of other languages the program calls (Cli/ForeignBuild.flet): each step compiled when what it is made from has
-/// changed, and its product linked.
-fun scheduleShims(tc: ToolchainPaths, cache: IrObjectCache, shims: List<ShimDef>, called: Set<String>, workDir: String, runtimeTag: String?, objects: List<String>, cmds: List<String>): Bool {
+/// changed, and its product linked. `extra`: more options for those clang compiles.
+export fun scheduleShims(tc: ToolchainPaths, cache: IrObjectCache, shims: List<ShimDef>, called: Set<String>, workDir: String, runtimeTag: String?, objects: List<String>, cmds: List<String>, extra: String = ""): Bool {
     if (shims.length == 0) {
         return true;
     }
@@ -2002,9 +2002,14 @@ fun scheduleShims(tc: ToolchainPaths, cache: IrObjectCache, shims: List<ShimDef>
         } else {
             noteUnknownInputs();
         }
+        for (library in step.built) {
+            noteToolInput(library);
+        }
         String? own = if (step.knowsInputs) filesTag(step.inputs) else null;
         String? tag = if (own == null || runtimeTag == null) null else "${own}\n${runtimeTag}\n${step.needs}";
-        if (!cache.scheduleC(step.path, step.product, step.command, step.text, tag, cmds)) {
+        String clang = quotedPath(tc.clang);
+        String command = if (step.command.startsWith(clang)) clang + extra + step.command.substring(clang.length) else step.command;
+        if (!cache.scheduleC(step.path, step.product, command, step.text, tag, cmds)) {
             return false;
         }
         if (step.isLinked) {

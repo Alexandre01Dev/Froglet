@@ -1,0 +1,15 @@
+Built native executable: <dir>/build/jump-count
+  build/python: the program for pip. To use it:
+    pip install build/python
+2 words 🐸 a b|é
+2 0.1.0
+2 words 🐸 one|two
+jump_count-0.1.0-py3-none-<this machine>.whl
+0o100644 jump_count/__init__.py
+0o100644 jump_count/__main__.py
+0o100755 jump_count-0.1.0.data/scripts/jump-count
+0o100644 jump_count-0.1.0.dist-info/METADATA
+0o100644 jump_count-0.1.0.dist-info/WHEEL
+0o100644 jump_count-0.1.0.dist-info/RECORD
+Built native executable: <dir>/build/jump-count
+error: this file exports nothing, so it is a program, and --for makes a package of a program for python only. To make a library of it, write `export` before what ruby should call.

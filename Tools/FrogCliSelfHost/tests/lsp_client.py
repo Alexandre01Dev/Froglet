@@ -584,6 +584,7 @@ def run_checks(frog, repo, work):
         print("     server's standard error (last lines):\n       " + "\n       ".join(client.stderr[-15:]))
     check_modules(c, frog, work)
     check_life(c, frog, work)
+    check_every_rename(c, frog, work)
     check_long_header(c, frog, work)
     print("%d of %d checks pass" % (c.passed, c.total))
     return 0 if c.passed == c.total else 1
@@ -768,10 +769,12 @@ class Program:
 
     def rename(self, name, needle, new_name, occurrence=0, delta=0):
         """Applies a rename to the open texts; the number of edits by file, or the error."""
-        answer = self.client.request("textDocument/rename", {
-            "textDocument": {"uri": self.uri(name)}, "position": position_of(self.texts[name], needle, occurrence, delta), "newName": new_name})
-        if "error" in answer:
-            return answer["error"]["message"]
+        return self.rename_at(name, position_of(self.texts[name], needle, occurrence, delta), new_name)
+
+    def rename_at(self, name, position, new_name):
+        answer = self.client.request("textDocument/rename", {"textDocument": {"uri": self.uri(name)}, "position": position, "newName": new_name})
+        if "error" in answer or not (answer.get("result") or {}).get("changes"):
+            return (answer.get("error") or {}).get("message", "nothing to rename")
         counts = {}
         for uri, edits in answer["result"]["changes"].items():
             target = next(n for n in self.texts if same_uri(self.uri(n), uri))
@@ -855,6 +858,8 @@ def check_modules(c, frog, work):
     c.check("completion in import util.{Shape, }: not Shape again", labels(program.complete("main.flet", "import util.{Shape, |}", " ")) == ["LIMIT", "Place", "increase"])
     c.check("completion after raw. (import c \"physics.h\" as raw)", labels(program.complete("main.flet", "raw.|", "."))[:5] == ["GRAVITY", "Vec2", "World", "step", "world_new"])
     c.check("completion after c. (include clib as c)", labels(program.complete("main.flet", "c.|", ".")) == ["File", "SEEK_SET", "fgetc", "fopen", "power"])
+    r = program.complete("main.flet", "c.File? opened = null;\nif (opened != null) {\n    opened.|\n}", ".")
+    c.check("completion after a handle: dispose()", [(i["label"], i["detail"]) for i in r] == [("dispose", "dispose()")], r)
     c.check("completion after shape.: no private member", labels(program.complete("main.flet", "shape.|", ".")) == ["name", "size"])
     items = program.complete("main.flet", "import |", " ")
     c.check("completion after import: the modules beside the program, whatever their language, then the languages",
@@ -966,6 +971,11 @@ def check_life(c, frog, work):
             and left_out["relatedInformation"][0]["location"]["range"]["start"] == {"line": 2, "character": 4}, left_out)
     other_case = next((d for d in found if d["code"] == "FLET1306"), {})
     c.check("a name in another case: the help says the right one", "`known`" in other_case.get("message", "") and "import odd.{known};" not in other_case, other_case)
+    program.write("app.css", "body { margin: 0 }\n\n.card-title { color: red }\n")
+    program.write("styled.flet", 'include "app.css" as css;\nprint(css.cardTitle == null);\n')
+    program.open("styled.flet")
+    r = program.places("definition", "styled.flet", "css.cardTitle", 0, 5)
+    c.check("definition of a style of an included CSS file: its rule", r == [("app.css", 3, "card-title")], r)
     program.write("wants.flet", "print(world_new() == null);\n")
     found = program.client.diagnostics(program.uri("wants.flet"), program.open("wants.flet")) or []
     actions = program.client.request("textDocument/codeAction", {"textDocument": {"uri": program.uri("wants.flet")}, "range": found[0]["range"] if found else {},
@@ -975,6 +985,104 @@ def check_life(c, frog, work):
     program.write("math.fleti", contract)
     since = program.open("math.fleti", language="froglet-interface")
     c.check("an open contract (.fleti) is not compiled: no false error", program.errors("math.fleti", since, 1.5) in (None, []))
+    program.client.stop()
+
+
+RENAMED_MAIN = """import physics.{step, Vec2, GRAVITY}
+import words.{most_used}
+import util.{increase, Shape, Place, LIMIT}
+include clib as c
+
+var speed = Vec2(x: 3.0, y: 0.0);
+Vec2 at = step(Vec2(x: 0.0, y: 1.0), ref speed, 0.5);
+print(at.x + GRAVITY);
+for (count in most_used("a b a", 2)) {
+    print(count.word);
+}
+Shape shape = Shape("round");
+shape.name = "square";
+print(shape.size(scale: 2.0));
+print(increase(LIMIT, by: 2));
+Place place = Place(row: 1, column: 2);
+print(c.power(3.0, exponent: 1.0));
+c.File? file = c.fopen("x", "r");
+enum Color { Red, Green, Custom(Int, Int) }
+fun name(paint: Color): String {
+    return match (paint) {
+        Color.Red => "red",
+        Color.Green => "green",
+        Color.Custom(first, second) => "${first + second}"
+    };
+}
+print(name(Color.Custom(1, 2)));
+class Holder {
+    var shape: Shape;
+    init(shape: Shape) {
+        this.shape = shape;
+    }
+    fun grow(by: Float): Float {
+        return this.shape.size(by) + by;
+    }
+}
+Holder holder = Holder(shape);
+print(holder.grow(by: 2.0));
+fun blocks(shape: Int, deep: Bool): Int {
+    if (deep) {
+        var total = shape;
+        return total;
+    }
+    var total = shape + 1;
+    return total;
+}
+print(blocks(1, true) + blocks(2, deep: false));
+for (shape in 0..2) {
+    print(shape);
+}
+"""
+
+
+def check_every_rename(c, frog, work):
+    """Renames every name of a program, one at a time: it must still compile each time."""
+    import re
+    program = Program(frog, work, "renames", {"physics.h": PHYSICS, "words.rs": WORDS, "util.flet": UTIL, "clib.flet": CLIB, "main.flet": RENAMED_MAIN})
+    names = ["util.flet", "clib.flet", "main.flet"]
+    for name in names:
+        d = program.errors(name, program.open(name))
+        if name == "main.flet":
+            c.check("the program whose names are renamed: no diagnostic", d == [], d)
+    kept = dict(program.texts)
+
+    def errors_after(edit):
+        since = program.client.mark()
+        edit()
+        # Two answers: what the edits made stale was checked between them.
+        for _ in range(2):
+            program.client.request("froglet/introspect/analysis", {"uri": program.uri("main.flet")})
+        last = {}
+        with program.client.changed:
+            for message in program.client.notifications[since:]:
+                if message.get("method") == "textDocument/publishDiagnostics":
+                    last[message["params"]["uri"]] = [d["message"] for d in message["params"]["diagnostics"] if d["severity"] == 1]
+        return [m for messages in last.values() for m in messages]
+
+    done, refused, broken = 0, set(), []
+    for name in names:
+        plain = re.sub(r'"[^"\n]*"|//[^\n]*', lambda found: " " * len(found.group()), kept[name])
+        for word in re.finditer(r"[A-Za-z_]\w*", plain):
+            answer = []
+            place = utf16_position(plain, word.start())
+            wrong = errors_after(lambda: answer.append(program.rename_at(name, place, "zz_new")))
+            if isinstance(answer[0], dict):
+                done += 1
+                if wrong:
+                    broken.append((name, place["line"] + 1, word.group(), wrong[:2]))
+                for changed in answer[0]:
+                    program.edit(changed, kept[changed])
+            else:
+                refused.add(word.group())
+    c.check("every name of a program renamed in turn (%d): it compiles each time" % done, done > 100 and broken == [], broken[:6])
+    c.check("the names of C, of Rust and of the library are the ones refused", {"step", "Vec2", "GRAVITY", "most_used", "word", "print", "Float"} <= refused
+            and not {"Shape", "size", "by", "scale", "total", "Custom", "File", "power", "exponent", "grow", "c"} & refused, sorted(refused))
     program.client.stop()
 
 
@@ -990,27 +1098,38 @@ def check_long_header(c, frog, work):
                  "void holder_%d_free(Holder%d *holder);" % (count, count), "enum Mode%d { MODE%d_ON, MODE%d_OFF = 7 };" % (count, count, count), ""]
         count += 1
     main = 'import big.{make_thing_3, LIMIT_4}\n\nprint(make_thing_3(1, "a").x);\nprint(LIMIT_4);\n'
-    program = Program(frog, work, "long", {"big.h": "\n".join(rows) + "\n", "main.flet": main})
-    began = time.perf_counter()
-    since = program.open("main.flet")
-    h = program.hover("main.flet", "make_thing_3(", 0, 1)
-    first = (time.perf_counter() - began) * 1000
-    d = program.errors("main.flet", since)
-    times = []
-    for i in range(9):
+    files = {"big.h": "\n".join(rows) + "\n", "main.flet": main}
+
+    def server(edits):
+        """A server that opens the program, answers a hover and checks it, then each edit: what it said, how long the hover and
+        each edit took, and what it took of the processor from its start to its end, in ms (0 on Windows, which does not tell)."""
+        before = os.times()
+        program = Program(frog, work, "long", files)
         began = time.perf_counter()
-        program.errors("main.flet", program.edit("main.flet", main + "\n" * (i % 2) + "// %d\n" % i))
-        times.append((time.perf_counter() - began) * 1000)
-    times.sort()
-    began = time.perf_counter()
-    items = program.complete("main.flet", "import big.{make_thing_4|}")
-    listed = (time.perf_counter() - began) * 1000
-    print("     a header of %d lines, %d names: first answer %.0f ms, an edit to its diagnostics %.0f ms (median; best %.0f, worst %.0f), a completion %.0f ms" %
-          (len(rows), count * 8, first, times[4], times[0], times[-1], listed), flush=True)
-    c.check("a header of 10,000 lines: right, first answer within 1 s (the target is 200 ms), an edit within 300 ms (50 ms)",
-            "in steps" in h and d == [] and first < 1000 and times[4] < 300, (h, d, first, times))
+        since = program.open("main.flet")
+        said = program.hover("main.flet", "make_thing_3(", 0, 1)
+        first = (time.perf_counter() - began) * 1000
+        found = program.errors("main.flet", since)
+        times = []
+        for i in range(edits):
+            began = time.perf_counter()
+            program.errors("main.flet", program.edit("main.flet", main + "\n" * (i % 2) + "// %d\n" % i))
+            times.append((time.perf_counter() - began) * 1000)
+        items = program.complete("main.flet", "import big.{make_thing_4|}") if edits > 0 else []
+        program.client.stop()
+        after = os.times()
+        used = (after.children_user + after.children_system - before.children_user - before.children_system) * 1000
+        return said, found, items, first, sorted(times), used
+
+    said, found, _, first, _, opened = server(0)
+    _, _, items, again, times, edited = server(20)
+    used = (edited - opened) / 20
+    print("     a header of %d lines, %d names: first answer %.0f ms, an edit to its diagnostics %.0f ms (median; best %.0f, worst %.0f); of the processor, %.0f ms from the start to the first diagnostics, %.0f ms for an edit" %
+          (len(rows), count * 8, min(first, again), times[len(times) // 2], times[0], times[-1], opened, used), flush=True)
+    c.check("a header of 10,000 lines: hover and diagnostics are right", "in steps" in said and found == [], (said, found))
+    # The processor's time, which another program that runs lengthens less than the clock's.
+    c.check("a header of 10,000 lines: the first check takes less than 1.5 s of the processor, an edit less than 150 ms", opened < 1500 and used < 150, (opened, used))
     c.check("a long list is cut to the names that hold what is typed", labels(items)[:1] == ["make_thing_4"] and len(items) < 200, len(items))
-    program.client.stop()
 
 
 def memory_of(pid):

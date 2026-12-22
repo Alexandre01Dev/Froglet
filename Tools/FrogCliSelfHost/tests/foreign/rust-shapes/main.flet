@@ -60,3 +60,4 @@ shared.add(2);
 print(shared.add(3));
 try { print(big()); } catch (e: Error) { print("${e.code}: ${e.message}"); }
 try { fixed([1.0]); } catch (e: Error) { print("${e.code}: ${e.message}"); }
+print(flip(Switch.off) == Switch.on_);

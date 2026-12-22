@@ -1,0 +1,20 @@
+/// A library that calls C, Rust and the C library itself: whoever uses it needs none of the three files.
+import tide.{tide_height}
+import words.{count}
+
+extern "c" fun abs(value: Int32): Int32;
+
+/// The tide, from C.
+export fun tide(hours: Float): Float {
+    return tide_height(hours);
+}
+
+/// The words, from Rust.
+export fun wordsOf(text: String): Int {
+    return count(text);
+}
+
+/// The C library has it.
+export fun distance(a: Int, b: Int): Int {
+    return abs(a - b);
+}

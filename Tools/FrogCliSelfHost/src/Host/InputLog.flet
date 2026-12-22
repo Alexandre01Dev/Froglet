@@ -59,11 +59,6 @@ export fun startInputLog(): Void {
     seen = Set<String>();
 }
 
-/// Whether a record is being made: a caller whose value costs a copy (a file's text) builds it only then.
-export fun inputLogRecording(): Bool {
-    return recording;
-}
-
 /// Stops recording; the record stays readable.
 export fun stopInputLog(): Void {
     recording = false;
@@ -132,13 +127,29 @@ fun observationText(kind: String, path: String, value: String): String {
     return "${kind}\t${path}\t${value.length}\n${value}\n";
 }
 
-/// What reading `path` as Host/Files.readAllText does gives: its text, or a marker when it is missing or unreadable.
+/// What reading `path` as Host/Files.readAllText does gives: its text, a tag of its bytes when they are not a text (a compiled
+/// library), or a marker when it is missing or cannot be read.
 export fun observedText(path: String): String {
     if (!fs.exists(path)) {
         return "A";
     }
     try {
         return "T" + fs.readText(path);
+    } catch (error: Error) {
+        return bytesTag(path);
+    }
+}
+
+fun bytesTag(path: String): String {
+    try {
+        List<UInt8> bytes = fs.readBytes(path);
+        var a = 7;
+        var b = 11;
+        for (byte in bytes) {
+            a = (a * 31 + byte) % 2147483647;
+            b = (b * 131 + byte) % 2147483629;
+        }
+        return "B${bytes.length} ${a} ${b}";
     } catch (error: Error) {
         return "U";
     }

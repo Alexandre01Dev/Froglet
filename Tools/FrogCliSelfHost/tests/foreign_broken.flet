@@ -2,10 +2,12 @@
 // out, and the module written for it must be Froglet.
 import Foreign.CPreprocessor.{CPlatform};
 import Foreign.ForeignFiles.{loadForeignUnit};
-import Foreign.ForeignModel.{ForeignLanguage, foreignLanguageOf};
+import Foreign.ForeignModel.{ForeignLanguage, foreignLanguageOf, foreignJava};
+import Foreign.JavaPath.{JavaPath};
+import Foreign.JavaPlan.{loadJavaUnit};
 import Foreign.ForeignModuleText.{ForeignText};
 import Foreign.ForeignUnit.{ForeignUnit};
-import Cli.ForeignTools.{foreignMachine};
+import Cli.ForeignTools.{foreignMachine, javaHome};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Diagnostics.FixTable.{splitOn};
 import Host.Files.{readAllText, FileText};
@@ -15,13 +17,17 @@ import Text.TextPosition.{TextPosition};
 import Host.Chars.{codeUnitsOf};
 include std.cli as cli;
 
+String jdk = javaHome();
+
 fun readOne(path: String): String {
     ForeignLanguage? language = foreignLanguageOf(path);
     if (language == null) {
         return "ok ${path}: of no language that is read";
     }
     CPlatform machine = foreignMachine();
-    ForeignUnit? unit = loadForeignUnit(language.name, path, "x", machine, null);
+    List<String> jars = [];
+    List<ForeignUnit> earlier = [];
+    ForeignUnit? unit = if (language.name == foreignJava) loadJavaUnit(JavaPath(jdk, 0, jars), path, "x", earlier) else loadForeignUnit(language.name, path, "x", machine, null);
     if (unit == null) {
         return "ok ${path}: not called yet";
     }

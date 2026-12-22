@@ -2,7 +2,9 @@
 // by the checks and by what the editor asks: reading a long header takes longer than checking the program that uses it. A
 // file is read again when something that reading it observed is not the same any more: its text, in the editor or on the
 // disk, a header it includes, a header that was missing. Nothing is written and no process starts.
-import Foreign.ForeignModel.{ForeignModule, ForeignFunction, ForeignRecord, ForeignEnum, ForeignClass, ForeignConstant};
+import Diagnostics.FixTable.{isWordChar};
+import Foreign.ForeignModel.{ForeignModule};
+import Foreign.ForeignNames.{offeredNames};
 import Foreign.ForeignUnit.{ForeignUnit, ForeignUnitSource, ForeignLibrary};
 import Foreign.ForeignFiles.{loadForeignUnit, loadForeignNamed};
 import Foreign.CPreprocessor.{CPlatform};
@@ -112,38 +114,8 @@ fun isUnfinished(before: ForeignModule, after: ForeignModule, text: String): Boo
     return false;
 }
 
-/// The names a module offers, each with the word its file writes for it.
-fun offeredNames(module: ForeignModule): Map<String, String> {
-    Map<String, String> names = {};
-    for (function in module.functions) {
-        names[function.name] = function.symbol;
-    }
-    for (constant in module.constants) {
-        names[constant.name] = constant.name;
-    }
-    for (record in module.records) {
-        names[record.name] = lastWord(record.written);
-    }
-    for (enumeration in module.enums) {
-        names[enumeration.name] = lastWord(enumeration.written);
-    }
-    for (held in module.classes) {
-        names[held.name] = lastWord(held.written);
-    }
-    return names;
-}
-
-/// `struct World` is `World`.
-fun lastWord(written: String): String {
-    return written.substring(lastIndexOf(written, " ") + 1);
-}
-
 fun isWordAt(text: String, at: Int): Bool {
-    if (at < 0 || at >= text.length) {
-        return false;
-    }
-    String c = text.substring(at, 1);
-    return c == "_" || "0123456789".contains(c) || c.toLower() != c.toUpper();
+    return at >= 0 && at < text.length && isWordChar(text.substring(at, 1));
 }
 
 /// Where `text` writes `word` as a whole word, from `from` on, or -1.

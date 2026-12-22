@@ -9,12 +9,13 @@ import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Syntax.SyntaxNodes.{SyntaxNode, CompilationUnitSyntax, MemberAccessExpressionSyntax, NamedArgumentSyntax, CallExpressionSyntax, RecordWithExpressionSyntax};
 import Host.FileSystem.{getFileName};
-import Diagnostics.FixTable.{splitOn};
+import Diagnostics.FixTable.{splitOn, isWordChar};
 import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, ForeignPlace, ForeignSkipped, foreignLanguageNamed};
 import Foreign.ForeignModuleText.{ForeignText, ForeignTextPlace};
 import Foreign.ForeignNames.{bareName};
 import Foreign.ForeignUnit.{ForeignUnit};
 import Html.HtmlModule.{HtmlPageMember};
+import Cli.Install.{plural};
 import Cli.LspForeign.{wordIn};
 import Cli.LspSymbols.{Declaration, DeclarationKind, ModuleUse, overloadsOf, declarationFor, declarationText, identifierAt, isValueKind, nameTokenOf, pathTo, spansNamed, containsOffset};
 import Cli.LspNavigation.{NamedModule, ParsedFile, ProjectHit, LspWorkspace, LibraryEntry, builtInTypes, declaredHover, hoverJson, isTypeKind};
@@ -54,7 +55,7 @@ export fun targetAt(file: ParsedFile, offset: Int, workspace: LspWorkspace): Nam
         }
     }
     // Between two names there is nothing to look for in the tree.
-    Bool isName = (offset < file.text.length && isPartOfName(file.text.substring(offset, 1))) || (offset > 0 && isPartOfName(file.text.substring(offset - 1, 1)));
+    Bool isName = (offset < file.text.length && isWordChar(file.text.substring(offset, 1))) || (offset > 0 && isWordChar(file.text.substring(offset - 1, 1)));
     SyntaxToken? token = if (isName) identifierAt(file.tree.root, offset) else null;
     return if (token == null) null else targetOf(file, token.text, token.span(), workspace);
 }
@@ -311,13 +312,12 @@ fun moduleHover(file: ParsedFile, behind: NamedModule, target: NameTarget): Stri
         return hoverJson("module ${name}", if (shown.startsWith("<")) "*library*" else "*${shown}*", file.source, target.span);
     }
     ForeignLanguage? language = foreignLanguageNamed(unit.module.language);
-    Int usable = module.offered().length;
     Int refused = unit.module.skipped.length;
     List<String> parts = [];
     if (unit.module.doc != "") {
         parts.add(unit.module.doc);
     }
-    parts.add("*${shown}*, a ${language?.shown ?? ""} file: ${usable} ${if (usable == 1) "name" else "names"}" +
+    parts.add("*${shown}*, a ${language?.shown ?? ""} file: ${plural(module.offered().length, "name", "names")}" +
         (if (refused == 0) "." else ", and ${refused} that Froglet cannot use, last in the completion with the reason."));
     return hoverJson("module ${name}", parts.join("\n\n"), file.source, target.span);
 }
@@ -376,7 +376,7 @@ fun wordOfLine(source: SourceText, line: Int, column: Int, name: String): TextSp
     var at = 0;
     while (at < text.length) {
         var end = at;
-        while (end < text.length && isPartOfName(text.substring(end, 1))) {
+        while (end < text.length && (isWordChar(text.substring(end, 1)) || text.substring(end, 1) == "-")) {
             end += 1;
         }
         if (end > at && bareName(text.substring(at, end - at)) == bareName(name)) {
@@ -385,10 +385,6 @@ fun wordOfLine(source: SourceText, line: Int, column: Int, name: String): TextSp
         at = if (end > at) end else at + 1;
     }
     return null;
-}
-
-fun isPartOfName(c: String): Bool {
-    return c == "_" || "0123456789".contains(c) || c.toLower() != c.toUpper();
 }
 
 /// Where an item is declared: in its Froglet file, in the file of another language it is read from, in the page. Nothing for

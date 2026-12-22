@@ -28,14 +28,19 @@ import Cli.NativeModule.{nativeModuleOf};
 import Llvm.Bytecode.Module.{Module, readModule};
 import Llvm.Ir.UnitShares.{UnitShare, ShareReader, shareOf};
 import Llvm.Ir.FullEmitter.{FullUnits, emitFullModule};
-import Cli.BuildCache.{BuildCache, openBuildCache, beginBuildObservation, endBuildObservation, cachesDisabled};
+import Cli.BuildCache.{BuildCache, openBuildCache, beginBuildObservation, endBuildObservation, cachesDisabled, placeLibraries};
+import Host.InputLog.{inputLogIndex};
 import Cli.WebEmitter.{emitWebBuild, findIncludedPage, FrogletScript, frogletScripts, sitePageHtml};
 import Cli.PageWriter.{writeScreenPage, writePageModule, writePageRuntime, screenCss, mossSheetsOf, templatesHtml, templatesOfModule};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Syntax.SyntaxNodes.{StatementSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, CompilationUnitSyntax, ParameterSyntax, FileSelectionHeader};
 import Syntax.SyntaxToken.{SyntaxToken};
 import Cli.PageShake.{PageUsage};
-import Cli.LibEmitter.{buildCLibrary};
+import Cli.Bindings.Bindings.{bindingNames};
+import Cli.Bindings.Files.{BindingTarget};
+import Cli.Bindings.Programs.{writeProgramPackages};
+import Cli.LibEmitter.{normalizeLibraryName};
+import Cli.LibBuild.{buildCLibrary};
 import Cli.AgentFiles.{agentsText, skillRelativePath, claudeSkillRelativePath, uiFletxText, uiMossText, writeIfAbsent, writeMcpEntry, writeClaudeEntry, writeClaudeSettings, writeAgentFiles, writeProjectSkills, writeUserSkill, noteCompileFailure, briefHintAfter};
 import Cli.Mcp.{runMcpServer};
 import Cli.Hook.{runHook};
@@ -46,7 +51,8 @@ import Cli.Fix.{runFix, laterRounds, LaterRounds, repairBeforeCheck, CheckRepair
 import Cli.Migrate.{runMigrate};
 import Cli.Audit.{runAudit};
 import Cli.Dew.{runDew};
-import Cli.ForeignTools.{claimForeignFiles};
+import Cli.ForeignTools.{claimForeignFiles, foreignMachine};
+import Foreign.CPreprocessor.{CPlatform};
 import Cli.Watch.{runCheckWatch};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Text.TextPosition.{TextPosition};
@@ -81,6 +87,7 @@ fun printHelp() {
     print("  build --bytecode [file]      Compile to a .fletbc bytecode file");
     print("  build --target web [file]    Build ES module (.mjs) and index.html for web (--keep-all: no cut)");
     print("  build --lib [file]           Build a C ABI library (.h, .dll/.so, .lib/.a)");
+    print("  build --lib --for <language> The same, as that language expects a library: ${bindingNames()}, all (or several: python,rust)");
     print("  run [file] [-- args...]      Compile and run natively (--native / --llvm)");
     print("  test [path…] [--filter text]  Run the test… functions of the *_test.flet files, each in a process of its own;");
     print("                               --filter: the files or tests whose name has it; --max-seconds <n>: per test (120, 0: none)");
@@ -931,7 +938,10 @@ fun cmdBuild(args: CliArguments): Int {
         return jvmProgram(args, target, false);
     }
     Bool wantBytecode = args.hasFlag("bytecode");
-    Bool wantLib = args.hasFlag("lib");
+    // `--for python`: the library as Python expects one (Cli/Bindings/); of a file that exports nothing, or with --native, the
+    // program as pip installs one (Cli/Bindings/Programs.flet).
+    Bool forProgram = args.getValue("for") != null && !args.hasFlag("lib") && (args.hasFlag("native") || exportsNothing(target.entryPath));
+    Bool wantLib = args.hasFlag("lib") || (args.getValue("for") != null && !forProgram);
     Bool wantNative = args.hasFlag("native") || args.hasFlag("ccmel") || args.hasFlag("llvm") || (!wantWeb && !wantBytecode && !wantLib);
 
     ProjectManifest? proj = target.project;
@@ -964,13 +974,14 @@ fun cmdBuild(args: CliArguments): Int {
     }
     if (cache.reuse(cachedOut)) {
         endBuildObservation();
+        String placed = if (wantBytecode) "" else placeLibraries(cache.index(), cachedOut);
         if (args.hasFlag("verbose")) {
             print("  nothing the last build read has changed: its result reused in ${now() - started}");
         }
         if (!args.hasFlag("quiet")) {
-            print(if (wantBytecode) "Built bytecode: ${cachedOut} (reused)" else "Built native executable: ${cachedOut} (reused)${exeAdded}");
+            print(if (wantBytecode) "Built bytecode: ${cachedOut} (reused)" else "Built native executable: ${cachedOut} (reused)${exeAdded}${placed}");
         }
-        return 0;
+        return if (forProgram) packageProgram(args, proj, cachedOut) else 0;
     }
     setCompileProgress(args.hasFlag("verbose"));
     FrontendResult res = compileEntry(target.entryPath, args);
@@ -982,12 +993,12 @@ fun cmdBuild(args: CliArguments): Int {
     var compiled = now();
     // The bytecode file is written only when one is asked for (--bytecode, or FROG_KEEP_BYTECODE=1 for the copy a
     // native build keeps beside its units): a native build hands the module to the LLVM back end in memory.
-    // A module with an extern is refused as bytecode (CCMEL04), so for the web and the C library too: a native program
-    // alone calls externs, and keeps no copy.
+    // A module with an extern is refused as bytecode (CCMEL04), so for the web too: a native program and a C library call
+    // externs, and keep no copy.
     Bool nativeProgram = wantNative && !wantWeb && !wantLib;
     Bool keepBytecode = wantBytecode || (nativeProgram && mod.externs.length == 0 && keepBytecodeAsked());
     List<UInt8> bcBytes = [];
-    if (keepBytecode || (mod.externs.length > 0 && !nativeProgram)) {
+    if (keepBytecode || (mod.externs.length > 0 && !nativeProgram && !wantLib)) {
         bcBytes = writeBytecode(mod, res.host);
     }
     if (args.hasFlag("verbose")) {
@@ -1057,11 +1068,13 @@ fun cmdBuild(args: CliArguments): Int {
         String outDir = getFullPath(args.getValue("output") ?? defaultOutDir);
         Bool wantStatic = args.hasFlag("static") || !args.hasFlag("shared");
         Bool wantShared = args.hasFlag("shared") || !args.hasFlag("static");
-        if (!buildCLibrary(tc, target.entryPath, res.host, args.getValue("name"), baseName, outDir, wantStatic, wantShared, args.hasFlag("dev"), args.hasFlag("quiet"))) {
+        String version = if (proj != null) proj.version else "0.1.0";
+        if (!buildCLibrary(tc, target.entryPath, res.host, args.getValue("name"), baseName, outDir, wantStatic, wantShared, args.getValue("for") ?? "", version, args.hasFlag("dev"), args.hasFlag("quiet"))) {
             return 1;
         }
+        String placed = placeLibraries(inputLogIndex(), combine(outDir, "library"));
         if (!args.hasFlag("quiet")) {
-            print("Built C library in ${outDir}");
+            print("Built C library in ${outDir}${placed}");
         }
         return 0;
     }
@@ -1090,12 +1103,36 @@ fun cmdBuild(args: CliArguments): Int {
             return 1;
         }
         cache.store(outPath);
+        String placed = placeLibraries(inputLogIndex(), outPath);
         if (!args.hasFlag("quiet")) {
-            print("Built native executable: ${outPath}${exeAdded}");
+            print("Built native executable: ${outPath}${exeAdded}${placed}");
         }
-        return 0;
+        return if (forProgram) packageProgram(args, proj, outPath) else 0;
     }
     return 0;
+}
+
+/// Whether nothing of the file at `path` is `export`: it is a program, no library.
+fun exportsNothing(path: String): Bool {
+    FileText? text = readAllText(path);
+    if (text == null) {
+        return false;
+    }
+    for (statement in SyntaxTree.parse(SourceText.fromCodes(text.text, text.codes, path)).root.statements) {
+        if (statement is ExportDeclarationSyntax) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// Writes the packages that `--for` asks for of the program built at `program`; the exit code.
+fun packageProgram(args: CliArguments, proj: ProjectManifest?, program: String): Int {
+    ToolchainPaths tc = resolveToolchain(args.getValue("cc"), args.getValue("runtime"), args.hasFlag("clang"));
+    CPlatform here = foreignMachine();
+    String name = normalizeLibraryName(getFileNameWithoutExtension(program)) ?? "program";
+    BindingTarget target = BindingTarget(name, here.system, if (here.processor == "aarch64") "arm64" else "x86_64", if (proj == null) "0.1.0" else proj.version, combine(tc.llvmRtDir, "bindings"));
+    return if (writeProgramPackages(args.getValue("for") ?? "", program, name, if (proj == null) "" else proj.description, target, args.hasFlag("quiet"))) 0 else 1;
 }
 
 /// FROG_KEEP_BYTECODE=1: a native build also writes its bytecode, kept beside its LLVM units as module.fletbc

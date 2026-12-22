@@ -2,35 +2,46 @@
 // (`sqlite3_stmt`, which the module calls `Sqlite3Stmt`), in another case, or a name that was left out. For the compiler's
 // errors and for the editor.
 import Foreign.ForeignModel.{ForeignModule, ForeignPlace, ForeignSkipped, ForeignClass, ForeignRecord, ForeignEnum, ForeignFunction, ForeignConstant};
+import Diagnostics.FixTable.{isWordChar};
 import Diagnostics.Hints.{Hint, rewriteLine};
 import Host.FileSystem.{getFileName, lastIndexOf};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 
-/// `name` without what changes from one language to another: `sqlite3_stmt` and `Sqlite3Stmt` give the same.
+/// `name` without what changes from one language to another: `sqlite3_stmt` and `Sqlite3Stmt` give the same, and so do CSS's
+/// `card-title` and `cardTitle`.
 export fun bareName(name: String): String {
-    return name.replace("_", "").toLower();
+    return name.replace("_", "").replace("-", "").toLower();
 }
 
-/// The names a module offers.
-fun offeredNames(module: ForeignModule): List<String> {
-    List<String> names = [];
-    for (held in module.classes) {
-        names.add(held.name);
-    }
-    for (record in module.records) {
-        names.add(record.name);
-    }
-    for (enumeration in module.enums) {
-        names.add(enumeration.name);
-    }
+/// The names a module offers, each with the word its file writes for it.
+export fun offeredNames(module: ForeignModule): Map<String, String> {
+    Map<String, String> names = {};
     for (function in module.functions) {
-        names.add(function.name);
+        names[function.name] = lastWord(function.symbol);
     }
     for (constant in module.constants) {
-        names.add(constant.name);
+        names[constant.name] = constant.name;
+    }
+    for (record in module.records) {
+        names[record.name] = lastWord(record.written);
+    }
+    for (enumeration in module.enums) {
+        names[enumeration.name] = lastWord(enumeration.written);
+    }
+    for (held in module.classes) {
+        names[held.name] = lastWord(held.written);
     }
     return names;
+}
+
+/// The name that ends what a file writes: `World` of `struct World`, `MostUsed` of `Words.MostUsed`.
+fun lastWord(written: String): String {
+    var start = written.length;
+    while (start > 0 && isWordChar(written.substring(start - 1, 1))) {
+        start -= 1;
+    }
+    return written.substring(start);
 }
 
 /// Why `name`, which the file declares, is not in its module, or null when it does not declare it.
