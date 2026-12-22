@@ -141,6 +141,8 @@ PixelsError ODD 1 has no half.
 14 30 30
 9000045000050000 the program went on meanwhile: true
 [ 858540, 858540, 858540, 858540 ]
+only errors: true true
+still right: 4 6 1 101
 installed: 1 1
 -rw- package/index.cjs
 -rw- package/index.d.cts
