@@ -108,6 +108,7 @@ export fun moduleNamed(file: ParsedFile, named: ModuleUse, workspace: LspWorkspa
         } else if (named.language != "") {
             // From the folder that a check of this file takes for its sources.
             found.module = workspace.foreignThing(named.language, named.written, getDirectoryName(getFullPath(file.path)) ?? "");
+            named.single = found.module?.foreign?.module?.single ?? "";
         }
         return found;
     }

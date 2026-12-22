@@ -20,7 +20,7 @@ import Cli.LspForeign.{wordIn};
 import Cli.LspSymbols.{Declaration, DeclarationKind, ModuleUse, overloadsOf, declarationFor, declarationText, identifierAt, isValueKind, nameTokenOf, pathTo, spansNamed, containsOffset};
 import Cli.LspNavigation.{NamedModule, ParsedFile, ProjectHit, LspWorkspace, LibraryEntry, builtInTypes, declaredHover, hoverJson, isTypeKind};
 import Cli.LspModules.{modulesNamedBy};
-import Cli.LspTypes.{MemberItem, broughtName, declarationItem, detailOf, documentationOf, dotBefore, memberAt, membersOfType, moduleBehind, offeredBy, typeDeclaration, typeOfExpression, libraryItem};
+import Cli.LspTypes.{MemberItem, broughtName, classBehind, declarationItem, detailOf, documentationOf, dotBefore, memberAt, membersOfType, moduleBehind, offeredBy, typeDeclaration, typeOfExpression, libraryItem};
 
 export class NameTarget {
     var name: String;
@@ -91,7 +91,8 @@ export fun targetOf(file: ParsedFile, name: String, span: TextSpan, workspace: L
     if (declared == null) {
         target.item = broughtName(file, name, workspace);
     } else if (declared.kind == DeclarationKind.Import) {
-        target.module = moduleBehind(file, name, workspace);
+        target.item = classBehind(file, name, workspace);
+        target.module = if (target.item == null) moduleBehind(file, name, workspace) else null;
     } else {
         target.local = declared;
     }

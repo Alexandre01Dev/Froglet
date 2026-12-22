@@ -1062,9 +1062,9 @@ def check_named(c, frog, work):
             program = Program(frog, work, "named in " + language.replace("#", "sharp"), {"main.flet": text})
             said = [program.errors("main.flet", program.open("main.flet"), 120)]
             hover = program.hover("main.flet", member, 0, 1)
-            items = labels(program.complete("main.flet", text + value + ".|;\n", "."))
             for k in range(edits):
                 said.append(program.errors("main.flet", program.edit("main.flet", text + "// %d\n" % k), 120))
+            items = labels(program.complete("main.flet", text + value + ".|;\n", "."))
             program.client.stop()
             return said, hover, items, children_time() - before
         said, hover, items, opened = server(1)
