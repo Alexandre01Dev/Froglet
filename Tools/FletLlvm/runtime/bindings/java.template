@@ -38,7 +38,7 @@ void @FREE@(FletText *text);
 typedef int32_t (*FletJavaGetEnv)(FletJavaMachine, FletJavaEnv *, int32_t);
 
 static FletJavaMachine flet_machine;
-static void *flet_library;      /* dev.froglet.rt.Library, and its methods */
+static void *flet_library;      /* dev.froglet.rt.Library, which its class loader may let go of, and its methods */
 static void *flet_failure;
 static void *flet_called;
 static void *flet_told;
@@ -179,7 +179,12 @@ static const char *flet_bytes(FletCall *call, void *array, int64_t count) {
 /* What the library knows an object by. The object is an argument of the call: Java holds it until the call returns. */
 static void *flet_handle(FletCall *call, void *object) {
     FletJavaEnv env = call->env;
-    return object == NULL || call->failed ? NULL : (void *)(uintptr_t)JNI(GetLongField, object, flet_handle_field);
+    if (object == NULL || call->failed)
+        return NULL;
+    void *handle = (void *)(uintptr_t)JNI(GetLongField, object, flet_handle_field);
+    if (handle == NULL)
+        flet_refuse(call, "java/lang/IllegalStateException", "an object is used after Froglet.release let go of it");
+    return handle;
 }
 
 /* A String of what the library wrote; NULL, an exception thrown, when there is no memory for it. */
@@ -312,7 +317,7 @@ FLET_SHOWN int32_t JNI_OnLoad(FletJavaMachine machine, void *reserved) {
     void *held = library == NULL ? NULL : JNI(FindClass, "dev/froglet/rt/Held");
     if (held == NULL)
         return -1;
-    flet_library = JNI(NewGlobalRef, library);
+    flet_library = JNI(NewWeakGlobalRef, library);
     flet_handle_field = JNI(GetFieldID, held, "$handle", "J");
     if (flet_handle_field != NULL)
         flet_failure = JNI(GetStaticMethodID, library, "failure", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Throwable;)Ljava/lang/Throwable;");

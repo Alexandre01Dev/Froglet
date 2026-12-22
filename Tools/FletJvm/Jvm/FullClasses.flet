@@ -169,6 +169,9 @@ export fun convertResult(c: Code, w: ClassWriter, plan: Plan, callee: Int, wante
 export fun interfaceWriter(plan: Plan, k: Int): ClassWriter {
     ClassWriter w = ClassWriter(plan.classNames[k]);
     w.access = accPublic() + interfaceAccess + abstractAccess;
+    for (i in plan.types.interfaces[k]) {
+        w.interfaces.add(plan.classNames[i]);
+    }
     return w;
 }
 

@@ -7,7 +7,7 @@ import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Syntax.SyntaxKind.{SyntaxKind};
-import Syntax.SyntaxNodes.{RecordFieldSyntax, EnumVariantSyntax, StatementSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, ClassDeclarationSyntax, InterfaceDeclarationSyntax, RecordDeclarationSyntax, EnumDeclarationSyntax, VariableDeclarationSyntax, ConstructorDeclarationSyntax, AnnotationStatementSyntax, AnnotationArgumentSyntax, ExpressionSyntax, CompilationUnitSyntax, ParameterSyntax, LiteralExpressionSyntax, UnaryExpressionSyntax, TypeReferenceSyntax};
+import Syntax.SyntaxNodes.{RecordFieldSyntax, EnumVariantSyntax, StatementSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, ClassDeclarationSyntax, InterfaceDeclarationSyntax, RecordDeclarationSyntax, EnumDeclarationSyntax, VariableDeclarationSyntax, ConstructorDeclarationSyntax, AnnotationStatementSyntax, AnnotationArgumentSyntax, ExpressionSyntax, CompilationUnitSyntax, ParameterSyntax, LiteralExpressionSyntax, UnaryExpressionSyntax, ListExpressionSyntax, MapExpressionSyntax, MapEntrySyntax, TypeReferenceSyntax};
 import Text.TextPosition.{TextPosition};
 import Syntax.SyntaxToken.{SyntaxToken};
 
@@ -70,10 +70,13 @@ export class LibExport {
     }
 }
 
-/// The value of a parameter that a call leaves out: a number or a Bool as Froglet writes it, a String's text; or null.
+/// The value of a parameter that a call leaves out: a number or a Bool as Froglet writes it, a String's text; or null; or the
+/// values of a List, or of a Map, each key before its value.
 export class LibDefault {
     var text: String;
     var isNull: Bool;
+    var isCollection: Bool = false;
+    var items: List<LibDefault> = [];
 
     init(text: String, isNull: Bool) {
         this.text = text;
@@ -615,7 +618,7 @@ fun defaultsOf(list: List<ParameterSyntax>): Map<String, LibDefault> {
     return found;
 }
 
-/// A default that another language can write, or null, for a list or a map: every call from there gives that parameter.
+/// A default that another language can write, or null.
 fun defaultOf(expression: ExpressionSyntax): LibDefault? {
     if (expression is LiteralExpressionSyntax literal) {
         Any? value = literal.literalToken.value;
@@ -628,7 +631,25 @@ fun defaultOf(expression: ExpressionSyntax): LibDefault? {
         LibDefault? value = defaultOf(signed.operand);
         return if (value == null || signed.operatorToken.text != "-") null else LibDefault("-" + value.text, false);
     }
-    return null;
+    List<ExpressionSyntax> inside = [];
+    if (expression is ListExpressionSyntax list) {
+        for (element in list.elements) { inside.add(element); }
+    } else if (expression is MapExpressionSyntax map) {
+        for (entry in map.entries) {
+            inside.add(entry.key);
+            inside.add(entry.value);
+        }
+    } else {
+        return null;
+    }
+    LibDefault collection = LibDefault("", false);
+    collection.isCollection = true;
+    for (one in inside) {
+        LibDefault? value = defaultOf(one);
+        if (value == null) { return null; }
+        collection.items.add(value as LibDefault);
+    }
+    return collection;
 }
 
 fun unwrap(statement: StatementSyntax): StatementSyntax {

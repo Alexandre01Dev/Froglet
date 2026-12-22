@@ -148,3 +148,15 @@ npm_packed() { # <folder>: the files of the package that npm makes of it, a prog
 deno_here() { # <arguments>: deno without the network, its files in the folder
     DENO_DIR="$dir/deno" DENO_NO_UPDATE_CHECK=1 NO_COLOR=1 deno "$1" --no-remote --quiet "${@:2}"
 }
+
+java_run() { # <jar> <class> [java's options]: runs a class of the folder `classes` that uses the library of a jar
+    local jar=$1 class=$2 leave=
+    shift 2
+    # Java 24 and later warns of a library that is not Java's unless it is told; Java 8 does not know the option.
+    if java --enable-native-access=ALL-UNNAMED -version > /dev/null 2>&1; then leave=--enable-native-access=ALL-UNNAMED; fi
+    java $leave "-Dfroglet.native=$dir/native" -Xverify:all "$@" -cp "$jar:classes" "$class"
+}
+
+kotlin_jar() { # <jar> <file.kt> <out.jar>: compiles Kotlin that uses the library of a jar, with what Kotlin needs to run
+    kotlinc -cp "$1" "$2" -include-runtime -d "$3"
+}

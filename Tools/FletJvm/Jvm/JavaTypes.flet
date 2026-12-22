@@ -1,7 +1,7 @@
 // What the types, the names and the comments of a Froglet library are in Java (Docs/froglet/java.md, "Types"). The two jars that
 // frog makes of a library have it from here, so that a Java program changes from one to the other as it is: the one compiled to
 // Java's classes (JavaApi.flet) and the one compiled for the machine (Tools/FrogCliSelfHost/src/Cli/Bindings/Java.flet).
-import Jvm.ClassFile.{ClassWriter, ConstantPool, MethodDetails, accPublic, accStatic, accFinal, accSuper, accSynthetic};
+import Jvm.ClassFile.{ClassWriter, ConstantPool, MethodDetails, NullMark, accPublic, accStatic, accFinal, accSuper, accSynthetic};
 import Jvm.Code.{Code};
 import Jvm.Asm.{objectType, invokeStatic, invokeVirtual, invokeSpecial, newObject, getStatic, putStatic, ldcString};
 import Jvm.FullTypes.{Rep};
@@ -19,6 +19,9 @@ export class JavaType {
     var shape: String;
     /// Whether null is refused.
     var isRequired: Bool = true;
+    /// The types it is made of: a List's, a function's. Those before `tellsFrom` do not say whether null is a value of them.
+    var parts: List<JavaType> = [];
+    var tellsFrom: Int = 0;
 
     init(letter: String, generic: String, shown: String, shape: String) {
         this.letter = letter;
@@ -44,6 +47,19 @@ export class JavaType {
     /// Its class, as a cast names it.
     fun jvmClass(): String {
         return if (this.letter.startsWith("L")) this.letter.substring(1, this.letter.length - 2) else this.letter;
+    }
+
+    /// Adds to `marks` where null may be in it: a type of the result of a method, for -1, or of a parameter.
+    fun markNulls(of: Int, path: List<Int>, marks: List<NullMark>) {
+        if (!this.isReference()) {
+            return;
+        }
+        marks.add(NullMark(of, path, !this.isRequired));
+        for (k in this.tellsFrom..this.parts.length) {
+            List<Int> inside = path[:];
+            inside.add(k);
+            this.parts[k].markNulls(of, inside, marks);
+        }
     }
 
     /// What the verifier calls it.
@@ -144,6 +160,8 @@ export fun nullableType(type: JavaType): JavaType {
     JavaType some = boxedType(type);
     JavaType made = JavaType(some.letter, some.generic, some.shown, if (some.shape == "") "" else "?" + some.shape);
     made.isRequired = false;
+    made.parts = some.parts;
+    made.tellsFrom = some.tellsFrom;
     return made;
 }
 
@@ -151,6 +169,7 @@ export fun nullableType(type: JavaType): JavaType {
 export fun collectionType(name: String, parts: List<JavaType?>): JavaType? {
     var generic = "";
     List<String> shown = [];
+    List<JavaType> held = [];
     var shape = match (name) {
         "List" => "[",
         "Set" => "(",
@@ -161,22 +180,26 @@ export fun collectionType(name: String, parts: List<JavaType?>): JavaType? {
             return null;
         }
         JavaType one = boxedType(part as JavaType);
+        held.add(one);
         generic = generic + one.generic;
         shown.add(one.shown);
         shape = shape + wholeShape(one);
     }
-    return JavaType("Ljava/util/${name};", "Ljava/util/${name}<${generic}>;", "java.util.${name}<${shown.join(", ")}>", shape);
+    JavaType made = JavaType("Ljava/util/${name};", "Ljava/util/${name}<${generic}>;", "java.util.${name}<${shown.join(", ")}>", shape);
+    made.parts = held;
+    return made;
 }
 
-/// A function that takes `parts` but the last, which it gives, null for nothing when `isVoid`. One of at most two parameters is
-/// one of java.util.function's, which a lambda makes.
+/// A function that takes `parts` but the last, which it gives, null for nothing when `isVoid`: one of java.util.function's, or, for
+/// three parameters or four, one of dev.froglet's. A lambda makes either.
 export fun functionType(parts: List<JavaType?>, isVoid: Bool): JavaType? {
     Int count = parts.length - 1;
-    if (count < 0 || count > 2) {
+    if (count < 0 || count > 4) {
         return null;
     }
     var generic = "";
     List<String> shown = [];
+    List<JavaType> held = [];
     var shape = "f${count}";
     var isTest = false;
     for (k in 0..count + 1) {
@@ -188,10 +211,11 @@ export fun functionType(parts: List<JavaType?>, isVoid: Bool): JavaType? {
             return null;
         }
         JavaType some = parts[k] as JavaType;
-        isTest = k == count && count > 0 && some.letter == "Z";
+        isTest = k == count && (count == 1 || count == 2) && some.letter == "Z";
         some = boxedType(some);
         shape = shape + wholeShape(some);
         if (!isTest) {
+            held.add(some);
             generic = generic + some.generic;
             shown.add(some.shown);
         }
@@ -199,8 +223,13 @@ export fun functionType(parts: List<JavaType?>, isVoid: Bool): JavaType? {
     if (count == 0 && isVoid) {
         return JavaType("Ljava/lang/Runnable;", "Ljava/lang/Runnable;", "Runnable", shape);
     }
-    String name = (if (count == 2) "Bi" else "") + (if (isVoid) "Consumer" else if (isTest) "Predicate" else if (count == 0) "Supplier" else "Function");
-    return JavaType("Ljava/util/function/${name};", "Ljava/util/function/${name}<${generic}>;", "java.util.function.${name}<${shown.join(", ")}>", shape);
+    String name = (if (count == 2) "Bi" else "") + (if (isVoid) "Consumer" else if (isTest) "Predicate" else if (count == 0) "Supplier" else "Function") + (if (count > 2) "${count}" else "");
+    String package = if (count > 2) "dev/froglet/" else "java/util/function/";
+    JavaType made = JavaType("L${package}${name};", "L${package}${name}<${generic}>;", "${package.replace("/", ".")}${name}<${shown.join(", ")}>", shape);
+    made.parts = held;
+    // A parameter of a lambda has the type that Kotlin finds here, and it refuses one with an annotation whose class it does not see.
+    made.tellsFrom = if (isVoid || isTest) held.length else held.length - 1;
+    return made;
 }
 
 /// The shape of what a collection holds: written for a value that is the same on both sides too, which is checked there.
@@ -324,13 +353,19 @@ export class JavaParameters {
     }
 }
 
-/// Adds a method with what a compiler and an editor read of it: the types its collections hold, the names of its parameters.
+/// Adds a method with what a compiler and an editor read of it: the types its collections hold, the names of its parameters, and
+/// where null may be.
 export fun addJavaMethod(w: ClassWriter, access: Int, name: String, taken: JavaParameters, result: JavaType, c: Code) {
     MethodDetails details = MethodDetails();
     if (taken.signature(result.generic) != taken.descriptor(result.letter)) {
         details.signature = taken.signature(result.generic);
     }
     details.parameterNames = taken.names;
+    List<Int> outer = [];
+    result.markNulls(-1, outer, details.nullMarks);
+    for (k in 0..taken.types.length) {
+        taken.types[k].markNulls(k, outer, details.nullMarks);
+    }
     w.addMethodWith(access, name, taken.descriptor(result.letter), c, details);
 }
 
@@ -445,6 +480,12 @@ export fun javaSourceFiles(sources: Map<String, JavaSource>, package: String, fr
     Map<String, String> files = {};
     for (name in sources) {
         JavaSource source = sources[name];
+        var isMade = source.head.startsWith("public interface") || source.head.startsWith("public enum");
+        for (member in source.members) { isMade = isMade || member.contains("public ${name}(") || member.contains("private ${name}("); }
+        if (!isMade) {
+            // The library alone makes one: without this, Java would say that anybody does.
+            source.members.add("    ${name}() {\n    }\n");
+        }
         String head = if (package == "") "" else "package ${package.substring(0, package.length - 1).replace("/", ".")};\n\n";
         files["${package}${name}.java"] = "// The signatures of what ${from} offers to Java, for an editor to show: the code is in the jar beside this one.\n${head}" +
             "${javadoc(source.documentation, "", "")}${source.head} {\n${source.members.join("\n")}}\n";

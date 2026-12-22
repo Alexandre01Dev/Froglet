@@ -108,6 +108,13 @@ public final class Rt {
         return failure(thrown);
     }
 
+    /** Froglet.release. */
+    public static void release(Object value) {
+        if (value instanceof FObject) {
+            ((FObject) value).$letGo();
+        }
+    }
+
     // Types and conversions.
 
     /** The name {@code typeOf} gives a value. */

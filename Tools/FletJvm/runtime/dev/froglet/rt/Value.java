@@ -27,6 +27,11 @@ public abstract class Value {
         to.text(toString());
     }
 
+    /** Writes a record or an enum of a library compiled for the machine to the {@link Wire} that {@code to} is. */
+    protected void $write(Object to) {
+        throw new IllegalStateException($typeName());
+    }
+
     /** What stands for it inside itself. */
     protected String $cycle() {
         return "<cycle>";
