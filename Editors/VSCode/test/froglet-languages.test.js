@@ -94,3 +94,17 @@ test("package.json contributes what the generated registry says", () => {
     assert.ok(packageJson.activationEvents.includes(`onLanguage:${id}`), id);
   }
 });
+
+test("the files a program can name are watched, those of every language the compiler reads", () => {
+  const model = readFileSync(path.join(__dirname, "../../../Tools/FletSelfHost/Foreign/ForeignModel.flet"), "utf8");
+  const read = [...model.matchAll(/ForeignLanguage\(foreign\w+, "[^"]+", \[([^\]]+)\]\)/gu)]
+    .flatMap((match) => [...match[1].matchAll(/"(\.\w+)"/gu)].map((extension) => extension[1]));
+  assert.ok(read.length >= 6, `the extensions of ForeignModel.flet: ${read}`);
+  const watched = languages.watchedFiles().slice("**/*.{".length, -1).split(",");
+  for (const extension of [...read, ".html", ".htm", ".css", ".moss", ".dew", ".flet", ".fletx", ".pad"]) {
+    assert.ok(watched.includes(extension.slice(1)), `${extension} is watched`);
+  }
+  assert.equal(new Set(watched).size, watched.length, "each once");
+  // They are not this extension's to serve: clangd, pyright and the others go on answering for them.
+  assert.equal(languages.staticSelector().some((filter) => ["c", "rust", "python", "html"].includes(filter.language)), false);
+});

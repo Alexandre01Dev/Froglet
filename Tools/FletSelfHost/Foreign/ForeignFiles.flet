@@ -1,6 +1,6 @@
 // The files of other languages a program names, read: one function per language, each of which starts no process and runs
 // nothing of the project (Docs/froglet/security.md).
-import Foreign.ForeignModel.{ForeignModule, ForeignLanguage, ForeignProblem, ForeignPlace, foreignC, foreignRust, foreignPython, foreignCSharp, symbolText};
+import Foreign.ForeignModel.{ForeignModule, ForeignLanguage, ForeignProblem, ForeignPlace, foreignLanguages, foreignC, foreignRust, foreignPython, foreignCSharp, symbolText};
 import Foreign.ForeignModuleText.{ForeignText, foreignModuleText};
 import Foreign.ForeignUnit.{ForeignUnit, ForeignLibrary};
 import Foreign.CTokens.{CTokens, CToken};
@@ -9,10 +9,10 @@ import Foreign.CReader.{CDeclarations, CFunction, CRecord, readC, givesText};
 import Foreign.CPlan.{CPlan, planC, guardStart};
 import Foreign.RustReader.{RustFile, readRust};
 import Foreign.RustPlan.{RustPlan, planRust, rustShimModule};
-import Foreign.RustPackage.{RustPackage, rustPackageOf};
+import Foreign.RustPackage.{RustPackage, rustPackageIn, rustPackageOf};
 import Foreign.PythonPlan.{loadPythonUnit};
 import Foreign.CSharpPlan.{loadCSharpUnit};
-import Host.Files.{readAllText, FileText, listDir};
+import Host.Files.{readAllText, FileText, listDir, filesNamed};
 import Host.FileSystem.{getDirectoryName, getFileName, getFullPath, combine, fileExists};
 
 /// The unit of the file at `path`, of `language`, the module `name`; null when this frog does not call that language yet.
@@ -37,6 +37,25 @@ export fun loadForeignNamed(language: String, name: String, folder: String): For
     return null;
 }
 
+/// The files of other languages that could stand for the module `stem`, one per language: `physics.h` before `physics.c`.
+export fun foreignFilesFor(stem: String): List<String> {
+    List<String> found = [];
+    for (language in foreignLanguages()) {
+        for (extension in language.extensions) {
+            if (fileExists(stem + extension)) {
+                found.add(stem + extension);
+                break;
+            }
+        }
+    }
+    RustPackage? package = if (found.length == 0) rustPackageIn(stem) else null;
+    if (package != null && fileExists(package.root)) {
+        // A folder with a Cargo.toml: its library.
+        found.add(package.root);
+    }
+    return found;
+}
+
 /// Why `import c "name"` finds no file.
 export fun missingHeader(name: String): String {
     return if (isStandardHeader(name)) "'${name}' is a header of the C library, whose functions a program declares one by one: extern \"c\" fun puts(text: String): Int32;"
@@ -46,6 +65,32 @@ export fun missingHeader(name: String): String {
 /// The header of the system `import c "zlib.h"` names, or null, and the library its functions are in.
 export fun foreignHeader(name: String, platform: CPlatform): String? {
     return headerIn(name, platform);
+}
+
+/// What `import <language> "…"` can name of the libraries installed on the machine, as far as listing folders tells: for C,
+/// the headers at the top of their folders, but the C library's own.
+export fun foreignLibraryFiles(language: String, platform: CPlatform): List<String> {
+    List<String> names = [];
+    if (language != foreignC) {
+        return names;
+    }
+    List<String> none = [];
+    List<String> folders = platform.includes[:];
+    for (holder in platform.packages) {
+        for (package in listDir(holder) ?? none) {
+            folders.add(combine(combine(holder, getFileName(package)), "include"));
+        }
+    }
+    Set<String> seen = Set<String>();
+    for (folder in folders) {
+        for (entry in listDir(folder) ?? none) {
+            String name = getFileName(entry);
+            if (name.endsWith(".h") && !isStandardHeader(name) && seen.add(name)) {
+                names.add(name);
+            }
+        }
+    }
+    return names;
 }
 
 /// The library of the header at `path`, which a program includes as `header`: the one beside its folder that has the header's
@@ -393,14 +438,8 @@ fun cSourcesFor(header: String, number: Int, declared: CDeclarations, platform: 
     if (wanted.length == 0) {
         return found;
     }
-    List<String> names = listDir(folder) ?? found;
-    names.sort();
     var read = 0;
-    for (entry in names) {
-        String name = getFileName(entry);
-        if (!name.toLower().endsWith(".c") && !isCppFile(name)) {
-            continue;
-        }
+    for (name in filesNamed(folder, [".c", ".cpp", ".cc", ".cxx"])) {
         read += 1;
         if (read > mostSources) {
             break;

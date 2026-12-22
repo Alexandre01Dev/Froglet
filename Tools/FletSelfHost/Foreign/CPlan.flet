@@ -163,6 +163,9 @@ class CPlanner {
     var recordTrouble: Map<String, String> = {};
     var classOf: Map<String, String> = {};
     var closers: Map<String, String> = {};
+    /// The classes that a function gives to the caller to let go, as the file says, and those that one gives without a word.
+    var owned: Set<String>;
+    var lent: Set<String>;
     var taken: Set<String>;
     var serial: Int = 0;
 
@@ -173,6 +176,8 @@ class CPlanner {
         this.prefix = prefix;
         this.offered = offered;
         this.library = library;
+        this.owned = Set<String>();
+        this.lent = Set<String>();
         this.taken = Set<String>();
     }
 
@@ -229,6 +234,12 @@ class CPlanner {
             if (this.offered[record.file] && record.isComplete && record.shownName() != "" && !this.closers.containsKey(record.spelling()) &&
                     this.recordNamed(record) == "" && !this.classOf.containsKey(record.spelling())) {
                 this.leaveOut(record.shownName(), "${this.recordTrouble.get(record.spelling()) ?? "it does not cross"}", record.file, record.line);
+            }
+        }
+        for (held in this.module.classes) {
+            if (this.lent.contains(held.name) || !this.owned.contains(held.name)) {
+                held.disposeDoc = if (held.release == "") "Forgets it: this file has no function that lets one go."
+                    else "Lets it go, with `${held.release}`. Nothing else does: C does not say who keeps what a function gives.";
             }
         }
         this.writeShim();
@@ -1021,6 +1032,7 @@ class CPlanner {
                 made.result = if (type.isNonNull) object else foreignOption(object);
                 String table = "${this.prefix}_classes[${this.numberOf(this.plan.classNames, held)}]";
                 // C does not say who keeps a pointer it was given, so nothing is let go unasked but what the file says is the caller's.
+                (if (function.releasedBy == "") this.lent else this.owned).add(held);
                 gives.add(if (function.releasedBy != "") "        flet_give_held(call, result, ${table}, (void *)given, ${this.releaserOf(function.releasedBy, record.spelling())});"
                     else "        flet_give_manual(call, result, ${table}, (void *)given, ${if (target.isConst) "NULL" else this.releaseOf(record)});");
                 return "";

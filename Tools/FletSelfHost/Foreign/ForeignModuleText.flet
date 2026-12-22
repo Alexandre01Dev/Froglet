@@ -238,7 +238,7 @@ class ForeignTextWriter {
         }
         if (disposes) {
             Bool closes = held.disposal != "";
-            this.put("\n    /// ${if (closes) "Closes it and lets it go" else "Lets it go now"}. Without this call it goes when its last use does${if (closes) ", and is not closed" else ""}.\n");
+            this.put("\n    /// ${if (held.disposeDoc != "") held.disposeDoc else "${if (closes) "Closes it and lets it go" else "Lets it go now"}. Without this call it goes when its last use does${if (closes) ", and is not closed" else ""}."}\n");
             this.put("    ${if (held.base == "") "" else "override "}fun dispose() {\n        ${hidden}Dispose(this);\n    }\n");
         }
         this.put("}\n");

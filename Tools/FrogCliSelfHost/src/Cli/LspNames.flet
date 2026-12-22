@@ -1,0 +1,564 @@
+// What the name under the caret is, for `frog lsp`: found once, the same way for hover, definition, references, rename and
+// signature help. It is a name the file declares, a module, a name another module offers (a Froglet file, a page, a C
+// header: Cli/LspModules.flet), a member of a type, or the library's. A name that cannot be told gets no answer, rather
+// than one about another thing of that name.
+import Text.SourceText.{SourceText};
+import Text.TextPosition.{TextPosition};
+import Text.TextSpan.{TextSpan};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Syntax.SyntaxNodes.{SyntaxNode, CompilationUnitSyntax, MemberAccessExpressionSyntax, NamedArgumentSyntax, CallExpressionSyntax, RecordWithExpressionSyntax};
+import Host.FileSystem.{getFileName};
+import Diagnostics.FixTable.{splitOn};
+import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, ForeignPlace, ForeignSkipped, foreignLanguageNamed};
+import Foreign.ForeignModuleText.{ForeignText, ForeignTextPlace};
+import Foreign.ForeignNames.{bareName};
+import Foreign.ForeignUnit.{ForeignUnit};
+import Html.HtmlModule.{HtmlPageMember};
+import Cli.LspForeign.{wordIn};
+import Cli.LspSymbols.{Declaration, DeclarationKind, ModuleUse, overloadsOf, declarationFor, declarationText, identifierAt, isValueKind, nameTokenOf, pathTo, spansNamed, containsOffset};
+import Cli.LspNavigation.{NamedModule, ParsedFile, ProjectHit, LspWorkspace, LibraryEntry, builtInTypes, declaredHover, hoverJson, isTypeKind};
+import Cli.LspModules.{modulesNamedBy};
+import Cli.LspTypes.{MemberItem, broughtName, declarationItem, detailOf, documentationOf, dotBefore, memberAt, membersOfType, moduleBehind, offeredBy, typeDeclaration, typeOfExpression, libraryItem};
+
+export class NameTarget {
+    var name: String;
+    var span: TextSpan;
+    /// A name the file declares itself.
+    var local: Declaration? = null;
+    /// A name another module offers, a type's member, or the library's.
+    var item: MemberItem? = null;
+    /// What a module's name, a path or an alias stands for.
+    var module: NamedModule? = null;
+    /// A name after a dot, of something whose type is not known.
+    var isUnknownMember: Bool = false;
+
+    init(name: String, span: TextSpan) {
+        this.name = name;
+        this.span = span;
+    }
+
+    /// The declaration it leads to, and the file that holds it.
+    fun declared(): Declaration? {
+        return this.local ?? this.item?.declaration;
+    }
+}
+
+/// What the name at `offset` is, or null when there is no name there.
+export fun targetAt(file: ParsedFile, offset: Int, workspace: LspWorkspace): NameTarget? {
+    for (one in modulesNamedBy(file, workspace)) {
+        if (containsOffset(one.named.writtenSpan, offset)) {
+            NameTarget target = NameTarget(one.named.written, one.named.writtenSpan);
+            target.module = one;
+            return target;
+        }
+    }
+    // Between two names there is nothing to look for in the tree.
+    Bool isName = (offset < file.text.length && isPartOfName(file.text.substring(offset, 1))) || (offset > 0 && isPartOfName(file.text.substring(offset - 1, 1)));
+    SyntaxToken? token = if (isName) identifierAt(file.tree.root, offset) else null;
+    return if (token == null) null else targetOf(file, token.text, token.span(), workspace);
+}
+
+/// What `name`, written at `span` in `file`, is.
+export fun targetOf(file: ParsedFile, name: String, span: TextSpan, workspace: LspWorkspace): NameTarget {
+    NameTarget target = NameTarget(name, span);
+    for (behind in modulesNamedBy(file, workspace)) {
+        if (!containsOffset(behind.named.span, span.start)) {
+            continue;
+        }
+        for (asked in behind.named.names) {
+            if (asked.span().start == span.start) {
+                target.item = askedOf(behind, name, workspace);
+                return target;
+            }
+        }
+        target.module = behind;
+        return target;
+    }
+    if (dotBefore(file.text, span.start) >= 0) {
+        target.item = memberAt(file, span.start, name, workspace) ?? memberOfExpression(file, span.start, name, workspace);
+        target.isUnknownMember = target.item == null;
+        return target;
+    }
+    NamedArgumentSyntax? argument = if (isBeforeColon(file.text, span.end())) argumentNamed(file, span.start) else null;
+    if (argument != null) {
+        target.item = parameterItem(file, argument, workspace);
+        target.isUnknownMember = target.item == null;
+        return target;
+    }
+    Declaration? declared = declarationFor(file.declarations, name, span.start);
+    if (declared == null) {
+        target.item = broughtName(file, name, workspace);
+    } else if (declared.kind == DeclarationKind.Import) {
+        target.module = moduleBehind(file, name, workspace);
+    } else {
+        target.local = declared;
+    }
+    return target;
+}
+
+/// The name `import m.{name}` asks for.
+fun askedOf(behind: NamedModule, name: String, workspace: LspWorkspace): MemberItem? {
+    ParsedFile? module = behind.module;
+    if (module != null) {
+        return offeredBy(module, name);
+    }
+    LibraryEntry? entry = workspace.qualifiedFunctions.get((behind.library ?? "") + "." + name);
+    return if (entry == null) null else libraryItem(entry, 3);
+}
+
+/// A member of what is not a chain of names: `(x as Point).y`, `[1, 2].length`.
+fun memberOfExpression(file: ParsedFile, nameStart: Int, name: String, workspace: LspWorkspace): MemberItem? {
+    for (node in pathTo(file.tree.root, nameStart)) {
+        if (node is MemberAccessExpressionSyntax access) {
+            if (access.nameToken.span().start == nameStart) {
+                String? type = typeOfExpression(access.receiver, file, nameStart, workspace);
+                if (type != null) {
+                    for (item in membersOfType(file, type, workspace, false, file, name)) {
+                        if (item.name == name) {
+                            return item;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return null;
+}
+
+fun isBeforeColon(text: String, at: Int): Bool {
+    return at < text.length && text.substring(at, if (text.length - at < 40) text.length - at else 40).trim().startsWith(":");
+}
+
+/// The argument whose name (`dt` in `step(dt: 0.5)`) starts at `start`.
+fun argumentNamed(file: ParsedFile, start: Int): NamedArgumentSyntax? {
+    for (node in pathTo(file.tree.root, start)) {
+        if (node is NamedArgumentSyntax argument) {
+            if (argument.nameToken.span().start == start) {
+                return argument;
+            }
+        }
+    }
+    return null;
+}
+
+/// The parameter or the field a named argument gives.
+fun parameterItem(file: ParsedFile, argument: NamedArgumentSyntax, workspace: LspWorkspace): MemberItem? {
+    String name = argument.nameToken.text;
+    CallExpressionSyntax? around = null;
+    String? copied = null;
+    for (node in pathTo(file.tree.root, argument.nameToken.span().start)) {
+        if (node is CallExpressionSyntax call) {
+            if (call.openParenthesisToken.span().start < argument.nameToken.span().start) {
+                around = call;
+                copied = null;
+            }
+        } else if (node is RecordWithExpressionSyntax copy) {
+            copied = typeOfExpression(copy.receiver, file, copy.span().start, workspace);
+        }
+    }
+    if (copied != null) {
+        for (item in membersOfType(file, copied, workspace, false, file, name)) {
+            if (item.name == name) {
+                return item;
+            }
+        }
+        return null;
+    }
+    NameTarget? callee = if (around == null) null else calleeOf(file, around, workspace);
+    Declaration? d = callee?.declared();
+    if (callee == null || d == null) {
+        return null;
+    }
+    ParsedFile holder = callee.item?.file ?? file;
+    List<Declaration> candidates = [];
+    for (parameter in d.scoped) {
+        candidates.add(parameter);
+    }
+    if (isTypeKind(d.kind)) {
+        for (child in d.children) {
+            if (child.kind == DeclarationKind.Constructor) {
+                for (parameter in child.scoped) {
+                    candidates.add(parameter);
+                }
+            } else if (d.kind == DeclarationKind.Record) {
+                candidates.add(child);
+            }
+        }
+    }
+    for (candidate in candidates) {
+        if (candidate.name == name) {
+            return declarationItem(candidate, holder);
+        }
+    }
+    return null;
+}
+
+/// The function or the type a call names.
+export fun calleeOf(file: ParsedFile, call: CallExpressionSyntax, workspace: LspWorkspace): NameTarget? {
+    SyntaxToken? token = nameTokenOf(call.target as SyntaxNode);
+    return if (token == null || token.text == "") null else targetOf(file, token.text, token.span(), workspace);
+}
+
+// ---- hover ----
+
+/// textDocument/hover.
+export fun hoverAnswer(file: ParsedFile, offset: Int, workspace: LspWorkspace): String? {
+    NameTarget? target = targetAt(file, offset, workspace);
+    if (target == null) {
+        return null;
+    }
+    Declaration? local = target.local;
+    if (local != null) {
+        return declaredHover(file, offset, local, detailOf(local, file, workspace), target.span);
+    }
+    NamedModule? module = target.module;
+    if (module != null) {
+        return moduleHover(file, module, target);
+    }
+    MemberItem? item = target.item;
+    if (item != null) {
+        return hoverJson(itemSignature(item, workspace), itemDocumentation(item, workspace), file.source, target.span);
+    }
+    if (target.isUnknownMember) {
+        return null;
+    }
+    // A type every program knows (List, Int…) or one of the host's (Window…): its name and where it comes from.
+    if (builtInTypes().contains(target.name)) {
+        return hoverJson(target.name, "*std*", file.source, target.span);
+    }
+    return if (workspace.typeNames.contains(target.name)) hoverJson(target.name, "*native*", file.source, target.span) else null;
+}
+
+/// The line of Froglet that says what an item is.
+export fun itemSignature(item: MemberItem, workspace: LspWorkspace): String {
+    Declaration? d = item.declaration;
+    ParsedFile? holder = item.file;
+    if (d != null && holder != null) {
+        return declarationText(d, detailOf(d, holder, workspace));
+    }
+    return if (item.page != null) item.name + ": " + (item.detail ?? "HtmlElement") else if (item.refused != null) item.name else item.detail ?? item.name;
+}
+
+/// Its comment, then what its own language writes and where, for a name of another language; its file, for a Froglet one.
+export fun itemDocumentation(item: MemberItem, workspace: LspWorkspace): String? {
+    List<String> parts = [];
+    String? written = documentationOf(item);
+    if (written != null) {
+        parts.add(written);
+    }
+    ParsedFile? holder = item.file;
+    ForeignUnit? unit = holder?.foreign;
+    if (unit != null) {
+        ForeignPlace? place = placeOfItem(item);
+        if (place != null) {
+            String declaration = writtenAt(place, workspace);
+            if (declaration != "") {
+                parts.add("```${unit.module.language}\n${declaration}\n```");
+            }
+            parts.add("*${getFileName(place.file)}:${place.line}*");
+        }
+    } else if (holder != null && item.page == null) {
+        String shown = getFileName(holder.generatedFrom ?? holder.path);
+        parts.add("*${if (shown.startsWith("<")) shown.substring(1, shown.length - 2) else shown}*");
+    }
+    return if (parts.length == 0) null else parts.join("\n\n");
+}
+
+/// The declaration at a place as its file writes it: the line, and those it goes on over while a parenthesis is open.
+fun writtenAt(place: ForeignPlace, workspace: LspWorkspace): String {
+    SourceText? source = workspace.sourceOf(place.file);
+    if (source == null) {
+        return "";
+    }
+    List<String> shown = [];
+    var depth = 0;
+    Int first = clamp(place.line - 1, 0, source.lineCount() - 1);
+    for (k in first..source.lineCount()) {
+        String line = source.getText(TextSpan.fromBounds(source.getLineStart(k), source.getLineEnd(k))).trim();
+        if (shown.length > 11) {
+            shown.add("...");
+            break;
+        }
+        shown.add(if (k == first) line else "    " + line);
+        for (open in ["(", "["]) {
+            depth += splitOn(line, open).length - 1;
+        }
+        for (close in [")", "]"]) {
+            depth -= splitOn(line, close).length - 1;
+        }
+        if (depth <= 0) {
+            break;
+        }
+    }
+    var whole = shown.join("\n").trim();
+    // What it declares, not what its body does.
+    if (whole.endsWith("{")) {
+        whole = whole.substring(0, whole.length - 1).trim();
+    }
+    return whole;
+}
+
+fun moduleHover(file: ParsedFile, behind: NamedModule, target: NameTarget): String? {
+    ParsedFile? module = behind.module;
+    if (module == null) {
+        return if (behind.library == null) null else hoverJson("module ${behind.library}", "*library*", file.source, target.span);
+    }
+    ForeignUnit? unit = module.foreign;
+    String shown = getFileName(module.generatedFrom ?? module.path);
+    String name = if (behind.named.isPath) behind.named.alias ?? shown else behind.named.written;
+    if (unit == null) {
+        return hoverJson("module ${name}", if (shown.startsWith("<")) "*library*" else "*${shown}*", file.source, target.span);
+    }
+    ForeignLanguage? language = foreignLanguageNamed(unit.module.language);
+    Int usable = module.offered().length;
+    Int refused = unit.module.skipped.length;
+    List<String> parts = [];
+    if (unit.module.doc != "") {
+        parts.add(unit.module.doc);
+    }
+    parts.add("*${shown}*, a ${language?.shown ?? ""} file: ${usable} ${if (usable == 1) "name" else "names"}" +
+        (if (refused == 0) "." else ", and ${refused} that Froglet cannot use, last in the completion with the reason."));
+    return hoverJson("module ${name}", parts.join("\n\n"), file.source, target.span);
+}
+
+// ---- places ----
+
+/// Where the file of another language writes an item.
+fun placeOfItem(item: MemberItem): ForeignPlace? {
+    ForeignSkipped? refused = item.refused;
+    if (refused != null) {
+        return refused.place;
+    }
+    Declaration? d = item.declaration;
+    ForeignUnit? unit = item.file?.foreign;
+    if (d == null || unit == null) {
+        return null;
+    }
+    for (one in unit.text.places) {
+        if (one.start == d.nameSpan.start) {
+            return one.place;
+        }
+    }
+    return null;
+}
+
+/// Where in `source` the name shown as `name` is written: at the place its reader gave, else the word of that line that is
+/// that name, else the nearest line that writes it, since the text may have changed after it was read.
+export fun spanOfPlace(source: SourceText, place: ForeignPlace, name: String): TextSpan {
+    Int wanted = clamp(place.line - 1, 0, source.lineCount() - 1);
+    TextSpan? found = wordOfLine(source, wanted, place.column, name);
+    var away = 1;
+    while (found == null && (wanted - away >= 0 || wanted + away < source.lineCount())) {
+        if (wanted - away >= 0) {
+            found = wordOfLine(source, wanted - away, 0, name);
+        }
+        if (found == null && wanted + away < source.lineCount()) {
+            found = wordOfLine(source, wanted + away, 0, name);
+        }
+        away += 1;
+    }
+    return found ?? TextSpan(source.getLineStart(wanted), 0);
+}
+
+/// The word of a line that is `name`: exactly, the one at `column` or after first; else written another way.
+fun wordOfLine(source: SourceText, line: Int, column: Int, name: String): TextSpan? {
+    Int start = source.getLineStart(line);
+    String text = source.getText(TextSpan.fromBounds(start, source.getLineEnd(line)));
+    Int after = if (column > 0 && column < text.length) wordIn(text, name, column) else -1;
+    Int exact = if (after >= 0) after else wordIn(text, name);
+    if (exact >= 0) {
+        return TextSpan(start + exact, name.length);
+    }
+    if (!bareName(text).contains(bareName(name))) {
+        return null;
+    }
+    var at = 0;
+    while (at < text.length) {
+        var end = at;
+        while (end < text.length && isPartOfName(text.substring(end, 1))) {
+            end += 1;
+        }
+        if (end > at && bareName(text.substring(at, end - at)) == bareName(name)) {
+            return TextSpan(start + at, end - at);
+        }
+        at = if (end > at) end else at + 1;
+    }
+    return null;
+}
+
+fun isPartOfName(c: String): Bool {
+    return c == "_" || "0123456789".contains(c) || c.toLower() != c.toUpper();
+}
+
+/// Where an item is declared: in its Froglet file, in the file of another language it is read from, in the page. Nothing for
+/// the library's.
+export fun placesOfItem(item: MemberItem, workspace: LspWorkspace): List<ProjectHit> {
+    List<ProjectHit> hits = [];
+    HtmlPageMember? page = item.page;
+    ParsedFile? holder = item.file;
+    if (page != null || holder == null) {
+        SourceText? source = if (page == null) null else workspace.sourceOf(item.pagePath ?? "");
+        if (page != null && source != null) {
+            hits.add(ProjectHit(source.filePath, source, page.span));
+        }
+        return hits;
+    }
+    Declaration? d = item.declaration;
+    String? origin = holder.generatedFrom;
+    if (origin == null) {
+        if (d != null && !holder.path.startsWith("<")) {
+            hits.add(ProjectHit(holder.path, holder.source, d.nameSpan));
+        }
+        return hits;
+    }
+    ForeignPlace? place = placeOfItem(item);
+    SourceText? source = workspace.sourceOf(if (place == null) origin else place.file);
+    if (source == null) {
+        return hits;
+    }
+    if (place != null) {
+        hits.add(ProjectHit(source.filePath, source, spanOfPlace(source, place, item.name)));
+        return hits;
+    }
+    // A style sheet or a shader: no place is kept, the first line that writes the name is where it is declared.
+    hits.add(ProjectHit(origin, source, spanOfPlace(source, ForeignPlace(origin, 1, 0, 0), item.name)));
+    return hits;
+}
+
+/// The file a module is, at its start.
+fun placesOfModule(behind: NamedModule, workspace: LspWorkspace): List<ProjectHit> {
+    List<ProjectHit> hits = [];
+    ParsedFile? module = behind.module;
+    String path = if (module == null) "" else module.generatedFrom ?? module.path;
+    SourceText? source = if (path == "" || path.startsWith("<")) null else workspace.sourceOf(path);
+    if (source != null) {
+        hits.add(ProjectHit(path, source, TextSpan(0, 0)));
+    }
+    return hits;
+}
+
+/// textDocument/definition: where the name at `offset` is declared.
+export fun definitionsAt(file: ParsedFile, offset: Int, files: List<String>, workspace: LspWorkspace): List<ProjectHit> {
+    List<ProjectHit> hits = [];
+    NameTarget? target = targetAt(file, offset, workspace);
+    if (target == null) {
+        return hits;
+    }
+    Declaration? local = target.local;
+    if (local != null) {
+        hits.add(ProjectHit(file.path, file.source, local.nameSpan));
+        return hits;
+    }
+    NamedModule? module = target.module;
+    if (module != null) {
+        return placesOfModule(module, workspace);
+    }
+    MemberItem? item = target.item;
+    return if (item != null) placesOfItem(item, workspace) else guessedDeclarations(file, target, files, workspace);
+}
+
+/// Where a name that cannot be told may be declared: the members of that name when it follows a dot, else what the other
+/// files of the project export under it.
+fun guessedDeclarations(file: ParsedFile, target: NameTarget, files: List<String>, workspace: LspWorkspace): List<ProjectHit> {
+    List<ProjectHit> hits = [];
+    for (path in files) {
+        ParsedFile? other = if (path == file.path) file else workspace.parseFile(path);
+        if (other == null || !other.text.contains(target.name)) {
+            continue;
+        }
+        for (d in other.declarations) {
+            if (!target.isUnknownMember && d.name == target.name && d.isExported) {
+                hits.add(ProjectHit(other.path, other.source, d.nameSpan));
+            }
+            if (target.isUnknownMember && isTypeKind(d.kind)) {
+                for (child in d.children) {
+                    if (child.name == target.name && child.kind != DeclarationKind.Constructor) {
+                        hits.add(ProjectHit(other.path, other.source, child.nameSpan));
+                    }
+                }
+            }
+        }
+    }
+    return hits;
+}
+
+/// textDocument/typeDefinition: where the type of the name at `offset` is declared, or the type it names.
+export fun typeDefinitionsAt(file: ParsedFile, offset: Int, workspace: LspWorkspace): List<ProjectHit> {
+    List<ProjectHit> none = [];
+    NameTarget? target = targetAt(file, offset, workspace);
+    Declaration? d = target?.declared();
+    if (target == null || d == null) {
+        return none;
+    }
+    ParsedFile holder = target.item?.file ?? file;
+    if (isTypeKind(d.kind)) {
+        return placesOfItem(declarationItem(d, holder), workspace);
+    }
+    String? type = if (isValueKind(d.kind)) detailOf(d, holder, workspace) else d.valueType;
+    MemberItem? found = if (type == null) null else typeDeclaration(holder, type, workspace) ?? typeDeclaration(file, type, workspace);
+    return if (found == null) none else placesOfItem(found, workspace);
+}
+
+// ---- references ----
+
+/// What two targets that are the same thing have in common, or "" when it is not known what the target is.
+fun identityOf(target: NameTarget, file: ParsedFile): String {
+    Declaration? d = target.declared();
+    if (d != null) {
+        ParsedFile holder = target.item?.file ?? file;
+        return "${holder.generatedFrom ?? holder.path}:${overloadsOf(d, holder.declarations)[0].nameSpan.start}";
+    }
+    NamedModule? module = target.module;
+    if (module != null) {
+        ParsedFile? parsed = module.module;
+        return "module ${parsed?.generatedFrom ?? parsed?.path ?? module.library ?? ""}";
+    }
+    MemberItem? item = target.item;
+    if (item == null) {
+        return "";
+    }
+    LibraryEntry? entry = item.library;
+    return if (entry != null) "library ${entry.owner}.${entry.name}" else "${item.pagePath ?? item.file?.generatedFrom ?? ""}#${item.name}";
+}
+
+/// Whether `d` is a member of a type: its uses are after a dot, where what is before it is not always known.
+fun isMember(d: Declaration?, holder: ParsedFile): Bool {
+    if (d == null) {
+        return false;
+    }
+    for (owner in holder.declarations) {
+        if (isTypeKind(owner.kind) && owner.children.contains(d)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// Every place of `files` that names what `target`, a name of `file`, is, its declarations among them.
+export fun usesOf(file: ParsedFile, target: NameTarget, files: List<String>, workspace: LspWorkspace): List<ProjectHit> {
+    List<ProjectHit> hits = [];
+    String wanted = identityOf(target, file);
+    Bool member = target.isUnknownMember || isMember(target.declared(), target.item?.file ?? file);
+    for (path in files) {
+        ParsedFile? other = if (path == file.path) file else workspace.parseFile(path);
+        if (other == null || !other.text.contains(target.name)) {
+            continue;
+        }
+        for (span in spansNamed(other.tree.root, target.name)) {
+            NameTarget found = targetOf(other, target.name, span, workspace);
+            String identity = identityOf(found, other);
+            Bool same = if (identity == "" || wanted == "") found.isUnknownMember == member && (member || other == file) else identity == wanted;
+            if (same) {
+                hits.add(ProjectHit(other.path, other.source, span));
+            }
+        }
+    }
+    MemberItem? item = target.item;
+    if (item != null && item.file?.generatedFrom != null) {
+        for (hit in placesOfItem(item, workspace)) {
+            hits.add(hit);
+        }
+    }
+    return hits;
+}

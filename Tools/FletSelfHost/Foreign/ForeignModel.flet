@@ -290,6 +290,8 @@ export class ForeignClass {
     var fills: Bool = false;
     /// The function of the shim that `dispose()` calls, when it does more than let it go: close() of a Java object.
     var disposal: String = "";
+    /// What `dispose()` says of itself when the end of the last use does not let the object go; "" when it does.
+    var disposeDoc: String = "";
     var doc: String = "";
     var place: ForeignPlace?;
 

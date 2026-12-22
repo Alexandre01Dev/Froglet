@@ -5,7 +5,7 @@ import Foreign.CSharpReader.{CSharpFile, CSharpDeclaration, CSharpForm, CSharpMe
 import Foreign.CSharpText.{csharpWhole};
 import Foreign.ForeignModel.{ForeignPlace};
 import Host.Chars.{codeUnitsOf};
-import Host.Files.{readAllText, FileText, listDir};
+import Host.Files.{readAllText, FileText, filesNamed};
 import Host.FileSystem.{getDirectoryName, getFileName, combine};
 
 export class CSharpProject {
@@ -19,12 +19,8 @@ export class CSharpProject {
     init(path: String) {
         this.files.add(readFile(path));
         String folder = getDirectoryName(path) ?? "";
-        List<String> none = [];
-        List<String> names = listDir(folder) ?? none;
-        names.sort();
-        for (entry in names) {
-            String name = getFileName(entry);
-            if (name.toLower().endsWith(".cs") && name != getFileName(path)) {
+        for (name in filesNamed(folder, [".cs"])) {
+            if (name != getFileName(path)) {
                 this.beside.add(readFile(combine(folder, name)));
             }
         }

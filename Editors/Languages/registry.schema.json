@@ -91,6 +91,17 @@
         }
       }
     },
+    "namedFiles": {
+      "description": "The extensions of the files that are not this language's and that a program of it can name (import physics.{step} reads physics.h, include \"page.html\" as page a page). An editor tells the server when one changes on the disk; the file keeps its own language and its own servers.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^\\.[A-Za-z0-9][A-Za-z0-9_-]*$",
+        "maxLength": 32
+      },
+      "uniqueItems": true,
+      "maxItems": 64
+    },
     "editorIdentity": {
       "description": "own: editors give these files this entry's id (a file type of its own). base: editors keep treating them as the base language (same VS Code language, Neovim filetype, JetBrains file type, so the same grammar, snippets and commands); only the server applies the variant. Default: own for a language, base for a variant matched by patterns only.",
       "enum": [
