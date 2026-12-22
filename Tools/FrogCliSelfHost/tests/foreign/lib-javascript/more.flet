@@ -131,6 +131,9 @@ export fun store(box: Box): Int {
     stored.add(box);
     return stored.length;
 }
+export fun storedBoxes(): List<Box> {
+    return stored[:];
+}
 export fun storedSizes(): List<Int> {
     return stored.map(fun(box: Box): Int => box.size);
 }

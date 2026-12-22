@@ -3,3 +3,4 @@ $ PYTHONPATH=out/python python3 main.py | sed 's/True/true/g'
 $ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; dotnet_run --project csharp
 $ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; cxx -Iout/cpp/include main.cpp out/cpp/lib/libnames.a -lpthread -o main && ./main
 $ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; cargo_run --manifest-path rust/Cargo.toml
+$ node main.mjs

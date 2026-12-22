@@ -217,14 +217,22 @@ export class ScriptAddon extends ScriptShape {
         rows.add("{ \"${function.link}\", \"${this.lettersTaken(function, hasSelf)}\", ${this.letterGiven(function)}, ${this.waits(function)}, run_${rows.length} },");
     }
 
-    /// What lets go of an object, whichever class it is of, and what says which.
+    /// What lets go of an object, whichever class it is of, and what says which one it is, and of which.
     fun writeObjectCode() {
         String type = this.library.own["type"];
+        String identity = this.library.own["identity"];
         Bool hasClasses = this.library.classes.length > 0;
-        if (hasClasses) { this.out.add("int32_t ${type}(const void *);"); }
+        if (hasClasses) {
+            this.out.add("int32_t ${type}(const void *);");
+            this.out.add("int64_t ${identity}(const void *);");
+        }
         for (klass in this.library.classes) { this.out.add("void ${klass.release}(void *);"); }
         this.out.add("static int32_t type_of(void *object) {");
         this.out.add("    return ${if (hasClasses) "${type}(object)" else "object == NULL ? 0 : -1"};");
+        this.out.add("}");
+        this.out.add("");
+        this.out.add("static int64_t identity_of(void *object) {");
+        this.out.add("    return ${if (hasClasses) "${identity}(object)" else "(int64_t)(uintptr_t)object"};");
         this.out.add("}");
         this.out.add("");
         this.out.add("static void let_go_of(void *object) {");
