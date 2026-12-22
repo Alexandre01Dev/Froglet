@@ -1,5 +1,5 @@
 // L'IA tape, la grenouille boit son chocolat dans son transat. Le robot suit ce que dit le terminal.
-import { pantin, el, met, mel, borne, doux } from './pantin.js?v=50'
+import { pantin, el, met, mel, borne, doux } from './pantin.js?v=55'
 const { sin: S, cos: C, PI, abs, max, min, exp, floor, random: alea } = Math, SOL = 800
 export function robot(svg) {
   const fond = el('g', svg), transat = el('g', svg), qui = el('g', svg), r = el('g', svg), bureau = el('g', svg), notes = el('g', svg)

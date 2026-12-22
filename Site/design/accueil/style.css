@@ -162,3 +162,5 @@ main>.bloc{width:min(1120px,100% - 48px);margin-inline:auto}
 .t-ligne{display:flex;align-items:center;gap:10px}.t-ligne label{flex:1;min-width:0}.t-ligne.lit label>span{visibility:hidden}
 .ouvre-ribbit.etroit{display:none}@media (max-width:1180px){.ouvre-ribbit.etroit{display:block}}
 @media (max-width:900px){.large2{grid-template-columns:minmax(0,1fr)}}
+.page-livre:has(canvas){padding:0;overflow:hidden;background:#0f7669}.bassin{display:block;width:100%}
+@media (max-width:900px){.etagere{overflow-x:auto;overflow-y:hidden;margin:0 -24px;padding:14px 24px 0;scrollbar-width:none;-webkit-overflow-scrolling:touch}.etagere::-webkit-scrollbar{display:none}.rayon{min-width:720px}.etagere .livre>span{font-size:15px}}

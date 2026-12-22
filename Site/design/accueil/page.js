@@ -1,24 +1,25 @@
-import { scene } from './marche.js?v=50'
-import { tadpole, ENUMS } from './tadpole.js?v=50'
-import { danse } from './danse.js?v=50'
-import { coffre } from './coffre.js?v=50'
-import { cirque } from './cirque.js?v=50'
-import { lien, mot as mot_ } from './lien.js?v=50'
-import { filet } from './filet.js?v=50'
-import { DE } from './langues-du-de.js?v=50'
-import { REFLEXES } from './reflexes.js?v=50'
-import { robot } from './robot.js?v=50'
-import { terminal } from './terminal.js?v=50'
-import { magie } from './magie.js?v=50'
-import { rayon } from './rayon.js?v=50'
-import { SORTIES, LIVRES } from './sorties.js?v=50'
-import { etapes } from './etapes.js?v=50'
-import { INTEROP, ROUE_FLET } from './interop.js?v=50'
-import { ech, teinte, volet } from './code.js?v=50'
-import { menu } from './menu.js?v=50'
-import { execute, repare, compile, lance_, dis, charge, la } from './vrai.js?v=50'
-import { ressort } from './ressort.js?v=50'
-import { ligneDeau } from './ligne.js?v=50'
+import { scene } from './marche.js?v=55'
+import { tadpole, ENUMS } from './tadpole.js?v=55'
+import { danse } from './danse.js?v=55'
+import { coffre } from './coffre.js?v=55'
+import { cirque } from './cirque.js?v=55'
+import { lien, mot as mot_ } from './lien.js?v=55'
+import { filet } from './filet.js?v=55'
+import { DE } from './langues-du-de.js?v=55'
+import { REFLEXES } from './reflexes.js?v=55'
+import { robot } from './robot.js?v=55'
+import { terminal } from './terminal.js?v=55'
+import { magie } from './magie.js?v=55'
+import { rayon } from './rayon.js?v=55'
+import { SORTIES, LIVRES } from './sorties.js?v=55'
+import { joueFrog, range } from './livre-frog.js?v=55'
+import { etapes } from './etapes.js?v=55'
+import { INTEROP, ROUE_FLET } from './interop.js?v=55'
+import { ech, teinte, volet } from './code.js?v=55'
+import { menu } from './menu.js?v=55'
+import { execute, repare, compile, lance_, dis, charge, la } from './vrai.js?v=55'
+import { ressort } from './ressort.js?v=55'
+import { ligneDeau } from './ligne.js?v=55'
 const $ = i => document.getElementById(i)
 // ---------- la roue
 const ECRAN = `include std.dom;
@@ -200,15 +201,20 @@ $('terminal').addEventListener('pointerenter', () => vraiFrog().then(m => m.char
 const lc = $('cibles'), mage = magie($('magie')); mage.fige(.9); mage.demarre(); const fil2 = lien($('fenetres2')); let cb = 0
 volet($('roueFlet'), SORTIES.wheel, { apres: h => h.replace('<span class="fn">turn</span>', '<span class="fn relie">turn</span>') })
 const relie2 = a => fil2.trace(mot_($('roueFlet').querySelector('code'), 'turn('), mot_($('usage').querySelector('code'), SORTIES.usages[cb].mot), a)
-function sortie(i, anime = true) { cb = i; const u = SORTIES.usages[i]; $('nomUsage').textContent = u.fichier; volet($('usage'), u.code, { langue: u.langue, apres: h => h.replace(new RegExp(`(<span class="fn">)(${u.mot})(</span>)`), '<span class="fn relie">$2$3') }); $('faire').textContent = u.sortie; [...lc.children].forEach((b, j) => b.setAttribute('aria-selected', j === i)); if (anime) mage.sors(u.cle); relie2(anime) }
+function sortie(i, anime = true) { cb = i; const u = SORTIES.usages[i]; $('nomUsage').textContent = u.fichier; volet($('usage'), u.code, { langue: u.langue, apres: h => h.replace(new RegExp(`(<span class="fn">)(${u.mot})(</span>)`), '<span class="fn relie">$2$3') }); $('faire').textContent = u.sortie; [...lc.children].forEach((b, j) => b.setAttribute('aria-selected', j === i)); if (anime) mage.sors(u.cle); relie2(anime); vitrine(u) }
+// la page web est la vraie : compilee et lancee ici, le bouton compte
+let montree = null; async function vitrine(u) {
+  const ou = $('pageSortie'); montree?.stop?.(); montree = null; ou.hidden = u.cle !== 'page'; if (ou.hidden) return; ou.innerHTML = '<button type="button">Rolled 0.00 m</button>'
+  try { let r; do { r = await compile({ 'main.fletx': u.code, 'wheel.flet': SORTIES.wheel }, 'main.fletx'); if (r.cancelled) await new Promise(q => setTimeout(q, 90)) } while (r.cancelled && !ou.hidden); if (!r.ok || ou.hidden) return; ou.replaceChildren(); montree = lance_(r.module, ou) } catch { /* sans compilateur, on garde l'image de la page */ }
+}
 SORTIES.usages.forEach((u, i) => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'tab'); b.textContent = u.nom; b.onclick = () => sortie(i); lc.append(b) }); sortie(0, false)
-addEventListener('resize', () => relie2(false)); document.fonts.ready.then(() => relie2(false)); new IntersectionObserver((e, o) => { if (e[0].isIntersecting) { o.disconnect(); sortie(0) } }, { threshold: .5 }).observe($('fenetres2'))
+addEventListener('resize', () => relie2(false)); document.fonts.ready.then(() => relie2(false)); new IntersectionObserver((e, o) => { if (e[0].isIntersecting) { o.disconnect(); sortie(cb) } }, { threshold: .5 }).observe($('fenetres2'))
 // ---------- la bibliotheque : on prend un livre sur l'etagere, son exemple tourne pour de vrai dans la page
 const et = $('rayon'), COUL = ['#138A7A', '#86C440', '#FFD25A', '#FF6F61', '#1E5138', '#8FDCCB', '#E9C48F', '#C9E3A8']
 LIVRES.forEach((l, i) => { const b = document.createElement('button'), c = COUL[(i * 5 + (i >> 3) * 3) % 8]; b.type = 'button'; b.className = 'livre'; b.style.cssText = `--c:${c};--h:${76 + (i * 37) % 24}%;color:${['#138A7A', '#FF6F61', '#1E5138'].includes(c) ? '#fff' : '#15261D'}`; b.innerHTML = `<span>${l.nom}</span>`; b.setAttribute('aria-pressed', 'false'); b.onclick = () => prends(l); et.append(b); l.b = b })
 const biblio = rayon(et), page = $('pageLivre'); biblio.demarre(); let ouvertL = null, lectureL = 0, court = null
 async function joueLivre(l, texte) {                                            // le vrai compilateur, puis le programme, ligne par ligne
-  const moi = ++lectureL, f = l.fichier || 'main.flet'; court?.stop?.(); court = null; if (l.natif) { $('resultat').textContent = l.sortie; return } let r; try { r = await compile({ [f]: texte }, f) } catch { if (moi === lectureL && texte === l.code) $('resultat').textContent = l.sortie; return }
+  const moi = ++lectureL, f = l.fichier || 'main.flet'; court?.stop?.(); court = null; if (l.frog) { joueFrog(l, texte, { page, encore: () => ouvertL === l, ecris(t, rouge) { $('resultat').textContent = t; $('resultat').hidden = t === ''; $('resultat').classList.toggle('rouge', rouge) } }); return } let r; try { r = await compile({ [f]: texte }, f) } catch { if (moi === lectureL && texte === l.code) $('resultat').textContent = l.sortie; return }
   if (r.cancelled) { if (moi === lectureL) setTimeout(() => moi === lectureL && joueLivre(l, texte), 90); return } if (moi !== lectureL) return
   const faute = r.problems.find(p => p.severity !== 'warning'); $('resultat').classList.toggle('rouge', !r.ok); page.replaceChildren(); page.hidden = !(r.ok && r.module.screen); $('resultat').hidden = !page.hidden; if (!r.ok) { $('resultat').textContent = dis(faute); return }
   const S = []; $('resultat').textContent = ''; const dehors = page.hidden ? atelier2 : page; dehors.replaceChildren(); court = lance_(r.module, dehors, { onPrint: t => { if (moi !== lectureL || S.length > 60) return; S.push(t); $('resultat').textContent = S.join('\n') }, onProblem: p => { if (moi === lectureL) { $('resultat').hidden = false; $('resultat').textContent = [...S, dis(p)].join('\n'); $('resultat').classList.add('rouge') } } })
@@ -216,8 +222,8 @@ async function joueLivre(l, texte) {                                            
 const atelier2 = document.createElement('div'); atelier2.className = 'atelier'; document.body.append(atelier2)
 const vl = volet($('exemple'), '', { change: t => { clearTimeout(joueLivre.t); joueLivre.t = setTimeout(() => ouvertL && joueLivre(ouvertL, t), 220) } })
 function prends(l, direct) {
-  ouvertL = l; for (const x of LIVRES) { x.b.classList.toggle('sorti', x === l); x.b.setAttribute('aria-pressed', x === l) } biblio.va(l.b.offsetLeft + l.b.offsetWidth / 2, direct); $('nomLivre').textContent = l.nom; $('dit').textContent = l.dit; vl.mets(l.code); vl.zone.readOnly = !!l.natif; $('resultat').classList.remove('rouge'); $('resultat').hidden = false; page.hidden = true
-  if (direct) $('resultat').textContent = l.sortie; else { $('resultat').textContent = la() ? '' : l.sortie; joueLivre(l, l.code) }
+  ouvertL = l; for (const x of LIVRES) { x.b.classList.toggle('sorti', x === l); x.b.setAttribute('aria-pressed', x === l) } biblio.va(l.b.offsetLeft + l.b.offsetWidth / 2, direct); $('nomLivre').textContent = l.nom; $('dit').textContent = l.dit; vl.mets(l.code); range(); page.replaceChildren(); $('resultat').classList.remove('rouge'); $('resultat').hidden = false; page.hidden = true
+  if (direct) $('resultat').textContent = l.sortie; else { $('resultat').textContent = la() && !l.frog ? '' : l.sortie; $('resultat').hidden = !!l.dessin; joueLivre(l, l.code) }
 }
 prends(LIVRES[0], true); addEventListener('resize', () => biblio.cadre()); document.fonts.ready.then(() => { biblio.cadre(); biblio.va(ouvertL.b.offsetLeft + ouvertL.b.offsetWidth / 2, true) })
 etapes(document.querySelector('.etapes'))

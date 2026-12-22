@@ -1,4 +1,4 @@
-// Provisoire : remplace par les textes de .work/accueil5/sorties des que l'agent a tout rejoue
+// Les commandes et leurs resultats, tels que frog les a donnes sur ce Mac le 23 decembre 2026 : .work/accueil5/sorties/captures
 export const SORTIES = {
   wheel: `import std.math.{PI}
 
@@ -9,17 +9,19 @@ export fun turn(radius: Float): Float {
   usages: [
     { cle: 'program', nom: 'Un programme', fichier: 'main.flet', langue: 'froglet', mot: 'turn', code: `import wheel.{turn}
 
-print("One turn: \${turn(0.35).toFixed(2)} m");`, sortie: '$ frog build --native main.flet\n$ ./main\nOne turn: 2.20 m' },
+print("One turn: \${turn(0.3).toFixed(2)} m");`, sortie: '$ frog build --native main.flet\nBuilt native executable: build/main\n$ ./build/main\nOne turn: 1.88 m' },
     { cle: 'page', nom: 'Une page web', fichier: 'main.fletx', langue: 'froglet', mot: 'turn', code: `include std.dom;
 import wheel.{turn}
 
 state rolled = 0.0;
 
+fun roll(e: Event) { rolled += turn(0.3); }
+
 export fun App(): Node {
-    return <button onClick={fun(e: Event) { rolled += turn(0.35); }}>
+    return <button onClick={roll}>
         Rolled {rolled.toFixed(2)} m
     </button>;
-}`, sortie: '$ frog build --target web' },
+}`, sortie: '$ frog build --target web main.fletx\nBuilt the screens for the web: build/web' },
     { cle: 'c', nom: 'Une bibliothèque C', fichier: 'main.c', langue: 'c', mot: 'wheel_turn', code: `#include <stdio.h>
 #include "wheel.h"
 
@@ -27,15 +29,15 @@ int main(void) {
     wheel_runtime *froglet;
     double meters;
     wheel_runtime_create(&froglet);
-    wheel_turn(froglet, 0.35, &meters);
+    wheel_turn(froglet, 0.3, &meters);
     printf("One turn: %.2f m\\n", meters);
-}`, sortie: '$ frog build --lib wheel.flet\nOne turn: 2.20 m' },
+}`, sortie: '$ frog build --lib wheel.flet\nBuilt C library in build\n$ clang main.c -Ibuild build/libwheel.a -o main\n$ ./main\nOne turn: 1.88 m' },
     { cle: 'python', nom: 'Un paquet Python', fichier: 'main.py', langue: 'python', mot: 'turn', code: `from wheel import turn
 
-print(f"One turn: {turn(0.35):.2f} m")`, sortie: 'One turn: 2.20 m' },
+print(f"One turn: {turn(0.3):.2f} m")`, sortie: '$ frog build --lib --for python wheel.flet\nBuilt C library in build\n$ PYTHONPATH=build/python python3 main.py\nOne turn: 1.88 m' },
   ],
 }
-// Chaque exemple a ete lance dans la page le 23 decembre 2026 ; fs vient de Site/examples/std/fs/saves, teste avec la documentation
+// Chaque exemple tourne dans la page : le compilateur pour les uns, le vrai frog (`frog`) pour ceux qui veulent un disque, un terminal ou la carte graphique
 export const LIVRES = [
  {
   "nom": "json",
@@ -125,8 +127,60 @@ export const LIVRES = [
  {
   "nom": "fs",
   "dit": "Des dossiers et des fichiers.",
-  "code": "include std.fs as fs;\n\nfs.createFolder(\"saves\")\nfs.writeText(\"saves/slot1.txt\", \"level 3\")\nprint(fs.list(\"saves\"))\nprint(fs.readText(\"saves/slot1.txt\"))\nprint(fs.exists(\"saves/slot2.txt\"))",
-  "sortie": "[slot1.txt]\nlevel 3\nfalse",
-  "natif": true
+  "frog": [
+   "run",
+   "main.flet"
+  ],
+  "code": "include std.fs as fs;\n\nfs.createFolder(\"saves\");\nfs.writeText(\"saves/slot1.txt\", \"level 3\");\nprint(fs.list(\"saves\"));\nprint(fs.readText(\"saves/slot1.txt\"));\nprint(fs.exists(\"saves/slot2.txt\"));",
+  "sortie": "$ frog run main.flet\n[slot1.txt]\nlevel 3\nfalse"
+ },
+ {
+  "nom": "cli",
+  "dit": "Un programme à qui l’on parle depuis le terminal.",
+  "frog": [
+   "run",
+   "main.flet",
+   "--",
+   "Kero",
+   "Lily"
+  ],
+  "code": "include std.cli as cli;\n\nfor (name in cli.args()) {\n    print(\"Hello, ${name}!\");\n}",
+  "sortie": "$ frog run main.flet -- Kero Lily\nHello, Kero!\nHello, Lily!"
+ },
+ {
+  "nom": "test",
+  "dit": "Vos essais rangés à côté du code, lancés par frog.",
+  "frog": [
+   "test"
+  ],
+  "fichier": "wheel_test.flet",
+  "fichiers": {
+   "wheel.flet": "import std.math.{PI}\n\n/// How far a wheel rolls in one turn.\nexport fun turn(radius: Float): Float {\n    return 2.0 * PI * radius;\n}\n"
+  },
+  "code": "import wheel.{turn}\n\nfun testBiggerWheelsGoFurther() {\n    assert(turn(0.5) > turn(0.3));\n}",
+  "sortie": "$ frog test\nok    wheel_test.flet › testBiggerWheelsGoFurther\n1 test passed"
+ },
+ {
+  "nom": "contracts",
+  "dit": "Une règle écrite avec la fonction, et vérifiée à chaque appel.",
+  "frog": [
+   "run",
+   "main.flet"
+  ],
+  "code": "import std.contracts.* with syntax;\n\nfun share(flies: Int, frogs: Int): Int\n    requires frogs > 0\n{\n    return flies / frogs;\n}\n\nprint(share(flies: 6, frogs: 2));\nprint(share(flies: 6, frogs: 0));",
+  "sortie": "$ frog run main.flet\n3\nFLET2016: share(flies = 6, frogs = 0) breaks its requires: frogs > 0"
+ },
+ {
+  "nom": "dew",
+  "dit": "Dessiner avec la carte graphique. Changez un nombre, l’eau suit.",
+  "frog": [
+   "dew",
+   "pond.dew",
+   "Pond"
+  ],
+  "fichier": "pond.dew",
+  "dessin": true,
+  "code": "/// Two drops fall in the pond, and their rings meet.\nexport shader Pond(time: Float) {\n    pixel {\n        const left = sin(distance(uv, vec2(0.3, 0.6)) * 60.0 - time * 4.0)\n        const right = sin(distance(uv, vec2(0.7, 0.4)) * 60.0 - time * 4.0)\n        color = mix(#0f7669, #8fd8c8, 0.5 + 0.25 * (left + right))\n    }\n}",
+  "sortie": ""
  }
 ]

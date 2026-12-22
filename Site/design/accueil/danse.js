@@ -1,5 +1,5 @@
 // La scene de danse : un disque qui tourne, une boule a facettes, et la grenouille avec son casque. Chaque pas dure un nombre de temps de la musique.
-import { pantin, el, met, mel, borne, doux, vers, DEBOUT } from './pantin.js?v=50'
+import { pantin, el, met, mel, borne, doux, vers, DEBOUT } from './pantin.js?v=55'
 const { sin: S, cos: C, PI, abs, max, min, floor, exp, random: alea } = Math
 const SOL = 800, MUSIQUE = { Disco: 118, Slow: 64 }
 const boite = 'M35,0A35,35 0 1 1 -35,0A35,35 0 1 1 35,0ZM18,0A18,18 0 1 0 -18,0A18,18 0 1 0 18,0Z'

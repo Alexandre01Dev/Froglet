@@ -17,4 +17,8 @@ Tried on 23 December, commit 4caf84ab, in Chrome: `new`, `check` (with repairs),
 
 It is JavaScript rather than WebAssembly: the values of the page runtime are the browser's own, so strings, lists and the DOM cross no border, and the file loads and starts in a quarter of a second. A WebAssembly build of the C code that `frog` writes is possible later and would mostly help programs that calculate a lot.
 
+The home page also runs `frog dew` with it: the shader that a reader edits becomes the text the graphics card takes, in about 30 ms (`accueil/bassin.js` draws it).
+
+`build.sh` was run from start to end on 23 December: the same files as the ones in use, but for the build stamp, which it leaves empty.
+
 Known gaps: `frog run` on a screen (`.fletx` with an `App`) ends with code 0 and shows nothing, as the native one does.

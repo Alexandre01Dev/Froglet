@@ -1,5 +1,5 @@
 // En equilibre sur une roue : elle avance d'un tour, et le trait qu'elle laisse derriere elle mesure ce tour. C'est ce que calcule turn(0.3).
-import { pantin, el, met, mel, borne, doux } from './pantin.js?v=50'
+import { pantin, el, met, mel, borne, doux } from './pantin.js?v=55'
 const { sin: S, cos: C, PI, abs, max, min, exp } = Math, SOL = 800, R = 158, TOUR = 2 * PI * R
 export function cirque(svg, { nombre = '1,88 m' } = {}) {
   const sol = el('g', svg), roue = el('g', svg), qui = el('g', svg), X0 = -TOUR / 2
