@@ -1,0 +1,18 @@
+Frog(pond, 2.0) 4 at 2.0 pond jumps 4 Frog(new, 0.0)
+Frog(pond, 5.0) 5 true false
+pond jumps
+pond says 3 times pond says [1, 2]
+Frog(oak, 10.0) 10 oak jumps Frog(oak', 10.0) 14
+pond: 4 legs, 2 oak: 4 legs, 10 tree: 4 legs, 10 pond: 4 legs, 1
+true false
+13 pond/pond says 2 times/pond says hi oak/oak says 2 times/oak says hi
+still 0 at 0.0 still false true
+Frog(a, 1.0) true true
+Frog(b, 10.0) true true
+still false false
+hello! hello! <hello!>
+changed
+ClassCastException: class java.lang.Long cannot be cast to class java.lang.String (java.lang.Long and java.lang.String are in module java.base of loader 'bootstrap')
+bang bang zzz zzz zzz false
+LARGE/LARGE x2/LARGE: hi SMALL x2
+FLET3107: 'Family.call' expects an object that Java made, and was given a 'Toy' that holds none: it was disposed, or its class is the program's own.

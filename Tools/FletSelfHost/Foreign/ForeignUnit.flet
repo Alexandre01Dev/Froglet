@@ -1,7 +1,8 @@
 // A file of another language in a program: what it offers (ForeignModel), the Froglet module that stands for it
 // (ForeignModuleText) and what the build makes its calls with, the shim. ForeignFiles.flet makes one from a file.
-import Foreign.ForeignModel.{ForeignModule};
+import Foreign.ForeignModel.{ForeignModule, ForeignSkipped, ForeignPlace};
 import Foreign.ForeignModuleText.{ForeignText};
+import Host.FileSystem.{getFileName};
 
 /// A library of the machine: the name the system finds it by, and its file when it is known.
 export class ForeignLibrary {
@@ -42,10 +43,17 @@ export class ForeignUnit {
     var asked: String = "";
     /// The types it declares: the name of each on the other side, then in the module.
     var declares: Map<String, String> = {};
+    /// For each interface it declares, the class of the module whose instances hold an object that is of no class it declares.
+    var objects: Map<String, String> = {};
+    /// What each class it declares is made from there, and the names its methods have there, by what tells them apart in Java.
+    var madeFrom: Map<String, List<String>> = {};
+    var methodNames: Map<String, Map<String, String>> = {};
     /// The types of its tables that an earlier unit declares, by the name its text gives them (`java0.Shape`).
     var borrows: Map<String, ForeignUnit> = {};
-    /// The types an earlier unit declares that this module offers too, because they are what was asked for: an import of the
-    /// module brings them.
+    /// The functions and the constants of the module that are members of a type it declares, which has no place for them.
+    var members: Map<String, List<String>> = {};
+    /// What an earlier unit declares and this module offers too, because it is what was asked for: an import of the module
+    /// brings it.
     var offersAgain: Map<String, ForeignUnit> = {};
     /// The generated module's number in the program (SourceModule.sourceIndex).
     var sourceIndex: Int;
@@ -59,6 +67,19 @@ export class ForeignUnit {
 
     fun language(): String {
         return this.module.language;
+    }
+
+    /// Why Froglet cannot use `name` (`log_all`, `Counter.Raw`), which the foreign file declares and the module lacks; null for
+    /// a name it does not declare.
+    fun leftOut(name: String): String? {
+        for (skipped in this.module.skipped) {
+            if (skipped.name == name) {
+                ForeignPlace? at = skipped.place;
+                String line = if (at == null || at.line == 0) getFileName(this.module.path) else "${getFileName(at.file)}:${at.line}";
+                return "`${name}` (${line}) cannot be used from Froglet: ${skipped.reason}.";
+            }
+        }
+        return null;
     }
 
     /// Whether the type its tables call `name` is the one declared as `declared` by the module numbered `source`.

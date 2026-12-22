@@ -272,6 +272,10 @@ export class FletHost {
     var processor: String = "";
     /// The folder of this machine's JDK, or "": looked for by the first program that names a Java class.
     var findJava: fun(): String;
+    /// Where `frog install` keeps the jars of Maven dependencies.
+    var mavenFolder: String = "";
+    /// The Java version the program's classes are compiled for and may use the JDK of (`--java-release 8`); 0: this machine's.
+    var javaRelease: Int = 0;
     /// Whether the build is for a page: a .dew file then carries no SPIR-V. Only the self-hosted `frog` sets it; its
     /// buildTarget stays Native, which chooses `name.native.flet` and the glue.
     var isForPage: Bool = false;

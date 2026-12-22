@@ -3,11 +3,12 @@
 // compiled once for each JDK, and kept in frog's cache.
 import Llvm.Bytecode.Module.{ShimDef};
 import Cli.ForeignStep.{ForeignStep, quotedPath, inputsListed};
-import Cli.ForeignTools.{javaHome, programFile};
+import Cli.ForeignTools.{javaHome, noJdk, programFile};
 import Cli.BuildCache.{textTag};
 import Foreign.ForeignModel.{foreignJava};
 import Foreign.JavaPath.{javaVersionOf, sourceRootOf};
 import Foreign.JavaReader.{javaPackageIn};
+import Foreign.CTokens.{wholeNumber};
 import Host.Files.{readAllText, FileText};
 import Host.FileSystem.{combine, getDirectoryName, separator};
 
@@ -24,6 +25,45 @@ fun embedded(path: String): String {
 /// `value` after `word`, in the head of the C file, where Build reads what to do.
 fun request(word: String, value: String): String {
     return "// ${word} ${value}";
+}
+
+/// frog's own Java classes (fletllvm-jvm.java), compiled by a JDK: the folder they are kept in, for that JDK and that source.
+export class JavaTools {
+    var home: String;
+    var version: Int;
+    var folder: String;
+    /// Loader and Host, which a program holds.
+    var host: String;
+    var helper: String;
+
+    init(home: String, runtime: String, cache: String) {
+        this.home = home;
+        this.version = javaVersionOf(home);
+        this.helper = combine(runtime, "fletllvm-jvm.java");
+        FileText? code = readAllText(this.helper);
+        if (code == null) {
+            throw Error("FLET1392", "the runtime folder holds no fletllvm-jvm.java: ${this.helper}.");
+        }
+        this.folder = combine(cache, "java-${textTag("${home}\n${this.version}\n${code.text}")}");
+        this.host = combine(this.folder, "host.jar");
+    }
+
+    /// The command that runs its class `name`.
+    fun command(name: String): String {
+        // Java 8 has its compiler in a jar of its own.
+        String compiler = if (this.version < 9) (if (separator() == "\\") ";" else ":") + combine(this.home, "lib/tools.jar") else "";
+        return "${jdkProgram(this.home, "java")} -XX:TieredStopAtLevel=1 -Xshare:auto -cp ${quotedPath(this.folder + compiler)} dev.froglet.host.${name}";
+    }
+
+    /// The command that compiles them when nothing did: the same text whether it is done already.
+    fun prepare(): String {
+        String makes = "${jdkProgram(this.home, "javac")} ${if (this.version < 9) "-source 8 -target 8" else "--release 8"} -Xlint:-options -encoding UTF-8 " +
+            "-d ${quotedPath(this.folder)} ${quotedPath(this.helper)} && ${this.command("Build")} --host ${quotedPath(this.host)}";
+        if (separator() == "\\") {
+            return "(if not exist ${quotedPath(this.folder)} mkdir ${quotedPath(this.folder)}) && (if not exist ${quotedPath(this.host)} (${makes}))";
+        }
+        return "{ [ -f ${quotedPath(this.host)} ] || { mkdir -p ${quotedPath(this.folder)} && ${makes}; }; }";
+    }
 }
 
 export fun javaSteps(shims: List<ShimDef>, clang: String, runtime: String, folder: String): List<ForeignStep> {
@@ -57,16 +97,10 @@ export fun javaSteps(shims: List<ShimDef>, clang: String, runtime: String, folde
     }
     String home = javaHome();
     if (home == "") {
-        throw Error("FLET1392", "${units[0].path} is Java: building this program takes a JDK, and none was found in JAVA_HOME, the `javac` of PATH, or the folders where they are installed. Install one (https://adoptium.net), or set JAVA_HOME to where it is.");
+        throw Error("FLET1392", "building a program that calls Java takes a JDK, and ${noJdk()}");
     }
-    Int version = javaVersionOf(home);
-    String helper = combine(runtime, "fletllvm-jvm.java");
-    FileText? code = readAllText(helper);
-    if (code == null) {
-        throw Error("FLET1392", "the runtime folder holds no fletllvm-jvm.java: ${helper}.");
-    }
-    String tools = combine(getDirectoryName(folder) ?? folder, "java-${textTag("${home}\n${version}\n${code.text}")}");
-    String host = combine(tools, "host.jar");
+    JavaTools tools = JavaTools(home, runtime, getDirectoryName(folder) ?? folder);
+    Int version = tools.version;
     String path = combine(folder, "java.c");
     String object = combine(folder, "java.o");
     String project = combine(folder, "java.jar");
@@ -84,10 +118,23 @@ export fun javaSteps(shims: List<ShimDef>, clang: String, runtime: String, folde
     }
     out.add("// end");
     out.add("#include \"fletllvm-jvm.h\"");
-    out.add("FLET_JAVA_FILE(flet_java_loader, ${embedded(host + ".loader")})");
-    List<String> jars = [host];
+    out.add("FLET_JAVA_FILE(flet_java_loader, ${embedded(tools.host + ".loader")})");
+    List<String> jars = [tools.host];
     if (sources.length > 0) {
         jars.add(project);
+    }
+    var holdsJars = false;
+    // The oldest Java that runs the program: what the loader and the host are compiled for, or what javac compiles the project for.
+    var needs = if (sources.length > 0) version else 8;
+    for (ask in asks) {
+        if (ask.startsWith("release ") && sources.length > 0) {
+            needs = wholeNumber(ask.substring(8)) ?? needs;
+        }
+        if (ask.startsWith("jar ")) {
+            // `jar <SHA-256> <path>`
+            jars.add(ask.substring(69));
+            holdsJars = true;
+        }
     }
     List<String> ends = [];
     for (k in 0..jars.length) {
@@ -103,22 +150,12 @@ export fun javaSteps(shims: List<ShimDef>, clang: String, runtime: String, folde
     ends.add("NULL");
     out.add("static const FletJavaUnit *const flet_java_units[] = { ${names.join(", ")} };");
     out.add("static const char *const flet_java_jars[] = { ${ends.join(", ")} };");
-    // What the loader and the host are compiled for, or what javac compiles the project for.
-    Int needs = if (sources.length > 0) version else 8;
     out.add("static const FletJavaProgram flet_java_program = { ${embedded(home)}, ${needs}, flet_java_units, flet_java_jars, flet_java_loader, flet_java_loader_end };");
 
-    // Made once: the command is the same whether it is done already.
-    String java = "${jdkProgram(home, "java")} -XX:TieredStopAtLevel=1 -Xshare:auto";
-    String makes = "${jdkProgram(home, "javac")} ${if (version < 9) "-source 8 -target 8" else "--release 8"} -Xlint:-options -encoding UTF-8 -d ${quotedPath(tools)} ${quotedPath(helper)}" +
-        " && ${java} -cp ${quotedPath(tools)} dev.froglet.host.Build --host ${quotedPath(host)}";
-    Bool windows = separator() == "\\";
-    String first = if (windows) "(if not exist ${quotedPath(tools)} mkdir ${quotedPath(tools)}) && (if not exist ${quotedPath(host)} (${makes}))"
-        else "{ [ -f ${quotedPath(host)} ] || { mkdir -p ${quotedPath(tools)} && ${makes}; }; }";
-    // Java 8 has its compiler in a jar of its own.
-    String compiler = if (version < 9) (if (windows) ";" else ":") + combine(home, "lib/tools.jar") else "";
-    String builds = if (sources.length == 0) "" else " && ${java} -cp ${quotedPath(tools + compiler)} dev.froglet.host.Build ${quotedPath(path)} ${quotedPath(project)} ${quotedPath(known)}";
+    // Build compiles the project's files, and holds the jars to what frog.lock says of them.
+    String builds = if (sources.length == 0 && !holdsJars) "" else " && ${tools.command("Build")} ${quotedPath(path)} ${quotedPath(project)} ${quotedPath(known)}";
     ForeignStep step = ForeignStep(path, object, out.join("\n") + "\n",
-        "${first}${builds} && ${quotedPath(clang)} -O2 -I${quotedPath(runtime)} -c ${quotedPath(path)} -o ${quotedPath(object)}");
+        "${tools.prepare()}${builds} && ${quotedPath(clang)} -O2 -I${quotedPath(runtime)} -c ${quotedPath(path)} -o ${quotedPath(object)}");
     if (sources.length > 0) {
         List<String>? inputs = inputsListed(known);
         step.knowsInputs = inputs != null;

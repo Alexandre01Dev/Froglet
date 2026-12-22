@@ -1,0 +1,6 @@
+[it, still, runs] false
+Built native executable: <dir>/app
+[it, still, runs] true
+[it, still, runs] true
+FLET3110: this program calls Java, and JAVA_HOME is /nowhere/jdk, which holds none: correct it, or unset it.
+exit 2
