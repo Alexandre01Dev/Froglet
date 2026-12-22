@@ -81,6 +81,15 @@ export fun setBodyCache(cache: BodyCache?): Void {
     frontendBodyCache = cache;
 }
 
+/// A program compiled in the middle of another one's compilation, whose records of function bodies are left as they are.
+export fun compileApart(source: SourceText, host: FletHost): CompiledSource {
+    BodyCache? bodies = frontendBodyCache;
+    frontendBodyCache = null;
+    CompiledSource compiled = compileSource(source, host);
+    frontendBodyCache = bodies;
+    return compiled;
+}
+
 /// Whether the next compilations run the checks of `requires` and `ensures` (DESIGN-CONTRACTS.md §4): false under
 /// `--no-contracts`, which still compiles the clauses and gives their diagnostics. An option of std.contracts' lowering
 /// (Extensions/ContractsLowering.flet), through the syntax policy.

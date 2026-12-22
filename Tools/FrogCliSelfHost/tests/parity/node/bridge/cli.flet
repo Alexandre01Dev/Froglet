@@ -1,0 +1,10 @@
+// std.cli, asked of Node.
+import Bridge.host.{call};
+export fun args(): List<String> { Any all = call("args"); return all as List<String>; }
+export fun eprint(text: Any) { call("eprint\n" + str(text)); }
+export fun readLine(): String? { Any? line = call("readLine"); return line as String?; }
+export fun readAll(): String { return call("readAll"); }
+export fun isTerminal(): Bool { return false; }
+export fun frogPath(): String? { Any? path = call("env\nFROGPATH"); return path as String?; }
+export fun readText(count: Int): String? { return null; }
+export fun writeText(text: String) { call("writeOut\n" + text); }

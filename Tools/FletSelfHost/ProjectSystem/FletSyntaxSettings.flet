@@ -399,6 +399,29 @@ export class FletSyntaxSettings {
                 }
                 continue;
             }
+            if (!blockFormat && (key == "package" || key == "feature")) {
+                // The line format: `package shapes`, `feature test.shapes lowering-code`.
+                Int row = source.getPosition(token.position).line - 1;
+                Int lineEnd = max(source.getLineEnd(row), token.span().end());
+                List<String> words = FletSyntaxSettings.blankSeparated(source.getText(TextSpan.fromBounds(token.span().end(), lineEnd)));
+                if (key == "package" && words.length > 0) {
+                    settings.declaresExtensions = true;
+                    settings.packagePaths.add(words.join(" "));
+                } else if (key == "feature" && words.length > 0) {
+                    var permissions = 1;
+                    for (word in words[1:]) {
+                        Int flag = FletSyntaxSettings.permissionFlag(word);
+                        if (flag > 0 && (permissions / flag) % 2 == 0) {
+                            permissions += flag;
+                        }
+                    }
+                    settings.authorizedFeatures.add(FletProjectFeatureAuthorization(words[0], permissions, source, TextSpan.fromBounds(tokens[keyEnd].position, tokens[keyEnd].position + words[0].length)));
+                }
+                while (index < tokens.length && tokens[index].position < lineEnd && tokens[index].kind != SyntaxKind.NewLineToken) {
+                    index += 1;
+                }
+                continue;
+            }
             if (key == "capability" || key == "capabilities") {
                 List<ManifestWord> granted = [];
                 index = FletSyntaxSettings.readWords(tokens, keyEnd, granted);
@@ -460,6 +483,19 @@ export class FletSyntaxSettings {
             FletSyntaxSettings.read(key, words, line, source, fileName, entries, diagnostics);
         }
         return settings;
+    }
+
+    /// The words of a line of the line format, its comment and its final `;` left out.
+    static fun blankSeparated(line: String): List<String> {
+        List<String> words = [];
+        Int comment = line.indexOf("#");
+        var rest = (if (comment < 0) line else line.substring(0, comment)).replace("\t", " ").replace("\r", " ").replace(";", " ").trim();
+        while (rest.length > 0) {
+            Int end = rest.indexOf(" ");
+            words.add(if (end < 0) rest else rest.substring(0, end));
+            rest = if (end < 0) "" else rest.substring(end + 1).trim();
+        }
+        return words;
     }
 
     /// `languages { monc = "minic.fgram" }`, and the other blocks of ProjectSystem/FletModularity.flet: each `key = value`

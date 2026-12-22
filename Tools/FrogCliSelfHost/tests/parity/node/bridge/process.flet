@@ -1,0 +1,7 @@
+// std.process, asked of Node.
+import Bridge.host.{call};
+fun joined(program: String, arguments: List<String>?): String {
+    return if (arguments == null) program else program + "\n" + (arguments as List<String>).join("\n");
+}
+export fun run(program: String, arguments: List<String>? = null): Int { Any code = call("run\n" + joined(program, arguments)); return code as Int; }
+export fun output(program: String, arguments: List<String>? = null): String { return call("output\n" + joined(program, arguments)); }

@@ -1,0 +1,13 @@
+// std.fs, asked of Node.
+import Bridge.host.{call};
+export fun readText(path: String): String { return call("readText\n" + path); }
+export fun writeText(path: String, text: String) { call("writeText\n" + path + "\n" + text); }
+export fun exists(path: String): Bool { return call("exists\n" + path) == "1"; }
+export fun list(folder: String): List<String> { Any all = call("list\n" + folder); return all as List<String>; }
+export fun readBytes(path: String): List<UInt8> { Any all = call("readBytes\n" + path); return all as List<UInt8>; }
+export fun writeBytes(path: String, bytes: List<UInt8>) {
+    List<String> all = [];
+    for (b in bytes) { all.add(str(b)); }
+    call("writeBytes\n" + path + "\n" + all.join(","));
+}
+export fun createFolder(folder: String) { call("createFolder\n" + folder); }

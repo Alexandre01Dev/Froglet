@@ -9,8 +9,8 @@
 // - A handler is one of the two the C# frog registers (`froglet.lowering.lazyInstance`, `froglet.lowering.generateEquality`):
 //   no plugin registers another here.
 // - A `grammar` lowering is a .fgram file of the package, run by Workbench/Engine.flet.
-// - A `froglet` lowering (a package's own code, run while compiling) needs a machine this compiler does not hold: it is
-//   FLET1750, as in a C# host that runs none.
+// - A `froglet` lowering (a package's own code, run while compiling) is run by the frog that has a machine
+//   (Extensions/PackageCode.flet); it is FLET1750 elsewhere, as in a C# host that runs none.
 // - The metadata records, which only a .NET host reads, are not kept.
 import Compilation.AsyncLowerer.{AsyncLowerer};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
@@ -18,7 +18,9 @@ import Extensions.FletActiveSyntaxSet.{FletActiveSyntaxSet, FletActiveAnnotation
 import Extensions.FletPackageLimits.{FletPackageLimits, FletPackageCodes};
 import Extensions.FletPackageModel.{Version, FletSyntaxExtension, FletLoweringTemplate, FletSyntaxContexts, FletHandlerReference, FletTemplateValue, FletExpressionTemplate, FletDeclarationTemplate, FletFieldTemplate, FletAnnotationTargets, FletAnnotationExtension, FletAnnotationParameter, FletPatternElementKind};
 import Extensions.FletFreshNames.{FletFreshNames};
-import Host.FileSystem.{combine};
+import Extensions.PackageCode.{PackageCodeCall, PackageCodeAnswer, runPackageCode};
+import Host.FileSystem.{combine, getFileName};
+import Host.Numbers.{tryParseInt};
 import Parsing.AnchoredParser.{parseAnchored};
 import Workbench.Catalog.{GrammarFile, localGrammar};
 import Workbench.Declaration.{LanguageDeclaration};
@@ -258,11 +260,8 @@ export class FletExtensionLowerer {
     /// A lowering that is code of the package.
     fun expandByPackage(node: ExtensionDeclarationSyntax, template: FletDeclarationTemplate, context: Int, depth: Int): List<StatementSyntax> {
         List<StatementSyntax> none = [];
-        if (template.kind != "grammar") {
-            this.refusePackageCode(node.definition.id, node.featureName, node.keywordToken.span());
-            return none;
-        }
-        List<StatementSyntax>? written = this.runGrammar(node, template);
+        List<StatementSyntax>? written = if (template.kind == "grammar") this.runGrammar(node, template) else
+            this.runCode(node, template, if (this.inAsyncFunction) "async" else "sync");
         return if (written == null) none else this.lowerStatements(written as List<StatementSyntax>, context, depth + 1);
     }
 
@@ -320,15 +319,68 @@ export class FletExtensionLowerer {
         return kept;
     }
 
-    fun refusePackageCode(id: String, featureName: String, keyword: TextSpan) {
+    /// RunLowering: the package's function reads the construct's text and answers Froglet, read as any source is.
+    fun runCode(node: ExtensionDeclarationSyntax, template: FletDeclarationTemplate, place: String): List<StatementSyntax>? {
+        String id = node.definition.id;
+        String featureName = node.featureName;
+        TextSpan keyword = node.keywordToken.span();
+        TextSpan span = node.span();
         Int permissions = this.granted.get(featureName) ?? 0;
         if ((permissions / 16) % 2 == 0) {
             this.report("FLET1750", "Syntax '${id}' of feature '${featureName}' is lowered by the package's own Froglet " +
                 "(froglet), which runs only where the project allows it: write " +
                 "'features { ${featureName} = [lowering-code] }' in its manifest, or generate the code instead.", keyword);
-            return;
+            return null;
         }
-        this.report("FLET1750", "Syntax '${id}' of feature '${featureName}' is lowered by the package's own Froglet (froglet), which this host does not run.", keyword);
+        PackageCodeCall call = PackageCodeCall();
+        call.folder = this.folders.get(featureName) ?? "";
+        call.module = template.module ?? "";
+        call.function = template.function ?? "";
+        call.text = this.source.getText(span);
+        call.fileName = getFileName(this.source.filePath);
+        call.place = place;
+        PackageCodeAnswer? ran = runPackageCode(call);
+        if (ran == null) {
+            this.report("FLET1750", "Syntax '${id}' of feature '${featureName}' is lowered by the package's own Froglet (froglet), which this host does not run.", keyword);
+            return null;
+        }
+        PackageCodeAnswer answer = ran as PackageCodeAnswer;
+        if (answer.problem.length > 0) {
+            this.report("FLET1751", "Syntax '${id}' of feature '${featureName}' could not be lowered: ${answer.problem}.", keyword);
+            return null;
+        }
+        if (answer.output.startsWith("!")) {
+            this.reportOwnErrors(answer.output, call.text, span.start, featureName, keyword);
+            return null;
+        }
+        return parseAnchored(this.source, answer.output, span.start, this.diagnostics, "The Froglet that syntax '${id}' of feature '${featureName}' lowers to",
+            this.fresh, this.activeSet, span.length, null);
+    }
+
+    /// The lines "!line:column: message" of an answer: the package's own errors, placed in the construct.
+    fun reportOwnErrors(output: String, text: String, start: Int, featureName: String, keyword: TextSpan) {
+        SourceText construct = SourceText.from(text, this.source.filePath);
+        var rest = output;
+        while (rest.length > 0) {
+            Int end = rest.indexOf("\n");
+            String line = if (end < 0) rest else rest.substring(0, end);
+            rest = if (end < 0) "" else rest.substring(end + 1);
+            if (!line.startsWith("!")) { continue; }
+            var message = line.substring(1).trim();
+            var place = keyword;
+            Int first = message.indexOf(":");
+            Int second = if (first < 0) -1 else message.substring(first + 1).indexOf(":");
+            if (second > 0) {
+                Int? row = tryParseInt(message.substring(0, first));
+                Int? column = tryParseInt(message.substring(first + 1, second));
+                if (row != null && column != null && (row as Int) >= 1 && (row as Int) <= construct.lineCount() && (column as Int) >= 1) {
+                    Int offset = min(construct.getLineStart((row as Int) - 1) + (column as Int) - 1, construct.length());
+                    place = TextSpan(min(start + offset, max(0, this.source.length() - 1)), 1);
+                    message = message.substring(first + second + 2).trim();
+                }
+            }
+            this.report("FLET1752", "${message} (feature '${featureName}')", place);
+        }
     }
 
     fun expandDeclaration(template: FletDeclarationTemplate, node: ExtensionDeclarationSyntax, depth: Int, after: List<StatementSyntax>): StatementSyntax? {
@@ -944,14 +996,14 @@ export class FletExtensionLowerer {
         return expression;
     }
 
-    /// A grammar in an expression's place answers one expression statement, whose expression replaces the construct.
-    fun expandGrammarExpression(extension: ExtensionExpressionSyntax, template: FletDeclarationTemplate, depth: Int): ExpressionSyntax {
+    /// A grammar or the package's code in an expression's place answers one expression statement, whose expression replaces the construct.
+    fun expandWrittenExpression(extension: ExtensionExpressionSyntax, template: FletDeclarationTemplate, depth: Int): ExpressionSyntax {
         TextSpan keyword = extension.keywordToken.span();
         ExpressionSyntax nothing = nullLiteral(extension.span().start);
         if (!this.spend(1, keyword)) { return nothing; }
         ExtensionDeclarationSyntax adapter = ExtensionDeclarationSyntax(extension.definition, extension.featureName, extension.keywordToken,
             extension.captures, extension.span());
-        List<StatementSyntax>? written = this.runGrammar(adapter, template);
+        List<StatementSyntax>? written = if (template.kind == "grammar") this.runGrammar(adapter, template) else this.runCode(adapter, template, "expression");
         if (written == null) { return nothing; }
         List<StatementSyntax> statements = written as List<StatementSyntax>;
         if (statements.length == 1) {
@@ -965,11 +1017,7 @@ export class FletExtensionLowerer {
 
     fun expandExpression(extension: ExtensionExpressionSyntax, depth: Int): ExpressionSyntax {
         for (candidate in extension.definition.lowering.declarations) {
-            if (candidate.kind == "froglet") {
-                this.refusePackageCode(extension.definition.id, extension.featureName, extension.keywordToken.span());
-                return nullLiteral(extension.span().start);
-            }
-            if (candidate.kind == "grammar") { return this.expandGrammarExpression(extension, candidate, depth); }
+            if (candidate.kind == "grammar" || candidate.kind == "froglet") { return this.expandWrittenExpression(extension, candidate, depth); }
         }
         FletExpressionTemplate? template = null;
         for (candidate in extension.definition.lowering.declarations) {

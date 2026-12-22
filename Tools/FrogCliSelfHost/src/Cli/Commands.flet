@@ -46,6 +46,8 @@ import Cli.Audit.{runAudit};
 import Cli.Dew.{runDew};
 import Cli.Watch.{runCheckWatch};
 import Cli.Languages.{runLower};
+import Cli.PackageCodeMachine.{MachineOfPackageCode};
+import Extensions.PackageCode.{setPackageCodeRunner};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Text.TextPosition.{TextPosition};
 import Diagnostics.ScreenChecks.{screenRepeatsKept};
@@ -1385,6 +1387,7 @@ fun cmdFactsOrApi(args: CliArguments, isApi: Bool): Int {
 }
 
 export fun runCli(rawArgs: List<String>): Int {
+    setPackageCodeRunner(MachineOfPackageCode());
     // An editor starts `frog lsp` with arguments of its own (--stdio, --clientProcessId=…): the server reads them.
     if (rawArgs.length > 0 && rawArgs[0] == "lsp") {
         return runLspServer(rawArgs[1:]);

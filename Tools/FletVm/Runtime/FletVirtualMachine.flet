@@ -422,6 +422,9 @@ export class FletVirtualMachine {
     var liveTimerCount: Int = 0;
     var continuationFailures: List<FletRuntimeError> = [];
     var instructionBudget: Int;
+    /// The length `+` may give a text (FLET5002 past it), or 0: a program that runs a package's code sets it, to
+    /// 67,108,864 at least.
+    var longestText: Int = 0;
     /// Asked by enterFunction before a call with a return point opens a frame (FletCallRedirect); null: none.
     var callRedirect: FletCallRedirect? = null;
     /// Asked before each instruction and at each error (FletDebugHook); null: none, and the machine runs at full speed.
@@ -4766,11 +4769,14 @@ export class FletVirtualMachine {
                             } else if (op == 17 && lk == 4 && rk == 4) {
                                 if (stackRefs[sp - 2] is String ls) {
                                     if (stackRefs[sp - 1] is String rs) {
-                                        stackRefs[sp - 2] = ls + rs;
-                                        sp -= 1;
-                                        stackRefs[sp] = null;
-                                        stackKinds[sp] = 0;
-                                        ok = true;
+                                        // A text past longestText's least value goes to executeBinary, which holds it to it.
+                                        if (ls.length + rs.length < 67108864) {
+                                            stackRefs[sp - 2] = ls + rs;
+                                            sp -= 1;
+                                            stackRefs[sp] = null;
+                                            stackKinds[sp] = 0;
+                                            ok = true;
+                                        }
                                     }
                                 }
                             }
@@ -6192,6 +6198,9 @@ export class FletVirtualMachine {
         if (op == 17) {
             if (left is String leftText) {
                 if (right is String rightText) {
+                    if (this.longestText > 0 && leftText.length + rightText.length > this.longestText) {
+                        return this.error("FLET5002", "A text of more than ${this.longestText} characters was made.");
+                    }
                     this.push(leftText + rightText);
                     return null;
                 }
@@ -9596,10 +9605,12 @@ fun fastBinary(op: Int, sp: Int, stackKinds: List<Int>, stackInts: List<Int>, st
     if (op == 17 && lk == 4 && rk == 4) {
         if (stackRefs[sp - 2] is String ls) {
             if (stackRefs[sp - 1] is String rs) {
-                stackRefs[sp - 2] = ls + rs;
-                stackRefs[sp - 1] = null;
-                stackKinds[sp - 1] = 0;
-                return sp - 1;
+                if (ls.length + rs.length < 67108864) {
+                    stackRefs[sp - 2] = ls + rs;
+                    stackRefs[sp - 1] = null;
+                    stackKinds[sp - 1] = 0;
+                    return sp - 1;
+                }
             }
         }
     }
