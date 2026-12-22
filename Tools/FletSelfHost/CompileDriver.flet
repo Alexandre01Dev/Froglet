@@ -15,6 +15,9 @@ import Syntax.SyntaxTree.{SyntaxTree};
 import Hosting.FletHost.{FletHost, NativeMemberDescriptor};
 import ProjectSystem.FletEdition.{FletEdition};
 import ProjectSystem.FletProjectSettings.{FletProjectSettings};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest};
+import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
+import ProjectSystem.FletInstalledPackages.{FletInstalledPackage, FletInstalledPackageSet};
 import Compilation.SourceModuleGraph.{SourceModuleGraph, SourceModule, SourceModuleGraphBuilder, SourceModuleGraphResult, EmptyExtensionPipeline, DefaultPlatformSelection};
 import Compilation.FletSourceSynthesis.{FletSourceSynthesis};
 import Text.TextSpan.{TextSpan};
@@ -85,11 +88,11 @@ export fun compileDump(source: SourceText, host: FletHost): String {
     return writeModuleDump(compiled.module, compiled.diagnostics);
 }
 
-/// The module `source` compiles to and the diagnostics, as FletSelfHostBytecodeTests.Compile compiles it in C#: what
-/// FletCompilation does for a file with no manifest, on the compilation platform's pass (CompilePlatform). The entry
-/// is parsed; the extension pipeline is the one over an empty package set; the platform selection is the one of a
-/// project with no 'platforms' line; the module graph has the default standard library; the bytecode compiler runs in
-/// the gradual edition. What the port leaves out is a FLETSH diagnostic (SourceModuleGraph.flet's header).
+/// The module `source` compiles to and the diagnostics: what FletCompilation does, on the compilation platform's pass
+/// (CompilePlatform). The entry is parsed; its project's manifest and the packages of its frog.lock are read (no
+/// project: the default standard library); the extension pipeline is the one over an empty package set; the platform
+/// selection is the host's platform alone. What the port leaves out is a FLETSH diagnostic (SourceModuleGraph.flet's
+/// header).
 export fun compileSource(source: SourceText, host: FletHost): CompiledSource {
     CompiledSource compiled = compileSourceOnce(source, host);
     // A record of function bodies that stopped fitting after part of its module was replayed (BodyCache.restart):
@@ -160,11 +163,55 @@ fun withWarnings(diagnostics: List<Diagnostic>, warnings: List<Diagnostic>): Lis
 
 /// What a function body's compile reads of the project's settings: the manifest's text and where it is, the checks
 /// of contracts, the validation rules and syntax (BodyRecords.flet: part of every module's key).
-fun bodySettingsOf(policy: FletSyntaxPolicy, validation: FletValidationPolicy): String {
+/// The platform the program is selected for and what each installed package is granted and declares count too: a
+/// module's text alone says neither which file stands for a module it imports, nor what its externs may bind.
+fun bodySettingsOf(policy: FletSyntaxPolicy, validation: FletValidationPolicy, settings: FletProjectSettings, host: FletHost): String {
     SourceText? manifest = policy.settings.source;
     String manifestText = if (manifest != null) (manifest as SourceText).toString() else "";
+    List<String> packages = [];
+    for (package in settings.installedPackages.packages) {
+        FletInstalledPackage one = package;
+        SourceText? text = one.manifest.source;
+        packages.add("${one.name} ${one.version} ${one.rootDirectory} ${one.grantedCapabilities.join(",")}\n${if (text == null) "" else text.toString()}");
+    }
     return "${manifestText}\n${policy.settings.projectDirectory ?? ""}\n${policy.contractRequiresChecks} ${policy.contractEnsuresChecks}\n" +
-        "${validation.rules.join(",")}\n${validation.syntax.join(",")}\n${validation.slotFeatures.length}\n${contractChecks}";
+        "${validation.rules.join(",")}\n${validation.syntax.join(",")}\n${validation.slotFeatures.length}\n${contractChecks}\n" +
+        "${host.platform} ${str(host.buildTarget)}\n${packages.join("\n")}";
+}
+
+/// The settings of the project `source` belongs to: its manifest and the packages its frog.lock pins, or the default
+/// standard library for a file of no project. Null after diagnostics: a manifest or an install that is not right stops
+/// the compile before any module is read, as in C#.
+fun projectSettingsOf(source: SourceText, diagnostics: DiagnosticBag): FletProjectSettings? {
+    String path = source.filePath;
+    if (path.length == 0 || path.startsWith("<")) {
+        return FletProjectSettings.withDefaultStandardLibrary(source);
+    }
+    FletProjectManifestResult result = FletProjectManifestLoader.discover(path);
+    if (result.diagnostics.length > 0) {
+        diagnostics.addRange(result.diagnostics);
+        return null;
+    }
+    FletProjectManifest? manifest = result.manifest;
+    if (manifest == null) {
+        return FletProjectSettings.withDefaultStandardLibrary(source);
+    }
+    FletInstalledPackageSet? installed = FletInstalledPackageSet.load(manifest, diagnostics);
+    return if (installed == null) null else FletProjectSettings.fromManifest(manifest, installed);
+}
+
+/// FLET4103: the compilation is for a platform the project's `platforms` line does not list.
+fun checkTargeted(manifest: FletProjectManifest?, platform: String, diagnostics: DiagnosticBag) {
+    if (manifest == null) {
+        return;
+    }
+    List<String>? targeted = manifest.platformsTargeted;
+    if (targeted == null || targeted.contains(platform)) {
+        return;
+    }
+    String listed = if (targeted.length == 0) "no platform" else targeted.join(", ");
+    diagnostics.report("FLET4103", "This compilation is for ${platform}, which the 'platforms' line does not list (${listed}): add it, " +
+        "or build for a listed platform.", manifest.source ?? SourceText.from("", manifest.filePath), manifest.platformsWord);
 }
 
 fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSyntaxPolicy, validation: FletValidationPolicy): CompiledSource {
@@ -180,11 +227,19 @@ fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSynt
     if (bundledDiagnostics.count() > 0) {
         return CompiledSource(null, bundledDiagnostics.toArray());
     }
-    SyntaxTree parsed = SyntaxTree.parse(source);
-    FletProjectSettings settings = FletProjectSettings.withDefaultStandardLibrary(source);
+    DiagnosticBag projectDiagnostics = DiagnosticBag();
+    FletProjectSettings? project = projectSettingsOf(source, projectDiagnostics);
+    if (project != null) {
+        checkTargeted(project.manifest, host.platform, projectDiagnostics);
+    }
+    if (project == null || projectDiagnostics.count() > 0) {
+        return CompiledSource(null, projectDiagnostics.toArray());
+    }
+    FletProjectSettings settings = project;
     if (policy.settings.source != null) {
         settings.ownManifest = policy.settings;
     }
+    SyntaxTree parsed = SyntaxTree.parse(source);
     if (parsed.diagnostics.length > 0) {
         return CompiledSource(null, parsed.diagnostics);
     }
@@ -232,7 +287,9 @@ fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSynt
         // A failed graph still says what the profiles find in the entry (FletCompilation.CompilePlatform).
         return CompiledSource(null, withWarnings(pipeline.withAllows(graph.diagnostics), validation.checkSyntax(validationTree)));
     }
-    BytecodeCompiler compiler = BytecodeCompiler(graph.graph as SourceModuleGraph, host, FletEdition.Gradual);
+    FletProjectManifest? manifest = settings.manifest;
+    FletEdition edition = if (manifest == null) FletEdition.Gradual else manifest.edition;
+    BytecodeCompiler compiler = BytecodeCompiler(graph.graph as SourceModuleGraph, host, edition);
     compiler.selectedPlatform = selection.platform;
     compiler.reportProgress = compileProgress;
     compiler.bytecodeBackend = bytecodeBackend;
@@ -243,7 +300,7 @@ fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSynt
     BodyCache? bodies = frontendBodyCache;
     if (bodies != null) {
         compiler.bodyCache = bodies;
-        compiler.bodySettings = bodySettingsOf(policy, validation);
+        compiler.bodySettings = bodySettingsOf(policy, validation, settings, host);
     }
     FletCompilationResult result = compiler.compile();
     phaseTimes.add("checked and compiled to bytecode (one pass): ${now() - phaseStart}");

@@ -8,6 +8,7 @@ import Text.TextSpan.{TextSpan};
 import Hosting.FletHost.{FletHost};
 import CompileDriver.{compileSource, CompiledSource};
 import Cli.DefaultHostSurface.{defaultHostSurfaceText};
+import Cli.AnalysisSession.{machinePlatform};
 import Cli.Diagnostics.{hintedDiagnostics, withoutRepeats};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Cli.LspDocuments.{rangeJson, visibleSpan};
@@ -17,6 +18,7 @@ import Cli.LspJson.{jsonObject, jsonField, jsonArray, stringField, intField, lsp
 /// .html and .css files claimed.
 export fun checkHost(): FletHost {
     FletHost host = FletHost.parse(defaultHostSurfaceText());
+    host.platform = machinePlatform();
     host.mossProvider = true;
     host.htmlProvider = true;
     host.cssProvider = true;

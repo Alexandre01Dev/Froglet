@@ -1,0 +1,1004 @@
+// Port of Froglet/ProjectSystem/FletProjectManifestLoader.cs, FletPackageMetadataBuilder.cs (with its Natives part) and
+// FletProjectForbidsReader.cs: a project.pad, in the project block (ProjectSystem/FletManifestSyntax.flet) or the line
+// format, read into a FletProjectManifest, same codes and messages.
+//
+// Read here: what the module graph, the bytecode compiler, the installed packages and frog install use, that is
+// `name`, `version`, `froglet`, `include`, `startup`, `edition` (gradual, strict), `sources`, `api`, `platforms`,
+// `capabilities`, `native`, `dependencies`, `registries`, `tools`, `interop`, `forbid`, and `pack` with its `packages`.
+// Every other setting C# knows is skipped, unchecked: its own reader checks it (ProjectSystem/FletSyntaxSettings.flet:
+// `syntax`, `syntax.deny`, `features`, `extensions`, `contracts`, the dated editions, the `capability` lines), or
+// nothing written in Froglet reads it (FletManifestSyntax.flet's header; `targets`, `site`, `public`, `bundled`…).
+// A word nobody knows is FLET1501 in the project's own manifest and skipped in a dependency's, as in C#.
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+import Diagnostics.Diagnostic.{Diagnostic};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import ProjectSystem.FletEdition.{FletEdition};
+import ProjectSystem.FletCapabilities.{FletCapabilities};
+import ProjectSystem.FletPackageNaming.{FletPackageNaming};
+import ProjectSystem.FletVersions.{FletSemanticVersion, FletVersionRange, splitText, madeOf, asciiDigits, asciiLetters, asciiLowerLetters, hasControlCharacter};
+import ProjectSystem.FletManifestSyntax.{FletManifestSyntax, FletManifestEntry, FletManifestWord};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata, FletProjectDependency, FletProjectStartup, FletAutoInclude, FletProjectFeatureAuthorization, FletProjectForbids, FletForbid, FletForbidKind};
+import Host.Files.{readAllText, FileText};
+import Host.FileSystem.{getFullPath, getDirectoryName, getFileName, isPathRooted};
+import Host.Chars.{codeUnitsOf, isLetter, isLetterOrDigit};
+import Host.Numbers.{tryParseInt};
+
+/// What reading a manifest gave: the manifest, or null with the diagnostics that refuse it.
+export class FletProjectManifestResult {
+    var manifest: FletProjectManifest? = null;
+    var diagnostics: List<Diagnostic> = [];
+}
+
+export class FletProjectManifestLoader {
+    var source: SourceText;
+    var diagnostics: DiagnosticBag;
+    /// Whether words nobody knows are skipped (a dependency's manifest) or reported.
+    var tolerant: Bool;
+    var package: FletPackageMetadata;
+    var includes: List<FletAutoInclude> = [];
+    var forbids: List<FletForbid> = [];
+    var edition: FletEdition? = null;
+    var startup: FletProjectStartup? = null;
+    var sourcesFolder: String? = null;
+    var folders: Set<String>;
+    var apiModules: List<FletManifestWord>? = null;
+    var interop: List<String> = [];
+    var platforms: List<String>? = null;
+    var platformsWord: TextSpan;
+    /// The metadata keywords seen once (FLET1517), the libraries authorized by name, and the dependencies on a named
+    /// registry with where each is written.
+    var seen: Set<String>;
+    var authorized: Set<String>;
+    var registryUses: List<FletProjectDependency> = [];
+    var registrySpans: List<TextSpan> = [];
+    var packMembers: Int = 0;
+    /// The `capability` lines that stand (one withdrawn by `capability <name> off` is not here): their names and lines.
+    var grants: List<FletManifestWord> = [];
+    var grantLines: List<Int> = [];
+
+    init(source: SourceText, tolerant: Bool) {
+        this.source = source;
+        this.tolerant = tolerant;
+        this.diagnostics = DiagnosticBag();
+        this.package = FletPackageMetadata.empty();
+        this.folders = Set<String>();
+        this.seen = Set<String>();
+        this.authorized = Set<String>();
+        this.platformsWord = TextSpan(0, 0);
+    }
+
+    /// The manifest of the project `sourceFilePath` belongs to: the first one found in its folder or a folder above. A
+    /// result without manifest nor diagnostics for a file of no project.
+    static fun discover(sourceFilePath: String): FletProjectManifestResult {
+        String? directory = getDirectoryName(getFullPath(sourceFilePath));
+        var guard = 0;
+        while (directory != null && guard < 256) {
+            String current = directory as String;
+            String? found = FletProjectManifest.findIn(current);
+            if (found != null) {
+                return FletProjectManifestLoader.read(found, false);
+            }
+            String? parent = getDirectoryName(current);
+            directory = if (parent == current) null else parent;
+            guard += 1;
+        }
+        return FletProjectManifestResult();
+    }
+
+    /// Reads and parses the manifest at `path`; `tolerant` for a dependency's.
+    static fun read(path: String, tolerant: Bool): FletProjectManifestResult {
+        FileText? file = readAllText(path);
+        if (file == null) {
+            FletProjectManifestResult refused = FletProjectManifestResult();
+            DiagnosticBag bag = DiagnosticBag();
+            bag.report("FLET1503", "Unable to read Froglet project manifest: '${path}' cannot be read as text.", SourceText.from("", path), TextSpan(0, 0));
+            refused.diagnostics = bag.toArray();
+            return refused;
+        }
+        return FletProjectManifestLoader.parse(SourceText.fromCodes(file.text, file.codes, path), tolerant);
+    }
+
+    static fun parse(source: SourceText, tolerant: Bool): FletProjectManifestResult {
+        return FletProjectManifestLoader(source, tolerant).load();
+    }
+
+    fun load(): FletProjectManifestResult {
+        // A manifest of blanks and comments only says nothing: an empty block, not the line format.
+        if (!FletManifestSyntax.isEmpty(this.source)) {
+            if (FletManifestSyntax.isBlock(this.source)) {
+                for (entry in FletManifestSyntax.lower(this.source, this.diagnostics)) {
+                    this.apply(entry);
+                }
+            } else {
+                this.readLines();
+            }
+        }
+        this.finishRegistries();
+        FletProjectManifestResult result = FletProjectManifestResult();
+        List<String> api = this.finishApiModules();
+        this.checkContradictions();
+        if (this.diagnostics.count() > 0) {
+            result.diagnostics = this.diagnostics.toArray();
+            return result;
+        }
+        this.package.capabilities = FletCapabilities.normalize(this.package.capabilities);
+        List<FletProjectFeatureAuthorization> noFeatures = [];
+        List<String> noReferences = [];
+        FletProjectManifest manifest = FletProjectManifest(this.source.filePath, this.includes, noFeatures, noReferences,
+            this.edition ?? FletEdition.Gradual, this.package, this.platforms);
+        manifest.source = this.source;
+        manifest.platformsWord = this.platformsWord;
+        manifest.sourcesFolder = this.sourcesFolder;
+        manifest.startup = this.startup;
+        manifest.interop = this.interop;
+        manifest.apiModules = api;
+        manifest.forbids = FletProjectForbids(this.forbids);
+        result.manifest = manifest;
+        return result;
+    }
+
+    fun report(code: String, message: String, span: TextSpan) {
+        this.diagnostics.report(code, message, this.source, span);
+    }
+
+    // ───────────────────────────── the line format ─────────────────────────────
+
+    fun readLines() {
+        for (index in 0..this.source.lineCount()) {
+            Int start = this.source.getLineStart(index);
+            TextSpan span = TextSpan.fromBounds(start, max(start, this.source.getLineEnd(index)));
+            List<FletManifestWord> words = this.lineWords(span);
+            if (words.length == 0) {
+                continue;
+            }
+            List<String> rest = [];
+            for (i in 1..words.length) {
+                rest.add(words[i].text);
+            }
+            this.apply(FletManifestEntry(words, rest.join(" "), TextSpan(start, max(1, span.length)), index + 1, false));
+        }
+    }
+
+    /// The words of a line, its comment and its final `;` left out. The platform lines carry quoted words, which may hold
+    /// a `#` or a blank.
+    fun lineWords(line: TextSpan): List<FletManifestWord> {
+        List<FletManifestWord> words = [];
+        var index = line.start;
+        while (index < line.end()) {
+            Int code = this.source.charAt(index);
+            if (code == 32 || (code >= 9 && code <= 13) || code == 65279) {
+                index += 1;
+                continue;
+            }
+            if (code == 35) {
+                break;
+            }
+            Bool quotes = words.length > 0 && ["capability", "platforms", "app", "windows", "macos", "linux", "android", "ios"].contains(words[0].text);
+            Int start = index;
+            if (code == 34 && quotes) {
+                index += 1;
+                while (index < line.end() && this.source.charAt(index) != 34) {
+                    // `\"` and `\\` are escaped inside a quoted word.
+                    Bool escaped = this.source.charAt(index) == 92 && index + 1 < line.end() &&
+                        (this.source.charAt(index + 1) == 34 || this.source.charAt(index + 1) == 92);
+                    index += if (escaped) 2 else 1;
+                }
+                words.add(FletManifestWord(this.source.getText(TextSpan.fromBounds(start + 1, index)), TextSpan.fromBounds(start, if (index < line.end()) index + 1 else index), true));
+                index += 1;
+                continue;
+            }
+            while (index < line.end() && this.source.charAt(index) != 32 && this.source.charAt(index) != 9 && this.source.charAt(index) != 35) {
+                index += 1;
+            }
+            words.add(FletManifestWord(this.source.getText(TextSpan.fromBounds(start, index)), TextSpan.fromBounds(start, index), false));
+        }
+        if (words.length > 0) {
+            FletManifestWord last = words[words.length - 1];
+            if (!last.quoted && last.text.endsWith(";")) {
+                last.text = last.text.substring(0, last.text.length - 1);
+                last.span = TextSpan(last.span.start, last.span.length - 1);
+                if (last.text.length == 0) {
+                    words.removeAt(words.length - 1);
+                }
+            }
+        }
+        return words;
+    }
+
+    // ───────────────────────────── entries ─────────────────────────────
+
+    fun apply(entry: FletManifestEntry) {
+        String keyword = entry.keyword();
+        if (keyword == "pack" && entry.words.length == 1) {
+            if (!entry.fromBlock) {
+                this.report("FLET1749", "A pack is written in the project block: pack owner.name { packages { … } }.", entry.span);
+                return;
+            }
+            this.package.isPack = true;
+            return;
+        }
+        if (this.package.isPack && !this.checkPackEntry(entry)) {
+            return;
+        }
+        if (keyword == "platforms") {
+            this.readPlatforms(entry);
+        } else if (keyword == "capability") {
+            this.readGrant(entry);
+        } else if (keyword == "startup") {
+            this.readStartup(entry);
+        } else if (keyword == "edition") {
+            this.readEdition(entry);
+        } else if (keyword == "interop") {
+            for (i in 1..entry.words.length) {
+                this.interop.add(entry.words[i].text);
+            }
+        } else if (keyword == "forbid") {
+            // Read, never skipped: a forbid that is not enforced would let in what the project means to keep out.
+            this.readForbid(entry);
+        } else if (keyword == "sources" || keyword == "site" || keyword == "public") {
+            this.readFolder(entry);
+        } else if (keyword == "api") {
+            this.readApi(entry);
+        } else if (["name", "version", "froglet", "description", "license", "author", "repository", "homepage", "keywords",
+            "dependency", "native", "registry", "capabilities", "tool"].contains(keyword)) {
+            this.readMetadata(entry);
+        } else if (keyword == "include") {
+            this.readInclude(entry);
+        } else if (!this.tolerant && !FletProjectManifestLoader.isSkipped(keyword)) {
+            this.report("FLET1501", if (entry.fromBlock) "Unknown setting '${keyword}' in the project block (Docs/MANIFEST.md lists every setting)."
+                else "Expected an 'include', 'feature', 'package', 'startup', 'edition', 'name', 'version', 'froglet', 'dependency' or 'native' " +
+                "declaration in the Froglet project manifest.", if (entry.fromBlock) entry.words[0].span else entry.span);
+        }
+    }
+
+    /// The words of a manifest this reader leaves to others or to nobody (see the header).
+    static fun isSkipped(keyword: String): Bool {
+        return keyword.startsWith("ext.") || ["targets", "feature", "package", "syntax", "syntax.deny", "blackbox", "allocator", "hybrid",
+            "parallel", "app", "windows", "macos", "linux", "android", "ios", "upstream", "command", "sandbox", "json-errors", "languages",
+            "datasets", "rename", "replace", "profile", "contracts", "fix"].contains(keyword);
+    }
+
+    /// Whether a pack may hold `entry` (Docs/DESIGN-PACKS.md §1): it has no code and no native library, and it names
+    /// published packages in full, 64 at most. FLET1749 (FLET1525 past the limit) otherwise.
+    fun checkPackEntry(entry: FletManifestEntry): Bool {
+        String keyword = entry.keyword();
+        if (!["name", "version", "froglet", "description", "license", "author", "repository", "homepage", "keywords", "registry",
+            "capabilities", "dependency"].contains(keyword)) {
+            String refusal = match (keyword) {
+                "include" => "A pack has no code: '${keyword}' has no place in it. Put the code in a package, and bring that package.",
+                "startup" => "A pack has no code: '${keyword}' has no place in it. Put the code in a package, and bring that package.",
+                "native" => "A pack carries no native code: '${keyword}' belongs in the package that ships the library.",
+                "upstream" => "A pack carries no native code: '${keyword}' belongs in the package that ships the library.",
+                "forbid" => "'forbid' is a project's choice for itself and its dependencies; a pack cannot make it for its users.",
+                _ => "'${keyword}' has no place in a pack, which only describes itself and lists the packages it brings."
+            };
+            this.report("FLET1749", refusal, entry.words[0].span);
+            return false;
+        }
+        if (keyword != "dependency" || entry.words.length < 3) {
+            return true;
+        }
+        String name = entry.words[1].text;
+        if (!FletPackageNaming.isQualified(name)) {
+            this.report("FLET1749", "A pack names each package in full, owner first ('frogengine.${name}' rather than '${name}'): an old " +
+                "name is an alias that will go away.", entry.words[1].span);
+            return false;
+        }
+        if (entry.words[2].text.startsWith("git+")) {
+            this.report("FLET1749", "A pack brings published packages only: a Git source is not one.", entry.words[1].span);
+            return false;
+        }
+        this.packMembers += 1;
+        if (this.packMembers > 64) {
+            this.report(FletManifestSyntax.limitCode, "A pack brings at most 64 packages; split it into packs that bring packs.", entry.words[1].span);
+            return false;
+        }
+        return true;
+    }
+
+    /// A `capability <name> …` line, as far as a `forbid` line may contradict it: FletSyntaxSettings reads what it grants.
+    fun readGrant(entry: FletManifestEntry) {
+        List<FletManifestWord> words = entry.words;
+        if (words.length < 2) {
+            this.report("FLET4206", "Expected 'capability <name> [\"<why the application uses it>\"] [options]'.", words[0].span);
+            return;
+        }
+        if (words.length == 3 && words[2].text == "off" && !words[2].quoted) {
+            List<FletManifestWord> kept = [];
+            List<Int> lines = [];
+            for (i in 0..this.grants.length) {
+                if (this.grants[i].text != words[1].text) {
+                    kept.add(this.grants[i]);
+                    lines.add(this.grantLines[i]);
+                }
+            }
+            this.grants = kept;
+            this.grantLines = lines;
+            return;
+        }
+        this.grants.add(words[1]);
+        this.grantLines.add(entry.line);
+    }
+
+    fun readInclude(entry: FletManifestEntry) {
+        if (entry.words.length != 2) {
+            this.report("FLET1501", "Expected 'include <module>' in the Froglet project manifest.", entry.span);
+            return;
+        }
+        FletManifestWord module = entry.words[1];
+        if (!FletProjectManifestLoader.isQualifiedName(module.text)) {
+            this.report("FLET1501", "Invalid module name '${module.text}'.", module.span);
+            return;
+        }
+        for (include_ in this.includes) {
+            if (include_.moduleName == module.text) {
+                this.report("FLET1502", "Module '${module.text}' is already auto-included.", if (entry.fromBlock) module.span else entry.span);
+                return;
+            }
+        }
+        this.includes.add(FletAutoInclude(module.text, this.source, module.span));
+    }
+
+    /// The platforms the line targets, in FletPlatforms.Platforms order.
+    fun readPlatforms(entry: FletManifestEntry) {
+        if (this.platforms != null) {
+            this.report("FLET4102", "A project has one 'platforms' line: list every platform on the first one.", entry.words[0].span);
+            return;
+        }
+        List<String> targeted = [];
+        this.platforms = targeted;
+        this.platformsWord = entry.words[0].span;
+        if (entry.words.length < 2) {
+            this.report("FLET4102", "'platforms' lists the platforms the project ships on: platforms windows macos linux android ios web, " +
+                "or families (pc, phone) and native.", entry.words[0].span);
+            return;
+        }
+        List<String> all = ["windows", "macos", "linux", "android", "ios", "web"];
+        Set<String> wanted = Set<String>();
+        for (i in 1..entry.words.length) {
+            FletManifestWord name = entry.words[i];
+            List<String> covered = FletProjectManifestLoader.platformsNamed(name.text);
+            if (covered.length == 0) {
+                this.report("FLET4101", FletProjectManifestLoader.unknownPlatform(name.text), name.span);
+            }
+            for (platform in covered) {
+                wanted.add(platform);
+            }
+        }
+        for (platform in all) {
+            if (wanted.contains(platform)) {
+                targeted.add(platform);
+            }
+        }
+    }
+
+    /// FletPlatforms.UnknownNameMessage, with the spellings people reach for first (its edit distance is not ported).
+    static fun unknownPlatform(name: String): String {
+        if (name == "tablet") {
+            return "'tablet' is a form, decided at run time (platform.form()), not a platform: a tablet runs android or ios, whose family is 'mobile'.";
+        }
+        String? suggestion = match (name.toLower()) {
+            "macos" => "macos",
+            "mac" => "macos",
+            "osx" => "macos",
+            "darwin" => "apple",
+            "posix" => "unix",
+            "win" => "windows",
+            "win32" => "windows",
+            "win64" => "windows",
+            "iphone" => "ios",
+            "ipad" => "ios",
+            "droid" => "android",
+            "phone" => "mobile",
+            "pc" => "desktop",
+            "browser" => "web",
+            "wasm" => "web",
+            "js" => "web",
+            _ => null
+        };
+        return if (suggestion != null) "'${name}' is not a platform name; did you mean '${suggestion}'?"
+            else "'${name}' is not a platform name: use windows, macos, linux, android, ios, web, desktop, mobile, apple, unix or native.";
+    }
+
+    /// FletPlatforms.Expand on platform names; empty for a name that is not one.
+    static fun platformsNamed(name: String): List<String> {
+        List<String> none = [];
+        return match (name) {
+            "native" => ["windows", "macos", "linux", "android", "ios"],
+            "desktop" => ["windows", "macos", "linux"],
+            "mobile" => ["android", "ios"],
+            "apple" => ["macos", "ios"],
+            "unix" => ["macos", "linux", "android", "ios"],
+            _ => if (["windows", "macos", "linux", "android", "ios", "web"].contains(name)) [name] else none
+        };
+    }
+
+    fun readEdition(entry: FletManifestEntry) {
+        // Any other word is a dated edition, read by FletSyntaxSettings.
+        for (i in 1..entry.words.length) {
+            String word = entry.words[i].text;
+            if (word != "gradual" && word != "strict") {
+                continue;
+            }
+            if (this.edition != null) {
+                this.report("FLET1510", "The project already declares an edition.", entry.span);
+                return;
+            }
+            this.edition = if (word == "strict") FletEdition.Strict else FletEdition.Gradual;
+        }
+    }
+
+    fun readStartup(entry: FletManifestEntry) {
+        List<FletManifestWord> words = entry.words;
+        if (this.startup != null) {
+            this.report("FLET1506", "The project already declares a startup entry.", entry.span);
+            return;
+        }
+        String kind = if (words.length >= 3) words[2].text else "";
+        String? target = if (words.length == 4) words[3].text else null;
+        Bool valid = words.length <= 4 && ((kind == "root" && target == null) ||
+            (kind == "function" && target != null && FletProjectManifestLoader.isIdentifier(target as String)) ||
+            (kind == "event" && target != null && FletProjectManifestLoader.isQualifiedName(target as String)));
+        if (!valid) {
+            this.report("FLET1505", "Expected 'startup <file.flet> root', 'startup <file.flet> function <name>', or 'startup <file.flet> event <qualified-name>'.", entry.span);
+            return;
+        }
+        String file = words[1].text;
+        if (!file.toLower().endsWith(".flet") || !FletProjectManifestLoader.staysInside(file.replace("\\", "/"))) {
+            this.report("FLET1505", "Startup file '${file}' must be a relative .flet path inside the project.", entry.span);
+            return;
+        }
+        this.startup = FletProjectStartup(file, kind, target);
+    }
+
+    fun readFolder(entry: FletManifestEntry) {
+        String keyword = entry.keyword();
+        if (entry.words.length != 2) {
+            this.report("FLET1526", if (entry.fromBlock) "Expected '${keyword} = \"<folder>\"' in the project block."
+                else "Expected '${keyword} <folder>' in the Froglet project manifest.", entry.span);
+            return;
+        }
+        String folder = FletProjectManifestLoader.withoutLastSlashes(entry.words[1].text.replace("\\", "/"));
+        if (!FletProjectManifestLoader.staysInside(folder)) {
+            this.report("FLET1526", "The ${keyword} folder '${entry.words[1].text}' must be a relative folder inside the project, " +
+                "without '.' or '..'.", entry.words[1].span);
+            return;
+        }
+        if (this.folders.contains(keyword)) {
+            this.report("FLET1526", "The ${keyword} folder is already set.", entry.words[1].span);
+            return;
+        }
+        this.folders.add(keyword);
+        if (keyword == "sources") {
+            this.sourcesFolder = folder;
+        }
+    }
+
+    /// `api modules a b` (the block's `modules = [a, b]`): the dotted module names, read once.
+    fun readApi(entry: FletManifestEntry) {
+        if (entry.words.length < 3 || entry.words[1].text != "modules") {
+            this.report("FLET1531", if (entry.fromBlock) "Expected 'api { modules = [\"name\", \"name.module\"] }' in the project block."
+                else "Expected 'api modules <module>…' in the Froglet project manifest.", entry.span);
+            return;
+        }
+        if (this.apiModules != null) {
+            this.report("FLET1531", "The package's API modules are already listed.", entry.span);
+            return;
+        }
+        List<FletManifestWord> modules = [];
+        for (i in 2..entry.words.length) {
+            FletManifestWord word = entry.words[i];
+            if (!FletProjectManifestLoader.isQualifiedName(word.text)) {
+                this.report("FLET1531", "'${word.text}' is not a module name: write it as an import names it (weather, weather.model).", word.span);
+                continue;
+            }
+            modules.add(word);
+        }
+        this.apiModules = modules;
+    }
+
+    /// The API modules relative to the package's name: each must start with it, in full or by its short name.
+    fun finishApiModules(): List<String> {
+        List<String> modules = [];
+        List<FletManifestWord>? words = this.apiModules;
+        if (words == null) {
+            return modules;
+        }
+        for (word in words) {
+            String? packageName = this.package.name;
+            if (packageName == null) {
+                this.report("FLET1531", "Only a package lists its API modules: name it first (project weather { … }).", word.span);
+                continue;
+            }
+            String? inside = null;
+            for (name in [packageName as String, FletPackageNaming.shortName(packageName as String)]) {
+                if (inside == null && word.text == name) {
+                    inside = "";
+                } else if (inside == null && word.text.startsWith(name + ".")) {
+                    inside = word.text.substring(name.length + 1);
+                }
+            }
+            if (inside == null) {
+                this.report("FLET1531", "'${word.text}' is not a module of package '${packageName}': its API modules start with its name.", word.span);
+                continue;
+            }
+            if (!modules.contains(inside as String)) {
+                modules.add(inside as String);
+            }
+        }
+        return modules;
+    }
+
+    // ───────────────────────────── the package's metadata ─────────────────────────────
+
+    fun readMetadata(entry: FletManifestEntry) {
+        String keyword = entry.keyword();
+        List<FletManifestWord> words = entry.words;
+        TextSpan span = entry.span;
+        if (!["author", "dependency", "native", "registry", "tool"].contains(keyword)) {
+            if (this.seen.contains(keyword)) {
+                this.report("FLET1517", "The manifest already declares '${keyword}'.", span);
+                return;
+            }
+            this.seen.add(keyword);
+        }
+        if (entry.rest.length == 0) {
+            String code = match (keyword) {
+                "name" => "FLET1513",
+                "version" => "FLET1514",
+                "froglet" => "FLET1515",
+                "dependency" => "FLET1516",
+                "native" => "FLET1512",
+                "registry" => "FLET1518",
+                "capabilities" => "FLET1519",
+                "tool" => "FLET1529",
+                _ => "FLET1517"
+            };
+            this.report(code, if (keyword == "capabilities") "'capabilities' needs at least one of ${FletCapabilities.all().join(", ")}; a package that " +
+                "reaches nothing outside the program declares no capabilities." else "'${keyword}' needs a value.", span);
+            return;
+        }
+        if (keyword == "name") {
+            String? refusal = if (words.length == 2) FletPackageNaming.refusal(words[1].text)
+                else "a name is one word, written owner.name (for example 'frogengine.paged_map').";
+            if (refusal != null) {
+                this.report("FLET1513", "Invalid package name '${entry.rest}': ${refusal}", span);
+                return;
+            }
+            this.package.name = words[1].text;
+        } else if (keyword == "version") {
+            FletSemanticVersion? version = if (words.length == 2) FletSemanticVersion.full(words[1].text) else null;
+            if (version == null) {
+                this.report("FLET1514", "Invalid package version '${entry.rest}': expected a full SemVer version such as 1.0.0.", span);
+                return;
+            }
+            this.package.version = version.toString();
+        } else if (keyword == "froglet") {
+            this.readLanguageVersion(entry);
+        } else if (keyword == "registry") {
+            this.readRegistry(entry);
+        } else if (keyword == "dependency") {
+            this.readDependency(entry, this.package.dependencies, "FLET1516");
+        } else if (keyword == "tool") {
+            this.readDependency(entry, this.package.tools, "FLET1529");
+        } else if (keyword == "native") {
+            this.readNative(entry);
+        } else if (keyword == "capabilities") {
+            this.readCapabilities(entry);
+        }
+    }
+
+    fun readLanguageVersion(entry: FletManifestEntry) {
+        List<String> parts = splitText(if (entry.words.length == 2) entry.words[1].text else "", ".");
+        List<Int> numbers = [];
+        for (part in parts) {
+            if (part.length > 0 && part.length < 10 && madeOf(part, asciiDigits())) {
+                numbers.add(tryParseInt(part) ?? 0);
+            }
+        }
+        if (parts.length != 2 || numbers.length != 2) {
+            this.report("FLET1515", "Invalid Froglet version '${entry.rest}': expected major.minor, such as 0.1.", entry.span);
+            return;
+        }
+        // FletLanguageVersion.Current is 0.1.
+        String written = "${numbers[0]}.${numbers[1]}";
+        if (numbers[0] > 0 || numbers[1] > 1) {
+            this.report("FLET1515", "This project requires Froglet ${written}, but this compiler implements Froglet 0.1.", entry.span);
+            return;
+        }
+        this.package.frogletVersion = written;
+    }
+
+    /// `registry <address>`, the default registry, or `registry <name> <address>`, one entry of `registries { }`. Only what
+    /// a lock is compared with is checked: this frog never opens a registry.
+    fun readRegistry(entry: FletManifestEntry) {
+        List<FletManifestWord> words = entry.words;
+        if (words.length == 2) {
+            if (this.seen.contains("registry")) {
+                this.report("FLET1517", "The manifest already declares 'registry'.", entry.span);
+            }
+            this.seen.add("registry");
+            return;
+        }
+        if (words.length != 3) {
+            this.report("FLET1518", "Expected registry = \"<url-or-folder>\", or a named registry: registries { work = \"https://…\" }.", entry.span);
+            return;
+        }
+        String name = words[1].text;
+        if (!FletProjectManifestLoader.isRegistryName(name)) {
+            this.report("FLET1518", "'${name}' cannot name a registry: use lowercase letters, digits, '_' and '-', starting with a letter " +
+                "(path, git and default are reserved).", entry.span);
+            return;
+        }
+        if (this.package.registries.containsKey(name)) {
+            this.report("FLET1518", "The registry '${name}' is declared twice.", entry.span);
+            return;
+        }
+        this.package.registries[name] = words[2].text;
+    }
+
+    static fun isRegistryName(name: String): Bool {
+        return name.length > 0 && name.length <= 64 && asciiLowerLetters().contains(name.substring(0, 1)) &&
+            madeOf(name, asciiLowerLetters() + asciiDigits() + "_-") && name != "path" && name != "git" && name != "default";
+    }
+
+    fun finishRegistries() {
+        for (i in 0..this.registryUses.length) {
+            FletProjectDependency dependency = this.registryUses[i];
+            String registry = dependency.registry as String;
+            if (this.package.registries.containsKey(registry)) {
+                continue;
+            }
+            List<String> declared = [];
+            for (name in this.package.registries) {
+                declared.add(name);
+            }
+            declared.sort();
+            String known = if (declared.length == 0) "." else " (it declares ${declared.join(", ")}).";
+            this.report("FLET1516", "'${dependency.name}' comes from the registry '${registry}', which registries { } does not declare" + known, this.registrySpans[i]);
+        }
+    }
+
+    /// Why `folder` cannot be a path dependency's folder, or null (CheckDependencyPath).
+    static fun pathRefusal(folder: String): String? {
+        if (folder.trim().length == 0 || folder.length > 1024) {
+            return "give the folder of the package, for example path = \"../mylib\".";
+        }
+        if (hasControlCharacter(folder)) {
+            return "a folder name has no control characters.";
+        }
+        if (folder.contains("://") || folder.startsWith("git+")) {
+            return "a path dependency is a folder on this machine; a repository is written \"git+https://…@v1.0.0\".";
+        }
+        return null;
+    }
+
+    static fun looksLikeGit(text: String): Bool {
+        return text.startsWith("git+") || text.startsWith("github:");
+    }
+
+    fun readDependency(entry: FletManifestEntry, into: List<FletProjectDependency>, code: String) {
+        List<FletManifestWord> words = entry.words;
+        TextSpan nameSpan = if (words.length > 1) words[1].span else entry.span;
+        if (words.length < 3) {
+            this.report(code, "Expected a dependency name and version range, for example dependencies { json = \"^1.2.0\" } (line format: 'dependency json ^1.2.0').", entry.span);
+            return;
+        }
+        String name = words[1].text;
+        String? refusal = FletPackageNaming.refusal(name);
+        if (refusal != null) {
+            this.report(code, "Invalid dependency name '${name}': ${refusal}", nameSpan);
+            return;
+        }
+        if (this.package.name != null && this.package.name == name) {
+            this.report(code, "Package '${name}' cannot depend on itself.", nameSpan);
+            return;
+        }
+        for (existing in into) {
+            if (existing.name == name) {
+                this.report(code, "Dependency '${name}' is already declared.", nameSpan);
+                return;
+            }
+        }
+        if (words.length >= 4 && words[2].text == "path") {
+            List<String> parts = [];
+            for (i in 3..words.length) {
+                parts.add(words[i].text);
+            }
+            String folder = parts.join(" ");
+            String? problem = FletProjectManifestLoader.pathRefusal(folder);
+            if (problem != null) {
+                this.report(code, "Invalid path for '${name}': ${problem}", entry.span);
+                return;
+            }
+            FletProjectDependency dependency = FletProjectDependency(name, "*", entry.line);
+            dependency.path = folder.replace("\\", "/");
+            into.add(dependency);
+            return;
+        }
+        var last = words.length;
+        String? registry = null;
+        if (words.length >= 5 && words[words.length - 2].text == "registry") {
+            registry = words[words.length - 1].text;
+            last = words.length - 2;
+            if (!FletProjectManifestLoader.isRegistryName(registry as String)) {
+                this.report(code, "Invalid registry name '${registry}' for '${name}'.", entry.span);
+                return;
+            }
+        }
+        List<String> parts = [];
+        for (i in 2..last) {
+            parts.add(words[i].text);
+        }
+        String range = parts.join(" ");
+        if (FletProjectManifestLoader.looksLikeGit(range)) {
+            if (registry != null) {
+                this.report(code, "Invalid version range for '${name}': a Git source comes from no registry.", entry.span);
+                return;
+            }
+            FletProjectDependency dependency = FletProjectDependency(name, "*", entry.line);
+            dependency.git = range;
+            into.add(dependency);
+            return;
+        }
+        String? error = FletVersionRange.error(range);
+        if (error != null) {
+            this.report(code, "Invalid version range for '${name}': ${error}", entry.span);
+            return;
+        }
+        FletProjectDependency dependency = FletProjectDependency(name, FletVersionRange.normalized(range), entry.line);
+        dependency.registry = registry;
+        into.add(dependency);
+        if (registry != null) {
+            this.registryUses.add(dependency);
+            this.registrySpans.add(entry.span);
+        }
+    }
+
+    /// `capabilities net fs?`: what the package's own code may reach.
+    fun readCapabilities(entry: FletManifestEntry) {
+        this.package.declaresCapabilities = true;
+        for (i in 1..entry.words.length) {
+            String word = entry.words[i].text;
+            Bool optional = word.length > 1 && word.endsWith("?");
+            String capability = if (optional) word.substring(0, word.length - 1) else word;
+            if (!FletCapabilities.isKnown(capability)) {
+                this.report("FLET1519", "Unknown capability '${capability}'; expected one of ${FletCapabilities.all().join(", ")}.", entry.span);
+                continue;
+            }
+            if (this.package.capabilities.contains(capability)) {
+                this.report("FLET1519", "Capability '${capability}' is listed twice.", entry.span);
+                continue;
+            }
+            this.package.capabilities.add(capability);
+            if (optional) {
+                this.package.optionalCapabilities.add(capability);
+            }
+        }
+    }
+
+    /// The `native` forms (FletPackageMetadataBuilder.Natives.cs): every one authorizes the library for `extern`.
+    fun readNative(entry: FletManifestEntry) {
+        List<FletManifestWord> words = entry.words;
+        if (words.length == 2) {
+            // The line format may write the name in quotes.
+            String written = words[1].text;
+            Bool quoted = written.length >= 2 && written.startsWith("\"") && written.endsWith("\"");
+            String library = if (quoted) written.substring(1, written.length - 2) else written;
+            if (library.trim().length == 0) {
+                this.report("FLET1512", "Expected 'native <library>' in the Froglet project manifest, for example 'native m'.", entry.span);
+                return;
+            }
+            if (this.authorized.contains(library)) {
+                this.report("FLET1512", "Native library '${library}' is already authorized by this project.", entry.span);
+                return;
+            }
+            this.authorized.add(library);
+            this.authorize(library);
+            return;
+        }
+        String library = words[1].text;
+        String forms = "'native <library>', 'native <library> <platform> <relative-path>', 'native <library> <platform> <https-url> sha256:<hex>', " +
+            "'native <library> source <folder> [file.c|file.cpp…] [-DNAME[=value]…]' or 'native <library> cargo <folder>'";
+        if (words.length < 4) {
+            this.report("FLET1512", "Expected ${forms}.", entry.span);
+            return;
+        }
+        if (!madeOf(library, asciiLetters() + asciiDigits() + "_-.")) {
+            this.report("FLET1512", "Invalid native library name '${library}'.", entry.span);
+            return;
+        }
+        String form = words[2].text;
+        String path = words[3].text.replace("\\", "/");
+        if (form == "source" || form == "cargo") {
+            if (!FletProjectManifestLoader.isContainedPath(FletProjectManifestLoader.withoutLastSlashes(path))) {
+                this.report("FLET1512", "The ${form} folder '${words[3].text}' must be relative to the package and stay inside it.", entry.span);
+                return;
+            }
+            if (!this.package.ownLibraries.contains(library)) {
+                this.package.ownLibraries.add(library);
+            }
+            this.authorize(library);
+            return;
+        }
+        List<String> known = ["osx-arm64", "osx-x64", "linux-x64", "linux-arm64", "win-x64", "win-arm64", "browser-wasm"];
+        if (!known.contains(form)) {
+            this.report("FLET1512", "Unknown platform '${form}'; expected one of ${known.join(", ")}, or 'source' or 'cargo' to build the library.", entry.span);
+            return;
+        }
+        // A download (a URL and its hash) is checked by the frog that makes it.
+        Bool download = words.length == 5 || path.contains("://");
+        if (!download && words.length != 4) {
+            this.report("FLET1512", "Expected ${forms}.", entry.span);
+            return;
+        }
+        if (!download && !FletProjectManifestLoader.isContainedPath(path)) {
+            this.report("FLET1512", "Native library path '${words[3].text}' must be relative to the package and stay inside it.", entry.span);
+            return;
+        }
+        if (!this.package.ownLibraries.contains(library)) {
+            this.package.ownLibraries.add(library);
+        }
+        this.authorize(library);
+    }
+
+    fun authorize(library: String) {
+        if (!this.package.nativeLibraryNames.contains(library)) {
+            this.package.nativeLibraryNames.add(library);
+        }
+    }
+
+    /// FletNativeFiles.IsContainedPath: relative, '/'-separated and inside the package.
+    static fun isContainedPath(path: String): Bool {
+        if (path.length == 0 || path.startsWith("/") || path.contains(":")) {
+            return false;
+        }
+        for (segment in splitText(path, "/")) {
+            if (segment.length == 0 || segment == "." || segment == "..") {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // ───────────────────────────── forbid ─────────────────────────────
+
+    fun readForbid(entry: FletManifestEntry) {
+        List<FletManifestWord> words = entry.words;
+        if (words.length < 2) {
+            this.report("FLET1526", "'forbid' needs what it forbids: capabilities (${FletCapabilities.all().join(", ")}), " +
+                "'module <name>…' or 'package <name>…'.", words[0].span);
+            return;
+        }
+        String head = words[1].text;
+        FletForbidKind kind = if (head == "module") FletForbidKind.Module else if (head == "package") FletForbidKind.Package else FletForbidKind.Capability;
+        Int first = if (kind == FletForbidKind.Capability) 1 else 2;
+        if (first >= words.length) {
+            this.report("FLET1526", "'forbid ${head}' needs at least one ${head} name.", TextSpan.fromBounds(words[0].span.start, words[1].span.end()));
+            return;
+        }
+        List<String> names = [];
+        for (i in first..words.length) {
+            names.add(words[i].text);
+        }
+        // As written, comment removed: 'forbid net, fs' in the block, 'forbid net fs' in a line.
+        String text = "forbid " + (if (first == 2) head + " " else "") + names.join(if (entry.fromBlock) ", " else " ");
+        for (i in first..words.length) {
+            String name = words[i].text;
+            String? problem = null;
+            if (kind == FletForbidKind.Capability && !FletCapabilities.isKnown(name)) {
+                problem = "Unknown capability '${name}' in 'forbid'; expected one of ${FletCapabilities.all().join(", ")}, " +
+                    "or 'forbid module ${name}' for a module, 'forbid package ${name}' for a package.";
+            } else if (kind == FletForbidKind.Module && !FletProjectManifestLoader.isQualifiedName(name)) {
+                problem = "'${name}' is not a module name (such as std.process or http).";
+            } else if (kind == FletForbidKind.Package && !FletPackageNaming.isValid(name)) {
+                problem = "'${name}' is not a package name: lowercase letters, digits and '_', starting with a letter.";
+            }
+            for (existing in this.forbids) {
+                if (problem == null && existing.kind == kind && existing.name == name) {
+                    problem = "'${name}' is already forbidden.";
+                }
+            }
+            if (problem != null) {
+                this.report("FLET1526", problem as String, words[i].span);
+                continue;
+            }
+            FletForbid forbid = FletForbid(kind, name, entry.line, text);
+            forbid.fileName = getFileName(this.source.filePath);
+            this.forbids.add(forbid);
+        }
+    }
+
+    /// Refuses a manifest that forbids what it also asks for, on the `forbid` line.
+    fun checkContradictions() {
+        FletProjectForbids set = FletProjectForbids(this.forbids);
+        if (set.isEmpty()) {
+            return;
+        }
+        // A 'capability' line grants at run time what a 'forbid' line refuses everywhere: one of them is a mistake.
+        for (i in 0..this.grants.length) {
+            String name = this.grants[i].text;
+            String capability = if (name == "fs-read") FletCapabilities.fs else name;
+            FletForbid? forbid = set.capability(capability);
+            if (forbid != null) {
+                this.report("FLET1526", "The manifest forbids '${capability}' and line ${this.grantLines[i]} grants it ('capability ${name}'): " +
+                    "remove one of the two.", FletProjectManifestLoader.spanOfLine(this.source, forbid.line));
+            }
+        }
+        for (capability in FletCapabilities.normalize(this.package.capabilities)) {
+            FletForbid? forbid = set.capability(capability);
+            if (forbid != null) {
+                this.report("FLET1526", "The manifest forbids '${capability}' and its 'capabilities' line declares it: remove one of the two.",
+                    FletProjectManifestLoader.spanOfLine(this.source, forbid.line));
+            }
+        }
+        for (dependency in this.package.dependencies) {
+            FletForbid? forbid = set.package(dependency.name);
+            if (forbid != null) {
+                this.report("FLET1526", "The manifest forbids package '${dependency.name}' and line ${dependency.line} depends on it: remove one " +
+                    "of the two.", FletProjectManifestLoader.spanOfLine(this.source, forbid.line));
+            }
+        }
+        for (include_ in this.includes) {
+            FletForbid? forbid = set.module(include_.moduleName);
+            if (forbid != null) {
+                this.report("FLET1526", "The manifest forbids module '${forbid.name}' and includes '${include_.moduleName}': remove one of the two.",
+                    FletProjectManifestLoader.spanOfLine(this.source, forbid.line));
+            }
+        }
+    }
+
+    // ───────────────────────────── helpers ─────────────────────────────
+
+    /// The span of a 1-based line, without its line break.
+    static fun spanOfLine(source: SourceText, line: Int): TextSpan {
+        if (line < 1 || line > source.lineCount()) {
+            return TextSpan(0, 0);
+        }
+        return TextSpan.fromBounds(source.getLineStart(line - 1), source.getLineEnd(line - 1));
+    }
+
+    static fun withoutLastSlashes(path: String): String {
+        var end = path.length;
+        while (end > 0 && path.substring(end - 1, 1) == "/") {
+            end -= 1;
+        }
+        return path.substring(0, end);
+    }
+
+    /// Whether a '/'-separated path is relative and holds no `.`, `..`, empty segment, drive or wildcard.
+    static fun staysInside(path: String): Bool {
+        if (isPathRooted(path) || !FletProjectManifestLoader.isContainedPath(path) || hasControlCharacter(path)) {
+            return false;
+        }
+        for (mark in ["*", "?", "\"", "<", ">", "|"]) {
+            if (path.contains(mark)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    static fun isQualifiedName(value: String): Bool {
+        for (segment in splitText(value, ".")) {
+            if (!FletProjectManifestLoader.isIdentifier(segment)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    static fun isIdentifier(value: String): Bool {
+        List<Int> codes = codeUnitsOf(value);
+        if (codes.length == 0 || (!isLetter(codes[0]) && codes[0] != 95)) {
+            return false;
+        }
+        for (code in codes) {
+            if (!isLetterOrDigit(code) && code != 95) {
+                return false;
+            }
+        }
+        return true;
+    }
+}

@@ -2,8 +2,8 @@
 // SourceModule, ConstantModuleBinding, ResolvedModuleImport, SourceModuleGraphResult) and SourceModuleGraphBuilder,
 // which reads the entry's imports and includes, file by file.
 //
-// Scope decisions. The port compiles programs with no manifest-installed package, no `use` extension and the default
-// platform (the host's, FletHost.platform, with no 'platforms' line). What C# does outside
+// Scope decisions. The port compiles programs with the packages of their frog.lock (FletInstalledPackageSet), no `use`
+// extension and the compilation platform alone (the host's, FletHost.platform). What C# does outside
 // that scope is reported, never guessed, with diagnostics of the self-hosted compiler's own:
 // - FLETSH01. No extension package is installed. Remove built-in annotations, report unowned
 //   annotations and validate @allow without suppressing core diagnostics. An actual extension
@@ -47,6 +47,7 @@ import Hosting.FletConstantModule.{FletConstantModule, FletConstantExport, FletC
 import ProjectSystem.FletProjectSettings.{FletProjectSettings};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata, FletAutoInclude, FletProjectFeatureAuthorization, FletProjectForbids, FletForbid};
 import ProjectSystem.FletInstalledPackages.{FletInstalledPackage, FletInstalledPackageSet};
+import ProjectSystem.FletPackageNaming.{FletPackageNaming};
 import ProjectSystem.FletCapabilities.{FletCapabilities};
 import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings};
 import Compilation.FletSourceSynthesis.{FletSourceSynthesis};
@@ -1048,7 +1049,12 @@ export class SourceModuleGraphBuilder {
             String? entryFolder = getDirectoryName(getFullPath(entryPath));
             // Dotted paths resolve from the project's sources folder when its project.pad names one, as in C#
             // (SourceModuleGraph.cs: a test beside the sources imports them as the entry does); else from the entry's.
-            this.sourceRoot = if (entryFolder == null) null else SourceModuleGraphBuilder.manifestSourcesFolder(entryFolder as String) ?? entryFolder;
+            this.sourceRoot = entryFolder;
+            FletProjectManifest? manifest = projectSettings.manifest;
+            if (manifest != null && manifest.sourcesFolder != null) {
+                String? projectFolder = getDirectoryName(getFullPath(manifest.filePath));
+                this.sourceRoot = getFullPath(combine(projectFolder ?? ".", manifest.sourcesFolder as String));
+            }
         }
 
         this.sources.add(entryTree.text);
@@ -1360,6 +1366,8 @@ export class SourceModuleGraphBuilder {
         if (this.projectSettings.manifest == null) {
             this.report("FLET1872", "${display} imports need a project.pad that embeds the runtime: create one with the line " +
                 "'interop ${name}' ('frog init' makes a project.pad).", module, span);
+        } else if ((this.projectSettings.manifest as FletProjectManifest).interop.contains(name)) {
+            this.report("FLET1872", "This frog embeds no ${display} runtime: build this program with a frog that does.", module, span);
         } else {
             this.report("FLET1872", "${display} is off in this project: add the line 'interop ${name}' to project.pad to " +
                 "embed ${display} in its programs.", module, span);
@@ -1496,6 +1504,7 @@ export class SourceModuleGraphBuilder {
             DefaultPlatformSelection? platforms = this.platforms;
             if (platforms != null) {
                 if (!platforms.isAvailable(nativeInfo, alias)) {
+                    this.reportAbsentOnWeb(module, moduleName, SourceModuleGraphBuilder.pathSpan(includeValue.pathSegments, includeValue.pathSegments.length));
                     return;
                 }
             }
@@ -1682,8 +1691,7 @@ export class SourceModuleGraphBuilder {
         }
         String extension = getExtension(fullPath);
         String? grammar = null;
-        String? root = this.sourceRoot;
-        if (owner == null && root != null && !SourceModuleGraphBuilder.isInside(root, fullPath)) {
+        if (owner == null) {
             grammar = ModuleGrammar.find(fullPath, includingPath);
         }
         if (grammar != null || extension.toLower() == ".flet" || extension.toLower() == ".fletx") {
@@ -2783,23 +2791,19 @@ export class SourceModuleGraphBuilder {
         this.report("FLET1736", "${who} reaches ${what}, which needs ${need}, but its ${FletProjectManifest.defaultFileName} does not declare it; ${fix}.", module, span);
     }
 
-    /// Whether `path` (a full path) is inside `root`: Path.GetRelativePath(Path.GetFullPath(root), path) is neither
-    /// rooted nor `..` nor starts with `..\`. On Windows GetRelativePath compares ignoring case, and a path on another
-    /// drive comes back rooted; here the full root is compared with the path's start, ASCII case folded.
+    /// Whether `path` (a full path) is inside `root`. Windows compares the names of folders ignoring case; elsewhere two
+    /// cases are two folders.
     static fun isInside(root: String, path: String): Bool {
-        String fullRoot = getFullPath(root);
-        while (fullRoot.length > 3 && fullRoot.substring(fullRoot.length - 1, 1) == "\\") {
-            fullRoot = fullRoot.substring(0, fullRoot.length - 1);
+        var folder = getFullPath(root).replace("\\", "/");
+        while (folder.endsWith("/")) {
+            folder = folder.substring(0, folder.length - 1);
         }
-        String rootKey = fullRoot.toLower();
-        String pathKey = path.toLower();
-        if (pathKey == rootKey) {
-            return true;
+        var inside = path.replace("\\", "/");
+        if (folder.length >= 2 && folder.substring(1, 1) == ":") {
+            folder = folder.toLower();
+            inside = inside.toLower();
         }
-        if (rootKey.length > 0 && rootKey.substring(rootKey.length - 1, 1) == "\\") {
-            return pathKey.startsWith(rootKey);
-        }
-        return pathKey.startsWith(rootKey + "\\");
+        return inside == folder || inside.startsWith(folder + "/");
     }
 
     /// A letter or `_`, then letters, digits and `_` (char.IsLetter, char.IsLetterOrDigit on UTF-16 code units).
@@ -2843,6 +2847,9 @@ export class SourceModuleGraphBuilder {
             if (resolved == null) {
                 return false;
             }
+            if (this.reportAbsentOnWeb(module, resolved.moduleName, importValue.span())) {
+                return true;
+            }
 
             this.addResolvedImport(module, importValue.span(), importValue.renames.get(importValue.importedName()) ?? importValue.importedName(), null, null, resolved, null, importedNames, false);
             return true;
@@ -2852,6 +2859,9 @@ export class SourceModuleGraphBuilder {
         List<NativeFunctionDescriptor> functions = this.host.getFunctionsForModule(moduleName);
         if (functions.length == 0) {
             return false;
+        }
+        if (this.reportAbsentOnWeb(module, moduleName, SourceModuleGraphBuilder.pathSpan(importValue.pathSegments, importValue.pathSegments.length))) {
+            return true;
         }
 
         List<String> symbols = [];
@@ -3300,15 +3310,16 @@ export class SourceModuleGraphBuilder {
     }
 
     /// Finds the file behind a dotted module path and the installed package owning it. The importing module's own
-    /// source root wins (the project folder, or its package folder); otherwise a first segment naming an installed
-    /// package resolves inside that package, provided the importer declares it as a dependency.
+    /// source root wins (the project folder, or its package folder); then its own full name, owner first; otherwise the
+    /// segments naming an installed package resolve inside that package, provided the importer declares it as a
+    /// dependency: the project its manifest's dependencies, a package its own.
     fun tryLocateModule(module: SourceModule, segments: List<String>, span: TextSpan, pathSpan: TextSpan? = null): LocateModuleResult? {
         TextSpan givenPathSpan = pathSpan ?? TextSpan(0, 0);
         TextSpan reportSpan = if (givenPathSpan.length > 0) givenPathSpan else span;
         FletInstalledPackage? owner = module.package;
         String root = "";
         if (owner != null) {
-            root = owner.rootDirectory;
+            root = owner.sourceDirectory();
         } else {
             root = this.sourceRoot as String;
         }
@@ -3318,29 +3329,49 @@ export class SourceModuleGraphBuilder {
         if (path == null) {
             return null;
         }
-        FletInstalledPackageSet installed = this.projectSettings.installedPackages;
         if (fileExists(path)) {
             return LocateModuleResult(path, owner);
         }
-        FletInstalledPackage? target = installed.tryGet(segments[0]);
-        // A module Froglet ships that this host does not provide is not a missing file (NotProvidedHere).
-        if (target == null) {
+        String moduleName = SourceModuleGraphBuilder.join(".", segments);
+        // A package (or the project, when it is one) may import its own modules by its full name, owner first:
+        // frogengine.paged_list's files import frogengine.paged_list.codecs from <root>/paged_list/codecs.flet.
+        String? ownName = null;
+        FletProjectManifest? manifest = this.projectSettings.manifest;
+        if (owner != null) {
+            ownName = owner.name;
+        } else if (manifest != null) {
+            ownName = manifest.package.name;
+        }
+        if (ownName != null && segments.length >= 2 && ownName == segments[0] + "." + segments[1] && FletPackageNaming.isQualified(ownName)) {
+            String? ownPath = this.resolveModulePath(FletInstalledPackageSet.moduleBasePath(root, ownName, segments, 2) + ".flet", module, segments, reportSpan);
+            return if (ownPath == null) null else LocateModuleResult(ownPath, owner);
+        }
+        FletInstalledPackageSet installed = this.projectSettings.installedPackages;
+        Int consumed = installed.importedSegments(segments);
+        if (consumed == 0) {
+            // A module Froglet ships that this host does not provide is not a missing file (NotProvidedHere).
             String? notProvided = this.notProvidedHere(segments);
             if (notProvided != null) {
                 this.report("FLET1725", notProvided, module, reportSpan);
                 return null;
             }
-        }
-        if (target == null || target == owner) {
             return LocateModuleResult(path, owner);
+        }
+        FletInstalledPackage target = installed.tryGet(if (consumed == 2) segments[0] + "." + segments[1] else segments[0]) as FletInstalledPackage;
+        if (owner != null && target.name == owner.name) {
+            return LocateModuleResult(path, owner);
+        }
+        if (target.isPack()) {
+            // A pack has no code: its packages are imported by their own names (Docs/DESIGN-PACKS.md §2).
+            this.report("FLET1748", "'${target.name}' is a pack and has no code: import its packages (${SourceModuleGraphBuilder.join(", ", target.dependencies)}) by their own names.", module, span);
+            return null;
         }
 
         List<String> visible = installed.directDependencies;
         if (owner != null) {
             visible = owner.dependencies;
         }
-        if (!visible.contains(segments[0])) {
-            String moduleName = SourceModuleGraphBuilder.join(".", segments);
+        if (!installed.sees(visible, target.name)) {
             var message = "Module '${moduleName}' comes from package '${target.name}', which this project does not " + "depend on directly; add it with 'frog add ${target.name}'.";
             if (owner != null) {
                 message = "Package '${owner.name}' imports '${moduleName}' from package '${target.name}' without " + "declaring it as a dependency.";
@@ -3354,7 +3385,7 @@ export class SourceModuleGraphBuilder {
         List<String> apiModules = target.manifest.apiModules;
         if (apiModules.length > 0) {
             List<String> rest = [];
-            for (index in 1..segments.length) {
+            for (index in consumed..segments.length) {
                 rest.add(segments[index]);
             }
             String inside = SourceModuleGraphBuilder.join(".", rest);
@@ -3363,7 +3394,6 @@ export class SourceModuleGraphBuilder {
                 for (apiModule in apiModules) {
                     names.add(if (apiModule.length == 0) target.name else target.name + "." + apiModule);
                 }
-                String moduleName = SourceModuleGraphBuilder.join(".", segments);
                 this.report("FLET1312", "Module '${moduleName}' is not part of package '${target.name}''s API: its manifest's 'api' block " + "lists ${SourceModuleGraphBuilder.join(", ", names)}.", module, reportSpan);
                 return null;
             }
@@ -3382,7 +3412,9 @@ export class SourceModuleGraphBuilder {
                 }
             }
         }
-        String? packagePath = this.resolveModulePath(combine(target.rootDirectory, combineAll(segments)) + ".flet", module, segments, reportSpan);
+        // The package's files sit under its short name: frogengine.paged_map.codecs and the old paged_map.codecs both
+        // read <root>/paged_map/codecs.flet.
+        String? packagePath = this.resolveModulePath(FletInstalledPackageSet.moduleBasePath(target.sourceDirectory(), target.name, segments, consumed) + ".flet", module, segments, reportSpan);
         if (packagePath == null) {
             return null;
         }
@@ -3437,6 +3469,21 @@ export class SourceModuleGraphBuilder {
             return null;
         }
         return resolved;
+    }
+
+    /// FLET1725 for a module of this host that a program for the web does not have (std.fs, std.process): the C# frog's web
+    /// host does not register it at all, where this one has a single surface. Whether it was reported.
+    fun reportAbsentOnWeb(module: SourceModule, moduleName: String, span: TextSpan): Bool {
+        FletModuleInfo? info = this.host.tryGetModuleInfo(moduleName);
+        DefaultPlatformSelection? platforms = this.platforms;
+        if (this.host.buildTarget != FletBuildTarget.Web || info == null || platforms == null || platforms.isAvailable(info)) {
+            return false;
+        }
+        String? message = this.notProvidedHere([info.name]);
+        if (message != null) {
+            this.report("FLET1725", message, module, span);
+        }
+        return message != null;
     }
 
     /// NotProvidedHere: the FLET1725 message when the module ships with Froglet (FletBundledCatalog.PackageOfModule:
@@ -3555,53 +3602,6 @@ export class SourceModuleGraphBuilder {
             }
         }
         this.diagnostics.report(code, message, module.syntaxTree.text, at);
-    }
-
-    /// The sources folder of the project `folder` belongs to: the nearest project.pad at or above it, when it says
-    /// `sources = "<folder>"`, gives that folder (relative to the project.pad), where dotted paths resolve as the
-    /// C# compiler resolves them (FROGLET_SPEC.md §15.1.3: `sources = "shell"` makes `import site.{Page}` read
-    /// shell/site.fletx from a page under content/). Null when no project.pad is found or it names no sources folder.
-    static fun manifestSourcesFolder(folder: String): String? {
-        String? current = folder;
-        while (current != null) {
-            String here = current as String;
-            FileText? pad = readAllText(combine(here, "project.pad"));
-            if (pad != null) {
-                String text = (pad as FileText).text;
-                var start = 0;
-                for (i in 0..text.length + 1) {
-                    if (i < text.length && text.substring(i, 1) != "\n") {
-                        continue;
-                    }
-                    String line = text.substring(start, i - start).trim();
-                    start = i + 1;
-                    if (!line.startsWith("sources")) {
-                        continue;
-                    }
-                    String rest = line.substring(7).trim();
-                    if (!rest.startsWith("=")) {
-                        continue;
-                    }
-                    rest = rest.substring(1).trim();
-                    if (rest.length < 2 || rest.substring(0, 1) != "\"") {
-                        continue;
-                    }
-                    String quoted = rest.substring(1);
-                    Int close = quoted.indexOf("\"");
-                    if (close <= 0) {
-                        continue;
-                    }
-                    return getFullPath(combine(here, quoted.substring(0, close)));
-                }
-                return null;
-            }
-            String? parent = getDirectoryName(here);
-            if (parent == null || parent == here) {
-                return null;
-            }
-            current = parent;
-        }
-        return null;
     }
 
     static fun isMemoryPath(path: String): Bool {

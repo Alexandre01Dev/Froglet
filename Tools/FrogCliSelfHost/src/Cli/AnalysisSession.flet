@@ -1,7 +1,8 @@
 // What the front end keeps for the length of one process: the default host surface, read once, and the function
 // bodies of the programs it compiled (Compilation/BodyRecords.flet), replayed when a module did not change.
 
-import Hosting.FletHost.{FletHost};
+import Hosting.FletHost.{FletHost, FletBuildTarget};
+import Compilation.SourceModuleGraph.{DefaultPlatformSelection};
 import Cli.DefaultHostSurface.{defaultHostSurfaceText};
 import Text.SourceText.{SourceText};
 import CompileDriver.{compileSource, CompiledSource, setBodyCache};
@@ -11,18 +12,44 @@ import Cli.BuildStamp.{frogSourceStamp};
 import Host.FileSystem.{combine, getFullPath};
 include std.fs as fs;
 include std.env as env;
+include std.platform as platform;
 
 FletHost? defaultHostOfProcess = null;
 
+/// The platform programs are compiled for unless a command names another (FletPlatforms.DefaultFor): the operating
+/// system this frog runs on, whose files stand for a module's (name.macos.flet, name.unix.flet) and whose `when
+/// platform` arms are kept; linux on a system FROGLET_SPEC.md §15.4.1 does not name.
+export fun machinePlatform(): String {
+    String name = platform.name();
+    return if (name != "web" && DefaultPlatformSelection.platformNames().contains(name)) name else "linux";
+}
+
+/// Makes `host` the one of the web target: the platform `web`, name.web.flet for a module that has one, and the answers of
+/// std.platform that the build fixes (StandardPlatformModule.TextFor; the surface holds the native module's text).
+export fun targetWeb(host: FletHost): Void {
+    host.platform = "web";
+    host.buildTarget = FletBuildTarget.Web;
+    String? source = host.generatedSources.get("std.platform");
+    if (source != null) {
+        var web = source.replace("target(): String { return \"native\"; }", "target(): String { return \"web\"; }");
+        web = web.replace("isNative(): Bool { return true; }", "isNative(): Bool { return false; }");
+        web = web.replace("isWeb(): Bool { return false; }", "isWeb(): Bool { return true; }");
+        web = web.replace("name(): String { return host.name(); }", "name(): String { return \"web\"; }");
+        host.generatedSources["std.platform"] = web;
+    }
+}
+
 /// The default host surface (Cli/DefaultHostSurface.flet, about 250 KB of text), read the first time it is asked
 /// for and shared after that: a FletHost is not written once read, but for the three provider flags, which every
-/// caller sets to true.
+/// caller sets to true, and the platform of a command that names one (Commands.loadHost). The surface's own platform
+/// is the one of the machine it was written on.
 export fun defaultHost(): FletHost {
     FletHost? known = defaultHostOfProcess;
     if (known != null) {
         return known;
     }
     FletHost host = FletHost.parse(defaultHostSurfaceText());
+    host.platform = machinePlatform();
     host.mossProvider = true;
     host.htmlProvider = true;
     host.cssProvider = true;

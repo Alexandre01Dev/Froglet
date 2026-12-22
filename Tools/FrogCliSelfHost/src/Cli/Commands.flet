@@ -10,10 +10,13 @@ import Dump.ModuleDump.{writeModuleDump};
 import CompileDriver.{compileSource, CompiledSource, lastPhaseTimes, setCompileProgress, setContractChecks, setBytecodeBackend, setBodyCache};
 import Cli.Contracts.{runContractTests, runCompared};
 import Ccmel.BytecodeWriter.{writeBytecode};
-import Cli.AnalysisSession.{defaultHost, replayCheck, bodyCacheFor, saveBodyCache};
+import Cli.AnalysisSession.{defaultHost, targetWeb, replayCheck, bodyCacheFor, saveBodyCache};
 import Compilation.BodyRecords.{BodyCache};
+import Compilation.SourceModuleGraph.{DefaultPlatformSelection};
+import ProjectSystem.FletPackageNaming.{FletPackageNaming};
 import Cli.CliArgs.{CliArguments, parseCliArgs};
-import Cli.ProjectManifest.{ProjectManifest, ProjectDependency, findProjectRoot, loadProjectManifest, readLockfilePackages, writeLockfile};
+import Cli.ProjectManifest.{ProjectManifest, findProjectRoot, loadProjectManifest};
+import Cli.Install.{runInstall, runList, installIfNeeded};
 import Cli.Diagnostics.{printDiagnostics, explainDiagnostic, hintedDiagnostics, agentDiagnostics, printAgentReport, withoutRepeats};
 import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, workFolder, buildNativeFromModule, isWindowsHost, hostIsWindowsX64, runtimeShipped, toolchainCacheDir, nativeCacheKey};
 import Cli.NativeModule.{nativeModuleOf};
@@ -86,7 +89,8 @@ fun printHelp() {
     print("  lower [file]                 Emit compiled module / bytecode disassembly dump");
     print("  explain <code>               Explain a diagnostic code (e.g. FLET1101)");
     print("  diagnose | doctor            Check native toolchain (runtime, clang, MSVC/vcvars)");
-    print("  install | list               Inspect or update frog.lock for project.pad");
+    print("  install [--allow-capability <c>] [--frozen]   Write frog.lock for the folder dependencies of project.pad");
+    print("  list                         The dependency tree frog.lock pins, with the capabilities granted");
     print("  facts [file] | api [file]    Print compiled module facts or exported function API");
     print("  version | help               Print version or this help");
     print("");
@@ -151,6 +155,49 @@ fun resolveEntryTarget(args: CliArguments): ResolvedTarget {
     return res;
 }
 
+/// Installs the folder dependencies of the project the command's file (or the current folder) belongs to when its
+/// frog.lock is missing or out of date, as the C# frog does before it compiles; false when the install is refused.
+fun projectInstalled(args: CliArguments): Bool {
+    String? given = args.firstPositional();
+    var start = currentDirectory();
+    if (given != null) {
+        String full = getFullPath(given);
+        start = if (isDirectory(full)) full else getDirectoryName(full) ?? start;
+    }
+    String? root = findProjectRoot(start);
+    return root == null || installIfNeeded(args, root as String);
+}
+
+/// The function a program starts from after its top-level code: --entry, else the one project.pad's `startup` names when
+/// it is project.pad that gave the file. `error` when the program declares no such function that takes nothing.
+class EntryFunction {
+    var name: String? = null;
+    var error: String? = null;
+
+    init(args: CliArguments, project: ProjectManifest?, module: BytecodeModule) {
+        this.name = args.getValue("entry");
+        String? given = args.firstPositional();
+        if (this.name == null && project != null && (given == null || isDirectory(getFullPath(given)))) {
+            this.name = project.startupFunction;
+        }
+        if (this.name == null) {
+            return;
+        }
+        var found = false;
+        for (function in module.functions) {
+            FletFunction one = function;
+            if (one.name == this.name) {
+                if (one.parameters.length == 0) {
+                    return;
+                }
+                found = true;
+            }
+        }
+        this.error = if (found) "the entry function takes parameters: '${this.name}' is called without arguments."
+            else "there is no function '${this.name}' to start from: --entry or project.pad's 'startup' names it, and this program does not declare it.";
+    }
+}
+
 fun loadHost(args: CliArguments): FletHost {
     String? surfacePath = args.getValue("surface");
     FletHost? host = null;
@@ -158,6 +205,14 @@ fun loadHost(args: CliArguments): FletHost {
         host = FletHost.load(surfacePath);
     }
     FletHost chosen = host ?? defaultHost();
+    // The machine's platform, unless the program is for the web or `frog check --target <platform>` checks another
+    // one's; a surface given with --surface keeps its own.
+    String target = args.getValue("target") ?? "";
+    if (host == null && target == "web") {
+        targetWeb(chosen);
+    } else if (host == null && args.command == "check" && DefaultPlatformSelection.platformNames().contains(target)) {
+        chosen.platform = target;
+    }
     // This frog claims .moss files with MOSS ported to Froglet (Tools/FletSelfHost/Moss): `include "app.moss" as s;`
     // compiles, and a wrong style, property, value or variant is an error at its place.
     chosen.mossProvider = true;
@@ -566,6 +621,8 @@ fun relativeFrom(place: String, path: String): String {
 /// has an App (or a start), else into its module alone, as the C# frog builds a component. Each file is compiled, a
 /// compile error stops the build (Cli/PageWriter.flet).
 fun buildScreens(args: CliArguments, input: String): Int {
+    // A site's build names no target: its screens are for the web all the same.
+    args.values["target"] = "web";
     List<String> files = [];
     // Each file's folder under the output, "" for the output itself.
     List<String> places = [];
@@ -911,10 +968,12 @@ fun cmdBuild(args: CliArguments): Int {
 
     if (wantNative) {
         String outPath = cachedOut;
-        String? entryFn = args.getValue("entry");
-        if (entryFn == null && proj != null) {
-            entryFn = proj.startupFunction;
+        EntryFunction entry = EntryFunction(args, proj, mod);
+        if (entry.error != null) {
+            cli.eprint("error: ${entry.error}");
+            return 1;
         }
+        String? entryFn = entry.name;
         Int chunks = chunksFor(args, mod.functions.length);
         String workDir = workFolder(tc, "work", baseName, target.entryPath);
         var converted = now();
@@ -1060,17 +1119,17 @@ fun cmdRun(args: CliArguments): Int {
         cli.eprint("error: ${tc.error}");
         return 1;
     }
+    EntryFunction entry = EntryFunction(args, target.project, res.module as BytecodeModule);
+    if (entry.error != null) {
+        cli.eprint("error: ${entry.error}");
+        return 1;
+    }
     Module native = nativeModuleOf(res.module as BytecodeModule, res.host);
     String workDir = workFolder(tc, "run", baseName, target.entryPath);
     String binPath = if (cache.claim()) cache.artifactPath() else combine(workDir, "${baseName}${ext}");
-    String? entryFn = args.getValue("entry");
-    ProjectManifest? runProj = target.project;
-    if (entryFn == null && runProj != null) {
-        entryFn = runProj.startupFunction;
-    }
     Int chunks = chunksFor(args, (res.module as BytecodeModule).functions.length);
     // --dev (NativeToolchain: the fast build) unless --release was requested.
-    if (!buildNativeFromModule(tc, native, null, binPath, entryFn, dev, chunks, workDir, args.hasFlag("verbose"))) {
+    if (!buildNativeFromModule(tc, native, null, binPath, entry.name, dev, chunks, workDir, args.hasFlag("verbose"))) {
         return 1;
     }
     cache.store(binPath);
@@ -1169,7 +1228,7 @@ fun cmdNewOrInit(args: CliArguments, isNew: Bool): Int {
         return 2;
     }
     String dir = if (isNew) getFullPath(given ?? "app") else currentDirectory();
-    String name = if (given != null) getFileName(dir) else getFileName(dir);
+    String name = FletPackageNaming.fromFolder(getFileName(dir));
     createFolder(dir);
     String pad = "project ${name} {\n    version = \"0.1.0\"\n    froglet = \"0.1\"\n    include std\n}\n";
     String mainSrc = "fun main(): Int {\n    print(\"Hello from ${name}!\");\n    return 0;\n}\n\nmain();\n";
@@ -1322,29 +1381,7 @@ fun cmdInstallOrList(args: CliArguments, isInstall: Bool): Int {
         cli.eprint("error: no project.pad found in '${currentDirectory()}'.");
         return 1;
     }
-    ProjectManifest? manifest = loadProjectManifest(root);
-    if (manifest == null) {
-        cli.eprint("error: failed to read project.pad.");
-        return 1;
-    }
-    if (isInstall) {
-        if (!writeLockfile(root, manifest)) {
-            cli.eprint("error: failed to write frog.lock.");
-            return 1;
-        }
-        print("Installed ${manifest.dependencies.length} package(s) for ${manifest.name} (frog.lock updated).");
-        return 0;
-    }
-    List<ProjectDependency> locked = readLockfilePackages(root);
-    print("Project ${manifest.name} ${manifest.version}");
-    if (manifest.dependencies.length == 0 && locked.length == 0) {
-        print("  (no dependencies)");
-        return 0;
-    }
-    for (dep in manifest.dependencies) {
-        print("  ${dep.name} ${dep.spec}");
-    }
-    return 0;
+    return if (isInstall) runInstall(args, root as String) else runList(root as String);
 }
 
 fun cmdFactsOrApi(args: CliArguments, isApi: Bool): Int {
@@ -1401,6 +1438,9 @@ export fun runCli(rawArgs: List<String>): Int {
     setContractChecks(!args.hasFlag("no-contracts"));
     if (args.command == "test" && args.hasFlag("contracts")) { return runContractTests(args, loadHost(args)); }
     if (args.command == "run" && args.hasFlag("compare")) { return runCompared(args, loadHost(args)); }
+    if ((args.command == "check" || args.command == "build" || args.command == "run") && !projectInstalled(args)) {
+        return 1;
+    }
     if (args.command == "check") { return briefHintAfter(cmdCheck(args)); }
     if (args.command == "fix") { return if (args.hasFlag("hook")) runHook(args, loadHost(args)) else runFix(args, loadHost(args)); }
     if (args.command == "migrate") { return runMigrate(args, loadHost(args)); }

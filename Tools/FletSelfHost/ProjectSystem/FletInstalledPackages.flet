@@ -1,16 +1,27 @@
-// Port of the part of Froglet/ProjectSystem/FletInstalledPackages.cs the compiler reads: FletInstalledPackage and
-// the lookups of FletInstalledPackageSet. Not ported: FletInstalledPackageSet.Load (frog.lock, .frog/packages, the
-// diagnostics FLET1730 to FLET1733 and FLET1737) and FletInstalledPackage.NativeLibraries; the self-hosted compiler
-// compiles programs with no installed package (FletInstalledPackageSet.empty()).
-import ProjectSystem.FletProjectManifest.{FletProjectManifest};
+// Port of Froglet/ProjectSystem/FletInstalledPackages.cs: FletInstalledPackage, the lookups of FletInstalledPackageSet
+// and FletInstalledPackageSet.Load, which reads what a project compiles against from frog.lock, the folders it names
+// and .frog/packages. Nothing here downloads or writes: an absent, stale or incomplete install is a diagnostic telling
+// the user to run `frog install`: FLET1730 missing lock, FLET1731 unreadable lock, FLET1732 lock out of date with the
+// manifest, FLET1733 package missing or different from the lock, FLET1737 a package declares a capability the lock does
+// not grant, FLET1747 a package the project forbids.
+// Not ported: FletInstalledPackage.NativeLibraries (the files a package ships, which nothing maps here).
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata, FletProjectDependency, FletProjectForbids, FletForbid, FletForbidKind};
+import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
+import ProjectSystem.FletDependencyLock.{FletDependencyLock, FletDependencyLockResult, FletLockedLibrary, FletPathDependencies};
+import ProjectSystem.FletPackageNaming.{FletPackageNaming};
 import ProjectSystem.FletCapabilities.{FletCapabilities};
+import Host.Files.{readAllText, FileText};
+import Host.FileSystem.{combine, combineAll, fileExists, getFullPath, getDirectoryName};
 
-/// One library package installed in .frog/packages/<name>/: its folder is a source root that owns the `name`
-/// namespace.
+/// One library package: its folder is a source root that owns the `name` namespace (`import json.lexer.{scan}` reads
+/// json/lexer.flet).
 export class FletInstalledPackage {
     var name: String = "";
     var version: String = "";
-    /// The absolute package folder; its modules resolve relative to it.
+    /// The absolute package folder.
     var rootDirectory: String = "";
     /// The packages this one may import: exactly the ones its manifest declares.
     var dependencies: List<String> = [];
@@ -27,13 +38,24 @@ export class FletInstalledPackage {
         this.manifest = manifest;
         this.grantedCapabilities = FletCapabilities.normalize(grantedCapabilities);
     }
+
+    /// The folder its modules resolve from: the manifest's `sources` folder when it names one, else its root.
+    fun sourceDirectory(): String {
+        String? sources = this.manifest.sourcesFolder;
+        return if (sources == null) this.rootDirectory else getFullPath(combine(this.rootDirectory, sources));
+    }
+
+    /// Whether the package has no code: whoever may import it may import its dependencies instead (Docs/DESIGN-PACKS.md §2).
+    fun isPack(): Bool {
+        return this.manifest.package.isPack;
+    }
 }
 
 /// The library packages one project compiles against.
 export class FletInstalledPackageSet {
     /// Every installed package of the graph, ordered by name.
     var packages: List<FletInstalledPackage> = [];
-    /// The packages the project itself may import: its manifest's dependencies.
+    /// The packages the project itself may import: its manifest's dependencies, by their canonical names.
     var directDependencies: List<String> = [];
     var byName: Map<String, FletInstalledPackage> = {};
 
@@ -58,5 +80,189 @@ export class FletInstalledPackageSet {
 
     fun tryGet(name: String): FletInstalledPackage? {
         return this.byName.get(name);
+    }
+
+    /// TryResolveImport: how many segments of an import path name an installed package, two for `owner.name` (tried
+    /// first), one for a legacy or an old name; 0 for a path that starts with none.
+    fun importedSegments(segments: List<String>): Int {
+        if (segments.length >= 2 && this.byName.containsKey(segments[0] + "." + segments[1])) {
+            return 2;
+        }
+        return if (segments.length >= 1 && this.byName.containsKey(segments[0])) 1 else 0;
+    }
+
+    /// Whether code that declares `declared` may import `name`: a package it declares, or one that a pack it declares
+    /// brings, through packs that bring packs (4 deep at most). A package a member itself depends on stays out of reach.
+    fun sees(declared: List<String>, name: String): Bool {
+        if (declared.contains(name)) {
+            return true;
+        }
+        Set<String> visited = Set<String>();
+        var level = declared;
+        for (depth in 0..4) {
+            List<String> next = [];
+            for (dependency in level) {
+                FletInstalledPackage? package = this.tryGet(dependency);
+                if (visited.contains(dependency) || package == null || !package.isPack()) {
+                    continue;
+                }
+                visited.add(dependency);
+                if (package.dependencies.contains(name)) {
+                    return true;
+                }
+                for (member in package.dependencies) {
+                    next.add(member);
+                }
+            }
+            level = next;
+        }
+        return false;
+    }
+
+    /// The path of a module of `packageName` without its `.flet` extension: a package's files sit under its short name,
+    /// whatever its owner (`frogengine.paged_map.codecs`: `<root>/paged_map/codecs`).
+    static fun moduleBasePath(rootDirectory: String, packageName: String, segments: List<String>, consumed: Int): String {
+        List<String> parts = [rootDirectory, FletPackageNaming.shortName(packageName)];
+        for (index in consumed..segments.length) {
+            parts.add(segments[index]);
+        }
+        return getFullPath(combineAll(parts));
+    }
+
+    /// The installed packages of the project whose manifest is `manifest`; null after diagnostics. Empty when the
+    /// project neither declares dependencies nor has a lock.
+    static fun load(manifest: FletProjectManifest, diagnostics: DiagnosticBag): FletInstalledPackageSet? {
+        String projectDirectory = getDirectoryName(getFullPath(manifest.filePath)) ?? ".";
+        String lockPath = FletDependencyLock.lockPath(projectDirectory);
+        String lockName = FletDependencyLock.fileName;
+        String manifestName = FletProjectManifest.defaultFileName;
+        SourceText manifestSource = manifest.source ?? SourceText.from("", manifest.filePath);
+        TextSpan anchor = TextSpan(0, 0);
+        FletPackageMetadata own = manifest.package;
+        Int count = own.dependencies.length;
+        TextSpan firstDependency = if (count == 0) anchor else FletProjectManifestLoader.spanOfLine(manifestSource, own.dependencies[0].line);
+        if (!fileExists(lockPath)) {
+            if (count == 0) {
+                return FletInstalledPackageSet.empty();
+            }
+            String plural = if (count == 1) "1 dependency" else "${count} dependencies";
+            diagnostics.report("FLET1730", "The project declares ${plural} but has no ${lockName}; run 'frog install'.", manifestSource, firstDependency);
+            return null;
+        }
+
+        FileText? file = readAllText(lockPath);
+        SourceText lockSource = if (file == null) SourceText.from("", lockPath) else SourceText.fromCodes(file.text, file.codes, lockPath);
+        if (file == null) {
+            diagnostics.report("FLET1731", "Unable to read ${lockName}: it cannot be read as text.", lockSource, anchor);
+            return null;
+        }
+        FletDependencyLockResult read = FletDependencyLock.read(file.text);
+        FletDependencyLock? found = read.lock;
+        if (found == null) {
+            diagnostics.report("FLET1731", "${lockName} is invalid: ${read.error}.", lockSource, anchor);
+            return null;
+        }
+        FletDependencyLock lock = found;
+        if (!lock.matchesManifest(own)) {
+            diagnostics.report("FLET1732", "${lockName} does not match the dependencies of ${manifestName}; run 'frog install'.", manifestSource, firstDependency);
+            return null;
+        }
+        // A folder entry has no integrity: the lock may name only the folders the manifests lead to, each under its name.
+        FletLockedLibrary? stray = FletPathDependencies.unreached(lock, FletPathDependencies.reachable(projectDirectory, own.dependencies));
+        if (stray != null) {
+            diagnostics.report("FLET1732", "${lockName} takes '${stray.name}' from the folder ${stray.path}, which no folder dependency " +
+                "of ${manifestName} leads to; run 'frog install'.", lockSource, anchor);
+            return null;
+        }
+
+        Int errors = diagnostics.count();
+        List<FletInstalledPackage> packages = [];
+        for (locked in lock.packages) {
+            FletInstalledPackage? package = FletInstalledPackageSet.loadPackage(manifest, manifestSource, projectDirectory, lock, locked, lockSource, diagnostics);
+            if (package != null) {
+                packages.add(package);
+            }
+        }
+        if (diagnostics.count() != errors) {
+            return null;
+        }
+        List<String> direct = [];
+        for (dependency in own.dependencies) {
+            direct.add(lock.canonical(dependency.name));
+        }
+        FletInstalledPackageSet set = FletInstalledPackageSet(packages, direct);
+        // An old name finds the package it moved to, for imports written before 'frog migrate'.
+        for (alias in lock.aliases) {
+            FletInstalledPackage? target = set.tryGet(lock.aliases[alias]);
+            if (target != null && !set.byName.containsKey(alias)) {
+                set.byName[alias] = target;
+            }
+        }
+        return set;
+    }
+
+    /// The package `locked` pins, checked against what is in its folder; null after a diagnostic.
+    static fun loadPackage(project: FletProjectManifest, projectSource: SourceText, projectDirectory: String, lock: FletDependencyLock, locked: FletLockedLibrary, lockSource: SourceText, diagnostics: DiagnosticBag): FletInstalledPackage? {
+        TextSpan anchor = TextSpan(0, 0);
+        String lockName = FletDependencyLock.fileName;
+        String root = FletDependencyLock.packageRoot(projectDirectory, locked);
+        String? path = FletProjectManifest.findIn(root);
+        if (path == null) {
+            diagnostics.report("FLET1733", "Package '${locked.name}' ${locked.version} is not installed; run 'frog install'.", lockSource, anchor);
+            return null;
+        }
+        FletProjectManifestResult result = FletProjectManifestLoader.read(path, true);
+        FletProjectManifest? manifest = result.manifest;
+        if (manifest == null) {
+            diagnostics.addRange(result.diagnostics);
+            return null;
+        }
+        FletPackageMetadata metadata = manifest.package;
+        // A folder package that declares no version is locked as FletPathDependencies.implicitVersion.
+        String? installedVersion = metadata.version;
+        if (installedVersion == null && locked.path != null) {
+            installedVersion = FletPathDependencies.implicitVersion;
+        }
+        if (metadata.name != locked.name || installedVersion != locked.version) {
+            diagnostics.report("FLET1733", "The installed '${locked.name}' is ${metadata.name ?? "?"} ${metadata.version ?? "?"}, but " +
+                "${lockName} pins ${locked.version}; run 'frog install'.", lockSource, anchor);
+            return null;
+        }
+        List<String> required = metadata.requiredCapabilities();
+        List<String> reached = required[:];
+        for (capability in locked.capabilities) {
+            reached.add(capability);
+        }
+        FletForbid? forbid = project.forbids.refuses(locked.name, FletCapabilities.normalize(reached));
+        if (forbid != null) {
+            String declares = if (required.contains(forbid.name)) "declares" else "is granted";
+            String why = if (forbid.kind == FletForbidKind.Package) "the project forbids package '${locked.name}'"
+                else "it ${declares} the '${forbid.name}' capability (${FletCapabilities.describe(forbid.name)}), which the project forbids";
+            diagnostics.report("FLET1747", "Package '${locked.name}' ${locked.version} is installed, but ${why} (${forbid.origin()}). Remove the " +
+                "dependency that brings it in ('frog list' shows the chain) and run 'frog install', or edit that line.",
+                projectSource, FletProjectManifestLoader.spanOfLine(projectSource, forbid.line));
+            return null;
+        }
+        // A pack has no code, so it is granted nothing: its capabilities line only bounds its members.
+        if (!metadata.isPack) {
+            List<String> ungranted = FletCapabilities.missing(required, locked.capabilities);
+            if (ungranted.length > 0) {
+                List<String> quoted = [];
+                for (capability in ungranted) {
+                    quoted.add("'${capability}'");
+                }
+                Bool one = ungranted.length == 1;
+                diagnostics.report("FLET1737", "Package '${locked.name}' ${locked.version} declares the ${if (one) "capability" else "capabilities"} " +
+                    "${quoted.join(", ")}, which ${lockName} does not grant it; run 'frog install' to review and grant ${if (one) "it" else "them"} " +
+                    "(or 'frog install --allow-capability ${ungranted[0]}').", lockSource, anchor);
+                return null;
+            }
+        }
+        // A package published before owners declares its dependencies by their old names.
+        List<String> dependencies = [];
+        for (dependency in metadata.dependencies) {
+            dependencies.add(lock.canonical(dependency.name));
+        }
+        return FletInstalledPackage(locked.name, locked.version, getFullPath(root), dependencies, manifest, locked.capabilities);
     }
 }
