@@ -1,5 +1,5 @@
 <!doctype html><meta charset="utf-8"><body style="margin:0;background:#FBFCF9;font:600 12.5px system-ui;color:#173D2B"><div id="g" style="display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:#dfe6d8"></div>
 <script type="module">
-import { robot } from './robot.js?v=41'
+import { robot } from './robot.js?v=44'
 for (const [n, t] of [['calme', .6], ['calme', 2.6], ['tape', .7], ['tape', 3.1], ['bien', .5], ['mal', .6], ['calme', 7], ['calme', 4.5]]) { const d = document.createElement('div'); d.style.cssText = 'background:#FBFCF9;height:260px;position:relative;overflow:hidden'; d.innerHTML = `<span style="position:absolute;left:7px;top:5px;z-index:2">${n} ${t}</span><svg width="100%" height="260"></svg>`; g.append(d); const s = d.querySelector('svg'), r = robot(s); r.fige(1); r.est(n); r.fige(t); if (/NaN|undefined/.test(s.innerHTML)) d.style.background = '#FBB' }
 </script>

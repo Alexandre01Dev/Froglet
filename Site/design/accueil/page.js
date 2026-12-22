@@ -1,22 +1,23 @@
-import { scene } from './marche.js?v=41'
-import { tadpole, ENUMS } from './tadpole.js?v=41'
-import { danse } from './danse.js?v=41'
-import { coffre } from './coffre.js?v=41'
-import { cirque } from './cirque.js?v=41'
-import { lien, mot as mot_ } from './lien.js?v=41'
-import { filet } from './filet.js?v=41'
-import { DE } from './langues-du-de.js?v=41'
-import { REFLEXES } from './reflexes.js?v=41'
-import { robot } from './robot.js?v=41'
-import { terminal } from './terminal.js?v=41'
-import { magie } from './magie.js?v=41'
-import { rayon } from './rayon.js?v=41'
-import { SORTIES, LIVRES } from './sorties.js?v=41'
-import { etapes } from './etapes.js?v=41'
-import { menu } from './menu.js?v=41'
-import { execute, repare, compile, lance_, dis, charge, la } from './vrai.js?v=41'
-import { ressort } from './ressort.js?v=41'
-import { ligneDeau } from './ligne.js?v=41'
+import { scene } from './marche.js?v=44'
+import { tadpole, ENUMS } from './tadpole.js?v=44'
+import { danse } from './danse.js?v=44'
+import { coffre } from './coffre.js?v=44'
+import { cirque } from './cirque.js?v=44'
+import { lien, mot as mot_ } from './lien.js?v=44'
+import { filet } from './filet.js?v=44'
+import { DE } from './langues-du-de.js?v=44'
+import { REFLEXES } from './reflexes.js?v=44'
+import { robot } from './robot.js?v=44'
+import { terminal } from './terminal.js?v=44'
+import { magie } from './magie.js?v=44'
+import { rayon } from './rayon.js?v=44'
+import { SORTIES, LIVRES } from './sorties.js?v=44'
+import { etapes } from './etapes.js?v=44'
+import { INTEROP, ROUE_FLET } from './interop.js?v=44'
+import { menu } from './menu.js?v=44'
+import { execute, repare, compile, lance_, dis, charge, la } from './vrai.js?v=44'
+import { ressort } from './ressort.js?v=44'
+import { ligneDeau } from './ligne.js?v=44'
 const $ = i => document.getElementById(i)
 const ech = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
 // ---------- coloration : les mots de chaque langage, les couleurs du theme Etang de Ribbit
@@ -24,9 +25,10 @@ const L = {
   froglet: ['state derived effect fun var const return for in if else while match import export include class struct record enum throw try catch finally ref null true false is as await async move let', 'Int Float String Bool List Map Set Node Error Vec2 Point Path Any Music Move Drink'],
   rust: ['pub fn let mut for in struct use impl return if else match self as', 'Vec String HashMap usize i64 f64 str Count Result Self'],
   python: ['def return import from for in if else try except raise class as with None True False', 'str int float list dict'],
-  c: ['return struct typedef const if else for while', 'Vec2 double int void char float'],
+  c: ['return struct typedef const if else for while auto using namespace', 'Vec2 double int void char float wheel_runtime std'],
   java: ['public static class record return new if throw for final private', 'List Point Path Predicate String double int Wheel'],
   cs: ['public static record class return new var', 'List Count int string double Wheel'],
+  js: ['import from export const let function return if else for of in new class async await', 'number string'], go: ['package import func return var const for if else range', 'float64 string int error'], swift: ['import func return let var if else for in struct class try', 'Double String Int'],
   vieux: ['let const var func fn def for in of if else return while foreach and or not int string String List mut', ''], loot: ['drop at level chance', ''], regles: ['', ''], fgram: ['language tokens rules lower forms start skip keywords token as export fun return each sep match', 'NUMBER WORD EOF Int String module'],
 }
 const ens = {}; for (const k in L) ens[k] = L[k].map(s => new Set(s.split(' ')))
@@ -183,46 +185,20 @@ dd.zone.addEventListener('click', () => {                                       
 })
 $('lance').onclick = () => { libre++; $('toile').classList.contains('libre') ? libreDanse(dd.zone.value) : td.lance() }; for (const b of document.querySelectorAll('[data-ajoute]')) b.onclick = () => td.ajoute(b.dataset.ajoute)
 addEventListener('resize', () => { piste.cadre(largeurPiste()); td.range() }); td.range()
-// ---------- les autres langages : la meme fonction, appelee par le meme programme
-const A = [
-  ['Rust', 'wheel.rs', 'rust', `use std::f64::consts::PI;
-
-/// How far a wheel goes in one turn.
-pub fn turn(radius: f64) -> f64 {
-    2.0 * PI * radius
-}`, 'wheel', 'turn'],
-  ['Python', 'wheel.py', 'python', `from math import pi
-
-
-def turn(radius: float) -> float:
-    """How far a wheel goes in one turn."""
-    return 2 * pi * radius`, 'wheel', 'turn'],
-  ['C', 'wheel.c', 'c', `#include <math.h>
-
-/** How far a wheel goes in one turn. */
-double turn(double radius) {
-    return 2 * M_PI * radius;
-}`, 'wheel', 'turn'],
-  ['Java', 'Wheel.java', 'java', `public class Wheel {
-    /** How far a wheel goes in one turn. */
-    public static double turn(double radius) {
-        return 2 * Math.PI * radius;
-    }
-}`, 'Wheel', 'turn'],
-  ['C#', 'Wheel.cs', 'cs', `public static class Wheel
-{
-    /// <summary>How far a wheel goes in one turn.</summary>
-    public static double Turn(double radius) => 2 * Math.PI * radius;
-}`, 'Wheel', 'Turn'],
-]
-const li = $('langages'), piste2 = cirque($('cirque')); piste2.fige(.9); piste2.demarre(); let lg = 0, trompe = false; const fil = lien($('fenetres'))
-const relie = anime => { const f = A[lg][5], a = mot_($('etranger').querySelector('code'), f + '('), b = mot_($('importe').querySelector('code'), f); if (a) a.width -= 7; fil.trace(a, b, anime) }
+// ---------- les autres langages, dans les deux sens : la meme fonction, un fichier qui la donne et un programme qui s'en sert
+const li = $('langages'), piste2 = cirque($('cirque')); piste2.fige(.9); piste2.demarre(); let lg = 0, trompe = false, sens = q.get('sens') === 'out' ? 'out' : 'in'; const fil = lien($('fenetres'))
+const relie = anime => { const e = INTEROP[lg][sens]; fil.trace(mot_($('etranger').querySelector('code'), (sens === 'in' ? e.mot : 'turn') + '('), mot_($('importe').querySelector('code'), sens === 'in' ? e.mot : e.mot + '('), anime) }
+const marque = (h, m, s = 'fn') => h.replace(`<span class="${s}">${m}</span>`, `<span class="${s} relie">${m}</span>`)
 function montre(i, anime = true) {
-  lg = i; const [n, fichier, l, code, m, f] = A[i]; $('nomEtranger').textContent = fichier; volet($('etranger'), code, { langue: l, apres: h => h.replace(`<span class="fn">${f}</span>`, `<span class="fn relie">${f}</span>`) }); volet($('importe'), `import ${m}.{${f}}\n\nprint(${f}(${trompe ? '"0.3"' : '0.3'}));`, { apres: h => (trompe ? h.replace('<span class="st">"0.3"</span>', '<span class="st fautif">"0.3"</span>') : h).replace(`{</span>${f}<`, `{</span><span class="relie">${f}</span><`) })
-  $('fiche').innerHTML = `<b>${teinte(`${f}(radius: Float): Float`, 'froglet')}</b><span>How far a wheel goes in one turn.</span>`; $('sortie').textContent = trompe ? `Ligne 3 : ${f} attend un Float, pas un String.` : '1.884955592153876'; $('sortie').classList.toggle('rouge', trompe); $('trompe').textContent = trompe ? 'Remettre un nombre' : 'Se tromper exprès'
-  ;[...li.children].forEach((b, j) => b.setAttribute('aria-selected', j === i)); if (anime) piste2.langage(n); relie(anime)
+  lg = i; const L = INTEROP[i], e = L[sens], dedans = sens === 'in', faux = dedans && trompe && e.faux; $('nomEtranger').textContent = dedans ? e.fichier : 'wheel.flet'; $('noteEtranger').textContent = dedans ? 'votre fichier, tel quel' : 'votre Froglet, tel quel'; $('nomPropre').textContent = dedans ? 'main.flet' : e.fichier
+  volet($('etranger'), dedans ? e.code : ROUE_FLET, { langue: dedans ? L.langue : 'froglet', apres: h => marque(h, dedans ? e.mot : 'turn') })
+  volet($('importe'), dedans ? (faux ? e.faux : e.main) : e.code, { langue: dedans ? 'froglet' : L.langue, apres: h => dedans ? (faux ? h.replace('<span class="st">"0.3"</span>', '<span class="st fautif">"0.3"</span>') : h).replace(`{</span>${e.mot}<`, `{</span><span class="relie">${e.mot}</span><`) : marque(h, e.mot) })
+  $('fiche').hidden = !dedans && !e.commande; $('fiche').innerHTML = dedans ? `<b>${teinte(e.signature, 'froglet')}</b><span>${ech(e.doc)}</span>` : `<b>$ ${ech(e.commande || '')}</b>`; $('sortie').textContent = faux ? e.faute : (!dedans && e.lance ? `$ ${e.lance}\n` : '') + e.sortie; $('sortie').classList.toggle('rouge', !!faux); $('trompe').hidden = !dedans || !e.faux; $('trompe').textContent = trompe ? 'Remettre un nombre' : 'Se tromper exprès'
+  ;[...li.children].forEach((b, j) => b.setAttribute('aria-selected', j === i)); if (anime) piste2.langage(dedans ? L.nom : 'Froglet'); relie(anime)
 }
-A.forEach(([n], i) => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'tab'); b.textContent = n; b.onclick = () => montre(i); li.append(b) }); montre(+q.get('langage') || 0, false)
+INTEROP.forEach((L, i) => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'tab'); b.textContent = L.nom; b.onclick = () => montre(i); li.append(b) })
+function tourneVers(s, anime = true) { sens = s; for (const b of document.querySelectorAll('[data-sens]')) b.setAttribute('aria-pressed', b.dataset.sens === s); [...li.children].forEach((b, i) => { b.hidden = !INTEROP[i][s] }); if (!INTEROP[lg][s]) lg = INTEROP.findIndex(L => L[s]); montre(lg, anime) }
+for (const b of document.querySelectorAll('[data-sens]')) b.onclick = () => tourneVers(b.dataset.sens); lg = Math.max(0, +q.get('langage') || 0); tourneVers(sens, false); piste2.langage(sens === 'in' ? INTEROP[lg].nom : 'Froglet')
 $('trompe').onclick = () => { trompe = !trompe; montre(lg, false) }; addEventListener('resize', () => relie(false)); document.fonts.ready.then(() => relie(false))
 new IntersectionObserver((e, o) => { if (e[0].isIntersecting) { o.disconnect(); relie(true) } }, { threshold: .5 }).observe($('fenetres'))
 // ---------- votre propre syntaxe : une phrase par face du de. Le compilateur de la page lit la grammaire, le fichier et le programme pour de vrai
@@ -275,12 +251,23 @@ const relie2 = a => fil2.trace(mot_($('roueFlet').querySelector('code'), 'turn('
 function sortie(i, anime = true) { cb = i; const u = SORTIES.usages[i]; $('nomUsage').textContent = u.fichier; volet($('usage'), u.code, { langue: u.langue, apres: h => h.replace(new RegExp(`(<span class="fn">)(${u.mot})(</span>)`), '<span class="fn relie">$2$3') }); $('faire').textContent = u.sortie; [...lc.children].forEach((b, j) => b.setAttribute('aria-selected', j === i)); if (anime) mage.sors(u.cle); relie2(anime) }
 SORTIES.usages.forEach((u, i) => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'tab'); b.textContent = u.nom; b.onclick = () => sortie(i); lc.append(b) }); sortie(0, false)
 addEventListener('resize', () => relie2(false)); document.fonts.ready.then(() => relie2(false)); new IntersectionObserver((e, o) => { if (e[0].isIntersecting) { o.disconnect(); sortie(0) } }, { threshold: .5 }).observe($('fenetres2'))
-// ---------- la bibliotheque : on prend un livre sur l'etagere
-const et = $('rayon'), COUL = ['#138A7A', '#86C440', '#FFD25A', '#FF6F61', '#1E5138', '#8FDCCB', '#E9C48F', '#C9E3A8'], livres = []
-LIVRES.forEach((l, i) => { const b = document.createElement(l.code ? 'button' : 'span'), c = COUL[(i * 5 + (i >> 2)) % 8]; if (l.code) b.type = 'button'; b.className = 'livre'; b.style.cssText = `--c:${c};--h:${74 + (i * 37) % 25}%;color:${['#138A7A', '#FF6F61', '#1E5138'].includes(c) ? '#fff' : '#15261D'}`; b.innerHTML = `<span>${l.nom}</span>`; if (l.code) b.onclick = () => prends(l, b); et.append(b); l.b = b; if (l.code) livres.push(l) })
-const biblio = rayon(et); biblio.demarre()
-function prends(l, b, direct) { for (const x of livres) x.b.classList.toggle('sorti', x === l); biblio.va(b.offsetLeft + b.offsetWidth / 2, direct); $('nomLivre').textContent = l.nom; $('dit').textContent = l.dit; volet($('exemple'), l.code); $('resultat').textContent = l.sortie }
-prends(livres[0], livres[0].b, true); addEventListener('resize', () => biblio.cadre()); document.fonts.ready.then(() => { biblio.cadre(); const l = livres.find(x => x.b.classList.contains('sorti')); biblio.va(l.b.offsetLeft + l.b.offsetWidth / 2, true) })
+// ---------- la bibliotheque : on prend un livre sur l'etagere, son exemple tourne pour de vrai dans la page
+const et = $('rayon'), COUL = ['#138A7A', '#86C440', '#FFD25A', '#FF6F61', '#1E5138', '#8FDCCB', '#E9C48F', '#C9E3A8']
+LIVRES.forEach((l, i) => { const b = document.createElement('button'), c = COUL[(i * 5 + (i >> 3) * 3) % 8]; b.type = 'button'; b.className = 'livre'; b.style.cssText = `--c:${c};--h:${76 + (i * 37) % 24}%;color:${['#138A7A', '#FF6F61', '#1E5138'].includes(c) ? '#fff' : '#15261D'}`; b.innerHTML = `<span>${l.nom}</span>`; b.setAttribute('aria-pressed', 'false'); b.onclick = () => prends(l); et.append(b); l.b = b })
+const biblio = rayon(et), page = $('pageLivre'); biblio.demarre(); let ouvertL = null, lectureL = 0, court = null
+async function joueLivre(l, texte) {                                            // le vrai compilateur, puis le programme, ligne par ligne
+  const moi = ++lectureL, f = l.fichier || 'main.flet'; court?.stop?.(); court = null; if (l.natif) { $('resultat').textContent = l.sortie; return } let r; try { r = await compile({ [f]: texte }, f) } catch { if (moi === lectureL && texte === l.code) $('resultat').textContent = l.sortie; return }
+  if (r.cancelled) { if (moi === lectureL) setTimeout(() => moi === lectureL && joueLivre(l, texte), 90); return } if (moi !== lectureL) return
+  const faute = r.problems.find(p => p.severity !== 'warning'); $('resultat').classList.toggle('rouge', !r.ok); page.replaceChildren(); page.hidden = !(r.ok && r.module.screen); $('resultat').hidden = !page.hidden; if (!r.ok) { $('resultat').textContent = dis(faute); return }
+  const S = []; $('resultat').textContent = ''; const dehors = page.hidden ? atelier2 : page; dehors.replaceChildren(); court = lance_(r.module, dehors, { onPrint: t => { if (moi !== lectureL || S.length > 60) return; S.push(t); $('resultat').textContent = S.join('\n') }, onProblem: p => { if (moi === lectureL) { $('resultat').hidden = false; $('resultat').textContent = [...S, dis(p)].join('\n'); $('resultat').classList.add('rouge') } } })
+}
+const atelier2 = document.createElement('div'); atelier2.className = 'atelier'; document.body.append(atelier2)
+const vl = volet($('exemple'), '', { change: t => { clearTimeout(joueLivre.t); joueLivre.t = setTimeout(() => ouvertL && joueLivre(ouvertL, t), 220) } })
+function prends(l, direct) {
+  ouvertL = l; for (const x of LIVRES) { x.b.classList.toggle('sorti', x === l); x.b.setAttribute('aria-pressed', x === l) } biblio.va(l.b.offsetLeft + l.b.offsetWidth / 2, direct); $('nomLivre').textContent = l.nom; $('dit').textContent = l.dit; vl.mets(l.code); vl.zone.readOnly = !!l.natif; $('resultat').classList.remove('rouge'); $('resultat').hidden = false; page.hidden = true
+  if (direct) $('resultat').textContent = l.sortie; else { $('resultat').textContent = la() ? '' : l.sortie; joueLivre(l, l.code) }
+}
+prends(LIVRES[0], true); addEventListener('resize', () => biblio.cadre()); document.fonts.ready.then(() => { biblio.cadre(); biblio.va(ouvertL.b.offsetLeft + ouvertL.b.offsetWidth / 2, true) })
 etapes(document.querySelector('.etapes'))
 // ---------- le defilement tire un peu sur l'eau et sur les personnages
 const tire = (s, d = 0) => { const r = document.documentElement.style; r.setProperty('--tire', s.toFixed(2) + 'px'); r.setProperty('--pli', (s / 10).toFixed(3)); sc.tire(s / 8, d); piste.tire(s / 8, d); caisse.tire(s / 8, d); piste2.tire(s / 8, d); chasseur.tire(s / 8, d); machine.tire(s / 8, d); mage.tire(s / 8, d) }

@@ -1,6 +1,6 @@
 // Du tetard a la grenouille : huit ages, un par partie du parcours. Un filet d'eau les relie, et ils bougent quand on passe dessus.
-import { pantin, el, met, DEBOUT } from './pantin.js?v=41'
-import { lisse } from './marche.js?v=41'
+import { pantin, el, met, DEBOUT } from './pantin.js?v=44'
+import { lisse } from './marche.js?v=44'
 const { sin: S, cos: C, PI, max, min, exp } = Math, G = '#86C440', G2 = '#6FAE33', EAU = '#138A7A'
 const oeil = (g, x, y, r) => { el('circle', g, { cx: x, cy: y, r, fill: '#FFD25A' }); el('rect', g, { x: x - r * .2, y: y - r * .45, width: r * .9, height: r * .9, rx: r * .16, fill: '#173D2B' }); el('circle', g, { cx: x + r * .45, cy: y - r * .24, r: r * .14, fill: '#fff' }) }
 // un tetard : tete, queue, et des pattes qui poussent

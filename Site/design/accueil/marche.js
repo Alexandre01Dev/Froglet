@@ -1,6 +1,6 @@
 // La grenouille et sa roue. Rien n'est une suite d'images : la jambe d'appui porte le corps, les mains suivent la roue,
 // l'effort vient de la hauteur dont le cote suivant doit se lever. Toutes les positions sont lissees : rien ne saute.
-import { geometrie, polygone } from './forme.js?v=41'
+import { geometrie, polygone } from './forme.js?v=44'
 const NS = 'http://www.w3.org/2000/svg', { sin: S, cos: C, PI, abs, max, min, exp, hypot, random: alea } = Math
 const G = '#86C440', G2 = '#6FAE33', JAUNE = '#FFD25A', PUP = '#173D2B', EAU = '#138A7A'
 const TETE = 'M84,300 C90,262 100,225 112,186 C123,142 140,123 176,121 L540,112 C574,111 583,132 560,152 C492,210 332,274 210,316 C188,324 150,330 118,322 C92,314 86,290 84,300 Z'

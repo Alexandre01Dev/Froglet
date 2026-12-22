@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Froglet</title>
 <link rel="icon" href="f-petit.svg">
-<link rel="stylesheet" href="style.css?v=41">
+<link rel="stylesheet" href="style.css?v=44">
 </head>
 <body>
 <a class="saut" href="#contenu">Aller au contenu</a>
@@ -64,19 +64,20 @@
   <div class="danse-tete envers2">
     <svg id="cirque" role="img" aria-label="La grenouille en équilibre sur une roue qui avance d’un tour"></svg>
     <div>
-      <h2>Gardez votre Rust, votre Python et votre C.</h2>
-      <p>Vous avez déjà la fonction qu’il vous faut dans un autre langage ? Posez son fichier à côté du programme et importez-la. Froglet reprend ses types et sa documentation, et vous arrête si vous vous trompez.</p>
-      <div class="pastilles" id="langages" role="tablist" aria-label="Langage du fichier"></div>
+      <h2>Gardez votre Java, votre Rust et votre Python.</h2>
+      <p>Posez votre fichier à côté du programme et importez-le : Froglet reprend ses types et sa documentation. Et dans l’autre sens, vos autres programmes appellent votre Froglet comme une bibliothèque de chez eux.</p>
+      <div class="sens" role="group" aria-label="Dans quel sens"><button type="button" data-sens="in">Leur code dans Froglet</button><button type="button" data-sens="out">Froglet dans leur code</button></div>
+      <div class="pastilles" id="langages" role="tablist" aria-label="Langage"></div>
     </div>
   </div>
   <div class="fenetres" id="fenetres">
     <div class="ribbit">
-      <div class="onglets"><span class="puce" id="nomEtranger"></span><small>votre fichier, tel quel</small></div>
+      <div class="onglets"><span class="puce" id="nomEtranger"></span><small id="noteEtranger"></small></div>
       <div class="volet" id="etranger"></div>
     </div>
     <div class="ribbit">
-      <div class="onglets"><span class="puce">main.flet</span><button class="geste doux" type="button" id="trompe">Se tromper exprès</button></div>
-      <div class="volet" data-langue="froglet" id="importe"></div>
+      <div class="onglets"><span class="puce" id="nomPropre">main.flet</span><button class="geste doux" type="button" id="trompe">Se tromper exprès</button></div>
+      <div class="volet" id="importe"></div>
       <p class="fiche" id="fiche"></p>
       <pre class="sortie" id="sortie" aria-live="polite"></pre>
     </div>
@@ -163,8 +164,9 @@
   <div class="rayon" id="rayon"></div>
   <div class="ribbit livre-ouvert">
     <div class="onglets"><span class="puce" id="nomLivre"></span><small id="dit"></small></div>
-    <div class="volet" data-langue="froglet" id="exemple"></div>
+    <div class="volet" data-langue="froglet" data-modifiable id="exemple"></div>
     <pre class="sortie" id="resultat" aria-live="polite"></pre>
+    <div class="sortie page-livre" id="pageLivre" hidden></div>
   </div>
 </section>
 
@@ -192,6 +194,6 @@
   <nav aria-label="Tout le site"><a href="#">Apprendre</a><a href="#">Référence</a><a href="#">Bibliothèque</a><a href="#">Paquets</a><a href="#">Comparer</a><a href="#">Benchmarks</a><a href="#">Entreprises</a></nav>
   <p>Froglet sortira sur GitHub. La documentation est déjà là.</p>
 </div></footer>
-<script type="module" src="page.js?v=41"></script>
+<script type="module" src="page.js?v=44"></script>
 </body>
 </html>
