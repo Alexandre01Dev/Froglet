@@ -116,6 +116,7 @@ void fletllvm_op_gt(const FrogletValue *a, const FrogletValue *b, FrogletValue *
 void fletllvm_op_ge(const FrogletValue *a, const FrogletValue *b, FrogletValue *out, FrogletStatus *status);
 void fletllvm_op_to_bool(const FrogletValue *a, FrogletValue *out);
 bool fletllvm_is_truthy(const FrogletValue *a);
+bool fletllvm_truth(uint64_t payload, uint64_t tag);
 
 /* ── Type checks, casts, throw/catch ─────────────────────────────────────────────────────────────────────── */
 

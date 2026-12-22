@@ -258,8 +258,7 @@ class Session {
 Session s = Session();
 print(s.names);
 END
-says "a field that starts as an empty PersistentMap is refused" \
-    "CCMEL04: the class field 'names' is a 'PersistentMap<String, Int>'" "$("$frog" run session.flet 2>&1)"
+check "a field that starts as an empty PersistentMap" "PersistentMap{}" "$("$frog" run session.flet 2>&1)"
 
 says "a bytecode file refuses externs" "CCMEL04" "$("$frog" build --bytecode -o "$work/lazy.fletbc" lazy.flet 2>&1)"
 says "a web page refuses externs" "CCMEL04" "$("$frog" build --target web -o "$work/web" lazy.flet 2>&1)"

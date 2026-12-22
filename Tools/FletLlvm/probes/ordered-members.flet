@@ -1,0 +1,41 @@
+// The members of SortedSet, SortedMap, PriorityQueue and Deque in a native program, with what they refuse.
+fun show(label: String, v: Any?) { print("${label}: ${v}"); }
+fun fails(label: String, work: fun(): Any?) { try { show(label, work()); } catch (e: Error) { print("${label}: ${e.code} ${e.message}"); } }
+SortedSet<Int> s = SortedSet<Int>();
+for (x in [5, 1, 9, 3, 7]) { s.add(x); }
+print(s, s.length, s.first, s.last, s.contains(3), s.add(3), s.add(4), s.remove(5), s.remove(5), s);
+show("floor", s.floor(6)); show("ceiling", s.ceiling(6)); show("floor below", s.floor(0)); show("ceiling above", s.ceiling(10));
+print(s.range(3, 8), s.range(0, 100), s.range(4, 4), s.range(9, 1));
+SortedMap<String, Int> m = SortedMap<String, Int>();
+m.set("b", 2); m["a"] = 1; m["c"] = 3;
+print(m, m.length, m.first, m.last, m.containsKey("a"), m["b"], m.range("a", "c"));
+show("get", m.get("z")); show("get with a fallback", m.get("z", 9)); show("get with a fallback of a key it has", m.get("a", 9));
+show("floor", m.floor("bb")); show("ceiling", m.ceiling("bb"));
+for (k, v in m) { print(k, v); }
+fails("missing", fun(): Any? => m["z"]);
+fails("first of none", fun(): Any? => SortedSet<Int>().first);
+Any anySet = s;
+Any text = "x";
+fails("add a String to numbers", fun(): Any? => anySet.add(text));
+fails("contains a String", fun(): Any? => anySet.contains(text));
+fails("range of a String", fun(): Any? => anySet.range(text, text));
+Any list = [1];
+fails("add a List", fun(): Any? => anySet.add(list));
+fails("contains a List", fun(): Any? => anySet.contains(list));
+SortedSet<Float> f = SortedSet<Float>();
+f.add(2.5); f.add(1.0); f.add(3);
+print(f, f.range(1.0, 3.0), f.contains(3), f.floor(2.9) ?? 0.0);
+s.clear(); m.clear();
+print(s, m, s.length);
+SortedSet<Int> big = SortedSet<Int>();
+for (i in 0..500) { big.add(i * 37 % 501); }
+print(big.length, big.range(100, 110), big.range(495, 600));
+PriorityQueue<String> q = PriorityQueue<String>();
+q.push("low", 5); q.push("high", 1); q.push("mid", 2.5);
+print(q, q.length, q.peek(), q.pop(), q.pop(), q.length, len(q));
+fails("pop of none", fun(): Any? { q.clear(); return q.pop(); });
+Deque<Int> d = Deque<Int>();
+d.pushBack(1); d.pushBack(2); d.pushFront(0);
+print(d, d.front, d.back, d.length, d.popFront(), d.popBack(), d, len(d));
+fails("front of none", fun(): Any? { d.clear(); return d.front; });
+fails("popBack of none", fun(): Any? => d.popBack());

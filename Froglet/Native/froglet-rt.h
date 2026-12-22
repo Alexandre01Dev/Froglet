@@ -814,6 +814,9 @@ struct FrogletClassDef {
     uint16_t value_offset;
     /* The class's number among its module's types, those that extend it right after it; 0: none (fletllvm_mod_types). */
     uint16_t order;
+    /* A struct whose cell holds every field as a FrogletValue (the Froglet-written back end's), at `reference_offsets`:
+     * displayed by them, as one with a `value_layout`. */
+    bool boxed_fields;
 };
 
 /* The `order` of a class whose instances are the virtual machine's native objects (a Json): they never cross to another

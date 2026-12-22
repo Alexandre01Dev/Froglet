@@ -1,0 +1,41 @@
+empty list false true
+list true false
+empty map false true
+0 false true
+0.0 false true
+empty text false true
+null false true
+set false true
+persistent list false true
+persistent map false true
+slots false true
+full true false
+deque false true
+nan false true
+text 3
+list 1
+map 0
+set 0
+persistent map FLET3002 len expects a String or a collection, but received 'PersistentMap'.
+persistent list FLET3002 len expects a String or a collection, but received 'PersistentList'.
+deque 0
+int FLET3002 len expects a String or a collection, but received 'Int'.
+slots FLET3002 len expects a String or a collection, but received 'SlotMap'.
+index an Int FLET2503 Type 'Int' does not support indexing.
+set an index of an Int FLET2503 Type 'Int' does not support indexed assignment.
+set an index of a persistent map FLET2503 Type 'PersistentMap' does not support indexed assignment.
+iterate an Int FLET2503 Type 'Int' is not iterable.
+iterate pairs of a list FLET2503 Type 'List' has no values to iterate: for (key, value in …) takes a Map, SortedMap or PersistentMap.
+slice an Int FLET2503 Type 'Int' does not support slicing.
+length of an Int FLET3004 Type 'Int' has no property 'length'.
+a method an Int has not FLET3004 Type 'Int' has no method 'trim'.
+a method a persistent map has not FLET3004 Type 'PersistentMap' has no method 'pop'.
+a property a persistent map has not FLET3004 Type 'PersistentMap' has no property 'last'.
+3 3 true false PersistentList[1, 2] PersistentList[9, 2, 3] PersistentList[1, 2, 3, 4]
+persistent list past FLET2501 PersistentList index must be an Int within bounds.
+persistent list set past FLET2501 PersistentList index must be an Int within bounds.
+last of none FLET2507 last requires a non-empty PersistentList.
+removeLast of none FLET2507 removeLast() requires a non-empty PersistentList.
+PersistentList[3, 1] PersistentList[0, 1] true
+a list from an Int FLET2503 A PersistentList cannot be built from a value of type 'Int'.
+1

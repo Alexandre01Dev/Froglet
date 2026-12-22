@@ -2988,9 +2988,11 @@ export class Kinds {
             return this.join(fact, if (count == 2) this.stack[this.stack.length - 1] else 32);
         }
         if (name == "set" && count == 2) {
+            // It gives the value back.
+            Int given = this.stack[this.stack.length - 1];
             this.storeCell(keys, argument);
-            this.storeCell(values, this.stack[this.stack.length - 1]);
-            return 32;
+            this.storeCell(values, given);
+            return given;
         }
         // Lists the runtime makes: their elements are the map's, and stay followed with them.
         if (name == "keys" && count == 0) {

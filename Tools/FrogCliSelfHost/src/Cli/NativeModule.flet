@@ -376,17 +376,12 @@ fun classOf(definition: FletClass): ClassDef {
     List<ClassField> fields = [];
     for (field in definition.fields) {
         Int defaultKind = tagOf(fieldDefaultNames(), memberName(str(field.defaultKind)), "FletFieldDefaultKind");
-        // An empty PersistentList is a value to the compiler, one more kind of empty collection to the runtime: 9, after
-        // those a bytecode file has (fieldDefaultNames). The runtime has no PersistentMap: it would make a Set.
+        // An empty PersistentList or PersistentMap is a value to the compiler, one more kind of empty collection to the
+        // runtime: 9 and 10, after those a bytecode file has (fieldDefaultNames).
         String valueKind = memberName(str(field.defaultValue.kind));
-        if (valueKind == "PersistentMap") {
-            throw Error("CCMEL04", "the class field '${field.name}' is a '${field.typeName ?? valueKind}': a native program has no PersistentMap yet.");
-        }
-        Bool persistent = valueKind == "PersistentList";
-        if (persistent) {
-            defaultKind = 9;
-        }
-        fields.add(ClassField(field.name, field.typeName, field.runtimeTypeName, field.isConst, field.isReadOnly, field.isPrivate, defaultKind, if (persistent) Constant(0, 0, "") else constantOf(field.defaultValue)));
+        Int persistent = if (valueKind == "PersistentList") 9 else if (valueKind == "PersistentMap") 10 else 0;
+        fields.add(ClassField(field.name, field.typeName, field.runtimeTypeName, field.isConst, field.isReadOnly, field.isPrivate,
+            if (persistent > 0) persistent else defaultKind, if (persistent > 0) Constant(0, 0, "") else constantOf(field.defaultValue)));
     }
     List<ClassStaticField> staticFields = [];
     for (field in definition.staticFields) {
