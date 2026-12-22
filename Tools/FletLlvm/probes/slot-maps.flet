@@ -1,0 +1,133 @@
+// SlotMap in a native program: its handles (the slot, then its generation in the 31 bits above), its members, the order
+// it is read in, its text, its failures, and the places that hold one.
+record Entity { name: String, alive: Bool }
+
+struct Size {
+    var width: Int;
+    init(width: Int) { this.width = width; }
+}
+
+class World {
+    var entities: SlotMap<String>;
+    var count: Int = 0;
+}
+
+fun show(label: String, value: Any?) { print("${label}: ${value}"); }
+
+fun fails(label: String, work: fun(): Any?) {
+    try {
+        show(label, work());
+    } catch (e: Error) {
+        print("${label}: ${e.code} ${e.message}");
+    }
+}
+
+fun members() {
+    SlotMap<String> slots = SlotMap<String>();
+    print(slots, slots.length, typeOf(slots), str(slots));
+    Int a = slots.insert("a");
+    Int b = slots.insert("b");
+    Int c = slots.insert("c");
+    print(a, b, c, slots, slots.length);
+    show("get", slots.get(b));
+    show("read", slots[c]);
+    print(slots.contains(a), slots.contains(0), slots.contains(99), slots.contains(-1));
+    print(slots.set(b, "B"), slots.set(7, "x"), slots);
+    print(slots.remove(a), slots.remove(a), slots, slots.contains(a), slots.length);
+    show("get a stale handle", slots.get(a));
+    Int d = slots.insert("d");
+    Int e = slots.insert("e");
+    print(d, e, d == a, d % 4294967296 == a % 4294967296, slots);
+    slots[c] = "C";
+    for (item in slots) { print("item", item); }
+    for (i in 0..slots.length) { print(i, slots.handleAt(i), slots[slots.handleAt(i)]); }
+    slots.clear();
+    print(slots, slots.length, slots.contains(b), slots.contains(d));
+    slots.clear();
+    print(slots.insert("again"), slots.insert("more"), slots.insert("yet"), slots.insert("last"), slots.insert("new"), slots);
+}
+
+fun failures() {
+    SlotMap<Int> slots = SlotMap<Int>();
+    Int one = slots.insert(1);
+    Int two = slots.insert(2);
+    slots.remove(one);
+    fails("a stale handle", fun(): Any? => slots[one]);
+    fails("a handle never given", fun(): Any? => slots[12345]);
+    fails("handleAt past the end", fun(): Any? => slots.handleAt(1));
+    fails("handleAt before the start", fun(): Any? => slots.handleAt(-1));
+    try { slots[one] = 3; } catch (e: Error) { print(e.code, e.message); }
+    try {
+        for (item in slots) { slots.insert(item); }
+    } catch (e: Error) { print(e.code, e.message, slots); }
+    try {
+        for (item in slots) { slots[two] = item + 1; }
+    } catch (e: Error) { print(e.code, e.message, slots); }
+    try {
+        for (item in slots) { slots.remove(two); }
+    } catch (e: Error) { print(e.code, e.message, slots); }
+}
+
+fun generations() {
+    SlotMap<Int> slots = SlotMap<Int>();
+    List<Int> handles = [];
+    for (i in 0..200) { handles.add(slots.insert(i)); }
+    for (i in 0..200) { if (i % 3 != 0) { slots.remove(handles[i]); } }
+    for (i in 0..50) { handles.add(slots.insert(1000 + i)); }
+    var sum = 0;
+    for (h in handles) { sum = (sum * 31 + h % 1000003 + (slots.get(h) ?? 0)) % 1000000007; }
+    var order = 0;
+    for (item in slots) { order = (order * 31 + item) % 1000000007; }
+    print(slots.length, sum, order);
+    SlotMap<Int> other = SlotMap<Int>();
+    var last = 0;
+    for (i in 0..5) {
+        last = other.insert(i);
+        other.remove(last);
+    }
+    print(last, last / 4294967296, last % 4294967296, other.length);
+}
+
+fun types() {
+    Any slots = SlotMap<Int>();
+    print(slots is SlotMap<Int>, slots is SlotMap, slots is Map<Int, Int>, slots is Set<Int>, typeOf(slots));
+    SlotMap<Int> typed = slots as SlotMap<Int>;
+    typed.insert(4);
+    print(typed == slots, SlotMap<Int>() == SlotMap<Int>(), typed);
+    fails("cast of a List", fun(): Any? { Any list = [1]; return list as SlotMap<Int>; });
+}
+
+SlotMap<Entity> world = SlotMap<Entity>();
+
+fun places() {
+    World here = World();
+    print(here.entities, here.entities.length);
+    Int h = here.entities.insert("in a field");
+    print(here.entities[h], World().entities.length);
+    Int first = world.insert(Entity(name: "frog", alive: true));
+    world.insert(Entity(name: "fly", alive: false));
+    print(world[first].name, world);
+    var alive = 0;
+    for (entity in world) { if (entity.alive) { alive += 1; } }
+    print(alive);
+    SlotMap<Size> sizes = SlotMap<Size>();
+    Size size = Size(1);
+    Int at = sizes.insert(size);
+    size.width = 9;
+    Size read = sizes[at];
+    read.width = 8;
+    print(sizes[at].width, size.width, read.width);
+    SlotMap<Any> round = SlotMap<Any>();
+    round.insert(round);
+    round.insert([round]);
+    print(round);
+    List<SlotMap<Int>> many = [SlotMap<Int>(), SlotMap<Int>()];
+    many[0].insert(5);
+    print(many);
+}
+
+members();
+failures();
+generations();
+types();
+places();

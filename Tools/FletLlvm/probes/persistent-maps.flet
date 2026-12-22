@@ -1,0 +1,206 @@
+// PersistentMap in a native program: its members, the order it is read in (the trie's, which the machine's hash of its
+// keys decides), equality and hash, keys of every kind, its text, its failures, and the places that hold one. Keys whose
+// own hashCode or equals fails: Tools/FrogCliSelfHost/tests/NativeValues.sh.
+enum Suit { Hearts, Spades }
+enum Shape { Dot, Circle(Int), Box(Int, String) }
+record Point { x: Int, y: Int }
+record Named { name: String, tags: PersistentMap<String, Int> }
+
+struct Size {
+    var width: Int;
+    var height: Int;
+    init(width: Int, height: Int) { this.width = width; this.height = height; }
+}
+
+class Name {
+    var text: String;
+    init(text: String) { this.text = text; }
+    fun hashCode(): Int { return this.text.length; }
+    fun equals(other: Name): Bool { return other.text.toLower() == this.text.toLower(); }
+}
+
+class Holder {
+    var names: PersistentMap<String, Int>;
+    var any: PersistentMap;
+}
+
+fun show(label: String, value: Any?) { print("${label}: ${value}"); }
+
+fun fails(label: String, work: fun(): Any?) {
+    try {
+        show(label, work());
+    } catch (e: Error) {
+        print("${label}: ${e.code} ${e.message}");
+    }
+}
+
+fun members() {
+    PersistentMap<String, Int> empty = PersistentMap<String, Int>();
+    print(empty, empty.length, typeOf(empty), str(empty));
+    var a = empty.set("one", 1).set("two", 2).set("three", 3);
+    print(a, a.length, a.containsKey("two"), a.containsKey("four"), empty.length);
+    show("get", a.get("two"));
+    show("get a missing key", a.get("four"));
+    show("get with a fallback", a.get("four", 9));
+    show("get with a fallback of a key it has", a.get("one", 9));
+    print(a["three"]);
+    var b = a.remove("one");
+    print(b, b.length, a.length, a.remove("none") == a, a.remove("one").remove("two").remove("three"));
+    print(a.set("one", 10), a);
+    for (k in a) { print("key", k); }
+    for (k, v in a) { print("pair", k, v); }
+    Map<String, Int> source = {"x": 1, "y": 2};
+    var c = PersistentMap<String, Int>(source);
+    source["z"] = 3;
+    print(c, c.length, PersistentMap<String, Int>(c) == c);
+}
+
+fun failures() {
+    PersistentMap<String, Int> a = PersistentMap<String, Int>().set("one", 1);
+    fails("a missing key", fun(): Any? => a["none"]);
+    Any none = 5;
+    fails("a missing Int", fun(): Any? => PersistentMap<Any, Any>()[none]);
+    Any list = [1, 2];
+    fails("made of a List", fun(): Any? => PersistentMap(list));
+}
+
+fun keys() {
+    PersistentMap<Any, Any> all = PersistentMap<Any, Any>();
+    List<Any> given = [1, 2.5, -3, 0, true, false, "", "a", "é", "→", Suit.Hearts, Suit.Spades, Shape.Dot, Shape.Circle(1),
+        Shape.Box(2, "b"), Point(x: 1, y: 2), Point(x: 2, y: 1), 1.0 / 3.0, 9007199254740993, -9223372036854775807, 12345678.25,
+        PersistentList<Int>([1, 2]), PersistentList<Int>(), 2px, 2em, 1fr, PersistentMap<String, Int>().set("k", 1), PersistentMap<String, Int>(),
+        Size(1, 2), Name("abc"), Named(name: "n", tags: PersistentMap<String, Int>().set("t", 1))];
+    for (i in 0..given.length) { all = all.set(given[i], i); }
+    print(all.length, given.length);
+    var order = "";
+    for (k, v in all) { order = order + " ${v}"; }
+    print(order);
+    // An object without a toString shows a number that a native program does not keep.
+    print(all.remove(Name("abc")));
+    var found = 0;
+    for (i in 0..given.length) {
+        if (all.containsKey(given[i])) { found += 1; }
+    }
+    print(found, all.containsKey(3), all.containsKey("b"), all.containsKey(Point(x: 3, y: 3)), all.containsKey(Shape.Circle(2)));
+    // One key: an Int and a Float of one value, the two zeros, the two equal by their own equals.
+    show("1 and 1.0", all.get(1.0));
+    show("0 and -0.0", all.get(-0.0));
+    show("equals", all.get(Name("ABC")));
+    show("a struct", all.get(Size(1, 2)));
+    show("a list", all.get(PersistentList<Int>([1, 2])));
+    show("a map", all.get(PersistentMap<String, Int>().set("k", 1)));
+    var left = all;
+    for (i in 0..given.length) {
+        if (i % 2 == 0) { left = left.remove(given[i]); }
+    }
+    order = "";
+    for (k, v in left) { order = order + " ${v}"; }
+    print(left.length, order);
+}
+
+/// The Ints whose Float has the bits that make their hashes one: they share the trie's deepest place.
+fun colliding(t: Int): Int { return if (t == 0) 1 else 4503599627370496 + (t - 1) * 4294967296 + (2092957696 + t - 1); }
+
+fun collisions() {
+    var a = PersistentMap<Int, String>();
+    for (t in 0..5) { a = a.set(colliding(t), "v${t}"); }
+    a = a.set(2, "two").set(3, "three");
+    print(a.length, a);
+    show("a middle one", a.get(colliding(3)));
+    show("one more of them", a.get(colliding(6)));
+    a = a.set(colliding(2), "again").remove(colliding(0)).remove(colliding(4));
+    print(a.length, a);
+    var other = PersistentMap<Int, String>().set(3, "three").set(colliding(3), "v3").set(colliding(1), "v1").set(2, "two").set(colliding(2), "again");
+    print(a == other, other);
+    a = a.remove(colliding(1)).remove(colliding(2));
+    print(a, a.remove(colliding(3)));
+}
+
+fun many() {
+    var a = PersistentMap<Int, Int>();
+    for (i in 0..2000) { a = a.set(i * 7919 % 10007, i); }
+    var half = a;
+    for (i in 0..1000) { half = half.remove(i * 7919 % 10007); }
+    var mixed = 0;
+    for (k, v in a) { mixed = (mixed * 31 + k * 7 + v) % 1000000007; }
+    var kept = 0;
+    for (k in half) { kept = (kept * 31 + k) % 1000000007; }
+    print(a.length, mixed, half.length, kept);
+    var back = half;
+    for (i in 0..1000) { back = back.set((999 - i) * 7919 % 10007, 999 - i); }
+    print(back == a, half == a, back.length);
+    var text = PersistentMap<String, Int>();
+    for (i in 0..60) { text = text.set("key ${i * i}", i); }
+    var order = "";
+    for (k in text) { order = order + "${k.substring(4)} "; }
+    print(order);
+}
+
+fun equality() {
+    var a = PersistentMap<String, Any>().set("x", 1).set("y", [1]).set("z", Point(x: 1, y: 2));
+    var b = PersistentMap<String, Any>().set("z", Point(x: 1, y: 2)).set("x", 1.0);
+    print(a == b, a.remove("y") == b, a != b, b == a.remove("y"));
+    Set<Any> seen = Set<Any>();
+    print(seen.add(b), seen.add(a.remove("y")), seen.add(b.set("x", 2)), seen.contains(b), seen.length);
+    Map<PersistentMap<String, Int>, String> byMap = {};
+    byMap[PersistentMap<String, Int>().set("a", 1).set("b", 2)] = "ab";
+    byMap[PersistentMap<String, Int>().set("b", 2).set("a", 1)] = "ba";
+    print(byMap.length, byMap);
+    print(Named(name: "n", tags: PersistentMap<String, Int>().set("a", 1)) == Named(name: "n", tags: PersistentMap<String, Int>().set("a", 1)));
+    print(Named(name: "n", tags: PersistentMap<String, Int>().set("a", 1)) == Named(name: "n", tags: PersistentMap<String, Int>().set("a", 2)));
+    var own = PersistentMap<String, Name>().set("a", Name("one"));
+    print(own == PersistentMap<String, Name>().set("a", Name("ONE")), own == PersistentMap<String, Name>().set("a", Name("two")));
+    List<PersistentMap<String, Int>> list = [PersistentMap<String, Int>().set("a", 1)];
+    print(list.contains(PersistentMap<String, Int>().set("a", 1)), list.indexOf(PersistentMap<String, Int>()));
+}
+
+fun types() {
+    Any map = PersistentMap<String, Int>().set("a", 1);
+    print(map is PersistentMap<String, Int>, map is PersistentMap, map is Map<String, Int>, map is PersistentList<Int>, map is String);
+    Any list = PersistentList<Int>([1]);
+    print(list is PersistentMap, 3 is PersistentMap);
+    PersistentMap<String, Int> typed = map as PersistentMap<String, Int>;
+    print(typed["a"], typeOf(map));
+    fails("cast of a List", fun(): Any? => list as PersistentMap<String, Int>);
+    fails("cast to a Map", fun(): Any? => map as Map<String, Int>);
+    Any? none = null;
+    print(none is PersistentMap, none is PersistentMap<String, Int>?);
+}
+
+var shared: PersistentMap<String, Int> = PersistentMap<String, Int>();
+
+fun places() {
+    Holder holder = Holder();
+    print(holder.names, holder.names.length, holder.any);
+    holder.names = holder.names.set("a", 1);
+    holder.any = holder.any.set(1, holder.names);
+    print(holder.names, holder.any, Holder().names);
+    shared = shared.set("g", 1);
+    shared = shared.set("h", 2);
+    print(shared);
+    var n = PersistentMap<String, Int>();
+    var add = fun(key: String) { n = n.set(key, n.length); };
+    add("p");
+    add("q");
+    print(n);
+    Size size = Size(1, 2);
+    var sizes = PersistentMap<String, Size>().set("s", size);
+    size.width = 9;
+    Size read = sizes["s"];
+    read.height = 8;
+    print(sizes["s"].width, sizes["s"].height, size.width, read.height);
+    List<Any> inside = [];
+    var round = PersistentMap<String, Any>().set("list", inside);
+    inside.add(round);
+    print(round);
+    print(PersistentMap<String, Any>().set("in", PersistentMap<Int, List<Int>>().set(1, [1, 2])));
+}
+
+members();
+failures();
+keys();
+collisions();
+many();
+equality();
+types();
+places();

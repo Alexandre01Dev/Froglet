@@ -1,0 +1,38 @@
+// What a native program says of a value in a condition and of its length, and of an operation the value does not have;
+// PersistentList's members and sources.
+fun t(label: String, v: Any?) { print(label, if (v) "true" else "false", !v); }
+List<Int> none = [];
+Map<String, Int> nomap = {};
+t("empty list", none); t("list", [1]); t("empty map", nomap); t("0", 0); t("0.0", 0.0); t("empty text", ""); t("null", null); t("set", Set<Int>());
+t("persistent list", PersistentList<Int>()); t("persistent map", PersistentMap<String, Int>()); t("slots", SlotMap<Int>()); t("full", PersistentMap<String, Int>().set("a", 1));
+t("deque", Deque<Int>()); t("nan", 0.0 * 1.0);
+fun l(label: String, v: Any) { try { print(label, len(v)); } catch (e: Error) { print(label, e.code, e.message); } }
+l("text", "abc"); l("list", [1]); l("map", nomap); l("set", Set<Int>()); l("persistent map", PersistentMap<String, Int>().set("a", 1)); l("persistent list", PersistentList<Int>([1, 2])); l("deque", Deque<Int>()); l("int", 3); l("slots", SlotMap<Int>());
+Any five = 5;
+Any pm = PersistentMap<String, Int>();
+fun f(label: String, work: fun(): Any?) { try { print(label, "${work()}"); } catch (e: Error) { print(label, e.code, e.message); } }
+f("index an Int", fun(): Any? => five[0]);
+f("set an index of an Int", fun(): Any? { five[0] = 1; return 1; });
+f("set an index of a persistent map", fun(): Any? { pm["a"] = 1; return 1; });
+f("iterate an Int", fun(): Any? { for (x in five) { print(x); }
+    return 1; });
+f("iterate pairs of a list", fun(): Any? { Any l = [1]; for (k, v in l) { print(k); }
+    return 1; });
+f("slice an Int", fun(): Any? => five[1:]);
+f("length of an Int", fun(): Any? => five.length);
+f("a method an Int has not", fun(): Any? => five.trim());
+f("a method a persistent map has not", fun(): Any? => pm.pop());
+f("a property a persistent map has not", fun(): Any? => pm.last);
+var pl = PersistentList<Int>([1, 2, 3]);
+print(pl[-1], pl.last, pl.contains(2), pl.contains(9), pl.removeLast(), pl.set(0, 9), pl.add(4));
+f("persistent list past", fun(): Any? => pl[3]);
+f("persistent list set past", fun(): Any? => pl.set(3, 1));
+f("last of none", fun(): Any? => PersistentList<Int>().last);
+f("removeLast of none", fun(): Any? => PersistentList<Int>().removeLast());
+Set<Int> s = Set<Int>(); s.add(3); s.add(1);
+Deque<Int> d = Deque<Int>(); d.pushBack(1); d.pushFront(0);
+print(PersistentList<Int>(s), PersistentList<Int>(d), PersistentList<Int>(pl) == pl);
+f("a list from an Int", fun(): Any? => PersistentList(five));
+Map<String, Int> m = {};
+Any? set = m.set("a", 1);
+print("${set}");

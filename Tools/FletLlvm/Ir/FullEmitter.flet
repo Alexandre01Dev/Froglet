@@ -1166,17 +1166,18 @@ class FullWriter {
             return this.op("icmp ne i64 ${e.bits}, 0");
         }
         if (e.kind == 3) {
-            return this.op("fcmp one double ${e.real}, 0.0");
+            return this.op("fcmp une double ${e.real}, 0.0");
         }
-        if (e.kind == 6) {
-            String length = this.op("load i64, ptr ${this.at(this.cell(e), 8)}${memoryNote(11)}");
-            return this.op("icmp ne i64 ${length}, 0");
+        if (e.kind >= 5 && e.kind <= 7) {
+            // A List, a String or a Map: its count is at 8.
+            String count = this.op("load i64, ptr ${this.at(this.cell(e), 8)}${memoryNote(if (e.kind == 6) 11 else 5)}");
+            return this.op("icmp ne i64 ${count}, 0");
         }
         if (e.kind == 32) {
             return "false";
         }
         Int base = e.kind % 32;
-        if (base == 4 || base == 5 || (base >= 7 && base <= 9)) {
+        if (base == 4 || base == 8 || base == 9) {
             return if (e.kind < 32) "true" else this.op("icmp ne i64 ${e.tag}, 0");
         }
         return this.op("call i1 @fl_truthy(i64 ${e.bits}, i64 ${e.tag})");
@@ -4523,8 +4524,9 @@ fun emitValueHelpers(out: List<String>) {
     out.add("  ret i1 false");
     out.add("}");
     out.add("");
-    // Truthiness (fletllvm_is_truthy): null, a Bool and an Int by their bits (null's are 0), a Float neither zero nor
-    // NaN, a String by its length; anything else is true.
+    // Truthiness (fletllvm_is_truthy): null, a Bool and an Int by their bits (null's are 0), a Float that is not zero, a
+    // String by its length; the runtime tells an empty collection from the rest, which is true.
+    out.add("declare i1 @fletllvm_truth(i64, i64)");
     out.add("define internal i1 @fl_truthy(i64 %b, i64 %k) alwaysinline {");
     out.add("entry:");
     out.add("  %small = icmp ule i64 %k, 2");
@@ -4537,19 +4539,20 @@ fun emitValueHelpers(out: List<String>) {
     out.add("  br i1 %isf, label %real, label %other");
     out.add("real:");
     out.add("  %d = bitcast i64 %b to double");
-    out.add("  %f = fcmp one double %d, 0.0");
+    out.add("  %f = fcmp une double %d, 0.0");
     out.add("  ret i1 %f");
     out.add("other:");
     out.add("  %ist = icmp eq i64 %k, 6");
-    out.add("  br i1 %ist, label %text, label %yes");
+    out.add("  br i1 %ist, label %text, label %rest");
     out.add("text:");
     out.add("  %p = inttoptr i64 %b to ptr");
     out.add("  %pl = getelementptr inbounds i8, ptr %p, i64 8");
     out.add("  %n = load i64, ptr %pl, !tbaa !21");
     out.add("  %t = icmp ne i64 %n, 0");
     out.add("  ret i1 %t");
-    out.add("yes:");
-    out.add("  ret i1 true");
+    out.add("rest:");
+    out.add("  %r = call i1 @fletllvm_truth(i64 %b, i64 %k)");
+    out.add("  ret i1 %r");
     out.add("}");
     out.add("");
     out.add("declare { i64, i1 } @llvm.sadd.with.overflow.i64(i64, i64)");

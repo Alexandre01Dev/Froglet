@@ -1,34 +1,75 @@
 #!/usr/bin/env bash
-# The values a page shares with a program: collections, futures, integers of a fixed width and lengths. Each program of
-# tests/page-values/ is built with `frog build --target web`, its script is run by Node.js, and what it prints must be
-# what the C# virtual machine prints (<name>.txt).
+# The values of a page of the frog written in Froglet (Tools/FrogCliSelfHost/web/froglet-vm.js): each program of
+# page_values/ is built with `frog build --target web`, run with node (page_values.mjs), and must print
+# page_values/<name>.expected, what the C# virtual machine prints (page.expected apart: a page's own answers), then
+# "[exit <status>]".
+#   dom-names    types of the program called Node, Document, Element, Text, Event and DocumentFragment, as the DOM's
+#   type-tests   is, as and declared types, every kind of value against every kind of type
+#   members      the members of String, List, Map, Int, Float, Error and Json, and the functions of std and std.math
+#   sets         Set, its members, its order, what it refuses
+#   deque        Deque, PriorityQueue, the sorted and persistent collections, SlotMap
+#   futures      async functions, await, then, sleep, cancel, Future.failed
+#   numbers      the integers of a fixed width and lengths
+#   page         the DOM's types, and the modules that ask a machine: std.platform, std.memory, std.system, std.trace
+# Then: Cli/PageRuntime.flet is what web/generate.sh writes, and a program that uses little loads a runtime cut to it.
 #
-#   FROG=<a frog> bash Tools/FrogCliSelfHost/tests/PageValues.sh [work folder]
+#   Tools/FrogCliSelfHost/tests/PageValues.sh <native frog> <work folder>
+#   Tools/FrogCliSelfHost/tests/PageValues.sh expected <C# frog>        (writes page_values/*.expected again)
 #
-# RUNTIME=source runs the pages on this tree's page runtime (web/froglet-vm.js) instead of the one inside FROG.
+# One line per check, then "N of M checks pass"; exit 0 when all do. Tools/FletSelfHost/tests/web_values.sh has the
+# fields and the errors.
 set -u
-frog=${FROG:?set FROG to a frog}
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../.." && pwd)
-work=${1:-$(mktemp -d)}
-mkdir -p "$work"
-failed=0; total=0
-for source in "$here"/page-values/*.flet; do
-    name=$(basename "$source" .flet); total=$((total + 1)); out=$work/$name
-    rm -rf "$out"
-    if ! "$frog" build --target web "$source" -o "$out" > "$work/$name.log" 2>&1; then
-        echo "FAIL $name: it does not build"; tail -5 "$work/$name.log"; failed=$((failed + 1)); continue
-    fi
-    if [ "${RUNTIME:-}" = source ]; then
-        { grep -v '^//' "$root/Froglet.Js/Web/froglet-lib.js"; grep -v '^//' "$here/../web/froglet-vm.js"; } > "$out/froglet-vm.js"
-    fi
-    echo '{"type":"module"}' > "$out/package.json"
-    (cd "$out" && node "$name.js" > "$work/$name.got" 2>&1)
-    if diff "$here/page-values/$name.txt" "$work/$name.got" > "$work/$name.diff"; then
-        echo "ok   $name"
+programs=$here/page_values
+usage="usage: PageValues.sh <native frog> <work folder> | PageValues.sh expected <C# frog>"
+
+if [ "${1:-}" = expected ]; then
+    csfrog=${2:?$usage}
+    for name in dom-names type-tests members sets deque futures numbers; do
+        (cd "$programs" && "$csfrog" run --vm "$name.flet" 2>&1; echo "[exit $?]") > "$programs/$name.expected"
+    done
+    exit 0
+fi
+
+frog=${1:?$usage}
+work=${2:?$usage}
+frog=$(cd "$(dirname "$frog")" && pwd)/$(basename "$frog")
+mkdir -p "$work/home"
+work=$(cd "$work" && pwd)
+export FROG_REPO_ROOT="$root" HOME="$work/home" USERPROFILE="$work/home"
+total=0
+passed=0
+check() { # <label> <expected text> <actual text>
+    total=$((total + 1))
+    if [ "$2" = "$3" ]; then
+        passed=$((passed + 1))
+        echo "ok   $1"
     else
-        echo "FAIL $name"; head -8 "$work/$name.diff"; failed=$((failed + 1))
+        echo "FAIL $1"
+        diff <(printf '%s\n' "$2") <(printf '%s\n' "$3") | head -12
     fi
+}
+
+for program in "$programs"/*.flet; do
+    name=$(basename "$program" .flet)
+    out="$work/$name"
+    mkdir -p "$out"
+    printf 'project page {\n    include std\n    capability system "a test"\n    capability process "a test"\n}\n' > "$out/project.pad"
+    cp "$program" "$out/$name.flet"
+    if (cd "$out" && "$frog" build --target web "$name.flet" -o web) > "$out/build.log" 2>&1; then
+        said=$(cd "$out" && node "$here/page_values.mjs" web/page.js 2>&1; echo "[exit $?]")
+    else
+        said=$(cat "$out/build.log")
+    fi
+    check "$name" "$(cat "$programs/$name.expected")" "$said"
 done
-echo "$((total - failed)) of $total pages print what the program prints"
-[ "$failed" = 0 ]
+
+bash "$root/Tools/FrogCliSelfHost/web/generate.sh" --check
+check "Cli/PageRuntime.flet is what web/generate.sh writes" 0 $?
+printf 'print(1 + 1);\n' > "$work/small.flet"
+"$frog" build --target web "$work/small.flet" -o "$work/small" > "$work/small.log" 2>&1
+check "a page is not given what it does not call" 0 "$(grep -c 'nativemath\|std\.trace\|utf8Length' "$work/small/froglet-vm.js")"
+
+echo "$passed of $total checks pass"
+[ "$passed" = "$total" ]
