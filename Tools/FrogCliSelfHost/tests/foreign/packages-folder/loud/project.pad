@@ -1,0 +1,9 @@
+project loud {
+    version = "0.1.0"
+    froglet = "0.1"
+    include std
+    capabilities ffi
+    dependencies {
+        "rust:tiny-words" = "1.2"
+    }
+}
