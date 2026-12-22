@@ -26,7 +26,7 @@ export fun checkHost(): FletHost {
     host.cssProvider = true;
     // And the files of other languages (Tools/FletSelfHost/Foreign): `import physics.{step}` reads physics.h.
     claimForeignFiles(host);
-    host.foreignUnits = KeptForeignUnits();
+    host.foreignUnits = KeptForeignUnits(host);
     return host;
 }
 
