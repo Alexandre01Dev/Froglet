@@ -1,7 +1,309 @@
+// Port of Froglet.Workbench/DataLowering.cs, with StandardDatasetModule.ById and FletMarkupFacts.QuoteFroglet.
+//
+// A JsonElement is a JsonItem (Workbench/JsonText.flet). C#'s FormatException is an Error whose text is kept in
+// `problem` when it is thrown.
 import Workbench.LoweredDocument.{LoweredDocument};
+import Workbench.WorkbenchLexer.{WorkbenchToken, WorkbenchTokenKind, WorkbenchDiagnostic, WorkbenchCodes};
+import Workbench.WorkbenchLowerer.{WorkbenchLowerer};
+import Workbench.DataFormats.{DataReader};
+import Workbench.JsonText.{JsonItem, JsonKind};
+import Workbench.TextTools.{isPlainName};
+import Hosting.FletConstantModule.{FletConstantExport, FletConstantValue, FletConstantEntry};
+import Extensions.FletPackageLimits.{FletCoreKeywords};
+import Text.TextSpan.{TextSpan};
+import Text.SourceText.{SourceText};
+import Text.FletSourceMap.{FletSourceMap, FletSourceMapSegment};
+import Host.Chars.{codeUnitsOf};
+import Host.StringBuilder.{StringBuilder};
+import Host.Numbers.{tryParseInt, tryParseFloat, isFinite};
+
+/// WorkbenchEngine's cap on the generated text: this many times the source, and at least a megabyte.
 export fun outputCapFor(sourceLength: Int): Int {
     Int wanted = sourceLength * 16;
     return if (wanted > 1048576) wanted else 1048576;
 }
+
+/// Lowers `document.source`, a file of the data language `format` (`csv`, `json`...), into `document`.
 export fun lowerData(document: LoweredDocument, format: String) {
+    DataLowering writer = DataLowering(document.source);
+    DataReader reader = DataReader(document.source.toString());
+    try {
+        JsonItem root = reader.readData(format);
+        if (format == "dataset" || (root.kind == JsonKind.Array && root.items.length > 0 && root.items[0].kind == JsonKind.Object)) {
+            writer.writeRows(root, format == "dataset");
+        } else {
+            writer.writeProperties(root, "value", 0);
+        }
+    } catch (error) {
+        String? problem = reader.problem ?? writer.problem;
+        if (problem == null) {
+            throw error;
+        }
+        document.diagnostics.add(WorkbenchDiagnostic(WorkbenchCodes.syntax, "Invalid " + format + " data. " + problem, writer.location));
+        return;
+    }
+    writer.tokens.add(WorkbenchToken("EOF", WorkbenchTokenKind.EndOfFile, TextSpan(document.source.length(), 0), "", null));
+    document.tokens = writer.tokens;
+    document.dataObjects = writer.objects;
+    document.froglet = writer.output.toString();
+    document.map = FletSourceMap(document.generatedPath, document.source, writer.segments);
+}
+
+/// A value's Froglet type and how it is written.
+class DataLiteral {
+    var type: String = "";
+    var code: String = "";
+
+    init(type: String, code: String) {
+        this.type = type;
+        this.code = code;
+    }
+}
+
+/// Lowers data to ordinary exports. Only checked identifiers and literal values reach Froglet source.
+class DataLowering {
+    var codes: List<Int> = [];
+    var output: StringBuilder;
+    var segments: List<FletSourceMapSegment> = [];
+    var tokens: List<WorkbenchToken> = [];
+    var objects: List<FletConstantExport> = [];
+    var location: TextSpan;
+    var cursor: Int = 0;
+    var problem: String? = null;
+
+    init(source: SourceText) {
+        this.codes = source.codeUnits();
+        this.output = StringBuilder();
+        this.location = TextSpan(0, 0);
+    }
+
+    fun invalid(message: String): Error {
+        this.problem = message;
+        return Error("Format", message);
+    }
+
+    /// Where `key` is written, from the last key found on, or -1.
+    fun positionOf(key: String): Int {
+        List<Int> wanted = codeUnitsOf(key);
+        var at = this.cursor;
+        while (at + wanted.length <= this.codes.length) {
+            var same = 0;
+            while (same < wanted.length && this.codes[at + same] == wanted[same]) {
+                same += 1;
+            }
+            if (same == wanted.length) {
+                return at;
+            }
+            at += 1;
+        }
+        return -1;
+    }
+
+    fun locateField(key: String, name: String, siblings: Set<String>) {
+        Int position = this.positionOf(key);
+        this.location = if (position < 0) TextSpan(0, 0) else TextSpan(position, key.length);
+        if (!isPlainName(name) || FletCoreKeywords.isKeyword(name) || siblings.contains(name)) {
+            throw this.invalid("Invalid or duplicate Froglet field '" + name + "'.");
+        }
+        siblings.add(name);
+        if (position < 0) {
+            return;
+        }
+        this.cursor = this.location.end();
+        this.tokens.add(WorkbenchToken(name, WorkbenchTokenKind.Declared, this.location, key, "property"));
+    }
+
+    fun writeText(text: String) {
+        if (this.output.length + text.length > outputCapFor(this.codes.length)) {
+            throw this.invalid("Data expansion exceeds the workbench output limit.");
+        }
+        this.segments.add(FletSourceMapSegment(TextSpan(this.output.length, text.length), this.location, false));
+        this.output.append(text);
+    }
+
+    fun writeProperties(value: JsonItem, name: String, depth: Int): FletConstantExport {
+        TextSpan span = this.location;
+        if (value.kind == JsonKind.Object) {
+            List<FletConstantExport> members = [];
+            Set<String> siblings = Set<String>();
+            for (i in 0..value.keys.length) {
+                String written = value.keys[i];
+                var bare = written;
+                while (bare.startsWith("@")) {
+                    bare = bare.substring(1, bare.length - 1);
+                }
+                String key = if (written == "#text") "text" else if (written.startsWith("@")) "attr_" + written.substring(1, written.length - 1) else written;
+                this.locateField(bare, key, siblings);
+                FletConstantExport child = this.writeProperties(value.items[i], key, depth + 1);
+                if (depth == 0 && value.items[i].kind == JsonKind.Object) {
+                    this.objects.add(child);
+                }
+                members.add(child);
+            }
+            List<FletConstantEntry> none = [];
+            return FletConstantExport(name, if (members.length == 0) FletConstantValue.fromMap(none) else null, null, span, members);
+        }
+        if (value.kind == JsonKind.Array) {
+            if (value.items.length == 0) {
+                throw this.invalid("Cannot infer a type for empty list '" + name + "'.");
+            }
+            String type = this.literalOf(value.items[0]).type;
+            if (depth <= 1) {
+                this.writeText("export fun " + name + "(): List<" + type + "> { List<" + type + "> values = [");
+            }
+            List<FletConstantValue> constants = [];
+            for (i in 0..value.items.length) {
+                DataLiteral literal = this.literalOf(value.items[i]);
+                if (literal.type != type) {
+                    throw this.invalid("Inconsistent list types for '" + name + "'.");
+                }
+                if (depth <= 1) {
+                    this.writeText((if (i == 0) "" else ", ") + literal.code);
+                }
+                constants.add(this.constantOf(value.items[i]));
+            }
+            if (depth <= 1) {
+                this.writeText("]; return values; }\n");
+            }
+            return FletConstantExport(name, FletConstantValue.fromList(constants), "List<" + type + ">", span);
+        }
+        if (depth <= 1) {
+            this.writeText("export const " + name + " = " + this.literalOf(value).code + ";\n");
+        }
+        return FletConstantExport(name, this.constantOf(value), null, span);
+    }
+
+    fun constantOf(value: JsonItem): FletConstantValue {
+        if (value.kind == JsonKind.String) {
+            return FletConstantValue.fromString(value.text);
+        }
+        if (value.kind == JsonKind.True || value.kind == JsonKind.False) {
+            return FletConstantValue.fromBoolean(value.kind == JsonKind.True);
+        }
+        if (value.kind == JsonKind.Number) {
+            Int? whole = integerOf(value.text);
+            if (whole != null) {
+                return FletConstantValue.fromInteger(whole);
+            }
+            return FletConstantValue.fromFloat(floatOf(value.text) ?? 0.0);
+        }
+        throw this.invalid("Expected a scalar value.");
+    }
+
+    fun literalOf(value: JsonItem): DataLiteral {
+        if (value.kind == JsonKind.String) {
+            return DataLiteral("String", "\"" + WorkbenchLowerer.escaped(value.text) + "\"");
+        }
+        if (value.kind == JsonKind.True || value.kind == JsonKind.False) {
+            return DataLiteral("Bool", value.text);
+        }
+        if (value.kind == JsonKind.Number) {
+            Int? whole = integerOf(value.text);
+            if (whole != null) {
+                return DataLiteral("Int", "${whole}");
+            }
+            Float? number = floatOf(value.text);
+            Bool written = value.text.contains(".") || value.text.contains("E") || value.text.contains("e");
+            if (written && number != null && isFinite(number)) {
+                return DataLiteral("Float", value.text);
+            }
+        }
+        throw this.invalid("Expected a finite Float, Int, Bool or String.");
+    }
+
+    /// StandardDatasetModule.ById: what it refuses.
+    fun checkIds(rows: JsonItem) {
+        Set<String> seen = Set<String>();
+        JsonKind? kind = null;
+        for (row in rows.items) {
+            JsonItem? id = if (row.kind == JsonKind.Object) row.propertyOf("id") else null;
+            if (id == null) {
+                throw this.invalid("Missing id in row ${seen.length + 1}.");
+            }
+            var key = id.text;
+            if (id.kind == JsonKind.Number) {
+                Int? whole = integerOf(id.text);
+                key = if (whole == null) "" else "${whole}";
+            }
+            if ((id.kind != JsonKind.String && id.kind != JsonKind.Number) || (id.kind == JsonKind.Number && key == "")) {
+                throw this.invalid("Expected String or Int ids.");
+            }
+            if ((kind != null && kind != id.kind) || seen.contains(key)) {
+                throw this.invalid("Duplicate or inconsistent id in row ${seen.length + 1}.");
+            }
+            kind = id.kind;
+            seen.add(key);
+        }
+    }
+
+    fun writeRows(rows: JsonItem, requireId: Bool) {
+        if (rows.kind != JsonKind.Array || rows.items.length == 0 || rows.items[0].kind != JsonKind.Object) {
+            throw this.invalid("Expected a nonempty array of rows.");
+        }
+        List<String> fields = rows.items[0].keys;
+        if (fields.length == 0 || fields.length > 128) {
+            throw this.invalid("Expected 1 to 128 dataset columns.");
+        }
+        List<String> types = [];
+        for (item in rows.items[0].items) {
+            types.add(this.literalOf(item).type);
+        }
+        Int id = fields.indexOf("id");
+        if (requireId || id >= 0) {
+            this.checkIds(rows);
+        }
+        Set<String> columns = Set<String>();
+        this.writeText("export record Row { ");
+        for (i in 0..fields.length) {
+            this.locateField(fields[i], fields[i], columns);
+            this.writeText((if (i == 0) "" else ", ") + fields[i] + ": " + types[i]);
+        }
+        this.location = if (this.tokens.length > 0) this.tokens[0].span else TextSpan(0, 0);
+        this.writeText(" }\nexport fun all(): List<Row> {\n    List<Row> rows = [\n");
+        for (index in 1..(rows.items.length + 1)) {
+            JsonItem row = rows.items[index - 1];
+            if (row.kind != JsonKind.Object || row.keys.length != fields.length) {
+                throw this.invalid("Inconsistent fields in row ${index}.");
+            }
+            this.writeText((if (index == 1) "" else ",\n") + "        Row(");
+            for (i in 0..fields.length) {
+                JsonItem? item = row.propertyOf(fields[i]);
+                if (item == null) {
+                    throw this.invalid("Missing column '" + fields[i] + "' in row ${index}.");
+                }
+                DataLiteral literal = this.literalOf(item);
+                if (literal.type != types[i]) {
+                    throw this.invalid("Expected " + types[i] + " in row ${index}, column '" + fields[i] + "'.");
+                }
+                this.writeText((if (i == 0) "" else ", ") + fields[i] + ": " + literal.code);
+            }
+            this.writeText(")");
+        }
+        this.writeText("\n    ];\n    return rows;\n}\n");
+        if (id >= 0) {
+            this.writeText("export fun byId(key: " + types[id] + "): Row? {\n    for (row in all()) { if (row.id == key) { return row; } }\n    return null;\n}\n");
+        }
+    }
+}
+
+/// JsonElement.TryGetInt64: a number written with digits alone that an Int holds.
+fun integerOf(text: String): Int? {
+    if (!text.startsWith("-")) {
+        return tryParseInt(text);
+    }
+    String digits = text.substring(1, text.length - 1);
+    if (digits == "9223372036854775808") {
+        return -9223372036854775807 - 1;
+    }
+    Int? value = tryParseInt(digits);
+    return if (value == null) null else 0 - value;
+}
+
+/// JsonElement.GetDouble.
+fun floatOf(text: String): Float? {
+    if (!text.startsWith("-")) {
+        return tryParseFloat(text);
+    }
+    Float? value = tryParseFloat(text.substring(1, text.length - 1));
+    return if (value == null) null else 0.0 - value;
 }

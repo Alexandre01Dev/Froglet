@@ -115,6 +115,15 @@ export class FletModulePolicy {
         return found;
     }
 
+    /// What turns `pool` off in the file: the project, or its own `without syntax` or `disable`.
+    fun deniedPool(filePath: String): FletSyntaxSetting? {
+        List<FletSyntaxSetting> none = [];
+        for (entry in this.fileDenials.get(filePath) ?? none) {
+            if (entry.name == "pool" || entry.name == FletSyntaxPolicy.poolPackage) { return entry; }
+        }
+        return this.policy.deniedPool();
+    }
+
     /// The module a provider named at `position` of the edited `source` stands for, or null.
     fun contractAt(source: SourceText, position: Int): String? {
         return this.contracts.get("${source.filePath}\n${position}");
@@ -132,6 +141,10 @@ export class FletModulePolicy {
 
     /// One of the project's own files, its forms turned into plain Froglet. What is wrong goes to `errors`.
     fun prepare(source: SourceText, errors: DiagnosticBag): SourceText {
+        if (this.modularity.languageOf(source.filePath) != null) {
+            LoweredDocument? lowered = this.lowerFile(source, null, this.policy.settings, errors);
+            return if (lowered == null) source else SourceText.from((lowered as LoweredDocument).froglet ?? "", source.filePath);
+        }
         if (!this.concerns(source)) { return source; }
         List<SyntaxToken> tokens = [];
         for (token in Lexer(source).lexAll()) {
@@ -224,9 +237,9 @@ export class FletModulePolicy {
 
     /// LowerFile: a file in a language of the project (`languages { monc = "minic.fgram" }`, or `reader`, the data
     /// language an include names), lowered to Froglet by the workbench; null once something was reported.
-    fun lowerFile(source: SourceText, reader: String?, errors: DiagnosticBag): LoweredDocument? {
-        String? selected = reader ?? this.modularity.languageOf(source.filePath);
-        String root = this.policy.settings.projectDirectory ?? getDirectoryName(source.filePath) ?? "";
+    fun lowerFile(source: SourceText, reader: String?, owner: FletSyntaxSettings, errors: DiagnosticBag): LoweredDocument? {
+        String? selected = reader ?? owner.modularity.languageOf(source.filePath);
+        String root = owner.projectDirectory ?? getDirectoryName(source.filePath) ?? "";
         TextSpan start = TextSpan(0, 0);
         if (selected == null) {
             errors.report(WorkbenchCodes.declaration, "Unknown data language '${reader ?? ""}'.", source, start);
@@ -244,7 +257,7 @@ export class FletModulePolicy {
             errors.report(WorkbenchCodes.declaration, "The grammar must declare the module form.", source, start);
             return null;
         }
-        for (entry in this.policy.settings.entries) {
+        for (entry in owner.entries) {
             if (entry.deny && (entry.name == language.id || "." + entry.name == extension)) {
                 errors.report(FletSyntaxPolicy.deniedKeywordCode, "Language '${language.id}' is disabled by the project.", source, start);
                 return null;

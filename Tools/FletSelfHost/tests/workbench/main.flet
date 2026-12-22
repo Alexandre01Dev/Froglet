@@ -1,0 +1,282 @@
+// Runs the recorded cases of the language workbench (workbench.sh): each document is lowered by Workbench/ and
+// compared with what the C# engine made of it (record.py), its text, its source map and its diagnostics.
+// WORKBENCH_CASES is the folder of the recorded files, WORKBENCH_ROOT the repository, WORKBENCH_ONLY the start of the
+// names of the only cases to run, when it is set.
+import Workbench.FgramReader.{readFgram, FgramReading, FgramProblem};
+import Workbench.Catalog.{localGrammar, loadGrammar, readLanguageEntry, findLanguages, GrammarFile, WorkbenchLanguageEntry};
+import Workbench.Declaration.{LanguageDeclaration};
+import Workbench.Engine.{lowerDocument};
+import Workbench.LoweredDocument.{LoweredDocument};
+import Workbench.WorkbenchLexer.{WorkbenchDiagnostic, WorkbenchToken};
+import Workbench.Pattern.{readPattern, PatternReading, Pattern};
+import Workbench.TextTools.{splitAt, trimmed};
+import Hosting.FletConstantModule.{FletConstantExport};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+import Text.TextPosition.{TextPosition};
+import Text.FletSourceMap.{FletSourceMap, FletSourceMapSegment};
+import Host.Files.{readAllText, FileText};
+import Host.FileSystem.{getDirectoryName, getExtension, getFileName};
+import Host.Chars.{codeUnitsOf};
+include std.env as env;
+
+class Report {
+    var passed: Int = 0;
+    var failed: Int = 0;
+
+    fun check(name: String, expected: String, got: String) {
+        if (expected == got) {
+            this.passed += 1;
+            return;
+        }
+        this.failed += 1;
+        var at = 0;
+        Int shortest = if (expected.length < got.length) expected.length else got.length;
+        while (at < shortest && expected.substring(at, 1) == got.substring(at, 1)) {
+            at += 1;
+        }
+        print("FAIL " + name + " at ${at}");
+        print("  C#   " + Report.around(expected, at));
+        print("  port " + Report.around(got, at));
+    }
+
+    static fun around(text: String, at: Int): String {
+        Int from = if (at > 60) at - 60 else 0;
+        Int length = if (text.length - from < 260) text.length - from else 260;
+        return text.substring(from, length).replace("\n", "\\n");
+    }
+}
+
+/// `<<100*(>>` stands for a hundred "(".
+fun expanded(text: String): String {
+    var rest = text;
+    List<String> parts = [];
+    while (true) {
+        Int open = rest.indexOf("<<");
+        Int star = if (open < 0) -1 else rest.substring(open, rest.length - open).indexOf("*");
+        Int close = if (star < 0) -1 else rest.substring(open, rest.length - open).indexOf(">>");
+        var count = 0;
+        for (i in 2..(if (close > star) star else 2)) {
+            Int digit = "0123456789".indexOf(rest.substring(open + i, 1));
+            count = if (digit < 0 || count < 0) -1 else count * 10 + digit;
+        }
+        if (count <= 0) {
+            parts.add(rest);
+            return parts.join();
+        }
+        parts.add(rest.substring(0, open));
+        List<String> copies = [];
+        copies.resize(count, rest.substring(open + star + 1, close - star - 1));
+        parts.add(copies.join());
+        rest = rest.substring(open + close + 2, rest.length - open - close - 2);
+    }
+    return text;
+}
+
+/// The diagnostics as `frog lower` shows them: the place, and how many carets are drawn on the line.
+fun shownDiagnostics(document: LoweredDocument): String {
+    List<String> lines = [];
+    SourceText source = document.source;
+    for (item in document.diagnostics) {
+        TextPosition place = source.getPosition(item.span.start);
+        Int start = source.getLineStart(place.line - 1);
+        String line = trimmed(source.getText(TextSpan(start, source.getLineEnd(place.line - 1) - start)), false, true);
+        Int column = if (place.column - 1 > line.length) line.length else place.column - 1;
+        Int room = if (line.length - column > 1) line.length - column else 1;
+        Int length = if (item.span.length < 1) 1 else if (item.span.length > room) room else item.span.length;
+        lines.add(item.code + " ${place.line}:${place.column} ${length} " + item.message.replace("\n", "\\n"));
+    }
+    return lines.join("\n");
+}
+
+fun shownProblems(problems: List<FgramProblem>): String {
+    List<String> lines = [];
+    for (problem in problems) {
+        lines.add("FLW1000 ${problem.line}:${problem.column} - " + problem.message.replace("\n", "\\n"));
+    }
+    return lines.join("\n");
+}
+
+fun shownMap(document: LoweredDocument): String {
+    FletSourceMap? map = document.map;
+    if (map == null) {
+        return "no map";
+    }
+    List<String> lines = [];
+    for (segment in map.segments) {
+        lines.add("${segment.generated.start}+${segment.generated.length} ${segment.source.start}+${segment.source.length}" + (if (segment.verbatim) " =" else ""));
+    }
+    return lines.join("\n");
+}
+
+fun readFile(path: String): String {
+    FileText? file = readAllText(path);
+    if (file == null) {
+        print("cannot read " + path);
+        return "";
+    }
+    return file.text;
+}
+
+fun runCase(name: String, sections: Map<String, String>, root: String, report: Report) {
+    String path = root + "/" + (sections.get("input-file") ?? "Editors/in.x");
+    String text = if (sections.containsKey("input-file")) readFile(path) else expanded(sections["input"]);
+    String? grammarPath = sections.get("grammar-file");
+    String? data = sections.get("data");
+    LanguageDeclaration? language = null;
+    List<FgramProblem> problems = [];
+    if (data != null) {
+        GrammarFile loaded = localGrammar(root, data, [".x"]);
+        language = loaded.language;
+    } else if (grammarPath != null) {
+        GrammarFile loaded = localGrammar(root, grammarPath, [getExtension(path)]);
+        language = loaded.language;
+        problems = loaded.problems;
+    } else {
+        FgramReading reading = readFgram(expanded(sections["grammar"]), root + "/test.fgram", root + "/Editors", [".x"]);
+        language = reading.declaration;
+        problems = reading.problems;
+    }
+    String? expectedText = sections.get("lowered");
+    if (language == null) {
+        report.check(name, sections.get("problems") ?? "lowered", shownProblems(problems));
+        return;
+    }
+    LoweredDocument document = lowerDocument(language, SourceText.from(text, path));
+    if (expectedText == null || !document.isClean()) {
+        report.check(name, sections.get("problems") ?? "lowered", if (document.isClean()) "lowered" else shownDiagnostics(document));
+        return;
+    }
+    report.check(name + ", text", expectedText, document.froglet ?? "");
+    String? map = sections.get("map");
+    if (map != null) {
+        report.check(name + ", map", map, shownMap(document));
+    }
+}
+
+/// A file of cases: `%%% case <name>`, then sections, each up to the next `%%% ` line.
+fun runCases(file: String, root: String, only: String, report: Report) {
+    var name = "";
+    var section = "";
+    Map<String, String> sections = {};
+    List<String> lines = [];
+    List<String> all = splitAt(file, 10);
+    all.add("%%% case ");
+    for (line in all) {
+        if (!line.startsWith("%%% ")) {
+            lines.add(line);
+            continue;
+        }
+        if (section != "") {
+            sections[section] = lines.join("\n");
+        }
+        lines = lines[0:0];
+        String head = line.substring(4, line.length - 4);
+        Int space = head.indexOf(" ");
+        String word = if (space < 0) head else head.substring(0, space);
+        String rest = if (space < 0) "" else head.substring(space + 1, head.length - space - 1);
+        section = "";
+        if (word == "case") {
+            if (name != "" && name.startsWith(only)) {
+                runCase(name, sections, root, report);
+            }
+            name = rest;
+            Map<String, String> none = {};
+            sections = none;
+        } else if (rest != "") {
+            sections[word] = rest;
+        } else {
+            section = word;
+        }
+    }
+}
+
+fun runPatterns(file: String, report: Report) {
+    for (line in splitAt(file, 10)) {
+        if (line.length < 4) {
+            continue;
+        }
+        Int end = line.indexOf(" => ");
+        String pattern = line.substring(3, (if (end < 0) line.length else end) - 3);
+        PatternReading reading = readPattern(pattern);
+        var got = "OK " + pattern;
+        if (reading.pattern == null) {
+            got = (if (reading.needsBacktracking) "NB " else "RE ") + pattern + " => " + reading.problem;
+        }
+        report.check("pattern " + pattern, line, got);
+    }
+}
+
+/// HardeningTests' two holes side by side: the end of the first is the start of the second.
+fun checkSourceMap(report: Report) {
+    SourceText source = SourceText.from("abcdef", "two.test");
+    FletSourceMap map = FletSourceMap("two.flet", source, [FletSourceMapSegment(TextSpan(0, 3), TextSpan(0, 3), true),
+        FletSourceMapSegment(TextSpan(3, 7), TextSpan(0, 6), false), FletSourceMapSegment(TextSpan(10, 3), TextSpan(3, 3), true)]);
+    TextSpan glue = map.tryMapToSource(TextSpan(4, 2)) ?? TextSpan(9, 9);
+    TextSpan hole = map.tryMapToSource(TextSpan(11, 2)) ?? TextSpan(9, 9);
+    report.check("source map", "10 1 13 none 0+6 4+2", "${map.tryMapToGenerated(3) ?? -1} ${map.tryMapToGenerated(1) ?? -1} ${map.tryMapToGenerated(6) ?? -1} " +
+        (if (map.tryMapToGenerated(9) == null) "none" else "some") + " ${glue.start}+${glue.length} ${hole.start}+${hole.length}");
+}
+
+/// What the constants of a data module hold, nested ones included.
+fun shownExports(exports: List<FletConstantExport>): String {
+    List<String> parts = [];
+    for (item in exports) {
+        parts.add(item.name + ": " + item.typeName + (if (item.members.length > 0) " { " + shownExports(item.members) + " }" else ""));
+    }
+    return parts.join(", ");
+}
+
+fun checkData(root: String, report: Report) {
+    Map<String, String> expected = {};
+    expected["ini"] = "audio: Map<String, Any> { volume: Int }";
+    expected["toml"] = "window: Map<String, Any> { width: Int }";
+    expected["kdl"] = "server: Map<String, Any> { port: Int }";
+    expected["xml"] = "game: Map<String, Any> { lives: Int }";
+    expected["yaml"] = "player: Map<String, Any> { speed: Int }";
+    expected["json"] = "";
+    for (format in expected) {
+        LanguageDeclaration? language = localGrammar(root, "interop." + format, ["." + format]).language;
+        if (language == null) {
+            report.check("data objects of " + format, "a language", "none");
+            continue;
+        }
+        String path = root + "/Examples/modular/data/settings." + format;
+        LoweredDocument document = lowerDocument(language, SourceText.from(readFile(path), path));
+        report.check("data objects of " + format, expected[format], if (document.isClean()) shownExports(document.dataObjects) else shownDiagnostics(document));
+    }
+}
+
+/// The manifests of HardeningTests, and the grammars that cannot be reached.
+fun checkCatalog(folder: String, root: String, report: Report) {
+    for (line in splitAt(readFile(folder + "/manifests/expected.txt"), 10)) {
+        if (line == "") {
+            continue;
+        }
+        List<String> parts = splitAt(line, 9);
+        WorkbenchLanguageEntry? entry = readLanguageEntry(folder + "/manifests/" + parts[0]);
+        report.check("manifest " + parts[0], parts[1], if (entry == null) "none" else entry.id + " " + getFileName(entry.grammarPath) + " " + entry.extensions.join(","));
+    }
+    report.check("missing grammar", "Could not find file '" + root + "/none.fgram'.", localGrammar(root, "none.fgram", [".x"]).problem);
+    report.check("grammar outside", "Package path escapes the project directory.", localGrammar(root + "/Tools", "../none.fgram", [".x"]).problem);
+    report.check("missing declaration", root + "/none.fgram: 1:1: the declaration file does not exist", loadGrammar(WorkbenchLanguageEntry("x", root, root + "/none.fgram", [".x"])).problem);
+    List<WorkbenchLanguageEntry> found = findLanguages([root + "/Editors/Languages", root + "/none"], fun(path: String): List<String> => [path + "/none", path + "/dialogue"]);
+    report.check("languages of a folder", "1 dialogue", "${found.length} " + (if (found.length > 0) found[0].id else ""));
+}
+
+fun main(): Int {
+    String folder = env.get("WORKBENCH_CASES") ?? "";
+    String root = env.get("WORKBENCH_ROOT") ?? "";
+    Report report = Report();
+    String only = env.get("WORKBENCH_ONLY") ?? "";
+    if (only == "") {
+        checkSourceMap(report);
+        checkCatalog(folder, root, report);
+        checkData(root, report);
+        runPatterns(readFile(folder + "/patterns.txt"), report);
+    }
+    runCases(readFile(folder + "/lowering.cases"), root, only, report);
+    runCases(readFile(folder + "/matches.cases"), root, only, report);
+    print("${report.passed} passed, ${report.failed} failed");
+    return if (report.failed == 0) 0 else 1;
+}

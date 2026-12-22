@@ -309,7 +309,7 @@ fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSynt
     // The syntax of the bundled packages (std.parallel's `pool`), lowered before the entry is parsed; the modules it
     // imports are lowered by the pipeline's parseAndLower (Extensions/FletBundledLowering.flet).
     DiagnosticBag bundledDiagnostics = DiagnosticBag();
-    SourceText source = FletBundledLowering.lowerSource(withCcmelHelpers(entrySource), bundledDiagnostics, policy.deniedPool());
+    SourceText source = FletBundledLowering.lowerSource(withCcmelHelpers(entrySource), bundledDiagnostics, modules.deniedPool(entrySource.filePath));
     // The library-syntax slots (std.contracts and any installed feature with clauses, module declarations or class
     // members): refused when off, lowered by their feature when on (Extensions/LibrarySlotsPass.flet), std.contracts'
     // to plain Froglet by Extensions/ContractsLowering.flet.

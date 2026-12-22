@@ -48,6 +48,8 @@ export class JsonReader {
     var codes: List<Int> = [];
     var at: Int = 0;
     var problem: String? = null;
+    /// The refusal is a repeated key, which .NET reports without its place.
+    var repeatedKey: Bool = false;
     var line: Int = 0;
     var column: Int = 0;
 
@@ -150,7 +152,7 @@ export class JsonReader {
             return JsonItem.ofText(JsonKind.String, this.readString());
         }
         if (code == 45 || (code >= 48 && code <= 57)) {
-            return this.readNumber();
+            return this.readNumber(depth > 0);
         }
         if (code == 116) {
             return this.readWord("true", JsonKind.True);
@@ -226,6 +228,7 @@ export class JsonReader {
                     throw this.endOfDataInContainer();
                 }
                 if (repeated && this.uniqueKeys) {
+                    this.repeatedKey = true;
                     throw this.refuseAt(this.at, "Duplicate property '" + key + "' encountered during deserialization.");
                 }
                 made.keys.add(key);
@@ -245,8 +248,8 @@ export class JsonReader {
         return made;
     }
 
-    /// At a sign or a digit.
-    fun readNumber(): JsonItem {
+    /// At a sign or a digit. In an object or an array, a number that ends the text has no delimiter.
+    fun readNumber(inside: Bool): JsonItem {
         Int start = this.at;
         if (this.codeHere() == 45) {
             this.at += 1;
@@ -274,6 +277,9 @@ export class JsonReader {
             this.skipDigits();
         }
         Int code = this.codeHere();
+        if (code < 0 && inside) {
+            throw this.refuseAt(this.at, "'" + this.shown(this.at - 1) + "' is an invalid end of a number. Expected a delimiter.");
+        }
         // A delimiter: white space , ] } or a comment.
         if (code >= 0 && code != 32 && code != 9 && code != 10 && code != 13 && code != 44 && code != 93 && code != 125 && code != 47) {
             throw this.refuseAt(this.at, "'" + this.shown(this.at) + "' is an invalid end of a number. Expected a delimiter.");
