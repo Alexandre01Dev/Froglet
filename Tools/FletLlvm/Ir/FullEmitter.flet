@@ -17,7 +17,7 @@
 //   on status->code != null without setjmp/longjmp.
 // - Supports both single-file output (emitFullModule) and multi-unit chunked output (emitFullModuleUnits) for
 //   large self-hosted programs.
-import Bytecode.Module.{Module, Function, Constant, Parameter, Capture, ClassDef, ClassField, ClassMethod, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, ExternDef};
+import Bytecode.Module.{Module, Function, Constant, Parameter, Capture, ClassDef, ClassField, ClassMethod, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, ExternDef, isShimHandle};
 import Bytecode.ByteSource.{hexDigit};
 import Ir.Kinds.{Facts, factsOf, afterDot};
 
@@ -698,6 +698,7 @@ class FullWriter {
     var symbols: List<String>? = null;
     // The externs the bodies written so far call, by the name of their descriptor (externCall).
     var calledExterns: Map<String, Bool> = {};
+    var callsExterns: Bool = false;
     // The unit's table of module indices (FullUnits); null: the indices are written in the IR as they are.
     var refs: UnitRefs? = null;
     // Where each local of the body being written lives (cellLocalsOf): -1 for a plain local, its own allocas (its bits
@@ -4119,7 +4120,19 @@ class FullWriter {
             throw Error("FLET9032", "FletLlvm: ${this.fnName}: unknown extern function id '${id}'.");
         }
         String handle = this.module.externs[id].handle;
-        if (this.calledExterns.length == 0) {
+        if (isShimHandle(handle)) {
+            // A function of a shim takes the arguments where they are, and writes its result.
+            if (!this.calledExterns.containsKey(handle)) {
+                this.calledExterns[handle] = true;
+                this.extraGlobals.add("declare void @${handle}(ptr, ptr, ptr, ptr)");
+            }
+            this.pin();
+            this.lendTop(argc);
+            this.finish(argc, this.result("call void @${handle}(ptr %mod, ptr ${this.slotOr(argc)}, ptr %tmp, ptr %status)", kind));
+            return;
+        }
+        if (!this.callsExterns) {
+            this.callsExterns = true;
             this.extraGlobals.add("declare void @fletllvm_call_extern(ptr, ptr, ptr, i32, ptr, ptr)");
         }
         if (!this.calledExterns.containsKey(handle)) {

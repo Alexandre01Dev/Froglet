@@ -35,6 +35,10 @@ import Css.CssModule.{CssEnumInfo};
 import Dew.DewLanguage.{DewTarget, DewProblem, dewExtension, dewTargetNamed};
 import Dew.DewModule.{dewLoadModule, DewModuleResult};
 import Compilation.DewFiles.{DewFiles};
+import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, ForeignProblem, ForeignPlace, ForeignSkipped, foreignLanguages, foreignLanguageOf, foreignLanguageNamed, foreignC, foreignRust};
+import Foreign.ForeignModuleText.{ForeignText};
+import Foreign.ForeignUnit.{ForeignUnit, loadCUnit, loadRustUnit};
+import Foreign.CPreprocessor.{CPlatform};
 import Diagnostics.Diagnostic.{FletDiagnosticSeverity};
 import Html.HtmlParser.{HtmlDocument, HtmlNode, HtmlProblem};
 import Syntax.SyntaxNodes.{MemberAccessExpressionSyntax, CallExpressionSyntax, NamedArgumentSyntax, MemberAssignmentExpressionSyntax};
@@ -130,6 +134,8 @@ export class SourceModule {
     /// Css/CssReferences.flet checks the names read through them against.
     var cssAliases: Map<String, CssModuleInfo> = {};
     var cssAliasOrder: List<String> = [];
+    /// The file of another language this module stands for (Foreign/ForeignUnit.flet), or null.
+    var foreign: ForeignUnit? = null;
     /// ValidationSyntaxTree: the module as its file reads, before any synthesized glue, which the project's validation
     /// profiles check (Extensions/FletValidationPolicy.flet). Null for a module no profile applies to (a library
     /// package's, a generated one, a style or page file's) and when the project enables none.
@@ -1077,6 +1083,8 @@ export class SourceModuleGraphBuilder {
     var mossFailed: Set<String>;
     /// The .dew files with an error: it is shown once.
     var dewFailed: Set<String>;
+    /// The files of other languages that gave no module: their errors are shown once.
+    var foreignFailed: Set<String>;
     /// The modules HTML files generated (Html/HtmlModule.flet), what each file gave, and the files that failed.
     var htmlSourceModules: Map<String, SourceModule> = {};
     var htmlResults: Map<String, HtmlModuleResult> = {};
@@ -1111,6 +1119,7 @@ export class SourceModuleGraphBuilder {
         this.validatedPackages = Set<String>();
         this.mossFailed = Set<String>();
         this.dewFailed = Set<String>();
+        this.foreignFailed = Set<String>();
         this.htmlFailed = Set<String>();
         this.cssFailed = Set<String>();
         this.generatedModules = Set<Int>();
@@ -1521,6 +1530,11 @@ export class SourceModuleGraphBuilder {
             if (!target.exports.containsKey(symbolName)) {
                 DefaultPlatformSelection? selection = this.platforms;
                 if (selection != null && selection.wasRemoved(symbolName, target.syntaxTree.text.filePath)) {
+                    continue;
+                }
+                String? leftOut = this.leftOutReason(target, symbolName);
+                if (leftOut != null) {
+                    this.report("FLET1391", leftOut, module, importValue.span());
                     continue;
                 }
                 this.report("FLET1306", "Module '${moduleName}' does not export '${symbolName}'.", module, importValue.span());
@@ -3173,6 +3187,9 @@ export class SourceModuleGraphBuilder {
         if (modulePath.toLower().endsWith(dewExtension)) {
             return this.loadDewModule(modulePath, key, importingModule, importValue.span(), importValue.moduleQualifiedName(), package);
         }
+        if (this.isForeignFile(modulePath)) {
+            return this.loadForeignModule(modulePath, key, importingModule, importValue.span(), importValue.moduleQualifiedName(), package);
+        }
 
         FileText? source = readAllText(modulePath);
         if (source == null) {
@@ -3357,6 +3374,9 @@ export class SourceModuleGraphBuilder {
         if (grammar == null && modulePath.toLower().endsWith(dewExtension)) {
             return this.loadDewModule(modulePath, key, includingModule, includeValue.span(), includeValue.moduleQualifiedName(), package);
         }
+        if (grammar == null && this.isForeignFile(modulePath)) {
+            return this.loadForeignModule(modulePath, key, includingModule, includeValue.span(), includeValue.moduleQualifiedName(), package);
+        }
 
         FileText? source = readAllText(modulePath);
         if (source == null) {
@@ -3441,6 +3461,115 @@ export class SourceModuleGraphBuilder {
         this.modulesByPath[key] = module;
         this.visitModule(module, key);
         return module;
+    }
+
+    fun isForeignFile(path: String): Bool {
+        return this.host.foreignProvider && foreignLanguageOf(path) != null;
+    }
+
+    /// The machine the program is for, as the C headers it reads ask.
+    fun foreignPlatform(): CPlatform {
+        DefaultPlatformSelection? platforms = this.platforms;
+        String system = if (platforms == null) this.host.platform else platforms.platform;
+        String processor = if (this.host.processor != "") this.host.processor else if (system == "macos") "aarch64" else "x86_64";
+        CPlatform machine = CPlatform(system, processor);
+        machine.includes = this.host.foreignIncludes;
+        return machine;
+    }
+
+    /// A file of another language as the module of what it offers (Foreign/ForeignUnit.flet), its problems at their place
+    /// in it.
+    fun loadForeignModule(modulePath: String, key: String, importer: SourceModule, place: TextSpan, moduleName: String, package: FletInstalledPackage?, library: String? = null): SourceModule? {
+        if (this.foreignFailed.contains(key)) {
+            return null;
+        }
+        ForeignLanguage language = foreignLanguageOf(modulePath) as ForeignLanguage;
+        if (this.host.isForPage || this.host.buildTarget == FletBuildTarget.Web) {
+            this.report("FLET1395", "`${getFileName(modulePath)}` is a ${language.shown} file: a web page runs no ${language.shown}. Leave this module out of the web program, with 'when platform' or a file for each platform.", importer, place);
+            this.foreignFailed.add(key);
+            return null;
+        }
+        if (language.name != foreignC && language.name != foreignRust) {
+            this.report("FLET1395", "`${getFileName(modulePath)}` is a ${language.shown} file, which this frog does not call yet.", importer, place);
+            this.foreignFailed.add(key);
+            return null;
+        }
+        ForeignUnit unit = if (language.name == foreignRust) loadRustUnit(modulePath, moduleName) else loadCUnit(modulePath, moduleName, this.foreignPlatform(), library);
+        for (problem in unit.module.problems) {
+            this.reportForeign(problem, importer, place);
+        }
+        for (file in unit.module.files) {
+            // Read by the unit; named here so that a change of any of them is a change of the module.
+            this.providerModules.add(FletProviderModuleInfo(moduleName, file, false, null));
+        }
+        String generated = unit.text.text;
+        SyntaxTree tree = this.parseModuleTree(FileText(generated, codeUnitsOf(generated)), "<" + getFileName(modulePath) + ">");
+        if (tree.diagnostics.length > 0) {
+            this.diagnostics.addRange(tree.diagnostics);
+            this.foreignFailed.add(key);
+            return null;
+        }
+        SourceModule module = this.createModule(tree, false, package);
+        module.foreign = unit;
+        unit.sourceIndex = module.sourceIndex;
+        this.generatedModules.add(module.sourceIndex);
+        this.generatedModuleNames[module.sourceIndex] = moduleName;
+        this.modulesByPath[key] = module;
+        this.visitModule(module, key);
+        return module;
+    }
+
+    /// A problem of a foreign file, at its place there, or at the import when it has none.
+    fun reportForeign(problem: ForeignProblem, importer: SourceModule, place: TextSpan) {
+        ForeignPlace? at = problem.place;
+        FileText? text = if (at == null) null else readAllText(at.file);
+        if (at == null || text == null) {
+            this.report(problem.code, problem.message, importer, place);
+            return;
+        }
+        SourceText source = SourceText.fromCodes(text.text, text.codes, at.file);
+        Int start = source.getLineStart(clamp(at.line - 1, 0, source.lineCount() - 1));
+        Int end = source.getLineEnd(clamp(at.line - 1, 0, source.lineCount() - 1));
+        this.diagnostics.report(problem.code, problem.message, source, TextSpan.fromBounds(start, end));
+    }
+
+    /// Why `name` is not in the module of a foreign file that declares it, or null.
+    fun leftOutReason(target: SourceModule, name: String): String? {
+        ForeignUnit? unit = target.foreign;
+        if (unit == null) {
+            return null;
+        }
+        for (skipped in unit.module.skipped) {
+            if (skipped.name == name) {
+                ForeignPlace? at = skipped.place;
+                String line = if (at == null) getFileName(unit.module.path) else "${getFileName(at.file)}:${at.line}";
+                return "`${name}` (${line}) cannot be used from Froglet: ${skipped.reason}.";
+            }
+        }
+        return null;
+    }
+
+    /// The file of another language that stands for the module `stem` when no Froglet file does: `physics.h`, else
+    /// `physics.c`, `geometry.rs`, `tools.py`. Files of two languages are reported, and none is chosen.
+    fun foreignFileFor(stem: String, module: SourceModule, pathSpan: TextSpan): String? {
+        if (!this.host.foreignProvider) {
+            return null;
+        }
+        List<String> found = [];
+        for (language in foreignLanguages()) {
+            for (extension in language.extensions) {
+                if (fileExists(stem + extension)) {
+                    found.add(stem + extension);
+                    break;
+                }
+            }
+        }
+        if (found.length > 1) {
+            ForeignLanguage first = foreignLanguageOf(found[0]) as ForeignLanguage;
+            this.report("FLET1394", "Two files stand for this module: ${getFileName(found[0])} and ${getFileName(found[1])}. Say which one: " +
+                "import ${first.name} \"${getFileName(found[0])}\" as ${getFileNameWithoutExtension(found[0])}.", module, pathSpan);
+        }
+        return if (found.length == 0) null else found[0];
     }
 
     /// Finds the file behind a dotted module path and the installed package owning it. The importing module's own
@@ -3592,6 +3721,14 @@ export class SourceModuleGraphBuilder {
                     if (fileExists(stem + "." + variant + ".flet")) { plain = true; break; }
                 }
                 if (!plain) { return stem + dewExtension; }
+            }
+            String? foreign = this.foreignFileFor(stem, module, pathSpan);
+            if (foreign != null) {
+                Bool plain = false;
+                for (variant in DefaultPlatformSelection.variantNames()) {
+                    if (fileExists(stem + "." + variant + ".flet")) { plain = true; break; }
+                }
+                if (!plain) { return foreign; }
             }
         }
         DefaultPlatformSelection? platforms = this.platforms;

@@ -1,0 +1,141 @@
+/* What a shim and the runtime share. A shim is the C that frog writes between a program and a file of another language
+ * (Tools/FletSelfHost/Foreign/): it reads the program's values, calls, and makes values of what it is given. It sees the
+ * runtime through these functions only, so that nothing of the runtime meets the names of the file it includes.
+ *
+ * A call that fails says so in its status: the functions below then do nothing, and the shim calls no one. */
+#ifndef FLETLLVM_FOREIGN_H
+#define FLETLLVM_FOREIGN_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* A value of the program: froglet-rt.h's FrogletValue, whose parts a shim does not read. */
+typedef struct FletValue {
+    uint64_t bits;
+    uint8_t kind;
+    uint8_t auxiliary;
+    uint16_t variant;
+} FletValue;
+
+/* One call, from its first argument read to its result made. */
+typedef struct FletCall {
+    void *module;
+    void *status;
+    const char *name;   /* of the foreign function, for a message */
+    void *lent;         /* what is freed when the call ends */
+    struct FletCall *outer;
+} FletCall;
+
+FletCall *flet_begin(FletCall *call, void *module, void *status, const char *name);
+void flet_end(FletCall *call);
+bool flet_failed(const FletCall *call);
+/* The program's Error: a code and a message, copied. */
+void flet_fail(FletCall *call, const char *code, const char *message);
+void flet_fail_count(FletCall *call, size_t count, const char *type);
+/* Memory of the call: zeros, freed when it ends. */
+void *flet_room(FletCall *call, size_t size);
+
+/* ── Values read. One that is not of the type asked for fails the call (FLET2005). ── */
+
+/* The letters are fletllvm-extern.h's: a s i l Int8 to Int64, h t j m UInt8 to UInt64, b Bool, f Float32, d Float64. */
+int64_t flet_to_int(FletCall *call, const FletValue *value, char letter);
+double flet_to_real(FletCall *call, const FletValue *value);
+float flet_to_single(FletCall *call, const FletValue *value);
+bool flet_to_bool(FletCall *call, const FletValue *value);
+/* UTF-8, lent for the call; NULL for null. A text that holds U+0000 fails; flet_to_bytes takes any, and its length. */
+const char *flet_to_text(FletCall *call, const FletValue *value);
+const char *flet_to_bytes(FletCall *call, const FletValue *value, size_t *length);
+/* A text into `char to[size]`, with its final zero; one too long fails. */
+void flet_to_characters(FletCall *call, const FletValue *value, char *to, size_t size);
+void *flet_to_address(FletCall *call, const FletValue *value);
+bool flet_is_null(const FletValue *value);
+
+/* What a value holds is borrowed: valid as long as the value is, and never given back. */
+bool flet_is_record(FletCall *call, const FletValue *value, int32_t record);
+FletValue flet_field(const FletValue *record, int32_t index);
+size_t flet_count(FletCall *call, const FletValue *list);
+bool flet_has_count(FletCall *call, const FletValue *list, int64_t count);
+FletValue flet_item(FletCall *call, const FletValue *list, int64_t index);
+/* The members of a set as a new list, to give back with flet_drop. */
+FletValue flet_set_items(FletCall *call, const FletValue *set);
+/* The variant of a value of the enum numbered `enumeration`; -1 when it is not one, which fails. Its parts are its fields. */
+int32_t flet_is_variant(FletCall *call, const FletValue *value, int32_t enumeration);
+/* The entries of a map, by their place: false past the last one. `at` starts at 0. */
+bool flet_next_entry(FletCall *call, const FletValue *map, int64_t *at, FletValue *key, FletValue *value);
+/* A list of numbers as a C array of `letter`: its own when it can be, else a copy. `exact` is the count it must have, or
+ * -1. flet_take_numbers brings back what the function left there. */
+void *flet_lend_numbers(FletCall *call, const FletValue *list, char letter, int64_t exact, size_t *count);
+void flet_take_numbers(FletCall *call, const FletValue *list, char letter, const void *numbers);
+/* Puts `items` in place of what a list holds; takes them. */
+void flet_refill_list(FletCall *call, const FletValue *list, FletValue *items, int64_t count);
+
+/* A `ref` argument: what its variable holds, counted, to give back with flet_drop; what goes there, which is taken. */
+FletValue flet_load_ref(FletCall *call, const FletValue *ref);
+void flet_store_ref(FletCall *call, const FletValue *ref, FletValue *value);
+void flet_drop(FletValue *value);
+
+/* ── Values made, in a place that holds nothing yet ── */
+
+void flet_give_null(FletValue *to);
+void flet_give_bool(FletValue *to, bool value);
+void flet_give_int(FletValue *to, int64_t value);
+/* One above the largest Int fails (FLET2003). */
+void flet_give_unsigned(FletCall *call, FletValue *to, uint64_t value);
+void flet_give_real(FletValue *to, double value);
+/* NULL is null. The text is copied. */
+void flet_give_text(FletCall *call, FletValue *to, const char *text);
+void flet_give_bytes(FletCall *call, FletValue *to, const char *text, size_t length);
+void flet_give_characters(FletCall *call, FletValue *to, const char *text, size_t size);
+void flet_give_address(FletValue *to, const void *address);
+/* These take the values they are given. */
+void flet_give_list(FletCall *call, FletValue *to, FletValue *items, int64_t count);
+void flet_give_numbers(FletCall *call, FletValue *to, char letter, const void *numbers, size_t count);
+void flet_give_set(FletCall *call, FletValue *to, FletValue *items, int64_t count);
+void flet_give_map(FletCall *call, FletValue *to, FletValue *pairs, int64_t count);
+void flet_give_record(FletCall *call, FletValue *to, int32_t record, FletValue *fields, int32_t count);
+void flet_give_variant(FletCall *call, FletValue *to, int32_t enumeration, int32_t variant, FletValue *parts, int32_t count);
+
+/* An Error of the program, as a value: what a Result.Err holds. */
+void flet_give_error(FletCall *call, FletValue *to, const char *code, const char *message);
+
+/* ── Objects of the other side ──
+ * The program holds one by an instance of the class frog wrote for it, whose first field keeps the address. `release`, or
+ * NULL when nothing is to be done, is called once: by dispose(), or when the last use of the instance is gone. */
+
+void flet_give_held(FletCall *call, FletValue *to, int32_t klass, void *address, void (*release)(void *address));
+/* What a constructor keeps in the instance it makes. */
+void flet_give_loose(FletCall *call, FletValue *to, void *address, void (*release)(void *address));
+/* The address; NULL for null. An instance that holds none fails (FLET3107). */
+void *flet_to_held(FletCall *call, const FletValue *value, int32_t klass);
+/* The address, or NULL when it holds none. */
+void *flet_peek_held(FletCall *call, const FletValue *value, int32_t klass);
+/* Makes an instance hold `address`: what it held is not released, as when C writes over a pointer. */
+void flet_hold(FletCall *call, const FletValue *value, void *address, void (*release)(void *address));
+void flet_dispose_held(FletCall *call, const FletValue *value);
+
+/* ── Functions of the program that the other side calls ──
+ * One is kept by a number, which the other side is given as its context: a number that is no longer kept, or that another
+ * thread uses, stops the program with a message instead of running freed memory. */
+
+typedef struct FletCallback FletCallback;
+/* `stays`: for as long as the program runs; else until the call ends. */
+FletCallback *flet_keep_callback(FletCall *call, const FletValue *function, bool stays);
+FletCall *flet_enter(FletCallback *kept, FletCall *call, const char *name);
+/* Takes what is in `given`. A call that failed, or a failure of the function, leaves null in `back`. */
+void flet_call_back(FletCall *call, FletCallback *kept, FletValue *given, int32_t count, FletValue *back);
+void flet_leave(FletCall *call, FletValue *back);
+
+/* The function `symbol` of a library of the system, looked for once and kept in `address` (FLET3102, FLET3103). Without a
+ * call: NULL when there is none. */
+void *flet_library_function(FletCall *call, void **address, const char *library, const char *symbol);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* FLETLLVM_FOREIGN_H */

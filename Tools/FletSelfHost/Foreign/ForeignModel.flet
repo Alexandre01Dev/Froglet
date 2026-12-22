@@ -1,0 +1,356 @@
+// What a file of another language offers to Froglet, in words common to every language (Docs/froglet/interop.md). A
+// reader (Foreign/CReader.flet and its like) makes one from the file, without running any of it; ForeignModuleText.flet
+// writes the Froglet module that `import physics.{step}` binds; the language's shim makes the calls.
+//
+// The other files of this folder read the languages, their extensions and their codes here, so that each is written once.
+import Syntax.SyntaxFacts.{SyntaxFacts};
+import Syntax.SyntaxKind.{SyntaxKind};
+
+/// The languages, by the word an import names them with.
+export const foreignC = "c";
+export const foreignRust = "rust";
+export const foreignPython = "python";
+export const foreignJava = "java";
+export const foreignCSharp = "csharp";
+
+export class ForeignLanguage {
+    /// The word of `import c "physics.h"`, and the language's name in a message.
+    var name: String;
+    var shown: String;
+    /// The extensions of its files, the one that says what the file offers first.
+    var extensions: List<String>;
+
+    init(name: String, shown: String, extensions: List<String>) {
+        this.name = name;
+        this.shown = shown;
+        this.extensions = extensions;
+    }
+}
+
+export fun foreignLanguages(): List<ForeignLanguage> {
+    return [
+        ForeignLanguage(foreignC, "C", [".h", ".c"]),
+        ForeignLanguage(foreignRust, "Rust", [".rs"]),
+        ForeignLanguage(foreignPython, "Python", [".py"]),
+        ForeignLanguage(foreignJava, "Java", [".java"]),
+        ForeignLanguage(foreignCSharp, "C#", [".cs"])
+    ];
+}
+
+export fun foreignLanguageNamed(name: String): ForeignLanguage? {
+    for (language in foreignLanguages()) {
+        if (language.name == name) {
+            return language;
+        }
+    }
+    return null;
+}
+
+export fun foreignLanguageOf(path: String): ForeignLanguage? {
+    String lower = path.toLower();
+    for (language in foreignLanguages()) {
+        for (extension in language.extensions) {
+            if (lower.endsWith(extension)) {
+                return language;
+            }
+        }
+    }
+    return null;
+}
+
+/// How a value crosses. Address is a pointer Froglet only holds; Any is a value whose type the foreign file does not say.
+export enum ForeignKind { Void, Bool, Int, Float, Text, Bytes, List, Set, Map, Option, Result, Record, Enum, Object, Address, Function, Any }
+
+export class ForeignType {
+    var kind: ForeignKind;
+    /// Int and Float: Froglet's name of the width (Int32, CULong, Float32). Record, Enum and Object: the name in the module.
+    var name: String = "";
+    /// List, Set and Option: the element. Map: the key, then the value. Result: the value, then the error. Function: the parameters, then the result.
+    var parts: List<ForeignType> = [];
+    /// The type as the foreign file writes it.
+    var written: String = "";
+
+    init(kind: ForeignKind, name: String = "", written: String = "") {
+        this.kind = kind;
+        this.name = name;
+        this.written = written;
+    }
+
+    /// The type as a parameter or a field writes it: a number has the width the other side gives it, so that one too large is
+    /// refused where it is written.
+    fun froglet(): String {
+        return if (this.kind == ForeignKind.Int || this.kind == ForeignKind.Float) this.name else this.wide();
+    }
+
+    /// The type anywhere else, a result, a `ref`, what a list holds, what a function takes: an Int or a Float, as a program
+    /// writes its own. The shim holds each number that crosses to its width.
+    fun wide(): String {
+        return match (this.kind) {
+            ForeignKind.Void => "Void",
+            ForeignKind.Bool => "Bool",
+            ForeignKind.Int => "Int",
+            ForeignKind.Float => "Float",
+            ForeignKind.Text => "String",
+            ForeignKind.Bytes => "List<UInt8>",
+            ForeignKind.List => "List<${this.parts[0].wide()}>",
+            ForeignKind.Set => "Set<${this.parts[0].wide()}>",
+            ForeignKind.Map => "Map<${this.parts[0].wide()}, ${this.parts[1].wide()}>",
+            ForeignKind.Result => "Result<${this.parts[0].wide()}, ${this.parts[1].wide()}>",
+            ForeignKind.Option => optional(this.parts[0].wide()),
+            ForeignKind.Address => "Pointer",
+            ForeignKind.Function => functionText(this.parts),
+            ForeignKind.Any => "Any",
+            _ => this.name
+        };
+    }
+
+    fun isScalar(): Bool {
+        return this.kind == ForeignKind.Bool || this.kind == ForeignKind.Int || this.kind == ForeignKind.Float;
+    }
+}
+
+fun optional(inner: String): String {
+    return if (inner.endsWith("?") || inner == "Any") inner else inner + "?";
+}
+
+fun functionText(parts: List<ForeignType>): String {
+    List<String> given = [];
+    for (k in 0..parts.length - 1) {
+        given.add(parts[k].wide());
+    }
+    return "fun(${given.join(", ")}): ${parts[parts.length - 1].wide()}";
+}
+
+export fun foreignOption(inner: ForeignType): ForeignType {
+    if (inner.kind == ForeignKind.Option || inner.kind == ForeignKind.Any) {
+        return inner;
+    }
+    ForeignType option = ForeignType(ForeignKind.Option, "", inner.written);
+    option.parts.add(inner);
+    return option;
+}
+
+export fun foreignList(element: ForeignType, written: String = ""): ForeignType {
+    ForeignType list = ForeignType(ForeignKind.List, "", written);
+    list.parts.add(element);
+    return list;
+}
+
+export fun foreignPair(kind: ForeignKind, first: ForeignType, second: ForeignType, written: String = ""): ForeignType {
+    ForeignType pair = ForeignType(kind, "", written);
+    pair.parts.add(first);
+    pair.parts.add(second);
+    return pair;
+}
+
+/// Where a declaration is written: the file, and the place of its name there.
+export class ForeignPlace {
+    var file: String;
+    var line: Int;
+    var column: Int;
+    var length: Int;
+
+    init(file: String, line: Int, column: Int, length: Int) {
+        this.file = file;
+        this.line = line;
+        this.column = column;
+        this.length = length;
+    }
+}
+
+export class ForeignParameter {
+    var name: String;
+    var type: ForeignType;
+    /// The call may write it: `ref` in Froglet.
+    var isRef: Bool = false;
+    /// The value of one the caller may leave out, as Froglet writes it.
+    var given: String? = null;
+
+    init(name: String, type: ForeignType, isRef: Bool = false) {
+        this.name = name;
+        this.type = type;
+        this.isRef = isRef;
+    }
+}
+
+/// A function, or a class's constructor, method or property.
+export class ForeignFunction {
+    /// Its name in the module, and in the foreign file.
+    var name: String;
+    var symbol: String;
+    var parameters: List<ForeignParameter> = [];
+    var result: ForeignType;
+    var doc: String = "";
+    var place: ForeignPlace?;
+    /// The C function of the shim that makes the call.
+    var glue: String = "";
+
+    init(name: String, symbol: String, result: ForeignType, place: ForeignPlace?) {
+        this.name = name;
+        this.symbol = symbol;
+        this.result = result;
+        this.place = place;
+    }
+}
+
+export class ForeignField {
+    var name: String;
+    var type: ForeignType;
+    var doc: String = "";
+    var place: ForeignPlace?;
+
+    init(name: String, type: ForeignType, place: ForeignPlace?) {
+        this.name = name;
+        this.type = type;
+        this.place = place;
+    }
+}
+
+/// A value of fields, copied when it crosses: a C struct, a Rust struct, a Java record, a Python dataclass.
+export class ForeignRecord {
+    var name: String;
+    var written: String;
+    var fields: List<ForeignField> = [];
+    var doc: String = "";
+    var place: ForeignPlace?;
+
+    init(name: String, written: String, place: ForeignPlace?) {
+        this.name = name;
+        this.written = written;
+        this.place = place;
+    }
+}
+
+export class ForeignVariant {
+    var name: String;
+    var written: String;
+    var parts: List<ForeignType> = [];
+    var doc: String = "";
+    var place: ForeignPlace?;
+
+    init(name: String, written: String, place: ForeignPlace?) {
+        this.name = name;
+        this.written = written;
+        this.place = place;
+    }
+}
+
+export class ForeignEnum {
+    var name: String;
+    var written: String;
+    var variants: List<ForeignVariant> = [];
+    var doc: String = "";
+    var place: ForeignPlace?;
+
+    init(name: String, written: String, place: ForeignPlace?) {
+        this.name = name;
+        this.written = written;
+        this.place = place;
+    }
+}
+
+/// A thing that lives on the other side: an opaque C struct, a Rust struct with methods, an object. Froglet holds it and
+/// gives it back.
+export class ForeignClass {
+    var name: String;
+    var written: String;
+    /// `init`s: the unnamed one has the class's name.
+    var makers: List<ForeignFunction> = [];
+    var methods: List<ForeignFunction> = [];
+    var statics: List<ForeignFunction> = [];
+    /// Properties: read by the first function, written by the second when there is one.
+    var readers: List<ForeignFunction> = [];
+    var writers: List<ForeignFunction> = [];
+    /// The C function of the shim that lets it go.
+    var release: String = "";
+    var doc: String = "";
+    var place: ForeignPlace?;
+
+    init(name: String, written: String, place: ForeignPlace?) {
+        this.name = name;
+        this.written = written;
+        this.place = place;
+    }
+}
+
+export class ForeignConstant {
+    var name: String;
+    /// Int, Float, String or Bool, and the literal.
+    var type: String;
+    var literal: String;
+    var doc: String = "";
+    var place: ForeignPlace?;
+
+    init(name: String, type: String, literal: String, place: ForeignPlace?) {
+        this.name = name;
+        this.type = type;
+        this.literal = literal;
+        this.place = place;
+    }
+}
+
+/// A declaration that Froglet cannot use, and why, in one sentence without its name.
+export class ForeignSkipped {
+    var name: String;
+    var reason: String;
+    var place: ForeignPlace?;
+
+    init(name: String, reason: String, place: ForeignPlace?) {
+        this.name = name;
+        this.reason = reason;
+        this.place = place;
+    }
+}
+
+/// Something wrong in a foreign file or in how a project uses it. The place is in the foreign file; none: the import's.
+export class ForeignProblem {
+    var code: String;
+    var message: String;
+    var place: ForeignPlace?;
+
+    init(code: String, message: String, place: ForeignPlace? = null) {
+        this.code = code;
+        this.message = message;
+        this.place = place;
+    }
+}
+
+export class ForeignModule {
+    var language: String;
+    /// The file the import found, and every file whose text the module depends on.
+    var path: String;
+    var files: List<String> = [];
+    var doc: String = "";
+    var functions: List<ForeignFunction> = [];
+    var records: List<ForeignRecord> = [];
+    var enums: List<ForeignEnum> = [];
+    var classes: List<ForeignClass> = [];
+    var constants: List<ForeignConstant> = [];
+    var skipped: List<ForeignSkipped> = [];
+    var problems: List<ForeignProblem> = [];
+
+    init(language: String, path: String) {
+        this.language = language;
+        this.path = path;
+        this.files.add(path);
+    }
+}
+
+/// `name` as Froglet can declare it: a word Froglet keeps gets a trailing `_`, an empty name is `arg<n>`.
+export fun frogletName(name: String, position: Int = 0): String {
+    if (name == "") {
+        return "arg${position + 1}";
+    }
+    return if (SyntaxFacts.getKeywordKind(name) != SyntaxKind.IdentifierToken) name + "_" else name;
+}
+
+/// `name` in the characters of a C symbol.
+export fun symbolText(name: String): String {
+    List<String> parts = [];
+    for (k in 0..name.length) {
+        String c = name.substring(k, 1);
+        Bool plain = "abcdefghijklmnopqrstuvwxyz0123456789_".contains(c.toLower());
+        parts.add(if (plain) c else "_");
+    }
+    return parts.join("");
+}

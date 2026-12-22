@@ -2228,6 +2228,9 @@ export class Kinds {
     /// What a native function gives, as the runtime makes it from its C type (fletllvm_call_extern). A record's fields
     /// are written then: no instruction shows what they hold.
     fun externResult(definition: ExternDef): Int {
+        if (definition.returns == "*") {
+            return ANY();
+        }
         Int r = definition.record;
         if (r >= 0 && r < this.module.records.length) {
             Int fields = this.module.records[r].fields.length;

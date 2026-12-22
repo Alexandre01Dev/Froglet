@@ -263,6 +263,11 @@ export class FletHost {
     /// Whether this host claims .css files (Css/CssModule.flet): `include "app.css" as css;` gives one style per class.
     /// Not part of the C# host surface either: only the self-hosted `frog` sets it.
     var cssProvider: Bool = false;
+    /// Whether an import or an include may name a file of another language (Foreign/ForeignUnit.flet), the folders its
+    /// `#include <name.h>` looks in, and the processor the program is for. Set only by the self-hosted `frog`, as mossProvider.
+    var foreignProvider: Bool = false;
+    var foreignIncludes: List<String> = [];
+    var processor: String = "";
     /// Whether the build is for a page: a .dew file then carries no SPIR-V. Only the self-hosted `frog` sets it; its
     /// buildTarget stays Native, which chooses `name.native.flet` and the glue.
     var isForPage: Bool = false;

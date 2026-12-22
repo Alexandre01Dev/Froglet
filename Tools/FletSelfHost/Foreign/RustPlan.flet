@@ -1,0 +1,908 @@
+// How what a Rust file offers crosses into Froglet, and the Rust that makes it cross. The shim is a part of the one crate a
+// program's Rust files are compiled in (rustRoot): it converts by the traits of Tools/FletLlvm/runtime/fletllvm-foreign.rs, so
+// that rustc itself holds every type read from the text (Foreign/RustReader.flet) to the file's own.
+//
+//   numbers, bool, String, &str, char   the same in Froglet, copied
+//   Vec, slices, arrays, sets, maps     List, Set, Map, copied; `&mut` ones are written back
+//   Option<T>, Result<T, E>             T?, Result<T, E>: an E that does not cross is an Error with its text
+//   a struct whose fields are all pub   a record; with methods, or a hidden field: a class, which holds the Rust value
+//   an enum                             an enum, with its parts
+//   Fn, FnMut, Box<dyn Fn>              a function of the program
+//   a panic                             an Error whose code is "Panic"
+import Foreign.RustReader.{RustFile, RustFunction, RustParameter, RustStruct, RustField, RustEnum, RustVariant, RustConstant, RustType, RustKind, RustToken, RustTokenKind, RustUnread};
+import Foreign.ForeignModel.{ForeignModule, ForeignFunction, ForeignParameter, ForeignType, ForeignKind, ForeignRecord, ForeignField, ForeignEnum, ForeignVariant, ForeignClass, ForeignConstant, ForeignSkipped, ForeignPlace, foreignOption, foreignList, foreignPair, frogletName, foreignRust};
+import Foreign.CPlan.{staysAfter};
+import Runtime.FletTypeFacts.{FletTypeFacts};
+
+export class RustPlan {
+    var module: ForeignModule;
+    /// The shim: the body of a module of the crate, whose `super::<name>` is the file.
+    var shim: String = "";
+    var recordNames: List<String> = [];
+    var classNames: List<String> = [];
+    var enumNames: List<String> = [];
+
+    init(module: ForeignModule) {
+        this.module = module;
+    }
+}
+
+/// How an argument is read and given: the statements before the call, the expression in it, the statements after.
+class RustGiven {
+    var type: ForeignType;
+    var isRef: Bool = false;
+    var before: List<String> = [];
+    var value: String = "";
+    var after: List<String> = [];
+
+    init(type: ForeignType) {
+        this.type = type;
+    }
+}
+
+class RustPlanner {
+    var file: RustFile;
+    var module: ForeignModule;
+    var plan: RustPlan;
+    var prefix: String;
+    /// The file's module in the crate.
+    var home: String;
+    var out: List<String> = [];
+    var records: Map<String, RustStruct> = {};
+    var classes: Map<String, RustStruct> = {};
+    var enums: Map<String, RustEnum> = {};
+    var building: List<String> = [];
+    var tuples: Int = 0;
+
+    init(file: RustFile, prefix: String, home: String) {
+        this.file = file;
+        this.module = ForeignModule(foreignRust, file.path);
+        this.plan = RustPlan(this.module);
+        this.prefix = prefix;
+        this.home = home;
+    }
+
+    fun leaveOut(name: String, reason: String, place: ForeignPlace?) {
+        this.module.skipped.add(ForeignSkipped(name, reason, place));
+    }
+
+    fun makePlan(): RustPlan {
+        this.module.doc = this.file.doc;
+        for (unread in this.file.unread) {
+            this.leaveOut(unread.name, unread.reason, unread.place);
+        }
+        for (enumeration in this.file.enums) {
+            if (enumeration.isPublic && !enumeration.isGeneric) {
+                this.enums[enumeration.name] = enumeration;
+            }
+        }
+        for (struct_ in this.file.structs) {
+            if (!struct_.isPublic) {
+                continue;
+            }
+            if (struct_.isGeneric) {
+                this.leaveOut(struct_.name, "it is generic: write a struct of the types you need", struct_.place);
+            } else if (this.isRecord(struct_)) {
+                this.records[struct_.name] = struct_;
+            } else {
+                this.classes[struct_.name] = struct_;
+            }
+        }
+        for (constant in this.file.constants) {
+            this.planConstant(constant);
+        }
+        for (enumeration in this.file.enums) {
+            if (enumeration.isPublic) {
+                this.planEnum(enumeration);
+            }
+        }
+        for (struct_ in this.file.structs) {
+            if (this.records.containsKey(struct_.name)) {
+                this.planRecord(struct_);
+            }
+        }
+        for (struct_ in this.file.structs) {
+            if (this.classes.containsKey(struct_.name)) {
+                this.planClass(struct_);
+            }
+        }
+        for (function in this.file.functions) {
+            ForeignFunction? made = this.planFunction(function, "", null);
+            if (made != null) {
+                this.module.functions.add(made);
+            }
+        }
+        this.plan.shim = this.out.join("\n") + "\n";
+        return this.plan;
+    }
+
+    /// A struct that is only its fields: all pub, of types that cross, and without a method.
+    fun isRecord(struct_: RustStruct): Bool {
+        if (struct_.isTuple || struct_.fields.length == 0) {
+            return false;
+        }
+        for (function in struct_.functions) {
+            if (function.receiver != "") {
+                return false;
+            }
+        }
+        if (this.building.contains(struct_.name)) {
+            return false;
+        }
+        this.building.add(struct_.name);
+        var crosses = true;
+        for (field in struct_.fields) {
+            if (!field.isPublic || this.typeOf(field.type) == null) {
+                crosses = false;
+            }
+        }
+        this.building.pop();
+        return crosses;
+    }
+
+    fun structNamed(name: String): RustStruct? {
+        for (struct_ in this.file.structs) {
+            if (struct_.name == name) {
+                return struct_;
+            }
+        }
+        return null;
+    }
+
+    // ── Types ──
+
+    /// The Froglet type of a value that crosses by copy, or null.
+    fun typeOf(type: RustType): ForeignType? {
+        if (type.kind == RustKind.Reference) {
+            return if (type.isMutable) null else this.typeOf(type.parts[0]);
+        }
+        if (type.kind == RustKind.Slice || type.kind == RustKind.Array) {
+            ForeignType? element = this.typeOf(type.parts[0]);
+            return if (element == null) null else foreignList(element, type.written);
+        }
+        if (type.isUnit()) {
+            return ForeignType(ForeignKind.Void, "", "()");
+        }
+        if (type.kind != RustKind.Path) {
+            return null;
+        }
+        String number = match (type.name) {
+            "i8" => "Int8",
+            "i16" => "Int16",
+            "i32" => "Int32",
+            "i64" => "Int64",
+            "isize" => "Int64",
+            "u8" => "UInt8",
+            "u16" => "UInt16",
+            "u32" => "UInt32",
+            "u64" => "UInt64",
+            "usize" => "UInt64",
+            _ => ""
+        };
+        if (number != "") {
+            return ForeignType(ForeignKind.Int, number, type.name);
+        }
+        if (type.name == "f64" || type.name == "f32") {
+            return ForeignType(ForeignKind.Float, if (type.name == "f64") "Float" else "Float32", type.name);
+        }
+        if (type.name == "bool") {
+            return ForeignType(ForeignKind.Bool, "", "bool");
+        }
+        if (type.name == "String" || type.name == "str" || type.name == "char") {
+            return ForeignType(ForeignKind.Text, "", type.name);
+        }
+        if (type.name == "Cow" || type.name == "Box") {
+            return if (type.parts.length == 1) this.typeOf(type.parts[0]) else null;
+        }
+        if (["Vec", "VecDeque", "HashSet", "BTreeSet", "Option"].contains(type.name) && type.parts.length == 1) {
+            ForeignType? element = this.typeOf(type.parts[0]);
+            if (element == null || element.kind == ForeignKind.Void) {
+                return null;
+            }
+            if (type.name == "Option") {
+                return foreignOption(element);
+            }
+            ForeignType list = foreignList(element, type.written);
+            if (type.name.endsWith("Set")) {
+                list.kind = ForeignKind.Set;
+            }
+            return list;
+        }
+        if ((type.name == "HashMap" || type.name == "BTreeMap") && type.parts.length == 2) {
+            ForeignType? key = this.typeOf(type.parts[0]);
+            ForeignType? value = this.typeOf(type.parts[1]);
+            return if (key == null || value == null) null else foreignPair(ForeignKind.Map, key, value, type.written);
+        }
+        if (this.file.aliases.containsKey(type.name)) {
+            RustType alias = this.file.aliases[type.name];
+            return if (alias.name == type.name) null else this.typeOf(alias);
+        }
+        if (this.enums.containsKey(type.name)) {
+            return ForeignType(ForeignKind.Enum, this.typeName(type.name), type.written);
+        }
+        if (this.records.containsKey(type.name)) {
+            return ForeignType(ForeignKind.Record, this.typeName(type.name), type.written);
+        }
+        if (this.building.length > 0 && !this.building.contains(type.name)) {
+            RustStruct? other = this.structNamed(type.name);
+            if (other != null && other.isPublic && !other.isGeneric && this.isRecord(other)) {
+                return ForeignType(ForeignKind.Record, this.typeName(type.name), type.written);
+            }
+        }
+        return null;
+    }
+
+    fun typeName(name: String): String {
+        return if (FletTypeFacts.isBuiltIn(name) || ["Disposable", "Error", "Result", "Option", "Object", "Any"].contains(name)) name + "Value" else name;
+    }
+
+    fun recordNumber(name: String): Int {
+        Int known = this.plan.recordNames.indexOf(name);
+        if (known >= 0) {
+            return known;
+        }
+        this.plan.recordNames.add(name);
+        return this.plan.recordNames.length - 1;
+    }
+
+    fun enumNumber(name: String): Int {
+        Int known = this.plan.enumNames.indexOf(name);
+        if (known >= 0) {
+            return known;
+        }
+        this.plan.enumNames.add(name);
+        return this.plan.enumNames.length - 1;
+    }
+
+    fun classNumber(name: String): Int {
+        Int known = this.plan.classNames.indexOf(name);
+        if (known >= 0) {
+            return known;
+        }
+        this.plan.classNames.add(name);
+        return this.plan.classNames.length - 1;
+    }
+
+    // ── Declarations ──
+
+    fun planConstant(constant: RustConstant) {
+        ForeignType? type = this.typeOf(constant.type);
+        List<RustToken> value = constant.value;
+        var sign = "";
+        var at = 0;
+        if (value.length == 2 && value[0].text == "-") {
+            sign = "-";
+            at = 1;
+        }
+        String literal = "";
+        String kind = "";
+        if (type != null && value.length == at + 1) {
+            RustToken token = value[at];
+            if (type.kind == ForeignKind.Int && token.kind == RustTokenKind.Number) {
+                Int? number = rustInteger(token.text);
+                if (number != null) {
+                    kind = "Int";
+                    literal = sign + str(number);
+                }
+            } else if (type.kind == ForeignKind.Float && token.kind == RustTokenKind.Number) {
+                String plain = token.text.replace("_", "").replace("f64", "").replace("f32", "");
+                kind = "Float";
+                literal = sign + (if (plain.endsWith(".")) plain + "0" else if (plain.contains(".") || plain.toLower().contains("e")) plain else plain + ".0");
+            } else if (type.kind == ForeignKind.Text && token.kind == RustTokenKind.Text && token.text.startsWith("\"") && !token.text.contains("\\") && !token.text.contains("\n")) {
+                kind = "String";
+                literal = token.text.replace("\$", "\\\$");
+            } else if (type.kind == ForeignKind.Bool) {
+                kind = "Bool";
+                literal = token.text;
+            }
+        }
+        if (literal != "" && frogletName(constant.name) == constant.name) {
+            ForeignConstant made = ForeignConstant(constant.name, kind, literal, constant.place);
+            made.doc = constant.doc;
+            this.module.constants.add(made);
+            return;
+        }
+        if (type == null) {
+            this.leaveOut(constant.name, "it is a `${constant.type.written}`", constant.place);
+            return;
+        }
+        // A value rustc computes: a function gives it.
+        ForeignFunction function = ForeignFunction(frogletName(constant.name), constant.name, type, constant.place);
+        function.doc = constant.doc;
+        function.glue = "${this.prefix}_${constant.name}";
+        this.openShim(function.glue, constant.name);
+        this.out.add("        Ok(${this.home}::${constant.name}.give(here))");
+        this.out.add("    });");
+        this.out.add("}");
+        this.module.functions.add(function);
+    }
+
+    fun openShim(glue: String, name: String) {
+        this.out.add("#[unsafe(no_mangle)]");
+        this.out.add("pub unsafe extern \"C\" fn ${glue}(module: *mut c_void, args: *const Value, result: *mut Value, status: *mut c_void) {");
+        this.out.add("    let _ = args;");
+        this.out.add("    flet::run(module, status, result, c\"${name}\", |here| {");
+    }
+
+    fun planEnum(enumeration: RustEnum) {
+        if (enumeration.isGeneric) {
+            this.leaveOut(enumeration.name, "it is generic: write an enum of the types you need", enumeration.place);
+            return;
+        }
+        String name = this.typeName(enumeration.name);
+        ForeignEnum made = ForeignEnum(name, enumeration.name, enumeration.place);
+        made.doc = enumeration.doc;
+        for (variant in enumeration.variants) {
+            ForeignVariant kept = ForeignVariant(variant.name, variant.name, variant.place);
+            kept.doc = variant.doc;
+            for (field in variant.fields) {
+                ForeignType? type = this.typeOf(field.type);
+                if (type == null) {
+                    this.enums.remove(enumeration.name);
+                    this.leaveOut(enumeration.name, "its variant `${variant.name}` holds a `${field.type.written}`", enumeration.place);
+                    return;
+                }
+                kept.parts.add(type);
+            }
+            made.variants.add(kept);
+        }
+        this.module.enums.add(made);
+        Int number = this.enumNumber(name);
+        String path = "${this.home}::${enumeration.name}";
+        String table = "enums()[${number}]";
+        this.out.add("impl flet::Take for ${path} {");
+        this.out.add("    fn take(here: &Here, value: &Value) -> Taken<Self> {");
+        this.out.add("        match flet::variant(here, value, ${table})? {");
+        for (k in 0..enumeration.variants.length) {
+            RustVariant variant = enumeration.variants[k];
+            List<String> parts = [];
+            for (p in 0..variant.fields.length) {
+                parts.add((if (variant.isNamed) "${variant.fields[p].name}: " else "") + "flet::field(here, value, ${p})?");
+            }
+            this.out.add("            ${k} => Ok(${path}::${variant.name}${brackets(variant, parts)}),");
+        }
+        this.out.add("            _ => Err(flet::unknown(here)),");
+        this.out.add("        }");
+        this.out.add("    }");
+        this.out.add("}");
+        this.out.add("impl flet::Give for &${path} {");
+        this.out.add("    fn give(self, here: &Here) -> Value {");
+        this.out.add("        match self {");
+        for (k in 0..enumeration.variants.length) {
+            RustVariant variant = enumeration.variants[k];
+            List<String> names = [];
+            List<String> parts = [];
+            for (p in 0..variant.fields.length) {
+                names.add(if (variant.isNamed) "${variant.fields[p].name}: p${p}" else "p${p}");
+                parts.add("p${p}.give(here)");
+            }
+            this.out.add("            ${path}::${variant.name}${brackets(variant, names)} => flet::give_variant(here, ${table}, ${k}, &mut [${parts.join(", ")}]),");
+        }
+        this.out.add("            #[allow(unreachable_patterns)] _ => flet::null(),");
+        this.out.add("        }");
+        this.out.add("    }");
+        this.out.add("}");
+        this.giveOwned(path);
+        for (function in enumeration.functions) {
+            this.leaveOut("${enumeration.name}.${function.name}", "it is a function of an enum: write a function of the file that takes one", function.place);
+        }
+    }
+
+    fun giveOwned(path: String) {
+        this.out.add("impl flet::Give for ${path} {");
+        this.out.add("    fn give(self, here: &Here) -> Value { (&self).give(here) }");
+        this.out.add("}");
+    }
+
+    fun planRecord(struct_: RustStruct) {
+        String name = this.typeName(struct_.name);
+        ForeignRecord made = ForeignRecord(name, struct_.name, struct_.place);
+        made.doc = struct_.doc;
+        List<String> takes = [];
+        List<String> gives = [];
+        for (k in 0..struct_.fields.length) {
+            RustField field = struct_.fields[k];
+            ForeignField kept = ForeignField(frogletName(field.name, k), this.typeOf(field.type) as ForeignType, field.place);
+            kept.doc = field.doc;
+            made.fields.add(kept);
+            takes.add("${rustName(field.name)}: flet::field(here, value, ${k})?");
+            gives.add("(&self.${rustName(field.name)}).give(here)");
+        }
+        this.module.records.add(made);
+        String table = "records()[${this.recordNumber(name)}]";
+        String path = "${this.home}::${struct_.name}";
+        this.out.add("impl flet::Take for ${path} {");
+        this.out.add("    fn take(here: &Here, value: &Value) -> Taken<Self> {");
+        this.out.add("        flet::record(here, value, ${table})?;");
+        this.out.add("        Ok(${path} { ${takes.join(", ")} })");
+        this.out.add("    }");
+        this.out.add("}");
+        this.out.add("impl flet::Give for &${path} {");
+        this.out.add("    fn give(self, here: &Here) -> Value {");
+        this.out.add("        flet::give_record(here, ${table}, &mut [${gives.join(", ")}])");
+        this.out.add("    }");
+        this.out.add("}");
+        this.giveOwned(path);
+        // `Point::origin()`: a function of the module, under the record's name.
+        for (function in struct_.functions) {
+            ForeignFunction? plain = this.planFunction(function, struct_.name, null);
+            if (plain != null) {
+                plain.name = "${struct_.name.substring(0, 1).toLower()}${struct_.name.substring(1)}_${function.name}";
+                this.module.functions.add(plain);
+            }
+        }
+    }
+
+    fun planClass(struct_: RustStruct) {
+        String name = this.typeName(struct_.name);
+        ForeignClass held = ForeignClass(name, struct_.name, struct_.place);
+        held.doc = struct_.doc;
+        this.classNumber(name);
+        List<String> taken = ["dispose", "held"];
+        for (function in struct_.functions) {
+            ForeignFunction? made = this.planFunction(function, struct_.name, held);
+            if (made == null) {
+                continue;
+            }
+            taken.add(made.name);
+            if (function.receiver != "") {
+                held.methods.add(made);
+            } else if (made.result.kind == ForeignKind.Any) {
+                held.makers.add(made);
+            } else {
+                held.statics.add(made);
+            }
+        }
+        // Its pub fields that cross are read, and written, by functions of the class.
+        for (field in struct_.fields) {
+            ForeignType? type = if (field.isPublic && !struct_.isTuple && !taken.contains(field.name)) this.typeOf(field.type) else null;
+            if (type == null) {
+                continue;
+            }
+            String table = "classes()[${this.classNumber(name)}]";
+            ForeignFunction reader = ForeignFunction(frogletName(field.name), field.name, type, field.place);
+            reader.doc = field.doc;
+            reader.glue = "${this.prefix}_${struct_.name}_get_${field.name}";
+            this.openShim(reader.glue, field.name);
+            this.out.add("        let held = flet::shared::<${this.home}::${struct_.name}>(here, unsafe { &*args }, ${table})?;");
+            this.out.add("        Ok((&held.${rustName(field.name)}).give(here))");
+            this.out.add("    });");
+            this.out.add("}");
+            held.readers.add(reader);
+            ForeignFunction writer = ForeignFunction("set_${field.name}", field.name, ForeignType(ForeignKind.Void), field.place);
+            writer.doc = if (field.doc == "") "" else "Changes `${field.name}`: ${field.doc}";
+            writer.glue = "${this.prefix}_${struct_.name}_set_${field.name}";
+            writer.parameters.add(ForeignParameter("value", type));
+            this.openShim(writer.glue, field.name);
+            this.out.add("        let value = flet::Take::take(here, unsafe { &*args.add(1) })?;");
+            this.out.add("        flet::changed::<${this.home}::${struct_.name}>(here, unsafe { &*args }, ${table})?.${rustName(field.name)} = value;");
+            this.out.add("        Ok(flet::null())");
+            this.out.add("    });");
+            this.out.add("}");
+            if (!taken.contains(writer.name)) {
+                held.writers.add(writer);
+            }
+        }
+        this.module.classes.add(held);
+    }
+
+    // ── Functions ──
+
+    /// `owner`: the struct whose impl holds it; `held`: that struct's class, when it is one.
+    fun planFunction(function: RustFunction, owner: String, held: ForeignClass?): ForeignFunction? {
+        String shown = if (owner == "") function.name else "${owner}.${function.name}";
+        String reason = if (function.isAsync) "it is async: write a function that waits for it" else if (function.isUnsafe) "it is unsafe: write a safe function that calls it" else
+            if (function.isGeneric) "it is generic: write a function of the types you need" else if (function.receiver == "other") "its `self` has a type of its own" else "";
+        if (reason != "") {
+            this.leaveOut(shown, reason, function.place);
+            return null;
+        }
+        ForeignFunction made = ForeignFunction(frogletName(function.name), function.name, ForeignType(ForeignKind.Void), function.place);
+        made.doc = function.doc;
+        made.glue = "${this.prefix}_${if (owner == "") "" else owner + "_"}${function.name}";
+        List<String> before = [];
+        List<String> after = [];
+        List<String> values = [];
+        Int shift = if (function.receiver == "") 0 else 1;
+        if (held != null && function.receiver != "") {
+            String borrow = match (function.receiver) {
+                "&" => "shared",
+                "&mut" => "changed",
+                _ => "moved"
+            };
+            before.add("let ${if (borrow == "changed") "mut " else ""}held = flet::${borrow}::<${this.home}::${owner}>(here, unsafe { &*args }, classes()[${this.classNumber(held.name)}])?;");
+        }
+        for (k in 0..function.parameters.length) {
+            RustParameter parameter = function.parameters[k];
+            RustGiven? given = this.give(parameter.type, k, "unsafe { &*args.add(${k + shift}) }", function.name, owner);
+            if (given == null) {
+                this.leaveOut(shown, "its parameter `${if (parameter.name == "") str(k + 1) else parameter.name}` is a `${parameter.type.written}`", function.place);
+                return null;
+            }
+            made.parameters.add(ForeignParameter(frogletName(parameter.name, k), given.type, given.isRef));
+            for (line in given.before) {
+                before.add(line);
+            }
+            for (line in given.after) {
+                after.add(line);
+            }
+            values.add(given.value);
+        }
+        String gives = this.planResult(function, owner, held, made);
+        if (gives == "") {
+            this.leaveOut(shown, "it gives a `${function.result.written}`", function.place);
+            return null;
+        }
+        this.openShim(made.glue, function.name);
+        for (line in before) {
+            this.out.add("        " + line);
+        }
+        String target = if (function.receiver != "") (if (function.receiver == "self") "held.${rustName(function.name)}" else "held.${rustName(function.name)}")
+            else if (owner == "") "${this.home}::${rustName(function.name)}" else "${this.home}::${owner}::${rustName(function.name)}";
+        this.out.add("        let answer = ${target}(${values.join(", ")});");
+        if (after.length > 0) {
+            // What the call borrowed is read again: its answer must not hold it.
+            this.out.add("        let answer = ${gives};");
+            for (line in after) {
+                this.out.add("        " + line);
+            }
+            this.out.add("        Ok(answer)");
+        } else {
+            this.out.add("        Ok(${gives})");
+        }
+        this.out.add("    });");
+        this.out.add("}");
+        return made;
+    }
+
+    /// The class of a struct, by its name in Rust; `Self` is `owner`.
+    fun classOf(type: RustType, owner: String): String {
+        String name = if (type.kind == RustKind.Path && type.name == "Self") owner else type.name;
+        return if (type.kind == RustKind.Path && this.classes.containsKey(name)) name else "";
+    }
+
+    fun give(type: RustType, k: Int, from: String, function: String, owner: String): RustGiven? {
+        String local = "a${k}";
+        // An object: held, borrowed, or given away.
+        RustType inner = if (type.kind == RustKind.Reference) type.parts[0] else type;
+        String held = this.classOf(inner, owner);
+        if (held != "") {
+            RustGiven given = RustGiven(ForeignType(ForeignKind.Object, this.typeName(held), type.written));
+            String table = "classes()[${this.classNumber(this.typeName(held))}]";
+            String path = "${this.home}::${held}";
+            if (type.kind != RustKind.Reference) {
+                given.before.add("let ${local} = flet::moved::<${path}>(here, ${from}, ${table})?;");
+                given.value = local;
+            } else if (type.isMutable) {
+                given.before.add("let mut ${local} = flet::changed::<${path}>(here, ${from}, ${table})?;");
+                given.value = "&mut *${local}";
+            } else {
+                given.before.add("let ${local} = flet::shared::<${path}>(here, ${from}, ${table})?;");
+                given.value = "&*${local}";
+            }
+            return given;
+        }
+        // A function of the program.
+        RustType called = if (type.kind == RustKind.Reference) type.parts[0] else if (type.name == "Box" && type.parts.length == 1) type.parts[0] else type;
+        if (called.kind == RustKind.Function) {
+            return this.giveFunction(type, called, local, from, function);
+        }
+        if (type.kind == RustKind.Reference && type.isMutable) {
+            RustType target = type.parts[0];
+            ForeignType? copied = this.typeOf(if (target.kind == RustKind.Slice) target else target);
+            if (copied == null) {
+                return null;
+            }
+            if (copied.kind == ForeignKind.List) {
+                String element = this.path((if (target.parts.length > 0) target.parts[0] else target), owner);
+                RustGiven given = RustGiven(copied);
+                given.before.add("let mut ${local}: Vec<${element}> = flet::Take::take(here, ${from})?;");
+                given.value = if (target.kind == RustKind.Slice) "&mut ${local}[..]" else "&mut ${local}";
+                given.after.add("flet::refill(here, ${from}, ${local});");
+                return if (target.kind == RustKind.Slice || target.name == "Vec") given else null;
+            }
+            RustGiven given = RustGiven(copied);
+            given.isRef = true;
+            given.before.add("let mut ${local}: ${this.path(target, owner)} = flet::load(here, ${from})?;");
+            given.value = "&mut ${local}";
+            given.after.add("flet::store(here, ${from}, ${local});");
+            return given;
+        }
+        ForeignType? copied = this.typeOf(type);
+        if (copied == null || copied.kind == ForeignKind.Void) {
+            return null;
+        }
+        RustGiven given = RustGiven(copied);
+        if (type.kind == RustKind.Reference) {
+            RustType target = type.parts[0];
+            String owned = if (target.name == "str") "String" else if (target.kind == RustKind.Slice) "Vec<${this.path(target.parts[0], owner)}>" else this.path(target, owner);
+            given.before.add("let ${local}: ${owned} = flet::Take::take(here, ${from})?;");
+            given.value = if (target.kind == RustKind.Slice) "&${local}[..]" else "&${local}";
+        } else if (type.name == "Option" && type.parts.length == 1 && type.parts[0].kind == RustKind.Reference) {
+            // Option<&str>, Option<&T>
+            RustType target = type.parts[0].parts[0];
+            String owned = if (target.name == "str") "String" else if (target.kind == RustKind.Slice) "Vec<${this.path(target.parts[0], owner)}>" else this.path(target, owner);
+            given.before.add("let ${local}: Option<${owned}> = flet::Take::take(here, ${from})?;");
+            given.value = if (target.name == "str" || target.kind == RustKind.Slice) "${local}.as_deref()" else "${local}.as_ref()";
+        } else if (type.name == "Cow") {
+            given.before.add("let ${local}: String = flet::Take::take(here, ${from})?;");
+            given.value = "${local}.into()";
+        } else if (holdsReference(type)) {
+            return null;
+        } else {
+            given.before.add("let ${local}: ${this.path(type, owner)} = flet::Take::take(here, ${from})?;");
+            given.value = local;
+        }
+        return given;
+    }
+
+    fun giveFunction(type: RustType, called: RustType, local: String, from: String, function: String): RustGiven? {
+        ForeignType shown = ForeignType(ForeignKind.Function, "", type.written);
+        List<String> names = [];
+        List<String> makes = [];
+        for (k in 0..called.parts.length) {
+            RustType part = called.parts[k];
+            ForeignType? crossing = this.typeOf(part);
+            if (crossing == null || crossing.kind == ForeignKind.Void) {
+                return null;
+            }
+            shown.parts.add(crossing);
+            names.add("p${k}: ${this.pathOf(part)}");
+            makes.add("p${k}.give(here)");
+        }
+        RustType result = called.result ?? RustType(RustKind.Tuple);
+        ForeignType? answer = this.typeOf(result);
+        if (answer == null || holdsReference(result)) {
+            return null;
+        }
+        shown.parts.add(answer);
+        Bool boxed = type.name == "Box";
+        RustGiven given = RustGiven(shown);
+        Bool stays = boxed || called.isKept || staysAfter(function);
+        given.before.add("let ${local} = flet::keep(here, ${from}, ${if (stays) "true" else "false"})?;");
+        String read = if (answer.kind == ForeignKind.Void) "|_, _| Ok(())" else "flet::Take::take";
+        String closure = "move |${names.join(", ")}| -> ${if (answer.kind == ForeignKind.Void) "()" else this.pathOf(result)} { ${local}.call(|here| { let _ = here; vec![${makes.join(", ")}] }, ${read}) }";
+        given.value = if (boxed) "Box::new(${closure})" else if (type.kind == RustKind.Reference) "&${if (type.isMutable) "mut " else ""}(${closure})" else closure;
+        return given;
+    }
+
+    /// The type in the crate: the file's own types by their path.
+    fun path(type: RustType, owner: String): String {
+        if (type.kind == RustKind.Path && type.name == "Self") {
+            return "${this.home}::${owner}";
+        }
+        return this.pathOf(type);
+    }
+
+    fun pathOf(type: RustType): String {
+        if (type.kind == RustKind.Reference) {
+            return "&${if (type.isMutable) "mut " else ""}${this.pathOf(type.parts[0])}";
+        }
+        if (type.kind == RustKind.Slice) {
+            return "[${this.pathOf(type.parts[0])}]";
+        }
+        if (type.kind == RustKind.Array) {
+            return if (type.name == "") type.written else "[${this.pathOf(type.parts[0])}; ${type.name}]";
+        }
+        if (type.kind == RustKind.Tuple) {
+            List<String> all = [];
+            for (part in type.parts) {
+                all.add(this.pathOf(part));
+            }
+            return "(${all.join(", ")})";
+        }
+        List<String> given = [];
+        for (part in type.parts) {
+            given.add(this.pathOf(part));
+        }
+        String known = match (type.name) {
+            "HashMap" => "std::collections::HashMap",
+            "BTreeMap" => "std::collections::BTreeMap",
+            "HashSet" => "std::collections::HashSet",
+            "BTreeSet" => "std::collections::BTreeSet",
+            "VecDeque" => "std::collections::VecDeque",
+            _ => ""
+        };
+        String name = if (known != "") known else if (this.structNamed(type.name) != null || this.enums.containsKey(type.name) || this.file.aliases.containsKey(type.name))
+            "${this.home}::${type.name}" else type.name;
+        return if (given.length == 0) name else "${name}<${given.join(", ")}>";
+    }
+
+    /// The expression that makes the function's result of `answer`, and its type in `made`; "" when it does not cross.
+    fun planResult(function: RustFunction, owner: String, held: ForeignClass?, made: ForeignFunction): String {
+        RustType type = function.result;
+        String own = this.classOf(type, owner);
+        if (own != "") {
+            if (held != null && own == held.written && function.receiver == "" && type.kind == RustKind.Path) {
+                // `fn new(...) -> Self`: a constructor.
+                made.result = ForeignType(ForeignKind.Any, "", type.written);
+                if (function.name == "new") {
+                    made.name = held.name;
+                }
+                return "flet::hold_loose(here, answer)";
+            }
+            made.result = ForeignType(ForeignKind.Object, this.typeName(own), type.written);
+            return "flet::hold(here, classes()[${this.classNumber(this.typeName(own))}], answer)";
+        }
+        if (type.kind == RustKind.Path && type.name == "Option" && type.parts.length == 1 && this.classOf(type.parts[0], owner) != "") {
+            String name = this.typeName(this.classOf(type.parts[0], owner));
+            made.result = foreignOption(ForeignType(ForeignKind.Object, name, type.written));
+            return "match answer { Some(object) => flet::hold(here, classes()[${this.classNumber(name)}], object), None => flet::null() }";
+        }
+        if (type.kind == RustKind.Path && type.name == "Vec" && type.parts.length == 1 && this.classOf(type.parts[0], owner) != "") {
+            String name = this.typeName(this.classOf(type.parts[0], owner));
+            made.result = foreignList(ForeignType(ForeignKind.Object, name, type.written), type.written);
+            return "flet::list(here, answer.into_iter().map(|object| Held(object, classes()[${this.classNumber(name)}])))";
+        }
+        if (type.kind == RustKind.Path && type.name == "Result" && type.parts.length >= 1) {
+            return this.planFailure(type, owner, made);
+        }
+        if (type.kind == RustKind.Tuple && type.parts.length >= 2 && type.parts.length <= 6) {
+            return this.planTuple(function, type, owner, made);
+        }
+        if (type.kind == RustKind.Path && type.name == "Self" && this.records.containsKey(owner)) {
+            made.result = ForeignType(ForeignKind.Record, this.typeName(owner), owner);
+            return "answer.give(here)";
+        }
+        ForeignType? copied = this.typeOf(type);
+        if (copied == null) {
+            return "";
+        }
+        made.result = copied;
+        return "answer.give(here)";
+    }
+
+    /// Result<T, E>: a Result of the program, whose error is E when it crosses, else an Error with E's name and text.
+    fun planFailure(type: RustType, owner: String, made: ForeignFunction): String {
+        RustType value = type.parts[0];
+        String own = this.classOf(value, owner);
+        ForeignType? good = if (own != "") ForeignType(ForeignKind.Object, this.typeName(own), value.written) else if (value.name == "Self" && this.records.containsKey(owner))
+            ForeignType(ForeignKind.Record, this.typeName(owner), owner) else this.typeOf(value);
+        if (good == null) {
+            return "";
+        }
+        String gives = if (own != "") "flet::hold(here, classes()[${this.classNumber(this.typeName(own))}], value)" else "value.give(here)";
+        RustType? error = if (type.parts.length > 1) type.parts[1] else null;
+        ForeignType? crossing = if (error == null) null else this.typeOf(error);
+        ForeignType bad = crossing ?? ForeignType(ForeignKind.Void);
+        String fails = "error.give(here)";
+        if (bad.kind == ForeignKind.Void) {
+            bad = ForeignType(ForeignKind.Object, "Error");
+            String name = if (error == null) "Error" else errorName(error);
+            Bool plain = error != null && this.structNamed(error.name) != null && !this.file.traits.contains("Display ${error.name}");
+            fails = "flet::give_error(here, \"${name}\", &${if (plain) "format!(\"{error:?}\")" else "error.to_string()"})";
+        }
+        made.result = foreignPair(ForeignKind.Result, good, bad, type.written);
+        String table = "enums()[${this.enumNumber("Result")}]";
+        return "match answer { Ok(value) => { let given = ${gives}; flet::give_variant(here, ${table}, 0, &mut [given]) }, " +
+            "Err(error) => { let given = ${fails}; flet::give_variant(here, ${table}, 1, &mut [given]) } }";
+    }
+
+    /// (A, B): Froglet has no tuple, a record named after the function holds `first`, `second`...
+    fun planTuple(function: RustFunction, type: RustType, owner: String, made: ForeignFunction): String {
+        List<String> parts = [];
+        for (word in splitName(function.name)) {
+            parts.add(word.substring(0, 1).toUpper() + word.substring(1));
+        }
+        String name = "${owner}${parts.join("")}Result";
+        ForeignRecord record = ForeignRecord(name, type.written, function.place);
+        record.doc = "What `${if (owner == "") "" else owner + "."}${function.name}` gives.";
+        List<String> names = ["first", "second", "third", "fourth", "fifth", "sixth"];
+        List<String> gives = [];
+        for (k in 0..type.parts.length) {
+            ForeignType? crossing = this.typeOf(type.parts[k]);
+            if (crossing == null || crossing.kind == ForeignKind.Void) {
+                return "";
+            }
+            record.fields.add(ForeignField(names[k], crossing, null));
+            gives.add("answer.${k}.give(here)");
+        }
+        this.module.records.add(record);
+        made.result = ForeignType(ForeignKind.Record, name, type.written);
+        return "flet::give_record(here, records()[${this.recordNumber(name)}], &mut [${gives.join(", ")}])";
+    }
+}
+
+fun brackets(variant: RustVariant, parts: List<String>): String {
+    if (parts.length == 0) {
+        return if (variant.isNamed) " {}" else "";
+    }
+    return if (variant.isNamed) " { ${parts.join(", ")} }" else "(${parts.join(", ")})";
+}
+
+fun splitName(name: String): List<String> {
+    List<String> words = [];
+    var rest = name;
+    while (rest.contains("_")) {
+        Int at = rest.indexOf("_");
+        if (at > 0) {
+            words.add(rest.substring(0, at));
+        }
+        rest = rest.substring(at + 1);
+    }
+    if (rest != "") {
+        words.add(rest);
+    }
+    return words;
+}
+
+/// The code of the Error a Rust error becomes: its type's name; `Box<dyn Error>` is "Error".
+fun errorName(type: RustType): String {
+    if (type.kind == RustKind.Path && type.name != "Box") {
+        return type.name;
+    }
+    return "Error";
+}
+
+fun holdsReference(type: RustType): Bool {
+    if (type.kind == RustKind.Reference) {
+        return true;
+    }
+    for (part in type.parts) {
+        if (holdsReference(part)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// A name that is a word of Rust, as the file writes it.
+fun rustName(name: String): String {
+    return if (["type", "match", "ref", "move", "where", "loop", "impl", "fn", "mod", "use", "trait", "dyn", "box", "yield", "async", "await", "try"].contains(name)) "r#" + name else name;
+}
+
+/// A number of Rust: `1_000`, `0xFF`, `5u32`; null for one an Int does not hold.
+fun rustInteger(text: String): Int? {
+    var digits = text.replace("_", "").toLower();
+    for (suffix in ["usize", "isize", "u128", "i128", "u64", "i64", "u32", "i32", "u16", "i16", "u8", "i8"]) {
+        if (digits.endsWith(suffix)) {
+            digits = digits.substring(0, digits.length - suffix.length);
+            break;
+        }
+    }
+    var base = 10;
+    if (digits.startsWith("0x")) {
+        base = 16;
+    } else if (digits.startsWith("0b")) {
+        base = 2;
+    } else if (digits.startsWith("0o")) {
+        base = 8;
+    }
+    if (base != 10) {
+        digits = digits.substring(2);
+    }
+    if (digits == "") {
+        return null;
+    }
+    var value = 0;
+    for (k in 0..digits.length) {
+        Int digit = "0123456789abcdef".indexOf(digits.substring(k, 1));
+        if (digit < 0 || digit >= base || value > (9223372036854775807 - digit) / base) {
+            return null;
+        }
+        value = value * base + digit;
+    }
+    return value;
+}
+
+/// How what `file` offers crosses. `prefix`: the first characters of the shim's functions; `home`: the file's module in the
+/// crate.
+export fun planRust(file: RustFile, prefix: String, home: String): RustPlan {
+    return RustPlanner(file, prefix, home).makePlan();
+}
+
+/// The module of the crate that holds a file's shim.
+export fun rustShimModule(plan: RustPlan, prefix: String, home: String): String {
+    List<String> out = ["mod ${prefix} {",
+        "use super::flet::{self, Give, Here, Taken, Value};",
+        "use super::${home};",
+        "use std::ffi::c_void;",
+        "unsafe extern \"C\" { static ${prefix}_records: [i32; ${plan.recordNames.length + 1}]; static ${prefix}_classes: [i32; ${plan.classNames.length + 1}]; static ${prefix}_enums: [i32; ${plan.enumNames.length + 1}]; }",
+        "fn records() -> &'static [i32] { unsafe { &*std::ptr::addr_of!(${prefix}_records) } }",
+        "fn classes() -> &'static [i32] { unsafe { &*std::ptr::addr_of!(${prefix}_classes) } }",
+        "fn enums() -> &'static [i32] { unsafe { &*std::ptr::addr_of!(${prefix}_enums) } }",
+        "struct Held<T>(T, i32);",
+        "impl<T> Give for Held<T> { fn give(self, here: &Here) -> Value { flet::hold(here, self.1, self.0) } }",
+        plan.shim, "}"];
+    return out.join("\n") + "\n";
+}

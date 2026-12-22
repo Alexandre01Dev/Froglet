@@ -1,0 +1,97 @@
+// What `frog` knows of this machine for the files of other languages (Tools/FletSelfHost/Foreign/): the folders of C headers,
+// the processor. Read from the file system, without starting a program: the language server asks it too.
+import Foreign.CPreprocessor.{CPlatform};
+import Hosting.FletHost.{FletHost};
+import Host.Files.{environmentVariable, listDir};
+import Host.FileSystem.{isDirectory, fileExists, combine, getFileName, isPathRooted};
+import Diagnostics.FixTable.{splitOn};
+include std.platform as platform;
+
+/// The folders where the headers of installed libraries are, those that exist.
+fun headerFolders(system: String): List<String> {
+    List<String> folders = [];
+    if (system == "windows") {
+        return folders;
+    }
+    for (folder in ["/usr/local/include", "/opt/homebrew/include", "/usr/include", "/usr/include/aarch64-linux-gnu", "/usr/include/x86_64-linux-gnu",
+            "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include",
+            "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include"]) {
+        if (isDirectory(folder)) {
+            folders.add(folder);
+        }
+    }
+    return folders;
+}
+
+fun processorOf(system: String): String {
+    if (system == "windows") {
+        return if ((environmentVariable("PROCESSOR_ARCHITECTURE") ?? "") == "ARM64") "aarch64" else "x86_64";
+    }
+    // Homebrew's folder says it on a Mac, the C library's on Linux.
+    if (system == "macos") {
+        return if (isDirectory("/opt/homebrew") || !isDirectory("/usr/local/Homebrew")) "aarch64" else "x86_64";
+    }
+    return if (isDirectory("/lib/aarch64-linux-gnu") || isDirectory("/usr/lib/aarch64-linux-gnu")) "aarch64" else "x86_64";
+}
+
+/// This machine, as the C files of a program for it are read.
+export fun foreignMachine(): CPlatform {
+    String name = platform.name();
+    String system = if (name == "macos" || name == "windows") name else "linux";
+    CPlatform machine = CPlatform(system, processorOf(system));
+    machine.includes = headerFolders(system);
+    return machine;
+}
+
+/// The program `name`, looked for in the folders of PATH, then in `others`; null when there is none. The folder a command
+/// runs in is never one of them.
+fun programIn(name: String, others: List<String>): String? {
+    Bool windows = platform.name() == "windows";
+    List<String> folders = [];
+    for (folder in splitOn(environmentVariable("PATH") ?? "", if (windows) ";" else ":")) {
+        if (isPathRooted(folder) && folder != "/usr/bin") {
+            folders.add(folder);
+        }
+    }
+    for (folder in others) {
+        folders.add(folder);
+    }
+    // Last: on a Mac without Apple's tools, /usr/bin holds programs that only ask to install them.
+    folders.add("/usr/bin");
+    for (folder in folders) {
+        String path = combine(folder, if (windows) name + ".exe" else name);
+        if (fileExists(path)) {
+            return path;
+        }
+    }
+    return null;
+}
+
+/// rustc: RUSTC, PATH, then where rustup puts it.
+export fun findRustc(): String? {
+    String? asked = environmentVariable("RUSTC");
+    if (asked != null && asked != "") {
+        return asked;
+    }
+    String home = environmentVariable("HOME") ?? environmentVariable("USERPROFILE") ?? "";
+    List<String> folders = [combine(home, ".cargo/bin")];
+    String toolchains = combine(environmentVariable("RUSTUP_HOME") ?? combine(home, ".rustup"), "toolchains");
+    List<String> none = [];
+    List<String> names = listDir(toolchains) ?? none;
+    names.sort();
+    for (entry in names) {
+        if (getFileName(entry).startsWith("stable")) {
+            folders.add(combine(combine(toolchains, getFileName(entry)), "bin"));
+        }
+    }
+    folders.add("/opt/homebrew/opt/rustup/bin");
+    return programIn("rustc", folders);
+}
+
+/// Has `host` read the files of other languages an import names.
+export fun claimForeignFiles(host: FletHost) {
+    CPlatform machine = foreignMachine();
+    host.foreignProvider = true;
+    host.foreignIncludes = machine.includes;
+    host.processor = machine.processor;
+}

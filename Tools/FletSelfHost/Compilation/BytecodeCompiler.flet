@@ -6,6 +6,8 @@ import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.FletClass.{FletClass, FletConstructor, FletFieldDefaultKind, FletField, FletMethod, FletStaticField};
 import Bytecode.FletDebugInfo.{FletDebugInfo, FletLocalVariableInfo, FletSequencePoint, FletValuePointKind, FletValuePoint};
 import Bytecode.FletExternFunction.{FletExternFunction, FletExternScalar, FletExternType};
+import Foreign.ForeignModuleText.{foreignLibrary};
+import Foreign.ForeignUnit.{ForeignUnit};
 import Bytecode.FletFunction.{FletCaptureSource, FletCapture, FletEnumDefinition, FletEnumVariantDefinition, FletEventHandler, FletExportedGlobal, FletFunction, FletParameterInfo, FletRecordDefinition, FletRecordFieldDefinition};
 import Bytecode.Instruction.{Instruction};
 import Bytecode.OpCode.{OpCode};
@@ -1108,6 +1110,7 @@ export class BytecodeCompiler {
         Duration debugSeconds = now() - partStart;
         partStart = now();
         BytecodeModule module = BytecodeModule(this.sourceGraph.sources[:], this.constants[:], this.instructions[:], this.globalNames[:], this.buildExportedGlobals(), functions, classes, enums, records, eventHandlers, this.externs[:], debugInfo);
+        this.numberForeignUnits(module);
         this.analyzeWorkerStatics(module);
         this.phaseTimes.add("module assembled (functions, classes, debug information): ${now() - stepStart}");
         this.phaseTimes.add("  functions and types ${typesSeconds}, debug information ${debugSeconds}, module and worker statics ${now() - partStart}");
@@ -15347,8 +15350,24 @@ export class BytecodeCompiler {
         this.functionBuilders.add(builder);
     }
 
+    /// A function of the module frog writes for a file of another language (Foreign/ForeignModuleText.flet): its symbol is a
+    /// function of the shim, which takes and gives any value of the program.
+    fun shimExtern(function: FunctionDeclarationSyntax): FletExternFunction {
+        List<FletExternType> none = [];
+        TypeReferenceSyntax? declared = function.returnType;
+        FletExternType? result = if (declared == null) null else FletExternType.tryFromFletTypeName(declared.name(), true);
+        FletExternFunction made = FletExternFunction(function.identifier.text, foreignLibrary, function.externSymbolName() ?? "", none,
+            result ?? FletExternType(FletExternScalar.Void, false), this.currentModule.source.sourceIndex, this.mapGlueSpan(function.span()), null);
+        made.isShim = true;
+        made.givesAny = declared != null && result == null;
+        return made;
+    }
+
     /// The extern's declaration, or null where C# returns false.
     fun tryCreateExtern(function: FunctionDeclarationSyntax): FletExternFunction? {
+        if (this.currentModule.source.foreign != null && function.externLibraryName() == foreignLibrary) {
+            return this.shimExtern(function);
+        }
         String name = function.identifier.text;
         SyntaxToken externLibrary = function.externLibrary as SyntaxToken;
         TextSpan headerSpan = function.externHeaderSpan();
@@ -21952,6 +21971,48 @@ export class BytecodeCompiler {
     //   - what a spawned closure captures (FLET1982): only const locals holding shareable values;
     //   - which statics a worker's code reaches (FLET1983): only const ones holding shareable values;
     //   - the flow-sensitive rules of `move` (FLET1985, FLET1987, FLET1988, FLET1989).
+
+    /// Gives each foreign unit of the program the numbers its records, classes and enums have here, which its shim makes them
+    /// by.
+    fun numberForeignUnits(module: BytecodeModule) {
+        for (source in this.sourceGraph.modules) {
+            ForeignUnit? unit = source.foreign;
+            if (unit == null) {
+                continue;
+            }
+            List<Int> records = [];
+            for (name in unit.recordNames) {
+                records.add(-1);
+                for (record in this.recordBuilders) {
+                    if (record.name == name && record.module.source == source) {
+                        records[records.length - 1] = record.id;
+                    }
+                }
+            }
+            List<Int> classes = [];
+            for (name in unit.classNames) {
+                classes.add(-1);
+                for (held in this.classBuilders) {
+                    if (held.name == name && held.module.source == source) {
+                        classes[classes.length - 1] = held.id;
+                    }
+                }
+            }
+            List<Int> enums = [];
+            for (name in unit.enumNames) {
+                enums.add(-1);
+                for (enumeration in this.enumBuilders) {
+                    if (enumeration.name == name && (enumeration.isBuiltInResult || enumeration.module.source == source)) {
+                        enums[enums.length - 1] = enumeration.id;
+                    }
+                }
+            }
+            unit.recordIds = records;
+            unit.classIds = classes;
+            unit.enumIds = enums;
+            module.foreignUnits.add(unit);
+        }
+    }
 
     /// Runs the checks on captures and statics once every function has been compiled.
     fun analyzeWorkerSpawnSites() {

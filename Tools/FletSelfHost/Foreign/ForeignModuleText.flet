@@ -1,0 +1,230 @@
+// The Froglet module that stands for a file of another language: ordinary source, which the compiler checks as any other and
+// the language server reads as any other. Each of its functions is an `extern "foreign"` whose name after `as` is a function
+// of the shim. `places` says where each name of it is written in the foreign file.
+import Foreign.ForeignModel.{ForeignModule, ForeignFunction, ForeignParameter, ForeignType, ForeignKind, ForeignRecord, ForeignField, ForeignEnum, ForeignVariant, ForeignClass, ForeignConstant, ForeignPlace, foreignLanguageNamed, ForeignLanguage};
+import Host.FileSystem.{getFileName};
+import Diagnostics.FixTable.{splitOn};
+
+/// The library every function of a generated module names, whose calls go to the shim.
+export const foreignLibrary = "foreign";
+
+/// A name of the text, and where the foreign file writes what it stands for.
+export class ForeignTextPlace {
+    var start: Int;
+    var end: Int;
+    var place: ForeignPlace;
+
+    init(start: Int, end: Int, place: ForeignPlace) {
+        this.start = start;
+        this.end = end;
+        this.place = place;
+    }
+}
+
+export class ForeignText {
+    var text: String = "";
+    var places: List<ForeignTextPlace> = [];
+
+    init() {
+    }
+}
+
+class ForeignTextWriter {
+    var module: ForeignModule;
+    var parts: List<String> = [];
+    var length: Int = 0;
+    var out: ForeignText;
+
+    init(module: ForeignModule) {
+        this.module = module;
+        this.out = ForeignText();
+    }
+
+    fun put(text: String) {
+        this.parts.add(text);
+        this.length += text.length;
+    }
+
+    fun putName(name: String, place: ForeignPlace?) {
+        if (place != null) {
+            this.out.places.add(ForeignTextPlace(this.length, this.length + name.length, place));
+        }
+        this.put(name);
+    }
+
+    fun putDoc(doc: String, indent: String) {
+        if (doc == "") {
+            return;
+        }
+        for (row in splitOn(doc, "\n")) {
+            this.put("${indent}///${if (row == "") "" else " " + row}\n");
+        }
+    }
+
+    fun putParameters(parameters: List<ForeignParameter>) {
+        for (k in 0..parameters.length) {
+            ForeignParameter parameter = parameters[k];
+            String given = if (parameter.given == null) "" else " = ${parameter.given ?? ""}";
+            this.put("${if (k == 0) "" else ", "}${if (parameter.isRef) "ref " else ""}${parameter.name}: ${if (parameter.isRef) parameter.type.wide() else parameter.type.froglet()}${given}");
+        }
+    }
+
+    fun putResult(type: ForeignType) {
+        if (type.kind != ForeignKind.Void) {
+            this.put(": ${type.wide()}");
+        }
+    }
+
+    fun putExtern(function: ForeignFunction, name: String, exported: Bool, owner: String) {
+        if (exported) {
+            this.put("\n");
+            this.putDoc(function.doc, "");
+        }
+        this.put("${if (exported) "export " else ""}extern \"${foreignLibrary}\" fun ");
+        if (exported) {
+            this.putName(name, function.place);
+        } else {
+            this.put(name);
+        }
+        this.put("(");
+        if (owner != "") {
+            this.put("held: ${owner}${if (function.parameters.length > 0) ", " else ""}");
+        }
+        this.putParameters(function.parameters);
+        this.put(")");
+        this.putResult(function.result);
+        this.put(" as \"${function.glue}\"\n");
+    }
+
+    fun writeText(): ForeignText {
+        ForeignLanguage? language = foreignLanguageNamed(this.module.language);
+        this.put("// What ${getFileName(this.module.path)}, a ${if (language == null) "" else language.shown} file, offers to Froglet. Written by frog.\n");
+        for (constant in this.module.constants) {
+            this.put("\n");
+            this.putDoc(constant.doc, "");
+            this.put("export const ");
+            this.putName(constant.name, constant.place);
+            this.put(": ${constant.type} = ${constant.literal};\n");
+        }
+        for (record in this.module.records) {
+            this.put("\n");
+            this.putDoc(record.doc, "");
+            this.put("export record ");
+            this.putName(record.name, record.place);
+            this.put(" {\n");
+            for (k in 0..record.fields.length) {
+                ForeignField field = record.fields[k];
+                this.putDoc(field.doc, "    ");
+                this.put("    ");
+                this.putName(field.name, field.place);
+                this.put(": ${field.type.froglet()}${if (k + 1 < record.fields.length) "," else ""}\n");
+            }
+            this.put("}\n");
+        }
+        for (enumeration in this.module.enums) {
+            this.put("\n");
+            this.putDoc(enumeration.doc, "");
+            this.put("export enum ");
+            this.putName(enumeration.name, enumeration.place);
+            this.put(" {\n");
+            for (k in 0..enumeration.variants.length) {
+                ForeignVariant variant = enumeration.variants[k];
+                List<String> parts = [];
+                for (part in variant.parts) {
+                    parts.add(part.froglet());
+                }
+                this.putDoc(variant.doc, "    ");
+                this.put("    ");
+                this.putName(variant.name, variant.place);
+                this.put("${if (parts.length == 0) "" else "(${parts.join(", ")})"}${if (k + 1 < enumeration.variants.length) "," else ""}\n");
+            }
+            this.put("}\n");
+        }
+        for (held in this.module.classes) {
+            this.putClass(held);
+        }
+        for (function in this.module.functions) {
+            this.putExtern(function, function.name, true, "");
+        }
+        this.out.text = this.parts.join("");
+        return this.out;
+    }
+
+    /// An object of the other side. Its functions are externs of the module that take it first; `dispose()` lets it go
+    /// before its last use does.
+    fun putClass(held: ForeignClass) {
+        String hidden = "foreign${held.name}";
+        this.put("\nextern \"${foreignLibrary}\" fun ${hidden}Dispose(held: ${held.name}) as \"flet_foreign_dispose\"\n");
+        var number = 0;
+        Map<String, String> names = {};
+        for (group in [held.makers, held.methods, held.statics, held.readers, held.writers]) {
+            for (function in group) {
+                String name = "${hidden}${number}";
+                number += 1;
+                names[function.glue] = name;
+                Bool instance = function.glue != "" && !held.makers.contains(function) && !held.statics.contains(function);
+                this.putExtern(function, name, false, if (instance) held.name else "");
+            }
+        }
+        this.put("\n");
+        this.putDoc(held.doc, "");
+        this.put("export class ");
+        this.putName(held.name, held.place);
+        this.put(" : Disposable {\n    private var held: Any? = null;\n");
+        for (maker in held.makers) {
+            this.put("\n");
+            this.putDoc(maker.doc, "    ");
+            this.put("    init");
+            if (maker.name != held.name) {
+                this.put(" ");
+                this.putName(maker.name, maker.place);
+            }
+            this.put("(");
+            this.putParameters(maker.parameters);
+            this.put(") {\n        this.held = ${names[maker.glue]}(${givenNames(maker)});\n    }\n");
+        }
+        if (held.makers.length == 0) {
+            this.put("\n    init() {\n    }\n");
+        }
+        for (method in held.methods) {
+            this.putMember(method, names[method.glue], false);
+        }
+        for (method in held.statics) {
+            this.putMember(method, names[method.glue], true);
+        }
+        for (reader in held.readers) {
+            this.putMember(reader, names[reader.glue], false);
+        }
+        for (writer in held.writers) {
+            this.putMember(writer, names[writer.glue], false);
+        }
+        this.put("\n    /// Lets it go now. Without this call it goes when its last use does.\n");
+        this.put("    fun dispose() {\n        ${hidden}Dispose(this);\n    }\n}\n");
+    }
+
+    fun putMember(function: ForeignFunction, target: String, isStatic: Bool) {
+        this.put("\n");
+        this.putDoc(function.doc, "    ");
+        this.put("    ${if (isStatic) "static " else ""}fun ");
+        this.putName(function.name, function.place);
+        this.put("(");
+        this.putParameters(function.parameters);
+        this.put(")");
+        this.putResult(function.result);
+        String given = givenNames(function);
+        String all = if (isStatic) given else if (given == "") "this" else "this, " + given;
+        this.put(" {\n        ${if (function.result.kind == ForeignKind.Void) "" else "return "}${target}(${all});\n    }\n");
+    }
+}
+
+fun givenNames(function: ForeignFunction): String {
+    List<String> names = [];
+    for (parameter in function.parameters) {
+        names.add((if (parameter.isRef) "ref " else "") + parameter.name);
+    }
+    return names.join(", ");
+}
+
+export fun foreignModuleText(module: ForeignModule): ForeignText {
+    return ForeignTextWriter(module).writeText();
+}

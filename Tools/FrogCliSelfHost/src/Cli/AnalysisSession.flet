@@ -9,6 +9,7 @@ import CompileDriver.{compileSource, CompiledSource, setBodyCache};
 import Compilation.BodyRecords.{BodyCache, ModuleBodyRecord, TextHash, readModuleBodyRecord, writeModuleBodyRecord};
 import Dump.ModuleDump.{writeModuleDump};
 import Cli.BuildStamp.{frogSourceStamp};
+import Cli.ForeignTools.{claimForeignFiles};
 import Host.FileSystem.{combine, getFullPath};
 include std.fs as fs;
 include std.env as env;
@@ -55,6 +56,8 @@ export fun defaultHost(): FletHost {
     host.mossProvider = true;
     host.htmlProvider = true;
     host.cssProvider = true;
+    // And the files of other languages (Tools/FletSelfHost/Foreign): `import physics.{step}` reads physics.h.
+    claimForeignFiles(host);
     defaultHostOfProcess = host;
     return host;
 }

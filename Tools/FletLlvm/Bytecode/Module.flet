@@ -318,6 +318,32 @@ export class ExternDef {
     }
 }
 
+/// Whether an extern's descriptor is a function of a shim: ExternDef.handle is then the function itself.
+export fun isShimHandle(handle: String): Bool {
+    return !handle.startsWith("fletx_");
+}
+
+/// The C a program is compiled with to call a file of another language (Tools/FletSelfHost/Foreign/): the shim's name and
+/// text, the numbers its tables hold, the project's file it is about, and the language.
+export class ShimDef {
+    var name: String;
+    var text: String;
+    var language: String;
+    var path: String;
+    /// The project's files its text depends on.
+    var files: List<String> = [];
+    var records: List<Int> = [];
+    var classes: List<Int> = [];
+    var enums: List<Int> = [];
+
+    init(name: String, text: String, language: String, path: String) {
+        this.name = name;
+        this.text = text;
+        this.language = language;
+        this.path = path;
+    }
+}
+
 export class Module {
     var strings: List<String> = [];
     var sourcePaths: List<String> = [];
@@ -335,6 +361,7 @@ export class Module {
     var records: List<RecordDef> = [];
     var events: List<EventHandlerDef> = [];
     var externs: List<ExternDef> = [];
+    var shims: List<ShimDef> = [];
     var hasSourceText: Bool = false;
     /// Kept for compatibility with earlier callers.
     var skippedSections: List<Int> = [];

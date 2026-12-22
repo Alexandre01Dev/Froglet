@@ -18,7 +18,9 @@ import Runtime.FletValue.{FletValue, FletValueKind};
 import Ccmel.ByteSink.{doubleBytes};
 import Ccmel.BytecodeWriter.{opCodeNames, valueKindNames, lengthUnitNames, captureSourceNames, fieldDefaultNames, tagOf, memberName};
 import Llvm.Bytecode.ByteSource.{hexDigit};
-import Llvm.Bytecode.Module.{Module, Constant, Parameter, Capture, Function, ExportedGlobal, ClassField, ClassStaticField, ClassMethod, ClassConstructor, ClassDef, EnumVariantDef, EnumDef, RecordFieldDef, RecordDef, EventHandlerDef, ExternDef, ExternParameter};
+import Llvm.Bytecode.Module.{Module, Constant, Parameter, Capture, Function, ExportedGlobal, ClassField, ClassStaticField, ClassMethod, ClassConstructor, ClassDef, EnumVariantDef, EnumDef, RecordFieldDef, RecordDef, EventHandlerDef, ExternDef, ExternParameter, ShimDef};
+import Foreign.ForeignUnit.{ForeignUnit};
+import Foreign.ForeignModel.{ForeignModule};
 import Llvm.Ir.FullEmitter.{stableHash, hexDigits};
 import Host.FileSystem.{combine, getDirectoryName, getFullPath, isPathRooted};
 
@@ -66,6 +68,20 @@ export fun nativeModuleOf(module: BytecodeModule, host: FletHost): Module {
     for (handler in module.eventHandlers) {
         out.events.add(EventHandlerDef(handler.eventName, handler.functionId, handler.parameterCount));
     }
+    for (unit in module.foreignUnits) {
+        ShimDef shim = ShimDef(unit.prefix, unit.shim, unit.module.language, unit.module.path);
+        shim.files = copyStrings(unit.module.files);
+        for (id in unit.recordIds) {
+            shim.records.add(placeOf(id, module.records.length, fun(k: Int): Int => module.records[k].id));
+        }
+        for (id in unit.classIds) {
+            shim.classes.add(placeOf(id, module.classes.length, fun(k: Int): Int => module.classes[k].id));
+        }
+        for (id in unit.enumIds) {
+            shim.enums.add(placeOf(id, module.enums.length, fun(k: Int): Int => module.enums[k].id));
+        }
+        out.shims.add(shim);
+    }
     if (module.externs.length > 0) {
         // The function that is an extern to the program takes its parameters, calls it and returns
         // (BytecodeCompiler.compileExternBody).
@@ -85,6 +101,16 @@ export fun nativeModuleOf(module: BytecodeModule, host: FletHost): Module {
     return out;
 }
 
+/// The place of the one of `count` definitions whose id is `id`, or -1.
+fun placeOf(id: Int, count: Int, idAt: fun(Int): Int): Int {
+    for (k in 0..count) {
+        if (idAt(k) == id) {
+            return k;
+        }
+    }
+    return -1;
+}
+
 /// Whether a library is written as a file rather than by a name (FletNativeLibraries.IsPath).
 fun isLibraryPath(library: String): Bool {
     String lower = library.toLower();
@@ -95,6 +121,10 @@ fun isLibraryPath(library: String): Bool {
 /// An extern as the emitter reads it: how its values cross in letters (ExternDef.returns), its parameters as `declared`,
 /// and where its library is looked for first, the folder of its source.
 fun externOf(function: FletExternFunction, declared: List<Parameter>, sources: List<SourceText>, handles: Map<String, String>): ExternDef {
+    if (function.isShim) {
+        // The code calls the shim's function itself. What it gives is known by its letter when it is a scalar or a text.
+        return ExternDef(function.symbol, function.name, function.library, function.symbol, if (function.givesAny) "*" else crossingOf(function.returnType), "");
+    }
     if (function.foreignLanguage != null) {
         throw Error("CCMEL04", "extern function '${function.name}' calls ${function.foreignOwner ?? ""}.${function.foreignMethod ?? ""} of ${function.foreignLanguage ?? ""}: a native program calls the functions of C libraries only.");
     }

@@ -5213,6 +5213,11 @@ void fletllvm_call_extern(FletLlvmModule *mod, FletLlvmExtern *function, const F
     fletllvm_set_last_error(last);
 }
 
+/* ── Files of other languages ────────────────────────────────────────────────────────────────────────────── */
+
+static const char *fletllvm_failure_mark;
+#include "fletllvm-foreign-rt.h"
+
 /* ── std.workers ─────────────────────────────────────────────────────────────────────────────────────────── */
 
 #ifdef FROGLET_RT_WORKERS

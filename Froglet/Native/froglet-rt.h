@@ -825,6 +825,11 @@ struct FrogletClassDef {
     uint16_t order;
 };
 
+/* The `order` of the class whose instances hold what lives on the side of another language (fletllvm-foreign-rt.h): its
+ * first method, a void (*)(FrogletObject *), lets that go when the last use of the instance is gone. They never cross to
+ * another worker. */
+#define FROGLET_CLASS_OF_FOREIGN 0xFFFEu
+
 /*
  * native-objects: an instance of a class extending Error, thrown. The native Error is a code, a message and a
  * site, as C strings the status can carry, so the instance is kept beside them: counted here until the entry

@@ -1,0 +1,141 @@
+# A foreign file is a module
+
+Design note, 22 December 2026. Asked by the author the same day: drop a file or name a dependency of C, Rust, Python, Java
+or C# in a project and call it, with no configuration; the language server understands it at once; and a Froglet library is
+as easy to use from those languages, and from many more. Section 7 lists what only the author decides.
+
+## 1. What the developer types
+
+```text
+my-game/
+  main.flet
+  physics.h  physics.c      or  geometry.rs,  tools.py,  Geometry.java,  Tools.cs
+```
+
+```froglet
+import physics.{step, Vec2, World}      // or: include physics;   or: include physics as p;
+
+Vec2 at = step(Vec2(x: 0.0, y: 10.0), Vec2(x: 1.0, y: 0.0), 0.5);
+```
+
+That is all: no declaration, no line in `project.pad`, no header in the file. A module name finds `physics.flet`, else
+`physics.dew`, else the file of another language with that name. This is the rule `.dew` files already follow, so there is no
+new syntax.
+
+What is not a file beside the program is named in its own language's words, by the form that exists for Python and Java:
+
+```froglet
+import java "com.google.gson.Gson"
+import python "numpy" as np
+import c "sqlite3.h" as sqlite
+import c "physics.h" as raw             // the same form settles which of two files named physics is meant
+```
+
+A dependency is one line of `project.pad`, under the name its registry knows it by; `frog.lock` pins its version and its
+SHA-256: `dependency maven:com.google.code.gson:gson 2.11.0` (then `pypi:`, `nuget:`, `crates:`).
+
+## 2. What frog works out alone
+
+One pipeline for every language. Only the first and the third steps know which one it is.
+
+1. **Read** (`Tools/FletSelfHost/Foreign/<Language>Reader.flet`). The declarations and their comments, from the text, in
+   Froglet. No process starts, nothing of the project runs: `frog check` and the language server do the same thing, and the
+   rule of `Docs/froglet/security.md` holds. SQLite's header takes 48 ms.
+2. **Write the module** (`ForeignModel.flet`, `ForeignModuleText.flet`). What was read becomes ordinary Froglet source, which
+   the compiler checks and the editor reads as any other, with the place of every name in the foreign file.
+3. **Write the shim** (`<Language>Plan.flet`). A small file in the foreign language, or in C, that includes the real file and
+   makes the calls. The foreign compiler therefore checks everything step 1 read: for C, one exact type assertion per function.
+4. **Build**. The shim and the file are compiled with the program, and kept until one of them changes. C and Rust are linked
+   in. The Python, JVM and .NET runtimes are loaded by the first call that needs them.
+
+Every shim has one signature, `(module, arguments, result, status)`, and works on the program's own values through
+`Tools/FletLlvm/runtime/fletllvm-foreign.h`. So a list, a record, an enum with parts, an error or a function crosses in every
+language, not only what fits a C register.
+
+### What crosses
+
+| Froglet | C | Rust | Python | Java | C# |
+|---|---|---|---|---|---|
+| Int, Float, Bool | numbers, enums, `bool` | numbers, `bool` | `int`, `float`, `bool` | primitives, their boxes | the same |
+| String | `char *`, `char[n]` | `String`, `&str`, `char` | `str` | `String`, `char` | `string`, `char` |
+| T? | a pointer that may be NULL | `Option<T>` | `T \| None` | `@Nullable`, `Optional` | `T?` |
+| List, Set, Map | pointer and length, `T[n]` | `Vec`, slices, `HashMap`... | `list`, `set`, `dict` | arrays, `List`, `Set`, `Map` | arrays, `List`, `Dictionary`... |
+| record | a struct, by value or pointer | a struct of `pub` fields | a dataclass | a `record` | a `record`, a struct |
+| enum | constants | an enum, with its parts | `Enum` | an enum | an enum |
+| class | a struct behind a pointer | a struct with methods | a class | a class | a class |
+| function | a function pointer | `Fn`, `Box<dyn Fn>` | a callable | a functional interface | a delegate |
+| Result, Error | | `Result`, a panic | an exception | an exception | an exception |
+| Any | | | what has no annotation | | |
+
+Names are the foreign file's own, so that its documentation still applies. Numbers show their width where a value is given
+(`dt: Float32`), and are plain Int and Float everywhere else.
+
+What frog has to assume, because the source does not say it (may this pointer be NULL? who frees it? is this function kept
+after the call?), is shown with the function, never hidden. What cannot cross is left out with a reason, which the error of the
+line that uses it repeats: `` `log_all` (physics.h:48) cannot be used from Froglet: it takes `...` ``.
+
+## 3. What the editor shows
+
+Completion after `physics.`, signatures while typing, the comment of the foreign file on hover, "go to definition" into the
+foreign file at the right line, and errors as in Froglet code. An edit of `physics.h` shows at once. Names that cannot be used
+come last in the list, with their reason.
+
+## 4. Memory and errors
+
+- Values are copied: nobody shares or frees anything.
+- An object of the other side is held by an instance of a Froglet class. It is let go when the last use of that instance is
+  gone, at that moment, since Froglet counts references; `dispose()` does it sooner. Using it afterwards is `FLET3107`, never a
+  dangling pointer. A Rust object keeps Rust's rule when the program runs: changed by one call, it cannot be read inside it.
+- A foreign failure is a Froglet `Error` whose code is its type's name (`ValueError`, `IllegalArgumentException`, `Panic`). None
+  crosses C: that would end the process in .NET and Java.
+- A Froglet function given to the other side is known there by a number. One called after it was let go, or from another
+  thread, stops the program with a message (`FLET3108`) instead of running freed memory.
+
+## 5. The other direction
+
+`frog build --lib` already makes a C library and its header. It will also write the description of what it offers, in the
+same model as step 2, as one JSON file. A small writer per language turns it into the library that language expects: types, objects
+that let go by themselves, errors as that language raises them, documentation, and the layout its package manager reads. C, C++, C#,
+Python, Rust, Java and Kotlin first, then JavaScript and TypeScript, Go, Swift, Zig, Nim, Dart, Ruby, PHP and Lua. Any other language
+that calls C uses the header.
+
+Java works in two modes, on Java 8 and later: from a native program through JNI, and compiled to classes in a jar
+(`--target jvm`), where a call is a plain `invokestatic`.
+
+## 6. Approaches compared
+
+| | A. Bindings written to disk | B. Dynamic bridge | C. Everything as bytes | D. This one |
+|---|---|---|---|---|
+| Known from | bindgen, jextract, `frog bind` | PyCall, MetaCall, nimpy | UniFFI, WIT | Swift's importer, Kotlin and Java, PyO3's traits |
+| The developer | runs a tool, commits its output, runs it again | names the function in a string | writes an interface file or marks the source | drops the file |
+| Types checked | yes, until the header changes | no | yes | yes, by both compilers |
+| Editor | sees generated code | sees nothing | sees generated code | sees the foreign file |
+| Lists, records, errors | by hand | at run time | copied through a buffer, twice | copied once |
+| Cost | stale files | wrong calls found by users | an encoder and a decoder per type and language | a reader per language |
+
+A stays for the author of a package who wants a reviewed, committed binding. B is what an untyped Python function gets, as
+`Any`. C is right between two languages that know nothing of each other; here one side is always Froglet's own runtime.
+
+Two ways to read C were measured. Clang's JSON tree weighs 54 times the text, has no stable form, needs clang (zig's refuses
+it) and starts a process. Our own reader needs none of that; the risk, reading a type wrongly, is closed by the assertions:
+without them 11 planted misreadings out of 18 passed in silence.
+
+## 7. For the author to decide
+
+1. **Consent.** Today `interop python` is needed in `project.pad` and at the top of each file. Proposed: a file *of the project*
+   needs no line, since its author put it there; `forbid` and `capabilities` still refuse it; an installed package still
+   declares `capabilities ffi`, which the project grants. The old lines stay accepted.
+2. **New words in `import <language> "..."`**: `c`, `rust`, `csharp`, beside `python` and `java`. No other syntax is proposed.
+3. **Maven.** Its rules differ between Maven 3.9, Maven 4 and coursier. Proposed: run a real resolver inside the JVM frog needs
+   anyway, once, and write the result in `frog.lock`, rather than rewrite Maven in Froglet.
+4. **ABI 3 of `--lib`.** Letting go of an object from another thread, which .NET, Java, Go and Ruby do, is a data race today. The
+   repair changes the library, not its header.
+
+## 8. Limits
+
+- C: `...`, unions and macros with parameters are left out. C++ goes through a C header, as today.
+- Rust: generic, `async` and `unsafe` functions are left out, and so is what a macro writes. One file is a module of the shim's
+  crate: `crate::` paths need a Cargo project.
+- One Python, one JVM and one .NET per process. Python runs one thread at a time.
+- A web page runs none of this (`FLET1395`). A bytecode file cannot carry it (`CCMEL04`).
+- The build needs the foreign language's compiler; `frog check` and the editor do not.

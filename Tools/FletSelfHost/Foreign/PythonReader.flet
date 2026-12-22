@@ -1,0 +1,707 @@
+// What a Python file offers: its functions, classes and constants with their annotations and docstrings, read from the text.
+// The module is never imported to be read: that would run it. A `.pyi` file is read the same way.
+//
+// Only what is at the first level of the file is read, `if TYPE_CHECKING:` and `try:` aside. A name that starts with `_` is
+// the file's own.
+import Foreign.ForeignModel.{ForeignPlace};
+import Host.Chars.{codeUnitsOf};
+import Diagnostics.FixTable.{splitOn};
+
+export enum PythonTokenKind { End, Line, Name, Number, Text, Symbol }
+
+export class PythonToken {
+    var kind: PythonTokenKind;
+    var text: String;
+    var line: Int;
+    var column: Int;
+    /// Line: the column its first token is at. Text: whether it is bytes or has parts to compute.
+    var indent: Int = 0;
+    var isPlain: Bool = true;
+
+    init(kind: PythonTokenKind, text: String, line: Int, column: Int) {
+        this.kind = kind;
+        this.text = text;
+        this.line = line;
+        this.column = column;
+    }
+}
+
+/// An annotation: `dict[str, list[int]]` is the name dict with two arguments, `int | None` a union.
+export class PythonType {
+    /// The last name of a dotted one; "|" for a union; "[]" for the list of a Callable's parameters; "" for none.
+    var name: String;
+    var parts: List<PythonType> = [];
+    var written: String = "";
+
+    init(name: String) {
+        this.name = name;
+    }
+}
+
+export class PythonParameter {
+    var name: String;
+    var type: PythonType?;
+    /// The text of its default value.
+    var given: String? = null;
+    var isKeywordOnly: Bool = false;
+    /// "*" or "**".
+    var star: String = "";
+
+    init(name: String, type: PythonType?) {
+        this.name = name;
+        this.type = type;
+    }
+}
+
+export class PythonFunction {
+    var name: String;
+    var parameters: List<PythonParameter> = [];
+    var result: PythonType? = null;
+    var doc: String = "";
+    var decorators: List<String> = [];
+    var isAsync: Bool = false;
+    var place: ForeignPlace;
+
+    init(name: String, place: ForeignPlace) {
+        this.name = name;
+        this.place = place;
+    }
+}
+
+export class PythonField {
+    var name: String;
+    var type: PythonType?;
+    var given: String? = null;
+    var doc: String = "";
+    var place: ForeignPlace;
+
+    init(name: String, type: PythonType?, place: ForeignPlace) {
+        this.name = name;
+        this.type = type;
+        this.place = place;
+    }
+}
+
+export class PythonClass {
+    var name: String;
+    var bases: List<String> = [];
+    var decorators: List<String> = [];
+    var functions: List<PythonFunction> = [];
+    /// `name: type = value` of the class's body.
+    var fields: List<PythonField> = [];
+    var doc: String = "";
+    var place: ForeignPlace;
+
+    init(name: String, place: ForeignPlace) {
+        this.name = name;
+        this.place = place;
+    }
+
+    fun isDataclass(): Bool {
+        for (decorator in this.decorators) {
+            if (decorator == "dataclass" || decorator.endsWith(".dataclass")) {
+                return true;
+            }
+        }
+        return this.bases.contains("NamedTuple");
+    }
+
+    fun isEnum(): Bool {
+        for (base in this.bases) {
+            if (["Enum", "IntEnum", "StrEnum", "Flag", "IntFlag"].contains(base)) {
+                return true;
+            }
+        }
+        return false;
+    }
+}
+
+export class PythonFile {
+    var path: String;
+    var doc: String = "";
+    var functions: List<PythonFunction> = [];
+    var classes: List<PythonClass> = [];
+    var constants: List<PythonField> = [];
+    /// `Vector = list[float]`: the names given to types.
+    var aliases: Map<String, PythonType> = {};
+    /// `__all__`, or null when the file has none.
+    var offered: List<String>? = null;
+
+    init(path: String) {
+        this.path = path;
+    }
+}
+
+class PythonTokens {
+    var text: String;
+    var codes: List<Int>;
+    var at: Int = 0;
+    var line: Int = 1;
+    var lineStart: Int = 0;
+    var tokens: List<PythonToken> = [];
+
+    init(text: String) {
+        this.text = text;
+        this.codes = codeUnitsOf(text);
+    }
+
+    fun code(offset: Int): Int {
+        return if (offset < this.codes.length) this.codes[offset] else 0;
+    }
+
+    fun isNameCode(c: Int): Bool {
+        return (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || c == 95 || (c >= 48 && c <= 57) || c > 127;
+    }
+
+    fun keep(kind: PythonTokenKind, start: Int, line: Int, column: Int): PythonToken {
+        PythonToken token = PythonToken(kind, this.text.substring(start, this.at - start), line, column);
+        this.tokens.add(token);
+        return token;
+    }
+
+    fun readAll(): List<PythonToken> {
+        var depth = 0;
+        var fresh = true;
+        while (this.at < this.codes.length) {
+            Int c = this.codes[this.at];
+            if (c == 10) {
+                this.at += 1;
+                this.line += 1;
+                this.lineStart = this.at;
+                fresh = fresh || depth == 0;
+                continue;
+            }
+            if (c == 32 || c == 9 || c == 13 || c == 12 || c == 65279) {
+                this.at += 1;
+                continue;
+            }
+            if (c == 92 && (this.code(this.at + 1) == 10 || this.code(this.at + 1) == 13)) {
+                this.at += if (this.code(this.at + 1) == 10) 2 else 3;
+                this.line += 1;
+                this.lineStart = this.at;
+                continue;
+            }
+            if (c == 35) {
+                while (this.at < this.codes.length && this.codes[this.at] != 10) {
+                    this.at += 1;
+                }
+                continue;
+            }
+            Int column = this.at - this.lineStart;
+            if (fresh && depth == 0) {
+                PythonToken start = PythonToken(PythonTokenKind.Line, "", this.line, column);
+                start.indent = column;
+                this.tokens.add(start);
+            }
+            fresh = false;
+            Int from = this.at;
+            Int line = this.line;
+            if (this.isNameCode(c) && !(c >= 48 && c <= 57)) {
+                while (this.isNameCode(this.code(this.at))) {
+                    this.at += 1;
+                }
+                Int after = this.code(this.at);
+                if ((after == 34 || after == 39) && this.at - from <= 2 && this.isPrefix(this.text.substring(from, this.at - from))) {
+                    String prefix = this.text.substring(from, this.at - from).toLower();
+                    this.quoted(prefix.contains("r"));
+                    PythonToken literal = this.keep(PythonTokenKind.Text, from, line, column);
+                    literal.isPlain = !prefix.contains("b") && !prefix.contains("f") && !prefix.contains("t");
+                    continue;
+                }
+                this.keep(PythonTokenKind.Name, from, line, column);
+                continue;
+            }
+            if ((c >= 48 && c <= 57) || (c == 46 && this.code(this.at + 1) >= 48 && this.code(this.at + 1) <= 57)) {
+                while (this.isNameCode(this.code(this.at)) || this.code(this.at) == 46 ||
+                        ((this.code(this.at) == 43 || this.code(this.at) == 45) && (this.codes[this.at - 1] == 101 || this.codes[this.at - 1] == 69) && this.at > from)) {
+                    this.at += 1;
+                }
+                this.keep(PythonTokenKind.Number, from, line, column);
+                continue;
+            }
+            if (c == 34 || c == 39) {
+                this.quoted(false);
+                this.keep(PythonTokenKind.Text, from, line, column);
+                continue;
+            }
+            if (c == 40 || c == 91 || c == 123) {
+                depth += 1;
+            } else if (c == 41 || c == 93 || c == 125) {
+                depth = max(depth - 1, 0);
+            }
+            String two = this.text.substring(this.at, min(2, this.codes.length - this.at));
+            this.at += if (this.text.substring(this.at, min(3, this.codes.length - this.at)) == "...") 3 else if (["->", "**", "==", "!=", "<=", ">=", ":=", "//"].contains(two)) 2 else 1;
+            this.keep(PythonTokenKind.Symbol, from, line, column);
+        }
+        this.keep(PythonTokenKind.End, this.at, this.line, 0);
+        return this.tokens;
+    }
+
+    fun isPrefix(word: String): Bool {
+        return ["r", "b", "u", "f", "t", "rb", "br", "rf", "fr", "rt", "tr"].contains(word.toLower());
+    }
+
+    /// Past the literal whose quote is here.
+    fun quoted(raw: Bool) {
+        Int quote = this.codes[this.at];
+        Bool triple = this.code(this.at + 1) == quote && this.code(this.at + 2) == quote;
+        this.at += if (triple) 3 else 1;
+        while (this.at < this.codes.length) {
+            Int c = this.codes[this.at];
+            if (c == 10) {
+                if (!triple) {
+                    return;
+                }
+                this.line += 1;
+                this.lineStart = this.at + 1;
+            }
+            if (c == 92) {
+                if (this.code(this.at + 1) == 10) {
+                    this.line += 1;
+                    this.lineStart = this.at + 2;
+                }
+                this.at += 2;
+                continue;
+            }
+            this.at += 1;
+            if (c == quote && (!triple || (this.code(this.at) == quote && this.code(this.at + 1) == quote))) {
+                this.at += if (triple) 2 else 0;
+                return;
+            }
+        }
+    }
+}
+
+/// The text of a literal, without its quotes.
+fun literalInside(token: PythonToken): String {
+    var text = token.text;
+    while (text != "" && !text.startsWith("\"") && !text.startsWith("'")) {
+        text = text.substring(1);
+    }
+    Int quotes = if (text.startsWith("\"\"\"") || text.startsWith("'''")) 3 else 1;
+    return if (text.length < quotes * 2) "" else text.substring(quotes, text.length - quotes * 2);
+}
+
+/// A docstring as its reader sees it: the indentation of its lines is the code's.
+fun docText(token: PythonToken): String {
+    List<String> rows = [];
+    for (row in splitOn(literalInside(token), "\n")) {
+        rows.add(row.trim());
+    }
+    while (rows.length > 0 && rows[0] == "") {
+        rows.removeAt(0);
+    }
+    while (rows.length > 0 && rows[rows.length - 1] == "") {
+        rows.removeAt(rows.length - 1);
+    }
+    return rows.join("\n");
+}
+
+class PythonParser {
+    var tokens: List<PythonToken>;
+    var at: Int = 0;
+    var file: PythonFile;
+
+    init(tokens: List<PythonToken>, path: String) {
+        this.tokens = tokens;
+        this.file = PythonFile(path);
+    }
+
+    fun token(): PythonToken {
+        return this.tokens[this.at];
+    }
+
+    fun ahead(count: Int): PythonToken {
+        return this.tokens[min(this.at + count, this.tokens.length - 1)];
+    }
+
+    fun atEnd(): Bool {
+        return this.token().kind == PythonTokenKind.End;
+    }
+
+    fun atLine(): Bool {
+        return this.token().kind == PythonTokenKind.Line || this.atEnd();
+    }
+
+    fun sees(text: String): Bool {
+        PythonToken token = this.token();
+        return token.text == text && (token.kind == PythonTokenKind.Name || token.kind == PythonTokenKind.Symbol);
+    }
+
+    fun skipOne() {
+        if (this.at < this.tokens.length - 1) {
+            this.at += 1;
+        }
+    }
+
+    fun accepts(text: String): Bool {
+        if (this.sees(text)) {
+            this.skipOne();
+            return true;
+        }
+        return false;
+    }
+
+    fun place(token: PythonToken): ForeignPlace {
+        return ForeignPlace(this.file.path, token.line, token.column, token.text.length);
+    }
+
+    fun skipBrackets() {
+        var depth = 0;
+        while (!this.atEnd()) {
+            PythonToken token = this.token();
+            this.skipOne();
+            if (token.kind != PythonTokenKind.Symbol) {
+                continue;
+            }
+            if (token.text == "(" || token.text == "[" || token.text == "{") {
+                depth += 1;
+            } else if (token.text == ")" || token.text == "]" || token.text == "}") {
+                depth -= 1;
+                if (depth <= 0) {
+                    return;
+                }
+            }
+        }
+    }
+
+    fun skipLine() {
+        while (!this.atLine()) {
+            this.skipOne();
+        }
+    }
+
+    /// Past every line further in than `indent`.
+    fun skipBlock(indent: Int) {
+        while (!this.atEnd() && !(this.token().kind == PythonTokenKind.Line && this.token().indent <= indent)) {
+            this.skipOne();
+        }
+    }
+
+    fun readFile(): PythonFile {
+        if (this.token().kind == PythonTokenKind.Line && this.ahead(1).kind == PythonTokenKind.Text) {
+            this.file.doc = docText(this.ahead(1));
+        }
+        this.readBlock(-1, null);
+        return this.file;
+    }
+
+    /// The statements further in than `indent`: of the file, or of `owner`'s body.
+    fun readBlock(indent: Int, owner: PythonClass?) {
+        List<String> decorators = [];
+        while (!this.atEnd()) {
+            PythonToken start = this.token();
+            if (start.kind != PythonTokenKind.Line) {
+                this.skipOne();
+                continue;
+            }
+            if (start.indent <= indent) {
+                return;
+            }
+            this.skipOne();
+            if (this.accepts("@")) {
+                List<String> words = [];
+                while (!this.atLine() && !this.sees("(")) {
+                    words.add(this.token().text);
+                    this.skipOne();
+                }
+                this.skipLine();
+                decorators.add(words.join(""));
+                continue;
+            }
+            Bool isAsync = this.sees("async") && this.ahead(1).text == "def";
+            if (isAsync) {
+                this.skipOne();
+            }
+            if (this.sees("def")) {
+                PythonFunction function = this.readFunction(start.indent);
+                function.isAsync = isAsync;
+                function.decorators = decorators;
+                if (owner == null) {
+                    this.keepFunction(this.file.functions, function);
+                } else {
+                    this.keepFunction(owner.functions, function);
+                }
+            } else if (this.sees("class")) {
+                PythonClass made = this.readClass(start.indent);
+                made.decorators = decorators;
+                if (owner == null) {
+                    this.file.classes.add(made);
+                }
+            } else if (this.sees("if") || this.sees("else") || this.sees("elif") || this.sees("try") || this.sees("except") || this.sees("finally")) {
+                // What is defined under a condition at the first level: `if sys.version_info >= ...`, `try: import`.
+                while (!this.atLine() && !(this.sees(":") && (this.ahead(1).kind == PythonTokenKind.Line || this.ahead(1).kind == PythonTokenKind.End))) {
+                    this.skipOne();
+                }
+                if (this.accepts(":") && owner == null) {
+                    this.readBlock(start.indent, owner);
+                }
+            } else {
+                this.readAssignment(owner);
+                this.skipLine();
+                this.skipBlock(start.indent);
+            }
+            List<String> none = [];
+            decorators = none;
+        }
+    }
+
+    /// The last definition of a name is the one the module has; an @overload before it says more of its types.
+    fun keepFunction(functions: List<PythonFunction>, function: PythonFunction) {
+        for (k in 0..functions.length) {
+            if (functions[k].name == function.name) {
+                Bool property = function.decorators.length > 0 && function.decorators[0].endsWith(".setter");
+                if (property) {
+                    break;
+                }
+                if (functions[k].decorators.contains("overload") || functions[k].decorators.contains("typing.overload")) {
+                    return;
+                }
+                functions[k] = function;
+                return;
+            }
+        }
+        functions.add(function);
+    }
+
+    fun readFunction(indent: Int): PythonFunction {
+        this.skipOne();
+        PythonToken name = this.token();
+        this.skipOne();
+        PythonFunction function = PythonFunction(name.text, this.place(name));
+        if (this.sees("[")) {
+            // def first[T](items: list[T]): the names of its types.
+            this.skipBrackets();
+        }
+        var keywordOnly = false;
+        if (this.accepts("(")) {
+            while (!this.atEnd() && !this.sees(")")) {
+                if (this.accepts("/")) {
+                    this.accepts(",");
+                    continue;
+                }
+                var star = "";
+                if (this.sees("*") || this.sees("**")) {
+                    star = this.token().text;
+                    this.skipOne();
+                    if (this.accepts(",")) {
+                        keywordOnly = true;
+                        continue;
+                    }
+                }
+                PythonParameter parameter = PythonParameter(this.token().text, null);
+                this.skipOne();
+                parameter.star = star;
+                parameter.isKeywordOnly = keywordOnly;
+                if (this.accepts(":")) {
+                    parameter.type = this.readType();
+                }
+                if (this.accepts("=")) {
+                    parameter.given = this.readValue([",", ")"]);
+                }
+                function.parameters.add(parameter);
+                keywordOnly = keywordOnly || star == "*";
+                if (!this.accepts(",")) {
+                    break;
+                }
+            }
+            while (!this.atEnd() && !this.sees(")")) {
+                this.skipOne();
+            }
+            this.accepts(")");
+        }
+        if (this.accepts("->")) {
+            function.result = this.readType();
+        }
+        this.accepts(":");
+        // The docstring: the first statement, when it is a text.
+        PythonToken first = this.token();
+        PythonToken second = this.ahead(1);
+        if (first.kind == PythonTokenKind.Line && first.indent > indent && second.kind == PythonTokenKind.Text) {
+            function.doc = docText(second);
+        } else if (first.kind == PythonTokenKind.Text) {
+            function.doc = docText(first);
+        }
+        this.skipLine();
+        this.skipBlock(indent);
+        return function;
+    }
+
+    /// The text of an expression, up to one of `ends` outside brackets, or to the end of the line.
+    fun readValue(ends: List<String>): String {
+        List<String> parts = [];
+        while (!this.atLine()) {
+            PythonToken token = this.token();
+            if (token.kind == PythonTokenKind.Symbol && ends.contains(token.text)) {
+                break;
+            }
+            if (this.sees("(") || this.sees("[") || this.sees("{")) {
+                Int from = this.at;
+                this.skipBrackets();
+                for (k in from..this.at) {
+                    parts.add(this.tokens[k].text);
+                }
+                continue;
+            }
+            parts.add(token.text);
+            this.skipOne();
+        }
+        return parts.join(" ");
+    }
+
+    fun readClass(indent: Int): PythonClass {
+        this.skipOne();
+        PythonToken name = this.token();
+        this.skipOne();
+        PythonClass made = PythonClass(name.text, this.place(name));
+        if (this.sees("[")) {
+            this.skipBrackets();
+        }
+        if (this.accepts("(")) {
+            while (!this.atEnd() && !this.sees(")")) {
+                if (this.token().kind == PythonTokenKind.Name && this.ahead(1).text != "=") {
+                    made.bases.add(this.readType().name);
+                } else {
+                    this.readValue([",", ")"]);
+                }
+                if (!this.accepts(",")) {
+                    break;
+                }
+            }
+            this.accepts(")");
+        }
+        this.accepts(":");
+        PythonToken first = this.token();
+        if (first.kind == PythonTokenKind.Line && first.indent > indent) {
+            if (this.ahead(1).kind == PythonTokenKind.Text) {
+                made.doc = docText(this.ahead(1));
+            }
+            this.readBlock(indent, made);
+        } else {
+            this.skipLine();
+        }
+        return made;
+    }
+
+    /// `NAME = value`, `name: type = value`, `Alias = list[int]`, `type Alias = ...`, `__all__ = [...]`.
+    fun readAssignment(owner: PythonClass?) {
+        if (this.sees("type") && this.ahead(1).kind == PythonTokenKind.Name && this.ahead(2).text == "=") {
+            String alias = this.ahead(1).text;
+            this.skipOne();
+            this.skipOne();
+            this.skipOne();
+            this.file.aliases[alias] = this.readType();
+            return;
+        }
+        PythonToken name = this.token();
+        if (name.kind != PythonTokenKind.Name || (this.ahead(1).text != "=" && this.ahead(1).text != ":")) {
+            return;
+        }
+        this.skipOne();
+        PythonField field = PythonField(name.text, null, this.place(name));
+        if (this.accepts(":")) {
+            field.type = this.readType();
+        }
+        if (this.accepts("=")) {
+            if (name.text == "__all__") {
+                List<String> offered = [];
+                while (!this.atLine()) {
+                    if (this.token().kind == PythonTokenKind.Text) {
+                        offered.add(literalInside(this.token()));
+                    }
+                    this.skipOne();
+                }
+                this.file.offered = offered;
+                return;
+            }
+            Int from = this.at;
+            field.given = this.readValue([]);
+            // A name for a type: `Vector = list[float]`, `Handler = Callable[[int], None]`.
+            PythonToken first = this.tokens[from];
+            if (owner == null && first.kind == PythonTokenKind.Name && (this.tokens[from + 1].text == "[" || field.type?.name == "TypeAlias")) {
+                Int after = this.at;
+                this.at = from;
+                this.file.aliases[name.text] = this.readType();
+                this.at = after;
+                return;
+            }
+        }
+        // The text on the next line documents it, as many tools read it.
+        if (this.token().kind == PythonTokenKind.Line && this.ahead(1).kind == PythonTokenKind.Text && this.ahead(1).text.startsWith("\"\"\"")) {
+            field.doc = docText(this.ahead(1));
+        }
+        if (owner == null) {
+            this.file.constants.add(field);
+        } else {
+            owner.fields.add(field);
+        }
+    }
+
+    // ── Annotations ──
+
+    fun readType(): PythonType {
+        Int from = this.at;
+        PythonType type = this.readTypePart();
+        while (this.accepts("|")) {
+            PythonType other = this.readTypePart();
+            if (type.name != "|") {
+                PythonType either = PythonType("|");
+                either.parts.add(type);
+                type = either;
+            }
+            type.parts.add(other);
+        }
+        List<String> words = [];
+        for (k in from..this.at) {
+            String word = this.tokens[k].text;
+            words.add(if (word == "," ) ", " else if (word == "|") " | " else word);
+        }
+        type.written = words.join("");
+        return type;
+    }
+
+    fun readTypePart(): PythonType {
+        PythonToken token = this.token();
+        if (token.kind == PythonTokenKind.Text) {
+            // An annotation in quotes: a name written later in the file.
+            this.skipOne();
+            PythonParser inner = PythonParser(PythonTokens(literalInside(token)).readAll(), this.file.path);
+            inner.skipOne();
+            return inner.readType();
+        }
+        if (this.sees("[") || this.sees("(")) {
+            String close = if (this.sees("[")) "]" else ")";
+            this.skipOne();
+            PythonType list = PythonType("[]");
+            while (!this.atEnd() && !this.sees(close)) {
+                list.parts.add(this.readType());
+                if (!this.accepts(",")) {
+                    break;
+                }
+            }
+            this.accepts(close);
+            return if (close == ")" && list.parts.length == 1) list.parts[0] else list;
+        }
+        this.accepts("*");
+        PythonType type = PythonType(this.token().text);
+        this.skipOne();
+        while (this.accepts(".")) {
+            type = PythonType(this.token().text);
+            this.skipOne();
+        }
+        if (this.accepts("[")) {
+            while (!this.atEnd() && !this.sees("]")) {
+                type.parts.add(this.readType());
+                if (!this.accepts(",")) {
+                    break;
+                }
+            }
+            this.accepts("]");
+        }
+        return type;
+    }
+}
+
+export fun readPython(text: String, path: String): PythonFile {
+    return PythonParser(PythonTokens(text).readAll(), path).readFile();
+}
