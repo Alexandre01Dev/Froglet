@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Froglet</title>
 <link rel="icon" href="f-petit.svg">
-<link rel="stylesheet" href="style.css?v=35">
+<link rel="stylesheet" href="style.css?v=41">
 </head>
 <body>
 <a class="saut" href="#contenu">Aller au contenu</a>
@@ -95,42 +95,30 @@
   </div>
   <div class="ribbit syntaxe">
     <div class="colonne">
-      <div class="onglets"><span class="puce">coffre.regles</span><small>votre syntaxe</small></div>
+      <div class="onglets"><span class="puce">chest.prizes</span><small>votre syntaxe</small></div>
       <div class="volet" data-modifiable id="regles"></div>
       <div class="onglets milieu"><span class="puce">main.flet</span><small>le programme qui s’en sert</small></div>
-      <div class="volet" data-langue="froglet" id="progDe"></div>
-      <pre class="sortie" id="tirage">un rubis</pre>
+      <div class="volet" data-langue="froglet" data-modifiable id="progDe"></div>
+      <pre class="sortie" id="tirage">une couronne</pre>
     </div>
     <div class="colonne">
-      <div class="onglets"><span class="puce">regles.fgram</span><small>les règles de cette syntaxe, une fois pour toutes</small></div>
-      <div class="volet" data-langue="fgram" id="gram"></div>
+      <div class="onglets"><span class="puce">prizes.fgram</span><small>les règles de cette syntaxe</small></div>
+      <div class="volet" data-langue="fgram" data-modifiable id="gram"></div>
     </div>
     <div class="etat"><span class="ok" id="regleEtat" aria-live="polite">Aucun problème</span></div>
   </div>
 </section>
 
-<section class="bloc cote envers">
-  <div class="ribbit terminal">
-    <div class="onglets"><span class="puce">Terminal</span></div>
-    <pre class="volet-texte"><b>$ frog new boutique</b>
-Created Froglet project 'boutique'
-  wrote AGENTS.md
-  wrote CLAUDE.md
-  wrote .mcp.json
-  wrote .claude/settings.json
-
-<b>$ frog mcp</b>
-<i>check     </i>vérifie un fichier
-<i>fix       </i>corrige ce qui est sûr
-<i>explain   </i>explique un code d’erreur
-<i>example   </i>montre un exemple qui tourne
-<i>doc       </i>ouvre la documentation</pre>
+<section class="bloc" id="ia">
+  <div class="danse-tete envers2 large2">
+    <svg id="robot" role="img" aria-label="Un robot tape du code pendant que la grenouille boit un chocolat dans son transat"></svg>
+    <div>
+      <h2>Votre IA sait déjà l’écrire.</h2>
+      <p><code>frog new</code> pose les règles du langage dans le projet, à côté du code. Quand votre IA hésite, elle demande à <code>frog</code>, qui relit, explique et corrige.</p>
+      <div class="pastilles commandes"><button type="button" data-commande="frog new boutique">frog new boutique</button><button type="button" data-commande="frog check main.flet">frog check main.flet</button><button type="button" data-commande="frog run main.flet">frog run main.flet</button><button type="button" data-commande="frog explain FLET1204">frog explain FLET1204</button><button type="button" data-commande="frog doc std.json">frog doc std.json</button></div>
+    </div>
   </div>
-  <div>
-    <h2>Votre IA sait déjà l’écrire.</h2>
-    <p><code>frog new</code> met les règles du langage dans le projet, et <code>frog mcp</code> répond à votre IA quand elle hésite. Chaque fois qu’elle modifie un fichier, frog le relit et corrige ce qui peut l’être.</p>
-    <img class="mini" src="code.svg" alt="">
-  </div>
+  <div class="ribbit term"><div class="onglets"><span class="puce">Terminal</span></div><div class="terminal2" id="terminal"></div></div>
 </section>
 
 <section class="bloc" id="reflexes">
@@ -147,22 +135,36 @@ Created Froglet project 'boutique'
   </div>
 </section>
 
-<section class="bloc paire">
-  <div>
-    <h2>Un programme, une page ou une bibliothèque C.</h2>
-    <p>Le même code part où vous en avez besoin.</p>
-    <dl class="sorties">
-      <div><dt>frog build --native</dt><dd>un exécutable seul, sans rien à installer à côté</dd></div>
-      <div><dt>frog build --target web</dt><dd>une page web, avec son moteur, en 11 Ko pour la roue ci-dessus</dd></div>
-      <div><dt>frog build --lib</dt><dd>une bibliothèque et son en-tête, pour C, Python ou Rust</dd></div>
-      <div><dt>frog run</dt><dd>tout de suite, sans rien préparer</dd></div>
-    </dl>
+<section class="bloc" id="sorties">
+  <div class="danse-tete">
+    <div>
+      <h2>Un programme, une page ou une bibliothèque.</h2>
+      <p>Un seul fichier suffit. frog en tire une application, une page web, ou une bibliothèque que C et Python appellent comme une des leurs.</p>
+      <div class="pastilles" id="cibles" role="tablist" aria-label="Ce que l’on veut obtenir"></div>
+    </div>
+    <svg id="magie" role="img" aria-label="La grenouille, en magicienne, sort un programme de son chapeau"></svg>
   </div>
-  <div>
-    <h2>Une grande bibliothèque avec.</h2>
-    <p>HTTP, WebSocket, SQLite, chiffrement, compression, images, JSON, CSV, TOML, expressions régulières, dates, journaux, tests, traduction, shaders, WebGL, contrats, calcul en parallèle.</p>
-    <p>Et <a href="#">frogpkg</a> pour trouver ou publier le reste.</p>
-    <img class="mini" src="colis.svg" alt="">
+  <div class="fenetres" id="fenetres2">
+    <div class="ribbit">
+      <div class="onglets"><span class="puce">wheel.flet</span><small>votre fichier</small></div>
+      <div class="volet" data-langue="froglet" id="roueFlet"></div>
+    </div>
+    <div class="ribbit">
+      <div class="onglets"><span class="puce" id="nomUsage"></span><small>celui qui s’en sert</small></div>
+      <div class="volet" id="usage"></div>
+      <pre class="sortie" id="faire" aria-live="polite"></pre>
+    </div>
+  </div>
+</section>
+
+<section class="bloc" id="bibliotheque">
+  <h2>Une grande bibliothèque avec.</h2>
+  <p>Tout est déjà là quand on installe frog. Prenez un livre pour voir ce qu’il fait. Et <a href="#">frogpkg</a> pour trouver ou publier le reste.</p>
+  <div class="rayon" id="rayon"></div>
+  <div class="ribbit livre-ouvert">
+    <div class="onglets"><span class="puce" id="nomLivre"></span><small id="dit"></small></div>
+    <div class="volet" data-langue="froglet" id="exemple"></div>
+    <pre class="sortie" id="resultat" aria-live="polite"></pre>
   </div>
 </section>
 
@@ -172,7 +174,7 @@ Created Froglet project 'boutique'
     <p>Vingt-sept étapes, du premier <code>print</code> à un projet complet. Chaque exemple se modifie et se lance dans la page.</p>
   </div>
   <ol class="etapes">
-    <li><b>Premiers bonds</b><span>installer, lancer, écrire de petits programmes</span></li>
+    <li><b>Premiers mots</b><span>installer, lancer, écrire de petits programmes</span></li>
     <li><b>La forme des données</b><span>records, structs, classes, enums</span></li>
     <li><b>Plusieurs choses à la fois</b><span>listes, dictionnaires, lambdas</span></li>
     <li><b>Partager et changer</b><span>qui tient une valeur, qui peut la modifier</span></li>
@@ -190,6 +192,6 @@ Created Froglet project 'boutique'
   <nav aria-label="Tout le site"><a href="#">Apprendre</a><a href="#">Référence</a><a href="#">Bibliothèque</a><a href="#">Paquets</a><a href="#">Comparer</a><a href="#">Benchmarks</a><a href="#">Entreprises</a></nav>
   <p>Froglet sortira sur GitHub. La documentation est déjà là.</p>
 </div></footer>
-<script type="module" src="page.js?v=35"></script>
+<script type="module" src="page.js?v=41"></script>
 </body>
 </html>

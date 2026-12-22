@@ -5,7 +5,7 @@ export function mot(code, texte, rang = 0) {                                    
   const ou = p => { const [d, m] = [...T].reverse().find(([d]) => d <= p); return [m, p - d] }, r = document.createRange(), [a, ai] = ou(i), [b, bi] = ou(i + texte.length - 1); r.setStart(a, ai); r.setEnd(b, bi + 1); return r.getBoundingClientRect()
 }
 export function lien(boite) {
-  const svg = document.createElementNS(NS, 'svg'), t = document.createElementNS(NS, 'path'), f = document.createElementNS(NS, 'path'); svg.classList.add('lien'); svg.setAttribute('aria-hidden', 'true'); t.setAttribute('class', 'trait'); f.setAttribute('class', 'fleche'); svg.append(t, f); boite.append(svg)
+  const svg = document.createElementNS(NS, 'svg'), t = document.createElementNS(NS, 'path'), f = document.createElementNS(NS, 'path'); svg.classList.add('fil-l'); svg.setAttribute('aria-hidden', 'true'); t.setAttribute('class', 'trait'); f.setAttribute('class', 'fleche'); svg.append(t, f); boite.append(svg)
   return {
     trace(a, b, anime = true) {
       const r = boite.getBoundingClientRect(); svg.setAttribute('viewBox', `0 0 ${r.width} ${r.height}`); if (!a || !b) { svg.style.opacity = 0; return } svg.style.opacity = 1; const X = v => v - r.left, Y = v => v - r.top; let d, x, y, ang

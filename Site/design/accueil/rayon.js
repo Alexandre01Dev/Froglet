@@ -1,0 +1,19 @@
+// Le bibliothecaire : une etagere de modules, une echelle a roulettes, et la grenouille qui glisse jusqu'au livre demande.
+import { pantin, el, met, mel, borne, doux } from './pantin.js?v=41'
+const { sin: S, cos: C, PI, abs, max, min, exp } = Math
+export function rayon(boite) {                                                   // boite contient les livres (des boutons) ; la scene se pose par-dessus, a l'echelle des pixels
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('class', 'echelle'); svg.setAttribute('aria-hidden', 'true'); boite.append(svg); const E = .245, tout = el('g', svg), ech = el('g', tout), qui = el('g', tout)
+  const MARCHE = 452; let H = 300
+  const montant = () => { ech.replaceChildren(); const h = H / E; for (const x of [-92, 92]) el('path', ech, { d: `M${x - 26},${800}L${x + 26},${800 - h - 40}`, stroke: '#BC7B42', 'stroke-width': 19, 'stroke-linecap': 'round' }); for (let y = 90; y < h; y += 121) el('path', ech, { d: `M${-104 + y * .05},${800 - y}H${80 + y * .05}`, stroke: '#D08F52', 'stroke-width': 15, 'stroke-linecap': 'round' }); for (const x of [-118, 66]) { el('circle', ech, { cx: x, cy: 806, r: 23, fill: '#17382A' }); el('circle', ech, { cx: x, cy: 806, r: 8, fill: '#CBDCC0' }) } }
+  const p = pantin(qui, { sol: 800 }); el('circle', p.surTete, { cx: 258, cy: 142, r: 76, fill: 'none', stroke: '#17382A', 'stroke-width': 12 }); el('path', p.surTete, { d: 'M184,150L108,176', stroke: '#17382A', 'stroke-width': 11, 'stroke-linecap': 'round' }); el('path', p.surTete, { d: 'M322,104Q340,74 366,78', fill: 'none', stroke: '#17382A', 'stroke-width': 10, 'stroke-linecap': 'round' })
+  let t = 0, x = 120, v = 0, but = 120, sens = 1, prend = 9, haut = 0
+  function image(dt) {
+    t += dt; prend += dt; const d = but - x; v += (d * 26 - v * 9.4) * dt; v = borne(v, -2100, 2100); x += v * dt; const w = S(t * 1.5), file = min(1, abs(v) / 420), tend = prend > .15 && prend < 1.7 && abs(d) < 46 ? 1 : 0; if (tend && prend < .3) prend = .3
+    p.vers({ x: 0, hx: 0, hh: 232 - 26 * file, lean: borne(-v / 58, -22, 22) * sens + (tend ? 10 : 0), cb: 0, tete: tend ? 4 : 1 + 2 * w, p1x: 58, p2x: -46, p1y: 0, p2y: 0, g1: 1, g2: 1, m1x: tend ? 246 : 176 - 24 * file, m1y: tend ? 10 - 20 * S(prend * 5) : 66, h1: tend ? .03 : .14, m2x: -78 - 60 * file, m2y: 130 - 130 * file, h2: -.14, px: tend ? 13 : file > .2 ? 13 : S(t * .5) > .5 ? -14 : 6, py: tend ? 5 : S(t * .37) > .6 ? 12 : 0, ir: 1, sx: sens }, dt, { _: 11, sx: 22 }); p.pas(dt)
+    met(tout, 'transform', `translate(${x.toFixed(1)} ${(H - 800 * E).toFixed(1)}) scale(${E})`); met(qui, 'transform', `translate(-6 ${-MARCHE + 12})`)
+    for (const r of ech.querySelectorAll('circle[r="8"]')) met(r, 'transform', `translate(${(9 * C(x / 6)).toFixed(1)} ${(9 * S(x / 6)).toFixed(1)})`)
+  }
+  const cadre = () => { const r = boite.getBoundingClientRect(); H = r.height; svg.setAttribute('viewBox', `0 0 ${r.width} ${r.height}`); montant() }; cadre(); image(.001)
+  const calme = matchMedia('(prefers-reduced-motion: reduce)').matches; let av = 0, vu = false, marche = false; const boucle = w => { if (!vu) { marche = false; return } image(min(.034, (w - av) / 1000 || .016)); av = w; requestAnimationFrame(boucle) }
+  return { cadre, tire: (a, f) => p.tire(a, f), va(px, direct) { const cible = px - (px > x ? 74 : -74) ; sens = px > x ? 1 : -1; if (abs(px - x) < 30) sens = 1; but = borne(cible, 46, boite.clientWidth - 46); if ((but < px) !== (sens > 0)) sens = but < px ? 1 : -1; prend = 0; if (direct || calme) { x = but; v = 0; image(.001) } }, fige(s) { for (let i = 0; i < s * 60; i++) image(1 / 60) }, demarre() { if (calme) return; new IntersectionObserver(e => { vu = e[e.length - 1].isIntersecting; if (vu && !marche) { marche = true; requestAnimationFrame(w => { av = w; boucle(w) }) } }, { rootMargin: '150px' }).observe(boite) } }
+}

@@ -1,5 +1,5 @@
 // Le coffre : la grenouille attend assise dessus en jouant avec son de. Elle le lance, il roule, et ce que dit le programme sort du coffre.
-import { pantin, el, met, mel, borne, doux, vers } from './pantin.js?v=35'
+import { pantin, el, met, mel, borne, doux, vers } from './pantin.js?v=41'
 const { sin: S, cos: C, PI, abs, max, min, floor, exp, random: alea } = Math, SOL = 800, D = 92, CX = -210, L = 316, HC = 176, HL = 84, OMBRE = '#E4EBDD'
 const POINTS = { 1: [[0, 0]], 2: [[-1, -1], [1, 1]], 3: [[-1, -1], [0, 0], [1, 1]], 4: [[-1, -1], [1, -1], [-1, 1], [1, 1]], 5: [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]], 6: [[-1, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1]] }
 const PRIX = {

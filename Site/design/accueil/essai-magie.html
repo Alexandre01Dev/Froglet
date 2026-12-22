@@ -1,0 +1,7 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="style.css"><body style="margin:0;background:#FBFCF9;font:600 12.5px system-ui;color:#173D2B"><div id="g" style="display:grid;grid-template-columns:repeat(6,1fr);gap:1px;background:#dfe6d8"></div>
+<script type="module">
+import { magie } from './magie.js?v=41'
+const vue = (titre, fais) => { const d = document.createElement('div'); d.style.cssText = 'background:#FBFCF9;height:210px;position:relative;overflow:hidden'; d.innerHTML = `<span style="position:absolute;left:7px;top:5px;z-index:2">${titre}</span><svg width="100%" height="210"></svg>`; g.append(d); const s = d.querySelector('svg'); try { fais(magie(s)) } catch (e) { d.append(e.message) } if (/NaN|undefined/.test(s.innerHTML)) d.style.background = '#FBB' }
+vue('au repos', s => s.fige(1.2)); for (const t of [.15, .45, .8, 1.1, 1.3]) vue(`page ${t}`, s => { s.fige(1); s.sors('page'); s.fige(t) })
+for (const n of ['program', 'page', 'c', 'python']) vue(n, s => { s.fige(1); s.sors(n); s.fige(2.4) }); vue('plus tard', s => { s.sors('c'); s.fige(5) }); vue('change', s => { s.sors('c'); s.fige(4); s.sors('page'); s.fige(.6) })
+</script>

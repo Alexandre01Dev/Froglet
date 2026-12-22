@@ -1,15 +1,22 @@
-import { scene } from './marche.js?v=35'
-import { tadpole, ENUMS } from './tadpole.js?v=35'
-import { danse } from './danse.js?v=35'
-import { coffre } from './coffre.js?v=35'
-import { cirque } from './cirque.js?v=35'
-import { lien, mot as mot_ } from './lien.js?v=35'
-import { filet } from './filet.js?v=35'
-import { REFLEXES } from './reflexes.js?v=35'
-import { menu } from './menu.js?v=35'
-import { execute, repare, compile, lance_, dis, charge, la } from './vrai.js?v=35'
-import { ressort } from './ressort.js?v=35'
-import { ligneDeau } from './ligne.js?v=35'
+import { scene } from './marche.js?v=41'
+import { tadpole, ENUMS } from './tadpole.js?v=41'
+import { danse } from './danse.js?v=41'
+import { coffre } from './coffre.js?v=41'
+import { cirque } from './cirque.js?v=41'
+import { lien, mot as mot_ } from './lien.js?v=41'
+import { filet } from './filet.js?v=41'
+import { DE } from './langues-du-de.js?v=41'
+import { REFLEXES } from './reflexes.js?v=41'
+import { robot } from './robot.js?v=41'
+import { terminal } from './terminal.js?v=41'
+import { magie } from './magie.js?v=41'
+import { rayon } from './rayon.js?v=41'
+import { SORTIES, LIVRES } from './sorties.js?v=41'
+import { etapes } from './etapes.js?v=41'
+import { menu } from './menu.js?v=41'
+import { execute, repare, compile, lance_, dis, charge, la } from './vrai.js?v=41'
+import { ressort } from './ressort.js?v=41'
+import { ligneDeau } from './ligne.js?v=41'
 const $ = i => document.getElementById(i)
 const ech = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
 // ---------- coloration : les mots de chaque langage, les couleurs du theme Etang de Ribbit
@@ -20,7 +27,7 @@ const L = {
   c: ['return struct typedef const if else for while', 'Vec2 double int void char float'],
   java: ['public static class record return new if throw for final private', 'List Point Path Predicate String double int Wheel'],
   cs: ['public static record class return new var', 'List Count int string double Wheel'],
-  vieux: ['let const var func fn def for in of if else return while foreach and or not int string String List mut', ''], loot: ['drop at level chance', ''], regles: ['avec on gagne sinon', ''], fgram: ['language tokens rules lower forms start skip keywords token as export fun return each sep', 'Table Drop ID NUMBER PERCENT EOF Int Bool module'],
+  vieux: ['let const var func fn def for in of if else return while foreach and or not int string String List mut', ''], loot: ['drop at level chance', ''], regles: ['', ''], fgram: ['language tokens rules lower forms start skip keywords token as export fun return each sep match', 'NUMBER WORD EOF Int String module'],
 }
 const ens = {}; for (const k in L) ens[k] = L[k].map(s => new Set(s.split(' ')))
 function teinte(txt, l) {
@@ -157,7 +164,7 @@ export fun dance(move: Move) { print("dance \${move}"); }
 export fun drink(what: Drink) { print("drink \${what}"); }
 `
 const pd = $('piste'), largeurPiste = () => Math.round(pd.clientWidth / Math.min(.31, pd.clientHeight / 900 || .31))
-const piste = danse(pd, { largeur: largeurPiste() }); piste.demarre()
+const piste = danse(pd, { largeur: largeurPiste() }); piste.fige(.9); piste.demarre()
 const lecture = document.createElement('div'); lecture.className = 'lecture'
 const td = tadpole($('toile'), { change: t => { dd?.mets(t); etatDanse(null) }, musique: n => piste.musique(n), joue: (f, a) => f ? piste.fait(f, a) : piste.stop(), ligne: n => { lecture.style.opacity = n ? 1 : 0; if (n) lecture.style.transform = `translateY(${(n - 1) * 100}%)` } })
 const etatDanse = f => { $('danseEtat').className = f ? 'ok non' : 'ok'; $('danseEtat').textContent = f || 'Aucun problème' }
@@ -208,7 +215,7 @@ double turn(double radius) {
     public static double Turn(double radius) => 2 * Math.PI * radius;
 }`, 'Wheel', 'Turn'],
 ]
-const li = $('langages'), piste2 = cirque($('cirque')); piste2.demarre(); let lg = 0, trompe = false; const fil = lien($('fenetres'))
+const li = $('langages'), piste2 = cirque($('cirque')); piste2.fige(.9); piste2.demarre(); let lg = 0, trompe = false; const fil = lien($('fenetres'))
 const relie = anime => { const f = A[lg][5], a = mot_($('etranger').querySelector('code'), f + '('), b = mot_($('importe').querySelector('code'), f); if (a) a.width -= 7; fil.trace(a, b, anime) }
 function montre(i, anime = true) {
   lg = i; const [n, fichier, l, code, m, f] = A[i]; $('nomEtranger').textContent = fichier; volet($('etranger'), code, { langue: l, apres: h => h.replace(`<span class="fn">${f}</span>`, `<span class="fn relie">${f}</span>`) }); volet($('importe'), `import ${m}.{${f}}\n\nprint(${f}(${trompe ? '"0.3"' : '0.3'}));`, { apres: h => (trompe ? h.replace('<span class="st">"0.3"</span>', '<span class="st fautif">"0.3"</span>') : h).replace(`{</span>${f}<`, `{</span><span class="relie">${f}</span><`) })
@@ -218,34 +225,28 @@ function montre(i, anime = true) {
 A.forEach(([n], i) => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'tab'); b.textContent = n; b.onclick = () => montre(i); li.append(b) }); montre(+q.get('langage') || 0, false)
 $('trompe').onclick = () => { trompe = !trompe; montre(lg, false) }; addEventListener('resize', () => relie(false)); document.fonts.ready.then(() => relie(false))
 new IntersectionObserver((e, o) => { if (e[0].isIntersecting) { o.disconnect(); relie(true) } }, { threshold: .5 }).observe($('fenetres'))
-// ---------- votre propre syntaxe : une phrase par face du de
-const REGLES_DE = `avec 6 on gagne une couronne
-avec 5 on gagne un rubis
-avec 4 on gagne un chapeau
-sinon une mouche
-`
-const PROG_DE = n => `include "coffre.regles" as coffre;
-
-const de = ${n};
-print(coffre.gain(de));`
-const GRAM_DE = `language regles {
-    forms = module
-    start = Regles
-}`
-let regles = { faces: {}, sinon: '' }, faceDe = 5
-const litRegles = t => {
-  const r = { faces: {}, sinon: '' }; let faute = ''
-  t.split('\n').forEach((l, i) => { const s = l.trim(); if (!s || faute) return; const m = s.match(/^avec (\d+) on gagne (.+)$/), d = s.match(/^sinon (.+)$/); if (m) { if (+m[1] < 1 || +m[1] > 6) faute = `coffre.regles, ligne ${i + 1} : un dé n’a pas de ${m[1]}`; else r.faces[m[1]] = m[2] } else if (d) r.sinon = d[1]; else faute = `coffre.regles, ligne ${i + 1} : cette phrase ne suit pas la grammaire` })
-  if (!faute && !r.sinon) faute = 'coffre.regles : il manque la phrase qui commence par sinon'
-  $('regleEtat').className = faute ? 'ok non' : 'ok'; $('regleEtat').textContent = faute || 'Aucun problème'; if (!faute) regles = r; return !faute
-}
-const vg = volet($('regles'), REGLES_DE, { langue: 'regles', change: litRegles }); volet($('gram'), GRAM_DE); litRegles(REGLES_DE)
-const vd = volet($('progDe'), PROG_DE(faceDe), { apres: h => h.replace(/(de <span class="op">=<\/span> )<span class="nu2">(\d+)/, '$1<span class="nu2 mut">$2') })
-const caisse = coffre($('coffre'), { quand: (n, face) => { if (n !== 'face') return; faceDe = face; vd.mets(PROG_DE(face)); const mot = regles.faces[face] || regles.sinon; $('tirage').textContent = mot; caisse.ouvre(mot).then(() => { $('lancer').disabled = false }) } }); caisse.demarre()
-$('lancer').onclick = () => { if (!litRegles(vg.texte)) return; if (caisse.lance(1 + Math.floor(Math.random() * 6))) { $('lancer').disabled = true; $('tirage').textContent = '…' } }
+// ---------- votre propre syntaxe : une phrase par face du de. Le compilateur de la page lit la grammaire, le fichier et le programme pour de vrai
+const LD = DE[q.get('langue')] || DE.fr, PROG_DE = LD['main.flet'].trim(), avecDe = (t, n) => t.replace(/(const dice = )\d+/, '$1' + n)
+let faceDe = 6, essaiDe = 0
+const motsCles = () => { const m = new Set(); for (const [, l] of (vm?.texte ?? LD['prizes.fgram']).matchAll(/keywords((?:\s+"[^"]*")+)/g)) for (const [, w] of l.matchAll(/"([^"]*)"/g)) for (const x of w.split(/\s+/)) m.add(x); return m }
+let vm = null; const teinteRegles = h => { const m = motsCles(); return h.replace(/[\p{L}\p{M}’']+/gu, (w, i, s) => s[i - 1] !== '<' && s[i - 1] !== '/' && !/<[^>]*$/.test(s.slice(0, i)) && m.has(w) ? `<span class="kw">${w}</span>` : w) }
+const etatDe = f => { $('regleEtat').className = f ? 'ok non' : 'ok'; $('regleEtat').textContent = f || 'Aucun problème' }
+const fichiersDe = () => ({ 'project.pad': LD['project.pad'], 'prizes.fgram': vm.texte, 'chest.prizes': vg.texte, 'main.flet': vd.texte })
+async function ouvreCoffre() { const moi = ++essaiDe, r = await execute(fichiersDe(), 'main.flet').catch(() => null); if (!r || r.annule || moi !== essaiDe) return null; etatDe(r.fautes ? dis(r.fautes[0], true) : null); return r.lignes?.join('\n') ?? null }
+const change = () => { clearTimeout(change.t); change.t = setTimeout(async () => { const s = await ouvreCoffre(); if (s !== null) $('tirage').textContent = s }, 260) }
+const vg = volet($('regles'), LD['chest.prizes'].trim(), { langue: 'regles', change, apres: teinteRegles })
+vm = volet($('gram'), LD['prizes.fgram'].trim(), { change: () => { vg.mets(vg.texte); change() } }); vg.mets(vg.texte)
+const vd = volet($('progDe'), PROG_DE, { change, apres: h => h.replace(/(dice <span class="op">=<\/span> )<span class="nu2">(\d+)/, '$1<span class="nu2 mut">$2') })
+const simple = n => { for (const l of LD['chest.prizes'].trim().split('\n')) { const m = l.match(/(\d+)/); if (m && +m[1] === n) return l.slice(m.index + m[1].length).trim().replace(/^on gagne /, '') } return LD['chest.prizes'].trim().split('\n').pop().replace(/^sinon /, '') }
+const caisse = coffre($('coffre'), { quand: async (quoi, face) => {
+  if (quoi !== 'face') return; faceDe = face; vd.mets(avecDe(vd.texte, face)); let s = await Promise.race([ouvreCoffre(), new Promise(r => setTimeout(r, 6000, null))]); if (s === null && vg.texte === LD['chest.prizes'].trim()) s = simple(face)
+  $('tirage').textContent = s ?? ''; caisse.ouvre(s || 'mouche').then(() => { $('lancer').disabled = false })
+} }); caisse.fige(.9); caisse.demarre()
+$('lancer').addEventListener('pointerenter', () => charge().catch(() => {}), { once: true })
+$('lancer').onclick = () => { if (caisse.lance(1 + Math.floor(Math.random() * 6))) { $('lancer').disabled = true; $('tirage').textContent = '…' } }
 // ---------- les vieux reflexes : on ecrit comme avant, frog met ses mots a la place
 const VIEUX = REFLEXES
-const lr = $('origines'), chasseur = filet($('filet')); chasseur.demarre(); let or = 0, ronde = 0
+const lr = $('origines'), chasseur = filet($('filet')); chasseur.fige(.9); chasseur.demarre(); let or = 0, ronde = 0
 const vr = volet($('reflexe'), VIEUX[0].avant, { langue: 'vieux', change: () => { ronde++; chasseur.vide(); auRepos() } })
 const etatReflexe = (t, bien) => { $('corrigeEtat').className = bien ? 'ok' : 'ok non'; $('corrigeEtat').textContent = t }
 const auRepos = () => { $('corrige').textContent = 'frog check'; $('corrige').disabled = false; etatReflexe('Du ' + VIEUX[or].nom + ', pas encore du Froglet', false) }
@@ -260,6 +261,27 @@ $('corrige').onclick = async () => {
   await chasseur.chasse(mots.slice(0, 7).map(([l, m]) => ({ mot: m, x: Math.min(col(l, m), r.left + 420), y: r.top + (l - .5) * H, la: () => { const k = base.get(l) - 1; base.set(l, k); if (!k) { faites.add(l - 1); if (moi === ronde) peins(faites) } } }))); if (moi !== ronde) return
   vr.mets(apres); $('corrige').disabled = false; $('corrige').textContent = 'Recommencer'; const n = A.filter((l, i) => l !== B[i]).length; reste.length ? etatReflexe(`${n ? n + (n > 1 ? ' lignes réparées. ' : ' ligne réparée. ') : ''}Ligne ${reste[0].line} : ${reste[0].message}`, false) : etatReflexe(n ? `${n} ${n > 1 ? 'lignes réparées' : 'ligne réparée'}, c’est du Froglet` : 'Rien à réparer', true)
 }
+// ---------- l'IA : le vrai frog, dans un terminal de la page
+const machine = robot($('robot')); machine.fige(.9); machine.demarre()
+const vraiFrog = () => import('../froglet/frog-cli.js')
+const term = terminal($('terminal'), { module: vraiFrog, fichiers: { 'main.flet': 'let frogs = ["Kero", "Lily", "Moss"];\nfor (const frog of frogs) {\n    console.log("Coâ, " + frog);\n}\n' }, humeur: h => machine.est(h) })
+term.ecris('Le vrai frog, compilé pour le web. Essayez une commande, ou tapez la vôtre.', 't-gris')
+for (const c of document.querySelectorAll('[data-commande]')) c.onclick = () => term.tape(c.dataset.commande)
+$('terminal').addEventListener('pointerenter', () => vraiFrog().then(m => m.charge({ files: term.disque, cwd: '/pond' })).catch(() => {}), { once: true })
+// ---------- les sorties : un seul fichier, quatre usages
+const lc = $('cibles'), mage = magie($('magie')); mage.fige(.9); mage.demarre(); const fil2 = lien($('fenetres2')); let cb = 0
+volet($('roueFlet'), SORTIES.wheel, { apres: h => h.replace('<span class="fn">turn</span>', '<span class="fn relie">turn</span>') })
+const relie2 = a => fil2.trace(mot_($('roueFlet').querySelector('code'), 'turn('), mot_($('usage').querySelector('code'), SORTIES.usages[cb].mot), a)
+function sortie(i, anime = true) { cb = i; const u = SORTIES.usages[i]; $('nomUsage').textContent = u.fichier; volet($('usage'), u.code, { langue: u.langue, apres: h => h.replace(new RegExp(`(<span class="fn">)(${u.mot})(</span>)`), '<span class="fn relie">$2$3') }); $('faire').textContent = u.sortie; [...lc.children].forEach((b, j) => b.setAttribute('aria-selected', j === i)); if (anime) mage.sors(u.cle); relie2(anime) }
+SORTIES.usages.forEach((u, i) => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'tab'); b.textContent = u.nom; b.onclick = () => sortie(i); lc.append(b) }); sortie(0, false)
+addEventListener('resize', () => relie2(false)); document.fonts.ready.then(() => relie2(false)); new IntersectionObserver((e, o) => { if (e[0].isIntersecting) { o.disconnect(); sortie(0) } }, { threshold: .5 }).observe($('fenetres2'))
+// ---------- la bibliotheque : on prend un livre sur l'etagere
+const et = $('rayon'), COUL = ['#138A7A', '#86C440', '#FFD25A', '#FF6F61', '#1E5138', '#8FDCCB', '#E9C48F', '#C9E3A8'], livres = []
+LIVRES.forEach((l, i) => { const b = document.createElement(l.code ? 'button' : 'span'), c = COUL[(i * 5 + (i >> 2)) % 8]; if (l.code) b.type = 'button'; b.className = 'livre'; b.style.cssText = `--c:${c};--h:${74 + (i * 37) % 25}%;color:${['#138A7A', '#FF6F61', '#1E5138'].includes(c) ? '#fff' : '#15261D'}`; b.innerHTML = `<span>${l.nom}</span>`; if (l.code) b.onclick = () => prends(l, b); et.append(b); l.b = b; if (l.code) livres.push(l) })
+const biblio = rayon(et); biblio.demarre()
+function prends(l, b, direct) { for (const x of livres) x.b.classList.toggle('sorti', x === l); biblio.va(b.offsetLeft + b.offsetWidth / 2, direct); $('nomLivre').textContent = l.nom; $('dit').textContent = l.dit; volet($('exemple'), l.code); $('resultat').textContent = l.sortie }
+prends(livres[0], livres[0].b, true); addEventListener('resize', () => biblio.cadre()); document.fonts.ready.then(() => { biblio.cadre(); const l = livres.find(x => x.b.classList.contains('sorti')); biblio.va(l.b.offsetLeft + l.b.offsetWidth / 2, true) })
+etapes(document.querySelector('.etapes'))
 // ---------- le defilement tire un peu sur l'eau et sur les personnages
-const tire = (s, d = 0) => { const r = document.documentElement.style; r.setProperty('--tire', s.toFixed(2) + 'px'); r.setProperty('--pli', (s / 10).toFixed(3)); sc.tire(s / 8, d); piste.tire(s / 8, d); caisse.tire(s / 8, d); piste2.tire(s / 8, d); chasseur.tire(s / 8, d) }
+const tire = (s, d = 0) => { const r = document.documentElement.style; r.setProperty('--tire', s.toFixed(2) + 'px'); r.setProperty('--pli', (s / 10).toFixed(3)); sc.tire(s / 8, d); piste.tire(s / 8, d); caisse.tire(s / 8, d); piste2.tire(s / 8, d); chasseur.tire(s / 8, d); machine.tire(s / 8, d); mage.tire(s / 8, d) }
 ressort((s, d, dt) => { mare.tire(d * dt); tire(s, d) }); if (q.get('tire')) setTimeout(() => tire(+q.get('tire')), 700); if (q.get('saut')) { sc.tire(-1, -2400); sc.simule(.05); sc.tire(-1); sc.simule(+q.get('saut')) }
