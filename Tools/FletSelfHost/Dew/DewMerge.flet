@@ -1589,6 +1589,9 @@ class Frame {
     fun statement(statement: DewStatement) {
         if (statement.kind == DewStatementKind.Declare) {
             DewVariable variable = statement.variable as DewVariable;
+            if (!variable.isRead) {
+                return;
+            }
             IrExpr value = this.expr(statement.value as DewExpr);
             IrVariable made = IrVariable(this.localName(variable.name), variable.type, IrRole.Local);
             this.merge.useType(variable.type);

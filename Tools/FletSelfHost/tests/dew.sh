@@ -70,7 +70,16 @@ if [ "$only" != parser ]; then
                 is "glslc-$name-$target-$stage" $?
             done
         done
+        awk -f "$here/dew/unread.awk" "$work/$name-web/$name.vert" "$work/$name-web/$name.frag" > "$work/unread-$name.got"; : > "$work/unread.want"
+        check "nothing-unread-$name" "$work/unread-$name.got" "$work/unread.want"
     done
+
+    # What a file has too much of does not reach the card either.
+    timeout 60 "$frog" dew "$here/dew/spare.dew" Spare --target web -o "$work/Spare-web" > "$work/spare.log" 2>&1
+    awk -f "$here/dew/unread.awk" "$work/Spare-web/Spare.vert" "$work/Spare-web/Spare.frag" > "$work/spare.got" 2>&1
+    sed 's,//.*,,' "$work/Spare-web/Spare.vert" "$work/Spare-web/Spare.frag" | grep -cw 'never\|idle\|wet\|NEVER\|spare' >> "$work/spare.got"
+    echo 0 > "$work/spare.want"
+    check nothing-spare "$work/spare.got" "$work/spare.want"
 
     # 4. A long text is never cut: 4,000 numbers in one constant, more than the 16 KiB a native program displays.
     {

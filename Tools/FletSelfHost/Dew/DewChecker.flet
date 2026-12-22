@@ -402,6 +402,7 @@ export class DewChecker {
         }
         if (def.givesValue()) {
             this.statements(def.statements);
+            markReads(def.statements);
             if (!this.returns(def.statements)) {
                 this.error("FLET1382", "${def.name} gives a ${def.result.name}: a return is missing at its end.", def.span);
             }
@@ -604,6 +605,7 @@ export class DewChecker {
         this.sawPicture = false;
         this.open();
         this.statements(item.statements);
+        markReads(item.statements);
         this.close();
         item.readsPicture = this.sawPicture;
         this.sawPicture = this.sawPicture || before;
@@ -1886,5 +1888,39 @@ export class DewChecker {
             }
         }
         return true;
+    }
+}
+
+/// Marks what the statements need, the last first: what a declaration is made of counts only when its variable does.
+fun markReads(statements: List<DewStatement>) {
+    var i = statements.length - 1;
+    while (i >= 0) {
+        DewStatement statement = statements[i];
+        i -= 1;
+        DewVariable? variable = statement.variable;
+        if (statement.kind == DewStatementKind.Declare && variable != null && !variable.isRead) {
+            continue;
+        }
+        markReads(statement.other);
+        markReads(statement.body);
+        for (read in statement.reads) {
+            read.isRead = true;
+        }
+        markRead(statement.target);
+        markRead(statement.value);
+        markRead(statement.end);
+    }
+}
+
+fun markRead(expr: DewExpr?) {
+    if (expr == null) {
+        return;
+    }
+    DewVariable? variable = expr.variable;
+    if (variable != null) {
+        variable.isRead = true;
+    }
+    for (inner in expr.args) {
+        markRead(inner);
     }
 }

@@ -20,6 +20,8 @@ export class DewVariable {
     var path: String = "";
     /// The number of the variable in its compilation, once declared.
     var id: Int = 0;
+    /// For a value declared in a body: a later statement needs it. One that nothing needs is not written.
+    var isRead: Bool = false;
     /// For the number of a loop: the least and the most it is, when the compiler sees them.
     var least: Int? = null;
     var most: Int? = null;
