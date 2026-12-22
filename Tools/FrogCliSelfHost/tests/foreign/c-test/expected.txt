@@ -1,0 +1,3 @@
+ok    work_test.flet › testSquares
+1 test passed
+  1 file · 1.3 s

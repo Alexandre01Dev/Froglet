@@ -1,0 +1,1 @@
+$ cd app && "$frog" install 2>&1 | head -4; "$frog" install --allow-capability ffi 2>&1; "$frog" run main.flet 2>&1

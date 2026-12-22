@@ -1,0 +1,2 @@
+build --native main.flet -o program --quiet
+$ mkdir -p "$dir/elsewhere" && mv "$dir/program" "$dir/elsewhere/" && rm "$dir/physics.c" "$dir/physics.h" && cd / && "$dir/elsewhere/program"

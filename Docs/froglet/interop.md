@@ -43,9 +43,9 @@ Froglet a library that other languages use, see [libraries](libraries.md).
 | Froglet | C | Rust |
 |---|---|---|
 | `Int`, `Float`, `Bool` | numbers, enums, `bool` | numbers, `bool` |
-| `String` | `char *`, `char[n]` | `String`, `&str`, `char` |
+| `String` | `char *`, `char[n]` | `String`, `&str`, `char`, `Path`, `impl Into<String>` |
 | `T?` | a pointer that may be NULL | `Option<T>` |
-| `List`, `Set`, `Map` | a pointer and its length, `T[n]` | `Vec`, slices, `HashSet`, `HashMap` and their like |
+| `List`, `Set`, `Map` | a pointer and its length, `T[n]` | `Vec`, slices, iterators, `HashSet`, `HashMap` and their like |
 | a record | a struct | a struct whose fields are `pub` |
 | an enum | constants | an enum, with what its variants hold |
 | a class | a struct that is only known by its pointer | a struct with methods |
@@ -116,7 +116,8 @@ Give the C++ file a header in C, and drop both: `bag.h` and `bag.cpp`. An except
   library declares `pub`. cargo compiles it, with the crates it depends on, which it downloads the first time as it always does.
 - `Result<T, E>` is `Result<T, E>`: `match` it. An error type that has parts is an enum with the same parts; another one is an `Error`
   whose code is the type's name and whose message is what it displays.
-- A panic is an `Error` whose code is `Panic`.
+- A panic is an `Error` whose code is `Panic`. A failure with a file has its kind as its code: `NotFound`, `PermissionDenied`.
+- An object prints as its `Display` says, else its `Debug`: `print("${shelf}")`.
 - An object is let go when Froglet's last use of it is gone; `dispose()` does it sooner. One that is given to a function that keeps it is
   gone for Froglet too (`FLET3107`). Rust's rule of borrowing holds while the program runs: an object that a call is changing cannot be used
   inside that call (`FLET3109`).
@@ -134,4 +135,12 @@ and `rustc`.
 ## Limits
 
 - A page for the web runs none of this (`FLET1395`), and a bytecode file cannot carry it (`CCMEL04`).
-- An object of the other side stays in the thread that made it: a worker cannot be given one.
+- An object of the other side stays in the thread that made it: a worker cannot be given one. Functions may be called from several
+  workers at once, when the C or Rust behind them allows it.
+- A Froglet function may be called by the other side only from the thread that gave it. From another one, the program stops with a
+  message (`FLET3108`).
+
+## What it costs
+
+A call with numbers takes about as long as a call of C; a text or a record is copied each way, which takes a few hundred nanoseconds. A call that
+is made a million times a second should be given a list once rather than an element a million times.

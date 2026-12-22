@@ -1,0 +1,2 @@
+import work.{squares}
+print(squares(3));
