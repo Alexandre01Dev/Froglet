@@ -26,6 +26,7 @@ public static class Anything
     };
     public static object? Same(object? value) => value;
     public static string Named(string name, object? value = null) => name + " " + Kind(value);
+    public static string Old(string name = null, List<int> all = null) => (name ?? "nobody") + " " + (all?.Count ?? -1);
     public static object[] Many() => [1, 2.5, "three", true, 'c', new Pet("Rex", 4), Size.Large, new List<int> { 1, 2 }, new Dictionary<string, int> { ["a"] = 1 }, new DateTime(2026, 1, 2)];
     public static object Strange() => new System.Text.StringBuilder("x");
     public static string Told(Exception failure) => failure.GetType().Name + ": " + failure.Message;

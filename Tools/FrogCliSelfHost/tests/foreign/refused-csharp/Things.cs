@@ -11,5 +11,7 @@ public static class Words
     public static string Shout(string text) => text.ToUpperInvariant();
 }
 
+public interface IMade { static abstract int Count(); }
+
 /// <summary>Holds one of anything.</summary>
 public class Box<T> { }

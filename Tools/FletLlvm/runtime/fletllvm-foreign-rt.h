@@ -280,7 +280,11 @@ int32_t flet_number(FletCall *call, const FletValue *value) {
         }
     } else if (given.kind == FROGLET_OBJECT) {
         FletLlvmClassDesc *found = fletllvm_class_of(froglet_as_object(given)->klass);
-        return found == NULL ? -1 : (int32_t)(found - module->classes);
+        for (int32_t k = 0; k < module->class_count; k++) {
+            if (found == &module->classes[k])
+                return k;
+        }
+        return -1;
     }
     return -1;
 }
@@ -1017,10 +1021,11 @@ struct FletCallback {
     FletLlvmModule *module;
 };
 
-/* The functions kept by this thread. The other side holds a number: an index and how many times its place was used. */
+/* The functions kept by this thread. The other side holds a number: an index, and how many the program had kept by then, so that
+ * no other thread has given the same. */
 typedef struct FletKept {
     FletCallback callback;
-    uint32_t uses;
+    uint32_t serial;
     bool live, stays;
     /* The next free place, when this one is; -1: none. */
     int32_t next;
@@ -1030,9 +1035,10 @@ static FROGLET_RT_TLS FletKept **flet_kept = NULL;
 static FROGLET_RT_TLS uint32_t flet_kept_count = 0;
 static FROGLET_RT_TLS uint32_t flet_kept_room = 0;
 static FROGLET_RT_TLS int32_t flet_kept_free = -1;
+static uint32_t flet_kept_ever = 0;
 
-static FletCallback *flet_number_of(uint32_t index, uint32_t uses) {
-    return (FletCallback *)(uintptr_t)(((uint64_t)(uses & 0xFFFFFF) << 32) | ((uint64_t)index + 1) << 4);
+static FletCallback *flet_number_of(uint32_t index, uint32_t serial) {
+    return (FletCallback *)(uintptr_t)(((uint64_t)(serial & 0xFFFFFF) << 32) | ((uint64_t)index + 1) << 4);
 }
 
 static FletKept *flet_find_callback(FletCallback *number) {
@@ -1041,7 +1047,7 @@ static FletKept *flet_find_callback(FletCallback *number) {
     if (number == NULL || (bits & 15) != 0 || index >= flet_kept_count)
         return NULL;
     FletKept *kept = flet_kept[index];
-    return kept->live && (kept->uses & 0xFFFFFF) == bits >> 32 ? kept : NULL;
+    return kept->live && (kept->serial & 0xFFFFFF) == bits >> 32 ? kept : NULL;
 }
 
 static void flet_forget_callback(FletCallback *number) {
@@ -1081,10 +1087,10 @@ static FletCallback *flet_place_callback(FletCall *call, FrogletValue function) 
     flet_kept_free = kept->next;
     kept->callback.function = froglet_retain(function);
     kept->callback.module = FLET_MODULE(call);
-    kept->uses += 1;
+    kept->serial = __atomic_add_fetch(&flet_kept_ever, 1, __ATOMIC_RELAXED);
     kept->live = true;
     kept->stays = false;
-    return flet_number_of((uint32_t)index, kept->uses);
+    return flet_number_of((uint32_t)index, kept->serial);
 }
 
 static bool flet_is_function(FletCall *call, const FletValue *value) {
@@ -1110,7 +1116,7 @@ FletCallback *flet_keep_callback(FletCall *call, const FletValue *function, bool
     for (uint32_t k = 0; stays && k < flet_kept_count; k++) {
         /* The same function kept again is the same number; not that of one lent to a call, which forgets it. */
         if (flet_kept[k]->live && flet_kept[k]->stays && flet_kept[k]->callback.function.payload.bits == given.payload.bits)
-            return flet_number_of(k, flet_kept[k]->uses);
+            return flet_number_of(k, flet_kept[k]->serial);
     }
     FletLent *lent = stays ? NULL : flet_lend(call, 0);
     FletCallback *number = flet_failed(call) ? NULL : flet_place_callback(call, given);

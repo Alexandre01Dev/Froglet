@@ -436,6 +436,9 @@ export class ForeignModule {
     var classes: List<ForeignClass> = [];
     var constants: List<ForeignConstant> = [];
     var skipped: List<ForeignSkipped> = [];
+    /// What the file keeps to itself, or has here under another name: said by the error of a line that asks for it, and in no
+    /// list of what the file offers.
+    var hidden: List<ForeignSkipped> = [];
     var problems: List<ForeignProblem> = [];
 
     init(language: String, path: String) {

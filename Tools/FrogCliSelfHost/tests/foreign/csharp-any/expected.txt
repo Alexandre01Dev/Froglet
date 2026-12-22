@@ -1,5 +1,6 @@
 null Int64 1 Double 1.5 String text Boolean True
 x null x null x Int64 2
+nobody -1 x -1 nobody 2
 list of Int64 1,String two,null map of a=Int64 1,b=list of Int64 2
 Pet Pet { Name = Rex, Legs = 4 } Size Large
 itself true true

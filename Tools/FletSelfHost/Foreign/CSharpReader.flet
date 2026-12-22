@@ -127,6 +127,8 @@ export class CSharpDeclaration {
     var isRecord: Bool = false;
     /// `ref struct`: a value that no variable of another language can hold.
     var isByRef: Bool = false;
+    /// An interface with `static abstract` members: C# takes no value of its type.
+    var isContract: Bool = false;
     var isGeneric: Bool = false;
     var bases: List<CSharpType> = [];
     /// `class Counter(long start)`, `record Point(double X, double Y)`; a delegate's.
@@ -154,7 +156,7 @@ export class CSharpDeclaration {
 
     /// Whether Froglet can have one.
     fun isOffered(): Bool {
-        return this.isPublic && !this.isGeneric && !this.isByRef;
+        return this.isPublic && !this.isGeneric && !this.isByRef && !this.isContract && !this.attributes.contains("Refused");
     }
 
     /// The public data of a record or of a struct, in the order it is written: what it is made of, then its other fields and
@@ -194,11 +196,14 @@ export class CSharpFile {
     var usings: List<String> = [];
     /// `using Money = System.Decimal;`
     var aliases: Map<String, CSharpType> = {};
-    /// It holds `global using` lines, which count in every file.
+    /// It holds `global using` lines, which count in every file: the names that these give.
     var isGlobal: Bool = false;
+    var globals: Map<String, CSharpType> = {};
     /// Every name written in it, and the names of the methods it adds to other types (`this string text`).
     var names: Set<String>;
     var extensions: List<String> = [];
+    /// The functions that are in no class, of a program that starts in this file.
+    var loose: List<CSharpMember> = [];
 
     init(path: String) {
         this.path = path;
@@ -243,6 +248,10 @@ class CSharpTokens {
     }
 
     fun keep(kind: CSharpTokenKind, start: Int, line: Int, column: Int): CSharpToken {
+        if (this.at > this.codes.length) {
+            // A backslash was the last of the file.
+            this.at = this.codes.length;
+        }
         CSharpToken token = CSharpToken(kind, this.text.substring(start, this.at - start), line, column);
         if (this.doc.length > 0) {
             token.doc = this.doc.join("\n");
@@ -864,16 +873,41 @@ class CSharpParser {
         if (this.readsType(doc, attributes, modifiers, null)) {
             return;
         }
-        // A statement of a program that starts in this file.
-        if (this.sees("{")) {
+        this.readStatement();
+    }
+
+    /// A statement of a program that starts in this file, or a function of it.
+    fun readStatement() {
+        Int start = this.at;
+        CSharpType type = this.readType();
+        CSharpToken name = this.token();
+        if (this.at > start && name.kind == CSharpTokenKind.Name && this.isWord(this.ahead(1), "(")) {
+            this.skipOne();
             this.skipBrackets();
-        } else {
-            this.skipToEnd();
+            if (this.sees("{") || this.sees("=>")) {
+                this.file.loose.add(CSharpMember(CSharpMemberKind.Method, name.text, type, this.placeOf(name)));
+                this.skipBody();
+                return;
+            }
+        }
+        this.at = start;
+        while (!this.atEnd() && !this.sees("}") && !this.accepts(";")) {
+            Bool isBlock = this.sees("{");
+            if (isBlock || this.sees("(") || this.sees("[")) {
+                this.skipBrackets();
+                if (isBlock && this.token().kind == CSharpTokenKind.Name) {
+                    // `if (ready) { ... }` ends there, `new Point { X = 1 };` does not.
+                    return;
+                }
+            } else {
+                this.skipOne();
+            }
         }
     }
 
     fun readUsing() {
-        this.file.isGlobal = this.accepts("global") || this.file.isGlobal;
+        Bool isGlobal = this.accepts("global");
+        this.file.isGlobal = isGlobal || this.file.isGlobal;
         this.skipOne();
         if (this.sees("(") || this.sees("var") || this.sees("await")) {
             this.skipToEnd();
@@ -885,7 +919,11 @@ class CSharpParser {
             String name = this.token().text;
             this.skipOne();
             this.skipOne();
-            this.file.aliases[name] = this.readType();
+            CSharpType meant = this.readType();
+            this.file.aliases[name] = meant;
+            if (isGlobal) {
+                this.file.globals[name] = meant;
+            }
             this.skipToEnd();
             return;
         }
@@ -987,6 +1025,10 @@ class CSharpParser {
             gives = this.readType();
         }
         CSharpToken name = this.token();
+        if (name.kind != CSharpTokenKind.Name) {
+            // Half written.
+            return true;
+        }
         this.skipOne();
         CSharpDeclaration made = CSharpDeclaration(form, name.text, this.placeOf(name));
         made.doc = doc;
@@ -1054,13 +1096,17 @@ class CSharpParser {
                 doc = this.token().doc;
             }
             CSharpToken name = this.token();
-            this.skipOne();
-            CSharpValue value = CSharpValue(name.text, this.placeOf(name));
-            value.doc = doc;
-            if (this.accepts("=")) {
-                value.value = this.readValue("}");
+            if (name.kind == CSharpTokenKind.Name) {
+                this.skipOne();
+                CSharpValue value = CSharpValue(name.text, this.placeOf(name));
+                value.doc = doc;
+                if (this.accepts("=")) {
+                    value.value = this.readValue("}");
+                }
+                made.values.add(value);
+            } else {
+                this.readValue("}");
             }
-            made.values.add(value);
             if (!this.accepts(",")) {
                 break;
             }
@@ -1122,6 +1168,9 @@ class CSharpParser {
             this.skipBody();
             return;
         }
+        if (owner.form == CSharpForm.Interface && modifiers.has("static") && modifiers.has("abstract")) {
+            owner.isContract = true;
+        }
         Bool isEvent = this.accepts("event");
         CSharpToken first = this.token();
         CSharpMember made = CSharpMember(CSharpMemberKind.Constructor, first.text, CSharpType(CSharpKind.Named, "void"), this.placeOf(first));
@@ -1170,6 +1219,11 @@ class CSharpParser {
             isHidden = true;
         }
         CSharpToken name = this.token();
+        if (name.kind != CSharpTokenKind.Name) {
+            // Half written.
+            this.skipBody();
+            return;
+        }
         this.skipOne();
         made.name = name.text;
         made.place = this.placeOf(name);
@@ -1228,6 +1282,9 @@ class CSharpParser {
                 break;
             }
             CSharpToken next = this.token();
+            if (next.kind != CSharpTokenKind.Name) {
+                break;
+            }
             this.skipOne();
             CSharpMember other = CSharpMember(made.kind, next.text, made.type, this.placeOf(next));
             other.doc = made.doc;
@@ -1293,7 +1350,7 @@ class CSharpParser {
             }
             CSharpType type = this.readType();
             CSharpToken name = this.token();
-            CSharpParameter made = CSharpParameter(name.text, type, this.placeOf(name));
+            CSharpParameter made = CSharpParameter(if (name.kind == CSharpTokenKind.Name) name.text else "", type, this.placeOf(name));
             made.way = way;
             if (name.kind == CSharpTokenKind.Name) {
                 this.skipOne();
