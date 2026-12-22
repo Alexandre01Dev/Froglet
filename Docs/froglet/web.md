@@ -235,6 +235,22 @@ Tests:
   a big or a small screen;
 - LilyFrame's `froglet_web.rs` checks the host's two attributes.
 
+## Two builds of a page
+
+This page describes the C# frog's web build, which turns each function into JavaScript. The frog written in Froglet keeps
+the program's bytecode and runs it in the page (`Tools/FrogCliSelfHost/web/froglet-vm.js`), so it takes more:
+
+| | C# frog | Frog written in Froglet |
+| --- | --- | --- |
+| `async`, `await`, `sleep`, Futures | refused (FLETJS002) | run; a failure nobody awaits is FLET2032 |
+| `Set`, `Deque`, `PriorityQueue`, `SlotMap`, sorted and persistent collections | refused (FLETJS002) | run |
+| `try` and `catch`, structs, `equals`, `hashCode`, `toString` | refused (FLETJS002) | run, as on the virtual machine |
+| `Int8` to `UInt64`, `Float32` | refused (FLETJS003) | run, each kept in its range (FLET2005) |
+| a Float, a record, an enum value or a struct as a Map's key | stops when it runs (FLETJS005) | keys by their value |
+| workers, files, processes, `std.http`, `extern` | refused | a warning when it is built, FLET3301 if the page gets there; `extern` is refused |
+
+What follows, but for the refusals of the first table, holds for both.
+
 ## What the web build takes
 
 The web build compiles the bytecode the VM runs: the compiler checks and lowers the source as for every other
