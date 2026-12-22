@@ -1,10 +1,17 @@
 // ── Functions given to the library ──
 
+/** What the library is told of what a function threw: a code and a message, which may be no texts, or throw in their turn. */
 function sayings(error) {
-    const said = error instanceof Error || types.isNativeError(error);
-    const code = said ? (typeof error.code === "string" ? error.code : error.name) : "";
-    const message = said ? error.message : String(error);
-    return [code, message].map((one) => Buffer.from(String(one)).toString());
+    const isError = error instanceof Error || types.isNativeError(error);
+    const said = [() => (isError ? (typeof error.code === "string" ? error.code : error.name) : ""), () => (isError ? error.message : error)];
+    return said.map((say) => {
+        try {
+            // As UTF-8 has it: half a character is none.
+            return Buffer.from(String(say())).toString();
+        } catch {
+            return "";
+        }
+    });
 }
 
 /** What the library calls for `call`: it reads what it is given with `take`, and writes what `call` gives with `put`. */

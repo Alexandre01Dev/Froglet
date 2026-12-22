@@ -223,6 +223,8 @@ typedef struct Task {
     napi_deferred promise;
     napi_async_work work;
     int32_t status;
+    /* The library did not start for it. */
+    bool is_unstarted;
     struct Task *next;
     Frame frame;
 } Task;
@@ -401,6 +403,13 @@ static int32_t failure_of(State *state, const void *runtime, int32_t outcome, na
     return failure(state, @CODE@(runtime), @MESSAGE@(runtime), error);
 }
 
+/* An engine has its own limits: a string of 2^29 characters, an ArrayBuffer of the memory there is. */
+static int32_t too_large(State *state, napi_value *error) {
+    napi_value left;
+    napi_get_and_clear_last_exception(state->env, &left);
+    return failure(state, "FLET9030", "What the library gave is larger than JavaScript can hold.", error);
+}
+
 /* The line of this thread to the library, made for its first call. False, with an exception, when the library does not start. */
 static bool started(State *state) {
     if (state->runtime != NULL)
@@ -528,6 +537,17 @@ static napi_value answer_given(napi_env env, napi_callback_info info) {
 
 /* ── Calls ── */
 
+/* Lets go of the functions among the first `count` parts, when the library was not called: else it does. */
+static void drop_functions(const Function *function, Frame *frame, int32_t count) {
+#if @TAKES@
+    for (int32_t k = 0; k < count && function->takes[k] != 0; k++)
+        if (function->takes[k] == 'f')
+            release_given(frame->parts[k].function.context);
+#else
+    (void)function, (void)frame, (void)count;
+#endif
+}
+
 /* What JavaScript gives, as parts. The functions come last: nothing fails once the library is to let go of them. */
 static bool take(State *state, const Function *function, const napi_value *given, Frame *frame, bool kept) {
     napi_env env = state->env;
@@ -552,9 +572,7 @@ static bool take(State *state, const Function *function, const napi_value *given
     for (int32_t k = 0; right && function->takes[k] != 0; k++) {
         if (function->takes[k] == 'f' && !function_of(state, *value, &frame->parts[k])) {
             right = false;
-            while (k-- > 0)
-                if (function->takes[k] == 'f')
-                    release_given(frame->parts[k].function.context);
+            drop_functions(function, frame, k);
             break;
         }
         value += function->takes[k] == 'y' ? 2 : 1;
@@ -612,9 +630,11 @@ static napi_value enter(napi_env env, napi_callback_info info) {
     int32_t outcome = bound->function->run(state->runtime, frame.parts, &frame.made);
     if (frame.blocks != NULL)
         free_blocks(&frame);
-    if (outcome == 0)
-        return answer(state, bound->function->gives, &frame.made, false, &value) == 0 ? value : NULL;
-    if (failure_of(state, state->runtime, outcome, &value) == 0)
+    if (outcome == 0 && answer(state, bound->function->gives, &frame.made, false, &value) == 0)
+        return value;
+    if (outcome == UNFIT)
+        drop_functions(bound->function, &frame, INT32_MAX);
+    if ((outcome == 0 ? too_large(state, &value) : failure_of(state, state->runtime, outcome, &value)) == 0)
         napi_throw(env, value);
     return NULL;
 }
@@ -634,13 +654,24 @@ static void run_task(napi_env env, void *data) {
     State *state = task->state;
     void *runtime = atomic_load(&state->tasks_runtime);
     (void)env;
-    task->status = 0;
     if (runtime == NULL) {
         task->status = @SHARED@(&runtime);
+        task->is_unstarted = task->status != 0;
         atomic_store(&state->tasks_runtime, runtime);
     }
-    if (task->status == 0)
+    if (!task->is_unstarted)
         task->status = task->function->run(runtime, task->frame.parts, &task->frame.made);
+}
+
+/* The tasks after `task` were not begun, and never will be. */
+static void drop_waiting(State *state, Task *task) {
+    while (task != NULL) {
+        Task *next = task->next;
+        if (task->work != NULL)
+            napi_delete_async_work(state->env, task->work);
+        free_task(task);
+        task = next;
+    }
 }
 
 static void end_task(napi_env env, int32_t cancelled, void *data) {
@@ -652,19 +683,28 @@ static void end_task(napi_env env, int32_t cancelled, void *data) {
     (void)cancelled;
     bool runs = napi_open_handle_scope(env, &scope) == 0;
     if (runs) {
-        if (task->status == 0)
-            runs = answer(state, task->function->gives, &task->frame.made, true, &value) == 0 && napi_resolve_deferred(env, task->promise, value) == 0;
+        if (task->status == 0 && answer(state, task->function->gives, &task->frame.made, true, &value) == 0)
+            runs = napi_resolve_deferred(env, task->promise, value) == 0;
         else
-            runs = failure_of(state, runtime, task->status, &value) == 0 && napi_reject_deferred(env, task->promise, value) == 0;
+            runs = (task->status == 0 ? too_large(state, &value) : failure_of(state, runtime, task->status, &value)) == 0 &&
+                napi_reject_deferred(env, task->promise, value) == 0;
         napi_close_handle_scope(env, scope);
     }
-    napi_delete_async_work(env, task->work);
+    if (task->is_unstarted) {
+        atomic_store(&state->tasks_runtime, NULL);
+        @DESTROY@(runtime);
+    }
     state->first = task->next;
+    task->next = NULL;
+    drop_waiting(state, task);
+    /* Nothing runs any more in an environment that ends: the tasks that wait go with it. */
+    if (!runs) {
+        drop_waiting(state, state->first);
+        state->first = NULL;
+    }
     if (state->first == NULL)
         state->last = NULL;
-    free_task(task);
-    /* Nothing runs any more in an environment that ends: the tasks that wait go with it. */
-    if (runs && state->first != NULL)
+    else
         napi_queue_async_work(env, state->first->work);
 }
 
@@ -713,12 +753,16 @@ static bool number_given(napi_env env, napi_callback_info info, State **state, i
     return napi_get_cb_info(env, info, &count, given, NULL, (void **)state) == 0 && whole_of(env, given[0], number);
 }
 
+/* Holds the object `number`, held already or not; which object of the library it is. */
 static napi_value hold_object(napi_env env, napi_callback_info info) {
     State *state;
     int64_t number;
-    if (number_given(env, info, &state, &number) && number != 0)
+    napi_value identity = NULL;
+    if (number_given(env, info, &state, &number) && number != 0) {
         hold(state, (void *)(uintptr_t)number);
-    return NULL;
+        napi_create_int64(env, identity_of((void *)(uintptr_t)number), &identity);
+    }
+    return identity;
 }
 
 static napi_value release_object(napi_env env, napi_callback_info info) {
@@ -769,7 +813,24 @@ static void end(void *with) {
             let_go_of(state->held[k]);
     @DESTROY@(state->runtime);
     @DESTROY@(atomic_load(&state->tasks_runtime));
+    /* The first may be running still, where an engine does not wait for it: it is left, and what it uses with it. */
+    if (state->first != NULL) {
+        drop_waiting(state, state->first->next);
+        state->first->next = NULL;
+    }
     leave(state);
+}
+
+/* The library goes on for the other threads of the process when the one that loaded this file ends, and the engine unloads it. */
+static void stay_loaded(void) {
+#if defined(_WIN32)
+    HMODULE own;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN, (LPCWSTR)(uintptr_t)&stay_loaded, &own);
+#else
+    Dl_info own;
+    if (dladdr((void *)(uintptr_t)&stay_loaded, &own) != 0 && own.dli_fname != NULL)
+        dlopen(own.dli_fname, RTLD_LAZY | RTLD_NODELETE);
+#endif
 }
 
 static bool put_function(napi_env env, napi_value object, const char *name, napi_callback call, void *data) {
@@ -793,6 +854,7 @@ SHOWN napi_value napi_register_module_v1(napi_env env, napi_value exports) {
     State *state = (State *)calloc(1, sizeof *state);
     if (state == NULL)
         return NULL;
+    stay_loaded();
     state->env = env;
     LOCK_MADE(&state->lock);
     atomic_store(&state->users, 1);

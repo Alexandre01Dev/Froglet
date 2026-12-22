@@ -321,23 +321,24 @@ func fletLess[T fletOrdered](a, b T) bool { return a < b }
 
 func fletFalseFirst(a, b bool) bool { return !a && b }
 
-// fletKeys gives the keys of a map in one order, always the same when less is known: the library keeps the order it is given,
-// and Go's own changes from one time to the next.
-func fletKeys[K comparable, V any](values map[K]V, less func(a, b K) bool) []K {
+// fletKeys gives the keys of a map in one order, that of their bytes when Go has none for them: the library keeps the order it
+// is given, and Go's own changes from one time to the next.
+func fletKeys[K comparable, V any](values map[K]V, less func(a, b K) bool, write func(*fletWriter, K)) []K {
 	keys := make([]K, 0, len(values))
 	for key := range values {
 		keys = append(keys, key)
 	}
-	if less != nil {
-		sort.Slice(keys, func(a, b int) bool { return less(keys[a], keys[b]) })
+	if less == nil {
+		less = func(a, b K) bool { return string(fletBytes(write, a)) < string(fletBytes(write, b)) }
 	}
+	sort.Slice(keys, func(a, b int) bool { return less(keys[a], keys[b]) })
 	return keys
 }
 
 func fletWriteMap[K comparable, V any](less func(a, b K) bool, writeKey func(*fletWriter, K), writeValue func(*fletWriter, V)) func(*fletWriter, map[K]V) {
 	return func(w *fletWriter, values map[K]V) {
 		fletWriteWhole(w, int64(len(values)))
-		for _, key := range fletKeys(values, less) {
+		for _, key := range fletKeys(values, less, writeKey) {
 			writeKey(w, key)
 			writeValue(w, values[key])
 		}
@@ -361,7 +362,7 @@ func fletReadMap[K comparable, V any](readKey func(*fletReader) K, readValue fun
 func fletWriteSet[T comparable](less func(a, b T) bool, write func(*fletWriter, T)) func(*fletWriter, map[T]bool) {
 	return func(w *fletWriter, values map[T]bool) {
 		var in []T
-		for _, value := range fletKeys(values, less) {
+		for _, value := range fletKeys(values, less, write) {
 			if values[value] {
 				in = append(in, value)
 			}

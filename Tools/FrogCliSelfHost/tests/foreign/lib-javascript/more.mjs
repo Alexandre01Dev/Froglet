@@ -65,6 +65,31 @@ function overloads() {
     console.log(odd.name, odd.constructor_(), odd.then_(2), odd.dispose(), Odd.prototype_(), more.require(1, 2), more.mod(9, 4), more.then_(), more.delete_(4), more.then);
 }
 
+/** The same object of the library is the same object here, until this program lets go of it. */
+async function identities() {
+    const kept = new Box(41), crate = new Crate(42);
+    more.store(kept);
+    more.store(crate);
+    let dropped = new Box(43);
+    more.store(dropped);
+    const first = more.storedBoxes();
+    console.log(first[0] === kept, first[1] === crate, first[2] === dropped, more.storedBoxes()[2] === (await more.storedBoxesAsync())[2]);
+    kept.dispose();
+    dropped = first[2] = undefined;
+    await settle(1);
+    const again = more.storedBoxes();
+    console.log(again.map((box) => box.size), again[0] === kept, again[0] === more.storedBoxes()[0], again[1] === crate, again[1] instanceof Crate);
+    // Made and let go of many times where others were.
+    let wrong = 0;
+    for (let turn = 0; turn < 20000; turn++) {
+        const box = new Box(turn), same = box.with(0);
+        if (box === same || same.size !== turn) wrong++;
+        box.dispose();
+        if (turn % 3 === 0) same.dispose();
+    }
+    console.log(wrong, "wrong");
+}
+
 /** A worker that runs `code`, with the library as `more`; what it posts, and how it ended. */
 function thread(code, terminated) {
     const text = `const { parentPort } = require("node:worker_threads"); const more = require(${JSON.stringify(import.meta.dirname + "/out/javascript/more")}); ${code}`;
@@ -91,6 +116,7 @@ async function threads() {
     refused("a function of a thread that ended", () => more.tell("three"));
     more.deafen();
     console.log(more.tell("four"), heard);
+    refused("a box posted to another thread", () => structuredClone(new Box(1)));
 
     // What a thread held is let go of when it ends, however it does; what the library stored of it stays.
     console.log(await thread(`const boxes = Array.from({ length: 1000 }, (_, k) => new more.Box(k)); parentPort.postMessage(more.store(boxes[7]));`), more.storedSizes());
@@ -106,6 +132,7 @@ async function main() {
     numbers();
     texts();
     overloads();
+    await identities();
     await threads();
 
     // Two libraries at once, one called by a function given to the other.

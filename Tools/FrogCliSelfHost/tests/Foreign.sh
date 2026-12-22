@@ -48,6 +48,8 @@ has() { # <program>: on PATH, or where its installer puts it. On a Mac, /usr/bin
             /Library/Frameworks/Python.framework/Versions/3.*/Python /usr/lib/*/libpython3.*.so.1.0 /usr/lib64/libpython3.*.so.1.0 /usr/local/lib/libpython3.*.so.1.0 \
             "$HOME"/.local/share/uv/python/cpython-3.*/lib/libpython3.* 2> /dev/null | grep -q . ;;
         dotnet) ls /opt/homebrew/opt/ 2> /dev/null | grep -q '^dotnet' || [ -x /usr/share/dotnet/dotnet ] || [ -x /usr/lib/dotnet/dotnet ] ;;
+        # Without Apple's tools, Homebrew's Swift needs a linker and zig's headers (swift_here, foreign/tools.sh).
+        swift) xcode-select -p > /dev/null 2>&1 || { ls /opt/homebrew/opt/swift/bin/swift /opt/homebrew/opt/lld*/bin/ld64.lld /opt/homebrew/opt/llvm*/bin/llvm-libtool-darwin > /dev/null 2>&1 && has zig; } ;;
         coursier) [ -f "$FROG_COURSIER" ] ;;
         network) [ "${FOREIGN_NETWORK:-}" = 1 ] ;;
         *.h) ls "/usr/include/$1" "/usr/local/include/$1" "/opt/homebrew/include/$1" /opt/homebrew/opt/*/include/"$1" 2> /dev/null | grep -q . ;;

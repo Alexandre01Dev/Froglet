@@ -26,3 +26,5 @@ for (row in made) {
 }
 print("${grid.filled(2)} ${grid.filled([1, 3], fill: 7)}");
 print("${grid.span(3)} ${grid.span(1, 4)} ${grid.span(1, 9, step: 4)} ${grid.span(start: 2, stop: 4)}");
+// A function that looks at the one that called it finds one, as in Python.
+print("${grid.caller() != ""} ${made.caller() != ""}");

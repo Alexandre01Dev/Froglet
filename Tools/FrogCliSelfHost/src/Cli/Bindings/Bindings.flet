@@ -9,6 +9,7 @@ import Cli.Bindings.Java.{javaPackage};
 import Cli.Bindings.JavaScript.{javascriptPackage};
 import Cli.Bindings.Python.{pythonPackage};
 import Cli.Bindings.Rust.{rustPackage};
+import Cli.Bindings.Swift.{swiftPackage};
 import Cli.BuildCache.{copyFile};
 import Diagnostics.FixTable.{splitOn};
 import Host.Files.{writeAllText, writeAllBytes, createFolder};
@@ -40,7 +41,8 @@ fun bindingLanguages(): List<BindingLanguage> {
         BindingLanguage("java", "Java and Kotlin", true, javaPackage),
         BindingLanguage("javascript", "JavaScript and TypeScript", false, javascriptPackage),
         BindingLanguage("python", "Python", false, pythonPackage),
-        BindingLanguage("rust", "Rust", true, rustPackage)
+        BindingLanguage("rust", "Rust", true, rustPackage),
+        BindingLanguage("swift", "Swift", true, swiftPackage)
     ];
 }
 
@@ -51,11 +53,19 @@ export fun bindingNames(): String {
     return names.join(", ");
 }
 
+/// The words of `asked`, `python,csharp`, a language that goes by another name as it is called here.
+export fun wordsAsked(asked: String): List<String> {
+    Map<String, String> others = { "c#": "csharp", "c++": "cpp", "js": "javascript", "kotlin": "java", "node": "javascript", "ts": "javascript", "typescript": "javascript" };
+    List<String> words = [];
+    for (word in splitOn(asked.toLower().replace(" ", ""), ",")) { words.add(others.get(word) ?? word); }
+    return words;
+}
+
 /// The languages `asked` names, `python,csharp` or `all`; an Error says which it does not know.
 export fun languagesAsked(asked: String): List<BindingLanguage> {
     List<BindingLanguage> known = bindingLanguages();
     List<BindingLanguage> found = [];
-    for (word in splitOn(asked.toLower().replace(" ", ""), ",")) {
+    for (word in wordsAsked(asked)) {
         if (word == "all") {
             return known;
         }

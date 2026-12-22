@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import TYPE_CHECKING
 
+from . import tools
+
 if TYPE_CHECKING:
     from .orders import Order
 
@@ -24,4 +26,4 @@ class User:
 
 
 def make(name: str) -> User:
-    return User(name, Level.HIGH)
+    return User(tools.join([name]), Level.HIGH)
