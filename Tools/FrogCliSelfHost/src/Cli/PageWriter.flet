@@ -78,7 +78,7 @@ fun jsonInts(items: List<Int>): String {
 }
 
 fun isFloatType(name: String?): Bool {
-    return name != null && (name == "Float" || name == "Float?");
+    return name != null && ["Float", "Float?", "Float32", "Float32?", "Float64", "Float64?"].contains(name as String);
 }
 
 /// A constant as the page runtime reads it: null, a Bool, an Int (a number, or {"I": text} past 2^53), a String,
@@ -382,7 +382,7 @@ export fun moduleJson(mod: BytecodeModule, host: FletHost, showsScreen: Bool, us
             names.add(jsonText(field.name));
             if (isFloatType(field.runtimeTypeName ?? field.typeName)) { floats.add(i); }
         }
-        records.add("[${jsonText(record.name)},${jsonList(names)},${jsonInts(floats)}]");
+        records.add("[${jsonText(record.name)},${jsonList(names)},${jsonInts(floats)},${jsonText(record.runtimeTypeKey)}]");
     }
     List<String> enums = [];
     for (definition in mod.enums) {

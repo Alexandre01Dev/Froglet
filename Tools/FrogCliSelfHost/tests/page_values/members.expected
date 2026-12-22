@@ -1,0 +1,30 @@
+13 18 0 1 2 3 4 3
+false true true false true true 8 -1
+[Héllo → 😀] éllo lo → 😀 a+b+c HÉLLO → 😀 héllo → 😀
+substring: FLET3002 substring start must be within the String bounds.
+[1, 2] 4 5 true 2 -1 3 5 [1, 2]
+[1, 2] a-b ab b
+join of Ints: FLET3002 join expects a List of Strings.
+[1, 2, 7, 7, 7] 5
+[1, 2, 7]
+[1]
+[] 0
+resize below zero: FLET3002 resize expects a length from 0 to 2147483591.
+resize while it is read: FLET2504 A collection cannot be modified while it is being iterated.
+resize to its length while it is read: [1, 2]
+pop: FLET2507 pop() requires a non-empty List.
+last: FLET2507 last requires a non-empty List.
+{b: 2, c: 3} 3 true false 9 true false {b: 2, c: 3}
+get: null
+0 {}
+1.50 2.0 2 2 1 1.5 3 3 1 [0, 1, 2] Float 2
+CODE message
+2 4 [239, 187, 191, 97] false a
+2 [195, 169, 226, 134, 146, 240, 159, 152, 128] é→😀 []
+[97, 239, 191, 189, 239, 191, 189, 98] [239, 191, 189]
+3 true false [n, l, o] 1.5 1 é
+4 4 1 two true true true
+true true true true false "a\"b\n" true
+4 1.5 -2 -1 -3 2 1024 5
+1 0 3 0 1 0 0 false true
+[exit 0]
