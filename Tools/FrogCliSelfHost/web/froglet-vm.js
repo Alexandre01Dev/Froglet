@@ -68,6 +68,21 @@ const $kv=c=>c!==null&&typeof c=="object"?("F" in c?new $F(Number(c.F)):"I" in c
 const $tog=(e,n,f)=>{const r=$fl.toggleAttribute(e,n,f);if(n=="checked"&&"checked" in e&&e.checked!==r)e.checked=r;return r};
 const $sat=(e,n,v)=>{$fl.setAttribute(e,n,v);if(n=="value"&&"value" in e&&e.value!==v)e.value=v;return null};
 const D="std.dom.";
+// std.math (FROGLET_SPEC.md 13.8) is the browser's Math, but for round (half away from zero) and pow (C's), as on every
+// backend. std.webgl is the browser's own WebGL2: its objects are used as they are, their members through $mem, and the
+// table holds what is not a member of one. $gv is a Froglet value as the browser takes it, $gr what the browser gives
+// back. onPixels gives the size of an element in pixels of the screen, exact where the browser says it, else its size
+// times the density. copyPicture takes the bottom left corner of its canvas, where WebGL draws a picture smaller than
+// it. A matrix is 16 numbers, column after column, computed in place: `into` may be one of the others; matrixPlace is the
+// size, then the turns around x, y and z, then the position.
+const $ma=(f,x)=>new $F(f($fu(x)));
+const $gv=v=>v instanceof $F?v.f:typeof v=="bigint"?Number(v):Array.isArray(v)?v.map($gv):v instanceof Map?Object.fromEntries([...v].map(([k,x])=>[k,$gv(x)])):v;
+const $gr=v=>v===undefined?null:typeof v=="number"&&!Number.isInteger(v)?new $F(v):v;
+const $gc=(f,...a)=>{try{f(...a.slice(0,f.length))}catch(x){console.error("froglet: "+$msg($te(x)))}};
+const $gf=f=>typeof f=="function"?f:$E("FLET2028","A callback must be a function.");
+const $ga=(t,v)=>{if(typeof v=="number"&&(v<0||v>268435456))$E("FLET3002",`${t.name} takes a length from 0 to 268435456, a List or another array.`);return new t($gv(v))};
+const $mt=new Float64Array(16);
+const $m4=(...l)=>{for(const m of l)if(!(m instanceof Float32Array)||m.length!==16)$E("FLET3002","A matrix is a Float32Array of 16 numbers.")};
 const NATIVE={
 [D+"document"]:()=>document,[D+"window"]:()=>window,[D+"console"]:()=>console,[D+"history"]:()=>history,[D+"location"]:()=>location,
 [D+"setTimeout"]:(f,d)=>$fl.timer(f,d,false),[D+"setInterval"]:(f,d)=>$fl.timer(f,d,true),
@@ -147,30 +162,21 @@ const NATIVE={
 "std.Int":v=>$I(v)?v:$fI(v),"std.Float":v=>new $F($fF(v)),
 "std.min":(a,b)=>b===undefined?a.reduce((x,y)=>$mn(x,y)):$mn(a,b),"std.max":(a,b)=>b===undefined?a.reduce((x,y)=>$mx(x,y)):$mx(a,b),
 "std.clamp":(v,a,b)=>v instanceof $F||a instanceof $F||b instanceof $F?new $F($fc($fn(v),$fn(a),$fn(b))):$cl(v,a,b),
-"std.panic":m=>$E("FLET2010",m),"std.assert":(c,m)=>$as(c,m),"std.range":$rg,"std.now":()=>new $F($nw())};
-// std.dom.$Element.addEventListener and the like: the listener helpers of every type that has them.
-// std.webgl: the browser's own WebGL2. Its objects are used as they are, their members through $mem; here is what is not
-// a member of one. $gv is a Froglet value as the browser takes it, $gr what the browser gives back.
-const $gv=v=>v instanceof $F?v.f:typeof v=="bigint"?Number(v):Array.isArray(v)?v.map($gv):v instanceof Map?Object.fromEntries([...v].map(([k,x])=>[k,$gv(x)])):v;
-const $gr=v=>v===undefined?null:typeof v=="number"&&!Number.isInteger(v)?new $F(v):v;
-const $gc=(f,...a)=>{try{f(...a.slice(0,f.length))}catch(x){console.error("froglet: "+$msg($te(x)))}};
-const $gf=f=>typeof f=="function"?f:$E("FLET2028","A callback must be a function.");
-const $mt=new Float64Array(16),$m4=(...l)=>{for(const m of l)if(!(m instanceof Float32Array)||m.length!==16)$E("FLET3002","A matrix is a Float32Array of 16 numbers.")};
-const GL_ARRAYS=["Float32Array","Int32Array","Uint32Array","Uint16Array","Uint8Array"];
-for(const t of GL_ARRAYS)NATIVE["std.webgl."+t]=v=>{if(typeof v=="number"&&(v<0||v>268435456))$E("FLET3002",`${t} takes a length from 0 to 268435456, a List or another array.`);return new globalThis[t]($gv(v))};
-Object.assign(NATIVE,{
+"std.panic":m=>$E("FLET2010",m),"std.assert":(c,m)=>$as(c,m),"std.range":$rg,"std.now":()=>new $F($nw()),
+"nativemath.sqrt":x=>$ma(Math.sqrt,x),"nativemath.sin":x=>$ma(Math.sin,x),"nativemath.cos":x=>$ma(Math.cos,x),"nativemath.tan":x=>$ma(Math.tan,x),"nativemath.exp":x=>$ma(Math.exp,x),"nativemath.log":x=>$ma(Math.log,x),"nativemath.log10":x=>$ma(Math.log10,x),"nativemath.abs":x=>$ma(Math.abs,x),"nativemath.floor":x=>$ma(Math.floor,x),"nativemath.ceil":x=>$ma(Math.ceil,x),
+"nativemath.round":x=>$ma($rn,x),"nativemath.atan2":(y,x)=>new $F(Math.atan2($fu(y),$fu(x))),
+"nativemath.hypot":(x,y)=>new $F(Math.hypot($fu(x),$fu(y))),"nativemath.pow":(x,y)=>new $F($pw($fu(x),$fu(y))),
+"nativemath.isNaN":x=>Number.isNaN($fu(x)),"nativemath.isFinite":x=>Number.isFinite($fu(x)),
+"std.webgl.Float32Array":v=>$ga(Float32Array,v),"std.webgl.Int32Array":v=>$ga(Int32Array,v),"std.webgl.Uint32Array":v=>$ga(Uint32Array,v),"std.webgl.Uint16Array":v=>$ga(Uint16Array,v),"std.webgl.Uint8Array":v=>$ga(Uint8Array,v),
 "std.webgl.webgl2":(c,o)=>$nn(c).getContext?c.getContext("webgl2",$gv(o??null)??undefined):null,
 "std.webgl.requestAnimationFrame":f=>{$gf(f);return requestAnimationFrame(t=>$gc(f,new $F(t)))},
 "std.webgl.cancelAnimationFrame":n=>(cancelAnimationFrame(n),null),
 "std.webgl.onScreen":(e,f)=>{$gf(f);new IntersectionObserver(l=>$gc(f,l[l.length-1].isIntersecting)).observe($nn(e));return null},
-// The size of the element in pixels of the screen: exact where the browser says it, else its size times the density.
 "std.webgl.onPixels":(e,f)=>{$gf(f);const o=new ResizeObserver(l=>{const b=l[l.length-1],d=b.devicePixelContentBoxSize?.[0],c=b.contentBoxSize[0],r=globalThis.devicePixelRatio||1;
 $gc(f,d?d.inlineSize:Math.round(c.inlineSize*r),d?d.blockSize:Math.round(c.blockSize*r))});
 try{o.observe($nn(e),{box:"device-pixel-content-box"})}catch{o.observe(e)}return null},
 "std.webgl.lessMotion":()=>matchMedia("(prefers-reduced-motion: reduce)").matches,
-// The bottom left corner of `from`, where WebGL draws a picture smaller than its canvas, as the whole picture of `to`.
 "std.webgl.copyPicture":(a,b,w,h)=>{if(b.width!==w)b.width=w;if(b.height!==h)b.height=h;const c=b.getContext("2d");c.globalCompositeOperation="copy";c.drawImage(a,0,a.height-h,w,h,0,0,w,h);return null},
-// Matrices of 16 numbers, column after column, computed in place: `into` may be one of the others.
 "std.webgl.matrixProduct":(o,a,b)=>{$m4(o,a,b);const t=$mt;for(let c=0;c<16;c+=4)for(let r=0;r<4;r++)t[c+r]=a[r]*b[c]+a[4+r]*b[c+1]+a[8+r]*b[c+2]+a[12+r]*b[c+3];o.set(t);return null},
 "std.webgl.matrixInverse":(o,m)=>{$m4(o,m);const t=$mt,p=(a,b,c,d)=>m[a]*m[b]-m[c]*m[d],
 a=p(0,5,1,4),b=p(0,6,2,4),c=p(0,7,3,4),d=p(1,6,2,5),e=p(1,7,3,5),f=p(2,7,3,6),g=p(8,13,9,12),h=p(8,14,10,12),i=p(8,15,11,12),j=p(9,14,10,13),k=p(9,15,11,13),l=p(10,15,11,14),q=a*l-b*k+c*j+d*i-e*h+f*g;
@@ -180,14 +186,10 @@ t[4]=m[6]*i-m[4]*l-m[7]*h;t[5]=m[0]*l-m[2]*i+m[3]*h;t[6]=m[14]*c-m[12]*f-m[15]*b
 t[8]=m[4]*k-m[5]*i+m[7]*g;t[9]=m[1]*i-m[0]*k-m[3]*g;t[10]=m[12]*e-m[13]*c+m[15]*a;t[11]=m[9]*c-m[8]*e-m[11]*a;
 t[12]=m[5]*h-m[4]*j-m[6]*g;t[13]=m[0]*j-m[1]*h+m[2]*g;t[14]=m[13]*b-m[12]*d-m[14]*a;t[15]=m[8]*d-m[9]*b+m[10]*a;
 for(let n=0;n<16;n++)o[n]=t[n]/q;return true},
-// The place of an object: its size, then its turns around x, y and z, then its position.
 "std.webgl.matrixPlace":(o,...v)=>{$m4(o);const[x,y,z,a,b,c,u,v2,w]=v.map($fu),A=Math.cos(a),B=Math.sin(a),C=Math.cos(b),D=Math.sin(b),E=Math.cos(c),F=Math.sin(c);
 o[0]=C*E*u;o[1]=C*F*u;o[2]=-D*u;o[3]=0;o[4]=(B*D*E-A*F)*v2;o[5]=(B*D*F+A*E)*v2;o[6]=B*C*v2;o[7]=0;
-o[8]=(A*D*E+B*F)*w;o[9]=(A*D*F-B*E)*w;o[10]=A*C*w;o[11]=0;o[12]=x;o[13]=y;o[14]=z;o[15]=1;return null}});
-// std.math (FROGLET_SPEC.md 13.8): the browser's Math, but for round (half away from zero) and pow (C's), as on every backend.
-for(const n of["sqrt","sin","cos","tan","exp","log","log10","abs","floor","ceil","atan2","hypot"])NATIVE["nativemath."+n]=(x,y)=>new $F(Math[n]($fu(x),y===undefined?0:$fu(y)));
-NATIVE["nativemath.round"]=x=>new $F($rn($fu(x)));NATIVE["nativemath.pow"]=(x,y)=>new $F($pw($fu(x),$fu(y)));
-NATIVE["nativemath.isNaN"]=x=>Number.isNaN($fu(x));NATIVE["nativemath.isFinite"]=x=>Number.isFinite($fu(x));
+o[8]=(A*D*E+B*F)*w;o[9]=(A*D*F-B*E)*w;o[10]=A*C*w;o[11]=0;o[12]=x;o[13]=y;o[14]=z;o[15]=1;return null}};
+// std.dom.$Element.addEventListener and the like: the listener helpers of every type that has them.
 for(const t of["Document","Element","Window"]){NATIVE[D+"$"+t+".addEventListener"]=(o,y,f)=>$fl.on($nn(o),y,f);NATIVE[D+"$"+t+".removeEventListener"]=(o,y,f)=>$fl.off($nn(o),y,f)}
 
 // The members of the values that are not objects of a class: String, List, Map, Int, Float and Error (the virtual

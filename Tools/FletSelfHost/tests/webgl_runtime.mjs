@@ -1,0 +1,16 @@
+// node webgl_runtime.mjs: std.webgl's matrices and typed arrays in the page runtime, against plain arithmetic. Prints what
+// tests/dew/webgl_runtime.want holds (tests/dew.sh).
+import fs from 'node:fs'; import vm from 'node:vm'; import { fileURLToPath } from 'node:url';
+const R=fileURLToPath(new URL('../../../',import.meta.url)); let t=fs.readFileSync(R+'Froglet.Js/Web/froglet-lib.js','utf8')+fs.readFileSync(R+'Tools/FrogCliSelfHost/web/froglet-vm.js','utf8');
+t=t.replace(/^export /gm,'').replace(/^import .*$/gm,'')+'\n;globalThis.T={NATIVE,$mem,$F};';
+globalThis.document={documentElement:{setAttribute(){},getAttribute(){return null}},addEventListener(){}};globalThis.window=globalThis;globalThis.addEventListener=()=>{};globalThis.matchMedia=()=>({matches:false,addEventListener(){}});
+vm.runInThisContext(t); const {NATIVE:N,$mem,$F}=globalThis.T, f=v=>new $F(v), near=(a,b)=>a.every((v,i)=>Math.abs(v-b[i])<1e-5);
+const mul=(a,b)=>{const o=Array(16).fill(0);for(let c=0;c<4;c++)for(let r=0;r<4;r++)for(let k=0;k<4;k++)o[c*4+r]+=a[k*4+r]*b[c*4+k];return o};
+const rx=a=>[1,0,0,0,0,Math.cos(a),Math.sin(a),0,0,-Math.sin(a),Math.cos(a),0,0,0,0,1],ry=a=>[Math.cos(a),0,-Math.sin(a),0,0,1,0,0,Math.sin(a),0,Math.cos(a),0,0,0,0,1],rz=a=>[Math.cos(a),Math.sin(a),0,0,-Math.sin(a),Math.cos(a),0,0,0,0,1,0,0,0,0,1];
+const o=new Float32Array(16),i=new Float32Array(16),p=new Float32Array(16); N['std.webgl.matrixPlace'](o,...[1,2,3,.4,.5,.6,2,3,.5].map(f));
+const want=mul([1,0,0,0,0,1,0,0,0,0,1,0,1,2,3,1],mul(rz(.6),mul(ry(.5),mul(rx(.4),[2,0,0,0,0,3,0,0,0,0,.5,0,0,0,0,1]))));
+console.log('place',near([...o],want)); console.log('inverse',N['std.webgl.matrixInverse'](i,o)); N['std.webgl.matrixProduct'](p,o,i); console.log('product with it',near([...p],[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]));
+const persp=new Float32Array([1.2,0,0,0,0,1.5,0,0,0,0,-1.01,-1,0,0,-.2,0]); N['std.webgl.matrixInverse'](i,persp); N['std.webgl.matrixProduct'](i,persp,i); console.log('in place, a perspective',near([...i],[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]));
+console.log('no inverse',N['std.webgl.matrixInverse'](i,new Float32Array(16)));
+const a=N['std.webgl.Float32Array'](4); $mem(a,'set',[1,f(2.5)]); $mem(a,'setAll',[[1,f(.5)],2]); console.log([...a],$mem(a,'get',[1]) instanceof $F,$mem(a,'length',[],true)); const n=$mem(a,'asInts',[]); $mem(n,'set',[0,7]); console.log(new Int32Array(a.buffer)[0],$mem($mem(a,'part',[1,3]),'length',[],true));
+for(const g of[()=>$mem(a,'get',[4]),()=>$mem(a,'set',[-1,0]),()=>$mem(a,'setAll',[[1,2],3]),()=>N['std.webgl.Float32Array'](-1),()=>N['std.webgl.matrixProduct'](a,a,a)])try{g();console.log('no error')}catch(e){console.log(e.message)}

@@ -107,6 +107,8 @@ if [ "$only" != parser ]; then
         (cd "$work/functions" && timeout 300 "$frog" build --target web calls.flet -o "$work/page" > "$work/page.log" 2>&1)
         timeout 30 node "$here/shortcuts_web.mjs" "$work/page/calls.js" > "$work/page.got" 2>&1
         check page-functions "$work/page.got" "$here/dew/functions.want"
+        node "$here/webgl_runtime.mjs" > "$work/webgl-runtime.got" 2>&1
+        check page-webgl-runtime "$work/webgl-runtime.got" "$here/dew/webgl_runtime.want"
         (cd "$examples" && timeout 300 "$frog" build --target web main.flet -o "$work/world-page" > "$work/world-page.log" 2>&1)
         timeout 30 node "$here/shortcuts_web.mjs" "$work/world-page/main.js" > "$work/world-page.got" 2>&1
         check page-example "$work/world-page.got" "$examples/expected.txt"
