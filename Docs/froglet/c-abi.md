@@ -286,7 +286,7 @@ answer with the VM calling the same function. The names starting with `__flet_c_
 ### What is left out: FLETC1518
 
 An exported top-level function whose signature cannot cross fails the build (FLETC1515). A class member that cannot —
-a method taking an `Int?`, a field of a function type, a generic or `async` method, a `ref` parameter, a field without
+a method taking an `Any`, a field of a function type, a generic or `async` method, a `ref` parameter, a field without
 a declared type — is left out of its class instead, with a FLETC1518 warning that names it and says why, and the rest
 of the library is built: Froglet methods cannot be made private, so failing would leave no way to export the class. An
 exported `struct` (copied on every assignment, which a handle cannot be) and an exported variable (a global crosses
@@ -295,7 +295,7 @@ only through a function) are FLETC1518 too. `frog build --lib` prints each warni
 ```c
 /*
  * Exported but not in this library (FLETC1518):
- * - Left out of the C library: The method 'Point.maybe(x: Int?)' (line 30): parameter 'x' is 'Int?', a nullable type, …
+ * - Left out of the C library: The method 'Point.maybe(x: Any)' (line 30): parameter 'x' is 'Any', which has no C mapping: …
  */
 ```
 
@@ -590,9 +590,9 @@ the function, its line and the parameter, and every one is reported, not only th
 
 ```text
 error: 'maybe.flet' cannot be built as a C library
-  [FLETC1515] The exported function 'pick' (line 1): parameter 'value' is 'Int?', a nullable type, which has no C
-  mapping yet: a handle would be NULL, a scalar would need a flag beside it. Export a function taking or returning
-  the type itself.
+  [FLETC1515] The exported function 'pick' (line 4): parameter 'value' is 'Any', which has no C mapping: scalars, String,
+  records, enums, classes, lists, maps and sets cross the C ABI (Docs/froglet/c-abi.md); Any and other types do not.
+  → frog explain FLETC1515 says why; Docs/froglet/c-abi.md lists what crosses the C ABI.
 ```
 
 FLETC1515: `Any`, a function given back or held by a list or a record (as a parameter, one crosses since
