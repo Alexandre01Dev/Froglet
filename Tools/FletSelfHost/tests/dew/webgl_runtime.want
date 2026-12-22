@@ -11,6 +11,9 @@ FLET2501: The index is outside the array.
 FLET2501: 2 values from 3 do not fit in an array of 4.
 FLET3002: Float32Array takes a length from 0 to 268435456, a List or another array.
 FLET3002: A matrix is a Float32Array of 16 numbers.
+FLET2501: 1 values from 1152921504606847000 do not fit in an array of 4.
+FLET3002: Float32Array takes a length from 0 to 268435456, a List or another array.
+FLET3002: Float32Array takes a length from 0 to 268435456, a List or another array.
 content 1 7 true true
 bytes [ 1, 2, 3, 4, 5 ] null
 too long null 1
