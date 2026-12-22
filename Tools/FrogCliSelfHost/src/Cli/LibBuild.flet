@@ -26,7 +26,7 @@ import Cli.Bindings.Bindings.{BindingLanguage, languagesAsked, writeBindings};
 import Cli.Bindings.Files.{BindingTarget};
 import Cli.ForeignTools.{programIn, foreignMachine};
 import Cli.LibEmitter.{LibWriter, CFunction, isValidLibraryName, normalizeLibraryName};
-import Cli.LibExports.{LibExports, LibProblem, readExports};
+import Cli.LibExports.{LibExports, LibProblem, readExports, readTypeComments};
 import Cli.LibDescription.{describeLibrary};
 import Cli.LibHeader.{renderHeader};
 import Cli.LibWrappers.{renderSource};
@@ -218,6 +218,9 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
     if (compiled.module == null || errors > 0) {
         cli.eprint("error: Compilation failed: ${if (errors > 0) errors else 1} error(s)");
         return false;
+    }
+    for (other in (compiled.module as BytecodeModule).sources) {
+        if (other.filePath != entryPath && other.filePath.endsWith(".flet")) { readTypeComments(SyntaxTree.parse(other), exports); }
     }
     Module mod = nativeModuleOf(compiled.module as BytecodeModule, host);
     String? memoryTypes = memoryTypesOf(tc);

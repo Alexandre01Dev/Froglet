@@ -8,7 +8,7 @@ import Cli.Bindings.Python.{pythonPackage};
 import Cli.Bindings.Rust.{rustPackage};
 import Diagnostics.FixTable.{splitOn};
 import Host.Files.{writeAllText, createFolder};
-import Host.FileSystem.{combine, getDirectoryName};
+import Host.FileSystem.{combine, currentDirectory, getDirectoryName};
 include std.cli as cli;
 include std.fs as fs;
 
@@ -38,6 +38,13 @@ fun bindingLanguages(): List<BindingLanguage> {
     ];
 }
 
+/// The words that --for knows: `cpp, csharp`...
+export fun bindingNames(): String {
+    List<String> names = [];
+    for (language in bindingLanguages()) { names.add(language.name); }
+    return names.join(", ");
+}
+
 /// The languages `asked` names, `python,csharp` or `all`; an Error says which it does not know.
 export fun languagesAsked(asked: String): List<BindingLanguage> {
     List<BindingLanguage> known = bindingLanguages();
@@ -54,9 +61,7 @@ export fun languagesAsked(asked: String): List<BindingLanguage> {
             }
         }
         if (!isKnown) {
-            List<String> names = [];
-            for (language in known) { names.add(language.name); }
-            throw Error("FLETC1516", "--for knows ${names.join(", ")} and all, not '${word}'. A language that calls C functions uses the library's header.");
+            throw Error("FLETC1516", "--for knows ${bindingNames()} and all, not '${word}'. A language that calls C functions uses the library's header.");
         }
     }
     return found;
@@ -89,8 +94,11 @@ export fun writeBindings(description: String, languages: List<BindingLanguage>, 
             }
         }
         if (!quiet) {
-            print("  ${folder}: the library for ${language.shown}");
-            for (line in made.tryIt) { print("    ${line}"); }
+            // As it is typed from here.
+            String here = currentDirectory() + "/";
+            String shown = if (folder.startsWith(here)) folder.substring(here.length) else folder;
+            print("  ${shown}: the library for ${language.shown}. To use it:");
+            for (line in made.tryIt) { print("    ${line.replace("{}", shown)}"); }
         }
     }
     return true;

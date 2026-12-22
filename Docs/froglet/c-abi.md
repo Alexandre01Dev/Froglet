@@ -444,7 +444,7 @@ int32_t scoring_string_set(scoring_string *string, const char *bytes, size_t len
 - **It fails** by putting two texts there, a code and a message, and returning anything else. In Froglet that is an `Error`, which
   a `catch` may stop; else the call that led there ends with the same code and message.
 - **`release` is called once**, whatever happens: when the library holds the function no more, or when the call it was given to
-  refuses its arguments. Never while the library is at work: it may call it. It may be `NULL`.
+  refuses its arguments. It may call the library. It may be `NULL`.
 - The function runs on the thread that called the library. If the library kept it (a class that remembers it), on the thread of
   the call that uses it. It may call the library.
 - An object among the arguments is given: release it. An object in the answer is lent: it must live until the next call.

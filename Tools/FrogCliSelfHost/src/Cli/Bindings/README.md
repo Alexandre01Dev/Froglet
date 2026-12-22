@@ -20,8 +20,12 @@ one named as a method of the compiler's gives `FLET1983`, far from your file.
 No other file changes. A writer never looks at the module, the header or the machine: when the description lacks something,
 the description is what must change.
 
-Try one without building frog: a program of ten lines that calls `readDescription` and the writer, run with `frog run` in a
-copy of the assembled sources (`Tools/FrogCliSelfHost/assemble.sh <folder>`).
+**Test it** on `Tools/FrogCliSelfHost/tests/foreign/lib-python/club.flet`, which has every kind of value: a folder
+`tests/foreign/lib-<language>` whose `command` builds that file, as `lib-rust` does, and a program that prints what `lib-rust`'s
+prints. Then one folder more in `Examples/Interop/library`, and a column in `Docs/froglet/libraries.md`.
+
+To try a writer without building frog: `Tools/FrogCliSelfHost/assemble.sh <folder>` puts the sources of frog in one folder; a
+program of ten lines there that calls `readDescription` and the writer runs with `frog run`.
 
 ## What a writer has to do
 

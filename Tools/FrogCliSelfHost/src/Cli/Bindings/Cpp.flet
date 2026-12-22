@@ -627,25 +627,13 @@ class CppWriter {
     }
 }
 
-/// The headers and the libraries of `library`, and what CMake finds them by.
+/// The headers of `library`, and the static library.
 export fun cppPackage(library: BoundLibrary, target: BindingTarget): BindingPackage {
     BindingPackage made = BindingPackage();
     String name = library.name;
     made.add("include/${name}.hpp", CppWriter(library, target).headerFile());
     made.copy(target.header, "include/${target.header}");
     made.copy(target.staticFile, "lib/${target.staticFile}");
-    made.add("lib/cmake/${name}/${name}-config.cmake", ["# find_package(${name} CONFIG) gives ${name}::${name}.",
-        "get_filename_component(_${name}_root \"\${CMAKE_CURRENT_LIST_DIR}/../../..\" ABSOLUTE)",
-        "if(NOT TARGET ${name}::${name})",
-        "  add_library(${name}::${name} STATIC IMPORTED)",
-        "  set_target_properties(${name}::${name} PROPERTIES",
-        "    IMPORTED_LOCATION \"\${_${name}_root}/lib/${target.staticFile}\"",
-        "    INTERFACE_INCLUDE_DIRECTORIES \"\${_${name}_root}/include\"",
-        "    INTERFACE_COMPILE_FEATURES cxx_std_17)",
-        "  if(UNIX AND NOT APPLE)",
-        "    set_property(TARGET ${name}::${name} PROPERTY INTERFACE_LINK_LIBRARIES m)",
-        "  endif()",
-        "endif()"]);
-    made.tryIt = ["c++ -std=c++17 -Iinclude main.cpp lib/${target.staticFile}${if (target.system == "linux") " -lm" else ""} -o main"];
+    made.tryIt = ["c++ -std=c++17 -I{}/include main.cpp {}/lib/${target.staticFile}${if (target.system == "linux") " -lm -lpthread" else ""} -o main"];
     return made;
 }

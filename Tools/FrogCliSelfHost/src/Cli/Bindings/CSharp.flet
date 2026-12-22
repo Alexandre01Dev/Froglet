@@ -688,6 +688,6 @@ export fun csharpPackage(library: BoundLibrary, target: BindingTarget): BindingP
     made.add("${name}/Native.cs", writer.privateFile());
     made.add("${name}/${name}.csproj", writer.projectFile());
     made.copy(target.sharedFile, "${name}/runtimes/${system}-${if (target.processor == "arm64") "arm64" else "x64"}/native/${target.sharedFile}");
-    made.tryIt = ["dotnet add <your project> reference ${name}/${name}.csproj"];
+    made.tryIt = ["dotnet add <your project> reference {}/${name}/${name}.csproj"];
     return made;
 }

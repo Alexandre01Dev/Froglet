@@ -553,6 +553,6 @@ export fun pythonPackage(library: BoundLibrary, target: BindingTarget): BindingP
         "SYSTEM": if (target.system == "macos") "macosx" else if (target.system == "windows") "win" else "linux",
         "PROCESSORS": if (target.processor == "arm64") "(\"arm64\", \"aarch64\", \"universal2\")" else "(\"x86_64\", \"amd64\", \"universal2\")"
     })]);
-    made.tryIt = ["python3 -c \"import ${name}; help(${name})\""];
+    made.tryIt = ["PYTHONPATH={} python3 -c \"import ${name}; help(${name})\""];
     return made;
 }
