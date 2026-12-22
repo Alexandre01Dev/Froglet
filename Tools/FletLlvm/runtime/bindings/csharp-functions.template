@@ -1,8 +1,8 @@
 /// <summary>A function given to the library: called until the library lets go of it.</summary>
-internal sealed class Given : IDisposable
+internal sealed class FletGiven : IDisposable
 {
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    delegate int CallFunction(IntPtr context, IntPtr arguments, nuint length, ref Native.Text result);
+    delegate int CallFunction(IntPtr context, IntPtr arguments, nuint length, ref FletNative.Text result);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     delegate void ReleaseFunction(IntPtr context);
@@ -19,12 +19,12 @@ internal sealed class Given : IDisposable
         readonly IntPtr release = release;
     }
 
-    readonly Action<Reader, Writer> function;
+    readonly Action<FletReader, FletWriter> function;
     GCHandle own;
     bool passed;
-    Writer? answer;
+    FletWriter? answer;
 
-    internal Given(Delegate? given, string name, Action<Reader, Writer> function)
+    internal FletGiven(Delegate? given, string name, Action<FletReader, FletWriter> function)
     {
         ArgumentNullException.ThrowIfNull(given, name);
         this.function = function;
@@ -42,33 +42,33 @@ internal sealed class Given : IDisposable
         if (!passed) own.Free();
     }
 
-    static int Call(IntPtr context, IntPtr arguments, nuint length, ref Native.Text result)
+    static int Call(IntPtr context, IntPtr arguments, nuint length, ref FletNative.Text result)
     {
-        var writer = new Writer();
+        var writer = new FletWriter();
         var status = 0;
         try
         {
-            var given = (Given)GCHandle.FromIntPtr(context).Target!;
+            var given = (FletGiven)GCHandle.FromIntPtr(context).Target!;
             var bytes = new byte[checked((int)length)];
             if (bytes.Length > 0) Marshal.Copy(arguments, bytes, 0, bytes.Length);
-            given.function(new Reader(bytes), writer);
+            given.function(new FletReader(bytes), writer);
             // The library reads what it holds after this returns.
             given.answer = writer;
         }
         catch (Exception raised)
         {
-            Native.Raised = raised;
+            FletNative.Raised = raised;
             status = 1;
-            writer = new Writer();
-            writer.Data(Encoding.UTF8.GetBytes(Native.CodeOf(raised)));
+            writer = new FletWriter();
+            writer.Data(Encoding.UTF8.GetBytes(FletNative.CodeOf(raised)));
             writer.Data(Encoding.UTF8.GetBytes(raised.Message));
         }
         var made = writer.ToArray();
-        return Native.@SET@(ref result, made, (nuint)made.Length) != 0 ? 1 : status;
+        return FletNative.@SET@(ref result, made, (nuint)made.Length) != 0 ? 1 : status;
     }
 }
 
-internal static partial class Native
+internal static partial class FletNative
 {
     [DllImport(Library)] internal static extern int @SET@(ref Text text, byte[] bytes, nuint length);
 }

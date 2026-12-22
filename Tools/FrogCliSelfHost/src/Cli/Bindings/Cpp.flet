@@ -10,7 +10,7 @@ fun cppWords(): List<String> {
         "mutable", "namespace", "new", "noexcept", "not", "nullptr", "operator", "or", "private", "protected", "public",
         "register", "requires", "return", "short", "signed", "sizeof", "static", "struct", "switch", "template", "this", "throw",
         "true", "try", "typedef", "typeid", "typename", "union", "unsigned", "using", "virtual", "void", "volatile", "while", "xor",
-        "detail", "runtime"];
+        "detail", "std"];
 }
 
 fun cppName(name: String): String {
@@ -35,6 +35,27 @@ class CppWriter {
     init(library: BoundLibrary, target: BindingTarget) {
         this.library = library;
         this.target = target;
+    }
+
+    /// Whether what is written goes in the namespace `detail`, whose own names hide those of the library's types.
+    var isInDetail: Bool = false;
+
+    fun named(type: String): String {
+        return if (this.isInDetail) "::${this.library.name}::${cppTypeName(type)}" else cppTypeName(type);
+    }
+
+    /// What holds a value of a type that holds itself: another name when the library has a type of that one.
+    fun boxName(): String {
+        return if (this.library.typeNames().contains("Box")) "FrogletBox" else "Box";
+    }
+
+    /// A name for something of the function's own, which no parameter has.
+    fun local(function: BoundFunction, name: String): String {
+        var free = name;
+        for (p in function.params) {
+            if (cppName(p.name) == free) { free = this.local(function, name + "_"); }
+        }
+        return free;
     }
 
     fun numberName(type: LibType): String {
@@ -102,8 +123,8 @@ class CppWriter {
             return if (this.isOrdered(type.parts[0])) "std::map<${inside}>" else "std::vector<std::pair<${inside}>>";
         }
         List<String> seen = [];
-        String name = cppTypeName(type.name);
-        return if (owner != "" && this.library.boundClass(type.name) == null && this.holdsWithin(type, owner, seen)) "Box<${name}>" else name;
+        String name = this.named(type.name);
+        return if (owner != "" && this.library.boundClass(type.name) == null && this.holdsWithin(type, owner, seen)) "${this.boxName()}<${name}>" else name;
     }
 
     /// The type of a parameter.
@@ -228,10 +249,11 @@ class CppWriter {
 
     /// How the records, the enums and the classes cross as bytes.
     fun writeValues() {
+        this.isInDetail = true;
         this.out.add("namespace detail {");
         this.out.add("");
         for (record in this.library.records) {
-            String name = cppTypeName(record.name);
+            String name = this.named(record.name);
             this.out.add("template <>");
             this.out.add("struct Value<${name}> {");
             this.out.add("    static void write(Writer &out, const ${name} &${if (record.fields.length == 0) "" else "value"}) {");
@@ -249,7 +271,7 @@ class CppWriter {
         }
         for (one in this.library.enums) {
             if (one.isPlain) { continue; }
-            String name = cppTypeName(one.name);
+            String name = this.named(one.name);
             this.out.add("template <>");
             this.out.add("struct Value<${name}> {");
             this.out.add("    static void write(Writer &out, const ${name} &value) {");
@@ -270,14 +292,14 @@ class CppWriter {
                 for (field in case.fields) { parts.add("detail::read<${this.typeName(field.type, one.name)}>(from)"); }
                 this.out.add("        case ${case.value}: return ${name}::${cppTypeName(case.name)}{${parts.join(", ")}};");
             }
-            this.out.add("        default: throw Error(\"\", \"${name} has no such variant\");");
+            this.out.add("        default: throw Error(\"\", \"${one.name} has no such variant\");");
             this.out.add("        }");
             this.out.add("    }");
             this.out.add("};");
             this.out.add("");
         }
         for (klass in this.library.classes) {
-            String name = cppTypeName(klass.name);
+            String name = this.named(klass.name);
             this.out.add("template <>");
             this.out.add("struct Value<${name}> {");
             this.out.add("    static void write(Writer &out, const ${name} &value) { write_word(out, static_cast<std::int64_t>(reinterpret_cast<std::intptr_t>(Access::number(value)))); }");
@@ -299,6 +321,7 @@ class CppWriter {
             this.out.add("");
         }
         this.out.add("} // namespace detail");
+        this.isInDetail = false;
         this.out.add("");
     }
 
@@ -364,7 +387,9 @@ class CppWriter {
 
     /// The body: what the arguments become, the call, what the result becomes, said as `made` begins it.
     fun writeCall(function: BoundFunction, self: String, indent: String, made: String) {
-        List<String> given = ["own"];
+        String own = this.local(function, "own");
+        String result = this.local(function, "result");
+        List<String> given = [own];
         if (self != "") { given.add(self); }
         for (p in function.params) {
             String name = cppName(p.name);
@@ -378,19 +403,23 @@ class CppWriter {
             } else if (p.cross == "function") {
                 List<String> read = [];
                 List<String> parts = [];
+                String from = this.local(function, "from");
+                String out = this.local(function, "out");
+                String kept = this.local(function, "kept");
+                String answer = this.local(function, "answer");
                 for (k in 0..p.type.parts.length - 1) {
                     // C++ reads arguments in any order: each has its line.
-                    read.add("${indent}    auto a${k} = detail::read<${this.typeName(p.type.parts[k], "")}>(from);");
+                    read.add("${indent}    auto a${k} = detail::read<${this.typeName(p.type.parts[k], "")}>(${from});");
                     parts.add("std::move(a${k})");
                 }
                 LibType gives = p.type.parts[p.type.parts.length - 1];
                 Bool isVoid = gives.name == "Void";
                 Bool isKept = !isVoid && this.library.holdsObject(gives);
-                this.out.add("${indent}detail::Given ${name}_given([${name}](detail::Reader &${if (read.length == 0) "" else "from"}, detail::Writer &${if (isVoid) "" else "out"}, std::any &${if (isKept) "kept" else ""}) {");
+                this.out.add("${indent}detail::Given ${name}_given([${name}](detail::Reader &${if (read.length == 0) "" else from}, detail::Writer &${if (isVoid) "" else out}, std::any &${if (isKept) kept else ""}) {");
                 for (line in read) { this.out.add(line); }
-                this.out.add("${indent}    ${if (isVoid) "" else "const ${this.typeName(gives, "")} answer = "}${name}(${parts.join(", ")});");
-                if (!isVoid) { this.out.add("${indent}    detail::write(out, answer);"); }
-                if (isKept) { this.out.add("${indent}    kept = answer;"); }
+                this.out.add("${indent}    ${if (isVoid) "" else "const ${this.typeName(gives, "")} ${answer} = "}${name}(${parts.join(", ")});");
+                if (!isVoid) { this.out.add("${indent}    detail::write(${out}, ${answer});"); }
+                if (isKept) { this.out.add("${indent}    ${kept} = ${answer};"); }
                 this.out.add("${indent}});");
                 given.add("${name}_given.lend()");
             } else if (p.cross == "struct") {
@@ -408,19 +437,19 @@ class CppWriter {
         if (returns != null) {
             BoundValue value = returns as BoundValue;
             String raw = this.rawType(value);
-            this.out.add("${indent}${raw}${if (raw.endsWith("*")) "" else " "}result${if (raw == "detail::Text") "" else "{}"};");
-            given.add("&result");
+            this.out.add("${indent}${raw}${if (raw.endsWith("*")) "" else " "}${result}${if (raw == "detail::Text") "" else "{}"};");
+            given.add("&${result}");
         }
-        this.out.add("${indent}detail::call([&](auto *own) { return ${function.link}(${given.join(", ")}); });");
+        this.out.add("${indent}detail::call([&](auto *${own}) { return ${function.link}(${given.join(", ")}); });");
         if (returns == null) { return; }
         BoundValue value = returns as BoundValue;
         LibType type = value.type;
         String type_name = this.typeName(type, "");
         BoundRecord? record = this.library.boundRecord(type.name);
-        String read = if (value.cross == "text") "result.text()" else if (value.cross == "bytes") "detail::made<${type_name}>(result)" else
-            if (value.cross == "struct" && record != null) "${type_name}${this.madeFields(record, "result")}" else
-            if (value.cross == "object") (if (type.isNullable) "result == nullptr ? ${type_name}() : detail::Access::held<${cppTypeName(type.name)}>(result)" else "detail::Access::held<${type_name}>(result)") else
-            if (this.library.boundEnum(type.name) != null) "static_cast<${type_name}>(result)" else "result";
+        String read = if (value.cross == "text") "${result}.text()" else if (value.cross == "bytes") "detail::made<${type_name}>(${result})" else
+            if (value.cross == "struct" && record != null) "${type_name}${this.madeFields(record, result)}" else
+            if (value.cross == "object") (if (type.isNullable) "${result} == nullptr ? ${type_name}() : detail::Access::held<${cppTypeName(type.name)}>(${result})" else "detail::Access::held<${type_name}>(${result})") else
+            if (this.library.boundEnum(type.name) != null) "static_cast<${type_name}>(${result})" else result;
         this.out.add("${indent}${made} ${read};");
     }
 
@@ -451,15 +480,15 @@ class CppWriter {
         this.comment(klass.doc, "");
         this.out.add("class ${name}${if (base == "") "" else " : public ${base}"} {");
         this.out.add("    friend struct detail::Access;");
-        if (base == "") { this.out.add("    detail::Object object;"); }
-        this.out.add("    static const detail::Kind &kind() {");
+        if (base == "") { this.out.add("    detail::Object object_;"); }
+        this.out.add("    static const detail::Kind &kind_() {");
         this.out.add("        static const detail::Kind own = {[](void *raw) -> void * { return ${klass.retain}(static_cast<${prefix} *>(raw)); },");
         this.out.add("                                         [](void *raw) { ${klass.release}(static_cast<${prefix} *>(raw)); }};");
         this.out.add("        return own;");
         this.out.add("    }");
         this.out.add("");
         this.out.add("protected:");
-        this.out.add("    explicit ${name}(detail::Object object) : ${if (base == "") "object(std::move(object))" else "${base}(std::move(object))"} {}");
+        this.out.add("    explicit ${name}(detail::Object object) : ${if (base == "") "object_(std::move(object))" else "${base}(std::move(object))"} {}");
         this.out.add("");
         this.out.add("public:");
         for (member in this.inOrder(klass)) {
@@ -490,7 +519,7 @@ class CppWriter {
             if (member.role == "new" && member.name == "new") {
                 this.out.add("inline ${name}::${name}(${this.parameterList(member, false)}) : ${name}([&] {");
                 this.writeCall(member, "", "    ", "");
-                this.out[this.out.length - 1] = "    return detail::Object(result, kind());";
+                this.out[this.out.length - 1] = "    return detail::Object(${this.local(member, "result")}, kind_());";
                 this.out.add("}()) {}");
             } else {
                 Bool isConst = member.role == "get" && !member.isStatic;
@@ -569,11 +598,11 @@ class CppWriter {
     fun writeAccess() {
         this.out.add("struct detail::Access {");
         this.out.add("    template <class T>");
-        this.out.add("    static void *number(const T &value) { return value.object.number(); }");
+        this.out.add("    static void *number(const T &value) { return value.object_.number(); }");
         this.out.add("    template <class T>");
-        this.out.add("    static T held(void *raw) { return T(Object(raw, T::kind())); }");
+        this.out.add("    static T held(void *raw) { return T(Object(raw, T::kind_())); }");
         this.out.add("    template <class T, class F>");
-        this.out.add("    static T as(const F &value) { return T(value.object); }");
+        this.out.add("    static T as(const F &value) { return T(value.object_); }");
         this.out.add("};");
         this.out.add("");
     }
@@ -582,7 +611,7 @@ class CppWriter {
         this.out = List<String>();
         this.out.add("// Written by `frog build --lib --for cpp` from ${this.library.source}: change that file and build again.");
         for (line in docLines(this.library.doc)) { this.out.add(if (line == "") "//" else "// ${line}"); }
-        this.out.add(this.target.template("cpp", this.library, {"UPPER": this.library.name.toUpper(), "GUARD": this.library.name.toUpper() + "_HPP"}));
+        this.out.add(this.target.template("cpp", this.library, {"UPPER": this.library.name.toUpper(), "GUARD": this.library.name.toUpper() + "_HPP", "BOX": this.boxName()}));
         this.out.add("");
         if (this.library.takesFunctions()) {
             this.out.add(this.target.template("cpp-functions", this.library, {}));

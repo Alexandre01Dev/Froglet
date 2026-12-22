@@ -167,6 +167,15 @@ export class BoundLibrary {
         return false;
     }
 
+    /// The names of its types: a writer keeps its own out of their way.
+    fun typeNames(): List<String> {
+        List<String> names = [];
+        for (one in this.enums) { names.add(one.name); }
+        for (one in this.records) { names.add(one.name); }
+        for (one in this.classes) { names.add(one.name); }
+        return names;
+    }
+
     /// Every function, those of the classes too.
     fun everyFunction(): List<BoundFunction> {
         List<BoundFunction> all = [];

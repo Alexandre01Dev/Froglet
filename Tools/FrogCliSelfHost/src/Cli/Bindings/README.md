@@ -41,6 +41,9 @@ program of ten lines there that calls `readDescription` and the writer runs with
   never waits.
 - **Write names as the language does**: `snakeCase`, `pascalCase`, `camelCase` and `upperSnakeCase` in `Description.flet`; a word
   the language keeps gets what is usual there. Overloads: `function.overload` is the end that tells one from the others.
+- **Keep your own names out of the way.** A library may have a type called `Path`, `Reader` or `Box`, and a parameter called
+  `result` or `value`: what the code you write uses for itself goes in a module, a namespace or under a name that no library would
+  have. `tests/foreign/lib-names` is full of such names.
 - **Give it functions**, when `library.takesFunctions()`: below.
 - **Say what is missing**: `library.skipped`, in a comment.
 
