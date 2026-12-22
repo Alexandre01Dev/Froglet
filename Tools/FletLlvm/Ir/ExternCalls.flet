@@ -154,7 +154,7 @@ class ExternWriter {
 
     /// The function that calls `definition`: its parameters, one C type and one value each, then the call by a
     /// prototype of the same types.
-    fun callOf(definition: ExternDef): String {
+    fun externCallText(definition: ExternDef): String {
         String parameters = definition.parameters;
         List<String> types = [];
         List<String> values = [];
@@ -243,7 +243,7 @@ class ExternWriter {
             return;
         }
         this.written[definition.handle] = true;
-        String call = this.callOf(definition);
+        String call = this.externCallText(definition);
         List<String> texts = [];
         for (text in [definition.name, definition.library, definition.symbol, definition.release, definition.file, definition.folder, definition.returns, definition.parameters]) {
             texts.add(cText(text));
