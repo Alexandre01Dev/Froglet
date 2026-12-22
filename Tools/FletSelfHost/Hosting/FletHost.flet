@@ -270,6 +270,8 @@ export class FletHost {
     /// Folders with one folder per installed package, whose `include` is looked in last.
     var foreignPackages: List<String> = [];
     var processor: String = "";
+    /// Finds the reference assemblies of .NET, "" when there are none; asked only by a program that names a type of .NET.
+    var findDotnet: Optional<fun(): String> = null;
     /// Whether the build is for a page: a .dew file then carries no SPIR-V. Only the self-hosted `frog` sets it; its
     /// buildTarget stays Native, which chooses `name.native.flet` and the glue.
     var isForPage: Bool = false;

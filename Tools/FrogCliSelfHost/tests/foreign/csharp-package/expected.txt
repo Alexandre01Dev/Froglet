@@ -1,0 +1,2 @@
+hello frog!
+error FLET1392: the package Not.There 1.0.0 is not in NuGet's folder of this machine (<dir>/packages), and frog downloads nothing: `dotnet restore` of the C# file that asks for it puts it there.

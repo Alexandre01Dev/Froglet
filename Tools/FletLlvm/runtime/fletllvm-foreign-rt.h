@@ -233,6 +233,47 @@ bool flet_is_record(FletCall *call, const FletValue *value, int32_t record) {
     return true;
 }
 
+FletKind flet_kind(const FletValue *value) {
+    FrogletValue given = FLET_VALUE(value);
+    switch (given.kind) {
+    case FROGLET_NULL: return FLET_IS_NULL;
+    case FROGLET_BOOL: return FLET_IS_BOOL;
+    case FROGLET_INTEGER: return FLET_IS_INT;
+    case FROGLET_FLOAT: return FLET_IS_REAL;
+    case FROGLET_STRING: return FLET_IS_TEXT;
+    case FROGLET_LIST: return FLET_IS_LIST;
+    case FROGLET_SET: return FLET_IS_SET;
+    case FROGLET_MAP: return FLET_IS_MAP;
+    case FROGLET_RECORD: return FLET_IS_RECORD;
+    case FROGLET_ENUM: return FLET_IS_ENUM;
+    case FROGLET_FUNCTION: return FLET_IS_FUNCTION;
+    case FROGLET_ERROR: return FLET_IS_ERROR;
+    case FROGLET_OBJECT: return froglet_is_error_value(given) ? FLET_IS_ERROR : FLET_IS_OBJECT;
+    default: return FLET_IS_OTHER;
+    }
+}
+
+int32_t flet_number(FletCall *call, const FletValue *value) {
+    FletLlvmModule *module = FLET_MODULE(call);
+    FrogletValue given = FLET_VALUE(value);
+    if (given.kind == FROGLET_OBJECT) {
+        FletLlvmClassDesc *found = fletllvm_class_of(froglet_as_object(given)->klass);
+        return found == NULL ? -1 : (int32_t)(found - module->classes);
+    }
+    if (given.kind != FROGLET_RECORD && given.kind != FROGLET_ENUM)
+        return -1;
+    const FrogletRecordDef *definition = froglet_as_record(given)->header.definition;
+    for (int32_t k = 0; given.kind == FROGLET_RECORD && k < module->record_count; k++) {
+        if (definition == &module->records[k].rt_def)
+            return k;
+    }
+    for (int32_t k = 0; given.kind == FROGLET_ENUM && k < module->enum_count; k++) {
+        if (definition >= module->enums[k].variant_defs && definition < module->enums[k].variant_defs + module->enums[k].variant_count)
+            return k;
+    }
+    return -1;
+}
+
 FletValue flet_field(const FletValue *record, int32_t index) {
     FletValue out;
     flet_put(&out, froglet_as_record(FLET_VALUE(record))->fields[index]);
@@ -735,7 +776,7 @@ FletCallback *flet_hold_callback(FletCall *call, const FletValue *function) {
     return flet_is_function(call, function) ? flet_place_callback(call, FLET_VALUE(function)) : NULL;
 }
 
-void flet_release_callback(FletCallback *kept) {
+void flet_forget(FletCallback *kept) {
     flet_forget_callback(kept);
 }
 
@@ -801,23 +842,36 @@ void flet_leave(FletCall *call, FletValue *back) {
     flet_end(call);
 }
 
-bool flet_take_failure(FletCall *call, FletValue *error, const char **code, const char **message) {
-    *code = *message = "";
+bool flet_take_error(FletCall *call, FletValue *error) {
     flet_give_null(error);
     /* No handler is given what a program may not catch, memory that ran out for one. */
     if (!flet_failed(call) || !froglet_catchable(FLET_STATUS(call)))
         return false;
-    froglet_error_value taken = froglet_catch(FLET_STATUS(call));
     FrogletStatus boxing = FROGLET_OK;
-    flet_put(error, froglet_error_box(taken, &boxing));
-    *code = taken.code;
-    *message = taken.message != NULL ? taken.message : "";
+    flet_put(error, froglet_error_box(froglet_catch(FLET_STATUS(call)), &boxing));
     return true;
 }
 
-void flet_fail_again(FletCall *call, const FletValue *error) {
+void flet_throw(FletCall *call, FletValue *error) {
     if (!flet_failed(call))
         fletllvm_throw(&FLET_VALUE(error), FLET_STATUS(call));
+    flet_drop(error);
+}
+
+static const char *flet_lend_copy(FletCall *call, const char *text) {
+    size_t length = text == NULL ? 0 : strlen(text);
+    char *copy = (char *)flet_room(call, length + 1);
+    return copy == NULL ? "" : (const char *)memcpy(copy, length == 0 ? "" : text, length);
+}
+
+void flet_error_texts(FletCall *call, const FletValue *error, const char **code, const char **message) {
+    FrogletStatus reading = FROGLET_OK;
+    froglet_error_value texts = froglet_error_unbox(FLET_VALUE(error), &reading);
+    *code = flet_lend_copy(call, froglet_failed(&reading) ? NULL : texts.code);
+    *message = flet_lend_copy(call, froglet_failed(&reading) ? NULL : texts.message);
+    /* The texts of an instance of a class are made for this. */
+    if (!froglet_failed(&reading) && error->kind == FROGLET_OBJECT)
+        froglet_error_texts_release(froglet_error_counted(texts).texts);
 }
 
 /* ── Libraries of the system ── */

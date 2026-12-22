@@ -1,0 +1,24 @@
+// Four threads of the program call C# at once, its functions given and its tasks waited for on each.
+import Sums.{Upto, Started, Later}
+
+fun work(seed: Int): String {
+    var total = 0;
+    for (round in 0..50) {
+        total += Upto(100, fun(k: Int): Int => k + seed);
+        var said = "";
+        Later("w${seed}", fun(text: String) { said = text; });
+        if (said != "w${seed}") { return "wrong ${said}"; }
+    }
+    return "worker ${seed}: ${total}";
+}
+fun main() {
+    Worker<String> a = Worker.spawn(work, 1);
+    Worker<String> b = Worker.spawn(work, 2);
+    Worker<String> c = Worker.spawn(work, 3);
+    String here = work(4);
+    print(a.joinBlocking());
+    print(b.joinBlocking());
+    print(c.joinBlocking());
+    print(here, Started());
+}
+main();

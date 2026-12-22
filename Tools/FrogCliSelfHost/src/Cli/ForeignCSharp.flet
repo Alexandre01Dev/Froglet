@@ -3,6 +3,7 @@
 import Llvm.Bytecode.Module.{ShimDef};
 import Cli.ForeignStep.{ForeignStep, quotedPath};
 import Cli.BuildCache.{textTag};
+import Cli.DotnetPackages.{packageLibraries};
 import Foreign.CSharpGlue.{csharpSupport};
 import Foreign.CSharpPlan.{CSharpAssembly, csharpAssembly};
 import Foreign.CSharpReader.{csharpSymbols};
@@ -154,8 +155,14 @@ fun findSdk(): DotnetSdk? {
     return null;
 }
 
+/// The folder of the reference assemblies of the SDK, "" when there is none.
+export fun dotnetReferences(): String {
+    DotnetSdk? sdk = findSdk();
+    return if (sdk == null) "" else sdk.references;
+}
+
 /// What the compiler is told, a line each: as the SDK does for a C# file run alone, but for the kind of what it makes.
-fun compilerLines(sdk: DotnetSdk, library: String, sources: List<String>): List<String> {
+fun compilerLines(sdk: DotnetSdk, library: String, packages: List<String>, sources: List<String>): List<String> {
     List<String> lines = ["/nologo", "/nostdlib+", "/target:library", "/unsafe+", "/nullable:enable", "/optimize+", "/deterministic+", "/debug:embedded", "/warn:0", "/utf8output",
         "/fullpaths", "/preferreduilang:en", "/features:FileBasedProgram", "/define:${csharpSymbols().join(";")}", "/out:${quotedPath(library)}"];
     List<String> none = [];
@@ -169,6 +176,9 @@ fun compilerLines(sdk: DotnetSdk, library: String, sources: List<String>): List<
     for (name in names) {
         lines.add("/reference:${quotedPath(combine(sdk.references, name))}");
     }
+    for (package in packages) {
+        lines.add("/reference:${quotedPath(package)}");
+    }
     for (source in sources) {
         lines.add(quotedPath(source));
     }
@@ -180,6 +190,7 @@ export fun csharpSteps(shims: List<ShimDef>, clang: String, runtime: String, fol
     List<String> prefixes = [];
     List<String> glues = [];
     List<String> sources = [];
+    List<String> asked = [];
     for (shim in shims) {
         if (shim.language != foreignCSharp) {
             continue;
@@ -191,13 +202,21 @@ export fun csharpSteps(shims: List<ShimDef>, clang: String, runtime: String, fol
                 sources.add(file);
             }
         }
+        for (package in shim.needs) {
+            if (!asked.contains(package)) {
+                asked.add(package);
+            }
+        }
     }
     if (prefixes.length == 0) {
         return steps;
     }
+    if (platform.name() == "windows") {
+        throw Error("FLET1395", "${if (sources.length == 0) "A type of .NET" else getFileName(sources[0])} cannot be called from a program built on Windows yet.");
+    }
     DotnetSdk? sdk = findSdk();
     if (sdk == null) {
-        throw Error("FLET1392", "${getFileName(sources[0])} is compiled by the .NET SDK, version ${oldestDotnet} or later, which was not found: https://dotnet.microsoft.com/download installs it, or set DOTNET_ROOT to its folder.");
+        throw Error("FLET1392", "${if (sources.length == 0) "The C# of this program" else getFileName(sources[0])} is compiled by the .NET SDK, version ${oldestDotnet} or later, which was not found: https://dotnet.microsoft.com/download installs it, or set DOTNET_ROOT to its folder.");
     }
     // The name of the assembly is the one the C asks for.
     String library = combine(folder, "froglet-foreign.dll");
@@ -210,9 +229,10 @@ export fun csharpSteps(shims: List<ShimDef>, clang: String, runtime: String, fol
         FileText? text = readAllText(source);
         texts.add(if (text == null) "" else text.text);
     }
-    String options = compilerLines(sdk, library, compiled).join("\n") + "\n";
+    List<String> packages = packageLibraries(asked, sdk.major, sdk.references);
+    String options = compilerLines(sdk, library, packages, compiled).join("\n") + "\n";
     String tag = textTag("${csharpSupport()}\n${glues.join("\n")}\n${options}\n${texts.join("\n")}");
-    CSharpAssembly program = csharpAssembly(prefixes, glues, library, sdk.major, sdk.root, tag);
+    CSharpAssembly program = csharpAssembly(prefixes, glues, library, packages, sdk.major, sdk.root, tag);
     createFolder(folder);
     writeAllText(glue, program.glue);
     writeAllText(answers, options);
@@ -220,8 +240,7 @@ export fun csharpSteps(shims: List<ShimDef>, clang: String, runtime: String, fol
     String object = combine(folder, "csharp.o");
     // `/shared`: a compiler stays for the next build. It is started through DOTNET_HOST_PATH, without which it waits 20 seconds
     // for one that a script such as Homebrew's cannot start.
-    String environment = if (platform.name() == "windows") "set \"DOTNET_HOST_PATH=${sdk.program()}\" && set \"DOTNET_ROOT=${sdk.root}\" && " else
-        "DOTNET_HOST_PATH=${quotedPath(sdk.program())} DOTNET_ROOT=${quotedPath(sdk.root)} DOTNET_CLI_TELEMETRY_OPTOUT=1 ";
+    String environment = "DOTNET_HOST_PATH=${quotedPath(sdk.program())} DOTNET_ROOT=${quotedPath(sdk.root)} DOTNET_CLI_TELEMETRY_OPTOUT=1 ";
     ForeignStep step = ForeignStep(path, object, program.shim,
         "${environment}${quotedPath(sdk.program())} exec ${quotedPath(sdk.compiler())} /shared /keepalive:120 /noconfig @${quotedPath(answers)} && " +
         "${quotedPath(clang)} -O2 -I${quotedPath(runtime)} -c ${quotedPath(path)} -o ${quotedPath(object)}");

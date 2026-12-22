@@ -1,0 +1,44 @@
+error FLET1391: `Slice` (Things.cs:4) cannot be used from Froglet: it gives a `Span<int>`.
+  --> <dir>/main.flet:3:1
+  |
+3 | import Things.{Fine, Slice, Same, Box, Raw, Shout}
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error FLET1391: `Same` (Things.cs:5) cannot be used from Froglet: it is generic: write a method of the types you need.
+  --> <dir>/main.flet:3:1
+  |
+3 | import Things.{Fine, Slice, Same, Box, Raw, Shout}
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error FLET1391: `Box` (Things.cs:15) cannot be used from Froglet: it is generic: write one of the types you need.
+  --> <dir>/main.flet:3:1
+  |
+3 | import Things.{Fine, Slice, Same, Box, Raw, Shout}
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error FLET1391: `Raw` (Things.cs:6) cannot be used from Froglet: its parameter `at` is a `int*`.
+  --> <dir>/main.flet:3:1
+  |
+3 | import Things.{Fine, Slice, Same, Box, Raw, Shout}
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error FLET1391: `Shout` (Things.cs:11) cannot be used from Froglet: it is of the class `Words`: import that one, and write `Words.Shout`.
+  --> <dir>/main.flet:3:1
+  |
+3 | import Things.{Fine, Slice, Same, Box, Raw, Shout}
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error FLET1302: 'System.Nope' is not a public type of .NET, nor a file: a type is written with its namespace, import csharp "System.Text.StringBuilder", and a file with its extension, import csharp "Tools.cs".
+  --> <dir>/main.flet:1:15
+  |
+1 | import csharp "System.Nope"
+  |               ^^^^^^^^^^^^^
+
+error FLET1302: 'Nothing.cs' is not beside this file.
+  --> <dir>/main.flet:2:15
+  |
+2 | import csharp "Nothing.cs" as nothing
+  |               ^^^^^^^^^^^^
+
+error: Compilation failed: 7 error(s)
+help: Froglet's rules in one page: frog brief

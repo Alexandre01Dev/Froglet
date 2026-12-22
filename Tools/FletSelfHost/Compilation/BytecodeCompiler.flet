@@ -8069,6 +8069,10 @@ export class BytecodeCompiler {
 
     fun compileObjectMethodCall(call: CallExpressionSyntax, memberAccess: MemberAccessExpressionSyntax, classBuilder: ClassBuilder) {
         List<MethodBuilder> methods = classBuilder.methodsNamed(memberAccess.nameToken.text);
+        if (methods.length == 0 && this.reportLeftOutMember(classBuilder, memberAccess.nameToken)) {
+            this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), call.span());
+            return;
+        }
         if (methods.length == 0) {
             this.report("FLET1403", "Class '${classBuilder.name}' has no method '${memberAccess.nameToken.text}'" + this.narrowingNote(memberAccess.receiver) + ".", memberAccess.nameToken.span());
             this.noteReceiver("FLET1403", memberAccess, classBuilder.name, true);
@@ -8086,6 +8090,17 @@ export class BytecodeCompiler {
         this.compileOverloadedCall(call, "${classBuilder.name}.${memberAccess.nameToken.text}", candidates, memberAccess.receiver, fun(boundCall: CallExpressionSyntax, receiver: ExpressionSyntax?, candidate: OverloadCandidate) {
             this.compileObjectMethodCallTo(boundCall, receiver as ExpressionSyntax, classBuilder, candidate.callee as MethodBuilder, memberAccess.nameToken.text);
         });
+    }
+
+    /// A method that the foreign file of a class declares, and that Froglet cannot use: the error says why.
+    fun reportLeftOutMember(classBuilder: ClassBuilder, name: SyntaxToken): Bool {
+        ForeignUnit? unit = classBuilder.module.source.foreign;
+        String? reason = if (unit == null) null else unit.leftOut("${classBuilder.name}.${name.text}");
+        if (reason == null) {
+            return false;
+        }
+        this.report("FLET1391", reason, name.span());
+        return true;
     }
 
     fun compileObjectMethodCallTo(call: CallExpressionSyntax, receiver: ExpressionSyntax, classBuilder: ClassBuilder, method: MethodBuilder, methodName: String) {
@@ -8116,6 +8131,10 @@ export class BytecodeCompiler {
             return;
         }
         MethodBuilder? method = if (staticMethods.length > 0) staticMethods[0] else null;
+        if (method == null && this.reportLeftOutMember(classBuilder, memberAccess.nameToken)) {
+            this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), call.span());
+            return;
+        }
         if (method == null || method.implementation == null) {
             this.report("FLET1438", "Type '${classBuilder.name}' has no static method or named constructor " + "'${memberAccess.nameToken.text}'.", memberAccess.nameToken.span());
             this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), call.span());

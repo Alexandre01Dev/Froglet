@@ -64,6 +64,7 @@ export enum ForeignKind { Void, Bool, Int, Float, Text, Bytes, List, Set, Map, O
 export class ForeignType {
     var kind: ForeignKind;
     /// Int and Float: Froglet's name of the width (Int32, CULong, Float32). Record, Enum and Object: the name in the module.
+    /// Any: `Any?` for a parameter or a field that takes null as it is written, "" otherwise.
     var name: String = "";
     /// List, Set and Option: the element. Map: the key, then the value. Result: the value, then the error. Function: the parameters, then the result.
     var parts: List<ForeignType> = [];
@@ -79,7 +80,7 @@ export class ForeignType {
     /// The type as a parameter or a field writes it: a number has the width the other side gives it, so that one too large is
     /// refused where it is written.
     fun froglet(): String {
-        return if (this.kind == ForeignKind.Int || this.kind == ForeignKind.Float) this.name else this.wide();
+        return if (this.kind == ForeignKind.Int || this.kind == ForeignKind.Float || (this.kind == ForeignKind.Any && this.name != "")) this.name else this.wide();
     }
 
     /// The type anywhere else, a result, a `ref`, what a list holds, what a function takes: an Int or a Float, as a program
@@ -347,6 +348,8 @@ export class ForeignModule {
     var path: String;
     var files: List<String> = [];
     var doc: String = "";
+    /// The only type it stands for, which the import then names: `import csharp "System.Text.StringBuilder"`. "": a module.
+    var single: String = "";
     var imports: List<ForeignImport> = [];
     var functions: List<ForeignFunction> = [];
     var records: List<ForeignRecord> = [];

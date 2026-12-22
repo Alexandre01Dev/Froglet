@@ -1,0 +1,13 @@
+one
+two, from a new file
+three
+<dir>/Tools.cs(3,39): error CS0029: Cannot implicitly convert type 'int' to 'string'
+error: a compiler failed with exit code 1
+error FLET1205: Function 'Version' expects 1 argument(s), but received 0.
+  --> <dir>/main.flet:3:7
+  |
+3 | print(Version());
+  |       ^^^^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

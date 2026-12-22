@@ -14,6 +14,7 @@
 //   an exception                         an Error whose code is the name of its type
 import Foreign.CSharpReader.{CSharpFile, CSharpDeclaration, CSharpForm, CSharpMember, CSharpMemberKind, CSharpParameter, CSharpType, CSharpKind, CSharpToken, CSharpValue};
 import Foreign.CSharpProject.{CSharpProject, pathTag};
+import Foreign.CSharpMetadata.{DotnetTypes, withoutCount};
 import Foreign.CSharpGlue.{csharpSupport};
 import Foreign.CSharpText.{csharpDocumentation, parameterDocumentation, csharpLiteral};
 import Foreign.ForeignModel.{ForeignModule, ForeignImport, ForeignFunction, ForeignParameter, ForeignType, ForeignKind, ForeignRecord, ForeignField, ForeignEnum, ForeignVariant, ForeignClass, ForeignConstant, ForeignSkipped, ForeignPlace, foreignOption, foreignList, foreignPair, frogletName, symbolText, foreignCSharp};
@@ -57,8 +58,6 @@ class CSharpCall {
     var held: CSharpCrossing? = null;
     /// It makes an object, which the program's instance keeps.
     var isMaker: Bool = false;
-    /// Two arguments are given by their names when one before them is left out.
-    var isNamed: Bool = false;
 
     init(name: String, label: String, symbol: String, result: CSharpType, text: fun(List<String>): String) {
         this.name = name;
@@ -122,6 +121,8 @@ class CSharpPlanner {
     var helpers: Int = 0;
     /// What a tuple's record is named after.
     var purpose: String = "";
+    /// The members being planned are functions of the module, not of their class.
+    var isModule: Bool = false;
 
     init(others: CSharpPlanners, file: CSharpFile, prefix: String) {
         this.others = others;
@@ -157,8 +158,16 @@ class CSharpPlanner {
         }
     }
 
-    /// The class that has the file's name, whose static members are the module's functions.
+    /// Whether it plans a type of .NET, which is in no file of the program.
+    fun isDotnet(): Bool {
+        return !this.file.path.toLower().endsWith(".cs");
+    }
+
+    /// The class that has the file's name, whose static members are the module's functions; a static class of .NET.
     fun mainClass(): CSharpDeclaration? {
+        if (this.isDotnet()) {
+            return if (this.file.declarations[0].isStatic) this.file.declarations[0] else null;
+        }
         String stem = getFileNameWithoutExtension(this.file.path).toLower();
         for (declared in this.file.declarations) {
             if (declared.isOffered() && declared.nesting == 0 && declared.name.toLower() == stem && (declared.form == CSharpForm.Class || declared.form == CSharpForm.Struct)) {
@@ -210,7 +219,8 @@ class CSharpPlanner {
         if (known != null) {
             return known;
         }
-        String alias = this.freeName(frogletName(symbolText(getFileNameWithoutExtension(path))));
+        String name = if (path.toLower().endsWith(".cs")) getFileNameWithoutExtension(path) else simpleName(path);
+        String alias = this.freeName(frogletName(symbolText(name)));
         this.aliases[path] = alias;
         this.module.imports.add(ForeignImport(foreignCSharp, path, alias));
         return alias;
@@ -252,6 +262,10 @@ class CSharpPlanner {
             return null;
         }
         CSharpDeclaration? declared = this.project.find(type.name, home, this.file);
+        if (declared != null && declared.place.line == 0 && declared.place.file != this.file.path && crossSimple(simpleName(type.name), "") != null) {
+            // A date is a text wherever it is given: System.DateTime is a class only in its own module.
+            declared = null;
+        }
         if (declared != null) {
             return this.shaped(type, if (type.parts.length > 0) null else this.crossDeclared(declared));
         }
@@ -262,8 +276,8 @@ class CSharpPlanner {
             this.project.building.pop();
             return meant;
         }
-        String name = simpleName(type.name);
-        if (type.parts.length == 0 && name != "Action") {
+        String name = simpleName(withoutCount(type.name));
+        if (type.parts.length == 0 && name != "Action" && name != "EventHandler") {
             return this.shaped(type, crossSimple(name, type.written));
         }
         return this.shaped(type, this.crossGeneric(name, type, home));
@@ -277,6 +291,16 @@ class CSharpPlanner {
     fun crossGeneric(name: String, type: CSharpType, home: String): CSharpCrossing? {
         if (["Func", "Action", "Predicate", "Comparison", "Converter"].contains(name)) {
             return this.crossFunction(name, type, home);
+        }
+        if (name == "EventHandler") {
+            // Its first argument is the object it is an event of, which the program has already.
+            List<CSharpParameter> parameters = [CSharpParameter("sender", CSharpType(CSharpKind.Named, "object"), ForeignPlace(this.file.path, 1, 0, 0))];
+            CSharpCrossing? data = if (type.parts.length == 1) this.cross(type.parts[0], home) else null;
+            if (type.parts.length == 1 && data == null) {
+                return null;
+            }
+            parameters.add(CSharpParameter("e", if (type.parts.length == 1) type.parts[0] else CSharpType(CSharpKind.Named, "System.EventArgs"), ForeignPlace(this.file.path, 1, 0, 0)));
+            return this.crossDelegate("global::System.EventHandler${if (data == null) "" else "<${data.name}>"}", parameters, CSharpType(CSharpKind.Named, "void"), home, type.written);
         }
         CSharpCrossing? first = this.cross(type.parts[0], home);
         if (first == null) {
@@ -481,11 +505,18 @@ class CSharpPlanner {
             return this.crossDelegate(name, declared.parameters, declared.result, declared.home, declared.name);
         }
         if (declared.place.file != this.file.path) {
-            CSharpCrossing? there = this.others.of(declared.place.file).crossDeclared(declared);
+            CSharpPlanner other = this.others.of(declared.place.file);
+            CSharpCrossing? there = other.crossDeclared(declared);
             if (there == null || there.type.kind == ForeignKind.Int) {
                 return there;
             }
-            CSharpCrossing here = CSharpCrossing(ForeignType(there.type.kind, "${this.aliasOf(declared.place.file)}.${there.type.name}", declared.name), name);
+            // The import of a type of .NET names it alone.
+            Bool isAlone = other.isDotnet() && other.mainClass() == null;
+            if (isAlone && declared.nesting > 0) {
+                return null;
+            }
+            String alias = this.aliasOf(declared.place.file);
+            CSharpCrossing here = CSharpCrossing(ForeignType(there.type.kind, if (isAlone) alias else "${alias}.${there.type.name}", declared.name), name);
             here.take = there.take;
             here.give = there.give;
             here.isReference = there.isReference;
@@ -564,7 +595,13 @@ class CSharpPlanner {
         this.types.add("            Give.Variant(here, to, ${id}, variant, given.ToString());");
         this.types.add("        }");
         this.types.add("    }");
+        this.know(name, place, "Enum", "Enums[${numberIn(this.enumNames, shown)}]");
         return crossing;
+    }
+
+    /// For a place that takes any value (`object`), how one of the type `name` is read and made.
+    fun know(name: String, place: String, kind: String, number: String) {
+        this.registered.add("Glue.Know(typeof(${name}), Kind.${kind}, ${number}, (here, value) => ${place}.Read(here, value), (here, to, given) => ${place}.Make(here, to, (${name})given));");
     }
 
     /// Null when a field does not cross, or when C# gives no way to make one of its fields: then it is a class.
@@ -587,6 +624,7 @@ class CSharpPlanner {
         CSharpCrossing crossing = CSharpCrossing(ForeignType(ForeignKind.Record, shown, declared.name), name);
         crossing.isReference = declared.form == CSharpForm.Class;
         this.crossFields(crossing, place, shown, items, fields, made);
+        this.know(name, place, "Record", "Records[${numberIn(this.recordNames, shown)}]");
         return crossing;
     }
 
@@ -632,7 +670,17 @@ class CSharpPlanner {
         List<String> declared = [];
         List<String> given = [];
         List<String> gives = [];
+        // What an event says of itself is left out: who sends it, and arguments that say nothing.
+        var isWhole = true;
+        List<String> passed = [];
         for (k in 0..parameters.length) {
+            String simple = simpleName(parameters[k].type.name);
+            if ((k == 0 && parameters[k].name == "sender" && (simple == "object" || parameters[k].type.kind == CSharpKind.Nullable)) || simple == "EventArgs") {
+                isWhole = false;
+                passed.add("_${k}");
+                continue;
+            }
+            passed.add("p${k}");
             CSharpCrossing? item = if (parameters[k].way == "") this.cross(parameters[k].type, home) else null;
             if (item == null || item.give == "") {
                 return null;
@@ -640,7 +688,7 @@ class CSharpPlanner {
             shown.parts.add(item.type);
             declared.add("${item.name} p${k}");
             given.add("p${k}");
-            gives.add("                    ${item.give}(here, &given[${k}], p${k});");
+            gives.add("                    ${item.give}(here, &given[${gives.length}], p${k});");
         }
         CSharpCrossing? answer = if (isVoid(result)) CSharpCrossing(ForeignType(ForeignKind.Void), "") else this.crossWaited(result, home);
         if (answer == null || (answer.type.kind != ForeignKind.Void && answer.take == "")) {
@@ -685,7 +733,11 @@ class CSharpPlanner {
         this.out.add("                finally { Leave(here, given, ${gives.length}, &back); }");
         this.out.add("            }");
         this.out.add("        }");
-        return this.helper(CSharpCrossing(shown, name), "new ${name}(new ${function}(here, value).Invoke)", "");
+        String made = "new ${name}(new ${function}(here, value).Invoke)";
+        if (!isWhole) {
+            made = "((Func<${function}, ${name}>)(f => (${passed.join(", ")}) => f.Invoke(${given.join(", ")})))(new ${function}(here, value))";
+        }
+        return this.helper(CSharpCrossing(shown, name), made, "");
     }
 
     // ── What is called ──
@@ -711,7 +763,7 @@ class CSharpPlanner {
                 if (parameter.isOptional) {
                     skipped = true;
                 } else {
-                    values.add("default");
+                    values.add("default(global::System.Threading.CancellationToken)");
                 }
                 continue;
             }
@@ -725,11 +777,11 @@ class CSharpPlanner {
                     skipped = true;
                     continue;
                 }
-                this.leaveOut(call.label, "its parameter `${parameter.name}` is a `${if (parameter.way == "out" || parameter.way == "ref") parameter.way + " " else ""}${parameter.type.written}`", call.place);
+                this.leaveOut(call.label, "its parameter `${parameter.name}` is a `${if (parameter.way == "out" || parameter.way == "ref") parameter.way + " " else ""}${parameter.type.written}`${howToHave(parameter.type)}", call.place);
                 return null;
             }
             String place = "&args[${made.parameters.length + shift}]";
-            ForeignParameter shown = ForeignParameter(frogletName(parameter.name, k), item.type, isRef);
+            ForeignParameter shown = ForeignParameter(frogletName(parameter.name, k), givenType(parameter.type, item.type), isRef);
             String read = "${item.take}(here, ${place})";
             if (parameter.isOptional && !isRef) {
                 shown.given = csharpLiteral(parameter.value, item.type, fun(name: String): List<CSharpToken>? => this.project.constantIn(home, name));
@@ -783,7 +835,7 @@ class CSharpPlanner {
         }
         CSharpCrossing? answer = if (isVoid(result)) null else this.cross(result, home);
         if (!isVoid(result) && !call.isMaker && (answer == null || answer.give == "")) {
-            this.leaveOut(call.label, "it gives a `${call.result.written}`", call.place);
+            this.leaveOut(call.label, "it gives a `${call.result.written}`${howToHave(call.result)}", call.place);
             return null;
         }
         if (call.isMaker) {
@@ -849,6 +901,10 @@ class CSharpPlanner {
     fun placeCall(functions: List<ForeignFunction>, made: ForeignFunction, parameters: List<CSharpParameter>, apart: List<String>) {
         var clashes = apart.contains(made.name);
         for (other in functions) {
+            if (this.isDotnet() && other.name == made.name && sameParameters(other.parameters, made.parameters)) {
+                // The same to Froglet: an array for a sequence.
+                return;
+            }
             clashes = clashes || (other.name == made.name && overlap(other.parameters, made.parameters));
         }
         if (clashes) {
@@ -873,7 +929,7 @@ class CSharpPlanner {
     fun methodCall(member: CSharpMember, owner: CSharpDeclaration, held: CSharpCrossing?): CSharpCall {
         String path = csharpPath(owner.fullName());
         String called = csharpName(member.name);
-        String label = if (owner == this.mainClass() && held == null) member.name else "${owner.name}.${member.name}";
+        String label = if (this.isModule) member.name else "${owner.name}.${member.name}";
         CSharpCall call = CSharpCall(member.name, label, label, member.type, fun(values: List<String>): String {
             if (held == null) {
                 return "${path}.${called}(${values.join(", ")})";
@@ -900,7 +956,7 @@ class CSharpPlanner {
     fun planProperty(member: CSharpMember, owner: CSharpDeclaration, held: CSharpCrossing?): List<ForeignFunction> {
         List<ForeignFunction> made = [];
         String of = "${if (held == null) csharpPath(owner.fullName()) else ""}";
-        String label = if (owner == this.mainClass() && held == null) member.name else "${owner.name}.${member.name}";
+        String label = if (this.isModule) member.name else "${owner.name}.${member.name}";
         String called = csharpName(member.name);
         Bool indexed = member.kind == CSharpMemberKind.Indexer;
         if (member.isRead) {
@@ -913,13 +969,12 @@ class CSharpPlanner {
             read.place = member.place;
             read.held = held;
             ForeignFunction? function = this.planCall(read, owner.fullName());
-            if (function == null) {
-                return made;
+            if (function != null) {
+                made.add(function);
             }
-            made.add(function);
         }
         if (member.isWritten && !member.isInit) {
-            CSharpCall write = CSharpCall("set_${member.name}", label, "${if (held == null && owner == this.mainClass()) "" else owner.name + "."}set_${member.name}", CSharpType(CSharpKind.Named, "void"),
+            CSharpCall write = CSharpCall("set_${member.name}", label, "${if (this.isModule) "" else owner.name + "."}set_${member.name}", CSharpType(CSharpKind.Named, "void"),
                     fun(values: List<String>): String {
                 String target = if (held == null) of else values[0];
                 String last = values[values.length - 1];
@@ -948,6 +1003,12 @@ class CSharpPlanner {
     // ── Declarations ──
 
     fun makePlan() {
+        for (file in this.project.files) {
+            if (file.names.contains("Console") || file.path == "System.Console" || file.packages.length > 0) {
+                this.registered.add("Output.Take();");
+                break;
+            }
+        }
         for (declared in this.file.declarations) {
             if (this.names.containsKey(declared.fullName()) && this.project.ownerOf(declared) == declared) {
                 this.planType(declared);
@@ -957,6 +1018,18 @@ class CSharpPlanner {
         if (main != null) {
             this.module.doc = csharpDocumentation(main.doc);
             this.planStatics(main);
+        }
+        // Asked of the module, a method of another static class is where it is.
+        for (held in this.module.classes) {
+            for (function in if (held.isStatic) held.statics else List<ForeignFunction>()) {
+                var known = this.taken.contains(function.name);
+                for (own in this.module.functions) {
+                    known = known || own.name == function.name;
+                }
+                if (!known) {
+                    this.leaveOut(function.name, "it is of the class `${held.name}`: import that one, and write `${held.name}.${function.name}`", function.place);
+                }
+            }
         }
     }
 
@@ -977,7 +1050,7 @@ class CSharpPlanner {
             made.doc = csharpDocumentation(declared.doc, false);
             for (member in declared.data()) {
                 CSharpCrossing item = this.cross(member.type, declared.fullName()) as CSharpCrossing;
-                ForeignField field = ForeignField(frogletName(member.name), item.type, member.place);
+                ForeignField field = ForeignField(frogletName(member.name), givenType(member.type, item.type), member.place);
                 field.doc = if (member.doc != "") csharpDocumentation(member.doc) else parameterDocumentation(declared.doc, member.name);
                 made.fields.add(field);
             }
@@ -1086,7 +1159,7 @@ class CSharpPlanner {
         this.planMakers(declared, held);
         List<ForeignFunction> statics = [];
         List<ForeignFunction> methods = [];
-        for (member in this.project.membersOf(declared)) {
+        for (member in this.ordered(this.project.membersOf(declared))) {
             if (member.isPublic && !(member.isStatic && declared.form == CSharpForm.Interface)) {
                 this.planMember(member, declared, if (member.isStatic) null else crossing, if (member.isStatic) statics else methods);
             }
@@ -1095,12 +1168,21 @@ class CSharpPlanner {
         for (made in methods) {
             held.methods.add(made);
         }
-        // Froglet gives a class one method of a name, on an object or not.
+        // A class of Froglet has no name for a method of its objects and one of its own at once.
         for (made in statics) {
+            var clashes = false;
             for (method in methods) {
-                if (method.name == made.name) {
-                    made.name = "${made.name}_static";
+                clashes = clashes || method.name == made.name;
+            }
+            if (clashes) {
+                String name = made.name;
+                made.name = "${name}_static";
+                made.doc = "`${made.symbol}` in C#, of the class itself.${if (made.doc == "") "" else "\n" + made.doc}";
+                List<ForeignSkipped> skipped = [ForeignSkipped("${shown}.${name}", "an object has a method of that name: the one of the class is `${shown}.${made.name}`", made.place)];
+                for (other in this.module.skipped) {
+                    skipped.add(other);
                 }
+                this.module.skipped = skipped;
             }
             held.statics.add(made);
         }
@@ -1121,9 +1203,17 @@ class CSharpPlanner {
         this.planHooks(declared, held, crossing);
     }
 
+    fun isRefused(member: CSharpMember, name: String): Bool {
+        if (member.attributes.contains("Refused")) {
+            this.leaveOut(name, "it is obsolete, and C# refuses to call it", member.place);
+            return true;
+        }
+        return false;
+    }
+
     /// A member of a class, `held` its object, as a function of `group`.
     fun planMember(member: CSharpMember, owner: CSharpDeclaration, held: CSharpCrossing?, group: List<ForeignFunction>) {
-        if (member.isOverride || member.kind == CSharpMemberKind.Constructor || (member.name == "Dispose" && member.parameters.length == 0)) {
+        if (this.isRefused(member, "${owner.name}.${member.name}") || member.isOverride || member.kind == CSharpMemberKind.Constructor || (member.name == "Dispose" && member.parameters.length == 0)) {
             return;
         }
         // The text of a class has these names already.
@@ -1181,6 +1271,36 @@ class CSharpPlanner {
             }
             this.addMissing(this.project.interfacesOf(one), methods);
         }
+    }
+
+    /// The members in the order their names are given: as a file has them. A type of .NET has one method for each type of
+    /// number: those of `long` and `double` do for the narrower ones, and what takes a text comes first.
+    fun ordered(members: List<CSharpMember>): List<CSharpMember> {
+        if (!this.isDotnet()) {
+            return members;
+        }
+        List<CSharpMember> kept = [];
+        for (member in members) {
+            var narrower = false;
+            for (other in members) {
+                narrower = narrower || (other.name == member.name && other.kind == member.kind && other.isStatic == member.isStatic && isWider(other.parameters, member.parameters));
+            }
+            if (narrower) {
+                continue;
+            }
+            var at = kept.length;
+            while (at > 0 && kept[at - 1].kind == member.kind && rankOf(kept[at - 1]) > rankOf(member)) {
+                at -= 1;
+            }
+            kept.add(member);
+            var k = kept.length - 1;
+            while (k > at) {
+                kept[k] = kept[k - 1];
+                k -= 1;
+            }
+            kept[at] = member;
+        }
+        return kept;
     }
 
     fun planMakers(declared: CSharpDeclaration, held: ForeignClass) {
@@ -1283,6 +1403,15 @@ class CSharpPlanner {
         ForeignFunction text = ForeignFunction("toString", "ToString", ForeignType(ForeignKind.Text), null);
         text.glue = this.planHook("${declared.name}.ToString", "ToString", "Give.Text(here, result, Take.Peek(here, &args[0], ${own})?.ToString() ?? \"\");");
         held.methods.add(text);
+        for (member in this.project.membersOf(declared)) {
+            if (member.name == "ToString" && member.isOverride && member.parameters.length == 0) {
+                // Froglet calls the other when it shows one.
+                ForeignFunction named = ForeignFunction("ToString", "ToString", text.result, member.place);
+                named.doc = csharpDocumentation(member.doc);
+                named.glue = text.glue;
+                this.placeCall(held.methods, named, member.parameters, []);
+            }
+        }
         held.disposal = this.planHook("${declared.name}.dispose", "Dispose", "Take.Dispose(here, &args[0], ${own}); Glue.F.GiveNull(result);");
         ForeignFunction equals = ForeignFunction("equals", "Equals", ForeignType(ForeignKind.Bool), null);
         equals.parameters.add(ForeignParameter("other", ForeignType(ForeignKind.Object, held.name)));
@@ -1304,8 +1433,9 @@ class CSharpPlanner {
 
     /// The module's own functions and constants: the public static members of the class that has the file's name.
     fun planStatics(main: CSharpDeclaration) {
-        for (member in this.project.membersOf(main)) {
-            if (!member.isPublic || !member.isStatic) {
+        this.isModule = true;
+        for (member in this.ordered(this.project.membersOf(main))) {
+            if (!member.isPublic || !member.isStatic || this.isRefused(member, member.name)) {
                 continue;
             }
             if (member.kind == CSharpMemberKind.Method) {
@@ -1390,6 +1520,8 @@ fun crossSimple(name: String, written: String): CSharpCrossing? {
         "bool" => "Boolean",
         "char" => "Char",
         "string" => "String",
+        "object" => "Object",
+        "dynamic" => "Object",
         _ => name
     };
     // What it is in Froglet, the functions of the glue, the letter of its width.
@@ -1417,6 +1549,8 @@ fun crossSimple(name: String, written: String): CSharpCrossing? {
         "TimeSpan" => ["Duration", "Duration", ""],
         "Guid" => ["String", "Guid", ""],
         "Uri" => ["String", "Uri", ""],
+        "Exception" => ["Error", "Error", ""],
+        "Object" => ["Any", "Any", ""],
         _ => List<String>()
     };
     if (row.length == 0) {
@@ -1428,6 +1562,8 @@ fun crossSimple(name: String, written: String): CSharpCrossing? {
         "Bool" => ForeignKind.Bool,
         "String" => ForeignKind.Text,
         "Duration" => ForeignKind.Object,
+        "Error" => ForeignKind.Object,
+        "Any" => ForeignKind.Any,
         _ => ForeignKind.Int
     };
     Bool named = kind == ForeignKind.Int || kind == ForeignKind.Float || kind == ForeignKind.Object;
@@ -1435,8 +1571,48 @@ fun crossSimple(name: String, written: String): CSharpCrossing? {
     crossing.take = "Take.${row[1]}";
     crossing.give = "Give.${row[1]}";
     crossing.letter = row[2];
-    crossing.isReference = known == "String" || known == "Uri";
+    crossing.isReference = known == "String" || known == "Uri" || known == "Exception" || known == "Object";
     return crossing;
+}
+
+/// Whether `first` takes all that `second` does, in a `long` or a `double` where it has a narrower number.
+fun isWider(first: List<CSharpParameter>, second: List<CSharpParameter>): Bool {
+    if (first.length != second.length) {
+        return false;
+    }
+    var wider = false;
+    for (k in 0..first.length) {
+        if (first[k].type.written == second[k].type.written && first[k].way == second[k].way) {
+            continue;
+        }
+        List<String> narrow = match (first[k].type.name) {
+            "long" => ["sbyte", "short", "int", "byte", "ushort", "uint", "nint", "ulong", "nuint"],
+            "double" => ["float"],
+            _ => List<String>()
+        };
+        if (first[k].way != "" || second[k].way != "" || !narrow.contains(second[k].type.name)) {
+            return false;
+        }
+        wider = true;
+    }
+    return wider;
+}
+
+/// The place of a method among those of its name: a text first, then the widest numbers.
+fun rankOf(member: CSharpMember): Int {
+    var rank = 0;
+    for (parameter in member.parameters) {
+        CSharpType type = if (parameter.type.kind == CSharpKind.Nullable) parameter.type.parts[0] else parameter.type;
+        rank += match (type.name) {
+            "string" => 0,
+            "double" => 1,
+            "long" => 2,
+            "bool" => 3,
+            "int" => 3,
+            _ => 4
+        };
+    }
+    return rank;
 }
 
 fun numberIn(names: List<String>, name: String): Int {
@@ -1446,6 +1622,12 @@ fun numberIn(names: List<String>, name: String): Int {
     }
     names.add(name);
     return names.length - 1;
+}
+
+/// The type of what the program gives: `object?` is an `Any?` there, since Froglet takes no `null` written for an `Any`.
+fun givenType(type: CSharpType, crossing: ForeignType): ForeignType {
+    Bool mayBeNull = type.kind == CSharpKind.Nullable || type.isOblivious;
+    return if (crossing.kind == ForeignKind.Any && mayBeNull) ForeignType(ForeignKind.Any, "Any?", crossing.written) else crossing;
 }
 
 /// The number of a class in the program, as the glue has it.
@@ -1523,6 +1705,13 @@ fun typeWords(written: String): String {
         }
     }
     return words.join("_");
+}
+
+/// How the program has a type of .NET that it lacks; "" for another type.
+fun howToHave(type: CSharpType): String {
+    CSharpType inner = if (type.kind == CSharpKind.Nullable && type.parts.length > 0) type.parts[0] else type;
+    Bool plain = inner.kind == CSharpKind.Named && inner.parts.length == 0 && inner.name.startsWith("System.") && !inner.name.contains("`");
+    return if (plain) ": write import csharp \"${inner.name}\" beside this import to have it" else "";
 }
 
 fun writtenValue(parameter: CSharpParameter): String {
@@ -1653,9 +1842,9 @@ export class CSharpAssembly {
 }
 
 /// `glues`: of each file (ForeignUnit.shim), whose prefix in the program is that of `prefixes`. `library`: the assembly to be
-/// made. `major`: the version of .NET it is compiled for; `root`: the folder of the one that compiles it. `tag`: changes
-/// whenever the assembly does, which a C compiler does not see.
-export fun csharpAssembly(prefixes: List<String>, glues: List<String>, library: String, major: Int, root: String, tag: String): CSharpAssembly {
+/// made; `packages`: those it uses, which go in the program too. `major`: the version of .NET it is compiled for; `root`: the
+/// folder of the one that compiles it. `tag`: changes whenever the assembly does, which a C compiler does not see.
+export fun csharpAssembly(prefixes: List<String>, glues: List<String>, library: String, packages: List<String>, major: Int, root: String, tag: String): CSharpAssembly {
     List<String> entries = [];
     List<String> tables = [];
     List<String> bound = [];
@@ -1676,8 +1865,11 @@ export fun csharpAssembly(prefixes: List<String>, glues: List<String>, library: 
     CSharpAssembly made = CSharpAssembly();
     List<String> glue = [csharpSupport(), "namespace FrogletGlue", "{", "    using global::System.Runtime.InteropServices;", "    static unsafe class Start", "    {",
         "        [UnmanagedCallersOnly]",
-        "        internal static int Bind(void* files, int fileCount, Functions* functions, int functionCount, int** numbers, delegate* unmanaged<void*, Value*, Value*, void*, void>* entries, int entryCount)",
+        "        internal static int Bind(Packages.File* files, int fileCount, Functions* functions, int functionCount, int** numbers, delegate* unmanaged<void*, Value*, Value*, void*, void>* entries, int entryCount)",
         "        {", "            if (functionCount != sizeof(Functions) / sizeof(void*) || entryCount != ${entries.length})", "                return 1;", "            Glue.F = *functions;"];
+    for (k in 0..packages.length) {
+        glue.add("            Packages.Add(\"${getFileNameWithoutExtension(packages[k])}\", &files[${k + 1}]);");
+    }
     for (line in bound) {
         glue.add(line);
     }
@@ -1689,14 +1881,19 @@ export fun csharpAssembly(prefixes: List<String>, glues: List<String>, library: 
         glue.add(text);
     }
     made.glue = glue.join("\n") + "\n";
-    List<String> shim = ["/* Written by frog: the calls of a program's C# files. ${tag} */", "#include \"fletllvm-dotnet.h\"", "FLET_DOTNET_EMBED(0, \"${library.replace("\\", "/")}\")",
-        "static const FletDotnetFile files[] = { FLET_DOTNET_FILE(0) };"];
+    List<String> shim = ["/* Written by frog: the calls of a program's C# files. ${tag} */", "#include \"fletllvm-dotnet.h\"", "FLET_DOTNET_EMBED(0, \"${library.replace("\\", "/")}\")"];
+    List<String> files = ["FLET_DOTNET_FILE(0)"];
+    for (k in 0..packages.length) {
+        shim.add("FLET_DOTNET_EMBED(${k + 1}, \"${packages[k].replace("\\", "/")}\")");
+        files.add("FLET_DOTNET_FILE(${k + 1})");
+    }
+    shim.add("static const FletDotnetFile files[] = { ${files.join(", ")} };");
     for (line in declared) {
         shim.add(line);
     }
     shim.add("static const int32_t *const numbers[] = { ${tables.join(", ")} };");
     shim.add("static FletDotnetEntry entries[${if (entries.length == 0) 1 else entries.length}];");
-    shim.add("static FletDotnet program = { files, 1, numbers, entries, ${entries.length}, ${major}, \"${root.replace("\\", "/")}\", 0, NULL };");
+    shim.add("static FletDotnet program = { files, ${files.length}, numbers, entries, ${entries.length}, ${major}, \"${root.replace("\\", "/")}\", 0, NULL };");
     for (k in 0..entries.length) {
         shim.add("void ${entries[k]}(void *module, const FletValue *args, FletValue *result, void *status) { flet_dotnet_call(&program, ${k}, module, args, result, status); }");
     }
@@ -1704,22 +1901,64 @@ export fun csharpAssembly(prefixes: List<String>, glues: List<String>, library: 
     return made;
 }
 
-/// The unit of the C# file at `path`, the module `name`.
-export fun loadCSharpUnit(path: String, name: String): ForeignUnit? {
+/// The unit of the C# file at `path`, the module `name`. `types` and `known`: the types of .NET that the program names beside
+/// it, which the file's functions may then take and give.
+export fun loadCSharpUnit(path: String, name: String, types: DotnetTypes? = null, known: List<String>? = null): ForeignUnit? {
     CSharpProject project = CSharpProject(path);
-    CSharpPlanner planner = CSharpPlanners(project).of(path);
-    planner.makePlan();
+    List<String> sources = [];
     for (file in project.files) {
-        if (file.path != path) {
-            planner.module.files.add(file.path);
+        sources.add(file.path);
+    }
+    if (types != null && known != null) {
+        addTypes(project.files, types, known, known);
+    }
+    CSharpPlanner planner = CSharpPlanners(project).of(path);
+    planner.module.files = sources;
+    return csharpUnit(planner, "fletf_${symbolText(name)}_${pathTag(path)}");
+}
+
+fun addTypes(files: List<CSharpFile>, types: DotnetTypes, names: List<String>, known: List<String>) {
+    for (one in names) {
+        CSharpFile? file = types.typeNamed(one, known);
+        if (file != null) {
+            files.add(file);
         }
     }
-    ForeignUnit unit = ForeignUnit(planner.module, "fletf_${symbolText(name)}_${pathTag(path)}");
+}
+
+/// The unit of the type of .NET `name`; null when there is none that is public. `known`: the others that the program names
+/// beside it.
+export fun loadCSharpType(types: DotnetTypes, name: String, known: List<String>): ForeignUnit? {
+    List<CSharpFile> files = [];
+    addTypes(files, types, [name], known);
+    if (files.length == 0) {
+        return null;
+    }
+    List<String> others = [];
+    for (one in known) {
+        if (one != name && !others.contains(one)) {
+            others.add(one);
+        }
+    }
+    addTypes(files, types, others, known);
+    CSharpPlanner planner = CSharpPlanners(CSharpProject.of(files)).of(name);
+    List<String> none = [];
+    planner.module.files = none;
+    CSharpDeclaration declared = files[0].declarations[0];
+    if (!declared.isStatic) {
+        planner.module.single = planner.names.get(declared.fullName()) ?? "";
+    }
+    return csharpUnit(planner, "fletf_${symbolText(name)}");
+}
+
+fun csharpUnit(planner: CSharpPlanner, prefix: String): ForeignUnit {
+    planner.makePlan();
+    ForeignUnit unit = ForeignUnit(planner.module, prefix);
     unit.text = foreignModuleText(planner.module);
     unit.recordNames = planner.recordNames;
     unit.classNames = planner.classNames;
     unit.enumNames = planner.enumNames;
-    unit.needs = project.packages();
+    unit.needs = planner.project.packages();
     unit.shim = planner.glue();
     return unit;
 }

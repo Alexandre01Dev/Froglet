@@ -35,11 +35,13 @@ import Css.CssModule.{CssEnumInfo};
 import Dew.DewLanguage.{DewTarget, DewProblem, dewExtension, dewTargetNamed};
 import Dew.DewModule.{dewLoadModule, DewModuleResult};
 import Compilation.DewFiles.{DewFiles};
-import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, ForeignProblem, ForeignPlace, ForeignSkipped, foreignLanguages, foreignLanguageOf, foreignLanguageNamed, foreignC};
+import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, ForeignProblem, ForeignPlace, ForeignSkipped, foreignLanguages, foreignLanguageOf, foreignLanguageNamed, foreignC, foreignCSharp};
 import Foreign.ForeignModuleText.{ForeignText};
 import Foreign.ForeignUnit.{ForeignUnit, ForeignLibrary};
 import Foreign.ForeignFiles.{loadForeignUnit, loadForeignNamed, foreignHeader, foreignLibraryOf, missingHeader};
 import Foreign.CPreprocessor.{CPlatform};
+import Foreign.CSharpMetadata.{DotnetTypes, dotnetTypesIn};
+import Foreign.CSharpPlan.{loadCSharpUnit, loadCSharpType};
 import Diagnostics.Diagnostic.{FletDiagnosticSeverity};
 import Html.HtmlParser.{HtmlDocument, HtmlNode, HtmlProblem};
 import Syntax.SyntaxNodes.{MemberAccessExpressionSyntax, CallExpressionSyntax, NamedArgumentSyntax, MemberAssignmentExpressionSyntax};
@@ -1086,6 +1088,8 @@ export class SourceModuleGraphBuilder {
     var dewFailed: Set<String>;
     /// The files of other languages that gave no module: their errors are shown once.
     var foreignFailed: Set<String>;
+    /// The types of .NET, once one is asked for.
+    var dotnet: DotnetTypes? = null;
     /// The first of two files of different languages that a plain import names: reported, and not read.
     var ambiguousFiles: Set<String>;
     /// The modules HTML files generated (Html/HtmlModule.flet), what each file gave, and the files that failed.
@@ -1436,6 +1440,16 @@ export class SourceModuleGraphBuilder {
         Bool isFile = extension != null && extension.name == language.name;
         SyntaxToken? given = foreign.alias;
         String alias = if (given != null) given.text else if (isFile) getFileNameWithoutExtension(written).replace("-", "_") else foreign.localName();
+        if (!isFile && language.name == foreignCSharp) {
+            SourceModule? type = this.loadForeignName(module, language, written, place, module.package);
+            ForeignUnit? unit = if (type == null) null else type.foreign;
+            if (type != null && unit != null && unit.module.single != "") {
+                this.importSingle(module, foreign.span(), alias, type, unit.module.single, importedNames);
+            } else if (type != null && this.reserveAlias(module, foreign.span(), alias, importedNames)) {
+                this.addModuleExports(module, foreign.span(), alias, type, importedNames);
+            }
+            return;
+        }
         if (!this.reserveAlias(module, foreign.span(), alias, importedNames)) {
             return;
         }
@@ -1498,13 +1512,75 @@ export class SourceModuleGraphBuilder {
             return null;
         }
         String folder = if (package == null) this.sourceRoot ?? "" else package.rootDirectory;
-        ForeignUnit? unit = loadForeignNamed(language.name, name, folder);
+        ForeignUnit? unit = null;
+        if (language.name == foreignCSharp) {
+            DotnetTypes? types = this.dotnetTypes();
+            if (types == null) {
+                this.report("FLET1392", "C#'s '${name}' is read from the .NET SDK, version 10 or later, which was not found: https://dotnet.microsoft.com/download installs it, or set DOTNET_ROOT to its folder.", module, place);
+                this.foreignFailed.add(key);
+                return null;
+            }
+            List<String> beside = this.dotnetNamesOf(module);
+            unit = loadCSharpType(types, name, beside);
+            if (unit != null) {
+                unit.beside = beside;
+            }
+            if (unit == null) {
+                this.report("FLET1302", "'${name}' is not a public type of .NET, nor a file: a type is written with its namespace, import csharp \"System.Text.StringBuilder\", and a file with its extension, import csharp \"Tools.cs\".", module, place);
+                this.foreignFailed.add(key);
+                return null;
+            }
+        } else {
+            unit = loadForeignNamed(language.name, name, folder);
+        }
         if (unit == null) {
             this.report("FLET1874", "This frog does not call ${language.shown}'s '${name}' yet.", module, place);
             this.foreignFailed.add(key);
             return null;
         }
         return this.bindForeignUnit(unit, key, "<${language.name} ${name}>", module, place, name, package);
+    }
+
+    /// `import csharp "System.Text.StringBuilder"` names the class, as an import from a module does, and the functions of the
+    /// module that are named after it: `Vector2`, `Vector2_Dot`.
+    fun importSingle(module: SourceModule, span: TextSpan, alias: String, target: SourceModule, single: String, importedNames: Set<String>) {
+        for (name in SourceModuleGraphBuilder.orderedKeys(target.exports)) {
+            if (name == single || name.startsWith(single + "_")) {
+                this.addResolvedImport(module, span, alias + name.substring(single.length), target, name, null, null, importedNames, false);
+            }
+        }
+        for (name in SourceModuleGraphBuilder.orderedConstantKeys(target.constantExports)) {
+            if (name.startsWith(single + "_")) {
+                this.addConstantImport(module, span, target.constantExports[name], target, importedNames);
+            }
+        }
+    }
+
+    fun dotnetTypes(): DotnetTypes? {
+        Optional<fun(): String> find = this.host.findDotnet;
+        String folder = if (this.dotnet != null || find == null) "" else find();
+        if (folder != "") {
+            this.dotnet = dotnetTypesIn(folder);
+        }
+        return this.dotnet;
+    }
+
+    /// The types of .NET that a file imports: each has the others in its functions.
+    fun dotnetNamesOf(module: SourceModule): List<String> {
+        ForeignUnit? unit = module.foreign;
+        if (unit != null) {
+            return unit.beside;
+        }
+        List<String> names = [];
+        for (statement in module.syntaxTree.root.statements) {
+            if (statement is ForeignImportDeclarationSyntax foreign) {
+                String name = foreign.moduleName();
+                if (foreign.language.text == foreignCSharp && foreignLanguageOf(name) == null && !names.contains(name)) {
+                    names.add(name);
+                }
+            }
+        }
+        return names;
     }
 
     /// `include froglet.python;`: what a language offers to every program, beside its files.
@@ -3564,7 +3640,11 @@ export class SourceModuleGraphBuilder {
             this.foreignFailed.add(key);
             return null;
         }
-        ForeignUnit? loaded = loadForeignUnit(language.name, modulePath, moduleName, this.foreignPlatform(), library);
+        List<String> named = if (language.name == foreignCSharp) this.dotnetNamesOf(importer) else List<String>();
+        ForeignUnit? loaded = if (named.length > 0) loadCSharpUnit(modulePath, moduleName, this.dotnetTypes(), named) else loadForeignUnit(language.name, modulePath, moduleName, this.foreignPlatform(), library);
+        if (loaded != null) {
+            loaded.beside = named;
+        }
         if (loaded != null && language.name == foreignC) {
             loaded.needs = this.nativeNames(package);
         }
@@ -3619,17 +3699,7 @@ export class SourceModuleGraphBuilder {
     /// Why `name` is not in the module of a foreign file that declares it, or null.
     fun leftOutReason(target: SourceModule, name: String): String? {
         ForeignUnit? unit = target.foreign;
-        if (unit == null) {
-            return null;
-        }
-        for (skipped in unit.module.skipped) {
-            if (skipped.name == name) {
-                ForeignPlace? at = skipped.place;
-                String line = if (at == null) getFileName(unit.module.path) else "${getFileName(at.file)}:${at.line}";
-                return "`${name}` (${line}) cannot be used from Froglet: ${skipped.reason}.";
-            }
-        }
-        return null;
+        return if (unit == null) null else unit.leftOut(name);
     }
 
     /// The file of another language that stands for the module `stem` when no Froglet file does: `physics.h`, else

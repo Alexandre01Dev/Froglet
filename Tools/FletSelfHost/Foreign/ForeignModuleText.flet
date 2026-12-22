@@ -46,7 +46,8 @@ class ForeignTextWriter {
     }
 
     fun putName(name: String, place: ForeignPlace?) {
-        if (place != null) {
+        // A type of .NET is written in no file that can be shown.
+        if (place != null && place.line > 0) {
             this.out.places.add(ForeignTextPlace(this.length, this.length + name.length, place));
         }
         this.put(name);
