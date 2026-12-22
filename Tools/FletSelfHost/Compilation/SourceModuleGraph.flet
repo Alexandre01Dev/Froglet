@@ -3841,6 +3841,13 @@ export class SourceModuleGraphBuilder {
     /// tryResolvePlatformFile of the full path of `path`, kept per path once resolved (resolvedModulePaths). The answer
     /// depends only on the path, the platform and the files, which do not change while the graph is built.
     fun resolveModulePath(path: String, module: SourceModule, segments: List<String>, pathSpan: TextSpan): String? {
+        if (endsWithIgnoreCase(path, ".flet") && getFullPath(path).toLower() == getFullPath(module.syntaxTree.text.filePath).toLower()) {
+            // `import Shop.{Open}` in shop.flet: a Mac or Windows takes that file for Shop.flet, and Shop.cs is what is meant.
+            String? foreign = this.foreignFileFor(path.substring(0, path.length - 5), module, pathSpan);
+            if (foreign != null) {
+                return getFullPath(foreign);
+            }
+        }
         String? known = this.resolvedModulePaths.get(path);
         if (known != null) {
             return known;
