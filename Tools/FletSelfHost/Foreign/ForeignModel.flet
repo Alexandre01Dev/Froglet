@@ -110,7 +110,8 @@ export class ForeignType {
 }
 
 fun optional(inner: String): String {
-    return if (inner.endsWith("?") || inner == "Any") inner else inner + "?";
+    // `fun(Int): Int?` is a function that may give nothing.
+    return if (inner.startsWith("fun(")) "Optional<${inner}>" else if (inner.endsWith("?") || inner == "Any") inner else inner + "?";
 }
 
 fun functionText(parts: List<ForeignType>): String {
@@ -261,8 +262,20 @@ export class ForeignClass {
     /// Properties: read by the first function, written by the second when there is one.
     var readers: List<ForeignFunction> = [];
     var writers: List<ForeignFunction> = [];
+    /// The class it is made from, as the module writes its name, and whether others are made from it.
+    var base: String = "";
+    var isBase: Bool = false;
+    /// Only what its classes have in common; `interfaces`: those a class has, as the module writes their names.
+    var isInterface: Bool = false;
+    var interfaces: List<String> = [];
+    /// Only its static functions: there is no object of it.
+    var isStatic: Bool = false;
+    /// Not for the program to name: an object that has an interface and is of no class the module offers.
+    var isHidden: Bool = false;
     /// The C function of the shim that lets it go.
     var release: String = "";
+    /// The function of the shim that `dispose()` calls, when it does more than let it go.
+    var disposal: String = "";
     var doc: String = "";
     var place: ForeignPlace?;
 
@@ -315,12 +328,26 @@ export class ForeignProblem {
     }
 }
 
+/// Another foreign module whose types this one's functions use: `import csharp "Shapes.cs" as Shapes`.
+export class ForeignImport {
+    var language: String;
+    var name: String;
+    var alias: String;
+
+    init(language: String, name: String, alias: String) {
+        this.language = language;
+        this.name = name;
+        this.alias = alias;
+    }
+}
+
 export class ForeignModule {
     var language: String;
     /// The file the import found, and every file whose text the module depends on.
     var path: String;
     var files: List<String> = [];
     var doc: String = "";
+    var imports: List<ForeignImport> = [];
     var functions: List<ForeignFunction> = [];
     var records: List<ForeignRecord> = [];
     var enums: List<ForeignEnum> = [];

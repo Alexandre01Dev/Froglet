@@ -1,7 +1,7 @@
 // The Froglet module that stands for a file of another language: ordinary source, which the compiler checks as any other and
 // the language server reads as any other. Each of its functions is an `extern "foreign"` whose name after `as` is a function
 // of the shim. `places` says where each name of it is written in the foreign file.
-import Foreign.ForeignModel.{ForeignModule, ForeignFunction, ForeignParameter, ForeignType, ForeignKind, ForeignRecord, ForeignField, ForeignEnum, ForeignVariant, ForeignClass, ForeignConstant, ForeignPlace, foreignLanguageNamed, ForeignLanguage};
+import Foreign.ForeignModel.{ForeignModule, ForeignImport, ForeignFunction, ForeignParameter, ForeignType, ForeignKind, ForeignRecord, ForeignField, ForeignEnum, ForeignVariant, ForeignClass, ForeignConstant, ForeignPlace, foreignLanguageNamed, ForeignLanguage};
 import Host.FileSystem.{getFileName};
 import Diagnostics.FixTable.{splitOn};
 
@@ -99,6 +99,9 @@ class ForeignTextWriter {
     fun writeText(): ForeignText {
         ForeignLanguage? language = foreignLanguageNamed(this.module.language);
         this.put("// What ${getFileName(this.module.path)}, a ${if (language == null) "" else language.shown} file, offers to Froglet. Written by frog.\n");
+        for (other in this.module.imports) {
+            this.put("import ${other.language} \"${other.name.replace("\\", "/")}\" as ${other.alias};\n");
+        }
         for (constant in this.module.constants) {
             this.put("\n");
             this.putDoc(constant.doc, "");
@@ -153,8 +156,14 @@ class ForeignTextWriter {
     /// An object of the other side. Its functions are externs of the module that take it first; `dispose()` lets it go
     /// before its last use does.
     fun putClass(held: ForeignClass) {
+        if (held.isInterface) {
+            this.putInterface(held);
+            return;
+        }
         String hidden = "foreign${held.name}";
-        this.put("\nextern \"${foreignLibrary}\" fun ${hidden}Dispose(held: ${held.name}) as \"flet_foreign_dispose\"\n");
+        if (held.base == "" && !held.isStatic) {
+            this.put("\nextern \"${foreignLibrary}\" fun ${hidden}Dispose(held: ${held.name}) as \"${if (held.disposal == "") "flet_foreign_dispose" else held.disposal}\"\n");
+        }
         var number = 0;
         Map<String, String> names = {};
         for (group in [held.makers, held.methods, held.statics, held.readers, held.writers]) {
@@ -168,9 +177,18 @@ class ForeignTextWriter {
         }
         this.put("\n");
         this.putDoc(held.doc, "");
-        this.put("export class ");
+        this.put("${if (held.isHidden) "" else "export "}class ");
         this.putName(held.name, held.place);
-        this.put(" : Disposable {\n    private var held: Any? = null;\n");
+        // The object is held by the first class of all, whose constructor `foreign` those made from it call.
+        List<String> has = if (held.base == "" && !held.isStatic) ["Disposable"] else List<String>();
+        for (name in held.interfaces) {
+            has.add(name);
+        }
+        this.put("${if (held.base == "") "" else " extends ${held.base}"}${if (has.length == 0) "" else " : ${has.join(", ")}"} {\n");
+        this.put(if (held.base == "" && !held.isStatic) "    private var held: Any? = null;\n" else "");
+        if (held.isBase) {
+            this.put("\n    /// For the classes made from this one.\n    init foreign(held: Any?) {\n        ${if (held.base == "") "this.held = held" else "super.foreign(held)"};\n    }\n");
+        }
         for (maker in held.makers) {
             this.put("\n");
             this.putDoc(maker.doc, "    ");
@@ -181,9 +199,10 @@ class ForeignTextWriter {
             }
             this.put("(");
             this.putParameters(maker.parameters);
-            this.put(") {\n        this.held = ${names[maker.glue]}(${givenNames(maker)});\n    }\n");
+            String made = "${names[maker.glue]}(${givenNames(maker)})";
+            this.put(") {\n        ${if (held.base == "") "this.held = ${made}" else "super.foreign(${made})"};\n    }\n");
         }
-        if (held.makers.length == 0) {
+        if (held.makers.length == 0 && !held.isStatic) {
             this.put("\n    init() {\n    }\n");
         }
         for (method in held.methods) {
@@ -198,8 +217,30 @@ class ForeignTextWriter {
         for (writer in held.writers) {
             this.putMember(writer, names[writer.glue], false);
         }
-        this.put("\n    /// Lets it go now. Without this call it goes when its last use does.\n");
-        this.put("    fun dispose() {\n        ${hidden}Dispose(this);\n    }\n}\n");
+        if (held.base == "" && !held.isStatic) {
+            this.put("\n    /// Lets it go now. Without this call it goes when its last use does.\n");
+            this.put("    fun dispose() {\n        ${hidden}Dispose(this);\n    }\n");
+        }
+        this.put("}\n");
+    }
+
+    fun putInterface(held: ForeignClass) {
+        this.put("\n");
+        this.putDoc(held.doc, "");
+        this.put("export interface ");
+        this.putName(held.name, held.place);
+        this.put(" : ${if (held.interfaces.length == 0) "Disposable" else held.interfaces.join(", ")} {\n");
+        for (method in held.methods) {
+            this.putDoc(method.doc, "    ");
+            this.put("    fun ");
+            this.putName(method.name, method.place);
+            this.put("(");
+            this.putParameters(method.parameters);
+            this.put(")");
+            this.putResult(method.result);
+            this.put("\n");
+        }
+        this.put("    fun dispose()\n}\n");
     }
 
     fun putMember(function: ForeignFunction, target: String, isStatic: Bool) {
