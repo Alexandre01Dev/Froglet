@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Proves DEW, the shader language of .dew files (Docs/froglet/shader.md): what the parser accepts and lists, every
 # mistake of tests/dew/mistakes.dew with its code and its place, the text of each example for each target, that text
-# read by a compiler of GLSL, and the library graphic.shader kept in step with the host surface.
+# read by a compiler of GLSL, the library graphic.shader kept in step with the host surface, and what a Froglet program
+# sees of a .dew file.
 #
 #   Tools/FletSelfHost/tests/dew.sh <native frog> <work folder> [parser]
 #
@@ -83,6 +84,22 @@ if [ "$only" != parser ]; then
     # 5. The library's text is the surface's.
     grep "^generatedSource	graphic.shader	" "$root/Tools/FrogCliSelfHost/surface/cli-host-surface.txt" | cut -f3- | tr '\t' '\n' > "$work/surface.got"
     check library-surface "$work/surface.got" "$root/Tools/FletSelfHost/Bundled/graphic.shader/shader.flet"
+
+    # 6. What a program sees: typed classes, the places of the values, and a shader run as an ordinary function. The
+    #    numbers of expected.txt were computed outside of DEW, from the formulas and the std140 rules.
+    (cd "$examples" && timeout 300 "$frog" run main.flet > "$work/example.got" 2>&1)
+    check froglet-example "$work/example.got" "$examples/expected.txt"
+    mkdir -p "$work/wrong"; cp "$examples"/*.dew "$examples/project.pad" "$work/wrong/"
+    printf 'import world.{World};\nconst world = World(tiem: 0.0);\nprint(world.level);\n' > "$work/wrong/main.flet"
+    (cd "$work/wrong" && timeout 300 "$frog" check --no-fix main.flet > "$work/wrong.out" 2>&1); echo "exit $?" > "$work/wrong.got"
+    echo "exit 1" > "$work/wrong.want"
+    check froglet-wrong-name "$work/wrong.got" "$work/wrong.want"
+
+    # 7. Each code is explained.
+    for code in 1380 1381 1382 1383 1384 1385 1386 1387 1388 1389; do
+        "$frog" explain FLET$code 2>&1 | grep -c "^FLET$code: " ; done | sort -u > "$work/explain.got"
+    echo 1 > "$work/explain.want"
+    check explain "$work/explain.got" "$work/explain.want"
 fi
 
 echo "$passed of $total checks passed"

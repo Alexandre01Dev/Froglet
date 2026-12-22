@@ -1,0 +1,4 @@
+project shaders {
+    include std
+    startup = "main.flet"
+}
