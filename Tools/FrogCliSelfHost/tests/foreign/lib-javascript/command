@@ -1,0 +1,2 @@
+build --lib --for javascript "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/lib-python/club.flet" -o out --quiet
+$ node --expose-gc main.js

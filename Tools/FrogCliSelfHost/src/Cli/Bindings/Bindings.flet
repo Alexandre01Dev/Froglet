@@ -4,6 +4,7 @@ import Cli.Bindings.Description.{BoundLibrary, readDescription};
 import Cli.Bindings.Files.{BindingTarget, BindingPackage, BindingFile};
 import Cli.Bindings.Cpp.{cppPackage};
 import Cli.Bindings.CSharp.{csharpPackage};
+import Cli.Bindings.JavaScript.{javascriptPackage};
 import Cli.Bindings.Python.{pythonPackage};
 import Cli.Bindings.Rust.{rustPackage};
 import Cli.BuildCache.{copyFile};
@@ -33,6 +34,7 @@ fun bindingLanguages(): List<BindingLanguage> {
     return [
         BindingLanguage("cpp", "C++", true, cppPackage),
         BindingLanguage("csharp", "C#", false, csharpPackage),
+        BindingLanguage("javascript", "JavaScript and TypeScript", false, javascriptPackage),
         BindingLanguage("python", "Python", false, pythonPackage),
         BindingLanguage("rust", "Rust", true, rustPackage)
     ];
@@ -68,8 +70,8 @@ export fun languagesAsked(asked: String): List<BindingLanguage> {
 }
 
 /// Writes the packages of `languages` under `outDir`, where the library and its description are already; false, said, when a
-/// file cannot be written.
-export fun writeBindings(description: String, languages: List<BindingLanguage>, target: BindingTarget, outDir: String, quiet: Bool): Bool {
+/// file cannot be written. `compile` makes a shared library, at the path it is given, of a text of C and of the library.
+export fun writeBindings(description: String, languages: List<BindingLanguage>, target: BindingTarget, outDir: String, quiet: Bool, compile: fun(String, String): Bool): Bool {
     for (language in languages) {
         // Read again for each: a writer is given the description's text and nothing else.
         BoundLibrary? library = readDescription(description);
@@ -77,7 +79,7 @@ export fun writeBindings(description: String, languages: List<BindingLanguage>, 
             cli.eprint("error: the library's description cannot be read back.");
             return false;
         }
-        if (!writePackage(language.write(library as BoundLibrary, target), outDir, language.name, "the library for ${language.shown}", quiet)) {
+        if (!writePackage(language.write(library as BoundLibrary, target), outDir, language.name, "the library for ${language.shown}", quiet, compile)) {
             return false;
         }
     }
@@ -86,13 +88,13 @@ export fun writeBindings(description: String, languages: List<BindingLanguage>, 
 
 /// Writes a package in the folder `name` of `outDir`, which holds what it copies; false, said, when a file cannot be written.
 /// `what`: what the folder is, when it is said.
-export fun writePackage(made: BindingPackage, outDir: String, name: String, what: String, quiet: Bool): Bool {
+export fun writePackage(made: BindingPackage, outDir: String, name: String, what: String, quiet: Bool, compile: fun(String, String): Bool): Bool {
     String folder = combine(outDir, name);
     for (file in made.files) {
         String path = combine(folder, file.path);
         createFolder(getDirectoryName(path) ?? folder);
         // A program stays one: its bit is copied with it.
-        if (!(if (file.copyOf == "") writeAllText(path, file.text) else copyFile(combine(outDir, file.copyOf), path, false))) {
+        if (!(if (file.isCompiled) compile(file.text, path) else if (file.copyOf == "") writeAllText(path, file.text) else copyFile(combine(outDir, file.copyOf), path, false))) {
             cli.eprint("error: cannot write ${path}.");
             return false;
         }

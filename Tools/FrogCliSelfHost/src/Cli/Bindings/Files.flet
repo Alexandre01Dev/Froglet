@@ -49,11 +49,14 @@ export class BindingFile {
     var text: String;
     /// The file of the library that goes there instead of a text, by its name; "" for none.
     var copyOf: String;
+    /// Whether `text` is C: what goes there is what frog's compiler makes of it and of the library.
+    var isCompiled: Bool;
 
-    init(path: String, text: String, copyOf: String = "") {
+    init(path: String, text: String, copyOf: String = "", isCompiled: Bool = false) {
         this.path = path;
         this.text = text;
         this.copyOf = copyOf;
+        this.isCompiled = isCompiled;
     }
 }
 
@@ -69,5 +72,10 @@ export class BindingPackage {
 
     fun copy(library: String, path: String) {
         this.files.add(BindingFile(path, "", library));
+    }
+
+    /// A shared library that the language loads as one of its own modules: this C, and the library in it.
+    fun addCompiled(path: String, lines: List<String>) {
+        this.files.add(BindingFile(path, lines.join("\n") + "\n", "", true));
     }
 }
