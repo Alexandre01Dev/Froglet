@@ -333,6 +333,9 @@ fun pageRuntimePart2(out: List<String>) {
     out.add("\"std.min\":(a,b)=>b===undefined?a.reduce((x,y)=>\$mn(x,y)):\$mn(a,b),\"std.max\":(a,b)=>b===undefined?a.reduce((x,y)=>\$mx(x,y)):\$mx(a,b),");
     out.add("\"std.clamp\":(v,a,b)=>v instanceof \$F||a instanceof \$F||b instanceof \$F?new \$F(\$fc(\$fn(v),\$fn(a),\$fn(b))):\$cl(v,a,b),");
     out.add("\"std.panic\":m=>\$E(\"FLET2010\",m),\"std.assert\":(c,m)=>\$as(c,m),\"std.range\":\$rg,\"std.now\":()=>new \$F(\$nw())};");
+    out.add("for(const n of[\"sqrt\",\"sin\",\"cos\",\"tan\",\"exp\",\"log\",\"log10\",\"abs\",\"floor\",\"ceil\",\"atan2\",\"hypot\"])NATIVE[\"nativemath.\"+n]=(x,y)=>new \$F(Math[n](\$fu(x),y===undefined?0:\$fu(y)));");
+    out.add("NATIVE[\"nativemath.round\"]=x=>new \$F(\$rn(\$fu(x)));NATIVE[\"nativemath.pow\"]=(x,y)=>new \$F(\$pw(\$fu(x),\$fu(y)));");
+    out.add("NATIVE[\"nativemath.isNaN\"]=x=>Number.isNaN(\$fu(x));NATIVE[\"nativemath.isFinite\"]=x=>Number.isFinite(\$fu(x));");
     out.add("for(const t of[\"Document\",\"Element\",\"Window\"]){NATIVE[D+\"\$\"+t+\".addEventListener\"]=(o,y,f)=>\$fl.on(\$nn(o),y,f);NATIVE[D+\"\$\"+t+\".removeEventListener\"]=(o,y,f)=>\$fl.off(\$nn(o),y,f)}");
     out.add("");
     out.add("const \$cmp=(a,b)=>typeof a==\"string\"&&typeof b==\"string\"?(a<b?-1:a>b?1:0):\$C(\"<\",a,b)?-1:\$C(\">\",a,b)?1:0;");
@@ -363,11 +366,11 @@ fun pageRuntimePart2(out: List<String>) {
     out.add("case\"count\":return a.length?o.filter(x=>\$t(a[0](x))).length:o.length;case\"sum\":return o.reduce((x,y)=>\$X(\"+\",x,y),0);");
     out.add("case\"sorted\":{const c=o.slice();a.length?\$lo(c,a[0]):\$lo(c);return c}case\"reversed\":return o.slice().reverse();");
     out.add("case\"slice\":return \$ls(o,a[0]??null,a[1]??null,null)}");
+}
+fun pageRuntimePart3(out: List<String>) {
     out.add("else if(o instanceof Map)switch(n){");
     out.add("case\"length\":return o.size;case\"isEmpty\":return o.size===0;case\"containsKey\":return \$mh(o,a[0]);");
     out.add("case\"get\":return a.length>1?\$mg(o,a[0],a[1]):\$mg(o,a[0]);case\"set\":return \$ms(o,a[0],a[1]);case\"remove\":return \$mr(o,a[0]);");
-}
-fun pageRuntimePart3(out: List<String>) {
     out.add("case\"clear\":return \$mk(o);case\"keys\":return[...o.keys()];case\"values\":return[...o.values()]}");
     out.add("else if(o instanceof \$F||\$I(o))switch(n){");
     out.add("case\"toFixed\":return \$tf(\$fn(o),a[0]);case\"abs\":return o instanceof \$F?new \$F(Math.abs(o.f)):o<0?\$n(o):o;");
@@ -485,11 +488,11 @@ fun pageRuntimePart3(out: List<String>) {
     out.add("case 80:{const t=K[a],v=S[S.length-1];if(!\$is(v,t))\$E(\"FLET2012\",`Cannot cast a '\${\$tn(v)}' to '\${t}'.`);break}");
     out.add("case 81:{const v=S.pop(),i=S.pop(),c=S.pop();S.push(\$iw(c,i,v));break}");
     out.add("default:\$E(\"FLET3301\",`The operation \${OPS[o]} is not in the page written by this frog yet.`)}}}");
+}
+fun pageRuntimePart4(out: List<String>) {
     out.add("catch(x){if(!H||!H.length)throw x;const v=\$te(x);let h=null;");
     out.add("while(H.length){const c=H.pop();if(c.t==\"Any\"||c.t==\"Any?\"||(c.t==\"Error\"?v.e===1||v instanceof \$O&&\$is(v,\"Error\"):\$is(v,c.t))){h=c;break}}");
     out.add("if(!h)throw x;S.length=h.sp;S.push(v);(CE||(CE=[])).push(v);ip=h.ip}}};");
-}
-fun pageRuntimePart4(out: List<String>) {
     out.add("const fail=x=>{console.error(\"froglet: \"+\$msg(\$te(x)));throw x};");
     out.add("try{frame({e:M.top,l:M.topLocals,p:0,cap:[],caps:[],fp:[],rf:0,cell:new Uint8Array(Math.max(M.topLocals,1))},[],[])}catch(x){fail(x)}");
     out.add("try{if(M.start>=0)exec(M.start,[],[]);else if(M.app>=0)\$fl.append(document.body,exec(M.app,[],[]))}catch(x){fail(x)}");

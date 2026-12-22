@@ -92,6 +92,20 @@ if [ "$only" != parser ]; then
     mkdir -p "$work/functions"; cp "$here/dew/functions.dew" "$here/dew/calls.flet" "$examples/project.pad" "$work/functions/"
     (cd "$work/functions" && timeout 300 "$frog" run calls.flet > "$work/functions.got" 2>&1)
     check froglet-functions "$work/functions.got" "$here/dew/functions.want"
+    # The same on a page: std.math is in its runtime, and it carries no SPIR-V.
+    if command -v node > /dev/null; then
+        mkdir -p "$work/page" "$work/world-page"
+        (cd "$work/functions" && timeout 300 "$frog" build --target web calls.flet -o "$work/page" > "$work/page.log" 2>&1)
+        timeout 30 node "$here/shortcuts_web.mjs" "$work/page/calls.js" > "$work/page.got" 2>&1
+        check page-functions "$work/page.got" "$here/dew/functions.want"
+        (cd "$examples" && timeout 300 "$frog" build --target web main.flet -o "$work/world-page" > "$work/world-page.log" 2>&1)
+        timeout 30 node "$here/shortcuts_web.mjs" "$work/world-page/main.js" > "$work/world-page.got" 2>&1
+        check page-example "$work/world-page.got" "$examples/expected.txt"
+        grep -lr "ju4j\|jwgmyD" "$work/world-page" > "$work/spirv-page.got"; : > "$work/spirv-page.want"
+        check page-without-spirv "$work/spirv-page.got" "$work/spirv-page.want"
+    else
+        echo "skip page: node is not installed"
+    fi
     mkdir -p "$work/wrong"; cp "$examples"/*.dew "$examples/project.pad" "$work/wrong/"
     printf 'import world.{World};\nconst world = World(tiem: 0.0);\nprint(world.level);\n' > "$work/wrong/main.flet"
     (cd "$work/wrong" && timeout 300 "$frog" check --no-fix main.flet > "$work/wrong.out" 2>&1); echo "exit $?" > "$work/wrong.got"

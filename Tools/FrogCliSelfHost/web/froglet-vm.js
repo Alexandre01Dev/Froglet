@@ -149,6 +149,10 @@ const NATIVE={
 "std.clamp":(v,a,b)=>v instanceof $F||a instanceof $F||b instanceof $F?new $F($fc($fn(v),$fn(a),$fn(b))):$cl(v,a,b),
 "std.panic":m=>$E("FLET2010",m),"std.assert":(c,m)=>$as(c,m),"std.range":$rg,"std.now":()=>new $F($nw())};
 // std.dom.$Element.addEventListener and the like: the listener helpers of every type that has them.
+// std.math (FROGLET_SPEC.md 13.8): the browser's Math, but for round (half away from zero) and pow (C's), as on every backend.
+for(const n of["sqrt","sin","cos","tan","exp","log","log10","abs","floor","ceil","atan2","hypot"])NATIVE["nativemath."+n]=(x,y)=>new $F(Math[n]($fu(x),y===undefined?0:$fu(y)));
+NATIVE["nativemath.round"]=x=>new $F($rn($fu(x)));NATIVE["nativemath.pow"]=(x,y)=>new $F($pw($fu(x),$fu(y)));
+NATIVE["nativemath.isNaN"]=x=>Number.isNaN($fu(x));NATIVE["nativemath.isFinite"]=x=>Number.isFinite($fu(x));
 for(const t of["Document","Element","Window"]){NATIVE[D+"$"+t+".addEventListener"]=(o,y,f)=>$fl.on($nn(o),y,f);NATIVE[D+"$"+t+".removeEventListener"]=(o,y,f)=>$fl.off($nn(o),y,f)}
 
 // The members of the values that are not objects of a class: String, List, Map, Int, Float and Error (the virtual
