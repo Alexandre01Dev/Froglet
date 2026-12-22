@@ -21,7 +21,7 @@ import Llvm.Bytecode.Module.{Module, readModule};
 import Llvm.Ir.FullEmitter.{FullUnits, emitFullModule};
 import Cli.BuildCache.{BuildCache, openBuildCache, beginBuildObservation, endBuildObservation, cachesDisabled};
 import Cli.WebEmitter.{emitWebBuild, findIncludedPage, FrogletScript, frogletScripts, sitePageHtml};
-import Cli.PageWriter.{writeScreenPage, writePageModule, writePageRuntime, screenCss, mossSheetsOf, templatesOfModule};
+import Cli.PageWriter.{writeScreenPage, writePageModule, writePageRuntime, screenCss, mossSheetsOf, templatesHtml, templatesOfModule};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Syntax.SyntaxNodes.{StatementSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, CompilationUnitSyntax, ParameterSyntax};
 import Syntax.SyntaxToken.{SyntaxToken};
@@ -859,7 +859,18 @@ fun cmdBuild(args: CliArguments): Int {
             cli.eprint("error: cannot write '${fullOut}'.");
             return 1;
         }
-        cache.store(fullOut);
+        // The screens' templates, for whoever puts the program in a page. (Not kept: a build reused gives one file.)
+        const templates = templatesOfModule(mod);
+        if (templates.length > 0) {
+            const beside = getFileNameWithoutExtension(fullOut) + ".templates.html";
+            const written = if (parent == null) beside else combine(parent as String, beside);
+            if (!writeAllText(written, templatesHtml(templates))) {
+                cli.eprint("error: cannot write '${written}'.");
+                return 1;
+            }
+        } else {
+            cache.store(fullOut);
+        }
         if (!args.hasFlag("quiet")) {
             print("Built bytecode: ${fullOut} (${bcBytes.length} bytes)");
         }
