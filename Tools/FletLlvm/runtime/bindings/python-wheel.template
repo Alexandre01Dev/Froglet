@@ -1,0 +1,35 @@
+"""Makes the wheel of this package, for `pip install .` and `pip wheel .` (pyproject.toml). It needs no other package."""
+
+import base64
+import hashlib
+import os
+import sysconfig
+import zipfile
+
+NAME, VERSION, SUMMARY, LIBRARY = "@NAME@", @PACKAGE_VERSION@, @SUMMARY@, "@LIBRARY@"
+SYSTEM, PROCESSORS = "@SYSTEM@", @PROCESSORS@
+
+
+def build_wheel(wheel_directory, config_settings=None, metadata_directory=None):
+    platform = sysconfig.get_platform()
+    if not (platform.startswith(SYSTEM) and platform.endswith(PROCESSORS)):
+        raise RuntimeError(f"{NAME} holds a native library for {SYSTEM} {PROCESSORS[0]}, not for {platform}: build it here "
+                           "with `frog build --lib --for python`")
+    # Any Python 3; the library's machine.
+    tag = "py3-none-" + platform.replace("-", "_").replace(".", "_")
+    info = f"{NAME}-{VERSION}.dist-info"
+    files = {}
+    for file in ("__init__.py", "_library.py", "py.typed", LIBRARY):
+        with open(os.path.join(NAME, file), "rb") as opened:
+            files[f"{NAME}/{file}"] = opened.read()
+    files[f"{info}/METADATA"] = (f"Metadata-Version: 2.1\nName: {NAME}\nVersion: {VERSION}\nSummary: {SUMMARY}\n"
+                                 "Requires-Python: >=3.10\n").encode()
+    files[f"{info}/WHEEL"] = f"Wheel-Version: 1.0\nGenerator: frog\nRoot-Is-Purelib: false\nTag: {tag}\n".encode()
+    records = [f"{path},sha256={base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b'=').decode()},{len(data)}\n"
+               for path, data in files.items()]
+    files[f"{info}/RECORD"] = "".join([*records, f"{info}/RECORD,,\n"]).encode()
+    wheel = f"{NAME}-{VERSION}-{tag}.whl"
+    with zipfile.ZipFile(os.path.join(wheel_directory, wheel), "w", zipfile.ZIP_DEFLATED) as out:
+        for path, data in files.items():
+            out.writestr(path, data)
+    return wheel

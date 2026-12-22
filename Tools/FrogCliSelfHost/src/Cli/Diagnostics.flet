@@ -371,6 +371,18 @@ export fun explainDiagnostic(code: String): String? {
     if (html != null) {
         return html;
     }
+    if (c == "FLETC1515") {
+        return "FLETC1515: An exported function takes or gives what no other language can be given.\n`frog build --lib` makes a function of the library of each `export fun`. Any, a function that is given back, a generic or async function, a `ref` parameter, a parameter without a type, a struct and a Result as a parameter have no counterpart outside Froglet. Give it a type of Docs/froglet/libraries.md, or leave out `export`: a function that an exported one calls is in the library all the same.";
+    }
+    if (c == "FLETC1516") {
+        return "FLETC1516: The library has nothing to export, or two things of one name.\n`frog build --lib` needs one `export fun` or exported class at least, a name that C can write (`--name`), and a symbol for each export. Rename one of the two the message gives, or choose its symbol with @symbol(\"...\").";
+    }
+    if (c == "FLETC1517") {
+        return "FLETC1517: A program called a Froglet library wrongly; the library did nothing.\nThe message says what: an object that was let go, a runtime that is gone, text that is not UTF-8, bytes that are not the value they should be. A package written by `frog build --lib --for` does none of it; in C, see Docs/froglet/c-abi.md.";
+    }
+    if (c == "FLETC1518") {
+        return "FLETC1518: Something exported is not in the library.\nA method or a field that no other language can be given is left out of its class, and an exported variable or struct is left out; the rest of the library is built. The message names it and says why; `frog explain FLETC1515` lists what cannot cross.";
+    }
     if (c.startsWith("FLETC15")) {
         return "${c}: Native C backend limitation.\nThe native backend could not lower this construct; use --llvm or --vm, or simplify the construct.";
     }

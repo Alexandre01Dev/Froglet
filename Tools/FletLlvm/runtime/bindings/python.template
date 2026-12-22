@@ -1,0 +1,431 @@
+"""The native library of this package, and how Python's values reach it. Nothing here is for others to use."""
+
+from __future__ import annotations
+
+import ctypes
+import itertools
+import operator
+import os
+import struct
+import sys
+import threading
+from collections.abc import Mapping
+
+P, N, S = ctypes.c_void_p, ctypes.c_size_t, ctypes.c_char_p
+POINTER = P
+BOOL, FLOAT32, FLOAT64 = ctypes.c_bool, ctypes.c_float, ctypes.c_double
+INT8, INT16, INT32, INT64 = ctypes.c_int8, ctypes.c_int16, ctypes.c_int32, ctypes.c_int64
+UINT8, UINT16, UINT32, UINT64 = ctypes.c_uint8, ctypes.c_uint16, ctypes.c_uint32, ctypes.c_uint64
+
+
+class @ERROR@(Exception):
+    """A failure of the library. `code` says which: the code of its own Error, or one of Froglet's (FLET2002)."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+    def __str__(self) -> str:
+        return f"{self.code}: {self.args[0]}" if self.code else str(self.args[0])
+
+
+@ERROR@.__module__ = __package__
+
+
+def _load():
+    file = "@NAME@.dll" if os.name == "nt" else "lib@NAME@.dylib" if sys.platform == "darwin" else "lib@NAME@.so"
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), file)
+    try:
+        return ctypes.CDLL(path)
+    except OSError as reason:
+        raise ImportError(f"@NAME@ has no native library for this machine ({path}): build it here with "
+                          f"`frog build --lib --for python` ({reason})") from None
+
+
+library = _load()
+library.@VERSION@.restype = INT32
+if library.@VERSION@() != @ABI@:
+    raise ImportError("@NAME@'s Python files and its native library were not built together")
+
+
+def _declare(functions) -> None:
+    for name, arguments in functions.items():
+        function = getattr(library, name)
+        function.argtypes, function.restype = arguments, INT32
+
+
+class String(ctypes.Structure):
+    _fields_ = [("utf8", P), ("length", N)]
+
+
+_declare({"@SHARED@": (P,)})
+library.@DESTROY@.argtypes, library.@DESTROY@.restype = (P,), None
+library.@CODE@.argtypes, library.@CODE@.restype = (P,), S
+library.@MESSAGE@.argtypes, library.@MESSAGE@.restype = (P,), S
+library.@FREE@.argtypes, library.@FREE@.restype = (P,), None
+
+
+class _Runtime:
+    """One thread's use of the library: where its calls leave their error."""
+
+    def __init__(self) -> None:
+        number = P()
+        status = library.@SHARED@(ctypes.byref(number))
+        self.number = number.value
+        if status:
+            raise @ERROR@(library.@CODE@(self.number).decode(), library.@MESSAGE@(self.number).decode())
+
+    def __del__(self, destroy=library.@DESTROY@) -> None:
+        if self.number:
+            destroy(self.number)
+
+
+class _Own(threading.local):
+    def __init__(self) -> None:
+        self.runtime = _Runtime()
+        # What a function given to the library raised last.
+        self.raised = None
+
+
+def _said(raised) -> tuple:
+    return (raised.code, raised.args[0]) if isinstance(raised, @ERROR@) else (type(raised).__name__, str(raised))
+
+
+def _failure(runtime) -> BaseException:
+    error = @ERROR@(library.@CODE@(runtime).decode(), library.@MESSAGE@(runtime).decode())
+    raised, _own.raised = _own.raised, None
+    # A failure of such a function comes out as itself.
+    return raised if raised is not None and _said(raised) == _said(error) else error
+
+
+_own = _Own()
+
+
+# ── Calls ──
+
+
+def call(function, *arguments) -> None:
+    runtime = _own.runtime.number
+    if function(runtime, *arguments):
+        raise _failure(runtime)
+
+
+def call_number(kind, function, *arguments):
+    result = kind()
+    call(function, *arguments, ctypes.byref(result))
+    return result.value
+
+
+def call_string(function, *arguments) -> bytes:
+    result = String()
+    call(function, *arguments, ctypes.byref(result))
+    try:
+        return ctypes.string_at(result.utf8, result.length) if result.utf8 else b""
+    finally:
+        library.@FREE@(ctypes.byref(result))
+
+
+def call_text(function, *arguments) -> str:
+    return call_string(function, *arguments).decode()
+
+
+def call_struct(layout, function, *arguments) -> tuple:
+    result = ctypes.create_string_buffer(layout.size)
+    call(function, *arguments, result)
+    return layout.unpack(result.raw)
+
+
+def call_object(kind, function, *arguments):
+    return adopt(kind, call_number(P, function, *arguments))
+
+
+def call_bytes(read, function, *arguments):
+    return read(Reader(call_string(function, *arguments)))
+
+
+# ── Arguments ──
+
+
+def whole(value, name, least=-(2**63), most=2**63 - 1) -> int:
+    try:
+        value = operator.index(value)
+    except TypeError:
+        raise TypeError(f"{name} must be an int, not {type(value).__name__}") from None
+    if not least <= value <= most:
+        raise OverflowError(f"{name} is {value}, outside {least}..{most}")
+    return value
+
+
+def real(value, name) -> float:
+    if not hasattr(value, "__float__"):
+        raise TypeError(f"{name} must be a float, not {type(value).__name__}")
+    return float(value)
+
+
+def truth(value, name) -> bool:
+    if not isinstance(value, bool):
+        raise TypeError(f"{name} must be a bool, not {type(value).__name__}")
+    return value
+
+
+def text(value, name) -> tuple:
+    if not isinstance(value, str):
+        raise TypeError(f"{name} must be a str, not {type(value).__name__}")
+    utf8 = value.encode()
+    return utf8, len(utf8)
+
+
+def member(value, kind, name) -> int:
+    if not isinstance(value, kind):
+        raise TypeError(f"{name} must be a {kind.__name__}, not {type(value).__name__}")
+    return value.value
+
+
+def bytes_of(write, value) -> tuple:
+    out = Writer()
+    write(out, value)
+    made = b"".join(out.parts)
+    return made, len(made)
+
+
+class Layout(struct.Struct):
+    """A record of numbers, as the C struct it crosses as."""
+
+    def pack(self, parts, name) -> bytes:
+        try:
+            return super().pack(*parts)
+        except struct.error as wrong:
+            raise (OverflowError if "<=" in str(wrong) or "large" in str(wrong) else TypeError)(f"{name}: {wrong}") from None
+
+
+# ── Objects ──
+
+
+_kinds = {}
+
+
+class Object:
+    """Something the library holds for Python, which lets go of it when the last use of this object is gone."""
+
+    __slots__ = ("_number", "__weakref__")
+    _others = False
+
+    def __init_subclass__(cls) -> None:
+        super().__init_subclass__()
+        # A class of the library, not one that a program derives from it.
+        if "_type" in cls.__dict__:
+            _kinds[cls._type] = cls
+
+    def __del__(self) -> None:
+        number = getattr(self, "_number", None)
+        if number:
+            self._number = None
+            type(self)._release(number)
+
+    def __reduce__(self):
+        raise TypeError(f"a {type(self).__name__} cannot be copied or pickled: it is not Python's")
+
+
+def adopt(kind, number):
+    if not number:
+        return None
+    if kind._others:
+        # What is given as a Game may be a class of the library that extends it.
+        kind = _kinds.get(getattr(library, "@TYPE@")(number), kind)
+    made = kind.__new__(kind)
+    made._number = number
+    return made
+
+
+def number_of(value, kind, name, nullable=False):
+    if value is None and nullable:
+        return None
+    if not isinstance(value, kind):
+        raise TypeError(f"{name} must be a {kind.__name__}, not {type(value).__name__}")
+    number = getattr(value, "_number", None)
+    if not number:
+        raise ValueError(f"{name} was not made: its __init__ did not call super().__init__")
+    return number
+
+
+# ── Values as bytes (Docs/froglet/c-abi.md) ──
+
+_WORD, _REAL, _UNSIGNED = struct.Struct("<q"), struct.Struct("<d"), struct.Struct("<Q")
+
+
+class Writer:
+    __slots__ = ("parts",)
+
+    def __init__(self) -> None:
+        self.parts = []
+
+
+class Reader:
+    __slots__ = ("data", "at")
+
+    def __init__(self, data) -> None:
+        self.data = data
+        self.at = 0
+
+    def take(self, kind):
+        at, self.at = self.at, self.at + kind.size
+        return kind.unpack_from(self.data, at)[0]
+
+    def bytes(self) -> bytes:
+        at = self.at + 8
+        self.at = at + _WORD.unpack_from(self.data, self.at)[0]
+        return self.data[at:self.at]
+
+
+def write_whole(out, value) -> None:
+    out.parts.append(_WORD.pack(whole(value, "a number")))
+
+
+def write_within(least, most):
+    def write(out, value) -> None:
+        checked = whole(value, "a number", least, most)
+        out.parts.append((_UNSIGNED if checked > 2**63 - 1 else _WORD).pack(checked))
+    return write
+
+
+def write_real(out, value) -> None:
+    out.parts.append(_REAL.pack(real(value, "a number")))
+
+
+def write_truth(out, value) -> None:
+    out.parts.append(b"\1" if truth(value, "a value") else b"\0")
+
+
+def write_data(out, value) -> None:
+    out.parts.append(_WORD.pack(len(value)))
+    out.parts.append(bytes(value))
+
+
+def write_text(out, value) -> None:
+    utf8, count = text(value, "a text")
+    out.parts.append(_WORD.pack(count))
+    out.parts.append(utf8)
+
+
+def write_maybe(write_value):
+    def write(out, value) -> None:
+        out.parts.append(b"\0" if value is None else b"\1")
+        if value is not None:
+            write_value(out, value)
+    return write
+
+
+def write_many(write_value):
+    def write(out, values) -> None:
+        if isinstance(values, (str, bytes)):
+            raise TypeError(f"a {type(values).__name__} is not a list")
+        values = tuple(values)
+        out.parts.append(_WORD.pack(len(values)))
+        for value in values:
+            write_value(out, value)
+    return write
+
+
+write_set = write_many
+
+
+def write_map(write_key, write_value):
+    def write(out, values) -> None:
+        if not isinstance(values, Mapping):
+            raise TypeError(f"a {type(values).__name__} is not a dict")
+        out.parts.append(_WORD.pack(len(values)))
+        for key, value in values.items():
+            write_key(out, key)
+            write_value(out, value)
+    return write
+
+
+def write_member(kind):
+    def write(out, value) -> None:
+        out.parts.append(_WORD.pack(member(value, kind, "a value")))
+    return write
+
+
+def write_object(kind, nullable=False):
+    def write(out, value) -> None:
+        out.parts.append(_WORD.pack(number_of(value, kind(), "an object", nullable) or 0))
+    return write
+
+
+def read_whole(data) -> int:
+    return data.take(_WORD)
+
+
+def read_unsigned(data) -> int:
+    return data.take(_UNSIGNED)
+
+
+def read_real(data) -> float:
+    return data.take(_REAL)
+
+
+def read_truth(data) -> bool:
+    data.at += 1
+    return data.data[data.at - 1] == 1
+
+
+def read_data(data) -> bytes:
+    return data.bytes()
+
+
+def read_text(data) -> str:
+    return data.bytes().decode()
+
+
+def read_maybe(read_value):
+    return lambda data: read_value(data) if read_truth(data) else None
+
+
+def read_many(read_value):
+    return lambda data: [read_value(data) for _ in range(data.take(_WORD))]
+
+
+def read_set(read_value):
+    return lambda data: {read_value(data) for _ in range(data.take(_WORD))}
+
+
+def read_map(read_key, read_value):
+    def read(data) -> dict:
+        made = {}
+        for _ in range(data.take(_WORD)):
+            key = read_key(data)
+            made[key] = read_value(data)
+        return made
+    return read
+
+
+def read_member(kind):
+    return lambda data: kind(data.take(_WORD))
+
+
+def read_object(kind, nullable=False):
+    return lambda data: adopt(kind(), data.take(_WORD))
+
+
+def case(kind, shown):
+    kind.__name__, kind.__qualname__ = shown.rsplit(".", 1)[1], shown
+    return kind
+
+
+def cases(kind, ways):
+    """How the values of an enum whose cases hold something are written and read: a class, its fields, for each case."""
+    places = {way[0]: place for place, way in enumerate(ways)}
+
+    def write(out, value) -> None:
+        place = places.get(type(value))
+        if place is None:
+            raise TypeError(f"{kind.__name__} expected, not {type(value).__name__}")
+        out.parts.append(_WORD.pack(place))
+        for field, write_value in ways[place][1]:
+            write_value(out, getattr(value, field))
+
+    def read(data):
+        made, _, parts = ways[data.take(_WORD)]
+        return made(*[read_value(data) for read_value in parts])
+
+    return write, read

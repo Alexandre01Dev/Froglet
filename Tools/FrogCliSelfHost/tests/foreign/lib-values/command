@@ -1,0 +1,2 @@
+build --lib team.flet -o out --quiet
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; c main.c out/libteam.a -Iout -o main && ./main

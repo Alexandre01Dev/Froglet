@@ -1,0 +1,301 @@
+#ifndef @GUARD@
+#define @GUARD@
+
+#include "@NAME@.h"
+
+#include <any>
+#include <cstdint>
+#include <cstring>
+#include <exception>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace @NAME@ {
+
+/// A failure of the library: `code` is the one of its own Error, or one of Froglet's ("FLET2002", a division by zero).
+struct Error : std::runtime_error {
+    std::string code;
+    Error(const char *code, const char *message) : std::runtime_error(message), code(code) {}
+};
+
+/// A value in a place of its own, for a type that holds itself. A copy has a place of its own too.
+template <class T>
+class Box {
+    std::unique_ptr<T> held;
+
+public:
+    Box(T value) : held(std::make_unique<T>(std::move(value))) {}
+    Box(const Box &other) : held(std::make_unique<T>(*other.held)) {}
+    Box(Box &&other) noexcept = default;
+    Box &operator=(Box other) noexcept {
+        held = std::move(other.held);
+        return *this;
+    }
+    const T &operator*() const { return *held; }
+    T &operator*() { return *held; }
+    const T *operator->() const { return held.get(); }
+    T *operator->() { return held.get(); }
+    friend bool operator==(const Box &a, const Box &b) { return *a == *b; }
+    friend bool operator!=(const Box &a, const Box &b) { return !(a == b); }
+};
+
+namespace detail {
+
+/// One thread's use of the library: where its calls leave their error.
+class Runtime {
+public:
+    @NAME@_runtime *raw = nullptr;
+
+    Runtime() {
+        if (@SHARED@(&raw) != @UPPER@_OK) {
+            const Error error(@CODE@(raw), @MESSAGE@(raw));
+            @DESTROY@(raw);
+            throw error;
+        }
+    }
+    Runtime(const Runtime &) = delete;
+    Runtime &operator=(const Runtime &) = delete;
+    ~Runtime() { @DESTROY@(raw); }
+};
+
+/// What a function given to the library threw last, and what the library was told of it.
+struct Raised {
+    std::exception_ptr error;
+    std::string code;
+    std::string message;
+};
+
+inline Raised &raised() {
+    thread_local Raised own;
+    return own;
+}
+
+template <class F>
+void call(F function) {
+    thread_local Runtime own;
+    if (function(own.raw) == @UPPER@_OK) return;
+    const Error failure(@CODE@(own.raw), @MESSAGE@(own.raw));
+    const Raised last = std::exchange(raised(), Raised());
+    // A failure of such a function comes out as itself.
+    if (last.error && last.code == failure.code && last.message == failure.what()) std::rethrow_exception(last.error);
+    throw failure;
+}
+
+/// What the library allocated: a text, or a value as bytes.
+struct Text : @NAME@_string {
+    Text() : @NAME@_string{nullptr, 0} {}
+    Text(const Text &) = delete;
+    Text &operator=(const Text &) = delete;
+    ~Text() { @FREE@(this); }
+    std::string text() const { return length == 0 ? std::string() : std::string(utf8, length); }
+};
+
+/// The functions of a class that count its owners.
+struct Kind {
+    void *(*retain)(void *);
+    void (*release)(void *);
+};
+
+/// Something the library holds for this program: a copy is the same thing, let go with the last.
+class Object {
+    void *raw = nullptr;
+    const Kind *kind = nullptr;
+
+public:
+    Object(void *raw, const Kind &kind) : raw(raw), kind(&kind) {}
+    Object(const Object &other) : raw(other.raw == nullptr ? nullptr : other.kind->retain(other.raw)), kind(other.kind) {}
+    Object(Object &&other) noexcept : raw(std::exchange(other.raw, nullptr)), kind(other.kind) {}
+    Object &operator=(Object other) noexcept {
+        std::swap(raw, other.raw);
+        std::swap(kind, other.kind);
+        return *this;
+    }
+    ~Object() {
+        if (raw != nullptr) kind->release(raw);
+    }
+    void *number() const { return raw; }
+};
+
+/// How the classes, the records and the enums of the library reach what they are made of.
+struct Access;
+
+// Values as bytes (Docs/froglet/c-abi.md).
+
+using Writer = std::string;
+
+struct Reader {
+    const char *at;
+    const char *end;
+
+    explicit Reader(const Text &text) : Reader(text.utf8, text.length) {}
+    Reader(const char *bytes, std::size_t length) : at(bytes), end(bytes + length) {}
+
+    const char *take(std::size_t count) {
+        if (count > static_cast<std::size_t>(end - at)) throw Error("", "@NAME@: the header and the library were not built together");
+        const char *taken = at;
+        at += count;
+        return taken;
+    }
+
+    std::int64_t word() {
+        std::int64_t value;
+        std::memcpy(&value, take(sizeof value), sizeof value);
+        return value;
+    }
+};
+
+template <class T, class = void>
+struct Value;
+
+inline void write_word(Writer &out, std::int64_t value) { out.append(reinterpret_cast<const char *>(&value), sizeof value); }
+
+template <class T>
+void write(Writer &out, const T &value) {
+    Value<T>::write(out, value);
+}
+
+template <class T>
+T read(Reader &from) {
+    return Value<T>::read(from);
+}
+
+template <class T>
+struct Value<T, std::enable_if_t<std::is_integral_v<T> || std::is_enum_v<T>>> {
+    static void write(Writer &out, T value) { write_word(out, static_cast<std::int64_t>(value)); }
+    static T read(Reader &from) { return static_cast<T>(from.word()); }
+};
+
+template <>
+struct Value<bool> {
+    static void write(Writer &out, bool value) { out.push_back(value ? '\1' : '\0'); }
+    static bool read(Reader &from) { return *from.take(1) != 0; }
+};
+
+template <class T>
+struct Value<T, std::enable_if_t<std::is_floating_point_v<T>>> {
+    static void write(Writer &out, T value) {
+        const double wide = value;
+        out.append(reinterpret_cast<const char *>(&wide), sizeof wide);
+    }
+    static T read(Reader &from) {
+        double wide;
+        std::memcpy(&wide, from.take(sizeof wide), sizeof wide);
+        return static_cast<T>(wide);
+    }
+};
+
+template <>
+struct Value<std::string_view> {
+    static void write(Writer &out, std::string_view value) {
+        write_word(out, static_cast<std::int64_t>(value.size()));
+        out.append(value);
+    }
+};
+
+template <>
+struct Value<std::string> {
+    static void write(Writer &out, const std::string &value) { Value<std::string_view>::write(out, value); }
+    static std::string read(Reader &from) {
+        const auto count = static_cast<std::size_t>(from.word());
+        return std::string(from.take(count), count);
+    }
+};
+
+template <class T>
+struct Value<std::optional<T>> {
+    static void write(Writer &out, const std::optional<T> &value) {
+        Value<bool>::write(out, value.has_value());
+        if (value) Value<T>::write(out, *value);
+    }
+    static std::optional<T> read(Reader &from) {
+        if (!Value<bool>::read(from)) return std::nullopt;
+        return Value<T>::read(from);
+    }
+};
+
+template <class T>
+struct Value<Box<T>> {
+    static void write(Writer &out, const Box<T> &value) { Value<T>::write(out, *value); }
+    static Box<T> read(Reader &from) { return Value<T>::read(from); }
+};
+
+template <class K, class V>
+struct Value<std::pair<K, V>> {
+    static void write(Writer &out, const std::pair<K, V> &value) {
+        Value<std::remove_const_t<K>>::write(out, value.first);
+        Value<V>::write(out, value.second);
+    }
+    static std::pair<K, V> read(Reader &from) {
+        auto key = Value<std::remove_const_t<K>>::read(from);
+        return {std::move(key), Value<V>::read(from)};
+    }
+};
+
+template <class C>
+void write_all(Writer &out, const C &values) {
+    write_word(out, static_cast<std::int64_t>(values.size()));
+    for (const auto &value : values) Value<std::remove_const_t<typename C::value_type>>::write(out, value);
+}
+
+template <class C>
+C read_all(Reader &from) {
+    C values;
+    for (auto count = from.word(); count > 0; count--) values.insert(values.end(), Value<typename C::value_type>::read(from));
+    return values;
+}
+
+template <class T>
+struct Value<std::vector<T>> {
+    static void write(Writer &out, const std::vector<T> &values) { write_all(out, values); }
+    static std::vector<T> read(Reader &from) { return read_all<std::vector<T>>(from); }
+};
+
+/// Bytes are written as they are.
+template <>
+struct Value<std::vector<std::uint8_t>> {
+    static void write(Writer &out, const std::vector<std::uint8_t> &values) {
+        write_word(out, static_cast<std::int64_t>(values.size()));
+        out.append(reinterpret_cast<const char *>(values.data()), values.size());
+    }
+    static std::vector<std::uint8_t> read(Reader &from) {
+        const auto count = static_cast<std::size_t>(from.word());
+        const auto *bytes = reinterpret_cast<const std::uint8_t *>(from.take(count));
+        return std::vector<std::uint8_t>(bytes, bytes + count);
+    }
+};
+
+template <class T>
+struct Value<std::set<T>> {
+    static void write(Writer &out, const std::set<T> &values) { write_all(out, values); }
+    static std::set<T> read(Reader &from) { return read_all<std::set<T>>(from); }
+};
+
+template <class K, class V>
+struct Value<std::map<K, V>> {
+    static void write(Writer &out, const std::map<K, V> &values) { write_all(out, values); }
+    static std::map<K, V> read(Reader &from) { return read_all<std::map<K, V>>(from); }
+};
+
+template <class T>
+Writer bytes(const T &value) {
+    Writer out;
+    write(out, value);
+    return out;
+}
+
+template <class T>
+T made(const Text &text) {
+    Reader from(text);
+    return read<T>(from);
+}
+
+} // namespace detail

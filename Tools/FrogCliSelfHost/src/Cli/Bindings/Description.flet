@@ -1,0 +1,380 @@
+// The description of a library (`<name>.api.json`, written by Cli/LibDescription.flet) as the writers of other languages read
+// it, and what they have in common: names in a language's convention, the types a value is made of.
+import Cli.Json.{JsonValue, parseJson};
+import Cli.LibTypes.{LibType, readLibType};
+import Diagnostics.FixTable.{splitOn};
+
+/// A parameter, a result or a field.
+export class BoundValue {
+    var name: String = "";
+    var type: LibType;
+    /// How it crosses: `number`, `text`, `struct`, `object`, `bytes` or `function`; "" for a field.
+    var cross: String = "";
+    var doc: String = "";
+    /// Whether a call may leave it out, and what it is then: a number or a Bool as Froglet writes it, a String's text; null
+    /// for null.
+    var isOptional: Bool = false;
+    var given: String? = null;
+
+    init(type: LibType) {
+        this.type = type;
+    }
+}
+
+export class BoundFunction {
+    /// Its name in Froglet, and what tells it from the others of that name, or "".
+    var name: String = "";
+    var overload: String = "";
+    var doc: String = "";
+    /// `new`, `get` or `set`; "" for what is called. A static one has no object.
+    var role: String = "";
+    var isStatic: Bool = false;
+    /// The symbol to call, always: whatever its values are, they cross as `cross` says.
+    var link: String = "";
+    var params: List<BoundValue> = [];
+    var returns: BoundValue? = null;
+
+    fun givenFunctions(): List<BoundValue> {
+        List<BoundValue> given = [];
+        for (p in this.params) {
+            if (p.cross == "function") { given.add(p); }
+        }
+        return given;
+    }
+}
+
+export class BoundRecord {
+    var name: String = "";
+    var doc: String = "";
+    /// A record of numbers is a C struct, `size` bytes with its fields at `offsets`, when it is a parameter or a result itself.
+    var isStruct: Bool = false;
+    var size: Int = 0;
+    var offsets: List<Int> = [];
+    var fields: List<BoundValue> = [];
+}
+
+export class BoundCase {
+    var name: String = "";
+    var doc: String = "";
+    var value: Int = 0;
+    var fields: List<BoundValue> = [];
+}
+
+export class BoundEnum {
+    var name: String = "";
+    var doc: String = "";
+    var cases: List<BoundCase> = [];
+    /// None of its cases holds anything: it crosses as a number.
+    var isPlain: Bool = false;
+}
+
+export class BoundClass {
+    var name: String = "";
+    var doc: String = "";
+    var isInterface: Bool = false;
+    var retain: String = "";
+    var release: String = "";
+    /// What own["type"] answers for an object of it: one that a function gives as its base class may be of this one.
+    var number: Int = 0;
+    /// The class it extends, when that one is of the library too, then the interfaces.
+    var bases: List<String> = [];
+    var members: List<BoundFunction> = [];
+}
+
+export class BoundLibrary {
+    var name: String = "";
+    var doc: String = "";
+    var source: String = "";
+    /// The functions of the library itself, by what they do: `shared`, `destroy`, `code`, `message`, `free`, `version`, `type`,
+    /// `set`; `function`, the C type of one it is given. "" for one it does without.
+    var own: Map<String, String> = {};
+    var abi: Int = 0;
+    var enums: List<BoundEnum> = [];
+    var records: List<BoundRecord> = [];
+    var classes: List<BoundClass> = [];
+    var functions: List<BoundFunction> = [];
+    /// What the library has and other languages do not get, a sentence each.
+    var skipped: List<String> = [];
+
+    fun boundRecord(name: String): BoundRecord? {
+        for (record in this.records) {
+            if (record.name == name) { return record; }
+        }
+        return null;
+    }
+
+    fun boundEnum(name: String): BoundEnum? {
+        for (one in this.enums) {
+            if (one.name == name) { return one; }
+        }
+        return null;
+    }
+
+    fun boundClass(name: String): BoundClass? {
+        for (one in this.classes) {
+            if (one.name == name) { return one; }
+        }
+        return null;
+    }
+
+    /// The classes that an object given as `name` may be of, but `name` itself: those that extend or implement it, and theirs.
+    fun below(name: String): List<BoundClass> {
+        List<BoundClass> found = [];
+        for (klass in this.classes) {
+            if (klass.name != name && this.isBelow(klass, name)) { found.add(klass); }
+        }
+        return found;
+    }
+
+    fun isBelow(klass: BoundClass, name: String): Bool {
+        for (base in klass.bases) {
+            BoundClass? above = this.boundClass(base);
+            if (base == name || (above != null && this.isBelow(above as BoundClass, name))) { return true; }
+        }
+        return false;
+    }
+
+    /// Whether some function is given functions.
+    fun takesFunctions(): Bool {
+        return (this.own.get("set") ?? "") != "";
+    }
+
+    /// Whether `type` is a class of the library, or holds one.
+    fun holdsObject(type: LibType): Bool {
+        List<String> seen = [];
+        return this.holdsObjectIn(type, seen);
+    }
+
+    fun holdsObjectIn(type: LibType, seen: List<String>): Bool {
+        if (this.boundClass(type.name) != null) { return true; }
+        List<LibType> inside = type.parts[:];
+        if (!seen.contains(type.name)) {
+            seen.add(type.name);
+            BoundRecord? record = this.boundRecord(type.name);
+            BoundEnum? one = this.boundEnum(type.name);
+            if (record != null) {
+                for (field in record.fields) { inside.add(field.type); }
+            }
+            if (one != null) {
+                for (case in one.cases) {
+                    for (field in case.fields) { inside.add(field.type); }
+                }
+            }
+        }
+        for (part in inside) {
+            if (this.holdsObjectIn(part, seen)) { return true; }
+        }
+        return false;
+    }
+
+    /// Every function, those of the classes too.
+    fun everyFunction(): List<BoundFunction> {
+        List<BoundFunction> all = [];
+        for (function in this.functions) { all.add(function); }
+        for (klass in this.classes) {
+            for (member in klass.members) { all.add(member); }
+        }
+        return all;
+    }
+}
+
+// ───────────────────────────── reading ─────────────────────────────
+
+fun textOf(value: JsonValue, key: String): String {
+    JsonValue? found = value.get(key);
+    return if (found == null) "" else found.text;
+}
+
+fun numberOf(value: JsonValue, key: String): Int {
+    JsonValue? found = value.get(key);
+    return if (found == null) 0 else wholeOf(found.text);
+}
+
+fun wholeOf(digits: String): Int {
+    var whole = 0;
+    for (k in 0..digits.length) { whole = whole * 10 + "0123456789".indexOf(digits.substring(k, 1)); }
+    return whole;
+}
+
+fun isTrue(value: JsonValue, key: String): Bool {
+    return textOf(value, key) == "true";
+}
+
+fun itemsOf(value: JsonValue, key: String): List<JsonValue> {
+    JsonValue? found = value.get(key);
+    List<JsonValue> none = [];
+    return if (found == null) none else found.items;
+}
+
+fun boundValue(json: JsonValue): BoundValue {
+    BoundValue value = BoundValue(readLibType(textOf(json, "type")));
+    value.name = textOf(json, "name");
+    value.cross = textOf(json, "cross");
+    value.doc = textOf(json, "doc");
+    JsonValue? left = json.get("default");
+    if (left != null) {
+        value.isOptional = true;
+        // kind 0 is JSON's null.
+        value.given = if (left.kind == 0) null else left.text;
+    }
+    return value;
+}
+
+fun boundValues(json: JsonValue, key: String): List<BoundValue> {
+    List<BoundValue> values = [];
+    for (one in itemsOf(json, key)) { values.add(boundValue(one)); }
+    return values;
+}
+
+fun boundFunction(json: JsonValue): BoundFunction {
+    BoundFunction function = BoundFunction();
+    function.name = textOf(json, "name");
+    function.overload = textOf(json, "overload");
+    function.doc = textOf(json, "doc");
+    function.role = textOf(json, "role");
+    function.isStatic = isTrue(json, "static");
+    function.link = textOf(json, "link");
+    function.params = boundValues(json, "params");
+    JsonValue? returns = json.get("returns");
+    if (returns != null) { function.returns = boundValue(returns as JsonValue); }
+    return function;
+}
+
+/// The library that `json`, the text of a description, describes; null when it is not one.
+export fun readDescription(json: String): BoundLibrary? {
+    JsonValue? parsed = parseJson(json);
+    if (parsed == null || numberOf(parsed as JsonValue, "format") != 1) {
+        return null;
+    }
+    JsonValue root = parsed as JsonValue;
+    BoundLibrary library = BoundLibrary();
+    library.name = textOf(root, "module");
+    library.doc = textOf(root, "doc");
+    library.source = textOf(root, "source");
+    JsonValue? reach = root.get("reach");
+    if (reach != null) {
+        for (key in ["load", "shared", "destroy", "code", "message", "free", "version", "type", "set", "function"]) { library.own[key] = textOf(reach as JsonValue, key); }
+        library.abi = numberOf(reach as JsonValue, "abi");
+    }
+    for (item in itemsOf(root, "items")) {
+        String kind = textOf(item, "kind");
+        if (kind == "function") {
+            library.functions.add(boundFunction(item));
+        } else if (kind == "record") {
+            BoundRecord record = BoundRecord();
+            record.name = textOf(item, "name");
+            record.doc = textOf(item, "doc");
+            record.isStruct = textOf(item, "cross") == "struct";
+            record.fields = boundValues(item, "fields");
+            JsonValue? layout = item.get("layout");
+            if (layout != null) {
+                record.size = numberOf(layout as JsonValue, "size");
+                for (offset in itemsOf(layout as JsonValue, "offsets")) { record.offsets.add(wholeOf(offset.text)); }
+            }
+            library.records.add(record);
+        } else if (kind == "enum") {
+            BoundEnum one = BoundEnum();
+            one.name = textOf(item, "name");
+            one.doc = textOf(item, "doc");
+            one.isPlain = textOf(item, "cross") == "number";
+            for (json in itemsOf(item, "cases")) {
+                BoundCase case = BoundCase();
+                case.name = textOf(json, "name");
+                case.doc = textOf(json, "doc");
+                case.value = numberOf(json, "value");
+                case.fields = boundValues(json, "fields");
+                one.cases.add(case);
+            }
+            library.enums.add(one);
+        } else if (kind == "object") {
+            BoundClass klass = BoundClass();
+            klass.name = textOf(item, "name");
+            klass.doc = textOf(item, "doc");
+            klass.isInterface = isTrue(item, "interface");
+            klass.retain = textOf(item, "retain");
+            klass.release = textOf(item, "release");
+            klass.number = numberOf(item, "number");
+            for (base in itemsOf(item, "is")) { klass.bases.add(base.text); }
+            for (member in itemsOf(item, "members")) { klass.members.add(boundFunction(member)); }
+            library.classes.add(klass);
+        }
+    }
+    for (item in itemsOf(root, "skipped")) {
+        String name = textOf(item, "name");
+        library.skipped.add((if (name == "") "" else "${name}: ") + textOf(item, "why"));
+    }
+    return library;
+}
+
+// ───────────────────────────── names ─────────────────────────────
+
+fun isUpper(character: String): Bool {
+    return "ABCDEFGHIJKLMNOPQRSTUVWXYZ".contains(character);
+}
+
+/// The words of a name, in lower case: `bestJump`, `best_jump` and `BestJump` are `best` and `jump`, `parseURL` is `parse`
+/// and `url`.
+export fun wordsOf(name: String): List<String> {
+    List<String> words = [];
+    var word = "";
+    for (k in 0..name.length) {
+        String c = name.substring(k, 1);
+        Bool follows = k > 0 && isUpper(c) && (!isUpper(name.substring(k - 1, 1)) || (k + 1 < name.length && !isUpper(name.substring(k + 1, 1)) && !"_0123456789".contains(name.substring(k + 1, 1))));
+        if ((c == "_" || follows) && word != "") {
+            words.add(word.toLower());
+            word = "";
+        }
+        if (c != "_") { word = word + c; }
+    }
+    if (word != "") { words.add(word.toLower()); }
+    return words;
+}
+
+export fun snakeCase(name: String): String {
+    return wordsOf(name).join("_");
+}
+
+export fun upperSnakeCase(name: String): String {
+    return snakeCase(name).toUpper();
+}
+
+export fun pascalCase(name: String): String {
+    List<String> parts = [];
+    for (word in wordsOf(name)) { parts.add(word.substring(0, 1).toUpper() + word.substring(1)); }
+    return parts.join("");
+}
+
+export fun camelCase(name: String): String {
+    String pascal = pascalCase(name);
+    return if (pascal == "") name else pascal.substring(0, 1).toLower() + pascal.substring(1);
+}
+
+/// The lines of a comment.
+export fun docLines(doc: String): List<String> {
+    List<String> none = [];
+    return if (doc == "") none else splitOn(doc, "\n");
+}
+
+/// Whether `type` is a number that Froglet writes whole.
+export fun isWhole(type: LibType): Bool {
+    return type.name.startsWith("Int") || type.name.startsWith("UInt");
+}
+
+export fun isReal(type: LibType): Bool {
+    return type.name.startsWith("Float");
+}
+
+/// The least and the greatest a whole number of `type` can be, as a language's literal writes them: a UInt64 crosses as the
+/// Int of the same bits.
+export fun rangeOf(type: LibType): List<String> {
+    return match (type.name) {
+        "Int8" => ["-128", "127"],
+        "Int16" => ["-32768", "32767"],
+        "Int32" => ["-2147483648", "2147483647"],
+        "UInt8" => ["0", "255"],
+        "UInt16" => ["0", "65535"],
+        "UInt32" => ["0", "4294967295"],
+        "UInt64" => ["0", "18446744073709551615"],
+        _ => ["-9223372036854775808", "9223372036854775807"]
+    };
+}

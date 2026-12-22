@@ -1,0 +1,56 @@
+namespace detail {
+
+/// A function given to the library: called until the library lets go of it.
+class Given {
+    struct State {
+        std::function<void(Reader &, Writer &, std::any &)> function;
+        /// What it gave last, when that holds objects: the library reads them after the call.
+        std::any answer;
+    };
+
+    @FUNCTION@ raw;
+    bool lent = false;
+
+    static std::int32_t call(void *context, const char *arguments, std::size_t length, @NAME@_string *result) noexcept {
+        Writer out;
+        std::int32_t status = 0;
+        const auto failed = [&](std::string code, std::string message) {
+            out.clear();
+            write(out, code);
+            write(out, message);
+            raised() = {std::current_exception(), std::move(code), std::move(message)};
+            status = 1;
+        };
+        try {
+            auto *state = static_cast<State *>(context);
+            Reader from(arguments, length);
+            state->function(from, out, state->answer);
+        } catch (const Error &error) {
+            failed(error.code, error.what());
+        } catch (const std::exception &error) {
+            failed("std::exception", error.what());
+        } catch (...) {
+            failed("", "what was thrown is no std::exception");
+        }
+        return @SET@(result, out.data(), out.size()) == 0 ? status : 1;
+    }
+
+    static void release(void *context) noexcept { delete static_cast<State *>(context); }
+
+public:
+    template <class F>
+    explicit Given(F function) : raw{&call, new State{std::move(function), {}}, &release} {}
+    Given(const Given &) = delete;
+    Given &operator=(const Given &) = delete;
+    ~Given() {
+        if (!lent) release(raw.context);
+    }
+
+    /// For the call that is given it: from there on, the library says when it is done with it.
+    const @FUNCTION@ *lend() {
+        lent = true;
+        return &raw;
+    }
+};
+
+} // namespace detail

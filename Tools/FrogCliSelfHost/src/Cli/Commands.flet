@@ -32,7 +32,7 @@ import Syntax.SyntaxTree.{SyntaxTree};
 import Syntax.SyntaxNodes.{StatementSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, CompilationUnitSyntax, ParameterSyntax, FileSelectionHeader};
 import Syntax.SyntaxToken.{SyntaxToken};
 import Cli.PageShake.{PageUsage};
-import Cli.LibEmitter.{buildCLibrary};
+import Cli.LibBuild.{buildCLibrary};
 import Cli.AgentFiles.{agentsText, skillRelativePath, claudeSkillRelativePath, uiFletxText, uiMossText, writeIfAbsent, writeMcpEntry, writeClaudeEntry, writeClaudeSettings, writeAgentFiles, writeProjectSkills, writeUserSkill, noteCompileFailure, briefHintAfter};
 import Cli.Mcp.{runMcpServer};
 import Cli.Hook.{runHook};
@@ -78,6 +78,7 @@ fun printHelp() {
     print("  build --bytecode [file]      Compile to a .fletbc bytecode file");
     print("  build --target web [file]    Build ES module (.mjs) and index.html for web (--keep-all: no cut)");
     print("  build --lib [file]           Build a C ABI library (.h, .dll/.so, .lib/.a)");
+    print("  build --lib --for <language> The same, as that language expects a library: cpp, csharp, python, rust, or all (python,rust: both)");
     print("  run [file] [-- args...]      Compile and run natively (--native / --llvm)");
     print("  test [path…] [--filter text]  Run the test… functions of the *_test.flet files, each in a process of its own;");
     print("                               --filter: the files or tests whose name has it; --max-seconds <n>: per test (120, 0: none)");
@@ -928,7 +929,8 @@ fun cmdBuild(args: CliArguments): Int {
         return jvmProgram(args, target, false);
     }
     Bool wantBytecode = args.hasFlag("bytecode");
-    Bool wantLib = args.hasFlag("lib");
+    // `--for python`: the library as Python expects one (Cli/Bindings/).
+    Bool wantLib = args.hasFlag("lib") || args.getValue("for") != null;
     Bool wantNative = args.hasFlag("native") || args.hasFlag("ccmel") || args.hasFlag("llvm") || (!wantWeb && !wantBytecode && !wantLib);
 
     ProjectManifest? proj = target.project;
@@ -979,12 +981,12 @@ fun cmdBuild(args: CliArguments): Int {
     var compiled = now();
     // The bytecode file is written only when one is asked for (--bytecode, or FROG_KEEP_BYTECODE=1 for the copy a
     // native build keeps beside its units): a native build hands the module to the LLVM back end in memory.
-    // A module with an extern is refused as bytecode (CCMEL04), so for the web and the C library too: a native program
-    // alone calls externs, and keeps no copy.
+    // A module with an extern is refused as bytecode (CCMEL04), so for the web too: a native program and a C library call
+    // externs, and keep no copy.
     Bool nativeProgram = wantNative && !wantWeb && !wantLib;
     Bool keepBytecode = wantBytecode || (nativeProgram && mod.externs.length == 0 && keepBytecodeAsked());
     List<UInt8> bcBytes = [];
-    if (keepBytecode || (mod.externs.length > 0 && !nativeProgram)) {
+    if (keepBytecode || (mod.externs.length > 0 && !nativeProgram && !wantLib)) {
         bcBytes = writeBytecode(mod, res.host);
     }
     if (args.hasFlag("verbose")) {
@@ -1054,7 +1056,8 @@ fun cmdBuild(args: CliArguments): Int {
         String outDir = getFullPath(args.getValue("output") ?? defaultOutDir);
         Bool wantStatic = args.hasFlag("static") || !args.hasFlag("shared");
         Bool wantShared = args.hasFlag("shared") || !args.hasFlag("static");
-        if (!buildCLibrary(tc, target.entryPath, res.host, args.getValue("name"), baseName, outDir, wantStatic, wantShared, args.hasFlag("dev"), args.hasFlag("quiet"))) {
+        String version = if (proj != null) proj.version else "0.1.0";
+        if (!buildCLibrary(tc, target.entryPath, res.host, args.getValue("name"), baseName, outDir, wantStatic, wantShared, args.getValue("for") ?? "", version, args.hasFlag("dev"), args.hasFlag("quiet"))) {
             return 1;
         }
         if (!args.hasFlag("quiet")) {

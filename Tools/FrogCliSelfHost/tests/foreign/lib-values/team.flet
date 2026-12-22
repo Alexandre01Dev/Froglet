@@ -1,0 +1,102 @@
+/// What crosses from a library to a C program: numbers, texts, records, enums, objects, and what may be null.
+
+/// A place in the plane.
+export record Spot { x: Float, y: Float }
+
+/// One player.
+export record Player {
+    /// As the coach calls them.
+    name: String,
+    points: Int,
+    at: Spot?,
+    tags: List<String>
+}
+
+export enum Medal { Gold, Silver, Bronze }
+
+/// What a player did.
+export enum Move { Stay, Run(Float), Pass(String, Int), Combo(List<Move>) }
+
+/// A counter that is shared by who holds it.
+export class Tally {
+    var count: Int = 0;
+    init(start: Int) {
+        this.count = start;
+    }
+    fun add(more: Int): Int {
+        this.count += more;
+        return this.count;
+    }
+}
+
+// What may be null.
+export fun half(n: Int?): Int? {
+    return if (n == null) null else n / 2;
+}
+export fun shout(text: String?): String? {
+    return if (text == null) null else text.toUpper();
+}
+export fun mirror(at: Spot?): Spot? {
+    return if (at == null) null else Spot(x: at.y, y: at.x);
+}
+export fun better(medal: Medal?): Medal? {
+    return if (medal == Medal.Bronze) Medal.Silver else if (medal == Medal.Silver) Medal.Gold else null;
+}
+export fun either(a: Tally?, b: Tally?): Tally? {
+    return a ?? b;
+}
+
+// Lists, sets, maps, records and enums.
+export fun total(numbers: List<Int>): Int {
+    var sum = 0;
+    for (n in numbers) { sum += n; }
+    return sum;
+}
+export fun upTo(n: Int): List<Int> {
+    List<Int> made = [];
+    for (k in 0..n) { made.add(k * k); }
+    return made;
+}
+export fun roster(names: List<String>): List<Player> {
+    List<Player> made = [];
+    for (k in 0..names.length) {
+        made.add(Player(name: names[k], points: k * 10, at: if (k == 0) null else Spot(x: 1.5, y: 2.5), tags: ["n${k}"]));
+    }
+    return made;
+}
+export fun points(players: List<Player>): Map<String, Int> {
+    Map<String, Int> made = {};
+    for (p in players) { made[p.name] = p.points; }
+    return made;
+}
+export fun letters(text: String): Set<String> {
+    Set<String> made = Set<String>();
+    for (k in 0..text.length) { made.add(text.substring(k, 1)); }
+    return made;
+}
+export fun describe(move: Move): String {
+    return match (move) {
+        Move.Stay => "stays",
+        Move.Run(speed) => "runs at ${speed}",
+        Move.Pass(to, times) => "passes to ${to} ${times} times",
+        Move.Combo(moves) => "${moves.length} moves"
+    };
+}
+export fun plan(): Move {
+    return Move.Combo([Move.Stay, Move.Run(2.5), Move.Pass("Zoé", 3)]);
+}
+export fun tallies(count: Int): List<Tally> {
+    List<Tally> made = [];
+    for (k in 0..count) { made.add(Tally(k)); }
+    return made;
+}
+export fun sumOf(tallies: List<Tally>): Int {
+    var sum = 0;
+    for (t in tallies) { sum += t.count; }
+    return sum;
+}
+export fun checksum(data: List<UInt8>): Int {
+    var sum = 0;
+    for (b in data) { sum = (sum * 31 + b) % 65521; }
+    return sum;
+}

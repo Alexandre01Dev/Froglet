@@ -7,7 +7,7 @@ import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Syntax.SyntaxKind.{SyntaxKind};
-import Syntax.SyntaxNodes.{StatementSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, ClassDeclarationSyntax, InterfaceDeclarationSyntax, RecordDeclarationSyntax, EnumDeclarationSyntax, VariableDeclarationSyntax, ConstructorDeclarationSyntax, AnnotationStatementSyntax, AnnotationArgumentSyntax, ExpressionSyntax, CompilationUnitSyntax, ParameterSyntax, LiteralExpressionSyntax, TypeReferenceSyntax};
+import Syntax.SyntaxNodes.{RecordFieldSyntax, EnumVariantSyntax, StatementSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, ClassDeclarationSyntax, InterfaceDeclarationSyntax, RecordDeclarationSyntax, EnumDeclarationSyntax, VariableDeclarationSyntax, ConstructorDeclarationSyntax, AnnotationStatementSyntax, AnnotationArgumentSyntax, ExpressionSyntax, CompilationUnitSyntax, ParameterSyntax, LiteralExpressionSyntax, UnaryExpressionSyntax, TypeReferenceSyntax};
 import Text.TextPosition.{TextPosition};
 import Syntax.SyntaxToken.{SyntaxToken};
 
@@ -38,6 +38,15 @@ export class LibExport {
     /// whose name is the library's own, because an imported module may declare a function of the same name: the
     /// bytecode names a function by its name only. Null when no glue could be written (see addCall).
     var calls: String? = null;
+    /// For the other languages: the class it is a member of, its name in Froglet, what it is there (`new`, `get`, `set`, or
+    /// "" for what is called), and the end that tells it from the others of its name.
+    var owner: String? = null;
+    var plainName: String = "";
+    var role: String = "";
+    var isStatic: Bool = false;
+    var overload: String? = null;
+    /// What a parameter is when a call leaves it out, by its name.
+    var defaults: Map<String, LibDefault> = {};
 
     init(name: String, documentation: String?, line: Int) {
         this.name = name;
@@ -47,6 +56,24 @@ export class LibExport {
 
     fun isMember(): Bool {
         return this.memberSymbol != null;
+    }
+
+    fun belongs(owner: String, plainName: String, role: String, overload: String?) {
+        this.owner = owner;
+        this.plainName = plainName;
+        this.role = role;
+        this.overload = overload;
+    }
+}
+
+/// The value of a parameter that a call leaves out: a number or a Bool as Froglet writes it, a String's text; or null.
+export class LibDefault {
+    var text: String;
+    var isNull: Bool;
+
+    init(text: String, isNull: Bool) {
+        this.text = text;
+        this.isNull = isNull;
     }
 }
 
@@ -65,7 +92,8 @@ export class LibExports {
     /// Every `export fun`, then every member of an exported class, in source order.
     var functions: List<LibExport> = [];
     var members: List<LibExport> = [];
-    /// The `///` comment of each record, enum and class the module declares, by name.
+    /// The `///` comment of each record, enum and class the module declares, by name, and those of their fields and variants,
+    /// `Jump.distance`.
     var typeDocumentation: Map<String, String> = {};
     /// A `///` block at the top of the file, before a blank line.
     var moduleDocumentation: String? = null;
@@ -151,6 +179,35 @@ class ExportsReader {
         return lines.join("\n");
     }
 
+    /// Notes the comment of a type the module declares, and those of its fields or variants.
+    fun document(name: String, documentation: String?) {
+        if (documentation != null && !this.result.typeDocumentation.containsKey(name)) {
+            this.result.typeDocumentation[name] = documentation ?? "";
+        }
+    }
+
+    fun documentRecord(declaration: RecordDeclarationSyntax, documentation: String?) {
+        this.document(declaration.identifier.text, documentation);
+        for (field in declaration.fields) {
+            this.documentPart(declaration.identifier.text, field.identifier, declaration.openBrace);
+        }
+    }
+
+    fun documentEnum(declaration: EnumDeclarationSyntax, documentation: String?) {
+        this.document(declaration.identifier.text, documentation);
+        for (variant in declaration.variants) {
+            this.documentPart(declaration.identifier.text, variant.identifier, declaration.openBrace);
+        }
+    }
+
+    /// A field or a variant has a comment of its own when it begins a line of the declaration, not the declaration's.
+    fun documentPart(owner: String, name: SyntaxToken, opening: SyntaxToken) {
+        Int at = name.span().start;
+        if (this.lineAt(at) > this.lineAt(opening.span().start) && this.lineText(this.lineAt(at) - 1).trim().startsWith(name.text)) {
+            this.document("${owner}.${name.text}", this.documentationBefore(at));
+        }
+    }
+
     fun symbolOf(annotations: List<AnnotationStatementSyntax>): SymbolChoice {
         SymbolChoice choice = SymbolChoice();
         for (annotation in annotations) {
@@ -223,6 +280,9 @@ class ExportsReader {
                     entry.isGeneric = function.typeParameters != null;
                     entry.isAsync = function.isAsync();
                     entry.isExtern = function.isExtern();
+                    entry.plainName = function.identifier.text;
+                    entry.overload = if (name == function.identifier.text) null else readableSuffix(name);
+                    entry.defaults = defaultsOf(function.parameters);
                     entry.symbol = symbol.symbol;
                     entry.symbolLine = symbol.line;
                     if (!entry.isGeneric && !entry.isAsync && !entry.isExtern) {
@@ -232,30 +292,22 @@ class ExportsReader {
                     symbolUsed = true;
                 }
             } else if (declaration is ClassDeclarationSyntax klass) {
-                if (documentation != null && !this.result.typeDocumentation.containsKey(klass.identifier.text)) {
-                    this.result.typeDocumentation[klass.identifier.text] = documentation ?? "";
-                }
+                this.document(klass.identifier.text, documentation);
                 if (exported) {
                     this.readClass(klass);
                 }
             } else if (declaration is InterfaceDeclarationSyntax face) {
-                if (documentation != null && !this.result.typeDocumentation.containsKey(face.identifier.text)) {
-                    this.result.typeDocumentation[face.identifier.text] = documentation ?? "";
-                }
+                this.document(face.identifier.text, documentation);
                 if (exported) {
                     this.readInterface(face);
                 }
             } else if (declaration is RecordDeclarationSyntax recordDeclaration) {
-                if (documentation != null && !this.result.typeDocumentation.containsKey(recordDeclaration.identifier.text)) {
-                    this.result.typeDocumentation[recordDeclaration.identifier.text] = documentation ?? "";
-                }
+                this.documentRecord(recordDeclaration, documentation);
                 if (exported) {
                     this.result.types.add(recordDeclaration.identifier.text);
                 }
             } else if (declaration is EnumDeclarationSyntax enumeration) {
-                if (documentation != null && !this.result.typeDocumentation.containsKey(enumeration.identifier.text)) {
-                    this.result.typeDocumentation[enumeration.identifier.text] = documentation ?? "";
-                }
+                this.documentEnum(enumeration, documentation);
                 if (exported) {
                     this.result.types.add(enumeration.identifier.text);
                 }
@@ -292,8 +344,9 @@ class ExportsReader {
         }
         // A class without an init is still built with Point(), which crosses as <lib>_Point_new.
         if (unnamed == 0 && !klass.isAbstract()) {
-            this.addMember("${name}_new", "the constructor '${name}()'", "init ${name}()", null, this.lineAt(klass.span().start), null, 0,
+            LibExport made = this.addMember("${name}_new", "the constructor '${name}()'", "init ${name}()", null, this.lineAt(klass.span().start), null, 0,
                 "(): ${name} {\n    return ${name}();\n}");
+            made.belongs(name, "new", "new", null);
         }
         List<AnnotationStatementSyntax> pending = [];
         for (member in klass.members) {
@@ -328,8 +381,10 @@ class ExportsReader {
                         String stem = if (constructorName == null) "${name}_new" else "${name}_${given}";
                         String call = if (constructorName == null) name else "${name}.${given}";
                         String memberSymbol = if (overloaded) "${stem}_${suffix(constructor.parameters)}" else stem;
-                        this.addMember(memberSymbol, "the constructor '${shown}'", "init ${shown}", documentation, line, symbol.symbol, symbol.line,
+                        LibExport made = this.addMember(memberSymbol, "the constructor '${shown}'", "init ${shown}", documentation, line, symbol.symbol, symbol.line,
                             "(${parameters(constructor.parameters)}): ${name} {\n    return ${call}(${arguments(constructor.parameters)});\n}");
+                        made.belongs(name, if (constructorName == null) "new" else given, "new", if (overloaded) suffix(constructor.parameters) else null);
+                        made.defaults = defaultsOf(constructor.parameters);
                         symbolUsed = true;
                     }
                 }
@@ -408,8 +463,11 @@ class ExportsReader {
         String stem = "${owner}_${methodName}";
         String memberSymbol = if (overloaded) "${stem}_${suffix(method.parameters)}" else stem;
         String declared = if (method.isStatic()) "static fun" else "fun";
-        this.addMember(memberSymbol, "the ${kind} '${shown}'", "${declared} ${shown}${returns}", documentation, line, symbol.symbol, symbol.line,
+        LibExport made = this.addMember(memberSymbol, "the ${kind} '${shown}'", "${declared} ${shown}${returns}", documentation, line, symbol.symbol, symbol.line,
             "(${params})${returns} {\n${body}\n}");
+        made.belongs(owner, methodName, "", if (overloaded) suffix(method.parameters) else null);
+        made.isStatic = method.isStatic();
+        made.defaults = defaultsOf(method.parameters);
         return true;
     }
 
@@ -427,16 +485,20 @@ class ExportsReader {
         String holder = if (field.isStatic()) owner else "self";
         String receiver = if (field.isStatic()) "" else "self: ${owner}";
         String isStatic = if (field.isStatic()) "static " else "";
-        this.addMember("${owner}_get_${fieldName}", "the getter of the field '${shown}'", "${isStatic}${shown}: ${fieldType}, read", documentation, line, null, 0,
+        LibExport read = this.addMember("${owner}_get_${fieldName}", "the getter of the field '${shown}'", "${isStatic}${shown}: ${fieldType}, read", documentation, line, null, 0,
             "(${receiver}): ${fieldType} {\n    return ${holder}.${fieldName};\n}");
+        read.belongs(owner, fieldName, "get", null);
+        read.isStatic = field.isStatic();
         var mutable = false;
         if (field.keyword is SyntaxToken keyword) {
             mutable = keyword.kind == SyntaxKind.VarKeyword && !field.isReadonly();
         }
         if (mutable) {
             String params = if (field.isStatic()) "value: ${fieldType}" else "self: ${owner}, value: ${fieldType}";
-            this.addMember("${owner}_set_${fieldName}", "the setter of the field '${shown}'", "${isStatic}${shown}: ${fieldType}, written", null, line, null, 0,
+            LibExport written = this.addMember("${owner}_set_${fieldName}", "the setter of the field '${shown}'", "${isStatic}${shown}: ${fieldType}, written", null, line, null, 0,
                 "(${params}) {\n    ${holder}.${fieldName} = value;\n}");
+            written.belongs(owner, fieldName, "set", null);
+            written.isStatic = field.isStatic();
         }
     }
 
@@ -467,7 +529,7 @@ class ExportsReader {
         return name;
     }
 
-    fun addMember(memberSymbol: String, description: String, signature: String, documentation: String?, line: Int, symbol: String?, symbolLine: Int, declaration: String) {
+    fun addMember(memberSymbol: String, description: String, signature: String, documentation: String?, line: Int, symbol: String?, symbolLine: Int, declaration: String): LibExport {
         String name = "${gluePrefix()}${this.glueCount}";
         this.glueCount += 1;
         this.glue.add("fun ${name}${declaration}\n\n");
@@ -478,7 +540,35 @@ class ExportsReader {
         member.description = description;
         member.signature = signature;
         this.result.members.add(member);
+        return member;
     }
+}
+
+fun defaultsOf(list: List<ParameterSyntax>): Map<String, LibDefault> {
+    Map<String, LibDefault> found = {};
+    for (p in list) {
+        LibDefault? value = if (p.defaultValue == null) null else defaultOf(p.defaultValue as ExpressionSyntax);
+        if (value != null) {
+            found[p.identifier.text] = value as LibDefault;
+        }
+    }
+    return found;
+}
+
+/// A default that another language can write, or null, for a list or a map: every call from there gives that parameter.
+fun defaultOf(expression: ExpressionSyntax): LibDefault? {
+    if (expression is LiteralExpressionSyntax literal) {
+        Any? value = literal.literalToken.value;
+        if (literal.literalToken.kind == SyntaxKind.NullKeyword) {
+            return LibDefault("", true);
+        }
+        return if (value is String text) LibDefault(text, false) else LibDefault(literal.literalToken.text.replace("_", ""), false);
+    }
+    if (expression is UnaryExpressionSyntax signed) {
+        LibDefault? value = defaultOf(signed.operand);
+        return if (value == null || signed.operatorToken.text != "-") null else LibDefault("-" + value.text, false);
+    }
+    return null;
 }
 
 fun unwrap(statement: StatementSyntax): StatementSyntax {
@@ -572,6 +662,23 @@ export fun readableIdentifier(name: String): String {
     String source = sourceName(name).replace(".", "_");
     String? tail = readableSuffix(name);
     return if (tail == null) source else "${source}_${tail}";
+}
+
+/// Adds to `exports` the comments of the types that the module of `tree`, one it imports, declares.
+export fun readTypeComments(tree: SyntaxTree, exports: LibExports) {
+    ExportsReader reader = ExportsReader(tree.text);
+    reader.result = exports;
+    for (statement in tree.root.statements) {
+        StatementSyntax declaration = unwrap(statement);
+        String? documentation = reader.documentationBefore(statement.span().start);
+        if (declaration is RecordDeclarationSyntax found) {
+            reader.documentRecord(found, documentation);
+        } else if (declaration is EnumDeclarationSyntax enumeration) {
+            reader.documentEnum(enumeration, documentation);
+        } else if (declaration is ClassDeclarationSyntax klass) {
+            reader.document(klass.identifier.text, documentation);
+        }
+    }
 }
 
 /// The exports of the module `tree` is the syntax of.

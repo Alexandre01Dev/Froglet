@@ -1,0 +1,48 @@
+# What the folders lib-* compile their callers with, read by their `command`: the machine's C and C++ compilers and cargo.
+# On a Mac without Apple's tools, cc, c++ and xcrun only ask to install them: zig's compilers and CC take their place.
+if [ "$(uname -s)" = Darwin ] && ! xcode-select -p > /dev/null 2>&1; then
+    without_apple=1
+    # rustc asks xcrun where the system's libraries are unless it is told, and the linker knows.
+    export SDKROOT="${SDKROOT:-$dir}"
+fi
+
+c() { # <arguments>: compiles C, every warning an error
+    if [ -z "${CC:-}" ] && [ -n "${without_apple:-}" ]; then zig cc -std=c11 -Wall -Wextra -Werror "$@"; else "${CC:-cc}" -std=c11 -Wall -Wextra -Werror "$@"; fi
+}
+
+cxx() { # <arguments>: compiles C++, every warning an error
+    if [ -n "${CXX:-}" ]; then "$CXX" -std=c++17 -Wall -Wextra -Werror "$@"
+    elif [ -n "${without_apple:-}" ]; then zig c++ -std=c++17 -Wall -Wextra -Werror "$@"
+    else c++ -std=c++17 -Wall -Wextra -Werror "$@"; fi
+}
+
+cargo_run() { # <arguments>: cargo run, without the network, quiet but for warnings
+    local toolchain
+    toolchain=$(ls -d "$RUSTUP_HOME"/toolchains/stable*/bin 2> /dev/null | head -1)
+    if [ -n "${without_apple:-}" ]; then
+        printf '#!/bin/sh\nexec %s "$@"\n' "${CC:-zig cc}" > "$dir/linker"
+        chmod +x "$dir/linker"
+        export CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER="$dir/linker" CARGO_TARGET_X86_64_APPLE_DARWIN_LINKER="$dir/linker"
+    fi
+    PATH="${toolchain:+$toolchain:}$PATH" CARGO_HOME="$dir/cargo" cargo run --offline --quiet "$@"
+}
+
+dotnet_run() { # <arguments>: dotnet run, without the network, its files in the folder
+    DOTNET_CLI_HOME="$dir/dotnet" NUGET_PACKAGES="$dir/dotnet/packages" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 \
+        DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1 dotnet run "$@"
+}
+
+dotnet_pack() { # <project>: makes its NuGet package and lists what is in it
+    DOTNET_CLI_HOME="$dir/dotnet" NUGET_PACKAGES="$dir/dotnet/packages" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 \
+        DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1 dotnet pack "$1" -o "$dir/packed" -v quiet -clp:ErrorsOnly || return
+    unzip -Z1 "$dir"/packed/*.nupkg | grep -E '^(ref|lib|runtimes)/' | sed -E 's|runtimes/[a-z]+-[a-z0-9]+/native/.*|runtimes/<this machine>/native/<the library>|' | sort
+}
+
+exported() { # <library...>: the functions each one shows, but those every library has
+    local library names
+    for library in "$@"; do
+        names=$(PATH="$PATH:$(ls -d /opt/homebrew/opt/llvm*/bin 2> /dev/null | tail -1)"; llvm-nm --defined-only -g "$library" 2> /dev/null || nm --defined-only -g "$library")
+        case "$library" in *.so) names=$(nm -D --defined-only "$library") ;; esac
+        echo "${library##*.}:" $(printf "%s\n" "$names" | awk "NF == 3 { print \$3 }" | sed "s/^_//" | grep -v -E "^_|_(runtime|string|memory|abi|error|object|live)_|_(runtime|string)\$" | sort)
+    done | sed "s/^\(so\|dylib\):/shared:/;s/^a:/static:/"
+}
