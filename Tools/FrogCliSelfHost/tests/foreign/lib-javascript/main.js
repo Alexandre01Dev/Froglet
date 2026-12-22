@@ -68,6 +68,8 @@ function objects() {
     }
     const quick = new Quick();
     console.log(quick.play(3), club.labelOf(quick), quick instanceof Quick);
+    // What comes back is the very object that was given, that of a class of this program too.
+    console.log(club.busiest(quick, null) === quick, club.chosen(games, (game) => games.includes(game)).every((game, k) => game === games[k]), new Set([...games, ...club.chosen(games, () => true)]).size);
     clock.dispose();
     clock.dispose();
     console.log(clock);

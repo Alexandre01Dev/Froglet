@@ -6,11 +6,12 @@
 import Cli.Bindings.Description.{BoundLibrary, BoundFunction, BoundValue, BoundRecord, BoundEnum, BoundCase, BoundClass, pascalCase, docLines, isWhole, isReal, rangeOf};
 import Cli.Bindings.Files.{BindingPackage, BindingTarget, BindingBridge};
 import Cli.Bindings.JavaScriptAddon.{ScriptAddon};
-import Cli.Bindings.JavaScriptShape.{ScriptShape, scriptName, memberNameOf, packageName, casesOf, isBig, isBytesPart};
+import Cli.Bindings.JavaScriptShape.{ScriptShape, scriptName, memberNameOf, packageName, nodeModules, casesOf, isBig, isBytesPart};
 import Cli.Bindings.JavaScriptTypes.{ScriptTypes};
 import Cli.BuildCache.{textTag};
 import Cli.Json.{jsonQuote};
 import Cli.LibTypes.{LibType};
+import Diagnostics.FixTable.{splitOn};
 
 /// What the function that holds a module's code names itself: such a name goes by another in it.
 fun localName(name: String): String {
@@ -73,7 +74,7 @@ class ScriptIndex extends ScriptShape {
     /// The call that reads one.
     fun taking(type: LibType): String {
         String own = pascalCase(type.name);
-        if (this.library.boundClass(type.name) != null) { return "$.take${if (this.hasBelow(type.name)) "Any" else "Object"}(${own})"; }
+        if (this.library.boundClass(type.name) != null) { return "$.takeObject(${own})"; }
         if (type.isNullable) { return "$.takeMaybe(${this.taker(type.present())})"; }
         if (this.isPlainEnum(type)) { return "$${own}[$.takeWhole()]"; }
         if (type.name == "List" && !type.isBytes()) { return "$.takeMany(${this.taker(type.parts[0])})"; }
@@ -223,7 +224,7 @@ class ScriptIndex extends ScriptShape {
         String call = "${if (later) "$later" else "$call"}.${function.link}(${given.join(", ")})";
         if (later) { call = "await $.later(${call}${if (usesMore) ", $used" else if (used.length > 0) ", [${used.join(", ")}]" else ""})"; }
         if (function.returns == null || shape != "") {
-            this.out.add("${indent}${if (shape == "new") "return $.adopt(new.target, ${call})" else if (shape == "number") "return ${call}" else call};");
+            this.out.add("${indent}${if (shape == "new") "return $.create(new.target, ${call})" else if (shape == "number") "return ${call}" else call};");
             return;
         }
         BoundValue returns = function.returns as BoundValue;
@@ -233,7 +234,7 @@ class ScriptIndex extends ScriptShape {
             this.out.add("${indent}$.read(${call});");
             this.out.add("${indent}return $.done(${this.taking(type)});");
         } else if (returns.cross == "object") {
-            this.out.add("${indent}return $.${if (type.isNullable) "maybe" else "adopt"}${if (this.hasBelow(type.name)) "Any" else ""}(${own}, ${call});");
+            this.out.add("${indent}return $.${if (type.isNullable) "maybe" else "adopt"}(${own}, ${call});");
         } else if (this.isPlainEnum(type)) {
             this.out.add("${indent}return $${own}[${call}];");
         } else {
@@ -313,7 +314,7 @@ class ScriptIndex extends ScriptShape {
             this.writeScriptBody(constructors[0], "", "        ", "new", false);
         } else {
             this.out.add("    constructor(${if (constructors.length == 0) "" else "...given"}) {");
-            this.out.add("        ${if (constructors.length == 0) "throw $.notNew(${jsonQuote(name)})" else "return $.adopt(new.target, ${name}$new(...given))"};");
+            this.out.add("        ${if (constructors.length == 0) "throw $.notNew(${jsonQuote(name)})" else "return $.create(new.target, ${name}$new(...given))"};");
         }
         this.out.add("    }");
         List<BoundFunction> members = this.membersWritten(klass);
@@ -374,16 +375,16 @@ class ScriptIndex extends ScriptShape {
             this.writeClassCode(klass);
             this.names.add(pascalCase(klass.name));
         }
-        var hasAny = false;
+        List<BoundClass> below = [];
         for (klass in this.library.classes) {
-            List<String> below = [pascalCase(klass.name)];
-            for (other in this.library.below(klass.name)) { below.add(pascalCase(other.name)); }
-            if (klass.isInterface) { this.out.add("$.isInterface(${below.join(", ")});"); }
-            hasAny = hasAny || this.hasBelow(klass.name);
+            List<String> named = [pascalCase(klass.name)];
+            for (other in this.library.below(klass.name)) {
+                named.add(pascalCase(other.name));
+                if (!other.isInterface && !below.contains(other)) { below.add(other); }
+            }
+            if (klass.isInterface) { this.out.add("$.isInterface(${named.join(", ")});"); }
         }
-        for (klass in this.library.classes) {
-            if (hasAny && !klass.isInterface) { this.out.add("$.kinds.set(${klass.number}, ${pascalCase(klass.name)});"); }
-        }
+        for (klass in below) { this.out.add("$.kinds.set(${klass.number}, ${pascalCase(klass.name)});"); }
         if (this.out[this.out.length - 1] != "") { this.out.add(""); }
         for (function in this.library.functions) {
             for (name in this.writeFunctionCode(function)) { this.names.add(name); }
@@ -395,11 +396,6 @@ class ScriptIndex extends ScriptShape {
         }
         return this.out;
     }
-
-    /// index.mjs.
-    fun moduleCode(): List<String> {
-        return ["// @ts-self-types=\"./index.d.mts\"", this.writtenBy(), "import library from \"./index.cjs\";", "", "export const {", "    ${this.names.join(",\n    ")},", "} = library;"];
-    }
 }
 
 // ───────────────────────────── the package ─────────────────────────────
@@ -407,10 +403,10 @@ class ScriptIndex extends ScriptShape {
 /// library.cjs, whose names index.cjs finds behind `$`.
 fun libraryCode(library: BoundLibrary, target: BindingTarget, error: String, built: String): List<String> {
     List<String> code = [target.template("javascript", library, {"ERROR": error, "PACKAGE": packageName(library.name), "BUILT": built}), ""];
-    List<String> names = [error, "Held", "adopt", "adoptAny", "big", "cases", "done", "fits", "freeze", "held", "is", "isInterface", "kinds", "later",
-        "maybe", "maybeAny", "maybeHeld", "native", "noCase", "notNew", "open", "overload", "overloaded", "overloadedLater", "place", "putBig",
+    List<String> names = [error, "Held", "adopt", "big", "cases", "create", "done", "fits", "freeze", "held", "is", "isInterface", "kinds", "later",
+        "maybe", "maybeHeld", "native", "noCase", "notNew", "open", "overload", "overloaded", "overloadedLater", "place", "putBig",
         "putCase", "putData", "putMany", "putMap", "putMaybe", "putMaybeObject", "putNames", "putObject", "putReal", "putSingle", "putText",
-        "putTruth", "putWhole", "read", "real", "record", "single", "takeAny", "takeBig", "takeData", "takeMany", "takeMap", "takeMaybe",
+        "putTruth", "putWhole", "read", "real", "record", "single", "takeBig", "takeData", "takeMany", "takeMap", "takeMaybe",
         "takeObject", "takeReal", "takeSet", "takeText", "takeTruth", "takeWhole", "text", "truth", "whole"];
     if (library.takesFunctions()) {
         code.add(target.template("javascript-functions", library, {}));
@@ -431,6 +427,24 @@ export fun nodeMachine(target: BindingTarget): String {
     return "${if (target.system == "macos") "darwin" else if (target.system == "windows") "win32" else "linux"}-${if (target.processor == "arm64") "arm64" else "x64"}";
 }
 
+/// package.json. `more`: what this package has besides, one member a line.
+fun packageFile(name: String, about: String, target: BindingTarget, more: List<String>): List<String> {
+    List<String> lines = ["{", "  \"name\": ${jsonQuote(name)},", "  \"version\": ${jsonQuote(target.version)},", "  \"description\": ${jsonQuote(about)},",
+        "  \"main\": \"index.cjs\",", "  \"types\": \"index.d.cts\",",
+        "  \"exports\": {", "    \".\": {", "      \"import\": { \"types\": \"./index.d.mts\", \"default\": \"./index.mjs\" },",
+        "      \"require\": { \"types\": \"./index.d.cts\", \"default\": \"./index.cjs\" }", "    },", "    \"./package.json\": \"./package.json\"", "  },"];
+    for (line in more) { lines.add("  ${line},"); }
+    lines.add("  \"engines\": { \"node\": \">=18\" }");
+    lines.add("}");
+    return lines;
+}
+
+/// The two files by which `import` finds `names`, which index.cjs exports.
+fun addModule(made: BindingPackage, folder: String, names: List<String>, written: String) {
+    made.add("${folder}/index.mjs", ["// @ts-self-types=\"./index.d.mts\"", written, "import library from \"./index.cjs\";", "", "export const {", "    ${names.join(",\n    ")},", "} = library;"]);
+    made.add("${folder}/index.d.mts", [written, "export * from \"./index.cjs\";"]);
+}
+
 /// The npm package of `library`.
 export fun javascriptPackage(library: BoundLibrary, target: BindingTarget): BindingPackage {
     BindingPackage made = BindingPackage();
@@ -439,13 +453,8 @@ export fun javascriptPackage(library: BoundLibrary, target: BindingTarget): Bind
     List<String> index = writer.indexCode();
     // The JavaScript of one build never runs with the library of another, on whichever machine each was built.
     String built = textTag(index.join("\n") + ScriptAddon(library).addonCode(target, "").join("\n"));
-    made.add("${folder}/package.json", ["{", "  \"name\": ${jsonQuote(folder)},", "  \"version\": ${jsonQuote(target.version)},",
-        "  \"description\": ${jsonQuote(aboutText(library))},", "  \"main\": \"index.cjs\",", "  \"types\": \"index.d.cts\",",
-        "  \"exports\": {", "    \".\": {", "      \"import\": { \"types\": \"./index.d.mts\", \"default\": \"./index.mjs\" },",
-        "      \"require\": { \"types\": \"./index.d.cts\", \"default\": \"./index.cjs\" }", "    },", "    \"./package.json\": \"./package.json\"", "  },",
-        "  \"engines\": { \"node\": \">=18\" }", "}"]);
-    made.add("${folder}/index.mjs", writer.moduleCode());
-    made.add("${folder}/index.d.mts", [writer.writtenBy(), "export * from \"./index.cjs\";"]);
+    made.add("${folder}/package.json", packageFile(folder, aboutText(library), target, []));
+    addModule(made, folder, writer.names, writer.writtenBy());
     made.add("${folder}/index.cjs", index);
     made.add("${folder}/index.d.cts", ScriptTypes(library).typesText());
     made.add("${folder}/library.cjs", libraryCode(library, target, writer.errorType(), built));
@@ -453,5 +462,35 @@ export fun javascriptPackage(library: BoundLibrary, target: BindingTarget): Bind
         made.data("${folder}/prebuilds/${nodeMachine(target)}/${library.name}.node", addon);
     });
     made.tryIt = ["npm install {}/${folder}"];
+    return made;
+}
+
+/// What npm takes as the name of a package: `Jump Count` is `jump-count`.
+fun npmName(name: String): String {
+    var made = "";
+    for (k in 0..name.length) {
+        String c = name.toLower().substring(k, 1);
+        made += if ("abcdefghijklmnopqrstuvwxyz0123456789".contains(c) || ("-_.".contains(c) && made != "")) c else if (made == "") "" else "-";
+    }
+    return if (made == "") "program" else if (nodeModules().contains(made)) made + "-program" else made;
+}
+
+/// The npm package of a program, whose command is the program itself, the file `command`: npm starts it without Node.
+export fun javascriptProgram(command: String, about: String, target: BindingTarget): BindingPackage {
+    BindingPackage made = BindingPackage();
+    BoundLibrary library = BoundLibrary();
+    String folder = npmName(command);
+    String file = if (target.system == "windows") command + ".exe" else command;
+    String written = "// Written by `frog build --for javascript`: change the Froglet program and build again.";
+    Map<String, String> words = { "COMMAND": command, "FILE": file, "PACKAGE": folder };
+    // One program for one machine, which npm looks at before it installs it.
+    List<String> machine = splitOn(nodeMachine(target), "-");
+    made.add("${folder}/package.json", packageFile(folder, about, target, ["\"bin\": { ${jsonQuote(command)}: ${jsonQuote("bin/${file}")} }",
+        "\"os\": [${jsonQuote(machine[0])}]", "\"cpu\": [${jsonQuote(machine[1])}]"]));
+    addModule(made, folder, ["program", "run", "runAsync"], written);
+    made.add("${folder}/index.cjs", ["// @ts-self-types=\"./index.d.cts\"", written, "", target.template("javascript-program", library, words)]);
+    made.add("${folder}/index.d.cts", [written, "", target.template("javascript-program-types", library, words)]);
+    made.copy(file, "${folder}/bin/${file}");
+    made.tryIt = ["npm install -g {}/${folder}"];
     return made;
 }

@@ -1,2 +1,8 @@
 build --lib --for javascript "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/lib-python/club.flet" -o out --quiet
+build --lib --for javascript more.flet -o out --quiet
+build --lib --for javascript unlucky.flet -o out --quiet
 $ node --expose-gc main.js
+$ node --expose-gc more.mjs
+$ node alone.mjs
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; npm_install "$dir/out/javascript/more" && node -e 'import("more").then(({ mod }) => console.log("installed:", mod(9, 4), require("more").mod(9, 4)))'
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; npm_packed "$dir/out/javascript/more"

@@ -1,0 +1,40 @@
+// `@COMMAND@` in a terminal, once this package is installed, or `npx @PACKAGE@`; or, from JavaScript, the program run by another:
+//
+//     import { run } from "@PACKAGE@";
+//     console.log(run(["a", "b"]).stdout);
+"use strict";
+
+const { execFile, spawnSync } = require("node:child_process");
+const { join } = require("node:path");
+
+const program = join(__dirname, "bin", "@FILE@");
+
+/** The program's arguments as texts, and its options: what it prints is text, however long. */
+function asked(given, options) {
+    if (!Array.isArray(given)) throw new TypeError(`the arguments of the program must be an array: ["a", "b"]`);
+    return [program, given.map(String), { encoding: "utf8", maxBuffer: Infinity, ...options }];
+}
+
+function run(given = [], options = {}) {
+    const { error, status, signal, stdout, stderr } = spawnSync(...asked(given, options));
+    // It could not be started, or was not let end.
+    if (error) throw error;
+    return { status, signal, stdout: stdout ?? "", stderr: stderr ?? "" };
+}
+
+async function runAsync(given = [], { input, ...options } = {}) {
+    const all = asked(given, options);
+    return new Promise((done, failed) => {
+        const child = execFile(...all, (error, stdout, stderr) => {
+            if (typeof error?.code === "string") failed(error);
+            else done({ status: child.exitCode, signal: child.signalCode, stdout, stderr });
+        });
+        // A program that ends before it has read what it is given is no failure.
+        child.stdin.on("error", () => {});
+        child.stdin.end(input);
+    });
+}
+
+exports.program = program;
+exports.run = run;
+exports.runAsync = runAsync;

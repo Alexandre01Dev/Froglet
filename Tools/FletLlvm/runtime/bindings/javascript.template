@@ -113,8 +113,17 @@ function fits(made) {
 
 // ── Objects ──
 
-// Runs when nothing uses an object any more, once the program has a moment. A number let go of already is told from the others.
-const registry = new FinalizationRegistry((number) => native.release(number));
+// The one object of JavaScript for each of the library's, by its identity there: what the library gives back is the very object
+// that it was given, as `===` tells.
+const known = new Map();
+
+// Runs when nothing uses an object any more, once the program has a moment.
+const registry = new FinalizationRegistry(({ number, identity }) => {
+    if (number === 0) return;
+    native.release(number);
+    // The library may have given the object again since.
+    if (known.get(identity)?.deref() === undefined) known.delete(identity);
+});
 
 const className = (kind) => {
     const name = Object.getOwnPropertyDescriptor(kind, "name")?.value;
@@ -123,35 +132,44 @@ const className = (kind) => {
 
 /** Something the library holds for JavaScript. */
 class Held {
-    #number;
+    // Shared with the registry, which finds no number there once the object is let go of: the library gives its numbers again.
+    #own;
 
-    constructor(number) {
-        this.#number = number;
-        registry.register(this, number);
+    constructor(number, identity) {
+        this.#own = { number, identity };
+        known.set(identity, new WeakRef(this));
+        registry.register(this, this.#own);
     }
 
     static numberOf(value, name, kind) {
-        if (typeof value !== "object" || value === null || !(#number in value) || !(value instanceof kind)) throw wrong(name, named(className(kind)), value);
-        if (value.#number === 0) throw new TypeError(`${name} was let go of by its dispose(): the library has it no more`);
-        return value.#number;
+        if (typeof value !== "object" || value === null || !(#own in value) || !(value instanceof kind)) throw wrong(name, named(className(kind)), value);
+        if (value.#own.number === 0) throw new TypeError(`${name} was let go of by its dispose(): the library has it no more`);
+        return value.#own.number;
     }
 
     dispose() {
-        const number = this.#number;
-        this.#number = 0;
-        if (number !== 0) native.release(number);
+        const own = this.#own;
+        if (own.number === 0) return;
+        native.release(own.number);
+        own.number = 0;
+        known.delete(own.identity);
     }
 
     /** What console.log shows: its properties, as those of an object of JavaScript. */
     [Symbol.for("nodejs.util.inspect.custom")](depth, options, inspect) {
         const name = className(this.constructor);
-        if (this.#number === 0) return `${name} (let go of)`;
+        if (this.#own.number === 0) return `${name} (let go of)`;
         if (depth < 0) return `[${name}]`;
         const kinds = [];
         for (let kind = Object.getPrototypeOf(this); kind !== Held.prototype; kind = Object.getPrototypeOf(kind)) kinds.unshift(kind);
         const shown = {};
         for (const [key, { get }] of kinds.flatMap((kind) => Object.entries(Object.getOwnPropertyDescriptors(kind)))) {
-            if (get !== undefined) shown[key] = this[key];
+            if (get === undefined) continue;
+            try {
+                shown[key] = this[key];
+            } catch (error) {
+                shown[key] = error;
+            }
         }
         return `${name} ${inspect(shown, { ...options, depth: options.depth === null ? null : options.depth - 1 })}`;
     }
@@ -165,14 +183,22 @@ const maybeHeld = (value, name, kind) => (value === null || value === undefined 
 
 const notNew = (kind) => new TypeError(`${named(kind)} is not made with new: the library gives it`);
 
-/** The object of `kind` that the library knows as `number`: the constructor of `kind` makes another, so it does not run. */
-const adopt = (kind, number) => Reflect.construct(Held, [number], kind);
-const maybe = (kind, number) => (number === 0 ? null : adopt(kind, number));
+/** The new object of `kind` that the library has just made, and calls `number`. */
+const create = (kind, number) => Reflect.construct(Held, [number, native.hold(number)], kind);
 
-// Its classes by their numbers: what it gives as an object of one may be of another that extends it.
+// The classes of the library that extend another one or implement an interface, by their numbers.
 const kinds = new Map();
-const adoptAny = (kind, number) => adopt(kinds.get(native.type(number)) ?? kind, number);
-const maybeAny = (kind, number) => (number === 0 ? null : adoptAny(kind, number));
+
+/** The object that the library gives as `number`, one of `kind` or of a class below it. No constructor of theirs runs. */
+function adopt(kind, number) {
+    const identity = native.hold(number);
+    const own = known.get(identity)?.deref();
+    if (own === undefined) return Reflect.construct(Held, [number, identity], (kinds.size > 0 && kinds.get(native.type(number))) || kind);
+    native.release(number);
+    return own;
+}
+
+const maybe = (kind, number) => (number === 0 ? null : adopt(kind, number));
 
 /** Makes `value instanceof kind` say whether the class of `value` implements `kind`, an interface. */
 function isInterface(kind, ...others) {
@@ -324,8 +350,7 @@ function putMap(out, values, name, putKey, putValue) {
 
 /** A map whose keys are texts may be an object too: `{ a: 1 }`. */
 function putNames(out, values, name, putKey, putValue) {
-    const isObject = typeof values === "object" && values !== null && [Object.prototype, null].includes(Object.getPrototypeOf(values));
-    putMap(out, isObject ? new Map(Object.entries(values)) : values, name, putKey, putValue);
+    putMap(out, !types.isMap(values) && is.object(values) ? new Map(Object.entries(values)) : values, name, putKey, putValue);
 }
 
 // What is read: what the last call gave, until `done`.
@@ -381,19 +406,7 @@ function takeData() {
     return new Uint8Array(view.buffer.slice(at - length, at));
 }
 
-function takeObject(kind) {
-    const number = takeWhole();
-    if (number === 0) return null;
-    native.hold(number);
-    return adopt(kind, number);
-}
-
-function takeAny(kind) {
-    const number = takeWhole();
-    if (number === 0) return null;
-    native.hold(number);
-    return adoptAny(kind, number);
-}
+const takeObject = (kind) => maybe(kind, takeWhole());
 
 const takeMaybe = (take) => (takeTruth() ? take() : null);
 

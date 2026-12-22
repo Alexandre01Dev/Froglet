@@ -79,3 +79,19 @@ go_library() { # <name> <source>: lib<name>.dylib or lib<name>.so, and its heade
     [ "$(uname -s)" != Darwin ] || ending=dylib
     go_here build -buildmode=c-shared -o "lib$1.$ending" "$2"
 }
+
+npm_quiet() { # <arguments>: npm without the network, its files in the folder
+    npm_config_cache="$dir/npm" npm_config_update_notifier=false npm_config_fund=false npm_config_audit=false npm --offline --loglevel=error "$@"
+}
+
+npm_install() { # <package...>: installs these in a program of the folder `app`, and goes there
+    mkdir -p "$dir/app" && cd "$dir/app" && { [ -f package.json ] || echo '{ "name": "app", "private": true }' > package.json; } && npm_quiet install --silent "$@"
+}
+
+npm_packed() { # <folder>: the files of the package that npm makes of it, a program's with an x
+    (cd "$dir" && tar -tvzf "$(npm_quiet pack --silent "$1")" | awk '{ print substr($1, 1, 4), $NF }' | sed -E 's|prebuilds/[a-z0-9]+-[a-z0-9]+/|prebuilds/<this machine>/|' | sort -k 2)
+}
+
+deno_here() { # <arguments>: deno without the network, its files in the folder
+    DENO_DIR="$dir/deno" DENO_NO_UPDATE_CHECK=1 NO_COLOR=1 deno "$1" --no-remote --quiet "${@:2}"
+}
