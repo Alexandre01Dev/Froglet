@@ -45,6 +45,7 @@ import Cli.Migrate.{runMigrate};
 import Cli.Audit.{runAudit};
 import Cli.Dew.{runDew};
 import Cli.Watch.{runCheckWatch};
+import Cli.Languages.{runLower};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Text.TextPosition.{TextPosition};
 import Diagnostics.ScreenChecks.{screenRepeatsKept};
@@ -93,7 +94,8 @@ fun printHelp() {
     print("  mcp                          Serve the MCP tools over stdio (frog_check, frog_fix, frog_explain, frog_example, frog_doc)");
     print("  lsp [--verbose]              Serve the Language Server Protocol over stdio, for any editor (diagnostics of check --no-fix)");
     print("  debug                        Serve the Debug Adapter Protocol over stdio, for any editor: breakpoints, steps, variables");
-    print("  lower [file]                 Emit compiled module / bytecode disassembly dump");
+    print("  lower <file> [--map]         The Froglet a file of another language becomes (tavern.dlg); --map: which text comes from which");
+    print("  lower [file.flet]            Emit compiled module / bytecode disassembly dump");
     print("  explain <code>               Explain a diagnostic code (e.g. FLET1101)");
     print("  diagnose | doctor            Check native toolchain (runtime, clang, MSVC/vcvars)");
     print("  install [--allow-capability <c>] [--frozen]   Write frog.lock for the folder dependencies of project.pad");
@@ -1268,6 +1270,8 @@ fun cmdAi(args: CliArguments): Int {
 }
 
 fun cmdLower(args: CliArguments): Int {
+    String? file = args.firstPositional();
+    if (file != null && !(file as String).toLower().endsWith(".flet") && !isDirectory(file as String)) { return runLower(args, file as String); }
     ResolvedTarget target = resolveEntryTarget(args);
     if (target.error != null) {
         cli.eprint("error: ${target.error}");

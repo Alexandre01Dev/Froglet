@@ -74,7 +74,7 @@ export fun findVcVars(): String? {
     return null;
 }
 
-fun findRepoRootFrom(start: String?): String? {
+export fun findRepoRootFrom(start: String?): String? {
     if (start == null || start.length == 0) {
         return null;
     }
@@ -159,7 +159,7 @@ fun compilerFound(cc: String): Bool {
 /// The folder of the running frog: the one its host names (std.cli.frogPath), else its own program's (FROGLET_PROGRAM,
 /// which the runtime of a native program answers on Windows and Linux), else, outside Windows, the executable of this
 /// process (the parent of a shell it starts: /proc on Linux, ps on macOS), else the first frog on PATH.
-fun frogFolder(): String? {
+export fun frogFolder(): String? {
     String? named = cli.frogPath();
     if (named != null && named.length > 0) {
         return getDirectoryName(named);

@@ -44,7 +44,7 @@ import Diagnostics.Diagnostic.{Diagnostic};
 import Syntax.SyntaxNodes.{NameExpressionSyntax};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import Diagnostics.Hints.{Hint, importHint, stdModulesOf, nearestNames, rewriteLine};
-import Hosting.FletHost.{FletHost, NativeFunctionDescriptor, NativeEventDescriptor, FletFeatureManifest, FletModuleInfo, FletBuildTarget, FletFeaturePermission};
+import Hosting.FletHost.{LanguageFinder, FletHost, NativeFunctionDescriptor, NativeEventDescriptor, FletFeatureManifest, FletModuleInfo, FletBuildTarget, FletFeaturePermission};
 import Hosting.FletFeatureRegistry.{FletFeatureRegistry};
 import Hosting.FletModuleProviders.{FletProviderModuleInfo};
 import Hosting.FletConstantModule.{FletConstantModule, FletConstantExport, FletConstantValue, FletConstantEntry};
@@ -58,6 +58,12 @@ import ProjectSystem.FletModularity.{FletModularity, dataLanguages, extensionOf}
 import Compilation.FletSourceSynthesis.{FletSourceSynthesis};
 import Compilation.FletExternGlueSynthesis.{FletExternGlueSynthesis};
 import Workbench.LoweredDocument.{LoweredDocument};
+import Workbench.Catalog.{WorkbenchLanguageEntry, GrammarFile, loadGrammar};
+import Workbench.Declaration.{LanguageDeclaration};
+import Workbench.Engine.{lowerDocument};
+import Workbench.WorkbenchLexer.{WorkbenchDiagnostic, WorkbenchCodes};
+import Text.FletSourceMap.{FletSourceMap};
+import ProjectSystem.FletEdition.{FletEdition};
 import Host.Files.{readAllText, FileText};
 import Syntax.CcmelLanguage.{withCcmelHelpers};
 import Host.FileSystem.{fileExists, getFullPath, getDirectoryName, combine, combineAll, getExtension, getFileNameWithoutExtension, getFileName, isPathRooted, endsWithIgnoreCase, lastIndexOf};
@@ -1149,6 +1155,8 @@ export class LocateModuleResult {
 enum VisitState { Visiting, Visited }
 
 export class SourceModuleGraphBuilder {
+    var languages: List<WorkbenchLanguageEntry>? = null;
+    var languagePackages: List<FletInstalledPackage> = [];
     /// The signatures of the modules compared for a provider, by path (checkSubstitution).
     var surfaces: Map<String, ModuleSurface> = {};
     var host: FletHost;
@@ -1995,6 +2003,11 @@ export class SourceModuleGraphBuilder {
             return;
         }
 
+        WorkbenchLanguageEntry? language = this.registryLanguage(extension);
+        if (language != null) {
+            this.resolveLanguageInclude(module, includeValue, alias, relativePath, fullPath, language as WorkbenchLanguageEntry, importedNames);
+            return;
+        }
         if (this.host.htmlProvider && (extension.toLower() == ".html" || extension.toLower() == ".htm")) {
             this.resolveHtmlInclude(module, includeValue, alias, relativePath, fullPath, importedNames);
             return;
@@ -2020,6 +2033,11 @@ export class SourceModuleGraphBuilder {
             }
             if (this.host.mossProvider) {
                 claimed.add(".moss");
+            }
+            for (entry in this.registryLanguages()) {
+                for (own in entry.extensions) {
+                    if (!claimed.contains(own)) { claimed.add(own); }
+                }
             }
             String handledHere = if (extension.length == 0) relativePath else extension;
             this.report("FLET1280", "No source module provider handles '${handledHere}' files (claimed extensions: " + claimed.join(", ") + ").", module, pathSpan);
@@ -3124,6 +3142,11 @@ export class SourceModuleGraphBuilder {
             return;
         }
         FletInstalledPackage? owner = module.package;
+        if (owner != null && owner.name.startsWith("language:")) {
+            this.report("FLET1736", "The code of the language in '${owner.rootDirectory}' (its runtime, or a hole of the file) reaches ${what}, which needs ${need}; " +
+                "a language that no installed package ships gets no capability. Do that work in a .flet file of the project and hand its result to the language's file.", module, span);
+            return;
+        }
         if (owner != null && owner.manifest.package.optionalCapabilities.contains(capability)) {
             this.report("FLET1736", "Package '${owner.name}' ${owner.version} reaches ${what}, which needs ${need}: the package declares " +
                 "it optional ('${capability}?') and this project has not granted it, so only the parts of '${owner.name}' that do without it " +
@@ -3755,6 +3778,100 @@ export class SourceModuleGraphBuilder {
         this.modulesByPath[key] = module;
         this.visitModule(module, key);
         return module;
+    }
+
+    /// The languages of the registry that the program sees, read once.
+    fun registryLanguages(): List<WorkbenchLanguageEntry> {
+        List<WorkbenchLanguageEntry>? known = this.languages;
+        if (known != null) { return known; }
+        List<WorkbenchLanguageEntry> found = [];
+        LanguageFinder? finder = this.host.languageFinder;
+        if (finder != null) { found = (finder as LanguageFinder).languagesSeenFrom(this.projectSettings.projectDirectory); }
+        this.languages = found;
+        return found;
+    }
+
+    fun registryLanguage(extension: String): WorkbenchLanguageEntry? {
+        String wanted = extension.toLower();
+        if (wanted.length == 0 || [".html", ".htm", ".css", ".moss"].contains(wanted)) { return null; }
+        for (entry in this.registryLanguages()) {
+            for (own in entry.extensions) {
+                if (own.toLower() == wanted) { return entry; }
+            }
+        }
+        return null;
+    }
+
+    /// WorkbenchSourceModuleProvider: a file of a language of the registry, as the module its lowering writes. The module
+    /// is compiled beside the language's runtime, and belongs to the language's folder.
+    fun resolveLanguageInclude(module: SourceModule, includeValue: IncludeDeclarationSyntax, alias: String?, relativePath: String, fullPath: String, entry: WorkbenchLanguageEntry, importedNames: Set<String>) {
+        if (alias == null) {
+            this.report("FLET1281", "A constant module needs an alias: include \"${relativePath}\" as name.", module, includeValue.span());
+            return;
+        }
+        String key = SourceModuleGraphBuilder.canonicalKey(fullPath);
+        SourceModule? target = this.modulesByPath.get(key);
+        if (target == null) {
+            FileText? file = readAllText(fullPath);
+            if (file == null) {
+                this.report("FLET1302", "Unable to read included file '${fullPath}'.", module, includeValue.span());
+                return;
+            }
+            SourceText source = SourceText.fromCodes((file as FileText).text, (file as FileText).codes, fullPath);
+            GrammarFile grammar = loadGrammar(entry);
+            LanguageDeclaration? found = grammar.language;
+            if (found == null) {
+                this.diagnostics.report(WorkbenchCodes.declaration, "The declaration of the '${entry.id}' language is refused: ${grammar.problem}", source, TextSpan(0, 0));
+                return;
+            }
+            LoweredDocument lowered = lowerDocument(found as LanguageDeclaration, source);
+            for (problem in lowered.diagnostics) { this.diagnostics.report(problem.code, problem.message, source, problem.span); }
+            if (!lowered.isClean()) { return; }
+            FletModulePolicy? policy = this.modulePolicy();
+            FletSourceMap? map = lowered.map;
+            if (policy != null && map != null) { (policy as FletModulePolicy).maps[lowered.generatedPath] = map as FletSourceMap; }
+            String text = lowered.froglet ?? "";
+            SyntaxTree tree = this.parseModuleTree(FileText(text, codeUnitsOf(text)), lowered.generatedPath);
+            if (tree.diagnostics.length > 0) {
+                this.diagnostics.addRange(tree.diagnostics);
+                return;
+            }
+            SourceModule made = this.createModule(tree, false, this.languagePackage(entry.folder));
+            this.generatedModuleNames[made.sourceIndex] = includeValue.moduleQualifiedName();
+            this.modulesByPath[key] = made;
+            this.visitModule(made, key);
+            target = made;
+        }
+        SourceModule sourced = target as SourceModule;
+        this.addSourceModuleExports(module, includeValue, alias, sourced, importedNames);
+        // Its enums are known under their own names too.
+        List<String> names = [];
+        for (name in sourced.exports) {
+            if (sourced.exports[name] is EnumDeclarationSyntax) { names.add(name); }
+        }
+        sortOrdinal(names);
+        for (name in names) { this.addIncludedImport(module, includeValue.span(), null, name, sourced, name, null, null, importedNames); }
+    }
+
+    /// The package a language's code belongs to: the installed one whose folder holds the language, else one of the
+    /// language's folder alone, with no capability and the project's auto-includes that need none.
+    fun languagePackage(folder: String): FletInstalledPackage {
+        for (installed in this.projectSettings.installedPackages.packages) {
+            if (SourceModuleGraphBuilder.isInside(installed.rootDirectory, folder)) { return installed; }
+        }
+        for (known in this.languagePackages) {
+            if (known.rootDirectory == folder) { return known; }
+        }
+        List<FletAutoInclude> includes = [];
+        for (include_ in this.projectSettings.autoIncludes) {
+            if (this.capabilityOf(include_.moduleName) == null) { includes.add(include_); }
+        }
+        List<FletProjectFeatureAuthorization> noFeatures = [];
+        List<String> none = [];
+        FletProjectManifest manifest = FletProjectManifest(combine(folder, "language.json"), includes, noFeatures, none, FletEdition.Gradual, null, null);
+        FletInstalledPackage made = FletInstalledPackage("language:" + getFileName(folder), "0.0.0", folder, none, manifest, none);
+        this.languagePackages.add(made);
+        return made;
     }
 
     /// Finds the file behind a dotted module path and the installed package owning it. The importing module's own

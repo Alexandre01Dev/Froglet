@@ -324,9 +324,10 @@ fun pageRuntimePart2(out: List<String>) {
     out.add("case\"set\":{const r=\$qc(o);r.k.set(h,[a[0],a[1]]);return r}case\"remove\":{const r=\$qc(o);r.k.delete(h);return r}");
     out.add("case\"toMap\":return \$M([...o.k.values()])}break}}");
     out.add("\$E(\"FLET3301\",`\${q}.\${n} is not in the page written by this frog yet.`)};");
+    out.add("const \$ql=i=>\$E(\"FLET2509\",`SlotMap has no live value for handle '\${\$Sh(i)}': it was removed, or never issued.`);");
     out.add("const \$qg=(c,i)=>{if(c.q==\"PersistentMap\"||c.q==\"SortedMap\"){const f=c.q==\"SortedMap\"?\$qf(c,i):-1,h=c.k.get(\$hk(i));return f>=0?c.x[f]:h?h[1]:\$E(\"FLET2502\",`\${c.q} does not contain key '\${\$Sh(i)}'.`)}");
-    out.add("if(c.q==\"Deque\"||c.q==\"PersistentList\"){const j=\$ix(c.l.length,i);return j<0?\$E(\"FLET2501\",\"List index must be an Int within bounds.\"):c.l[j]}\$E(\"FLET2503\",`Type '\${c.q}' does not support indexing.`)};");
-    out.add("const \$qw=(c,i,v)=>{if(c.q==\"Deque\"){const j=\$ix(c.l.length,i);if(j<0)\$E(\"FLET2501\",\"List index must be an Int within bounds.\");c.l[j]=v;\$qv(c)}else if(c.q==\"SortedMap\")\$qm(c,\"set\",[i,v]);else \$E(\"FLET2503\",`Type '\${c.q}' does not support indexed assignment.`);return v};");
+    out.add("if(c.q==\"Deque\"||c.q==\"PersistentList\"){const j=\$ix(c.l.length,i);return j<0?\$E(\"FLET2501\",\"List index must be an Int within bounds.\"):c.l[j]}if(c.q==\"SlotMap\")return \$qk(c,\"contains\",[i])?\$qk(c,\"get\",[i]):\$ql(i);\$E(\"FLET2503\",`Type '\${c.q}' does not support indexing.`)};");
+    out.add("const \$qw=(c,i,v)=>{if(c.q==\"Deque\"){const j=\$ix(c.l.length,i);if(j<0)\$E(\"FLET2501\",\"List index must be an Int within bounds.\");c.l[j]=v;\$qv(c)}else if(c.q==\"SortedMap\")\$qm(c,\"set\",[i,v]);else if(c.q==\"SlotMap\"){if(!\$qk(c,\"set\",[i,v]))\$ql(i)}else \$E(\"FLET2503\",`Type '\${c.q}' does not support indexed assignment.`);return v};");
     out.add("const \$qz=k=>{QF=QF||{m:\$qm,g:\$qg,w:\$qw,s:\$qs,n:\$qn,d:\$qd};return new \$Q(QK[k])};");
     out.add("let SHOWN=null;");
     out.add("const \$Sh=v=>{if(typeof v==\"string\"&&v.length<16371)return v;if(SHOWN)return \$ds(v,0);SHOWN={n:16370,e:4096,a:new Set,l:false};try{return \$ds(v,0)}finally{SHOWN=null}};");
@@ -365,9 +366,9 @@ fun pageRuntimePart2(out: List<String>) {
     out.add("if(b instanceof \$Y&&x!==undefined&&o==\"*\")return \$yf(x*b.f,b.u);");
     out.add("\$E(\"FLET2001\",`Operator '\${o}' is not defined for '\${\$tq(a)}' and '\${\$tq(b)}'.`)};");
     out.add("const \$xa=(o,a,b)=>a instanceof \$Y||b instanceof \$Y?\$yx(o,a,b):\$X(o,a,b);");
-    out.add("const \$xe=(a,b)=>{if(a===b)return!(a instanceof \$F)||\$q(a,b);if(typeof a!=\"object\"||typeof b!=\"object\"||a===null||b===null||a instanceof \$F||b instanceof \$F)return \$q(a,b);");
 }
 fun pageRuntimePart3(out: List<String>) {
+    out.add("const \$xe=(a,b)=>{if(a===b)return!(a instanceof \$F)||\$q(a,b);if(typeof a!=\"object\"||typeof b!=\"object\"||a===null||b===null||a instanceof \$F||b instanceof \$F)return \$q(a,b);");
     out.add("if(a instanceof \$R||a instanceof \$N)return a.d===b.d&&a.k===b.k&&a.v.every((x,i)=>\$xe(x,b.v[i]));if(a instanceof \$Y)return b instanceof \$Y&&a.u===b.u&&a.f===b.f;");
     out.add("if(a instanceof \$O)return b instanceof \$O&&a.c===b.c&&(a.c.m.equals?a.c.m.equals(a,b)===true:!!a.c.s&&a.f.every((x,i)=>\$xe(x,b.f[i])));");
     out.add("return a instanceof \$Q&&b instanceof \$Q&&a.q==b.q&&a.q[1]==\"e\"&&\$hk(a)===\$hk(b)};");
@@ -487,9 +488,9 @@ fun pageRuntimePart3(out: List<String>) {
     out.add("\"nativemath.round\":x=>\$ma(\$rn,x),\"nativemath.atan2\":(y,x)=>new \$F(Math.atan2(\$fu(y),\$fu(x))),");
     out.add("\"nativemath.hypot\":(x,y)=>new \$F(Math.hypot(\$fu(x),\$fu(y))),\"nativemath.pow\":(x,y)=>new \$F(\$pw(\$fu(x),\$fu(y))),");
     out.add("\"nativemath.isNaN\":x=>Number.isNaN(\$fu(x)),\"nativemath.isFinite\":x=>Number.isFinite(\$fu(x)),");
-    out.add("\"std.webgl.Float32Array\":v=>\$ga(Float32Array,v),\"std.webgl.Int32Array\":v=>\$ga(Int32Array,v),\"std.webgl.Uint32Array\":v=>\$ga(Uint32Array,v),\"std.webgl.Uint16Array\":v=>\$ga(Uint16Array,v),\"std.webgl.Uint8Array\":v=>\$ga(Uint8Array,v),");
 }
 fun pageRuntimePart4(out: List<String>) {
+    out.add("\"std.webgl.Float32Array\":v=>\$ga(Float32Array,v),\"std.webgl.Int32Array\":v=>\$ga(Int32Array,v),\"std.webgl.Uint32Array\":v=>\$ga(Uint32Array,v),\"std.webgl.Uint16Array\":v=>\$ga(Uint16Array,v),\"std.webgl.Uint8Array\":v=>\$ga(Uint8Array,v),");
     out.add("\"std.webgl.webgl2\":(c,o)=>\$nn(c).getContext?c.getContext(\"webgl2\",\$gv(o??null)??undefined):null,");
     out.add("\"std.webgl.requestAnimationFrame\":f=>{\$gf(f);return requestAnimationFrame(t=>\$gc(f,new \$F(t)))},");
     out.add("\"std.webgl.cancelAnimationFrame\":n=>(cancelAnimationFrame(n),null),");
@@ -609,9 +610,9 @@ fun pageRuntimePart4(out: List<String>) {
     out.add("for(;;){try{for(;;){const o=C[ip*3],a=C[ip*3+1],b=C[ip*3+2];ip++;");
     out.add("switch(o){");
     out.add("case 0:S.push(K[a]);break;");
-    out.add("case 1:S.push(G[a].v);break;");
 }
 fun pageRuntimePart5(out: List<String>) {
+    out.add("case 1:S.push(G[a].v);break;");
     out.add("case 2:G[a].v=S.pop();break;");
     out.add("case 3:S.push(cell[a]?L[a].v:L[a]);break;");
     out.add("case 4:if(cell[a])L[a].v=S.pop();else L[a]=S.pop();break;");

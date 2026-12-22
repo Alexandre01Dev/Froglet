@@ -57,7 +57,7 @@ fun isKnownFlag(name: String): Bool {
            name == "dry-run" || name == "list" || name == "user" || name == "rules" || name == "keep-all" ||
            name == "no-fix" || name == "contracts" || name == "no-contracts" || name == "compare" ||
            name == "check" || name == "hook" || name == "no-agent-files" || name == "strict" || name == "update" ||
-           name == "watch" || name == "replay-check" || name == "no-cache" || name == "clang" ||
+           name == "watch" || name == "map" || name == "replay-check" || name == "no-cache" || name == "clang" ||
            name == "targets" || name == "slang" || name == "allow-new" || name == "frozen";
 }
 

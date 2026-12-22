@@ -154,9 +154,10 @@ case"PersistentMap":{const h=$hk(a[0]);switch(n){case"get":return o.k.has(h)?o.k
 case"set":{const r=$qc(o);r.k.set(h,[a[0],a[1]]);return r}case"remove":{const r=$qc(o);r.k.delete(h);return r}
 case"toMap":return $M([...o.k.values()])}break}}
 $E("FLET3301",`${q}.${n} is not in the page written by this frog yet.`)};
+const $ql=i=>$E("FLET2509",`SlotMap has no live value for handle '${$Sh(i)}': it was removed, or never issued.`);
 const $qg=(c,i)=>{if(c.q=="PersistentMap"||c.q=="SortedMap"){const f=c.q=="SortedMap"?$qf(c,i):-1,h=c.k.get($hk(i));return f>=0?c.x[f]:h?h[1]:$E("FLET2502",`${c.q} does not contain key '${$Sh(i)}'.`)}
-if(c.q=="Deque"||c.q=="PersistentList"){const j=$ix(c.l.length,i);return j<0?$E("FLET2501","List index must be an Int within bounds."):c.l[j]}$E("FLET2503",`Type '${c.q}' does not support indexing.`)};
-const $qw=(c,i,v)=>{if(c.q=="Deque"){const j=$ix(c.l.length,i);if(j<0)$E("FLET2501","List index must be an Int within bounds.");c.l[j]=v;$qv(c)}else if(c.q=="SortedMap")$qm(c,"set",[i,v]);else $E("FLET2503",`Type '${c.q}' does not support indexed assignment.`);return v};
+if(c.q=="Deque"||c.q=="PersistentList"){const j=$ix(c.l.length,i);return j<0?$E("FLET2501","List index must be an Int within bounds."):c.l[j]}if(c.q=="SlotMap")return $qk(c,"contains",[i])?$qk(c,"get",[i]):$ql(i);$E("FLET2503",`Type '${c.q}' does not support indexing.`)};
+const $qw=(c,i,v)=>{if(c.q=="Deque"){const j=$ix(c.l.length,i);if(j<0)$E("FLET2501","List index must be an Int within bounds.");c.l[j]=v;$qv(c)}else if(c.q=="SortedMap")$qm(c,"set",[i,v]);else if(c.q=="SlotMap"){if(!$qk(c,"set",[i,v]))$ql(i)}else $E("FLET2503",`Type '${c.q}' does not support indexed assignment.`);return v};
 const $qz=k=>{QF=QF||{m:$qm,g:$qg,w:$qw,s:$qs,n:$qn,d:$qd};return new $Q(QK[k])};
 // The helpers of froglet-lib.js for these values too: how they show, their type's name, whether they hold something.
 // How a value shows (FletValue.ToDisplayString): a class's toString, a struct as its fields, at most 16384 characters,
