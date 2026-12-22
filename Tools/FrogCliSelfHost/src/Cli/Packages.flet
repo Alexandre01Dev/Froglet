@@ -17,6 +17,9 @@ import ProjectSystem.FletPackageNaming.{FletPackageNaming};
 import ProjectSystem.FletCapabilities.{FletCapabilities};
 import ProjectSystem.FletVersions.{splitText};
 import Foreign.ForeignModel.{ForeignLanguage, foreignLanguageNamed, foreignC, foreignRust, foreignPython, foreignJava};
+import Foreign.PythonHome.{PythonHome, environmentIn};
+import Foreign.PythonPackages.{projectEnvironment, modulesOf};
+import Foreign.RustPackage.{RustPackage, rustPackageIn, crateFolder};
 import Text.SourceText.{SourceText};
 import Text.TextPosition.{TextPosition};
 import Diagnostics.Diagnostic.{Diagnostic};
@@ -64,23 +67,34 @@ fun meaningOf(language: String): String {
         else "A ${shownLanguage(language)} package runs inside your program, with your rights.";
 }
 
-/// How a program uses `name`.
-fun useOf(language: String, name: String): String {
-    if (language == foreignRust) {
-        String crate = name.replace("-", "_");
-        return "import rust \"${name}\" as ${crate}, or `use ${crate}::...;` in a .rs file of the project.";
+/// How a program uses `package`, which the project at `root` has, and what `frog doc` is given to show what it offers.
+fun sayUse(root: String, package: FletLockedForeign) {
+    var page = package.name;
+    var use_ = "";
+    if (package.language == foreignRust) {
+        String? folder = crateFolder(package.name, package.version);
+        // What Rust calls it may be another name than its own: md-5 is md5.
+        String crate = (if (folder == null) null else rustPackageIn(folder))?.crate ?? package.name.replace("-", "_");
+        use_ = "import rust \"${package.name}\" as ${crate}, or `use ${crate}::...;` in a .rs file of the project";
+    } else if (package.language == foreignPython) {
+        String place = projectEnvironment(root);
+        PythonHome? home = if (place == "") null else environmentIn(place);
+        List<String> modules = if (home == null) List<String>() else modulesOf(home, package);
+        if (modules.length == 0) {
+            return;
+        }
+        page = modules[0];
+        use_ = "import python \"${page}\" as ${page}, or `import ${page}` in a .py file of the project";
+        if (modules.length > 1) {
+            use_ += "; its other modules: ${(if (modules.length > 8) modules[1:8] else modules[1:]).join(", ")}${if (modules.length > 8) "..." else ""}";
+        }
+    } else if (package.language == foreignJava) {
+        use_ = "import java \"<one of its classes>\", or `import` it in a .java file of the project";
+    } else {
+        use_ = "import csharp \"<one of its types>\", or `using` its namespace in a .cs file of the project";
     }
-    if (language == foreignPython) {
-        String module = name.toLower().replace("-", "_").replace(".", "_");
-        return "import python \"${module}\" as ${module}, or `import ${module}` in a .py file of the project.";
-    }
-    return if (language == foreignJava) "import java \"<a class of it, with its package>\", or `import` it in a .java file of the project."
-        else "`using` a namespace of it in a .cs file of the project, or import csharp \"<a type of it, with its namespace>\".";
-}
-
-/// What `frog doc` is given to show what a package offers: null when its name does not say what it holds.
-fun pageNameOf(language: String, name: String): String? {
-    return if (language == foreignRust) "rust:${name}" else if (language == foreignPython) "python:${name.toLower().replace("-", "_")}" else null;
+    print("  To use it: ${use_}.");
+    print("  What it offers: frog doc ${package.language}:${page}");
 }
 
 /// The project a command changes: its folder, its manifest and the manifest's text.
@@ -326,7 +340,7 @@ export fun runAdd(args: CliArguments): Int {
     FletProjectManifest after = change.manifest as FletProjectManifest;
     List<String> added = [];
     List<String> lines = [];
-    List<String> direct = [];
+    List<FletLockedForeign> direct = [];
     for (dependency in after.package.foreign) {
         FletLockedForeign? found = PackageJob.versionIn(outcome.lock.foreign, dependency.language, dependency.name);
         if (!keys.contains(dependency.written) || found == null) {
@@ -334,12 +348,12 @@ export fun runAdd(args: CliArguments): Int {
         }
         project.edit.setDependency(dependency.written, dependency.range, dependency.features);
         added.add("${foreignKey(language, found.name)} ${found.version}");
-        direct.add(found.name);
+        direct.add(found);
         lines.add("\"${dependency.written}\" = \"${dependency.range}\"");
     }
     if (written == asked && foreign.open.length == 0 && outcome.changes.length == 0) {
         print("Already there: ${added.join(", ")}");
-        print("  To use it: ${useOf(language, direct[0])}");
+        sayUse(project.root, direct[0]);
         return 0;
     }
     if (!change.save()) {
@@ -352,7 +366,7 @@ export fun runAdd(args: CliArguments): Int {
     for (package in outcome.lock.foreign) {
         if (package.language == language) {
             files += package.files.length;
-            if (!direct.contains(package.name)) {
+            if (!direct.contains(package)) {
                 others.add("${package.name} ${package.version}");
             }
         }
@@ -363,11 +377,7 @@ export fun runAdd(args: CliArguments): Int {
     for (note in foreign.notes) {
         print("  ${note}");
     }
-    print("  To use it: ${useOf(language, direct[0])}");
-    String? page = pageNameOf(language, direct[0]);
-    if (page != null) {
-        print("  What it offers: frog doc ${page}");
-    }
+    sayUse(project.root, direct[0]);
     return 0;
 }
 

@@ -30,6 +30,21 @@ ours() { # of a program that is not built, frog's own words
     hashes | grep -E '^(\$ |error FLET|error: [A-Z]|exit |  →)'
 }
 
+# An older version is asked for, then more is allowed, then `frog update` takes the newest: what frog says of each, and what project.pad asks for.
+newer() { # <language> <package> <an exact version> <what allows more, "" when the language asks for one version>
+    echo "== an older version, then the newest"
+    mkdir -p "$dir/newer" && cd "$dir/newer"
+    say add "$1" "$2@$3" | grep -E '^(\$|Added|error|exit)'
+    if [ -n "$4" ]; then
+        say update "$1"
+        say add "$1" "$2@$4" | grep -E '^(\$|Added|error|exit)'
+    fi
+    say update "$1"
+    say update "$1"
+    say add "$1" "$2" | head -2
+    grep "$1:" project.pad
+}
+
 # A registry that means harm, for one language: archives that are not those whose hash it gives, an archive that holds another package, a version that
 # was withdrawn, no answer; then, for a project that is locked already, other archives under the same versions.
 attack() { # <language> <package> [way...]

@@ -296,10 +296,16 @@ class Registry(http.server.BaseHTTPRequestHandler):
         self.answer({"error": "not found"}, status=404)
 
 
+class Server(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        """A tool that hangs up before the end is no failure of the test."""
+
+
 def main():
     Registry.folder = os.path.abspath(sys.argv[1])
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Registry)
-    server.daemon_threads = True
+    server = Server(("127.0.0.1", 0), Registry)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     address = f"http://127.0.0.1:{server.server_address[1]}"
     good = address + "/good"

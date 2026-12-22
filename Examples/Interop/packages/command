@@ -1,0 +1,2 @@
+$ "$frog" install > /dev/null || echo "not installed"
+run main.flet
