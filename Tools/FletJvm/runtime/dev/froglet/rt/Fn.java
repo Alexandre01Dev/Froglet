@@ -3,11 +3,20 @@ package dev.froglet.rt;
 import dev.froglet.FrogletException;
 
 /** A function value. The class compiled for each closure overrides the call of its number of parameters. */
-public abstract class Fn implements Named {
+public abstract class Fn extends Value {
     private final int parameters;
 
     protected Fn(int parameters) {
         this.parameters = parameters;
+    }
+
+    /** The function's name in a message, and what it captured, for a program with workers. */
+    protected String $name() {
+        return "anonymous function";
+    }
+
+    protected Cell[] $cells() {
+        return new Cell[0];
     }
 
     /** How many arguments it takes. */
@@ -59,7 +68,7 @@ public abstract class Fn implements Named {
     }
 
     @Override
-    public final String typeName() {
+    protected final String $typeName() {
         return "Function";
     }
 

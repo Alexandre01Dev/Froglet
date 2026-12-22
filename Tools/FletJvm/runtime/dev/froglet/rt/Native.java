@@ -1,7 +1,7 @@
 package dev.froglet.rt;
 
-/** A value of a native module (a worker, a JSON document), whose members it knows itself. */
-interface Native extends Named {
+/** A value whose members it knows itself: a worker, a channel. */
+abstract class Native extends Value {
     /** The property {@code name} when {@code arguments} is null, else the method; Members.MISSING for a name it has not. */
-    Object member(String name, Object[] arguments);
+    abstract Object member(String name, Object[] arguments);
 }

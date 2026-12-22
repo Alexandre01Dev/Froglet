@@ -1,0 +1,4 @@
+run --target jvm main.flet
+$ "$frog" run main.flet > native.txt 2>&1; "$frog" run --target jvm main.flet > jvm.txt 2>&1; cmp native.txt jvm.txt && echo "-- a native program prints the same"
+run --target jvm lost.flet; echo "status $?"
+run --target jvm stuck.flet; echo "status $?"

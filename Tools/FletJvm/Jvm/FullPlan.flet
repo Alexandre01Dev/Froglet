@@ -3,7 +3,7 @@
 //
 // A function of the program is a static method, whatever it is there: `this` is its first parameter, and the values a
 // closure captured come before all. The methods of a class are found through virtual methods that call them.
-import Llvm.Bytecode.Module.{Module, Function, Constant, ClassDef, ClassField, ClassMethod, EnumDef, RecordDef, EventHandlerDef};
+import Llvm.Bytecode.Module.{Module, Function, Constant, ClassDef, ClassField, ClassMethod, EnumDef, EnumVariantDef, RecordDef, EventHandlerDef};
 import Jvm.FullTypes.{TypeTable, TypeKind, Rep, FullType, shownTypeName, afterLastDot, runtimePackage};
 import Jvm.FullFlow.{Flow, Body, Selector, isHook};
 include Jvm.FullOps as op;
@@ -61,8 +61,18 @@ export fun capitalised(text: String): String {
     return if (text == "") text else text.substring(0, 1).toUpper() + text.substring(1);
 }
 
+/// A name of the program as a Java one: a word Java keeps for itself gets a `_`.
+export fun javaName(text: String): String {
+    String word = javaWord(text);
+    List<String> kept = ["abstract", "assert", "boolean", "break", "byte", "case", "catch", "char", "class", "const", "continue", "default", "do",
+        "double", "else", "enum", "extends", "false", "final", "finally", "float", "for", "goto", "if", "implements", "import", "instanceof", "int",
+        "interface", "long", "native", "new", "null", "package", "private", "protected", "public", "return", "short", "static", "strictfp", "super",
+        "switch", "synchronized", "this", "throw", "throws", "transient", "true", "try", "void", "volatile", "while", "_"];
+    return if (kept.contains(word)) word + "_" else word;
+}
+
 /// The class of a source file: `Host/Files.flet` is Files, `<generated:std.math>` StdMath.
-fun fileClass(path: String): String {
+export fun fileClass(path: String): String {
     var from = 0;
     for (k in 0..path.length) {
         if ("/\\:".contains(path.substring(k, 1))) {
@@ -138,6 +148,7 @@ export class Plan {
     var isReachable: List<Bool> = [];
     var selectors: Map<String, SelectorPlan> = {};
     var hasStructs: Bool = false;
+    var hasWorkers: Bool = false;
 
     init(module: Module, target: JvmTarget) {
         this.module = module;
@@ -153,6 +164,7 @@ export class Plan {
         for (r in module.records) {
             this.recordNames.add(this.typeName(r.name));
         }
+        this.hasWorkers = module.nativeNames.contains("std.Worker");
         for (e in module.enums) {
             this.enumNames.add(if (shownTypeName(e.name) == "Result") runtimePackage() + "Result" else this.typeName(e.name));
         }
@@ -172,6 +184,12 @@ export class Plan {
         String shown = shownTypeName(name);
         String word = javaWord(afterLastDot(shown));
         return this.target.package + this.names.take(if (this.target.offered.contains(shown)) word else this.target.hidden + word);
+    }
+
+    /// The static field that holds the one value of a variant without a payload.
+    fun variantField(e: Int, v: Int): String {
+        EnumDef definition = this.module.enums[e];
+        return if (this.target.offered.contains(shownTypeName(definition.name))) javaName(definition.variants[v].name) else "\$v${v}";
     }
 
     /// The code that runs: from the top-level code and what is called from outside.
@@ -354,17 +372,17 @@ export class Plan {
         return -1;
     }
 
-    /// Where the instruction was written, for a message.
-    fun placeOf(ip: Int): String {
+    /// Where the instruction was written, as the last line of a message.
+    fun shownPlace(ip: Int): String {
         if (ip >= this.target.lineOf.length || this.target.lineOf[ip] == 0) {
             return "";
         }
-        return "${this.target.files[this.target.fileOf[ip]]}:${this.target.lineOf[ip]}";
+        return "\n  --> ${this.target.files[this.target.fileOf[ip]]}:${this.target.lineOf[ip]}";
     }
 
-    /// What the back end cannot compile: the code, what it is, the place and the function.
+    /// What the back end cannot compile: what it is, the function, the place.
     fun refusal(body: Body, ip: Int, what: String): Error {
-        return Error("FLETJVM1001", "${what}, in ${this.flow.bodyName(body)}\n  --> ${this.placeOf(ip)}");
+        return Error("FLETJVM1001", "${what}, in ${this.flow.bodyName(body)}${this.shownPlace(ip)}");
     }
 }
 

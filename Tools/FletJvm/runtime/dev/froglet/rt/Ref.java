@@ -1,14 +1,19 @@
 package dev.froglet.rt;
 
 /** The place a {@code ref} argument names. */
-public abstract class Ref implements Named {
+public abstract class Ref extends Value {
     public abstract Object get();
 
     public abstract void set(Object value);
 
     @Override
-    public String typeName() {
+    protected String $typeName() {
         return "Ref";
+    }
+
+    @Override
+    public String toString() {
+        return "<ref>";
     }
 
     /** {@code ref object.field}. */
@@ -27,7 +32,7 @@ public abstract class Ref implements Named {
         return new Index(collection, index);
     }
 
-    private static final class Field extends Ref implements Same {
+    private static final class Field extends Ref {
         private final FObject object;
         private final int index;
 
@@ -38,21 +43,21 @@ public abstract class Ref implements Named {
 
         @Override
         public Object get() {
-            return object.field(index);
+            return object.$field(index);
         }
 
         @Override
         public void set(Object value) {
-            object.setField(index, value);
+            object.$setField(index, value);
         }
 
         @Override
-        public boolean same(Object other) {
+        protected boolean $same(Object other) {
             return other instanceof Field && ((Field) other).object == object && ((Field) other).index == index;
         }
 
         @Override
-        public int sameHash() {
+        protected int $hash() {
             return System.identityHashCode(object) + index;
         }
     }

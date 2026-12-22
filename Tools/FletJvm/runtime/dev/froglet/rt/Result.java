@@ -17,7 +17,7 @@ public final class Result extends FEnum {
     }
 
     @Override
-    public String typeName() {
+    protected String $typeName() {
         return "Result";
     }
 }

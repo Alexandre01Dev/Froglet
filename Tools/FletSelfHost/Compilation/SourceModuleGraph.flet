@@ -548,6 +548,7 @@ export class DefaultPlatformSelection {
     var platform: String = "";
     /// Targeted: the targeted platforms as FletPlatformSet's mask (bit i for FletPlatforms.Platforms[i]).
     var targetedMask: Int = 0;
+    var isForJvm: Bool = false;
     /// _absentModules: the masks of the platforms a module that is absent here exists on, by the names a use
     /// reaches it by (mapUses).
     var absentModules: Map<String, Int> = {};
@@ -602,7 +603,9 @@ export class DefaultPlatformSelection {
     /// The selection of a program for the JVM on `platform`: the jvm slots follow the platforms' own.
     static fun forJvm(platform: String): DefaultPlatformSelection {
         Int index = DefaultPlatformSelection.platformNames().indexOf(platform);
-        return DefaultPlatformSelection(platform, if (index >= 0 && index < 3) DefaultPlatformSelection.bit(6 + index) else 0);
+        DefaultPlatformSelection made = DefaultPlatformSelection(platform, if (index >= 0 && index < 3) DefaultPlatformSelection.bit(6 + index) else 0);
+        made.isForJvm = true;
+        return made;
     }
 
     /// FletPlatforms.Platforms.
@@ -979,7 +982,9 @@ export class DefaultPlatformSelection {
     /// IsAvailable: whether the native module exists in this platform's program (§15.4.7).
     fun isAvailable(info: FletModuleInfo, alias: String? = null): Bool {
         Int available = info.availableOnMask;
-        Int index = DefaultPlatformSelection.platformNames().indexOf(this.platform);
+        // A jvm program is in one of the slots after the platforms' own (forJvm).
+        Int platform = DefaultPlatformSelection.platformNames().indexOf(this.platform);
+        Int index = if (this.isForJvm && platform >= 0) 6 + platform else platform;
         if (index >= 0 && DefaultPlatformSelection.hasBit(available, index)) {
             return true;
         }
@@ -1026,7 +1031,8 @@ export class DefaultPlatformSelection {
                     platforms.add(DefaultPlatformSelection.platformNames()[i]);
                 }
             }
-            String listed = if (platforms.length == 0) "no targeted platform" else platforms.join(", ");
+            Bool isJvmOnly = platforms.length == 0 && DefaultPlatformSelection.intersect(where, DefaultPlatformSelection.nameMask("jvm", true)) != 0;
+            String listed = if (isJvmOnly) "the jvm target" else if (platforms.length == 0) "no targeted platform" else platforms.join(", ");
             mapped.add(Diagnostic("FLET4123", "Module '${name}' is not available here: it exists on ${listed}. Use it from a 'when platform' arm, " +
                 "a per-platform file or an abstract function's variant.", diagnostic.filePath, diagnostic.span, diagnostic.position));
             String line = "${diagnostic.position.line} ${diagnostic.filePath}";

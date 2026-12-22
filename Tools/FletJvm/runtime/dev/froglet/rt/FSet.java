@@ -1,11 +1,11 @@
 package dev.froglet.rt;
 
 /** A Set: its values in the order they were added. */
-public final class FSet implements Named, Shown, Walked {
+public final class FSet extends Value implements Walked {
     final FMap table = new FMap();
 
     @Override
-    public String typeName() {
+    protected String $typeName() {
         return "Set";
     }
 
@@ -41,17 +41,17 @@ public final class FSet implements Named, Shown, Walked {
     }
 
     @Override
-    public boolean isComposite() {
+    protected boolean $isComposite() {
         return true;
     }
 
     @Override
-    public String cycle() {
+    protected String $cycle() {
         return "Set{...}";
     }
 
     @Override
-    public void show(Text.Display to, int depth) {
+    protected void $show(Text.Display to, int depth) {
         table.settle();
         to.sequence("Set{", table.keys, table.count(), "}", depth);
     }

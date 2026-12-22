@@ -4,7 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** A Future: completes once with a Result. */
-public final class FFuture implements Named {
+public final class FFuture extends Value {
     private Object result;
     private boolean isRead;
     private final List<Fn> waiting = new ArrayList<>();
@@ -12,7 +12,7 @@ public final class FFuture implements Named {
     Loop.Timer timer;
 
     @Override
-    public String typeName() {
+    protected String $typeName() {
         return "Future";
     }
 
@@ -55,13 +55,17 @@ public final class FFuture implements Named {
             Loop.schedule(callback, result);
         }
         waiting.clear();
-        if (((Result) result).tag != Result.OK) {
+        if (((Result) result).$tag != Result.OK) {
             Loop.failed(this);
         }
     }
 
     boolean isComplete() {
         return result != null;
+    }
+
+    Object result() {
+        return result;
     }
 
     /** The error it completed with when nothing ever read it, or null. */

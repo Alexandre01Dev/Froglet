@@ -1,0 +1,782 @@
+// The Java classes of a Froglet library (Docs/froglet/java.md, "The generated API"): one with its functions as static methods,
+// and the exported classes, records and enums, which are the program's own classes with members for Java beside those the
+// program uses. Each member calls the function the library was compiled with for it, and turns what crosses into Java's types.
+//
+// The same walk writes the Java source of these classes, signatures and comments, for an editor to show.
+import Llvm.Bytecode.Module.{Module, Function, Parameter, ClassDef, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef};
+import Jvm.Code.{Code};
+import Jvm.ClassFile.{ClassWriter, ConstantPool, MethodDetails, accPublic, accStatic, accFinal, accSuper};
+import Jvm.Asm.{invokeStatic, invokeSpecial, ldcString, objectType};
+import Jvm.FullTypes.{TypeTable, TypeKind, Rep, FullType, shownTypeName};
+import Jvm.FullFlow.{Flow, Body};
+import Jvm.FullPlan.{Plan, JvmTarget, FunctionPlan, capitalised, javaName};
+import Jvm.FullBody.{rt, slotsOf, pushInt, box, unbox, convert, loadAs, storeAs, recordFieldName, objectName, objectLetter};
+import Jvm.FullClasses.{convertResult};
+import Jvm.FullEmitter.{FullEmitter, readyMethod};
+include Jvm.FullOps as op;
+
+export enum JavaRole { Function, Constructor, Method, Getter, Setter }
+
+/// Something the library offers: a function, or a member of a class it exports.
+export class JavaMember {
+    /// The class it belongs to, by its name in the program; "" for a function of the library.
+    var owner: String = "";
+    var role: JavaRole;
+    var isStatic: Bool = true;
+    /// Its name in the program; "" for a constructor without one.
+    var name: String;
+    /// The function of the module it calls.
+    var function: Int;
+    var documentation: String? = null;
+    /// An overload that leaves out parameters which have defaults: another member of the same signature takes its place.
+    var isShorter: Bool = false;
+    /// How a message names it, and the line it is on.
+    var shown: String;
+    var line: Int = 0;
+
+    init(role: JavaRole, name: String, function: Int, shown: String) {
+        this.role = role;
+        this.name = name;
+        this.function = function;
+        this.shown = shown;
+    }
+}
+
+/// How a value of a Froglet type crosses.
+class JavaType {
+    /// Its descriptor, its signature with its type arguments, and how Java source writes it.
+    var letter: String;
+    var generic: String;
+    var shown: String;
+    /// What Bridge makes of it (dev/froglet/rt/Bridge.java); "" for a value that is the same on both sides.
+    var shape: String;
+    /// Whether null is refused.
+    var isRequired: Bool = true;
+
+    init(letter: String, generic: String, shown: String, shape: String) {
+        this.letter = letter;
+        this.generic = generic;
+        this.shown = shown;
+        this.shape = shape;
+    }
+
+    fun rep(): Rep {
+        return match (this.letter) {
+            "Z" => Rep.Bool,
+            "J" => Rep.Int,
+            "D" => Rep.Float,
+            _ => Rep.Any
+        };
+    }
+
+    fun slots(): Int { return if (this.letter == "J" || this.letter == "D") 2 else if (this.letter == "V") 0 else 1; }
+}
+
+/// The source of one class: its members' text.
+class JavaSource {
+    var head: String;
+    var documentation: String?;
+    var members: List<String> = [];
+
+    init(head: String, documentation: String?) {
+        this.head = head;
+        this.documentation = documentation;
+    }
+}
+
+export class JavaApi {
+    var emitter: FullEmitter;
+    var plan: Plan;
+    var types: TypeTable;
+    var library: ClassWriter;
+    /// What is left out, each with its reason.
+    var warnings: List<String> = [];
+    var sources: Map<String, JavaSource> = {};
+    /// The members written so far, `class name(descriptor)`.
+    var written: Set<String>;
+    /// The documentation of the exported types, by their name, and of the library.
+    var typeDocumentation: Map<String, String>;
+
+    init(emitter: FullEmitter, name: String, documentation: String?, typeDocumentation: Map<String, String>) {
+        this.emitter = emitter;
+        this.plan = emitter.plan;
+        this.types = emitter.plan.types;
+        this.typeDocumentation = typeDocumentation;
+        this.written = Set<String>();
+        this.library = ClassWriter(this.plan.target.package + name);
+        this.library.access = accPublic() + accFinal() + accSuper();
+        this.library.sourceFile = "${name}.java";
+        this.sources[name] = JavaSource("public final class ${name}", documentation);
+        // Nothing makes one.
+        Code none = Code(1);
+        none.op(42, 1);
+        invokeSpecial(none, this.library.pool, "java/lang/Object", "<init>", "()V");
+        none.op(op.vreturn, 0);
+        this.library.addMethod(2, "<init>", "()V", none);
+        this.sources[name].members.add("    private ${name}() {\n    }\n");
+        emitter.classes.add(this.library);
+    }
+
+    // ── Types ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+    /// How a value of the type crosses, or null when it does not.
+    fun javaType(code: Int, name: String): JavaType? {
+        FullType type = this.types.of(code);
+        if (this.types.isNullable(code) && code != this.types.nullType() && type.kind != TypeKind.Any) {
+            JavaType? held = this.boxed(this.javaType(this.types.notNull(code), type.name));
+            if (held == null) {
+                return null;
+            }
+            JavaType some = held as JavaType;
+            JavaType made = JavaType(some.letter, some.generic, some.shown, if (some.shape == "") "" else "?" + some.shape);
+            made.isRequired = false;
+            return made;
+        }
+        return match (type.kind) {
+            TypeKind.Bool => JavaType("Z", "Z", "boolean", ""),
+            TypeKind.String => JavaType("Ljava/lang/String;", "Ljava/lang/String;", "String", ""),
+            TypeKind.Int => match (type.name) {
+                "Int32" => JavaType("I", "I", "int", ""),
+                "Pointer" => null,
+                "Int" => JavaType("J", "J", "long", ""),
+                "Int64" => JavaType("J", "J", "long", ""),
+                _ => JavaType("J", "J", "long", "N${type.name};")
+            },
+            TypeKind.Float => match (type.name) {
+                "Float" => JavaType("D", "D", "double", ""),
+                "Float64" => JavaType("D", "D", "double", ""),
+                "Float32" => JavaType("F", "F", "float", ""),
+                _ => null
+            },
+            TypeKind.List => this.collection("java/util/List", "java.util.List", "[", [this.types.part(code, 0)]),
+            TypeKind.Set => this.collection("java/util/Set", "java.util.Set", "(", [this.types.part(code, 0)]),
+            TypeKind.Map => this.collection("java/util/Map", "java.util.Map", "{", [this.types.part(code, 0), this.types.part(code, 1)]),
+            TypeKind.Object => this.ownType(type),
+            TypeKind.Record => this.ownType(type),
+            TypeKind.Enum => this.ownType(type),
+            TypeKind.Function => this.functionType(type),
+            _ => null
+        };
+    }
+
+    /// A function of at most two parameters is one of java.util.function's, which a lambda makes.
+    fun functionType(type: FullType): JavaType? {
+        Int count = type.parts.length - 1;
+        if (count < 0 || count > 2) {
+            return null;
+        }
+        Bool isVoid = type.parts[count] == this.types.nullType();
+        var generic = "";
+        List<String> shown = [];
+        var shape = "f${count}";
+        Bool isTest = count > 0 && type.parts[count] == this.types.boolType();
+        for (k in 0..count + 1) {
+            if (k == count && isVoid) {
+                shape = shape + "V";
+                break;
+            }
+            JavaType? part = this.boxed(this.javaType(type.parts[k], ""));
+            if (part == null) {
+                return null;
+            }
+            JavaType some = part as JavaType;
+            shape = shape + this.wholeShape(some);
+            if (k < count || !isTest) {
+                generic = generic + some.generic;
+                shown.add(some.shown);
+            }
+        }
+        if (count == 0 && isVoid) {
+            return JavaType("Ljava/lang/Runnable;", "Ljava/lang/Runnable;", "Runnable", shape);
+        }
+        String name = (if (count == 2) "Bi" else "") + (if (isVoid) "Consumer" else if (isTest) "Predicate" else if (count == 0) "Supplier" else "Function");
+        return JavaType("Ljava/util/function/${name};", "Ljava/util/function/${name}<${generic}>;", "java.util.function.${name}<${shown.join(", ")}>", shape);
+    }
+
+    fun ownType(type: FullType): JavaType? {
+        if (!this.plan.target.offered.contains(type.name)) {
+            return null;
+        }
+        String letter = "L${type.jvmClass};";
+        return JavaType(letter, letter, type.jvmClass.substring(this.plan.target.package.length), "");
+    }
+
+    fun collection(jvm: String, java: String, mark: String, parts: List<Int>): JavaType? {
+        var generic = "";
+        List<String> shown = [];
+        var shape = mark;
+        for (part in parts) {
+            JavaType? one = this.boxed(this.javaType(part, ""));
+            if (one == null) {
+                return null;
+            }
+            JavaType some = one as JavaType;
+            generic = generic + some.generic;
+            shown.add(some.shown);
+            shape = shape + this.wholeShape(some);
+        }
+        return JavaType("L${jvm};", "L${jvm}<${generic}>;", "${java}<${shown.join(", ")}>", shape);
+    }
+
+    /// The shape of what a collection holds: written for a value that is the same on both sides too, which is checked there.
+    fun wholeShape(type: JavaType): String {
+        String shape = if (type.shape != "") type.shape else match (type.letter) {
+            "Ljava/lang/Long;" => "J",
+            "Ljava/lang/Double;" => "D",
+            "Ljava/lang/Boolean;" => "Z",
+            "Ljava/lang/String;" => "S",
+            _ => type.letter
+        };
+        return if (type.isRequired || shape.startsWith("?")) shape else "?" + shape;
+    }
+
+    /// The type as a type argument, or as one that null is a value of.
+    fun boxed(given: JavaType?): JavaType? {
+        if (given == null) {
+            return null;
+        }
+        JavaType type = given as JavaType;
+        String name = match (type.letter) {
+            "Z" => "Boolean",
+            "J" => "Long",
+            "D" => "Double",
+            "I" => "Integer",
+            "F" => "Float",
+            _ => ""
+        };
+        if (name == "") {
+            return type;
+        }
+        String shape = if (type.shape != "") type.shape else if (name == "Integer") "I" else if (name == "Float") "F" else "";
+        return JavaType("Ljava/lang/${name};", "Ljava/lang/${name};", name, shape);
+    }
+
+    fun verified(w: ClassWriter, type: JavaType): Int {
+        return match (type.letter) {
+            "Z" => 1,
+            "I" => 1,
+            "J" => 4,
+            "D" => 3,
+            "F" => 2,
+            _ => objectType(w.pool, if (type.letter.startsWith("L")) type.letter.substring(1, type.letter.length - 2) else type.letter)
+        };
+    }
+
+    /// The value on top, as Java passes it, as the program holds a value of type `code`; `name` is the parameter's.
+    fun toProgram(w: ClassWriter, c: Code, type: JavaType, code: Int, name: String) {
+        if (type.letter == "I") {
+            c.op(op.i2l, 1);
+        } else if (type.letter == "F") {
+            c.op(op.f2d, 1);
+        }
+        if (type.shape != "") {
+            box(c, w.pool, type.rep());
+            ldcString(c, w.pool, type.shape);
+            ldcString(c, w.pool, name);
+            invokeStatic(c, w.pool, rt("Bridge"), "in", "(${objectLetter}Ljava/lang/String;Ljava/lang/String;)${objectLetter}");
+            unbox(c, w.pool, this.types.repOf(code));
+        }
+    }
+
+    /// The value on top, of type `code` in the program, as Java gets it.
+    fun toJava(w: ClassWriter, c: Code, type: JavaType, code: Int) {
+        if (type.letter == "I") {
+            c.op(op.l2i, -1);
+        } else if (type.letter == "F") {
+            c.op(op.d2f, -1);
+        } else if (type.shape != "" && type.letter.startsWith("L")) {
+            ldcString(c, w.pool, type.shape);
+            invokeStatic(c, w.pool, rt("Bridge"), "out", "(${objectLetter}Ljava/lang/String;)${objectLetter}");
+        }
+        if (type.letter.startsWith("L")) {
+            c.op(op.checkcast, 0);
+            c.u2(w.pool.classRef(type.letter.substring(1, type.letter.length - 2)));
+        }
+    }
+
+    fun load(c: Code, type: JavaType, at: Int) {
+        if (type.letter == "I") {
+            c.local(21, at, 1);
+        } else if (type.letter == "F") {
+            c.local(23, at, 1);
+        } else {
+            loadAs(c, type.rep(), at);
+        }
+    }
+
+    fun giveBack(c: Code, type: JavaType) {
+        c.op(match (type.letter) {
+            "V" => op.vreturn,
+            "Z" => op.ireturn,
+            "I" => op.ireturn,
+            "J" => op.lreturn,
+            "D" => op.dreturn,
+            "F" => 174,
+            _ => op.areturn
+        }, 0 - type.slots());
+    }
+
+    // ── Members ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+    fun leave(member: JavaMember, why: String) {
+        this.warnings.add("FLETJ1001: ${member.shown} (line ${member.line}) is left out of the Java classes: ${why}");
+    }
+
+    /// Adds a function or a member of a class, or a line to the warnings that says why it is not there.
+    fun add(member: JavaMember) {
+        Function f = this.plan.module.functions[member.function];
+        List<Int> codes = this.plan.flow.bodies[member.function + 1].locals;
+        Int first = if (member.isStatic || member.role == JavaRole.Constructor) 0 else 1;
+        List<JavaType> taken = [];
+        List<String> names = [];
+        for (p in first..f.parameters.length) {
+            Int code = this.types.named(f.parameters[p].runtimeTypeName ?? f.parameters[p].typeName);
+            JavaType? type = this.javaType(code, f.parameters[p].typeName ?? "Any");
+            if (type == null) {
+                this.leave(member, "its parameter '${f.parameters[p].name}' is of type ${this.types.nameOf(code)}, which has no Java type here");
+                return;
+            }
+            taken.add(type as JavaType);
+            names.add(this.freeName(names, javaName(f.parameters[p].name)));
+        }
+        Int resultCode = if (f.returnTypeName == null) this.types.nullType() else this.types.named(f.runtimeReturnTypeName ?? f.returnTypeName);
+        Bool isFuture = this.types.kindOf(resultCode) == TypeKind.Future && !this.types.isNullable(resultCode);
+        if (isFuture) {
+            resultCode = this.types.part(resultCode, 0);
+        }
+        Bool isResult = this.types.of(resultCode).jvmClass == rt("Result") && !this.types.isNullable(resultCode);
+        if (isResult) {
+            resultCode = this.types.part(resultCode, 0);
+        }
+        var result = JavaType("V", "V", "void", "");
+        if (resultCode != this.types.nullType() && member.role != JavaRole.Constructor) {
+            JavaType? type = this.javaType(resultCode, "");
+            if (type == null) {
+                this.leave(member, "it returns ${this.types.nameOf(resultCode)}, which has no Java type here");
+                return;
+            }
+            result = type as JavaType;
+        }
+        ClassWriter w = if (member.owner == "") this.library else this.emitter.typeClass(member.owner);
+        Bool isMade = member.role == JavaRole.Constructor && member.name == "";
+        String name = this.nameOf(member, taken.length);
+        var descriptor = "";
+        var generic = "";
+        for (type in taken) {
+            descriptor = descriptor + type.letter;
+            generic = generic + type.generic;
+        }
+        if (!this.written.add("${w.name} ${name}(${descriptor})")) {
+            if (member.isShorter) {
+                return;
+            }
+            this.warnings.add("FLETJ1002: ${member.shown} (line ${member.line}) is left out of the Java classes: another member already has the Java signature ${name}(${this.shownList(taken)})");
+            return;
+        }
+        if (isMade) {
+            this.constructor(w, member, taken, names, codes, descriptor, generic);
+            return;
+        }
+        // A constructor with a name is a static method that gives what it makes.
+        JavaType given = if (member.role == JavaRole.Constructor) this.javaType(this.types.named(member.owner), "") as JavaType else result;
+        Code c = Code(0);
+        List<Int> locals = [];
+        var slots = 0;
+        if (first == 1) {
+            locals.add(objectType(w.pool, w.name));
+            slots = 1;
+        }
+        List<Int> at = this.parametersAt(w, c, taken, locals, slots);
+        this.refuseNulls(w, c, taken, names, at);
+        c.tryStart.add(c.offset());
+        invokeStatic(c, w.pool, this.plan.fileClasses[0], readyMethod, "()V");
+        if (first == 1) {
+            c.op(42, 1);
+        }
+        for (k in 0..taken.length) {
+            this.load(c, taken[k], at[k]);
+            this.toProgram(w, c, taken[k], codes[first + k], names[k]);
+        }
+        FunctionPlan target = this.plan.functions[member.function];
+        invokeStatic(c, w.pool, target.owner, target.name, target.descriptor);
+        if (isFuture || isResult) {
+            convertResult(c, w, this.plan, member.function, this.types.anyType());
+            if (isFuture) {
+                invokeStatic(c, w.pool, rt("Bridge"), "await", "(${objectLetter})${objectLetter}");
+            }
+            if (isResult) {
+                invokeStatic(c, w.pool, rt("Bridge"), "result", "(${objectLetter})${objectLetter}");
+            }
+            if (given.letter == "V") {
+                c.op(op.popOne, -1);
+            } else {
+                unbox(c, w.pool, this.types.repOf(resultCode));
+            }
+        } else if (given.letter != "V") {
+            convertResult(c, w, this.plan, member.function, if (member.role == JavaRole.Constructor) this.types.anyType() else resultCode);
+        } else if (!target.descriptor.endsWith(")V")) {
+            c.op(if (target.descriptor.endsWith("J") || target.descriptor.endsWith("D")) op.popTwo else op.popOne,
+                if (target.descriptor.endsWith("J") || target.descriptor.endsWith("D")) -2 else -1);
+        }
+        if (given.letter != "V") {
+            this.toJava(w, c, given, resultCode);
+        }
+        this.giveBack(c, given);
+        this.failures(w, c, locals);
+        Bool isStatic = first == 0;
+        String throwsLine = (if (isFuture) "<p>Waits until the result is there." else "") + (if (isResult) "<p>An Err is thrown as a FrogletException." else "");
+        this.method(w, accPublic() + (if (isStatic) accStatic() else 0), name, "(${descriptor})${given.letter}", "(${generic})${given.generic}", names, c);
+        this.source(member, throwsLine, "public ${if (isStatic) "static " else ""}${given.shown} ${name}(${this.shownParameters(taken, names)})");
+    }
+
+    fun freeName(names: List<String>, wanted: String): String {
+        return if (names.contains(wanted)) this.freeName(names, wanted + "_") else wanted;
+    }
+
+    /// The Java method's name: a field's getter and setter have theirs, and a name that Java's own methods have is another.
+    fun nameOf(member: JavaMember, count: Int): String {
+        if (member.role == JavaRole.Constructor && member.name == "") {
+            return "<init>";
+        }
+        String name = match (member.role) {
+            JavaRole.Getter => "get" + capitalised(member.name),
+            JavaRole.Setter => "set" + capitalised(member.name),
+            _ => javaName(member.name)
+        };
+        Bool isTaken = count == 0 && (name == "getClass" || name == "notify" || name == "notifyAll" || name == "wait" || name == "clone" || name == "finalize");
+        return if (isTaken) name + "_" else name;
+    }
+
+    /// Where each parameter is, from the local `from` on; `locals` takes what each one is.
+    fun parametersAt(w: ClassWriter, c: Code, taken: List<JavaType>, locals: List<Int>, from: Int): List<Int> {
+        List<Int> at = [];
+        var next = from;
+        for (type in taken) {
+            at.add(next);
+            locals.add(this.verified(w, type));
+            next += type.slots();
+        }
+        c.maxLocals = next;
+        return at;
+    }
+
+    fun refuseNulls(w: ClassWriter, c: Code, taken: List<JavaType>, names: List<String>, at: List<Int>) {
+        for (k in 0..taken.length) {
+            if (taken[k].isRequired && taken[k].letter.startsWith("L")) {
+                c.local(op.aload, at[k], 1);
+                ldcString(c, w.pool, names[k]);
+                invokeStatic(c, w.pool, rt("Bridge"), "required", "(${objectLetter}Ljava/lang/String;)V");
+            }
+        }
+    }
+
+    /// The end of the code that `tryStart` opened: what it throws leaves as Java code expects it.
+    fun failures(w: ClassWriter, c: Code, locals: List<Int>) {
+        c.tryEnd.add(c.offset());
+        Int handler = c.newLabel();
+        c.tryHandler.add(handler);
+        c.tryType.add(w.pool.classRef("java/lang/Throwable"));
+        c.bind(handler);
+        c.frame(locals, [objectType(w.pool, "java/lang/Throwable")]);
+        invokeStatic(c, w.pool, rt("Bridge"), "failed", "(Ljava/lang/Throwable;)Ljava/lang/RuntimeException;");
+        c.op(op.athrow, -1);
+    }
+
+    fun method(w: ClassWriter, access: Int, name: String, descriptor: String, generic: String, names: List<String>, c: Code) {
+        MethodDetails details = MethodDetails();
+        if (generic != descriptor) {
+            details.signature = generic;
+        }
+        details.parameterNames = names;
+        w.addMethodWith(access, name, descriptor, c, details);
+    }
+
+    /// `new Counter(5)`: the instance with its fields at their defaults, then the init of the class on it.
+    fun constructor(w: ClassWriter, member: JavaMember, taken: List<JavaType>, names: List<String>, codes: List<Int>, descriptor: String, generic: String) {
+        Code c = Code(0);
+        List<Int> locals = [objectType(w.pool, w.name)];
+        List<Int> at = this.parametersAt(w, c, taken, locals, 1);
+        c.op(42, 1);
+        c.op(op.aconstNull, 1);
+        invokeSpecial(c, w.pool, w.name, "<init>", "(Ljava/lang/Void;)V");
+        this.refuseNulls(w, c, taken, names, at);
+        c.tryStart.add(c.offset());
+        invokeStatic(c, w.pool, this.plan.fileClasses[0], readyMethod, "()V");
+        Int maker = this.initOf(member.function);
+        if (maker >= 0) {
+            c.op(42, 1);
+            for (k in 0..taken.length) {
+                this.load(c, taken[k], at[k]);
+                this.toProgram(w, c, taken[k], codes[k], names[k]);
+                convert(c, w.pool, this.types, codes[k], this.plan.flow.bodies[maker + 1].locals[k + 1]);
+            }
+            FunctionPlan target = this.plan.functions[maker];
+            invokeStatic(c, w.pool, target.owner, target.name, target.descriptor);
+            if (!target.descriptor.endsWith(")V")) {
+                c.op(op.popOne, -1);
+            }
+        }
+        c.op(op.vreturn, 0);
+        this.failures(w, c, locals);
+        this.method(w, accPublic(), "<init>", "(${descriptor})V", "(${generic})V", names, c);
+        this.source(member, "", "public ${this.shortName(w)}(${this.shownParameters(taken, names)})");
+    }
+
+    /// The init that the function `f`, `return Counter(start);`, runs; -1 when the class has none.
+    fun initOf(f: Int): Int {
+        Body body = this.plan.flow.bodies[f + 1];
+        var maker = -1;
+        for (ip in body.start..body.end) {
+            if (body.reached(ip) && this.plan.module.ops[ip] == op.callFunction) {
+                maker = this.plan.module.operands[ip];
+            }
+        }
+        return maker;
+    }
+
+    // ── Records and enums ───────────────────────────────────────────────────────────────────────────────────────
+
+    /// The constructor of a record, a getter for each field and `withX`, the same record with that field changed.
+    fun addRecord(r: Int) {
+        RecordDef record = this.plan.module.records[r];
+        String name = shownTypeName(record.name);
+        ClassWriter w = this.emitter.typeClass(name);
+        this.sourceOf(w, "public final class");
+        List<Int> codes = this.plan.flow.recordFields[r];
+        List<JavaType> taken = [];
+        List<String> names = [];
+        var isWhole = true;
+        for (i in 0..codes.length) {
+            JavaMember member = JavaMember(JavaRole.Getter, record.fields[i].name, -1, "the field '${name}.${record.fields[i].name}'");
+            member.owner = name;
+            member.isStatic = false;
+            JavaType? type = this.javaType(codes[i], record.fields[i].typeName);
+            if (type == null) {
+                this.leave(member, "it is of type ${this.types.nameOf(codes[i])}, which has no Java type here, so that Java cannot make a ${name} either");
+                isWhole = false;
+                continue;
+            }
+            JavaType known = type as JavaType;
+            taken.add(known);
+            names.add(this.freeName(names, javaName(record.fields[i].name)));
+            this.recordGetter(w, member, r, i, known, codes[i]);
+        }
+        if (!isWhole) {
+            return;
+        }
+        Code c = Code(0);
+        List<Int> locals = [objectType(w.pool, w.name)];
+        List<Int> at = this.parametersAt(w, c, taken, locals, 1);
+        this.refuseNulls(w, c, taken, names, at);
+        c.op(42, 1);
+        var descriptor = "";
+        var generic = "";
+        for (k in 0..taken.length) {
+            this.load(c, taken[k], at[k]);
+            this.toProgram(w, c, taken[k], codes[k], names[k]);
+            descriptor = descriptor + taken[k].letter;
+            generic = generic + taken[k].generic;
+        }
+        c.op(op.aconstNull, 1);
+        invokeSpecial(c, w.pool, w.name, "<init>", "(${this.plan.letters(codes)}Ljava/lang/Void;)V");
+        c.op(op.vreturn, 0);
+        this.method(w, accPublic(), "<init>", "(${descriptor})V", "(${generic})V", names, c);
+        JavaMember maker = JavaMember(JavaRole.Constructor, "", -1, "the record '${name}'");
+        maker.owner = name;
+        this.source(maker, "", "public ${this.shortName(w)}(${this.shownParameters(taken, names)})");
+        for (k in 0..taken.length) {
+            this.recordChange(w, name, k, taken[k], codes[k], names[k], record.fields[k].name);
+        }
+    }
+
+    fun recordGetter(w: ClassWriter, member: JavaMember, r: Int, i: Int, type: JavaType, code: Int) {
+        Code c = Code(1);
+        c.op(42, 1);
+        c.op(op.getfield, slotsOf(this.types.repOf(code)) - 1);
+        c.u2(w.pool.field(w.name, recordFieldName(this.plan.module.records[r], i), this.plan.letter(code)));
+        this.toJava(w, c, type, code);
+        this.giveBack(c, type);
+        String name = this.nameOf(member, 0);
+        this.method(w, accPublic(), name, "()${type.letter}", "()${type.generic}", [], c);
+        this.source(member, "", "public ${type.shown} ${name}()");
+    }
+
+    fun recordChange(w: ClassWriter, owner: String, i: Int, type: JavaType, code: Int, parameter: String, field: String) {
+        String name = "with" + capitalised(field);
+        Code c = Code(0);
+        List<Int> locals = [objectType(w.pool, w.name)];
+        List<Int> at = this.parametersAt(w, c, [type], locals, 1);
+        this.refuseNulls(w, c, [type], [parameter], at);
+        c.op(42, 1);
+        this.load(c, type, 1);
+        this.toProgram(w, c, type, code, parameter);
+        invokeStatic(c, w.pool, w.name, "\$with${i}", "(${objectLetter}${this.plan.letter(code)})L${w.name};");
+        c.op(op.areturn, -1);
+        this.method(w, accPublic(), name, "(${type.letter})L${w.name};", "(${type.generic})L${w.name};", [parameter], c);
+        JavaMember member = JavaMember(JavaRole.Method, name, -1, name);
+        member.owner = owner;
+        member.documentation = "The same ${owner} with another ${field}.";
+        this.source(member, "", "public ${this.shortName(w)} ${name}(${type.shown} ${parameter})");
+    }
+
+    /// Each variant of an enum: the constant `Empty`, or the static method `Circle(double)`; `isCircle()`, and what it carries.
+    fun addEnum(e: Int) {
+        EnumDef definition = this.plan.module.enums[e];
+        String name = shownTypeName(definition.name);
+        ClassWriter w = this.emitter.typeClass(name);
+        this.sourceOf(w, "public final class");
+        this.sources[name].members.add("    private ${name}() {\n    }\n");
+        String own = "L${w.name};";
+        for (v in 0..definition.variants.length) {
+            EnumVariantDef variant = definition.variants[v];
+            JavaMember member = JavaMember(JavaRole.Method, variant.name, -1, "the variant '${name}.${variant.name}'");
+            member.owner = name;
+            List<String> payload = variant.runtimePayloadTypes ?? variant.payloadTypes;
+            List<JavaType> taken = [];
+            List<Int> codes = [];
+            List<String> names = [];
+            for (k in 0..payload.length) {
+                Int code = this.types.named(payload[k]);
+                JavaType? type = this.javaType(code, variant.payloadTypes[k]);
+                if (type == null) {
+                    this.leave(member, "it carries ${this.types.nameOf(code)}, which has no Java type here");
+                    break;
+                }
+                taken.add(type as JavaType);
+                codes.add(code);
+                names.add(if (payload.length == 1) "value" else "value${k + 1}");
+            }
+            this.variantTest(w, member, v, capitalised(variant.name));
+            if (taken.length < payload.length) {
+                continue;
+            }
+            if (payload.length == 0) {
+                this.source(member, "", "public static final ${this.shortName(w)} ${javaName(variant.name)}");
+                continue;
+            }
+            Code c = Code(0);
+            List<Int> locals = [];
+            List<Int> at = this.parametersAt(w, c, taken, locals, 0);
+            this.refuseNulls(w, c, taken, names, at);
+            var descriptor = "";
+            var generic = "";
+            for (k in 0..taken.length) {
+                this.load(c, taken[k], at[k]);
+                this.toProgram(w, c, taken[k], codes[k], names[k]);
+                box(c, w.pool, this.types.repOf(codes[k]));
+                descriptor = descriptor + taken[k].letter;
+                generic = generic + taken[k].generic;
+                this.variantValue(w, name, v, k, taken[k], codes[k], capitalised(variant.name) + (if (payload.length == 1) "" else "${k + 1}"));
+            }
+            invokeStatic(c, w.pool, w.name, "\$v${v}", "(${objectLetter.repeat(taken.length)})${own}");
+            c.op(op.areturn, -1);
+            this.method(w, accPublic() + accStatic(), javaName(variant.name), "(${descriptor})${own}", "(${generic})${own}", names, c);
+            this.source(member, "", "public static ${this.shortName(w)} ${javaName(variant.name)}(${this.shownParameters(taken, names)})");
+        }
+    }
+
+    fun variantTest(w: ClassWriter, of: JavaMember, v: Int, name: String) {
+        Code c = Code(1);
+        c.op(42, 1);
+        invokeStatic(c, w.pool, rt("FEnum"), "\$tagOf", "(Ldev/froglet/rt/FEnum;)J");
+        pushInt(c, w.pool, v);
+        c.op(op.i2l, 1);
+        invokeStatic(c, w.pool, rt("Rt"), "equal", "(JJ)Z");
+        c.op(op.ireturn, -1);
+        this.method(w, accPublic(), "is${name}", "()Z", "()Z", [], c);
+        JavaMember member = JavaMember(JavaRole.Method, name, -1, name);
+        member.owner = of.owner;
+        this.source(member, "", "public boolean is${name}()");
+    }
+
+    fun variantValue(w: ClassWriter, owner: String, v: Int, k: Int, type: JavaType, code: Int, name: String) {
+        Code c = Code(1);
+        c.op(42, 1);
+        pushInt(c, w.pool, v);
+        pushInt(c, w.pool, k);
+        invokeStatic(c, w.pool, rt("FEnum"), "\$valueOf", "(Ldev/froglet/rt/FEnum;II)${objectLetter}");
+        unbox(c, w.pool, this.types.repOf(code));
+        this.toJava(w, c, type, code);
+        this.giveBack(c, type);
+        this.method(w, accPublic(), "get${name}", "()${type.letter}", "()${type.generic}", [], c);
+        JavaMember member = JavaMember(JavaRole.Method, name, -1, name);
+        member.owner = owner;
+        member.documentation = "What a ${this.plan.module.enums[this.types.of(this.types.named(owner)).place].variants[v].name} carries; a FrogletException, FLET2001, for another variant.";
+        this.source(member, "", "public ${type.shown} get${name}()");
+    }
+
+    /// An exported class, whose members `add` writes.
+    fun addClass(name: String) {
+        ClassWriter w = this.emitter.typeClass(name);
+        ClassDef definition = this.plan.module.classes[this.types.of(this.types.named(name)).place];
+        String base = if (definition.baseClassId < 0) "" else shownTypeName(this.plan.module.classes[definition.baseClassId].name);
+        this.sourceOf(w, "public ${if (definition.isAbstract) "abstract " else ""}class", if (this.plan.target.offered.contains(base)) " extends ${base}" else "");
+    }
+
+    // ── Sources ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+    fun shortName(w: ClassWriter): String {
+        return w.name.substring(this.plan.target.package.length);
+    }
+
+    fun sourceOf(w: ClassWriter, head: String, tail: String = "") {
+        String name = this.shortName(w);
+        w.sourceFile = "${name}.java";
+        this.sources[name] = JavaSource("${head} ${name}${tail}", this.typeDocumentation.get(name));
+    }
+
+    fun shownList(types: List<JavaType>): String {
+        List<String> shown = [];
+        for (type in types) {
+            shown.add(type.shown);
+        }
+        return shown.join(", ");
+    }
+
+    fun shownParameters(types: List<JavaType>, names: List<String>): String {
+        List<String> shown = [];
+        for (k in 0..types.length) {
+            shown.add("${types[k].shown} ${names[k]}");
+        }
+        return shown.join(", ");
+    }
+
+    fun source(member: JavaMember, more: String, signature: String) {
+        String owner = if (member.owner == "") this.shortName(this.library) else member.owner;
+        JavaSource? source = this.sources.get(owner);
+        if (source == null) {
+            return;
+        }
+        var text = javadoc(member.documentation, more, "    ") + "    ${signature}";
+        if (signature.contains("(")) {
+            text = text + " {\n        throw new AssertionError(\"compiled from Froglet\");\n    }\n";
+        } else {
+            text = text + " = null;\n";
+        }
+        source.members.add(text);
+    }
+
+    /// The source files of the classes, by their name in a jar.
+    fun sourceFiles(from: String): Map<String, String> {
+        Map<String, String> files = {};
+        String folder = this.plan.target.package;
+        for (name in this.sources) {
+            JavaSource source = this.sources[name];
+            String package = if (folder == "") "" else "package ${folder.substring(0, folder.length - 1).replace("/", ".")};\n\n";
+            files["${folder}${name}.java"] = "// The signatures of what ${from} offers to Java, for an editor to show: the code is in the jar beside this one.\n${package}" +
+                "${javadoc(source.documentation, "", "")}${source.head} {\n${source.members.join("\n")}}\n";
+        }
+        return files;
+    }
+}
+
+/// `documentation` as a Javadoc comment, which is HTML; "" for none.
+fun javadoc(documentation: String?, more: String, indent: String): String {
+    String text = (documentation ?? "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("*/", "*&#47;").replace("@", "&#64;");
+    String whole = if (text != "" && more != "") text + "\n" + more else text + more;
+    if (whole == "") {
+        return "";
+    }
+    String start = indent + " * ";
+    return "${indent}/**\n${start}${whole.replace("\n", "\n" + start)}\n${indent} */\n";
+}

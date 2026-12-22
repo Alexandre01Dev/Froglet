@@ -3,7 +3,7 @@ package dev.froglet.rt;
 import java.util.Arrays;
 
 /** A List. */
-public final class FList implements Named, Shown, Indexed, Walked {
+public final class FList extends Value implements Indexed, Walked {
     private static final Object[] NONE = {};
     /** The longest List: .NET's. */
     static final long LONGEST = 2147483591;
@@ -23,7 +23,7 @@ public final class FList implements Named, Shown, Indexed, Walked {
     }
 
     @Override
-    public String typeName() {
+    protected String $typeName() {
         return "List";
     }
 
@@ -299,17 +299,17 @@ public final class FList implements Named, Shown, Indexed, Walked {
     }
 
     @Override
-    public boolean isComposite() {
+    protected boolean $isComposite() {
         return true;
     }
 
     @Override
-    public String cycle() {
+    protected String $cycle() {
         return "[...]";
     }
 
     @Override
-    public void show(Text.Display to, int depth) {
+    protected void $show(Text.Display to, int depth) {
         to.sequence("[", items, size, "]", depth);
     }
 

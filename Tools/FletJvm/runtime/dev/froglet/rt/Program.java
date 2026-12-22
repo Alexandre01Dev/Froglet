@@ -11,26 +11,40 @@ import java.io.PrintStream;
  * {@code CODE: message} and ends the program with status 2, as {@code frog run} does.
  */
 public final class Program {
+    /** What the program's entry function gave, 0 when it gives no Int. */
+    private static volatile int status;
+
     private Program() {
+    }
+
+    public static void end(long given) {
+        status = (int) given;
+    }
+
+    public static void end(Object given) {
+        if (given instanceof Long) {
+            end((long) (Long) given);
+        }
     }
 
     public static void start(Runnable program, String[] arguments) throws InterruptedException {
         Sys.start(arguments);
         final PrintStream out = output();
-        final int[] status = {0};
         // The calls of a Froglet program nest deeper than the stack of Java's main thread allows.
         Thread runner = new Thread(null, new Runnable() {
             @Override
             public void run() {
-                status[0] = ended(program);
+                if (!isEnded(program)) {
+                    status = 2;
+                }
             }
         }, "main", 1L << 30);
         runner.start();
         runner.join();
         out.flush();
         System.err.flush();
-        if (status[0] != 0) {
-            System.exit(status[0]);
+        if (status != 0) {
+            System.exit(status);
         }
     }
 
@@ -52,11 +66,11 @@ public final class Program {
         return out;
     }
 
-    private static int ended(Runnable program) {
+    private static boolean isEnded(Runnable program) {
         try {
             program.run();
             Loop.run();
-            return 0;
+            return true;
         } catch (Throwable thrown) {
             FrogletException failure = Rt.failure(thrown);
             System.out.flush();
@@ -64,7 +78,7 @@ public final class Program {
             if (System.getProperty("froglet.trace") != null) {
                 failure.printStackTrace();
             }
-            return 2;
+            return false;
         }
     }
 }

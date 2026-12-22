@@ -346,7 +346,13 @@ export class BodyWriter {
                 this.enterCatch(region);
             }
             starts.add(this.code.offset());
-            Bool goesOn = this.instruction(this.module.ops[at], this.module.operands[at], this.module.operands2[at]);
+            var goesOn = false;
+            try {
+                goesOn = this.instruction(this.module.ops[at], this.module.operands[at], this.module.operands2[at]);
+            } catch (error: Error) {
+                // A failure of this back end's own checks says where it was.
+                throw if (error.code.startsWith("FLETJVM9")) Error(error.code, "${error.message} (instruction ${at} of ${this.flow.bodyName(body)}, ${this.module.ops[at]}; stack ${this.shownStack()})${this.plan.shownPlace(at)}") else error;
+            }
             ends.add(this.code.offset());
             written.add(at);
             Int last = if (this.skips) at + 1 else at;
@@ -360,6 +366,14 @@ export class BodyWriter {
         if (this.free > this.code.maxLocals) {
             this.code.maxLocals = this.free;
         }
+    }
+
+    fun shownStack(): String {
+        List<String> shown = [];
+        for (type in this.stack) {
+            shown.add(this.types.nameOf(type) + (if (this.types.kindOf(type) == TypeKind.Ref) "[${this.types.of(type).place}: ${this.types.of(type).parts}]" else ""));
+        }
+        return shown.join(", ");
     }
 
     /// The end of a body whose code runs past it: the top-level code's.
@@ -740,20 +754,22 @@ export class BodyWriter {
             this.getField(owner, operand2, operand);
         } else if (code == op.setField || code == op.initializeField) {
             // The value stored stays on the stack.
-            Int type = this.flow.fieldTypes[operand2][operand];
+            Int k = this.flow.classSet(code, this.typeBelow(1), operand2);
+            Int type = this.flow.fieldTypes[k][operand];
             this.coerce(this.tops(2), [this.types.anyType(), type]);
             Int value = this.temporary(this.types.repOf(type));
             storeAs(c, this.types.repOf(type), value);
-            String owner = this.ownerOf(operand2, operand);
+            String owner = this.ownerOf(k, operand);
             this.checkCast(owner);
             loadAs(c, this.types.repOf(type), value);
-            this.putField(owner, operand2, operand);
+            this.putField(owner, k, operand);
             loadAs(c, this.types.repOf(type), value);
         } else if (code == op.createObject) {
             String name = this.plan.classNames[operand];
             newObject(c, this.pool, name);
             c.op(op.dup, 1);
-            invokeSpecial(c, this.pool, name, "<init>", "()V");
+            c.op(op.aconstNull, 1);
+            invokeSpecial(c, this.pool, name, "<init>", "(Ljava/lang/Void;)V");
         } else if (code == op.createError) {
             this.coerceAny(operand);
             this.call(rt("Rt"), "error", "(${objectLetter.repeat(operand)})Ldev/froglet/FrogletException;");
@@ -1253,7 +1269,7 @@ export class BodyWriter {
         return match (want.kind) {
             TypeKind.Int => known.name == want.name || want.name == "Int" || want.name == "Int64" || want.name == "Pointer",
             TypeKind.Float => known.name == want.name || want.name != "Float32",
-            TypeKind.Object => this.types.isSubclass(known.place, want.place),
+            TypeKind.Object => this.types.isInstance(known.place, want.place),
             TypeKind.Record => known.place == want.place,
             TypeKind.Enum => known.place == want.place || known.jvmClass == want.jvmClass,
             TypeKind.Value => known.jvmClass == want.jvmClass,
@@ -1342,7 +1358,7 @@ export class BodyWriter {
             if (isObject) {
                 this.coerceAny(2);
                 this.call(rt("Ref"), "index", "(${objectLetter}${objectLetter})Ldev/froglet/rt/Ref;");
-            } else if (this.types.repOf(this.typeBelow(0)) != Rep.Int) {
+            } else if (this.indexRep(this.given()) != Rep.Int) {
                 box(c, this.pool, this.types.repOf(this.typeBelow(0)));
             }
         } else if (code == op.loadReference) {
@@ -1459,7 +1475,7 @@ export class BodyWriter {
         String name = this.plan.enumNames[e];
         List<String> payload = this.module.enums[e].variants[variant].runtimePayloadTypes ?? this.module.enums[e].variants[variant].payloadTypes;
         if (payload.length == 0) {
-            getStatic(this.code, this.pool, name, "\$v${variant}", "L${name};", 1);
+            getStatic(this.code, this.pool, name, this.plan.variantField(e, variant), "L${name};", 1);
             return;
         }
         // Each value as its declared type holds it, then as an object.
@@ -1484,7 +1500,7 @@ export class BodyWriter {
         if (isBranch && this.types.of(this.typeBelow(0)).jvmClass == name && !this.types.isNullable(this.typeBelow(0))) {
             this.checkCast(rt("FEnum"));
             c.op(op.getfield, 0);
-            c.u2(this.pool.field(rt("FEnum"), "tag", "I"));
+            c.u2(this.pool.field(rt("FEnum"), "\$tag", "I"));
             pushInt(c, this.pool, variant);
             this.skips = true;
             this.jumpFrom(op.ifIcmpne, op.ifIcmpeq, -2, target);
@@ -1566,6 +1582,10 @@ export class BodyWriter {
             "F" => "()D",
             _ => "()${result}"
         });
+        if (result == "Ljava/lang/String;" && !definition.returns.startsWith("?")) {
+            pushText(c, this.pool, definition.name);
+            this.call(rt("Bridge"), "given", "(${objectLetter}Ljava/lang/String;)${objectLetter}");
+        }
     }
 }
 

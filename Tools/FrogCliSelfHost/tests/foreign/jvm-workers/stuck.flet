@@ -1,0 +1,8 @@
+// Two threads wait for each other: told, instead of waiting for ever.
+fun waits(from: WorkerChannel<Int>, to: WorkerChannel<Int>): Future<Int> { return relay(from, to); }
+async fun relay(from: WorkerChannel<Int>, to: WorkerChannel<Int>): Int { Int got = await from.receive(); await to.send(got); return got; }
+WorkerChannel<Int> a = WorkerChannel<Int>();
+WorkerChannel<Int> b = WorkerChannel<Int>();
+Worker.spawn(relay, a, b);
+Worker.spawn(relay, b, a);
+print("both started");

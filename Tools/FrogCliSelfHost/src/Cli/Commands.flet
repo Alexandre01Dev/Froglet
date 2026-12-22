@@ -11,7 +11,7 @@ import CompileDriver.{compileSource, CompiledSource, lastPhaseTimes, setCompileP
 import Cli.Contracts.{runContractTests, runCompared};
 import Ccmel.BytecodeWriter.{writeBytecode};
 import Cli.AnalysisSession.{defaultHost, targetWeb, targetJvm, replayCheck, bodyCacheFor, saveBodyCache};
-import Cli.Jvm.{writeProgramJar, javaProgram, javaRelease};
+import Cli.Jvm.{writeProgramJar, buildJavaLibrary, JavaLibrary, javaProgram, javaRelease, isJavaName};
 import Compilation.BodyRecords.{BodyCache};
 import Compilation.SourceModuleGraph.{DefaultPlatformSelection};
 import ProjectSystem.FletPackageNaming.{FletPackageNaming};
@@ -538,6 +538,33 @@ fun jvmProgram(args: CliArguments, target: ResolvedTarget, runs: Bool): Int {
     return status;
 }
 
+/// `frog build --lib --target jvm`: the module as a jar for Java programs.
+fun javaLibrary(args: CliArguments, target: ResolvedTarget): Int {
+    Int release = javaRelease(args.getValue("java-release"));
+    if (release == 0) {
+        cli.eprint("error: --java-release is 17, the default, or 8: the oldest Java the jar runs on.");
+        return 1;
+    }
+    for (option in ["java-package", "class"]) {
+        String? name = args.getValue(option);
+        if (name != null && (!isJavaName(name) || (option == "class" && name.contains(".")))) {
+            cli.eprint("error: --${option} '${name}' is not a Java ${if (option == "class") "class" else "package"} name.");
+            return 1;
+        }
+    }
+    String folder = combine(getDirectoryName(target.entryPath) ?? currentDirectory(), "build");
+    String path = getFullPath(args.getValue("output") ?? combine(folder, "${getFileNameWithoutExtension(target.entryPath)}.jar"));
+    JavaLibrary asked = JavaLibrary(args.getValue("java-package") ?? "", args.getValue("class") ?? "", release, path);
+    JavaLibrary? built = buildJavaLibrary(target.entryPath, loadHost(args), asked);
+    if (built == null) {
+        return 1;
+    }
+    if (!args.hasFlag("quiet")) {
+        print("Built the Java library: ${path} (class ${built.package}.${built.className}, Java ${release} or later)");
+    }
+    return 0;
+}
+
 fun cmdCheck(args: CliArguments): Int {
     SiteProject? site = siteProjectOf(args);
     if (site != null) {
@@ -923,8 +950,13 @@ fun cmdBuild(args: CliArguments): Int {
         return 1;
     }
     readHeader(args, target.entryPath);
+    if (args.hasFlag("java")) {
+        // `--java` is the library for Java programs, as `--lib --target jvm`.
+        args.values["target"] = "jvm";
+        args.flags["lib"] = true;
+    }
     if (args.getValue("target") == "jvm") {
-        return jvmProgram(args, target, false);
+        return if (args.hasFlag("lib")) javaLibrary(args, target) else jvmProgram(args, target, false);
     }
     Bool wantBytecode = args.hasFlag("bytecode");
     Bool wantLib = args.hasFlag("lib");

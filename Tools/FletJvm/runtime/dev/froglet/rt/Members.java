@@ -308,7 +308,7 @@ public final class Members {
     }
 
     private static Object ofSorted(FSorted sorted, String name, Object[] a) {
-        boolean isMap = sorted.typeName().equals("SortedMap");
+        boolean isMap = sorted.$typeName().equals("SortedMap");
         switch (isMap && !name.equals("add") && !name.equals("contains") ? name : isMap ? "" : name) {
             case "add":
                 return sorted.add(a[0]);

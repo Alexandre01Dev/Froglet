@@ -16,6 +16,9 @@ export fun gluePrefix(): String {
     return "__flet_c_";
 }
 
+/// What a member of an exported class is there.
+export enum MemberRole { Constructor, Method, Getter, Setter }
+
 /// One function the library exports: an `export fun`, or a member of an exported class called through its glue.
 export class LibExport {
     /// The bytecode name of the function the wrapper calls: the export's (an overload's carries its parameter types:
@@ -38,8 +41,16 @@ export class LibExport {
     /// whose name is the library's own, because an imported module may declare a function of the same name: the
     /// bytecode names a function by its name only. Null when no glue could be written (see addCall).
     var calls: String? = null;
+    /// For Java: the function without its last parameters, whose defaults it takes (ExportsReader.parameterLists).
+    var isShorter: Bool = false;
+    /// A member: the class it is one of, what it is there, and its name in it, "" for a constructor without one.
+    var owner: String = "";
+    var role: MemberRole;
+    var member: String = "";
+    var isStatic: Bool = false;
 
     init(name: String, documentation: String?, line: Int) {
+        this.role = MemberRole.Method;
         this.name = name;
         this.documentation = documentation;
         this.line = line;
@@ -47,6 +58,13 @@ export class LibExport {
 
     fun isMember(): Bool {
         return this.memberSymbol != null;
+    }
+
+    fun place(owner: String, role: MemberRole, member: String, isStatic: Bool) {
+        this.owner = owner;
+        this.role = role;
+        this.member = member;
+        this.isStatic = isStatic;
     }
 }
 
@@ -95,10 +113,23 @@ class ExportsReader {
     var result: LibExports;
     var glueCount: Int = 0;
     var glue: List<String> = [];
+    /// For Java, which has overloads and waits: a function with defaults is offered without them too, and an async one is.
+    var isForJava: Bool = false;
 
     init(text: SourceText) {
         this.text = text;
         this.result = LibExports();
+    }
+
+    /// The parameters a caller can give: all of them, and for Java those that are left when the last ones take their defaults.
+    fun parameterLists(all: List<ParameterSyntax>): List<List<ParameterSyntax>> {
+        List<List<ParameterSyntax>> lists = [all];
+        var count = all.length;
+        while (this.isForJava && count > 0 && all[count - 1].defaultValue != null) {
+            count -= 1;
+            lists.add(all[0:count]);
+        }
+        return lists;
     }
 
     fun lineAt(position: Int): Int {
@@ -225,10 +256,19 @@ class ExportsReader {
                     entry.isExtern = function.isExtern();
                     entry.symbol = symbol.symbol;
                     entry.symbolLine = symbol.line;
-                    if (!entry.isGeneric && !entry.isAsync && !entry.isExtern) {
-                        entry.calls = this.addCall(function);
+                    Bool isCalled = !entry.isGeneric && (this.isForJava || !entry.isAsync) && !entry.isExtern;
+                    if (isCalled) {
+                        entry.calls = this.addCall(function, function.parameters);
                     }
                     this.result.functions.add(entry);
+                    for (fewer in this.parameterLists(function.parameters)[1:]) {
+                        LibExport shorter = LibExport(name, documentation, line);
+                        shorter.isShorter = true;
+                        shorter.calls = if (isCalled) this.addCall(function, fewer) else null;
+                        if (shorter.calls != null) {
+                            this.result.functions.add(shorter);
+                        }
+                    }
                     symbolUsed = true;
                 }
             } else if (declaration is ClassDeclarationSyntax klass) {
@@ -292,8 +332,9 @@ class ExportsReader {
         }
         // A class without an init is still built with Point(), which crosses as <lib>_Point_new.
         if (unnamed == 0 && !klass.isAbstract()) {
-            this.addMember("${name}_new", "the constructor '${name}()'", "init ${name}()", null, this.lineAt(klass.span().start), null, 0,
+            LibExport made = this.addMember("${name}_new", "the constructor '${name}()'", "init ${name}()", null, this.lineAt(klass.span().start), null, 0,
                 "(): ${name} {\n    return ${name}();\n}");
+            made.place(name, MemberRole.Constructor, "", true);
         }
         List<AnnotationStatementSyntax> pending = [];
         for (member in klass.members) {
@@ -328,8 +369,12 @@ class ExportsReader {
                         String stem = if (constructorName == null) "${name}_new" else "${name}_${given}";
                         String call = if (constructorName == null) name else "${name}.${given}";
                         String memberSymbol = if (overloaded) "${stem}_${suffix(constructor.parameters)}" else stem;
-                        this.addMember(memberSymbol, "the constructor '${shown}'", "init ${shown}", documentation, line, symbol.symbol, symbol.line,
-                            "(${parameters(constructor.parameters)}): ${name} {\n    return ${call}(${arguments(constructor.parameters)});\n}");
+                        for (taken in this.parameterLists(constructor.parameters)) {
+                            LibExport made = this.addMember(memberSymbol, "the constructor '${shown}'", "init ${shown}", documentation, line, symbol.symbol, symbol.line,
+                                "(${parameters(taken)}): ${name} {\n    return ${call}(${arguments(taken)});\n}");
+                            made.place(name, MemberRole.Constructor, given, true);
+                            made.isShorter = taken.length < constructor.parameters.length;
+                        }
                         symbolUsed = true;
                     }
                 }
@@ -383,7 +428,7 @@ class ExportsReader {
             if (p.isReference()) { hasRef = true; }
             if (p.identifier.text == "self") { hasSelf = true; }
         }
-        if (method.typeParameters != null || method.isAsync() || hasRef) {
+        if (method.typeParameters != null || (method.isAsync() && !this.isForJava) || hasRef) {
             String why = if (method.typeParameters != null) "it is generic, and a C symbol has one signature" else if (method.isAsync()) "it is async, and its Future cannot be awaited from C" else "a 'ref' parameter has no C counterpart";
             this.leave("The ${kind} '${shown}' (line ${line}) is not in the C library: ${why}.");
             return symbol.symbol != null;
@@ -395,21 +440,27 @@ class ExportsReader {
                 returns = ": ${returned}";
             }
         }
-        String receiver = if (hasSelf) "receiver" else "self";
-        var params = parameters(method.parameters);
-        if (!method.isStatic()) {
-            List<String> all = ["${receiver}: ${owner}"];
-            for (p in method.parameters) { all.add(parameter(p)); }
-            params = all.join(", ");
+        if (method.isAsync()) {
+            returns = futureOf(returns);
         }
-        String target = if (method.isStatic()) owner else receiver;
-        String call = "${target}.${methodName}(${arguments(method.parameters)})";
-        String body = if (returns.length == 0) "    ${call};" else "    return ${call};";
+        String receiver = if (hasSelf) "receiver" else "self";
         String stem = "${owner}_${methodName}";
         String memberSymbol = if (overloaded) "${stem}_${suffix(method.parameters)}" else stem;
         String declared = if (method.isStatic()) "static fun" else "fun";
-        this.addMember(memberSymbol, "the ${kind} '${shown}'", "${declared} ${shown}${returns}", documentation, line, symbol.symbol, symbol.line,
-            "(${params})${returns} {\n${body}\n}");
+        for (taken in this.parameterLists(method.parameters)) {
+            var params = parameters(taken);
+            if (!method.isStatic()) {
+                List<String> all = ["${receiver}: ${owner}"];
+                for (p in taken) { all.add(parameter(p)); }
+                params = all.join(", ");
+            }
+            String call = "${if (method.isStatic()) owner else receiver}.${methodName}(${arguments(taken)})";
+            String body = if (returns.length == 0) "    ${call};" else "    return ${call};";
+            LibExport made = this.addMember(memberSymbol, "the ${kind} '${shown}'", "${declared} ${shown}${returns}", documentation, line, symbol.symbol, symbol.line,
+                "(${params})${returns} {\n${body}\n}");
+            made.place(owner, MemberRole.Method, methodName, method.isStatic());
+            made.isShorter = taken.length < method.parameters.length;
+        }
         return true;
     }
 
@@ -427,16 +478,18 @@ class ExportsReader {
         String holder = if (field.isStatic()) owner else "self";
         String receiver = if (field.isStatic()) "" else "self: ${owner}";
         String isStatic = if (field.isStatic()) "static " else "";
-        this.addMember("${owner}_get_${fieldName}", "the getter of the field '${shown}'", "${isStatic}${shown}: ${fieldType}, read", documentation, line, null, 0,
+        LibExport getter = this.addMember("${owner}_get_${fieldName}", "the getter of the field '${shown}'", "${isStatic}${shown}: ${fieldType}, read", documentation, line, null, 0,
             "(${receiver}): ${fieldType} {\n    return ${holder}.${fieldName};\n}");
+        getter.place(owner, MemberRole.Getter, fieldName, field.isStatic());
         var mutable = false;
         if (field.keyword is SyntaxToken keyword) {
             mutable = keyword.kind == SyntaxKind.VarKeyword && !field.isReadonly();
         }
         if (mutable) {
             String params = if (field.isStatic()) "value: ${fieldType}" else "self: ${owner}, value: ${fieldType}";
-            this.addMember("${owner}_set_${fieldName}", "the setter of the field '${shown}'", "${isStatic}${shown}: ${fieldType}, written", null, line, null, 0,
+            LibExport setter = this.addMember("${owner}_set_${fieldName}", "the setter of the field '${shown}'", "${isStatic}${shown}: ${fieldType}, written", null, line, null, 0,
                 "(${params}) {\n    ${holder}.${fieldName} = value;\n}");
+            setter.place(owner, MemberRole.Setter, fieldName, field.isStatic());
         }
     }
 
@@ -444,7 +497,7 @@ class ExportsReader {
     /// compiled in the entry module, where the name resolves to the module's own function as any call there does.
     /// Null, and the export is then looked up by its name, when the glue could not call it with the same parameters:
     /// a parameter without a type or a `ref` one (both refused anyway), or one named like the function.
-    fun addCall(function: FunctionDeclarationSyntax): String? {
+    fun addCall(function: FunctionDeclarationSyntax, taken: List<ParameterSyntax>): String? {
         String target = function.identifier.text;
         for (p in function.parameters) {
             if (p.isReference() || p.identifier.text == target) { return null; }
@@ -459,15 +512,18 @@ class ExportsReader {
                 returns = ": ${returned}";
             }
         }
-        String call = "${target}(${arguments(function.parameters)})";
+        if (function.isAsync()) {
+            returns = futureOf(returns);
+        }
+        String call = "${target}(${arguments(taken)})";
         String body = if (returns.length == 0) "    ${call};" else "    return ${call};";
         String name = "${gluePrefix()}${this.glueCount}";
         this.glueCount += 1;
-        this.glue.add("fun ${name}(${parameters(function.parameters)})${returns} {\n${body}\n}\n\n");
+        this.glue.add("fun ${name}(${parameters(taken)})${returns} {\n${body}\n}\n\n");
         return name;
     }
 
-    fun addMember(memberSymbol: String, description: String, signature: String, documentation: String?, line: Int, symbol: String?, symbolLine: Int, declaration: String) {
+    fun addMember(memberSymbol: String, description: String, signature: String, documentation: String?, line: Int, symbol: String?, symbolLine: Int, declaration: String): LibExport {
         String name = "${gluePrefix()}${this.glueCount}";
         this.glueCount += 1;
         this.glue.add("fun ${name}${declaration}\n\n");
@@ -478,6 +534,7 @@ class ExportsReader {
         member.description = description;
         member.signature = signature;
         this.result.members.add(member);
+        return member;
     }
 }
 
@@ -486,6 +543,11 @@ fun unwrap(statement: StatementSyntax): StatementSyntax {
         return wrapped.declaration;
     }
     return statement;
+}
+
+/// What a call of an async function of the type `returns`, `: Int` or "", gives.
+fun futureOf(returns: String): String {
+    return if (returns == "") ": Future<Void>" else ": Future<${returns.substring(2)}>";
 }
 
 fun parameter(p: ParameterSyntax): String {
@@ -575,8 +637,9 @@ export fun readableIdentifier(name: String): String {
 }
 
 /// The exports of the module `tree` is the syntax of.
-export fun readExports(tree: SyntaxTree): LibExports {
+export fun readExports(tree: SyntaxTree, isForJava: Bool = false): LibExports {
     ExportsReader reader = ExportsReader(tree.text);
+    reader.isForJava = isForJava;
     reader.read(tree.root.statements);
     reader.result.moduleDocumentation = reader.moduleDocumentation();
     reader.result.glue = reader.glue.join("");
