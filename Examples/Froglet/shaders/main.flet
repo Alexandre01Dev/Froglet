@@ -2,10 +2,11 @@
 // ordinary function for each shader that gives a value. Nothing here needs a graphics card.
 //
 //     frog run main.flet
-import graphic.shader.{Attribute, GlslShader, Program, Shader, Uniform, UniformWriter, Vec2, shaderFromGlsl};
+import graphic.shader.{Attribute, GlslShader, Program, Shader, Uniform, UniformWriter, Vec2, Vec3, shaderFromGlsl};
 import world.{World};
 import blur.{Blur};
 import noise.{Noise};
+import lamps.{Lamp, Lamps};
 
 /// A binding gives each value to the graphics card. This one shows it instead.
 class Shown extends UniformWriter {
@@ -34,6 +35,10 @@ print("the same program: ${world.program() == program}");
 world.write(Shown());
 
 print("Blur reads the picture: ${Blur().program().readsPicture}");
+
+// A list of structs: two lamps of the four the shader has room for.
+print("Lamps:");
+Lamps(lamps: [Lamp(Vec3(1.0, 2.0, 3.0), Vec3(1.0, 0.5, 0.25), 8.0), Lamp(Vec3(4.0, 5.0, 6.0), Vec3(0.75, 0.75, 0.75), 9.0)], count: 2).write(Shown());
 
 // GLSL written by hand is the same thing to a binding.
 const byHand = shaderFromGlsl(

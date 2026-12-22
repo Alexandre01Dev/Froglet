@@ -268,6 +268,7 @@ JavaScript (blocks, loops, `if`/`else`; no interpreter loop, no `switch` on a pr
 - list slices, `l[a:b:step]`, their bounds normalized as the virtual machine normalizes them;
 - `std.math` (FROGLET_SPEC.md §13.8): the browser's `Math`, but for `round` (half away from zero, as on every backend)
   and `pow` (C's: `pow(1.0, NaN)` and `pow(-1.0, Infinity)` are 1.0).
+- `std.webgl` and `std.webgl.names`: the browser's WebGL2 ([below](#webgl2-stdwebgl)).
 
 The run-time errors are the VM's, with their codes:
 - overflow `FLET2003`;
@@ -291,6 +292,33 @@ The run-time errors are the VM's, with their codes:
 | `FLETJS022` (warning), `FLETJS023` | no clang for wasm32: the `@compute` functions stay JavaScript; clang failed on their C |
 
 `frog build --lib` and `--target web` cannot be combined.
+
+### WebGL2: `std.webgl`
+
+The whole WebGL2 API, under its own names and typed. `std.webgl.names` holds its 559 constants.
+
+```froglet
+include std.dom;
+include std.webgl;
+include std.webgl.names as GL;
+
+export fun start() {
+    const gl = webgl2(document.getElementById("screen"));
+    if (gl == null) { return; }                 // no WebGL2 here
+    gl.clearColor(0.1, 0.2, 0.3, 1.0);
+    gl.clear(GL.COLOR_BUFFER_BIT);
+}
+```
+
+- `webgl2(canvas, options)` gives the context, or null. Its objects are the browser's own.
+- `Float32Array`, `Int32Array`, `Uint32Array`, `Uint16Array` and `Uint8Array` are made from a length, a list or another
+  array. `get` and `set` check the index (FLET2501). `part` is a view of the same numbers, `asInts` too.
+- `matrixProduct`, `matrixInverse` and `matrixPlace` compute 4 by 4 matrices in place, in a `Float32Array` of 16.
+- `requestAnimationFrame`, `onScreen` (is the element seen?), `onPixels` (its size in pixels of the screen),
+  `lessMotion` and `copyPicture` (from one canvas to another).
+
+A page that uses none of it does not carry it. A native program has no `std.webgl`. Shaders are written in
+[DEW](shader.md) or in GLSL.
 
 ### Int: Number where it can, BigInt where it must
 

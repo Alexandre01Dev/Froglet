@@ -46,7 +46,7 @@ echo "exit $?" > "$work/mistakes.exit"; echo "exit 1" > "$work/mistakes.exit.wan
 check checker-refuses "$work/mistakes.exit" "$work/mistakes.exit.want"
 places "$work/mistakes.out" > "$work/mistakes.got"
 check checker-places "$work/mistakes.got" "$here/dew/mistakes.want"
-for name in noise sea land world blur; do
+for name in noise sea land world lamps blur; do
     timeout 60 "$frog" dew "$examples/$name.dew" > "$work/list-$name.log" 2>&1
     is "checker-accepts-$name" $?
 done
@@ -55,7 +55,7 @@ if [ "$only" != parser ]; then
     # 3. The text of each shader for each target, read by a compiler of GLSL.
     glslc=$(command -v glslc || true)
     [ -n "$glslc" ] || echo "skip glslc: not installed"
-    for pair in sea:Waves sea:Foam sea:Ocean land:Terrain land:Light land:Fog world:World blur:Blur; do
+    for pair in sea:Waves sea:Foam sea:Ocean land:Terrain land:Light land:Fog world:World lamps:Lamps blur:Blur; do
         file=${pair%%:*}; name=${pair##*:}
         for target in web opengl vulkan metal d3d12; do
             out=$work/$name-$target

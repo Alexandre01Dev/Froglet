@@ -155,7 +155,9 @@ frog dew world.dew World -o folder          the same, in folder/World.vert and f
 frog dew world.dew --targets                which targets it is right for, its exceptions, its GLSL blocks
 ```
 
-The text keeps your names, and says which file and line each part comes from.
+The text keeps your names, and says which file and line each part comes from. A piece used once is written where it is
+used, because a function for each piece takes longer to compile. A piece used twice is a function. When two names meet,
+one gets a number: `amount_2`. What nothing reads is left out.
 
 ## From Froglet
 

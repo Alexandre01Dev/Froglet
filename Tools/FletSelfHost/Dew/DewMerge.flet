@@ -336,8 +336,18 @@ class Merge {
         // The pixels first: what they read is what the vertices hand over.
         this.pixelStage();
         this.vertexStage();
+        this.blockTypes(this.program.pixel);
+        this.blockTypes(this.program.vertex);
         this.checkLimits();
         return this.program;
+    }
+
+    /// Both stages write the whole block, so each needs its structs, even those it never reads.
+    fun blockTypes(stage: IrStage) {
+        this.stage = stage;
+        for (uniform in this.program.uniforms) {
+            this.useType(uniform.variable.type);
+        }
     }
 
     fun startStage(stage: IrStage) {
