@@ -1,0 +1,39 @@
+// Written by `frog build --lib --for swift` from @SOURCE@: change that file and build again.
+#include "@CMODULE@.h"
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+int32_t @VERSION@(void);
+int32_t @SHARED@(uintptr_t *runtime);
+void @DESTROY@(uintptr_t runtime);
+
+static pthread_key_t key;
+static pthread_once_t made = PTHREAD_ONCE_INIT;
+
+// The thread ends. What it calls after this has another line made for it, and this again.
+static void let_go(void *given) {
+    swift_@NAME@_thread *own = given;
+    if (own->raised != NULL) own->drop(own->raised);
+    @DESTROY@(own->runtime);
+    free(own);
+}
+
+static void make(void) {
+    if (@VERSION@() != @ABI@ || pthread_key_create(&key, let_go) != 0) {
+        fprintf(stderr, "@NAME@: its Swift files and its native library were not built together\n");
+        abort();
+    }
+}
+
+swift_@NAME@_thread *swift_@NAME@_own(void) {
+    pthread_once(&made, make);
+    swift_@NAME@_thread *own = pthread_getspecific(key);
+    if (own == NULL) {
+        own = calloc(1, sizeof *own);
+        if (own == NULL || pthread_setspecific(key, own) != 0) abort();
+        // The library starts with the first of them. One that did not start says why at each call.
+        @SHARED@(&own->runtime);
+    }
+    return own;
+}

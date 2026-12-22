@@ -68,6 +68,7 @@ class GoWriter {
     var out: List<String> = [];
     /// What each thing is called, by what has the name: a type of the library, `Medal.Gold`, the symbol of a function.
     var names: Map<String, String> = {};
+    /// The names of the package that are given already.
     var taken: List<String> = [];
     var errorName: String = "Error";
     /// The generic type of a map whose keys Go's maps cannot hold, and the function that gives the address of a value: "" when
@@ -79,6 +80,8 @@ class GoWriter {
         this.library = library;
         this.target = target;
         this.own = goPackageName(library.name);
+        // What Go's files call the library by.
+        this.taken.add("C");
         this.nameAll();
     }
 

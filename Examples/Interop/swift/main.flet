@@ -1,0 +1,11 @@
+// greet.swift is made into a library first, which Swift writes with its header, libgreet.h:
+//
+//     swiftc -parse-as-library -emit-library -emit-clang-header-path libgreet.h greet.swift -o libgreet.dylib
+//     frog run main.flet                                                       (libgreet.so on Linux)
+//
+// The header beside the program is a module, and frog finds the library by its name.
+import libgreet.{greet, fib, Tone}
+
+print(greet("Ada", Tone.ToneCalm));
+print(greet("Zoé", Tone.ToneLoud));
+print("the 50th number of Fibonacci: ${fib(50)}");

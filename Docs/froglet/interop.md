@@ -126,6 +126,12 @@ import libgreet.{Greet, Fib}
 print(Greet("ada") ?? "");
 ```
 
+In Swift, from 6.3, where `@c` before a function gives it the name and the types of C (`Examples/Interop/swift/`):
+
+```bash
+swiftc -parse-as-library -emit-library -emit-clang-header-path libgreet.h greet.swift -o libgreet.dylib
+```
+
 A static library (`.a`) is linked into your program. A shared one is found where it is while you work; `frog build` copies it beside the
 program, and the two travel together. Its functions are looked up when they are first called: one that is missing is `FLET3102`, with the
 places where frog looked.
