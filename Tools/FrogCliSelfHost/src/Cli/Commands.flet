@@ -973,7 +973,11 @@ fun cmdBuild(args: CliArguments): Int {
         Int chunks = chunksFor(args, mod.functions.length);
         String workDir = workFolder(tc, "work", baseName, target.entryPath);
         var converted = now();
-        Module native = nativeModuleOf(mod, res.host);
+        Module? made = nativeModuleOrNull(mod, res.host);
+        if (made == null) {
+            return 1;
+        }
+        Module native = made;
         if (args.hasFlag("verbose")) {
             print("  native module made in ${now() - converted}");
         }
@@ -992,6 +996,20 @@ fun cmdBuild(args: CliArguments): Int {
         return 0;
     }
     return 0;
+}
+
+/// The module the native back end reads (Cli/NativeModule.flet), or null once the `capability` lines of project.pad that
+/// cannot be granted are said.
+fun nativeModuleOrNull(module: BytecodeModule, host: FletHost): Module? {
+    try {
+        return nativeModuleOf(module, host);
+    } catch (error: Error) {
+        if (error.code != "FLET4206") {
+            throw error;
+        }
+        cli.eprint("error ${error.code}: ${error.message}");
+        return null;
+    }
 }
 
 /// FROG_KEEP_BYTECODE=1: a native build also writes its bytecode, kept beside its LLVM units as module.fletbc
@@ -1018,6 +1036,8 @@ fun nativeModuleChecked(native: Module, mod: BytecodeModule, host: FletHost, chu
         return true;
     }
     Module read = readModule(writeBytecode(mod, host));
+    // Not in the bytecode.
+    read.grants = native.grants;
     if (emitFullModule(native, entryFn) != emitFullModule(read, entryFn)) {
         cli.eprint("native module check: the whole module's IR differs from the bytecode's");
         return false;
@@ -1120,7 +1140,10 @@ fun cmdRun(args: CliArguments): Int {
         cli.eprint("error ${entry.error}");
         return 1;
     }
-    Module native = nativeModuleOf(res.module as BytecodeModule, res.host);
+    Module? native = nativeModuleOrNull(res.module as BytecodeModule, res.host);
+    if (native == null) {
+        return 1;
+    }
     String workDir = workFolder(tc, "run", baseName, target.entryPath);
     String binPath = if (cache.claim()) cache.artifactPath() else combine(workDir, "${baseName}${ext}");
     Int chunks = chunksFor(args, (res.module as BytecodeModule).functions.length);

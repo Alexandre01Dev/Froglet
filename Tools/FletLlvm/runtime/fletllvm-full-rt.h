@@ -253,6 +253,7 @@ void fletllvm_mod_types(FletLlvmModule *mod, const int32_t *orders, FrogletStatu
 void fletllvm_init_module(FletLlvmModule *mod, FrogletStatus *status);
 int32_t fletllvm_program_main(FletLlvmModule *mod, FrogletStatus *status);
 int64_t fletllvm_chosen_entry(int64_t count);
+void fletllvm_program_grants(const char *text, int64_t length, FrogletStatus *status);
 FletLlvmModule *fletllvm_module_alloc(void);
 
 #ifdef __cplusplus

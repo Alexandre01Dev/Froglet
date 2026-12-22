@@ -4970,6 +4970,13 @@ FROGLET_RT_API void froglet_cli_set_args(int argc, char **argv);
 FROGLET_RT_API void froglet_cli_set_frog_path(const char *path);
 FROGLET_RT_API void froglet_cli_sync_pwd(void);
 FROGLET_RT_API void froglet_grants_init(const FrogletRuntimeGrants *grants);
+/* The folder a grant names, as the checks compare it: from `base` when it is relative, its links followed. On the heap;
+ * NULL for a device, a share, or a path that cannot be resolved, which are never granted. */
+FROGLET_RT_API char *froglet_grants_folder(const char *folder, const char *base);
+/* Why the program may not read (or `write`) a path, or read a variable, in the virtual machine's words, on the heap; NULL
+ * when it may. */
+FROGLET_RT_API char *froglet_grants_file_refusal(const char *path, bool write);
+FROGLET_RT_API char *froglet_grants_env_refusal(const char *name);
 
 FROGLET_RT_API FrogletValue froglet_std_cli_args(const FrogletListDef *string_list_def, FrogletStatus *status);
 FROGLET_RT_API void froglet_std_cli_eprint(FrogletValue value, FrogletStatus *status);

@@ -326,6 +326,20 @@ EOF
 frog_test "$work" project
 [ "$code" = 0 ] && says "$out" "ok    project/tests/shop_test.flet › testReadsBesideTheManifest (T)" && says "$out" "2 tests passed"
 check "a project's test imports its modules by the project's name and runs in the project's folder" $? "exit $code: $out $err"
+mkdir -p "$work/limits"
+printf 'project acme.limits {\n    include std\n    capability fs "."\n}\n' > "$work/limits/project.pad"
+printf 'granted\n' > "$work/limits/data.txt"
+cat > "$work/limits/limits_test.flet" <<'EOF'
+include std.fs as fs;
+
+fun testReadsOutside() { print(fs.readText("../kinds/helper.flet")); }
+
+fun testReadsInside() { assert(fs.exists("data.txt")); }
+EOF
+frog_test "$work" limits
+[ "$code" = 1 ] && says "$out" "FAIL  limits/limits_test.flet › testReadsOutside" && says "$out" "ok    limits/limits_test.flet › testReadsInside" &&
+    says "$err" "error FLET3006: '../kinds/helper.flet' is outside the folders granted to read (" && ! says "$out$err" "testHelper"
+check "a test reaches the files its project.pad grants, and no other" $? "exit $code: $out $err"
 
 echo "$passed of $total checks pass"
 [ "$passed" = "$total" ]

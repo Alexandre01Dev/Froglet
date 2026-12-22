@@ -224,6 +224,68 @@ static char *fletllvm_copied(const char *text) {
     return copy != NULL ? (char *)memcpy(copy, text, size) : NULL;
 }
 
+/* What this program may reach of the files and the environment (froglet_grants_init), as whoever built it wrote it
+ * (Tools/FrogCliSelfHost/src/Cli/RuntimeGrants.flet): fields that end with a zero, each a letter and a text. B: the
+ * folder relative paths start from; M: the manifest's name, which a refusal gives; W, R: a folder to read and write, or
+ * to read; E: the environment, every variable of it unless V names some. The program does not start when a folder is a
+ * device's. */
+void fletllvm_program_grants(const char *text, int64_t length, FrogletStatus *status) {
+    size_t fields = 0;
+    for (int64_t i = 0; i < length; i++)
+        fields += text[i] == 0;
+    const char **lists = (const char **)calloc(3 * fields + 1, sizeof *lists);
+    if (lists == NULL) {
+        froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory reading what the program may reach.");
+        return;
+    }
+    const char **folders = lists, **read_only = lists + fields, **variables = lists + 2 * fields;
+    FrogletRuntimeGrants grants = {
+        false, NULL, folders, 0, read_only, 0, false, variables, 0, "project.pad", NULL
+    };
+    for (const char *field = text; field < text + length; field += strlen(field) + 1) {
+        const char *value = field + 1;
+        if (field[0] == 'B')
+            grants.base_directory = value;
+        else if (field[0] == 'M')
+            grants.manifest_name = value;
+        else if (field[0] == 'E')
+            grants.env_granted = true;
+        else if (field[0] == 'V')
+            variables[grants.env_pattern_count++] = value;
+        else if (field[0] == 'W' || field[0] == 'R') {
+            char *folder = froglet_grants_folder(value, grants.base_directory);
+            if (folder == NULL) {
+                char message[512];
+                snprintf(message, sizeof message, "%s grants the folder '%s', which is a device, or whose links never end: "
+                    "it is never granted.", grants.manifest_name, value);
+                fletllvm_fail_with(status, "FLET3006", fletllvm_copied(message));
+                return;
+            }
+            if (field[0] == 'W')
+                folders[grants.write_folder_count++] = folder;
+            else
+                read_only[grants.read_folder_count++] = folder;
+        }
+    }
+    froglet_grants_init(&grants);
+}
+
+typedef enum FletLlvmAsked { FLETLLVM_READS, FLETLLVM_WRITES, FLETLLVM_VARIABLE } FletLlvmAsked;
+
+/* A call the grants refused says which path or variable and the line that would grant it, as the virtual machine does. */
+static void fletllvm_say_refusal(FrogletStatus *status, FrogletValue asked, FletLlvmAsked how) {
+    if (!froglet_failed(status) || strcmp(status->code, "FLET3006") != 0)
+        return;
+    char *name = froglet_text_to_cstr(froglet_as_text(asked));
+    char *message = name == NULL ? NULL : how == FLETLLVM_VARIABLE ? froglet_grants_env_refusal(name)
+        : froglet_grants_file_refusal(name, how == FLETLLVM_WRITES);
+    free(name);
+    if (message == NULL)
+        return;
+    status->code = status->message = NULL;
+    fletllvm_fail_with(status, "FLET3006", message);
+}
+
 /* The virtual machine's failure for a missing key (FletVirtualMachine.TryGetIndex): FLET2502, "<kind> does not contain
  * key '<the key's display>'." */
 static void fletllvm_fail_missing_key(FrogletStatus *status, const char *kind, const FrogletValue *key) {
@@ -3632,8 +3694,13 @@ void fletllvm_call_native(FletLlvmModule *mod, int32_t native_idx,
         return;
     }
     if (id == FLETLLVM_N_std_toUtf8 && argc == 1 && args[0].kind == FROGLET_STRING) {
-        char *utf8 = froglet_text_to_cstr(froglet_as_text(args[0]));
-        size_t len = utf8 ? strlen(utf8) : 0;
+        /* Its length is asked for: a text may hold a zero. */
+        size_t len = 0;
+        char *utf8 = froglet_lib_text_to_utf8(args[0], &len);
+        if (utf8 == NULL) {
+            froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory encoding a String.");
+            return;
+        }
         FrogletValue v = froglet_list_new(&fletllvm_any_list_def, (int64_t)len, status);
         if (!froglet_failed(status)) {
             FrogletList *l = froglet_as_list(v);
@@ -3797,27 +3864,33 @@ void fletllvm_call_native(FletLlvmModule *mod, int32_t native_idx,
     }
     if (id == FLETLLVM_N_std_env_get && argc == 1) {
         froglet_move(out, froglet_std_env_get(args[0], status));
+        fletllvm_say_refusal(status, args[0], FLETLLVM_VARIABLE);
         return;
     }
     if (id == FLETLLVM_N_std_fs_readText && argc == 1) {
         froglet_move(out, froglet_std_fs_read_text(args[0], status));
+        fletllvm_say_refusal(status, args[0], FLETLLVM_READS);
         return;
     }
     if (id == FLETLLVM_N_std_fs_writeText && argc == 2) {
         froglet_std_fs_write_text(args[0], args[1], status);
+        fletllvm_say_refusal(status, args[0], FLETLLVM_WRITES);
         froglet_move(out, froglet_null());
         return;
     }
     if (id == FLETLLVM_N_std_fs_exists && argc == 1) {
         froglet_move(out, froglet_from_bool(froglet_std_fs_exists(args[0], status)));
+        fletllvm_say_refusal(status, args[0], FLETLLVM_READS);
         return;
     }
     if (id == FLETLLVM_N_std_fs_list && argc == 1) {
         froglet_move(out, froglet_std_fs_list(args[0], &fletllvm_any_list_def, status));
+        fletllvm_say_refusal(status, args[0], FLETLLVM_READS);
         return;
     }
     if (id == FLETLLVM_N_std_fs_readBytes && argc == 1) {
         FrogletValue raw = froglet_std_fs_read_bytes(args[0], &fletllvm_u8_list_def, status);
+        fletllvm_say_refusal(status, args[0], FLETLLVM_READS);
         if (froglet_failed(status))
             return;
         /* Convert to uniform FrogletValue list so all List ops work identically. */
@@ -3836,11 +3909,13 @@ void fletllvm_call_native(FletLlvmModule *mod, int32_t native_idx,
     }
     if (id == FLETLLVM_N_std_fs_writeBytes && argc == 2) {
         froglet_std_fs_write_bytes(args[0], args[1], status);
+        fletllvm_say_refusal(status, args[0], FLETLLVM_WRITES);
         froglet_move(out, froglet_null());
         return;
     }
     if (id == FLETLLVM_N_std_fs_createFolder && argc == 1) {
         froglet_std_fs_create_folder(args[0], status);
+        fletllvm_say_refusal(status, args[0], FLETLLVM_WRITES);
         froglet_move(out, froglet_null());
         return;
     }
@@ -3932,10 +4007,9 @@ void fletllvm_get_native_prop(FletLlvmModule *mod, const FrogletValue *receiver,
         return;
     }
     if (receiver->kind == FROGLET_STRING && strcmp(prop, "utf8Length") == 0) {
-        char *utf8 = froglet_text_to_cstr(froglet_as_text(*receiver));
-        int64_t n = utf8 ? (int64_t)strlen(utf8) : 0;
-        free(utf8);
-        froglet_move(out, froglet_from_i64(n));
+        size_t n = 0;
+        free(froglet_lib_text_to_utf8(*receiver, &n));
+        froglet_move(out, froglet_from_i64((int64_t)n));
         return;
     }
     if (receiver->kind == FROGLET_LIST && (strcmp(prop, "last") == 0 || strcmp(prop, "first") == 0)) {

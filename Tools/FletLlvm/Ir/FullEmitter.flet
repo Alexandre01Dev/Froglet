@@ -4764,6 +4764,9 @@ fun programMainDeclarations(module: Module, name: String?, out: List<String>) {
     if (name != null) {
         out.add("declare void @froglet_futures_drain(ptr)");
     }
+    if (module.grants != null) {
+        out.add("declare void @fletllvm_program_grants(ptr, i64, ptr)");
+    }
 }
 
 /// The program's entry, @fletllvm_program_main; gives the indexes of the entry functions it may call.
@@ -4772,11 +4775,25 @@ fun emitProgramMain(module: Module, entryFuncName: String?, out: List<String>, s
     // then entry function (if named and 0-arg), returning Int exit code if Int.
     List<Int> entries = entryFunctions(module, entryFuncName);
     Bool chosen = isChosenEntry(entryFuncName);
+    String? grants = module.grants;
+    List<UInt8> granted = toUtf8(grants ?? "");
+    if (grants != null) {
+        out.add("@fl_grants = private unnamed_addr constant [${granted.length + 1} x i8] c\"" + encodeLlvmCString(granted) + "\\00\"");
+    }
     out.add("define i32 @fletllvm_program_main(ptr %mod, ptr %status) {");
     out.add("entry:");
     out.add("  %ret = alloca %FrogletValue");
     if (chosen) {
         out.add("  %chosen = call i64 @fletllvm_chosen_entry(i64 ${entries.length})");
+    }
+    if (grants != null) {
+        out.add("  call void @fletllvm_program_grants(ptr @fl_grants, i64 ${granted.length}, ptr %status)");
+        out.add("  %g0 = load ptr, ptr %status");
+        out.add("  %refused = icmp ne ptr %g0, null");
+        out.add("  br i1 %refused, label %ungranted, label %granted");
+        out.add("ungranted:");
+        out.add("  ret i32 0");
+        out.add("granted:");
     }
     out.add("  call void @llvm.memset.p0.i64(ptr %ret, i8 0, i64 16, i1 false)");
     out.add("  call void @flet_top(ptr %mod, ptr null, ptr null, i32 0, ptr %ret, ptr %status)");

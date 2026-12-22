@@ -3,7 +3,8 @@
 # written (ProjectSystem/FletDependencyLock.flet), and what the compiler lets a package import, include and reach
 # (FletInstalledPackages.flet, SourceModuleGraph.flet), hostile cases included: a dependency that imports what it does
 # not declare, that includes files outside its folder, that calls native code without the grant; a lock that is missing,
-# edited, unreadable or that grants less than a package declares.
+# edited, unreadable or that grants less than a package declares. Then what the program, a package's code included, may
+# reach once it runs (Cli/RuntimeGrants.flet): the files and variables project.pad grants, and no other.
 #
 #   bash Tools/FrogCliSelfHost/tests/Packages.sh <native frog> <work folder>
 #
@@ -20,6 +21,9 @@ work=$(cd "$work" && pwd)
 frog=$(cd "$(dirname "$frog")" && pwd)/$(basename "$frog")
 export FROG_REPO_ROOT="$root" USERPROFILE="$work/home"
 mkdir -p "$work/home"
+
+windows=0
+case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) windows=1 ;; esac
 
 total=0
 passed=0
@@ -150,8 +154,12 @@ in_dir grant install --allow-capability net,fs
     [ "$(tr -d ' \n' < "$work/grant/frog.lock")" = '{"formatVersion":2,"requires":{"acme.files":"path:../lib/files"},"packages":{"acme.files":{"version":"0.1.0","capabilities":["fs"],"dependencies":{},"path":"../lib/files"}}}' ]
 check "--allow-capability grants what the package declares, and no more" $? "exit $code: $out $(cat "$work/grant/frog.lock" 2>&1)"
 in_dir grant run
+[ "$code" = 2 ] && [ "$out" = "FLET3006: files are not granted: 'main.flet' cannot be read; add 'capability fs-read \"<folder>\" (or capability fs \"<folder>\")' to project.pad." ]
+check "with its grant the package's code compiles, and reaches no file, for the project grants none" $? "exit $code: $out"
+file grant/project.pad 'project grant {\n    include std\n    capability fs "."\n    dependencies { acme.files { path = "../lib/files" } }\n}\n'
+in_dir grant run
 [ "$code" = 0 ] && [ "$out" = "true" ]
-check "with its grant the package's code runs" $? "exit $code: $out"
+check "with the project's own line too, it reads the folder of that line" $? "exit $code: $out"
 cp "$work/grant/frog.lock" "$work/granted.lock"
 sed '/capabilities/,/\]/d' "$work/granted.lock" > "$work/grant/frog.lock"
 cp "$work/grant/frog.lock" "$work/ungranted.lock"
@@ -233,6 +241,107 @@ in_dir handles install
 in_dir handles check --no-fix main.flet
 [ "$code" = 1 ] && says "$out" "FLET1739" && says "$out" "declares native code (extern \"c\" handle Thing)"
 check "a forbid line refuses a package's native handle, even without a native function" $? "exit $code: $out"
+
+# ── what the program may reach once it runs ──
+package lib/disk acme.disk '    capabilities fs, env\n'
+file lib/disk/disk.flet 'include std.fs as fs;\ninclude std.env as env;\nexport fun read(path: String): String { return fs.readText(path).trim(); }\nexport fun write(path: String): String { fs.writeText(path, "x"); return "written"; }\nexport fun has(path: String): String { return str(fs.exists(path)); }\nexport fun variable(name: String): String { return if (env.get(name) == null) "unset" else "set"; }\n'
+limits='project limits {\n    include std\n    dependencies { acme.disk { path = "../lib/disk" } }\n'
+file limits/project.pad "$limits    capability fs \"data\", \"made\"\n    capability fs-read \"shown\"\n    capability env PATH, \"ACME_*\"\n}\n"
+file limits/data/in.txt 'inside\n'
+file limits/shown/a.txt 'shown\n'
+file limits/database/b.txt 'beside\n'
+file kept.txt 'kept from the program\n'
+cat > "$work/limits/main.flet" <<'EOF'
+import acme.disk.{read, write, has, variable};
+fun tried(what: String, act: fun(): String) {
+    try { print(what, act()); } catch (error: Error) { print(what, error.code, error.message); }
+}
+tried("inside", fun(): String => read("data/in.txt"));
+tried("a new file", fun(): String => write("data/new.txt"));
+tried("a folder still to make", fun(): String => write("made"));
+tried("read only", fun(): String => read("shown/a.txt"));
+tried("written there", fun(): String => write("shown/a.txt"));
+tried("above", fun(): String => read("../kept.txt"));
+tried("back", fun(): String => read("data/../../kept.txt"));
+tried("there", fun(): String => has("../kept.txt"));
+tried("beside", fun(): String => read("database/b.txt"));
+tried("written above", fun(): String => write("../escaped.txt"));
+tried("a device", fun(): String => read("/dev/null"));
+tried("no path", fun(): String => read(""));
+tried("a variable", fun(): String => variable("PATH"));
+tried("by its prefix", fun(): String => variable("ACME_ONE"));
+tried("another", fun(): String => variable("HOME"));
+EOF
+in_dir limits install --allow-capability fs,env
+in_dir limits run
+real=$(cd "$work/limits" && pwd -P)
+cat > "$work/limits.want" <<EOF
+inside inside
+a new file written
+a folder still to make written
+read only shown
+written there FLET3006 'shown/a.txt' may only be read: it is in a 'capability fs-read' folder; add 'capability fs "<folder>"' to project.pad to change it.
+above FLET3006 '../kept.txt' is outside the folders granted to read ($real/data, $real/made, $real/shown); add 'capability fs-read "<folder>" (or capability fs "<folder>")' to project.pad.
+back FLET3006 'data/../../kept.txt' is outside the folders granted to read ($real/data, $real/made, $real/shown); add 'capability fs-read "<folder>" (or capability fs "<folder>")' to project.pad.
+there FLET3006 '../kept.txt' is outside the folders granted to read ($real/data, $real/made, $real/shown); add 'capability fs-read "<folder>" (or capability fs "<folder>")' to project.pad.
+beside FLET3006 'database/b.txt' is outside the folders granted to read ($real/data, $real/made, $real/shown); add 'capability fs-read "<folder>" (or capability fs "<folder>")' to project.pad.
+written above FLET3006 '../escaped.txt' is outside the folders granted to write ($real/data, $real/made); add 'capability fs "<folder>"' to project.pad.
+a device FLET3006 '/dev/null' is a device or a network share, which is never granted.
+no path FLET3002 A path is a non-empty String without NUL characters.
+a variable set
+by its prefix unset
+another FLET3006 the variable 'HOME' is not among those granted (PATH, ACME_*): add it to the 'capability env' line of project.pad.
+EOF
+if [ "$windows" = 0 ]; then
+    printf '%s\n' "$out" | diff "$work/limits.want" - > "$work/limits.diff" 2>&1 && [ "$code" = 0 ] && [ ! -e "$work/escaped.txt" ]
+    check "a package reaches the files and the variables the project grants, and a refusal names the line to add" $? "exit $code: $(cat "$work/limits.diff" 2>/dev/null)"
+    # From another folder: the paths are the manifest's, as on the C# machine.
+    in_dir . run limits/main.flet
+    printf '%s\n' "$out" | diff "$work/limits.want" - > "$work/limits.diff" 2>&1
+    check "and the same wherever frog is started" $? "exit $code: $(cat "$work/limits.diff")"
+    ln -sfn ../.. "$work/limits/data/up"
+    ln -sfn ../../made-through.txt "$work/limits/data/nowhere"
+    ln -sfn loop "$work/limits/data/loop"
+    ln -sfn /dev "$work/limits/data/dev"
+    ln -sfn in.txt "$work/limits/data/same"
+    cat > "$work/limits/links.flet" <<'EOF'
+import acme.disk.{read, write};
+fun tried(what: String, act: fun(): String) {
+    try { print(what, act()); } catch (error: Error) { print(what, error.code); }
+}
+tried("a link inside", fun(): String => read("data/same"));
+tried("a link above", fun(): String => read("data/up/kept.txt"));
+tried("a link that leads nowhere yet", fun(): String => write("data/nowhere"));
+tried("a link to itself", fun(): String => read("data/loop"));
+tried("a link to the devices", fun(): String => read("data/dev/null"));
+EOF
+    in_dir limits run links.flet
+    [ "$out" = "a link inside inside
+a link above FLET3006
+a link that leads nowhere yet FLET3006
+a link to itself FLET3006
+a link to the devices FLET3006" ] && [ ! -e "$work/made-through.txt" ]
+    check "no link leads the program out of the folders granted" $? "exit $code: $out"
+fi
+file limits/project.pad "$limits    capability froglet-native \"a tool of whoever starts it\"\n}\n"
+file limits/tool.flet 'import acme.disk.{read, variable};\nprint(read("kept.txt"), variable("HOME"));\n'
+in_dir . run limits/tool.flet
+[ "$code" = 0 ] && [ "$out" = "kept from the program set" ]
+check "a project that asks for froglet-native keeps the rights and the folder of whoever starts it" $? "exit $code: $out"
+file limits/project.pad "$limits}\n"
+sed 's/^    capabilities fs, env$/&\n    capability froglet-native "me too"/' "$work/lib/disk/project.pad" > "$work/disk.pad" && cp "$work/disk.pad" "$work/lib/disk/project.pad"
+in_dir limits run tool.flet
+[ "$code" = 2 ] && says "$out" "FLET3006: files are not granted" && ! says "$out" "kept from"
+check "a dependency's manifest cannot ask for it" $? "exit $code: $out"
+file limits/project.pad "$limits    capability fs \"data\", \"/dev\"\n    capability net \"ftp://a.b\"\n    capability env \"A B\"\n}\n"
+in_dir limits run tool.flet
+[ "$windows" = 1 ] || { [ "$code" = 1 ] && says "$out" "The capability statements of project.pad cannot be granted" && says "$out" "line 4 of project.pad: '/dev' is a device or a network share" &&
+    says "$out" "line 5 of project.pad: 'ftp://a.b': only http, https, ws and wss origins are endpoints." && says "$out" "line 6 of project.pad: 'A B' is not an environment variable name"; }
+check "a line that cannot be granted stops the program before it is made" $? "exit $code: $out"
+file limits/project.pad "$limits    capability fs \"data\"\n    capability fs \"/\"\n}\n"
+in_dir limits check --no-fix tool.flet
+[ "$code" = 1 ] && says "$out" "FLET4206: 'capability fs' is already requested by an earlier line; withdraw it with 'capability fs off' or keep one line."
+check "a second line for one capability is refused" $? "exit $code: $out"
 
 # ── the system's programs: the project asks for them itself, whatever frog.lock grants a package ──
 package lib/runner acme.runner '    capabilities process\n'
