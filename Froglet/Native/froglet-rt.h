@@ -642,6 +642,8 @@ struct FrogletRecordDef {
      */
     uint16_t cell_size;
     const FrogletFieldSlot *slots;
+    /* The record's or enum's number among its module's types, for a test in place (fletllvm_mod_types); 0: none. */
+    uint16_t order;
 };
 
 /*
@@ -797,6 +799,8 @@ struct FrogletClassDef {
      */
     const struct FrogletRecordDef *value_layout;
     uint16_t value_offset;
+    /* The class's number among its module's types, those that extend it right after it; 0: none (fletllvm_mod_types). */
+    uint16_t order;
 };
 
 /*

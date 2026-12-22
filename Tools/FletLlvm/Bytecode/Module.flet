@@ -181,6 +181,8 @@ export class ClassDef {
     var unnamedConstructor: ClassConstructor?;
     var methods: List<ClassMethod>;
     var staticMethods: List<ClassMethod>;
+    /// What the emitter knows of a new instance (FullEmitter.newInstance), when it was worked out elsewhere; else "?".
+    var made: String = "?";
 
     init(id: Int, name: String, isAbstract: Bool, isInterface: Bool, isStruct: Bool, isError: Bool, baseClassId: Int, interfaces: List<String>, compatibleClassIds: List<Int>, assignableNames: List<String>, fields: List<ClassField>, staticFields: List<ClassStaticField>, constructors: List<ClassConstructor>, unnamedConstructor: ClassConstructor?, methods: List<ClassMethod>, staticMethods: List<ClassMethod>) {
         this.id = id;
@@ -218,8 +220,11 @@ export class EnumDef {
     var id: Int;
     var name: String;
     var variants: List<EnumVariantDef>;
+    /// The number of its first variant among those of every enum of the module (FullEmitter.firstVariant); -1: not worked out.
+    var firstValue: Int;
 
     init(id: Int, name: String, variants: List<EnumVariantDef>) {
+        this.firstValue = -1;
         this.id = id;
         this.name = name;
         this.variants = variants;

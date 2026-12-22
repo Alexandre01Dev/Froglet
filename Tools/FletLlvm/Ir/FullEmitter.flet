@@ -318,6 +318,61 @@ fun classFieldCount(module: Module, classId: Int, fieldIndex: Int): Int {
     return c.fields.length;
 }
 
+/// What a new instance of class `k` holds, when the code can write it: "s" for a struct or "c", then each field's default
+/// (scalarConstant), a space before each. "" when the runtime makes some of it (a text, a list, a map), or for a class
+/// of many fields.
+export fun newInstance(module: Module, k: Int): String {
+    if (k < 0 || k >= module.classes.length) {
+        return "";
+    }
+    ClassDef c = module.classes[k];
+    if (c.made != "?") {
+        return c.made;
+    }
+    var text = if (c.isStruct) "s" else "c";
+    if (c.id != k || c.fields.length > 32) {
+        return "";
+    }
+    for (field in c.fields) {
+        String value = if (field.defaultKind == 0) scalarConstant(field.defaultConstant) else "";
+        if (value == "") {
+            return "";
+        }
+        text = text + " " + value;
+    }
+    return text;
+}
+
+/// The parts of `text` between its spaces.
+fun wordsOf(text: String): List<String> {
+    List<String> words = [];
+    var word = "";
+    for (i in 0..text.length) {
+        String letter = text.substring(i, 1);
+        if (letter == " ") {
+            words.add(word);
+            word = "";
+        } else {
+            word = word + letter;
+        }
+    }
+    words.add(word);
+    return words;
+}
+
+/// The number of enum `e`'s first variant among those of every enum (fletllvm_mod_types).
+export fun firstVariant(module: Module, e: Int): Int {
+    EnumDef definition = module.enums[e];
+    if (definition.firstValue < 0) {
+        var first = 0;
+        for (k in 0..e) {
+            first += module.enums[k].variants.length;
+        }
+        definition.firstValue = first;
+    }
+    return definition.firstValue;
+}
+
 /// A constant whose value is in the code (FullWriter.constant), as a unit's key names it; "" for any other.
 fun scalarConstant(c: Constant): String {
     return match (c.kind) {
@@ -593,7 +648,7 @@ export class UnitRefs {
 }
 
 /// The table an operand of opcode `op` indexes, as a one-letter kind (c constants, g globals, k classes, n natives,
-/// f functions, e enums, r records), or "" for an operand that is not an index into a module table (a local, a count,
+/// f functions, e enums, r records; scanRefs adds o, the number of a type, and v, an enum's first value), or "" for an operand that is not an index into a module table (a local, a count,
 /// a field of a class, a jump). `second`: operand2. A CallFlet's function is called by its symbol instead.
 fun operandTable(op: Int, second: Bool): String {
     if (!second) {
@@ -3249,6 +3304,8 @@ class FullWriter {
                 pass = this.op("or i1 ${pass}, ${this.op("icmp eq i64 ${e.tag}, 0")}");
             }
             this.likely(pass, join, slow);
+        } else if (this.typeTest(typeConst) > 0 && (base == 15 || base == this.typeTest(typeConst) % 16)) {
+            this.branchOnTest(e, typeConst, this.typeTest(typeConst), join, slow);
         } else if (base == 9 || base == 4 || base == 8 || base == 15) {
             cache = "@fl_tc.${this.fnName}.${this.typeCaches.length}";
             this.typeCaches.add(cache);
@@ -3298,6 +3355,45 @@ class FullWriter {
         }
     }
 
+    /// Kinds.typeTest of type constant `typeConst`, or 0.
+    fun typeTest(typeConst: Int): Int {
+        Facts? facts = this.facts;
+        Int? test = if (facts == null) null else (facts as Facts).tests.get(typeConst);
+        return if (test == null) 0 else test as Int;
+    }
+
+    /// An i1: whether `e`, a cell of the kind `test` accepts (Kinds.typeTest), passes it: by the number its definition or
+    /// class holds.
+    fun passesTest(e: VEntry, test: Int): String {
+        Int base = test % 16;
+        String def = this.op("load ptr, ptr ${this.at(this.cell(e), 8)}${memoryNote(11)}");
+        String order = this.op("load i16, ptr ${this.at(def, if (base == 9) 74 else 40)}${memoryNote(11)}");
+        String number = this.op("zext i16 ${order} to i32");
+        String first = this.tableRef("o", test / 1048576);
+        Int count = test / 16 % 65536;
+        if (count == 1) {
+            return this.op("icmp eq i32 ${number}, ${first}");
+        }
+        return this.op("icmp ult i32 ${this.op("sub i32 ${number}, ${first}")}, ${count}");
+    }
+
+    /// Goes to `yes` when `e` passes type constant `typeConst`, of test `test`, else to `no`.
+    fun branchOnTest(e: VEntry, typeConst: Int, test: Int, yes: String, no: String) {
+        String text = this.module.constants[typeConst].text;
+        Int base = test % 16;
+        if (text.endsWith("?") && e.kind >= 32) {
+            String some = this.freshLabel("type");
+            this.line("br i1 ${this.op("icmp eq i64 ${e.tag}, 0")}, label %${yes}, label %${some}");
+            this.label(some);
+        }
+        if (e.kind % 32 != base || (e.kind >= 32 && !text.endsWith("?"))) {
+            String probe = this.freshLabel("type");
+            this.line("br i1 ${this.isKind(e, base)}, label %${probe}, label %${no}");
+            this.label(probe);
+        }
+        this.line("br i1 ${this.passesTest(e, test)}, label %${yes}, label %${no}");
+    }
+
     /// TypeIs against a kind, tested in place as fletllvm_matches_type_const tests it; against a class, a record, an
     /// enum or any other name, fletllvm_is_type, the value passed in registers.
     fun typeIs(typeConst: Int) {
@@ -3319,12 +3415,38 @@ class FullWriter {
             if (c.text.endsWith("?") && e.kind >= 32) {
                 bit = this.op("or i1 ${bit}, ${this.op("icmp eq i64 ${e.tag}, 0")}");
             }
+        } else if (this.typeTest(typeConst) > 0) {
+            Int known = this.typeTest(typeConst);
+            Int base = known % 16;
+            if (e.kind == base) {
+                bit = this.passesTest(e, known);
+            } else if (e.kind % 32 != 15 && e.kind % 32 != base) {
+                bit = if (e.kind >= 32 && c.text.endsWith("?")) this.op("icmp eq i64 ${e.tag}, 0") else "false";
+            } else {
+                String yes = this.freshLabel("is");
+                String no = this.freshLabel("isnot");
+                String join = this.freshLabel("join");
+                this.branchOnTest(e, typeConst, known, yes, no);
+                this.label(yes);
+                this.line("br label %${join}");
+                this.label(no);
+                this.line("br label %${join}");
+                this.label(join);
+                String bits = this.op("phi i64 [ 1, %${yes} ], [ 0, %${no} ]");
+                this.drop(1);
+                this.push(VEntry(3, 1, bits, "1", "", -1));
+                return;
+            }
         } else {
             String typeRef = this.tableRef("c", typeConst);
             bit = this.op("call i1 @fletllvm_is_type(ptr %mod, i64 ${e.bits}, i64 ${e.tag}, i32 ${typeRef})");
         }
         this.drop(1);
-        this.push(if (bit == "true") VEntry(3, 1, "1", "1", "", -1) else this.boolEntry(bit));
+        if (bit == "true" || bit == "false") {
+            this.push(VEntry(3, 1, if (bit == "true") "1" else "0", "1", "", -1));
+        } else {
+            this.push(this.boolEntry(bit));
+        }
     }
 
     /// CopyValue: only an object of a struct class is copied, by fletllvm_val_copy; any other value is its own copy
@@ -3548,6 +3670,33 @@ class FullWriter {
             this.boundBy(this.top(0), meet(this.top(0).kind, kind));
             return false;
         }
+        if (op == 80 && this.typeTest(op1) > 0) {
+            // CastType to a class, a record or an enum of the module: the value itself, or a failure.
+            VEntry e = this.top(0);
+            Int base = this.typeTest(op1) % 16;
+            if (e.kind % 32 == 15 || e.kind % 32 == base) {
+                String join = this.freshLabel("typed");
+                String slow = this.freshLabel("slow");
+                this.branchOnTest(e, op1, this.typeTest(op1), join, slow);
+                List<String> hot = this.aside(slow);
+                this.lend(e, 0);
+                this.usesTmp = true;
+                this.line("store i64 0, ptr %tmpk");
+                this.line("call void @fletllvm_cast_type(ptr %mod, ptr %s0, i32 ${this.tableRef("c", op1)}, ptr %tmp, ptr %status)");
+                this.checkStatus(true);
+                this.line("call void @fletllvm_val_release(ptr %tmp)");
+                this.line("br label %${join}");
+                this.back(hot);
+                this.label(join);
+                this.boundBy(e, meet(e.kind, kind));
+                return false;
+            }
+        }
+        if (op == 36 || op == 70 || op == 67) {
+            if (this.create(op, op1, op2, kind)) {
+                return false;
+            }
+        }
         if (op == 35) {
             this.nativeCall(op1, op2, kind);
             return false;
@@ -3632,6 +3781,67 @@ class FullWriter {
         }
         this.finish(count, this.result("call void " + text, kind));
         return false;
+    }
+
+    /// CreateObject, MakeRecord and MakeEnum: a new cell, whose fields the code writes, its operands' counts going with
+    /// them. False when the runtime makes it.
+    fun create(op: Int, op1: Int, op2: Int, kind: Int): Bool {
+        if (op == 67 && opPops(this.module, op, op1, op2) == 0) {
+            // A variant that holds nothing has one value, which its module keeps (fletllvm_mod_types).
+            if (op1 < 0 || op1 >= this.module.enums.length || op2 >= this.module.enums[op1].variants.length) {
+                return false;
+            }
+            String cells = this.op("load ptr, ptr ${this.at("%mod", 72)}, !invariant.load !2");
+            String number = this.op("sext i32 ${this.tableRef("v", firstVariant(this.module, op1))} to i64");
+            String first = this.op("getelementptr inbounds %FrogletValue, ptr ${cells}, i64 ${number}");
+            String cell = this.at(first, 16 * op2);
+            this.push(this.entry(2, kind, this.op("ptrtoint ptr ${cell} to i64"), "${8 + 256 * (op2 % 256)}"));
+            return true;
+        }
+        if (op == 36) {
+            String made = newInstance(this.module, op1);
+            if (made == "") {
+                return false;
+            }
+            String bits = this.op("call i64 @fletllvm_new_object(ptr %mod, i32 ${this.tableRef("k", op1)}, ptr %status)");
+            this.checkStatus(false);
+            String cell = this.op("inttoptr i64 ${bits} to ptr");
+            List<String> parts = wordsOf(made);
+            for (i in 1..parts.length) {
+                String p = this.at(cell, 16 * i);
+                this.toMemory(this.scalar(parts[i]), p, this.at(p, 8), fieldNote(i - 1));
+            }
+            this.push(this.entry(5, kind, bits, if (parts[0] == "s") "9" else "32777"));
+            return true;
+        }
+        Int count = if (op == 70) op2 else opPops(this.module, op, op1, op2);
+        if (count > 32) {
+            return false;
+        }
+        String call = if (op == 70) "@fletllvm_new_record(ptr %mod, i32 ${this.tableRef("r", op1)}, ptr %status)" else "@fletllvm_new_variant(ptr %mod, i32 ${this.tableRef("e", op1)}, i32 ${op2}, i32 ${count}, ptr %status)";
+        String bits = this.op("call i64 " + call);
+        this.checkStatus(false);
+        String cell = this.op("inttoptr i64 ${bits} to ptr");
+        for (i in 0..count) {
+            VEntry e = this.top(count - 1 - i);
+            this.ownCount(e);
+            String p = this.at(cell, 16 + 16 * i);
+            this.toMemory(e, p, this.at(p, 8), memoryNote(11));
+        }
+        this.forget(count);
+        this.push(this.entry(5, kind, bits, if (op == 70) "4" else "${8 + 256 * (op2 % 256)}"));
+        return true;
+    }
+
+    /// The value scalarConstant wrote as `text`.
+    fun scalar(text: String): VEntry {
+        if (text == "null") {
+            return this.nullEntry();
+        }
+        if (text == "true" || text == "false") {
+            return VEntry(3, 1, if (text == "true") "1" else "0", "1", "", -1);
+        }
+        return if (text.startsWith("f")) this.floatEntry(text.substring(1)) else this.intEntry(text);
     }
 
     /// CallNative(nativeIdx, argc): a function of the runtime, by its number.
@@ -3809,6 +4019,10 @@ fun emitRuntimeDecls(out: List<String>) {
     out.add("declare void @fletllvm_store_upvalue(ptr, i32, ptr)");
     out.add("declare void @fletllvm_call_value(ptr, ptr, ptr, i32, ptr, ptr)");
     out.add("declare void @fletllvm_create_object(ptr, i32, ptr, ptr)");
+    out.add("declare i64 @fletllvm_new_object(ptr, i32, ptr)");
+    out.add("declare i64 @fletllvm_new_record(ptr, i32, ptr)");
+    out.add("declare i64 @fletllvm_new_variant(ptr, i32, i32, i32, ptr)");
+    out.add("declare void @fletllvm_mod_types(ptr, ptr, ptr)");
     out.add("declare void @fletllvm_get_field(ptr, ptr, i32, i32, ptr, ptr)");
     out.add("declare void @fletllvm_set_field(ptr, ptr, i32, i32, ptr, i1, ptr)");
     out.add("declare void @fletllvm_call_method(ptr, ptr, i32, ptr, i32, ptr, ptr)");
@@ -4171,8 +4385,18 @@ fun emitModuleInit(module: Module, pool: StringPool, out: List<String>, symbols:
             out.add("  call void @fletllvm_mod_set_record_field(ptr %mod, i32 ${ri}, i32 ${fi}, ptr @.str.${fnId}, ptr @.str.${ftId})");
         }
     }
+    List<String> orders = [];
+    if (facts != null) {
+        for (order in (facts as Facts).orders) {
+            orders.add("i32 ${order}");
+        }
+    }
+    out.add("  call void @fletllvm_mod_types(ptr %mod, ptr ${if (orders.length > 0) "@fl_type_orders" else "null"}, ptr %status)");
     out.add("  ret void");
     out.add("}");
+    if (orders.length > 0) {
+        out.add("@fl_type_orders = internal constant [${orders.length} x i32] [${orders.join(", ")}]");
+    }
     out.add("");
 }
 
@@ -4457,9 +4681,9 @@ fun stableSymbols(module: Module, ends: List<Int>): List<String> {
     return symbols;
 }
 
-/// Fills `refs` with the module indices the code in [start, end) reads (operandTable, and a catch's message type),
-/// in their order of first use.
-fun scanRefs(module: Module, refs: UnitRefs, start: Int, end: Int) {
+/// Fills `refs` with the module indices the code in [start, end) reads (operandTable, a catch's message type, the
+/// number a type is tested by, and an enum's first value), in their order of first use.
+fun scanRefs(module: Module, refs: UnitRefs, start: Int, end: Int, facts: Facts?) {
     for (ip in start..end) {
         Int op = module.ops[ip];
         Int op1 = module.operands[ip];
@@ -4474,6 +4698,15 @@ fun scanRefs(module: Module, refs: UnitRefs, start: Int, end: Int) {
         }
         if (op == 50 && op2 >= 0) {
             refs.add("c", op2);
+        }
+        if (op == 67 && enumVariantArity(module, op1, op2) == 0) {
+            refs.add("v", firstVariant(module, op1));
+        }
+        if ((op == 13 || op == 14 || op == 80) && facts != null) {
+            Int? test = (facts as Facts).tests.get(op1);
+            if (test != null) {
+                refs.add("o", (test as Int) / 1048576);
+            }
         }
     }
 }
@@ -4543,7 +4776,7 @@ export class FullUnits {
         this.symbols = stableSymbols(module, this.ends);
         this.facts = factsOf(module, this.ends, entryFunction(module, entryFuncName));
         UnitRefs top = UnitRefs("@flet_refs_top");
-        scanRefs(module, top, 0, regionEnd(module, 0));
+        scanRefs(module, top, 0, regionEnd(module, 0), this.facts);
         this.tables.add(top);
         Int n = module.functions.length;
         if (this.batch == 1) {
@@ -4591,7 +4824,7 @@ export class FullUnits {
         this.names.add(name);
         UnitRefs table = UnitRefs("@flet_refs_" + name.substring(5));
         for (fi in functions) {
-            scanRefs(this.module, table, this.module.functions[fi].entryPoint, this.ends[fi]);
+            scanRefs(this.module, table, this.module.functions[fi].entryPoint, this.ends[fi], this.facts);
         }
         this.tables.add(table);
     }
@@ -4645,7 +4878,7 @@ export class FullUnits {
     /// identity.
     fun key(i: Int): String {
         UnitRefs table = this.tables[i];
-        List<String> parts = ["fletllvm unit key 4", "${this.unitName(i)} table ${table.values.length}"];
+        List<String> parts = ["fletllvm unit key 5", "${this.unitName(i)} table ${table.values.length}"];
         for (fi in this.members[i - 1]) {
             Function f = this.module.functions[fi];
             Int start = f.entryPoint;
@@ -4677,7 +4910,11 @@ export class FullUnits {
                 String a = if (first != "" && op1 >= 0) "${first}${table.slotOf(first, op1)}" else "${op1}";
                 String b = if (second != "" && op2 >= 0) "${second}${table.slotOf(second, op2)}" else "${op2}";
                 if (op == 67) {
-                    code.add("${op} ${a} ${b} a${enumVariantArity(this.module, op1, op2)}");
+                    Int arity = enumVariantArity(this.module, op1, op2);
+                    code.add("${op} ${a} ${b} a${arity}" + (if (arity == 0) " v${table.slotOf("v", firstVariant(this.module, op1))}" else ""));
+                } else if (op == 36) {
+                    // CreateObject: what the code writes in it (newInstance).
+                    code.add("${op} ${a} ${b} ${newInstance(this.module, op1)}");
                 } else if (op == 60) {
                     List<String> captures = [];
                     for (c in this.module.functions[op1].captures) {
@@ -4702,11 +4939,13 @@ export class FullUnits {
                 } else if (op == 13 && op1 >= 0 && op1 < this.module.constants.length) {
                     // CheckType: what its type constant lets the code test inline (FullWriter.checkType).
                     Constant type = this.module.constants[op1];
-                    code.add("${op} ${a} ${b} t${typeTestKind(type)} ${type.text.endsWith("?")}");
+                    code.add("${op} ${a} ${b} t${typeTestKind(type)} ${type.text.endsWith("?")}${this.testText(table, op1)}");
+                } else if (op == 80 && op1 >= 0 && op1 < this.module.constants.length) {
+                    code.add("${op} ${a} ${b} ${this.module.constants[op1].text.endsWith("?")}${this.testText(table, op1)}");
                 } else if (op == 14 && op1 >= 0 && op1 < this.module.constants.length) {
                     // TypeIs: what its type constant lets the code test inline (FullWriter.typeIs).
                     Constant type = this.module.constants[op1];
-                    code.add("${op} ${a} ${b} t${typeTestKind(type)} ${type.text.endsWith("?")}");
+                    code.add("${op} ${a} ${b} t${typeTestKind(type)} ${type.text.endsWith("?")}${this.testText(table, op1)}");
                 } else if (op == 0 && this.module.constants[op1].kind == 5) {
                     // LoadConstant of a String, read in place (FullWriter.constant).
                     code.add("${op} ${a} s");
@@ -4727,6 +4966,13 @@ export class FullUnits {
             parts.add(code.join(";"));
         }
         return parts.join("\n");
+    }
+
+    /// How the code tests type constant `index` in place (Kinds.typeTest), or nothing: the slot of the first number, then how
+    /// many pass and what they are of.
+    fun testText(table: UnitRefs, index: Int): String {
+        Int? known = this.facts.tests.get(index);
+        return if (known == null) "" else " o${table.slotOf("o", (known as Int) / 1048576)} ${(known as Int) % 1048576}";
     }
 
     fun shapeText(id: Int): String {

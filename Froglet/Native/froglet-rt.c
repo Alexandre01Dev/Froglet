@@ -94,6 +94,28 @@ FROGLET_RT_API FROGLET_RT_TLS int32_t froglet_pool_depth[FROGLET_POOL_CLASSES] =
 #include <time.h>
 #endif
 
+/*
+ * Small blocks (froglet_small_*): a program of its own on a 64-bit system takes its blocks of up to a kilobyte from a
+ * range of addresses reserved once for the process, not from the C library. Each size has a part of the range to
+ * itself, so a block's address says its size, and there is nothing in front of it. A thread takes a run of blocks at
+ * a time and keeps what it frees in lists of its own, in its world; a block freed by another thread than the one that
+ * took it joins the lists of the one that frees it. What a world leaves when it closes goes to a list the threads
+ * share. The memory of the runs stays the program's: a peak of small blocks is used again, not given back.
+ */
+#if defined(FROGLET_STANDALONE) && !defined(FROGLET_NO_SMALL_BLOCKS) && !defined(FROGLET_USES_MIMALLOC) && \
+    !defined(FROGLET_MEM_HEADER) && UINTPTR_MAX > 0xFFFFFFFFu && \
+    (defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__)) || defined(__APPLE__))
+#define FROGLET_SMALL_BLOCKS 1
+#define FROGLET_SMALL_LARGEST 1024u
+#define FROGLET_SMALL_SIZES 24
+#define FROGLET_SMALL_SHIFT 33 /* what one size has of the range: 8 GiB */
+#include <stdatomic.h>
+#if !defined(_WIN32)
+#include <sched.h>
+#include <sys/mman.h>
+#endif
+#endif
+
 /* A monotonic-enough clock for budgets measured in microseconds: the collector's time slices and the slowdown. */
 static uint64_t froglet_now_ns(void) {
 #if defined(_WIN32)
@@ -296,6 +318,14 @@ struct FrogletWorld {
     uint64_t collections;
     uint64_t cycle_cells_freed;
     uint64_t candidates_dropped;
+#if defined(FROGLET_SMALL_BLOCKS)
+    /* small blocks: the free ones of each size, and the run new ones are cut from */
+    void *small_free[FROGLET_SMALL_SIZES];
+    char *small_next[FROGLET_SMALL_SIZES];
+    char *small_end[FROGLET_SMALL_SIZES];
+    uint32_t small_run[FROGLET_SMALL_SIZES];
+    bool limited; /* a quota or injected failures: each request is looked at */
+#endif
     /* the pool, kept here while another world is current */
     FrogletRecord *pool[FROGLET_POOL_CLASSES];
     int32_t pool_depth[FROGLET_POOL_CLASSES];
@@ -471,6 +501,9 @@ static void froglet_world_apply(FrogletWorld *world, const FrogletSettings *sett
     world->fail_at = settings->fail_at == FROGLET_SETTING_OFF ? 0 : settings->fail_at;
     world->fail_one_in = settings->fail_one_in == FROGLET_SETTING_OFF ? 0 : settings->fail_one_in;
     world->random = settings->fail_seed == 0 ? 1 : settings->fail_seed;
+#if defined(FROGLET_SMALL_BLOCKS)
+    world->limited = world->quota != 0 || world->fail_at != 0 || world->fail_one_in != 0;
+#endif
     world->fuel_per_tick = settings->fuel_per_tick == FROGLET_SETTING_OFF ? 0 : settings->fuel_per_tick;
     world->slowdown_percent = settings->slowdown_percent == FROGLET_SETTING_OFF ? 0 : settings->slowdown_percent;
     world->gc_budget_ns = settings->gc_budget_ns == FROGLET_SETTING_OFF ? 0 : settings->gc_budget_ns;
@@ -765,6 +798,158 @@ FROGLET_RT_API void froglet_world_set_pressure_handler(FrogletWorld *world, Frog
 #define FROGLET_MEM_HEADER_MAGIC 0xF06E7A11u
 #endif
 
+#if defined(FROGLET_SMALL_BLOCKS)
+/* The sizes: every sixteen bytes up to 256, then a quarter of the power of two below at a time. */
+static const uint16_t froglet_small_bytes[FROGLET_SMALL_SIZES] = { 16, 32, 48, 64, 80, 96, 112, 128, 144, 160, 176, 192,
+    208, 224, 240, 256, 320, 384, 448, 512, 640, 768, 896, 1024 };
+/* Of a block of more than 256 bytes, by (size - 1) / 64. */
+static const uint8_t froglet_small_above[16] = { 0, 0, 0, 0, 16, 17, 18, 19, 20, 20, 21, 21, 22, 22, 23, 23 };
+
+static _Atomic uintptr_t froglet_small_start = UINTPTR_MAX; /* UINTPTR_MAX: not reserved, no block is in it */
+#define froglet_small_base atomic_load_explicit(&froglet_small_start, memory_order_relaxed)
+static atomic_int froglet_small_state; /* 0: to reserve, 1: being reserved, 2: done, with or without it */
+static _Atomic uint64_t froglet_small_used[FROGLET_SMALL_SIZES]; /* bytes of each part handed out in runs */
+static atomic_flag froglet_small_lock = ATOMIC_FLAG_INIT;
+static void *froglet_small_left[FROGLET_SMALL_SIZES]; /* lists closed worlds left: a block's second word is the next list */
+
+static inline unsigned froglet_small_size_of(size_t size) {
+    return size <= 256 ? (unsigned)((size - 1) >> 4) : froglet_small_above[(size - 1) >> 6];
+}
+
+/* Whether a block is a small one: past the range's end the difference is larger, before its start it wraps. */
+static inline bool froglet_is_small(const void *block) {
+    return (uintptr_t)block - froglet_small_base < (uintptr_t)FROGLET_SMALL_SIZES << FROGLET_SMALL_SHIFT;
+}
+
+static inline unsigned froglet_small_index(const void *block) {
+    return (unsigned)(((uintptr_t)block - froglet_small_base) >> FROGLET_SMALL_SHIFT);
+}
+
+static void froglet_small_pause(void) {
+#if defined(_WIN32)
+    SwitchToThread();
+#else
+    sched_yield();
+#endif
+}
+
+static bool froglet_small_ready(void) {
+    int state = atomic_load_explicit(&froglet_small_state, memory_order_acquire);
+    if (state == 2)
+        return froglet_small_base != UINTPTR_MAX;
+    int expected = 0;
+    if (!atomic_compare_exchange_strong(&froglet_small_state, &expected, 1)) {
+        while (atomic_load_explicit(&froglet_small_state, memory_order_acquire) != 2)
+            froglet_small_pause();
+        return froglet_small_base != UINTPTR_MAX;
+    }
+    size_t range = (size_t)FROGLET_SMALL_SIZES << FROGLET_SMALL_SHIFT;
+#if defined(_WIN32)
+    void *base = VirtualAlloc(NULL, range, MEM_RESERVE, PAGE_READWRITE);
+#else
+    int flags = MAP_PRIVATE;
+#if defined(MAP_ANONYMOUS)
+    flags |= MAP_ANONYMOUS;
+#else
+    flags |= MAP_ANON;
+#endif
+#if defined(MAP_NORESERVE)
+    flags |= MAP_NORESERVE;
+#endif
+    void *base = mmap(NULL, range, PROT_READ | PROT_WRITE, flags, -1, 0);
+    if (base == MAP_FAILED)
+        base = NULL;
+#endif
+    if (base != NULL)
+        atomic_store_explicit(&froglet_small_start, (uintptr_t)base, memory_order_relaxed);
+    atomic_store_explicit(&froglet_small_state, 2, memory_order_release);
+    return base != NULL;
+}
+
+/* A block of a size whose list is empty: from the world's run, a list a closed world left, or a new run. NULL when the
+ * system gives no more, and the C library is asked then. */
+static void *froglet_small_more(FrogletWorld *world, unsigned index) {
+    size_t bytes = froglet_small_bytes[index];
+    if ((size_t)(world->small_end[index] - world->small_next[index]) >= bytes) {
+        void *block = world->small_next[index];
+        world->small_next[index] += bytes;
+        return block;
+    }
+    if (!froglet_small_ready())
+        return NULL;
+    while (atomic_flag_test_and_set_explicit(&froglet_small_lock, memory_order_acquire))
+        froglet_small_pause();
+    void **left = (void **)froglet_small_left[index];
+    if (left != NULL)
+        froglet_small_left[index] = left[1];
+    atomic_flag_clear_explicit(&froglet_small_lock, memory_order_release);
+    if (left != NULL) {
+        world->small_free[index] = left[0];
+        return left;
+    }
+    /* Runs of 64 KiB, then twice as large each time, up to a megabyte. */
+    size_t run = (size_t)65536 << world->small_run[index];
+    uint64_t at = atomic_fetch_add_explicit(&froglet_small_used[index], run, memory_order_relaxed);
+    if (at + run > (uint64_t)1 << FROGLET_SMALL_SHIFT)
+        return NULL;
+    char *start = (char *)(froglet_small_base + ((uintptr_t)index << FROGLET_SMALL_SHIFT) + (uintptr_t)at);
+#if defined(_WIN32)
+    if (VirtualAlloc(start, run, MEM_COMMIT, PAGE_READWRITE) == NULL)
+        return NULL;
+#endif
+    if (world->small_run[index] < 4)
+        world->small_run[index]++;
+    world->small_next[index] = start + bytes;
+    world->small_end[index] = start + run;
+    return start;
+}
+
+static inline void *froglet_small_take(FrogletWorld *world, unsigned index) {
+    void *block = world->small_free[index];
+    if (FROGLET_LIKELY(block != NULL)) {
+        world->small_free[index] = *(void **)block;
+        return block;
+    }
+    return froglet_small_more(world, index);
+}
+
+/* Hands the small blocks a closing world has left to the threads that go on. */
+static void froglet_small_leave(FrogletWorld *world) {
+    for (unsigned index = 0; index < FROGLET_SMALL_SIZES; index++) {
+        size_t bytes = froglet_small_bytes[index];
+        void *list = world->small_free[index];
+        while ((size_t)(world->small_end[index] - world->small_next[index]) >= bytes) {
+            *(void **)world->small_next[index] = list;
+            list = world->small_next[index];
+            world->small_next[index] += bytes;
+        }
+        world->small_free[index] = NULL;
+        if (list == NULL)
+            continue;
+        while (atomic_flag_test_and_set_explicit(&froglet_small_lock, memory_order_acquire))
+            froglet_small_pause();
+        ((void **)list)[1] = froglet_small_left[index];
+        froglet_small_left[index] = list;
+        atomic_flag_clear_explicit(&froglet_small_lock, memory_order_release);
+    }
+}
+
+/* Gives a small block back: to the world's list, or, on a thread without a world, to the shared one. */
+static inline void froglet_small_give(FrogletWorld *world, void *block, unsigned index) {
+    if (FROGLET_LIKELY(world != NULL)) {
+        *(void **)block = world->small_free[index];
+        world->small_free[index] = block;
+        return;
+    }
+    while (atomic_flag_test_and_set_explicit(&froglet_small_lock, memory_order_acquire))
+        froglet_small_pause();
+    ((void **)block)[0] = NULL;
+    ((void **)block)[1] = froglet_small_left[index];
+    froglet_small_left[index] = block;
+    atomic_flag_clear_explicit(&froglet_small_lock, memory_order_release);
+}
+#endif
+
 static inline size_t froglet_mem_usable(void *block) {
 #if defined(FROGLET_USES_MIMALLOC)
     return mi_usable_size(block);
@@ -773,6 +958,10 @@ static inline size_t froglet_mem_usable(void *block) {
     memcpy(&size, (char *)block - 8, sizeof size);
     return (size_t)size;
 #else
+#if defined(FROGLET_SMALL_BLOCKS)
+    if (froglet_is_small(block))
+        return froglet_small_bytes[froglet_small_index(block)];
+#endif
     return FROGLET_SYSTEM_USABLE(block);
 #endif
 }
@@ -835,6 +1024,13 @@ static void *froglet_mem_raw_alloc(FrogletWorld *world, size_t size, bool zero) 
     memcpy(base + 8, &recorded, sizeof recorded);
     return base + FROGLET_MEM_HEADER_SIZE;
 #else
+#if defined(FROGLET_SMALL_BLOCKS)
+    if (size <= FROGLET_SMALL_LARGEST) {
+        void *block = froglet_small_take(world, froglet_small_size_of(size));
+        if (block != NULL)
+            return zero ? memset(block, 0, size) : block;
+    }
+#endif
     return zero ? calloc(1, size) : malloc(size);
 #endif
 #endif
@@ -934,6 +1130,24 @@ static FrogletWorld *froglet_mem_world(void) {
 }
 
 FROGLET_RT_API void *froglet_mem_alloc(size_t size) {
+#if defined(FROGLET_SMALL_BLOCKS)
+    /* A small block of a world without limits, from its list: what most requests are. */
+    FrogletWorld *here = froglet_world_now;
+    if (FROGLET_LIKELY(size - 1 < FROGLET_SMALL_LARGEST && here != NULL && !here->limited)) {
+        unsigned index = froglet_small_size_of(size);
+        void *block = here->small_free[index];
+        if (FROGLET_LIKELY(block != NULL)) {
+            here->small_free[index] = *(void **)block;
+            here->requests++;
+            here->allocations++;
+            here->live_blocks++;
+            here->bytes += froglet_small_bytes[index];
+            if (here->bytes > here->peak_bytes)
+                here->peak_bytes = here->bytes;
+            return block;
+        }
+    }
+#endif
     FrogletWorld *world = froglet_mem_world();
     if (world == NULL)
         return NULL;
@@ -974,6 +1188,18 @@ FROGLET_RT_API void froglet_mem_free(void *block) {
     if (block == NULL)
         return;
     FrogletWorld *world = froglet_world_now;
+#if defined(FROGLET_SMALL_BLOCKS)
+    if (FROGLET_LIKELY(froglet_is_small(block))) {
+        unsigned index = froglet_small_index(block);
+        if (world != NULL) {
+            froglet_mem_given(world, froglet_small_bytes[index]);
+            if (world->live_blocks > 0)
+                world->live_blocks--;
+        }
+        froglet_small_give(world, block, index);
+        return;
+    }
+#endif
     size_t usable = froglet_mem_usable(block);
     if (world != NULL) {
         froglet_mem_given(world, usable);
@@ -1014,6 +1240,18 @@ FROGLET_RT_API void *froglet_mem_realloc(void *block, size_t size) {
         uint64_t recorded = (uint64_t)size;
         memcpy(base + 8, &recorded, sizeof recorded);
         moved = base + FROGLET_MEM_HEADER_SIZE;
+    }
+#elif defined(FROGLET_SMALL_BLOCKS)
+    if (froglet_is_small(block)) {
+        if (size <= before && size > before / 2)
+            return block;
+        moved = froglet_mem_raw_alloc(world, size, false);
+        if (moved != NULL) {
+            memcpy(moved, block, size < before ? size : before);
+            froglet_small_give(world, block, froglet_small_index(block));
+        }
+    } else {
+        moved = realloc(block, size);
     }
 #else
     moved = realloc(block, size);
@@ -2099,6 +2337,9 @@ FROGLET_RT_API uint64_t froglet_world_close(FrogletWorld *world, void (*leak_rep
     froglet_nodes_release(world, &world->garbage);
     froglet_nodes_release(world, &world->dying);
     free(world->leaks);
+#if defined(FROGLET_SMALL_BLOCKS)
+    froglet_small_leave(world);
+#endif
 #if defined(FROGLET_USES_MIMALLOC)
     /* Every block the world still had, a leak's included, goes back at once. */
     mi_heap_destroy(world->heap);

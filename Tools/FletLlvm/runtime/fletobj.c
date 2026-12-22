@@ -462,6 +462,7 @@ static void known(Sym *y) {
         {"fletllvm_op_gt", MAKES, false},
         {"fletllvm_op_ge", MAKES, false},
         {"fletllvm_create_object", MAKES, false},
+        {"fletllvm_new_", BIT(M_STATUS), false},
         {"fletllvm_create_list", MAKES, false},
         {"fletllvm_make_record", MAKES, false},
         {"fletllvm_make_enum", MAKES, false},
@@ -977,6 +978,7 @@ static Val value(const char **p, int scope) {
     if (IS("getelementptr")) {
         eat(p, "inbounds ");
         int t = type(p);
+        if (t == T_II || t == T_IO || t == T_REC || t == T_VOID) die("elements", q);
         i64 size = t == T_FV ? 16 : t == T_ARR ? arrSize : sizeOf(t);
         need(p, ", ptr ");
         int a = frameOf(p, scope);

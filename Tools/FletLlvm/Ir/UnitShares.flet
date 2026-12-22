@@ -3,14 +3,14 @@
 // give whole to each: a share holds, as a list of numbers and a list of texts that move to the thread, the code of its
 // units' functions and what that code names, which is what FullUnits.key says a unit's IR is written from:
 //   - of every function of the module: its symbol, its parameter count and how it is called (Facts.shapes);
-//   - of each unit: its name, its table (UnitRefs), what the emitter reads of each thing the table names (a constant,
-//     a class's field count, an enum's variant arities, a closure's captures, a native function's name), and its
+//   - of each unit: its name, its table (UnitRefs), what the emitter reads of each thing the table names (a constant and how a
+//     type is tested by it, a class's field count and what a new instance holds, an enum's variant arities, a closure's captures, a native function's name), and its
 //     functions' code, with what is known of its values (Facts).
 // The thread makes from it a module where everything else is missing, with the module's own indices, and writes each
 // unit with the same code as FullUnits.unitIr (functionUnitIr): the same text, byte for byte
 // (FROG_CHECK_NATIVE_MODULE=1 compares them).
 import Bytecode.Module.{Module, Constant, Parameter, Capture, Function, ClassField, ClassDef, EnumDef, EnumVariantDef};
-import Ir.FullEmitter.{FullUnits, UnitRefs, functionUnitIr, packedFacts};
+import Ir.FullEmitter.{FullUnits, UnitRefs, functionUnitIr, packedFacts, newInstance, firstVariant};
 import Ir.Kinds.{Facts};
 
 export class UnitShare {
@@ -62,16 +62,20 @@ export fun shareOf(units: FullUnits, which: List<Int>): UnitShare {
                 out.add(c.kind);
                 out.add(c.intValue);
                 out.add(c.unit);
+                Int? test = facts.tests.get(value);
+                out.add(if (test == null) 0 else test as Int);
                 texts.add(c.text);
             } else if (kind == "k") {
                 Bool known = value < module.classes.length;
                 out.add(if (known) module.classes[value].id else -1);
                 out.add(if (known) module.classes[value].fields.length else 0);
+                texts.add(newInstance(module, value));
             } else if (kind == "e") {
                 List<EnumVariantDef> variants = [];
                 if (value < module.enums.length) {
                     variants = module.enums[value].variants;
                 }
+                out.add(if (value < module.enums.length) firstVariant(module, value) else 0);
                 out.add(variants.length);
                 for (variant in variants) {
                     out.add(variant.payloadTypes.length);
@@ -218,14 +222,21 @@ export class ShareReader {
                 Constant c = Constant(tag, this.next(), this.nextText());
                 c.unit = this.next();
                 module.constants[value] = c;
+                Int test = this.next();
+                if (test > 0) {
+                    facts.tests[value] = test;
+                }
             } else if (kind == "k") {
                 Int id = this.next();
                 Int fields = this.next();
+                String made = this.nextText();
                 if (value < module.classes.length) {
                     module.classes[value] = shareClass(id, fields);
+                    module.classes[value].made = made;
                 }
             } else if (kind == "e") {
                 List<EnumVariantDef> variants = [];
+                Int first = this.next();
                 for (v in 0..this.next()) {
                     List<String> payload = [];
                     for (p in 0..this.next()) {
@@ -234,6 +245,7 @@ export class ShareReader {
                     variants.add(EnumVariantDef("", payload, null));
                 }
                 if (value < module.enums.length) {
+                    module.enums[value].firstValue = first;
                     module.enums[value].variants = variants;
                 }
             } else if (kind == "n") {

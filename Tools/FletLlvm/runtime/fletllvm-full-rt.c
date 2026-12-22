@@ -165,8 +165,12 @@ struct FletLlvmModule {
     FletLlvmFuncDesc *funcs;
     int32_t class_count;
     FletLlvmClassDesc *classes;
-    /* In a worker, which shares the main thread's `classes`: those its own fletllvm_init_module made, read for the
-     * fields' default texts only. A text's count belongs to one thread. NULL in the main thread. */
+    /* The value of each enum variant that holds nothing, one cell each, the enums' variants one enum after the other:
+     * the code reads its address off this one, at offset 72. Their counts start so high that they are never freed; a
+     * thread has its own, as it has its constants. */
+    FrogletRecordHeader *enum_cells;
+    /* In a worker, which shares the main thread's `classes`: `fields` holds the default texts of a class that has
+     * any, and is NULL for any other. A text's count belongs to one thread. NULL in the main thread. */
     FletLlvmClassDesc *own_classes;
     int32_t enum_count;
     FletLlvmEnumDesc *enums;
@@ -181,7 +185,16 @@ struct FletLlvmModule {
      * (fletllvm_method_id). */
     uint8_t *native_ids;
     uint8_t *method_ids;
+    /* A worker's: every descriptor is the main thread's. */
+    bool shared;
 };
+_Static_assert(offsetof(FletLlvmModule, classes) == 64 && offsetof(FletLlvmModule, enum_cells) == 72 &&
+    offsetof(FrogletClassDef, order) == 74 && offsetof(FrogletRecordDef, order) == 40 &&
+    sizeof(FrogletRecordHeader) == 16, "the generated code reads these in place");
+#ifdef FROGLET_RT_WORKERS
+/* The main thread's module, once it is made. */
+static FletLlvmModule *fletllvm_main_mod;
+#endif
 
 /* The virtual machine's failure for a missing key (FletVirtualMachine.TryGetIndex): FLET2502, "<kind> does not contain
  * key '<the key's display>'." The message lives in a per-thread buffer until the next such failure. */
@@ -395,6 +408,36 @@ void fletllvm_mod_init(FletLlvmModule *mod,
     int32_t class_count, int32_t enum_count, int32_t record_count,
     int32_t native_count, FrogletStatus *status) {
     memset(mod, 0, sizeof(*mod));
+#ifdef FROGLET_RT_WORKERS
+    if (fletllvm_main_mod != NULL) {
+        /* A worker's module: the main thread's, but for its globals and its constants. */
+        FletLlvmModule *main = fletllvm_main_mod;
+        mod->shared = true;
+        mod->global_count = global_count;
+        mod->global_names = main->global_names;
+        mod->const_count = const_count;
+        mod->func_count = func_count;
+        mod->funcs = main->funcs;
+        mod->class_count = class_count;
+        mod->classes = main->classes;
+        mod->enum_count = enum_count;
+        mod->enums = main->enums;
+        mod->record_count = record_count;
+        mod->records = main->records;
+        mod->native_count = native_count;
+        mod->natives = main->natives;
+        mod->native_ids = main->native_ids;
+        mod->globals = (FrogletValue *)calloc((size_t)global_count + 1, sizeof(FrogletValue));
+        mod->consts = (FrogletValue *)calloc((size_t)const_count + 1, sizeof(FrogletValue));
+        mod->own_classes = (FletLlvmClassDesc *)calloc((size_t)class_count + 1, sizeof(FletLlvmClassDesc));
+        if (!mod->globals || !mod->consts || !mod->own_classes) {
+            mod->global_count = mod->const_count = mod->class_count = 0;
+            froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory initializing module metadata.");
+        }
+        fletllvm_active_mod = mod;
+        return;
+    }
+#endif
     mod->global_count = global_count;
     mod->const_count = const_count;
     mod->func_count = func_count;
@@ -434,12 +477,12 @@ FletLlvmModule *fletllvm_module_alloc(void) {
 }
 
 void fletllvm_mod_set_global_name(FletLlvmModule *mod, int32_t index, const char *name) {
-    if (index >= 0 && index < mod->global_count)
+    if (!mod->shared && index >= 0 && index < mod->global_count)
         mod->global_names[index] = name;
 }
 
 void fletllvm_mod_set_native(FletLlvmModule *mod, int32_t index, const char *name) {
-    if (index >= 0 && index < mod->native_count) {
+    if (!mod->shared && index >= 0 && index < mod->native_count) {
         mod->natives[index] = name;
         if (mod->native_ids != NULL)
             mod->native_ids[index] = fletllvm_native_number(name);
@@ -486,7 +529,7 @@ void fletllvm_mod_set_const_length_unit(FletLlvmModule *mod, int32_t index, int3
 
 void fletllvm_mod_set_func(FletLlvmModule *mod, int32_t index, FletLlvmFn fn, const char *name,
     int32_t param_count, int32_t capture_count, const char *return_type) {
-    if (index < 0 || index >= mod->func_count)
+    if (mod->shared || index < 0 || index >= mod->func_count)
         return;
     FletLlvmFuncDesc *d = &mod->funcs[index];
     d->fn = fn;
@@ -505,13 +548,13 @@ void fletllvm_mod_set_func(FletLlvmModule *mod, int32_t index, FletLlvmFn fn, co
 
 /* A method's direct entry, which a call site that remembers its receiver's class calls. */
 void fletllvm_mod_set_direct(FletLlvmModule *mod, int32_t index, FletLlvmDirect direct) {
-    if (index >= 0 && index < mod->func_count)
+    if (!mod->shared && index >= 0 && index < mod->func_count)
         mod->funcs[index].direct = direct;
 }
 
 void fletllvm_mod_set_func_param(FletLlvmModule *mod, int32_t func_index, int32_t param_index,
     const char *name, const char *type_name, bool is_ref) {
-    if (func_index < 0 || func_index >= mod->func_count)
+    if (mod->shared || func_index < 0 || func_index >= mod->func_count)
         return;
     FletLlvmFuncDesc *d = &mod->funcs[func_index];
     if (param_index >= 0 && param_index < d->param_count && d->params != NULL) {
@@ -524,7 +567,7 @@ void fletllvm_mod_set_func_param(FletLlvmModule *mod, int32_t func_index, int32_
 void fletllvm_mod_set_class(FletLlvmModule *mod, int32_t index, int32_t id, const char *name,
     int32_t base_id, bool is_struct, bool is_error,
     int32_t field_count, int32_t method_count, int32_t assignable_count) {
-    if (index < 0 || index >= mod->class_count)
+    if (mod->shared || index < 0 || index >= mod->class_count)
         return;
     FletLlvmClassDesc *c = &mod->classes[index];
     c->id = id;
@@ -556,6 +599,22 @@ void fletllvm_mod_set_class_field(FletLlvmModule *mod, int32_t class_index, int3
     FletLlvmClassDesc *c = &mod->classes[class_index];
     if (field_index < 0 || field_index >= c->field_count)
         return;
+    if (mod->shared) {
+        /* A worker's: its own copy of a default text. */
+        FletLlvmClassDesc *own = &mod->own_classes[class_index];
+        if (default_const_kind != 5)
+            return;
+        if (own->fields == NULL)
+            own->fields = (FletLlvmFieldDesc *)calloc((size_t)c->field_count, sizeof(FletLlvmFieldDesc));
+        if (own->fields == NULL) {
+            froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory initializing module metadata.");
+            return;
+        }
+        own->field_count = c->field_count;
+        own->fields[field_index].default_value =
+            froglet_text_from_utf8((const uint8_t *)default_str, (size_t)default_str_len, status);
+        return;
+    }
     FletLlvmFieldDesc *f = &c->fields[field_index];
     f->name = name;
     f->type_name = type_name;
@@ -585,7 +644,7 @@ void fletllvm_mod_set_class_field(FletLlvmModule *mod, int32_t class_index, int3
 
 void fletllvm_mod_set_class_method(FletLlvmModule *mod, int32_t class_index, int32_t method_index,
     const char *name, int32_t function_id, int32_t param_count) {
-    if (class_index < 0 || class_index >= mod->class_count)
+    if (mod->shared || class_index < 0 || class_index >= mod->class_count)
         return;
     FletLlvmClassDesc *c = &mod->classes[class_index];
     if (method_index >= 0 && method_index < c->method_count) {
@@ -596,7 +655,7 @@ void fletllvm_mod_set_class_method(FletLlvmModule *mod, int32_t class_index, int
 }
 
 void fletllvm_mod_set_class_assignable(FletLlvmModule *mod, int32_t class_index, int32_t idx, const char *name) {
-    if (class_index < 0 || class_index >= mod->class_count)
+    if (mod->shared || class_index < 0 || class_index >= mod->class_count)
         return;
     FletLlvmClassDesc *c = &mod->classes[class_index];
     if (idx >= 0 && idx < c->assignable_count)
@@ -604,7 +663,7 @@ void fletllvm_mod_set_class_assignable(FletLlvmModule *mod, int32_t class_index,
 }
 
 void fletllvm_mod_set_enum(FletLlvmModule *mod, int32_t index, int32_t id, const char *name, int32_t variant_count) {
-    if (index < 0 || index >= mod->enum_count)
+    if (mod->shared || index < 0 || index >= mod->enum_count)
         return;
     FletLlvmEnumDesc *e = &mod->enums[index];
     e->id = id;
@@ -615,7 +674,7 @@ void fletllvm_mod_set_enum(FletLlvmModule *mod, int32_t index, int32_t id, const
 }
 
 void fletllvm_mod_set_enum_variant(FletLlvmModule *mod, int32_t enum_index, int32_t variant_index, const char *name) {
-    if (enum_index < 0 || enum_index >= mod->enum_count)
+    if (mod->shared || enum_index < 0 || enum_index >= mod->enum_count)
         return;
     FletLlvmEnumDesc *e = &mod->enums[enum_index];
     if (variant_index >= 0 && variant_index < e->variant_count) {
@@ -628,7 +687,7 @@ void fletllvm_mod_set_enum_variant(FletLlvmModule *mod, int32_t enum_index, int3
 }
 
 void fletllvm_mod_set_record(FletLlvmModule *mod, int32_t index, int32_t id, const char *name, int32_t field_count) {
-    if (index < 0 || index >= mod->record_count)
+    if (mod->shared || index < 0 || index >= mod->record_count)
         return;
     FletLlvmRecordDesc *r = &mod->records[index];
     r->id = id;
@@ -644,13 +703,40 @@ void fletllvm_mod_set_record(FletLlvmModule *mod, int32_t index, int32_t id, con
 
 void fletllvm_mod_set_record_field(FletLlvmModule *mod, int32_t record_index, int32_t field_index,
     const char *name, const char *type_name) {
-    if (record_index < 0 || record_index >= mod->record_count)
+    if (mod->shared || record_index < 0 || record_index >= mod->record_count)
         return;
     FletLlvmRecordDesc *r = &mod->records[record_index];
     if (field_index >= 0 && field_index < r->field_count) {
         r->field_names[field_index] = name;
         r->field_types[field_index] = type_name;
     }
+}
+
+void fletllvm_mod_types(FletLlvmModule *mod, const int32_t *orders, FrogletStatus *status) {
+    int64_t variants = 0;
+    for (int32_t i = 0; i < mod->enum_count; i++)
+        variants += mod->enums[i].variant_count;
+    mod->enum_cells = (FrogletRecordHeader *)calloc((size_t)variants + 1, sizeof(FrogletRecordHeader));
+    if (mod->enum_cells == NULL) {
+        froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory initializing module metadata.");
+        return;
+    }
+    FrogletRecordHeader *cell = mod->enum_cells;
+    for (int32_t i = 0; i < mod->enum_count; i++) {
+        for (int32_t v = 0; v < mod->enums[i].variant_count; v++, cell++) {
+            cell->references = INT32_MAX / 2;
+            cell->definition = &mod->enums[i].variant_defs[v];
+        }
+    }
+    if (orders == NULL || mod->shared || (int64_t)mod->class_count + mod->record_count + mod->enum_count > UINT16_MAX - 1)
+        return;
+    for (int32_t i = 0; i < mod->class_count; i++)
+        mod->classes[i].rt_def.order = (uint16_t)*orders++;
+    for (int32_t i = 0; i < mod->record_count; i++)
+        mod->records[i].rt_def.order = (uint16_t)*orders++;
+    for (int32_t i = 0; i < mod->enum_count; i++, orders++)
+        for (int32_t v = 0; v < mod->enums[i].variant_count; v++)
+            mod->enums[i].variant_defs[v].order = (uint16_t)*orders;
 }
 
 /* ── Value lifecycle & globals/constants ─────────────────────────────────────────────────────────────────── */
@@ -1755,6 +1841,37 @@ void fletllvm_call_value(FletLlvmModule *mod, const FrogletValue *callee,
 
 /* ── Objects, records, enums ─────────────────────────────────────────────────────────────────────────────── */
 
+/* The header of a cell of one, its fields still to write. */
+static inline int64_t fletllvm_new_cell(size_t size, int32_t fields, const void *definition, const char *name, FrogletStatus *status) {
+    FrogletRecord *cell = (FrogletRecord *)froglet_cell_take(size, name, status);
+    if (cell == NULL)
+        return 0;
+    cell->header.references = 1;
+    cell->header.field_count = (int16_t)fields;
+    cell->header.collector = 0;
+    cell->header.reserved = 0;
+    cell->header.definition = (const FrogletRecordDef *)definition;
+    return (int64_t)(intptr_t)cell;
+}
+
+int64_t fletllvm_new_object(FletLlvmModule *mod, int32_t class_id, FrogletStatus *status) {
+    const FrogletClassDef *klass = &mod->classes[class_id].rt_def;
+    return fletllvm_new_cell(klass->cell_size, 0, klass, klass->name, status);
+}
+
+int64_t fletllvm_new_record(FletLlvmModule *mod, int32_t record_id, FrogletStatus *status) {
+    const FrogletRecordDef *definition = &mod->records[record_id].rt_def;
+    return fletllvm_new_cell(froglet_record_size(definition->field_count), definition->field_count, definition,
+        definition->name, status);
+}
+
+int64_t fletllvm_new_variant(FletLlvmModule *mod, int32_t enum_id, int32_t variant_idx, int32_t payload_count, FrogletStatus *status) {
+    FrogletRecordDef *definition = &mod->enums[enum_id].variant_defs[variant_idx];
+    if (definition->field_count != payload_count)
+        definition->field_count = payload_count;
+    return fletllvm_new_cell(froglet_record_size(payload_count), payload_count, definition, definition->name, status);
+}
+
 void fletllvm_create_object(FletLlvmModule *mod, int32_t class_id, FrogletValue *out, FrogletStatus *status) {
     if (class_id < 0 || class_id >= mod->class_count) {
         froglet_fail(status, "FLET2005", "Unknown class id.");
@@ -1765,7 +1882,7 @@ void fletllvm_create_object(FletLlvmModule *mod, int32_t class_id, FrogletValue 
     if (froglet_failed(status))
         return;
     FletLlvmObjectCell *obj = (FletLlvmObjectCell *)v.payload.reference;
-    const FletLlvmFieldDesc *defaults = mod->own_classes != NULL ? mod->own_classes[class_id].fields : cls->fields;
+    const FletLlvmFieldDesc *own = mod->own_classes != NULL ? mod->own_classes[class_id].fields : NULL;
     for (int32_t i = 0; i < cls->field_count && !froglet_failed(status); i++) {
         int32_t dk = cls->fields[i].default_kind;
         if (dk == 1) {
@@ -1779,7 +1896,8 @@ void fletllvm_create_object(FletLlvmModule *mod, int32_t class_id, FrogletValue 
         } else if (dk >= 4) {
             froglet_move(&obj->fields[i], froglet_list_new(&fletllvm_any_list_def, 0, status));
         } else {
-            froglet_assign(&obj->fields[i], defaults[i].default_value);
+            bool text = own != NULL && cls->fields[i].default_value.kind == FROGLET_STRING;
+            froglet_assign(&obj->fields[i], text ? own[i].default_value : cls->fields[i].default_value);
         }
     }
     froglet_move(out, v);
@@ -3918,9 +4036,8 @@ void fletllvm_future_then(FletLlvmModule *mod, const FrogletValue *future, const
 /* ── std.workers ─────────────────────────────────────────────────────────────────────────────────────────── */
 
 #ifdef FROGLET_RT_WORKERS
-/* The main thread's module. A worker shares its descriptors (functions, classes, enums, records), so that a value
+/* A worker shares the main thread's descriptors (functions, classes, enums, records), so that a value
    crossing between runtimes keeps the definitions it was built with, and owns its globals and constants. */
-static FletLlvmModule *fletllvm_main_mod = NULL;
 static FROGLET_RT_TLS FletLlvmModule fletllvm_worker_mod;
 
 static FrogletValue fletllvm_global_shared_value(FrogletValue value) {
@@ -3968,14 +4085,6 @@ static void fletllvm_worker_start(void) {
     FrogletStatus status = FROGLET_OK;
     FletLlvmModule *mod = &fletllvm_worker_mod;
     fletllvm_init_module(mod, &status);
-    if (fletllvm_main_mod != NULL) {
-        mod->funcs = fletllvm_main_mod->funcs;
-        mod->own_classes = mod->classes;
-        mod->classes = fletllvm_main_mod->classes;
-        mod->enums = fletllvm_main_mod->enums;
-        mod->records = fletllvm_main_mod->records;
-        mod->natives = fletllvm_main_mod->natives;
-    }
     fletllvm_active_mod = mod;
     fletllvm_bind_results(mod);
 }
@@ -3999,11 +4108,24 @@ static void fletllvm_worker_release(void) {
         froglet_release(&mod->globals[i]);
     for (int32_t i = 0; i < mod->const_count; i++)
         froglet_release(&mod->consts[i]);
-    for (int32_t c = 0; mod->own_classes != NULL && c < mod->class_count; c++)
-        for (int32_t i = 0; i < mod->own_classes[c].field_count; i++)
+    for (int32_t c = 0; mod->own_classes != NULL && c < mod->class_count; c++) {
+        for (int32_t i = 0; mod->own_classes[c].fields != NULL && i < mod->own_classes[c].field_count; i++)
             froglet_release(&mod->own_classes[c].fields[i].default_value);
+        free(mod->own_classes[c].fields);
+    }
     froglet_error_objects_release();
-    froglet_error_objects_release();
+    /* What the worker's module had of its own (fletllvm_mod_init, fletllvm_mod_types, and what is made on first use). */
+    for (int32_t i = 0; mod->const_cstrs != NULL && i < mod->const_count; i++)
+        free(mod->const_cstrs[i]);
+    free(mod->const_cstrs);
+    free(mod->type_tests);
+    free(mod->method_ids);
+    free(mod->own_classes);
+    free(mod->enum_cells);
+    free(mod->globals);
+    free(mod->consts);
+    memset(mod, 0, sizeof *mod);
+    fletllvm_active_mod = NULL;
 }
 
 static const FrogletWorkerProgram fletllvm_worker_program = {

@@ -146,6 +146,8 @@ export class Kinds {
     var methodsByName: Map<String, List<Int>> = {};
     var typeFacts: List<Int> = [];
     var typesByName: Map<String, Int> = {};
+    /// typeOrders.
+    var orders: List<Int> = [];
     var nativeFacts: List<Int> = [];
     // Whether an enum's or a record's part `i` was read, or a record's written, through a value of an unknown type.
     var looseEnums: List<Bool> = [];
@@ -212,6 +214,7 @@ export class Kinds {
             this.blockAt.add(-1);
         }
         this.numberClasses();
+        this.orders = this.typeOrders();
         for (function in module.functions) {
             this.parameterCells.add(this.cellFact.length);
             for (p in function.parameters) {
@@ -909,6 +912,45 @@ export class Kinds {
         }
         // A test the value cannot pass, by its name: the name may say more than it seems, so nothing is concluded.
         return fact;
+    }
+
+    /// How a value is tested for type constant `index` by the number of its class, record or enum (typeOrders): the
+    /// first number that passes times 65536, plus how many do, times 16, plus the runtime's kind of what passes (4, 8 or
+    /// 9). 0 when its name may accept anything else.
+    fun typeTest(index: Int): Int {
+        if (index < 0 || index >= this.typeFacts.length || this.orders.length >= 65535) {
+            return 0;
+        }
+        Int fact = this.typeFact(index);
+        Int base = fact % 32;
+        Int k = fact / 64 - 1;
+        if (k < 0 || !(base == 4 || base == 8 || base == 9)) {
+            return 0;
+        }
+        Module module = this.module;
+        String name = if (base == 9) module.classes[k].name else if (base == 4) module.records[k].name else module.enums[k].name;
+        String text = module.constants[index].text;
+        if (displayName(name) != displayName(if (text.endsWith("?")) text.substring(0, text.length - 1) else text)) {
+            return 0;
+        }
+        if (base == 9) {
+            return if (this.first[k] < 0) 0 else ((this.first[k] + 1) * 65536 + this.last[k] - this.first[k] + 1) * 16 + 9;
+        }
+        Int at = if (base == 4) module.classes.length + k else module.classes.length + module.records.length + k;
+        return (this.orders[at] * 65536 + 1) * 16 + base;
+    }
+
+    /// The numbers of the module's types, its classes, records and enums in that order: a class's is followed by those
+    /// of the classes that extend it. 0: none.
+    fun typeOrders(): List<Int> {
+        List<Int> found = [];
+        for (first in this.first) {
+            found.add(first + 1);
+        }
+        for (k in 0..this.module.records.length + this.module.enums.length) {
+            found.add(found.length + 1);
+        }
+        return found;
     }
 
     // ── Functions ──────────────────────────────────────────────────────────────────────────────────────────────
@@ -2630,6 +2672,10 @@ export class Facts {
     /// first argument (givesFirst), which the caller then goes on with.
     var shapes: List<List<Int>> = [];
     var reached: List<Bool> = [];
+    /// Kinds.typeTest of each type constant the code names, when it has one.
+    var tests: Map<Int, Int> = {};
+    /// Kinds.typeOrders.
+    var orders: List<Int> = [];
     /// Whether the code checks each value it takes for granted (FullWriter.fromMemory), to test this file.
     var check: Bool = false;
 }
@@ -2645,6 +2691,7 @@ export fun factsOf(module: Module, ends: List<Int>, entry: Int): Facts {
     facts.stacks = kinds.stacks;
     facts.targets = kinds.targets;
     facts.reached = kinds.reached;
+    facts.orders = kinds.orders;
     // A method called by its name on a receiver whose method is not known: every method of that name.
     Map<String, Bool> named = {};
     List<Int> ops = module.ops;
@@ -2667,6 +2714,11 @@ export fun factsOf(module: Module, ends: List<Int>, entry: Int): Facts {
                 }
             } else if (op == 34 && kinds.flags[ip] == 0) {
                 named[module.constants[module.operands[ip]].text] = true;
+            } else if (op == 13 || op == 14 || op == 80) {
+                Int test = kinds.typeTest(module.operands[ip]);
+                if (test > 0) {
+                    facts.tests[module.operands[ip]] = test;
+                }
             }
             if (cell >= 0) {
                 place = kinds.cellFact[kinds.find(cell)] % 64;

@@ -154,6 +154,10 @@ void fletllvm_call_value(FletLlvmModule *mod, const FrogletValue *callee,
 /* ── Objects, records, enums ─────────────────────────────────────────────────────────────────────────────── */
 
 void fletllvm_create_object(FletLlvmModule *mod, int32_t class_id, FrogletValue *out, FrogletStatus *status);
+/* A new cell whose fields the caller writes at once, before anything else runs; 0 when it failed. */
+int64_t fletllvm_new_object(FletLlvmModule *mod, int32_t class_id, FrogletStatus *status);
+int64_t fletllvm_new_record(FletLlvmModule *mod, int32_t record_id, FrogletStatus *status);
+int64_t fletllvm_new_variant(FletLlvmModule *mod, int32_t enum_id, int32_t variant_idx, int32_t payload_count, FrogletStatus *status);
 void fletllvm_get_field(FletLlvmModule *mod, const FrogletValue *obj, int32_t field_idx, int32_t class_id, FrogletValue *out, FrogletStatus *status);
 void fletllvm_set_field(FletLlvmModule *mod, const FrogletValue *obj, int32_t field_idx, int32_t class_id, const FrogletValue *val, bool initializing, FrogletStatus *status);
 void fletllvm_call_method(FletLlvmModule *mod, const FrogletValue *receiver, int32_t name_const_idx,
@@ -209,6 +213,9 @@ void fletllvm_future_then(FletLlvmModule *mod, const FrogletValue *future, const
 
 /* ── Program entry points emitted by FullEmitter.flet ────────────────────────────────────────────────────── */
 
+/* Last: the numbers of the module's classes, records and enums, in that order (NULL: none), and the cells of the enum
+ * values that hold nothing. */
+void fletllvm_mod_types(FletLlvmModule *mod, const int32_t *orders, FrogletStatus *status);
 void fletllvm_init_module(FletLlvmModule *mod, FrogletStatus *status);
 int32_t fletllvm_program_main(FletLlvmModule *mod, FrogletStatus *status);
 FletLlvmModule *fletllvm_module_alloc(void);
