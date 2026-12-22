@@ -65,6 +65,149 @@ fun nullableJava(): List<String> {
         "java/net/URLConnection getHeaderField getContentType getContentEncoding", "java/util/logging/Logger getParent getLevel"];
 }
 
+/// The classes of the jars and of the JDK, which stay what they are while a program is written: `frog lsp` keeps what it read.
+export class JavaArchives {
+    var home: String;
+    var release: Int;
+    var jars: List<String>;
+    var read: Map<String, JavaClass?> = {};
+    var archives: List<ZipFile> = [];
+    var isOpen: Bool = false;
+    var signatures: Map<String, ZipEntry> = {};
+    var signatureFile: ZipFile? = null;
+
+    init(home: String, release: Int, jars: List<String>) {
+        this.home = home;
+        this.release = release;
+        this.jars = jars;
+    }
+
+    fun areOf(home: String, release: Int, jars: List<String>): Bool {
+        return this.home == home && this.release == release && this.jars.join("\n") == jars.join("\n");
+    }
+
+    fun openArchives() {
+        if (this.isOpen) {
+            return;
+        }
+        this.isOpen = true;
+        for (jar in this.jars) {
+            List<UInt8>? bytes = readInstalledBytes(jar);
+            if (bytes != null) {
+                this.archives.add(ZipFile(bytes));
+            }
+        }
+    }
+
+    /// The class of this JVM name, or null.
+    fun findInArchives(name: String): JavaClass? {
+        JavaClass? known = this.read.get(name);
+        if (known == null && !this.read.containsKey(name)) {
+            known = this.readFromArchives(name);
+            this.read[name] = known;
+        }
+        return known;
+    }
+
+    fun readFromArchives(name: String): JavaClass? {
+        this.openArchives();
+        for (archive in this.archives) {
+            ZipEntry? entry = archive.entryNamed(name + ".class");
+            List<UInt8>? bytes = if (entry == null) null else archive.read(entry);
+            JavaClass? made = if (bytes == null) null else readClassFile(bytes);
+            if (made != null) {
+                return made;
+            }
+        }
+        return this.findInJdk(name);
+    }
+
+    fun findInJdk(name: String): JavaClass? {
+        if (this.home == "") {
+            return null;
+        }
+        if (this.signatureFile == null) {
+            this.openJdk();
+        }
+        ZipFile? file = this.signatureFile;
+        ZipEntry? entry = this.signatures.get(name);
+        if (file == null || entry == null) {
+            return null;
+        }
+        List<UInt8>? bytes = file.read(entry);
+        JavaClass? made = if (bytes == null) null else readClassFile(bytes);
+        for (row in nullableJava()) {
+            if (made != null && row.startsWith(name + " ")) {
+                List<String> methods = splitOn(row, " ");
+                for (method in made.methods) {
+                    if (method.result.kind != JavaKind.Primitive && (methods.contains(method.name) || methods.contains("${method.name}/${method.parameters.length}"))) {
+                        method.result.isNullable = true;
+                    }
+                }
+            }
+        }
+        return made;
+    }
+
+    fun openJdk() {
+        // rt.jar has the classes themselves; Java 8 has no archive of signatures by version.
+        for (place in ["jre/lib/rt.jar", "lib/rt.jar"]) {
+            String path = combine(this.home, place);
+            if (fileExists(path)) {
+                this.openSignatures(path, ".class", 0);
+                return;
+            }
+        }
+        Int own = javaVersionOf(this.home);
+        this.openSignatures(combine(this.home, "lib/ct.sym"), ".sig", if (this.release > 0) this.release else own);
+    }
+
+    /// Finds every class of the archive at `path`. In ct.sym the first folder of a name lists the versions of Java that have
+    /// the class so, a character each (8, 9, A for 10, B for 11...), and the second one may be its module.
+    fun openSignatures(path: String, extension: String, version: Int) {
+        List<UInt8>? bytes = readInstalledBytes(path);
+        if (bytes == null) {
+            return;
+        }
+        ZipFile file = ZipFile(bytes);
+        this.signatureFile = file;
+        String letters = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        String wanted = if (version > 0 && version < letters.length) letters.substring(version, 1) else "";
+        Map<String, ZipEntry> found = this.signatures;
+        // The newest version of each class that is not newer than the one asked for.
+        Map<String, Int> ages = {};
+        file.entriesEnding(extension, fun(entry: ZipEntry) {
+            var name = entry.name.substring(0, entry.name.length - extension.length);
+            if (wanted != "") {
+                Int slash = name.indexOf("/");
+                String versions = if (slash < 0) "" else name.substring(0, slash);
+                var age = -1;
+                if (versions.contains(wanted)) {
+                    age = version;
+                } else {
+                    for (k in 0..versions.length) {
+                        Int each = letters.indexOf(versions.substring(k, 1));
+                        age = if (each > age && each < version) each else age;
+                    }
+                }
+                if (age < 0) {
+                    return;
+                }
+                name = name.substring(slash + 1);
+                Int second = name.indexOf("/");
+                if (second > 0 && name.substring(0, second).contains(".")) {
+                    name = name.substring(second + 1);
+                }
+                if ((ages.get(name) ?? -1) >= age) {
+                    return;
+                }
+                ages[name] = age;
+            }
+            found[name] = entry;
+        });
+    }
+}
+
 export class JavaPath {
     /// The JDK's folder, or "".
     var home: String;
@@ -82,16 +225,13 @@ export class JavaPath {
     /// The project's files read so far, by path.
     var sources: Map<String, JavaSource> = {};
     var folders: Map<String, List<String>> = {};
-    var archives: List<ZipFile> = [];
-    var isOpen: Bool = false;
-    var signatures: Map<String, ZipEntry> = {};
-    var signatureFile: ZipFile? = null;
-    var signaturePrefix: String = "";
+    var archives: JavaArchives;
 
-    init(home: String, release: Int, jars: List<String>) {
-        this.home = home;
-        this.release = release;
-        this.jars = jars;
+    init(archives: JavaArchives) {
+        this.archives = archives;
+        this.home = archives.home;
+        this.release = archives.release;
+        this.jars = archives.jars;
         for (row in knownJavaNames()) {
             List<String> words = splitOn(row, " ");
             for (k in 1..words.length) {
@@ -119,7 +259,7 @@ export class JavaPath {
         }
         found = this.findInSources(name);
         if (found == null) {
-            found = this.findInArchives(name);
+            found = this.archives.findInArchives(name);
         }
         if (found == null) {
             this.absent[name] = true;
@@ -435,118 +575,7 @@ export class JavaPath {
         return null;
     }
 
-    // ── Jars and the JDK ──
-
-    fun openArchives() {
-        if (this.isOpen) {
-            return;
-        }
-        this.isOpen = true;
-        for (jar in this.jars) {
-            List<UInt8>? bytes = readInstalledBytes(jar);
-            if (bytes != null) {
-                this.archives.add(ZipFile(bytes));
-            }
-        }
-    }
-
-    fun findInArchives(name: String): JavaClass? {
-        this.openArchives();
-        for (archive in this.archives) {
-            ZipEntry? entry = archive.entryNamed(name + ".class");
-            List<UInt8>? bytes = if (entry == null) null else archive.read(entry);
-            JavaClass? made = if (bytes == null) null else readClassFile(bytes);
-            if (made != null) {
-                return made;
-            }
-        }
-        return this.findInJdk(name);
-    }
-
-    fun findInJdk(name: String): JavaClass? {
-        if (this.home == "") {
-            return null;
-        }
-        if (this.signatureFile == null) {
-            this.openJdk();
-        }
-        ZipFile? file = this.signatureFile;
-        ZipEntry? entry = this.signatures.get(name);
-        if (file == null || entry == null) {
-            return null;
-        }
-        List<UInt8>? bytes = file.read(entry);
-        JavaClass? made = if (bytes == null) null else readClassFile(bytes);
-        for (row in nullableJava()) {
-            if (made != null && row.startsWith(name + " ")) {
-                List<String> methods = splitOn(row, " ");
-                for (method in made.methods) {
-                    if (method.result.kind != JavaKind.Primitive && (methods.contains(method.name) || methods.contains("${method.name}/${method.parameters.length}"))) {
-                        method.result.isNullable = true;
-                    }
-                }
-            }
-        }
-        return made;
-    }
-
-    fun openJdk() {
-        // rt.jar has the classes themselves; Java 8 has no archive of signatures by version.
-        for (place in ["jre/lib/rt.jar", "lib/rt.jar"]) {
-            String path = combine(this.home, place);
-            if (fileExists(path)) {
-                this.openSignatures(path, ".class", 0);
-                return;
-            }
-        }
-        Int own = javaVersionOf(this.home);
-        this.openSignatures(combine(this.home, "lib/ct.sym"), ".sig", if (this.release > 0) this.release else own);
-    }
-
-    /// Finds every class of the archive at `path`. In ct.sym the first folder of a name lists the versions of Java that have
-    /// the class so, a character each (8, 9, A for 10, B for 11...), and the second one may be its module.
-    fun openSignatures(path: String, extension: String, version: Int) {
-        List<UInt8>? bytes = readInstalledBytes(path);
-        if (bytes == null) {
-            return;
-        }
-        ZipFile file = ZipFile(bytes);
-        this.signatureFile = file;
-        String letters = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-        String wanted = if (version > 0 && version < letters.length) letters.substring(version, 1) else "";
-        Map<String, ZipEntry> found = this.signatures;
-        // The newest version of each class that is not newer than the one asked for.
-        Map<String, Int> ages = {};
-        file.entriesEnding(extension, fun(entry: ZipEntry) {
-            var name = entry.name.substring(0, entry.name.length - extension.length);
-            if (wanted != "") {
-                Int slash = name.indexOf("/");
-                String versions = if (slash < 0) "" else name.substring(0, slash);
-                var age = -1;
-                if (versions.contains(wanted)) {
-                    age = version;
-                } else {
-                    for (k in 0..versions.length) {
-                        Int each = letters.indexOf(versions.substring(k, 1));
-                        age = if (each > age && each < version) each else age;
-                    }
-                }
-                if (age < 0) {
-                    return;
-                }
-                name = name.substring(slash + 1);
-                Int second = name.indexOf("/");
-                if (second > 0 && name.substring(0, second).contains(".")) {
-                    name = name.substring(second + 1);
-                }
-                if ((ages.get(name) ?? -1) >= age) {
-                    return;
-                }
-                ages[name] = age;
-            }
-            found[name] = entry;
-        });
-    }
+    // ── Functions ──
 
     /// The method of a functional interface: the only one a class would have to write. Null when there is none, or several.
     fun functionOf(name: String): JavaMethod? {
@@ -666,6 +695,28 @@ export fun missingJavaClass(path: JavaPath, name: String): ForeignProblem {
             return ForeignProblem("FLET1302", "'${name}' is not ${where}: the class is `${package.replace("/", ".")}.${simple}`.");
         }
     }
-    return ForeignProblem("FLET1302", "'${name}' is not ${where}. A class is written with its package, `java.util.UUID`; one of a library needs its line in project.pad, " +
-        "`dependency maven:group:artifact 1.2.3`.");
+    return ForeignProblem("FLET1302", "'${name}' is not ${where}. A class is written with its package, `java.util.UUID`; one of a library needs the library: " +
+        "`frog add java <group>:<artifact>`.");
+}
+
+/// The public classes of the library at `jar`, as a program names them, in order; those declared in another are left to its page.
+export fun classesOfJar(jar: String): List<String> {
+    List<String> names = [];
+    List<UInt8>? bytes = readInstalledBytes(jar);
+    if (bytes == null) {
+        return names;
+    }
+    ZipFile file = ZipFile(bytes);
+    file.entriesEnding(".class", fun(entry: ZipEntry) {
+        if (entry.name.contains("\$") || entry.name.contains("-info.") || entry.name.startsWith("META-INF/")) {
+            return;
+        }
+        List<UInt8>? code = file.read(entry);
+        JavaClass? made = if (code == null) null else readClassFile(code);
+        if (made != null && made.isPublic) {
+            names.add(made.name.replace("/", "."));
+        }
+    });
+    names.sort();
+    return names;
 }

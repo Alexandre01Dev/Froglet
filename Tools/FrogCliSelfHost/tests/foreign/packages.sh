@@ -4,9 +4,9 @@ machine() { # <name>: another machine: empty caches
     export CARGO_HOME="$dir/$1/cargo" PIP_CACHE_DIR="$dir/$1/pip" NUGET_PACKAGES="$dir/$1/nuget" USERPROFILE="$dir/$1/home" DOTNET_CLI_HOME="$dir/$1/dotnet"
 }
 machine here
+# Else a program would use the Python it names, and not the project's environment.
+unset FROG_PYTHON FROGLET_PYTHON
 export DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1 PIP_CONFIG_FILE=/dev/null
-# coursier is taken from the user's own frog, when it is there (`needs`: coursier).
-export FROG_COURSIER="${FROG_COURSIER:-$HOME/.frog/maven/io/get-coursier/interface/1.0.31/interface-1.0.31.jar}"
 
 say() { # <arguments>: frog with them, shown as it is typed, and its exit code when it is not 0
     echo "\$ frog $*"
@@ -21,8 +21,30 @@ at() { # <way>: the registry behaves so (registry.py)
 hashes() { # a hash as <hash>
     sed -E 's/sha256:[0-9a-f]{64}/sha256:<hash>/g; s/sha512:[A-Za-z0-9+\/=]{88}/sha512:<hash>/g; s/[0-9a-f]{64}/<hash>/g'
 }
-said() { # what frog itself says, without what the language's tool says before it, which is in the words of its version
-    hashes | grep -E '^(\$ |exit |error: |  |==|---)' | grep -v -E '^ {4}|^  (failed|invalid|unable|\.\.\. |body)'
+steady() { # without what depends on the Python of the machine
+    sed -E 's/Python 3\.[0-9]+/Python 3.x/g; /pyexpat/d'
+}
+said() { # what frog itself says of a refusal, without what the language's tool says before it, in words that change with its version
+    hashes | awk 'NR == 1 { print; next } { lines[NR] = $0 } $0 == "error: Not installed" { start = NR } END { for (k = start ? start : 2; k <= NR; k++) print lines[k] }'
+}
+
+ours() { # of a program that is not built, frog's own words
+    hashes | grep -E '^(\$ |error FLET|error: [A-Z]|exit |  →)'
+}
+
+# An older version is asked for, then more is allowed, then `frog update` takes the newest: what frog says of each, and what project.pad asks for.
+newer() { # <language> <package> <an exact version> <what allows more, "" when the language asks for one version>
+    echo "== an older version, then the newest"
+    mkdir -p "$dir/newer" && cd "$dir/newer"
+    say add "$1" "$2@$3" | grep -E '^(\$|Added|error|exit)'
+    if [ -n "$4" ]; then
+        say update "$1"
+        say add "$1" "$2@$4" | grep -E '^(\$|Added|error|exit)'
+    fi
+    say update "$1"
+    say update "$1"
+    say add "$1" "$2" | head -2
+    grep "$1:" project.pad
 }
 
 # A registry that means harm, for one language: archives that are not those whose hash it gives, an archive that holds another package, a version that
@@ -33,7 +55,7 @@ attack() { # <language> <package> [way...]
     for way in "$@"; do
         echo "== $way"
         at "$way"; machine "$way"; mkdir -p "$dir/$way-project"; cd "$dir/$way-project"
-        say add "$language" "$package" | said
+        say add "$language" "$package" | said | steady
         [ -f frog.lock ] && echo "locked: $(grep -oE '"[a-z]+:[^" ]+ [0-9][^"]*"' frog.lock | tr '\n' ' ')" || echo "no project.pad, no frog.lock: $(ls -A | grep -v '^\.frog$')"
     done
     echo "== locked here, then installed on another machine from a registry that gives other archives"
@@ -41,9 +63,9 @@ attack() { # <language> <package> [way...]
     say add "$language" "$package" > /dev/null
     mkdir -p ../clone && cp project.pad frog.lock ../clone && cd ../clone && machine there
     at changed
-    say install | said
+    say install | said | steady
     echo "== and from the honest one"
     at good
-    say install | said
-    say install --offline --frozen | said
+    say install | said | steady
+    say install --offline --frozen | said | steady
 }

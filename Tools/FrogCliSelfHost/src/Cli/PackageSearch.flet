@@ -273,7 +273,7 @@ export fun homebrewFolder(): String {
 
 /// The names of formulae that have all of `words`, the nearest first: from the list that brew keeps on this machine, else the words
 /// themselves as one name.
-fun homebrewNames(words: List<String>, most: Int): List<String> {
+export fun homebrewNames(words: List<String>, most: Int): List<String> {
     String joined = words.join("-").toLower();
     List<String> names = [];
     if (foreignNameRefusal(foreignC, joined) == null) {

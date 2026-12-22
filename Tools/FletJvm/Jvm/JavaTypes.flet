@@ -1,0 +1,383 @@
+// What the types, the names and the comments of a Froglet library are in Java (Docs/froglet/java.md, "Types"). The two jars that
+// frog makes of a library have it from here, so that a Java program changes from one to the other as it is: the one compiled to
+// Java's classes (JavaApi.flet) and the one compiled for the machine (Tools/FrogCliSelfHost/src/Cli/Bindings/Java.flet).
+import Jvm.ClassFile.{ClassWriter, ConstantPool, MethodDetails};
+import Jvm.Code.{Code};
+import Jvm.Asm.{objectType, invokeStatic, ldcString};
+import Jvm.FullTypes.{Rep};
+import Jvm.FullPlan.{capitalised, javaName, fileClass};
+import Jvm.FullBody.{rt, loadAs, box, unbox, objectLetter};
+include Jvm.FullOps as op;
+
+/// How a value of a Froglet type crosses.
+export class JavaType {
+    /// Its descriptor, its signature with its type arguments, and how Java source writes it.
+    var letter: String;
+    var generic: String;
+    var shown: String;
+    /// What Bridge makes of it (dev/froglet/rt/Bridge.java); "" for a value that is the same on both sides.
+    var shape: String;
+    /// Whether null is refused.
+    var isRequired: Bool = true;
+
+    init(letter: String, generic: String, shown: String, shape: String) {
+        this.letter = letter;
+        this.generic = generic;
+        this.shown = shown;
+        this.shape = shape;
+    }
+
+    fun rep(): Rep {
+        return match (this.letter) {
+            "Z" => Rep.Bool,
+            "J" => Rep.Int,
+            "D" => Rep.Float,
+            _ => Rep.Any
+        };
+    }
+
+    fun slots(): Int { return if (this.letter == "J" || this.letter == "D") 2 else if (this.letter == "V") 0 else 1; }
+
+    /// Whether null could be given for it.
+    fun isReference(): Bool { return this.letter.startsWith("L") || this.letter.startsWith("["); }
+
+    /// Its class, as a cast names it.
+    fun jvmClass(): String {
+        return if (this.letter.startsWith("L")) this.letter.substring(1, this.letter.length - 2) else this.letter;
+    }
+
+    /// What the verifier calls it.
+    fun verified(w: ClassWriter): Int {
+        return match (this.letter) {
+            "Z" => 1,
+            "I" => 1,
+            "J" => 4,
+            "D" => 3,
+            "F" => 2,
+            _ => objectType(w.pool, this.jvmClass())
+        };
+    }
+
+    fun load(c: Code, at: Int) {
+        if (this.letter == "I") {
+            c.local(op.iload, at, 1);
+        } else if (this.letter == "F") {
+            c.local(23, at, 1);
+        } else {
+            loadAs(c, this.rep(), at);
+        }
+    }
+
+    fun giveBack(c: Code) {
+        c.op(match (this.letter) {
+            "V" => op.vreturn,
+            "Z" => op.ireturn,
+            "I" => op.ireturn,
+            "J" => op.lreturn,
+            "D" => op.dreturn,
+            "F" => 174,
+            _ => op.areturn
+        }, 0 - this.slots());
+    }
+}
+
+/// The value on top, as Java passes it, as the program holds it, by `rep`; `name` is the parameter's.
+export fun toProgram(w: ClassWriter, c: Code, type: JavaType, rep: Rep, name: String) {
+    if (type.letter == "I") {
+        c.op(op.i2l, 1);
+    } else if (type.letter == "F") {
+        c.op(op.f2d, 1);
+    }
+    if (type.shape != "") {
+        box(c, w.pool, type.rep());
+        ldcString(c, w.pool, type.shape);
+        ldcString(c, w.pool, name);
+        invokeStatic(c, w.pool, rt("Bridge"), "in", "(${objectLetter}Ljava/lang/String;Ljava/lang/String;)${objectLetter}");
+        unbox(c, w.pool, rep);
+    }
+}
+
+/// The value on top, as the program holds it, as Java gets it.
+export fun toJava(w: ClassWriter, c: Code, type: JavaType) {
+    if (type.letter == "I") {
+        c.op(op.l2i, -1);
+    } else if (type.letter == "F") {
+        c.op(op.d2f, -1);
+    } else if (type.shape != "" && type.isReference()) {
+        ldcString(c, w.pool, type.shape);
+        invokeStatic(c, w.pool, rt("Bridge"), "out", "(${objectLetter}Ljava/lang/String;)${objectLetter}");
+    }
+    if (type.isReference()) {
+        c.op(op.checkcast, 0);
+        c.u2(w.pool.classRef(type.jvmClass()));
+    }
+}
+
+export fun voidType(): JavaType { return JavaType("V", "V", "void", ""); }
+
+/// A Bool, a String or a number, by its name; null for another type.
+export fun plainType(name: String): JavaType? {
+    return match (name) {
+        "Bool" => JavaType("Z", "Z", "boolean", ""),
+        "String" => JavaType("Ljava/lang/String;", "Ljava/lang/String;", "String", ""),
+        "Int" => JavaType("J", "J", "long", ""),
+        "Int64" => JavaType("J", "J", "long", ""),
+        "Int32" => JavaType("I", "I", "int", ""),
+        "Float" => JavaType("D", "D", "double", ""),
+        "Float64" => JavaType("D", "D", "double", ""),
+        "Float32" => JavaType("F", "F", "float", ""),
+        // Held to its range where it goes into the program.
+        _ => if (["Int8", "Int16", "UInt8", "UInt16", "UInt32", "UInt64", "Byte", "CLong", "CULong"].contains(name)) JavaType("J", "J", "long", "N${name};") else null
+    };
+}
+
+/// A List<UInt8>.
+export fun bytesType(): JavaType { return JavaType("[B", "[B", "byte[]", "B"); }
+
+/// A type that the library offers, by its class: `com/acme/games/Point` in the package `com/acme/games/`.
+export fun ownType(jvmClass: String, package: String): JavaType {
+    return JavaType("L${jvmClass};", "L${jvmClass};", jvmClass.substring(package.length), "");
+}
+
+/// The same type, and null.
+export fun nullableType(type: JavaType): JavaType {
+    JavaType some = boxedType(type);
+    JavaType made = JavaType(some.letter, some.generic, some.shown, if (some.shape == "") "" else "?" + some.shape);
+    made.isRequired = false;
+    return made;
+}
+
+/// A List, a Set or a Map of `parts`; null when one of them is.
+export fun collectionType(name: String, parts: List<JavaType?>): JavaType? {
+    var generic = "";
+    List<String> shown = [];
+    var shape = match (name) {
+        "List" => "[",
+        "Set" => "(",
+        _ => "{"
+    };
+    for (part in parts) {
+        if (part == null) {
+            return null;
+        }
+        JavaType one = boxedType(part as JavaType);
+        generic = generic + one.generic;
+        shown.add(one.shown);
+        shape = shape + wholeShape(one);
+    }
+    return JavaType("Ljava/util/${name};", "Ljava/util/${name}<${generic}>;", "java.util.${name}<${shown.join(", ")}>", shape);
+}
+
+/// A function that takes `parts` but the last, which it gives, null for nothing when `isVoid`. One of at most two parameters is
+/// one of java.util.function's, which a lambda makes.
+export fun functionType(parts: List<JavaType?>, isVoid: Bool): JavaType? {
+    Int count = parts.length - 1;
+    if (count < 0 || count > 2) {
+        return null;
+    }
+    var generic = "";
+    List<String> shown = [];
+    var shape = "f${count}";
+    var isTest = false;
+    for (k in 0..count + 1) {
+        if (k == count && isVoid) {
+            shape = shape + "V";
+            break;
+        }
+        if (parts[k] == null) {
+            return null;
+        }
+        JavaType some = parts[k] as JavaType;
+        isTest = k == count && count > 0 && some.letter == "Z";
+        some = boxedType(some);
+        shape = shape + wholeShape(some);
+        if (!isTest) {
+            generic = generic + some.generic;
+            shown.add(some.shown);
+        }
+    }
+    if (count == 0 && isVoid) {
+        return JavaType("Ljava/lang/Runnable;", "Ljava/lang/Runnable;", "Runnable", shape);
+    }
+    String name = (if (count == 2) "Bi" else "") + (if (isVoid) "Consumer" else if (isTest) "Predicate" else if (count == 0) "Supplier" else "Function");
+    return JavaType("Ljava/util/function/${name};", "Ljava/util/function/${name}<${generic}>;", "java.util.function.${name}<${shown.join(", ")}>", shape);
+}
+
+/// The shape of what a collection holds: written for a value that is the same on both sides too, which is checked there.
+fun wholeShape(type: JavaType): String {
+    String shape = if (type.shape != "") type.shape else match (type.letter) {
+        "Ljava/lang/Long;" => "J",
+        "Ljava/lang/Double;" => "D",
+        "Ljava/lang/Boolean;" => "Z",
+        "Ljava/lang/String;" => "S",
+        _ => type.letter
+    };
+    return if (type.isRequired || shape.startsWith("?")) shape else "?" + shape;
+}
+
+/// The type as a type argument, or as one that null is a value of.
+fun boxedType(type: JavaType): JavaType {
+    String name = match (type.letter) {
+        "Z" => "Boolean",
+        "J" => "Long",
+        "D" => "Double",
+        "I" => "Integer",
+        "F" => "Float",
+        _ => ""
+    };
+    if (name == "") {
+        return type;
+    }
+    String shape = if (type.shape != "") type.shape else if (name == "Integer") "I" else if (name == "Float") "F" else "";
+    return JavaType("Ljava/lang/${name};", "Ljava/lang/${name};", name, shape);
+}
+
+/// The class of the functions of `price_rules.flet` is PriceRules, or PriceRulesLib when the library has a type of that name.
+export fun libraryClassName(file: String, types: List<String>): String {
+    String name = fileClass(file);
+    return if (types.contains(name) || javaName(name) != name) name + "Lib" else name;
+}
+
+// ── Names ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/// A method's name: a field's getter and setter have theirs, and one that Java's own methods have, of `count` parameters, is
+/// another. `role`: get, set, or "" for a method.
+export fun javaMethodName(role: String, name: String, count: Int): String {
+    String java = match (role) {
+        "get" => "get" + capitalised(name),
+        "set" => "set" + capitalised(name),
+        _ => javaName(name)
+    };
+    Bool isTaken = count == 0 && ["getClass", "notify", "notifyAll", "wait", "clone", "finalize"].contains(java);
+    return if (isTaken) java + "_" else java;
+}
+
+/// `wanted`, or the first name after it that is not in `names`.
+export fun freeName(names: List<String>, wanted: String): String {
+    return if (names.contains(wanted)) freeName(names, wanted + "_") else wanted;
+}
+
+/// What the payload `k` of a variant that carries `count` values is called: `value`, or `value1`, `value2`.
+export fun carriedName(k: Int, count: Int): String {
+    return if (count == 1) "value" else "value${k + 1}";
+}
+
+/// The end of the getter of the payload `k` of the variant `name`: `getEdge`, or `getEdge1`, `getEdge2`.
+export fun carriedGetter(name: String, k: Int, count: Int): String {
+    return capitalised(name) + (if (count == 1) "" else "${k + 1}");
+}
+
+// ── Methods ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/// The parameters of a method, or the fields of a record: their types and the names they have in Java.
+export class JavaParameters {
+    var types: List<JavaType> = [];
+    var names: List<String> = [];
+
+    fun add(type: JavaType, name: String) {
+        this.types.add(type);
+        this.names.add(freeName(this.names, name));
+    }
+
+    /// The descriptor and the signature of a method that takes them and gives `result`.
+    fun descriptor(result: String): String {
+        return "(${this.types.map(fun(type: JavaType): String => type.letter).join("")})${result}";
+    }
+
+    fun signature(result: String): String {
+        return "(${this.types.map(fun(type: JavaType): String => type.generic).join("")})${result}";
+    }
+
+    fun shown(): String {
+        List<String> shown = [];
+        for (k in 0..this.types.length) {
+            shown.add("${this.types[k].shown} ${this.names[k]}");
+        }
+        return shown.join(", ");
+    }
+
+    fun shownTypes(): String {
+        return this.types.map(fun(type: JavaType): String => type.shown).join(", ");
+    }
+
+    /// Where each one is, from the local `from` on.
+    fun places(c: Code, from: Int): List<Int> {
+        List<Int> at = [];
+        var next = from;
+        for (type in this.types) {
+            at.add(next);
+            next += type.slots();
+        }
+        c.maxLocals = next;
+        return at;
+    }
+
+    /// Refuses null for each parameter that takes none, of those that are in the locals `at`.
+    fun refuseNulls(w: ClassWriter, c: Code, at: List<Int>) {
+        for (k in 0..at.length) {
+            if (this.types[k].isRequired && this.types[k].isReference()) {
+                c.local(op.aload, at[k], 1);
+                ldcString(c, w.pool, this.names[k]);
+                invokeStatic(c, w.pool, rt("Bridge"), "required", "(${objectLetter}Ljava/lang/String;)V");
+            }
+        }
+    }
+}
+
+/// Adds a method with what a compiler and an editor read of it: the types its collections hold, the names of its parameters.
+export fun addJavaMethod(w: ClassWriter, access: Int, name: String, taken: JavaParameters, result: JavaType, c: Code) {
+    MethodDetails details = MethodDetails();
+    if (taken.signature(result.generic) != taken.descriptor(result.letter)) {
+        details.signature = taken.signature(result.generic);
+    }
+    details.parameterNames = taken.names;
+    w.addMethodWith(access, name, taken.descriptor(result.letter), c, details);
+}
+
+// ── Sources ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/// The source of one class: its members' text.
+export class JavaSource {
+    var head: String;
+    var documentation: String?;
+    var members: List<String> = [];
+
+    init(head: String, documentation: String?) {
+        this.head = head;
+        this.documentation = documentation;
+    }
+
+    /// Adds a member of `signature`, whose code is in the jar; `more`: what its comment says besides its own.
+    fun add(documentation: String?, more: String, signature: String) {
+        String end = if (signature.contains("(")) " {\n        throw new AssertionError(\"compiled from Froglet\");\n    }\n" else " = null;\n";
+        this.members.add("${javadoc(documentation, more, "    ")}    ${signature}${end}");
+    }
+
+    /// Adds the constructor of a class that nothing makes.
+    fun addPrivateConstructor(name: String) {
+        this.members.add("    private ${name}() {\n    }\n");
+    }
+}
+
+/// The source files of the classes of the package `package`, `com/acme/games/`, by their name in a jar; `from`: the module's file.
+export fun javaSourceFiles(sources: Map<String, JavaSource>, package: String, from: String): Map<String, String> {
+    Map<String, String> files = {};
+    for (name in sources) {
+        JavaSource source = sources[name];
+        String head = if (package == "") "" else "package ${package.substring(0, package.length - 1).replace("/", ".")};\n\n";
+        files["${package}${name}.java"] = "// The signatures of what ${from} offers to Java, for an editor to show: the code is in the jar beside this one.\n${head}" +
+            "${javadoc(source.documentation, "", "")}${source.head} {\n${source.members.join("\n")}}\n";
+    }
+    return files;
+}
+
+/// `documentation` as a Javadoc comment, which is HTML; "" for none.
+fun javadoc(documentation: String?, more: String, indent: String): String {
+    String text = (documentation ?? "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("*/", "*&#47;").replace("@", "&#64;");
+    String whole = if (text != "" && more != "") text + "\n" + more else text + more;
+    if (whole == "") {
+        return "";
+    }
+    String start = indent + " * ";
+    return "${indent}/**\n${start}${whole.replace("\n", "\n" + start)}\n${indent} */\n";
+}

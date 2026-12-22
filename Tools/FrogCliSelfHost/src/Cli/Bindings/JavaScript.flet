@@ -4,7 +4,7 @@
 // Node 18 and later. The files say by their names which kind of module they are: Deno looks at no package.json for a file that is
 // imported by its path.
 import Cli.Bindings.Description.{BoundLibrary, BoundFunction, BoundValue, BoundRecord, BoundEnum, BoundCase, BoundClass, pascalCase, docLines, isWhole, isReal, rangeOf};
-import Cli.Bindings.Files.{BindingPackage, BindingTarget};
+import Cli.Bindings.Files.{BindingPackage, BindingTarget, BindingBridge};
 import Cli.Bindings.JavaScriptAddon.{ScriptAddon};
 import Cli.Bindings.JavaScriptShape.{ScriptShape, scriptName, memberNameOf, packageName, casesOf, isBig, isBytesPart};
 import Cli.Bindings.JavaScriptTypes.{ScriptTypes};
@@ -449,7 +449,9 @@ export fun javascriptPackage(library: BoundLibrary, target: BindingTarget): Bind
     made.add("${folder}/index.cjs", index);
     made.add("${folder}/index.d.cts", ScriptTypes(library).typesText());
     made.add("${folder}/library.cjs", libraryCode(library, target, writer.errorType(), built));
-    made.addCompiled("${folder}/prebuilds/${nodeMachine(target)}/${library.name}.node", ScriptAddon(library).addonCode(target, built));
+    made.bridge = BindingBridge(ScriptAddon(library).addonCode(target, built).join("\n") + "\n", ["napi_register_module_v1"], fun(addon: List<UInt8>): Void {
+        made.data("${folder}/prebuilds/${nodeMachine(target)}/${library.name}.node", addon);
+    });
     made.tryIt = ["npm install {}/${folder}"];
     return made;
 }

@@ -3523,6 +3523,18 @@ export class BytecodeCompiler {
             return true;
         }
 
+        // A class, an interface or an enum is one, whatever each module calls it: `Shape` where it is declared, `shapes.Shape` in a
+        // class of another module that has the interface.
+        ClassBuilder? leftClass = leftModule.classes.get(leftType);
+        ClassBuilder? rightClass = rightModule.classes.get(rightType);
+        if (leftClass != null && rightClass != null) {
+            return leftClass == rightClass;
+        }
+        EnumBuilder? leftEnum = leftModule.enums.get(leftType);
+        EnumBuilder? rightEnum = rightModule.enums.get(rightType);
+        if (leftEnum != null && rightEnum != null) {
+            return leftEnum == rightEnum;
+        }
         return leftType == rightType;
     }
 
@@ -10267,7 +10279,7 @@ export class BytecodeCompiler {
                 if (chosenConstructor == null) {
                     return FletTypeFacts.any;
                 }
-                return this.inferConstructorValueType(staticType, chosenConstructor);
+                return this.inferConstructorValueType(this.writtenClassName(memberAccess.receiver, staticType), chosenConstructor);
             }
         }
         ClassBuilder? staticFieldType = this.tryResolveTypeReceiver(memberAccess.receiver);
@@ -10371,9 +10383,7 @@ export class BytecodeCompiler {
         }
         ClassBuilder? constructedType = this.tryResolveTypeReceiver(memberAccess.receiver);
         if (constructedType != null && constructedType.namedConstructors.containsKey(memberAccess.nameToken.text)) {
-            // As this file names the class: `tiny.Bag`, of a module that has an alias.
-            String? qualified = if (memberAccess.receiver is MemberAccessExpressionSyntax written) this.tryGetQualifiedModuleMemberName(written) else null;
-            return qualified ?? constructedType.name;
+            return this.writtenClassName(memberAccess.receiver, constructedType);
         }
         ClassBuilder? staticType = this.tryResolveTypeReceiver(memberAccess.receiver);
         if (staticType != null) {
@@ -14736,7 +14746,13 @@ export class BytecodeCompiler {
     }
 
     /// The function type of a named constructor used as a value: `fun(Float, Float): Point`.
-    fun inferConstructorValueType(classBuilder: ClassBuilder, constructor: FunctionBuilder): String {
+    /// The name this file has for the class that `receiver` names: `tiny.Bag`, of a module that has an alias.
+    fun writtenClassName(receiver: ExpressionSyntax, classBuilder: ClassBuilder): String {
+        String? qualified = if (receiver is MemberAccessExpressionSyntax written) this.tryGetQualifiedModuleMemberName(written) else null;
+        return qualified ?? classBuilder.name;
+    }
+
+    fun inferConstructorValueType(className: String, constructor: FunctionBuilder): String {
         for (parameter in constructor.parameters) {
             if (parameter.type == null || parameter.isReference()) {
                 return FletTypeFacts.any;
@@ -14746,7 +14762,7 @@ export class BytecodeCompiler {
         for (parameter in constructor.parameters) {
             parameterTypes.add(this.resolveVisibleTypeName(constructor.module, (parameter.type as TypeReferenceSyntax).name()));
         }
-        return FletTypeFacts.makeFunctionType(parameterTypes, classBuilder.name);
+        return FletTypeFacts.makeFunctionType(parameterTypes, className);
     }
     // ==== Froglet/Compilation/BytecodeCompiler.DebugInfo.cs ====
 

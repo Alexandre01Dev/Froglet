@@ -7,7 +7,7 @@
 //   <out>/<name>.api.json  what the library exports, which other languages are written from (Cli/Bindings/)
 //   <out>/<language>/    with --for: the library as that language expects one
 //   <out>/src/           the library's sources: the LLVM IR of the module, the wrappers and the runtime unit
-import Host.Files.{writeAllText, readAllText, createFolder, environmentVariable, listDir, FileText};
+import Host.Files.{writeAllText, readAllText, readAllBytes, createFolder, environmentVariable, listDir, FileText};
 import Host.FileSystem.{combine, fileExists, getFileName};
 import Text.SourceText.{SourceText};
 import Syntax.SyntaxTree.{SyntaxTree};
@@ -23,7 +23,7 @@ import Foreign.ForeignModel.{foreignRust};
 import Cli.BuildCache.{textTag};
 import Cli.Diagnostics.{printDiagnostics};
 import Cli.Bindings.Bindings.{BindingLanguage, languagesAsked, writeBindings};
-import Cli.Bindings.Files.{BindingTarget};
+import Cli.Bindings.Files.{BindingTarget, BindingBridge};
 import Cli.ForeignTools.{programIn, foreignMachine};
 import Cli.LibEmitter.{LibWriter, CFunction, isValidLibraryName, normalizeLibraryName};
 import Cli.LibExports.{LibExports, LibProblem, readExports, readTypeComments};
@@ -133,12 +133,17 @@ fun llvmFolders(tc: ToolchainPaths): List<String> {
     return folders;
 }
 
+/// Whether the C compiler is zig's.
+fun isZig(tc: ToolchainPaths): Bool {
+    String? beside = compilerFolder(tc);
+    return beside != null && fileExists(combine(beside as String, "zig"));
+}
+
 /// The command that makes a static library of objects, or null when the machine has none. On a Mac without Apple's tools
 /// /usr/bin/ar is not one: it opens a window that asks to install them.
 fun archiverOf(tc: ToolchainPaths): String? {
-    String? beside = compilerFolder(tc);
-    if (beside != null && fileExists(combine(beside as String, "zig"))) {
-        return "${quoted(combine(beside as String, "zig"))} ar rcD";
+    if (isZig(tc)) {
+        return "${quoted(combine(compilerFolder(tc) as String, "zig"))} ar rcD";
     }
     String? llvm = programIn("llvm-ar", llvmFolders(tc));
     if (llvm != null) {
@@ -182,8 +187,8 @@ fun holdsRust(mod: Module): Bool {
 
 /// Builds `entryPath` as a C library in `outDir` (c-abi.md, "The command"). `givenName` is --name; `baseName` the
 /// project's or the file's name the library is named after without it. `forLanguages`: what --for names, "" for nothing but C;
-/// `version`: the packages'.
-export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, givenName: String?, baseName: String, outDir: String, wantStatic: Bool, wantShared: Bool, forLanguages: String, version: String, devMode: Bool, quiet: Bool): Bool {
+/// `version`: the packages'; `asked`: the options that one language has (BindingTarget.asked).
+export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, givenName: String?, baseName: String, outDir: String, wantStatic: Bool, wantShared: Bool, forLanguages: String, version: String, asked: Map<String, String>, devMode: Bool, quiet: Bool): Bool {
     String file = getFileName(entryPath);
     List<BindingLanguage> languages = [];
     try {
@@ -313,16 +318,15 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
             return false;
         }
     }
+    // Rust's standard library comes whole: what nothing calls is left out.
+    String strip = if (mac) (if (compact || holdsRust(mod)) " -Wl,-dead_strip" else "") else if (holdsRust(mod)) " -Wl,--gc-sections" else "";
+    String system = if (windows || mac) "" else if (mod.externs.length > 0) " -lm -lpthread -ldl" else " -lm -lpthread";
     if (wantShared) {
         if (windows) {
             cmds.add("${quoted(tc.clang)} ${optFlag} -shared ${linkInputs}${others} -o ${quoted(combine(outDir, "${name}.dll"))}");
         } else if (mac) {
-            // Rust's standard library comes whole: what nothing calls is left out.
-            String strip = if (compact || holdsRust(mod)) " -Wl,-dead_strip" else "";
             cmds.add("${quoted(tc.clang)} -shared ${linkInputs}${others} -Wl,-x${strip} -install_name @rpath/lib${name}.dylib -o ${quoted(combine(outDir, "lib${name}.dylib"))}");
         } else {
-            String system = if (mod.externs.length > 0) " -lm -lpthread -ldl" else " -lm -lpthread";
-            String strip = if (holdsRust(mod)) " -Wl,--gc-sections" else "";
             cmds.add("${quoted(tc.clang)} -shared ${linkInputs}${others} -Wl,-soname,lib${name}.so -s${strip}${system} -o ${quoted(combine(outDir, "lib${name}.so"))}");
         }
     }
@@ -361,20 +365,55 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
         return true;
     }
     CPlatform here = foreignMachine();
-    BindingTarget target = BindingTarget(name, here.system, if (here.processor == "aarch64") "arm64" else "x86_64", version, combine(tc.llvmRtDir, "bindings"));
-    // What a language loads as a module of its own: the C of its package and the library's objects, in one file.
-    fun(String, String): Bool compile = fun(text: String, path: String): Bool {
-        String cPath = combine(workDir, "package.c");
-        String strip = if (compact || holdsRust(mod)) (if (mac) " -Wl,-dead_strip" else " -Wl,--gc-sections") else "";
-        String options = if (windows) "" else if (mac) " -Wl,-x${strip} -install_name @rpath/${getFileName(path)}" else " -Wl,-soname,${getFileName(path)} -s${strip} -lm -lpthread -ldl";
-        return writeAllText(cPath, text) && runBuildBatch(tc, ["${quoted(tc.clang)} -std=c11 ${optFlag}${pic} -fvisibility=hidden -shared ${quoted(cPath)} ${linkInputs}${others}${options} -o ${quoted(path)}"], workDir) == 0;
-    };
+    BindingTarget target = BindingTarget(name, here.system, if (here.processor == "aarch64") "arm64" else "x86_64", version, combine(tc.llvmRtDir, "bindings"), outDir);
+    target.asked = asked;
+    String? tag = if (sources == null) null else textTag(sources as String);
     try {
-        return writeBindings(description, languages, target, outDir, quiet, compile);
+        return writeBindings(description, languages, target, outDir, quiet, fun(language: String, bridge: BindingBridge): List<UInt8>? {
+            return compileBridge(tc, "${name}_${language}", "${optFlag}${pic}", bridge, linkInputs, "${others}${strip}${if (windows || mac) "" else " -lm -lpthread -ldl"}", workDir, tag);
+        });
     } catch (e: Error) {
         cli.eprint("error ${e.code}: ${e.message}");
         return false;
     }
+}
+
+/// Compiles the C that a writer wrote for one language, and links it with the objects of the library, `library`, into one shared
+/// library, whose bytes it gives; null, said, when that fails. `more`: the end of the link of a shared library.
+fun compileBridge(tc: ToolchainPaths, name: String, flags: String, bridge: BindingBridge, library: String, more: String, workDir: String, tag: String?): List<UInt8>? {
+    Bool mac = platform.name() == "macos";
+    String path = combine(workDir, "${name}.c");
+    String object = combine(workDir, "${name}.o");
+    String out = combine(workDir, "${name}.bridge");
+    List<String> cmds = [];
+    IrObjectCache cache = IrObjectCache(tc);
+    if (!cache.scheduleC(path, object, "${quoted(tc.clang)} -std=c11 ${flags} -fvisibility=hidden -I${quoted(tc.llvmRtDir)} -c ${quoted(path)} -o ${quoted(object)}", bridge.source, tag, cmds)) {
+        return null;
+    }
+    List<String> ends = [];
+    if (mac) {
+        // zig's linker has no such choice: what the library shows its C callers is then seen too, by nobody.
+        if (!isZig(tc)) {
+            for (symbol in bridge.shown) { ends.add(" -Wl,-exported_symbol,_${symbol}"); }
+        }
+        ends.add(" -Wl,-dead_strip -Wl,-x -install_name @rpath/${name}.dylib");
+    } else if (!isWindowsHost()) {
+        // What a library shows its C callers is of no use here. It stays loaded when who loaded it lets go of it.
+        String shown = combine(workDir, "${name}.shown");
+        if (!writeAllText(shown, "{ global: ${bridge.shown.join("; ")}; local: *; };\n")) {
+            return null;
+        }
+        ends.add(" -Wl,--version-script=${quoted(shown)} -Wl,-z,nodelete -s");
+    }
+    cmds.add("${quoted(tc.clang)} -shared ${quoted(object)} ${library}${ends.join("")}${more} -o ${quoted(out)}");
+    if (runBuildBatch(tc, cmds, workDir) != 0) {
+        cli.eprint("error: the library's bridge (${name}) cannot be compiled.");
+        return null;
+    }
+    cache.publish();
+    List<UInt8>? bytes = readAllBytes(out);
+    if (bytes == null) { cli.eprint("error: cannot read ${out}."); }
+    return bytes;
 }
 
 /// The module's extern functions and its files of other languages, of which the code calls the functions `called`: their

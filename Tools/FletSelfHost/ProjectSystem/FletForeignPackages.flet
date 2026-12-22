@@ -145,7 +145,7 @@ export fun isForeignVersion(text: String): Bool {
 /// Why `range` cannot be the versions asked of a package of `language`; null when its tool may be given it.
 export fun foreignRangeRefusal(language: String, range: String): String? {
     if (language == foreignJava) {
-        return if (isMavenWord(range)) null else "give one version, as Maven Central writes it (2.11.0), and no range: every machine then builds the same program.";
+        return if (isMavenWord(range) || range == "*") null else "give one version, as Maven Central writes it (2.11.0), or * for the newest one: Maven's ranges are not read.";
     }
     Bool isRust = language == foreignRust;
     Bool isPython = language == foreignPython;

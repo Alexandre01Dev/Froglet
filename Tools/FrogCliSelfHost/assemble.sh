@@ -38,7 +38,7 @@ done
 
 # 3b. FletJvm's full back end under Jvm/: it reads FletLlvm's module (Llvm/Bytecode), made in memory by Cli/NativeModule.flet.
 mkdir -p "$out/Jvm"
-for name in Asm ClassFile Code FullBody FullClasses FullEmitter FullFlow FullNatives FullOps FullPlan FullTypes JavaApi RuntimeClasses; do
+for name in Asm ClassFile Code FullBody FullClasses FullEmitter FullFlow FullNatives FullOps FullPlan FullTypes JavaApi JavaTypes RuntimeClasses; do
     cp "$root/Tools/FletJvm/Jvm/$name.flet" "$out/Jvm/$name.flet"
 done
 

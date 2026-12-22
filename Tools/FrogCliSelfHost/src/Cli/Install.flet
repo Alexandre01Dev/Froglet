@@ -185,7 +185,7 @@ export class Installer {
             target.foreignRequires = none;
             foreign.run(this.projectDirectory, this.foreignAsked(), current, target, this.frozen);
             if (foreign.error != null) {
-                return this.outcome.refuse(foreign.error as String, foreign.hint);
+                return this.outcome.refuse(foreign.error as String, foreign.hint, "Not installed");
             }
         }
         String text = target.toText();
@@ -723,6 +723,23 @@ class PackageTree {
         return if (FletProjectManifest.findIn(FletDependencyLock.packageRoot(this.root, package)) == null) label + " (not installed)" else label;
     }
 
+    /// The packages that are not shown and that no other needs: those that the Cargo.toml files of the project ask for.
+    fun unasked(): List<String> {
+        Set<String> needed = Set<String>();
+        for (package in this.lock.foreign) {
+            for (need in package.needs) {
+                needed.add(foreignKey(package.language, need));
+            }
+        }
+        List<String> keys = [];
+        for (package in this.lock.foreign) {
+            if (!needed.contains(package.key()) && !this.shown.contains(package.key())) {
+                keys.add(package.key());
+            }
+        }
+        return keys;
+    }
+
     fun childrenOf(key: String): List<String> {
         List<String> children = [];
         FletLockedForeign? foreign = this.foreignOf(key);
@@ -767,15 +784,11 @@ export fun runList(root: String): Int {
     }
     FletPackageMetadata own = manifest.package;
     print(if (own.name == null) getFileName(project.directory) else "${own.name} ${own.version ?? ""}".trim());
-    if (own.dependencies.length == 0 && own.foreign.length == 0) {
+    FletDependencyLock? lock = FletDependencyLock.of(project.directory);
+    if (own.dependencies.length == 0 && own.foreign.length == 0 && (lock == null || lock.foreign.length == 0)) {
         print("  (no dependencies)");
         return 0;
     }
-    FletForeignAsked asked = FletForeignAsked();
-    for (dependency in own.foreign) {
-        asked.add(dependency, "the project");
-    }
-    FletDependencyLock? lock = FletDependencyLock.of(project.directory);
     var isCurrent = lock != null && lock.matchesManifest(own);
     List<String> keys = [];
     for (dependency in own.dependencies) {
@@ -801,8 +814,14 @@ export fun runList(root: String): Int {
         print("  warning: ${FletDependencyLock.fileName} is missing or out of date: run frog install.");
         return 0;
     }
-    PackageTree(lock, project.directory).show(keys, "", true);
-    Int indirect = lock.packages.length + lock.foreign.length - keys.length;
-    print(plural(keys.length, "direct dependency", "direct dependencies") + (if (indirect > 0) ", ${indirect} indirect" else ""));
+    PackageTree tree = PackageTree(lock, project.directory);
+    tree.show(keys, "", true);
+    List<String> others = tree.unasked();
+    if (others.length > 0) {
+        print("asked for by a Cargo.toml of the project:");
+        tree.show(others, "", true);
+    }
+    Int indirect = lock.packages.length + lock.foreign.length - keys.length - others.length;
+    print(plural(keys.length + others.length, "direct dependency", "direct dependencies") + (if (indirect > 0) ", ${indirect} indirect" else ""));
     return 0;
 }

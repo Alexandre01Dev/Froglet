@@ -16,7 +16,7 @@ import Foreign.ForeignModel.{foreignPython};
 import Foreign.PythonHome.{findPython, environmentIn, PythonHome};
 import Foreign.PythonPackages.{projectEnvironment, packagesIn, hasPackage};
 import Host.Files.{readAllText, FileText, writeAllText, createFolder, listDir};
-import Host.FileSystem.{combine, fileExists, getFileName};
+import Host.FileSystem.{combine, fileExists, getFileName, separator};
 include std.cli as cli;
 include std.process as process;
 
@@ -83,6 +83,12 @@ fun pipRequirement(dependency: FletForeignDependency): String {
 /// Has pip choose the versions, when it may, and put the packages in the project's environment.
 export fun installPython(job: PackageJob) {
     String shown = if (job.asked.length > 0) job.asked[0].key() else "python";
+    if (separator() == "\\") {
+        if (job.asked.length > 0) {
+            job.refuse("${shown} cannot be installed on Windows yet.");
+        }
+        return;
+    }
     var place = projectEnvironment(job.project);
     if (job.asked.length == 0 && place == "") {
         return;
@@ -102,7 +108,12 @@ export fun installPython(job: PackageJob) {
             process.run("rm", ["-rf", place]);
             return;
         }
-        job.notes.add(".venv, made with Python 3.${home.minor}, holds it: leave this folder out of version control, `frog install` makes it again.");
+        String ignored = combine(place, ".gitignore");
+        if (!fileExists(ignored)) {
+            // As Python 3.13 and later do: what the environment holds is of this machine.
+            writeAllText(ignored, "*\n");
+        }
+        job.notes.add(".venv, made with Python 3.${home.minor}, holds it. git ignores this folder: `frog install` makes it again on another machine.");
         try {
             process.output(home.executable, ["-I", "-c", "import pyexpat"]);
         } catch (error: Error) {

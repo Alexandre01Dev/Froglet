@@ -161,6 +161,8 @@ void *fletllvm_lib_handle_retain(uint32_t magic, void *handle);
 void fletllvm_lib_handle_release(uint32_t magic, void *handle);
 /* The handle type of an object someone holds; -1 for anything else. */
 int32_t fletllvm_lib_handle_type(uint32_t magic, const void *handle);
+/* A number that two handles of one object share, while they are held: it is another object's afterwards. 0 for anything else. */
+int64_t fletllvm_lib_handle_identity(uint32_t magic, const void *handle);
 
 /* ── Values as bytes (c-abi.md, "Values as bytes") ── */
 

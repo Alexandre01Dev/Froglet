@@ -1029,11 +1029,18 @@ final class Maven {
         for (String one : asked) {
             String[] parts = one.split(":");
             String name = parts[0] + ":" + parts[1];
+            boolean wasHere = Files.exists(kept(name, parts[2], "jar"));
             Path jar = file(name, parts[2], "jar");
             String hash = Build.hashOf(jar);
-            if (!hash.equals(parts[3]))
+            if (!hash.equals(parts[3])) {
+                // What this command brought and frog.lock does not know is not left for other projects.
+                if (!wasHere) {
+                    Files.delete(jar);
+                    Files.deleteIfExists(seen(address(name, parts[2], "jar")));
+                }
                 throw new Refused("java:" + name + " " + parts[2] + " is not the file frog.lock pins: its SHA-256 is " + hash + ", and " + parts[3] + " was expected.\n" +
-                    "A published version never changes: delete " + jar + " and install again, and if it stays so, do not use it.");
+                    "A published version never changes: do not use this one before you know why." + (wasHere ? " It was on this machine already: delete " + jar + ", then install again." : ""));
+            }
             answer.add(name + " " + parts[2] + " " + hash);
         }
         return answer;
@@ -1111,6 +1118,25 @@ final class Maven {
         return cache.resolve(".coursier");
     }
 
+    /** The file of a library in a repository, the cache among them. */
+    private static String place(String name, String version, String extension) {
+        String artifact = name.substring(name.indexOf(':') + 1);
+        return name.substring(0, name.indexOf(':')).replace('.', '/') + "/" + artifact + "/" + version + "/" + artifact + "-" + version + "." + extension;
+    }
+
+    private Path kept(String name, String version, String extension) {
+        return cache.resolve(place(name, version, extension));
+    }
+
+    private URL address(String name, String version, String extension) throws Exception {
+        return new URI(repository + "/" + place(name, version, extension)).toURL();
+    }
+
+    /** Where coursier keeps what it downloaded from `url`. */
+    private Path seen(URL url) {
+        return seen().resolve(url.getProtocol()).resolve(url.getAuthority() == null ? "" : url.getAuthority().replace(":", "%3A")).resolve(url.getPath().replaceFirst("^/+", ""));
+    }
+
     /** The file of a library, downloaded when the cache does not have it. */
     private Path file(String name, String version, String extension) throws Exception {
         int colon = name.indexOf(':');
@@ -1120,14 +1146,13 @@ final class Maven {
                 throw new Refused("'" + name + " " + version + "' is not the name of a library.");
         if (version.endsWith("-SNAPSHOT"))
             throw new Refused(name + " " + version + " changes with each build of it: frog.lock cannot pin it. Ask for a published version.");
-        String path = name.substring(0, colon).replace('.', '/') + "/" + artifact + "/" + version + "/" + artifact + "-" + version + "." + extension;
-        Path kept = cache.resolve(path);
+        Path kept = kept(name, version, extension);
         if (Files.exists(kept))
             return kept;
         if (repository.isEmpty())
             throw new Refused(name + " " + version + " is not on this machine: no " + kept + ".");
-        URL url = new URI(repository + "/" + path).toURL();
-        Path known = seen().resolve(url.getProtocol()).resolve(url.getAuthority() == null ? "" : url.getAuthority().replace(":", "%3A")).resolve(url.getPath().replaceFirst("^/+", ""));
+        URL url = address(name, version, extension);
+        Path known = seen(url);
         if (known.startsWith(seen()) && Files.isRegularFile(known)) {
             Files.createDirectories(kept.getParent());
             try {
@@ -1139,7 +1164,7 @@ final class Maven {
         URLConnection connection = url.openConnection();
         connection.setConnectTimeout(20000);
         connection.setReadTimeout(60000);
-        connection.setRequestProperty("User-Agent", "frog-install");
+        connection.setRequestProperty("User-Agent", "frog");
         Files.createDirectories(kept.getParent());
         Path part = Paths.get(kept + ".part");
         try (InputStream from = connection.getInputStream()) {
@@ -1149,7 +1174,7 @@ final class Maven {
                 throw new Refused("the download of " + url + " was cut: " + Files.size(part) + " bytes of " + length + ".");
             Files.move(part, kept, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         } catch (java.io.FileNotFoundException absent) {
-            throw new Refused(name + " " + version + " is not in " + repository + ": no " + path + ".");
+            throw new Refused(name + " " + version + " is not in " + repository + ": no " + place(name, version, extension) + ".");
         } catch (IOException failed) {
             throw new Refused("cannot download " + url + ": " + failed + ".");
         } finally {

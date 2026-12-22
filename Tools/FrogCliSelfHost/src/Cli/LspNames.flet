@@ -8,7 +8,7 @@ import Text.TextSpan.{TextSpan};
 import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Syntax.SyntaxNodes.{SyntaxNode, CompilationUnitSyntax, MemberAccessExpressionSyntax, NamedArgumentSyntax, CallExpressionSyntax, RecordWithExpressionSyntax};
-import Host.FileSystem.{getFileName};
+import Host.FileSystem.{endsWithIgnoreCase, getFileName};
 import Diagnostics.FixTable.{splitOn, isWordChar};
 import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, ForeignPlace, ForeignSkipped, foreignLanguageNamed};
 import Foreign.ForeignModuleText.{ForeignText, ForeignTextPlace};
@@ -258,6 +258,8 @@ export fun itemDocumentation(item: MemberItem, workspace: LspWorkspace): String?
                 parts.add("```${unit.module.language}\n${declaration}\n```");
             }
             parts.add("*${getFileName(place.file)}:${place.line}*");
+        } else if (item.refused == null) {
+            parts.add("*${getFileName(unit.module.path)}*");
         }
     } else if (holder != null && item.page == null) {
         String shown = getFileName(holder.generatedFrom ?? holder.path);
@@ -328,7 +330,7 @@ fun moduleHover(file: ParsedFile, behind: NamedModule, target: NameTarget): Stri
 fun placeOfItem(item: MemberItem): ForeignPlace? {
     ForeignSkipped? refused = item.refused;
     if (refused != null) {
-        return refused.place;
+        return shownPlace(refused.place);
     }
     Declaration? d = item.declaration;
     ForeignUnit? unit = item.file?.foreign;
@@ -337,10 +339,25 @@ fun placeOfItem(item: MemberItem): ForeignPlace? {
     }
     for (one in unit.text.places) {
         if (one.start == d.nameSpan.start) {
-            return one.place;
+            return shownPlace(one.place);
         }
     }
     return null;
+}
+
+/// A place that can be shown: a line of a text.
+fun shownPlace(place: ForeignPlace?): ForeignPlace? {
+    return if (place == null || place.line == 0 || isCompiledFile(place.file)) null else place;
+}
+
+/// Whether the file at `path` is what a compiler made, whose lines are no text: `math.cpython-314-darwin.so`, `System.Runtime.dll`.
+fun isCompiledFile(path: String): Bool {
+    for (ending in [".so", ".pyd", ".dylib", ".dll", ".jar", ".class"]) {
+        if (endsWithIgnoreCase(path, ending)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /// Where in `source` the name shown as `name` is written: at the place its reader gave, else the word of that line that is
@@ -409,7 +426,7 @@ export fun placesOfItem(item: MemberItem, workspace: LspWorkspace): List<Project
         return hits;
     }
     ForeignPlace? place = placeOfItem(item);
-    SourceText? source = workspace.sourceOf(if (place == null) origin else place.file);
+    SourceText? source = if (place == null && isCompiledFile(origin)) null else workspace.sourceOf(if (place == null) origin else place.file);
     if (source == null) {
         return hits;
     }
@@ -427,7 +444,7 @@ fun placesOfModule(behind: NamedModule, workspace: LspWorkspace): List<ProjectHi
     List<ProjectHit> hits = [];
     ParsedFile? module = behind.module;
     String path = if (module == null) "" else module.generatedFrom ?? module.path;
-    SourceText? source = if (path == "" || path.startsWith("<")) null else workspace.sourceOf(path);
+    SourceText? source = if (path == "" || path.startsWith("<") || isCompiledFile(path)) null else workspace.sourceOf(path);
     if (source != null) {
         hits.add(ProjectHit(path, source, TextSpan(0, 0)));
     }

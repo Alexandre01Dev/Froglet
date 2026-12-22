@@ -2,7 +2,7 @@
 // command that installs one, then, once it is there, which header to import and, when the library is not called as its header is, writes
 // the `native` line that project.pad needs.
 import Cli.ForeignTools.{foreignMachine, programIn};
-import Cli.PackageSearch.{homebrewFolder};
+import Cli.PackageSearch.{homebrewFolder, homebrewNames};
 import Foreign.CPreprocessor.{CPlatform};
 import Foreign.ForeignFiles.{foreignLibraryOf};
 import Foreign.ForeignUnit.{ForeignLibrary};
@@ -15,8 +15,11 @@ include std.process as process;
 /// What a library of C is on this machine.
 export class SystemLibrary {
     var name: String;
-    /// The command that installs it; "" when it is there.
+    /// The command that installs it; "" when it is there, or when Homebrew, which is here, has nothing of that name.
     var install: String = "";
+    /// Then, the names it has that hold this one.
+    var near: List<String> = [];
+    var isAbsent: Bool = false;
     /// The headers a program may include, the likeliest first, and where the first is.
     var headers: List<String> = [];
     var folder: String = "";
@@ -43,7 +46,9 @@ export class SystemLibrary {
             }
         }
         if (this.headers.length == 0) {
-            this.install = installCommand(name, prefix);
+            this.near = if (prefix == "") [name] else homebrewNames([name], 6);
+            this.install = if (this.near.contains(name)) installCommand(name, prefix) else "";
+            this.isAbsent = true;
         }
     }
 
