@@ -96,8 +96,6 @@ export class FletPackageMetadata {
     var dependencies: List<FletProjectDependency> = [];
     /// The packages of other languages among them: `"rust:regex" = "1.13"`.
     var foreign: List<FletForeignDependency> = [];
-    /// The Java libraries of `dependency maven:group:artifact 1.2.3`: `group:artifact`, and the exact version as the range.
-    var maven: List<FletProjectDependency> = [];
     /// The capabilities of `capabilities` written with a `?`: the package works without them.
     var optionalCapabilities: List<String> = [];
     /// Whether the manifest is a pack's: no code, and its dependencies are the packages it brings.

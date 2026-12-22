@@ -2,9 +2,12 @@
 // `frog install` (Install.flet): what each language's tool is asked, and what frog.lock then pins.
 import Cli.CliArgs.{CliArguments};
 import Cli.PackageJob.{PackageJob};
-import Cli.PackagesRust.{installRust, ownCargoPackages, missingCrate};
+import Cli.PackagesRust.{installRust, ownCargoPackages};
 import Cli.PackagesPython.{installPython};
-import Cli.PackagesCSharp.{installCSharp, missingNuget};
+import Cli.PackagesCSharp.{installCSharp};
+import Cli.Maven.{installJava};
+import Cli.ForeignTools.{mavenFolder};
+import Foreign.ForeignPackages.{missingCrate, missingNuget, missingJar};
 import Foreign.PythonPackages.{missingPackage, projectEnvironment};
 import Foreign.PythonHome.{environmentIn};
 import ProjectSystem.FletForeignPackages.{FletForeignDependency, FletForeignAsked, FletLockedForeign, foreignKey, foreignLanguageIn, isForeignVersion, packageLanguages};
@@ -149,7 +152,7 @@ fun installWith(job: PackageJob) {
         installCSharp(job);
         return;
     }
-    job.refuse("this frog does not install packages of ${job.language} yet.");
+    installJava(job);
 }
 
 /// Whether a build of the project at `root` finds `package`, which `lock` pins, on this machine. A crate that only another crate needs
@@ -165,5 +168,5 @@ export fun isPackageHere(root: String, package: FletLockedForeign, lock: FletDep
     if (package.language == foreignCSharp) {
         return missingNuget([package]) == null;
     }
-    return true;
+    return missingJar(mavenFolder(), [package]) == null;
 }

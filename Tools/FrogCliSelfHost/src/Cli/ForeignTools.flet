@@ -2,7 +2,7 @@
 // the processor. Read from the file system, without starting a program: the language server asks it too.
 import Foreign.CPreprocessor.{CPlatform};
 import Hosting.FletHost.{FletHost};
-import Cli.ForeignCSharp.{dotnetReferences};
+import Cli.ForeignCSharp.{dotnetReferences, dotnetLibraries};
 import Host.Files.{environmentVariable, listDir};
 import Host.FileSystem.{isDirectory, fileExists, combine, getFileName, getDirectoryName, isPathRooted};
 import Foreign.JavaPath.{javaVersionOf};
@@ -183,5 +183,6 @@ export fun claimForeignFiles(host: FletHost) {
     host.processor = machine.processor;
     host.findJava = javaHome;
     host.findDotnet = dotnetReferences;
+    host.dotnetLibraries = dotnetLibraries;
     host.mavenFolder = mavenFolder();
 }

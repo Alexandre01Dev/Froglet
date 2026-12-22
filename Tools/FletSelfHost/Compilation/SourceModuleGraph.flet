@@ -35,7 +35,7 @@ import Css.CssModule.{CssEnumInfo};
 import Dew.DewLanguage.{DewTarget, DewProblem, dewExtension, dewTargetNamed};
 import Dew.DewModule.{dewLoadModule, DewModuleResult};
 import Compilation.DewFiles.{DewFiles};
-import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, ForeignProblem, ForeignPlace, foreignLanguages, foreignLanguageOf, foreignLanguageNamed, foreignC, foreignRust, foreignJava, foreignCSharp, symbolText};
+import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, ForeignProblem, ForeignPlace, foreignLanguages, foreignLanguageOf, foreignLanguageNamed, foreignC, foreignRust, foreignPython, foreignJava, foreignCSharp, symbolText};
 import Foreign.ForeignModuleText.{ForeignText};
 import Foreign.ForeignUnit.{ForeignUnit, ForeignLibrary, ForeignUnitSource};
 import Foreign.ForeignNames.{leftOutReason, foreignNameHint};
@@ -59,7 +59,10 @@ import Hosting.FletFeatureRegistry.{FletFeatureRegistry};
 import Hosting.FletModuleProviders.{FletProviderModuleInfo};
 import Hosting.FletConstantModule.{FletConstantModule, FletConstantExport, FletConstantValue, FletConstantEntry};
 import ProjectSystem.FletProjectSettings.{FletProjectSettings};
-import ProjectSystem.FletDependencyLock.{FletDependencyLock, FletDependencyLockResult, FletLockedJar, mavenJar};
+import ProjectSystem.FletDependencyLock.{mavenJar};
+import ProjectSystem.FletForeignPackages.{FletForeignAsked, FletForeignDependency, FletLockedForeign};
+import Foreign.ForeignPackages.{missingForeign};
+import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader};
 import ProjectSystem.FletProjectManifest.{FletProjectDependency, FletProjectManifest, FletPackageMetadata, FletAutoInclude, FletProjectFeatureAuthorization, FletProjectForbids, FletForbid};
 import ProjectSystem.FletInstalledPackages.{FletInstalledPackage, FletInstalledPackageSet};
 import ProjectSystem.FletPackageNaming.{FletPackageNaming};
@@ -1120,6 +1123,8 @@ export class SourceModuleGraphBuilder {
     var dewFailed: Set<String>;
     /// The files of other languages that gave no module: their errors are shown once.
     var foreignFailed: Set<String>;
+    /// The packages of other languages that are missing, each reported once.
+    var missingPackages: Set<String>;
     var foreignSymbols: Set<String>;
     /// The units of the other languages' files, in the order they were read, and where the program's Java classes are.
     var foreignUnits: List<ForeignUnit> = [];
@@ -1163,6 +1168,7 @@ export class SourceModuleGraphBuilder {
         this.mossFailed = Set<String>();
         this.dewFailed = Set<String>();
         this.foreignFailed = Set<String>();
+        this.missingPackages = Set<String>();
         this.ambiguousFiles = Set<String>();
         this.foreignSymbols = Set<String>();
         this.htmlFailed = Set<String>();
@@ -1603,6 +1609,10 @@ export class SourceModuleGraphBuilder {
             }
             return this.bindForeignUnit(java, key, "<java ${name}>", module, place, name, package);
         }
+        if (this.lacksPackages(language, module, place)) {
+            this.foreignFailed.add(key);
+            return null;
+        }
         // A package uses what the project that has it installed: its frog.lock pins it.
         String folder = if (package == null) this.sourceRoot ?? "" else this.projectSettings.projectDirectory ?? package.rootDirectory;
         ForeignUnitSource? kept = this.host.foreignUnits;
@@ -1657,33 +1667,33 @@ export class SourceModuleGraphBuilder {
         return made;
     }
 
-    /// The jars of the project's Maven dependencies, as frog.lock pins them, and what the build is told of each; false when one is
+    /// The jars of the project's Java libraries, as frog.lock pins them, and what the build is told of each; false when one is
     /// missing. Nothing is downloaded here: `frog install` does that.
     fun addMavenJars(jars: List<String>, needs: List<String>): Bool {
         FletProjectManifest? manifest = this.projectSettings.manifest;
-        if (manifest == null || manifest.package.maven.length == 0) {
-            return true;
-        }
-        SourceText source = manifest.source ?? SourceText.from("", manifest.filePath);
-        String path = combine(getDirectoryName(getFullPath(manifest.filePath)) ?? ".", FletDependencyLock.fileName);
-        FileText? file = readAllText(path);
-        FletDependencyLock? lock = if (file == null) null else FletDependencyLock.read(file.text).lock;
-        for (asked in manifest.package.maven) {
-            FletLockedJar? pinned = if (lock == null) null else lock.jar(asked.name);
-            String jar = mavenJar(this.host.mavenFolder, asked.name, asked.range);
-            String? problem = if (pinned == null || pinned.version != asked.range) "${FletDependencyLock.fileName} does not pin maven:${asked.name} ${asked.range}"
-                else if (!fileExists(jar)) "maven:${asked.name} ${asked.range} is not in frog's cache (${jar})" else null;
-            if (problem != null || pinned == null) {
-                Int start = if (asked.line <= source.lineCount()) source.getLineStart(asked.line - 1) else 0;
-                Int end = if (asked.line <= source.lineCount()) source.getLineEnd(asked.line - 1) else 0;
-                this.diagnostics.report(if (lock == null) "FLET1730" else if (pinned == null || pinned.version != asked.range) "FLET1732" else "FLET1733",
-                    "${problem}; run 'frog install'.", source, TextSpan.fromBounds(start, end));
+        FletInstalledPackageSet installed = this.projectSettings.installedPackages;
+        var hasAll = true;
+        for (package in installed.foreign) {
+            if (package.language != foreignJava) {
                 continue;
             }
-            jars.add(jar);
-            needs.add("jar ${pinned.hash} ${jar}");
+            String jar = mavenJar(this.host.mavenFolder, package.name, package.version);
+            if (fileExists(jar)) {
+                jars.add(jar);
+                needs.add("jar ${package.hash.replace("sha256:", "")} ${jar}");
+                continue;
+            }
+            if (hasAll && manifest != null) {
+                var line = 0;
+                for (asked in installed.foreignAsked.packages) {
+                    line = if (asked.language == foreignJava && (line == 0 || asked.name == package.name)) asked.line else line;
+                }
+                SourceText source = manifest.source ?? SourceText.from("", manifest.filePath);
+                this.diagnostics.report("FLET1733", "${package.key()} is in frog.lock and not on this machine (${jar}); run 'frog install'.", source, FletProjectManifestLoader.spanOfLine(source, line));
+            }
+            hasAll = false;
         }
-        return jars.length == manifest.package.maven.length;
+        return hasAll;
     }
 
     /// The classes that a file asks Java for by name: they are read together, so that they are the same types everywhere.
@@ -1718,7 +1728,9 @@ export class SourceModuleGraphBuilder {
         Optional<fun(): String> find = this.host.findDotnet;
         String folder = if (this.dotnet != null || find == null) "" else find();
         if (folder != "") {
-            this.dotnet = dotnetTypesIn(folder);
+            List<String> asked = this.nugetPins();
+            fun(List<String>): List<String> libraries = this.host.dotnetLibraries;
+            this.dotnet = dotnetTypesIn(folder, if (asked.length == 0) asked else libraries(asked));
         }
         return this.dotnet;
     }
@@ -3874,6 +3886,10 @@ export class SourceModuleGraphBuilder {
             this.foreignFailed.add(key);
             return null;
         }
+        if (this.lacksPackages(language, importer, place)) {
+            this.foreignFailed.add(key);
+            return null;
+        }
         String symbol = this.foreignSymbol(moduleName, language);
         ForeignUnitSource? kept = this.host.foreignUnits;
         List<String> named = if (language.name == foreignCSharp) this.dotnetNamesOf(importer) else List<String>();
@@ -3893,11 +3909,49 @@ export class SourceModuleGraphBuilder {
         return this.bindForeignUnit(loaded, key, "<" + getFileName(modulePath) + ">", importer, place, moduleName, package);
     }
 
-    /// Tells the build of `unit` where the frog.lock is that pins the packages its language may use (Cli/ForeignRust.flet).
+    /// Whether a package of `language` that frog.lock pins is not on this machine, which is reported once.
+    fun lacksPackages(language: ForeignLanguage, importer: SourceModule, place: TextSpan): Bool {
+        FletInstalledPackageSet installed = this.projectSettings.installedPackages;
+        String? project = this.projectSettings.projectDirectory;
+        FletLockedForeign? missing = if (project == null || installed.foreign.length == 0) null
+            else missingForeign(language.name, project, installed.foreignAsked.packages, installed.foreign, this.host.mavenFolder);
+        if (missing == null) {
+            return false;
+        }
+        if (SourceModuleGraphBuilder.setAdd(this.missingPackages, missing.key())) {
+            this.report("FLET1733", "${missing.key()} is in frog.lock and not ${if (language.name == foreignPython) "in the Python that this program uses" else "on this machine"}: `frog install` puts it there.", importer, place);
+        }
+        return true;
+    }
+
+    /// The packages of NuGet that frog.lock pins, as the build names them.
+    fun nugetPins(): List<String> {
+        List<String> pins = [];
+        for (package in this.projectSettings.installedPackages.foreign) {
+            if (package.language == foreignCSharp) {
+                pins.add("${package.name}@${package.version}");
+            }
+        }
+        return pins;
+    }
+
+    /// Tells the build of `unit` what its language may use of the packages that frog.lock pins: where the lock is, for a crate
+    /// (Cli/ForeignRust.flet), the names and versions for a C# file (Cli/ForeignCSharp.flet). A program's jars are told by javaClasses.
     fun notePackages(unit: ForeignUnit?) {
         String? project = this.projectSettings.projectDirectory;
-        if (unit != null && project != null && unit.language() == foreignRust) {
+        if (unit == null || project == null) {
+            return;
+        }
+        if (unit.language() == foreignRust) {
             unit.needs = ["project ${project}"];
+        } else if (unit.language() == foreignCSharp) {
+            List<String> needs = this.nugetPins();
+            for (need in unit.needs) {
+                if (!needs.contains(need)) {
+                    needs.add(need);
+                }
+            }
+            unit.needs = needs;
         }
     }
 
