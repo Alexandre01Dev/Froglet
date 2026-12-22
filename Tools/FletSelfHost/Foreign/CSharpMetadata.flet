@@ -504,14 +504,27 @@ export fun withoutCount(name: String): String {
 export class DotnetTypes {
     /// `packs/Microsoft.NETCore.App.Ref/10.0.16/ref/net10.0`.
     var folder: String;
+    /// The libraries of the project's packages, each by its path: their types are found as .NET's own are.
+    var packages: List<String>;
     var files: Map<String, MetadataFile> = {};
     /// What the documentation says of a type and of its members, by its name: a part of a text of several megabytes.
     var documents: Map<String, String> = {};
     /// The types that were read, by their name and those the program had beside them.
     var read: Map<String, CSharpFile> = {};
 
-    init(folder: String) {
+    init(folder: String, packages: List<String>) {
         this.folder = folder;
+        this.packages = packages;
+    }
+
+    /// Where the file `name` is: `System.Runtime.dll`, `Humanizer.xml`.
+    fun placeOf(name: String): String {
+        for (package in this.packages) {
+            if (getFileName(package) == name.replace(".xml", ".dll")) {
+                return package.substring(0, package.length - 4) + name.substring(name.length - 4);
+            }
+        }
+        return combine(this.folder, name);
     }
 
     fun fileNamed(name: String): MetadataFile? {
@@ -519,7 +532,7 @@ export class DotnetTypes {
         if (known != null) {
             return known;
         }
-        String path = combine(this.folder, name);
+        String path = this.placeOf(name);
         if (!fs.exists(path)) {
             return null;
         }
@@ -542,6 +555,9 @@ export class DotnetTypes {
             names.add("${kept.join(".")}.dll");
         }
         names.add("System.Runtime.dll");
+        for (package in this.packages) {
+            names.add(getFileName(package));
+        }
         for (candidate in names) {
             MetadataFile? file = this.fileNamed(candidate);
             if (file != null && file.typeRow(space, name) > 0) {
@@ -596,7 +612,7 @@ export class DotnetTypes {
         if (known != null) {
             return known;
         }
-        String path = combine(this.folder, "${name.substring(0, name.length - 4)}.xml");
+        String path = this.placeOf("${name.substring(0, name.length - 4)}.xml");
         String text = if (fs.exists(path)) fs.readText(path) else "";
         Int start = text.indexOf("<member name=\"T:${type}\">");
         var found = "";
@@ -639,12 +655,12 @@ export class DotnetTypes {
 /// Those of the last SDK asked for: an editor checks a program many times.
 var lastTypes: DotnetTypes? = null;
 
-export fun dotnetTypesIn(folder: String): DotnetTypes {
+export fun dotnetTypesIn(folder: String, packages: List<String>): DotnetTypes {
     DotnetTypes? last = lastTypes;
-    if (last != null && last.folder == folder) {
+    if (last != null && last.folder == folder && last.packages.join("\n") == packages.join("\n")) {
         return last;
     }
-    DotnetTypes made = DotnetTypes(folder);
+    DotnetTypes made = DotnetTypes(folder, packages);
     lastTypes = made;
     return made;
 }

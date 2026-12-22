@@ -1,5 +1,5 @@
 // The Java side of a native Froglet program that calls Java (Tools/FletSelfHost/Foreign/JavaPlan.flet). Build runs when the
-// program is built: it compiles the project's Java files and packs what the program carries; Maven runs for `frog install`. Loader
+// program is built: it compiles the project's Java files and packs what the program carries; Maven runs for `frog add` and `install`. Loader
 // and Host run in the Java machine the program starts: the C side is fletllvm-jvm.h, whose calls name the methods below.
 //
 // Compiled with --release 8, and written in what Java 8 has. No class is public, so that the file may have any name.
@@ -958,25 +958,29 @@ final class Build {
 }
 
 /**
- * Puts the Maven dependencies of a project in frog's cache, for `frog install`:
+ * Puts the Java libraries of a project in frog's cache, a folder laid out as a Maven repository, for `frog add`, `install` and `update`:
  *
  * <pre>
- *   java -cp folder dev.froglet.host.Maven cache repository answer group:artifact:version...
+ *   java -cp folder dev.froglet.host.Maven cache repository answer resolver choose group:artifact:version...
+ *   java -cp folder dev.froglet.host.Maven cache repository answer resolver place group:artifact:version:sha256...
  * </pre>
  *
- * It does not choose versions: every library that a library needs has to be asked for too, so that project.pad says all of
- * them. What each one needs is read from its POM as Maven does (parents, properties, dependencyManagement, imported ones). When
- * something is missing nothing is written, and the lines to add are printed. Else `answer` has a line for each jar: its name, its
- * version, its SHA-256.
+ * `choose` has coursier, a resolver of Maven's dependencies, find every library that those asked for need, and its version; the
+ * version `*` is the last one published. `place` takes exactly those named, each held to its SHA-256. `repository` is "" when nothing may be
+ * downloaded, `resolver` the jar of coursier, or "" to take it from the repository. `answer` gets a line for each jar: its name, its
+ * version, its SHA-256, then the libraries it needs, `group:artifact@version` each.
  */
 final class Maven {
+    /** coursier's Java interface, everything it needs inside; read by its names alone, so that nothing of it is needed to compile this. */
+    private static final String RESOLVER = "io.get-coursier:interface", RESOLVER_VERSION = "1.0.31",
+        RESOLVER_HASH = "e0ada7c299daf81d45419d25a615524de4a8b6d6e9558caa0ffa7f796a626258";
+
     private final Path cache;
     private final String repository;
-    private final Map<String, String> asked = new LinkedHashMap<>();
     private final Map<String, Pom> read = new HashMap<>();
 
     private Maven(String cache, String repository) {
-        this.cache = Paths.get(cache);
+        this.cache = Paths.get(cache).toAbsolutePath();
         this.repository = repository.endsWith("/") ? repository.substring(0, repository.length() - 1) : repository;
     }
 
@@ -1011,56 +1015,100 @@ final class Maven {
     public static void main(String[] arguments) throws Exception {
         Locale.setDefault(Locale.ENGLISH);
         Maven maven = new Maven(arguments[0], arguments[1]);
-        for (int k = 3; k < arguments.length; k++) {
-            String[] parts = arguments[k].split(":");
-            maven.asked.put(parts[0] + ":" + parts[1], parts[2]);
-        }
+        List<String> asked = Arrays.asList(arguments).subList(5, arguments.length);
         try {
-            Files.write(Paths.get(arguments[2]), maven.install(), StandardCharsets.UTF_8);
+            Files.write(Paths.get(arguments[2]), arguments[4].equals("choose") ? maven.choose(arguments[3], asked) : maven.place(asked), StandardCharsets.UTF_8);
         } catch (Refused refused) {
             System.err.println(refused.getMessage());
             System.exit(1);
         }
     }
 
-    private List<String> install() throws Exception {
-        // library: who needs it, and the version they were made with
-        Map<String, String[]> missing = new LinkedHashMap<>();
-        for (Map.Entry<String, String> one : asked.entrySet()) {
-            Pom pom = pom(one.getKey(), one.getValue(), 0);
-            String shown = one.getKey() + " " + one.getValue();
-            if (!pom.moved.isEmpty())
-                throw new Refused(shown + " has moved: ask for maven:" + pom.moved + " instead.");
-            if (pom.packaging.equals("pom") || pom.packaging.equals("war") || pom.packaging.equals("ear"))
-                throw new Refused(shown + " is no library: Maven calls it a '" + pom.packaging + "'.");
-            for (Needed needed : pom.needs.values()) {
-                boolean isUsed = (needed.scope.isEmpty() || needed.scope.equals("compile") || needed.scope.equals("runtime")) && !needed.isOptional;
-                if (isUsed && (needed.type.isEmpty() || needed.type.equals("jar")) && needed.classifier.isEmpty() && !asked.containsKey(needed.name)
-                        && !missing.containsKey(needed.name))
-                    missing.put(needed.name, new String[] { shown, lowest(needed.version) });
-            }
-        }
-        if (!missing.isEmpty()) {
-            StringBuilder lines = new StringBuilder();
-            StringBuilder adds = new StringBuilder();
-            for (Map.Entry<String, String[]> one : missing.entrySet()) {
-                lines.append(one.getValue()[0]).append(" needs ").append(one.getKey()).append(", which project.pad does not ask for.\n");
-                adds.append("\n  dependency maven:").append(one.getKey()).append(' ').append(one.getValue()[1]);
-            }
-            throw new Refused(lines + "frog downloads what project.pad says and nothing else. Add:" + adds);
-        }
+    private List<String> place(List<String> asked) throws Exception {
         List<String> answer = new ArrayList<>();
-        for (Map.Entry<String, String> one : asked.entrySet()) {
-            answer.add(one.getKey() + " " + one.getValue() + " " + Build.hashOf(file(one.getKey(), one.getValue(), "jar")));
+        for (String one : asked) {
+            String[] parts = one.split(":");
+            String name = parts[0] + ":" + parts[1];
+            Path jar = file(name, parts[2], "jar");
+            String hash = Build.hashOf(jar);
+            if (!hash.equals(parts[3]))
+                throw new Refused("java:" + name + " " + parts[2] + " is not the file frog.lock pins: its SHA-256 is " + hash + ", and " + parts[3] + " was expected.\n" +
+                    "A published version never changes: delete " + jar + " and install again, and if it stays so, do not use it.");
+            answer.add(name + " " + parts[2] + " " + hash);
         }
         return answer;
     }
 
-    /** `[1.0,2.0)` is a range: its first version. */
-    private static String lowest(String version) {
-        String plain = version.replace("[", "").replace("]", "").replace("(", "").replace(")", "");
-        int comma = plain.indexOf(',');
-        return (comma > 0 ? plain.substring(0, comma) : plain.replace(",", "")).trim();
+    /** The libraries that `asked` takes, by coursier: name to version, in the order it gives them. */
+    private Map<String, String> resolved(Path resolver, List<String> asked) throws Exception {
+        Map<String, String> chosen = new LinkedHashMap<>();
+        ClassLoader above = ClassLoader.getSystemClassLoader().getParent();
+        try (URLClassLoader loader = new URLClassLoader(new URL[] { resolver.toUri().toURL() }, above)) {
+            Class<?> dependency = loader.loadClass("coursierapi.Dependency"), kind = loader.loadClass("coursierapi.Repository");
+            Class<?> maven = loader.loadClass("coursierapi.MavenRepository"), store = loader.loadClass("coursierapi.Cache");
+            Class<?> fetch = loader.loadClass("coursierapi.Fetch"), result = loader.loadClass("coursierapi.FetchResult");
+            Object wanted = Array.newInstance(dependency, asked.size());
+            for (int k = 0; k < asked.size(); k++) {
+                String[] parts = asked.get(k).split(":");
+                Array.set(wanted, k, dependency.getMethod("of", String.class, String.class, String.class)
+                    .invoke(null, parts[0], parts[1], parts[2].equals("*") ? "latest.release" : parts[2]));
+            }
+            Object from = Array.newInstance(kind, 1);
+            Array.set(from, 0, maven.getMethod("of", String.class).invoke(null, repository.isEmpty() ? cache.toUri().toString() : repository));
+            Object kept = store.getMethod("withLocation", File.class).invoke(store.getMethod("create").invoke(null), seen().toFile());
+            Object asks = fetch.getMethod("create").invoke(null);
+            asks = fetch.getMethod("withDependencies", wanted.getClass()).invoke(asks, wanted);
+            asks = fetch.getMethod("withRepositories", from.getClass()).invoke(asks, from);
+            asks = fetch.getMethod("withCache", store).invoke(asks, kept);
+            Object found = fetch.getMethod("fetchResult").invoke(asks);
+            Class<?> module = loader.loadClass("coursierapi.Module");
+            for (Object one : (List<?>) result.getMethod("getDependencies").invoke(found)) {
+                Object of = dependency.getMethod("getModule").invoke(one);
+                chosen.put(module.getMethod("getOrganization").invoke(of) + ":" + module.getMethod("getName").invoke(of), (String) dependency.getMethod("getVersion").invoke(one));
+            }
+        } catch (InvocationTargetException failed) {
+            throw new Refused(String.valueOf(failed.getCause() == null ? failed : failed.getCause().getMessage()));
+        }
+        return chosen;
+    }
+
+    private List<String> choose(String given, List<String> asked) throws Exception {
+        Path resolver = given.isEmpty() ? file(RESOLVER, RESOLVER_VERSION, "jar") : Paths.get(given);
+        String hash = Build.hashOf(resolver);
+        if (!hash.equals(RESOLVER_HASH))
+            throw new Refused(resolver + " is not coursier's interface " + RESOLVER_VERSION + ": its SHA-256 is " + hash + ". Delete it, then try again.");
+        Map<String, String> chosen = resolved(resolver, asked);
+        for (String one : asked) {
+            String name = one.substring(0, one.lastIndexOf(':'));
+            if (!chosen.containsKey(name)) {
+                Pom pom = pom(name, one.substring(one.lastIndexOf(':') + 1), 0);
+                throw new Refused(name + (pom.moved.isEmpty() ? " is not what the repository gives for it." : " has moved: ask for java:" + pom.moved + " instead."));
+            }
+        }
+        List<String> answer = new ArrayList<>();
+        for (Map.Entry<String, String> one : chosen.entrySet()) {
+            Pom pom = pom(one.getKey(), one.getValue(), 0);
+            boolean isAsked = asked.stream().anyMatch(each -> each.startsWith(one.getKey() + ":"));
+            if (pom.packaging.equals("pom") || pom.packaging.equals("war") || pom.packaging.equals("ear")) {
+                // It only brings others.
+                if (isAsked)
+                    throw new Refused(one.getKey() + " " + one.getValue() + " is no library: Maven calls it a '" + pom.packaging + "'. Ask for the libraries it brings.");
+                continue;
+            }
+            StringBuilder line = new StringBuilder(one.getKey() + " " + one.getValue() + " " + Build.hashOf(file(one.getKey(), one.getValue(), "jar")));
+            for (Needed needed : pom.needs.values()) {
+                boolean isUsed = (needed.scope.isEmpty() || needed.scope.equals("compile") || needed.scope.equals("runtime")) && !needed.isOptional;
+                if (isUsed && chosen.containsKey(needed.name))
+                    line.append(' ').append(needed.name).append('@').append(chosen.get(needed.name));
+            }
+            answer.add(line.toString());
+        }
+        return answer;
+    }
+
+    /** Where coursier keeps what it downloads. */
+    private Path seen() {
+        return cache.resolve(".coursier");
     }
 
     /** The file of a library, downloaded when the cache does not have it. */
@@ -1076,7 +1124,18 @@ final class Maven {
         Path kept = cache.resolve(path);
         if (Files.exists(kept))
             return kept;
+        if (repository.isEmpty())
+            throw new Refused(name + " " + version + " is not on this machine: no " + kept + ".");
         URL url = new URI(repository + "/" + path).toURL();
+        Path known = seen().resolve(url.getProtocol()).resolve(url.getAuthority() == null ? "" : url.getAuthority().replace(":", "%3A")).resolve(url.getPath().replaceFirst("^/+", ""));
+        if (known.startsWith(seen()) && Files.isRegularFile(known)) {
+            Files.createDirectories(kept.getParent());
+            try {
+                return Files.createLink(kept, known);
+            } catch (IOException | UnsupportedOperationException apart) {
+                return Files.copy(known, kept);
+            }
+        }
         URLConnection connection = url.openConnection();
         connection.setConnectTimeout(20000);
         connection.setReadTimeout(60000);

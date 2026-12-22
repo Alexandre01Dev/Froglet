@@ -161,6 +161,12 @@ export fun dotnetReferences(): String {
     return if (sdk == null) "" else sdk.references;
 }
 
+/// The libraries of the packages `asked`, `Name@1.2.3` each, that this machine's .NET would load.
+export fun dotnetLibraries(asked: List<String>): List<String> {
+    DotnetSdk? sdk = findSdk();
+    return if (sdk == null) List<String>() else packageLibraries(asked, sdk.major, sdk.references);
+}
+
 /// What the compiler is told, a line each: as the SDK does for a C# file run alone, but for the kind of what it makes.
 fun compilerLines(sdk: DotnetSdk, library: String, packages: List<String>, sources: List<String>): List<String> {
     List<String> lines = ["/nologo", "/nostdlib+", "/target:library", "/unsafe+", "/nullable:enable", "/optimize+", "/deterministic+", "/debug:embedded", "/warn:0", "/utf8output",

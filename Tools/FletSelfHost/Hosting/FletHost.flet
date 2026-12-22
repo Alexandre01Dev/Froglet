@@ -277,6 +277,8 @@ export class FletHost {
     var foreignUnits: ForeignUnitSource? = null;
     /// Finds the reference assemblies of .NET, "" when there are none; asked only by a program that names a type of .NET.
     var findDotnet: Optional<fun(): String> = null;
+    /// The libraries of packages of NuGet, `Name@1.2.3` each, by their paths.
+    var dotnetLibraries: fun(List<String>): List<String>;
     /// Where `frog install` keeps the jars of Maven dependencies.
     var mavenFolder: String = "";
     /// The Java version the program's classes are compiled for and may use the JDK of (`--java-release 8`); 0: this machine's.
@@ -300,6 +302,7 @@ export class FletHost {
     init() {
         this.buildTarget = FletBuildTarget.Native;
         this.findJava = fun(): String => "";
+        this.dotnetLibraries = fun(asked: List<String>): List<String> => List<String>();
     }
 
     fun tryResolveFunction(name: String): NativeFunctionDescriptor? {

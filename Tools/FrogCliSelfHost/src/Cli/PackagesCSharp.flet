@@ -8,33 +8,10 @@ import Cli.ForeignCSharp.{DotnetSdk, findSdk};
 import Cli.Json.{JsonValue, parseJson};
 import ProjectSystem.FletForeignPackages.{FletForeignDependency, FletLockedForeign, foreignNameRefusal, isForeignVersion, isSameForeign};
 import Foreign.ForeignModel.{foreignCSharp};
-import Host.Files.{readAllText, FileText, writeAllText, createFolder, environmentVariable};
+import Foreign.ForeignPackages.{nugetPlace, nugetHash, missingNuget};
+import Host.Files.{readAllText, FileText, writeAllText, createFolder};
 import Host.FileSystem.{combine, separator};
 include std.process as process;
-
-/// NuGet's folder of this machine, where every project's packages are.
-export fun nugetFolder(): String {
-    String asked = environmentVariable("NUGET_PACKAGES") ?? "";
-    return if (asked != "") asked else combine(environmentVariable("HOME") ?? environmentVariable("USERPROFILE") ?? "", ".nuget/packages");
-}
-
-/// The hash of the content of a package that is here, as NuGet noted it when it unpacked it; "" for one that is not.
-fun hashHere(package: FletLockedForeign): String {
-    String place = combine(combine(nugetFolder(), package.name.toLower()), package.version.toLower());
-    FileText? noted = readAllText(combine(place, ".nupkg.metadata"));
-    String hash = (if (noted == null) null else parseJson(noted.text))?.get("contentHash")?.text ?? "";
-    return if (hash == "") "" else "sha512:${hash}";
-}
-
-/// The first package of `pinned` that is not here, or whose content is not the one pinned; null when all are.
-export fun missingNuget(pinned: List<FletLockedForeign>): FletLockedForeign? {
-    for (package in pinned) {
-        if (hashHere(package) != package.hash) {
-            return package;
-        }
-    }
-    return null;
-}
 
 /// The project that asks NuGet for `asked`: `Humanizer.Core` to its versions.
 fun nugetProject(asked: Map<String, String>, major: Int): String {
@@ -124,7 +101,7 @@ export fun installCSharp(job: PackageJob) {
             asked[package.name] = "[${package.version}]";
         }
     }
-    List<FletLockedForeign> absent = job.pinned.filter(fun(each: FletLockedForeign): Bool => hashHere(each) == "");
+    List<FletLockedForeign> absent = job.pinned.filter(fun(each: FletLockedForeign): Bool => nugetHash(each) == "");
     JsonValue? chosen = restore(job, sdk, asked);
     if (chosen == null) {
         return;
@@ -135,8 +112,8 @@ export fun installCSharp(job: PackageJob) {
     if (!job.mayChoose) {
         FletLockedForeign? other = missingNuget(job.pinned);
         if (other != null) {
-            job.refuse("${other.key()} is not the package that frog.lock pins: the hash of its content is ${hashHere(other)}, and ${other.hash} was expected.",
-                "A published version never changes. Delete ${combine(combine(nugetFolder(), other.name.toLower()), other.version)} and install again; if it stays so, do not use it.");
+            job.refuse("${other.key()} is not the package that frog.lock pins: the hash of its content is ${nugetHash(other)}, and ${other.hash} was expected.",
+                "A published version never changes. Delete ${nugetPlace(other)} and install again; if it stays so, do not use it.");
             return;
         }
         job.found = job.pinned;

@@ -48,11 +48,11 @@ export class JavaTools {
         this.host = combine(this.folder, "host.jar");
     }
 
-    /// The command that runs its class `name`.
-    fun command(name: String): String {
+    /// The command that runs its class `name`; `option`: one more for a machine of Java 23 or later, which knows it.
+    fun command(name: String, option: String = ""): String {
         // Java 8 has its compiler in a jar of its own.
         String compiler = if (this.version < 9) (if (separator() == "\\") ";" else ":") + combine(this.home, "lib/tools.jar") else "";
-        return "${jdkProgram(this.home, "java")} -XX:TieredStopAtLevel=1 -Xshare:auto -cp ${quotedPath(this.folder + compiler)} dev.froglet.host.${name}";
+        return "${jdkProgram(this.home, "java")} ${if (this.version < 23 || option == "") "" else option + " "}-XX:TieredStopAtLevel=1 -Xshare:auto -cp ${quotedPath(this.folder + compiler)} dev.froglet.host.${name}";
     }
 
     /// The command that compiles them when nothing did: the same text whether it is done already.

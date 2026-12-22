@@ -328,14 +328,3 @@ export fun listed(names: List<String>): String {
     }
     return "${names[:names.length - 1].join(", ")} and ${names[names.length - 1]}";
 }
-
-/// The first crate asked for that frog.lock pins and cargo's cache does not hold, or null.
-export fun missingCrate(asked: List<FletForeignDependency>, pinned: List<FletLockedForeign>): FletLockedForeign? {
-    for (dependency in asked) {
-        FletLockedForeign? crate = PackageJob.versionIn(pinned, foreignRust, dependency.name);
-        if (crate != null && crateFolder(crate.name, crate.version) == null) {
-            return crate;
-        }
-    }
-    return null;
-}
