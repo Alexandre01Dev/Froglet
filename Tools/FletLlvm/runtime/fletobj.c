@@ -1,11 +1,17 @@
-/* fletobj: from the LLVM IR that FletLlvm's FullEmitter writes to x86-64 COFF objects for Windows, without LLVM.
- * The code writer of `frog build --dev` (Cli/NativeToolchain.flet), which compiles this file once with clang.
+/* fletobj: from the LLVM IR that FletLlvm's FullEmitter writes to objects, without LLVM.
+ * The code writer of `frog build` (Cli/NativeToolchain.flet), which compiles this file once with clang.
  *
  * It reads only the shapes FullEmitter writes. A unit with any other is refused with a message, never guessed at: frog
- * gives that unit to clang. One pass over the text makes a list of simple instructions on 64-bit words (a FrogletValue
- * is two words: the payload, then kind, aux and padding); an always-inline helper's text is read again at each call; a
- * linear scan gives the registers; the code is written at once. There is no optimiser: what it does is not move words
- * that are already where they should be.
+ * gives that unit to clang. For each function, in order:
+ *   read       the text into blocks of nodes; a local's alloca is a variable, a phi one its predecessors set; an
+ *              always-inline helper's text is read again at each call;
+ *   shape      blocks joined, tests of one or two values copied into the blocks that jump to them (so a loop tests at its
+ *              end), dominators, loops, a block before each loop;
+ *   walk       variables become values; what is constant, already computed, already loaded or already tested is not done
+ *              again; what a loop does not change is done before it;
+ *   choose     which nodes an instruction does together: an address, a load, a test and its branch;
+ *   scan       registers, by a linear scan that splits lives, the cold blocks last;
+ *   write      the code.
  *
  *   fletobj -j <threads> -list <file> -report <file>
  *       the list: one "<unit.ll><tab><object.o>" a line; the report: one line a unit, in the list's order,
@@ -28,9 +34,16 @@ typedef uint8_t u8;
 typedef uint16_t u16;
 typedef uint32_t u32;
 typedef int32_t i32;
+typedef int16_t i16;
 typedef uint64_t u64;
 typedef int64_t i64;
 
+#ifdef DUMP
+static int offBits;
+#define OFF(b) (offBits & (b))
+#else
+#define OFF(b) 0
+#endif
 TLS const char *fnName;
 TLS int fnLen;
 /* Why the unit being read is refused; die() goes back to unit(), which leaves the other units alone. */
@@ -52,158 +65,266 @@ static void *mem(void *p, size_t n) {
     return q;
 }
 
+#define LEN(a) ((u32)(sizeof(a) / sizeof *(a)))
+#ifdef DUMP
+/* POISON=<byte>: what the arrays held before a function is overwritten, to find what depends on it. */
+static _Thread_local struct { void **at; size_t n; const char *s; } tracked[256];
+static _Thread_local int nTracked;
+static int poison = -1;
+static void track(void *at, size_t n, const char *s) {
+    int i = 0;
+    while (i < nTracked && tracked[i].at != at) i++;
+    if (i == 256) return;
+    if (i == nTracked) nTracked++;
+    tracked[i].at = at;
+    tracked[i].n = n;
+    tracked[i].s = s;
+}
+#else
+#define track(a, n, s) (void)0
+#endif
 #define GROW(a, n, cap)                                                                                                \
     do {                                                                                                               \
         if ((n) >= (cap)) {                                                                                            \
             (cap) = (cap) ? (cap) * 2 : 256;                                                                           \
             (a) = mem((a), (size_t)(cap) * sizeof *(a));                                                               \
+            track(&(a), (size_t)(cap) * sizeof *(a), #a);                                                              \
+        }                                                                                                              \
+    } while (0)
+/* Room for n elements, whatever they held lost or not. */
+#define ROOM(a, n, cap)                                                                                                \
+    do {                                                                                                               \
+        if ((i64)(n) > (cap)) {                                                                                        \
+            (cap) = (int)(n) + (int)(n) / 2 + 64;                                                                      \
+            (a) = mem((a), (size_t)(cap) * sizeof *(a));                                                               \
+            track(&(a), (size_t)(cap) * sizeof *(a), #a);                                                              \
         }                                                                                                              \
     } while (0)
 
-/* ── Operands, values, instructions ─────────────────────────────────────────────────────────────────────── */
-enum { O_NONE, O_REG, O_IMM, O_FRAME, O_SYM, O_DISP };
-typedef struct {
-    u8 k;
-    i32 v;
-    i64 d;
-} Opd; /* REG v; IMM d; FRAME alloca v + d; SYM v + d; DISP register v + d */
-enum { T_VOID, T_I1, T_I8, T_I32, T_I64, T_PTR, T_DBL, T_FV, T_II, T_IO, T_ARR };
-typedef struct {
-    u8 t;
-    Opd lo, hi;
-} Val;
-
+/* ── Nodes and blocks ───────────────────────────────────────────────────────────────────────────────────── */
+enum { T_VOID, T_I1, T_I8, T_I16, T_I32, T_I64, T_PTR, T_DBL, T_FV, T_II, T_IO, T_ARR, T_REC };
+/* A narrow value's register holds anything above it, unless clean() says it is zero there. An i1 is 0 or 1 in the whole
+ * register, always. */
 enum {
-    I_NOP,
-    I_MOV,
-    I_LD,
-    I_ST,
-    I_ST0,
-    I_ZERO,
-    I_ADD,
-    I_SUB,
-    I_MUL,
-    I_AND,
-    I_OR,
-    I_XOR,
-    I_SHL,
-    I_SHR,
-    I_ZX8,
-    I_ZX16,
-    I_ZX32,
-    I_SX32,
-    I_SX8,
-    I_IDX,
-    I_SET,
-    I_FSET,
-    I_NOT1,
-    I_FADD,
-    I_FSUB,
-    I_FMUL,
-    I_FDIV,
-    I_OVF,
-    I_DIV,
-    I_REM,
-    I_SEL,
-    I_CALL,
-    I_JMP,
-    I_BR,
-    I_RET,
-    I_ENTRY
+    N_NONE,
+    /* Values that are written again wherever they are needed. */
+    N_CONST, /* k */
+    N_DCONST, /* k: the double's bits */
+    N_SYM, /* x: the symbol, k */
+    N_FRAME, /* x: the place in the frame, k */
+    /* Values that arrive. */
+    N_PARAM, /* x: its number */
+    N_PHI, /* x, y: its arguments in PA; a: the variable */
+    /* Gone after walk(). */
+    N_LDV, /* x: the variable */
+    N_STV, /* x, a */
+    N_ASSUME, /* a: an i1; b: its value, 0 or 1 */
+    /* Values made from others only. */
+    N_ADD, /* a, b */
+    N_SUB,
+    N_MUL,
+    N_AND,
+    N_OR,
+    N_XOR,
+    N_SHL,
+    N_SHR,
+    N_SAR,
+    N_MULH, /* the high half of the signed product */
+    N_DIV,
+    N_REM,
+    N_IMM, /* choose(): the constant a, in a register */
+    N_ADDR, /* a + b * y + k; b can be none */
+    N_ZX, /* from type y */
+    N_SX, /* from i32 */
+    N_SET, /* a cc b, of type y */
+    N_FSET,
+    N_NOT, /* of an i1 */
+    N_SEL, /* a ? b : c */
+    N_I2D,
+    N_BITSD, /* the double with these bits */
+    N_BITSI,
+    N_FADD,
+    N_FSUB,
+    N_FMUL,
+    N_FDIV,
+    N_FNEG,
+    N_OADD, /* the sum; N_OFLAG(it): whether it overflowed */
+    N_OSUB,
+    N_OMUL,
+    N_OFLAG,
+    N_LD, /* the t at a + b * y + k; x: what memory */
+    /* Done where they are. */
+    N_ST, /* c there */
+    N_ZERO, /* x bytes from a + k */
+    N_CALL, /* the symbol x, or a when x < 0; b, k: its arguments in A; y: the most of them on the stack */
+    N_RES2, /* the second word a call returns */
+    N_JMP, /* x */
+    N_BR, /* a ? x : y */
+    N_RET /* a, b */
 };
 typedef struct {
-    u8 op, w, cc, fold;
-    i32 d, d2, x, y;
-    Opd a, b;
-} Ins;
-
-TLS Ins *I;
-TLS int nI, cI;
-TLS int nV, cV; /* words in registers or slots */
-TLS int *defI, *useN, *vStart, *vEnd, *vReg, *vSlot, *vHint;
-TLS float *vWeight;
-TLS struct Arg {
-    Opd o;
-    u8 t;
-} *A;
+    u8 op, t, cc, fl;
+    i32 a, b, c;
+    i32 blk, prev, next;
+    i32 x, y;
+    i64 k;
+    i32 to; /* walk(): the node this one turned out to be, itself when it stands */
+    i32 fact; /* walk(): what the branches taken say of it, in Fa */
+    i32 seen; /* walk(): the places read and written from this base, in seen */
+} Node;
+/* fl, by phase: CROSS (read): used in another block; LIKELY and UNLIKELY: a branch's first way; then FOLD: done by the
+ * instruction that uses it; SEEN (choose): a test wanted as a value; FLAGS: a test whose answer the instruction before the
+ * branch leaves in the flags. */
+enum { CROSS = 1, LIKELY = 2, UNLIKELY = 4, FOLD = 8, LIVE = 16, SEEN = 32, FLAGS = 64 };
+TLS Node *N;
+TLS int nN, cN;
+TLS i32 *A; /* the arguments of the calls */
 TLS int nA, cA;
-TLS int *frOff, *frSize, nF, cF; /* allocas */
 
 typedef struct {
-    int start, term, phi, exit;
-    bool placed;
+    i32 first, last;
+    i32 text; /* its place in the text */
+    i32 p0, np; /* its predecessors, in Pr */
+    i32 rpo, idom, din, dout, loop;
+    i32 exit; /* reading: the block its code ends in */
+    i32 phis; /* chained by next */
+    i32 into; /* the block it was joined to, or itself */
+    i32 more; /* copyTests(): the ways to it added since the predecessors were listed */
+    u8 placed, cold, reach, head;
 } Blk;
 TLS Blk *B;
 TLS int nB, cB;
-TLS int *order, nO, cO; /* blocks in the order they are written */
-typedef struct {
-    int blk, next, e0, en;
-    i32 dlo, dhi;
-} Phi;
-typedef struct {
-    int pred;
-    Val val;
-    const char *name;
-    int len, scope;
-} PhiE;
-TLS Phi *P;
-TLS int nP, cP;
-TLS PhiE *E;
-TLS int nE, cE;
+TLS i32 *Pr, *order;
+TLS int cPr, nO, cO;
 
-static const Opd NONE = {0};
-static Opd imm(i64 d) {
-    Opd o = {O_IMM, 0, d};
-    return o;
+/* A local whose address goes nowhere is a variable until walk(). */
+TLS struct Var {
+    u8 t;
+    i32 sets; /* the first N_STV of it, the next in its k */
+} *V;
+TLS int nVar, cVar;
+TLS struct Frame {
+    i32 size, off, var;
+    u8 t;
+    bool escapes, used;
+} *F;
+TLS int nF, cF;
+/* The phis of the text: at the end of block `pred`, variable `var` is `val`. */
+TLS struct PhiE {
+    i32 var, pred, scope;
+    i32 val;
+    const char *name;
+    int len;
+} *E;
+TLS int nE, cE;
+TLS int cur;
+
+static int newB(void) {
+    GROW(B, nB, cB);
+    Blk *b = &B[nB];
+    memset(b, 0, sizeof *b);
+    b->first = b->last = b->phis = b->loop = -1;
+    b->exit = b->into = nB;
+    return nB++;
 }
-static Opd reg(i32 v) {
-    Opd o = {O_REG, v, 0};
-    return o;
+static int newN(int op, int t) {
+    GROW(N, nN, cN);
+    Node *n = &N[nN];
+    memset(n, 0, sizeof *n);
+    n->op = (u8)op;
+    n->t = (u8)t;
+    n->a = n->b = n->c = n->blk = n->prev = n->next = n->fact = n->seen = -1;
+    n->to = nN;
+    return nN++;
 }
-static int newV(void) {
-    if (nV >= cV) {
-        cV = cV ? cV * 2 : 4096;
-#define R(a) a = mem(a, (size_t)cV * sizeof *(a))
-        R(defI);
-        R(useN);
-        R(vStart);
-        R(vEnd);
-        R(vReg);
-        R(vSlot);
-        R(vHint);
-        R(vWeight);
-#undef R
+/* Puts node n in block b before node `at` (-1: at the end). */
+static void insert(int n, int b, int at) {
+    N[n].blk = b;
+    N[n].next = at;
+    N[n].prev = at < 0 ? B[b].last : N[at].prev;
+    if (N[n].prev >= 0) N[N[n].prev].next = n;
+    else B[b].first = n;
+    if (at >= 0) N[at].prev = n;
+    else B[b].last = n;
+}
+static void unlinkN(int n) {
+    Node *i = &N[n];
+    if (i->prev >= 0) N[i->prev].next = i->next;
+    else B[i->blk].first = i->next;
+    if (i->next >= 0) N[i->next].prev = i->prev;
+    else B[i->blk].last = i->prev;
+}
+static int mk(int op, int t, int a, int b) {
+    int n = newN(op, t);
+    N[n].a = a;
+    N[n].b = b;
+    insert(n, cur, -1);
+    return n;
+}
+static Node *made1(int op, int t, int a, int b) {
+    int n = mk(op, t, a, b);
+    return &N[n]; /* where it is now that it is made */
+}
+static int newVar(int t) {
+    GROW(V, nVar, cVar);
+    V[nVar].t = (u8)t;
+    V[nVar].sets = -1;
+    return nVar++;
+}
+
+/* The values written again wherever they are needed: one node for each. */
+TLS i32 *pool;
+TLS u32 *poolGen, genNow;
+TLS int cPool, nPool;
+static u32 mix(u64 h) {
+    h ^= h >> 33;
+    h *= 0xff51afd7ed558ccdull;
+    h ^= h >> 29;
+    return (u32)(h ^ h >> 32);
+}
+static int same(int op, int x, i64 k) {
+    if (nPool * 2 >= cPool) {
+        int old = cPool;
+        i32 *p = pool;
+        u32 *g = poolGen;
+        cPool = cPool ? cPool * 2 : 1024;
+        pool = mem(0, (size_t)cPool * 4);
+        poolGen = mem(0, (size_t)cPool * 4);
+        memset(poolGen, 0, (size_t)cPool * 4);
+        for (int i = 0; i < old; i++)
+            if (g[i] == genNow) {
+                Node *n = &N[p[i]];
+                u32 j = mix((u64)n->k * 31 + (u64)(n->op * 64 + n->x)) & (u32)(cPool - 1);
+                while (poolGen[j] == genNow) j = (j + 1) & (u32)(cPool - 1);
+                pool[j] = p[i];
+                poolGen[j] = genNow;
+            }
+        free(p);
+        free(g);
     }
-    defI[nV] = -1;
-    useN[nV] = 0;
-    vStart[nV] = INT32_MAX;
-    vEnd[nV] = -1;
-    vReg[nV] = -1;
-    vSlot[nV] = -1;
-    vHint[nV] = -1;
-    vWeight[nV] = 0;
-    return nV++;
+    u32 j = mix((u64)k * 31 + (u64)(op * 64 + x)) & (u32)(cPool - 1);
+    while (poolGen[j] == genNow) {
+        Node *n = &N[pool[j]];
+        if (n->op == op && n->x == x && n->k == k) return pool[j];
+        j = (j + 1) & (u32)(cPool - 1);
+    }
+    int n = newN(op, op == N_CONST ? T_I64 : op == N_DCONST ? T_DBL : T_PTR);
+    N[n].x = x;
+    N[n].k = k;
+    pool[j] = n;
+    poolGen[j] = genNow;
+    nPool++;
+    return n;
 }
-static Ins *add(int op) {
-    GROW(I, nI, cI);
-    Ins *i = &I[nI++];
-    memset(i, 0, sizeof *i);
-    i->op = (u8)op;
-    i->d = i->d2 = -1;
-    return i;
-}
-static Opd def(int op, int w, Opd a, Opd b) {
-    int v = newV();
-    Ins *i = add(op);
-    i->w = (u8)w;
-    i->a = a;
-    i->b = b;
-    i->d = v;
-    defI[v] = nI - 1;
-    return reg(v);
-}
+static int cst(i64 k) { return same(N_CONST, 0, k); }
+static bool isC(int n) { return n >= 0 && N[n].op == N_CONST; }
+static bool isK(int n, i64 k) { return isC(n) && N[n].k == k; }
 
 /* ── Names ──────────────────────────────────────────────────────────────────────────────────────────────── */
+typedef struct {
+    u8 t;
+    i32 lo, hi;
+} Val;
 typedef struct {
     const char *s;
     u32 h;
@@ -253,15 +374,22 @@ static Name *nameOf(const char *s, int len, int scope, bool label) {
     return n;
 }
 
+/* What memory a load reads or a store writes, by the number of its !tbaa; the emitter's (FullWriter.memory), which gives
+ * two places the same number whenever they can be the same place. M_ANY: any but the frame's; M_FRAME: this function's
+ * own; M_FIXED: never written once a program can read it (!invariant.load). */
+enum { M_ANY, M_FRAME, M_FIXED, M_FIRST = 3, NM = 32 };
+#define ALL_MEM (~(1u << M_FIXED))
 typedef struct {
     const char *s;
     u32 h;
     int len, sec, coff, inl;
     u32 off;
-    bool ext;
+    u32 writes; /* a function: the kinds of memory a call of it can change */
+    bool ext, cold;
 } Sym; /* sec: 0 undefined, else 1.. */
 TLS Sym *S;
 TLS int nS, cS, *symTab, capS;
+static void known(Sym *y);
 static int symOf(const char *s, int len) {
     if (nS * 2 >= capS) {
         capS = capS ? capS * 2 : 4096;
@@ -288,8 +416,33 @@ static int symOf(const char *s, int len) {
     y->ext = true;
     y->inl = -1;
     y->coff = -1;
+    known(y);
     symTab[j] = nS;
     return nS++;
+}
+/* The runtime's functions the code writer knows something of. */
+static void known(Sym *y) {
+    static const struct {
+        const char *name;
+        u32 writes;
+        bool cold;
+    } fn[] = {
+        {"fletllvm_fail_", ALL_MEM, true},
+        {"fletllvm_unreached", ALL_MEM, true},
+        {"fletllvm_dropped", ALL_MEM, true},
+        {"fletllvm_drop", ALL_MEM, true},
+        {"fletllvm_keep", ALL_MEM, true},
+    };
+    y->writes = ALL_MEM;
+    if (y->len < 12 || memcmp(y->s, "fletllvm_", 9)) return;
+    for (int k = 0; k < (int)(sizeof fn / sizeof *fn); k++) {
+        size_t n = strlen(fn[k].name);
+        if ((size_t)y->len < n || memcmp(y->s, fn[k].name, n)) continue;
+        if ((size_t)y->len > n && fn[k].name[n - 1] != '_') continue;
+        y->writes = fn[k].writes;
+        y->cold = fn[k].cold;
+        return;
+    }
 }
 
 /* ── Sections ───────────────────────────────────────────────────────────────────────────────────────────── */
@@ -340,15 +493,20 @@ static bool eat(const char **p, const char *w) {
 static void need(const char **p, const char *w) {
     if (!eat(p, w)) die(w, *p);
 }
-/* What may follow an instruction on its line: nothing it does not know is passed over in silence. */
-static void tail(const char *p) {
+/* What may follow an instruction on its line, nothing it does not know being passed over in silence: the likely way of a
+ * branch (!prof), and the kind of memory of a load or a store, which it returns. */
+enum { AFTER_LIKELY = 100, AFTER_UNLIKELY };
+static int tail(const char *p) {
+    int said = 0;
     for (;;) {
-        if (*p == '\n') return;
-        if (eat(&p, ", !prof !") || eat(&p, ", !invariant.load !") || eat(&p, ", align ")) {
-            while (*p >= '0' && *p <= '9') p++;
-            continue;
-        }
-        die("the end of a line", p);
+        if (*p == '\n') return said;
+        if (eat(&p, ", !prof !")) said = *p == '0' ? AFTER_UNLIKELY : *p == '1' ? AFTER_LIKELY : 0;
+        else if (eat(&p, ", !invariant.load !")) said = M_FIXED;
+        else if (eat(&p, ", !tbaa !")) {
+            said = atoi(p) - 10;
+            if (said < M_FIRST || said >= NM) die("a kind of memory", p);
+        } else if (!eat(&p, ", align ")) die("the end of a line", p);
+        while (*p >= '0' && *p <= '9') p++;
     }
 }
 static bool nameCh(char c) {
@@ -408,6 +566,7 @@ static int type(const char **p) {
         if (eat(p, "i64")) return T_I64;
         if (eat(p, "i8")) return T_I8;
         if (eat(p, "i32")) return T_I32;
+        if (eat(p, "i16")) return T_I16;
         if (eat(p, "i1")) return T_I1;
         break;
     case '%':
@@ -416,6 +575,7 @@ static int type(const char **p) {
     case '{':
         if (eat(p, "{ i64, i64 }")) return T_II;
         if (eat(p, "{ i64, i1 }")) return T_IO;
+        if (eat(p, "{ ptr, ptr, i32, i32, ptr }")) return T_REC;
         break;
     case '[': {
         (*p)++;
@@ -430,17 +590,10 @@ static int type(const char **p) {
     die("type", q);
     return 0;
 }
-static Val constant(int t, i64 lo, i64 hi) {
-    Val v = {(u8)t, imm(lo), imm(hi)};
+static int sizeOf(int t) { return t == T_I1 || t == T_I8 ? 1 : t == T_I16 ? 2 : t == T_I32 ? 4 : 8; }
+static Val word(int t, int lo) {
+    Val v = {(u8)t, lo, -1};
     return v;
-}
-static i64 constWord(const char **p) {
-    if (eat(p, "bitcast (double ")) {
-        i64 v = doubleBits(p);
-        need(p, " to i64)");
-        return v;
-    }
-    return number(p);
 }
 static Val operand(int t, const char **p, int scope) {
     char c = **p;
@@ -450,46 +603,81 @@ static Val operand(int t, const char **p, int scope) {
         const char *s = ident(p, &n);
         Name *m = nameOf(s, n, scope, false);
         if (m->val.t == 255) die("a value used before it is made", s);
-        return m->val;
+        Val v = m->val;
+        if (v.lo >= 0 && N[v.lo].blk != cur) N[v.lo].fl |= CROSS;
+        if (v.hi >= 0 && N[v.hi].blk != cur) N[v.hi].fl |= CROSS;
+        return v;
     }
     if (c == '@') {
         (*p)++;
         int n;
         const char *s = ident(p, &n);
-        Val v = {(u8)t, {O_SYM, symOf(s, n), 0}, NONE};
+        return word(t, same(N_SYM, symOf(s, n), 0));
+    }
+    if (t == T_II || t == T_IO) {
+        if (!eat(p, "undef") && !eat(p, "zeroinitializer")) die("a pair", *p);
+        Val v = {(u8)t, cst(0), cst(0)};
         return v;
     }
-    if (eat(p, "null") || eat(p, "undef") || eat(p, "false")) return constant(t, 0, 0);
-    if (eat(p, "true")) return constant(t, 1, 0);
-    if (eat(p, "zeroinitializer")) return constant(t, 0, 0);
-    if (t == T_DBL) return constant(t, doubleBits(p), 0);
-    if (c == '{') {
-        need(p, "{ i64 ");
-        i64 lo = constWord(p);
-        need(p, ", i8 ");
-        i64 k = number(p);
-        need(p, ", i8 ");
-        i64 a = number(p);
-        need(p, ", [6 x i8] zeroinitializer }");
-        return constant(t, lo, (k & 255) | (a & 255) << 8);
+    if (eat(p, "null") || eat(p, "false")) return word(t, cst(0));
+    if (eat(p, "true")) return word(t, cst(1));
+    if (t == T_DBL) return word(t, same(N_DCONST, 0, eat(p, "undef") ? 0 : doubleBits(p)));
+    if (eat(p, "undef")) return word(t, cst(0));
+    if (eat(p, "bitcast (double ")) {
+        i64 v = doubleBits(p);
+        need(p, " to i64)");
+        return word(t, cst(v));
     }
-    return constant(t, constWord(p), 0);
+    return word(t, cst(number(p)));
 }
-static Opd disp(Opd o, i64 d) {
-    if (o.k == O_REG) o.k = d ? O_DISP : O_REG;
-    else if (o.k == O_IMM) {
-        o.d += d;
-        return o;
+/* An address, d further. */
+static int further(int a, i64 d) {
+    if (!d) return a;
+    Node *n = &N[a];
+    if (n->op == N_FRAME || n->op == N_SYM) return same(n->op, n->x, n->k + d);
+    if (n->op == N_CONST) return cst(n->k + d);
+    int base = a;
+    if (n->op == N_ADDR && n->b < 0) {
+        base = n->a;
+        d += n->k;
+        if (!d) return base;
+        if (N[base].blk != cur) N[base].fl |= CROSS;
     }
-    o.d += d;
-    if (o.k == O_DISP && !o.d) o.k = O_REG;
-    return o;
+    int r = mk(N_ADDR, T_PTR, base, -1);
+    N[r].k = d;
+    return r;
 }
-static bool isReg(Opd o) { return o.k == O_REG; }
-static Ins *made(Opd o) { return isReg(o) && defI[o.v] >= 0 ? &I[defI[o.v]] : 0; }
-static bool made8(Opd o) {
-    Ins *i = made(o);
-    return i && (i->op == I_ZX8 || i->op == I_ZX16 || (i->op == I_LD && i->w == 1));
+/* Whether everything above type t is zero in the register of n. */
+static bool clean(int n, int t) {
+    Node *i = &N[n];
+    int s = sizeOf(t);
+    switch (i->op) {
+    case N_CONST: return s == 8 || (u64)i->k >> 8 * s == 0;
+    case N_LD: return i->t != T_DBL && sizeOf(i->t) <= s;
+    case N_SET:
+    case N_FSET:
+    case N_NOT:
+    case N_OFLAG: return true;
+    case N_ZX: return sizeOf(i->y) <= s;
+    case N_ADD:
+    case N_SUB:
+    case N_MUL:
+    case N_OR:
+    case N_XOR:
+    case N_SHL:
+    case N_SHR:
+    case N_DIV:
+    case N_REM: return (i->t == T_I32 && s >= 4) || i->t == T_I1;
+    case N_AND:
+        return i->t == T_I1 || (i->t == T_I32 && s >= 4) || (isC(i->b) && N[i->b].k >= 0 && (u64)N[i->b].k >> 8 * s == 0);
+    default: return i->t == T_I1;
+    }
+}
+static int zeroAbove(int n, int from) { return clean(n, from) ? n : mk(N_ZX, T_I64, n, -1); }
+static int widen(int n, int from) {
+    int r = zeroAbove(n, from);
+    if (r != n) N[r].y = from;
+    return r;
 }
 
 typedef struct {
@@ -499,19 +687,10 @@ typedef struct {
         const char *s;
         int n;
     } param[16];
-    int ret;
 } Inline;
 TLS Inline *inl;
 TLS int nInl, cInl;
-TLS int cur, scopes;
-static int newB(void) {
-    GROW(B, nB, cB);
-    Blk *b = &B[nB];
-    memset(b, 0, sizeof *b);
-    b->start = b->term = b->phi = -1;
-    b->exit = nB;
-    return nB++;
-}
+TLS int scopes;
 static int label(const char **p, int scope) {
     int n;
     const char *s = ident(p, &n);
@@ -519,111 +698,58 @@ static int label(const char **p, int scope) {
     if (m->blk < 0) m->blk = newB();
     return m->blk;
 }
+TLS int placedN;
 static void place(int b) {
-    B[b].start = nI;
     B[b].placed = true;
-    GROW(order, nO, cO);
-    order[nO++] = b;
+    B[b].text = placedN++;
     cur = b;
 }
-static void endBlock(void) {
-    B[cur].term = nI - 1;
-    cur = -1;
+static int frameOf(const char **p, int scope) {
+    int a = operand(T_PTR, p, scope).lo;
+    return a;
 }
+/* A load or a store of type t at a: of a local variable? Else its address is used. */
+static int varAt(int a, int t) {
+    Node *n = &N[a];
+    if (n->op != N_FRAME) return -1;
+    struct Frame *f = &F[n->x];
+    if (n->k || f->escapes || f->t != t) {
+        f->escapes = true;
+        return -1;
+    }
+    if (f->var < 0) f->var = newVar(t);
+    return f->var;
+}
+static void address(int a) {
+    if (a >= 0 && N[a].op == N_FRAME) F[N[a].x].escapes = true;
+}
+static int load(int t, int a) {
+    if (t == T_PTR) t = T_I64;
+    int v = varAt(a, t), n = mk(v >= 0 ? N_LDV : N_LD, t, v >= 0 ? -1 : a, -1);
+    if (v >= 0) {
+        N[n].x = v;
+        N[n].y = N[a].x;
+    }
+    return n;
+}
+static int store(int t, int a, int c) {
+    if (t == T_PTR) t = T_I64;
+    address(c);
+    int v = varAt(a, t), n = mk(v >= 0 ? N_STV : N_ST, t, v >= 0 ? c : a, -1);
+    if (v >= 0) {
+        N[n].x = v;
+        N[n].y = N[a].x;
+    } else N[n].c = c;
+    return n;
+}
+static void jump(int t) { made1(N_JMP, T_VOID, -1, -1)->x = t; }
 
-static Opd auxOf(Opd hi) { return hi.k == O_IMM ? imm(hi.d >> 8 & 255) : def(I_SHR, 4, hi, imm(8)); }
-static Opd zx8(Opd o) {
-    return o.k == O_IMM ? imm(o.d & 255) : made8(o) && made(o)->op != I_ZX16 ? o : def(I_ZX8, 4, o, NONE);
-}
-static Opd or2(Opd a, Opd b) {
-    if (a.k == O_IMM && b.k == O_IMM) return imm(a.d | b.d);
-    if (a.k == O_IMM && !a.d) return b;
-    if (b.k == O_IMM && !b.d) return a;
-    /* kind | aux << 8, both taken from one word: its low half. */
-    Ins *l = made(a), *r = made(b);
-    if (l && r && l->op == I_ZX8 && isReg(l->a) && r->op == I_SHL && r->b.d == 8) {
-        Ins *z = made(r->a);
-        if (z && z->op == I_ZX8) {
-            Ins *s = made(z->a);
-            if (s && s->op == I_SHR && s->b.k == O_IMM && s->b.d == 8 && isReg(s->a) && s->a.v == l->a.v)
-                return def(I_ZX16, 4, s->a, NONE);
-        }
-    }
-    return def(I_OR, 8, a, b);
-}
-static Opd bin(int op, int w, Opd a, Opd b) {
-    if (a.k == O_IMM && b.k == O_IMM && w == 8) switch (op) {
-        case I_ADD: return imm((i64)((u64)a.d + (u64)b.d));
-        case I_SUB: return imm((i64)((u64)a.d - (u64)b.d));
-        case I_AND: return imm(a.d & b.d);
-        case I_SHL: return imm((i64)((u64)a.d << b.d));
-        case I_SHR: return imm((i64)((u64)a.d >> b.d));
-        }
-    return def(op, w, a, b);
-}
-enum {
-    CC_O = 0,
-    CC_B = 2,
-    CC_AE = 3,
-    CC_E = 4,
-    CC_NE = 5,
-    CC_BE = 6,
-    CC_A = 7,
-    CC_P = 10,
-    CC_L = 12,
-    CC_GE = 13,
-    CC_LE = 14,
-    CC_G = 15
-};
-enum { F_UNO, F_OEQ, F_ONE, F_UNE, F_OLT, F_OLE, F_OGT, F_OGE };
-static int sizeOf(int t) { return t == T_I1 || t == T_I8 ? 1 : t == T_I32 ? 4 : 8; }
-static bool compare(int cc, i64 a, i64 b, int w) {
-    if (w == 1) {
-        a = (int8_t)a;
-        b = (int8_t)b;
-    } else if (w == 4) {
-        a = (i32)a;
-        b = (i32)b;
-    }
-    u64 m = w == 1 ? 255 : w == 4 ? 0xffffffffu : ~0ull, x = (u64)a & m, y = (u64)b & m;
-    switch (cc) {
-    case CC_E: return a == b;
-    case CC_NE: return a != b;
-    case CC_B: return x < y;
-    case CC_AE: return x >= y;
-    case CC_BE: return x <= y;
-    case CC_A: return x > y;
-    case CC_L: return a < b;
-    case CC_GE: return a >= b;
-    case CC_LE: return a <= b;
-    default: return a > b;
-    }
-}
-static void store(Opd a, Val v) {
-    if (v.t == T_FV && v.lo.k == O_IMM && v.hi.k == O_IMM && !v.lo.d && !v.hi.d) {
-        Ins *i = add(I_ST0);
-        i->a = a;
-        return;
-    }
-    Ins *i = add(I_ST);
-    i->w = (u8)sizeOf(v.t);
-    i->a = a;
-    i->b = v.lo;
-    if (v.t == T_FV) {
-        i = add(I_ST);
-        i->w = 8;
-        i->a = disp(a, 8);
-        i->b = v.hi;
-    }
-}
-
-static void body(const char *p, int scope, int cont, Val *result, int phi);
+static void body(const char *p, int scope, int cont, Val *result, int var);
 static Val call(const char **p, int scope) {
     int t = type(p);
     need(p, " ");
-    Val r = {(u8)t, NONE, NONE};
-    Opd target;
-    int sym = -1;
+    Val r = {(u8)t, -1, -1};
+    int target = -1, sym = -1;
     if (**p == '@') {
         (*p)++;
         int n;
@@ -632,58 +758,39 @@ static Val call(const char **p, int scope) {
             need(p, "(");
             if (!memcmp(s, "llvm.memset", 11)) {
                 need(p, "ptr ");
-                Opd a = operand(T_PTR, p, scope).lo;
+                int a = frameOf(p, scope);
                 need(p, ", i8 0, i64 ");
                 i64 len = number(p);
                 need(p, ", i1 false)");
-                if (len > 512) {
+                address(a);
+                if (len > 256 || len % 8) {
                     int a0 = nA;
-                    Opd as[3] = {a, imm(0), imm(len)};
-                    u8 ts[3] = {T_PTR, T_I32, T_I64};
+                    int as[3] = {a, cst(0), cst(len)};
                     for (int k = 0; k < 3; k++) {
                         GROW(A, nA, cA);
-                        A[nA].o = as[k];
-                        A[nA++].t = ts[k];
+                        A[nA++] = as[k];
                     }
-                    Ins *i = add(I_CALL);
-                    i->a.k = O_SYM;
-                    i->a.v = symOf("memset", 6);
-                    i->x = a0;
-                    i->y = 3;
-                } else {
-                    if (len % 8) die("memset", *p);
-                    Ins *i = add(I_ZERO);
-                    i->a = a;
-                    i->x = (i32)len;
-                }
+                    int c = mk(N_CALL, T_VOID, -1, a0);
+                    N[c].x = symOf("memset", 6);
+                    N[c].k = 3;
+                } else made1(N_ZERO, T_VOID, a, -1)->x = (i32)len;
                 return r;
             }
-            int kind = !memcmp(s, "llvm.sadd", 9)   ? I_ADD
-                       : !memcmp(s, "llvm.ssub", 9) ? I_SUB
-                       : !memcmp(s, "llvm.smul", 9) ? I_MUL
-                                                    : 0;
-            if (!kind) die("intrinsic", s);
+            int op = !memcmp(s, "llvm.sadd", 9)   ? N_OADD
+                     : !memcmp(s, "llvm.ssub", 9) ? N_OSUB
+                     : !memcmp(s, "llvm.smul", 9) ? N_OMUL
+                                                  : 0;
+            if (!op) die("intrinsic", s);
             need(p, "i64 ");
-            Opd a = operand(T_I64, p, scope).lo;
+            int a = operand(T_I64, p, scope).lo;
             need(p, ", i64 ");
-            Opd b = operand(T_I64, p, scope).lo;
+            int b = operand(T_I64, p, scope).lo;
             need(p, ")");
-            int v = newV(), o = newV();
-            Ins *i = add(I_OVF);
-            i->cc = (u8)kind;
-            i->a = a;
-            i->b = b;
-            i->d = v;
-            i->d2 = o;
-            defI[v] = defI[o] = nI - 1;
-            r.lo = reg(v);
-            r.hi = reg(o);
+            r.lo = mk(op, T_I64, a, b);
+            r.hi = mk(N_OFLAG, T_I1, r.lo, -1);
             return r;
         }
         sym = symOf(s, n);
-        target.k = O_SYM;
-        target.v = sym;
-        target.d = 0;
     } else target = operand(T_PTR, p, scope).lo;
     need(p, "(");
     Val args[64];
@@ -694,109 +801,108 @@ static Val call(const char **p, int scope) {
         int at = type(p);
         need(p, " ");
         args[n++] = operand(at, p, scope);
+        args[n - 1].t = (u8)at;
     }
     (*p)++;
     if (sym >= 0 && S[sym].inl >= 0) {
         Inline *f = &inl[S[sym].inl];
-        int s = ++scopes, one = f->rets == 1 ? -1 : newB(), ph = -1;
+        int s = ++scopes, one = f->rets == 1 ? -1 : newB(), var = -1;
         for (int i = 0; i < n; i++) nameOf(f->param[i].s, f->param[i].n, s, false)->val = args[i];
-        if (one >= 0 && t != T_VOID) {
-            GROW(P, nP, cP);
-            ph = nP++;
-            P[ph].blk = one;
-            P[ph].next = B[one].phi;
-            B[one].phi = ph;
-            P[ph].e0 = -1;
-            P[ph].en = 0;
-            P[ph].dlo = newV();
-            P[ph].dhi = -1;
-            r.lo = reg(P[ph].dlo);
-        }
-        body(f->body, s, one, &r, ph);
+        if (one >= 0 && t != T_VOID) var = newVar(t == T_PTR ? T_I64 : t);
+        body(f->body, s, one, &r, var);
         r.t = (u8)t;
-        if (one >= 0) { place(one); }
+        if (one >= 0) {
+            place(one);
+            if (var >= 0) {
+                r.lo = mk(N_LDV, t, -1, -1);
+                N[r.lo].x = var;
+                N[r.lo].y = -1;
+            }
+        }
         return r;
     }
     int a0 = nA;
     for (int i = 0; i < n; i++) {
-        if (args[i].t == T_FV) die("a value passed whole", *p);
+        if (args[i].t == T_FV || args[i].t == T_II || args[i].t == T_IO) die("a value passed whole", *p);
+        address(args[i].lo);
+        int a = args[i].lo;
+        if (args[i].t == T_I8 && isC(a)) a = cst(N[a].k & 255);
         GROW(A, nA, cA);
-        A[nA].o = args[i].lo;
-        A[nA++].t = args[i].t;
+        A[nA++] = a;
     }
-    int d = t == T_VOID ? -1 : newV(), d2 = t == T_II ? newV() : -1;
-    if (t == T_DBL || t == T_FV) die("returned type", *p);
-    Ins *i = add(I_CALL);
-    i->a = target;
-    i->x = a0;
-    i->y = n;
-    i->d = d;
-    i->d2 = d2;
-    if (d >= 0) {
-        defI[d] = nI - 1;
-        r.lo = reg(d);
-    }
-    if (d2 >= 0) {
-        defI[d2] = nI - 1;
-        r.hi = reg(d2);
+    if (t == T_FV || t == T_IO || t == T_I8 || t == T_I16) die("returned type", *p);
+    int c = mk(N_CALL, t == T_II ? T_I64 : t, target, a0);
+    N[c].x = sym;
+    N[c].k = n;
+    if (sym >= 0 && S[sym].cold) B[cur].cold = true;
+    r.lo = c;
+    if (t == T_II) r.hi = mk(N_RES2, T_I64, c, -1);
+    if (t == T_I1) { /* the callee answers for the low bit only */
+        N[c].t = T_I32;
+        r.lo = mk(N_AND, T_I32, c, cst(1));
     }
     return r;
 }
-/* Phi entries of one phi must lie together; an inlined function's returns come one by one, so they are chained apart.
- */
-TLS struct Ret {
-    int phi, pred;
-    Opd o;
-} *retE;
-TLS int nRetE, cRetE;
 
 static Val value(const char **p, int scope) {
     const char *q = *p;
     int n;
     const char *op = ident(p, &n);
-    Val r = {T_VOID, NONE, NONE};
+    Val r = {T_VOID, -1, -1};
     if (**p == ' ') (*p)++;
 #define IS(w) (n == (int)sizeof(w) - 1 && !memcmp(op, w, sizeof(w) - 1))
-    if (IS("extractvalue")) {
-        int t = type(p);
-        need(p, " ");
-        Val v = operand(t, p, scope);
-        need(p, ", ");
-        i64 k = number(p);
-        if (t == T_FV) {
-            if (k == 0) {
-                r.t = T_I64;
-                r.lo = v.lo;
-            } else if (k == 1) {
-                r.t = T_I8;
-                r.lo = v.hi.k == O_IMM ? imm(v.hi.d & 255) : v.hi;
-            } else {
-                r.t = T_I8;
-                r.lo = auxOf(v.hi);
-            }
-        } else {
-            r.t = t == T_IO && k ? T_I1 : T_I64;
-            r.lo = k ? v.hi : v.lo;
-        }
-        return r;
-    }
     if (IS("load")) {
-        bool at = eat(p, "atomic ");
+        eat(p, "atomic ");
         int t = type(p);
+        if (t < T_I8 || t > T_DBL) die("a load", q);
         need(p, ", ptr ");
-        Opd a = operand(T_PTR, p, scope).lo;
-        if (at && !eat(p, " monotonic")) need(p, " acquire"); /* both a plain load on x86-64 */
-        r.t = (u8)t;
-        r.lo = def(I_LD, sizeOf(t), a, NONE);
-        if (t == T_FV) r.hi = def(I_LD, 8, disp(a, 8), NONE);
-        return r;
+        int a = frameOf(p, scope);
+        if (!eat(p, " monotonic")) eat(p, " acquire"); /* both a plain load on x86-64 */
+        return word(t, load(t, a));
+    }
+    if (IS("getelementptr")) {
+        eat(p, "inbounds ");
+        int t = type(p);
+        i64 size = t == T_FV ? 16 : t == T_ARR ? arrSize : sizeOf(t);
+        need(p, ", ptr ");
+        int a = frameOf(p, scope);
+        need(p, ", ");
+        int it = type(p);
+        need(p, " ");
+        int i = operand(it, p, scope).lo;
+        if (isC(i)) a = further(a, N[i].k * size);
+        else {
+            if (it != T_I64) die("a narrow index", q);
+            address(a);
+            i64 k = 0;
+            if (N[a].op == N_ADDR && N[a].b < 0) {
+                k = N[a].k;
+                a = N[a].a;
+            }
+            if (size == 16) {
+                i = mk(N_SHL, T_I64, i, cst(4));
+                size = 1;
+            }
+            if (size != 1 && size != 2 && size != 4 && size != 8) {
+                i = mk(N_MUL, T_I64, i, cst(size));
+                size = 1;
+            }
+            a = mk(N_ADDR, T_PTR, a, i);
+            N[a].y = (i32)size;
+            N[a].k = k;
+        }
+        if (eat(p, ", i32 ")) {
+            i64 f = number(p);
+            if (t != T_FV) die("a field", q);
+            a = further(a, f == 0 ? 0 : f == 1 ? 8 : 9);
+        }
+        return word(T_PTR, a);
     }
     if (IS("icmp")) {
         static const struct {
             const char *s;
             u8 cc;
-        } cs[] = {{"eq ", CC_E},   {"ne ", CC_NE}, {"ult ", CC_B},  {"ule ", CC_BE}, {"ugt ", CC_A},
-                  {"uge ", CC_AE}, {"slt ", CC_L}, {"sle ", CC_LE}, {"sgt ", CC_G},  {"sge ", CC_GE}};
+        } cs[] = {{"eq ", 4}, {"ne ", 5}, {"ult ", 2}, {"ule ", 6}, {"ugt ", 7}, {"uge ", 3}, {"slt ", 12}, {"sle ", 14}, {"sgt ", 15}, {"sge ", 13}};
         int cc = -1;
         for (int i = 0; i < 10; i++)
             if (eat(p, cs[i].s)) {
@@ -806,73 +912,25 @@ static Val value(const char **p, int scope) {
         if (cc < 0) die("icmp", q);
         int t = type(p);
         need(p, " ");
-        Opd a = operand(t, p, scope).lo;
+        int a = operand(t, p, scope).lo;
         need(p, ", ");
-        Opd b = operand(t, p, scope).lo;
+        int b = operand(t, p, scope).lo;
+        address(a);
+        address(b);
+        if (t == T_I16 || t == T_I1) die("icmp", q);
         r.t = T_I1;
-        int w = sizeOf(t);
-        if (a.k == O_IMM && b.k == O_IMM) {
-            r.lo = imm(compare(cc, a.d, b.d, w));
-            return r;
-        }
-        r.lo = def(I_SET, w, a, b);
-        I[nI - 1].cc = (u8)cc;
+        r.lo = mk(N_SET, T_I1, a, b);
+        N[r.lo].cc = (u8)cc;
+        N[r.lo].y = t == T_PTR ? T_I64 : t;
         return r;
     }
-    if (IS("getelementptr")) {
-        eat(p, "inbounds ");
+    if (IS("extractvalue")) {
         int t = type(p);
-        i64 size = t == T_FV ? 16 : t == T_ARR ? arrSize : sizeOf(t);
-        need(p, ", ptr ");
-        Opd a = operand(T_PTR, p, scope).lo;
+        need(p, " ");
+        Val v = operand(t, p, scope);
         need(p, ", ");
-        int it = type(p);
-        need(p, " ");
-        Opd i = operand(it, p, scope).lo;
-        r.t = T_PTR;
-        if (i.k == O_IMM) r.lo = disp(a, i.d * size);
-        else {
-            if (it != T_I64) die("a narrow index", q);
-            r.lo = def(I_IDX, 8, a, i);
-            I[nI - 1].x = (i32)size;
-        }
-        if (eat(p, ", i32 ")) {
-            i64 f = number(p);
-            if (t != T_FV) die("a field", q);
-            r.lo = disp(r.lo, f == 0 ? 0 : f == 1 ? 8 : 9);
-        }
-        return r;
-    }
-    if (IS("zext")) {
-        int t = type(p);
-        need(p, " ");
-        Opd a = operand(t, p, scope).lo;
-        need(p, " to ");
-        r.t = (u8)type(p);
-        if (a.k == O_IMM) r.lo = imm(t == T_I32 ? (i64)(u32)a.d : a.d & 255);
-        else if (t == T_I32) {
-            Ins *i = made(a);
-            r.lo = i && i->op == I_LD && i->w == 4 ? a : def(I_ZX32, 4, a, NONE);
-        } else r.lo = zx8(a);
-        return r;
-    }
-    if (IS("sext")) {
-        int t = type(p);
-        need(p, " ");
-        Opd a = operand(t, p, scope).lo;
-        need(p, " to ");
-        r.t = (u8)type(p);
-        if (t != T_I32) die("sext", q);
-        r.lo = a.k == O_IMM ? imm((i32)a.d) : def(I_SX32, 8, a, NONE);
-        return r;
-    }
-    if (IS("trunc") || IS("inttoptr") || IS("ptrtoint") || IS("bitcast")) {
-        int t = type(p);
-        need(p, " ");
-        r = operand(t, p, scope);
-        need(p, " to ");
-        r.t = (u8)type(p);
-        return r;
+        i64 k = number(p);
+        return word(t == T_IO && k ? T_I1 : T_I64, k ? v.hi : v.lo);
     }
     if (IS("insertvalue")) {
         int t = type(p);
@@ -881,78 +939,70 @@ static Val value(const char **p, int scope) {
         need(p, ", ");
         int et = type(p);
         need(p, " ");
-        Opd e = operand(et, p, scope).lo;
+        int e = operand(et, p, scope).lo;
         need(p, ", ");
-        i64 k = number(p);
+        if (t != T_II) die("insertvalue", q);
+        if (number(p)) r.hi = e;
+        else r.lo = e;
         r.t = (u8)t;
-        if (t == T_II) {
-            if (k) r.hi = e;
-            else r.lo = e;
-            return r;
-        }
-        if (t != T_FV) die("insertvalue", q);
-        if (k == 0) {
-            r.lo = e;
-            return r;
-        }
-        if (k == 1) {
-            Opd z = zx8(e);
-            if (r.hi.k == O_IMM) r.hi = or2(z, imm(r.hi.d & ~255ll));
-            else r.hi = or2(z, def(I_AND, 8, r.hi, imm(~255ll)));
-            return r;
-        }
-        Ins *h = made(r.hi), *s = made(e);
-        if (h && s && h->op == I_ZX8 && isReg(h->a) && s->op == I_SHR && s->b.d == 8 && isReg(s->a) &&
-            s->a.v == h->a.v) {
-            r.hi = def(I_ZX16, 4, h->a, NONE);
-            return r;
-        }
-        Opd z = zx8(e);
-        z = z.k == O_IMM ? imm(z.d << 8) : def(I_SHL, 8, z, imm(8));
-        if (r.hi.k == O_IMM) r.hi = or2(imm(r.hi.d & ~0xff00ll), z);
-        else if (h && h->op == I_ZX8) r.hi = or2(r.hi, z);
-        else r.hi = or2(def(I_AND, 8, r.hi, imm(~0xff00ll)), z);
         return r;
     }
-    int bo = IS("or")     ? I_OR
-             : IS("and")  ? I_AND
-             : IS("shl")  ? I_SHL
-             : IS("lshr") ? I_SHR
-             : IS("add")  ? I_ADD
-             : IS("sub")  ? I_SUB
-             : IS("mul")  ? I_MUL
-             : IS("xor")  ? I_XOR
-             : IS("sdiv") ? I_DIV
-             : IS("srem") ? I_REM
+    if (IS("zext")) {
+        int t = type(p);
+        need(p, " ");
+        int a = operand(t, p, scope).lo;
+        need(p, " to ");
+        int to = type(p);
+        if (isC(a)) return word(to, cst(t == T_I32 ? (i64)(u32)N[a].k : t == T_I16 ? N[a].k & 65535 : N[a].k & 255));
+        return word(to, widen(a, t));
+    }
+    if (IS("sext")) {
+        need(p, "i32 ");
+        int a = operand(T_I32, p, scope).lo;
+        need(p, " to i64");
+        return word(T_I64, isC(a) ? cst((i32)N[a].k) : mk(N_SX, T_I64, a, -1));
+    }
+    if (IS("trunc") || IS("inttoptr") || IS("ptrtoint") || IS("bitcast")) {
+        int t = type(p);
+        need(p, " ");
+        r = operand(t, p, scope);
+        need(p, " to ");
+        int to = type(p);
+        r.t = (u8)to;
+        address(r.lo);
+        if ((t == T_DBL) != (to == T_DBL)) {
+            if (N[r.lo].op == N_CONST) r.lo = same(N_DCONST, 0, N[r.lo].k);
+            else if (N[r.lo].op == N_DCONST) r.lo = cst(N[r.lo].k);
+            else r.lo = mk(to == T_DBL ? N_BITSD : N_BITSI, to, r.lo, -1);
+        }
+        return r;
+    }
+    int bo = IS("or")     ? N_OR
+             : IS("and")  ? N_AND
+             : IS("shl")  ? N_SHL
+             : IS("lshr") ? N_SHR
+             : IS("ashr") ? N_SAR
+             : IS("add")  ? N_ADD
+             : IS("sub")  ? N_SUB
+             : IS("mul")  ? N_MUL
+             : IS("xor")  ? N_XOR
+             : IS("sdiv") ? N_DIV
+             : IS("srem") ? N_REM
                           : 0;
     if (bo) {
         int t = type(p);
         need(p, " ");
-        Opd a = operand(t, p, scope).lo;
+        int a = operand(t, p, scope).lo;
         need(p, ", ");
-        Opd b = operand(t, p, scope).lo;
-        r.t = (u8)t;
+        int b = operand(t, p, scope).lo;
         if (t == T_I1) {
-            if (a.k == O_IMM && b.k != O_IMM) {
-                Opd x = a;
-                a = b;
-                b = x;
+            if (bo == N_XOR) {
+                if (!isK(b, 1)) die("xor i1", q);
+                return word(t, mk(N_NOT, T_I1, a, -1));
             }
-            if (bo == I_XOR) {
-                if (b.k != O_IMM || !b.d) die("xor i1", q);
-                r.lo = a.k == O_IMM ? imm(!a.d) : def(I_NOT1, 1, a, NONE);
-            } else if (b.k == O_IMM) r.lo = bo == I_AND ? (b.d ? a : imm(0)) : (b.d ? imm(1) : a);
-            else r.lo = def(bo, 1, a, b);
-            return r;
-        }
-        if (t == T_I8) {
-            if (bo == I_SHR || bo == I_SHL || bo == I_DIV || bo == I_REM) die("i8", q);
-            r.lo = a.k == O_IMM && b.k == O_IMM ? imm(bo == I_SUB ? a.d - b.d : a.d & b.d) : def(bo, 4, a, b);
-            return r;
-        }
-        if (bo == I_OR && t == T_I64) r.lo = or2(a, b);
-        else r.lo = bin(bo, sizeOf(t), a, b);
-        return r;
+            if (bo != N_AND && bo != N_OR) die("i1", q);
+        } else if (t != T_I32 && t != T_I64) die("a narrow operation", q);
+        return word(t, mk(bo, t, a, b));
     }
     if (IS("fcmp")) {
         static const char *cs[] = {"uno ", "oeq ", "one ", "une ", "olt ", "ole ", "ogt ", "oge "};
@@ -964,71 +1014,67 @@ static Val value(const char **p, int scope) {
             }
         if (cc < 0) die("fcmp", q);
         need(p, "double ");
-        Opd a = operand(T_DBL, p, scope).lo;
+        int a = operand(T_DBL, p, scope).lo;
         need(p, ", ");
-        Opd b = operand(T_DBL, p, scope).lo;
-        r.t = T_I1;
-        r.lo = def(I_FSET, 8, a, b);
-        I[nI - 1].cc = (u8)cc;
+        int b = operand(T_DBL, p, scope).lo;
+        r = word(T_I1, mk(N_FSET, T_I1, a, b));
+        N[r.lo].cc = (u8)cc;
         return r;
     }
-    int fo = IS("fadd") ? I_FADD : IS("fsub") ? I_FSUB : IS("fmul") ? I_FMUL : IS("fdiv") ? I_FDIV : 0;
+    int fo = IS("fadd") ? N_FADD : IS("fsub") ? N_FSUB : IS("fmul") ? N_FMUL : IS("fdiv") ? N_FDIV : 0;
     if (fo) {
         need(p, "double ");
-        Opd a = operand(T_DBL, p, scope).lo;
+        int a = operand(T_DBL, p, scope).lo;
         need(p, ", ");
-        Opd b = operand(T_DBL, p, scope).lo;
-        r.t = T_DBL;
-        r.lo = def(fo, 8, a, b);
-        return r;
+        int b = operand(T_DBL, p, scope).lo;
+        return word(T_DBL, mk(fo, T_DBL, a, b));
+    }
+    if (IS("fneg")) {
+        need(p, "double ");
+        return word(T_DBL, mk(N_FNEG, T_DBL, operand(T_DBL, p, scope).lo, -1));
+    }
+    if (IS("sitofp")) {
+        need(p, "i64 ");
+        int a = operand(T_I64, p, scope).lo;
+        need(p, " to double");
+        return word(T_DBL, mk(N_I2D, T_DBL, a, -1));
     }
     if (IS("alloca")) {
         int t = type(p);
         i64 z = t == T_FV ? 16 : t == T_ARR ? arrSize : sizeOf(t);
-        if (nF >= cF) {
-            cF = cF ? cF * 2 : 256;
-            frOff = mem(frOff, (size_t)cF * 4);
-            frSize = mem(frSize, (size_t)cF * 4);
-        }
-        frSize[nF] = (int)((z + 15) & ~15ll);
-        r.t = T_PTR;
-        r.lo.k = O_FRAME;
-        r.lo.v = nF++;
-        r.lo.d = 0;
-        return r;
+        GROW(F, nF, cF);
+        F[nF].used = false;
+        F[nF].size = (i32)((z + 15) & ~15ll);
+        F[nF].t = (u8)(t == T_PTR ? T_I64 : t);
+        F[nF].var = -1;
+        F[nF].escapes = t == T_FV || t == T_ARR;
+        return word(T_PTR, same(N_FRAME, nF++, 0));
     }
     if (IS("select")) {
         need(p, "i1 ");
-        Opd c = operand(T_I1, p, scope).lo;
+        int c = operand(T_I1, p, scope).lo;
         need(p, ", ");
         int t = type(p);
         need(p, " ");
-        Opd a = operand(t, p, scope).lo;
+        int a = operand(t, p, scope).lo;
         need(p, ", ");
         type(p);
         need(p, " ");
-        Opd b = operand(t, p, scope).lo;
-        if (c.k == O_IMM) {
-            r.lo = c.d ? a : b;
-        } else {
-            r.lo = def(I_SEL, 8, a, b);
-            I[nI - 1].x = c.v;
-        }
-        r.t = (u8)t;
-        return r;
+        int b = operand(t, p, scope).lo;
+        if (t == T_DBL) die("a select of doubles", q);
+        address(a);
+        address(b);
+        int s = mk(N_SEL, t, c, a);
+        N[s].c = b;
+        return word(t, s);
     }
     if (IS("call")) return call(p, scope);
     die("instruction", q);
     return r;
 }
 
-static void jump(int t) {
-    Ins *i = add(I_JMP);
-    i->x = t;
-    endBlock();
-}
 /* The lines after a `define ... {`, to its `}`. An inlined body goes on in the block that calls it. */
-static void body(const char *p, int scope, int cont, Val *result, int phi) {
+static void body(const char *p, int scope, int cont, Val *result, int var) {
     int lab = -1;
     bool done = false;
     for (;;) {
@@ -1043,25 +1089,17 @@ static void body(const char *p, int scope, int cont, Val *result, int phi) {
             ident(&p, &n);
             need(&p, ":");
             p = strchr(p, '\n') + 1;
+            done = false;
             if (n == 5 && !memcmp(s, "entry", 5)) {
                 Name *m = nameOf(s, n, scope, true);
-                if (m->blk < 0) {
-                    if (scope) m->blk = newB();
-                    else {
-                        m->blk = newB();
-                        place(m->blk);
-                    }
-                }
+                if (m->blk < 0) m->blk = newB();
                 lab = m->blk;
-                done = false;
-                if (!scope && cur < 0) place(m->blk);
+                if (!scope && cur != lab) place(lab);
                 continue;
             }
             const char *q = s;
             lab = label(&q, scope);
-            if (cur >= 0) die("a block without an end", s);
             place(lab);
-            done = false;
             continue;
         }
         if (done) {
@@ -1075,272 +1113,3209 @@ static void body(const char *p, int scope, int cont, Val *result, int phi) {
             int n;
             const char *s = ident(&p, &n);
             need(&p, " = ");
+            Val v;
             if (eat(&p, "phi ")) {
-                int t = type(&p);
-                GROW(P, nP, cP);
-                int ph = nP++;
-                Phi *f = &P[ph];
-                f->blk = cur;
-                f->next = B[cur].phi;
-                B[cur].phi = ph;
-                f->e0 = nE;
-                f->en = 0;
-                f->dlo = newV();
-                f->dhi = t == T_FV || t == T_II ? newV() : -1;
+                int t = type(&p), nv = newVar(t == T_PTR ? T_I64 : t);
+                v = word(t, mk(N_LDV, t, -1, -1));
+                N[v.lo].x = nv;
+                N[v.lo].y = -1;
                 if (*p == ' ') p++;
                 for (;;) {
                     need(&p, "[ ");
                     GROW(E, nE, cE);
-                    PhiE *e = &E[nE++];
+                    struct PhiE *e = &E[nE++];
                     memset(e, 0, sizeof *e);
+                    e->var = nv;
+                    e->scope = scope;
+                    e->val = -1;
                     if (*p == '%') {
                         p++;
                         e->name = ident(&p, &e->len);
-                        e->scope = scope;
-                    } else e->val = operand(t, &p, scope);
+                    } else e->val = operand(t, &p, scope).lo;
                     need(&p, ", %");
                     int b = label(&p, scope);
                     E[nE - 1].pred = b;
-                    P[ph].en++;
                     need(&p, " ]");
                     if (!eat(&p, ", ")) break;
                 }
-                Val v = {(u8)t, reg(P[ph].dlo), P[ph].dhi >= 0 ? reg(P[ph].dhi) : NONE};
-                nameOf(s, n, scope, false)->val = v;
+                tail(p);
             } else {
-                Val v = value(&p, scope);
-                nameOf(s, n, scope, false)->val = v;
+                v = value(&p, scope);
+                int said = tail(p);
+                if (v.lo >= 0 && N[v.lo].op == N_LD) N[v.lo].x = N[N[v.lo].a].op == N_FRAME ? M_FRAME : said < NM ? said : 0;
             }
+            nameOf(s, n, scope, false)->val = v;
         } else if (eat(&p, "store ")) {
-            bool at = eat(&p, "atomic ");
+            eat(&p, "atomic ");
             int t = type(&p);
             need(&p, " ");
-            Val v = operand(t, &p, scope);
-            v.t = (u8)t;
+            int v = operand(t, &p, scope).lo;
             need(&p, ", ptr ");
-            store(operand(T_PTR, &p, scope).lo, v);
-            if (at && !eat(&p, " monotonic")) need(&p, " release"); /* both a plain store on x86-64 */
+            int a = frameOf(&p, scope);
+            if (!eat(&p, " monotonic")) eat(&p, " release"); /* both a plain store on x86-64 */
+            if (t < T_I8 || t > T_DBL) die("a store", line);
+            int s = store(t, a, v), said = tail(p);
+            if (N[s].op == N_ST) N[s].x = N[a].op == N_FRAME ? M_FRAME : said < NM ? said : 0;
         } else if (eat(&p, "call ")) {
             call(&p, scope);
+            tail(p);
         } else if (eat(&p, "br label %")) {
             int t = label(&p, scope);
             B[lab].exit = cur;
             jump(t);
             done = true;
+            tail(p);
         } else if (eat(&p, "br i1 ")) {
-            Opd c = operand(T_I1, &p, scope).lo;
+            int c = operand(T_I1, &p, scope).lo;
             need(&p, ", label %");
             int t = label(&p, scope);
             need(&p, ", label %");
             int f = label(&p, scope);
             B[lab].exit = cur;
-            if (c.k == O_IMM || t == f) jump(c.k != O_IMM || c.d ? t : f);
-            else {
-                Ins *i = add(I_BR);
-                i->a = c;
-                i->x = t;
-                i->y = f;
-                endBlock();
-            }
+            int b = mk(N_BR, T_VOID, c, -1), said = tail(p);
+            N[b].x = t;
+            N[b].y = f;
+            if (said == AFTER_LIKELY) N[b].fl |= LIKELY;
+            if (said == AFTER_UNLIKELY) N[b].fl |= UNLIKELY;
             done = true;
         } else if (eat(&p, "ret ")) {
-            Val v = {T_VOID, NONE, NONE};
             int t = type(&p);
+            Val v = {(u8)t, -1, -1};
             if (t != T_VOID) {
                 need(&p, " ");
                 v = operand(t, &p, scope);
             }
-            if (scope) {
-                if (cont < 0) {
-                    if (t != T_VOID) *result = v;
-                } else {
-                    if (phi >= 0) {
-                        GROW(retE, nRetE, cRetE);
-                        retE[nRetE].phi = phi;
-                        retE[nRetE].pred = cur;
-                        retE[nRetE++].o = v.lo;
-                    }
-                    jump(cont);
+            if (!scope) {
+                address(v.lo);
+                made1(N_RET, t, v.lo, v.hi)->x = 0;
+            } else if (cont < 0) *result = v;
+            else {
+                if (var >= 0) {
+                    address(v.lo);
+                    Node *set = made1(N_STV, t, v.lo, -1);
+                    set->x = var;
+                    set->y = -1;
                 }
-            } else {
-                Ins *i = add(I_RET);
-                i->w = (u8)t;
-                i->a = v.lo;
-                i->b = v.hi;
-                endBlock();
+                jump(cont);
             }
             done = true;
+            tail(p);
         } else die("line", line);
-        tail(p);
         p = strchr(p, '\n') + 1;
     }
 }
+static int termOf(int b) { return B[b].last; }
+/* What the reading left open: the locals whose address is used after all, and the phis' values. */
+static void settle(void) {
+    for (int b = 0; b < nB; b++)
+        for (int n = B[b].first; n >= 0; n = N[n].next) {
+            Node *i = &N[n];
+            if ((i->op != N_LDV && i->op != N_STV) || i->y < 0 || !F[i->y].escapes) continue;
+            int place = same(N_FRAME, i->y, 0);
+            i = &N[n];
+            if (i->op == N_STV) i->c = i->a;
+            i->op = i->op == N_LDV ? N_LD : N_ST;
+            i->a = place;
+            i->x = M_FRAME;
+            i->y = 0;
+        }
+    for (int k = 0; k < nE; k++) {
+        struct PhiE *e = &E[k];
+        if (e->name) {
+            Name *m = nameOf(e->name, e->len, e->scope, false);
+            if (m->val.t == 255) die("a phi of an unknown value", e->name);
+            e->val = m->val.lo;
+        }
+        int b = B[e->pred].exit;
+        if (!B[b].placed && !B[b].first) die("a phi from an unknown block", e->name);
+        if (B[b].last < 0) die("a phi from an unknown block", e->name);
+        address(e->val);
+        int s = newN(N_STV, V[e->var].t);
+        N[s].a = e->val;
+        N[s].x = e->var;
+        N[s].y = -1;
+        if (N[e->val].blk != b) N[e->val].fl |= CROSS;
+        insert(s, b, termOf(b));
+    }
+}
+#ifdef DUMP
+static void dump(const char *when);
+#else
+#define dump(when) (void)0
+#endif
 
-/* ── After the reading: unused words, joined conditions, lives, registers ───────────────────────────────── */
-static bool pure(int op) {
-    return (op >= I_ZX8 && op <= I_FDIV) || op == I_MOV || op == I_LD || (op >= I_ADD && op <= I_SHR) || op == I_SEL;
+/* ── The shape of the function: its blocks, their order, dominators, loops ──────────────────────────────── */
+static bool isTerm(int op) { return op >= N_JMP; }
+/* The blocks reached, in reverse postorder, and their predecessors. Of a branch's two ways, the one written first in
+ * the text (or the likely one) comes first. */
+TLS struct Visit {
+    i32 b, k;
+} *visit;
+TLS int cVisit;
+static int ways(int b, i32 s[2]) {
+    Node *t = &N[termOf(b)];
+    if (t->op == N_RET) return 0;
+    s[0] = t->x;
+    if (t->op == N_JMP) return 1;
+    s[1] = t->y;
+    return 2;
 }
-static void useO(Opd o, int n) {
-    if (o.k == O_REG || o.k == O_DISP) useN[o.v] += n;
-}
-static void useI(Ins *i, int n) {
-    useO(i->a, n);
-    useO(i->b, n);
-    if (i->op == I_SEL) useN[i->x] += n;
-    if (i->op == I_CALL)
-        for (int k = 0; k < i->y; k++) useO(A[i->x + k].o, n);
-}
-static void drop(int v) { /* v lost its last use */
-    for (;;) {
-        if (useN[v] > 0 || defI[v] < 0) return;
-        Ins *i = &I[defI[v]];
-        if (!pure(i->op)) return;
-        useI(i, -1);
-        Opd a = i->a, b = i->b;
-        int c = i->op == I_SEL ? i->x : -1;
-        i->op = I_NOP;
-        if (c >= 0) drop(c);
-        if ((b.k == O_REG || b.k == O_DISP)) drop(b.v);
-        if (a.k == O_REG || a.k == O_DISP) {
-            v = a.v;
+static void cfg(void) {
+    for (int b = 0; b < nB; b++) {
+        B[b].reach = 0;
+        B[b].np = 0;
+        B[b].rpo = -1;
+    }
+    ROOM(visit, nB + 1, cVisit);
+    ROOM(order, nB, cO);
+    int sp = 0, out = nB, edges = 0;
+    visit[sp].b = 0;
+    visit[sp++].k = 0;
+    B[0].reach = 1;
+    while (sp) {
+        struct Visit *v = &visit[sp - 1];
+        i32 s[2];
+        int n = ways(v->b, s);
+        if (n == 2 && ((N[termOf(v->b)].fl & UNLIKELY) ||
+                       (!(N[termOf(v->b)].fl & LIKELY) && B[s[0]].text > B[s[1]].text))) {
+            i32 x = s[0];
+            s[0] = s[1];
+            s[1] = x;
+        }
+        if (v->k == n) {
+            order[--out] = v->b;
+            sp--;
             continue;
         }
-        return;
+        int t = s[n - 1 - v->k++];
+        if (!B[t].placed) die("a jump to an unknown block", 0);
+        B[t].np++;
+        edges++;
+        if (!B[t].reach) {
+            B[t].reach = 1;
+            visit[sp].b = t;
+            visit[sp++].k = 0;
+        }
+    }
+    nO = nB - out;
+    memmove(order, order + out, (size_t)nO * 4);
+    ROOM(Pr, edges, cPr);
+    int at = 0;
+    for (int o = 0; o < nO; o++) {
+        Blk *b = &B[order[o]];
+        b->rpo = o;
+        b->p0 = at;
+        at += b->np;
+        b->np = 0;
+    }
+    for (int o = 0; o < nO; o++) {
+        i32 s[2];
+        int n = ways(order[o], s);
+        for (int k = 0; k < n; k++) Pr[B[s[k]].p0 + B[s[k]].np++] = order[o];
     }
 }
-static bool join(int v, int from) { /* a condition used only by the branch after it is tested there, not made */
-    int d = defI[v];
-    if (d < from || useN[v] != 1) return false;
-    Ins *i = &I[d];
-    if (i->op == I_SET || i->op == I_FSET) i->fold = 1;
-    else if (i->op == I_NOT1) {
-        i->fold = 1;
-        if (isReg(i->a)) join(i->a.v, from);
-    } else if ((i->op == I_AND || i->op == I_OR) && i->w == 1) {
-        i->fold = 1;
-        if (isReg(i->a)) join(i->a.v, from);
-        if (isReg(i->b)) join(i->b.v, from);
-    } else return false;
+/* Block s goes to the end of b, which jumps to it and nothing else does. */
+static void splice(int b, int s) {
+    unlinkN(termOf(b));
+    for (int n = B[s].first; n >= 0; n = N[n].next) N[n].blk = b;
+    if (B[b].last >= 0) {
+        N[B[b].last].next = B[s].first;
+        N[B[s].first].prev = B[b].last;
+    } else B[b].first = B[s].first;
+    B[b].last = B[s].last;
+    B[s].first = B[s].last = -1;
+    B[s].into = b;
+    B[s].reach = 0;
+}
+static bool joinBlocks(void) {
+    bool any = false;
+    for (int o = 0; o < nO; o++) {
+        int b = order[o];
+        if (!B[b].reach) continue;
+        for (;;) {
+            Node *t = &N[termOf(b)];
+            if (t->op != N_JMP) break;
+            int s = t->x;
+            if (s == b || s == 0 || B[s].np != 1) break;
+            splice(b, s);
+            any = true;
+        }
+    }
+    return any;
+}
+/* A jump to a block that only jumps goes where that one does. */
+static int beyond(int b) {
+    for (int k = 0; k < 8; k++) {
+        int t = B[b].first;
+        if (t < 0 || N[t].op != N_JMP || N[t].x == b) break;
+        b = N[t].x;
+    }
+    return b;
+}
+static bool skipBlocks(void) {
+    bool any = false;
+    for (int o = 0; o < nO; o++) {
+        Node *t = &N[termOf(order[o])];
+        if (t->op == N_JMP || t->op == N_BR) {
+            int x = beyond(t->x);
+            if (x != t->x) any = true;
+            t->x = x;
+            if (t->op == N_BR) {
+                int y = beyond(t->y);
+                if (y != t->y) any = true;
+                t->y = y;
+                if (x == y) {
+                    t->op = N_JMP;
+                    t->a = -1;
+                    any = true;
+                }
+            }
+        }
+    }
+    return any;
+}
+static bool simpleValue(int op) { return op >= N_ADD && op <= N_OFLAG; }
+TLS i32 *copyOf;
+TLS int cCopy;
+static int copied(int n) { return n < 0 || n >= cCopy || copyOf[n] < 0 ? n : copyOf[n]; }
+static void setCopy(int n, int c) {
+    int old = cCopy;
+    ROOM(copyOf, n + 1, cCopy);
+    for (int k = old; k < cCopy; k++) copyOf[k] = -1;
+    copyOf[n] = c;
+}
+/* The nodes of block l, copied before node `at` of block b; its branch is not. */
+static void copyInto(int l, int b, int at) {
+    for (int n = B[l].first; n >= 0; n = N[n].next) {
+        if (isTerm(N[n].op)) break;
+        int c = newN(N[n].op, N[n].t);
+        Node *o = &N[n], *i = &N[c];
+        i->cc = o->cc;
+        i->a = copied(o->a);
+        i->b = copied(o->b);
+        i->c = copied(o->c);
+        i->x = o->x;
+        i->y = o->y;
+        i->k = o->k;
+        insert(c, b, at);
+        setCopy(n, c);
+    }
+}
+static void forgetCopies(int l) {
+    for (int n = B[l].first; n >= 0; n = N[n].next)
+        if (n < cCopy) copyOf[n] = -1;
+}
+typedef struct {
+    i32 head, parent, depth, pre;
+    u32 writes; /* the kinds of memory it changes */
+    i32 sets; /* the variables it sets: words of bits in setBits, from here */
+} Loop;
+TLS Loop *L;
+TLS int nL, cL;
+TLS i32 *room1, *room2, *room3;
+TLS int cRoom1, cRoom2, cRoom3;
+static bool dominates(int a, int b) { return B[a].din <= B[b].din && B[b].din <= B[a].dout; }
+static void dominators(void) {
+    for (int o = 0; o < nO; o++) B[order[o]].idom = -1;
+    B[order[0]].idom = order[0];
+    for (bool again = true; again;) {
+        again = false;
+        for (int o = 1; o < nO; o++) {
+            Blk *b = &B[order[o]];
+            int d = -1;
+            for (int k = 0; k < b->np; k++) {
+                int p = Pr[b->p0 + k];
+                if (B[p].idom < 0) continue;
+                if (d < 0) d = p;
+                else
+                    while (d != p) {
+                        while (B[p].rpo > B[d].rpo) p = B[p].idom;
+                        while (B[d].rpo > B[p].rpo) d = B[d].idom;
+                    }
+            }
+            if (d != b->idom) {
+                b->idom = d;
+                again = true;
+            }
+        }
+    }
+    ROOM(room1, nB, cRoom1); /* the size of its subtree */
+    ROOM(room2, nB, cRoom2); /* the next number under it */
+    for (int o = 0; o < nO; o++) room1[order[o]] = 1;
+    for (int o = nO - 1; o > 0; o--) room1[B[order[o]].idom] += room1[order[o]];
+    for (int o = 0; o < nO; o++) {
+        int b = order[o];
+        B[b].din = o ? room2[B[b].idom] : 0;
+        if (o) room2[B[b].idom] += room1[b];
+        room2[b] = B[b].din + 1;
+        B[b].dout = B[b].din + room1[b] - 1;
+    }
+}
+static int outer(int l) { /* the outermost loop known so far around l */
+    while (L[l].parent >= 0) l = L[l].parent;
+    return l;
+}
+static void loops(void) {
+    nL = 0;
+    for (int o = 0; o < nO; o++) {
+        B[order[o]].loop = -1;
+        B[order[o]].head = 0;
+    }
+    for (int o = nO - 1; o >= 0; o--) {
+        int h = order[o], l = -1, sp = 0;
+        for (int k = 0; k < B[h].np; k++) {
+            int p = Pr[B[h].p0 + k];
+            if (B[p].rpo < o) continue;
+            if (!dominates(h, p)) {
+                B[h].head = 2;
+                continue;
+            }
+            if (l < 0) {
+                GROW(L, nL, cL);
+                l = nL++;
+                L[l].head = h;
+                L[l].parent = -1;
+                L[l].pre = -1;
+                L[l].writes = 0;
+                B[h].loop = l;
+                if (!B[h].head) B[h].head = 1;
+            }
+            ROOM(room3, sp + nB + 1, cRoom3);
+            room3[sp++] = p;
+            while (sp) {
+                int x = room3[--sp];
+                if (B[x].loop >= 0) {
+                    int in = outer(B[x].loop);
+                    if (in == l) continue;
+                    L[in].parent = l;
+                    x = L[in].head;
+                } else B[x].loop = l;
+                ROOM(room3, sp + B[x].np + 1, cRoom3);
+                for (int q = 0; q < B[x].np; q++) {
+                    int y = Pr[B[x].p0 + q];
+                    if (B[y].loop < 0 || outer(B[y].loop) != l) room3[sp++] = y;
+                }
+            }
+        }
+    }
+    for (int l = nL - 1; l >= 0; l--) L[l].depth = L[l].parent < 0 ? 1 : L[L[l].parent].depth + 1;
+}
+static bool inLoop(int b, int l) {
+    int x = B[b].loop;
+    while (x >= 0 && x != l) x = L[x].parent;
+    return x == l;
+}
+/* Copies a block that only tests something into the blocks that jump to it: they go straight where it leads, which a
+ * value they have just set can say (a && b), and a loop whose test it is tests at its end. */
+static bool copyTests(void) {
+    if (OFF(1)) return false;
+    bool any = false;
+    bool cycles = false;
+    for (int o = 0; o < nO; o++)
+        for (int k = 0; k < B[order[o]].np; k++) cycles |= B[Pr[B[order[o]].p0 + k]].rpo >= o;
+    if (cycles) {
+        dominators();
+        loops();
+    }
+    int count = nN;
+    ROOM(copyOf, count * 2 + 64, cCopy);
+    memset(copyOf, 255, (size_t)cCopy * 4);
+    /* Which nodes are used in another block. */
+    for (int o = 0; o < nO; o++) {
+        B[order[o]].more = 0;
+        for (int n = B[order[o]].first; n >= 0; n = N[n].next) N[n].fl &= (u8)~CROSS;
+    }
+    for (int o = 0; o < nO; o++)
+        for (int n = B[order[o]].first; n >= 0; n = N[n].next) {
+            Node *i = &N[n];
+            if (i->a >= 0 && N[i->a].blk != i->blk) N[i->a].fl |= CROSS;
+            if (i->b >= 0 && i->op != N_CALL && N[i->b].blk != i->blk) N[i->b].fl |= CROSS;
+            if (i->c >= 0 && N[i->c].blk != i->blk) N[i->c].fl |= CROSS;
+            if (i->op == N_CALL)
+                for (int k = 0; k < i->k; k++)
+                    if (N[A[i->b + k]].blk != i->blk) N[A[i->b + k]].fl |= CROSS;
+        }
+    for (int o = 1; o < nO; o++) {
+        int l = order[o];
+        Blk *b = &B[l];
+        if (!b->reach || N[b->last].op != N_BR || b->np < 2 || b->cold) continue;
+        bool head = false;
+        int jumps = 0;
+        for (int k = 0; k < b->np; k++) {
+            int p = Pr[b->p0 + k];
+            if (B[p].rpo >= o) head = true;
+            if (N[termOf(p)].op == N_JMP && p != l) jumps++;
+        }
+        /* Only a test that leaves the loop: with both ways inside, the loop would be entered at two places. */
+        if (b->head == 3) continue; /* the start of a loop turned in this pass */
+        if (head && (b->head != 1 || inLoop(N[b->last].x, b->loop) == inLoop(N[b->last].y, b->loop))) continue;
+        if (!jumps || (!head && jumps > 4)) continue;
+        int cost = 0, most = head ? 14 : 5;
+        for (int n = b->first; n != b->last && cost <= most; n = N[n].next) {
+            Node *i = &N[n];
+            if (i->fl & CROSS) cost = 99;
+            else if (i->op == N_LDV || i->op == N_STV) continue;
+            else if (simpleValue(i->op) || i->op == N_LD) cost++;
+            else cost = 99;
+        }
+        if (cost > most) continue;
+        /* Where the loop's body starts, the test held: said there, since the test itself will be elsewhere. */
+        if (head) {
+            for (int way = 0; way < 2; way++) {
+                int s = way ? N[b->last].y : N[b->last].x;
+                if (B[s].np + B[s].more != 1 || s == l || N[b->last].x == N[b->last].y) continue;
+                /* Done again, it must find what it found: no variable it reads and then sets. */
+                bool again = true;
+                for (int n = b->first; n != b->last; n = N[n].next)
+                    if (N[n].op == N_LDV)
+                        for (int m = N[n].next; m != b->last; m = N[m].next)
+                            if (N[m].op == N_STV && N[m].x == N[n].x) again = false;
+                if (!again) continue;
+                int at = B[s].first;
+                copyInto(l, s, at);
+                int c = copied(N[b->last].a), as = newN(N_ASSUME, T_VOID);
+                N[as].a = c;
+                N[as].b = way ? 0 : 1;
+                insert(as, s, at);
+                forgetCopies(l);
+            }
+        }
+        if (head) {
+            int in = inLoop(N[b->last].x, b->loop) ? N[b->last].x : N[b->last].y;
+            B[in].head = 3;
+        }
+        for (int k = 0; k < B[l].np; k++) {
+            int p = Pr[B[l].p0 + k];
+            if (p == l || N[termOf(p)].op != N_JMP || !B[p].reach) continue;
+            int t = termOf(p);
+            copyInto(l, p, t);
+            Node *i = &N[t], *br = &N[B[l].last];
+            i->op = N_BR;
+            i->a = copied(br->a);
+            i->x = br->x;
+            i->y = br->y;
+            i->fl = br->fl;
+            B[i->x].more++;
+            B[i->y].more++;
+            forgetCopies(l);
+            any = true;
+        }
+    }
+    return any;
+}
+
+/* A block before each loop that runs just before it is entered. True when it made one. */
+static bool preheaders(void) {
+    bool made = false;
+    for (int l = 0; l < nL; l++) {
+        int h = L[l].head, entry = -1, n = 0;
+        for (int k = 0; k < B[h].np; k++) {
+            int p = Pr[B[h].p0 + k];
+            if (inLoop(p, l)) continue;
+            entry = p;
+            n++;
+        }
+        if (n == 1 && N[termOf(entry)].op == N_JMP) {
+            L[l].pre = entry;
+            continue;
+        }
+        if (!n) die("a loop nothing enters", 0);
+        int b = newB();
+        B[b].placed = true;
+        B[b].text = B[h].text;
+        int j = newN(N_JMP, T_VOID);
+        N[j].x = h;
+        insert(j, b, -1);
+        for (int k = 0; k < B[h].np; k++) {
+            int p = Pr[B[h].p0 + k];
+            if (inLoop(p, l)) continue;
+            Node *t = &N[termOf(p)];
+            if (t->x == h) t->x = b;
+            if (t->op == N_BR && t->y == h) t->y = b;
+        }
+        made = true;
+    }
+    return made;
+}
+/* Cold: reached only by branches that say they are unlikely, or from such blocks. */
+static void coldBlocks(void) {
+    for (int o = 1; o < nO; o++) {
+        Blk *b = &B[order[o]];
+        if (b->cold) continue;
+        bool cold = b->np > 0;
+        for (int k = 0; k < b->np && cold; k++) {
+            int p = Pr[b->p0 + k];
+            if (B[p].rpo >= o) continue;
+            Node *t = &N[termOf(p)];
+            if (B[p].cold) continue;
+            if (t->op == N_BR && t->x != t->y && (t->fl & (t->x == order[o] ? UNLIKELY : LIKELY))) continue;
+            cold = false;
+        }
+        b->cold = cold;
+    }
+}
+static void shape(void) {
+    cfg();
+    if (skipBlocks()) cfg();
+    if (joinBlocks()) cfg();
+    for (int k = 0; k < 3; k++) {
+        if (!copyTests()) break;
+        cfg();
+        if (skipBlocks()) cfg();
+        if (joinBlocks()) cfg();
+    }
+    dominators();
+    loops();
+    if (nL && preheaders()) {
+        cfg();
+        dominators();
+        loops();
+        if (preheaders()) die("a loop without a block before it", 0);
+    }
+    coldBlocks();
+}
+
+/* ── The walk: values ───────────────────────────────────────────────────────────────────────────────────── */
+static int find(int n) {
+    if (n < 0) return n;
+    int r = n;
+    while (N[r].to != r) r = N[r].to;
+    while (N[n].to != r) {
+        int x = N[n].to;
+        N[n].to = r;
+        n = x;
+    }
+    return r;
+}
+/* The arguments of the phis: what comes from each block. */
+TLS struct PhiArg {
+    i32 blk, val;
+} *PA;
+TLS int nPA, cPA;
+/* Variable v in block b, so far or at its end. */
+TLS struct Def {
+    i32 blk, var, val;
+    u32 gen;
+} *defs;
+TLS int cDefs, nDefs;
+static struct Def *defAt(int b, int v) {
+    u32 j = mix((u64)(u32)b << 32 | (u32)v) & (u32)(cDefs - 1);
+    while (defs[j].gen == genNow && (defs[j].blk != b || defs[j].var != v)) j = (j + 1) & (u32)(cDefs - 1);
+    return &defs[j];
+}
+static void define(int b, int v, int n) {
+    if (nDefs * 2 >= cDefs) {
+        int old = cDefs;
+        struct Def *o = defs;
+        cDefs = cDefs ? cDefs * 2 : 4096;
+        defs = mem(0, (size_t)cDefs * sizeof *defs);
+        memset(defs, 0, (size_t)cDefs * sizeof *defs);
+        for (int i = 0; i < old; i++)
+            if (o[i].gen == genNow) *defAt(o[i].blk, o[i].var) = o[i];
+        free(o);
+    }
+    struct Def *d = defAt(b, v);
+    if (d->gen != genNow) nDefs++;
+    d->blk = b;
+    d->var = v;
+    d->val = n;
+    d->gen = genNow;
+}
+TLS u8 *done; /* the blocks walked; 2: not reached after all */
+TLS int cDone;
+TLS u64 *setBits;
+TLS int cSetBits;
+TLS i32 *late; /* the phis of loops whose ends are not walked yet */
+TLS int nLate, cLate;
+static bool sets(int l, int v) { return setBits[L[l].sets + (v >> 6)] >> (v & 63) & 1; }
+static bool goes(int p, int b) { /* whether p, walked, still goes to b */
+    if (done[p] != 1) return false;
+    Node *t = &N[termOf(p)];
+    return (t->op == N_JMP || t->op == N_BR) && (t->x == b || (t->op == N_BR && t->y == b));
+}
+static int newPhi(int b, int v) {
+    int n = newN(N_PHI, V[v].t);
+    N[n].blk = b;
+    N[n].a = v;
+    N[n].x = nPA;
+    N[n].next = B[b].phis;
+    B[b].phis = n;
+    return n;
+}
+static void phiArg(int blk, int val) {
+    GROW(PA, nPA, cPA);
+    PA[nPA].blk = blk;
+    PA[nPA++].val = val;
+}
+static bool signedRange(int n, int b, i64 *lo, i64 *hi, int deep);
+static int readVar(int b, int v);
+/* A variable a loop only ever adds to: the phi is at least what it starts with (at most, when it subtracts). */
+static void steadyPhi(int n, int l, int v, int pre) {
+    int only = -1;
+    for (int s = V[v].sets; s >= 0; s = (int)N[s].k)
+        if (inLoop(N[s].blk, l)) {
+            if (only >= 0) return;
+            only = s;
+        }
+    if (only < 0) return;
+    int sum = N[only].a;
+    if (N[sum].op != N_OADD && N[sum].op != N_OSUB) return;
+    /* It is set only where the sum is known not to have overflowed. */
+    Node *t = &N[termOf(N[sum].blk)];
+    if (t->op != N_BR || N[t->a].op != N_OFLAG || N[t->a].a != sum || t->x == t->y || B[t->y].np != 1 ||
+        !dominates(t->y, N[only].blk))
+        return;
+    int x = N[sum].a, by = N[sum].b;
+    bool sub = N[sum].op == N_OSUB;
+    if (N[x].op != N_LDV || N[x].x != v) {
+        if (sub || N[by].op != N_LDV || N[by].x != v) return;
+        by = x;
+    }
+    if (N[by].op == N_LDV) {
+        if (sets(l, N[by].x)) return;
+        by = readVar(pre, N[by].x);
+    }
+    by = find(by);
+    i64 lo, hi;
+    if (!isC(by) || !N[by].k || !signedRange(find(readVar(pre, v)), pre, &lo, &hi, 2)) return;
+    bool up = (N[by].k > 0) != sub;
+    N[n].cc = up ? 1 : 2;
+    N[n].k = up ? lo : hi;
+}
+static int nothing(int v) { return V[v].t == T_DBL ? same(N_DCONST, 0, 0) : cst(0); }
+/* The value of variable v at the start of block b. */
+static int entryVar(int b, int v) {
+    Blk *k = &B[b];
+    if (k->head) {
+        int l = k->head == 1 ? k->loop : -1;
+        if (l >= 0 && !sets(l, v)) return readVar(L[l].pre, v);
+        int n = newPhi(b, v);
+        define(b, v, n); /* found by what steadyPhi reads */
+        GROW(late, nLate, cLate);
+        late[nLate++] = n;
+        if (l >= 0) steadyPhi(n, l, v, L[l].pre);
+        return n;
+    }
+    int one = -1;
+    bool differ = false;
+    int np = k->np, p0 = k->p0;
+    for (int i = 0; i < np; i++) {
+        int p = Pr[p0 + i];
+        if (!goes(p, b)) continue;
+        int x = find(readVar(p, v));
+        if (one < 0) one = x;
+        else if (x != one) differ = true;
+    }
+    if (one < 0) return nothing(v);
+    if (!differ) return one;
+    int n = newPhi(b, v), at = nPA;
+    for (int i = 0; i < np; i++) {
+        int p = Pr[p0 + i];
+        if (goes(p, b)) phiArg(p, -1);
+    }
+    int many = nPA - at;
+    N[n].x = at;
+    N[n].y = many;
+    for (int i = at; i < at + many; i++) {
+        int x = find(readVar(PA[i].blk, v));
+        PA[i].val = x;
+    }
+    return n;
+}
+static int readVar(int b, int v) {
+    int at = b;
+    for (;;) {
+        struct Def *d = cDefs ? defAt(at, v) : 0;
+        if (d && d->gen == genNow) {
+            int r = d->val;
+            if (at != b) define(b, v, r);
+            return r;
+        }
+        if (B[at].np != 1 || B[at].head) break;
+        at = Pr[B[at].p0];
+    }
+    int r = entryVar(at, v);
+    define(at, v, r);
+    if (at != b) define(b, v, r);
+    return r;
+}
+
+/* What the branches taken say: from block blk on, `the node` cc `rhs` (rhs -1: the i1 is cc). */
+TLS struct Fact {
+    i32 blk, rhs, next;
+    u8 cc;
+} *Fa;
+TLS int nFa, cFa;
+static void fact(int n, int cc, int rhs, int blk) {
+    if (n < 0 || N[n].blk < 0) return;
+    GROW(Fa, nFa, cFa);
+    Fa[nFa].blk = blk;
+    Fa[nFa].rhs = rhs;
+    Fa[nFa].cc = (u8)cc;
+    Fa[nFa].next = N[n].fact;
+    N[n].fact = nFa++;
+}
+/* The conditions, by their x86 numbers: 2 <, 3 >=, 6 <=, 7 > of unsigned numbers; 4 ==, 5 !=; 12 <, 13 >=, 14 <=, 15 >
+ * of signed ones. */
+static int flip(int cc) { /* b flip(cc) a for a cc b */
+    static const u8 f[16] = {0, 1, 7, 6, 4, 5, 3, 2, 8, 9, 10, 11, 15, 14, 13, 12};
+    return f[cc];
+}
+static void learn(int c, bool holds, int blk) {
+    if (OFF(8)) return;
+    Node *i = &N[c];
+    fact(c, holds, -1, blk);
+    if (i->op == N_SET && (i->y == T_I64 || i->y == T_I32)) {
+        int cc = holds ? i->cc : i->cc ^ 1, a = i->a, b = i->b;
+        /* Of 32-bit values nothing is said but whether they are equal. */
+        if (i->y == T_I32 && ((cc != 4 && cc != 5) || !clean(a, T_I32) || !clean(b, T_I32))) return;
+        fact(a, cc, b, blk);
+        fact(b, flip(cc), a, blk);
+    } else if (i->op == N_NOT) learn(i->a, !holds, blk);
+    else if ((i->op == N_AND && holds) || (i->op == N_OR && !holds)) {
+        int b = i->b;
+        learn(i->a, holds, blk);
+        learn(b, holds, blk);
+    } else if (i->op == N_ZX) learn(i->a, holds, blk);
+}
+/* Where the i64 (or clean narrower value) n lies, as a signed number, whenever block b runs. */
+static bool signedRange(int n, int b, i64 *lo, i64 *hi, int deep) {
+    *lo = INT64_MIN;
+    *hi = INT64_MAX;
+    Node *i = &N[n];
+    switch (i->op) {
+    case N_CONST: *lo = *hi = i->k; return true;
+    case N_SET:
+    case N_FSET:
+    case N_NOT:
+    case N_OFLAG:
+        *lo = 0;
+        *hi = 1;
+        return true;
+    case N_LD:
+        if (i->t == T_I8 || i->t == T_I16 || i->t == T_I32) {
+            *lo = 0;
+            *hi = i->t == T_I8 ? 255 : i->t == T_I16 ? 65535 : (i64)UINT32_MAX;
+        }
+        break;
+    case N_ZX:
+        *lo = 0;
+        *hi = i->y <= T_I8 ? 255 : i->y == T_I16 ? 65535 : (i64)UINT32_MAX;
+        break;
+    case N_AND:
+        if (isC(i->b) && N[i->b].k >= 0 && i->t == T_I64) {
+            *lo = 0;
+            *hi = N[i->b].k;
+        }
+        break;
+    case N_SHR:
+        if (isC(i->b) && N[i->b].k > 0 && i->t == T_I64) {
+            *lo = 0;
+            *hi = (i64)(~0ull >> N[i->b].k);
+        }
+        break;
+    case N_REM:
+        if (i->t == T_I64 && isC(i->b) && N[i->b].k > 0) {
+            i64 l, h;
+            *hi = N[i->b].k - 1;
+            *lo = deep > 0 && signedRange(i->a, b, &l, &h, deep - 1) && l >= 0 ? 0 : -*hi;
+        }
+        break;
+    case N_PHI:
+        if (i->cc == 1) *lo = i->k;
+        if (i->cc == 2) *hi = i->k;
+        break;
+    case N_ADD:
+        if (i->t == T_I64 && i->cc == 1 && isC(i->b) && deep > 0) { /* a sum that does not overflow */
+            i64 l, h, k = N[i->b].k;
+            if (signedRange(i->a, b, &l, &h, deep - 1)) {
+                if (__builtin_add_overflow(l, k, lo)) *lo = k < 0 ? INT64_MIN : INT64_MAX;
+                if (__builtin_add_overflow(h, k, hi)) *hi = k < 0 ? INT64_MIN : INT64_MAX;
+            }
+        }
+        break;
+    }
+    int many = 0;
+    for (int f = N[n].fact; f >= 0 && many < 12; f = Fa[f].next, many++) {
+        struct Fact *a = &Fa[f];
+        if (a->rhs < 0 || !dominates(a->blk, b)) continue;
+        i64 l = INT64_MIN, h = INT64_MAX;
+        int cc = a->cc;
+        if (isC(a->rhs)) l = h = N[a->rhs].k;
+        else if (deep > 0) signedRange(a->rhs, b, &l, &h, deep - 1);
+        if (cc == 2 || cc == 6) { /* below, unsigned, a number that is not negative: neither is this one */
+            if (l < 0) continue;
+            if (*lo < 0) *lo = 0;
+            cc = cc == 2 ? 12 : 14;
+        }
+        if (cc == 4) {
+            if (l > *lo) *lo = l;
+            if (h < *hi) *hi = h;
+        } else if (cc == 5) {
+            if (l == h && *lo == l && l < INT64_MAX) ++*lo;
+            if (l == h && *hi == l && l > INT64_MIN) --*hi;
+        } else if (cc == 12) {
+            if (h > INT64_MIN && h - 1 < *hi) *hi = h - 1;
+        } else if (cc == 14) {
+            if (h < *hi) *hi = h;
+        } else if (cc == 15) {
+            if (l < INT64_MAX && l + 1 > *lo) *lo = l + 1;
+        } else if (cc == 13) {
+            if (l > *lo) *lo = l;
+        }
+    }
+    return *lo != INT64_MIN || *hi != INT64_MAX;
+}
+/* The outcomes a condition holds for: 1 less, 2 equal, 4 greater. */
+static int outcomes(int cc) {
+    switch (cc) {
+    case 4: return 2;
+    case 5: return 5;
+    case 2:
+    case 12: return 1;
+    case 6:
+    case 14: return 3;
+    case 7:
+    case 15: return 4;
+    default: return 6;
+    }
+}
+static bool isUnsigned(int cc) { return cc == 2 || cc == 3 || cc == 6 || cc == 7; }
+/* What the i64 comparison a cc b gives in block blk: 0, 1, or -1 when nothing says. */
+static int decided(int cc, int a, int b, int blk) {
+    int mask = outcomes(cc), can = 7;
+    i64 al, ah, bl, bh;
+    signedRange(a, blk, &al, &ah, 2);
+    signedRange(b, blk, &bl, &bh, 2);
+    if (!isUnsigned(cc) || (al >= 0 && bl >= 0)) {
+        if (al >= bh) can &= al > bh ? 4 : 6;
+        if (ah <= bl) can &= ah < bl ? 1 : 3;
+    } else if (al >= 0 && bh < 0) can &= 1; /* unsigned, the negative one is the greater */
+    else if (ah < 0 && bl >= 0) can &= 4;
+    int many = 0;
+    for (int f = N[a].fact; f >= 0 && many < 12; f = Fa[f].next, many++) {
+        struct Fact *x = &Fa[f];
+        if (x->rhs != b || !dominates(x->blk, blk)) continue;
+        int o = outcomes(x->cc);
+        if (x->cc != 4 && x->cc != 5 && isUnsigned(x->cc) != isUnsigned(cc)) {
+            /* The other order is the same one when neither number is negative. That the smaller one is not says it of
+             * both, in the signed order; that the greater one is not, in the unsigned order. */
+            bool same_ = al >= 0 && bl >= 0;
+            if (isUnsigned(cc)) same_ |= (al >= 0 && !(o & 4)) || (bl >= 0 && !(o & 1));
+            else same_ |= (bl >= 0 && !(o & 4)) || (al >= 0 && !(o & 1));
+            if (!same_) continue;
+        }
+        can &= o;
+    }
+    if (!(can & ~mask)) return 1;
+    if (!(can & mask)) return 0;
+    return -1;
+}
+/* What the i1 c is in block b: 0, 1, or -1. */
+static int truth(int c, int b) {
+    if (isC(c)) return N[c].k != 0;
+    int many = 0;
+    for (int f = N[c].fact; f >= 0 && many < 12; f = Fa[f].next, many++)
+        if (Fa[f].rhs < 0 && dominates(Fa[f].blk, b)) return Fa[f].cc;
+    return -1;
+}
+
+/* What was computed: by its node's fields, the node (or, for a load, the value found there); the latest first, whatever
+ * the number of lists is. */
+TLS struct Made {
+    u32 h;
+    i32 key, val, next;
+} *made;
+TLS int cMade, nMade;
+TLS struct {
+    u32 gen;
+    i32 first;
+} madeOf[1 << 13];
+static u32 keyOf(Node *i) {
+    u64 h = (u64)i->op | (u64)i->t << 8 | (u64)i->cc << 16 | (u64)(u32)i->x << 24;
+    h = h * 0x9E3779B97F4A7C15ull ^ (u64)(u32)i->a << 32 ^ (u32)i->b;
+    h = h * 0x9E3779B97F4A7C15ull ^ (u64)(u32)i->c << 32 ^ (u32)i->y ^ (u64)i->k * 0xD6E8FEB86659FD93ull;
+    return mix(h);
+}
+static bool alike(Node *i, Node *j) {
+    return i->op == j->op && i->t == j->t && i->cc == j->cc && i->a == j->a && i->b == j->b && i->c == j->c &&
+           i->x == j->x && i->y == j->y && i->k == j->k;
+}
+static void remember(int key, int val) {
+    GROW(made, nMade, cMade);
+    u32 h = keyOf(&N[key]), j = h & (LEN(madeOf) - 1);
+    struct Made *m = &made[nMade];
+    m->h = h;
+    m->key = key;
+    m->val = val;
+    m->next = madeOf[j].gen == genNow ? madeOf[j].first : -1;
+    madeOf[j].gen = genNow;
+    madeOf[j].first = nMade++;
+}
+static int recall(int n, int b) {
+    if (OFF(4)) return -1;
+    u32 h = keyOf(&N[n]), j = h & (LEN(madeOf) - 1);
+    int tries = 0;
+    for (int m = madeOf[j].gen == genNow ? madeOf[j].first : -1; m >= 0 && tries < 32; m = made[m].next)
+        if (made[m].h == h) {
+            if (alike(&N[made[m].key], &N[n]) && dominates(N[made[m].key].blk, b)) return find(made[m].val);
+            tries++;
+        }
+    return -1;
+}
+
+TLS u32 *memNow; /* of each block, NM numbers: which writes of each kind of memory its loads see */
+TLS int cMemNow;
+TLS u32 memN;
+TLS bool loose; /* an address in the frame goes where the walk does not follow it: any memory can be it */
+static void wrote(int b, u32 kinds) {
+    u32 *m = &memNow[b * NM];
+    if (kinds & ~(1u << M_FIXED | 1u << M_FRAME)) kinds |= 1u << M_ANY;
+    for (int k = 0; kinds; k++, kinds >>= 1)
+        if (kinds & 1) m[k] = ++memN;
+}
+static u32 writesOf(Node *i) {
+    if (i->op == N_ST) return i->x == M_ANY || loose ? ALL_MEM : 1u << i->x;
+    if (i->op == N_ZERO) return loose || N[i->a].op != N_FRAME ? ALL_MEM : 1u << M_FRAME;
+    if (i->op == N_CALL) return i->x >= 0 ? S[i->x].writes : ALL_MEM;
+    return 0;
+}
+
+static i64 fold(int op, i64 a, i64 b) {
+    u64 x = (u64)a, y = (u64)b;
+    switch (op) {
+    case N_ADD: return (i64)(x + y);
+    case N_SUB: return (i64)(x - y);
+    case N_MUL: return (i64)(x * y);
+    case N_AND: return a & b;
+    case N_OR: return a | b;
+    case N_XOR: return a ^ b;
+    case N_SHL: return (i64)(x << (y & 63));
+    case N_SHR: return (i64)(x >> (y & 63));
+    default: return a >> (b & 63);
+    }
+}
+static bool compare(int cc, i64 a, i64 b, int t) {
+    if (t == T_I8) {
+        a = (int8_t)a;
+        b = (int8_t)b;
+    } else if (t == T_I32) {
+        a = (i32)a;
+        b = (i32)b;
+    }
+    u64 m = t == T_I8 ? 255 : t == T_I32 ? 0xffffffffu : ~0ull, x = (u64)a & m, y = (u64)b & m;
+    switch (cc) {
+    case 4: return a == b;
+    case 5: return a != b;
+    case 2: return x < y;
+    case 3: return x >= y;
+    case 6: return x <= y;
+    case 7: return x > y;
+    case 12: return a < b;
+    case 13: return a >= b;
+    case 14: return a <= b;
+    default: return a > b;
+    }
+}
+enum { F_UNO, F_OEQ, F_ONE, F_UNE, F_OLT, F_OLE, F_OGT, F_OGE };
+static bool fcompare(int cc, double a, double b) {
+    switch (cc) {
+    case F_UNO: return a != a || b != b;
+    case F_OEQ: return a == b;
+    case F_ONE: return a < b || a > b;
+    case F_UNE: return a != b;
+    case F_OLT: return a < b;
+    case F_OLE: return a <= b;
+    case F_OGT: return a > b;
+    default: return a >= b;
+    }
+}
+static double dbl(int n) {
+    double d;
+    memcpy(&d, &N[n].k, 8);
+    return d;
+}
+static int dcst(double d) {
+    i64 k;
+    memcpy(&k, &d, 8);
+    return same(N_DCONST, 0, k);
+}
+static bool isD(int n) { return n >= 0 && N[n].op == N_DCONST; }
+static int low(i64 v) { return cst((i32)v); }
+static bool symmetric(int op) {
+    return op == N_ADD || op == N_MUL || op == N_AND || op == N_OR || op == N_XOR || op == N_OADD || op == N_OMUL ||
+           op == N_FADD || op == N_FMUL;
+}
+TLS int here, before; /* where the walk is: the block, the node new ones go before */
+static int settled(int n);
+static int build(int op, int t, int a, int b) {
+    int n = newN(op, t);
+    N[n].a = a;
+    N[n].b = b;
+    return settled(n);
+}
+static bool notNegative(int a) {
+    i64 lo, hi;
+    return signedRange(a, here, &lo, &hi, 3) && lo >= 0;
+}
+/* The signed quotient by a constant other than 0, 1 and -1: by shifts, or by the high half of a product and shifts
+ * (Hacker's Delight, 10-1). */
+static int quotient(int a, i64 d) {
+    u64 ad = d < 0 ? 0 - (u64)d : (u64)d;
+    if (!(ad & (ad - 1))) {
+        int s = 0, q = a;
+        while (ad >> s != 1) s++;
+        if (!notNegative(a)) {
+            int sign = build(N_SAR, T_I64, a, cst(63));
+            q = build(N_ADD, T_I64, a, build(N_SHR, T_I64, sign, cst(64 - s)));
+        }
+        q = build(N_SAR, T_I64, q, cst(s));
+        return d < 0 ? build(N_SUB, T_I64, cst(0), q) : q;
+    }
+    const u64 two63 = 1ull << 63;
+    u64 t = two63 + ((u64)d >> 63), anc = t - 1 - t % ad;
+    int p = 63;
+    u64 q1 = two63 / anc, r1 = two63 - q1 * anc, q2 = two63 / ad, r2 = two63 - q2 * ad, delta;
+    do {
+        p++;
+        q1 *= 2;
+        r1 *= 2;
+        if (r1 >= anc) {
+            q1++;
+            r1 -= anc;
+        }
+        q2 *= 2;
+        r2 *= 2;
+        if (r2 >= ad) {
+            q2++;
+            r2 -= ad;
+        }
+        delta = ad - r2;
+    } while (q1 < delta || (q1 == delta && r1 == 0));
+    i64 m = (i64)(q2 + 1);
+    if (d < 0) m = (i64)(0 - (u64)m);
+    int q = build(N_MULH, T_I64, a, cst(m));
+    if (d > 0 && m < 0) q = build(N_ADD, T_I64, q, a);
+    if (d < 0 && m > 0) q = build(N_SUB, T_I64, q, a);
+    if (p > 64) q = build(N_SAR, T_I64, q, cst(p - 64));
+    if (d > 0 && notNegative(a)) return q;
+    return build(N_ADD, T_I64, q, build(N_SHR, T_I64, q, cst(63)));
+}
+/* The node n stands for, its operands being settled: a constant, one of them, n itself perhaps changed, or another node
+ * made on the way. Making a node can move N: no pointer into it lives across one. */
+static int simpler(int n) {
+    Node *i = &N[n];
+    int op = i->op, t = i->t;
+    if (symmetric(op)) { /* a constant last, else the older node first */
+        bool ka = isC(i->a) || isD(i->a), kb = isC(i->b) || isD(i->b);
+        if (ka != kb ? ka : i->a > i->b) {
+            int x = i->a;
+            i->a = i->b;
+            i->b = x;
+        }
+    }
+    int a = i->a, b = i->b;
+    bool ca = isC(a), cb = isC(b);
+    i64 ka = ca ? N[a].k : 0, kb = cb ? N[b].k : 0;
+    switch (op) {
+    case N_ADD:
+    case N_SUB:
+    case N_MUL:
+    case N_AND:
+    case N_OR:
+    case N_XOR:
+    case N_SHL:
+    case N_SHR:
+    case N_SAR:
+        if (t == T_I1) {
+            if (cb) return (op == N_AND) == (kb != 0) ? a : b;
+            if (a == b) return a;
+            break;
+        }
+        if (t == T_I32) {
+            if (op == N_SHR || op == N_SAR) break;
+            if (ca && cb) return low(fold(op, ka, kb));
+            if (op == N_SUB && cb) {
+                int m = low(-kb);
+                N[n].op = N_ADD;
+                N[n].b = m;
+            }
+            break;
+        }
+        if (ca && cb) return cst(fold(op, ka, kb));
+        if (!cb) {
+            if (a == b && (op == N_SUB || op == N_XOR)) return cst(0);
+            if (a == b && (op == N_AND || op == N_OR)) return a;
+            break;
+        }
+        if (!kb) return op == N_MUL || op == N_AND ? b : a;
+        if (op == N_SUB) {
+            int m = cst((i64)(0 - (u64)kb));
+            N[n].op = N_ADD;
+            N[n].b = m;
+            return simpler(n);
+        }
+        if (op == N_ADD && N[a].op == N_ADD && N[a].t == T_I64 && isC(N[a].b)) {
+            int m = cst(fold(N_ADD, N[N[a].b].k, kb));
+            N[n].cc = 0;
+            N[n].b = m;
+            N[n].a = N[a].a;
+            return simpler(n);
+        }
+        if (op == N_AND) {
+            i64 lo, hi;
+            if (kb == -1) return a;
+            if (kb > 0 && !(kb & (kb + 1)) && signedRange(a, here, &lo, &hi, 0) && lo >= 0 && hi <= kb) return a;
+            if (N[a].op == N_AND && isC(N[a].b)) {
+                int m = cst(kb & N[N[a].b].k);
+                N[n].b = m;
+                N[n].a = N[a].a;
+                return simpler(n);
+            }
+        }
+        if (op == N_MUL) {
+            if (kb == 1) return a;
+            if (kb > 0 && !(kb & (kb - 1))) {
+                int s = 0;
+                while (kb >> s != 1) s++;
+                int m = cst(s);
+                N[n].op = N_SHL;
+                N[n].b = m;
+            }
+        }
+        break;
+    case N_DIV:
+    case N_REM:
+        if (t != T_I64 || !cb || !kb || kb == -1 || kb == INT64_MIN) break;
+        if (ca) return cst(op == N_DIV ? ka / kb : ka % kb);
+        if (kb == 1) return op == N_DIV ? a : cst(0);
+        if (op == N_REM && kb > 0 && !(kb & (kb - 1)) && notNegative(a)) return build(N_AND, T_I64, a, cst(kb - 1));
+        {
+            int q = quotient(a, kb);
+            if (op == N_DIV) return q;
+            return build(N_SUB, T_I64, a, build(N_MUL, T_I64, q, cst(kb)));
+        }
+    case N_ADDR: {
+        if (cb) {
+            i->k += kb * i->y;
+            i->b = -1;
+            i->y = 0;
+            return simpler(n);
+        }
+        if (N[a].op == N_ADDR && N[a].b < 0) {
+            i->k += N[a].k;
+            i->a = N[a].a;
+            return simpler(n);
+        }
+        if (b < 0) {
+            if (!i->k) return a;
+            if (N[a].op == N_FRAME || N[a].op == N_SYM) return same(N[a].op, N[a].x, N[a].k + i->k);
+            if (ca) return cst(ka + i->k);
+            break;
+        }
+        if (N[b].op == N_ADD && N[b].t == T_I64 && isC(N[b].b)) {
+            i->k += N[N[b].b].k * i->y;
+            i->b = N[b].a;
+            return simpler(n);
+        }
+        if (N[b].op == N_SHL && isC(N[b].b)) {
+            int x = N[b].a, s = N[b].b;
+            if (N[x].op == N_ADD && N[x].t == T_I64 && isC(N[x].b)) {
+                i64 k = fold(N_SHL, N[N[x].b].k, N[s].k) * i->y;
+                int by = build(N_SHL, T_I64, N[x].a, s);
+                N[n].k += k;
+                N[n].b = by;
+                return simpler(n);
+            }
+        }
+        break;
+    }
+    case N_ZX:
+        if (ca) return cst(i->y == T_I32 ? (i64)(u32)ka : i->y == T_I16 ? ka & 65535 : ka & 255);
+        if (clean(a, i->y)) return a;
+        break;
+    case N_SX:
+        if (ca) return cst((i32)ka);
+        break;
+    case N_SET: {
+        if (ca && !cb) {
+            i->a = b;
+            i->b = a;
+            i->cc = (u8)flip(i->cc);
+            return simpler(n);
+        }
+        int cc = i->cc, w = i->y;
+        if (ca && cb) return cst(compare(cc, ka, kb, w));
+        if (a == b) return cst((outcomes(cc) & 2) != 0);
+        if (cb && (kb == 0 || kb == 1) && (cc == 4 || cc == 5) && N[a].t == T_I1)
+            return (cc == 5) == (kb == 0) ? a : build(N_NOT, T_I1, a, -1);
+        if (w == T_I64 || (w == T_I32 && (cc == 4 || cc == 5) && clean(a, w) && clean(b, w))) {
+            int d = decided(cc, a, b, here);
+            if (d >= 0) return cst(d);
+        }
+        break;
+    }
+    case N_NOT:
+        if (ca) return cst(!ka);
+        if (N[a].op == N_NOT) return N[a].a;
+        if (N[a].op == N_SET) {
+            Node *s = &N[a];
+            i->op = N_SET;
+            i->a = s->a;
+            i->b = s->b;
+            i->y = s->y;
+            i->cc = s->cc ^ 1;
+        }
+        break;
+    case N_SEL:
+        if (ca) return ka ? b : i->c;
+        if (b == i->c) return b;
+        break;
+    case N_I2D:
+        if (ca) return dcst((double)ka);
+        break;
+    case N_BITSD:
+        if (ca) return same(N_DCONST, 0, ka);
+        if (N[a].op == N_BITSI) return N[a].a;
+        break;
+    case N_BITSI:
+        if (isD(a)) return cst(N[a].k);
+        if (N[a].op == N_BITSD) return N[a].a;
+        break;
+    case N_FADD:
+    case N_FSUB:
+    case N_FMUL:
+    case N_FDIV:
+        if (isD(a) && isD(b)) {
+            double x = dbl(a), y = dbl(b),
+                   r = op == N_FADD ? x + y : op == N_FSUB ? x - y : op == N_FMUL ? x * y : x / y;
+            if (r == r) return dcst(r); /* a NaN's bits are the machine's to say */
+            break;
+        }
+        if (op == N_FDIV && isD(b)) { /* by a power of two: a product by its inverse, exactly */
+            u64 u = (u64)N[b].k;
+            int e = (int)(u >> 52 & 2047);
+            if (!(u << 12) && e > 1 && e < 2046) {
+                int m = same(N_DCONST, 0, (i64)((u & 1ull << 63) | (u64)(2046 - e) << 52));
+                N[n].op = N_FMUL;
+                N[n].b = m;
+            }
+        }
+        break;
+    case N_FNEG:
+        if (isD(a)) return same(N_DCONST, 0, N[a].k ^ INT64_MIN);
+        break;
+    case N_FSET:
+        if (isD(a) && isD(b)) return cst(fcompare(i->cc, dbl(a), dbl(b)));
+        if (i->cc == F_UNO && N[a].op == N_I2D && isD(b) && dbl(b) == dbl(b)) return cst(0);
+        break;
+    case N_OADD:
+    case N_OSUB:
+    case N_OMUL: {
+        i64 r;
+        if (ca && cb) {
+            bool over = op == N_OADD   ? __builtin_add_overflow(ka, kb, &r)
+                        : op == N_OSUB ? __builtin_sub_overflow(ka, kb, &r)
+                                       : __builtin_mul_overflow(ka, kb, &r);
+            if (!over) return cst(r);
+            break;
+        }
+        if (cb && op == N_OSUB && kb != INT64_MIN) {
+            int m = b = cst(-kb);
+            N[n].op = N_OADD;
+            N[n].b = m;
+            op = N_OADD;
+            kb = -kb;
+        }
+        if (cb && !kb) return op == N_OMUL ? b : a;
+        if (cb && kb == 1 && op == N_OMUL) return a;
+        i64 al, ah, bl, bh;
+        bool x = signedRange(a, here, &al, &ah, 2), y = signedRange(b, here, &bl, &bh, 2);
+        if (!x && !y) break;
+        bool safe;
+        if (op == N_OADD) safe = !__builtin_add_overflow(al, bl, &r) && !__builtin_add_overflow(ah, bh, &r);
+        else if (op == N_OSUB) safe = !__builtin_sub_overflow(al, bh, &r) && !__builtin_sub_overflow(ah, bl, &r);
+        else
+            safe = x && y && !__builtin_mul_overflow(al, bl, &r) && !__builtin_mul_overflow(al, bh, &r) &&
+                   !__builtin_mul_overflow(ah, bl, &r) && !__builtin_mul_overflow(ah, bh, &r);
+        if (safe) {
+            N[n].op = op == N_OADD ? N_ADD : op == N_OSUB ? N_SUB : N_MUL;
+            if (op == N_OADD && cb && !(N[a].op == N_ADD && isC(N[a].b))) N[n].cc = 1;
+            else return simpler(n);
+        }
+        break;
+    }
+    case N_OFLAG:
+        if (N[a].op != N_OADD && N[a].op != N_OSUB && N[a].op != N_OMUL) return cst(0);
+        break;
+    }
+    return n;
+}
+/* Where a new node made of others goes: before the outermost loop that changes none of them, or where the walk is. */
+static bool outside(int n, int l) { return n < 0 || N[n].blk < 0 || !inLoop(N[n].blk, l); }
+static int home(int n) {
+    Node *i = &N[n];
+    if (i->t == T_I1 || (i->op >= N_OADD && i->op <= N_OFLAG) || i->op == N_DIV || i->op == N_REM ||
+        (i->op == N_ADDR && i->b < 0))
+        return here;
+    int b = here;
+    if (OFF(128)) return b;
+    for (int l = B[here].loop; l >= 0; l = L[l].parent) {
+        if (!outside(i->a, l) || !outside(i->b, l) || !outside(i->c, l)) break;
+        b = L[l].pre;
+    }
+    return b;
+}
+/* A node made of others, in no block yet: the one to use for it, put in its block if it is new. */
+static int settled(int n) {
+    int r = simpler(n);
+    if (r != n) return find(r);
+    r = recall(n, here);
+    if (r >= 0) return r;
+    int b = home(n);
+    insert(n, b, b == here ? before : termOf(b));
+    remember(n, n);
+    return n;
+}
+/* The addresses read or written so far, by their base (Node.seen): what is known to be there. */
+TLS struct Seen {
+    i32 blk, kind, next;
+    i64 k;
+} *seen;
+TLS int nSeen, cSeen;
+static void see(int base, int blk, int kind, i64 k) {
+    GROW(seen, nSeen, cSeen);
+    seen[nSeen].blk = blk;
+    seen[nSeen].kind = kind;
+    seen[nSeen].k = k;
+    seen[nSeen].next = N[base].seen;
+    N[base].seen = nSeen++;
+}
+/* Whether base + k can be read once blk has run: that place was, or another of its kind, which one sort of cell holds. */
+static bool readable(int base, int kind, i64 k, int blk) {
+    int many = 0;
+    for (int s = N[base].seen; s >= 0 && many < 32; s = seen[s].next, many++)
+        if ((seen[s].k == k || (seen[s].kind == kind && kind >= M_FIRST)) && dominates(seen[s].blk, blk)) return true;
+    return false;
+}
+TLS bool doubles; /* the function has doubles */
+static int loaded(int n) {
+    Node *i = &N[n];
+    if (OFF(2)) {
+        i->c = -1;
+        insert(n, here, before);
+        return n;
+    }
+    int kind = i->x, t = i->t, a = i->a;
+    i->c = kind == M_FIXED ? 0 : (i32)memNow[here * NM + kind];
+    int r = recall(n, here);
+    if (r >= 0) return r;
+    if (doubles && (t == T_I64 || t == T_DBL)) { /* there as the other sort of register? */
+        i->t = t == T_I64 ? T_DBL : T_I64;
+        r = recall(n, here);
+        i->t = (u8)t;
+        if (r >= 0) return build(t == T_I64 ? N_BITSI : N_BITSD, t, r, -1);
+    }
+    int b = here;
+    for (int l = B[here].loop; l >= 0; l = L[l].parent) {
+        if ((kind != M_FIXED && (L[l].writes >> kind & 1)) || !outside(a, l)) break;
+        /* Before the loop it must be readable: the loop's first block runs whatever happens, or the same cell was read
+         * on the way there. */
+        if (b != L[l].head && N[a].op != N_SYM && N[a].op != N_FRAME && !readable(a, kind, N[n].k, L[l].pre)) break;
+        if (kind != M_FIXED && memNow[L[l].pre * NM + kind] != (u32)N[n].c) break;
+        b = L[l].pre;
+    }
+    insert(n, b, b == here ? before : termOf(b));
+    see(a, b, kind, N[n].k);
+    remember(n, n);
+    return n;
+}
+static void walkBlock(int b) {
+    here = b;
+    Blk *k = &B[b];
+    u32 *m = &memNow[b * NM];
+    int from = -1, live = 0;
+    if (!k->np)
+        for (int c = 0; c < NM; c++) m[c] = ++memN;
+    else {
+        for (int i = 0; i < k->np; i++) {
+            int p = Pr[k->p0 + i];
+            if (!goes(p, b)) continue;
+            live++;
+            u32 *q = &memNow[p * NM];
+            if (from < 0) memcpy(m, q, NM * 4);
+            else
+                for (int c = 0; c < NM; c++)
+                    if (m[c] != q[c]) m[c] = ++memN;
+            from = p;
+        }
+        if (!live) {
+            done[b] = 2;
+            return;
+        }
+        if (k->head) wrote(b, k->head == 1 ? L[k->loop].writes : ALL_MEM);
+        else if (live == 1) {
+            Node *t = &N[termOf(from)];
+            if (t->op == N_BR && t->x != t->y) learn(t->a, t->x == b, b);
+        }
+    }
+    done[b] = 1;
+    for (int n = B[b].first, next; n >= 0; n = next) {
+        Node *i = &N[n];
+        next = i->next;
+        before = next;
+        i->a = find(i->a);
+        i->c = find(i->c);
+        if (i->op == N_CALL)
+            for (int j = 0; j < i->k; j++) A[i->b + j] = find(A[i->b + j]);
+        else if (i->op != N_ASSUME) i->b = find(i->b);
+        switch (i->op) {
+        case N_LDV: {
+            unlinkN(n);
+            int r = find(readVar(b, i->x));
+            N[n].to = r;
+            break;
+        }
+        case N_STV:
+            unlinkN(n);
+            define(b, i->x, i->a);
+            break;
+        case N_ASSUME:
+            unlinkN(n);
+            learn(i->a, i->b != 0, b);
+            break;
+        case N_LD: {
+            unlinkN(n);
+            if (N[i->a].op == N_ADDR && N[i->a].b < 0) {
+                i->k += N[i->a].k;
+                i->a = N[i->a].a;
+            }
+            int r = loaded(n);
+            if (r != n) N[n].to = r;
+            break;
+        }
+        case N_ST: {
+            if (N[i->a].op == N_ADDR && N[i->a].b < 0) {
+                i->k += N[i->a].k;
+                i->a = N[i->a].a;
+            }
+            if (N[i->c].op == N_BITSI && i->t == T_I64) {
+                i->c = N[i->c].a;
+                i->t = T_DBL;
+            } else if (N[i->c].op == N_BITSD && i->t == T_DBL) {
+                i->c = N[i->c].a;
+                i->t = T_I64;
+            }
+            int x = i->x, t = i->t, c = i->c, a = i->a;
+            i64 at = i->k;
+            wrote(b, writesOf(i));
+            if (x != M_FIXED && (t == T_DBL || t == T_I64 || clean(c, t))) { /* read there, it is c */
+                int l = newN(N_LD, t);
+                N[l].a = a;
+                N[l].k = at;
+                N[l].x = x;
+                N[l].c = (i32)memNow[b * NM + x];
+                N[l].blk = b;
+                remember(l, c);
+            }
+            see(a, b, x, at);
+            break;
+        }
+        case N_CALL:
+        case N_ZERO: wrote(b, writesOf(i)); break;
+        case N_BR: {
+            while (N[i->a].op == N_NOT) {
+                i->a = N[i->a].a;
+                int x = i->x;
+                i->x = i->y;
+                i->y = x;
+                if (i->fl & (LIKELY | UNLIKELY)) i->fl ^= LIKELY | UNLIKELY;
+            }
+            int s = truth(i->a, b);
+            if (s >= 0 || i->x == i->y) {
+                i->op = N_JMP;
+                i->a = -1;
+                if (!s) i->x = i->y;
+            }
+            break;
+        }
+        default:
+            if (simpleValue(i->op)) {
+                unlinkN(n);
+                int r = settled(n);
+                if (r != n) N[n].to = r;
+            }
+        }
+    }
+}
+static void walk(void) {
+    ROOM(done, nB, cDone);
+    memset(done, 0, (size_t)nB);
+    ROOM(memNow, (i64)nB * NM, cMemNow);
+    nDefs = nMade = nFa = nPA = nLate = nSeen = 0;
+    memN = 1;
+    int words = (nVar + 63) / 64;
+    if (nL) {
+        ROOM(setBits, (i64)nL * words, cSetBits);
+        memset(setBits, 0, (size_t)nL * (size_t)words * 8);
+        for (int l = 0; l < nL; l++) L[l].sets = l * words;
+    }
+    doubles = loose = false;
+    if (nF)
+        for (int o = 0; o < nO; o++)
+            for (int n = B[order[o]].first; n >= 0; n = N[n].next) {
+                Node *i = &N[n];
+                if (i->op == N_CALL || i->op == N_SET || i->op == N_RET) continue;
+                bool of = i->op == N_LD || i->op == N_ST || i->op == N_ZERO;
+                if ((!of && i->a >= 0 && N[i->a].op == N_FRAME) || (i->b >= 0 && N[i->b].op == N_FRAME) ||
+                    (i->c >= 0 && N[i->c].op == N_FRAME))
+                    loose = true;
+            }
+    for (int o = 0; o < nO; o++) {
+        int l = B[order[o]].loop;
+        for (int n = B[order[o]].first; n >= 0; n = N[n].next) {
+            if (N[n].t == T_DBL) doubles = true;
+            if (N[n].op == N_STV) {
+                N[n].k = V[N[n].x].sets;
+                V[N[n].x].sets = n;
+                if (l >= 0) setBits[L[l].sets + (N[n].x >> 6)] |= 1ull << (N[n].x & 63);
+            } else if (l >= 0) L[l].writes |= writesOf(&N[n]);
+        }
+    }
+    for (int l = 0; l < nL; l++) { /* the inner loops come first */
+        if (L[l].writes & ~(1u << M_FIXED | 1u << M_FRAME)) L[l].writes |= 1u << M_ANY;
+        int p = L[l].parent;
+        if (p < 0) continue;
+        L[p].writes |= L[l].writes;
+        for (int w = 0; w < words; w++) setBits[L[p].sets + w] |= setBits[L[l].sets + w];
+    }
+    for (int o = 0; o < nO; o++) walkBlock(order[o]);
+    /* The ends of the loops are known: what their phis take from there. */
+    for (int k = 0; k < nLate; k++) {
+        int n = late[k], b = N[n].blk, v = N[n].a, at = nPA;
+        for (int i = 0; i < B[b].np; i++) {
+            int p = Pr[B[b].p0 + i];
+            if (goes(p, b)) phiArg(p, -1);
+        }
+        int many = nPA - at;
+        N[n].x = at;
+        N[n].y = many;
+        for (int i = at; i < at + many; i++) {
+            int r = find(readVar(PA[i].blk, v));
+            PA[i].val = r;
+        }
+    }
+}
+
+/* ── After the walk: what is left, in the order it is written ───────────────────────────────────────────── */
+TLS i32 *todo;
+TLS int nTodo, cTodo;
+static void live(int n) {
+    if (n < 0 || (N[n].fl & LIVE)) return;
+    N[n].fl |= LIVE;
+    GROW(todo, nTodo, cTodo);
+    todo[nTodo++] = n;
+}
+static void singlePhis(void) { /* a phi of one value, itself aside, is that value */
+    for (bool again = true; again;) {
+        again = false;
+        for (int o = 0; o < nO; o++) {
+            int b = order[o], last = -1;
+            for (int n = B[b].phis, next; n >= 0; n = next) {
+                next = N[n].next;
+                int one = -1;
+                bool many = false;
+                for (int k = 0; k < N[n].y && !many; k++) {
+                    int x = find(PA[N[n].x + k].val);
+                    if (x == n) continue;
+                    if (one < 0) one = x;
+                    else many = x != one;
+                }
+                if (many) {
+                    last = n;
+                    continue;
+                }
+                if (one < 0) one = nothing(N[n].a);
+                N[n].to = one;
+                if (last < 0) B[b].phis = next;
+                else N[last].next = next;
+                again = true;
+            }
+        }
+    }
+}
+static void tidy(void) {
+    singlePhis();
+    nTodo = 0;
+    for (int o = 0; o < nO; o++) {
+        if (done[order[o]] != 1) continue;
+        for (int n = B[order[o]].first; n >= 0; n = N[n].next)
+            if (N[n].op >= N_ST && N[n].op != N_RES2) live(n);
+    }
+    while (nTodo) {
+        int n = todo[--nTodo];
+        Node *i = &N[n];
+        if (i->op == N_PHI) {
+            for (int k = 0; k < i->y; k++) live(PA[i->x + k].val = find(PA[i->x + k].val));
+            continue;
+        }
+        live(i->a = find(i->a));
+        if (i->op == N_CALL)
+            for (int k = 0; k < i->k; k++) live(A[i->b + k] = find(A[i->b + k]));
+        else live(i->b = find(i->b));
+        if (i->op != N_LD) live(i->c = find(i->c));
+        else i->c = -1;
+    }
+    for (int o = 0; o < nO; o++) {
+        int b = order[o], last = -1;
+        for (int n = B[b].first, next; n >= 0; n = next) {
+            next = N[n].next;
+            if (!(N[n].fl & LIVE)) unlinkN(n);
+        }
+        for (int n = B[b].phis; n >= 0; n = N[n].next) {
+            if (N[n].fl & LIVE) {
+                if (last < 0) B[b].phis = n;
+                else N[last].next = n;
+                last = n;
+            }
+        }
+        if (last < 0) B[b].phis = -1;
+        else N[last].next = -1;
+    }
+    /* The blocks again: branches have become jumps. */
+    cfg();
+    if (joinBlocks()) cfg();
+    for (int o = 0; o < nO; o++)
+        for (int n = B[order[o]].phis; n >= 0; n = N[n].next)
+            for (int k = 0; k < N[n].y; k++) {
+                int b = PA[N[n].x + k].blk;
+                while (B[b].into != b) b = B[b].into;
+                PA[N[n].x + k].blk = b;
+            }
+    dominators();
+    loops();
+    for (int l = 0; l < nL; l++) {
+        int h = L[l].head, n = 0;
+        for (int k = 0; k < B[h].np; k++) {
+            int p = Pr[B[h].p0 + k];
+            if (inLoop(p, l)) continue;
+            n++;
+            L[l].pre = N[termOf(p)].op == N_JMP ? p : -1;
+        }
+        if (n != 1) L[l].pre = -1;
+    }
+    coldBlocks();
+}
+/* The order of the blocks in the code: a loop's blocks together, the cold ones last. */
+TLS i32 *lay, *itemNext, *listFirst, *listLast;
+TLS int nLay, cLay, cItem, cListF, cListL, coldFrom;
+TLS float *freq; /* how often a block runs, the entry once */
+TLS int cFreq;
+static void append(int list, int item) {
+    itemNext[item] = -1;
+    if (listFirst[list] < 0) listFirst[list] = item;
+    else itemNext[listLast[list]] = item;
+    listLast[list] = item;
+}
+static void flatten(int list) {
+    for (int i = listFirst[list]; i >= 0; i = itemNext[i])
+        if (i < nB) lay[nLay++] = i;
+        else flatten(i - nB);
+}
+static void layout(void) {
+    ROOM(lay, nO, cLay);
+    ROOM(itemNext, nB + nL, cItem);
+    ROOM(listFirst, nL + 1, cListF);
+    ROOM(listLast, nL + 1, cListL);
+    ROOM(freq, nB, cFreq);
+    for (int l = 0; l <= nL; l++) listFirst[l] = -1;
+    for (int o = 0; o < nO; o++) {
+        int b = order[o], l = B[b].loop;
+        float f = 1;
+        for (int d = l < 0 ? 0 : L[l].depth; d > 0 && f < 1e6f; d--) f *= 8;
+        freq[b] = B[b].cold ? f / 256 : f;
+        if (B[b].cold) continue;
+        if (l >= 0 && L[l].head == b) append(L[l].parent < 0 ? nL : L[l].parent, nB + l);
+        append(l < 0 ? nL : l, b);
+    }
+    nLay = 0;
+    flatten(nL);
+    coldFrom = nLay;
+    for (int o = 0; o < nO; o++)
+        if (B[order[o]].cold) lay[nLay++] = order[o];
+    if (nLay != nO) die("the order of the blocks", 0);
+    for (int o = 0; o < nO; o++) B[lay[o]].rpo = o;
+}
+
+/* ── Choosing: what one instruction does ────────────────────────────────────────────────────────────────── */
+TLS i32 *cnt; /* how many times a node is used */
+TLS int cCnt;
+static bool constant(int n) { return n >= 0 && N[n].op <= N_FRAME; }
+static void inc(int n) {
+    if (n >= 0) cnt[n]++;
+}
+static void dec(int n) {
+    if (n < 0 || constant(n) || --cnt[n]) return;
+    Node *i = &N[n];
+    if (i->op == N_PHI || i->op == N_PARAM || i->op >= N_ST) return;
+    unlinkN(n);
+    dec(i->a);
+    dec(i->b);
+    dec(i->c);
+}
+static void roomFor(int n) { /* cnt of a node made after it */
+    ROOM(cnt, n + 1, cCnt);
+    cnt[n] = 0;
+}
+TLS struct Imm {
+    i32 c, node, blk;
+} *imms;
+TLS int nImm, cImm;
+/* The constant c in a register, for node `at` of block b: made before the loops around it. */
+static int inRegister(int c, int b, int at) {
+    int to = b;
+    if (!B[b].cold)
+        for (int l = B[b].loop; l >= 0 && L[l].pre >= 0; l = L[l].parent) to = L[l].pre;
+    for (int k = nImm - 1; k >= 0 && k > nImm - 64; k--)
+        if (imms[k].c == c && imms[k].blk == to) return imms[k].node;
+    int n = newN(N_IMM, N[c].op == N_DCONST ? T_DBL : T_I64);
+    N[n].a = c;
+    N[n].fl |= LIVE;
+    insert(n, to, to == b ? at : termOf(to));
+    roomFor(n);
+    inc(c);
+    GROW(imms, nImm, cImm);
+    imms[nImm].c = c;
+    imms[nImm].node = n;
+    imms[nImm++].blk = to;
+    return n;
+}
+static bool wideC(int n) { return isC(n) && N[n].k != (i32)N[n].k; }
+static void use(i32 *slot, int n) { /* the operand *slot of a node becomes n */
+    int old = *slot;
+    *slot = n;
+    inc(n);
+    dec(old);
+}
+static void address1(int n) { /* the address of a load or a store: base + index * scale + k */
+    for (;;) {
+        Node *i = &N[n];
+        int a = i->a;
+        if (N[a].op != N_ADDR || (N[a].b >= 0 && (i->b >= 0 || i->op == N_ZERO))) break;
+        i->k += N[a].k;
+        if (N[a].b >= 0) {
+            i->y = N[a].y;
+            i->b = N[a].b;
+            inc(i->b);
+        }
+        use(&i->a, N[a].a);
+    }
+}
+static void choose1(int b, int n) {
+    Node *i = &N[n];
+    switch (i->op) {
+    case N_LD:
+    case N_ST:
+    case N_ZERO:
+    case N_ADDR: {
+        if (i->op != N_ADDR) address1(n);
+        i = &N[n];
+        if (i->op != N_ZERO && i->b >= 0 && N[i->b].op == N_SHL && N[i->b].t == T_I64 && isC(N[i->b].b) &&
+            (i64)i->y << N[N[i->b].b].k <= 8) {
+            int s = i->b;
+            i->y <<= N[N[s].b].k;
+            use(&i->b, N[s].a);
+        }
+        if (i->b >= 0 && i->y == 1 && N[i->a].op != N_FRAME && N[i->a].op != N_SYM && N[i->b].op == N_FRAME) {
+            int x = i->a;
+            i->a = i->b;
+            i->b = x;
+        }
+        int a = i->a, x = i->b;
+        if (N[a].op == N_CONST || (N[a].op == N_SYM && x >= 0)) {
+            int r = inRegister(a, b, n);
+            use(&N[n].a, r);
+        }
+        if (x >= 0 && constant(x)) {
+            int r = inRegister(x, b, n);
+            use(&N[n].b, r);
+        }
+        break;
+    }
+    case N_ADD:
+    case N_SUB:
+    case N_MUL:
+    case N_AND:
+    case N_OR:
+    case N_XOR:
+    case N_OADD:
+    case N_OSUB:
+    case N_OMUL:
+        if (i->t == T_I64 && wideC(i->b)) {
+            int r = inRegister(i->b, b, n);
+            use(&N[n].b, r);
+        }
+        break;
+    case N_SET: {
+        if (i->y == T_I64 && wideC(i->b)) {
+            int r = inRegister(i->b, b, n);
+            use(&N[n].b, r);
+            break;
+        }
+        /* A number known to be short is compared as one. */
+        int a = i->a;
+        if (isC(i->b) && N[a].op == N_LD && (N[a].t == T_I8 || N[a].t == T_I32) && sizeOf(N[a].t) < sizeOf(i->y)) {
+            i64 k = N[i->b].k;
+            if (k >= 0 && k >> 8 * sizeOf(N[a].t) == 0) {
+                static const u8 below[16] = {0, 0, 2, 3, 4, 5, 6, 7, 0, 0, 0, 0, 2, 3, 6, 7};
+                i->cc = below[i->cc];
+                i->y = N[a].t;
+            }
+        }
+        break;
+    }
+    case N_FSET:
+        if (i->cc == F_OLT || i->cc == F_OLE) { /* the flags say it of greater, whatever a NaN does */
+            int x = i->a;
+            i->a = i->b;
+            i->b = x;
+            i->cc = i->cc == F_OLT ? F_OGT : F_OGE;
+        }
+        break;
+    case N_SEL: {
+        if (N[i->a].op == N_NOT) {
+            int x = i->b;
+            i->b = i->c;
+            i->c = x;
+            use(&i->a, N[i->a].a);
+        }
+        if (constant(i->b)) {
+            int r = inRegister(i->b, b, n);
+            use(&N[n].b, r);
+        }
+        break;
+    }
+    }
+}
+/* Whether what node m writes can be what the load l reads. */
+static bool clobbers(int m, int l) {
+    Node *i = &N[m], *j = &N[l];
+    if (i->op != N_ST && i->op != N_CALL && i->op != N_ZERO) return false;
+    if (j->x == M_FIXED) return false;
+    if (i->op == N_ST && i->a == j->a && i->b == j->b && i->y == j->y) {
+        i64 d = i->k - j->k;
+        if (d >= sizeOf(j->t) || -d >= sizeOf(i->t)) return false;
+        return true;
+    }
+    u32 w = writesOf(i);
+    if (w & ~(1u << M_FIXED | 1u << M_FRAME)) w |= 1u << M_ANY;
+    return w >> j->x & 1;
+}
+/* Whether the load o can be done by the instruction `at`, later in its block, that uses it. */
+static bool sinks(int o, int at) {
+    if (o < 0 || N[o].op != N_LD || cnt[o] != 1 || N[o].blk != N[at].blk) return false;
+    int steps = 0;
+    for (int m = N[o].next; m != at; m = N[m].next) {
+        if (m < 0 || ++steps > 60 || clobbers(m, o)) return false;
+    }
     return true;
 }
-TLS float loopW;
-static void touch(int v, int pos, float w) {
-    if (pos < vStart[v]) vStart[v] = pos;
-    if (pos > vEnd[v]) vEnd[v] = pos;
-    vWeight[v] += w;
+static bool samePlace(Node *i, Node *j) {
+    return i->t == j->t && i->a == j->a && i->b == j->b && i->y == j->y && i->k == j->k;
 }
-static void touchO(Opd o, int pos) {
-    if (o.k == O_REG || o.k == O_DISP) touch(o.v, pos, loopW);
+static void swapAB(Node *i) {
+    int x = i->a;
+    i->a = i->b;
+    i->b = x;
 }
-static void touchCond(Opd o, int pos) {
-    if (isReg(o) && defI[o.v] >= 0 && I[defI[o.v]].fold) {
-        Ins *i = &I[defI[o.v]];
-        if (i->op == I_SET || i->op == I_FSET) {
-            touchO(i->a, pos);
-            touchO(i->b, pos);
-        } else {
-            touchCond(i->a, pos);
-            if (i->op != I_NOT1) touchCond(i->b, pos);
-        }
-    } else touchO(o, pos);
-}
-enum { RAX, RCX, RDX, RBX, RSP, RBP, RSI, RDI, R8, R9, R10, R11, R12, R13, R14, R15 };
-static const u8 argReg[4] = {RCX, RDX, R8, R9};
-static const u8 volatileRegs[] = {R10, RCX, RDX, R9, R8}, savedRegs[] = {RBX, RSI, RDI, RBP, R14, R15, R12, R13};
-TLS int nParam, paramV[80], outArgs, frame, pushed, pushes[8], *callsBefore, cCalls, *loopD, *bucket, cBucket, *nextV,
-    cNextV;
-static float density(int v) { return vWeight[v] / (float)(vEnd[v] - vStart[v] + 2); }
-
-static void allocate(void) {
-    int npos = nI * 2 + 2;
-    if (npos + 2 > cBucket) {
-        cBucket = npos * 2 + 64;
-        bucket = mem(bucket, (size_t)cBucket * 4);
-    }
-    memset(bucket, 255, (size_t)(npos + 2) * 4);
-    if (nV > cNextV) {
-        cNextV = cV;
-        nextV = mem(nextV, (size_t)cNextV * 4);
-    }
-    for (int v = nV - 1; v >= 0; v--)
-        if (vEnd[v] >= 0) {
-            nextV[v] = bucket[vStart[v]];
-            bucket[vStart[v]] = v;
-        }
-    int owner[16];
-    for (int r = 0; r < 16; r++) owner[r] = -1;
-    u32 usedSaved = 0;
-    for (int pos = 0; pos <= npos; pos++)
-        for (int v = bucket[pos]; v >= 0; v = nextV[v]) {
-            bool cross = callsBefore[(vEnd[v] + 1) / 2] > callsBefore[(vStart[v] + 1) / 2];
-            int best = -1, h = vHint[v];
-#define FREE(r) (owner[r] < 0 || vEnd[owner[r]] < pos)
-            if (h >= 0 && FREE(h) && (!cross || h == RBX || h == RBP || h == RSI || h == RDI || h >= R12)) best = h;
-            if (best < 0 && !cross)
-                for (int k = 0; k < 5; k++)
-                    if (FREE(volatileRegs[k])) {
-                        best = volatileRegs[k];
-                        break;
-                    }
-            if (best < 0)
-                for (int k = 0; k < 8; k++)
-                    if (FREE(savedRegs[k]) && (cross || (usedSaved >> savedRegs[k] & 1))) {
-                        best = savedRegs[k];
-                        break;
-                    }
-            if (best < 0)
-                for (int k = 0; k < 8; k++)
-                    if (FREE(savedRegs[k])) {
-                        best = savedRegs[k];
-                        break;
-                    }
-            if (best < 0) {
-                float low = density(v);
-                int r0 = -1;
-                for (int k = 0; k < 8; k++) {
-                    float d = density(owner[savedRegs[k]]);
-                    if (d < low) {
-                        low = d;
-                        r0 = savedRegs[k];
-                    }
+/* Folds the operands of n that can be done with it; `at`: where n itself is done. */
+static void fold1(int n, int at) {
+    if (OFF(16)) return;
+    Node *i = &N[n];
+    switch (i->op) {
+    case N_ADD:
+    case N_SUB:
+    case N_MUL:
+    case N_AND:
+    case N_OR:
+    case N_XOR:
+    case N_OADD:
+    case N_OSUB:
+    case N_OMUL:
+        if (i->t != T_I64 && i->t != T_I32) break;
+        if (symmetric(i->op) && !constant(i->b) && N[i->a].op == N_LD && !(N[i->b].op == N_LD && cnt[i->b] == 1) &&
+            i->a != i->b)
+            swapAB(i);
+        if (!constant(i->b) && N[i->b].t == i->t && sinks(i->b, at)) N[i->b].fl |= FOLD;
+        break;
+    case N_SET: {
+        int a = i->a, w = i->y;
+        if (isC(i->b)) {
+            if (N[a].op == N_AND && isK(i->b, 0) && cnt[a] == 1 && N[a].blk == N[at].blk && N[a].t != T_I1 &&
+                (i->cc == 4 || i->cc == 5) && !wideC(N[a].b)) {
+                /* test: of the bits a constant leaves, as few as hold them */
+                N[a].fl |= FOLD;
+                int x = N[a].a;
+                if (N[x].op == N_LD && (N[x].t == T_I8 || N[x].t == T_I32 || N[x].t == T_I64) && isC(N[a].b)) {
+                    i64 k = N[N[a].b].k;
+                    int s = sizeOf(N[x].t);
+                    if ((k >= 0 && (s == 8 || k >> 8 * s == 0) && k <= INT32_MAX) && sinks(x, at)) N[x].fl |= FOLD;
                 }
-                if (!cross)
-                    for (int k = 0; k < 5; k++) {
-                        float d = density(owner[volatileRegs[k]]);
-                        if (d < low) {
-                            low = d;
-                            r0 = volatileRegs[k];
-                        }
-                    }
-                if (r0 < 0) continue;
-                vReg[owner[r0]] = -1;
-                best = r0;
+                break;
             }
-            owner[best] = v;
-            vReg[v] = best;
-            if (best == RBX || best == RBP || best == RSI || best == RDI || best >= R12) usedSaved |= 1u << best;
+            if (N[a].op == N_LD && N[a].t == w && sinks(a, at)) N[a].fl |= FOLD;
+            else if (N[a].op == N_LD && w == T_I64 && N[a].t == T_I64 && sinks(a, at)) N[a].fl |= FOLD;
+            break;
         }
-    pushed = 0;
-    u32 live = 0;
-    for (int v = 0; v < nV; v++)
-        if (vEnd[v] >= 0 && vReg[v] >= 0) live |= 1u << vReg[v];
-    for (int k = 0; k < 8; k++)
-        if (live >> savedRegs[k] & 1) pushes[pushed++] = savedRegs[k];
+        if (N[a].op == N_LD && !constant(i->b) && N[a].t == w && sinks(a, at)) N[a].fl |= FOLD;
+        else if (N[i->b].op == N_LD && !constant(a) && N[i->b].t == w && sinks(i->b, at)) N[i->b].fl |= FOLD;
+        break;
+    }
+    case N_FADD:
+    case N_FMUL:
+        if (N[i->a].op == N_LD && N[i->b].op != N_LD && !constant(i->b)) swapAB(i);
+        /* fall through */
+    case N_FSUB:
+    case N_FDIV:
+        if (sinks(i->b, at)) N[i->b].fl |= FOLD;
+        break;
+    case N_FSET:
+        if (sinks(i->b, at)) N[i->b].fl |= FOLD;
+        break;
+    case N_I2D:
+    case N_BITSD:
+    case N_BITSI:
+    case N_SX:
+        if (sinks(i->a, at)) N[i->a].fl |= FOLD;
+        break;
+    case N_SEL:
+        if (N[i->b].op == N_LD && (N[i->b].t == T_I64 || N[i->b].t == T_I32) && sizeOf(i->t) == sizeOf(N[i->b].t) &&
+            sinks(i->b, at))
+            N[i->b].fl |= FOLD;
+        break;
+    case N_ST: { /* read, changed and written in one instruction */
+        int c = i->c;
+        if (c < 0 || (N[c].op != N_ADD && N[c].op != N_SUB && N[c].op != N_AND && N[c].op != N_OR && N[c].op != N_XOR))
+            break;
+        if (N[c].t != i->t || N[c].blk != i->blk || (i->t != T_I64 && i->t != T_I32)) break;
+        int l = N[c].a;
+        if (symmetric(N[c].op) && N[N[c].b].op == N_LD && samePlace(&N[N[c].b], i)) {
+            swapAB(&N[c]);
+            l = N[c].a;
+        }
+        if (N[l].op != N_LD || !samePlace(&N[l], i) || !sinks(l, n)) break;
+        if (cnt[c] == 2) { /* the other use: whether it is 0, asked by the branch that comes next */
+            int t = B[i->blk].last, s = N[t].op == N_BR ? N[t].a : -1;
+            if (s < 0 || N[s].op != N_SET || !(N[s].fl & FOLD) || cnt[s] != 1 || N[s].a != c || !isK(N[s].b, 0) ||
+                (N[s].cc != 4 && N[s].cc != 5) || sizeOf(N[s].y) != sizeOf(i->t))
+                break;
+            int m = i->next;
+            while (m >= 0 && m != t && (N[m].fl & FOLD)) m = N[m].next;
+            if (m != t) break;
+            N[s].fl |= FLAGS;
+        } else if (cnt[c] != 1) break;
+        N[c].fl |= FOLD;
+        N[l].fl |= FOLD;
+        break;
+    }
+    }
+}
+static void overflowBranch(int b) { /* the branch on a sum's overflow comes right after the sum */
+    int t = termOf(b), o = N[t].a;
+    if (cnt[o] != 1 || N[o].blk != b) return;
+    int s = N[o].a;
+    if (N[s].blk != b) return;
+    int steps = 0;
+    for (int m = N[s].next; m != t; m = N[m].next) {
+        Node *i = &N[m];
+        if (m == o) continue;
+        if (++steps > 60 || i->a == s || i->b == s || i->c == s) return;
+        if (i->op == N_CALL)
+            for (int k = 0; k < i->k; k++)
+                if (A[i->b + k] == s) return;
+    }
+    N[o].fl |= FOLD;
+    if (steps) {
+        unlinkN(s);
+        insert(s, b, t);
+    }
+}
+static void choose(void) {
+    ROOM(cnt, nN, cCnt);
+    memset(cnt, 0, (size_t)nN * 4);
+    nImm = 0;
+    for (int o = 0; o < nO; o++) {
+        int b = order[o];
+        for (int n = B[b].phis; n >= 0; n = N[n].next)
+            for (int k = 0; k < N[n].y; k++) inc(PA[N[n].x + k].val);
+        for (int n = B[b].first; n >= 0; n = N[n].next) {
+            Node *i = &N[n];
+            i->fl &= (u8)~SEEN;
+            inc(i->a);
+            if (i->op == N_CALL)
+                for (int k = 0; k < i->k; k++) inc(A[i->b + k]);
+            else inc(i->b);
+            inc(i->c);
+        }
+    }
+    for (int o = 0; o < nO; o++)
+        for (int n = B[order[o]].first, next; n >= 0; n = next) {
+            next = N[n].next;
+            choose1(order[o], n);
+        }
+    /* SEEN: a test some node wants as a value. */
+    for (int o = 0; o < nO; o++) {
+        int b = order[o];
+        for (int n = B[b].phis; n >= 0; n = N[n].next)
+            for (int k = 0; k < N[n].y; k++) N[PA[N[n].x + k].val].fl |= SEEN;
+        for (int n = B[b].first; n >= 0; n = N[n].next) {
+            Node *i = &N[n];
+            if (i->a >= 0 && i->op != N_BR &&
+                (i->op != N_SEL || (N[i->a].op == N_FSET && (N[i->a].cc == F_OEQ || N[i->a].cc == F_UNE))))
+                N[i->a].fl |= SEEN;
+            if (i->op == N_CALL)
+                for (int k = 0; k < i->k; k++) N[A[i->b + k]].fl |= SEEN;
+            else if (i->b >= 0) N[i->b].fl |= SEEN;
+            if (i->c >= 0) N[i->c].fl |= SEEN;
+        }
+    }
+    for (int o = 0; o < nO; o++) {
+        int b = order[o];
+        for (int n = B[b].last, prev; n >= 0; n = prev) {
+            prev = N[n].prev;
+            Node *i = &N[n];
+            if (i->op == N_BR || i->op == N_SEL) {
+                int c = i->a;
+                if ((N[c].op == N_SET || N[c].op == N_FSET) && !(N[c].fl & SEEN)) {
+                    N[c].fl |= FOLD;
+                    if (cnt[c] == 1 && N[c].blk == b) fold1(c, n);
+                } else if (i->op == N_BR && N[c].op == N_OFLAG) {
+                    overflowBranch(b);
+                    prev = N[n].prev;
+                }
+            }
+            if (N[n].op == N_OFLAG && !(N[n].fl & FOLD) && N[n].prev != N[n].a) { /* right after its sum */
+                int s = N[n].a;
+                unlinkN(n);
+                insert(n, N[s].blk, N[s].next);
+                continue;
+            }
+            if (!(N[n].fl & FOLD)) fold1(n, n);
+        }
+    }
+}
+
+/* ── Registers ──────────────────────────────────────────────────────────────────────────────────────────── */
+enum { RAX, RCX, RDX, RBX, RSP, RBP, RSI, RDI, R8, R9, R10, R11, R12, R13, R14, R15, X0 = 16, X5 = X0 + 5 };
+/* R11 and XMM5 are the code writer's own: no value lives there. */
+static const u8 argReg[4] = {RCX, RDX, R8, R9};
+#define CALLER_G (1u << RAX | 1u << RCX | 1u << RDX | 1u << R8 | 1u << R9 | 1u << R10)
+#define CALLEE_G (1u << RBX | 1u << RSI | 1u << RDI | 1u << RBP | 1u << R12 | 1u << R13 | 1u << R14 | 1u << R15)
+#define CALLER_X 0x1Fu
+#define CALLEE_X 0xFFC0u
+static const u8 orderG[] = {RAX, RCX, RDX, R8, R9, R10, RBX, RSI, RDI, RBP, R14, R15, R12, R13},
+                orderX[] = {0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};
+
+/* The instructions, numbered in the order of the code. Instruction i reads at 2i and writes at 2i + 1; a block runs from
+ * twice its first number to twice the next block's. Number 0 is the function's entry, where the parameters arrive. */
+TLS i32 *inst, *idxOf, *bFrom, *bTo;
+TLS int nInst, cInst, cIdx, cBF, cBT;
+enum { STRONG = 1, LATE = 2, DEF = 4 }; /* a use: in a register only; still needed while the result is written */
+TLS struct Use {
+    i32 val, pos, blk;
+    i32 fl;
+} *U, *raw;
+TLS int nU, cU, nRaw, cRaw;
+TLS struct Range {
+    i32 from, to;
+} *R;
+TLS int nR, cR;
+TLS struct Hint {
+    i32 next, pos, reg, val, there; /* at pos, register reg, or the one of value val at there */
+    float f;
+} *H;
+TLS int nH, cH;
+/* A web: a value, or phis and values that go to them, in one place as long as no split says otherwise. */
+TLS struct Web {
+    i32 node, r0, nr, u0, nu, hints, pieces, slot; /* slot: its place in the frame, once known */
+    i32 p0, np; /* its pieces in order, in sorted */
+    float defs, moves; /* how often a register of it would be stored where it is made; where it leaves the register */
+    bool fp, stack, atDef; /* some piece is in the frame; it is stored where it is made */
+} *W;
+TLS int nW, cW;
+TLS struct Piece {
+    i32 web, from, to, r0, r1, u0, u1, next;
+    float weight, uses, top;
+    i16 reg;
+    u8 stage, dead;
+} *P;
+TLS int nP, cP;
+
+static int webOf(int n) { return N[find(n)].seen; }
+static bool lateDef(int op) { return op == N_CALL || op == N_RES2 || op == N_DIV || op == N_REM || op == N_MULH; }
+static int defPos(int n) {
+    Node *i = &N[n];
+    if (i->op == N_PARAM) return 1;
+    if (i->op == N_PHI) return bFrom[i->blk];
+    return 2 * idxOf[i->op == N_RES2 ? i->a : n] + (lateDef(i->op) ? 2 : 1);
+}
+TLS int atInst, atBlk;
+static void uses1(int o, int fl) {
+    if (o < 0 || constant(o)) return;
+    Node *i = &N[o];
+    if (i->fl & FOLD) {
+        switch (i->op) {
+        case N_LD:
+            uses1(i->a, STRONG | fl);
+            uses1(i->b, STRONG | fl);
+            return;
+        case N_OFLAG: return;
+        case N_SET:
+        case N_AND:
+        case N_FSET:
+            if (i->fl & FLAGS) return;
+            uses1(i->a, fl);
+            uses1(i->b, fl);
+            return;
+        default: die("a node done with another", 0);
+        }
+    }
+    GROW(raw, nRaw, cRaw);
+    raw[nRaw].val = o;
+    raw[nRaw].pos = 2 * atInst;
+    raw[nRaw].blk = atBlk;
+    raw[nRaw++].fl = fl;
+}
+static void hint(int n, int pos, int reg, int other, int there) {
+    if (constant(n) || (other >= 0 && constant(other)) || (N[n].fl & FOLD) || (other >= 0 && (N[other].fl & FOLD))) return;
+    GROW(H, nH, cH);
+    H[nH].pos = pos;
+    H[nH].reg = reg;
+    H[nH].val = other;
+    H[nH].there = there;
+    H[nH].f = freq[atBlk];
+    H[nH].next = n; /* chained by web once these are known */
+    nH++;
+}
+static void both(int n, int a) { /* the result n would do well where the operand a was */
+    if (a < 0) return;
+    int p = defPos(n);
+    hint(n, p, -1, a, 2 * atInst);
+    hint(a, 2 * atInst, -1, n, p);
+}
+static void usesOf(int n) {
+    Node *i = &N[n];
+    switch (i->op) {
+    case N_ADD:
+    case N_AND:
+    case N_OR:
+    case N_XOR:
+    case N_MUL:
+    case N_OADD:
+    case N_OMUL:
+    case N_FADD:
+    case N_FMUL:
+        uses1(i->a, 0);
+        uses1(i->b, i->b >= 0 && !constant(i->b) && (N[i->b].fl & FOLD) ? LATE : 0);
+        both(n, i->a);
+        both(n, i->b);
+        break;
+    case N_SUB:
+    case N_OSUB:
+    case N_FSUB:
+    case N_FDIV:
+    case N_SHL:
+    case N_SHR:
+    case N_SAR:
+        uses1(i->a, 0);
+        uses1(i->b, i->b == i->a ? 0 : LATE);
+        both(n, i->a);
+        break;
+    case N_ADDR:
+        uses1(i->a, STRONG);
+        uses1(i->b, STRONG);
+        both(n, i->a);
+        break;
+    case N_LD:
+        uses1(i->a, STRONG);
+        uses1(i->b, STRONG);
+        break;
+    case N_ST:
+        uses1(i->a, STRONG);
+        uses1(i->b, STRONG);
+        if (!constant(i->c) && (N[i->c].fl & FOLD)) uses1(N[i->c].b, 0);
+        else uses1(i->c, 0);
+        break;
+    case N_ZERO: uses1(i->a, STRONG); break;
+    case N_SEL:
+        uses1(i->a, 0);
+        uses1(i->c, 0);
+        uses1(i->b, LATE);
+        both(n, i->c);
+        break;
+    case N_CALL:
+        uses1(i->a, 0);
+        for (int k = 0; k < i->k; k++) {
+            int o = A[i->b + k];
+            uses1(o, 0);
+            if (k < 4) hint(o, 2 * atInst, N[o].t == T_DBL ? X0 + k : argReg[k], -1, 0);
+        }
+        if (i->t != T_VOID) hint(n, 2 * atInst + 2, i->t == T_DBL ? X0 : RAX, -1, 0);
+        break;
+    case N_DIV:
+    case N_REM:
+    case N_MULH:
+        uses1(i->a, 0);
+        uses1(i->b, 0);
+        if (i->op != N_MULH || !isC(i->b)) hint(i->a, 2 * atInst, RAX, -1, 0);
+        hint(n, 2 * atInst + 2, i->op == N_DIV ? RAX : RDX, -1, 0);
+        break;
+    case N_RET:
+        uses1(i->a, 0);
+        uses1(i->b, 0);
+        if (i->a >= 0) hint(i->a, 2 * atInst, N[i->a].t == T_DBL ? X0 : RAX, -1, 0);
+        if (i->b >= 0) hint(i->b, 2 * atInst, RDX, -1, 0);
+        break;
+    case N_NOT:
+    case N_ZX:
+    case N_SX:
+    case N_FNEG:
+        uses1(i->a, 0);
+        both(n, i->a);
+        break;
+    case N_IMM:
+    case N_JMP:
+    case N_OFLAG: break;
+    default: /* N_SET, N_FSET, N_I2D, N_BITSD, N_BITSI, N_BR */
+        uses1(i->a, 0);
+        if (i->op != N_BR) uses1(i->b, 0);
+    }
+}
+static bool isValue(int n) {
+    Node *i = &N[n];
+    return cnt[n] > 0 && !(i->fl & FOLD) && i->t != T_VOID && (i->op < N_ST || i->op == N_CALL || i->op == N_RES2);
+}
+static int newWeb(int n) {
+    GROW(W, nW, cW);
+    memset(&W[nW], 0, sizeof *W);
+    W[nW].node = n;
+    W[nW].hints = W[nW].pieces = -1;
+    W[nW].slot = -1;
+    W[nW].fp = N[n].t == T_DBL;
+    N[n].seen = nW;
+    N[n].to = n;
+    return nW++;
+}
+static int byPlace(const void *a, const void *b) { return B[*(const i32 *)a].rpo - B[*(const i32 *)b].rpo; }
+TLS i32 *inS, *outS, *markS, *endS;
+TLS int cInS, cOutS, cMarkS, cEndS;
+TLS i32 *where; /* the blocks a value lives in */
+TLS int nWhere, cWhere;
+static void liveOut(int b, int w, int db) {
+    if (outS[b] == w) return;
+    outS[b] = w;
+    if (markS[b] != w) {
+        markS[b] = w;
+        GROW(where, nWhere, cWhere);
+        where[nWhere++] = b;
+    }
+    if (b != db && inS[b] != w) {
+        inS[b] = w;
+        GROW(todo, nTodo, cTodo);
+        todo[nTodo++] = b;
+    }
+}
+/* The numbers, the uses, and where each value lives. */
+TLS i32 *phiUse, *phiAt; /* the ends of blocks where a phi takes a value: by value, to phiAt[web] */
+TLS int cPhiUse, cPhiAt;
+static void lives(void) {
+    ROOM(inst, nN + 1, cInst);
+    ROOM(idxOf, nN, cIdx);
+    ROOM(bFrom, nB, cBF);
+    ROOM(bTo, nB, cBT);
+    nRaw = nH = nW = nR = nU = nP = 0;
+    int k = 1, phis = 0;
+    for (int o = 0; o < nLay; o++) {
+        int b = lay[o];
+        bFrom[b] = o ? 2 * k : 0;
+        for (int n = B[b].phis; n >= 0; n = N[n].next)
+            if (cnt[n] > 0) {
+                newWeb(n);
+                phis += N[n].y;
+            }
+        for (int n = B[b].first; n >= 0; n = N[n].next) {
+            if (isValue(n)) newWeb(n);
+            else N[n].seen = -1;
+            if ((N[n].fl & FOLD) || N[n].op == N_PARAM) continue;
+            if (N[n].op == N_RES2) continue;
+            idxOf[n] = k;
+            inst[k++] = n;
+        }
+        bTo[b] = 2 * k;
+    }
+    nInst = k;
+    ROOM(phiAt, nW + 1, cPhiAt);
+    ROOM(phiUse, phis + 1, cPhiUse);
+    memset(phiAt, 0, (size_t)(nW + 1) * 4);
+    for (int o = 0; o < nLay; o++) {
+        int b = atBlk = lay[o];
+        for (int n = B[b].phis; n >= 0; n = N[n].next)
+            if (cnt[n] > 0)
+                for (int j = 0; j < N[n].y; j++) {
+                    int x = PA[N[n].x + j].val;
+                    if (!constant(x)) phiAt[N[x].seen + 1]++;
+                }
+        for (int n = B[b].first; n >= 0; n = N[n].next) {
+            if ((N[n].fl & FOLD) || N[n].op == N_RES2) {
+                if (N[n].op == N_RES2 && N[n].seen >= 0) hint(n, defPos(n), RDX, -1, 0);
+                continue;
+            }
+            if (N[n].op == N_PARAM) {
+                if (N[n].seen >= 0 && N[n].x < 4) hint(n, 1, N[n].t == T_DBL ? X0 + N[n].x : argReg[N[n].x], -1, 0);
+                continue;
+            }
+            atInst = idxOf[n];
+            usesOf(n);
+        }
+    }
+    for (int w = 0; w < nW; w++) phiAt[w + 1] += phiAt[w]; /* where each one's begin; once filled, where they end */
+    for (int o = 0; o < nLay; o++)
+        for (int n = B[lay[o]].phis; n >= 0; n = N[n].next)
+            if (cnt[n] > 0)
+                for (int j = 0; j < N[n].y; j++) {
+                    int x = PA[N[n].x + j].val;
+                    if (!constant(x)) phiUse[phiAt[N[x].seen]++] = PA[N[n].x + j].blk;
+                }
+    ROOM(U, nRaw + nW, cU);
+    for (int w = 0; w < nW; w++) W[w].nu = 1;
+    for (int j = 0; j < nRaw; j++) W[N[raw[j].val].seen].nu++;
+    for (int w = 0; w < nW; w++) {
+        W[w].u0 = nU;
+        nU += W[w].nu;
+        int n = W[w].node;
+        struct Use *u = &U[W[w].u0];
+        u->val = n;
+        u->pos = defPos(n);
+        u->blk = N[n].blk;
+        u->fl = DEF;
+        W[w].nu = 1;
+    }
+    for (int j = 0; j < nRaw; j++) {
+        struct Web *w = &W[N[raw[j].val].seen];
+        U[w->u0 + w->nu++] = raw[j];
+    }
+    ROOM(inS, nB, cInS);
+    ROOM(outS, nB, cOutS);
+    ROOM(markS, nB, cMarkS);
+    ROOM(endS, nB, cEndS);
+    for (int b = 0; b < nB; b++) inS[b] = outS[b] = markS[b] = -1;
+    for (int w = 0; w < nW; w++) {
+        int n = W[w].node, db = N[n].blk, d = U[W[w].u0].pos;
+        nWhere = nTodo = 0;
+        for (int j = 1; j < W[w].nu; j++) {
+            struct Use *u = &U[W[w].u0 + j];
+            int b = u->blk, end = u->pos + (u->fl & LATE ? 2 : 1);
+            if (markS[b] != w) {
+                markS[b] = w;
+                endS[b] = 0;
+                GROW(where, nWhere, cWhere);
+                where[nWhere++] = b;
+            }
+            if (end > endS[b]) endS[b] = end;
+            if (b != db && inS[b] != w) {
+                inS[b] = w;
+                GROW(todo, nTodo, cTodo);
+                todo[nTodo++] = b;
+            }
+        }
+        for (int j = w ? phiAt[w - 1] : 0; j < phiAt[w]; j++) liveOut(phiUse[j], w, db);
+        while (nTodo) {
+            int b = todo[--nTodo];
+            for (int q = 0; q < B[b].np; q++) liveOut(Pr[B[b].p0 + q], w, db);
+        }
+        W[w].r0 = nR;
+        if (nWhere > 1) {
+            if (nWhere < 12) {
+                for (int x = 1; x < nWhere; x++)
+                    for (int y = x; y > 0 && B[where[y]].rpo < B[where[y - 1]].rpo; y--) {
+                        int t = where[y];
+                        where[y] = where[y - 1];
+                        where[y - 1] = t;
+                    }
+            } else qsort(where, (size_t)nWhere, 4, byPlace);
+        }
+        for (int j = 0; j < nWhere; j++) {
+            int b = where[j], from = b == db ? d : bFrom[b], to = outS[b] == w ? bTo[b] : endS[b];
+            if (to <= from) to = from + 1;
+            if (nR > W[w].r0 && R[nR - 1].to == from) R[nR - 1].to = to;
+            else {
+                GROW(R, nR, cR);
+                R[nR].from = from;
+                R[nR++].to = to;
+            }
+        }
+        W[w].nr = nR - W[w].r0;
+    }
+}
+static bool overlap(struct Range *a, int na, struct Range *b, int nb) {
+    for (int i = 0, j = 0; i < na && j < nb;) {
+        if (a[i].to <= b[j].from) i++;
+        else if (b[j].to <= a[i].from) j++;
+        else return true;
+    }
+    return false;
+}
+/* Makes one web of two that never live at the same time. */
+static void merge(int x, int y) {
+    struct Web *a = &W[x], *b = &W[y];
+    ROOM(R, nR + a->nr + b->nr, cR);
+    ROOM(U, nU + a->nu + b->nu, cU);
+    int r0 = nR, u0 = nU;
+    for (int i = 0, j = 0; i < a->nr || j < b->nr;) {
+        struct Range r = j == b->nr || (i < a->nr && R[a->r0 + i].from < R[b->r0 + j].from) ? R[a->r0 + i++] : R[b->r0 + j++];
+        if (nR > r0 && R[nR - 1].to == r.from) R[nR - 1].to = r.to;
+        else R[nR++] = r;
+    }
+    for (int i = 0, j = 0; i < a->nu || j < b->nu;)
+        U[nU++] = j == b->nu || (i < a->nu && U[a->u0 + i].pos <= U[b->u0 + j].pos) ? U[a->u0 + i++] : U[b->u0 + j++];
+    a->r0 = r0;
+    a->nr = nR - r0;
+    a->u0 = u0;
+    a->nu = nU - u0;
+    b->nr = b->nu = 0;
+    N[b->node].to = a->node;
+}
+static void joinPhis(void) {
+    int deepest = OFF(32) ? -9 : 0;
+    for (int l = 0; l < nL; l++)
+        if (L[l].depth > deepest) deepest = L[l].depth;
+    if (deepest > 6) deepest = 6;
+    for (int d = deepest; d >= -1; d--)
+        for (int o = 0; o < nLay; o++) {
+            int b = lay[o], depth = B[b].cold ? -1 : B[b].loop < 0 ? 0 : L[B[b].loop].depth;
+            if (depth > 6) depth = 6;
+            if (depth != d) continue;
+            for (int n = B[b].phis; n >= 0; n = N[n].next) {
+                if (cnt[n] <= 0) continue;
+                for (int j = 0; j < N[n].y; j++) {
+                    int v = PA[N[n].x + j].val;
+                    if (constant(v)) continue;
+                    int x = webOf(n), y = webOf(v);
+                    if (x == y || W[x].fp != W[y].fp || !W[y].nr || !W[x].nr) continue;
+                    if (overlap(&R[W[x].r0], W[x].nr, &R[W[y].r0], W[y].nr)) {
+                        atBlk = PA[N[n].x + j].blk;
+                        hint(n, bFrom[b], -1, v, bTo[atBlk] - 1);
+                        hint(v, bTo[atBlk] - 1, -1, n, bFrom[b]);
+                        continue;
+                    }
+                    if (N[W[y].node].op == N_PARAM && N[W[y].node].x >= 4) merge(y, x); /* its place is the caller's */
+                    else merge(x, y);
+                }
+            }
+        }
+    for (int h = 0; h < nH; h++) {
+        int w = N[H[h].next].seen < 0 ? -1 : webOf(H[h].next);
+        if (w < 0) continue;
+        H[h].next = W[w].hints;
+        W[w].hints = h;
+    }
+}
+
+/* The registers' use over the positions: a bit each; and by stretches of positions, the pieces there. */
+#define STRETCH 9
+TLS u64 (*occ)[32], (*fixd)[3];
+TLS int cOcc, cFixd;
+TLS i32 *own;
+TLS int cOwn;
+TLS struct Link {
+    i32 piece, next;
+} *links;
+TLS int nLink, cLink, freeLink;
+TLS u32 savedUsed; /* the registers the function must give back as they were, once used */
+TLS i32 *heap;
+TLS int nHeap, cHeap;
+static bool before_(int x, int y) { /* which piece is placed first */
+    if (P[x].top != P[y].top) return P[x].top > P[y].top;
+    int sx = P[x].to - P[x].from, sy = P[y].to - P[y].from;
+    return sx != sy ? sx > sy : x < y;
+}
+static void queue(int p) {
+    GROW(heap, nHeap, cHeap);
+    int i = nHeap++;
+    while (i && before_(p, heap[(i - 1) / 2])) {
+        heap[i] = heap[(i - 1) / 2];
+        i = (i - 1) / 2;
+    }
+    heap[i] = p;
+}
+static int unqueue(void) {
+    int r = heap[0], p = heap[--nHeap], i = 0;
+    for (;;) {
+        int c = 2 * i + 1;
+        if (c >= nHeap) break;
+        if (c + 1 < nHeap && before_(heap[c + 1], heap[c])) c++;
+        if (!before_(heap[c], p)) break;
+        heap[i] = heap[c];
+        i = c;
+    }
+    heap[i] = p;
+    return r;
+}
+/* The piece of web w between two positions; -1 when it does not live there. */
+static int piece(int w, int from, int to, int stage) {
+    struct Web *b = &W[w];
+    int lo = 0, hi = b->nr;
+    struct Range *r = &R[b->r0];
+    while (lo < hi) { /* the first range that ends after from */
+        int m = (lo + hi) / 2;
+        if (r[m].to > from) hi = m;
+        else lo = m + 1;
+    }
+    int r0 = lo;
+    hi = b->nr;
+    while (lo < hi) { /* the first one that starts at or after to */
+        int m = (lo + hi) / 2;
+        if (r[m].from >= to) hi = m;
+        else lo = m + 1;
+    }
+    if (r0 >= lo) return -1;
+    GROW(P, nP, cP);
+    struct Piece *p = &P[nP];
+    memset(p, 0, sizeof *p);
+    p->web = w;
+    p->r0 = b->r0 + r0;
+    p->r1 = b->r0 + lo;
+    p->from = r[r0].from > from ? r[r0].from : from;
+    p->to = r[lo - 1].to < to ? r[lo - 1].to : to;
+    p->reg = -1;
+    p->stage = (u8)stage;
+    struct Use *u = &U[b->u0];
+    lo = 0;
+    hi = b->nu;
+    while (lo < hi) {
+        int m = (lo + hi) / 2;
+        if (u[m].pos >= from) hi = m;
+        else lo = m + 1;
+    }
+    p->u0 = b->u0 + lo;
+    while (lo < b->nu && u[lo].pos < to) {
+        if (!(u[lo].fl & DEF) || N[u[lo].val].op != N_PHI) {
+            float f = freq[u[lo].blk];
+            p->uses += f;
+            if (f > p->top) p->top = f;
+        }
+        lo++;
+    }
+    p->u1 = b->u0 + lo;
+    int size = 0;
+    for (int k = p->r0; k < p->r1; k++) size += R[k].to - R[k].from;
+    if (R[p->r0].from < p->from) size -= p->from - R[p->r0].from;
+    if (R[p->r1 - 1].to > p->to) size -= R[p->r1 - 1].to - p->to;
+    p->weight = stage == 4 ? 1e30f : p->uses / ((float)size + 16);
+    p->next = b->pieces;
+    b->pieces = nP;
+    return nP++;
+}
+/* The registers of a class (from `base`) that something holds while piece p lives. */
+static u32 conflicts(struct Piece *p, int base) {
+    u64 acc[16] = {0};
+    for (int k = p->r0; k < p->r1; k++) {
+        int from = R[k].from > p->from ? R[k].from : p->from, to = (R[k].to < p->to ? R[k].to : p->to) - 1;
+        int w0 = from >> 6, w1 = to >> 6;
+        u64 m0 = ~0ull << (from & 63), m1 = ~0ull >> (63 - (to & 63));
+        if (w0 == w1) {
+            u64 *o = &occ[w0][base], m = m0 & m1;
+            for (int r = 0; r < 16; r++) acc[r] |= o[r] & m;
+        } else {
+            u64 *o = &occ[w0][base];
+            for (int r = 0; r < 16; r++) acc[r] |= o[r] & m0;
+            for (int w = w0 + 1; w < w1; w++) {
+                o = &occ[w][base];
+                for (int r = 0; r < 16; r++) acc[r] |= o[r];
+            }
+            o = &occ[w1][base];
+            for (int r = 0; r < 16; r++) acc[r] |= o[r] & m1;
+        }
+    }
+    u32 c = 0;
+    for (int r = 0; r < 16; r++) c |= (u32)(acc[r] != 0) << r;
+    return c;
+}
+/* The registers of the class an instruction takes for itself while p lives. */
+static u32 taken(struct Piece *p, int base) {
+    u64 acc[3] = {0};
+    for (int k = p->r0; k < p->r1; k++) {
+        int from = R[k].from > p->from ? R[k].from : p->from, to = (R[k].to < p->to ? R[k].to : p->to) - 1;
+        for (int w = from >> 6; w <= to >> 6; w++) {
+            u64 m = ~0ull;
+            if (w == from >> 6) m &= ~0ull << (from & 63);
+            if (w == to >> 6) m &= ~0ull >> (63 - (to & 63));
+            for (int c = 0; c < 3; c++) acc[c] |= fixd[w][c] & m;
+        }
+    }
+    u32 c = 0;
+    if (acc[0]) c |= base ? CALLER_X : CALLER_G;
+    if (acc[1] && !base) c |= 1u << RAX | 1u << RDX;
+    if (acc[2] && !base) c |= 1u << RCX;
+    return c;
+}
+static void mark(struct Piece *p, int reg, bool on) {
+    for (int k = p->r0; k < p->r1; k++) {
+        int from = R[k].from > p->from ? R[k].from : p->from, to = (R[k].to < p->to ? R[k].to : p->to) - 1;
+        for (int w = from >> 6; w <= to >> 6; w++) {
+            u64 m = ~0ull;
+            if (w == from >> 6) m &= ~0ull << (from & 63);
+            if (w == to >> 6) m &= ~0ull >> (63 - (to & 63));
+            if (on) occ[w][reg] |= m;
+            else occ[w][reg] &= ~m;
+        }
+    }
+}
+static bool meet(struct Piece *p, struct Piece *q) {
+    int from = p->from > q->from ? p->from : q->from, to = p->to < q->to ? p->to : q->to;
+    if (from >= to) return false;
+    int i = p->r0, j = q->r0;
+    while (i < p->r1 && j < q->r1) {
+        int f = R[i].from > R[j].from ? R[i].from : R[j].from, t = R[i].to < R[j].to ? R[i].to : R[j].to;
+        if (f < from) f = from;
+        if (t > to) t = to;
+        if (f < t) return true;
+        if (R[i].from >= to || R[j].from >= to) return false;
+        if (R[i].to < R[j].to) i++;
+        else j++;
+    }
+    return false;
+}
+static void hold(int k, int reg) {
+    struct Piece *p = &P[k];
+    p->reg = (i16)reg;
+    mark(p, reg, true);
+    if (reg >= X0 ? CALLEE_X >> (reg - X0) & 1 : CALLEE_G >> reg & 1) savedUsed |= 1u << reg;
+    int last = -1;
+    for (int r = p->r0; r < p->r1; r++) {
+        int from = R[r].from > p->from ? R[r].from : p->from, to = (R[r].to < p->to ? R[r].to : p->to) - 1;
+        for (int s = from >> STRETCH; s <= to >> STRETCH; s++) {
+            if (s <= last) continue;
+            last = s;
+            int l = freeLink;
+            if (l >= 0) freeLink = links[l].next;
+            else {
+                GROW(links, nLink, cLink);
+                l = nLink++;
+            }
+            links[l].piece = k;
+            links[l].next = own[s * 32 + reg];
+            own[s * 32 + reg] = l;
+        }
+    }
+}
+static void letGo(int k) {
+    struct Piece *p = &P[k];
+    int reg = p->reg;
+    mark(p, reg, false);
+    for (int s = p->from >> STRETCH; s <= (p->to - 1) >> STRETCH; s++)
+        for (i32 *l = &own[s * 32 + reg]; *l >= 0; l = &links[*l].next)
+            if (links[*l].piece == k) {
+                int x = *l;
+                *l = links[x].next;
+                links[x].next = freeLink;
+                freeLink = x;
+                break;
+            }
+    p->reg = -1;
+}
+/* Where web w is at a position, as far as it is known: a register or -1. */
+static int regAt(int w, int pos) {
+    for (int k = W[w].pieces; k >= 0; k = P[k].next)
+        if (P[k].from <= pos && pos < P[k].to) return P[k].reg;
+    return -1;
+}
+static bool assign(int k) {
+    struct Piece *p = &P[k];
+    if (OFF(256) && p->stage < 4) return false;
+    struct Web *w = &W[p->web];
+    int base = w->fp ? 16 : 0;
+    u32 all = w->fp ? CALLER_X | CALLEE_X : CALLER_G | CALLEE_G, free_ = all & ~conflicts(p, base);
+    if (!free_) return false;
+    u32 fresh = (w->fp ? CALLEE_X : CALLEE_G) & ~(savedUsed >> base);
+    if (p->uses < (w->fp ? 3 : 2)) free_ &= ~fresh; /* not worth saving a register for */
+    if (free_ & ~fresh) free_ &= ~fresh;
+    else if (free_ && p->from < 2 * nInst && coldFrom < nLay) { /* free but for the cold blocks: better cut there */
+        int c = bFrom[lay[coldFrom]];
+        if (p->from < c && p->to > c) return false;
+    }
+    if (!free_) return false;
+    float score[16] = {0};
+    bool any = false;
+    for (int h = w->hints; h >= 0; h = H[h].next) {
+        if (H[h].pos < p->from || H[h].pos >= p->to + 1) continue;
+        int r = H[h].reg;
+        if (H[h].val >= 0) {
+            if (N[H[h].val].seen < 0) continue;
+            int x = webOf(H[h].val);
+            if (x == p->web) continue;
+            r = regAt(x, H[h].there);
+        }
+        if (r < base || r >= base + 16) continue;
+        score[r - base] += H[h].f;
+        any = true;
+    }
+    const u8 *o = w->fp ? orderX : orderG;
+    int best = -1, m = w->fp ? (int)sizeof orderX : (int)sizeof orderG;
+    for (int j = 0; j < m; j++) {
+        int r = o[j];
+        if (!(free_ >> r & 1)) continue;
+        if (best < 0 || score[r] > score[best]) best = r;
+        if (!any) break;
+    }
+    hold(k, base + best);
+    return true;
+}
+static bool evict(int k) {
+    struct Piece *p = &P[k];
+    if (OFF(256) && p->stage < 4) return false;
+    int base = W[p->web].fp ? 16 : 0;
+    u32 can = (base ? CALLER_X | CALLEE_X : CALLER_G | CALLEE_G) & ~taken(p, base);
+    if (p->stage < 4 && p->uses < 2) can &= ~(base ? CALLEE_X : CALLEE_G) | savedUsed >> base;
+    int best = -1;
+    float least = p->weight;
+    for (int r = 0; r < 16; r++) {
+        if (!(can >> r & 1)) continue;
+        float most = 0;
+        for (int s = p->from >> STRETCH; s <= (p->to - 1) >> STRETCH && most < least; s++)
+            for (int l = own[s * 32 + base + r]; l >= 0; l = links[l].next) {
+                struct Piece *q = &P[links[l].piece];
+                if (q->weight > most && meet(p, q)) {
+                    most = q->weight;
+                    if (most >= least) break;
+                }
+            }
+        if (most < least) {
+            least = most;
+            best = r;
+        }
+    }
+    if (best < 0) return false;
+    for (int s = p->from >> STRETCH; s <= (p->to - 1) >> STRETCH; s++)
+        for (int l = own[s * 32 + base + best], next; l >= 0; l = next) {
+            next = links[l].next;
+            int q = links[l].piece;
+            if (!meet(p, &P[q])) continue;
+            letGo(q);
+            queue(q);
+            next = own[s * 32 + base + best]; /* the list has changed */
+        }
+    hold(k, base + best);
+    return true;
+}
+static void retire(int k) { /* the piece k has been cut into others */
+    P[k].dead = true;
+    i32 *l = &W[P[k].web].pieces;
+    while (*l != k) l = &P[*l].next;
+    *l = P[k].next;
+}
+static void cut(int w, int from, int to, int stage) {
+    if (from >= to) return;
+    int p = piece(w, from, to, stage);
+    if (p >= 0) queue(p);
+}
+TLS i32 *spanFrom, *spanTo; /* where the hot blocks of a loop are */
+TLS int cSpanF, cSpanT;
+static bool usedIn(struct Piece *p, int from, int to) {
+    int lo = p->u0, hi = p->u1;
+    while (lo < hi) {
+        int m = (lo + hi) / 2;
+        if (U[m].pos >= from) hi = m;
+        else lo = m + 1;
+    }
+    return lo < p->u1 && U[lo].pos < to;
+}
+/* The frame holds piece p, except around the uses that want a register; per block first, then per instruction. */
+static void split(int k) {
+    struct Piece p = P[k];
+    int w = p.web;
+    if (p.stage < 1) {
+        /* Around the loops it only goes through. */
+        int at = p.from;
+        bool any = false;
+        for (;;) {
+            int best = -1;
+            for (int l = nL - 1; l >= 0; l--)
+                if (spanFrom[l] >= at && spanTo[l] <= p.to && spanFrom[l] < spanTo[l] &&
+                    (best < 0 || spanFrom[l] < spanFrom[best] ||
+                     (spanFrom[l] == spanFrom[best] && spanTo[l] > spanTo[best])) &&
+                    (spanFrom[l] > p.from || spanTo[l] < p.to) && !usedIn(&p, spanFrom[l], spanTo[l]))
+                    best = l;
+            if (best < 0) break;
+            if (!any) retire(k);
+            any = true;
+            cut(w, at, spanFrom[best], 1);
+            cut(w, spanFrom[best], spanTo[best], 0);
+            at = spanTo[best];
+        }
+        if (any) {
+            cut(w, at, p.to, 1);
+            return;
+        }
+    }
+    if (p.stage < 2) {
+        /* The loop it is most used in, apart from the rest. */
+        int hot = -1;
+        for (int u = p.u0; u < p.u1; u++)
+            if (hot < 0 || freq[U[u].blk] > freq[hot]) hot = U[u].blk;
+        int l = B[hot].loop, best = -1;
+        for (; l >= 0; l = L[l].parent)
+            if (spanFrom[l] < spanTo[l] && (p.from < spanFrom[l] || p.to > spanTo[l]) && spanFrom[l] < p.to &&
+                spanTo[l] > p.from)
+                best = l;
+        if (best >= 0) {
+            retire(k);
+            cut(w, p.from, spanFrom[best] < p.to ? spanFrom[best] : p.to, 0);
+            cut(w, spanFrom[best] > p.from ? spanFrom[best] : p.from, spanTo[best] < p.to ? spanTo[best] : p.to, 0);
+            cut(w, spanTo[best] > p.from ? spanTo[best] : p.from, p.to, 0);
+            return;
+        }
+    }
+    retire(k);
+    int at = p.from;
+    bool perBlock = p.stage < 3 && p.from < (coldFrom < nLay ? bFrom[lay[coldFrom]] : 2 * nInst + 2);
+    for (int u = p.u0; u < p.u1;) {
+        int first = u, need_ = 0, many = 0;
+        if (perBlock) {
+            int b = U[u].blk;
+            while (u < p.u1 && U[u].blk == b) {
+                if (!(U[u].fl & DEF) || N[U[u].val].op != N_PHI) many++;
+                need_ |= U[u++].fl & STRONG;
+            }
+        } else {
+            int i = U[u].pos >> 1;
+            while (u < p.u1 && U[u].pos >> 1 == i) need_ |= U[u++].fl & STRONG;
+        }
+        if (!need_ && many < 2) continue;
+        int from = U[first].pos, to = (U[u - 1].pos & ~1) + 2;
+        if (!(U[first].fl & DEF)) from &= ~1;
+        if (from < at) from = at;
+        if (to > p.to) to = p.to;
+        if (from > at) piece(w, at, from, 5);
+        cut(w, from, to, perBlock ? 3 : 4);
+        at = to;
+    }
+    if (at < p.to) piece(w, at, p.to, 5);
+}
+static void registers(void) {
+    int words = (2 * nInst + 2) / 64 + 1, stretches = ((2 * nInst + 2) >> STRETCH) + 1;
+    ROOM(occ, words, cOcc);
+    ROOM(fixd, words, cFixd);
+    ROOM(own, stretches * 32, cOwn);
+    memset(occ, 0, (size_t)words * sizeof *occ);
+    memset(fixd, 0, (size_t)words * sizeof *fixd);
+    memset(own, 255, (size_t)stretches * 128);
+    nLink = nHeap = 0;
+    freeLink = -1;
+    savedUsed = 0;
+    for (int i = 1; i < nInst; i++) {
+        Node *n = &N[inst[i]];
+        int c = n->op == N_CALL ? 0 : n->op == N_DIV || n->op == N_REM || n->op == N_MULH ? 1
+                : (n->op == N_SHL || n->op == N_SHR || n->op == N_SAR) && !isC(n->b)      ? 2
+                                                                                          : -1;
+        if (c >= 0) fixd[i >> 5][c] |= 2ull << (2 * i & 63);
+    }
+    for (int w = 0; w < words; w++) {
+        u64 c = fixd[w][0], d = c | fixd[w][1];
+        if (!d && !fixd[w][2]) continue;
+        occ[w][RAX] = occ[w][RDX] = d;
+        occ[w][RCX] = c | fixd[w][2];
+        occ[w][R8] = occ[w][R9] = occ[w][R10] = c;
+        for (int x = 0; x < 5; x++) occ[w][X0 + x] = c;
+    }
+    ROOM(spanFrom, nL, cSpanF);
+    ROOM(spanTo, nL, cSpanT);
+    for (int l = 0; l < nL; l++) {
+        spanFrom[l] = INT32_MAX;
+        spanTo[l] = 0;
+    }
+    for (int o = 0; o < coldFrom; o++)
+        for (int l = B[lay[o]].loop; l >= 0; l = L[l].parent) {
+            if (bFrom[lay[o]] < spanFrom[l]) spanFrom[l] = bFrom[lay[o]];
+            spanTo[l] = bTo[lay[o]];
+        }
+    int cold = coldFrom < nLay ? bFrom[lay[coldFrom]] : INT32_MAX;
+    for (int w = 0; w < nW; w++)
+        if (W[w].nr) cut(w, 0, INT32_MAX, 0);
+    i64 steps = 0;
+    while (nHeap) {
+        int k = unqueue();
+        if (++steps > 400ll * nW + 10000) die("registers", 0);
+        if (assign(k)) continue;
+        struct Piece *p = &P[k];
+        if (p->stage < 4 && p->from < cold && p->to > cold) {
+            int w = p->web, from = p->from, to = p->to, stage = p->stage;
+            retire(k);
+            cut(w, from, cold, stage);
+            cut(w, cold, to, stage);
+            continue;
+        }
+        if (p->u0 == p->u1) continue; /* to the frame */
+        if (p->from >= cold && p->stage < 4) {
+            split(k);
+            continue;
+        }
+        if (evict(k)) continue;
+        if (p->stage >= 4) die("too few registers", 0);
+        split(k);
+    }
+}
+
+/* ── Places and moves ───────────────────────────────────────────────────────────────────────────────────── */
+/* A place: a register (0 to 31), the frame's word of a web (FRAMED + the web), or a constant (-2 - its node). */
+#define FRAMED 64
+#define NOWHERE (-1)
+TLS i32 *sorted;
+TLS int cSorted;
+TLS struct Move {
+    i32 to, from, next, pos;
+} *Mo;
+TLS int nMo, cMo;
+TLS i32 *atEnd, *atStart, *onWay; /* the moves of an edge: at the end of its first block, at the start of its second, */
+TLS int cAtEnd, cAtStart, cOnWay; /* or on the way (2 * block + 1 for its second way) */
+TLS i32 *within; /* the moves between two instructions of a block, by position */
+TLS int nWithin, cWithin;
+
+static struct Piece *pieceAt(int w, int pos) {
+    if (!W[w].np) return 0;
+    int lo = W[w].p0, hi = lo + W[w].np;
+    while (hi - lo > 1) {
+        int m = (lo + hi) / 2;
+        if (P[sorted[m]].from <= pos) lo = m;
+        else hi = m;
+    }
+    struct Piece *p = &P[sorted[lo]];
+    return p->from <= pos && pos < p->to ? p : 0;
+}
+static int placeOf(struct Piece *p) { return p->reg >= 0 ? p->reg : FRAMED + p->web; }
+static int place1(int n, int pos) {
+    if (constant(n)) return -2 - n;
+    if (N[n].seen < 0) return NOWHERE;
+    struct Piece *p = pieceAt(webOf(n), pos);
+    return p ? placeOf(p) : NOWHERE;
+}
+static int placeUsed(int n, int pos) {
+    int p = place1(n, pos);
+    if (p == NOWHERE) die("a value lost", 0);
+    return p;
+}
+static bool isHome(int w) { return N[W[w].node].op == N_PARAM && N[W[w].node].x >= 4; }
+static int blkOf(int pos) { return pos < 2 ? lay[0] : N[inst[pos >> 1]].blk; }
+static struct Use *defAt1(int w, int pos) { /* what is written into web w at a position */
+    int lo = W[w].u0, hi = lo + W[w].nu, end = hi;
+    while (lo < hi) {
+        int m = (lo + hi) / 2;
+        if (U[m].pos >= pos) hi = m;
+        else lo = m + 1;
+    }
+    for (; lo < end && U[lo].pos == pos; lo++)
+        if (U[lo].fl & DEF) return &U[lo];
+    return 0;
+}
+/* A piece that only holds what the frame holds: loaded where it starts, not written. */
+static bool copyOnly(int k) {
+    struct Piece *p = &P[sorted[k]];
+    int w = p->web;
+    if (k == W[w].p0) return false;
+    struct Piece *q = &P[sorted[k - 1]];
+    if (q->reg >= 0 || q->to != p->from) return false;
+    int b = blkOf(p->from);
+    if (bFrom[b] == p->from || p->to > bTo[b]) return false;
+    for (int u = p->u0; u < p->u1; u++)
+        if (U[u].fl & DEF) return false;
+    return true;
+}
+static void addMove(i32 *list, int to, int from) {
+    if (to == from) return;
+    GROW(Mo, nMo, cMo);
+    Mo[nMo].to = to;
+    Mo[nMo].from = from;
+    Mo[nMo].next = *list;
+    *list = nMo++;
+}
+static i32 *edgeList(int p, int b) {
+    Node *t = &N[termOf(p)];
+    if (t->op == N_JMP) return &atEnd[p];
+    if (B[b].np == 1) return &atStart[b];
+    return &onWay[2 * p + (t->x != b)];
+}
+/* What the web w does from place `from` to place `to`, some piece of it being in the frame; `clean`: the register is a
+ * copy of the frame's word. First counted, then done. */
+static void passes(int w, i32 *list, struct Piece *p, struct Piece *q, bool clean, float f, bool count) {
+    int from = placeOf(p), to = placeOf(q);
+    if (from == to) return;
+    if (to >= FRAMED) {
+        if (clean) return;
+        if (count) W[w].moves += f;
+        else if (!W[w].atDef) addMove(list, to, from);
+    } else if (!count) addMove(list, to, from);
+}
+static void moveAll(bool count) {
+    for (int w = 0; w < nW; w++) {
+        if (W[w].np < 2) continue;
+        for (int k = W[w].p0 + 1; k < W[w].p0 + W[w].np; k++) {
+            struct Piece *p = &P[sorted[k - 1]], *q = &P[sorted[k]];
+            int x = q->from;
+            if (p->to != x || (x & 1)) continue;
+            int b = blkOf(x);
+            if (bFrom[b] == x || defAt1(w, x)) continue;
+            i32 list = -1;
+            passes(w, &list, p, q, p->reg >= 0 && copyOnly(k - 1), freq[b], count);
+            if (list >= 0) {
+                Mo[list].pos = x;
+                GROW(within, nWithin, cWithin);
+                within[nWithin++] = list;
+            }
+        }
+        for (int r = W[w].r0; r < W[w].r0 + W[w].nr; r++) {
+            int b = blkOf(R[r].from);
+            for (int o = bFrom[b] == R[r].from ? B[b].rpo : B[b].rpo + 1; o < nLay && bFrom[lay[o]] < R[r].to; o++) {
+                b = lay[o];
+                if (!o || defAt1(w, bFrom[b])) continue;
+                struct Piece *q = pieceAt(w, bFrom[b]);
+                for (int j = 0; j < B[b].np; j++) {
+                    int a = Pr[B[b].p0 + j];
+                    struct Piece *p = pieceAt(w, bTo[a] - 1);
+                    if (!p || !q) die("a value lost between two blocks", 0);
+                    if (p == q) continue;
+                    int k = W[w].p0;
+                    bool clean = false;
+                    if (p->reg >= 0 && q->reg < 0) {
+                        while (&P[sorted[k]] != p) k++;
+                        clean = copyOnly(k);
+                    }
+                    passes(w, edgeList(a, b), p, q, clean, freq[a] < freq[b] ? freq[a] : freq[b], count);
+                }
+            }
+        }
+    }
+    for (int o = 0; o < nLay; o++) {
+        int b = lay[o];
+        for (int n = B[b].phis; n >= 0; n = N[n].next) {
+            if (cnt[n] <= 0 || N[n].seen < 0) continue;
+            int w = webOf(n);
+            struct Piece *q = pieceAt(w, bFrom[b]);
+            if (!q) continue; /* it goes nowhere */
+            for (int j = 0; j < N[n].y; j++) {
+                int v = PA[N[n].x + j].val, a = PA[N[n].x + j].blk;
+                float f = freq[a] < freq[b] ? freq[a] : freq[b];
+                if (!constant(v) && webOf(v) == w) {
+                    struct Piece *p = pieceAt(w, bTo[a] - 1);
+                    if (!p) die("a phi's value lost", 0);
+                    passes(w, edgeList(a, b), p, q, false, f, count);
+                    continue;
+                }
+                if (count) {
+                    if (q->reg >= 0) W[w].defs += f;
+                    continue;
+                }
+                int from = placeUsed(v, bTo[a] - 1);
+                addMove(edgeList(a, b), placeOf(q), from);
+                if (q->reg >= 0 && W[w].atDef && W[w].stack) addMove(edgeList(a, b), FRAMED + w, from);
+            }
+        }
+    }
+}
+static int byWithin(const void *a, const void *b) {
+    int x = Mo[*(const i32 *)a].pos, y = Mo[*(const i32 *)b].pos;
+    return x < y ? -1 : x > y;
+}
+TLS u64 (**slotOcc)[32];
+TLS int nSlotG, cSlotG, nSlot;
+static void places(void) {
+    ROOM(sorted, nP + 1, cSorted);
+    int at = 0;
+    for (int w = 0; w < nW; w++) {
+        int n = 0;
+        W[w].p0 = at;
+        for (int k = W[w].pieces; k >= 0; k = P[k].next) {
+            int j = at + n++;
+            for (; j > at && P[sorted[j - 1]].from > P[k].from; j--) sorted[j] = sorted[j - 1];
+            sorted[j] = k;
+            if (P[k].reg < 0) W[w].stack = true;
+        }
+        W[w].np = n;
+        at += n;
+    }
+    ROOM(atEnd, nB, cAtEnd);
+    ROOM(atStart, nB, cAtStart);
+    ROOM(onWay, 2 * nB, cOnWay);
+    memset(atEnd, 255, (size_t)nB * 4);
+    memset(atStart, 255, (size_t)nB * 4);
+    memset(onWay, 255, (size_t)nB * 8);
+    nMo = nWithin = 0;
+    for (int w = 0; w < nW; w++) {
+        if (!W[w].stack) continue;
+        for (int u = W[w].u0; u < W[w].u0 + W[w].nu; u++) {
+            if (!(U[u].fl & DEF) || N[U[u].val].op == N_PHI) continue;
+            if (N[U[u].val].op == N_PARAM && isHome(w)) continue;
+            struct Piece *p = pieceAt(w, U[u].pos);
+            if (p && p->reg >= 0) W[w].defs += freq[U[u].blk];
+        }
+    }
+    moveAll(true);
+    for (int w = 0; w < nW; w++) W[w].atDef = W[w].defs <= W[w].moves;
+    moveAll(false);
+    qsort(within, (size_t)nWithin, 4, byWithin);
+    /* The frame's words: two webs that never live together can share one. */
+    int words = (2 * nInst + 2) / 64 + 1;
+    nSlotG = nSlot = 0;
+    u64(*keep)[32] = occ;
+    for (int w = 0; w < nW; w++) {
+        if (!W[w].stack || isHome(w) || !W[w].nr) continue;
+        struct Piece all = {0};
+        all.r0 = W[w].r0;
+        all.r1 = all.r0 + W[w].nr;
+        all.from = R[all.r0].from;
+        all.to = R[all.r1 - 1].to;
+        for (int g = 0; W[w].slot < 0; g++) {
+            if (g == 16 || OFF(64)) {
+                W[w].slot = nSlot++;
+                break;
+            }
+            if (g == nSlotG) {
+                int old = cSlotG;
+                GROW(slotOcc, nSlotG, cSlotG);
+                for (int k = old; k < cSlotG; k++) slotOcc[k] = 0;
+                slotOcc[g] = mem(slotOcc[g], (size_t)words * 256);
+                memset(slotOcc[g], 0, (size_t)words * 256);
+                nSlotG++;
+            }
+            occ = slotOcc[g];
+            for (int half = 0; half < 32 && W[w].slot < 0; half += 16) {
+                u32 c = conflicts(&all, half);
+                if (c == 0xffff) continue;
+                int s = 0;
+                while (c >> s & 1) s++;
+                mark(&all, half + s, true);
+                W[w].slot = g * 32 + half + s;
+            }
+        }
+        if (W[w].slot >= nSlot) nSlot = W[w].slot + 1;
+    }
+    occ = keep;
 }
 
 /* ── x86-64 ─────────────────────────────────────────────────────────────────────────────────────────────── */
-#define T (&sec[TEXT])
+/* A function's code is written here without its jumps, which are put in once their sizes are known. */
+TLS Sec code;
 typedef struct {
     int base, idx, scale, sym;
     i64 disp;
-} Mem;
+} Mem; /* sym: NOSYM, a symbol, or -a section */
+#define NOSYM INT32_MIN
 static void b1(int v) {
-    room(T, 16);
-    T->b[T->n++] = (u8)v;
+    room(&code, 16);
+    code.b[code.n++] = (u8)v;
 }
 static void b4(i64 v) {
     i32 x = (i32)v;
-    put(T, &x, 4);
+    put(&code, &x, 4);
 }
 static void rex(int w, int r, int x, int b, bool force) {
     int v = 0x40 | w << 3 | (r >> 3) << 2 | (x >> 3) << 1 | b >> 3;
@@ -1351,24 +4326,37 @@ static void opc(int op) {
     if (op > 0xff) b1(op >> 8 & 255);
     b1(op & 255);
 }
-static void rr(int op, int w, int r, int m) {
+/* Registers of either sort by their numbers; w: the width in bytes; prefix: 0x66, 0xF2, 0xF3 or 0. */
+static void rrp(int prefix, int op, int w, int r, int m) {
+    r &= 15;
+    m &= 15;
+    if (prefix) b1(prefix);
     rex(w == 8, r, 0, m, w == 1 && (r >= 4 || m >= 4));
     opc(op);
     b1(0xC0 | (r & 7) << 3 | (m & 7));
 }
+static void rr(int op, int w, int r, int m) { rrp(0, op, w, r, m); }
 /* `tail`: the bytes of immediate that follow, which a RIP displacement counts from. */
-static void rm(int prefix, int op, int w, int r, Mem m, int tail) {
+static void rm(int prefix, int op, int w, int r, Mem m, int tail_) {
+    r &= 15;
     if (prefix) b1(prefix);
     rex(w == 8, r, m.idx >= 0 ? m.idx : 0, m.base >= 0 ? m.base : 0, w == 1 && r >= 4);
     opc(op);
     r = (r & 7) << 3;
-    if (m.sym >= 0) {
+    if (m.sym != NOSYM) {
         b1(r | 5);
-        rel(T, T->n, m.sym, 4);
-        b4(m.disp - tail);
+        rel(&code, code.n, m.sym, 4);
+        b4(m.disp - tail_);
         return;
     }
     if (m.disp != (i32)m.disp) die("displacement", 0);
+    if (m.base < 0) { /* the index alone */
+        int sc = m.scale == 8 ? 3 : m.scale == 4 ? 2 : m.scale == 2 ? 1 : 0;
+        b1(r | 4);
+        b1(sc << 6 | (m.idx & 7) << 3 | 5);
+        b4(m.disp);
+        return;
+    }
     int mod = m.disp == 0 && (m.base & 7) != RBP ? 0 : m.disp == (int8_t)m.disp ? 0x40 : 0x80;
     if (m.idx >= 0 || (m.base & 7) == RSP) {
         int sc = m.scale == 8 ? 3 : m.scale == 4 ? 2 : m.scale == 2 ? 1 : 0;
@@ -1379,13 +4367,16 @@ static void rm(int prefix, int op, int w, int r, Mem m, int tail) {
     else if (mod == 0x80) b4(m.disp);
 }
 static Mem at(int base, i64 d) {
-    Mem m = {base, -1, 1, -1, d};
+    Mem m = {base, -1, 1, NOSYM, d};
     return m;
 }
-static Mem slotOf(int v) { return at(RSP, vSlot[v]); }
+TLS bool flagsUsed; /* the instruction being written reads the flags an earlier one left */
+TLS int flagsOf; /* the node whose value the flags compare with 0, or -1 */
 static void movRI(int r, i64 v) {
-    if (!v) rr(0x31, 4, r, r);
-    else if ((u64)v >> 32 == 0) {
+    if (!v && !flagsUsed) {
+        rr(0x31, 4, r, r);
+        flagsOf = -1;
+    } else if ((u64)v >> 32 == 0) {
         rex(0, 0, 0, r, false);
         b1(0xB8 | (r & 7));
         b4((i64)(i32)v);
@@ -1395,986 +4386,1134 @@ static void movRI(int r, i64 v) {
     } else {
         rex(1, 0, 0, r, false);
         b1(0xB8 | (r & 7));
-        put(T, &v, 8);
+        put(&code, &v, 8);
     }
 }
 static void movRR(int d, int s) {
-    if (d != s) rr(0x89, 8, s, d);
+    if (d == s) return;
+    if (d >= X0) rr(0x0F28, 4, d, s);
+    else rr(0x89, 8, s, d);
 }
-static Mem memOf(Opd o, int scratch) { /* the place the address `o` names */
-    if (o.k == O_FRAME) return at(RSP, frOff[o.v] + o.d);
-    if (o.k == O_SYM) {
-        Mem m = {-1, -1, 1, o.v, o.d};
-        return m;
-    }
-    if (o.k == O_IMM) {
-        movRI(scratch, o.d);
-        return at(scratch, 0);
-    }
-    int r = vReg[o.v];
-    if (r < 0) {
-        rm(0, 0x8B, 8, scratch, slotOf(o.v), 0);
-        r = scratch;
-    }
-    return at(r, o.d);
+static void loadR(int d, Mem m) {
+    if (d >= X0) rm(0xF2, 0x0F10, 4, d, m, 0);
+    else rm(0, 0x8B, 8, d, m, 0);
 }
-static void into(int r, Opd o) {
-    if (o.k == O_IMM) movRI(r, o.d);
-    else if (o.k == O_REG) {
-        if (vReg[o.v] >= 0) movRR(r, vReg[o.v]);
-        else rm(0, 0x8B, 8, r, slotOf(o.v), 0);
-    } else if (o.k == O_NONE) movRI(r, 0);
-    else {
-        Mem m = memOf(o, r);
-        rm(0, 0x8D, 8, r, m, 0);
-    }
+static void storeR(Mem m, int s) {
+    if (s >= X0) rm(0xF2, 0x0F11, 4, s, m, 0);
+    else rm(0, 0x89, 8, s, m, 0);
 }
-static int inReg(Opd o, int scratch) {
-    if (o.k == O_REG && vReg[o.v] >= 0) return vReg[o.v];
-    into(scratch, o);
-    return scratch;
+/* The doubles written so far in .rdata, by their bits. */
+TLS struct Dbl {
+    i64 bits;
+    u32 off;
+} *Db;
+TLS int nDb, cDb;
+TLS i64 signAt; /* the 16 bytes that change a double's sign; -1: not there yet */
+static Mem inData(u32 off) {
+    Mem m = {-1, -1, 1, -RDATA, off};
+    return m;
 }
-static void out(int v, int r) {
-    if (v < 0 || vEnd[v] < 0) return;
-    if (vReg[v] >= 0) movRR(vReg[v], r);
-    else rm(0, 0x89, 8, r, slotOf(v), 0);
+static Mem dblAt(i64 bits) {
+    for (int k = nDb - 1; k >= 0 && k > nDb - 200; k--)
+        if (Db[k].bits == bits) return inData(Db[k].off);
+    alignSec(&sec[RDATA], 8, 0);
+    GROW(Db, nDb, cDb);
+    Db[nDb].bits = bits;
+    Db[nDb++].off = sec[RDATA].n;
+    put(&sec[RDATA], &bits, 8);
+    return inData(Db[nDb - 1].off);
 }
-static int dest(int v) { return vReg[v] >= 0 ? vReg[v] : RAX; }
-
-typedef struct {
-    int dreg;
-    i64 dmem;
-    int k;
-    int reg;
-    i64 mem;
-    Opd o;
-    int w;
-    bool done;
-} Mv; /* source k: 0 other, 1 a register (+ d), 2 a slot */
-static void source(Mv *m, Opd o) {
-    m->o = o;
-    m->k = 0;
-    m->reg = -1;
-    m->mem = -1;
-    if (o.k == O_REG || o.k == O_DISP) {
-        if (vReg[o.v] >= 0) {
-            m->k = 1;
-            m->reg = vReg[o.v];
-        } else {
-            m->k = 2;
-            m->mem = vSlot[o.v];
-        }
+TLS int frame, slotsAt, homesAt; /* the frame's size, its words, the caller's words for the parameters: from RSP */
+static Mem slotOf(int w) { return isHome(w) ? at(RSP, homesAt + 8 * N[W[w].node].x) : at(RSP, slotsAt + 8 * W[w].slot); }
+/* The constant n in register d. */
+static void constIn(int d, int n) {
+    Node *i = &N[n];
+    if (i->op == N_CONST) movRI(d, i->k);
+    else if (i->op == N_DCONST) {
+        if (d < X0) movRI(d, i->k);
+        else if (!i->k) rr(0x0F57, 4, d, d);
+        else loadR(d, dblAt(i->k));
+    } else if (i->op == N_SYM) {
+        Mem m = {-1, -1, 1, i->x, i->k};
+        rm(0, 0x8D, 8, d, m, 0);
+    } else if (!(F[i->x].off + i->k)) rr(0x89, 8, RSP, d);
+    else rm(0, 0x8D, 8, d, at(RSP, F[i->x].off + i->k), 0);
+}
+static void constTo(Mem m, int n) {
+    Node *i = &N[n];
+    if (i->op == N_SYM || i->op == N_FRAME) {
+        constIn(R11, n);
+        storeR(m, R11);
+    } else if (i->k == (i32)i->k) {
+        rm(0, 0xC7, 8, 0, m, 4);
+        b4(i->k);
+    } else {
+        rm(0, 0xC7, 4, 0, m, 4);
+        b4((i64)(i32)i->k);
+        m.disp += 4;
+        rm(0, 0xC7, 4, 0, m, 4);
+        b4(i->k >> 32);
     }
 }
-static void oneMove(Mv *m) {
-    int d = m->dreg >= 0 ? m->dreg : R11;
-    if (m->k == 1) {
-        if (m->w == 1) rr(0x0FB6, 1, d, m->reg);
-        else if (m->w == 4) rr(0x8B, 4, d, m->reg);
-        else if (m->o.k == O_DISP) rm(0, 0x8D, 8, d, at(m->reg, m->o.d), 0);
-        else if (m->dreg < 0) d = m->reg;
-        else movRR(d, m->reg);
-    } else if (m->k == 2) {
-        if (m->w == 1) rm(0, 0x0FB6, 4, d, at(RSP, m->mem), 0);
-        else rm(0, 0x8B, m->w == 4 ? 4 : 8, d, at(RSP, m->mem), 0);
-        if (m->o.k == O_DISP) rm(0, 0x8D, 8, d, at(d, m->o.d), 0);
-    } else if (m->o.k == O_IMM && m->dreg < 0 && m->o.d == (i32)m->o.d) {
-        rm(0, 0xC7, 8, 0, at(RSP, m->dmem), 4);
-        b4(m->o.d);
-        return;
-    } else into(d, m->o);
-    if (m->dreg < 0) rm(0, 0x89, 8, d, at(RSP, m->dmem), 0);
+static void into(int d, int place) {
+    if (place <= -2) constIn(d, -2 - place);
+    else if (place >= FRAMED) loadR(d, slotOf(place - FRAMED));
+    else movRR(d, place);
 }
-static bool feeds(Mv *d, Mv *s) {
-    return d->dreg >= 0 ? s->k == 1 && s->reg == d->dreg : s->k == 2 && s->mem == d->dmem;
+/* Moves that happen together. */
+TLS struct Mv {
+    i32 to, from;
+} *mv;
+TLS int nMv, cMv;
+static void addMv(int to, int from) {
+    if (to == from || to == NOWHERE) return;
+    GROW(mv, nMv, cMv);
+    mv[nMv].to = to;
+    mv[nMv++].from = from;
 }
-static void moves(Mv *m, int n) {
-    int left = n;
-    for (int i = 0; i < n; i++) {
-        m[i].done = m[i].k == 1 && m[i].reg == m[i].dreg && m[i].o.k == O_REG && m[i].w == 8;
-        if (!m[i].done) m[i].done = m[i].k == 2 && m[i].dreg < 0 && m[i].mem == m[i].dmem && m[i].o.k == O_REG;
-        if (m[i].done) left--;
+static void moveOne(int to, int from, bool busyG) {
+    if (to < FRAMED) into(to, from);
+    else if (from <= -2) constTo(slotOf(to - FRAMED), -2 - from);
+    else if (from < FRAMED) storeR(slotOf(to - FRAMED), from);
+    else { /* from word to word, by the register that no cycle uses */
+        int t = busyG ? X5 : R11;
+        loadR(t, slotOf(from - FRAMED));
+        storeR(slotOf(to - FRAMED), t);
     }
+}
+static bool samePlace1(int x, int y) {
+    if (x == y) return true;
+    if (x < FRAMED || y < FRAMED) return false;
+    x -= FRAMED;
+    y -= FRAMED;
+    return isHome(x) == isHome(y) && (isHome(x) ? N[W[x].node].x == N[W[y].node].x : W[x].slot == W[y].slot);
+}
+static void moves(void) {
+    bool busy = false;
+    int left = 0;
+    for (int k = 0; k < nMv; k++) /* the constants, which wait for no one, at the end */
+        if (mv[k].from > -2 && !samePlace1(mv[k].from, mv[k].to)) left++;
     while (left) {
         bool any = false;
-        for (int i = 0; i < n; i++)
-            if (!m[i].done) {
-                bool blocked = false;
-                for (int j = 0; j < n && !blocked; j++) blocked = j != i && !m[j].done && feeds(&m[i], &m[j]);
-                if (!blocked) {
-                    oneMove(&m[i]);
-                    m[i].done = true;
-                    left--;
-                    any = true;
-                }
+        for (int k = 0; k < nMv; k++) {
+            if (mv[k].to == NOWHERE || mv[k].from <= -2) continue;
+            if (samePlace1(mv[k].to, mv[k].from)) {
+                mv[k].to = NOWHERE;
+                continue;
             }
-        if (!any)
-            for (int i = 0; i < n; i++)
-                if (!m[i].done) { /* a cycle: keep what this one overwrites */
-                    if (m[i].dreg >= 0) movRR(RAX, m[i].dreg);
-                    else rm(0, 0x8B, 8, RAX, at(RSP, m[i].dmem), 0);
-                    for (int j = 0; j < n; j++)
-                        if (j != i && !m[j].done && feeds(&m[i], &m[j])) {
-                            m[j].k = 1;
-                            m[j].reg = RAX;
-                        }
-                    break;
-                }
+            bool wait = false;
+            for (int j = 0; j < nMv && !wait; j++)
+                wait = j != k && mv[j].to != NOWHERE && samePlace1(mv[j].from, mv[k].to);
+            if (wait) continue;
+            moveOne(mv[k].to, mv[k].from, busy);
+            if (mv[k].from == R11) {
+                busy = false;
+                for (int j = 0; j < nMv; j++) busy |= j != k && mv[j].to != NOWHERE && mv[j].from == R11;
+            }
+            mv[k].to = NOWHERE;
+            left--;
+            any = true;
+        }
+        if (any || !left) continue;
+        /* Only cycles are left: what one of them writes over is kept aside. */
+        int k = 0;
+        while (mv[k].to == NOWHERE || mv[k].from <= -2) k++;
+        int d = mv[k].to, t = d >= X0 && d < FRAMED ? X5 : R11;
+        into(t, d);
+        busy = t == R11;
+        for (int j = 0; j < nMv; j++)
+            if (mv[j].to != NOWHERE && samePlace1(mv[j].from, d)) mv[j].from = t;
     }
+    for (int k = 0; k < nMv; k++)
+        if (mv[k].to != NOWHERE && mv[k].from <= -2) moveOne(mv[k].to, mv[k].from, false);
+    nMv = 0;
+}
+static void moveList(int list) {
+    for (int k = list; k >= 0; k = Mo[k].next) addMv(Mo[k].to, Mo[k].from);
+    moves();
 }
 
-TLS u32 *labPos;
-TLS int nLab, cLab;
-TLS struct Fix {
+/* The jumps, and where the code is to be aligned. */
+TLS struct Item {
     u32 at;
-    int lab;
-} *fix;
-TLS int nFix, cFix;
-TLS bool zeroX;
-static int newLab(void) {
-    GROW(labPos, nLab, cLab);
-    labPos[nLab] = UINT32_MAX;
-    return nLab++;
+    i32 cc, to; /* cc: -1 always, -2 an alignment */
+    bool big;
+} *It;
+TLS int nIt, cIt;
+TLS struct Label {
+    i32 at, items;
+} *La;
+TLS int cLa;
+static void setLabel(int l) {
+    La[l].at = (i32)code.n;
+    La[l].items = nIt;
+    flagsOf = -1;
 }
-static void setLab(int l) {
-    labPos[l] = T->n;
-    zeroX = false;
+static void jumpTo(int cc, int l) {
+    GROW(It, nIt, cIt);
+    It[nIt].at = code.n;
+    It[nIt].cc = cc;
+    It[nIt].big = false;
+    It[nIt++].to = l;
 }
-static void jmpTo(int cc, int l) { /* cc < 0: always */
-    if (labPos[l] != UINT32_MAX) {
-        i64 d = (i64)labPos[l] - (T->n + 2);
-        if (d >= -128) {
-            b1(cc < 0 ? 0xEB : 0x70 | cc);
-            b1((int)d);
-            return;
-        }
+
+/* ── One instruction ────────────────────────────────────────────────────────────────────────────────────── */
+TLS int here2; /* twice the number of the instruction being written */
+typedef struct {
+    int k, r; /* k: 0 register r, 1 memory m, 2 the number v */
+    Mem m;
+    i64 v;
+} Src;
+static Mem memOf(Node *i) {
+    Mem m = {RSP, -1, 1, NOSYM, i->k};
+    Node *a = &N[i->a];
+    if (a->op == N_FRAME) m.disp += F[a->x].off + a->k;
+    else if (a->op == N_SYM) {
+        m.base = -1;
+        m.sym = a->x;
+        m.disp += a->k;
+    } else {
+        m.base = placeUsed(i->a, here2);
+        if (m.base >= X0) die("an address out of a register", 0);
     }
-    if (cc < 0) b1(0xE9);
-    else {
-        b1(0x0F);
-        b1(0x80 | cc);
+    if (i->op != N_ZERO && i->b >= 0) {
+        m.idx = placeUsed(i->b, here2);
+        m.scale = i->y;
+        if (m.idx >= X0 || m.sym != NOSYM) die("an index out of a register", 0);
     }
-    GROW(fix, nFix, cFix);
-    fix[nFix].at = T->n;
-    fix[nFix++].lab = l;
-    b4(0);
+    return m;
 }
-static int flip(int cc) {
-    switch (cc) {
-    case CC_B: return CC_A;
-    case CC_A: return CC_B;
-    case CC_AE: return CC_BE;
-    case CC_BE: return CC_AE;
-    case CC_L: return CC_G;
-    case CC_G: return CC_L;
-    case CC_LE: return CC_GE;
-    case CC_GE: return CC_LE;
-    default: return cc;
-    }
-}
-static int cmp(Ins *i) {
-    Opd a = i->a, b = i->b;
-    int cc = i->cc, w = i->w;
-    if (a.k != O_REG && b.k == O_REG) {
-        Opd x = a;
-        a = b;
-        b = x;
-        cc = flip(cc);
-    }
-    i64 v = w == 1 ? (int8_t)b.d : w == 4 ? (i32)b.d : b.d;
-    bool im = b.k == O_IMM && v == (i32)v;
-    if (a.k == O_REG && vReg[a.v] < 0 && im) {
-        rm(0, w == 1 ? 0x80 : v == (int8_t)v ? 0x83 : 0x81, w, 7, slotOf(a.v), w == 1 || v == (int8_t)v ? 1 : 4);
-        if (w == 1 || v == (int8_t)v) b1((int)v);
-        else b4(v);
-        return cc;
-    }
-    int r = inReg(a, RAX);
-    if (im) {
-        if (!v && (cc == CC_E || cc == CC_NE)) rr(w == 1 ? 0x84 : 0x85, w, r, r);
-        else if (w == 1) {
-            rr(0x80, 1, 7, r);
-            b1((int)v);
-        } else if (v == (int8_t)v) {
-            rr(0x83, w, 7, r);
-            b1((int)v);
-        } else {
-            rr(0x81, w, 7, r);
-            b4(v);
-        }
-        return cc;
-    }
-    if (b.k == O_REG && vReg[b.v] < 0) rm(0, w == 1 ? 0x3A : 0x3B, w, r, slotOf(b.v), 0);
-    else {
-        int s = inReg(b, R11);
-        rr(w == 1 ? 0x38 : 0x39, w, s, r);
-    }
-    return cc;
-}
-static void movX(int x, Opd o) {
-    zeroX = false;
-    if (o.k == O_IMM && !o.d) {
-        rr(0x0F57, 4, x, x);
-        return;
-    }
-    if (o.k == O_REG && vReg[o.v] < 0) {
-        rm(0xF3, 0x0F7E, 4, x, slotOf(o.v), 0);
-        return;
-    }
-    int r = inReg(o, RAX);
-    b1(0x66);
-    rr(0x0F6E, 8, x, r);
-}
-static int fcmp(Ins *i) { /* the flag to test; F_OEQ and F_UNE also test P */
-    Opd a = i->a, b = i->b;
-    if (i->cc == F_OLT || i->cc == F_OLE) {
-        Opd x = a;
-        a = b;
-        b = x;
-    }
-    movX(0, a);
-    movX(1, b);
-    b1(0x66);
-    rr(0x0F2E, 4, 0, 1);
-    switch (i->cc) {
-    case F_UNO: return CC_P;
-    case F_OEQ: return CC_E;
-    case F_ONE:
-    case F_UNE: return CC_NE;
-    case F_OLT:
-    case F_OGT: return CC_A;
-    default: return CC_AE;
-    }
-}
-static void test(int cc, int t, int f, int fall) {
-    if (fall == f) jmpTo(cc, t);
-    else if (fall == t) jmpTo(cc ^ 1, f);
-    else {
-        jmpTo(cc, t);
-        jmpTo(-1, f);
-    }
-}
-static void cond(Opd o, int t, int f, int fall) {
-    if (o.k == O_IMM) {
-        int l = o.d ? t : f;
-        if (l != fall) jmpTo(-1, l);
-        return;
-    }
-    Ins *i = defI[o.v] >= 0 ? &I[defI[o.v]] : 0;
-    if (i && i->op == I_OVF && i->fold && i->d2 == o.v) {
-        test(CC_O, t, f, fall);
-        return;
-    }
-    if (!i || !i->fold) {
-        if (vReg[o.v] >= 0) rr(0x84, 1, vReg[o.v], vReg[o.v]);
+static Src src(int o) {
+    Src s = {0};
+    Node *i = &N[o];
+    if (i->op == N_CONST) {
+        s.k = 2;
+        s.v = i->k;
+    } else if (i->op == N_DCONST) {
+        s.k = 1;
+        s.m = dblAt(i->k);
+    } else if (constant(o)) {
+        constIn(R11, o);
+        s.r = R11;
+    } else if (i->fl & FOLD) {
+        s.k = 1;
+        s.m = memOf(i);
+    } else {
+        int p = placeUsed(o, here2);
+        if (p < FRAMED) s.r = p;
         else {
-            rm(0, 0x80, 1, 7, slotOf(o.v), 1);
-            b1(0);
+            s.k = 1;
+            s.m = slotOf(p - FRAMED);
         }
-        test(CC_NE, t, f, fall);
-        return;
     }
-    if (i->op == I_NOT1) {
-        cond(i->a, f, t, fall);
-        return;
-    }
-    if (i->op == I_AND) {
-        int l = newLab();
-        cond(i->a, l, f, l);
-        labPos[l] = T->n;
-        cond(i->b, t, f, fall);
-        return;
-    }
-    if (i->op == I_OR) {
-        int l = newLab();
-        cond(i->a, t, l, l);
-        labPos[l] = T->n;
-        cond(i->b, t, f, fall);
-        return;
-    }
-    if (i->op == I_SET) {
-        test(cmp(i), t, f, fall);
-        return;
-    }
-    int cc = fcmp(i);
-    if (i->cc == F_OEQ) jmpTo(CC_P, f);
-    else if (i->cc == F_UNE) jmpTo(CC_P, t);
-    test(cc, t, f, fall);
+    return s;
 }
-static bool phiMoves(int from, int to, bool emit) {
-    Mv m[512];
-    int n = 0;
-    for (int f = B[to].phi; f >= 0; f = P[f].next)
-        for (int k = 0; k < P[f].en; k++) {
-            PhiE *e = &E[P[f].e0 + k];
-            if (e->pred != from) continue;
-            for (int half = 0; half < 2; half++) {
-                int d = half ? P[f].dhi : P[f].dlo;
-                if (d < 0 || vEnd[d] < 0) continue;
-                if (n == 512) die("too many phis", 0);
-                source(&m[n], half ? e->val.hi : e->val.lo);
-                m[n].dreg = vReg[d];
-                m[n].dmem = vSlot[d];
-                m[n].w = 8;
-                n++;
-            }
-            break;
-        }
-    if (emit) moves(m, n);
-    return n > 0;
+/* Where the result of n goes: its register, or the code writer's own when the frame has it. */
+static int dest(int n) {
+    int p = place1(n, defPos(n));
+    return p >= 0 && p < FRAMED ? p : N[n].t == T_DBL ? X5 : R11;
 }
-static void zero16(Mem m) {
-    if (!zeroX) {
-        rr(0x0F57, 4, 0, 0);
-        zeroX = true;
+static void result(int n, int d) {
+    int p = place1(n, defPos(n));
+    if (p == NOWHERE) return;
+    if (p >= FRAMED) storeR(slotOf(p - FRAMED), d);
+    else {
+        movRR(p, d);
+        int w = webOf(n);
+        if (W[w].stack && W[w].atDef) storeR(slotOf(w), p);
     }
-    rm(0, 0x0F11, 4, 0, m, 0);
 }
-static void epilogue(void) {
-    if (frame) {
-        if (frame < 128) {
-            rr(0x83, 8, 0, RSP);
-            b1(frame);
+static void put1(int d, Src s, int w) { /* the value into register d */
+    if (s.k == 2) movRI(d, s.v);
+    else if (s.k == 1) {
+        if (d >= X0) loadR(d, s.m);
+        else rm(0, 0x8B, w, d, s.m, 0);
+    } else movRR(d, s.r);
+}
+/* op d, s: the arithmetic group's operation `op` (0 add, 1 or, 4 and, 5 sub, 6 xor, 7 cmp). */
+static void alu(int op, int w, int d, Src s) {
+    if (s.k == 0) rr(op << 3 | 1, w, s.r, d);
+    else if (s.k == 1) rm(0, op << 3 | 3, w, d, s.m, 0);
+    else if (s.v == (int8_t)s.v) {
+        rr(0x83, w, op, d);
+        b1((int)s.v);
+    } else {
+        rr(0x81, w, op, d);
+        b4(s.v);
+    }
+}
+static void aluM(int op, int w, Mem m, Src s) { /* op m, s */
+    if (s.k == 0) {
+        if (w == 1) rm(0, op << 3, 1, s.r, m, 0);
+        else rm(0, op << 3 | 1, w, s.r, m, 0);
+    } else if (w == 1) {
+        rm(0, 0x80, 1, op, m, 1);
+        b1((int)s.v);
+    } else if (s.v == (int8_t)s.v) {
+        rm(0, 0x83, w, op, m, 1);
+        b1((int)s.v);
+    } else {
+        rm(0, 0x81, w, op, m, 4);
+        b4(s.v);
+    }
+}
+static int groupOf(int op) { return op == N_ADD ? 0 : op == N_OR ? 1 : op == N_AND ? 4 : op == N_SUB ? 5 : 6; }
+static Src inReg(Src s, int w) {
+    if (s.k == 0) return s;
+    put1(R11, s, w);
+    Src r = {0, R11, s.m, 0};
+    return r;
+}
+enum { CC_OEQ = 16, CC_UNE };
+/* Leaves the test n (a node of an i1) in the flags: the condition that says it holds. */
+static int test(int n) {
+    Node *i = &N[n];
+    if (!(i->fl & FOLD)) {
+        Src a = src(n);
+        if (a.k == 0) {
+            if (flagsOf != n) rr(0x85, 4, a.r, a.r);
         } else {
-            rr(0x81, 8, 0, RSP);
-            b4(frame);
+            Src z = {2, 0, a.m, 0};
+            aluM(7, 4, a.m, z);
+        }
+        flagsOf = -1;
+        return 5;
+    }
+    if (i->op == N_OFLAG) return 0;
+    if (i->fl & FLAGS) return i->cc;
+    if (i->op == N_FSET) {
+        Src a = src(i->a), b = src(i->b);
+        int r = a.r;
+        if (a.k) loadR(r = X5, a.m);
+        if (b.k == 1) rm(0x66, 0x0F2E, 4, r, b.m, 0);
+        else rrp(0x66, 0x0F2E, 4, r, b.r);
+        flagsOf = -1;
+        switch (i->cc) {
+        case F_UNO: return 10;
+        case F_OEQ: return CC_OEQ;
+        case F_ONE: return 5;
+        case F_UNE: return CC_UNE;
+        case F_OGT: return 7;
+        case F_OGE: return 3;
+        }
+        die("a comparison", 0);
+    }
+    int w = sizeOf(i->y), a = i->a, b = i->b;
+    if (N[a].fl & FOLD && N[a].op == N_AND) {
+        Node *g = &N[a];
+        int x = g->a;
+        w = sizeOf(g->t);
+        Src y = src(g->b), s;
+        if (N[x].fl & FOLD) w = sizeOf(N[x].t);
+        s = src(x);
+        if (y.k == 1) {
+            if (s.k == 1) die("a test of two words", 0);
+            Src t = s;
+            s = y;
+            y = t;
+        }
+        if (y.k == 2) {
+            if (y.v >= 0 && y.v < 256 && (s.k == 1 || y.v < 128 || s.r < 4)) w = 1;
+            else if (y.v >= 0 && w == 8) w = 4;
+            if (s.k == 1) rm(0, w == 1 ? 0xF6 : 0xF7, w, 0, s.m, w == 1 ? 1 : 4);
+            else rr(w == 1 ? 0xF6 : 0xF7, w, 0, s.r);
+            if (w == 1) b1((int)y.v);
+            else b4(y.v);
+        } else if (s.k == 1) rm(0, w == 1 ? 0x84 : 0x85, w, y.r, s.m, 0);
+        else rr(w == 1 ? 0x84 : 0x85, w, y.r, s.r);
+        flagsOf = -1;
+        return i->cc;
+    }
+    if (isK(b, 0) && flagsOf == a && a >= 0 && (i->cc == 4 || i->cc == 5) && w == sizeOf(N[a].t)) {
+        flagsOf = -1;
+        return i->cc;
+    }
+    if (constant(b) && !isC(b)) { /* an address */
+        Src x = src(a);
+        if (x.k == 2) die("a comparison of constants", 0);
+        Src y = src(b);
+        if (x.k == 1) aluM(7, w, x.m, y);
+        else alu(7, w, x.r, y);
+        flagsOf = -1;
+        return i->cc;
+    }
+    Src x = src(a), y;
+    if (constant(a)) {
+        if (x.k) x = inReg(x, 8);
+        y = src(b);
+    } else {
+        y = src(b);
+        if (x.k == 1 && y.k == 1) x = inReg(x, w == 1 ? 4 : w);
+    }
+    if (y.k == 2 && x.k == 0) {
+        if (w == 1) y.v = (int8_t)y.v;
+        if (!y.v) rr(w == 1 ? 0x84 : 0x85, w, x.r, x.r);
+        else if (w == 1) {
+            rr(0x80, 1, 7, x.r);
+            b1((int)y.v);
+        } else {
+            if (w == 4) y.v = (i32)y.v;
+            alu(7, w, x.r, y);
+        }
+    } else if (x.k == 1) {
+        if (w == 4 && y.k == 2) y.v = (i32)y.v;
+        aluM(7, w, x.m, y);
+    } else if (w == 1) {
+        if (y.k == 1) rm(0, 0x3A, 1, x.r, y.m, 0);
+        else rr(0x38, 1, y.r, x.r);
+    } else alu(7, w, x.r, y);
+    flagsOf = -1;
+    return i->cc;
+}
+static void zeroBytes(Mem m, i64 k) {
+    if (k > 8) rr(0x0F57, 4, X5, X5);
+    for (; k >= 16; k -= 16, m.disp += 16) rm(0, 0x0F11, 4, X5, m, 0);
+    if (k) {
+        rm(0, 0xC7, 8, 0, m, 4);
+        b4(0);
+    }
+}
+TLS int nextWithin; /* the moves between instructions written so far */
+/* The moves that take place right after instruction n, together with its results: those are written last, and may be
+ * where a value that leaves was. */
+static void after(void) {
+    for (; nextWithin < nWithin && Mo[within[nextWithin]].pos == here2 + 2; nextWithin++)
+        addMv(Mo[within[nextWithin]].to, Mo[within[nextWithin]].from);
+    moves();
+}
+static void lateResult(int n, int r) {
+    int p = place1(n, here2 + 2), w = webOf(n);
+    if (p != NOWHERE) {
+        addMv(p, r);
+        if (p < FRAMED && W[w].stack && W[w].atDef) addMv(FRAMED + w, r);
+    }
+    after();
+}
+static void callOut(int n) {
+    Node *i = &N[n];
+    for (int k = 4; k < i->k; k++) {
+        int o = A[i->b + k], p = placeUsed(o, here2);
+        Mem m = at(RSP, 8 * k);
+        if (p <= -2) constTo(m, -2 - p);
+        else if (p < FRAMED) storeR(m, p);
+        else {
+            loadR(R11, slotOf(p - FRAMED));
+            storeR(m, R11);
         }
     }
-    for (int k = pushed - 1; k >= 0; k--) {
-        rex(0, 0, 0, pushes[k], false);
-        b1(0x58 | (pushes[k] & 7));
+    for (int k = 0; k < i->k && k < 4; k++) {
+        int o = A[i->b + k];
+        addMv(N[o].t == T_DBL ? X0 + k : argReg[k], placeUsed(o, here2));
+    }
+    int far_ = -1;
+    if (i->x < 0) {
+        far_ = placeUsed(i->a, here2);
+        if (far_ < 0 || far_ >= FRAMED || CALLER_G >> far_ & 1) {
+            addMv(RAX, far_);
+            far_ = RAX;
+        }
+    }
+    moves();
+    if (i->x >= 0) {
+        b1(0xE8);
+        rel(&code, code.n, i->x, 4);
+        b4(0);
+    } else rr(0xFF, 4, 2, far_);
+    int hi = i->next;
+    while (hi >= 0 && (N[hi].op != N_RES2 || N[hi].a != n)) hi = N[hi].op == N_RES2 || (N[hi].fl & FOLD) ? N[hi].next : -1;
+    for (int half = 0; half < 2; half++) {
+        int v = half ? hi : n;
+        if (v < 0 || N[v].t == T_VOID) continue;
+        int p = place1(v, here2 + 2), r = half ? RDX : N[v].t == T_DBL ? X0 : RAX;
+        if (p == NOWHERE) continue;
+        addMv(p, r);
+        int w = webOf(v);
+        if (p < FRAMED && W[w].stack && W[w].atDef) addMv(FRAMED + w, r);
+    }
+    after();
+    flagsOf = -1;
+}
+TLS u8 saved[24];
+TLS int nSaved, savedG, savedAt; /* saved: those pushed, then, from savedG, those kept in the frame at savedAt */
+static void epilogue(void) {
+    for (int k = savedG; k < nSaved; k++) rm(0, 0x0F28, 4, saved[k], at(RSP, savedAt + 16 * (k - savedG)), 0);
+    if (frame) {
+        Src s = {2, 0, at(0, 0), frame};
+        alu(0, 8, RSP, s);
+    }
+    for (int k = savedG - 1; k >= 0; k--) {
+        rex(0, 0, 0, saved[k], false);
+        b1(0x58 | (saved[k] & 7));
     }
     b1(0xC3);
 }
-
-static void emit(int n, int next) {
-    Ins *i = &I[n];
-    Opd a = i->a, b = i->b;
-    if (i->fold && i->op != I_OVF) return;
-    if (i->d >= 0 && vEnd[i->d] < 0 && pure(i->op)) return;
-    switch (i->op) {
-    case I_NOP:
-    case I_ENTRY: break;
-    case I_MOV: {
-        int d = dest(i->d);
-        into(d, a);
-        out(i->d, d);
-        break;
+TLS i32 *alias; /* where a jump to a block goes: past the blocks that only jump */
+TLS int cAlias;
+static void branch(int b, int next) {
+    Node *t = &N[termOf(b)];
+    int x = alias[t->x], y = alias[t->y], mx = onWay[2 * b], my = onWay[2 * b + 1], cc = test(t->a);
+    if (mx >= 0 || my >= 0) {
+        bool first = mx >= 0 && (my < 0 || freq[t->x] >= freq[t->y]);
+        if ((mx < 0) != (my < 0) && B[first ? t->x : t->y].cold && !B[first ? t->y : t->x].cold) first = !first;
+        /* `first`: the first way goes on here, with its moves; the other one jumps, to its moves if it has any. */
+        int other = first ? (my >= 0 ? nB + 2 * b + 1 : y) : (mx >= 0 ? nB + 2 * b : x);
+        if (cc == CC_OEQ || cc == CC_UNE) {
+            if ((cc == CC_UNE) != first) {
+                jumpTo(5, other);
+                jumpTo(10, other);
+            } else { /* the other way when equal: a jump over the jump */
+                int over = nB + 2 * nB + b;
+                jumpTo(5, over);
+                jumpTo(10, over);
+                jumpTo(-1, other);
+                setLabel(over);
+            }
+        } else jumpTo(first ? cc ^ 1 : cc, other);
+        int m = first ? mx : my, to = first ? x : y;
+        if (m >= 0) moveList(m);
+        onWay[2 * b + !first] = -1;
+        if (to != next) jumpTo(-1, to);
+        return;
     }
-    case I_LD: {
-        int d = dest(i->d);
-        Mem m = memOf(a, R11);
-        if (i->w == 1) rm(0, 0x0FB6, 4, d, m, 0);
-        else rm(0, 0x8B, i->w, d, m, 0);
-        out(i->d, d);
-        break;
-    }
-    case I_ST: {
-        Mem m = memOf(a, R11);
-        i64 v = i->w == 1 ? (int8_t)b.d : i->w == 4 ? (i32)b.d : b.d;
-        if (b.k == O_IMM && v == (i32)v) {
-            int t = i->w == 1 ? 1 : 4;
-            rm(0, i->w == 1 ? 0xC6 : 0xC7, i->w, 0, m, t);
-            if (t == 1) b1((int)v);
-            else b4(v);
-            break;
+    if (cc == CC_OEQ || cc == CC_UNE) {
+        if (cc == CC_OEQ) {
+            int z = x;
+            x = y;
+            y = z;
         }
-        int r = inReg(b, RAX);
-        rm(0, i->w == 1 ? 0x88 : 0x89, i->w, r, m, 0);
-        break;
+        jumpTo(5, x);
+        jumpTo(10, x);
+        if (y != next) jumpTo(-1, y);
+        return;
     }
-    case I_ST0: zero16(memOf(a, R11)); break;
-    case I_ZERO: {
-        Mem m = memOf(a, R11);
-        int k = 0;
-        for (; k + 16 <= i->x; k += 16) {
-            zero16(m);
-            m.disp += 16;
-        }
-        if (k < i->x) {
-            rm(0, 0xC7, 8, 0, m, 4);
-            b4(0);
-        }
-        break;
+    if (x == next) jumpTo(cc ^ 1, y);
+    else {
+        jumpTo(cc, x);
+        if (y != next) jumpTo(-1, y);
     }
-    case I_ADD:
-    case I_SUB:
-    case I_AND:
-    case I_OR:
-    case I_XOR:
-    case I_MUL: {
-        int d = dest(i->d), w = i->w == 8 ? 8 : 4;
-        if (i->op != I_SUB &&
-            (a.k == O_IMM || (b.k == O_REG && vReg[b.v] == d && d != RAX && !(a.k == O_REG && vReg[a.v] == d)))) {
-            Opd x = a;
+}
+static void write1(int n, int next) {
+    Node *i = &N[n];
+    int op = i->op, d, w = i->t == T_I32 || i->t == T_I1 || i->t == T_I8 || i->t == T_I16 ? 4 : 8;
+    switch (op) {
+    case N_ADD:
+    case N_SUB:
+    case N_AND:
+    case N_OR:
+    case N_XOR: {
+        d = dest(n);
+        Src a = src(i->a), b = src(i->b);
+        if (w == 4 && b.k == 2) b.v = (i32)b.v;
+        if (op == N_SUB && a.k == 2 && !a.v && b.k != 2) { /* 0 - b */
+            put1(d, b, w);
+            rr(0xF7, w, 3, d);
+            result(n, d);
+            flagsOf = n;
+            return;
+        }
+        if (op != N_SUB && b.k == 0 && b.r == d) {
+            Src s = a;
             a = b;
-            b = x;
+            b = s;
         }
-        if (i->op == I_SUB && b.k == O_REG && vReg[b.v] == d && d != RAX) {
-            movRR(R11, d);
-            into(d, a);
-            rr(0x29, w, R11, d);
-            out(i->d, d);
-            break;
+        if (op == N_ADD && a.k == 0 && a.r != d && b.k != 1) {
+            Mem m = at(a.r, b.k ? b.v : 0);
+            if (!b.k) m.idx = b.r, m.scale = 1;
+            rm(0, 0x8D, w, d, m, 0);
+            result(n, d);
+            return;
         }
-        if (i->op == I_ADD && w == 8 && a.k == O_REG && vReg[a.v] >= 0 && vReg[a.v] != d && b.k == O_IMM &&
-            b.d == (i32)b.d) {
-            rm(0, 0x8D, 8, d, at(vReg[a.v], b.d), 0);
-            out(i->d, d);
-            break;
+        put1(d, a, w);
+        if (op == N_ADD && b.k == 2 && (b.v == 1 || b.v == -1)) rr(0xFF, w, b.v < 0, d);
+        else alu(groupOf(op), w, d, b);
+        flagsOf = -1;
+        result(n, d);
+        if (d != R11) flagsOf = n;
+        return;
+    }
+    case N_OADD:
+    case N_OSUB: {
+        d = dest(n);
+        Src a = src(i->a), b = src(i->b);
+        if (op == N_OADD && b.k == 0 && b.r == d) {
+            Src s = a;
+            a = b;
+            b = s;
         }
-        into(d, a);
-        static const u8 rmOp[] = {0x03, 0x2B, 0, 0x23, 0x0B, 0x33}, ext[] = {0, 5, 0, 4, 1, 6};
-        int k = i->op - I_ADD;
-        if (i->op == I_MUL) {
-            if (b.k == O_IMM && b.d == (i32)b.d) {
-                rr(0x69, w, d, d);
-                b4(b.d);
-            } else if (b.k == O_REG && vReg[b.v] < 0) rm(0, 0x0FAF, w, d, slotOf(b.v), 0);
-            else rr(0x0FAF, w, d, inReg(b, R11));
-        } else if (b.k == O_IMM && b.d == (int8_t)b.d) {
-            rr(0x83, w, ext[k], d);
-            b1((int)b.d);
-        } else if (b.k == O_IMM && b.d == (i32)b.d) {
-            rr(0x81, w, ext[k], d);
-            b4(b.d);
-        } else if (b.k == O_REG && vReg[b.v] < 0) rm(0, rmOp[k], w, d, slotOf(b.v), 0);
-        else rr(rmOp[k], w, d, inReg(b, R11));
-        out(i->d, d);
-        break;
+        put1(d, a, 8);
+        if (b.k == 2 && (b.v == 1 || b.v == -1)) rr(0xFF, 8, (b.v < 0) != (op == N_OSUB), d);
+        else alu(op == N_OADD ? 0 : 5, 8, d, b);
+        flagsUsed = true;
+        result(n, d);
+        flagsOf = -1;
+        return;
     }
-    case I_SHL:
-    case I_SHR: {
-        if (b.k != O_IMM) die("a shift by a value", 0);
-        int d = dest(i->d);
-        into(d, a);
-        rr(0xC1, i->w, i->op == I_SHL ? 4 : 5, d);
-        b1((int)b.d);
-        out(i->d, d);
-        break;
-    }
-    case I_ZX8:
-    case I_ZX16: {
-        int d = dest(i->d), op = i->op == I_ZX8 ? 0x0FB6 : 0x0FB7;
-        if (a.k == O_REG && vReg[a.v] < 0) rm(0, op, 4, d, slotOf(a.v), 0);
-        else rr(op, i->op == I_ZX8 ? 1 : 4, d, inReg(a, RAX));
-        out(i->d, d);
-        break;
-    }
-    case I_ZX32: {
-        int d = dest(i->d);
-        if (vReg[a.v] < 0) rm(0, 0x8B, 4, d, slotOf(a.v), 0);
-        else rr(0x8B, 4, d, vReg[a.v]);
-        out(i->d, d);
-        break;
-    }
-    case I_SX32: {
-        int d = dest(i->d);
-        if (vReg[a.v] < 0) rm(0, 0x63, 8, d, slotOf(a.v), 0);
-        else rr(0x63, 8, d, vReg[a.v]);
-        out(i->d, d);
-        break;
-    }
-    case I_IDX: {
-        int d = dest(i->d), x = inReg(b, RAX), s = i->x;
-        if (s != 1 && s != 2 && s != 4 && s != 8) {
-            movRR(RAX, x);
-            x = RAX;
-            if (s == 16) {
-                rr(0xC1, 8, 4, RAX);
-                b1(4);
-            } else {
-                rr(0x69, 8, RAX, RAX);
-                b4(s);
+    case N_MUL:
+    case N_OMUL: {
+        d = dest(n);
+        Src a = src(i->a), b = src(i->b);
+        if (b.k == 2) {
+            i64 v = w == 4 ? (i32)b.v : b.v;
+            if (op == N_MUL && a.k == 0 && (v == 3 || v == 5 || v == 9)) {
+                Mem m = at(a.r, 0);
+                m.idx = a.r;
+                m.scale = (int)v - 1;
+                rm(0, 0x8D, w, d, m, 0);
+                result(n, d);
+                return;
             }
-            s = 1;
-        }
-        Mem m = memOf(a, R11);
-        if (m.sym >= 0) {
-            rm(0, 0x8D, 8, R11, m, 0);
-            m = at(R11, 0);
-        }
-        if (m.base == RSP && s == 1) {
-            m.idx = x;
-            m.scale = 1;
+            if (a.k == 2) a = inReg(a, 8);
+            bool short_ = v == (int8_t)v;
+            if (a.k == 1) rm(0, short_ ? 0x6B : 0x69, w, d, a.m, short_ ? 1 : 4);
+            else rr(short_ ? 0x6B : 0x69, w, d, a.r);
+            if (short_) b1((int)v);
+            else b4(v);
         } else {
-            m.idx = x;
-            m.scale = s;
+            if (b.k == 0 && b.r == d) {
+                Src s = a;
+                a = b;
+                b = s;
+            }
+            put1(d, a, w);
+            if (b.k == 1) rm(0, 0x0FAF, w, d, b.m, 0);
+            else if (b.k == 0) rr(0x0FAF, w, d, b.r);
+            else die("a product of constants", 0);
         }
-        rm(0, 0x8D, 8, d, m, 0);
-        out(i->d, d);
-        break;
+        flagsUsed = op == N_OMUL;
+        result(n, d);
+        flagsOf = -1;
+        return;
     }
-    case I_SET: {
-        int cc = cmp(i);
-        if (vReg[i->d] >= 0) rr(0x0F90 | cc, 1, 0, vReg[i->d]);
-        else rm(0, 0x0F90 | cc, 1, 0, slotOf(i->d), 0);
-        break;
-    }
-    case I_FSET: {
-        int cc = fcmp(i);
-        rr(0x0F90 | cc, 1, 0, RAX);
-        if (i->cc == F_OEQ) {
-            rr(0x0F9B, 1, 0, R11);
-            rr(0x21, 4, R11, RAX);
-        } else if (i->cc == F_UNE) {
-            rr(0x0F9A, 1, 0, R11);
-            rr(0x09, 4, R11, RAX);
-        }
-        out(i->d, RAX);
-        break;
-    }
-    case I_NOT1: {
-        int d = dest(i->d);
-        into(d, a);
-        rr(0x83, 4, 6, d);
-        b1(1);
-        out(i->d, d);
-        break;
-    }
-    case I_FADD:
-    case I_FSUB:
-    case I_FMUL:
-    case I_FDIV: {
-        movX(0, a);
-        movX(1, b);
-        b1(0xF2);
-        rr(i->op == I_FADD ? 0x0F58 : i->op == I_FSUB ? 0x0F5C : i->op == I_FMUL ? 0x0F59 : 0x0F5E, 4, 0, 1);
-        int d = dest(i->d);
-        b1(0x66);
-        rr(0x0F7E, 8, 0, d);
-        out(i->d, d);
-        break;
-    }
-    case I_OVF: {
-        into(RAX, a);
-        if (b.k == O_IMM && b.d != (i32)b.d) { into(R11, b); }
-        int k = i->cc;
-        if (b.k == O_IMM && b.d == (i32)b.d) {
-            if (k == I_MUL) {
-                rr(0x69, 8, RAX, RAX);
-                b4(b.d);
-            } else {
-                rr(0x81, 8, k == I_ADD ? 0 : 5, RAX);
-                b4(b.d);
+    case N_OFLAG: /* right after its sum */
+        d = dest(n);
+        rr(0x0F90, 1, 0, d);
+        rr(0x0FB6, 1, d, d);
+        result(n, d);
+        return;
+    case N_SHL:
+    case N_SHR:
+    case N_SAR: {
+        d = dest(n);
+        Src a = src(i->a), b = src(i->b);
+        if (b.k == 2) {
+            int s = (int)b.v & (w == 8 ? 63 : 31);
+            if (op == N_SHL && s >= 1 && s <= 3 && a.k == 0 && a.r != d) {
+                Mem m = at(s == 1 ? a.r : -1, 0);
+                m.idx = a.r;
+                m.scale = s == 1 ? 1 : 1 << s;
+                rm(0, 0x8D, w, d, m, 0);
+                result(n, d);
+                return;
+            }
+            put1(d, a, w);
+            if (op == N_SHL && s == 1) rr(0x01, w, d, d);
+            else if (s) {
+                rr(0xC1, w, op == N_SHL ? 4 : op == N_SHR ? 5 : 7, d);
+                b1(s);
             }
         } else {
-            int r = b.k == O_IMM ? R11 : inReg(b, R11);
-            rr(k == I_ADD ? 0x03 : k == I_SUB ? 0x2B : 0x0FAF, 8, RAX, r);
+            put1(d, a, w);
+            put1(RCX, b, 8);
+            rr(0xD3, w, op == N_SHL ? 4 : op == N_SHR ? 5 : 7, d);
         }
-        if (!i->fold && vEnd[i->d2] >= 0) {
-            if (vReg[i->d2] >= 0) rr(0x0F90, 1, 0, vReg[i->d2]);
-            else rm(0, 0x0F90, 1, 0, slotOf(i->d2), 0);
-        }
-        out(i->d, RAX);
-        break;
+        flagsOf = -1;
+        result(n, d);
+        return;
     }
-    case I_DIV:
-    case I_REM: {
-        int w = i->w;
-        into(R11, b);
-        into(RAX, a);
-        if (w == 8) b1(0x48);
+    case N_MULH: {
+        Src a = src(i->a), b = src(i->b);
+        if (b.k == 0 && b.r == RAX) {
+            Src s = a;
+            a = b;
+            b = s;
+        }
+        if (b.k == 2) { /* the constant in RAX, unless the other one is there */
+            if (a.k == 0 && a.r == RAX) {
+                movRI(R11, b.v);
+                b.k = 0;
+                b.r = R11;
+            } else {
+                movRI(RAX, b.v);
+                b = a;
+                a.k = 0;
+                a.r = RAX;
+            }
+        }
+        put1(RAX, a, 8);
+        if (b.k == 1) rm(0, 0xF7, 8, 5, b.m, 0);
+        else rr(0xF7, 8, 5, b.r);
+        flagsOf = -1;
+        lateResult(n, RDX);
+        return;
+    }
+    case N_DIV:
+    case N_REM: {
+        if (w != 8) die("a division of 32 bits", 0);
+        Src a = src(i->a), b = src(i->b);
+        if (b.k == 2 || (b.k == 0 && (b.r == RAX || b.r == RDX))) {
+            put1(R11, b, 8);
+            b.k = 0;
+            b.r = R11;
+        }
+        put1(RAX, a, 8);
+        b1(0x48);
         b1(0x99);
-        rr(0xF7, w, 7, R11);
-        out(i->d, i->op == I_DIV ? RAX : RDX);
-        break;
+        if (b.k == 1) rm(0, 0xF7, 8, 7, b.m, 0);
+        else rr(0xF7, 8, 7, b.r);
+        flagsOf = -1;
+        lateResult(n, op == N_DIV ? RAX : RDX);
+        return;
     }
-    case I_SEL: {
-        into(R11, b);
-        into(RAX, a);
-        if (vReg[i->x] >= 0) rr(0x84, 1, vReg[i->x], vReg[i->x]);
+    case N_IMM:
+        d = dest(n);
+        constIn(d, i->a);
+        result(n, d);
+        return;
+    case N_ADDR:
+        d = dest(n);
+        rm(0, 0x8D, 8, d, memOf(i), 0);
+        result(n, d);
+        return;
+    case N_ZX: {
+        d = dest(n);
+        Src a = src(i->a);
+        int o = i->y <= T_I8 ? 0x0FB6 : 0x0FB7;
+        if (i->y == T_I32) {
+            if (a.k == 1) rm(0, 0x8B, 4, d, a.m, 0);
+            else rr(0x89, 4, a.r, d);
+        } else if (a.k == 1) rm(0, o, 4, d, a.m, 0);
+        else rr(o, i->y <= T_I8 ? 1 : 4, d, a.r);
+        result(n, d);
+        return;
+    }
+    case N_SX: {
+        d = dest(n);
+        Src a = src(i->a);
+        if (a.k == 1) rm(0, 0x63, 8, d, a.m, 0);
+        else rr(0x63, 8, d, a.r);
+        result(n, d);
+        return;
+    }
+    case N_SET:
+    case N_FSET: {
+        d = dest(n);
+        if (op == N_FSET && (i->cc == F_OEQ || i->cc == F_UNE)) {
+            Src a = src(i->a), b = src(i->b);
+            put1(X5, a, 8);
+            if (b.k == 1) rm(0xF2, 0x0FC2, 4, X5, b.m, 1);
+            else rrp(0xF2, 0x0FC2, 4, X5, b.r);
+            b1(i->cc == F_OEQ ? 0 : 4);
+            rrp(0x66, 0x0F7E, 4, X5, d);
+            Src one = {2, 0, b.m, 1};
+            alu(4, 4, d, one);
+            flagsOf = -1;
+            result(n, d);
+            return;
+        }
+        i->fl |= FOLD;
+        int cc = test(n);
+        N[n].fl &= (u8)~FOLD;
+        rr(0x0F90 | cc, 1, 0, d);
+        rr(0x0FB6, 1, d, d);
+        result(n, d);
+        return;
+    }
+    case N_NOT: {
+        d = dest(n);
+        put1(d, src(i->a), 4);
+        Src one = {2, 0, at(0, 0), 1};
+        alu(6, 4, d, one);
+        flagsOf = -1;
+        result(n, d);
+        return;
+    }
+    case N_SEL: {
+        d = dest(n);
+        int cc = test(i->a);
+        flagsUsed = true;
+        put1(d, src(i->c), 8);
+        Src b = src(i->b);
+        if (b.k == 1) rm(0, 0x0F40 | cc, w, d, b.m, 0);
+        else rr(0x0F40 | cc, w, d, b.r);
+        result(n, d);
+        return;
+    }
+    case N_I2D: {
+        d = dest(n);
+        Src a = src(i->a);
+        rr(0x0F57, 4, d, d);
+        if (a.k == 1) rm(0xF2, 0x0F2A, 8, d, a.m, 0);
+        else rrp(0xF2, 0x0F2A, 8, d, a.r);
+        result(n, d);
+        return;
+    }
+    case N_BITSD: {
+        d = dest(n);
+        Src a = src(i->a);
+        if (a.k == 1) loadR(d, a.m);
+        else rrp(0x66, 0x0F6E, 8, d, a.r);
+        result(n, d);
+        return;
+    }
+    case N_BITSI: {
+        d = dest(n);
+        Src a = src(i->a);
+        if (a.k == 1) loadR(d, a.m);
+        else rrp(0x66, 0x0F7E, 8, a.r, d);
+        result(n, d);
+        return;
+    }
+    case N_FADD:
+    case N_FSUB:
+    case N_FMUL:
+    case N_FDIV: {
+        d = dest(n);
+        Src a = src(i->a), b = src(i->b);
+        if ((op == N_FADD || op == N_FMUL) && b.k == 0 && b.r == d) {
+            Src s = a;
+            a = b;
+            b = s;
+        }
+        put1(d, a, 8);
+        int o = op == N_FADD ? 0x0F58 : op == N_FMUL ? 0x0F59 : op == N_FSUB ? 0x0F5C : 0x0F5E;
+        if (b.k == 1) rm(0xF2, o, 4, d, b.m, 0);
+        else rrp(0xF2, o, 4, d, b.r);
+        result(n, d);
+        return;
+    }
+    case N_FNEG:
+        d = dest(n);
+        put1(d, src(i->a), 8);
+        if (signAt < 0) {
+            static const u64 bits[2] = {1ull << 63, 0};
+            alignSec(&sec[RDATA], 16, 0);
+            signAt = sec[RDATA].n;
+            put(&sec[RDATA], bits, 16);
+        }
+        rm(0, 0x0F57, 4, d, inData((u32)signAt), 0);
+        result(n, d);
+        return;
+    case N_LD: {
+        d = dest(n);
+        Mem m = memOf(i);
+        if (d >= X0) loadR(d, m);
+        else if (i->t == T_I8) rm(0, 0x0FB6, 4, d, m, 0);
+        else if (i->t == T_I16) rm(0, 0x0FB7, 4, d, m, 0);
+        else rm(0, 0x8B, i->t == T_I32 ? 4 : 8, d, m, 0);
+        result(n, d);
+        return;
+    }
+    case N_ST: {
+        Mem m = memOf(i);
+        int c = i->c, s = sizeOf(i->t);
+        if (!constant(c) && (N[c].fl & FOLD)) {
+            Src b = src(N[c].b);
+            if (b.k == 1) b = inReg(b, s);
+            if (s == 4 && b.k == 2) b.v = (i32)b.v;
+            aluM(groupOf(N[c].op), s, m, b);
+            flagsOf = -1;
+            return;
+        }
+        if (N[c].op == N_CONST || N[c].op == N_DCONST) {
+            i64 v = N[c].k;
+            if (s == 8 && v != (i32)v) {
+                movRI(R11, v);
+                storeR(m, R11);
+            } else {
+                if (s == 2) b1(0x66);
+                rm(0, s == 1 ? 0xC6 : 0xC7, s == 2 ? 4 : s, 0, m, s == 8 ? 4 : s);
+                if (s == 1) b1((int)v);
+                else if (s == 2) {
+                    b1((int)v & 255);
+                    b1((int)(v >> 8) & 255);
+                } else b4(v);
+            }
+            return;
+        }
+        Src b = src(c);
+        if (b.k == 1) {
+            int r = i->t == T_DBL ? X5 : R11;
+            loadR(r, b.m);
+            b.r = r;
+        }
+        if (b.r >= X0) storeR(m, b.r);
+        else if (s == 1) rm(0, 0x88, 1, b.r, m, 0);
         else {
-            rm(0, 0x80, 1, 7, slotOf(i->x), 1);
-            b1(0);
+            if (s == 2) b1(0x66);
+            rm(0, 0x89, s == 2 ? 4 : s, b.r, m, 0);
         }
-        rr(0x0F44, 8, RAX, R11);
-        out(i->d, RAX);
-        break;
+        return;
     }
-    case I_CALL: {
-        Mv m[4];
-        int nm = 0;
-        zeroX = false;
-        for (int k = 4; k < i->y; k++) {
-            Mv s;
-            struct Arg *g = &A[i->x + k];
-            source(&s, g->o);
-            s.dreg = -1;
-            s.dmem = 32 + 8 * (k - 4);
-            s.w = g->t == T_I1 || g->t == T_I8 ? 1 : 8;
-            if (g->t == T_I8 && g->o.k == O_IMM) s.o.d &= 255;
-            oneMove(&s);
-        }
-        if (a.k != O_SYM) into(R11, a);
-        for (int k = 0; k < i->y && k < 4; k++) {
-            struct Arg *g = &A[i->x + k];
-            if (g->t == T_DBL) {
-                if (g->o.k != O_IMM) die("a double argument", 0);
-                movRI(RAX, g->o.d);
-                b1(0x66);
-                rr(0x0F6E, 8, k, RAX);
-                continue;
-            }
-            source(&m[nm], g->o);
-            if (g->t == T_I8 && g->o.k == O_IMM) m[nm].o.d &= 255;
-            m[nm].dreg = argReg[k];
-            m[nm].dmem = -1;
-            m[nm].w = g->t == T_I1 || g->t == T_I8 ? 1 : g->t == T_I32 ? 4 : 8;
-            nm++;
-        }
-        moves(m, nm);
-        if (a.k == O_SYM) {
-            b1(0xE8);
-            rel(T, T->n, a.v, 4);
-            b4(0);
-        } else rr(0xFF, 4, 2, R11);
-        bool hi = i->d2 >= 0 && vEnd[i->d2] >= 0;
-        if (hi && i->d >= 0 && vEnd[i->d] >= 0 && vReg[i->d] == RDX) {
-            movRR(R11, RDX);
-            movRR(RDX, RAX);
-            out(i->d2, R11);
-        } else {
-            if (i->d >= 0) out(i->d, RAX);
-            if (hi) out(i->d2, RDX);
-        }
-        break;
+    case N_ZERO: zeroBytes(memOf(i), i->x); return;
+    case N_CALL: callOut(n); return;
+    case N_JMP: {
+        int b = i->blk, to = alias[i->x];
+        if (atEnd[b] >= 0) moveList(atEnd[b]);
+        if (to != next) jumpTo(-1, to);
+        return;
     }
-    case I_RET:
-        if (i->w != T_VOID) {
-            into(RAX, a);
-            if (i->w == T_II) into(RDX, b);
-        }
+    case N_BR: branch(i->blk, next); return;
+    case N_RET:
+        if (i->a >= 0) addMv(N[i->a].t == T_DBL ? X0 : RAX, placeUsed(i->a, here2));
+        if (i->b >= 0) addMv(RDX, placeUsed(i->b, here2));
+        moves();
         epilogue();
-        break;
-    case I_JMP:
-        phiMoves(cur, i->x, true);
-        if (i->x != next) jmpTo(-1, i->x);
-        break;
-    case I_BR: {
-        bool pt = phiMoves(cur, i->x, false), pf = phiMoves(cur, i->y, false);
-        if (!pt && !pf) {
-            int fall = i->x == next ? i->x : i->y;
-            cond(a, i->x, i->y, fall);
-            if (fall != next) jmpTo(-1, fall);
-            break;
-        }
-        int t = pt ? newLab() : i->x, f = pf ? newLab() : i->y;
-        if (pt) {
-            cond(a, t, f, t);
-            setLab(t);
-            phiMoves(cur, i->x, true);
-            if (pf || i->x != next) jmpTo(-1, i->x);
-            if (pf) {
-                setLab(f);
-                phiMoves(cur, i->y, true);
-                if (i->y != next) jmpTo(-1, i->y);
-            }
-        } else {
-            cond(a, t, f, f);
-            setLab(f);
-            phiMoves(cur, i->y, true);
-            if (i->y != next) jmpTo(-1, i->y);
-        }
-        break;
+        return;
     }
-    default: die("not written", 0);
-    }
+    die("an instruction it cannot write", 0);
 }
 
 /* ── One function ───────────────────────────────────────────────────────────────────────────────────────── */
-TLS struct BackE {
-    int s, t;
-} *back;
-TLS int nBack, cBack;
-static int bySrc(const void *a, const void *b) { return ((const struct BackE *)a)->s - ((const struct BackE *)b)->s; }
-static void function(const char *p, int symbol, const char *params) {
-    gen++;
-    usedN = 0;
-    nI = nV = nA = nF = nB = nO = nP = nE = nRetE = nFix = nLab = nBack = scopes = outArgs = nParam = 0;
-    cur = -1;
-    int entry = newB();
-    nameOf("entry", 5, 0, true)->blk = entry;
-    place(entry);
-    add(I_ENTRY);
-    for (const char *q = params; *q != ')';) {
-        eat(&q, ", ");
-        int t = type(&q);
-        need(&q, " %");
-        int n;
-        const char *s = ident(&q, &n);
-        int v = newV();
-        paramV[nParam++] = v;
-        defI[v] = 0;
-        Val x = {(u8)t, reg(v), NONE};
-        nameOf(s, n, 0, false)->val = x;
-        if (nParam == 80) die("parameters", params);
+#define T (&sec[TEXT])
+TLS bool *skipped; /* blocks that only jump, not written */
+TLS int cSkipped;
+static void aliases(void) {
+    ROOM(alias, nB, cAlias);
+    ROOM(skipped, nB, cSkipped);
+    for (int b = 0; b < nB; b++) {
+        int f = B[b].first;
+        alias[b] = b;
+        skipped[b] = B[b].reach && b != lay[0] && f >= 0 && N[f].op == N_JMP && N[f].x != b && atEnd[b] < 0 && atStart[b] < 0;
     }
-    body(p, 0, -1, 0, -1);
-
-    /* The phis' entries: names now known, predecessors where their block really ends; inlined returns gathered. */
-    for (int k = 0; k < nE; k++) {
-        if (E[k].name) {
-            Name *m = nameOf(E[k].name, E[k].len, E[k].scope, false);
-            if (m->val.t == 255) die("a phi of an unknown value", E[k].name);
-            E[k].val = m->val;
-        }
-        E[k].pred = B[E[k].pred].exit;
+    for (int k = 0; k < nWithin; k++) skipped[blkOf(Mo[within[k]].pos)] = false;
+    for (int b = 0; b < nB; b++) {
+        if (!skipped[b]) continue;
+        int x = b, steps = 0;
+        while (skipped[x] && ++steps < 64) x = N[B[x].first].x;
+        if (skipped[x]) skipped[b] = false; /* a circle */
+        else alias[b] = x;
     }
-    if (nRetE)
-        for (int f = 0; f < nP; f++)
-            if (P[f].e0 < 0) {
-                P[f].e0 = nE;
-                for (int k = 0; k < nRetE; k++)
-                    if (retE[k].phi == f) {
-                        GROW(E, nE, cE);
-                        memset(&E[nE], 0, sizeof *E);
-                        E[nE].pred = retE[k].pred;
-                        E[nE++].val.lo = retE[k].o;
-                        P[f].en++;
-                    }
-            }
-
-    for (int k = 0; k < nI; k++) useI(&I[k], 1);
-    for (int f = 0; f < nP; f++)
-        for (int k = 0; k < P[f].en; k++) {
-            useO(E[P[f].e0 + k].val.lo, 1);
-            if (P[f].dhi >= 0) useO(E[P[f].e0 + k].val.hi, 1);
-        }
-    for (int v = nV - 1; v >= 0; v--)
-        if (!useN[v]) drop(v);
+}
+static void pad(Sec *s, int n) {
+    static const u8 nop[9][9] = {{0x90},
+                                 {0x66, 0x90},
+                                 {0x0F, 0x1F, 0x00},
+                                 {0x0F, 0x1F, 0x40, 0x00},
+                                 {0x0F, 0x1F, 0x44, 0x00, 0x00},
+                                 {0x66, 0x0F, 0x1F, 0x44, 0x00, 0x00},
+                                 {0x0F, 0x1F, 0x80, 0x00, 0x00, 0x00, 0x00},
+                                 {0x0F, 0x1F, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00},
+                                 {0x66, 0x0F, 0x1F, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00}};
+    while (n > 0) {
+        int k = n > 9 ? 9 : n;
+        put(s, nop[k - 1], (u32)k);
+        n -= k;
+    }
+}
+TLS i32 *before2; /* the bytes the items before each one add */
+TLS int cBefore2;
+/* Puts the code in .text with its jumps, the short ones wherever they reach. */
+static void assemble(void) {
+    ROOM(before2, nIt + 1, cBefore2);
     for (bool again = true; again;) {
         again = false;
-        for (int f = nP - 1; f >= 0; f--)
-            for (int half = 0; half < 2; half++) {
-                int d = half ? P[f].dhi : P[f].dlo;
-                if (d < 0 || useN[d]) continue;
-                again = true;
-                if (half) P[f].dhi = -1;
-                else P[f].dlo = -1;
-                for (int k = 0; k < P[f].en; k++) {
-                    Opd o = half ? E[P[f].e0 + k].val.hi : E[P[f].e0 + k].val.lo;
-                    useO(o, -1);
-                    if (o.k == O_REG || o.k == O_DISP) drop(o.v);
-                }
-            }
-    }
-
-    for (int o = 0; o < nO; o++) {
-        Blk *b = &B[order[o]];
-        if (b->term < 0) die("a block without an end", 0);
-        Ins *t = &I[b->term];
-        if (t->op == I_BR && isReg(t->a)) {
-            int d = defI[t->a.v];
-            if (!join(t->a.v, b->start) && d >= b->start && I[d].op == I_OVF && I[d].d2 == t->a.v &&
-                useN[t->a.v] == 1) {
-                bool close_ = true;
-                for (int k = d + 1; k < b->term && close_; k++) close_ = I[k].op == I_NOP;
-                I[d].fold = close_;
-            }
+        int add = 0;
+        for (int k = 0; k < nIt; k++) {
+            before2[k] = add;
+            struct Item *i = &It[k];
+            if (i->cc == -2) add += (int)(-(i64)(i->at + (u32)add) & 15);
+            else add += !i->big ? 2 : i->cc < 0 ? 5 : 6;
         }
-        for (int e = 0; e < 2; e++) {
-            if (t->op == I_RET || (t->op == I_JMP && e)) break;
-            int s = e ? t->y : t->x;
-            if (!B[s].placed) die("a jump to an unknown block", 0);
-            if (B[s].start <= b->start) {
-                GROW(back, nBack, cBack);
-                back[nBack].s = b->term;
-                back[nBack++].t = B[s].start;
-            }
+        before2[nIt] = add;
+        for (int k = 0; k < nIt; k++) {
+            struct Item *i = &It[k];
+            if (i->big || i->cc == -2) continue;
+            i64 d = (i64)La[i->to].at + before2[La[i->to].items] - ((i64)i->at + before2[k] + 2);
+            if (d != (int8_t)d) i->big = again = true;
         }
     }
-    qsort(back, (size_t)nBack, sizeof *back, bySrc);
-    if (nI + 2 > cCalls) {
-        cCalls = nI * 2 + 64;
-        callsBefore = mem(callsBefore, (size_t)cCalls * 4);
-        loopD = mem(loopD, (size_t)cCalls * 4);
+    u32 begin = T->n, from = 0;
+    int r = 0;
+    room(T, code.n + (u32)before2[nIt]);
+    for (int k = 0; k <= nIt; k++) {
+        u32 to = k < nIt ? It[k].at : code.n;
+        for (; r < code.nr && code.r[r].at < to; r++)
+            rel(T, begin + code.r[r].at + (u32)before2[k], code.r[r].sym, code.r[r].type);
+        put(T, code.b + from, to - from);
+        from = to;
+        if (k == nIt) break;
+        struct Item *i = &It[k];
+        if (i->cc == -2) {
+            pad(T, before2[k + 1] - before2[k]);
+            continue;
+        }
+        i32 size = before2[k + 1] - before2[k],
+            d = La[i->to].at + before2[La[i->to].items] - ((i32)i->at + before2[k] + size);
+        u8 c[6];
+        int n = 0;
+        if (!i->big) {
+            c[n++] = (u8)(i->cc < 0 ? 0xEB : 0x70 | i->cc);
+            c[n++] = (u8)d;
+        } else {
+            if (i->cc < 0) c[n++] = 0xE9;
+            else {
+                c[n++] = 0x0F;
+                c[n++] = (u8)(0x80 | i->cc);
+            }
+            memcpy(c + n, &d, 4);
+            n += 4;
+        }
+        put(T, c, (u32)n);
     }
-    memset(loopD, 0, (size_t)(nI + 1) * 4);
-    for (int k = 0; k < nBack; k++) {
-        loopD[back[k].t]++;
-        loopD[back[k].s + 1]--;
+}
+static void useFrame(int o) {
+    if (o >= 0 && N[o].op == N_FRAME) F[N[o].x].used = true;
+}
+static void writeFunction(int symbol) {
+    code.n = 0;
+    code.nr = 0;
+    nIt = 0;
+    flagsOf = -1;
+    flagsUsed = false;
+    ROOM(La, 4 * nB, cLa);
+    /* The frame, from its lowest word: the arguments of the calls, the words of the webs, the locals, the registers. */
+    int off = 0;
+    for (int o = 0; o < nLay; o++) {
+        for (int n = B[lay[o]].phis; n >= 0; n = N[n].next)
+            for (int k = 0; k < N[n].y; k++) useFrame(PA[N[n].x + k].val);
+        for (int n = B[lay[o]].first; n >= 0; n = N[n].next) {
+            Node *i = &N[n];
+            useFrame(i->a);
+            useFrame(i->c);
+            if (i->op != N_CALL) {
+                useFrame(i->b);
+                continue;
+            }
+            for (int k = 0; k < i->k; k++) useFrame(A[i->b + k]);
+            if (off < 32) off = 32;
+            if (8 * i->k > off) off = 8 * (int)i->k;
+        }
     }
-    int calls = 0, depth = 0;
-    static const float weight[] = {1, 8, 64, 512};
-    for (int k = 0; k < nI; k++) {
-        callsBefore[k] = calls;
-        depth += loopD[k];
-        loopW = weight[depth > 3 ? 3 : depth < 0 ? 0 : depth];
-        Ins *i = &I[k];
-        if (i->op == I_NOP || (i->fold && i->op != I_OVF)) continue;
-        if (i->op == I_CALL || i->op == I_DIV || i->op == I_REM) calls++;
-        if (i->op == I_BR) touchCond(i->a, 2 * k);
-        else {
-            touchO(i->a, 2 * k);
-            touchO(i->b, 2 * k);
+    bool calls = off > 0;
+    slotsAt = off;
+    off += 8 * nSlot;
+    for (int k = 0; k < nF; k++)
+        if (F[k].used) {
+            off = (off + 15) & ~15;
+            F[k].off = off;
+            off += F[k].size;
         }
-        if (i->op == I_SEL) touch(i->x, 2 * k, loopW);
-        if (i->op == I_CALL) {
-            if (i->y > outArgs) outArgs = i->y;
-            for (int g = 0; g < i->y; g++) {
-                touchO(A[i->x + g].o, 2 * k);
-                if (g < 4 && isReg(A[i->x + g].o)) vHint[A[i->x + g].o.v] = argReg[g];
-            }
-        }
-        if (i->d >= 0 && useN[i->d]) touch(i->d, 2 * k + 1, loopW);
-        if (i->d2 >= 0 && useN[i->d2] && !(i->op == I_OVF && i->fold)) touch(i->d2, 2 * k + 1, loopW);
-    }
-    callsBefore[nI] = callsBefore[nI + 1] = calls;
-    loopW = 1;
-    for (int k = 0; k < nParam; k++)
-        if (useN[paramV[k]]) {
-            touch(paramV[k], 0, 1);
-            if (k < 4 && vHint[paramV[k]] < 0) vHint[paramV[k]] = -1;
-        }
-    for (int f = 0; f < nP; f++)
-        for (int half = 0; half < 2; half++) {
-            int d = half ? P[f].dhi : P[f].dlo;
-            if (d < 0) continue;
-            touch(d, 2 * B[P[f].blk].start, 1);
-            for (int k = 0; k < P[f].en; k++) {
-                PhiE *e = &E[P[f].e0 + k];
-                int t = B[e->pred].term;
-                if (t < 0) die("a phi from an unknown block", 0);
-                touch(d, 2 * t + 1, 1);
-                touchO(half ? e->val.hi : e->val.lo, 2 * t);
-            }
-        }
-    for (int v = 0; v < nV; v++)
-        if (vEnd[v] >= 0)
-            for (int k = 0; k < nBack; k++)
-                if (vStart[v] < 2 * back[k].t && vEnd[v] >= 2 * back[k].t && vEnd[v] < 2 * back[k].s + 1)
-                    vEnd[v] = 2 * back[k].s + 1;
-    allocate();
-
-    /* The frame: outgoing arguments, allocas, slots; a parameter without a register stays where the caller put it. */
-    int off = 32 + 8 * (outArgs > 4 ? outArgs - 4 : 0);
-    off = (off + 15) & ~15;
-    for (int k = 0; k < nF; k++) {
-        frOff[k] = off;
-        off += frSize[k];
-    }
-    int npos = nI * 2 + 2, nFree = 0;
-    static _Thread_local int *freeS, cFree;
-    memset(bucket, 255, (size_t)(npos + 2) * 4);
-    for (int v = 0; v < nParam; v++)
-        if (vEnd[paramV[v]] >= 0 && vReg[paramV[v]] < 0) vSlot[paramV[v]] = -2 - v;
-    { /* slots reused once the word in them is dead */
-        static _Thread_local int *starts, cStarts;
-        if (npos + 2 > cStarts) {
-            cStarts = npos * 2 + 64;
-            starts = mem(starts, (size_t)cStarts * 4);
-        }
-        memset(starts, 255, (size_t)(npos + 2) * 4);
-        for (int v = nV - 1; v >= 0; v--)
-            if (vEnd[v] >= 0 && vReg[v] < 0 && vSlot[v] == -1) {
-                nextV[v] = starts[vStart[v]];
-                starts[vStart[v]] = v;
-            }
-        for (int pos = 0; pos <= npos; pos++) {
-            for (int v = starts[pos], nx; v >= 0; v = nx) {
-                nx = nextV[v];
-                if (nFree) vSlot[v] = freeS[--nFree];
-                else {
-                    vSlot[v] = off;
-                    off += 8;
-                }
-                nextV[v] = bucket[vEnd[v]];
-                bucket[vEnd[v]] = v;
-            }
-            for (int v = bucket[pos]; v >= 0; v = nextV[v]) {
-                GROW(freeS, nFree, cFree);
-                freeS[nFree++] = vSlot[v];
-            }
-        }
+    nSaved = 0;
+    for (int r = 0; r < 16; r++)
+        if (savedUsed >> r & 1) saved[nSaved++] = (u8)r;
+    savedG = nSaved;
+    for (int r = 16; r < 32; r++)
+        if (savedUsed >> r & 1) saved[nSaved++] = (u8)r;
+    if (nSaved > savedG) {
+        off = (off + 15) & ~15;
+        savedAt = off;
+        off += 16 * (nSaved - savedG);
     }
     frame = off;
-    if ((8 + 8 * pushed + frame) % 16) frame += 8;
-    for (int v = 0; v < nParam; v++)
-        if (vSlot[paramV[v]] <= -2) vSlot[paramV[v]] = frame + 8 * pushed + 8 + 8 * v;
+    if ((frame || calls) && (8 + 8 * savedG + frame) % 16) frame += 16 - (8 + 8 * savedG + frame) % 16;
+    homesAt = frame + 8 * savedG + 8;
 
     alignSec(T, 16, 0xCC);
     u32 begin = T->n;
     S[symbol].sec = TEXT;
     S[symbol].off = begin;
-    u8 codes[64];
+    u8 codes[128], ends[24];
     int nc = 0;
-    u8 ends[10];
-    for (int k = 0; k < pushed; k++) {
-        rex(0, 0, 0, pushes[k], false);
-        b1(0x50 | (pushes[k] & 7));
-        ends[k] = (u8)(T->n - begin);
+    for (int k = 0; k < savedG; k++) {
+        rex(0, 0, 0, saved[k], false);
+        b1(0x50 | (saved[k] & 7));
+        ends[k] = (u8)code.n;
     }
     if (frame >= 4096) {
         b1(0xB8);
         b4(frame);
         b1(0xE8);
-        rel(T, T->n, symOf("__chkstk", 8), 4);
+        rel(&code, code.n, symOf("__chkstk", 8), 4);
         b4(0);
         rr(0x29, 8, RAX, RSP);
-    } else if (frame < 128) {
-        rr(0x83, 8, 5, RSP);
-        b1(frame);
-    } else {
-        rr(0x81, 8, 5, RSP);
-        b4(frame);
+    } else if (frame) {
+        Src s = {2, 0, at(0, 0), frame};
+        alu(5, 8, RSP, s);
     }
-    u8 prolog = (u8)(T->n - begin);
-    codes[nc++] = prolog;
-    if (frame <= 128) codes[nc++] = (u8)(2 | (frame / 8 - 1) << 4);
-    else if (frame < 512 * 1024 - 8) {
-        codes[nc++] = 1;
-        codes[nc++] = (u8)(frame / 8);
-        codes[nc++] = (u8)(frame / 8 >> 8);
-    } else {
-        codes[nc++] = 0x11;
-        for (int k = 0; k < 4; k++) codes[nc++] = (u8)((u32)frame >> 8 * k);
+    u8 reserved = (u8)code.n;
+    for (int k = savedG; k < nSaved; k++) {
+        rm(0, 0x0F29, 4, saved[k], at(RSP, savedAt + 16 * (k - savedG)), 0);
+        ends[k] = (u8)code.n;
     }
-    for (int k = pushed - 1; k >= 0; k--) {
+    int prolog = (int)code.n;
+    if (prolog > 255) die("a long prologue", 0);
+    for (int k = nSaved - 1; k >= savedG; k--) {
+        int u = (savedAt + 16 * (k - savedG)) / 16;
+        if (u > 0xffff) die("a large frame", 0);
         codes[nc++] = ends[k];
-        codes[nc++] = (u8)(pushes[k] << 4);
+        codes[nc++] = (u8)(8 | (saved[k] & 15) << 4);
+        codes[nc++] = (u8)u;
+        codes[nc++] = (u8)(u >> 8);
+    }
+    if (frame) {
+        codes[nc++] = reserved;
+        if (frame <= 128) codes[nc++] = (u8)(2 | (frame / 8 - 1) << 4);
+        else if (frame < 512 * 1024 - 8) {
+            codes[nc++] = 1;
+            codes[nc++] = (u8)(frame / 8);
+            codes[nc++] = (u8)(frame / 8 >> 8);
+        } else {
+            codes[nc++] = 0x11;
+            for (int k = 0; k < 4; k++) codes[nc++] = (u8)((u32)frame >> 8 * k);
+        }
+    }
+    for (int k = savedG - 1; k >= 0; k--) {
+        codes[nc++] = ends[k];
+        codes[nc++] = (u8)(saved[k] << 4);
     }
 
-    {
-        Mv m[80];
-        int n = 0;
-        for (int k = 0; k < nParam; k++) {
-            int v = paramV[k];
-            if (vEnd[v] < 0) continue;
-            if (k >= 4 && vReg[v] < 0) continue;
-            m[n].o = reg(v);
-            if (k < 4) {
-                m[n].k = 1;
-                m[n].reg = argReg[k];
-                m[n].mem = -1;
-            } else {
-                m[n].k = 2;
-                m[n].reg = -1;
-                m[n].mem = frame + 8 * pushed + 8 + 8 * k;
+    for (int n = B[lay[0]].first; n >= 0; n = N[n].next) {
+        if (N[n].op != N_PARAM || N[n].seen < 0) continue;
+        int w = webOf(n), p = place1(n, 1), x = N[n].x;
+        if (p == NOWHERE) continue;
+        int from = x >= 4 ? FRAMED + w : N[n].t == T_DBL ? X0 + x : argReg[x];
+        addMv(p, from);
+        if (x < 4 && p < FRAMED && W[w].stack && W[w].atDef) addMv(FRAMED + w, from);
+    }
+    moves();
+    aliases();
+    nextWithin = 0;
+    for (int o = 0; o < nLay; o++) {
+        int b = lay[o], next = -1;
+        if (skipped[b]) continue;
+        for (int q = o + 1; q < nLay && next < 0; q++)
+            if (!skipped[lay[q]]) next = lay[q];
+        if (B[b].head && !B[b].cold && o) jumpTo(-2, -1);
+        setLabel(b);
+        if (atStart[b] >= 0) moveList(atStart[b]);
+        for (int n = B[b].first; n >= 0; n = N[n].next) {
+            Node *i = &N[n];
+            if ((i->fl & FOLD) || i->op == N_RES2 || i->op == N_PARAM) continue;
+            here2 = 2 * idxOf[n];
+            flagsUsed = i->op == N_OFLAG ||
+                        (i->op == N_BR && (N[i->a].fl & FOLD) && (N[i->a].op == N_OFLAG || (N[i->a].fl & FLAGS)));
+            if (nextWithin < nWithin && Mo[within[nextWithin]].pos <= here2) {
+                for (; nextWithin < nWithin && Mo[within[nextWithin]].pos <= here2; nextWithin++) {
+                    struct Move *m = &Mo[within[nextWithin]];
+                    if (m->pos != here2) die("a move out of its place", 0);
+                    addMv(m->to, m->from);
+                }
+                moves();
             }
-            m[n].dreg = vReg[v];
-            m[n].dmem = vSlot[v];
-            m[n].w = 8;
-            n++;
+            write1(n, next);
         }
-        moves(m, n);
     }
-    for (int k = 0; k < nB; k++) newLab();
-    for (int o = 0; o < nO; o++) {
-        cur = order[o];
-        int next = o + 1 < nO ? order[o + 1] : -1;
-        setLab(cur);
-        for (int k = B[cur].start; k <= B[cur].term; k++) emit(k, next);
-    }
-    for (int k = 0; k < nFix; k++) {
-        i32 d = (i32)(labPos[fix[k].lab] - (fix[k].at + 4));
-        memcpy(T->b + fix[k].at, &d, 4);
-    }
+    flagsUsed = false;
+    for (int o = 0; o < nLay; o++)
+        for (int way = 0; way < 2; way++) {
+            int b = lay[o];
+            if (onWay[2 * b + way] < 0) continue;
+            Node *t = &N[termOf(b)];
+            setLabel(nB + 2 * b + way);
+            moveList(onWay[2 * b + way]);
+            jumpTo(-1, alias[way ? t->y : t->x]);
+        }
+    assemble();
 
     Sec *x = &sec[XDATA], *pd = &sec[PDATA];
     alignSec(x, 4, 0);
     u32 info = x->n;
-    u8 head[4] = {1, prolog, (u8)(nc / 2), 0};
+    u8 head[4] = {1, (u8)prolog, (u8)(nc / 2), 0};
     put(x, head, 4);
     put(x, codes, (u32)nc);
     alignSec(x, 4, 0);
@@ -2384,6 +5523,62 @@ static void function(const char *p, int symbol, const char *params) {
     put4(pd, T->n);
     rel(pd, pd->n, -XDATA, 3);
     put4(pd, info);
+}
+static void fresh(void) {
+#ifdef DUMP
+    if (poison >= 0)
+        for (int i = 0; i < nTracked; i++) {
+            const char *s = tracked[i].s;
+            if (!strcmp(s, "S") || !strncmp(s, "s->", 3) || !strcmp(s, "inl") || !strcmp(s, "sections") || !strcmp(s, "Db") || strstr(s, "sym") || !strcmp(s, "FUNC") || !strcmp(s, "bodies")) continue;
+            memset(*tracked[i].at, poison, tracked[i].n);
+        }
+#endif
+    gen++;
+    genNow++;
+    usedN = nPool = 0;
+    nN = nA = nB = nF = nVar = nE = scopes = placedN = nO = 0;
+}
+#ifdef DUMP
+#include "dump.c"
+#endif
+static void function(const char *p, int symbol, const char *params) {
+    fresh();
+    int entry = newB(), np = 0;
+    nameOf("entry", 5, 0, true)->blk = entry;
+    place(entry);
+    for (const char *q = params; *q != ')';) {
+        eat(&q, ", ");
+        int t = type(&q);
+        need(&q, " %");
+        int n;
+        const char *s = ident(&q, &n);
+        if (t < T_I1 || t > T_DBL) die("a parameter", params);
+        int v = mk(N_PARAM, t, -1, -1);
+        N[v].x = np++;
+        if (t == T_I1) { /* the caller answers for the low bit only */
+            N[v].t = T_I32;
+            v = mk(N_AND, T_I32, v, cst(1));
+        }
+        Val x = {(u8)t, v, -1};
+        nameOf(s, n, 0, false)->val = x;
+    }
+    body(p, 0, -1, 0, -1);
+    settle();
+    dump("read");
+    shape();
+    dump("shape");
+    walk();
+    tidy();
+    dump("walk");
+    layout();
+    choose();
+    dump("choose");
+    lives();
+    joinPhis();
+    registers();
+    places();
+    dump("places");
+    writeFunction(symbol);
 }
 
 /* ── One unit ───────────────────────────────────────────────────────────────────────────────────────────── */
@@ -2438,9 +5633,12 @@ static void global(const char *p) {
         }
     } else {
         if (t != T_PTR && t != T_I64) die("a global's type", p);
-        Opd o = operand(t, &p, 0).lo;
-        i64 v = o.d;
-        if (o.k == O_SYM) rel(d, d->n, o.v, 1);
+        i64 v = 0;
+        if (*p == '@') {
+            p++;
+            const char *o = ident(&p, &n);
+            rel(d, d->n, symOf(o, n), 1);
+        } else if (!eat(&p, "null")) v = number(&p);
         put(d, &v, 8);
     }
     if (*p == '"' || *p == ']') p++;
@@ -2461,7 +5659,8 @@ static void w4(u32 v) { put4(&obj, v); }
 static bool translate(char *text) {
     fnName = 0;
     fnLen = 0;
-    nS = nInl = 0;
+    nS = nInl = nDb = 0;
+    signAt = -1;
     capS = 0;
     obj.n = 0;
     for (int k = 1; k < NSEC; k++) sec[k].n = 0, sec[k].nr = 0;
@@ -2747,6 +5946,10 @@ static DWORD WINAPI worker(LPVOID x) {
 }
 
 int wmain(int argc, wchar_t **argv) {
+#ifdef DUMP
+    if (getenv("FOOFF")) offBits = atoi(getenv("FOOFF"));
+    if (getenv("POISON")) poison = atoi(getenv("POISON"));
+#endif
     const wchar_t *list = 0, *report = 0;
     int threads = 1;
     if (argc == 3 && argv[1][0] != '-') {
