@@ -137,7 +137,8 @@ class CppWriter {
     }
 
     fun comment(doc: String, indent: String) {
-        for (line in docLines(doc)) { this.out.add(if (line == "") "${indent}///" else "${indent}/// ${line}"); }
+        // A comment whose line ends with a backslash goes on with the next line.
+        for (line in docLines(doc)) { this.out.add(if (line == "") "${indent}///" else "${indent}/// ${line}${if (line.endsWith("\\")) "." else ""}"); }
     }
 
     // ───────────────────────────── records and enums ─────────────────────────────
@@ -610,7 +611,7 @@ class CppWriter {
     fun headerFile(): List<String> {
         this.out = List<String>();
         this.out.add("// Written by `frog build --lib --for cpp` from ${this.library.source}: change that file and build again.");
-        for (line in docLines(this.library.doc)) { this.out.add(if (line == "") "//" else "// ${line}"); }
+        for (line in docLines(this.library.doc)) { this.out.add(if (line == "") "//" else "// ${line}${if (line.endsWith("\\")) "." else ""}"); }
         this.out.add(this.target.template("cpp", this.library, {"UPPER": this.library.name.toUpper(), "GUARD": this.library.name.toUpper() + "_HPP", "BOX": this.boxName()}));
         this.out.add("");
         if (this.library.takesFunctions()) {

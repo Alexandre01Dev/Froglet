@@ -595,7 +595,8 @@ export fun rustPackage(library: BoundLibrary, target: BindingTarget): BindingPac
     String processor = if (target.processor == "arm64") "aarch64" else "x86_64";
     String triple = processor + (if (target.system == "macos") "-apple-darwin" else if (target.system == "windows") "-pc-windows-gnu" else "-unknown-linux-gnu");
     made.add("${name}/Cargo.toml", ["[package]", "name = ${rustText(name)}", "version = ${rustText(target.version)}", "edition = \"2024\"", "rust-version = \"1.85\"",
-        "description = ${rustText(about)}", "links = ${rustText(name)}", "include = [\"src\", \"build.rs\", \"native\"]"]);
+        "description = ${rustText(about)}", "links = ${rustText(name)}", "include = [\"src\", \"build.rs\", \"native\"]", "",
+        "# The code in the comments is Froglet's.", "[lib]", "doctest = false"]);
     made.add("${name}/build.rs", ["//! Links the native library of the target, one folder for each: native/x86_64-unknown-linux-gnu/...", "",
         "fn main() {",
         "    let target = std::env::var(\"TARGET\").unwrap();",
