@@ -4382,6 +4382,50 @@ static char **fletllvm_utf8_arguments(int argc) {
 }
 #endif
 
+#ifndef _WIN32
+#include <signal.h>
+
+static void fletllvm_out_of_time(int signal_number) {
+    (void)signal_number;
+    static const char message[] = "\x1e" "FLET5001: The time limit was exceeded: the program was stopped before it ended.\n";
+    ssize_t written = write(2, message, sizeof message - 1);
+    (void)written;
+    _exit(2);
+}
+#endif
+
+/* What precedes the failure of a program whose entry was chosen, on standard error: a record separator, so that whoever
+ * started it (frog test) tells the failure from what the program wrote there itself. */
+static const char *fletllvm_failure_mark = "";
+
+/* Which of its `count` entries a program built with several of them runs (frog test: one per test): the first number of
+ * FROGLET_ENTRY, `<entry> <seconds>`. The second one is how long the program may last, 0 for no limit (POSIX only). The
+ * variable is taken away: a program this one starts is not concerned. What is printed goes out line by line, so that a
+ * crash loses none of it. */
+int64_t fletllvm_chosen_entry(int64_t count) {
+    fletllvm_failure_mark = "\x1e";
+    const char *text = getenv("FROGLET_ENTRY");
+    char *rest = NULL;
+    long long entry = text != NULL ? strtoll(text, &rest, 10) : -1;
+    if (text == NULL || rest == text || (count > 0 && (entry < 0 || entry >= count))) {
+        fprintf(stderr, "%sFLET4008: FROGLET_ENTRY names none of the %lld entries of this program.\n", fletllvm_failure_mark,
+            (long long)count);
+        exit(2);
+    }
+#ifdef _WIN32
+    _putenv("FROGLET_ENTRY=");
+#else
+    long seconds = strtol(rest, NULL, 10);
+    unsetenv("FROGLET_ENTRY");
+    setvbuf(stdout, NULL, _IOLBF, BUFSIZ);
+    if (seconds > 0) {
+        signal(SIGALRM, fletllvm_out_of_time);
+        alarm((unsigned)seconds);
+    }
+#endif
+    return (int64_t)entry;
+}
+
 int main(int argc, char **argv) {
 #ifdef _WIN32
     char **utf8 = fletllvm_utf8_arguments(argc);
@@ -4407,7 +4451,7 @@ int main(int argc, char **argv) {
         froglet_futures_settle(&status);
     if (status.code != NULL) {
         fflush(stdout);
-        fprintf(stderr, "%s: %s\n", status.code, status.message != NULL ? status.message : "");
+        fprintf(stderr, "%s%s: %s\n", fletllvm_failure_mark, status.code, status.message != NULL ? status.message : "");
         exit_code = 2;
     }
     /* What the program still holds goes with the process; a counted build gives it back first, to show what leaks. */

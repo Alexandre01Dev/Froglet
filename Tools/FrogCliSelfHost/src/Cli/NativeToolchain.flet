@@ -1777,7 +1777,7 @@ fun windowsDigests(paths: List<String>): List<String?> {
 }
 
 /// The process id of this frog (the shell's parent: process.output starts the program directly).
-fun ownProcessId(): String {
+export fun ownProcessId(): String {
     if (isWindowsHost()) {
         // No lock is taken on Windows (lockWorkDir: workFolder has given a folder nothing else uses), and no shell is started for an id nothing uses.
         return "0";

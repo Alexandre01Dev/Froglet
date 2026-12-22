@@ -17,6 +17,7 @@ import ProjectSystem.FletPackageNaming.{FletPackageNaming};
 import Cli.CliArgs.{CliArguments, parseCliArgs};
 import Cli.ProjectManifest.{ProjectManifest, findProjectRoot, loadProjectManifest};
 import Cli.Install.{runInstall, runList, installIfNeeded};
+import Cli.TestRunner.{runTests};
 import Cli.Diagnostics.{printDiagnostics, explainDiagnostic, hintedDiagnostics, agentDiagnostics, printAgentReport, withoutRepeats};
 import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, workFolder, buildNativeFromModule, isWindowsHost, hostIsWindowsX64, runtimeShipped, toolchainCacheDir, nativeCacheKey};
 import Cli.NativeModule.{nativeModuleOf};
@@ -74,7 +75,8 @@ fun printHelp() {
     print("  build --target web [file]    Build ES module (.mjs) and index.html for web (--keep-all: no cut)");
     print("  build --lib [file]           Build a C ABI library (.h, .dll/.so, .lib/.a)");
     print("  run [file] [-- args...]      Compile and run natively (--native / --llvm)");
-    print("  test [path] [--filter name]  Discover and run Froglet tests");
+    print("  test [path…] [--filter text]  Run the test… functions of the *_test.flet files, each in a process of its own;");
+    print("                               --filter: the files or tests whose name has it; --max-seconds <n>: per test (120, 0: none)");
     print("  new <name> [--ui]            Create a project folder (--ui: ui/app.fletx and ui/app.moss), with AGENTS.md,");
     print("                               CLAUDE.md, .mcp.json and .claude/settings.json for agents (--no-agent-files: none)");
     print("  new <name> --template <s>    Create a project as a copy of a starter (--template alone lists them)");
@@ -1136,82 +1138,6 @@ fun cmdRun(args: CliArguments): Int {
     return process.run(binPath, args.passthrough);
 }
 
-fun collectTestFiles(dir: String, out: List<String>) {
-    List<String>? entries = listDir(dir);
-    if (entries == null) {
-        return;
-    }
-    for (entry in entries) {
-        if (entry.startsWith(".") || entry == "build" || entry == "bin" || entry == "obj") {
-            continue;
-        }
-        String full = combine(dir, entry);
-        if (isDirectory(full)) {
-            collectTestFiles(full, out);
-        } else if (entry.endsWith("_test.flet") || entry.endsWith(".test.flet")) {
-            out.add(full);
-        }
-    }
-}
-
-fun cmdTest(args: CliArguments): Int {
-    String? pos = args.firstPositional();
-    String root = if (pos != null) getFullPath(pos) else currentDirectory();
-    List<String> files = [];
-    if (isDirectory(root)) {
-        collectTestFiles(root, files);
-    } else if (fileExists(root)) {
-        files.add(root);
-    } else {
-        cli.eprint("error: test path not found: '${root}'.");
-        return 1;
-    }
-    String? filter = args.getValue("filter");
-    if (files.length == 0) {
-        print("No *_test.flet files found in ${root}.");
-        return 0;
-    }
-    ToolchainPaths tc = resolveToolchain(args.getValue("cc"), args.getValue("runtime"), args.hasFlag("clang"));
-    if (tc.error != null) {
-        cli.eprint("error: ${tc.error}");
-        return 1;
-    }
-    var passed = 0;
-    var failed = 0;
-    String ext = if (isWindowsHost()) ".exe" else "";
-    for (file in files) {
-        if (filter != null && !file.contains(filter)) {
-            continue;
-        }
-        String name = getFileNameWithoutExtension(file);
-        FrontendResult res = compileEntry(file, args);
-        if (res.module == null || res.errorCount > 0) {
-            cli.eprint("FAIL ${name} (compile error)");
-            failed += 1;
-            continue;
-        }
-        Module native = nativeModuleOf(res.module as BytecodeModule, res.host);
-        String workDir = workFolder(tc, "test", name, file);
-        String binPath = combine(workDir, "${name}${ext}");
-        if (!buildNativeFromModule(tc, native, null, binPath, null, true, 128, workDir, false)) {
-            cli.eprint("FAIL ${name} (native build error)");
-            failed += 1;
-            continue;
-        }
-        List<String> noArgs = [];
-        Int rc = process.run(binPath, noArgs);
-        if (rc == 0) {
-            print("PASS ${name}");
-            passed += 1;
-        } else {
-            cli.eprint("FAIL ${name} (exit code ${rc})");
-            failed += 1;
-        }
-    }
-    print("Tests: ${passed} passed, ${failed} failed");
-    return if (failed == 0) 0 else 1;
-}
-
 fun cmdNewOrInit(args: CliArguments, isNew: Bool): Int {
     String? given = args.firstPositional();
     if (isNew && (args.hasFlag("template") || args.getValue("template") != null)) {
@@ -1447,7 +1373,12 @@ export fun runCli(rawArgs: List<String>): Int {
     if (args.command == "audit") { return runAudit(args, loadHost(args)); }
     if (args.command == "build") { return briefHintAfter(cmdBuild(args)); }
     if (args.command == "run") { return briefHintAfter(cmdRun(args)); }
-    if (args.command == "test") { return cmdTest(args); }
+    if (args.command == "test") {
+        return runTests(args, loadHost(args), fun(file: String): BytecodeModule? {
+            FrontendResult compiled = compileEntry(file, args);
+            return if (compiled.errorCount > 0) null else compiled.module;
+        });
+    }
     if (args.command == "new") { return cmdNewOrInit(args, true); }
     if (args.command == "init") { return cmdNewOrInit(args, false); }
     if (args.command == "ai") { return cmdAi(args); }
