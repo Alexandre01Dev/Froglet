@@ -23,6 +23,7 @@ import Runtime.FletValue.{FletValue, FletLength};
 import Lexing.Lexer.{Lexer};
 import Cli.PageRuntime.{pageRuntimeScript};
 import Cli.PageShake.{PageUsage, cutRuntime, addExistingUsage};
+include std.cli as cli;
 
 /// The text after the last dot: `OpCode.LoadConstant` is LoadConstant (str of an enum value).
 fun lastName(text: String): String {
@@ -500,6 +501,14 @@ export fun writePageModule(mod: BytecodeModule, host: FletHost, name: String, ou
 export fun writePageRuntime(outDir: String, usage: PageUsage): String? {
     String whole = pageRuntimeScript();
     String target = combine(outDir, "froglet-vm.js");
+    List<String> missing = [];
+    for (name in usage.natives) {
+        if (!name.startsWith("std.dom.") && !whole.contains("\"" + name + "\":")) { missing.add(name); }
+    }
+    missing.sort();
+    if (missing.length > 0) {
+        cli.eprint("warning: a page has no ${missing.join(", ")}: the program stops with FLET3301 if it gets to a call of it.");
+    }
     if (!usage.all) {
         FileText? existing = readAllText(target);
         if (existing != null) { addExistingUsage((existing as FileText).text, whole, usage); }
