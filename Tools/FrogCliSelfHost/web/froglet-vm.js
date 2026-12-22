@@ -455,7 +455,9 @@ const RD=M.records.map(r=>({n:r[0],f:r[1],fl:r[2],k:r[3]}));
 const ED=M.enums.map(e=>({n:e[0],k:e[1]}));
 RESULT=ED.find(e=>e.n=="Result")||RESULT;
 const FN=M.funcs.map(f=>{const cell=new Uint8Array(Math.max(f[3],1));for(const s of f[4])cell[s]=1;
-return{n:f[0],e:f[1],p:f[2],l:f[3],cap:f[4],caps:f[5],fp:f[6],rf:f[7],cell}});
+return{n:f[0],e:f[1],p:f[2],l:f[3],cap:f[4],caps:f[5],pt:f[6],rt:f[7],cell}});
+// The types of the arguments and the results, each as the test of a value and whether an Int becomes a Float there.
+const TY=M.types.map(t=>({t,ok:t=="Int"||t=="Int64"?$I:t=="String"?v=>typeof v=="string":t=="Bool"?v=>typeof v=="boolean":v=>$is(v,t),f:t.startsWith("Float")}));
 const CD=M.classes.map(c=>({n:c[0],a:c[1],fn:c[2].map(x=>x[0]),fd:c[2],m:Object.create(null),s:c[4]}));
 TYPES=new Set([...CD.flatMap(c=>[c.n,...c.a]),...ED.map(e=>e.n)]);
 CD.forEach((c,i)=>{const ms=M.classes[i][3];for(const k in ms){const id=ms[k];c.m[k]=(r,...a)=>exec(id,[r,...a],null)}
@@ -467,7 +469,7 @@ Object.defineProperty(f,"length",{value:F.p});if(!cs.length)FV[fid]=f;return f};
 const exec=(fid,args,cs)=>frame(FN[fid],args,cs);
 const frame=(F,args,cs)=>{
 const L=new Array(F.l);for(let i=0;i<F.l;i++)L[i]=i<args.length?args[i]===undefined?null:args[i]:null;
-for(const i of F.fp)L[i]=$fa(L[i],"Float");
+for(let i=0;i<F.pt.length;i++)if(F.pt[i]>=0){const t=TY[F.pt[i]];if(!t.ok(L[i]))$E("FLET2005",`Argument ${i+1} of '${F.n}' expects '${$dn(t.t)}', but received '${$ty(L[i])}'.`);if(t.f)L[i]=$fa(L[i],"Float")}
 const cell=F.cell;for(const s of F.cap)L[s]={v:L[s]};
 const S=[];let ip=F.e,H=null,CE=null;
 for(;;){try{for(;;){const o=C[ip*3],a=C[ip*3+1],b=C[ip*3+2];ip++;
@@ -527,7 +529,7 @@ case 52:CE.pop();break;
 case 53:{if(a==1)throw new $Thr(CE.pop());const v=S.pop();throw new $Thr(v&&(v.e===1||v instanceof $O)?v:$er("FLET4000",$S(v)))}
 case 54:S.push($mem(S.pop(),K[a],[],true));break;
 case 55:{const v=S.splice(S.length-b,b),r=S.pop();S.push($mem(r,K[a],v,false));break}
-case 56:{const v=S.pop();if(a&&v===null)$E("FLET2006",`Function '${F.n}' ends without the value its return type asks for.`);return F.rf?$fa(v,"Float"):v}
+case 56:{const v=S.pop();if(F.rt<0)return v;const t=TY[F.rt];if(!t.ok(v))$E("FLET2006",`Function '${F.n}' expects return type '${$dn(t.t)}', but returned '${$ty(v)}'.`);return t.f?$fa(v,"Float"):v}
 case 57:S.pop();break;
 case 58:return null;
 case 59:{const v=S.pop(),l=S.pop();$kids(l,v);break}
@@ -559,6 +561,6 @@ if(!h)throw x;S.length=h.sp;S.push(v);(CE||(CE=[])).push(v);ip=h.ip}}};
 // The top-level code, then the screen in the page's body (FletPage.SynthesizeStart: a start the file declares runs
 // instead).
 const fail=x=>{console.error("froglet: "+$msg($te(x)));throw x};
-try{frame({e:M.top,l:M.topLocals,p:0,cap:[],caps:[],fp:[],rf:0,cell:new Uint8Array(Math.max(M.topLocals,1))},[],[])}catch(x){fail(x)}
+try{frame({e:M.top,l:M.topLocals,p:0,cap:[],caps:[],pt:[],rt:-1,cell:new Uint8Array(Math.max(M.topLocals,1))},[],[])}catch(x){fail(x)}
 try{if(M.start>=0)exec(M.start,[],[]);else if(M.app>=0)$fl.append(document.body,exec(M.app,[],[]))}catch(x){fail(x)}
 return{call:(name,...a)=>{const i=FN.findIndex(f=>f.n==name);return i<0?undefined:exec(i,a,[])}}}

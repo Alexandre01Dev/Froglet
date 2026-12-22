@@ -101,21 +101,33 @@ fun constantJson(value: FletValue): String {
     return "null";
 }
 
-fun functionJson(f: FletFunction, entry: Int): String {
+/// The number of a type in the module's `types`, or -1 where every value is taken.
+fun typeNumber(name: String?, numbers: Map<String, Int>, names: List<String>): Int {
+    if (name == null || ["Any", "Any?", "Void", "Never"].contains(name as String)) { return -1; }
+    String known = name as String;
+    if (!numbers.containsKey(known)) {
+        numbers[known] = names.length;
+        names.add(jsonText(known));
+    }
+    return numbers[known];
+}
+
+fun functionJson(f: FletFunction, entry: Int, numbers: Map<String, Int>, names: List<String>): String {
     List<String> captures = [];
     for (capture in f.captures) {
         String source = lastName(str(capture.source));
         Int kind = if (source == "Local") 0 else (if (source == "Upvalue") 1 else 2);
         captures.add("[${kind},${capture.slot}]");
     }
-    List<Int> floats = [];
-    for (i in 0..f.parameters.length) {
-        FletParameterInfo parameter = f.parameters[i];
-        if (!parameter.isReference && isFloatType(parameter.runtimeTypeName ?? parameter.typeName)) { floats.add(i); }
+    // The types its arguments and its result are held to when it runs; none for those the compiler gave no type.
+    List<Int> types = [];
+    for (parameter in f.parameters) {
+        types.add(if (parameter.isReference || parameter.name == "this") -1 else typeNumber(parameter.runtimeTypeName ?? parameter.typeName, numbers, names));
     }
-    Int returnsFloat = if (isFloatType(f.runtimeReturnTypeName ?? f.returnTypeName)) 1 else 0;
+    while (types.length > 0 && types[types.length - 1] < 0) { types.removeAt(types.length - 1); }
+    Int result = typeNumber(f.runtimeReturnTypeName ?? f.returnTypeName, numbers, names);
     return "[${jsonText(f.name)},${entry},${f.parameters.length},${f.localCount},${jsonInts(f.capturedLocals)}," +
-        "${jsonList(captures)},${jsonInts(floats)},${returnsFloat}]";
+        "${jsonList(captures)},${jsonInts(types)},${result}]";
 }
 
 /// The class and its bases, the class first.
@@ -317,15 +329,6 @@ export fun moduleJson(mod: BytecodeModule, host: FletHost, showsScreen: Bool, us
         }
     }
 
-    // The last return of each function whose result may not be null: reached without one, it is FLET2006 (froglet-vm.js).
-    Map<Int, Bool> resultNeeded = {};
-    for (f in 0..mod.functions.length) {
-        String? result = mod.functions[f].runtimeReturnTypeName ?? mod.functions[f].returnTypeName;
-        if (result != null && !["Any", "Void", "Null"].contains(result as String) && !(result as String).endsWith("?") && !(result as String).startsWith("Optional<")) {
-            resultNeeded[ends[f] - 1] = true;
-        }
-    }
-
     List<String> out = [];
     Map<String, Int> opIndex = {};
     List<String> opNames = [];
@@ -371,7 +374,6 @@ export fun moduleJson(mod: BytecodeModule, host: FletHost, showsScreen: Bool, us
             topLocals = instruction.operand + 1;
         }
         Int operand2 = instruction.operand2;
-        if (name == "Return" && resultNeeded.containsKey(i)) { operand = 1; }
         if (compact && takesConstant(name)) { operand = constantSlot(operand, constantIndex, constantOrder); }
         if (compact && name == "EnterTry") { operand2 = constantSlot(operand2, constantIndex, constantOrder); }
         String triple = str(op) + "," + str(operand) + "," + str(operand2);
@@ -389,8 +391,10 @@ export fun moduleJson(mod: BytecodeModule, host: FletHost, showsScreen: Bool, us
         for (c in mod.constants) { consts.add(constantJson(c)); }
     }
     List<String> funcs = [];
+    Map<String, Int> typeNumbers = {};
+    List<String> typeNames = [];
     for (i in 0..mod.functions.length) {
-        if (keep[i]) { funcs.add(functionJson(mod.functions[i], newAt[entries[i]])); }
+        if (keep[i]) { funcs.add(functionJson(mod.functions[i], newAt[entries[i]], typeNumbers, typeNames)); }
     }
     List<String> records = [];
     for (record in mod.records) {
@@ -433,6 +437,7 @@ export fun moduleJson(mod: BytecodeModule, host: FletHost, showsScreen: Bool, us
     out.add("\"enums\":" + jsonList(enums) + ",");
     out.add("\"classes\":" + jsonList(classes) + ",");
     out.add("\"consts\":" + jsonList(consts) + ",");
+    out.add("\"types\":[" + typeNames.join(",") + "],");
     out.add("\"funcs\":[\n" + funcs.join(",\n") + "],");
     out.add("\"code\":[" + code.join(",\n") + "]}");
     return out.join("\n");

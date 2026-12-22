@@ -1,1 +1,8 @@
 # <regular expression over "id <tab> difference <tab> first error <tab> stderr">	<cause>: the first line that matches
+std/fory|std\.fory|std\.codec	std.fory and std.codec (Apache Fory): .NET modules, which the C# frog's own native programs do not have either
+exit 0 for 1.*|bare-conditions|05-deciding-and-repeating/no-parentheses	The new frog accepts more, by decision: `if c {`, `s * n`, slices, a list literal typed by its parameter
+FLET(1224|1213|1211) for FLET2|late-failures	The new frog refuses when compiling what the C# one stops at run time (late failures, by decision)
+FLET1759 for	A form the new frog has and the project denies, which the C# one cannot read at all
+contracts	Contracts and the library syntax: only the new frog has them
+is not a function|FLET5001	A budget of instructions: the C# virtual machine's, no native program has one
+process-capability-missing	FLET4202 at the start of the line, where the C# frog names the module
