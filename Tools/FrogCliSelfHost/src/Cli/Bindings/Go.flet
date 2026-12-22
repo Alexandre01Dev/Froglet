@@ -278,6 +278,7 @@ class GoWriter {
         if (type.name == "Bool") { return "flet${way}Truth"; }
         if (type.name == "String") { return "flet${way}Text"; }
         if (type.isBytes()) { return "flet${way}Data"; }
+        if (type.name == "List" && !type.parts[0].isNullable && ["Int", "Int64", "Float", "Float64"].contains(type.parts[0].name)) { return "flet${way}Words[${this.typeText(type.parts[0])}]"; }
         if (type.name == "List" || (type.name == "Set" && !this.isKey(type.parts[0]))) { return "flet${way}Many(${this.converterText(type.parts[0], way)})"; }
         if (type.name == "Set") {
             String of = "[${this.typeText(type.parts[0])}]";
@@ -315,11 +316,11 @@ class GoWriter {
         List<String> names = this.goParameters(function, "");
         for (k in 0..function.params.length) {
             BoundValue p = function.params[k];
-            if (p.isOptional) { left.add("${names[k]} is ${if (p.given == null) "nil" else if (p.type.name == "String") goText(p.given ?? "") else p.given ?? ""}"); }
+            if (p.isOptional) { left.add("${names[k]} ${if (p.given == null) "nil" else if (p.type.name == "String") goText(p.given ?? "") else p.given ?? ""}"); }
         }
         if (left.length == 0) { return; }
         if (function.doc != "") { this.out.add("${indent}//"); }
-        this.out.add("${indent}// By default, ${left.join(", ")}.");
+        this.out.add("${indent}// Defaults in Froglet: ${left.join(", ")}.");
     }
 
     // ───────────────────────────── records and enums ─────────────────────────────
@@ -969,7 +970,7 @@ export fun goPackage(library: BoundLibrary, target: BindingTarget): BindingPacka
     made.add("${own}/${name}_nocgo.go", ["//go:build !cgo", "", "package ${own}", "",
         "// The library is compiled code, which Go calls through cgo.",
         "var _ = this_package_needs_cgo_set_CGO_ENABLED_1_and_install_a_C_compiler"]);
-    made.add("${own}/go.mod", ["// Its name is a placeholder: `go mod edit -module github.com/you/${own}` gives it yours before you publish it.",
+    made.addOnce("${own}/go.mod", ["// Its name is a placeholder: `go mod edit -module github.com/you/${own}` gives it yours before you publish it, and stays.",
         "module example.com/${own}", "", "go 1.18"]);
     made.copy(target.staticFile, "${own}/lib${name}_${goPlatform(target)}.a");
     made.tryIt = ["cd <your module>", "go mod edit -replace example.com/${own}={full}/${own}", "go get example.com/${own}"];

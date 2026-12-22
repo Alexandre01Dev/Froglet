@@ -317,6 +317,23 @@ func fletReadMany[T any](read func(*fletReader) T) func(*fletReader) []T {
 	}
 }
 
+// Numbers of eight bytes go as they are in memory: every system the library is made for is little-endian.
+
+func fletWriteWords[T int64 | float64](w *fletWriter, values []T) {
+	fletWriteWhole(w, int64(len(values)))
+	if len(values) > 0 {
+		w.bytes = append(w.bytes, unsafe.Slice((*byte)(unsafe.Pointer(&values[0])), 8*len(values))...)
+	}
+}
+
+func fletReadWords[T int64 | float64](r *fletReader) []T {
+	values := make([]T, int(fletReadWhole(r)))
+	if len(values) > 0 {
+		copy(unsafe.Slice((*byte)(unsafe.Pointer(&values[0])), 8*len(values)), r.take(8*len(values)))
+	}
+	return values
+}
+
 func fletLess[T fletOrdered](a, b T) bool { return a < b }
 
 func fletFalseFirst(a, b bool) bool { return !a && b }

@@ -71,7 +71,7 @@ func functions() throws {
 
     // What a function throws comes out as itself.
     do { _ = try each(names: ["Kim"]) { name, _ in throw Wrong.name(name) } } catch Wrong.name(let name) { print("wrong:", name) }
-    refused("an error of a code") { try each(names: ["a"]) { _, _ in throw ClubError(code: "MINE", message: "a zero\0in it") } }
+    do { _ = try each(names: ["a"]) { _, _ in throw ClubError(code: "MINE", message: "a zero\0in it") } } catch let own as ClubError { print("an error of a code:", own.code, own.message.debugDescription) }
     refused("then a call as usual") { try parse(text: "") }
 
     var ring: Ring? = Ring()
