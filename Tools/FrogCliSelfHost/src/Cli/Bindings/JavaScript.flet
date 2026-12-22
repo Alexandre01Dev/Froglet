@@ -1,119 +1,64 @@
-// The npm package of a library, for JavaScript and TypeScript: `index.cjs`, with its types and comments in `index.d.cts`, over
-// `library.cjs`, which calls the library through an addon that frog compiles (Node-API). Whoever installs it compiles nothing
-// and needs no other package. Node 18 and later. The files are CommonJS, which `import` takes as well as `require`, and say so by
-// their names: Deno looks at no package.json for a file that is imported by its path.
-import Cli.Bindings.Description.{BoundLibrary, BoundFunction, BoundValue, BoundRecord, BoundEnum, BoundCase, BoundClass, wordsOf, camelCase, pascalCase, docLines, isWhole, isReal, rangeOf};
+// The npm package of a library, for JavaScript and TypeScript: `index.cjs`, which `index.mjs` offers to who writes `import`, with
+// the types and comments of both in `index.d.cts` (JavaScriptTypes.flet), over `library.cjs`, which calls the library through an
+// addon that frog compiles (Node-API, JavaScriptAddon.flet). Whoever installs it compiles nothing and needs no other package.
+// Node 18 and later. The files say by their names which kind of module they are: Deno looks at no package.json for a file that is
+// imported by its path.
+import Cli.Bindings.Description.{BoundLibrary, BoundFunction, BoundValue, BoundRecord, BoundEnum, BoundCase, BoundClass, pascalCase, docLines, isWhole, isReal, rangeOf};
 import Cli.Bindings.Files.{BindingPackage, BindingTarget};
+import Cli.Bindings.JavaScriptAddon.{ScriptAddon};
+import Cli.Bindings.JavaScriptShape.{ScriptShape, scriptName, memberNameOf, packageName, casesOf, isBig, isBytesPart};
+import Cli.Bindings.JavaScriptTypes.{ScriptTypes};
 import Cli.BuildCache.{textTag};
 import Cli.Json.{jsonQuote};
 import Cli.LibTypes.{LibType};
 
-fun scriptWords(): List<String> {
-    return ["arguments", "await", "break", "case", "catch", "class", "const", "continue", "debugger", "default", "delete", "do",
-        "else", "enum", "eval", "export", "extends", "false", "finally", "for", "function", "if", "implements", "import", "in",
-        "instanceof", "interface", "let", "new", "null", "package", "private", "protected", "public", "return", "static", "super",
-        "switch", "this", "throw", "true", "try", "typeof", "var", "void", "while", "with", "yield"];
-}
-
-/// The modules of Node itself: `require` finds them before a package of the same name.
-fun nodeModules(): List<String> {
-    return ["assert", "buffer", "cluster", "console", "constants", "crypto", "dgram", "dns", "domain", "events", "fs", "http",
-        "http2", "https", "inspector", "module", "net", "os", "path", "process", "punycode", "querystring", "readline", "repl",
-        "stream", "sys", "timers", "tls", "tty", "url", "util", "v8", "vm", "wasi", "zlib"];
-}
-
-/// The name of a parameter or of a function: `then` makes a promise of the module that `import()` gives.
-fun scriptName(name: String): String {
-    String camel = camelCase(name);
-    return if (scriptWords().contains(camel) || camel == "then") camel + "_" else camel;
-}
-
-/// The name of a member, where a word of the language is a name like any other.
-fun memberNameOf(name: String): String {
-    String camel = camelCase(name);
-    return if (camel == "constructor" || camel == "prototype" || camel == "then") camel + "_" else camel;
-}
-
 /// What the function that holds a module's code names itself: such a name goes by another in it.
 fun localName(name: String): String {
-    return if (name == "require" || name == "module" || name == "exports" || name == "__filename" || name == "__dirname") name + "$" else name;
+    return if (["require", "module", "exports", "__filename", "__dirname"].contains(name)) name + "$" else name;
 }
 
-/// The name of the package: `my_lib` is `my-lib`.
-export fun packageName(name: String): String {
-    String kebab = wordsOf(name).join("-");
-    return if (nodeModules().contains(kebab)) kebab + "-library" else kebab;
-}
+/// What index.cjs writes for itself has a `$` in its name, which no name of a library has.
+class ScriptIndex extends ScriptShape {
+    /// What the package exports.
+    var names: List<String> = [];
 
-/// The folder of a machine's library, as Node calls the machine.
-export fun nodeMachine(target: BindingTarget): String {
-    return "${if (target.system == "macos") "darwin" else if (target.system == "windows") "win32" else "linux"}-${if (target.processor == "arm64") "arm64" else "x64"}";
-}
-
-class JavaScriptWriter {
-    var library: BoundLibrary;
-    var target: BindingTarget;
-    var out: List<String> = [];
-
-    init(library: BoundLibrary, target: BindingTarget) {
-        this.library = library;
-        this.target = target;
+    init(library: BoundLibrary) {
+        super(library);
     }
 
-    fun errorType(): String {
-        String name = pascalCase(this.library.name) + "Error";
-        for (taken in this.library.typeNames()) {
-            if (pascalCase(taken) == name) { return name + "_"; }
-        }
-        return name;
-    }
-
-    fun isPlainEnum(type: LibType): Bool {
-        BoundEnum? one = this.library.boundEnum(type.name);
-        return one != null && one.isPlain;
-    }
-
-    fun isBig(type: LibType): Bool {
-        return type.name == "Int64" || type.name == "UInt64";
-    }
-
-    /// Whether what is given as `name` may be of another class.
-    fun hasBelow(name: String): Bool {
-        for (klass in this.library.below(name)) {
-            if (!klass.isInterface) { return true; }
-        }
-        return false;
-    }
-
-    // ───────────────────────────── index.cjs: values ─────────────────────────────
+    // ───────────────────────────── values ─────────────────────────────
 
     /// The end of a call that checks a whole number: `, -128, 127`, or nothing for an Int.
     fun limits(type: LibType): String {
-        if (type.name == "Int") { return ""; }
-        if (this.isBig(type)) { return if (type.name == "UInt64") ", 0n" else ""; }
-        return ", ${rangeOf(type).join(", ")}";
+        if (isBig(type)) { return if (type.name == "UInt64") ", 0n" else ""; }
+        return if (type.name == "Int") "" else ", ${rangeOf(type).join(", ")}";
+    }
+
+    /// Whether `type` has functions of its own in index.cjs, `$put...` and `$take...`.
+    fun hasOwnCode(type: LibType): Bool {
+        BoundEnum? one = this.library.boundEnum(type.name);
+        return this.library.boundRecord(type.name) != null || (one != null && !one.isPlain);
     }
 
     /// The call that writes `value` in bytes; `name` is what an error calls it, as JavaScript writes it.
     fun putting(type: LibType, out: String, value: String, name: String): String {
         String given = "${out}, ${value}, ${name}";
-        Bool isObject = this.library.boundClass(type.name) != null;
-        if (type.isNullable && !isObject) { return "$.putMaybe(${given}, ${this.putter(type.present())})"; }
-        if (isObject) { return "$.put${if (type.isNullable) "Maybe" else ""}Object(${given}, ${pascalCase(type.name)})"; }
-        if (isWhole(type)) { return "$.put${if (this.isBig(type)) "Big" else "Whole"}(${given}${this.limits(type)})"; }
-        if (type.isBytes()) { return "$.putData(${given})"; }
-        if (type.name == "List" || type.name == "Set") { return "$.putMany(${given}, ${this.putter(type.parts[0])})"; }
+        String own = pascalCase(type.name);
+        if (this.library.boundClass(type.name) != null) { return "$.put${if (type.isNullable) "Maybe" else ""}Object(${given}, ${own})"; }
+        if (type.isNullable) { return "$.putMaybe(${given}, ${this.putter(type.present())})"; }
+        if (isWhole(type)) { return "$.put${if (isBig(type)) "Big" else "Whole"}(${given}${this.limits(type)})"; }
+        if (this.isPlainEnum(type)) { return "$.putCase(${given}, $${own}, ${jsonQuote(own)})"; }
+        if (type.name == "Set" || (type.name == "List" && !type.isBytes())) { return "$.putMany(${given}, ${this.putter(type.parts[0])})"; }
         if (type.name == "Map") {
-            Bool isNamed = type.parts[0].name == "String" && !type.parts[0].isNullable;
-            return "$.put${if (isNamed) "Names" else "Map"}(${given}, ${this.putter(type.parts[0])}, ${this.putter(type.parts[1])})";
+            return "$.put${if (this.isNamed(type)) "Names" else "Map"}(${given}, ${this.putter(type.parts[0])}, ${this.putter(type.parts[1])})";
         }
-        if (this.isPlainEnum(type)) { return "$.putCase(${given}, $${pascalCase(type.name)}, ${jsonQuote(pascalCase(type.name))})"; }
         return "${this.putter(type)}(${given})";
     }
 
     /// The function that writes one: `(out, value, name)`.
     fun putter(type: LibType): String {
         if (!type.isNullable) {
+            if (this.hasOwnCode(type)) { return "$put${pascalCase(type.name)}"; }
             if (type.name == "Int") { return "$.putWhole"; }
             if (type.name == "Int64") { return "$.putBig"; }
             if (type.name == "Float32") { return "$.putSingle"; }
@@ -121,34 +66,31 @@ class JavaScriptWriter {
             if (type.name == "Bool") { return "$.putTruth"; }
             if (type.name == "String") { return "$.putText"; }
             if (type.isBytes()) { return "$.putData"; }
-            BoundEnum? one = this.library.boundEnum(type.name);
-            if (this.library.boundRecord(type.name) != null || (one != null && !one.isPlain)) { return "$put${pascalCase(type.name)}"; }
         }
         return "(out, value, name) => ${this.putting(type, "out", "value", "name")}";
     }
 
     /// The call that reads one.
     fun taking(type: LibType): String {
-        Bool isObject = this.library.boundClass(type.name) != null;
-        if (type.isNullable && !isObject) { return "$.takeMaybe(${this.taker(type.present())})"; }
-        if (isObject) { return "$.take${if (this.hasBelow(type.name)) "Any" else "Object"}(${pascalCase(type.name)})"; }
+        String own = pascalCase(type.name);
+        if (this.library.boundClass(type.name) != null) { return "$.take${if (this.hasBelow(type.name)) "Any" else "Object"}(${own})"; }
+        if (type.isNullable) { return "$.takeMaybe(${this.taker(type.present())})"; }
+        if (this.isPlainEnum(type)) { return "$${own}[$.takeWhole()]"; }
         if (type.name == "List" && !type.isBytes()) { return "$.takeMany(${this.taker(type.parts[0])})"; }
         if (type.name == "Set") { return "$.takeSet(${this.taker(type.parts[0])})"; }
         if (type.name == "Map") { return "$.takeMap(${this.taker(type.parts[0])}, ${this.taker(type.parts[1])})"; }
-        if (this.isPlainEnum(type)) { return "$${pascalCase(type.name)}[$.takeWhole()]"; }
         return "${this.taker(type)}()";
     }
 
     /// The function that reads one.
     fun taker(type: LibType): String {
         if (!type.isNullable) {
-            if (isWhole(type)) { return "$.take${if (this.isBig(type)) "Big" else "Whole"}"; }
+            if (this.hasOwnCode(type)) { return "$take${pascalCase(type.name)}"; }
+            if (isWhole(type)) { return "$.take${if (isBig(type)) "Big" else "Whole"}"; }
             if (isReal(type)) { return "$.takeReal"; }
             if (type.name == "Bool") { return "$.takeTruth"; }
             if (type.name == "String") { return "$.takeText"; }
             if (type.isBytes()) { return "$.takeData"; }
-            BoundEnum? one = this.library.boundEnum(type.name);
-            if (this.library.boundRecord(type.name) != null || (one != null && !one.isPlain)) { return "$take${pascalCase(type.name)}"; }
         }
         return "() => ${this.taking(type)}";
     }
@@ -160,6 +102,7 @@ class JavaScriptWriter {
         }
     }
 
+    /// The fields as they are read, one after the other: the order of an object's members is the order they are written in.
     fun fieldReads(fields: List<BoundValue>): String {
         List<String> reads = [];
         for (field in fields) { reads.add("${memberNameOf(field.name)}: ${this.taking(field.type)}"); }
@@ -170,27 +113,23 @@ class JavaScriptWriter {
         String name = pascalCase(record.name);
         this.out.add("function $put${name}(out, value, name) {");
         this.out.add("    $.record(value, name, ${jsonQuote(name)});");
+        // A record of nothing is a byte.
         if (record.fields.length == 0) { this.out.add("    $.putTruth(out, false, name);"); }
         this.writeFields(record.fields, "    ");
         this.out.add("}");
         this.out.add("");
         this.out.add("function $take${name}() {");
-        if (record.fields.length == 0) {
-            this.out.add("    $.takeTruth();");
-            this.out.add("    return {};");
-        } else {
-            // An object's members are read in the order they are written.
-            this.out.add("    return { ${this.fieldReads(record.fields)} };");
-        }
+        if (record.fields.length == 0) { this.out.add("    $.takeTruth();"); }
+        this.out.add("    return {${if (record.fields.length == 0) "" else " ${this.fieldReads(record.fields)} "}};");
         this.out.add("}");
         this.out.add("");
     }
 
     fun writeEnumCode(one: BoundEnum) {
         String name = pascalCase(one.name);
-        List<String> names = [];
-        for (case in one.cases) { names.add(jsonQuote(pascalCase(case.name))); }
         if (one.isPlain) {
+            List<String> names = [];
+            for (caseName in casesOf(one)) { names.add(jsonQuote(caseName)); }
             this.out.add("const $${name} = [${names.join(", ")}];");
             this.out.add("const ${name} = $.cases($${name});");
             this.out.add("");
@@ -221,33 +160,19 @@ class JavaScriptWriter {
         this.out.add("function $take${name}() {");
         this.out.add("    switch ($.takeWhole()) {");
         for (case in one.cases) {
-            this.out.add("        case ${case.value}: return ${if (case.fields.length == 0) "${name}.${pascalCase(case.name)}" else "{ kind: ${jsonQuote(pascalCase(case.name))}, ${this.fieldReads(case.fields)} }"};");
+            String caseName = pascalCase(case.name);
+            this.out.add("        case ${case.value}: return ${if (case.fields.length == 0) "${name}.${caseName}" else "{ kind: ${jsonQuote(caseName)}, ${this.fieldReads(case.fields)} }"};");
         }
         this.out.add("    }");
         this.out.add("}");
         this.out.add("");
     }
 
-    // ───────────────────────────── index.cjs: functions ─────────────────────────────
-
-    /// Whether a call may end before the parameter at `at`: all from there on have a default.
-    fun mayLeaveOut(function: BoundFunction, at: Int): Bool {
-        for (after in at..function.params.length) {
-            if (!function.params[after].isOptional) { return false; }
-        }
-        return true;
-    }
-
-    fun defaultValue(p: BoundValue): String {
-        if (p.given == null) { return "null"; }
-        String text = p.given ?? "";
-        if (p.type.name == "String") { return jsonQuote(text); }
-        return if (this.isBig(p.type)) text + "n" else text;
-    }
+    // ───────────────────────────── functions ─────────────────────────────
 
     fun namesGiven(function: BoundFunction): String {
         List<String> shown = [];
-        for (p in function.params) { shown.add(scriptName(p.name) + (if (p.isOptional) " = ${this.defaultValue(p)}" else "")); }
+        for (p in function.params) { shown.add(scriptName(p.name) + (if (p.isOptional) " = ${this.defaultText(p)}" else "")); }
         return shown.join(", ");
     }
 
@@ -255,218 +180,199 @@ class JavaScriptWriter {
     fun checked(p: BoundValue): String {
         String name = scriptName(p.name);
         String given = "${name}, ${jsonQuote(name)}";
+        String own = pascalCase(p.type.name);
         if (p.cross == "function") {
             Int last = p.type.parts.length - 1;
             List<String> takes = [];
             for (k in 0..last) { takes.add(this.taking(p.type.parts[k])); }
             return "$.given(${given}, () => [${takes.join(", ")}]${if (p.type.parts[last].name == "Void") "" else ", ${this.putter(p.type.parts[last])}"})";
         }
-        if (p.cross == "object") { return "$.${if (p.type.isNullable) "maybeHeld" else "held"}(${given}, ${pascalCase(p.type.name)})"; }
-        if (this.isPlainEnum(p.type)) { return "$.place(${given}, $${pascalCase(p.type.name)}, ${jsonQuote(pascalCase(p.type.name))})"; }
-        if (isWhole(p.type)) { return "$.${if (this.isBig(p.type)) "big" else "whole"}(${given}${this.limits(p.type)})"; }
+        if (p.cross == "object") { return "$.${if (p.type.isNullable) "maybeHeld" else "held"}(${given}, ${own})"; }
+        if (this.isPlainEnum(p.type)) { return "$.place(${given}, $${own}, ${jsonQuote(own)})"; }
+        if (isWhole(p.type)) { return "$.${if (isBig(p.type)) "big" else "whole"}(${given}${this.limits(p.type)})"; }
         return "$.${if (p.cross == "text") "text" else if (p.type.name == "Bool") "truth" else if (p.type.name == "Float32") "single" else "real"}(${given})";
     }
 
-    fun isBytesPart(p: BoundValue): Bool {
-        return p.cross == "bytes" || p.cross == "struct";
-    }
-
-    /// The body of a function. `first`: its object, or ""; `made`: what goes before what it gives, `return` and a space, or a
-    /// constructor's; `later`: its other form, which gives a promise.
-    fun writeScriptBody(function: BoundFunction, first: String, indent: String, isNew: Bool, later: Bool) {
+    /// The body of `function`. `self`: the class of its object, or ""; `shape`: "new" for a constructor's, "number" for what gives
+    /// it its object's number; `later`: its other form, which gives a promise.
+    fun writeScriptBody(function: BoundFunction, self: String, indent: String, shape: String, later: Bool) {
         List<String> given = [];
-        // What the promise's call needs until it ends.
+        // The objects that the library is to find when the promise's call runs.
         List<String> used = [];
-        if (first != "") {
-            given.add("$.held(this, \"this\", ${first})");
+        var usesMore = false;
+        if (self != "") {
+            given.add("$.held(this, \"this\", ${self})");
             used.add("this");
         }
         for (p in function.params) {
+            if (p.cross == "object") { used.add(scriptName(p.name)); }
+            usesMore = usesMore || (isBytesPart(p) && this.library.holdsObject(p.type));
+        }
+        if (later && usesMore) { this.out.add("${indent}const $used = [${used.join(", ")}];"); }
+        for (p in function.params) {
             String name = scriptName(p.name);
-            if (this.isBytesPart(p)) {
-                Bool holds = later && this.library.holdsObject(p.type);
-                this.out.add("${indent}const $${name} = $.open(${if (holds) "[]" else ""});");
+            if (isBytesPart(p)) {
+                this.out.add("${indent}const $${name} = $.open(${if (later && this.library.holdsObject(p.type)) "$used" else ""});");
                 this.out.add("${indent}${this.putting(p.type, "$${name}", name, jsonQuote(name))};");
                 given.add("$${name}.shut()");
                 given.add("$${name}.at");
-                if (holds) { used.add("$${name}.objects"); }
             } else {
                 given.add(this.checked(p));
-                if (p.cross == "object") { used.add(name); }
             }
         }
         String call = "${if (later) "$later" else "$call"}.${function.link}(${given.join(", ")})";
-        if (later) { call = "await $.later(${call}${if (used.length == 0) "" else ", ${used.join(", ")}"})"; }
-        if (isNew) {
-            this.out.add("${indent}return $.adopt(new.target, ${call});");
-            return;
-        }
-        if (function.returns == null) {
-            this.out.add("${indent}${call};");
+        if (later) { call = "await $.later(${call}${if (usesMore) ", $used" else if (used.length > 0) ", [${used.join(", ")}]" else ""})"; }
+        if (function.returns == null || shape != "") {
+            this.out.add("${indent}${if (shape == "new") "return $.adopt(new.target, ${call})" else if (shape == "number") "return ${call}" else call};");
             return;
         }
         BoundValue returns = function.returns as BoundValue;
         LibType type = returns.type;
-        if (this.isBytesPart(returns)) {
+        String own = pascalCase(type.name);
+        if (isBytesPart(returns)) {
             this.out.add("${indent}$.read(${call});");
             this.out.add("${indent}return $.done(${this.taking(type)});");
         } else if (returns.cross == "object") {
-            this.out.add("${indent}return $.${if (type.isNullable) "maybe" else "adopt"}${if (this.hasBelow(type.name)) "Any" else ""}(${pascalCase(type.name)}, ${call});");
+            this.out.add("${indent}return $.${if (type.isNullable) "maybe" else "adopt"}${if (this.hasBelow(type.name)) "Any" else ""}(${own}, ${call});");
         } else if (this.isPlainEnum(type)) {
-            this.out.add("${indent}return $${pascalCase(type.name)}[${call}];");
-        } else if (type.name == "Int") {
-            this.out.add("${indent}return $.fits(${call});");
+            this.out.add("${indent}return $${own}[${call}];");
         } else {
-            this.out.add("${indent}return ${call};");
+            this.out.add("${indent}return ${if (type.name == "Int") "$.fits(${call})" else call};");
         }
     }
 
-    /// The name of a function or a member: an overload's has the types of its parameters.
-    fun nameWith(function: BoundFunction, isMember: Bool): String {
-        String whole = function.name + (if (function.overload == "") "" else "_${function.overload}");
-        return if (isMember) memberNameOf(whole) else scriptName(whole);
-    }
-
-    /// Whether `function` has a form that gives a promise: what JavaScript gives to be called is called on its thread alone.
-    fun waits(function: BoundFunction): Bool {
-        return function.role == "" && function.givenFunctions().length == 0;
-    }
-
-    /// Whether that form can have its name.
-    fun waitsAmong(function: BoundFunction, others: List<BoundFunction>, isMember: Bool): Bool {
-        for (other in others) {
-            if (this.nameWith(other, isMember) == this.nameWith(function, isMember) + "Async") { return false; }
+    /// What tells whether a value given is of `type`, among the overloads that share a name.
+    fun testOf(type: LibType): String {
+        if (type.isNullable) { return "$.is.maybe(${this.testOf(type.present())})"; }
+        BoundEnum? one = this.library.boundEnum(type.name);
+        if (one != null) {
+            List<String> names = [];
+            for (name in casesOf(one as BoundEnum)) { names.add(jsonQuote(name)); }
+            return if (one.isPlain) "(value) => $${pascalCase(type.name)}.includes(value)" else "$.is.case(${names.join(", ")})";
         }
-        return this.waits(function);
+        if (this.library.boundRecord(type.name) != null) {
+            List<String> names = [];
+            for (name in this.fieldsNeeded(type)) { names.add(jsonQuote(name)); }
+            return "$.is.record(${names.join(", ")})";
+        }
+        if (this.library.boundClass(type.name) != null) { return "(value) => value instanceof ${pascalCase(type.name)}"; }
+        return "$.is.${if (isBig(type)) "bigint" else if (this.isNumber(type)) "number" else if (type.name == "Bool") "boolean" else if (type.name == "String") "string" else if (type.isBytes()) "data" else if (type.name == "fun") "function" else type.name.toLower()}";
     }
 
-    fun writeFunctionCode(function: BoundFunction) {
-        String name = this.nameWith(function, false);
-        this.out.add("function ${localName(name)}(${this.namesGiven(function)}) {");
-        this.writeScriptBody(function, "", "    ", false, false);
-        this.out.add("}");
+    /// Overloads that share a name, each a function of its own, and the function that calls the one that is meant.
+    fun writeForms(forms: List<BoundFunction>, name: String, shown: String, self: String, shape: String, later: Bool) {
+        List<String> rows = [];
+        for (form in forms) {
+            if (later && !this.waits(form)) { continue; }
+            String own = "${name}$${rows.length + 1}";
+            this.out.add("${if (later) "async " else ""}function ${own}(${this.namesGiven(form)}) {");
+            this.writeScriptBody(form, self, "    ", shape, later);
+            this.out.add("}");
+            this.out.add("");
+            List<String> row = [own, "${this.leastOf(form)}", jsonQuote(this.parameterTexts(form))];
+            for (p in form.params) { row.add(this.testOf(p.type)); }
+            rows.add("    [${row.join(", ")}],");
+        }
+        this.out.add("const ${name} = $.overloaded${if (later) "Later" else ""}(${jsonQuote(shown)}, [");
+        for (row in rows) { this.out.add(row); }
+        this.out.add("]);");
         this.out.add("");
-        if (this.waitsAmong(function, this.library.functions, false)) {
-            this.out.add("async function ${name}Async(${this.namesGiven(function)}) {");
-            this.writeScriptBody(function, "", "    ", false, true);
+    }
+
+    /// Writes `function`, with the overloads that share its name; the names to export.
+    fun writeFunctionCode(function: BoundFunction): List<String> {
+        List<BoundFunction> all = this.library.functions;
+        List<BoundFunction> forms = this.formsShown(function, all);
+        List<String> names = [];
+        if (forms[0] != function) { return names; }
+        for (name in [this.nameAmong(function, all, false), this.laterName(function, all, false)]) {
+            if (name == "") { continue; }
+            Bool later = names.length > 0;
+            names.add(name);
+            if (forms.length > 1) {
+                this.writeForms(forms, localName(name), name, "", "", later);
+                continue;
+            }
+            this.out.add("${if (later) "async " else ""}function ${localName(name)}(${this.namesGiven(function)}) {");
+            this.writeScriptBody(function, "", "    ", "", later);
             this.out.add("}");
             this.out.add("");
         }
+        return names;
     }
 
-    /// The class that `klass` extends in the library, or null.
-    fun classAbove(klass: BoundClass): BoundClass? {
-        for (name in klass.bases) {
-            BoundClass? base = this.library.boundClass(name);
-            if (base != null && !base.isInterface) { return base; }
-        }
-        return null;
-    }
-
-    fun hasMember(klass: BoundClass, wanted: BoundFunction): Bool {
-        for (member in this.allMembers(klass)) {
-            if (member.name == wanted.name && member.role == wanted.role && member.overload == wanted.overload) { return true; }
-        }
-        BoundClass? above = this.classAbove(klass);
-        return above != null && this.hasMember(above as BoundClass, wanted);
-    }
-
-    /// Its members, and those of its interfaces that neither it nor what it extends has: JavaScript's classes extend one other.
-    fun allMembers(klass: BoundClass): List<BoundFunction> {
-        List<BoundFunction> all = klass.members[:];
-        BoundClass? above = this.classAbove(klass);
-        for (name in klass.bases) {
-            BoundClass? base = this.library.boundClass(name);
-            if (base == null || !base.isInterface) { continue; }
-            for (member in this.allMembers(base as BoundClass)) {
-                var isKnown = above != null && this.hasMember(above as BoundClass, member);
-                for (own in all) { isKnown = isKnown || (own.name == member.name && own.role == member.role && own.overload == member.overload); }
-                if (!isKnown) { all.add(member); }
-            }
-        }
-        return all;
-    }
-
-    /// The constructor of a class: the first `init` without a name. The others are functions of the class.
-    fun mainConstructor(klass: BoundClass): BoundFunction? {
-        for (member in klass.members) {
-            if (member.role == "new" && member.name == "new") { return member; }
-        }
-        return null;
-    }
+    // ───────────────────────────── classes ─────────────────────────────
 
     fun writeClassCode(klass: BoundClass) {
         String name = pascalCase(klass.name);
         BoundClass? above = this.classAbove(klass);
+        List<BoundFunction> constructors = this.constructorsOf(klass);
         this.out.add("class ${name} extends ${if (above == null) "$.Held" else pascalCase((above as BoundClass).name)} {");
-        BoundFunction? main = this.mainConstructor(klass);
-        if (main == null) {
-            this.out.add("    constructor() {");
-            this.out.add("        throw $.notNew(${jsonQuote(name)});");
+        if (constructors.length == 1) {
+            this.out.add("    constructor(${this.namesGiven(constructors[0])}) {");
+            this.writeScriptBody(constructors[0], "", "        ", "new", false);
         } else {
-            this.out.add("    constructor(${this.namesGiven(main as BoundFunction)}) {");
-            this.writeScriptBody(main as BoundFunction, "", "        ", true, false);
+            this.out.add("    constructor(${if (constructors.length == 0) "" else "...given"}) {");
+            this.out.add("        ${if (constructors.length == 0) "throw $.notNew(${jsonQuote(name)})" else "return $.adopt(new.target, ${name}$new(...given))"};");
         }
         this.out.add("    }");
-        List<BoundFunction> members = this.allMembers(klass);
+        List<BoundFunction> members = this.membersWritten(klass);
+        // Those of several forms are put in the class after it.
+        List<BoundFunction> several = [];
         for (member in members) {
-            if (main != null && member == main) { continue; }
-            this.writeMemberCode(name, member, members);
+            List<BoundFunction> forms = this.formsShown(member, members);
+            if (constructors.contains(member) || forms[0] != member) { continue; }
+            if (forms.length > 1) { several.add(member); } else { this.writeMemberCode(name, member, members); }
         }
         this.out.add("}");
         this.out.add("");
+        if (constructors.length > 1) { this.writeForms(constructors, "${name}$new", "new ${name}", "", "number", false); }
+        for (member in several) {
+            Bool isStatic = this.isOfClass(member);
+            String own = this.nameAmong(member, members, true);
+            String later = this.laterName(member, members, true);
+            for (called in [own, later]) {
+                if (called == "") { continue; }
+                String local = "${name}$${if (isStatic) "$" else ""}${called}";
+                this.writeForms(this.formsShown(member, members), local, called, if (isStatic) "" else name, "", called == later);
+                this.out.add("$.overload(${name}${if (isStatic) "" else ".prototype"}, ${jsonQuote(called)}, ${local});");
+                this.out.add("");
+            }
+        }
+    }
+
+    /// Whether a member is called on the class itself.
+    fun isOfClass(member: BoundFunction): Bool {
+        return member.isStatic || member.role == "new";
     }
 
     fun writeMemberCode(klass: String, member: BoundFunction, members: List<BoundFunction>) {
-        String name = this.nameWith(member, true);
-        Bool isStatic = member.isStatic || member.role == "new";
-        String first = if (isStatic) "" else klass;
-        String kind = (if (isStatic) "static " else "") + (if (member.role == "get" || member.role == "set") member.role + " " else "");
+        String self = if (this.isOfClass(member)) "" else klass;
+        String kind = (if (self == "") "static " else "") + (if (member.role == "get" || member.role == "set") member.role + " " else "");
         this.out.add("");
-        this.out.add("    ${kind}${name}(${this.namesGiven(member)}) {");
-        this.writeScriptBody(member, first, "        ", false, false);
+        this.out.add("    ${kind}${this.nameAmong(member, members, true)}(${this.namesGiven(member)}) {");
+        this.writeScriptBody(member, self, "        ", "", false);
         this.out.add("    }");
-        if (this.waitsAmong(member, members, true)) {
-            this.out.add("");
-            this.out.add("    ${if (isStatic) "static " else ""}async ${name}Async(${this.namesGiven(member)}) {");
-            this.writeScriptBody(member, first, "        ", false, true);
-            this.out.add("    }");
-        }
-    }
-
-    /// A class after those it extends.
-    fun classesInOrder(): List<BoundClass> {
-        List<BoundClass> ordered = [];
-        var more = true;
-        while (more) {
-            more = false;
-            for (klass in this.library.classes) {
-                BoundClass? above = this.classAbove(klass);
-                if (!ordered.contains(klass) && (above == null || ordered.contains(above as BoundClass))) {
-                    ordered.add(klass);
-                    more = true;
-                }
-            }
-        }
-        return ordered;
-    }
-
-    fun made(): String {
-        return "// Written by `frog build --lib --for javascript` from ${this.library.source}: change that file and build again.";
+        String later = this.laterName(member, members, true);
+        if (later == "") { return; }
+        this.out.add("");
+        this.out.add("    ${kind}async ${later}(${this.namesGiven(member)}) {");
+        this.writeScriptBody(member, self, "        ", "", true);
+        this.out.add("    }");
     }
 
     fun indexCode(): List<String> {
         // Deno looks for no types beside a file that is imported by its path, unless the file names them.
-        this.out = ["// @ts-self-types=\"./index.d.cts\"", this.made(), "\"use strict\";", "", "const $ = require(\"./library.cjs\"), $call = $.native.calls, $later = $.native.later;", ""];
-        List<String> names = [this.errorType()];
+        this.out = ["// @ts-self-types=\"./index.d.cts\"", this.writtenBy(), "\"use strict\";", "", "const $ = require(\"./library.cjs\"), $call = $.native.calls, $later = $.native.later;", ""];
+        this.names = [this.errorType()];
         for (one in this.library.enums) {
             this.writeEnumCode(one);
-            names.add(pascalCase(one.name));
+            this.names.add(pascalCase(one.name));
         }
         for (record in this.library.records) { this.writeRecordCode(record); }
         for (klass in this.classesInOrder()) {
             this.writeClassCode(klass);
-            names.add(pascalCase(klass.name));
+            this.names.add(pascalCase(klass.name));
         }
         var hasAny = false;
         for (klass in this.library.classes) {
@@ -480,482 +386,70 @@ class JavaScriptWriter {
         }
         if (this.out[this.out.length - 1] != "") { this.out.add(""); }
         for (function in this.library.functions) {
-            this.writeFunctionCode(function);
-            names.add(this.nameWith(function, false));
-            if (this.waitsAmong(function, this.library.functions, false)) { names.add(this.nameWith(function, false) + "Async"); }
+            for (name in this.writeFunctionCode(function)) { this.names.add(name); }
         }
-        for (name in names) { this.out.add("exports.${name} = ${if (name == this.errorType()) "$.${name}" else localName(name)};"); }
+        for (name in this.names) {
+            // Deno looks for these names here, and writes a module of them that has a `mod` and a `require` of its own.
+            String key = if (name == "mod" || name == "require") "[\"\" + ${jsonQuote(name)}]" else ".${name}";
+            this.out.add("exports${key} = ${if (name == this.errorType()) "$.${name}" else localName(name)};");
+        }
         return this.out;
     }
 
-    // ───────────────────────────── index.d.cts ─────────────────────────────
-
-    /// The type as TypeScript writes it. `place`: "given" to a function, "made" by one, or "held" by a record.
-    fun typeText(type: LibType, place: String): String {
-        if (type.name == "fun") {
-            List<String> takes = [];
-            Int last = type.parts.length - 1;
-            for (k in 0..last) { takes.add("${"abcdefghijklmnop".substring(k, 1)}: ${this.typeText(type.parts[k], "made")}"); }
-            return "(${takes.join(", ")}) => ${if (type.parts[last].name == "Void") "void" else this.typeText(type.parts[last], "given")}";
-        }
-        String core = if (this.isBig(type)) (if (place == "given") "bigint | number" else "bigint") else if (isWhole(type) || isReal(type)) "number" else
-            if (type.name == "Bool") "boolean" else if (type.name == "String") "string" else if (type.isBytes()) "${this.global("Uint8Array")}" else
-            if (type.name == "List") (if (place == "given") "${this.global("Iterable")}<${this.typeText(type.parts[0], place)}>" else this.arrayOf(this.typeText(type.parts[0], place), place)) else
-            if (type.name == "Set") "${this.global(if (place == "given") "Iterable" else if (place == "made") "Set" else "ReadonlySet")}<${this.typeText(type.parts[0], place)}>" else
-            if (type.name == "Map") this.mapText(type, place) else pascalCase(type.name);
-        return core + (if (type.isNullable) " | null" else "");
+    /// index.mjs.
+    fun moduleCode(): List<String> {
+        return ["// @ts-self-types=\"./index.d.mts\"", this.writtenBy(), "import library from \"./index.cjs\";", "", "export const {", "    ${this.names.join(",\n    ")},", "} = library;"];
     }
+}
 
-    fun arrayOf(element: String, place: String): String {
-        return (if (place == "held") "readonly " else "") + (if (element.contains(" ")) "(${element})" else element) + "[]";
+// ───────────────────────────── the package ─────────────────────────────
+
+/// library.cjs, whose names index.cjs finds behind `$`.
+fun libraryCode(library: BoundLibrary, target: BindingTarget, error: String, built: String): List<String> {
+    List<String> code = [target.template("javascript", library, {"ERROR": error, "PACKAGE": packageName(library.name), "BUILT": built}), ""];
+    List<String> names = [error, "Held", "adopt", "adoptAny", "big", "cases", "done", "fits", "freeze", "held", "is", "isInterface", "kinds", "later",
+        "maybe", "maybeAny", "maybeHeld", "native", "noCase", "notNew", "open", "overload", "overloaded", "overloadedLater", "place", "putBig",
+        "putCase", "putData", "putMany", "putMap", "putMaybe", "putMaybeObject", "putNames", "putObject", "putReal", "putSingle", "putText",
+        "putTruth", "putWhole", "read", "real", "record", "single", "takeAny", "takeBig", "takeData", "takeMany", "takeMap", "takeMaybe",
+        "takeObject", "takeReal", "takeSet", "takeText", "takeTruth", "takeWhole", "text", "truth", "whole"];
+    if (library.takesFunctions()) {
+        code.add(target.template("javascript-functions", library, {}));
+        code.add("");
+        names.add("given");
     }
+    code.add("module.exports = { ${names.join(", ")} };");
+    return code;
+}
 
-    fun mapText(type: LibType, place: String): String {
-        String key = this.typeText(type.parts[0], if (place == "given") "made" else place);
-        String value = this.typeText(type.parts[1], place);
-        if (place == "made") { return "${this.global("Map")}<${key}, ${value}>"; }
-        String map = "${this.global("ReadonlyMap")}<${key}, ${value}>";
-        return if (place == "given" && type.parts[0].name == "String" && !type.parts[0].isNullable) "${map} | { readonly [name: string]: ${value} }" else map;
-    }
+/// What a comment says in one line, for package.json.
+fun aboutText(library: BoundLibrary): String {
+    return if (library.doc == "") "The Froglet library ${library.name}." else docLines(library.doc)[0];
+}
 
-    /// A type of JavaScript's own, which the library may have one of the same name as.
-    fun global(name: String): String {
-        for (taken in this.library.typeNames()) {
-            if (pascalCase(taken) == name) { return "globalThis.${name}"; }
-        }
-        return name;
-    }
-
-    fun commentText(doc: String, indent: String, more: List<String>) {
-        List<String> lines = [];
-        for (line in docLines(doc)) {
-            String safe = line.replace("*/", "*\\/");
-            // At the start of a line it would be a tag.
-            lines.add(if (safe.trim().startsWith("@")) safe.replace("@", "\\@") else safe);
-        }
-        for (line in more) { lines.add(line); }
-        if (lines.length == 0) { return; }
-        if (lines.length == 1) {
-            this.out.add("${indent}/** ${lines[0]} */");
-            return;
-        }
-        this.out.add("${indent}/**");
-        for (line in lines) { this.out.add("${indent} *${if (line == "") "" else " " + line}"); }
-        this.out.add("${indent} */");
-    }
-
-    /// What the comment of a function says of the parameters a call may leave out.
-    fun leftOutTexts(function: BoundFunction): List<String> {
-        List<String> said = [];
-        for (p in function.params) {
-            if (p.isOptional) { said.add("@param ${scriptName(p.name)} ${this.defaultValue(p).replace("*/", "*\\/")} when it is left out"); }
-        }
-        return said;
-    }
-
-    fun parameterTexts(function: BoundFunction): String {
-        List<String> shown = [];
-        for (k in 0..function.params.length) {
-            BoundValue p = function.params[k];
-            Bool isLast = this.mayLeaveOut(function, k);
-            shown.add("${scriptName(p.name)}${if (isLast) "?" else ""}: ${this.typeText(p.type, "given")}${if (p.isOptional && !isLast) " | undefined" else ""}");
-        }
-        return shown.join(", ");
-    }
-
-    fun resultText(function: BoundFunction, place: String): String {
-        return if (function.returns == null) "void" else this.typeText((function.returns as BoundValue).type, place);
-    }
-
-    /// The declarations of a function: `before` goes before its name.
-    fun writeSignature(function: BoundFunction, before: String, name: String, indent: String, waits: Bool) {
-        this.commentText(function.doc, indent, this.leftOutTexts(function));
-        this.out.add("${indent}${before}${name}(${this.parameterTexts(function)}): ${this.resultText(function, "made")};");
-        if (waits) {
-            this.commentText("`${name}` on another thread: the program goes on meanwhile.", indent, []);
-            this.out.add("${indent}${before}${name}Async(${this.parameterTexts(function)}): ${this.global("Promise")}<${this.resultText(function, "made")}>;");
-        }
-    }
-
-    fun writeRecordType(record: BoundRecord) {
-        this.commentText(record.doc, "", []);
-        this.out.add("export interface ${pascalCase(record.name)} {");
-        for (field in record.fields) {
-            this.commentText(field.doc, "    ", []);
-            this.out.add("    readonly ${memberNameOf(field.name)}: ${this.typeText(field.type, "held")};");
-        }
-        this.out.add("}");
-        this.out.add("");
-    }
-
-    fun writeEnumType(one: BoundEnum) {
-        String name = pascalCase(one.name);
-        List<String> shown = [];
-        this.commentText(one.doc, "", []);
-        this.out.add("export declare const ${name}: {");
-        for (case in one.cases) {
-            String caseName = pascalCase(case.name);
-            List<String> given = [];
-            List<String> held = [];
-            for (field in case.fields) {
-                given.add("${field.name}: ${this.typeText(field.type, "held")}");
-                held.add("; readonly ${field.name}: ${this.typeText(field.type, "held")}");
-            }
-            this.commentText(case.doc, "    ", []);
-            if (one.isPlain) {
-                this.out.add("    readonly ${caseName}: ${jsonQuote(caseName)};");
-                shown.add(jsonQuote(caseName));
-            } else {
-                this.out.add("    ${if (given.length == 0) "readonly ${caseName}: ${name}" else "${caseName}(${given.join(", ")}): ${name}"};");
-                shown.add("{ readonly kind: ${jsonQuote(caseName)}${held.join("")} }");
-            }
-        }
-        this.out.add("};");
-        this.commentText(one.doc, "", []);
-        this.out.add("export type ${name} =${if (one.isPlain) " " + shown.join(" | ") else "\n    | " + shown.join("\n    | ")};");
-        this.out.add("");
-    }
-
-    fun writeClassType(klass: BoundClass) {
-        String name = pascalCase(klass.name);
-        BoundClass? above = this.classAbove(klass);
-        List<String> interfaces = [];
-        for (base in klass.bases) {
-            BoundClass? found = this.library.boundClass(base);
-            if (found != null && found.isInterface) { interfaces.add(pascalCase(base)); }
-        }
-        this.commentText(klass.doc, "", []);
-        this.out.add("export declare ${if (klass.isInterface) "abstract " else ""}class ${name}${if (above == null) "" else " extends ${pascalCase((above as BoundClass).name)}"}${if (interfaces.length == 0) "" else " implements ${interfaces.join(", ")}"} {");
-        // It makes the class one that no other object can stand for.
-        if (above == null && !klass.isInterface) { this.out.add("    #private;"); }
-        BoundFunction? main = this.mainConstructor(klass);
-        if (main == null) {
-            this.out.add("    protected constructor();");
-        } else {
-            BoundFunction constructor = main as BoundFunction;
-            this.commentText(constructor.doc, "    ", this.leftOutTexts(constructor));
-            this.out.add("    constructor(${this.parameterTexts(constructor)});");
-        }
-        List<BoundFunction> members = this.allMembers(klass);
-        var hasDispose = false;
-        for (member in members) {
-            String own = this.nameWith(member, true);
-            hasDispose = hasDispose || own == "dispose";
-            if ((main != null && member == main) || member.role == "set") { continue; }
-            String before = if (member.isStatic || member.role == "new") "static " else "";
-            if (member.role != "get") {
-                this.writeSignature(member, before, own, "    ", this.waitsAmong(member, members, true));
-                continue;
-            }
-            var isWritten = false;
-            for (other in members) { isWritten = isWritten || (other.role == "set" && other.name == member.name); }
-            this.commentText(member.doc, "    ", []);
-            this.out.add("    ${before}${if (isWritten) "" else "readonly "}${own}: ${this.resultText(member, "held")};");
-        }
-        if (above == null) {
-            if (!hasDispose) {
-                this.commentText("Lets go of the object at once. Without it, that happens once nothing uses the object any more.", "    ", []);
-                this.out.add("    dispose(): void;");
-            }
-            this.out.add("    [Symbol.dispose](): void;");
-        }
-        this.out.add("}");
-        this.out.add("");
-    }
-
-    fun typesText(): List<String> {
-        this.out = [this.made(), "/// <reference lib=\"esnext.disposable\" />", ""];
-        if (this.library.doc != "") {
-            this.commentText(this.library.doc, "", ["", "@packageDocumentation"]);
-            this.out.add("");
-        }
-        this.commentText("A failure of the library. `code` says which: the code of an Error of its own, or one of Froglet's (`\"FLET2002\"`, a division by zero).", "", []);
-        this.out.add("export declare class ${this.errorType()} extends ${this.global("Error")} {");
-        this.out.add("    constructor(code: string, message: string);");
-        this.out.add("    readonly code: string;");
-        this.out.add("}");
-        this.out.add("");
-        for (one in this.library.enums) { this.writeEnumType(one); }
-        for (record in this.library.records) { this.writeRecordType(record); }
-        for (klass in this.library.classes) { this.writeClassType(klass); }
-        for (function in this.library.functions) {
-            this.writeSignature(function, "export declare function ", this.nameWith(function, false), "", this.waitsAmong(function, this.library.functions, false));
-            this.out.add("");
-        }
-        if (this.library.skipped.length > 0) { this.out.add("// Exported by ${this.library.source}, but not here:"); }
-        for (reason in this.library.skipped) { this.out.add("// - ${reason.replace("\n", " ")}"); }
-        while (this.out[this.out.length - 1] == "") { this.out.pop(); }
-        return this.out;
-    }
-
-    // ───────────────────────────── the addon, in C ─────────────────────────────
-
-    fun cNumber(type: LibType): String {
-        if (this.library.boundEnum(type.name) != null) { return "int32_t"; }
-        return match (type.name) {
-            "Bool" => "bool",
-            "Float" => "double",
-            "Float64" => "double",
-            "Float32" => "float",
-            "Int" => "int64_t",
-            _ => if (type.name.startsWith("U")) "uint${type.name.substring(4)}_t" else "int${type.name.substring(3)}_t"
-        };
-    }
-
-    /// How C calls the struct of a record of numbers.
-    fun cStruct(type: LibType): String {
-        for (k in 0..this.library.records.length) {
-            if (this.library.records[k].name == type.name) { return "S${k}"; }
-        }
-        return "";
-    }
-
-    /// How many bytes a record of numbers takes when it crosses as bytes.
-    fun bytesOfRecord(record: BoundRecord): Int {
-        var size = 0;
-        for (field in record.fields) {
-            BoundRecord? inner = this.library.boundRecord(field.type.name);
-            size += if (inner != null) this.bytesOfRecord(inner as BoundRecord) else if (field.type.name == "Bool") 1 else 8;
-        }
-        return size;
-    }
-
-    /// The C struct of a record of numbers, and what reads one from bytes and writes one.
-    fun writeStructCode(record: BoundRecord) {
-        String name = this.cStruct(LibType(record.name));
-        List<String> members = [];
-        List<String> reads = [];
-        List<String> writes = [];
-        for (k in 0..record.fields.length) {
-            LibType type = record.fields[k].type;
-            if (this.library.boundRecord(type.name) != null) {
-                String inner = this.cStruct(type);
-                members.add("${inner} f${k};");
-                reads.add("next_${inner}(from, &to->f${k});");
-                writes.add("put_${inner}(to, &from->f${k});");
-            } else {
-                String way = if (type.name == "Bool") "truth" else if (isReal(type)) "real" else "word";
-                members.add("${this.cNumber(type)} f${k};");
-                reads.add("to->f${k} = (${this.cNumber(type)})next_${way}(from);");
-                writes.add("put_${way}(to, ${if (way == "word") "(uint64_t)" else ""}from->f${k});");
-            }
-        }
-        this.out.add("typedef struct ${name} { ${members.join(" ")} } ${name};");
-        this.out.add("");
-        this.out.add("static inline void next_${name}(const char **from, ${name} *to) {");
-        for (line in reads) { this.out.add("    ${line}"); }
-        this.out.add("}");
-        this.out.add("");
-        this.out.add("static inline void put_${name}(char **to, const ${name} *from) {");
-        for (line in writes) { this.out.add("    ${line}"); }
-        this.out.add("}");
-        this.out.add("");
-    }
-
-    /// The function of the library, and the one of the addon that calls it with parts.
-    fun writeRunCode(function: BoundFunction, hasSelf: Bool, at: Int) {
-        List<String> types = ["void *"];
-        List<String> given = ["runtime"];
-        List<String> before = [];
-        if (hasSelf) {
-            types.add("void *");
-            given.add("(void *)(uintptr_t)p[0].whole");
-        }
-        for (k in 0..function.params.length) {
-            BoundValue p = function.params[k];
-            String part = "p[${k + (if (hasSelf) 1 else 0)}]";
-            if (p.cross == "text" || p.cross == "bytes") {
-                types.add("const char *, size_t");
-                given.add("${part}.bytes.at, ${part}.bytes.length");
-            } else if (p.cross == "struct") {
-                String name = this.cStruct(p.type);
-                types.add("const ${name} *");
-                before.add("const char *b${k} = ${part}.bytes.at;");
-                before.add("${name} s${k};");
-                before.add("if (${part}.bytes.length != ${this.bytesOfRecord(this.library.boundRecord(p.type.name) as BoundRecord)})");
-                before.add("    return UNFIT;");
-                before.add("next_${name}(&b${k}, &s${k});");
-                given.add("&s${k}");
-            } else if (p.cross == "object") {
-                types.add("void *");
-                given.add("(void *)(uintptr_t)${part}.whole");
-            } else if (p.cross == "function") {
-                types.add("const LibFunction *");
-                given.add("&${part}.function");
-            } else {
-                String cType = this.cNumber(p.type);
-                types.add(cType);
-                given.add(if (p.type.name == "Bool") "${part}.truth" else if (isReal(p.type)) "(${cType})${part}.real" else "(${cType})${part}.whole");
-            }
-        }
-        List<String> after = [];
-        if (function.returns != null) {
-            BoundValue returns = function.returns as BoundValue;
-            if (returns.cross == "text" || returns.cross == "bytes") {
-                types.add("Text *");
-                given.add("&made->text");
-            } else if (returns.cross == "struct") {
-                String name = this.cStruct(returns.type);
-                types.add("${name} *");
-                before.add("${name} given;");
-                before.add("char *to = made->room;");
-                before.add("memset(&given, 0, sizeof given);");
-                given.add("&given");
-                after.add("put_${name}(&to, &given);");
-                after.add("made->text.length = ${this.bytesOfRecord(this.library.boundRecord(returns.type.name) as BoundRecord)};");
-            } else {
-                Bool isObject = returns.cross == "object";
-                String cType = if (isObject) "void *" else this.cNumber(returns.type);
-                types.add(if (isObject) "void **" else "${cType} *");
-                before.add("${cType}${if (isObject) "" else " "}given = 0;");
-                given.add("&given");
-                after.add(if (isObject) "made->whole = (int64_t)(uintptr_t)given;" else if (isReal(returns.type)) "made->real = given;" else "made->whole = (int64_t)given;");
-            }
-        }
-        this.out.add("int32_t ${function.link}(${types.join(", ")});");
-        this.out.add("static int32_t run_${at}(void *runtime, const Part *p, Made *made) {");
-        if (function.params.length == 0 && !hasSelf) { this.out.add("    (void)p;"); }
-        if (function.returns == null) { this.out.add("    (void)made;"); }
-        for (line in before) { this.out.add("    ${line}"); }
-        String call = "${function.link}(${given.join(", ")})";
-        if (after.length == 0) {
-            this.out.add("    return ${call};");
-        } else {
-            this.out.add("    int32_t outcome = ${call};");
-            for (line in after) { this.out.add("    ${line}"); }
-            this.out.add("    return outcome;");
-        }
-        this.out.add("}");
-        this.out.add("");
-    }
-
-    /// The letters of a function's row (`Function`, in javascript-addon.template).
-    fun lettersTaken(function: BoundFunction, hasSelf: Bool): String {
-        var letters = if (hasSelf) "w" else "";
-        for (p in function.params) {
-            letters += if (p.cross == "function") "f" else if (p.cross == "text") "t" else if (this.isBytesPart(p)) "y" else
-                if (p.type.name == "Bool") "b" else if (isReal(p.type)) "r" else "w";
-        }
-        return letters;
-    }
-
-    fun letterGiven(function: BoundFunction): String {
-        if (function.returns == null) { return "0"; }
-        BoundValue returns = function.returns as BoundValue;
-        String letter = if (returns.cross == "text") "t" else if (returns.cross == "bytes") "y" else if (returns.cross == "struct") "s" else
-            if (returns.cross == "object") "o" else if (returns.type.name == "Bool") "b" else if (isReal(returns.type)) "r" else if (this.isBig(returns.type)) "n" else "w";
-        return "'${letter}'";
-    }
-
-    fun addonCode(built: String): List<String> {
-        this.out = List<String>();
-        List<String> rows = [];
-        var parts = 1;
-        var values = 1;
-        var room = 1;
-        for (record in this.library.records) {
-            if (record.isStruct) {
-                this.writeStructCode(record);
-                Int size = this.bytesOfRecord(record);
-                if (size > room) { room = size; }
-            }
-        }
-        var takesFunctions = false;
-        for (klass in this.library.classes) {
-            for (member in klass.members) { this.writeRow(member, member.role != "new" && !member.isStatic, rows); }
-        }
-        for (function in this.library.functions) { this.writeRow(function, false, rows); }
-        for (function in this.library.everyFunction()) {
-            String letters = this.lettersTaken(function, true);
-            var count = letters.length;
-            for (k in 0..letters.length) {
-                if (letters.substring(k, 1) == "y") { count += 1; }
-            }
-            if (letters.length > parts) { parts = letters.length; }
-            if (count > values) { values = count; }
-            takesFunctions = takesFunctions || function.givenFunctions().length > 0;
-        }
-        this.out.add("static const Function functions[] = {");
-        for (row in rows) { this.out.add("    ${row}"); }
-        this.out.add("    { NULL, NULL, 0, false, NULL }");
-        this.out.add("};");
-        this.out.add("#define COUNT (sizeof functions / sizeof functions[0])");
-        this.out.add("#define BUILT \"${built}\"");
-        this.out.add("");
-        this.writeObjectCode();
-        return [this.target.template("javascript-addon", this.library, {
-            "FUNCTIONS": this.out.join("\n"),
-            "PARTS": "${parts}",
-            "VALUES": "${values}",
-            "ROOM": "${room}",
-            "TAKES": if (takesFunctions) "1" else "0"
-        })];
-    }
-
-    fun writeRow(function: BoundFunction, hasSelf: Bool, rows: List<String>) {
-        this.writeRunCode(function, hasSelf, rows.length);
-        rows.add("{ \"${function.link}\", \"${this.lettersTaken(function, hasSelf)}\", ${this.letterGiven(function)}, ${this.waits(function)}, run_${rows.length} },");
-    }
-
-    /// What lets go of an object, whichever class it is of, and what says which.
-    fun writeObjectCode() {
-        String type = this.library.own["type"];
-        Bool hasClasses = this.library.classes.length > 0;
-        if (hasClasses) { this.out.add("int32_t ${type}(const void *);"); }
-        for (klass in this.library.classes) { this.out.add("void ${klass.release}(void *);"); }
-        this.out.add("static int32_t type_of(void *object) {");
-        this.out.add("    return ${if (hasClasses) "${type}(object)" else "object == NULL ? 0 : -1"};");
-        this.out.add("}");
-        this.out.add("");
-        this.out.add("static void let_go_of(void *object) {");
-        this.out.add("    switch (type_of(object)) {");
-        for (klass in this.library.classes) { this.out.add("    case ${klass.number}: ${klass.release}(object); break;"); }
-        this.out.add("    default: break;");
-        this.out.add("    }");
-        this.out.add("}");
-    }
-
-    // ───────────────────────────── the package ─────────────────────────────
-
-    fun libraryCode(built: String): List<String> {
-        String error = this.errorType();
-        List<String> code = [this.target.template("javascript", this.library, {"ERROR": error, "PACKAGE": packageName(this.library.name), "BUILT": built}), ""];
-        List<String> names = ["Held", "adopt", "adoptAny", "big", "cases", "done", "fits", "freeze", "held", "isInterface", "kinds", "later", "maybe", "maybeAny",
-            "maybeHeld", "native", "noCase", "notNew", "open", "place", "putBig", "putCase", "putData", "putMany", "putMap", "putMaybe", "putMaybeObject", "putNames",
-            "putObject", "putReal", "putSingle", "putText", "putTruth", "putWhole", "read", "real", "record", "single", "takeAny", "takeBig",
-            "takeData", "takeMany", "takeMap", "takeMaybe", "takeObject", "takeReal", "takeSet", "takeText", "takeTruth", "takeWhole", "text",
-            "truth", "whole"];
-        if (this.library.takesFunctions()) {
-            code.add(this.target.template("javascript-functions", this.library, {}));
-            code.add("");
-            names.add("given");
-        }
-        code.add("module.exports = { ${error}, ${names.join(", ")} };");
-        return code;
-    }
-
-    fun packageFile(): List<String> {
-        String about = if (this.library.doc == "") "The Froglet library ${this.library.name}." else docLines(this.library.doc)[0];
-        return ["{", "  \"name\": ${jsonQuote(packageName(this.library.name))},", "  \"version\": ${jsonQuote(this.target.version)},",
-            "  \"description\": ${jsonQuote(about)},", "  \"main\": \"index.cjs\",", "  \"types\": \"index.d.cts\",",
-            "  \"exports\": {", "    \".\": { \"types\": \"./index.d.cts\", \"default\": \"./index.cjs\" },", "    \"./package.json\": \"./package.json\"", "  },",
-            "  \"engines\": { \"node\": \">=18\" }", "}"];
-    }
+/// The folder of a machine's library, as Node calls the machine.
+export fun nodeMachine(target: BindingTarget): String {
+    return "${if (target.system == "macos") "darwin" else if (target.system == "windows") "win32" else "linux"}-${if (target.processor == "arm64") "arm64" else "x64"}";
 }
 
 /// The npm package of `library`.
 export fun javascriptPackage(library: BoundLibrary, target: BindingTarget): BindingPackage {
     BindingPackage made = BindingPackage();
-    JavaScriptWriter writer = JavaScriptWriter(library, target);
+    ScriptIndex writer = ScriptIndex(library);
     String folder = packageName(library.name);
     List<String> index = writer.indexCode();
     // The JavaScript of one build never runs with the library of another, on whichever machine each was built.
-    String built = textTag(index.join("\n") + writer.addonCode("").join("\n"));
-    made.add("${folder}/package.json", writer.packageFile());
+    String built = textTag(index.join("\n") + ScriptAddon(library).addonCode(target, "").join("\n"));
+    made.add("${folder}/package.json", ["{", "  \"name\": ${jsonQuote(folder)},", "  \"version\": ${jsonQuote(target.version)},",
+        "  \"description\": ${jsonQuote(aboutText(library))},", "  \"main\": \"index.cjs\",", "  \"types\": \"index.d.cts\",",
+        "  \"exports\": {", "    \".\": {", "      \"import\": { \"types\": \"./index.d.mts\", \"default\": \"./index.mjs\" },",
+        "      \"require\": { \"types\": \"./index.d.cts\", \"default\": \"./index.cjs\" }", "    },", "    \"./package.json\": \"./package.json\"", "  },",
+        "  \"engines\": { \"node\": \">=18\" }", "}"]);
+    made.add("${folder}/index.mjs", writer.moduleCode());
+    made.add("${folder}/index.d.mts", [writer.writtenBy(), "export * from \"./index.cjs\";"]);
     made.add("${folder}/index.cjs", index);
-    made.add("${folder}/index.d.cts", writer.typesText());
-    made.add("${folder}/library.cjs", writer.libraryCode(built));
-    made.addCompiled("${folder}/prebuilds/${nodeMachine(target)}/${library.name}.node", writer.addonCode(built));
+    made.add("${folder}/index.d.cts", ScriptTypes(library).typesText());
+    made.add("${folder}/library.cjs", libraryCode(library, target, writer.errorType(), built));
+    made.addCompiled("${folder}/prebuilds/${nodeMachine(target)}/${library.name}.node", ScriptAddon(library).addonCode(target, built));
     made.tryIt = ["npm install {}/${folder}"];
     return made;
 }
