@@ -251,7 +251,7 @@ static GLuint glStage(GLenum kind, const std::string& path) {
     return shader;
 }
 
-static void drawOpenGl(const std::string& base, const std::string& out, GLsizei size, const Values& values) {
+static void drawOpenGl(const std::string& base, const std::string& out, uint32_t size, const Values& values) {
     CGLPixelFormatAttribute wanted[] = {kCGLPFAOpenGLProfile, (CGLPixelFormatAttribute)kCGLOGLPVersion_3_2_Core, (CGLPixelFormatAttribute)0};
     CGLPixelFormatObj format;
     GLint count;

@@ -11,6 +11,7 @@ import Dew.DewLanguage.{DewProblems, DewStage, DewType, DewTypeKind, DewField, D
 import Text.SourceText.{SourceText};
 import Dew.DewSyntax.{DewGlslDef, DewFile, DewDef, DewDefKind, DewItem, DewItemKind, DewSlotBody, DewStatement, DewStatementKind, DewExpr, DewExprKind, DewVariable, DewVariableKind, DewParameter};
 import Dew.DewChecker.{DewCompilation};
+import Dew.DewInPlace.{dewInPlace};
 import Dew.DewProgram.{IrRole, IrVariable, IrOp, IrExpr, IrDo, IrStatement, IrFunction, IrGlsl, IrStage, IrUniform, IrTexture, IrVarying, IrProgram, IrWord, irNumber, irWhole, irVariable, irCall, irMake, irBinary, irPart, irInvoke};
 
 /// Names the shading languages keep: a DEW name that is one of them gets a `_` at its end in the program.
@@ -117,11 +118,13 @@ export fun dewMerge(all: DewCompilation, def: DewDef, limits: DewLimits): List<I
             merge.passOf = passes.passOf;
             merge.pass = pass;
             programs.add(merge.run(if (count == 1) def.name else "${def.name}_${pass + 1}"));
+            dewInPlace(merge.program, merge.taken);
         }
         return programs;
     }
     Merge merge = Merge(all, def, limits);
     programs.add(merge.run(def.name));
+    dewInPlace(merge.program, merge.taken);
     return programs;
 }
 
