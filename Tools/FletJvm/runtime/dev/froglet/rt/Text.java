@@ -406,7 +406,8 @@ public final class Text {
         for (int at = 0; at < text.length(); ) {
             int point = text.codePointAt(at);
             int mapped = upper ? Character.toUpperCase(point) : Character.toLowerCase(point);
-            if (point == 0x131 || point == 0x130 || point == 0x17F || point == 0x212A) {
+            // The Turkish i and the long s have no other case in Froglet.
+            if (point == 0x131 || point == 0x130 || point == 0x17F) {
                 mapped = point;
             }
             if (mapped != point && out == null) {

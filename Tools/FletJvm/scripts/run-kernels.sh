@@ -77,7 +77,7 @@ for source in "$work"/src/*.flet; do
         continue
     fi
     # The class file's major version (bytes 6 and 7): 52 for Java 8, 61 for Java 17.
-    major="$(od -An -tu1 -j6 -N2 "$work/out/$name/$class.class" | awk '{print $1 * 256 + $2}')"
+    major="$(od -An -tu1 -j6 -N2 "$work/out/$name/$class.class" | awk 'NF { print $1 * 256 + $2; exit }')"
     wanted=61
     [[ "${FLETJVM_RELEASE:-17}" == 8 ]] && wanted=52
     if [[ "$major" != "$wanted" ]]; then

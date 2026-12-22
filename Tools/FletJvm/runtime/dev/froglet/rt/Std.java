@@ -243,6 +243,66 @@ public final class Std {
 
     /** As C: 1 to any power, and -1 to an infinite one, is 1. */
     public static double pow(double x, double y) {
-        return x == 1 || (x == -1 && Double.isInfinite(y)) ? 1 : Math.pow(x, y);
+        if (x == 1 || (x == -1 && Double.isInfinite(y))) {
+            return 1;
+        }
+        int whole = (int) y;
+        if (whole == y && whole != 0 && Math.abs(whole) <= 512) {
+            double power = power(Math.abs(x), Math.abs(whole), whole < 0);
+            if (power == power) {
+                return x < 0 && whole % 2 != 0 ? -power : power;
+            }
+        }
+        return StrictMath.pow(x, y);
+    }
+
+    /**
+     * {@code x} to the {@code n}, in pairs of doubles whose sum has twice the digits: the last digit is right, which Java's own
+     * power does not promise ({@code pow(10, -30)} is not 1E-30 there). NaN when a step is too large or too small for it.
+     */
+    private static double power(double x, int n, boolean isInverse) {
+        double high = 1;
+        double low = 0;
+        double baseHigh = x;
+        double baseLow = 0;
+        for (int left = n; ; ) {
+            if ((left & 1) != 0) {
+                double product = high * baseHigh;
+                double rest = rest(high, baseHigh, product) + (high * baseLow + low * baseHigh);
+                high = product + rest;
+                low = rest - (high - product);
+            }
+            left >>= 1;
+            if (left == 0) {
+                break;
+            }
+            double square = baseHigh * baseHigh;
+            double rest = rest(baseHigh, baseHigh, square) + 2 * baseHigh * baseLow;
+            baseHigh = square + rest;
+            baseLow = rest - (baseHigh - square);
+            if (!(baseHigh > 1e-140 && baseHigh < 1e290)) {
+                return Double.NaN;
+            }
+        }
+        if (!(high > 1e-140 && high < 1e290)) {
+            return Double.NaN;
+        }
+        if (!isInverse) {
+            return high + low;
+        }
+        double first = 1 / high;
+        double off = -rest(first, high, first * high) - (first * high - 1) - first * low;
+        return first + off / high;
+    }
+
+    /** What the product {@code p} of {@code a} and {@code b} left out. */
+    private static double rest(double a, double b, double p) {
+        double cut = 134217729 * a;
+        double aHigh = cut - (cut - a);
+        double aLow = a - aHigh;
+        cut = 134217729 * b;
+        double bHigh = cut - (cut - b);
+        double bLow = b - bHigh;
+        return ((aHigh * bHigh - p) + aHigh * bLow + aLow * bHigh) + aLow * bLow;
     }
 }
